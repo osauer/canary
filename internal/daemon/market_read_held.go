@@ -282,6 +282,7 @@ func marketReadHeldRow(h marketReadHeldSource, base rpc.MarketReadLeader, now ti
 		row.LastUnavailable = lastReason
 	}
 	marketReadHeldDay(&row, h, now, state, session)
+	marketReadHeldCut(&row, h, now, state, session)
 	switch {
 	case state == rpc.MarketReadPre:
 		row.PositionUnavailable = "the session has not opened"
@@ -347,4 +348,24 @@ func marketReadHeldDay(row *rpc.MarketReadHeldRow, h marketReadHeldSource, now t
 		high, low = max(high, *row.Last), min(low, *row.Last)
 	}
 	row.DayHigh, row.DayLow, row.DayMid = new(high), new(low), new(rpc.MarketReadDayMid(high, low))
+}
+
+// marketReadHeldCut sets the cut level and its trigger from today's
+// completed bars, when the 1D series is retained and current. Nothing else
+// can count closes: without those bars the row says why it has no count.
+func marketReadHeldCut(row *rpc.MarketReadHeldRow, h marketReadHeldSource, now time.Time, state string, session marketcal.Session) {
+	switch {
+	case state == rpc.MarketReadPre:
+		row.CutUnavailable = "the session has not opened"
+		return
+	case h.Unquoted != "":
+		row.CutUnavailable = h.Unquoted
+		return
+	}
+	if _, reason := marketReadIntraday(h.Intraday, h.Symbol, state, now); reason != "" {
+		row.CutUnavailable = reason
+		return
+	}
+	bars := marketReadBars(h.Intraday.Points, session, historyFetchedAt(h.Intraday))
+	row.Cut, row.CutUnavailable = rpc.MarketReadCutOf(bars, session.Open, rpc.MarketReadLookMinutes, marketReadBarMinutes, marketReadHoldBars)
 }

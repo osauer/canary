@@ -537,7 +537,7 @@ func runLevelRule(bars []LevelBar, lv levels, size string, buyBack bool, gate fu
 		} else {
 			below = 0
 		}
-		if m.units > 0 && below >= 2 && (gate == nil || gate(b.Start)) {
+		if m.units > 0 && below >= levelHoldCloses && (gate == nil || gate(b.Start)) {
 			before := m.units
 			m.sell(end, "cut", m.units, b.Close)
 			m.cuts++
@@ -582,9 +582,13 @@ type levelPath struct {
 	roundTrips                                 []levelRoundTrip
 }
 
+// levelHoldCloses is how many consecutive closes under the cut level make
+// it hold.
+const levelHoldCloses = 2
+
 func levelPathOf(bars []LevelBar, lv levels, close float64) levelPath {
 	p := levelPath{close: close}
-	in, closes := false, 0
+	count := rpc.NewMarketReadCutCount(lv.cut, levelHoldCloses)
 	best := lv.price
 	for _, b := range bars {
 		if !p.lowBroke {
@@ -601,27 +605,12 @@ func levelPathOf(bars []LevelBar, lv levels, close float64) levelPath {
 			p.stopTouched = true
 			p.stopClosedAboveCut, p.stopClosedBelowStop = close > lv.cut, close < lv.stop
 		}
-		if !in && b.Low < lv.cut {
-			in, closes = true, 0
-			p.crossings++
+		if count.Bar(b.Low, b.Close) {
+			p.waitVsTouch = append(p.waitVsTouch, (b.Close-lv.cut)/lv.cut*100)
 		}
-		if !in {
-			continue
-		}
-		if b.Close < lv.cut {
-			closes++
-			if closes == 2 {
-				p.crossingsHeld++
-				p.waitVsTouch = append(p.waitVsTouch, (b.Close-lv.cut)/lv.cut*100)
-			}
-			continue
-		}
-		if closes < 2 {
-			p.crossingsNotHeld++
-		}
-		in = false
 	}
-	if in && closes < 2 {
+	p.crossings, p.crossingsHeld, p.crossingsNotHeld = count.Crossings, count.Held, count.CameBack
+	if count.Pending() {
 		p.crossingsNotHeld++
 	}
 	return p

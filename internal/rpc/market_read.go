@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"slices"
 	"time"
 )
 
@@ -109,6 +110,8 @@ type MarketReadThresholds struct {
 	// StaleAfterMinutes bounds the age of the bars' last fetch during the
 	// session; older bars draw no tags.
 	StaleAfterMinutes int `json:"stale_after_minutes"`
+	// LookMinutes after the open a held name's cut level is set.
+	LookMinutes int `json:"look_minutes"`
 	// BaselineMinSessions prior sessions must share a volume bucket for it to
 	// have a baseline.
 	BaselineMinSessions int `json:"baseline_min_sessions"`
@@ -179,6 +182,118 @@ func MarketReadHeldPosition(last float64, prior MarketReadPrior) string {
 // MarketReadDayMid is the midpoint of a session's range so far, the held
 // row's day_mid and the level rule's first trim level.
 func MarketReadDayMid(high, low float64) float64 { return (high + low) / 2 }
+
+// MarketReadLookMinutes is the look of the level rule, in minutes after the
+// open: the cut level is the session's low by then. A heuristic of the read
+// and one of the looks edge.levels replays; no order reads it.
+const MarketReadLookMinutes = 60
+
+// MarketReadCut is the level rule's cut level for one held name and its
+// trigger, counted as edge.levels replays them: the level is the session's
+// low over the five-minute bars completed by the look and does not move
+// afterwards; it holds at the last of the consecutive completed closes under
+// it that the read's hold_bars asks for, counted on the bars after the look.
+// A reading: nothing is sold on it.
+type MarketReadCut struct {
+	Level float64 `json:"level"`
+	// LookAt is when the level was set.
+	LookAt time.Time `json:"look_at"`
+	// BarsThrough is the end of the last completed bar counted. A close
+	// after it is not in the count yet.
+	BarsThrough time.Time `json:"bars_through"`
+	// ClosesUnder is the run of consecutive completed closes under Level
+	// that ends at BarsThrough; zero when the last close was at or above it.
+	ClosesUnder int `json:"closes_under"`
+	// HeldAt is the end of the bar whose close first made the level hold in
+	// this session, and HeldClose that close; absent while it has not held.
+	HeldAt    time.Time `json:"held_at,omitzero"`
+	HeldClose *float64  `json:"held_close,omitempty"`
+	// CameBack counts the times the stock traded under Level and closed
+	// back at or above it before the level held.
+	CameBack int `json:"came_back"`
+}
+
+// MarketReadCutCount counts a cut level's trigger over completed bars taken
+// in time order. A crossing opens when a bar trades under the level. It holds
+// at the close that completes the run of consecutive closes under the level,
+// and has come back when a close at or above the level ends it before that.
+// The market read and the level replay count through it, so they cannot
+// count differently.
+type MarketReadCutCount struct {
+	level float64
+	hold  int
+	open  bool
+	// Closes is the run of consecutive closes under the level up to the
+	// last bar; zero when that bar closed at or above it.
+	Closes int
+	// Crossings were opened, Held of them held, CameBack came back; one
+	// still open is in neither yet.
+	Crossings, Held, CameBack int
+}
+
+// NewMarketReadCutCount counts holds of holdCloses consecutive closes under
+// level.
+func NewMarketReadCutCount(level float64, holdCloses int) *MarketReadCutCount {
+	return &MarketReadCutCount{level: level, hold: holdCloses}
+}
+
+// Bar takes the next completed bar and reports whether its close makes the
+// level hold.
+func (c *MarketReadCutCount) Bar(low, closed float64) bool {
+	if !c.open && low < c.level {
+		c.open, c.Closes = true, 0
+		c.Crossings++
+	}
+	if !c.open {
+		return false
+	}
+	if closed < c.level {
+		c.Closes++
+		if c.Closes == c.hold {
+			c.Held++
+			return true
+		}
+		return false
+	}
+	if c.Closes < c.hold {
+		c.CameBack++
+	}
+	c.open, c.Closes = false, 0
+	return false
+}
+
+// Pending reports a crossing that has neither held nor come back.
+func (c *MarketReadCutCount) Pending() bool { return c.open && c.Closes < c.hold }
+
+// MarketReadCutOf reads a held name's cut level and its trigger from the
+// session's completed bars of barMinutes each, or says why it cannot. The
+// bars must cover the session from its open to the look, as the replay asks
+// of a day it counts.
+func MarketReadCutOf(bars []MarketReadBar, open time.Time, lookMinutes, barMinutes, holdCloses int) (*MarketReadCut, string) {
+	bar, look := time.Duration(barMinutes)*time.Minute, open.Add(time.Duration(lookMinutes)*time.Minute)
+	bars = slices.Clone(bars)
+	slices.SortFunc(bars, func(a, b MarketReadBar) int { return a.At.Compare(b.At) })
+	bars = slices.CompactFunc(bars, func(a, b MarketReadBar) bool { return a.At.Equal(b.At) })
+	if len(bars) == 0 || bars[len(bars)-1].At.Add(bar).Before(look) {
+		return nil, fmt.Sprintf("the cut level is set %d minutes after the open", lookMinutes)
+	}
+	at := slices.IndexFunc(bars, func(b MarketReadBar) bool { return b.At.Add(bar).Equal(look) })
+	if at < 0 || !bars[0].At.Equal(open) {
+		return nil, "today's bars do not cover the session from its open to the look"
+	}
+	cut := &MarketReadCut{Level: bars[0].Low, LookAt: look, BarsThrough: bars[len(bars)-1].At.Add(bar)}
+	for _, b := range bars[1 : at+1] {
+		cut.Level = min(cut.Level, b.Low)
+	}
+	count := NewMarketReadCutCount(cut.Level, holdCloses)
+	for _, b := range bars[at+1:] {
+		if count.Bar(b.Low, b.Close) && cut.HeldAt.IsZero() {
+			cut.HeldAt, cut.HeldClose = b.At.Add(bar), new(b.Close)
+		}
+	}
+	cut.ClosesUnder, cut.CameBack = count.Closes, count.CameBack
+	return cut, ""
+}
 
 // MarketReadIndex is the S&P 500 index against its prior session.
 type MarketReadIndex struct {
@@ -377,6 +492,10 @@ type MarketReadHeldRow struct {
 	// thin pre-market prints, not where the session stands; absent without
 	// a pre-market trade and once the session has opened.
 	IndicatedPosition string `json:"indicated_position,omitempty"`
+	// Cut is the cut level set at the look and whether the stock has held
+	// under it since; absent before the look and without current bars.
+	Cut            *MarketReadCut `json:"cut,omitempty"`
+	CutUnavailable string         `json:"cut_unavailable,omitempty"`
 	// State is one of the leader states.
 	State            string `json:"state,omitempty"`
 	StateUnavailable string `json:"state_unavailable,omitempty"`

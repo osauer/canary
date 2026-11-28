@@ -269,3 +269,39 @@ func TestMarketReadHeldPositionCountsTheBoundariesAsInside(t *testing.T) {
 		}
 	}
 }
+
+// The live read and the replay count one trigger: on the same bars the
+// read's cut holds at the close the replay's cut sells at, and counts the
+// crossings the replay tallies.
+func TestLevelReplayCutSellsWhereTheReadsCutHolds(t *testing.T) {
+	set := map[int][4]float64{12: {96.5, 96.8, 95.9, 96.4}, 20: {96.5, 96.7, 95.4, 95.5}, 21: {95.5, 95.8, 94.9, 95.0}, 22: {95, 96.6, 94.9, 96.5}, 23: {96.5, 97.2, 96.3, 97.0}}
+	bars := levelTestBars(set, flatAfterLook)
+	d := levelOne(t, levelTestDay(bars, levelTestPrior, 98), nil)
+	var sold rpc.EdgeLevelsEvent
+	for _, r := range d.Look.Results {
+		if r.Version == rpc.EdgeLevelsVersionRule && r.Size == rpc.EdgeLevelsSizeHalves {
+			for _, e := range r.Events {
+				if e.Kind == "cut" {
+					sold = e
+				}
+			}
+		}
+	}
+	var read []rpc.MarketReadBar
+	for _, b := range bars {
+		read = append(read, rpc.MarketReadBar{At: b.Start, Open: b.Open, High: b.High, Low: b.Low, Close: b.Close})
+	}
+	cut, reason := rpc.MarketReadCutOf(read, levelTestSession.Open, rpc.MarketReadLookMinutes, 5, levelHoldCloses)
+	if cut == nil {
+		t.Fatalf("no cut: %s", reason)
+	}
+	if cut.Level != d.Look.Cut {
+		t.Fatalf("level: read %v, replay %v", cut.Level, d.Look.Cut)
+	}
+	if sold.At.IsZero() || !cut.HeldAt.Equal(sold.At) || cut.HeldClose == nil || *cut.HeldClose != sold.Price {
+		t.Fatalf("read held at %v %v, replay sold at %v %v", cut.HeldAt, cut.HeldClose, sold.At, sold.Price)
+	}
+	if cut.CameBack != 1 || cut.ClosesUnder != 0 {
+		t.Fatalf("count %+v", cut)
+	}
+}

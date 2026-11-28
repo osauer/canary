@@ -114,7 +114,7 @@ func NormalizeEdgeLevelsParams(p EdgeLevelsParams) (EdgeLevelsParams, error) {
 // the open: half an hour and the design's first-hour look. The look sets
 // the levels (the cut level is the session's low by then), so each is a
 // version of its own.
-var EdgeLevelsLookMinutes = []int{30, 60}
+var EdgeLevelsLookMinutes = []int{30, MarketReadLookMinutes}
 
 // EdgeLevelsResult is the replay: how it was run and, per look, the sample,
 // a summary per reading, row, half and size, the counts beside the money,

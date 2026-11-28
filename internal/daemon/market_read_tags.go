@@ -53,7 +53,7 @@ const marketReadBar = marketReadBarMinutes * time.Minute
 func marketReadThresholds() rpc.MarketReadThresholds {
 	return rpc.MarketReadThresholds{
 		Heuristic: true, BarMinutes: marketReadBarMinutes, HoldBars: marketReadHoldBars,
-		StaleAfterMinutes: marketReadStaleAfterMinutes, BaselineMinSessions: marketReadBaselineMinSessions,
+		StaleAfterMinutes: marketReadStaleAfterMinutes, LookMinutes: rpc.MarketReadLookMinutes, BaselineMinSessions: marketReadBaselineMinSessions,
 		ContinuationRelativeVolume: marketReadContinuationRelVol, ThinRelativeVolume: marketReadThinRelVol,
 		LookbackMinutes: marketReadLookbackMinutes, FadingWindowVolume: marketReadFadingWindowVolume,
 		FadingRelativeVolume: marketReadFadingRelVol, SellingWindowVolume: marketReadSellingWindowVolume,

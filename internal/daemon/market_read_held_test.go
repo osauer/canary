@@ -428,3 +428,138 @@ func TestMarketReadChangeAgainstThePriorClose(t *testing.T) {
 }
 
 func nearPtr(p *float64, want float64) bool { return p != nil && math.Abs(*p-want) < 1e-9 }
+
+// heldOHLC gives a held name today's five-minute bars as open, high, low and
+// close, fetched at fetched.
+func (m *readMarket) heldOHLC(h *marketReadHeldSource, fetched time.Time, bars ...[4]float64) {
+	var points []rpc.MarketHistoryPoint
+	for i, b := range bars {
+		points = append(points, rpc.MarketHistoryPoint{At: m.session.Open.Add(time.Duration(i) * marketReadBar), Value: b[3], Open: new(b[0]), High: new(b[1]), Low: new(b[2])})
+	}
+	h.Intraday = intraday(h.Symbol, fetched, points)
+}
+
+// firstHour is twelve bars that range 96 to 98.4 and close at 97: the cut
+// level they set is 96.
+func firstHour() [][4]float64 {
+	bars := make([][4]float64, 12)
+	for i := range bars {
+		bars[i] = [4]float64{97, 98.4, 96.6, 97}
+	}
+	bars[4] = [4]float64{97, 97.2, 96, 96.8}
+	return bars
+}
+
+// The cut level is the session's low over the bars completed by the look, an
+// hour after the open, and stays there however low the stock trades later.
+// It holds at the second of two consecutive closes under it; a bar that
+// trades under it and closes back above is counted as having come back.
+func TestMarketReadHeldCutCountsTheClosesUnderTheLevelSetAtTheLook(t *testing.T) {
+	m := newReadMarket(t)
+	h := m.held("HLDA", 99, 95.2)
+	look := m.session.Open.Add(time.Hour)
+	bars := append(firstHour(),
+		[4]float64{97, 97.1, 95.8, 96.3}, // traded under, closed back above
+		[4]float64{96.3, 96.4, 95.4, 95.5},
+		[4]float64{95.5, 95.8, 94.9, 95.0}, // the second close under: held
+		[4]float64{95.0, 95.3, 94.6, 95.2})
+	m.heldOHLC(h, m.at(16), bars...)
+	row := heldRow(t, m.read(m.at(16)), "HLDA")
+	c := row.Cut
+	if c == nil {
+		t.Fatalf("no cut: %q", row.CutUnavailable)
+	}
+	if c.Level != 96 || !c.LookAt.Equal(look) || !c.BarsThrough.Equal(m.session.Open.Add(16*marketReadBar)) {
+		t.Fatalf("level, look, bars through: %+v", c)
+	}
+	if c.ClosesUnder != 3 || !c.HeldAt.Equal(m.session.Open.Add(15*marketReadBar)) || !eq(c.HeldClose, 95.0) || c.CameBack != 1 {
+		t.Fatalf("count: %+v", c)
+	}
+	// The day's low moved to 94.6; the cut level did not.
+	if !eq(row.DayLow, 94.6) {
+		t.Fatalf("day low %+v", row.DayLow)
+	}
+	if got := m.read(m.at(16)).Thresholds.LookMinutes; got != 60 {
+		t.Fatalf("look minutes %d", got)
+	}
+}
+
+// One close under the level is a count of one and no hold; a close back at
+// the level ends the run and is counted as having come back.
+func TestMarketReadHeldCutOneCloseUnderIsNotAHold(t *testing.T) {
+	m := newReadMarket(t)
+	h := m.held("HLDA", 99, 95.5)
+	bars := append(firstHour(), [4]float64{97, 97.1, 95.4, 95.5})
+	m.heldOHLC(h, m.at(13), bars...)
+	c := heldRow(t, m.read(m.at(13)), "HLDA").Cut
+	if c == nil || c.ClosesUnder != 1 || !c.HeldAt.IsZero() || c.HeldClose != nil || c.CameBack != 0 {
+		t.Fatalf("one close under: %+v", c)
+	}
+	h.Quote.Last = 96
+	m.heldOHLC(h, m.at(14), append(bars, [4]float64{95.5, 96.2, 95.3, 96})...)
+	c = heldRow(t, m.read(m.at(14)), "HLDA").Cut
+	if c == nil || c.ClosesUnder != 0 || !c.HeldAt.IsZero() || c.CameBack != 1 {
+		t.Fatalf("closed back at the level: %+v", c)
+	}
+}
+
+// No count without its reason: before the look, before the open, with bars
+// that do not cover the first hour, and with bars too old to count on.
+func TestMarketReadHeldCutUnavailableHasAReason(t *testing.T) {
+	m := newReadMarket(t)
+	h := m.held("HLDA", 99, 97)
+	m.heldOHLC(h, m.at(6), firstHour()[:6]...)
+	if row := heldRow(t, m.read(m.at(6)), "HLDA"); row.Cut != nil || !strings.Contains(row.CutUnavailable, "60 minutes after the open") {
+		t.Fatalf("before the look: %+v %q", row.Cut, row.CutUnavailable)
+	}
+	// The bar that ends at the look is missing: the replay leaves such a day out.
+	gap := firstHour()
+	m.heldOHLC(h, m.at(13), gap...)
+	h.Intraday.Points = append(h.Intraday.Points[:11:11], rpc.MarketHistoryPoint{At: m.session.Open.Add(12 * marketReadBar), Value: 97})
+	if row := heldRow(t, m.read(m.at(13)), "HLDA"); row.Cut != nil || !strings.Contains(row.CutUnavailable, "do not cover") {
+		t.Fatalf("first hour incomplete: %+v %q", row.Cut, row.CutUnavailable)
+	}
+	// Bars read longer ago than the read allows are not counted on.
+	m.heldOHLC(h, m.at(13), append(firstHour(), [4]float64{97, 97.1, 95.4, 95.5})...)
+	if row := heldRow(t, m.read(m.at(13).Add(time.Hour)), "HLDA"); row.Cut != nil || row.CutUnavailable != marketReadStaleReason {
+		t.Fatalf("stale bars: %+v %q", row.Cut, row.CutUnavailable)
+	}
+	h.Intraday = nil
+	if row := heldRow(t, m.read(m.at(13)), "HLDA"); row.Cut != nil || row.CutUnavailable == "" {
+		t.Fatalf("no bars: %+v %q", row.Cut, row.CutUnavailable)
+	}
+	if row := heldRow(t, m.read(m.session.Open.Add(-time.Hour)), "HLDA"); row.Cut != nil || row.CutUnavailable != "the session has not opened" {
+		t.Fatalf("before the open: %+v %q", row.Cut, row.CutUnavailable)
+	}
+}
+
+// After the close the finished session's count stands, read from its bars.
+func TestMarketReadHeldCutAfterTheClose(t *testing.T) {
+	m := newReadMarket(t)
+	h := m.held("HLDA", 99, 95)
+	bars := append(firstHour(), [4]float64{97, 97.1, 95.4, 95.5}, [4]float64{95.5, 95.8, 94.9, 95.0})
+	after := m.session.Close.Add(time.Hour)
+	m.heldOHLC(h, after, bars...)
+	c := heldRow(t, m.read(after), "HLDA").Cut
+	if c == nil || c.Level != 96 || c.HeldAt.IsZero() || !eq(c.HeldClose, 95.0) {
+		t.Fatalf("after the close: %+v", c)
+	}
+}
+
+// A held leader counts on the leader's own bars, when the chart cache holds
+// them, and says why not when it does not.
+func TestMarketReadHeldCutOfAHeldLeader(t *testing.T) {
+	m := newReadMarket(t)
+	m.leader("LDRA", new(99.0), new(95.0))
+	m.src.Held = append(m.src.Held, marketReadHeldSource{Symbol: "LDRA", Leader: true})
+	if row := heldRow(t, m.read(m.at(14)), "LDRA"); row.Cut != nil || row.CutUnavailable == "" {
+		t.Fatalf("no bars: %+v %q", row.Cut, row.CutUnavailable)
+	}
+	h := marketReadHeldSource{Symbol: "LDRA"}
+	m.heldOHLC(&h, m.at(14), append(firstHour(), [4]float64{97, 97.1, 95.4, 95.5}, [4]float64{95.5, 95.8, 94.9, 95.0})...)
+	m.src.Leaders[0].Intraday = h.Intraday
+	c := heldRow(t, m.read(m.at(14)), "LDRA").Cut
+	if c == nil || c.Level != 96 || c.ClosesUnder != 2 || c.HeldAt.IsZero() {
+		t.Fatalf("held leader's cut: %+v", c)
+	}
+}
