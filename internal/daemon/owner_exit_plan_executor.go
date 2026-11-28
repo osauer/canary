@@ -36,6 +36,12 @@ type queuedTrailLive struct {
 	// whether a read is fresh, so a stock resting under the line with an
 	// unchanged quote still confirms.
 	breachAt time.Time
+	// cutPeriod is the start of the period a cut plan's latest usable read
+	// fell in, cutLast that read and cutLastAt when it was taken by the
+	// executor's clock: the last read of a period is its close.
+	cutPeriod time.Time
+	cutLast   float64
+	cutLastAt time.Time
 }
 
 func (e *proposalEngine) trailLiveFor(id string) (queuedTrailLive, bool) {
@@ -422,11 +428,26 @@ func (e *proposalEngine) watchQueuedTrail(ctx context.Context, rec queuedAuthRec
 	} else {
 		live.breachAt = time.Time{}
 	}
+	// A cut plan: when this read is the first of a new period, the period
+	// before it is complete and its last read is its close. It counts as a
+	// close under the cut level only if that read lay near the period's end
+	// and this read follows in the very next period; anything else starts
+	// the count again, so nothing is counted across minutes without a price.
+	var closed *cutClose
+	if cut := st.Cut; cut != nil {
+		span := time.Duration(cut.PeriodMinutes) * time.Minute
+		period := now.Truncate(span)
+		if q := live.cutPeriod; !q.IsZero() && period.After(q) {
+			closed = &cutClose{period: q, span: span, price: live.cutLast,
+				under: period.Equal(q.Add(span)) && !live.cutLastAt.Before(q.Add(span-queuedCutCloseWithin)) && live.cutLast < cut.Level}
+		}
+		live.cutPeriod, live.cutLast, live.cutLastAt = period, price, now
+	}
 	e.setTrailLive(id, live)
 	// The line held when the exit line is crossed is what a whole-line trail
 	// sells; read before the trigger is latched.
 	line := 0
-	if fire && st.WholeLine {
+	if (fire || closed != nil && closed.run(rec.Watch) >= st.Cut.Closes) && st.WholeLine {
 		if position, err := e.server.captureOptionLinePosition(ctx, rec.Terms.Contract, rpc.OrderActionSell, 1); err == nil && position.Impact.Before > 0 {
 			line = int(math.Trunc(position.Impact.Before))
 		}
@@ -445,6 +466,25 @@ func (e *proposalEngine) watchQueuedTrail(ctx context.Context, rec queuedAuthRec
 			ev.ExecutorTickAt = now
 			events = append(events, ev)
 		}
+		// A completed period moves the stored count of closes under the cut
+		// level; the stored count decides, so a restart resumes it.
+		cutFired := false
+		if closed != nil {
+			run := closed.run(r.Watch)
+			if run != r.Watch.CutCloses || run > 0 {
+				r.Watch.CutCloses, r.Watch.CutPeriod = run, time.Time{}
+				ev := r.note(queuedEventCutClose, r.State, now)
+				ev.StockPrice, ev.ExecutorTickAt = closed.price, now
+				ev.Reason = "the count of closes under the cut level starts again"
+				if run > 0 {
+					r.Watch.CutPeriod = closed.period.UTC()
+					ev.Reason = boundedQueuedReason(fmt.Sprintf("the stock closed the %d-minute period to %s at %g, under the cut level %g: %d of %d in a row",
+						st.Cut.PeriodMinutes, closed.period.Add(closed.span).UTC().Format("15:04"), closed.price, st.Cut.Level, run, st.Cut.Closes))
+				}
+				events = append(events, ev)
+			}
+			cutFired = run >= st.Cut.Closes
+		}
 		// The stored watch decides, so a stop is never lowered.
 		w, raised := trailAdvance(r.Watch, st, price, at)
 		if raised {
@@ -453,12 +493,21 @@ func (e *proposalEngine) watchQueuedTrail(ctx context.Context, rec queuedAuthRec
 			ev.StockPrice, ev.HighWater, ev.StopPrice, ev.ExecutorTickAt = price, w.HighWater, w.StopPrice, now
 			events = append(events, ev)
 		}
-		if fire && price <= w.StopPrice {
+		if stopFired := fire && price <= w.StopPrice; stopFired || cutFired {
 			w.TriggeredAt, w.TriggerPrice, w.LineAtTrigger = now.UTC(), price, line
+			reason := fmt.Sprintf("the stock's midpoint %g is at or below the exit line %g on two reads at least %d seconds apart; the trail sells what is held", price, w.StopPrice, int(queuedTrailConfirmAfter/time.Second))
+			switch {
+			case st.Cut != nil && stopFired:
+				w.TriggerKind = queuedTriggerStop
+				reason = fmt.Sprintf("the stock's midpoint %g is at or below the stop level %g on two reads at least %d seconds apart; the plan sells what is held", price, w.StopPrice, int(queuedTrailConfirmAfter/time.Second))
+			case st.Cut != nil:
+				w.TriggerKind, w.TriggerPrice = queuedTriggerCut, closed.price
+				reason = fmt.Sprintf("the stock closed %d %d-minute periods in a row under the cut level %g, the last at %g; the plan sells what is held", st.Cut.Closes, st.Cut.PeriodMinutes, st.Cut.Level, closed.price)
+			}
 			r.Watch = w
 			ev := r.note(queuedEventTriggered, r.State, now)
-			ev.StockPrice, ev.HighWater, ev.StopPrice, ev.ExecutorTickAt = price, w.HighWater, w.StopPrice, now
-			ev.Reason = boundedQueuedReason(fmt.Sprintf("the stock's midpoint %g is at or below the exit line %g on two reads at least %d seconds apart; the trail sells what is held", price, w.StopPrice, int(queuedTrailConfirmAfter/time.Second)))
+			ev.StockPrice, ev.HighWater, ev.StopPrice, ev.ExecutorTickAt = w.TriggerPrice, w.HighWater, w.StopPrice, now
+			ev.Reason = boundedQueuedReason(reason)
 			events = append(events, ev)
 			fired = true
 			for _, other := range records {
@@ -481,9 +530,32 @@ func (e *proposalEngine) watchQueuedTrail(ctx context.Context, rec queuedAuthRec
 		e.recordQueuedOutcome(w, decisionCancelled, w.ReasonCode, w.Reason)
 	}
 	if fired {
-		e.server.warnf("exit plan trail %s fired: stock %g at or below its line", id, price)
+		e.server.warnf("exit plan trail %s fired at stock %g", id, price)
 	}
 	return fired
+}
+
+// cutClose is one completed period of a cut plan: its start and length, its
+// close (the last usable read in it) and whether that close counts as one
+// under the cut level.
+type cutClose struct {
+	period time.Time
+	span   time.Duration
+	price  float64
+	under  bool
+}
+
+// run is the count of closes under the cut level once this period is added
+// to the stored watch: one more when the stored run ended with the period
+// just before it, one when it starts a run, none when it did not close under.
+func (c cutClose) run(w queuedTrailState) int {
+	switch {
+	case !c.under:
+		return 0
+	case w.CutCloses > 0 && w.CutPeriod.Equal(c.period.Add(-c.span)):
+		return w.CutCloses + 1
+	}
+	return 1
 }
 
 // endFlatPlan ends a trail, and its unsent first sale, once the broker shows

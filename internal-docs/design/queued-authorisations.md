@@ -70,7 +70,7 @@ before the broker (2026-11-22 23:23 CET: options were admitted here and then
 refused by the broker layer). Omitting it preserves existing plain-limit CLI
 behavior.
 
-## Exit plans (version 3, carried over in version 4)
+## Exit plans (version 3, carried over in version 4, with a cut in version 5)
 
 An exit plan is the owner's signed exit for one held long call: an optional
 first sale of part of the line once the session has been open for the plan's
@@ -360,6 +360,56 @@ A protection-policy change after signing holds an unfired trail until the
 plan is signed again: the record's `hold_code` and the watch's
 `reason_code` read `queue_policy_changed` (watch `state` `unwatched`), which
 Desk turns into "exit plan stopped: policy changed, sign again".
+
+### A cut level with its stop level (version 5)
+
+Owner, 2026-11-25: a cut "should not fire when it touches"; it sells after
+"Two 5-minute closes" under it, with "the further level that sells at once"
+beneath. Built on his instruction of 2026-11-28 18:39 CET. Added 2026-11-28
+19:06 CET.
+
+Prepare takes `exit_plan.trail.cut_price` beside `initial_stop_price` and
+without `trail_percent`. Both records are then version 5, and the trail
+record's `owner_order.stock_trail` signs:
+
+```json
+{"trail_percent": 0, "initial_stop_price": 47, "cut": {"level": 49, "closes": 2, "period_minutes": 5}}
+```
+
+- **Two levels that stay put.** `initial_stop_price` is the stop level and
+  `cut.level` the cut level above it. Neither follows the stock: no high is
+  kept and no `stop_raised` is written. The stop level fires as any exit line
+  does, on two reads at or below it at least five seconds apart.
+- **The cut.** The executor's clock is cut into periods of `period_minutes`
+  on the wall clock's own marks, which are the bars' marks for a session
+  that opens on one. The last usable read of the stock in a period is that
+  period's close. It counts as a close under the cut level only if it was
+  taken within 30 seconds of the period's end, and the count is taken when
+  the first read of the very next period arrives. `closes` in a row fire the
+  plan (`queued_auth.triggered`, with `trigger_kind` `cut`; a stop-level
+  sale carries `stop`). A close at or above the level, a period without a
+  read near its end, or a period with no read at all starts the count again
+  (`queued_auth.cut_close` journals every change). So nothing sells on a
+  touch, and nothing sells while the stock cannot be read.
+- **The count starts with the plan.** Closes before `not_before` are not
+  counted. market.read's `cut` on the held row counts trade bars from the
+  look and is a reading only; the two can differ, and the plan's own count
+  is the one that sells.
+- **Restart.** The count and the period of its last close are written to the
+  record's watch whenever the count changes, so a restart between two closes
+  resumes it; a restart that spans a whole period starts it again.
+- **One session.** A cut level is the low of one session's first hour, so a
+  cut plan takes no validity and is refused with one. A second close in the
+  session's last period cannot sell: the window has ended.
+- **Why its own version.** Read as a version-3 trail, a zero trail percent
+  would set the stop at the stock's high and sell at once. A build before
+  version 5 does not know the version and never executes the record
+  (`queuedRecordProblem`); a version-3 or version-4 record is unchanged byte
+  for byte, so its digest and the owner's signature stand.
+- **The numbers.** Two closes of five minutes are the owner's rule and are
+  signed in every record; this build signs no other. The stop level's
+  distance from the cut level is the caller's: the owner signs both prices.
+  Scenarios: `TestSimulatedTWSCutPlan*`.
 
 ## Version 1 terms
 

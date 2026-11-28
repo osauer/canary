@@ -265,6 +265,10 @@ func renderQueuedAuth(out io.Writer, q rpc.QueuedAuth) {
 		// An exit plan's trail: what is held, no minimum, once the stock is
 		// at or below its line.
 		bound = fmt.Sprintf("no minimum, once %s is at or below its line (from %s, trailing %g%%)", st.Underlying.Symbol, formatQueuedPrice(st.InitialStopPrice, st.Underlying.Currency), st.TrailPercent)
+		if cut := st.Cut; cut != nil {
+			bound = fmt.Sprintf("no minimum, once %s has closed %d %d-minute periods in a row under %s, or at once at or below %s", st.Underlying.Symbol, cut.Closes, cut.PeriodMinutes,
+				formatQueuedPrice(cut.Level, st.Underlying.Currency), formatQueuedPrice(st.InitialStopPrice, st.Underlying.Currency))
+		}
 	}
 	end := t.NotAfter.Local().Format("15:04 MST")
 	if from, to := t.NotBefore.Local(), t.NotAfter.Local(); from.YearDay() != to.YearDay() || from.Year() != to.Year() {
@@ -283,10 +287,20 @@ func renderQueuedAuth(out io.Writer, q rpc.QueuedAuth) {
 	}
 	if w := q.Watch; w != nil {
 		line := fmt.Sprintf("      Exit line: %s %s, high %s", strings.ReplaceAll(w.State, "_", " "), formatQueuedPrice(w.StopPrice, t.Currency), formatQueuedPrice(w.HighWater, t.Currency))
+		// A cut plan has two levels that stay put and no high.
+		if w.CutLevel > 0 {
+			line = fmt.Sprintf("      Cut and stop: %s, cut level %s (%d closed under), stop level %s", strings.ReplaceAll(w.State, "_", " "),
+				formatQueuedPrice(w.CutLevel, t.Currency), w.CutCloses, formatQueuedPrice(w.StopPrice, t.Currency))
+		}
 		if w.StockPrice > 0 {
 			line += ", stock " + formatQueuedPrice(w.StockPrice, t.Currency)
 		}
-		if w.TriggerPrice > 0 {
+		switch {
+		case w.TriggerPrice > 0 && w.TriggerKind == "cut":
+			line += ", cut level broke with a close at " + formatQueuedPrice(w.TriggerPrice, t.Currency)
+		case w.TriggerPrice > 0 && w.TriggerKind == "stop":
+			line += ", stop level reached at " + formatQueuedPrice(w.TriggerPrice, t.Currency)
+		case w.TriggerPrice > 0:
 			line += ", crossed at " + formatQueuedPrice(w.TriggerPrice, t.Currency)
 		}
 		if !w.NextWatchAt.IsZero() {

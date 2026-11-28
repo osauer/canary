@@ -175,6 +175,29 @@ func TestRenderQueuedAuthTrail(t *testing.T) {
 	}
 }
 
+// A cut plan's record names both levels and the closes it waits for, never a
+// trail of zero percent, and its watch says how many have closed under.
+func TestRenderQueuedAuthCutPlan(t *testing.T) {
+	var out bytes.Buffer
+	q := rpc.QueuedAuth{State: rpc.QueuedAuthArmed,
+		Terms: rpc.QueuedAuthTerms{QueueID: "q5", Version: 5, Action: rpc.OrderActionSell, MaxQuantity: 20, Currency: "USD",
+			Contract:  rpc.ContractParams{Symbol: "SYNA", SecType: "OPT", Expiry: "20261218", Strike: 55, Right: "C"},
+			NotBefore: time.Date(2026, 11, 24, 15, 50, 0, 0, time.UTC), NotAfter: time.Date(2026, 11, 24, 21, 0, 0, 0, time.UTC),
+			OwnerOrder: &rpc.QueuedOwnerOrder{StockTrail: &rpc.QueuedStockTrail{Underlying: rpc.ContractParams{Symbol: "SYNA", Currency: "USD"}, InitialStopPrice: 47,
+				Cut: &rpc.QueuedStockCut{Level: 49, Closes: 2, PeriodMinutes: 5}}}},
+		Watch: &rpc.QueuedTrailWatch{State: rpc.QueuedWatchWatching, StopPrice: 47, CutLevel: 49, CutCloses: 1, StockPrice: 48.6}}
+	renderQueuedAuth(&out, q)
+	got := out.String()
+	if strings.Contains(got, "trailing") || strings.Contains(got, "high") {
+		t.Fatalf("a cut plan rendered a trail: %q", got)
+	}
+	for _, want := range []string{"no minimum, once SYNA has closed 2 5-minute periods in a row under 49 USD, or at once at or below 47 USD", "Cut and stop: watching, cut level 49 USD (1 closed under), stop level 47 USD, stock 48.6 USD"} {
+		if !strings.Contains(got, want) {
+			t.Fatalf("rendered %q, want %q", got, want)
+		}
+	}
+}
+
 // A first sale signed without a minimum says so, never a floor of zero.
 func TestRenderQueuedAuthFirstSaleWithoutMinimum(t *testing.T) {
 	var out bytes.Buffer

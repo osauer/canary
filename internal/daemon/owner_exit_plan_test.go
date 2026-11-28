@@ -907,3 +907,108 @@ func TestTrailWideSaleView(t *testing.T) {
 		t.Fatalf("wide sale view: %+v", w)
 	}
 }
+
+// exitPlanCutTerms is the trail record of a cut plan: version 5, the cut
+// level 50.50 above its stop level 49.50, no trail percent.
+func exitPlanCutTerms() rpc.QueuedAuthTerms {
+	_, trail := exitPlanTestTerms()
+	trail.Version = queuedPlanCutTermsVersion
+	st := *trail.OwnerOrder.StockTrail
+	st.TrailPercent, st.Cut = 0, &rpc.QueuedStockCut{Level: 50.50, Closes: queuedCutCloses, PeriodMinutes: queuedCutPeriodMinutes}
+	owner := *trail.OwnerOrder
+	owner.StockTrail = &st
+	trail.OwnerOrder = &owner
+	return trail
+}
+
+// A cut and its terms version go together; a cut never trails, sits above
+// its stop level, counts the owner's two five-minute closes and lasts its
+// session. Anything else is refused at prepare and unreadable in the store.
+func TestExitPlanCutTermsValidation(t *testing.T) {
+	if problem := ownerQueueProblem(exitPlanCutTerms()); problem != "" {
+		t.Fatalf("a cut plan's terms: %s", problem)
+	}
+	for name, change := range map[string]func(*rpc.QueuedAuthTerms){
+		"a cut on a version-3 record": func(q *rpc.QueuedAuthTerms) { q.Version = queuedPlanTermsVersion },
+		"version 5 without a cut": func(q *rpc.QueuedAuthTerms) {
+			q.OwnerOrder.StockTrail.Cut = nil
+			q.OwnerOrder.StockTrail.TrailPercent = 3
+		},
+		"a cut that trails":          func(q *rpc.QueuedAuthTerms) { q.OwnerOrder.StockTrail.TrailPercent = 3 },
+		"a cut at its stop level":    func(q *rpc.QueuedAuthTerms) { q.OwnerOrder.StockTrail.Cut.Level = 49.50 },
+		"a cut under its stop level": func(q *rpc.QueuedAuthTerms) { q.OwnerOrder.StockTrail.Cut.Level = 49 },
+		"one close":                  func(q *rpc.QueuedAuthTerms) { q.OwnerOrder.StockTrail.Cut.Closes = 1 },
+		"a one-minute period":        func(q *rpc.QueuedAuthTerms) { q.OwnerOrder.StockTrail.Cut.PeriodMinutes = 1 },
+		"a cut that carries over": func(q *rpc.QueuedAuthTerms) {
+			q.OwnerOrder.Plan.Validity, q.OwnerOrder.Plan.ValidUntil = "3d", "2026-11-27"
+		},
+		"a cut without its stop level": func(q *rpc.QueuedAuthTerms) { q.OwnerOrder.StockTrail.InitialStopPrice = 0 },
+	} {
+		terms := exitPlanCutTerms()
+		cut := *terms.OwnerOrder.StockTrail.Cut
+		terms.OwnerOrder.StockTrail.Cut = &cut
+		plan := *terms.OwnerOrder.Plan
+		terms.OwnerOrder.Plan = &plan
+		change(&terms)
+		if ownerQueueProblem(terms) == "" {
+			t.Errorf("%s was accepted", name)
+		}
+	}
+}
+
+// A plan signed before cuts existed keeps its bytes, so its digest, and with
+// it the owner's signature, still stands under this build. The digest is the
+// one the build before cuts computed for the same terms.
+func TestTrailTermsDigestIsUnchangedByCuts(t *testing.T) {
+	_, trail := exitPlanTestTerms()
+	raw, _ := json.Marshal(trail)
+	if strings.Contains(string(raw), "cut") {
+		t.Fatalf("a trail's terms name a cut: %s", raw)
+	}
+	const before = "f8057c889446c5ddefcec71fe2565251155281aa3c4eb3e4515f7b1c96b948cc"
+	if got, err := queuedTermsDigest(trail); err != nil || got != before {
+		t.Fatalf("trail terms digest %s, was %s (%v)\n%s", got, before, err, raw)
+	}
+	cut, _ := json.Marshal(exitPlanCutTerms())
+	if !strings.Contains(string(cut), `"cut":{"level":50.5,"closes":2,"period_minutes":5}`) || !strings.Contains(string(cut), `"trail_percent":0`) || !strings.Contains(string(cut), `"version":5`) {
+		t.Fatalf("cut terms: %s", cut)
+	}
+}
+
+// A cut plan's stop level stays where it was signed whatever the stock
+// does, and nothing is written for a rally.
+func TestCutPlanStopLevelNeverMoves(t *testing.T) {
+	st := *exitPlanCutTerms().OwnerOrder.StockTrail
+	w := queuedTrailState{}
+	for _, price := range []float64{51, 60, 75, 50.6} {
+		next, raised := trailAdvance(w, st, price, exitPlanTestOpen)
+		if raised || next.StopPrice != 49.50 || next.HighWater != 0 {
+			t.Fatalf("at %v: raised %v, %+v", price, raised, next)
+		}
+		w = next
+	}
+}
+
+// The count of closes under a cut level: a period that closed under adds to
+// a run that ended with the period just before it, starts a run otherwise,
+// and a period that did not close under ends it.
+func TestCutCloseRun(t *testing.T) {
+	p := exitPlanTestOpen.Add(time.Hour)
+	span := 5 * time.Minute
+	for _, tc := range []struct {
+		name  string
+		close cutClose
+		w     queuedTrailState
+		want  int
+	}{
+		{"the first close under", cutClose{period: p, span: span, under: true}, queuedTrailState{}, 1},
+		{"the second in a row", cutClose{period: p, span: span, under: true}, queuedTrailState{CutCloses: 1, CutPeriod: p.Add(-span)}, 2},
+		{"after a gap of a period", cutClose{period: p, span: span, under: true}, queuedTrailState{CutCloses: 1, CutPeriod: p.Add(-2 * span)}, 1},
+		{"the same period again", cutClose{period: p, span: span, under: true}, queuedTrailState{CutCloses: 1, CutPeriod: p}, 1},
+		{"a close at or above", cutClose{period: p, span: span}, queuedTrailState{CutCloses: 1, CutPeriod: p.Add(-span)}, 0},
+	} {
+		if got := tc.close.run(tc.w); got != tc.want {
+			t.Errorf("%s: run %d, want %d", tc.name, got, tc.want)
+		}
+	}
+}

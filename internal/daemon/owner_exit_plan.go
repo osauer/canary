@@ -48,6 +48,24 @@ const (
 	// resume_wait_minutes, and the trail's window runs to the close of the
 	// valid_until session.
 	queuedPlanSessionsTermsVersion = 4
+	// queuedPlanCutTermsVersion is an exit plan whose line is a cut level
+	// with its stop level (rpc.QueuedStockCut). It has a version of its own
+	// so that a build before it refuses the record: read as a version-3
+	// trail, a zero trail percent would put the stop at the stock's high.
+	queuedPlanCutTermsVersion = 5
+	// queuedCutCloses and queuedCutPeriodMinutes are the owner's rule for a
+	// cut (2026-11-25: "Two 5-minute closes"); they are signed in the terms.
+	queuedCutCloses        = 2
+	queuedCutPeriodMinutes = 5
+	// queuedCutCloseWithin is how near a period's end its last usable read
+	// of the stock must lie to stand as that period's close.
+	queuedCutCloseWithin = 3 * queuedTrailCheckEvery
+	// queuedEventCutClose journals a period that closed under a cut level,
+	// or the count starting again.
+	queuedEventCutClose = "queued_auth.cut_close"
+	// Trigger kinds of a cut plan.
+	queuedTriggerCut  = "cut"
+	queuedTriggerStop = "stop"
 	// queuedPlanValidityGTC is the until-cancelled validity.
 	queuedPlanValidityGTC = "gtc"
 	// queuedPlanValidityMax bounds a carry-over trail's window: the trading
@@ -148,6 +166,13 @@ type queuedTrailState struct {
 	// SessionOpen is the open of the regular session a carry-over trail last
 	// entered (version 4 only): a new one restarts a fired sale at the mid.
 	SessionOpen time.Time `json:"session_open,omitzero"`
+	// CutCloses is how many periods in a row have closed under a cut plan's
+	// cut level, CutPeriod the start of the last of them; written when the
+	// count changes, so a restart between two closes resumes it. TriggerKind
+	// says which level fired a cut plan.
+	CutCloses   int       `json:"cut_closes,omitempty"`
+	CutPeriod   time.Time `json:"cut_period,omitzero"`
+	TriggerKind string    `json:"trigger_kind,omitempty"`
 }
 
 // trailSaleSteps are a fired trail's price steps: each attempt starts at
@@ -180,9 +205,10 @@ func queuedOwnerOrder(t rpc.QueuedAuthTerms) bool {
 }
 
 // queuedExitPlanVersion reports the terms versions of an exit plan: 3 lasts
-// one session, 4 carries over sessions.
+// one session, 4 carries over sessions, 5 lasts one session and its line is
+// a cut level with its stop level.
 func queuedExitPlanVersion(v int) bool {
-	return v == queuedPlanTermsVersion || v == queuedPlanSessionsTermsVersion
+	return v == queuedPlanTermsVersion || v == queuedPlanSessionsTermsVersion || v == queuedPlanCutTermsVersion
 }
 
 // queuedPlanOf is a record's plan link, or nil.
@@ -294,10 +320,19 @@ func exitPlanTermsProblem(t rpc.QueuedAuthTerms) string {
 			return "invalid exit plan trail"
 		}
 		if st.Underlying.ConID <= 0 || st.Underlying.SecType != "STK" || strings.TrimSpace(st.Underlying.Symbol) == "" ||
-			st.Underlying.Currency == "" || !strings.EqualFold(st.Underlying.Symbol, t.Contract.Symbol) ||
-			!positiveFinite(st.TrailPercent) || st.TrailPercent > queuedPlanMaxTrailPercent || !positiveFinite(st.InitialStopPrice) ||
+			st.Underlying.Currency == "" || !strings.EqualFold(st.Underlying.Symbol, t.Contract.Symbol) || !positiveFinite(st.InitialStopPrice) ||
 			math.IsNaN(st.ReferencePrice) || math.IsInf(st.ReferencePrice, 0) || st.ReferencePrice < 0 {
 			return "invalid exit plan stock line"
+		}
+		// A cut and its terms version go together, and a cut never trails.
+		switch cut := st.Cut; {
+		case (cut != nil) != (t.Version == queuedPlanCutTermsVersion):
+			return "invalid exit plan cut"
+		case cut == nil && (!positiveFinite(st.TrailPercent) || st.TrailPercent > queuedPlanMaxTrailPercent):
+			return "invalid exit plan stock line"
+		case cut != nil && (st.TrailPercent != 0 || !positiveFinite(cut.Level) || cut.Level <= st.InitialStopPrice ||
+			cut.Closes != queuedCutCloses || cut.PeriodMinutes != queuedCutPeriodMinutes):
+			return "invalid exit plan cut"
 		}
 	default:
 		return "invalid exit plan role"
@@ -350,6 +385,12 @@ func trailAdvance(w queuedTrailState, st rpc.QueuedStockTrail, price float64, at
 		return w, false
 	}
 	next := w
+	// A cut plan's stop level stays where it was signed, whatever the stock
+	// does: no high is kept and nothing is written.
+	if st.Cut != nil {
+		next.StopPrice = st.InitialStopPrice
+		return next, false
+	}
 	if price > next.HighWater {
 		next.HighWater, next.HighAt = price, at.UTC()
 	}
@@ -433,10 +474,12 @@ func (e *proposalEngine) prepareExitPlan(ctx context.Context, p rpc.TradeProposa
 	switch {
 	case plan.Trail == nil:
 		return block("queue_request_invalid", "An exit plan needs its trail on the stock.")
-	case !positiveFinite(plan.Trail.TrailPercent) || plan.Trail.TrailPercent > queuedPlanMaxTrailPercent:
+	case plan.Trail.CutPrice == 0 && (!positiveFinite(plan.Trail.TrailPercent) || plan.Trail.TrailPercent > queuedPlanMaxTrailPercent):
 		return block("queue_request_invalid", fmt.Sprintf("The trail percent must be above 0 and at most %d.", queuedPlanMaxTrailPercent))
 	case !positiveFinite(plan.Trail.InitialStopPrice):
 		return block("queue_stop_missing", "The starting stop must be a positive stock price.")
+	case plan.Trail.CutPrice != 0 && (!positiveFinite(plan.Trail.CutPrice) || plan.Trail.TrailPercent != 0 || plan.Trail.CutPrice <= plan.Trail.InitialStopPrice):
+		return block("queue_request_invalid", "A cut level is a stock price above its stop level, and it takes no trail percent: neither level follows the stock.")
 	case plan.FirstSale != nil && (plan.FirstSale.Quantity < 1 || plan.FirstSale.MinPrice != 0 && !positiveFinite(plan.FirstSale.MinPrice)):
 		return block("queue_request_invalid", "The first sale needs a quantity of at least 1, and a minimum price that is positive or left out.")
 	case plan.StartInMinutes != nil && (plan.WaitMinutes != 0 || *plan.StartInMinutes < 0 || *plan.StartInMinutes > queuedPlanMaxWaitMinutes):
@@ -449,6 +492,12 @@ func (e *proposalEngine) prepareExitPlan(ctx context.Context, p rpc.TradeProposa
 	validity, sessions, carry, ok := exitPlanValidity(plan.Validity)
 	if !ok {
 		return block("queue_request_invalid", "The validity is day, a number of sessions such as 3d, or gtc (until cancelled).")
+	}
+	// A cut level is the low of one session's first hour; it means nothing
+	// on the next day.
+	cut := plan.Trail.CutPrice != 0
+	if cut && carry {
+		return block("queue_request_invalid", "A plan with a cut level lasts its session; it cannot carry over.")
 	}
 	if !e.queued.attached() || s == nil || s.protectionPolicies == nil {
 		return block("queue_unavailable", "Queued authorisations are unavailable.")
@@ -552,6 +601,9 @@ func (e *proposalEngine) prepareExitPlan(ctx context.Context, p rpc.TradeProposa
 		version, resumeWait = queuedPlanSessionsTermsVersion, max(plan.WaitMinutes, int(offset/time.Minute))
 		validUntil, trailEnd = s.exitPlanLastSession(market, stockMarket, day, stockDay, sessions, lastTrading)
 	}
+	if cut {
+		version = queuedPlanCutTermsVersion
+	}
 	// The plan covers the option's line: what is held outside any strategy
 	// that sells against it (strategy_line.go), never a spread's bought leg.
 	position, err := s.captureOptionLinePosition(ctx, contract, rpc.OrderActionSell, 1)
@@ -610,6 +662,9 @@ func (e *proposalEngine) prepareExitPlan(ctx context.Context, p rpc.TradeProposa
 	trail.Style, trail.NotAfter = rpc.QueuedAuthStyleStockTrail, trailEnd
 	trail.OwnerOrder.StockTrail = &rpc.QueuedStockTrail{Underlying: underlying, TrailPercent: plan.Trail.TrailPercent, InitialStopPrice: plan.Trail.InitialStopPrice,
 		ReferencePrice: reference, ReferenceAt: referenceAt, WholeLine: true}
+	if cut {
+		trail.OwnerOrder.StockTrail.Cut = &rpc.QueuedStockCut{Level: plan.Trail.CutPrice, Closes: queuedCutCloses, PeriodMinutes: queuedCutPeriodMinutes}
+	}
 	all = append(all, trail)
 	for _, t := range all {
 		if problem := ownerQueueProblem(t); problem != "" {
@@ -844,7 +899,10 @@ func (e *proposalEngine) queuedView(r queuedAuthRecord) rpc.QueuedAuth {
 	}
 	now := e.clock()
 	w := &rpc.QueuedTrailWatch{HighWater: r.Watch.HighWater, StopPrice: r.Watch.StopPrice, TriggeredAt: r.Watch.TriggeredAt, TriggerPrice: r.Watch.TriggerPrice,
-		SaleAttempts: r.Watch.SaleAttempts, SaleFilled: r.Watch.SaleFilled}
+		SaleAttempts: r.Watch.SaleAttempts, SaleFilled: r.Watch.SaleFilled, CutCloses: r.Watch.CutCloses, TriggerKind: r.Watch.TriggerKind}
+	if st := r.Terms.OwnerOrder.StockTrail; st != nil && st.Cut != nil {
+		w.CutLevel = st.Cut.Level
+	}
 	if !r.Watch.TriggeredAt.IsZero() {
 		w.SaleStep = trailSaleSteps[trailStep(r.Watch.SaleStep)].name
 	}

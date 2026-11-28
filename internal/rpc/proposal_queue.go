@@ -195,6 +195,21 @@ type QueuedStockTrail struct {
 	// then the line held at signing, for the record, not a cap. Without it
 	// the sale is capped at max_quantity.
 	WholeLine bool `json:"whole_line,omitempty"`
+	// Cut makes the line a cut level with its stop level (terms version 5):
+	// neither follows the stock. InitialStopPrice is then the stop level,
+	// where the line sells as any exit line does, and TrailPercent is zero.
+	Cut *QueuedStockCut `json:"cut,omitempty"`
+}
+
+// QueuedStockCut is the cut level above a plan's stop level. A touch does
+// not sell there: the plan sells once the stock has closed Closes periods
+// of PeriodMinutes in a row under Level, counted from the plan's start. A
+// period's close is the last usable read of the stock in it, and a period
+// without one near its end starts the count again.
+type QueuedStockCut struct {
+	Level         float64 `json:"level"`
+	Closes        int     `json:"closes"`
+	PeriodMinutes int     `json:"period_minutes"`
 }
 
 // QueuedTrailWatch is a trail record's runtime view, outside its terms:
@@ -227,6 +242,12 @@ type QueuedTrailWatch struct {
 	SaleFloor     float64 `json:"sale_floor,omitempty"`
 	ReasonCode    string  `json:"reason_code,omitempty"`
 	Reason        string  `json:"reason,omitempty"`
+	// CutLevel and CutCloses are a cut plan's level and the periods in a row
+	// that have closed under it so far. TriggerKind says which level sold a
+	// cut plan: "cut" or "stop".
+	CutLevel    float64 `json:"cut_level,omitempty"`
+	CutCloses   int     `json:"cut_closes,omitempty"`
+	TriggerKind string  `json:"trigger_kind,omitempty"`
 	// NextWatchAt is when a trail outside the regular session, or inside
 	// its opening wait, watches (or resumes its sale) again; zero when it is
 	// watching or its validity ends first.
@@ -355,6 +376,10 @@ type QueuedPlanFirstSale struct {
 type QueuedPlanTrail struct {
 	TrailPercent     float64 `json:"trail_percent"`
 	InitialStopPrice float64 `json:"initial_stop_price"`
+	// CutPrice asks for a cut level above the stop level in place of a
+	// trail: InitialStopPrice is then the stop level, TrailPercent is left
+	// out, and neither level follows the stock.
+	CutPrice float64 `json:"cut_price,omitempty"`
 }
 
 // QueuedPlanPrepared is a prepared exit plan: its records' views and private
