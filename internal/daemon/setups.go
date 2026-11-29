@@ -86,10 +86,13 @@ func (s *Server) evaluateSetup(ctx context.Context, p rpc.SetupEvaluateParams, n
 	current, prior, err := setupSessionWindows(at, p.Spec.BaselineSessions)
 	// Outside the regular session a live read answers with the last session
 	// that closed, read at its close; a replay (--at) keeps its own clock.
+	// When that session is known but cannot be read (an early close has no
+	// comparable baseline), its own reason and date stand: outside_regular_session
+	// would hide the cause.
 	closed := false
 	if !historical && errors.Is(err, errOutsideRegularSession) {
-		if last, window, e := setupLastSession(at, p.Spec.BaselineSessions); e == nil {
-			current, prior, err, closed, at = last, window, nil, true, last.Close
+		if last, window, e := setupLastSession(at, p.Spec.BaselineSessions); e == nil || !last.Open.IsZero() {
+			current, prior, err, closed, at = last, window, e, true, last.Close
 		}
 	}
 	// Coverage counts live evaluations inside a regular session only.

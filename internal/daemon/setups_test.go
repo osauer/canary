@@ -758,8 +758,34 @@ func TestSetupOutsideTheSessionReadsTheLastSessionAtItsClose(t *testing.T) {
 	if w := mustEvaluateSetup(t, s, "AAA", time.Time{}); w.EvidenceKind != "last_session" || w.SessionDate != "2026-10-02" {
 		t.Fatalf("weekend: %s %s", w.EvidenceKind, w.SessionDate)
 	}
+	// A weekend after a regular Friday in the same weeks as the early close
+	// below still reads Friday.
+	clock.set(time.Date(2026, 11, 22, 12, 0, 0, 0, ny))
+	if w := mustEvaluateSetup(t, s, "AAA", time.Time{}); w.EvidenceKind != "last_session" || w.SessionDate != "2026-11-20" || w.State == "unavailable" {
+		t.Fatalf("weekend after a regular Friday: %s %s %s %v", w.EvidenceKind, w.SessionDate, w.State, w.Reasons)
+	}
 	// A replay keeps its own clock: outside the session it still answers so.
 	if replay := mustEvaluateSetup(t, s, "AAA", time.Date(2026, 9, 30, 17, 0, 0, 0, ny)); replay.EvidenceKind != "historical_reconstruction" || replay.Reasons[0] != "outside_regular_session" {
 		t.Fatalf("replay outside the session: %+v", replay)
+	}
+}
+
+// The day after Thanksgiving closes at 13:00 and no comparable early close
+// lies inside the baseline scan: the weekend answers with that session and the
+// reason it cannot be read, never outside_regular_session.
+func TestSetupWeekendAfterAnEarlyCloseNamesThatSessionAndItsReason(t *testing.T) {
+	ny := setupNY(t)
+	src := newFakeSetupSource()
+	s := setupTestServer(src, &setupTestClock{t: time.Date(2026, 11, 29, 20, 0, 0, 0, time.UTC)})
+	r := mustEvaluateSetup(t, s, "AAA", time.Time{})
+	if r.State != "unavailable" || len(r.Reasons) != 1 || r.Reasons[0] != "comparable_baseline_sessions_unavailable" {
+		t.Fatalf("state %s reasons %v", r.State, r.Reasons)
+	}
+	closeAt := time.Date(2026, 11, 27, 13, 0, 0, 0, ny)
+	if r.EvidenceKind != "last_session" || r.SessionDate != "2026-11-27" || !r.EvaluatedAt.Equal(closeAt) || r.SetupMatch != nil {
+		t.Fatalf("unreadable last session: kind %s date %s at %s match %v", r.EvidenceKind, r.SessionDate, r.EvaluatedAt, r.SetupMatch)
+	}
+	if reads := len(src.symbolReads("AAA")); reads != 0 {
+		t.Fatalf("an unreadable session issued %d broker reads", reads)
 	}
 }

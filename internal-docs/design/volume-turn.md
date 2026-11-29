@@ -1,7 +1,8 @@
 # Intraday volume-turn observation
 
 Updated: 2026-10-04 11:57 CEST (historical-request budget, coverage instrument, resolution reuse);
-2026-10-29 21:46 CET (a live read outside the session answers with the last session, at the owner's request)
+2026-10-29 21:46 CET (a live read outside the session answers with the last session, at the owner's request);
+2026-11-29 21:33 CET (an early close has no reading and names its reason)
 
 `canary setups evaluate --spec /private/path/playbook.json --symbol SYNTH --con-id 17 --json`
 evaluates one owner-selected US stock without changing settings, risk policy,
@@ -40,9 +41,13 @@ bars in chunks no longer than seven days using the shared historical pacing,
 cancellation and broker-session checks. Bar timestamps from IBKR are interval
 starts; only `start + 5 minutes <= decision clock` is eligible. Each expected
 slot must exist; no zero-fill or inference from an absent trade is permitted.
-An early-close session requires comparable early-close history; insufficient
-embedded calendar coverage stays unavailable. Collection is capped at 120
-calendar days and 2,000 bars; it does not infer missing holiday calendars.
+A session is compared only with sessions of the same length, so an early-close
+session has no reading: 20 comparable early closes never fall inside the
+120-day scan. It is unavailable with `comparable_baseline_sessions_unavailable`,
+live and when shown as the last session, which keeps that session's date.
+Insufficient embedded calendar coverage stays unavailable. Collection is
+capped at 120 calendar days and 2,000 bars; it does not infer missing holiday
+calendars.
 
 Baseline profiles and current-session reads live in a disposable in-memory
 cache that restart discards; no durable bar store or candidate ledger is
