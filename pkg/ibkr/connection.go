@@ -2215,14 +2215,15 @@ func (c *Connection) processMessageAtEpoch(msgBytes []byte, epoch uint64) {
 		return
 	}
 
-	// First field is always the message ID
-	msgID, err := strconv.Atoi(fields[0])
+	// First field is always the message ID, an int32 on the wire.
+	parsedID, err := strconv.ParseInt(fields[0], 10, 32)
 	if err != nil {
 		ibkrLogger.Warnf("[WARNING] Invalid message ID: %v", err)
 		return
 	}
+	msgID := int(parsedID)
 
-	c.lastInboundMsgID.Store(int32(msgID))
+	c.lastInboundMsgID.Store(int32(parsedID))
 	if c.wireTap != nil {
 		c.wireTap.RecordInbound(msgID, msgBytes, fields)
 	}

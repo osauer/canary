@@ -51,7 +51,12 @@ type Frame struct {
 }
 
 // EncodeFrame renders the frame as header plus body, ready for the socket.
+// A body above [MaxBodySize] is no frame this client may send, and EncodeFrame
+// panics on one: [WriteFrame] refuses such a body with an error first.
 func EncodeFrame(f Frame) []byte {
+	if len(f.Body) > MaxBodySize {
+		panic(fmt.Sprintf("futu: body of %d bytes exceeds %d", len(f.Body), MaxBodySize))
+	}
 	out := make([]byte, HeaderSize+len(f.Body))
 	copy(out, headerFlag[:])
 	binary.LittleEndian.PutUint32(out[2:], f.ProtoID)

@@ -10,8 +10,13 @@ func TestOpenOrderCarriesComboLegs(t *testing.T) {
 	contract = protoAppendString(contract, 2, "SYNC")
 	contract = protoAppendString(contract, 3, "BAG")
 	contract = protoAppendString(contract, 10, "USD")
-	contract = protoAppendMessage(contract, 20, encodeComboLegProto(ComboLeg{ConID: 930604, Ratio: 1, Action: "BUY", Exchange: "SMART"}))
-	contract = protoAppendMessage(contract, 20, encodeComboLegProto(ComboLeg{ConID: 930608, Ratio: 1, Action: "SELL", Exchange: "SMART"}))
+	for i, leg := range []ComboLeg{{ConID: 930604, Ratio: 1, Action: "BUY", Exchange: "SMART"}, {ConID: 930608, Ratio: 1, Action: "SELL", Exchange: "SMART"}} {
+		legMsg, err := encodeComboLegProto(i, leg)
+		if err != nil {
+			t.Fatal(err)
+		}
+		contract = protoAppendMessage(contract, 20, legMsg)
+	}
 	var order []byte
 	order = protoAppendInt32(order, 2, 41)
 	order = protoAppendString(order, 5, "BUY")

@@ -144,7 +144,7 @@ func renderBriefReview(env *Env, review rpc.BriefReviewSection) {
 	briefLine(env, "session P&L", review.SessionPnL.BriefRowState, acct)
 	briefLine(env, "last session close", review.LastSession.BriefRowState, briefLastSessionValue(review.LastSession))
 	renderBriefEdge(env, review.Edge)
-	movers := make([]string, 0, len(review.Attribution.Rows)+1)
+	movers := make([]string, 0, len(review.Attribution.Rows))
 	for _, mover := range review.Attribution.Rows {
 		movers = append(movers, fmt.Sprintf("%s %s", mover.Symbol, formatMoneyCcy(mover.DailyPnLBase, review.SessionPnL.BaseCurrency)))
 	}

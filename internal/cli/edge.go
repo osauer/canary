@@ -302,8 +302,7 @@ func renderEdgeEvidence(env *Env, result rpc.EdgeResult) {
 		edgeRow(env, "Risk context", fmt.Sprintf("%d linked protection, %d partial; purpose of the rest unknown", lens.LinkedProtectionCount, lens.PartialProtectionCount), "local context "+result.ProtectionState, "a price outcome does not grade risk management")
 	}
 	if len(result.MarketContext) > 0 || len(result.MarketContextMissing) > 0 {
-		parts := make([]string, 0, len(result.MarketContext)+len(result.MarketContextMissing)+1)
-		parts = append(parts, "median benchmark move over the selected intervals")
+		parts := []string{"median benchmark move over the selected intervals"}
 		for _, context := range result.MarketContext {
 			value := edgeSignedPercent(context.MedianChangePct)
 			if context.Kind == "volatility_index" && context.MedianChangePoints != nil {

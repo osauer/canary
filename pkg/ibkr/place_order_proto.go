@@ -44,8 +44,12 @@ func encodePlaceOrderProtoBody(order *IBKROrder) ([]byte, error) {
 		return nil, err
 	}
 
+	orderID, err := protoInt32("orderID", order.OrderID)
+	if err != nil {
+		return nil, err
+	}
 	var body []byte
-	body = protoAppendInt32(body, 1, int32(order.OrderID))
+	body = protoAppendInt32(body, 1, orderID)
 	body = protoAppendMessage(body, 2, contract)
 	body = protoAppendMessage(body, 3, orderMsg)
 	// No field 4 (attachedOrders, TWS 10.45+): the official client never
@@ -55,8 +59,12 @@ func encodePlaceOrderProtoBody(order *IBKROrder) ([]byte, error) {
 }
 
 func encodePlaceOrderContractProto(order *IBKROrder) ([]byte, error) {
+	conID, err := protoConID("conID", order.ConID)
+	if err != nil {
+		return nil, err
+	}
 	var msg []byte
-	msg = protoAppendInt32(msg, 1, int32(order.ConID))
+	msg = protoAppendInt32(msg, 1, conID)
 	msg = protoAppendString(msg, 2, order.Symbol)
 	msg = protoAppendString(msg, 3, strings.ToUpper(order.SecType))
 	msg = protoAppendString(msg, 4, order.Expiry)
@@ -80,8 +88,12 @@ func encodePlaceOrderContractProto(order *IBKROrder) ([]byte, error) {
 	msg = protoAppendString(msg, 12, order.TradingClass)
 	msg = protoAppendString(msg, 13, order.SecIDType)
 	msg = protoAppendString(msg, 14, order.SecID)
-	for _, leg := range order.ComboLegs {
-		msg = protoAppendMessage(msg, 20, encodeComboLegProto(leg))
+	for i, leg := range order.ComboLegs {
+		legMsg, err := encodeComboLegProto(i, leg)
+		if err != nil {
+			return nil, err
+		}
+		msg = protoAppendMessage(msg, 20, legMsg)
 	}
 	return msg, nil
 }
@@ -111,30 +123,64 @@ func placeOrderProtoMultiplier(raw string) (float64, bool, error) {
 	return value, true, nil
 }
 
-func encodeComboLegProto(leg ComboLeg) []byte {
+func encodeComboLegProto(i int, leg ComboLeg) ([]byte, error) {
+	conID, err := protoConID(fmt.Sprintf("comboLegs[%d].conID", i), leg.ConID)
+	if err != nil {
+		return nil, err
+	}
+	ratio, err := protoInt32(fmt.Sprintf("comboLegs[%d].ratio", i), leg.Ratio)
+	if err != nil {
+		return nil, err
+	}
+	openClose, err := protoInt32(fmt.Sprintf("comboLegs[%d].openClose", i), leg.OpenClose)
+	if err != nil {
+		return nil, err
+	}
 	var msg []byte
-	msg = protoAppendInt32(msg, 1, int32(leg.ConID))
-	msg = protoAppendInt32(msg, 2, int32(leg.Ratio))
+	msg = protoAppendInt32(msg, 1, conID)
+	msg = protoAppendInt32(msg, 2, ratio)
 	msg = protoAppendString(msg, 3, strings.ToUpper(strings.TrimSpace(leg.Action)))
 	msg = protoAppendString(msg, 4, strings.ToUpper(strings.TrimSpace(leg.Exchange)))
 	// As the official encoder writes every leg (EClientUtils.java
 	// createComboLegProto, ComboLeg() defaults): openClose, shortSalesSlot 0
 	// and exemptCode -1 are always present; designatedLocation and
 	// perLegPrice stay unset.
-	msg = protoAppendInt32(msg, 5, int32(leg.OpenClose))
+	msg = protoAppendInt32(msg, 5, openClose)
 	msg = protoAppendInt32(msg, 6, 0)
 	msg = protoAppendInt32(msg, 8, -1)
-	return msg
+	return msg, nil
 }
 
 func encodePlaceOrderOrderProto(order *IBKROrder) ([]byte, error) {
+	var clientID, parentID, displaySize, ocaType, triggerMethod, deltaNeutralConID, deltaNeutralShortSaleSlot, origin, shortSaleSlot int32
+	for _, field := range []struct {
+		name  string
+		value int
+		out   *int32
+	}{
+		{"clientID", order.ClientID, &clientID},
+		{"parentID", order.ParentID, &parentID},
+		{"displaySize", order.DisplaySize, &displaySize},
+		{"ocaType", order.OcaType, &ocaType},
+		{"triggerMethod", order.TriggerMethod, &triggerMethod},
+		{"deltaNeutralConID", order.DeltaNeutralConID, &deltaNeutralConID},
+		{"deltaNeutralShortSaleSlot", order.DeltaNeutralShortSaleSlot, &deltaNeutralShortSaleSlot},
+		{"origin", order.Origin, &origin},
+		{"shortSaleSlot", order.ShortSaleSlot, &shortSaleSlot},
+	} {
+		value, err := protoInt32(field.name, field.value)
+		if err != nil {
+			return nil, err
+		}
+		*field.out = value
+	}
 	var msg []byte
-	msg = protoAppendInt32(msg, 1, int32(order.ClientID))
+	msg = protoAppendInt32(msg, 1, clientID)
 	msg = protoAppendInt64(msg, 3, int64(order.PermID))
-	msg = protoAppendInt32(msg, 4, int32(order.ParentID))
+	msg = protoAppendInt32(msg, 4, parentID)
 	msg = protoAppendString(msg, 5, strings.ToUpper(order.Action))
 	msg = protoAppendString(msg, 6, strconv.Itoa(order.TotalQty))
-	msg = protoAppendInt32(msg, 7, int32(order.DisplaySize))
+	msg = protoAppendInt32(msg, 7, displaySize)
 	msg = protoAppendString(msg, 8, strings.ToUpper(order.OrderType))
 	if order.LmtPrice != 0 || order.LmtPriceSet {
 		msg = protoAppendDouble(msg, 9, order.LmtPrice)
@@ -150,16 +196,16 @@ func encodePlaceOrderOrderProto(order *IBKROrder) ([]byte, error) {
 	// IBKR Order.proto: ocaGroup=27, ocaType=30 (one-cancels-all).
 	msg = protoAppendString(msg, 27, order.OcaGroup)
 	msg = protoAppendString(msg, 28, order.OrderRef)
-	msg = protoAppendInt32(msg, 30, int32(order.OcaType))
-	msg = protoAppendInt32(msg, 31, int32(order.TriggerMethod))
+	msg = protoAppendInt32(msg, 30, ocaType)
+	msg = protoAppendInt32(msg, 31, triggerMethod)
 	if order.TrailingPercent != 0 {
 		msg = protoAppendDouble(msg, 22, order.TrailingPercent)
 	}
 	if order.TrailStopPrice != 0 {
 		msg = protoAppendDouble(msg, 23, order.TrailStopPrice)
 	}
-	msg = protoAppendInt32(msg, 43, int32(order.DeltaNeutralConID))
-	msg = protoAppendInt32(msg, 46, int32(order.DeltaNeutralShortSaleSlot))
+	msg = protoAppendInt32(msg, 43, deltaNeutralConID)
+	msg = protoAppendInt32(msg, 46, deltaNeutralShortSaleSlot)
 	// IBKR Order.proto: algoStrategy=61, algoParams=62 (string map).
 	if order.AdaptivePriority != "" {
 		msg = protoAppendString(msg, 61, "Adaptive")
@@ -174,8 +220,8 @@ func encodePlaceOrderOrderProto(order *IBKROrder) ([]byte, error) {
 		msg = protoAppendBool(msg, 66, true)
 	}
 	msg = protoAppendString(msg, 68, order.OpenClose)
-	msg = protoAppendInt32(msg, 69, int32(order.Origin))
-	msg = protoAppendInt32(msg, 70, int32(order.ShortSaleSlot))
+	msg = protoAppendInt32(msg, 69, origin)
+	msg = protoAppendInt32(msg, 70, shortSaleSlot)
 	msg = protoAppendInt32(msg, 72, -1)
 	msg = protoAppendDouble(msg, 76, order.DiscretionaryAmt)
 	msg = protoAppendInt32(msg, 88, 0)
@@ -583,10 +629,27 @@ func validateProtoOrderTypePrices(orderType string, order *IBKROrder) error {
 }
 
 func validateProtoInt32(name string, value int) error {
+	_, err := protoInt32(name, value)
+	return err
+}
+
+// protoInt32 narrows a field to the int32 IBKR's proto declares. A value
+// outside that range is refused, never wrapped: wrapped, it would name a
+// different contract, order or quantity.
+func protoInt32(name string, value int) (int32, error) {
 	if value < minProtoInt32 || value > maxProtoInt32 {
-		return fmt.Errorf("protobuf placeOrder %s=%d is outside int32 range", name, value)
+		return 0, fmt.Errorf("protobuf placeOrder %s=%d is outside int32 range", name, value)
 	}
-	return nil
+	return int32(value), nil
+}
+
+// protoConID narrows a contract id; zero is absent (a contract named by its
+// symbol), a negative id names no contract.
+func protoConID(name string, value int) (int32, error) {
+	if value < 0 {
+		return 0, fmt.Errorf("protobuf placeOrder %s=%d is negative", name, value)
+	}
+	return protoInt32(name, value)
 }
 
 func unsupportedPlaceOrderProtoField(name string) error {

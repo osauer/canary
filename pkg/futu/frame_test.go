@@ -100,3 +100,12 @@ func TestWriteFrameRefusesABodyAboveTheCap(t *testing.T) {
 		t.Fatalf("oversized body: err %v, %d bytes written", err, buf.Len())
 	}
 }
+
+func TestEncodeFrameRefusesABodyAboveTheCap(t *testing.T) {
+	defer func() {
+		if recover() == nil {
+			t.Fatal("a body above the cap was encoded")
+		}
+	}()
+	EncodeFrame(Frame{ProtoID: ProtoQotSub, Body: make([]byte, MaxBodySize+1)})
+}
