@@ -3,6 +3,7 @@ package daemon
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -57,9 +58,11 @@ func TestShortInterestCachedSourceAndFullUniverse(t *testing.T) {
 		t.Fatal("failed source erased/reclocked publication", r)
 	}
 	s.shortInterest.failed = false
+	// Age alone is not a failure: an old cache waits for its refresh and is
+	// never shown as current.
 	now = now.Add(49 * time.Hour)
-	if r := read(rpc.ShortInterestScreenParams{}); r.Status != "stale" {
-		t.Fatal("old cache marked current")
+	if r := read(rpc.ShortInterestScreenParams{}); r.Status != "pending" || len(r.Rows) != 0 {
+		t.Fatal("old cache shown before its refresh", r)
 	}
 }
 
@@ -97,5 +100,115 @@ func TestShortInterestDurableCacheAndShutdown(t *testing.T) {
 	p.FetchedAt = now.Add(time.Hour)
 	if validShortInterestPublication(p, now) {
 		t.Fatal("future cache accepted")
+	}
+}
+
+// A saved publication from a month ago must not be shown, labelled stale,
+// to the first reader after a quiet spell: the refresh it triggers has not
+// run yet, so nothing has failed.
+func TestShortInterestFirstReadAfterQuietSpellWaitsForRefresh(t *testing.T) {
+	now := time.Date(2026, 11, 29, 9, 0, 0, 0, time.UTC)
+	dir := t.TempDir()
+	s := &Server{socketPath: filepath.Join(dir, "canary.sock"), now: func() time.Time { return now }}
+	s.marketEvents = offlineMarketEventCache(&now)
+	saved := shortInterestPublication{URL: "https://cdn.finra.org/equity/otcmarket/biweekly/shrt20261030.csv", SettlementDate: "2026-10-30", FetchedAt: now.Add(-30 * 24 * time.Hour), Rows: []rpc.ShortInterestRow{{Symbol: "AAA", Market: "NYSE", ShortInterestShares: 100, SettlementDate: "2026-10-30"}}}
+	if err := writeGammaAtomicJSON(dir, "short-interest.json", saved); err != nil {
+		t.Fatal(err)
+	}
+	fresh := shortInterestPublication{URL: "https://cdn.finra.org/equity/otcmarket/biweekly/shrt20261113.csv", SettlementDate: "2026-11-13", Rows: []rpc.ShortInterestRow{{Symbol: "BBB", Market: "NYSE", ShortInterestShares: 200, SettlementDate: "2026-11-13"}}}
+	var fetchErr error
+	s.shortInterest.fetch = func(_ context.Context, at time.Time) (shortInterestPublication, error) {
+		p := fresh
+		p.FetchedAt = at
+		return p, fetchErr
+	}
+	ctx, cancel := context.WithCancel(t.Context())
+	cancel()
+	s.startShortInterestRefresh(ctx)
+	s.marketData.loopWG.Wait()
+	read := func() *rpc.ShortInterestScreenResult {
+		t.Helper()
+		p, _ := rpc.NormalizeShortInterestScreenParams(rpc.ShortInterestScreenParams{})
+		raw, _ := json.Marshal(p)
+		r, err := s.handleShortInterestScreen(t.Context(), &rpc.Request{Params: raw})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err = rpc.ValidateShortInterestScreenResult(*r, p); err != nil {
+			t.Fatal(err, r)
+		}
+		return r
+	}
+	if r := read(); r.Status != "pending" || len(r.Rows) != 0 || r.Detail != "Loading the latest FINRA publication." {
+		t.Fatalf("first read served the saved publication: %s %s %d rows", r.Status, r.SettlementDate, len(r.Rows))
+	}
+	s.refreshShortInterestIfDue(t.Context())
+	if r := read(); r.Status != "available" || r.SettlementDate != "2026-11-13" || len(r.Rows) != 1 || r.Rows[0].Symbol != "BBB" {
+		t.Fatalf("after refresh: %s %s", r.Status, r.SettlementDate)
+	}
+	// A one-shot read 7h later, refresh due: the recent rows are served as
+	// available and the refresh runs behind them.
+	now = now.Add(7 * time.Hour)
+	if r := read(); r.Status != "available" || r.SettlementDate != "2026-11-13" || len(r.Rows) != 1 {
+		t.Fatalf("read 7h after a successful fetch: %s %s", r.Status, r.SettlementDate)
+	}
+	fresh.URL, fresh.SettlementDate = "https://cdn.finra.org/equity/otcmarket/biweekly/shrt20261128.csv", "2026-11-28"
+	fresh.Rows = []rpc.ShortInterestRow{{Symbol: "CCC", Market: "NYSE", ShortInterestShares: 300, SettlementDate: "2026-11-28"}}
+	s.refreshShortInterestIfDue(t.Context())
+	if r := read(); r.Status != "available" || r.SettlementDate != "2026-11-28" {
+		t.Fatalf("background refresh not served: %s %s", r.Status, r.SettlementDate)
+	}
+
+	// The same quiet spell, but FINRA cannot be read: the retained
+	// publication is shown as stale with the failure named. The clock starts
+	// over so later reads stay outside US session hours, where market context
+	// enrichment would wait on its own timeouts.
+	now = time.Date(2026, 11, 29, 9, 0, 0, 0, time.UTC)
+	s = &Server{socketPath: filepath.Join(dir, "canary.sock"), now: func() time.Time { return now }}
+	s.marketEvents = offlineMarketEventCache(&now)
+	if err := writeGammaAtomicJSON(dir, "short-interest.json", saved); err != nil {
+		t.Fatal(err)
+	}
+	fetchErr = errors.New("synthetic FINRA outage")
+	s.shortInterest.fetch = func(context.Context, time.Time) (shortInterestPublication, error) {
+		return shortInterestPublication{}, fetchErr
+	}
+	s.startShortInterestRefresh(ctx)
+	s.marketData.loopWG.Wait()
+	if r := read(); r.Status != "pending" {
+		t.Fatalf("first read before the failed attempt: %s", r.Status)
+	}
+	s.refreshShortInterestIfDue(t.Context())
+	r := read()
+	if r.Status != "stale" || r.SettlementDate != "2026-10-30" || len(r.Rows) != 1 || !strings.Contains(r.Detail, "Latest source refresh failed; retained publication shown.") {
+		t.Fatalf("after failed refresh: %s %s %q", r.Status, r.SettlementDate, r.Detail)
+	}
+	// While the reader stays, the failure stands across the 30-minute retry.
+	for range 2 {
+		now = now.Add(10 * time.Minute)
+		read()
+	}
+	now = now.Add(11 * time.Minute)
+	if r := read(); r.Status != "stale" {
+		t.Fatalf("continuous demand past the retry: %s", r.Status)
+	}
+	// A reader returning after the demand lapsed waits for a new attempt
+	// instead of seeing the earlier demand's failure.
+	now = now.Add(3 * 24 * time.Hour)
+	if r := read(); r.Status != "pending" || len(r.Rows) != 0 {
+		t.Fatalf("returning reader saw the earlier failure: %s", r.Status)
+	}
+	s.refreshShortInterestIfDue(t.Context())
+	if r := read(); r.Status != "stale" || r.SettlementDate != "2026-10-30" {
+		t.Fatalf("after second failed refresh: %s %s", r.Status, r.SettlementDate)
+	}
+
+	// A fresh fetch of an old FINRA report is stale by FINRA's own date,
+	// with no failure named.
+	s.shortInterest.failed = false
+	s.shortInterest.publication = shortInterestPublication{URL: "https://cdn.finra.org/equity/otcmarket/biweekly/shrt20261015.csv", SettlementDate: "2026-10-15", FetchedAt: now.Add(-time.Hour), Rows: []rpc.ShortInterestRow{{Symbol: "AAA", Market: "NYSE", ShortInterestShares: 100, SettlementDate: "2026-10-15"}}}
+	s.shortInterest.retry = now.Add(5 * time.Hour)
+	if r := read(); r.Status != "stale" || strings.Contains(r.Detail, "refresh failed") || r.SettlementDate != "2026-10-15" {
+		t.Fatalf("old FINRA report: %s %q", r.Status, r.Detail)
 	}
 }

@@ -16,11 +16,21 @@ import (
 	"github.com/osauer/canary/v3/internal/rpc/api"
 )
 
+// FINRA publishes twice a month; a publication is refetched after this
+// interval while someone reads, and served meanwhile.
+const shortInterestRefreshEvery = 6 * time.Hour
+
+// shortInterestStaleAfter bounds how old a fetch may be and still be shown as
+// available; it matches rpc.ValidateShortInterestScreenResult.
+const shortInterestStaleAfter = 48 * time.Hour
+
 type shortInterestCache struct {
 	mu           sync.Mutex
 	publication  shortInterestPublication
 	until, retry time.Time
 	failed       bool
+	// fetch replaces the FINRA read in tests; nil reads FINRA.
+	fetch func(context.Context, time.Time) (shortInterestPublication, error)
 }
 
 func (s *Server) shortInterestPath() string {
@@ -41,7 +51,7 @@ func (s *Server) startShortInterestRefresh(ctx context.Context) {
 			if err == nil && validShortInterestPublication(p, now) {
 				s.shortInterest.mu.Lock()
 				s.shortInterest.publication = p
-				s.shortInterest.retry = p.FetchedAt.Add(6 * time.Hour)
+				s.shortInterest.retry = p.FetchedAt.Add(shortInterestRefreshEvery)
 				s.shortInterest.mu.Unlock()
 			}
 		}
@@ -55,37 +65,47 @@ func (s *Server) startShortInterestRefresh(ctx context.Context) {
 				return
 			case <-ticker.C:
 			}
-			now := s.now().UTC()
-			c := &s.shortInterest
-			c.mu.Lock()
-			due := now.Before(c.until) && !now.Before(c.retry)
-			c.mu.Unlock()
-			if !due {
-				continue
-			}
-			readCtx, cancel := context.WithTimeout(ctx, 45*time.Second)
-			p, err := fetchShortInterest(readCtx, now)
-			cancel()
-			c.mu.Lock()
-			if err == nil && c.publication.SettlementDate > p.SettlementDate {
-				err = errors.New("FINRA publication moved backwards")
-			}
-			c.failed = err != nil
-			c.retry = now.Add(6 * time.Hour)
-			if err == nil {
-				c.publication = p
-			} else {
-				c.retry = now.Add(30 * time.Minute)
-			}
-			c.mu.Unlock()
-			if err == nil && s.shortInterestPath() != "" {
-				path := s.shortInterestPath()
-				if body, e := json.Marshal(p); e == nil {
-					_ = writePrivateStateAtomic(path, body)
-				}
-			}
+			s.refreshShortInterestIfDue(ctx)
 		}
 	})
+}
+
+// refreshShortInterestIfDue makes one FINRA attempt while a reader is
+// looking and the retained publication's refresh interval has passed.
+func (s *Server) refreshShortInterestIfDue(ctx context.Context) {
+	now := s.now().UTC()
+	c := &s.shortInterest
+	c.mu.Lock()
+	due := now.Before(c.until) && !now.Before(c.retry)
+	fetch := c.fetch
+	c.mu.Unlock()
+	if !due {
+		return
+	}
+	if fetch == nil {
+		fetch = fetchShortInterest
+	}
+	readCtx, cancel := context.WithTimeout(ctx, 45*time.Second)
+	p, err := fetch(readCtx, now)
+	cancel()
+	c.mu.Lock()
+	if err == nil && c.publication.SettlementDate > p.SettlementDate {
+		err = errors.New("FINRA publication moved backwards")
+	}
+	c.failed = err != nil
+	c.retry = now.Add(shortInterestRefreshEvery)
+	if err == nil {
+		c.publication = p
+	} else {
+		c.retry = now.Add(30 * time.Minute)
+	}
+	c.mu.Unlock()
+	if err == nil && s.shortInterestPath() != "" {
+		path := s.shortInterestPath()
+		if body, e := json.Marshal(p); e == nil {
+			_ = writePrivateStateAtomic(path, body)
+		}
+	}
 }
 
 func validShortInterestPublication(p shortInterestPublication, now time.Time) bool {
@@ -124,12 +144,20 @@ func (s *Server) handleShortInterestScreen(ctx context.Context, req *rpc.Request
 	now := s.now().UTC()
 	c := &s.shortInterest
 	c.mu.Lock()
+	// A failure from an earlier demand says nothing about the attempt this
+	// reader is about to trigger; within one demand it stands until retried.
+	lapsed := !now.Before(c.until)
+	attemptDue := !now.Before(c.retry) && (!c.failed || lapsed)
 	c.until = now.Add(15 * time.Minute)
 	pub, failed := c.publication, c.failed
 	c.mu.Unlock()
+	// A publication too old to be available waits for the refresh due for
+	// this reader rather than being shown as if that refresh had failed. A
+	// younger one is served while the due refresh runs in the background.
+	refreshing := attemptDue && now.Sub(pub.FetchedAt) > shortInterestStaleAfter
 	out := &rpc.ShortInterestScreenResult{Kind: "short_interest_screen", Status: "pending", Source: "FINRA equity short interest", SourceURL: shortInterestIndexURL, Params: p, Rows: []rpc.ShortInterestRow{}, Coverage: rpc.ShortInterestCoverage{Complete: true}, Detail: "Loading the latest FINRA publication."}
-	if len(pub.Rows) == 0 {
-		if failed {
+	if len(pub.Rows) == 0 || refreshing {
+		if failed && !refreshing {
 			out.Status = "unavailable"
 			out.Detail = "FINRA publication unavailable; the daemon will retry."
 		}
@@ -143,7 +171,10 @@ func (s *Server) handleShortInterestScreen(ctx context.Context, req *rpc.Request
 	out.Total = len(pub.Rows)
 	out.SkippedRows = pub.Skipped
 	settlement, _ := time.Parse(time.DateOnly, pub.SettlementDate)
-	if failed || pub.FetchedAt.After(now) || now.Sub(pub.FetchedAt) > 48*time.Hour || now.Sub(settlement) > 35*24*time.Hour {
+	// Past the stale bound a publication is shown only after a failed
+	// attempt, so stale means a failed refresh or an old FINRA report; the
+	// age term only keeps the RPC contract's bound for available results.
+	if failed || pub.FetchedAt.After(now) || now.Sub(pub.FetchedAt) > shortInterestStaleAfter || now.Sub(settlement) > 35*24*time.Hour {
 		out.Status = "stale"
 	}
 	out.Detail = "FINRA twice-monthly US equities, including funds and OTC. Settlement positions, not daily short-sale volume. Float data unavailable. Days to cover is floored at 1 by FINRA; average shares covers the reporting cycle. Market filters and rankings use only covered identities; coverage may be incomplete."
