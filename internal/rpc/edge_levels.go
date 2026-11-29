@@ -10,8 +10,9 @@ import (
 // Edge level replay: the owner's level rule for a losing call (trim, cut,
 // stop level, last-hour sale, buy back) replayed on the stock's five-minute
 // bars of every past session he held a call on the stock, beside holding and
-// reducing at once. Stock prices only; option values and his own fills are a
-// later slice. Read-only: it never touches the order path.
+// reducing at once, on the stock and on the long calls held (modelled
+// option prices where none is recorded), and his own trades in the calls.
+// Read-only: it never touches the order path.
 const (
 	MethodEdgeLevels        = "edge.levels"
 	EdgeLevelsSchemaVersion = "edge-levels-v1"
@@ -223,14 +224,20 @@ type EdgeLevelsInsurance struct {
 
 // EdgeLevelsMoneyCell is one money-weighted figure: over Days, the summed
 // difference (Money) over the summed value of the calls at the moment
-// (Weight), in percent. LargestDayShare is the largest single day's share of
-// the weight, so a figure one position carries can be seen as such.
+// (Weight), in percent. LargestDayShare is the largest single position's
+// share of the weight, not of the money. LargestDayMoney is the one day's
+// difference in money that is largest either way, signed, and
+// PctWithoutLargestDay the figure without that day, on the others' weight
+// (absent when no other day carries weight): whether one day makes the
+// figure.
 type EdgeLevelsMoneyCell struct {
-	Days            int     `json:"days"`
-	Pct             float64 `json:"pct"`
-	Money           float64 `json:"money"`
-	Weight          float64 `json:"weight"`
-	LargestDayShare float64 `json:"largest_day_share"`
+	Days                 int      `json:"days"`
+	Pct                  float64  `json:"pct"`
+	Money                float64  `json:"money"`
+	Weight               float64  `json:"weight"`
+	LargestDayShare      float64  `json:"largest_day_share"`
+	LargestDayMoney      float64  `json:"largest_day_money,omitempty"`
+	PctWithoutLargestDay *float64 `json:"pct_without_largest_day,omitempty"`
 }
 
 // EdgeLevelsInsuranceMoney is an insurance row on the calls weighted by

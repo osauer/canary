@@ -4,7 +4,9 @@ import (
 	"context"
 	"fmt"
 	"maps"
+	"math"
 	"slices"
+	"strconv"
 	"strings"
 	"time"
 
@@ -76,7 +78,7 @@ func renderEdgeLevels(env *Env, r rpc.EdgeLevelsResult, days bool) {
 	if r.Incomplete {
 		fmt.Fprintln(out, env.yellow(fmt.Sprintf("%d stock-days are still being read from the broker; run again for them.", r.Pending)))
 	}
-	fmt.Fprintln(out, "Stock prices only. The moment's price and the closes are recorded; every sale and buy back is modelled.")
+	fmt.Fprintln(out, "On the stock the moment's price and the closes are recorded; every sale and buy back is modelled. On the calls every sale and buy back is at the model's price with no spread or fee, which flatters the rule against his own trades at their fills; a value without a recorded price is modelled and marked so.")
 	if r.EverySession {
 		fmt.Fprintln(out, "Every session in the period for the names held since, as if a call had been held throughout: not the days one was held.")
 	}
@@ -208,6 +210,15 @@ func renderEdgeLevelsLook(env *Env, r rpc.EdgeLevelsLook, days bool) {
 	}
 }
 
+// edgeLevelsMoney is a signed amount in whole units of the calls' currency.
+func edgeLevelsMoney(v float64) string {
+	v, sign := math.Round(v), "+"
+	if v < 0 {
+		sign = "-"
+	}
+	return sign + groupThousands(strconv.FormatFloat(math.Abs(v), 'f', 0, 64))
+}
+
 var edgeLevelsEntryLabels = map[string]string{
 	rpc.EdgeLevelsEntryLaterBuyBack: "Buy back on a later session", rpc.EdgeLevelsEntryAddAboveHigh: "Add above the prior high",
 	rpc.EdgeLevelsEntryAddReclaim: "Add on the reclaim", rpc.EdgeLevelsEntryOwnerAdd: "His own adds",
@@ -239,7 +250,17 @@ func renderEdgeLevelsTest(env *Env, r rpc.EdgeLevelsLook) {
 				row.WorstHeldClosePct, row.WorstHeldH5Pct, row.WorstPlanClosePct, row.WorstPlanH5Pct, row.CutsWithin1PctOfLow, row.CutAboveLowMedianPct)
 			if m := row.Money; m != nil {
 				cell := func(c rpc.EdgeLevelsMoneyCell) string {
-					return fmt.Sprintf("%+.1f%% (%d, largest day %.0f%% of it)", c.Pct, c.Days, c.LargestDayShare*100)
+					switch {
+					case c.Days == 0:
+						return "no days"
+					case c.Days == 1:
+						return fmt.Sprintf("%+.1f%% (1 day, %s)", c.Pct, edgeLevelsMoney(c.LargestDayMoney))
+					case c.PctWithoutLargestDay == nil:
+						// A result from a daemon that does not name the day.
+						return fmt.Sprintf("%+.1f%% (%d days; largest position %.0f%% of the calls' value)", c.Pct, c.Days, c.LargestDayShare*100)
+					}
+					return fmt.Sprintf("%+.1f%% (%d days; one day %s of it, %+.1f%% without that day; largest position %.0f%% of the calls' value)",
+						c.Pct, c.Days, edgeLevelsMoney(c.LargestDayMoney), *c.PctWithoutLargestDay, c.LargestDayShare*100)
 				}
 				fmt.Fprintf(out, "  %-20s %-6s %-6s weighted by money. Turned %s / %s. Kept going %s / %s. All cuts %s / %s.\n", "", "", "",
 					cell(m.TurnedClose), cell(m.TurnedH5), cell(m.KeptClose), cell(m.KeptH5), cell(m.AllClose), cell(m.AllH5))

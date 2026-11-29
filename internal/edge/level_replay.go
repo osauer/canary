@@ -289,7 +289,7 @@ func levelReplayDay(d LevelDayInput, index []LevelBar, lookAfter time.Duration, 
 		return ok && indexLow > 0 && bar.Close < indexLow
 	}
 	contracts, fills := book.day(d.Day.Symbol, s.Prior, s.Date)
-	money := levelMoney{book: book}
+	money := levelMoney{book: book, closes: levelCloses(d)}
 	if legs, ok := book.levelOptVols(contracts, s.Prior, d.Prior.Close); ok {
 		money.legs = legs
 	}
@@ -297,7 +297,7 @@ func levelReplayDay(d LevelDayInput, index []LevelBar, lookAfter time.Duration, 
 	row.Look, path = levelDraft(bars, lookIdx, d, row.Close5, gate, row.Row == rpc.EdgeLevelsRowLosing || row.DownOnDay, money)
 	var atLook *levelOptModel
 	if money.legs != nil {
-		atLook, _ = book.levelOptModelAt(money.legs, s.Date, lookPrice, false)
+		atLook, _ = book.levelOptModelAt(money.legs, s.Date, lookPrice, false, money.closes)
 	}
 	notUnder := func(at time.Time) bool {
 		bar, ok := indexAt[at.Unix()]
@@ -341,7 +341,7 @@ func levelDraft(bars []LevelBar, moment int, d LevelDayInput, close5 *float64, g
 	}
 	var model *levelOptModel
 	if money.legs != nil {
-		model, _ = money.book.levelOptModelAt(money.legs, s.Date, lv.price, false)
+		model, _ = money.book.levelOptModelAt(money.legs, s.Date, lv.price, false, money.closes)
 	}
 	value := func(sim levelSim, size, version string) rpc.EdgeLevelsDayResult {
 		res := rpc.EdgeLevelsDayResult{Version: version, Size: size, ClosePct: sim.valuePct(d.Close, lv.price), Events: sim.events}
@@ -371,18 +371,39 @@ func levelDraft(bars []LevelBar, moment int, d LevelDayInput, close5 *float64, g
 	path := levelPathOf(after, lv, d.Close)
 	halves := runLevelRule(after, lv, rpc.EdgeLevelsSizeHalves, false, nil, s)
 	if halves.cuts > 0 {
-		draft.LaterBuyBack = levelLaterBuyBack(lv.cut, d.Next, money.legs, money.book)
+		draft.LaterBuyBack = levelLaterBuyBack(lv.cut, d.Next, money)
 	}
 	path.cuts, path.cutSale, path.trims, path.timeSales = halves.cuts, halves.cutPrice, halves.trims, halves.timeSales
 	path.roundTrips = runLevelRule(after, lv, rpc.EdgeLevelsSizeHalves, true, nil, s).roundTrips
 	return draft, &path
 }
 
-// levelMoney is what a draft prices the calls from: the option evidence and
-// the held contracts with their volatilities; no legs, no option result.
+// levelMoney is what a draft prices the calls from: the option evidence,
+// the held contracts with their volatilities and the stock's daily closes
+// by session; no legs, no option result.
 type levelMoney struct {
-	book *LevelOptionBook
-	legs []levelOptLeg
+	book   *LevelOptionBook
+	legs   []levelOptLeg
+	closes map[string]float64
+}
+
+// levelCloses is the stock's daily close on each session the day input
+// carries: the prior session, the session, the later sessions and the
+// close five sessions on.
+func levelCloses(d LevelDayInput) map[string]float64 {
+	out := map[string]float64{}
+	set := func(day string, close float64) {
+		if day != "" && close > 0 {
+			out[day] = close
+		}
+	}
+	set(d.Day.Session.Prior, d.Prior.Close)
+	set(d.Day.Session.Date, d.Close)
+	for _, c := range d.Next {
+		set(c.Day, c.Close)
+	}
+	set(d.Close5Day, d.Close5)
+	return out
 }
 
 // levelShare is the first trim's size: half, or a third.

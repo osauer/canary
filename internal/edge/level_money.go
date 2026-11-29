@@ -22,11 +22,20 @@ import (
 //   - The option's price at the moment is always modelled: Black-Scholes at
 //     the moment's stock price with the volatility backed out of the
 //     contract's recorded price at the prior session's close (rate zero).
-//   - A price during the session, and an end value that is not recorded, is
-//     the price at the moment plus the option's delta at the moment times
-//     the stock's move since, never below zero. The delta is that model's.
-//   - A contract that has expired by the valuation day and has no recorded
-//     price is valued at intrinsic value on that day's stock close.
+//   - A price during the session, and an end value at that session's close
+//     that is not recorded, is the price at the moment plus the option's
+//     delta at the moment times the stock's move since, never below zero.
+//     The delta is that model's. Within one session the time left does not
+//     change (the day count is calendar days), so the line leaves out only
+//     the curve, and the sales and the close are priced alike.
+//   - An end value on a later session that is not recorded is Black-Scholes
+//     at that session's stock close with the time left to expiry then and
+//     the volatility the model priced the moment with (rate zero, no
+//     dividend, calendar days over 365, as the volatility was solved). A
+//     contract without such a volatility leaves the value unpriced.
+//   - A contract on or after its expiry day without a recorded price is
+//     worth its intrinsic value at the stock's close on its expiry day; a
+//     run without that close leaves the value unpriced.
 //   - A day whose held calls have no recorded price at the prior close, or
 //     a price no volatility explains, has no option result and is counted.
 //   - A percentage of a small premium is fragile, and a mean of such
@@ -238,13 +247,17 @@ type levelOptLeg struct {
 	delta float64
 }
 
-// levelOptModel is the calls held on a stock, priced at a moment: the value
-// at another stock price is each leg's price plus its delta times the move.
+// levelOptModel is the calls held on a stock, priced at a moment on day:
+// the value at another stock price that session is each leg's price plus
+// its delta times the move. closes is the stock's daily close by session,
+// which an expired leg is valued at.
 type levelOptModel struct {
-	book *LevelOptionBook
-	legs []levelOptLeg
-	spot float64
-	v0   float64
+	book   *LevelOptionBook
+	legs   []levelOptLeg
+	day    string
+	spot   float64
+	v0     float64
+	closes map[string]float64
 }
 
 func levelYears(day, expiry string) float64 {
@@ -273,8 +286,8 @@ func (b *LevelOptionBook) levelOptVols(contracts []levelOptContract, day string,
 // levelOptModelAt prices the legs at spot on day. With recorded set, a leg
 // with a recorded price that day takes it (an entry at a close); otherwise
 // every price is the model's. The second value reports every leg recorded.
-func (b *LevelOptionBook) levelOptModelAt(legs []levelOptLeg, day string, spot float64, recorded bool) (*levelOptModel, bool) {
-	m := &levelOptModel{book: b, legs: slices.Clone(legs), spot: spot}
+func (b *LevelOptionBook) levelOptModelAt(legs []levelOptLeg, day string, spot float64, recorded bool, closes map[string]float64) (*levelOptModel, bool) {
+	m := &levelOptModel{book: b, legs: slices.Clone(legs), day: day, spot: spot, closes: closes}
 	all := recorded
 	for i := range m.legs {
 		leg := &m.legs[i]
@@ -295,7 +308,9 @@ func (b *LevelOptionBook) levelOptModelAt(legs []levelOptLeg, day string, spot f
 	return m, all
 }
 
-// at is the position's modelled value at a stock price.
+// at is the position's modelled value at a stock price during the session
+// of the moment: the tangent at the moment. The time left is the same all
+// session, so the line misses only the curve of a move within the day.
 func (m *levelOptModel) at(spot float64) float64 {
 	v := 0.0
 	for _, leg := range m.legs {
@@ -304,25 +319,50 @@ func (m *levelOptModel) at(spot float64) float64 {
 	return v
 }
 
-// end is the position's value on a day at the stock's close then: recorded
-// when every leg has a recorded price, else each leg its recorded price, its
-// intrinsic value once expired, or the model.
-func (m *levelOptModel) end(day string, spot float64) (float64, string) {
-	v, source := 0.0, rpc.EdgeLevelsRecorded
-	for _, leg := range m.legs {
-		switch price, ok := m.book.mark(leg.conid, day); {
-		case ok:
-			v += leg.weight * price
-		case leg.expiry < day:
-			v, source = v+leg.weight*max(0, spot-leg.strike), rpc.EdgeLevelsModelled
-		default:
-			v, source = v+leg.weight*max(0, leg.price+leg.delta*(spot-m.spot)), rpc.EdgeLevelsModelled
-		}
+// legValue is one leg's value per unit on day at the stock's close then,
+// whether it is modelled, and false when nothing prices it: its recorded
+// price; on or after its expiry day its intrinsic value at the expiry day's
+// close; on the moment's own session the tangent at the moment; on a later
+// session Black-Scholes with the time left then and the moment's volatility.
+// Dates are time.DateOnly strings, which order as the days do.
+func (m *levelOptModel) legValue(leg levelOptLeg, day string, spot float64) (float64, bool, bool) {
+	if price, ok := m.book.mark(leg.conid, day); ok {
+		return price, false, true
 	}
-	return v, source
+	switch {
+	case leg.expiry == day:
+		return max(0, spot-leg.strike), true, true
+	case leg.expiry < day:
+		close, ok := m.closes[leg.expiry]
+		return max(0, close-leg.strike), true, ok
+	case day == m.day:
+		return max(0, leg.price+leg.delta*(spot-m.spot)), true, true
+	case leg.vol <= 0:
+		return 0, true, false
+	}
+	return mandate.OptionPrice(true, spot, leg.strike, levelYears(day, leg.expiry), leg.vol), true, true
 }
 
-// result values a version's sales and buys on the calls.
+// end is the position's value on a day at the stock's close then: recorded
+// when every leg has a recorded price, else modelled leg by leg (legValue);
+// false when a leg is unpriced.
+func (m *levelOptModel) end(day string, spot float64) (float64, string, bool) {
+	v, source := 0.0, rpc.EdgeLevelsRecorded
+	for _, leg := range m.legs {
+		price, modelled, ok := m.legValue(leg, day, spot)
+		if !ok {
+			return 0, "", false
+		}
+		if modelled {
+			source = rpc.EdgeLevelsModelled
+		}
+		v += leg.weight * price
+	}
+	return v, source, true
+}
+
+// result values a version's sales and buys on the calls; nil when the close
+// is unpriced, and no five-session figure when that is.
 func (m *levelOptModel) result(sim levelSim, day string, close float64, day5 string, close5 *float64) *rpc.EdgeLevelsOptionPct {
 	cash := 0.0
 	for _, e := range sim.events {
@@ -332,11 +372,15 @@ func (m *levelOptModel) result(sim levelSim, day string, close float64, day5 str
 			cash += e.Fraction * m.at(e.Price)
 		}
 	}
-	end, source := m.end(day, close)
+	end, source, ok := m.end(day, close)
+	if !ok {
+		return nil
+	}
 	out := &rpc.EdgeLevelsOptionPct{MomentValue: m.v0, ClosePct: (cash+sim.units*end)/m.v0*100 - 100, CloseSource: source}
 	if close5 != nil && day5 != "" {
-		end5, source5 := m.end(day5, *close5)
-		out.H5Pct, out.H5Source = new((cash+sim.units*end5)/m.v0*100-100), source5
+		if end5, source5, ok := m.end(day5, *close5); ok {
+			out.H5Pct, out.H5Source = new((cash+sim.units*end5)/m.v0*100-100), source5
+		}
 	}
 	return out
 }
@@ -385,16 +429,22 @@ func (m *levelOptModel) levelActual(fills []levelOptFill, day string, close floa
 				continue
 			}
 			i := slices.IndexFunc(m.legs, func(l levelOptLeg) bool { return l.conid == conid })
-			switch price, ok := m.book.mark(conid, day); {
-			case ok:
+			if i < 0 {
+				price, ok := m.book.mark(conid, day)
+				if !ok {
+					return 0, "", false
+				}
 				v += w * price
-			case i < 0:
-				return 0, "", false
-			case m.legs[i].expiry < day:
-				v, source = v+w*max(0, spot-m.legs[i].strike), rpc.EdgeLevelsModelled
-			default:
-				v, source = v+w*max(0, m.legs[i].price+m.legs[i].delta*(spot-m.spot)), rpc.EdgeLevelsModelled
+				continue
 			}
+			price, modelled, ok := m.legValue(m.legs[i], day, spot)
+			if !ok {
+				return 0, "", false
+			}
+			if modelled {
+				source = rpc.EdgeLevelsModelled
+			}
+			v += w * price
 		}
 		return v, source, true
 	}
@@ -428,7 +478,10 @@ func (m *levelOptModel) levelActual(fills []levelOptFill, day string, close floa
 // the cut's (the cut's own session does not count), bought once at that
 // close and judged five sessions after the buy against staying out. A cut
 // whose five sessions have not all closed without such a close is pending.
-func levelLaterBuyBack(cut float64, next []LevelClose, legs []levelOptLeg, book *LevelOptionBook) *rpc.EdgeLevelsEntry {
+// A leg recorded on the buy's session is priced from the volatility its
+// price then implies, so the buy and the end are drawn with one volatility.
+func levelLaterBuyBack(cut float64, next []LevelClose, money levelMoney) *rpc.EdgeLevelsEntry {
+	legs, book := money.legs, money.book
 	e := &rpc.EdgeLevelsEntry{Kind: rpc.EdgeLevelsEntryLaterBuyBack, State: rpc.EdgeLevelsEntryNever}
 	for i := range levelHorizon {
 		if i >= len(next) {
@@ -441,12 +494,21 @@ func levelLaterBuyBack(cut float64, next []LevelClose, legs []levelOptLeg, book 
 		e.State, e.Day, e.Price = rpc.EdgeLevelsEntryBought, next[i].Day, next[i].Close
 		if j := i + levelHorizon; j < len(next) {
 			e.H5Pct = new((next[j].Close/e.Price - 1) * 100)
-			if m, recorded := book.levelOptModelAt(legs, e.Day, e.Price, true); m != nil && len(legs) > 0 {
-				end, source := m.end(next[j].Day, next[j].Close)
-				if !recorded {
-					source = rpc.EdgeLevelsModelled
+			at := slices.Clone(legs)
+			for k := range at {
+				if price, ok := book.mark(at[k].conid, e.Day); ok {
+					if at[k].vol, ok = mandate.ImpliedVolatility(true, price, e.Price, at[k].strike, levelYears(e.Day, at[k].expiry)); !ok {
+						at[k].vol = 0
+					}
 				}
-				e.OptionH5Pct, e.OptionSource = new((end/m.v0-1)*100), source
+			}
+			if m, recorded := book.levelOptModelAt(at, e.Day, e.Price, true, money.closes); m != nil && len(legs) > 0 {
+				if end, source, ok := m.end(next[j].Day, next[j].Close); ok {
+					if !recorded {
+						source = rpc.EdgeLevelsModelled
+					}
+					e.OptionH5Pct, e.OptionSource = new((end/m.v0-1)*100), source
+				}
 			}
 		}
 		return e
@@ -492,13 +554,12 @@ func levelAdds(bars []LevelBar, lookIdx int, prior rpc.MarketReadPrior, notUnder
 			e := rpc.EdgeLevelsEntry{Kind: rule.kind, State: rpc.EdgeLevelsEntryBought, At: b.Start.Add(5 * time.Minute), Price: b.Close}
 			if close5 != nil {
 				e.H5Pct = new((*close5/b.Close - 1) * 100)
-				if m != nil {
+				if m != nil && day5 != "" {
 					if at := m.at(b.Close); at > 0 {
-						end, source := m.end(day5, *close5)
-						e.OptionH5Pct, e.OptionSource = new((end/at-1)*100), source
-						if source == rpc.EdgeLevelsRecorded {
-							// The buy's own price is modelled, so the pair is.
-							e.OptionSource = rpc.EdgeLevelsModelled
+						// The buy's own price is modelled, so the pair is,
+						// whatever the end's source.
+						if end, _, ok := m.end(day5, *close5); ok {
+							e.OptionH5Pct, e.OptionSource = new((end/at-1)*100), rpc.EdgeLevelsModelled
 						}
 					}
 				}

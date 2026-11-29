@@ -1,6 +1,7 @@
 package edge
 
 import (
+	"slices"
 	"testing"
 	"time"
 
@@ -320,4 +321,129 @@ func TestLevelMoneyActualCountsOrdersAndReconcilesWithTheStatement(t *testing.T)
 	if share := LevelReplayOptionShare([]rpc.EdgeLevelsDay{d}); share.ActualDays != 1 || share.ActualUnreconciled != 1 {
 		t.Fatalf("share = %+v", share)
 	}
+}
+
+// levelMoneyVol is the volatility the TESTA call's mark at the prior close
+// implies, the one every modelled price of it is drawn with.
+func levelMoneyVol(t *testing.T, mark float64, expiry string) float64 {
+	t.Helper()
+	vol, ok := mandate.ImpliedVolatility(true, mark, 105, 100, levelYears("2026-03-09", expiry))
+	if !ok {
+		t.Fatal("no volatility")
+	}
+	return vol
+}
+
+func TestLevelMoneyFiveSessionsOnPricesAModelledCallWithTimeLeftNotOnItsDelta(t *testing.T) {
+	// 97 at the look; no price of the call is recorded a week on. Flat, the
+	// call has lost seven days of time value; on a 35% rally it is priced at
+	// the new stock price, not on a line through the look's price.
+	vol, p0 := levelMoneyVol(t, 9, "2026-06-19"), levelMoneyPrice(t)
+	for _, close5 := range []float64{97, 131} {
+		day := levelTestDay(levelTestBars(nil, flatAfterLook), levelTestPrior, 97)
+		day.Close5, day.Close5Day = close5, "2026-03-17"
+		d := levelMoneyOne(t, day, levelMoneyBook(t, nil), nil)
+		held, _ := levelResult(&d.Look, rpc.EdgeLevelsVersionHeld, "")
+		if held.Option == nil || held.Option.H5Pct == nil || held.Option.H5Source != rpc.EdgeLevelsModelled {
+			t.Fatalf("held on the calls at %.0f = %+v", close5, held.Option)
+		}
+		want := (mandate.OptionPrice(true, close5, 100, levelYears("2026-03-17", "2026-06-19"), vol)/p0 - 1) * 100
+		if close5 == 97 && want >= 0 {
+			t.Fatalf("a flat week priced %.4f%%", want)
+		}
+		near(t, "held a week on", *held.Option.H5Pct, want)
+	}
+}
+
+func levelExpiryBook(t *testing.T, expiry string, mark float64) *LevelOptionBook {
+	t.Helper()
+	b := newReplayBook(t, "USD")
+	b.option(1, "TESTA", "C", 100, expiry)
+	b.held("2026-03-09", position(1, 3, mark, 100*mark))
+	return NewLevelOptionBook(b.statements(), b.chain)
+}
+
+func TestLevelMoneyACallOnOrAfterItsExpiryIsWorthItsIntrinsicValueAtTheExpiryClose(t *testing.T) {
+	closes := func(v ...LevelClose) []LevelClose { return v }
+	var day LevelDayInput
+	heldOn := func(book *LevelOptionBook) (rpc.EdgeLevelsDayResult, bool) {
+		d := levelMoneyOne(t, day, book, nil)
+		return levelResult(&d.Look, rpc.EdgeLevelsVersionHeld, "")
+	}
+	// The 100 call expires on the valuation day itself, the stock closing at
+	// 99 then: worth nothing, the whole premium lost.
+	day = levelTestDay(levelTestBars(nil, flatAfterLook), levelTestPrior, 97)
+	day.Close5, day.Close5Day = 99, "2026-03-17"
+	day.Next = closes(LevelClose{"2026-03-11", 98}, LevelClose{"2026-03-12", 98}, LevelClose{"2026-03-13", 98}, LevelClose{"2026-03-16", 98}, LevelClose{"2026-03-17", 99})
+	held, _ := heldOn(levelExpiryBook(t, "2026-03-17", 6))
+	if held.Option == nil || held.Option.H5Pct == nil {
+		t.Fatalf("held on the calls = %+v", held.Option)
+	}
+	near(t, "out of the money on its expiry day", *held.Option.H5Pct, -100)
+
+	// It expired on 12 March with the stock at 103: three dollars a share,
+	// whatever the stock did after.
+	vol := levelMoneyVol(t, 5.5, "2026-03-12")
+	p0 := mandate.OptionPrice(true, 97, 100, levelYears("2026-03-10", "2026-03-12"), vol)
+	day.Close5 = 90
+	day.Next = closes(LevelClose{"2026-03-11", 100}, LevelClose{"2026-03-12", 103}, LevelClose{"2026-03-13", 95}, LevelClose{"2026-03-16", 92}, LevelClose{"2026-03-17", 90})
+	held, _ = heldOn(levelExpiryBook(t, "2026-03-12", 5.5))
+	if held.Option == nil || held.Option.H5Pct == nil || held.Option.H5Source != rpc.EdgeLevelsModelled {
+		t.Fatalf("held on the calls = %+v", held.Option)
+	}
+	near(t, "expired in the money before the valuation day", *held.Option.H5Pct, (3/p0-1)*100)
+
+	// Without the expiry day's close nothing says what it was worth: the
+	// five-session value is unpriced, not read off another day's close.
+	day.Next = slices.DeleteFunc(day.Next, func(c LevelClose) bool { return c.Day == "2026-03-12" })
+	held, _ = heldOn(levelExpiryBook(t, "2026-03-12", 5.5))
+	if held.Option == nil || held.Option.H5Pct != nil {
+		t.Fatalf("held on the calls without the expiry close = %+v", held.Option)
+	}
+}
+
+func TestLevelMoneyCellNamesTheDayThatCarriesTheFigureAndTheFigureWithoutIt(t *testing.T) {
+	// Three days: the largest position (800) lost 10, a small one (35) lost
+	// 350 and the third (165) gained 33. The small day carries the result.
+	var c levelMoneyCell
+	c.add(-1.25, 800)
+	c.add(-1000, 35)
+	c.add(20, 165)
+	got := c.cell()
+	near(t, "money", got.Money, -10-350+33)
+	near(t, "weighted", got.Pct, -327.0/1000*100)
+	near(t, "largest position's share of the weight", got.LargestDayShare, 0.8)
+	near(t, "the day that moved the most money", got.LargestDayMoney, -350)
+	if got.PctWithoutLargestDay == nil {
+		t.Fatal("no figure without the largest day")
+	}
+	near(t, "the figure without it", *got.PctWithoutLargestDay, 23.0/965*100)
+	// One day alone: there is no figure without it.
+	var one levelMoneyCell
+	one.add(-5, 100)
+	if got := one.cell(); got.PctWithoutLargestDay != nil || got.LargestDayMoney != -5 {
+		t.Fatalf("one day = %+v", got)
+	}
+}
+
+func TestLevelLaterBuyBackOnTheCallsIsPricedFromTheVolatilityOfItsOwnSession(t *testing.T) {
+	// Cut at 96, bought back on 13 March at 97 where the call is marked 4.20;
+	// nothing is recorded five sessions after the buy, when the stock closes
+	// at 101.85. The end is Black-Scholes with the volatility 4.20 implies.
+	var next []LevelClose
+	for i, c := range []float64{95, 95.5, 97, 98, 99, 100, 101, 101.85} {
+		next = append(next, LevelClose{Day: time.Date(2026, 3, 11+i, 0, 0, 0, 0, time.UTC).Format(time.DateOnly), Close: c})
+	}
+	day := levelTestDay(levelTestBars(cutAndBack, flatAfterLook), levelTestPrior, 95.5)
+	day.Next = next
+	book := levelMoneyBook(t, func(b *replayBook) { b.held("2026-03-13", position(1, 3, 4.2, 1260)) })
+	e := levelMoneyOne(t, day, book, nil).Look.LaterBuyBack
+	if e == nil || e.State != rpc.EdgeLevelsEntryBought || e.Day != "2026-03-13" || e.OptionH5Pct == nil || e.OptionSource != rpc.EdgeLevelsModelled {
+		t.Fatalf("later buy back = %+v", e)
+	}
+	vol, ok := mandate.ImpliedVolatility(true, 4.2, 97, 100, levelYears("2026-03-13", "2026-06-19"))
+	if !ok {
+		t.Fatal("no volatility")
+	}
+	near(t, "the buy back on the calls", *e.OptionH5Pct, (mandate.OptionPrice(true, 101.85, 100, levelYears("2026-03-18", "2026-06-19"), vol)/4.2-1)*100)
 }

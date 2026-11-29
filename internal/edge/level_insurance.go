@@ -1,6 +1,7 @@
 package edge
 
 import (
+	"math"
 	"slices"
 
 	"github.com/osauer/canary/v3/internal/rpc"
@@ -145,26 +146,35 @@ func levelMedian(v []float64) float64 {
 }
 
 // levelMoneyCell sums a difference in percent of a day's value over days,
-// in money.
+// in money, and keeps the day whose difference in money is largest either
+// way (the first of equals) with its weight.
 type levelMoneyCell struct {
 	days                   int
 	money, weight, largest float64
+	topMoney, topWeight    float64
 }
 
 func (c *levelMoneyCell) add(diffPct, value float64) {
 	if value <= 0 {
 		return
 	}
+	money := diffPct / 100 * value
+	if c.days == 0 || math.Abs(money) > math.Abs(c.topMoney) {
+		c.topMoney, c.topWeight = money, value
+	}
 	c.days++
-	c.money += diffPct / 100 * value
+	c.money += money
 	c.weight += value
 	c.largest = max(c.largest, value)
 }
 
 func (c levelMoneyCell) cell() rpc.EdgeLevelsMoneyCell {
-	out := rpc.EdgeLevelsMoneyCell{Days: c.days, Money: c.money, Weight: c.weight}
+	out := rpc.EdgeLevelsMoneyCell{Days: c.days, Money: c.money, Weight: c.weight, LargestDayMoney: c.topMoney}
 	if c.weight > 0 {
 		out.Pct, out.LargestDayShare = c.money/c.weight*100, c.largest/c.weight
+	}
+	if rest := c.weight - c.topWeight; c.days > 1 && rest > 0 {
+		out.PctWithoutLargestDay = new((c.money - c.topMoney) / rest * 100)
 	}
 	return out
 }
