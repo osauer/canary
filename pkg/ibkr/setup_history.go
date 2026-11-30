@@ -8,9 +8,14 @@ import (
 )
 
 // SetupBarsMaxSpan is the longest window one FetchSetupBars request covers.
-// Five weeks hold at most 25 regular sessions, 1,950 five-minute bars, inside
-// ChartMaxBars.
+// Five weeks hold at most 25 regular sessions, 1,950 five-minute bars.
 const SetupBarsMaxSpan = 35 * 24 * time.Hour
+
+// setupBarsLimit is the most bars the broker may answer a request of days
+// with. IBKR reads "30 D" as 30 trading days, not calendar days: on 30
+// November 2026 a 30-day window drew more than ChartMaxBars and was refused
+// here. A regular session holds 78 five-minute bars.
+func setupBarsLimit(days int) int { return max(ChartMaxBars, days*78) }
 
 // FetchSetupBars reads at most SetupBarsMaxSpan of exact-contract, five-minute
 // RTH TRADES bars. End is explicit for bounded historical reconstruction; the
@@ -27,7 +32,7 @@ func (c *Connector) FetchSetupBars(ctx context.Context, contract Contract, start
 		return nil, ErrSymbolInactive
 	}
 	days := int(math.Ceil(end.Sub(start).Hours() / 24))
-	bars, err := c.fetchHistoricalWithContractOptions(ctx, contract.Symbol, contract, days, timeout, "TRADES", historicalRequestOptions{endDateTime: end.UTC().Format("20060102-15:04:05"), formatDate: 2, chartBarSize: "5 mins", strictDaily: true, waitForEnd: true, maxBars: ChartMaxBars})
+	bars, err := c.fetchHistoricalWithContractOptions(ctx, contract.Symbol, contract, days, timeout, "TRADES", historicalRequestOptions{endDateTime: end.UTC().Format("20060102-15:04:05"), formatDate: 2, chartBarSize: "5 mins", strictDaily: true, waitForEnd: true, maxBars: setupBarsLimit(days)})
 	if !c.HistoricalSessionCurrent(binding) {
 		return nil, fmt.Errorf("broker session changed during setup history")
 	}

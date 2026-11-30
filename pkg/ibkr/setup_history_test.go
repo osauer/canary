@@ -26,6 +26,17 @@ func TestSetupHistoryRefusesUnboundedOrUnresolvedRequests(t *testing.T) {
 	}
 }
 
+// The broker answers a duration in trading days, so a five-week request may
+// carry 36 full sessions; a week keeps the chart bound.
+func TestSetupHistoryAcceptsATradingDayPerRequestedDay(t *testing.T) {
+	if got := setupBarsLimit(36); got < 36*78 {
+		t.Fatalf("a 36-day request accepts %d bars, the broker may send %d", got, 36*78)
+	}
+	if got := setupBarsLimit(7); got != ChartMaxBars {
+		t.Fatalf("a week accepts %d bars", got)
+	}
+}
+
 func TestSetupHistoryWirePreservesExactIdentityAndCutoff(t *testing.T) {
 	c, conn, out, _ := newMissTestConnector(t)
 	c.mu.Lock()

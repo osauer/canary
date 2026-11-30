@@ -438,8 +438,8 @@ zh: 01 · 觀察
 en: One list you own
 zh: 屬於你的一份名單
 
-en: <code>canary watchlist add NVDA</code> keeps a durable list of up to 20 names. Nothing else changes.
-zh: <code>canary watchlist add NVDA</code> 保存一份可長期保留的名單，最多 20 隻股票。其他一概不變。
+en: <code>canary watchlist add AAPL</code> keeps a durable list of up to 20 names. Nothing else changes.
+zh: <code>canary watchlist add AAPL</code> 保存一份可長期保留的名單，最多 20 隻股票。其他一概不變。
 
 en: 02 · Observe
 zh: 02 · 查看

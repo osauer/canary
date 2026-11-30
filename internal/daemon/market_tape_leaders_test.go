@@ -84,25 +84,25 @@ func TestMarketTapeLeadersGapAndWindowIndependentArchive(t *testing.T) {
 func TestMarketTapeSessionRecoveryDoesNotInventIntradayTiming(t *testing.T) {
 	p, _, c := leaderFixture(t)
 	i := len(c) - 1
-	v := p["NVDA"][c[i].Date]
+	v := p["MSFT"][c[i].Date]
 	v.Open = new(97.0)
 	v.Low = new(95.0)
 	v.High = new(101.0)
-	p["NVDA"][c[i].Date] = v
-	r := tapePriceRow(p["NVDA"], c, i-4, i, true)
+	p["MSFT"][c[i].Date] = v
+	r := tapePriceRow(p["MSFT"], c, i-4, i, true)
 	if r.SessionMove == nil || math.Abs(*r.SessionMove.OpenChangePct+3) > 1e-10 || math.Abs(*r.SessionMove.LowChangePct+5) > 1e-10 || *r.ChangePct != 0 || math.Abs(*r.SessionMove.CloseInRangePct-100*5.0/6) > 1e-10 {
 		t.Fatal("flat close hid observed intraday range")
 	}
 	v.High = new(90.0)
-	p["NVDA"][c[i].Date] = v
-	if tapePriceRow(p["NVDA"], c, i-4, i, true).SessionMove != nil {
+	p["MSFT"][c[i].Date] = v
+	if tapePriceRow(p["MSFT"], c, i-4, i, true).SessionMove != nil {
 		t.Fatal("invalid OHLC accepted")
 	}
 	v.Open = nil
 	v.High = nil
 	v.Low = nil
-	p["NVDA"][c[i].Date] = v
-	if tapePriceRow(p["NVDA"], c, i-4, i, true).SessionMove != nil {
+	p["MSFT"][c[i].Date] = v
+	if tapePriceRow(p["MSFT"], c, i-4, i, true).SessionMove != nil {
 		t.Fatal("legacy close manufactured a range")
 	}
 }

@@ -554,7 +554,7 @@ func briefDegradedRows(res rpc.BriefResult) []briefDisclosure {
 }
 
 // briefSeg is one tinted fragment. briefWord is one unbreakable token, which
-// may span runs: the composer emits "AAPL ", a figure "+900.00", then ", NVDA ",
+// may span runs: the composer emits "AAPL ", a figure "+900.00", then ", MSFT ",
 // so a token can carry fragments of two runs and a plain split on spaces would
 // lose the boundary between them.
 type briefSeg struct{ text, role string }

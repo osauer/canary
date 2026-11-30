@@ -569,7 +569,7 @@
               "type": "string"
             },
             "minItems": 1,
-            "description": "ticker symbols, e.g. [\"AAPL\",\"MSFT\",\"NVDA\"]"
+            "description": "ticker symbols, e.g. [\"AAPL\",\"MSFT\"]"
           }
         },
         "required": [
