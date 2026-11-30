@@ -18,6 +18,11 @@ const (
 	// optionValueAtStockModel names the method: Black-Scholes for a European
 	// option with no rate and no dividend, as the gamma reads use it.
 	optionValueAtStockModel = "black_scholes_european_no_rate_no_dividend"
+	// optionValueAtStockModelCalibrated is the same method with its
+	// volatility solved from the option's own mark at the stock's regular
+	// close, so the model returns the mark there and the reported change
+	// holds only the stock's move and the time passed.
+	optionValueAtStockModelCalibrated = "black_scholes_european_calibrated_to_last_mark"
 	// optionStockQuoteMaxAge bounds how long a remembered stock price may
 	// value an option. Off-hours prints are sparse, so the bound is on when
 	// the read took the quote, not on the trade's own time, which the block
@@ -36,6 +41,11 @@ type optionStockQuote struct {
 	price float64
 	at    time.Time
 	phase string
+	// regularClose and regularCloseAt are the stock's last regular-session
+	// close and its time, the price the option's mark was struck beside;
+	// zero when the quote did not carry them.
+	regularClose   float64
+	regularCloseAt time.Time
 }
 
 type optionStockQuoteCache struct {
@@ -55,7 +65,11 @@ func optionStockQuoteFrom(q rpc.Quote) (optionStockQuote, bool) {
 	if q.QuotePrice == nil || !positiveFinite(*q.QuotePrice) || q.TradeAt.IsZero() || q.TradePhase == "" {
 		return optionStockQuote{}, false
 	}
-	return optionStockQuote{price: *q.QuotePrice, at: q.TradeAt, phase: q.TradePhase}, true
+	out := optionStockQuote{price: *q.QuotePrice, at: q.TradeAt, phase: q.TradePhase}
+	if q.RegularClose != nil && positiveFinite(*q.RegularClose) && !q.RegularCloseAt.IsZero() {
+		out.regularClose, out.regularCloseAt = *q.RegularClose, q.RegularCloseAt
+	}
+	return out, true
 }
 
 func (s *Server) rememberOptionStockQuote(key string, q rpc.Quote, now time.Time) {
@@ -98,7 +112,7 @@ func (s *Server) fillOptionValueAtStock(stocks, options []rpc.PositionView, now 
 			continue
 		}
 		key := prevCloseContractKey(rpc.ContractParams{Symbol: row.Symbol, SecType: "STK", Currency: row.Currency})
-		if quote, ok := optionStockQuoteFrom(rpc.Quote{QuotePrice: row.QuotePrice, TradeAt: row.TradeAt, TradePhase: row.TradePhase}); ok && key != "" {
+		if quote, ok := optionStockQuoteFrom(rpc.Quote{QuotePrice: row.QuotePrice, TradeAt: row.TradeAt, TradePhase: row.TradePhase, RegularClose: row.RegularClose, RegularCloseAt: row.RegularCloseAt}); ok && key != "" {
 			held[key] = quote
 		}
 	}
@@ -145,7 +159,11 @@ func optionValueAtStock(row rpc.PositionView, stock optionStockQuote, now time.T
 		out.Unavailable = optionValueNoVolatility
 		return out
 	}
-	value := bsCallPrice(stock.price, row.Strike, years, *row.IV, 0, 0)
+	vol, model := *row.IV, optionValueAtStockModel
+	if solved := optionVolatilityAtClose(row, stock, expiry, isCall); solved > 0 {
+		vol, model = solved, optionValueAtStockModelCalibrated
+	}
+	value := bsCallPrice(stock.price, row.Strike, years, vol, 0, 0)
 	if isPut {
 		// Put-call parity with no rate and no dividend.
 		value = value - stock.price + row.Strike
@@ -154,8 +172,7 @@ func optionValueAtStock(row rpc.PositionView, stock optionStockQuote, now time.T
 		out.Unavailable = optionValueNoModelValue
 		return out
 	}
-	iv := *row.IV
-	out.Value, out.Model, out.IV = &value, optionValueAtStockModel, &iv
+	out.Value, out.Model, out.IV = &value, model, &vol
 	if positiveFinite(row.Mark) {
 		change := value - row.Mark
 		mult := row.Multiplier
@@ -166,6 +183,20 @@ func optionValueAtStock(row rpc.PositionView, stock optionStockQuote, now time.T
 		out.Change, out.ChangeMoney = &change, &money
 	}
 	return out
+}
+
+// optionVolatilityAtClose solves the volatility at which the model returns
+// the option's mark at the stock's regular close, or 0 when the mark, the
+// close or a solution is missing.
+func optionVolatilityAtClose(row rpc.PositionView, stock optionStockQuote, expiry time.Time, isCall bool) float64 {
+	if !positiveFinite(row.Mark) || !positiveFinite(stock.regularClose) || stock.regularCloseAt.IsZero() {
+		return 0
+	}
+	years := expiry.Sub(stock.regularCloseAt).Hours() / (365 * 24)
+	if years <= 0 {
+		return 0
+	}
+	return bsImpliedVolatility(row.Mark, stock.regularClose, row.Strike, years, 0, 0, isCall)
 }
 
 // optionExpiryClose is 16:00 New York on the option's expiry date, the close

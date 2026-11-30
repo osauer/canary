@@ -155,3 +155,33 @@ func mustUnderlyingKey(t *testing.T, row rpc.PositionView) string {
 	}
 	return key
 }
+
+// The model starts from the option's own last price: at the stock's closing
+// price and the closing time it returns the mark, so the change it reports
+// is the stock's move and the time passed, never the model's own bias.
+func TestOptionValueAtStockIsCalibratedToTheOptionsLastPrice(t *testing.T) {
+	now := valueAtStockTestNow(t)
+	closeAt := now.Add(-16 * time.Hour)
+	row := valueAtStockTestRow("C")
+	row.Mark = 3.40 // not what the row's own volatility gives at 100
+
+	same := optionValueAtStock(row, optionStockQuote{price: 100, at: closeAt, phase: "post_market", regularClose: 100, regularCloseAt: closeAt}, closeAt)
+	if same == nil || same.Value == nil || math.Abs(*same.Value-3.40) > 0.005 || same.Change == nil || math.Abs(*same.Change) > 0.005 {
+		t.Fatalf("at the closing stock price and time the value is the mark and the change nothing: %+v", same)
+	}
+	if same.Model != optionValueAtStockModelCalibrated || same.IV == nil || *same.IV == 0.60 {
+		t.Fatalf("a calibrated value names its model and the volatility solved from the mark: %+v", same)
+	}
+
+	later := optionValueAtStock(row, optionStockQuote{price: 100, at: now, phase: "pre_market", regularClose: 100, regularCloseAt: closeAt}, now)
+	if later == nil || later.Change == nil || *later.Change >= 0 {
+		t.Fatalf("with the stock unchanged, the time passed since the close takes value off: %+v", later)
+	}
+
+	// Without the stock's close there is nothing to calibrate to: the row's
+	// own volatility stands and the model says so.
+	plain := optionValueAtStock(row, optionStockQuote{price: 100, at: now, phase: "pre_market"}, now)
+	if plain == nil || plain.Value == nil || plain.Model != optionValueAtStockModel || plain.IV == nil || *plain.IV != 0.60 {
+		t.Fatalf("without a close the row's volatility is used and named: %+v", plain)
+	}
+}

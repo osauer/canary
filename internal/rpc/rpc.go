@@ -1943,9 +1943,10 @@ type PositionView struct {
 
 // OptionValueAtStock is a model value of one held option at an off-hours
 // price of its underlying stock. It is an estimate, not a quote: the option
-// has no market at that hour, the volatility is the option's last reading and
-// usually changes at the open, and early exercise, rates and dividends are
-// left out (Model names the method). Value is per share, like Mark. A value
+// has no market at that hour, the volatility is solved from the option's mark
+// at the stock's regular close where both are known (else the row's own
+// reading) and usually changes at the open, and early exercise, rates and
+// dividends are left out (Model names the method). Value is per share, like Mark. A value
 // that cannot be computed is absent with Unavailable saying why, never zero.
 type OptionValueAtStock struct {
 	// StockPrice is the stock's last trade outside the regular session,
