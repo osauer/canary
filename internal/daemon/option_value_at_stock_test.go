@@ -160,9 +160,15 @@ func mustUnderlyingKey(t *testing.T, row rpc.PositionView) string {
 // price and the closing time it returns the mark, so the change it reports
 // is the stock's move and the time passed, never the model's own bias.
 func TestOptionValueAtStockIsCalibratedToTheOptionsLastPrice(t *testing.T) {
-	now := valueAtStockTestNow(t)
-	closeAt := now.Add(-16 * time.Hour)
+	loc, err := time.LoadLocation("America/New_York")
+	if err != nil {
+		t.Fatal(err)
+	}
+	// Monday 30 November 2026 closed at 16:00; the read is Tuesday 08:00.
+	closeAt := time.Date(2026, 11, 30, 16, 0, 0, 0, loc)
+	now := time.Date(2026, 12, 1, 8, 0, 0, 0, loc)
 	row := valueAtStockTestRow("C")
+	row.Expiry = "20261204"
 	row.Mark = 3.40 // not what the row's own volatility gives at 100
 
 	same := optionValueAtStock(row, optionStockQuote{price: 100, at: closeAt, phase: "post_market", regularClose: 100, regularCloseAt: closeAt}, closeAt)
@@ -176,6 +182,14 @@ func TestOptionValueAtStockIsCalibratedToTheOptionsLastPrice(t *testing.T) {
 	later := optionValueAtStock(row, optionStockQuote{price: 100, at: now, phase: "pre_market", regularClose: 100, regularCloseAt: closeAt}, now)
 	if later == nil || later.Change == nil || *later.Change >= 0 {
 		t.Fatalf("with the stock unchanged, the time passed since the close takes value off: %+v", later)
+	}
+
+	// A close the broker still reports from the session before the last one
+	// is not the price the mark was struck beside.
+	friday := time.Date(2026, 11, 27, 13, 0, 0, 0, loc)
+	old := optionValueAtStock(row, optionStockQuote{price: 100, at: now, phase: "pre_market", regularClose: 104, regularCloseAt: friday}, now)
+	if old == nil || old.Value == nil || old.Model != optionValueAtStockModel {
+		t.Fatalf("an earlier session's close must not calibrate the model: %+v", old)
 	}
 
 	// Without the stock's close there is nothing to calibrate to: the row's

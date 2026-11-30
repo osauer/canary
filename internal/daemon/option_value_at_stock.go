@@ -5,6 +5,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/osauer/canary/v3/internal/marketcal"
 	"github.com/osauer/canary/v3/internal/rpc"
 )
 
@@ -192,11 +193,34 @@ func optionVolatilityAtClose(row rpc.PositionView, stock optionStockQuote, expir
 	if !positiveFinite(row.Mark) || !positiveFinite(stock.regularClose) || stock.regularCloseAt.IsZero() {
 		return 0
 	}
+	// The mark belongs to the last session that closed. A close the broker
+	// still reports from the session before it (it rolls some time after the
+	// bell) is not the price the mark was struck beside.
+	last, ok := lastUSStockClose(stock.at)
+	if !ok || last.Sub(stock.regularCloseAt).Abs() > time.Minute {
+		return 0
+	}
 	years := expiry.Sub(stock.regularCloseAt).Hours() / (365 * 24)
 	if years <= 0 {
 		return 0
 	}
 	return bsImpliedVolatility(row.Mark, stock.regularClose, row.Strike, years, 0, 0, isCall)
+}
+
+// lastUSStockClose is the close of the last regular US stock session that
+// ended at or before at, looking back over a week of closed days.
+func lastUSStockClose(at time.Time) (time.Time, bool) {
+	cal := marketcal.New()
+	for back := range 8 {
+		session, err := cal.SessionAt(marketcal.MarketUSEquity, at.AddDate(0, 0, -back))
+		if err != nil {
+			return time.Time{}, false
+		}
+		if !session.Close.IsZero() && !session.Close.After(at) {
+			return session.Close, true
+		}
+	}
+	return time.Time{}, false
 }
 
 // optionExpiryClose is 16:00 New York on the option's expiry date, the close
