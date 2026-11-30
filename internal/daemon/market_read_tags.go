@@ -444,11 +444,13 @@ func marketReadIndexTagAt(in marketReadTagInputs, k int) *marketReadTagAt {
 	}
 	switch {
 	case marketReadHolds(closes, k, func(c float64) bool { return c > in.Prior.High }) &&
-		open != nil && *open > in.Prior.High && last-*open < marketReadGapAdvanceFraction*(*open-in.Prior.Close):
+		open != nil && *open > in.Prior.High &&
+		!marketReadGapAdvanced(closes, k, func(c float64) bool { return c-*open >= marketReadGapAdvanceFraction*(*open-in.Prior.Close) }):
 		// The whole move came with the open; the session has not added to it.
 		return &marketReadTagAt{"gap_holds", "neutral", evidence}
 	case marketReadHolds(closes, k, func(c float64) bool { return c < in.Prior.Low }) &&
-		open != nil && *open < in.Prior.Low && *open-last < marketReadGapAdvanceFraction*(in.Prior.Close-*open):
+		open != nil && *open < in.Prior.Low &&
+		!marketReadGapAdvanced(closes, k, func(c float64) bool { return *open-c >= marketReadGapAdvanceFraction*(in.Prior.Close-*open) }):
 		return &marketReadTagAt{"gap_down_holds", "neutral", evidence}
 	case marketReadHolds(closes, k, func(c float64) bool { return c > in.Prior.High }):
 		switch {
@@ -473,6 +475,27 @@ func marketReadIndexTagAt(in marketReadTagInputs, k int) *marketReadTagAt {
 	default:
 		return &marketReadTagAt{"inside_prior_range", "neutral", evidence}
 	}
+}
+
+// marketReadGapAdvanced reports whether a session that opened beyond the
+// prior range has added to its gap by bar k, past being the test of a close
+// beyond the advance line. It has once HoldBars closes in a row stand past
+// the line, and has given that back once HoldBars in a row stand inside it;
+// one close across the line changes nothing either way. Read from the one
+// latest close, an index trading at the line swapped gap_holds with a
+// breakout tag bar by bar (2026-11-30: breakout_thin_volume began five times
+// in one session, twice for a single bar). No threshold of its own: the line
+// is GapAdvanceFraction's and the count is HoldBars, as for the level.
+func marketReadGapAdvanced(closes func(int) float64, k int, past func(float64) bool) bool {
+	advanced := false
+	for j := 1; j <= k; j++ {
+		if marketReadHolds(closes, j, past) {
+			advanced = true
+		} else if marketReadHolds(closes, j, func(c float64) bool { return !past(c) }) {
+			advanced = false
+		}
+	}
+	return advanced
 }
 
 // marketReadVolumeTagAt compares the index over the lookback with the volume

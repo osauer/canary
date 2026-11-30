@@ -2,6 +2,7 @@ package daemon
 
 import (
 	"encoding/json"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -603,9 +604,10 @@ func TestMarketReadGapThatHoldsIsNotContinuation(t *testing.T) {
 	if tag := tagOf(m.read(now), "index"); tag == nil || tag.Code != "gap_holds" || tag.Evidence["session_open"] != 105 {
 		t.Errorf("a gap above the range that went sideways: %+v", tag)
 	}
-	// Advancing at least half the gap past the open is continuation again.
+	// Advancing at least half the gap past the open, for two closes, is
+	// continuation again; one such close is not yet (the next test).
 	m = newReadMarket(t)
-	opening(m, now, 105.5, 109, 111)
+	opening(m, now, 105.5, 111, 112)
 	m.volume(now, 3, 100, 150, 150, 150)
 	if got := codeOf(m.read(now), "index"); got != "continuation" {
 		t.Errorf("an advance past the gap: %q", got)
@@ -616,6 +618,57 @@ func TestMarketReadGapThatHoldsIsNotContinuation(t *testing.T) {
 	m.src.SPXIntraday.Points[0].Open, m.src.SPXIntraday.Points[0].High, m.src.SPXIntraday.Points[0].Low = new(85.0), new(86.0), new(84.0)
 	if got := codeOf(m.read(now), "index"); got != "gap_down_holds" {
 		t.Errorf("a gap below the range that went sideways: %q", got)
+	}
+}
+
+// An index trading at the line where a gap counts as added to does not swap
+// gap_holds and a breakout tag bar by bar (the session of 2026-11-30: the S&P
+// 500 opened above the prior range, closed either side of that line all day,
+// and breakout_thin_volume began five times, twice for one bar). The session
+// has added to its gap once two closes in a row stand past the line, and has
+// given that back once two in a row stand inside it.
+func TestMarketReadGapAdvanceNeedsTwoClosesEitherWay(t *testing.T) {
+	// The prior session closed at 95 with a high of 100; this one opens at
+	// 105, so the gap counts as added to from 110.
+	read := func(closes ...float64) *rpc.MarketReadResult {
+		m := newReadMarket(t)
+		now := m.at(len(closes))
+		m.index(now, closes...)
+		m.src.SPXIntraday.Points[0].Open, m.src.SPXIntraday.Points[0].High, m.src.SPXIntraday.Points[0].Low = new(105.0), new(106.0), new(104.0)
+		return m.read(now)
+	}
+	runs := func(r *rpc.MarketReadResult) []string {
+		var codes []string
+		for _, e := range r.TagEvents {
+			if e.Scope == "index" {
+				codes = append(codes, e.Code)
+			}
+		}
+		return codes
+	}
+	// One close past the line at a time, three times: the gap holds throughout.
+	if got := runs(read(105.2, 105.3, 110.5, 105.3, 110.6, 105.4, 110.7, 105.5)); !slices.Equal(got, []string{"testing_prior_high", "gap_holds"}) {
+		t.Errorf("single closes across the advance line: runs %v, want one gap_holds run", got)
+	}
+	// Two closes past it in a row add to the gap; one close back inside does
+	// not take that away, two in a row do.
+	added := read(105.2, 105.3, 110.5, 110.6, 109, 110.7)
+	if got := runs(added); len(got) != 3 || got[1] != "gap_holds" || got[2] == "gap_holds" {
+		t.Errorf("two closes past the line, then one back: runs %v, want gap_holds then one standing advance", got)
+	}
+	if got := runs(read(105.2, 105.3, 110.5, 110.6, 109, 108)); len(got) != 4 || got[3] != "gap_holds" {
+		t.Errorf("two closes back inside the line: runs %v, want gap_holds again", got)
+	}
+	// Mirror: a gap below the prior low of 90, opened at 85, added to from 80.
+	down := func(closes ...float64) []string {
+		m := newReadMarket(t)
+		now := m.at(len(closes))
+		m.index(now, closes...)
+		m.src.SPXIntraday.Points[0].Open, m.src.SPXIntraday.Points[0].High, m.src.SPXIntraday.Points[0].Low = new(85.0), new(86.0), new(84.0)
+		return runs(m.read(now))
+	}
+	if got := down(84.9, 84.8, 79.5, 84.7, 79.4, 84.6); !slices.Equal(got, []string{"testing_prior_low", "gap_down_holds"}) {
+		t.Errorf("single closes across the advance line below: runs %v, want one gap_down_holds run", got)
 	}
 }
 

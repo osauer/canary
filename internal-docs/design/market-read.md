@@ -152,7 +152,7 @@ returned in `thresholds` with `heuristic: true`.
 
 | Scope | Code | Tone | Condition |
 | --- | --- | --- | --- |
-| index | `gap_holds` | neutral | opened above the prior high, holds above it, and has not advanced half the opening gap (open against prior close) past the open: the move came with the open |
+| index | `gap_holds` | neutral | opened above the prior high, holds above it, and has not advanced half the opening gap (open against prior close) past the open: the move came with the open. The advance counts once two closes in a row stand past that line and is given back once two in a row stand inside it; one close across it changes nothing (2026-11-30: read from the latest close alone, a session trading at the line began `breakout_thin_volume` five times, twice for one bar) |
 | index | `gap_down_holds` | neutral | the mirror below the prior low |
 | index | `continuation` | positive | holds above the prior high and relative volume ≥ 1.2 |
 | index | `breakout_thin_volume` | caution | holds above the prior high and relative volume < 0.8 |
