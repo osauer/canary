@@ -295,7 +295,7 @@ unknown); a book past the line, or with no long book, is refused. The order
 gates already pass such a put as a hedge entry and do not re-check the line.
 The delta bands steer the suggestion only; they never refuse the owner's
 own pick (owner, 2026-11-30 19:03 CET: "Yes, build the ladder"). A request
-with `ladder` (`expiry`, `around`) alone returns the nine listed strikes of
+with `ladder` (`expiry`, `around`) alone returns up to nine listed strikes of
 that expiry nearest `around`, in strike order, each quoted as a row is and
 carrying its expiry's `delta_band`; nothing is ranked. A refreshed or selected
 contract outside its band stays usable, live or on planning prices. Every
