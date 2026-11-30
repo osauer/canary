@@ -166,7 +166,7 @@ func (f *fakeSetupSource) SessionBars(ctx context.Context, c broker.Instrument, 
 	if fail != nil {
 		return nil, fail
 	}
-	if end.Sub(start) > 7*24*time.Hour || !end.After(start) {
+	if end.Sub(start) > setupReadSpan || !end.After(start) {
 		return nil, errors.New("unbounded synthetic read")
 	}
 	loc, _ := time.LoadLocation("America/New_York")

@@ -47,7 +47,7 @@ func TestSetupCoverageCountsLiveEvaluationsBySlotAndState(t *testing.T) {
 	if out := readSetupCoverage(t, s, rpc.SetupCoverageParams{}); out.SessionDate != "" || out.Contracts == nil || len(out.Contracts) != 0 || out.Sessions == nil {
 		t.Fatalf("empty coverage: %+v", out)
 	}
-	mustEvaluateSetup(t, s, "AAA", time.Time{}) // slot 9: 5 baseline reads + 1 current read
+	mustEvaluateSetup(t, s, "AAA", time.Time{}) // slot 9: 1 baseline read + 1 current read
 	clock.set(time.Date(2026, 9, 30, 10, 19, 0, 0, ny))
 	mustEvaluateSetup(t, s, "AAA", time.Time{}) // slot 9 again, retained bars
 	last := time.Date(2026, 9, 30, 10, 31, 0, 0, ny)
@@ -69,7 +69,7 @@ func TestSetupCoverageCountsLiveEvaluationsBySlotAndState(t *testing.T) {
 	aaa := coverageRow(t, out, "AAA")
 	// First evaluated in slot 9, so slots 9..12 were scheduled; 9 and 12 were
 	// covered.
-	if aaa.ConID == 0 || aaa.Evaluations != 3 || aaa.SlotsScheduled != 4 || aaa.SlotsCovered != 2 || aaa.HistoryRequests != 7 ||
+	if aaa.ConID == 0 || aaa.Evaluations != 3 || aaa.SlotsScheduled != 4 || aaa.SlotsCovered != 2 || aaa.HistoryRequests != 3 ||
 		!maps.Equal(aaa.States, map[string]int{"watching": 3}) || !aaa.FirstEvaluatedAt.Equal(first) || !aaa.LastEvaluatedAt.Equal(last) {
 		t.Fatalf("AAA coverage: %+v", aaa)
 	}

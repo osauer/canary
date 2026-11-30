@@ -37,7 +37,7 @@ session, read-only (owner, 2026-10-29 21:41 CET).
 
 The pure `internal/setups` evaluator receives a frozen input and clock. The
 daemon resolves exact identity, reads calendar windows and collects RTH TRADES
-bars in chunks no longer than seven days using the shared historical pacing,
+bars in requests of at most five weeks (one for a 20-session window) using the shared historical pacing,
 cancellation and broker-session checks. Bar timestamps from IBKR are interval
 starts; only `start + 5 minutes <= decision clock` is eligible. Each expected
 slot must exist; no zero-fill or inference from an absent trade is permitted.

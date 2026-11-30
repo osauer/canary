@@ -8,7 +8,7 @@ import (
 
 func TestSetupHistoryRefusesUnboundedOrUnresolvedRequests(t *testing.T) {
 	end := time.Now().Add(-time.Hour)
-	start := end.Add(-7 * 24 * time.Hour)
+	start := end.Add(-SetupBarsMaxSpan)
 	c := Contract{ConID: 17, Symbol: "SYNTH", SecType: "STK", Currency: "USD"}
 	if err := validateSetupHistoryWindow(c, start, end); err != nil {
 		t.Fatal(err)

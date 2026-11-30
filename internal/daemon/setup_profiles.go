@@ -298,12 +298,12 @@ func (p *setupProfileCache) fill(key, session string, window []setups.Session, c
 }
 
 // setupFetchRanges groups sessions (ordered by open) into reads spanning at
-// most seven days, so each range is one paced historical request. A range may
-// cover sessions already held; their bars are not re-attached.
+// most setupReadSpan, so each range is one paced historical request. A range
+// may cover sessions already held; their bars are not re-attached.
 func setupFetchRanges(missing []setups.Session) [][2]time.Time {
 	var out [][2]time.Time
 	for _, m := range missing {
-		if n := len(out); n > 0 && !m.Close.After(out[n-1][0].Add(7*24*time.Hour)) {
+		if n := len(out); n > 0 && !m.Close.After(out[n-1][0].Add(setupReadSpan)) {
 			out[n-1][1] = m.Close
 			continue
 		}

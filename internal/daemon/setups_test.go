@@ -40,16 +40,16 @@ func TestSetupCalendarSelectsTwentyPriorComparableSessions(t *testing.T) {
 
 func TestSetupHistoryAcquisitionIsBoundedAndNoFutureBarsLeak(t *testing.T) {
 	start := time.Date(2026, 9, 1, 13, 30, 0, 0, time.UTC)
-	end := start.Add(29 * 24 * time.Hour)
+	end := start.Add(3*setupReadSpan - 24*time.Hour)
 	count := 0
 	bars, err := collectSetupHistory(t.Context(), start, end, func(_ context.Context, from, to time.Time) ([]broker.Bar, error) {
 		count++
-		if to.Sub(from) > 7*24*time.Hour || to.After(end) {
+		if to.Sub(from) > setupReadSpan || to.After(end) {
 			t.Fatal("unbounded read")
 		}
 		return []broker.Bar{{Time: from}, {Time: to}, {Time: from.Add(-time.Minute)}}, nil
 	})
-	if err != nil || count != 5 || len(bars) != 5 {
+	if err != nil || count != 3 || len(bars) != 3 {
 		t.Fatal(err, count, len(bars))
 	}
 	for _, b := range bars {
@@ -104,7 +104,7 @@ func TestSetupCachedProfileDoesNotWaitForColdAcquisition(t *testing.T) {
 		t.Fatalf("warm-up evaluation: %+v", r)
 	}
 	baseline, current := src.reads("AAA")
-	if baseline != 5 || current != 1 {
+	if baseline != 1 || current != 1 {
 		t.Fatalf("cold acquisition reads baseline=%d current=%d", baseline, current)
 	}
 	// BBB's cold acquisition holds the serializing gate while its broker read
@@ -120,7 +120,7 @@ func TestSetupCachedProfileDoesNotWaitForColdAcquisition(t *testing.T) {
 		t.Fatalf("cached profile waited behind a cold acquisition: %+v %v", r, err)
 	}
 	// Same bar: the retained current-session read answers too.
-	if baseline, current = src.reads("AAA"); baseline != 5 || current != 1 {
+	if baseline, current = src.reads("AAA"); baseline != 1 || current != 1 {
 		t.Fatalf("cached profile re-read history: baseline=%d current=%d", baseline, current)
 	}
 	release()
@@ -150,7 +150,7 @@ func TestSetupColdAcquisitionRechecksCacheAfterGate(t *testing.T) {
 	}
 	// The waiter found the profile its predecessor stored instead of
 	// collecting the same twenty sessions again, and shared its current read.
-	if baseline, current := src.reads("AAA"); baseline != 5 || current != 1 {
+	if baseline, current := src.reads("AAA"); baseline != 1 || current != 1 {
 		t.Fatalf("duplicate cold acquisition: baseline=%d current=%d", baseline, current)
 	}
 }
@@ -175,7 +175,10 @@ func TestSetupProfileRollsForwardInsteadOfRebuilding(t *testing.T) {
 	if r := mustEvaluateSetup(t, s, "AAA", time.Time{}); r.State != "watching" || !r.BaselineObservedAt.Equal(day1) {
 		t.Fatalf("day 1: %+v", r)
 	}
-	if reads := src.baselineReads("AAA"); len(reads) != 5 {
+	// A stock never read before costs one broker request for its whole window.
+	// Until 30 November 2026 it cost five, each queued behind the daemon's
+	// other history reads, and the first evaluation ran out of time.
+	if reads := src.baselineReads("AAA"); len(reads) != 1 {
 		t.Fatalf("cold window used %d reads", len(reads))
 	}
 
@@ -187,7 +190,7 @@ func TestSetupProfileRollsForwardInsteadOfRebuilding(t *testing.T) {
 	src.setVolume(spike, 1000)
 	r := mustEvaluateSetup(t, s, "AAA", time.Time{})
 	reads := src.baselineReads("AAA")
-	if len(reads) != 6 || !reads[5].start.Equal(time.Date(2026, 9, 30, 9, 30, 0, 0, ny)) || !reads[5].end.Equal(time.Date(2026, 9, 30, 16, 0, 0, 0, ny)) {
+	if len(reads) != 2 || !reads[1].start.Equal(time.Date(2026, 9, 30, 9, 30, 0, 0, ny)) || !reads[1].end.Equal(time.Date(2026, 9, 30, 16, 0, 0, 0, ny)) {
 		t.Fatalf("roll-forward reads: %+v", reads)
 	}
 	if r.State != "confirmed" || len(r.Baseline) != 20 || r.Baseline[0].Date != "2026-09-02" || r.Baseline[19].Date != "2026-09-30" {
@@ -211,7 +214,7 @@ func TestSetupProfileRollsForwardInsteadOfRebuilding(t *testing.T) {
 		t.Fatalf("after weekend: %+v", r)
 	}
 	reads = src.baselineReads("AAA")
-	if len(reads) != 7 || !reads[6].start.Equal(time.Date(2026, 10, 1, 9, 30, 0, 0, ny)) || !reads[6].end.Equal(time.Date(2026, 10, 2, 16, 0, 0, 0, ny)) {
+	if len(reads) != 3 || !reads[2].start.Equal(time.Date(2026, 10, 1, 9, 30, 0, 0, ny)) || !reads[2].end.Equal(time.Date(2026, 10, 2, 16, 0, 0, 0, ny)) {
 		t.Fatalf("weekend roll reads: %+v", reads)
 	}
 	for _, row := range s.setupProfiles.rows {
@@ -234,7 +237,7 @@ func TestSetupReplayKeepsItsOwnProfile(t *testing.T) {
 	if r := mustEvaluateSetup(t, s, "AAA", time.Date(2026, 9, 30, 10, 5, 0, 0, ny)); r.EvidenceKind != "historical_reconstruction" || r.State != "watching" {
 		t.Fatalf("same-session replay: %+v", r)
 	}
-	if reads := src.baselineReads("AAA"); len(reads) != 5 {
+	if reads := src.baselineReads("AAA"); len(reads) != 1 {
 		t.Fatalf("same-session replay re-read the baseline: %d", len(reads))
 	}
 	// A replay on another session builds its own window and leaves the live
@@ -246,8 +249,8 @@ func TestSetupReplayKeepsItsOwnProfile(t *testing.T) {
 			t.Fatalf("replay: %+v", r)
 		}
 		baseline, _ := src.reads("AAA")
-		if i == 0 && (baseline-5 < 4 || baseline-5 > 5) {
-			t.Fatalf("replay window used %d reads", baseline-5)
+		if i == 0 && baseline != 2 {
+			t.Fatalf("replay window used %d reads", baseline-1)
 		}
 		if i == 1 && baseline != afterReplay {
 			t.Fatalf("repeated replay re-read %d sessions", baseline-afterReplay)
@@ -269,7 +272,7 @@ func TestSetupFetchRangesAreSingleBoundedReads(t *testing.T) {
 	ranges := setupFetchRanges(window)
 	covered := 0
 	for _, r := range ranges {
-		if r[1].Sub(r[0]) > 7*24*time.Hour || !r[1].After(r[0]) {
+		if r[1].Sub(r[0]) > setupReadSpan || !r[1].After(r[0]) {
 			t.Fatalf("range %v exceeds one bounded read", r)
 		}
 		for _, w := range window {
@@ -278,13 +281,18 @@ func TestSetupFetchRangesAreSingleBoundedReads(t *testing.T) {
 			}
 		}
 	}
-	if covered != 20 || len(ranges) != 5 {
+	if covered != 20 || len(ranges) != 1 {
 		t.Fatalf("ranges %d covered %d sessions", len(ranges), covered)
 	}
 	if got := setupFetchRanges(window[18:]); len(got) != 1 {
 		t.Fatalf("adjacent sessions use %d reads", len(got))
 	}
-	if got := setupFetchRanges([]setups.Session{window[0], window[19]}); len(got) != 2 {
+	// Sessions further apart than one read may span are read separately.
+	_, long, err := setupSessionWindows(time.Date(2026, 9, 30, 10, 17, 0, 0, ny), 40)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := setupFetchRanges([]setups.Session{long[0], long[39]}); len(got) != 2 {
 		t.Fatalf("distant sessions use %d reads", len(got))
 	}
 }
@@ -306,7 +314,7 @@ func TestSetupIncompleteWindowKeepsCompleteSessions(t *testing.T) {
 	}
 	// Only the incomplete session is read again.
 	reads := src.baselineReads("AAA")
-	if len(reads) != 6 || !reads[5].start.Equal(time.Date(2026, 9, 16, 9, 30, 0, 0, ny)) || !reads[5].end.Equal(time.Date(2026, 9, 16, 16, 0, 0, 0, ny)) {
+	if len(reads) != 2 || !reads[1].start.Equal(time.Date(2026, 9, 16, 9, 30, 0, 0, ny)) || !reads[1].end.Equal(time.Date(2026, 9, 16, 16, 0, 0, 0, ny)) {
 		t.Fatalf("repair reads: %+v", reads)
 	}
 }
@@ -522,7 +530,7 @@ func TestSetupReplaysAndOneOffNamesKeepWatchedProfiles(t *testing.T) {
 		before[name], _ = src.reads(name)
 	}
 	for _, name := range watched[1:] {
-		if before[name] < 4 || before[name] > 5 {
+		if before[name] != 1 {
 			t.Fatalf("%s re-read its window: %d reads", name, before[name])
 		}
 	}

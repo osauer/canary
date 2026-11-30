@@ -14,6 +14,7 @@ import (
 	"github.com/osauer/canary/v3/internal/rpc"
 	"github.com/osauer/canary/v3/internal/rpc/api"
 	"github.com/osauer/canary/v3/internal/setups"
+	ibkrlib "github.com/osauer/canary/v3/pkg/ibkr"
 )
 
 // setupBarSource is the broker surface a setup evaluation reads: the seam's
@@ -202,6 +203,18 @@ func (s *Server) evaluateSetup(ctx context.Context, p rpc.SetupEvaluateParams, n
 	return &r, nil
 }
 
+// setupReadSpan is the longest stretch one baseline request covers: five
+// weeks hold a 20-session window, so a stock never read before costs one
+// request. Every history request queues for a pacing token behind the
+// daemon's other reads; on 30 November 2026 one request waited 27 to 80
+// seconds, and the five weekly requests a new stock then needed outran the
+// evaluation's 150 seconds.
+const setupReadSpan = ibkrlib.SetupBarsMaxSpan
+
+// setupBaselineReadTimeout is the broker's time to answer one baseline
+// request, which may carry a whole window.
+const setupBaselineReadTimeout = time.Minute
+
 // acquireSetupProfile reads only the window sessions the cache lacks, keeps
 // every complete session it received, and reports an incomplete window.
 func (s *Server) acquireSetupProfile(ctx context.Context, c setupBarSource, contract broker.Instrument, key, session string, window, missing []setups.Session) ([]setups.Session, time.Time, error) {
@@ -209,7 +222,7 @@ func (s *Server) acquireSetupProfile(ctx context.Context, c setupBarSource, cont
 	var readErr error
 	for _, r := range setupFetchRanges(missing) {
 		got, err := collectSetupHistory(ctx, r[0], r[1], func(ctx context.Context, start, end time.Time) ([]broker.Bar, error) {
-			return c.SessionBars(ctx, contract, start, end, 20*time.Second)
+			return c.SessionBars(ctx, contract, start, end, setupBaselineReadTimeout)
 		})
 		if err == nil && len(bars)+len(got) > 2000 {
 			err = fmt.Errorf("setup_history_exceeds_2000_bars")
@@ -294,7 +307,7 @@ func collectSetupHistory(ctx context.Context, start, end time.Time, fetch func(c
 		if err := ctx.Err(); err != nil {
 			return nil, err
 		}
-		next := cursor.Add(7 * 24 * time.Hour)
+		next := cursor.Add(setupReadSpan)
 		if next.After(end) {
 			next = end
 		}
