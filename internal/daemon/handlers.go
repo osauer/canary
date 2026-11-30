@@ -592,6 +592,9 @@ func (s *Server) handlePositionsListCapturedForScope(ctx context.Context, req *r
 	// Briefly subscribe to each option leg to harvest model Greeks.
 	s.prewarmOptionGreeks(ctx, c, res.Options)
 	s.fillOptionGreeks(c, res.Options)
+	// Before the open and after the close, value each option at its stock's
+	// price then; needs the volatility the Greeks read filled.
+	s.fillOptionValueAtStock(res.Stocks, res.Options, time.Now())
 	// Compute option day change after previous-close enrichment.
 	fillOptionDayChangeMoney(res.Options)
 
@@ -1535,6 +1538,9 @@ func (s *Server) prewarmOptionUnderlyingCloses(ctx context.Context, c *ibkrlib.C
 			value, ok = s.optionUnderlyingCloseForTest(ctx, contract)
 		} else {
 			q, read, _ := s.snapshotHeldStockQuote(ctx, c, contract, positionStockQuoteBudget)
+			if read {
+				s.rememberOptionStockQuote(prevCloseContractKey(contract), q, time.Now())
+			}
 			switch {
 			case !read:
 			case q.RegularClose != nil:

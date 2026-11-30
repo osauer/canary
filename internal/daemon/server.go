@@ -302,6 +302,9 @@ type Server struct {
 
 	// prevCloses memoises per-symbol previous-session close (tick 9)
 	prevCloses *prevCloseCache
+	// optionStockQuotes keeps the last off-hours price the positions read
+	// took for each option-only underlying (option_value_at_stock.go).
+	optionStockQuotes optionStockQuoteCache
 
 	// classifications memoises the broker's business classification of
 	// held stock contracts for one connector session.

@@ -1933,6 +1933,38 @@ type PositionView struct {
 	// Underlying is the model-computation underlying spot IBKR sent alongside
 	// — never zero-substituted.
 	Underlying *float64 `json:"underlying,omitempty"`
+
+	// AtStockPrice values a held option at the price its stock last traded
+	// before the open or after the close, when the option itself has no
+	// market. Absent while the stock's last trade is in the regular session
+	// (Mark is then the value) and when no current stock price was read.
+	AtStockPrice *OptionValueAtStock `json:"at_stock_price,omitempty"`
+}
+
+// OptionValueAtStock is a model value of one held option at an off-hours
+// price of its underlying stock. It is an estimate, not a quote: the option
+// has no market at that hour, the volatility is the option's last reading and
+// usually changes at the open, and early exercise, rates and dividends are
+// left out (Model names the method). Value is per share, like Mark. A value
+// that cannot be computed is absent with Unavailable saying why, never zero.
+type OptionValueAtStock struct {
+	// StockPrice is the stock's last trade outside the regular session,
+	// StockPriceAt the broker's time of that trade and StockPhase where it
+	// fell: pre_market or post_market.
+	StockPrice   float64   `json:"stock_price"`
+	StockPriceAt time.Time `json:"stock_price_at,omitzero"`
+	StockPhase   string    `json:"stock_phase"`
+	// Value is the model value per share at StockPrice, now.
+	Value *float64 `json:"value,omitempty"`
+	// Change is Value less the row's Mark and ChangeMoney that change for
+	// the whole line in the contract currency; both absent without a mark.
+	Change      *float64 `json:"change,omitempty"`
+	ChangeMoney *float64 `json:"change_money_ccy,omitempty"`
+	// Model names the pricing method and IV the volatility it used.
+	Model string   `json:"model,omitempty"`
+	IV    *float64 `json:"iv,omitempty"`
+	// Unavailable says why there is no Value.
+	Unavailable string `json:"unavailable,omitempty"`
 }
 
 // PositionsResult wraps the array so the daemon can attach metadata later.
