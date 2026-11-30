@@ -36,6 +36,12 @@ func (s *Server) handleAddMarket(ctx context.Context, req *rpc.Request) (*rpc.Ad
 	if u.Currency != "USD" && (p.Discover || p.Selected != nil || len(p.Refresh) > 0) {
 		return nil, errBadRequest("The " + side.noun() + " picker supports standard USD " + side.noun() + "s")
 	}
+	if l := p.Ladder; l != nil {
+		at, err := time.Parse("20060102", l.Expiry)
+		if p.Discover || p.Selected != nil || len(p.Refresh) > 0 || err != nil || at.Before(time.Now().Add(7*24*time.Hour)) || !positiveFinite(l.Around) {
+			return nil, errBadRequest("Ask for one expiry's strikes alone, with an expiry at least a week out and a strike to centre on")
+		}
+	}
 	if len(p.Refresh) > len(side.horizons) || p.Discover && len(p.Refresh) > 0 {
 		return nil, errBadRequest(fmt.Sprintf("Choose discovery or at most %d exact %s refreshes", len(side.horizons), side.noun()))
 	}
@@ -77,7 +83,7 @@ func (s *Server) handleAddMarket(ctx context.Context, req *rpc.Request) (*rpc.Ad
 	// loads and TWS computes option models. The snapshot below consumes this same
 	// cache; a private exact-session quote line would leave it waiting on a second
 	// subscription. Option quote/model evidence remains independently session-bound.
-	if session.mode != "unavailable" && (p.Discover || p.Selected != nil || len(p.Refresh) > 0) {
+	if session.mode != "unavailable" && (p.Discover || p.Selected != nil || len(p.Refresh) > 0 || p.Ladder != nil) {
 		_, release, err := s.subs.HoldContract(ctx, exact.Contract)
 		if err != nil {
 			return nil, err
@@ -95,7 +101,7 @@ func (s *Server) handleAddMarket(ctx context.Context, req *rpc.Request) (*rpc.Ad
 	lap("rules")
 	var expiries []rpc.SetupOptionExpiry
 	var listing map[string][]ibkr.ExpiryClassedStrikes
-	if p.Discover && session.mode != "unavailable" {
+	if (p.Discover || p.Ladder != nil) && session.mode != "unavailable" {
 		listing, err = s.addOptionChain(ctx, c, binding, exact.Contract, 10*time.Second)
 		if err != nil {
 			return nil, err
@@ -121,6 +127,9 @@ func (s *Server) handleAddMarket(ctx context.Context, req *rpc.Request) (*rpc.Ad
 			return nil, errBadRequest("selected " + side.noun() + " identity changed")
 		}
 		out.Selected = &row
+	}
+	if p.Ladder != nil && session.mode != "unavailable" {
+		out.Ladder = s.addLadder(ctx, side, c, binding, exact.Contract, listing, *p.Ladder, class)
 	}
 	rows := make([]rpc.AddCallCandidate, 0, len(side.horizons))
 	if len(p.Refresh) > 0 {
@@ -504,11 +513,9 @@ func (s *Server) addCallMarket(ctx context.Context, side addSide, c *ibkr.Connec
 	if err != nil || ibkr.ValidateSetupOptionResolution(exact, under, expiry, strike, side.right) != nil {
 		return row
 	}
-	row = s.addResolvedCallForSession(ctx, side, c, binding, under, exact, class.of(exact))
-	if row.Planning != nil && !selectableAddPlanningCall(row) {
-		return rpc.AddCallCandidate{Unavailable: side.Noun() + " delta outside its range"}
-	}
-	return row
+	// The owner's pick stands outside the delta range too, open or closed:
+	// the range steers the suggestion only (opportunity-policy.toml [add]).
+	return s.addResolvedCallForSession(ctx, side, c, binding, under, exact, class.of(exact))
 }
 
 func (s *Server) addResolvedCallMarket(ctx context.Context, side addSide, c *ibkr.Connector, binding ibkr.ConnectorSessionBinding, under ibkr.Contract, exact ibkr.ResolvedOrderContract) rpc.AddCallCandidate {
@@ -523,14 +530,24 @@ func (s *Server) addResolvedCallMarket(ctx context.Context, side addSide, c *ibk
 	row.Contract = &contract
 	row.PriceIncrements = addPriceRules(ctx, c, binding, exact)
 	row.Quote = s.setupCallQuote(ctx, c, binding, contract)
-	if eligibleAddCall(side, row, time.Now()) {
+	if liveAddCallEvidence(row, time.Now()) {
 		row.Unavailable = ""
 	}
 	return row
 }
+
+// eligibleAddCall is a call Add may suggest: live evidence and a delta
+// inside its expiry's range. Discovery ranks with it.
 func eligibleAddCall(side addSide, row rpc.AddCallCandidate, now time.Time) bool {
+	return liveAddCallEvidence(row, now) && side.holds(row.Contract, *row.Quote.Delta)
+}
+
+// liveAddCallEvidence is a call whose quote and model are live, fresh and
+// exact, with its price grid: what any pick needs, the owner's own outside
+// the delta range included. It is never loosened for a pick.
+func liveAddCallEvidence(row rpc.AddCallCandidate, now time.Time) bool {
 	q := row.Quote
-	return row.Planning == nil && row.Contract != nil && len(row.PriceIncrements) > 0 && q != nil && q.Status == rpc.SetupQuoteQuoted && q.DataType == rpc.MarketDataLive && q.ModelDataType == rpc.MarketDataLive && q.Delta != nil && side.holds(row.Contract, *q.Delta) && q.IV != nil && *q.IV > 0 && !q.AsOf.IsZero() && !q.ModelAsOf.IsZero() && !q.AsOf.After(now.Add(time.Second)) && !q.ModelAsOf.After(now.Add(time.Second)) && now.Sub(q.AsOf) <= 15*time.Second && now.Sub(q.ModelAsOf) <= 15*time.Second
+	return row.Planning == nil && row.Contract != nil && len(row.PriceIncrements) > 0 && q != nil && q.Status == rpc.SetupQuoteQuoted && q.DataType == rpc.MarketDataLive && q.ModelDataType == rpc.MarketDataLive && q.Delta != nil && q.IV != nil && *q.IV > 0 && !q.AsOf.IsZero() && !q.ModelAsOf.IsZero() && !q.AsOf.After(now.Add(time.Second)) && !q.ModelAsOf.After(now.Add(time.Second)) && now.Sub(q.AsOf) <= 15*time.Second && now.Sub(q.ModelAsOf) <= 15*time.Second
 }
 
 type addOptionsCalendarState struct {
@@ -737,7 +754,7 @@ func (s *Server) addNearestExpiryCalls(ctx context.Context, side addSide, c *ibk
 	if err != nil {
 		return nil
 	}
-	return nearestResolvedCalls(listed, spot, func(k float64) (ibkr.ResolvedOrderContract, error) {
+	return nearestResolvedCalls(listed, spot, 3, func(k float64) (ibkr.ResolvedOrderContract, error) {
 		requested := ibkr.Contract{Symbol: under.Symbol, SecType: "OPT", Exchange: "SMART", Currency: "USD", Expiry: expiry, Strike: k, Right: side.right, Multiplier: 100, TradingClass: under.Symbol}
 		exact, err := s.addResolveContract(ctx, c, binding, requested, 5*time.Second)
 		if err == nil {
@@ -753,11 +770,11 @@ func (s *Server) addNearestExpiryCalls(ctx context.Context, side addSide, c *ibk
 // mixes every expiry's strike spacing (1, 2.5 and 5 USD for one stock), so a batch
 // can hold fewer than three real strikes; the next batch then continues
 // outward, up to addResolveBatches.
-func nearestResolvedCalls(listed []float64, spot float64, resolve func(float64) (ibkr.ResolvedOrderContract, error)) []ibkr.ResolvedOrderContract {
+func nearestResolvedCalls(listed []float64, spot float64, want int, resolve func(float64) (ibkr.ResolvedOrderContract, error)) []ibkr.ResolvedOrderContract {
 	strikes := slices.Clone(listed)
 	slices.SortFunc(strikes, func(a, b float64) int { return compareDistance(a, b, spot) })
 	out := []ibkr.ResolvedOrderContract{}
-	for start := 0; start < len(strikes) && start < addResolveWidth*addResolveBatches && len(out) < 3; start += addResolveWidth {
+	for start := 0; start < len(strikes) && start < addResolveWidth*addResolveBatches && len(out) < want; start += addResolveWidth {
 		batch := strikes[start:min(start+addResolveWidth, len(strikes))]
 		found := make([]*ibkr.ResolvedOrderContract, len(batch))
 		var wg sync.WaitGroup

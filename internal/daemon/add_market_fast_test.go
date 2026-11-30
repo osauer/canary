@@ -28,7 +28,7 @@ func TestNearestResolvedCallsDropPhantomStrikes(t *testing.T) {
 		return ibkr.ResolvedOrderContract{Contract: ibkr.Contract{ConID: 10000 + int(k), Strike: k}}, nil
 	}
 	listed := []float64{700, 765, 770, 772, 773, 774, 775, 780, 785, 900}
-	got := nearestResolvedCalls(listed, 772.94, resolve)
+	got := nearestResolvedCalls(listed, 772.94, 3, resolve)
 	strikes := []float64{}
 	for _, c := range got {
 		strikes = append(strikes, c.Contract.Strike)
@@ -229,7 +229,7 @@ func TestNearestResolvedCallsWidenPastMixedSpacing(t *testing.T) {
 	}
 	var mu sync.Mutex
 	asked := 0
-	got := nearestResolvedCalls(listed, 323.4, func(k float64) (ibkr.ResolvedOrderContract, error) {
+	got := nearestResolvedCalls(listed, 323.4, 3, func(k float64) (ibkr.ResolvedOrderContract, error) {
 		mu.Lock()
 		asked++
 		mu.Unlock()

@@ -14,6 +14,17 @@ type AddMarketParams struct {
 	Selected *ContractParams    `json:"selected,omitempty"`
 	Refresh  []AddCallSelection `json:"refresh,omitempty"`
 	Discover bool               `json:"discover,omitempty"`
+	// Ladder asks for the listed strikes nearest Around in one expiry, each
+	// with its live quote, so the owner can pick another strike than the
+	// suggestion. It is read alone, never beside discovery or refreshes.
+	Ladder *AddLadderRequest `json:"ladder,omitempty"`
+}
+
+// AddLadderRequest names the expiry whose strikes Add lists and the strike
+// they centre on (the row's own pick).
+type AddLadderRequest struct {
+	Expiry string  `json:"expiry"`
+	Around float64 `json:"around"`
 }
 
 // AddCallSelection refreshes one previously resolved horizon without re-ranking.
@@ -125,12 +136,17 @@ type AddMarketResult struct {
 	// Puts replace Calls for right P, in the same row shape.
 	Puts []AddCallCandidate `json:"puts,omitempty"`
 	// PutCover is present for right P when the book can be measured.
-	PutCover           *AddPutCover      `json:"put_cover,omitempty"`
-	Selected           *AddCallCandidate `json:"selected,omitempty"`
-	AsOf               time.Time         `json:"as_of"`
-	OptionsSession     MarketSession     `json:"options_session"`
-	OptionsLastSession *MarketSession    `json:"options_last_session,omitempty"`
-	OptionMode         string            `json:"option_mode"` // live | planning | unavailable
+	PutCover *AddPutCover      `json:"put_cover,omitempty"`
+	Selected *AddCallCandidate `json:"selected,omitempty"`
+	// Ladder answers AddMarketParams.Ladder: the strikes in strike order,
+	// each with the delta range its expiry suggests (DeltaBand). A strike
+	// outside the range is still a usable pick; the range only steers the
+	// suggestion. A strike without a usable quote carries Unavailable.
+	Ladder             []AddCallCandidate `json:"ladder,omitempty"`
+	AsOf               time.Time          `json:"as_of"`
+	OptionsSession     MarketSession      `json:"options_session"`
+	OptionsLastSession *MarketSession     `json:"options_last_session,omitempty"`
+	OptionMode         string             `json:"option_mode"` // live | planning | unavailable
 	// OptionCap is the option contracts one order may carry under the
 	// order limits in force; 0 when they cannot be read.
 	OptionCap int `json:"option_cap,omitempty"`

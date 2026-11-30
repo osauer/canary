@@ -293,6 +293,14 @@ put's live model delta. When the line cannot be measured, `unmeasured` says why
 and the size is held to the option cap and the budget (refused if the cap is
 unknown); a book past the line, or with no long book, is refused. The order
 gates already pass such a put as a hedge entry and do not re-check the line.
+The delta bands steer the suggestion only; they never refuse the owner's
+own pick (owner, 2026-11-30 19:03 CET: "Yes, build the ladder"). A request
+with `ladder` (`expiry`, `around`) alone returns the nine listed strikes of
+that expiry nearest `around`, in strike order, each quoted as a row is and
+carrying its expiry's `delta_band`; nothing is ranked. A refreshed or selected
+contract outside its band stays usable, live or on planning prices. Every
+pick still needs the same live, exact quote and model evidence, and every
+order passes the gates; no order gate reads the band.
 Capped horizons aim at their target from the start, at the strike the stock's
 implied volatility puts there; the live option delta still decides. Without a
 live in-range call, a second round aims with the options' own volatility, or
