@@ -530,7 +530,7 @@ func (s *Server) addResolvedCallMarket(ctx context.Context, side addSide, c *ibk
 	row.Contract = &contract
 	row.PriceIncrements = addPriceRules(ctx, c, binding, exact)
 	row.Quote = s.setupCallQuote(ctx, c, binding, contract)
-	if liveAddCallEvidence(row, time.Now()) {
+	if liveAddCallEvidence(side, row, time.Now()) {
 		row.Unavailable = ""
 	}
 	return row
@@ -539,15 +539,16 @@ func (s *Server) addResolvedCallMarket(ctx context.Context, side addSide, c *ibk
 // eligibleAddCall is a call Add may suggest: live evidence and a delta
 // inside its expiry's range. Discovery ranks with it.
 func eligibleAddCall(side addSide, row rpc.AddCallCandidate, now time.Time) bool {
-	return liveAddCallEvidence(row, now) && side.holds(row.Contract, *row.Quote.Delta)
+	return liveAddCallEvidence(side, row, now) && side.holds(row.Contract, *row.Quote.Delta)
 }
 
 // liveAddCallEvidence is a call whose quote and model are live, fresh and
-// exact, with its price grid: what any pick needs, the owner's own outside
-// the delta range included. It is never loosened for a pick.
-func liveAddCallEvidence(row rpc.AddCallCandidate, now time.Time) bool {
+// exact, with its price grid and a delta of the right's sign (a put's at or
+// below zero, a call's at or above): what any pick needs, the owner's own
+// outside the delta range included. It is never loosened for a pick.
+func liveAddCallEvidence(side addSide, row rpc.AddCallCandidate, now time.Time) bool {
 	q := row.Quote
-	return row.Planning == nil && row.Contract != nil && len(row.PriceIncrements) > 0 && q != nil && q.Status == rpc.SetupQuoteQuoted && q.DataType == rpc.MarketDataLive && q.ModelDataType == rpc.MarketDataLive && q.Delta != nil && q.IV != nil && *q.IV > 0 && !q.AsOf.IsZero() && !q.ModelAsOf.IsZero() && !q.AsOf.After(now.Add(time.Second)) && !q.ModelAsOf.After(now.Add(time.Second)) && now.Sub(q.AsOf) <= 15*time.Second && now.Sub(q.ModelAsOf) <= 15*time.Second
+	return row.Planning == nil && row.Contract != nil && len(row.PriceIncrements) > 0 && q != nil && q.Status == rpc.SetupQuoteQuoted && q.DataType == rpc.MarketDataLive && q.ModelDataType == rpc.MarketDataLive && q.Delta != nil && (side.right == "P" && *q.Delta <= 0 || side.right != "P" && *q.Delta >= 0) && q.IV != nil && *q.IV > 0 && !q.AsOf.IsZero() && !q.ModelAsOf.IsZero() && !q.AsOf.After(now.Add(time.Second)) && !q.ModelAsOf.After(now.Add(time.Second)) && now.Sub(q.AsOf) <= 15*time.Second && now.Sub(q.ModelAsOf) <= 15*time.Second
 }
 
 type addOptionsCalendarState struct {

@@ -40,16 +40,27 @@ func TestAddPickOutsideTheRangeNeedsTheSameLiveEvidence(t *testing.T) {
 		return rpc.AddCallCandidate{Contract: &rpc.ContractParams{ConID: 10001, Expiry: now.AddDate(0, 0, 46).Format("20060102")}, Quote: q, PriceIncrements: []rpc.SetupOptionPriceIncrement{{LowEdge: 0, Increment: .01}}}, q
 	}
 	out, q := row(.18)
-	if !liveAddCallEvidence(out, now) || eligibleAddCall(testCallSide, out, now) {
+	if !liveAddCallEvidence(testCallSide, out, now) || eligibleAddCall(testCallSide, out, now) {
 		t.Fatal("a live 0.18-delta call must stand as a pick and never as the suggestion")
 	}
 	q.ModelAsOf = now.Add(-16 * time.Second)
-	if liveAddCallEvidence(out, now) {
+	if liveAddCallEvidence(testCallSide, out, now) {
 		t.Fatal("a stale model stood as pick evidence")
 	}
 	q.ModelAsOf, q.ModelDataType = now, rpc.MarketDataDelayed
-	if liveAddCallEvidence(out, now) {
+	if liveAddCallEvidence(testCallSide, out, now) {
 		t.Fatal("a delayed model stood as pick evidence")
+	}
+	wrong, _ := row(-.3)
+	if liveAddCallEvidence(testCallSide, wrong, now) {
+		t.Fatal("a call with a negative delta stood as pick evidence")
+	}
+	put := defaultAddSide("P")
+	if p, _ := row(.3); liveAddCallEvidence(put, p, now) {
+		t.Fatal("a put with a positive delta stood as pick evidence")
+	}
+	if p, _ := row(-.6); !liveAddCallEvidence(put, p, now) || eligibleAddCall(put, p, now) {
+		t.Fatal("a live -0.60 put must stand as a pick and never as the suggestion")
 	}
 	in, _ := row(.38)
 	if !eligibleAddCall(testCallSide, in, now) {
