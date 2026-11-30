@@ -122,6 +122,34 @@ func TestQueuedSendsOnceInsideItsWindow(t *testing.T) {
 	}
 }
 
+// A queued order that reaches the broker wakes the proposal engine at once,
+// as arming does: until the next generation, the rows it held back keep a
+// blocker saying it still waits to be placed while the served queue mark
+// already says sent, and the console reads that pair as a warning (a trailing stop,
+// 2026-11-30 19:03 CET).
+func TestQueuedSendWakesTheProposalEngine(t *testing.T) {
+	t.Parallel()
+	rig, broker := newQueueTradingRig(t)
+	_, id := queueArmedTrim(t, rig, 10)
+	drained := func() bool {
+		select {
+		case <-rig.engine.kickCh():
+			return true
+		default:
+			return false
+		}
+	}
+	drained() // arming wakes it; that wake is not under test
+	rig.now = queueWindowOpen
+	rig.queueCycle()
+	if broker.count() != 1 || rig.queued(id).State != rpc.QueuedAuthSent {
+		t.Fatalf("send: %d broker calls, record %+v", broker.count(), rig.queued(id))
+	}
+	if !drained() {
+		t.Fatal("the send reached the broker but no proposal refresh is pending; held-back rows keep a stale waits-to-be-placed blocker for a whole cadence")
+	}
+}
+
 // An unarmed preparation carries no authority: no broker frame inside its
 // open window, however close its arm deadline, then expiry.
 func TestQueuedUnarmedRecordSendsNothing(t *testing.T) {
@@ -228,6 +256,15 @@ func TestQueuedFreezeAtTheWireHoldsThenSendsOnce(t *testing.T) {
 	t.Parallel()
 	rig, broker := newQueueTradingRig(t)
 	_, id := queueArmedTrim(t, rig, 10)
+	pending := func() bool {
+		select {
+		case <-rig.engine.kickCh():
+			return true
+		default:
+			return false
+		}
+	}
+	pending() // arming wakes the engine; that wake is not under test
 	armedFreeze := true
 	rig.server.orderWriteBeforeBrokerSend = func() {
 		if armedFreeze {
@@ -240,6 +277,9 @@ func TestQueuedFreezeAtTheWireHoldsThenSendsOnce(t *testing.T) {
 	rec := rig.queued(id)
 	if broker.count() != 0 || rec.State != rpc.QueuedAuthHeld || rec.HoldCode != rpc.ReadinessTradingFrozen || rec.PreviewTokenID != "" {
 		t.Fatalf("after a freeze at the wire: %d calls, record %+v", broker.count(), rec)
+	}
+	if pending() {
+		t.Fatal("a held send woke the proposal engine; a refused send must wait for its cadence, never loop")
 	}
 	rig.queueCycle()
 	if broker.count() != 0 {

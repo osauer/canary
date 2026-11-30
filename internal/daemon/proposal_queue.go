@@ -374,6 +374,21 @@ type queuedAuthStore struct {
 	core     *corestore.Store
 	revision int64
 	records  map[string]*queuedAuthRecord
+	// settled is called, outside the lock, after an update in which a record
+	// stopped being a live intent: sent, ended or expired. The rows it held
+	// back were judged while it waited and say so until the proposal engine
+	// judges them again; the engine wakes for that at once, as it does on
+	// arming, not a cadence later beside a queue mark that already says sent
+	// (a trailing stop, 2026-11-30 19:03 CET). A hold keeps the intent
+	// live, so a refused send never wakes it into a retry loop.
+	settled func()
+}
+
+// onSettled names what update calls once a record stops being a live intent.
+func (s *queuedAuthStore) onSettled(f func()) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.settled = f
 }
 
 func (s *queuedAuthStore) bindCore(ctx context.Context, core *corestore.Store) error {
@@ -460,6 +475,12 @@ func (s *queuedAuthStore) update(ctx context.Context, now time.Time, mutate func
 	if s == nil {
 		return errors.New("queued authorisation store is not attached")
 	}
+	var wake func()
+	defer func() {
+		if wake != nil {
+			wake()
+		}
+	}()
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if s.core == nil {
@@ -512,6 +533,11 @@ func (s *queuedAuthStore) update(ctx context.Context, now time.Time, mutate func
 	}, inputs)
 	if err != nil {
 		return fmt.Errorf("persist queued authorisation state: %w", err)
+	}
+	for id, rec := range s.records {
+		if after, ok := working[id]; rec.liveIntent() && (!ok || !after.liveIntent()) {
+			wake = s.settled
+		}
 	}
 	s.revision = saved.Revision
 	s.records = working

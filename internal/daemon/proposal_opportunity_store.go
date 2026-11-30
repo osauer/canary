@@ -187,6 +187,7 @@ func (e *proposalEngine) bindCore(ctx context.Context, core *corestore.Store) er
 		}
 	}
 	if e.queued != nil {
+		e.queued.onSettled(e.Kick)
 		if err := e.queued.bindCore(ctx, core); err != nil {
 			return fmt.Errorf("attach queued authorisations: %w", err)
 		}
