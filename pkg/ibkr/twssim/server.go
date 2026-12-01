@@ -91,6 +91,8 @@ type Server struct {
 	// logged in (see SetPortfolioLoaded).
 	portfolioUnloaded    bool
 	portfolioSocketBound bool
+	// startupHold delays the startup burst (see HoldStartup).
+	startupHold time.Duration
 }
 
 // Listen starts a simulator on a loopback address. It refuses any other
@@ -328,6 +330,17 @@ func (ss *session) start(fields []string) bool {
 			return false
 		}
 	}
+	hold := s.startupHold
+	s.mu.Unlock()
+	if hold > 0 {
+		ss.fail(-1, 2110, "Connectivity between Trader Workstation and server is broken. It will be restored automatically.")
+		select {
+		case <-time.After(hold):
+		case <-s.done:
+			return false
+		}
+	}
+	s.mu.Lock()
 	next := s.nextID
 	s.mu.Unlock()
 	ss.text(msgNextValidID, "1", itoa(next))
@@ -460,6 +473,17 @@ func (ss *session) accountUpdatesRequest(subscribe bool, account string) {
 	s.mu.Unlock()
 	ss.send(ss.srv.accountFrames(!withheld)...)
 	ss.text(msgAccountDownloadEnd, "1", s.book.Account())
+}
+
+// HoldStartup makes every later startAPI wait hold for its startup burst,
+// after a 2110 notice sent at once, as a TWS whose own link to IBKR is down
+// may: on 2026-12-01 a bulk-lane connect during such a break took longer than
+// the daemon's handshake budget. The client id counts as taken from startAPI,
+// as at TWS. Zero answers at once again.
+func (s *Server) HoldStartup(hold time.Duration) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.startupHold = hold
 }
 
 // SetPortfolioLoaded says whether the simulated TWS has loaded the account's

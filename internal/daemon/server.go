@@ -1418,27 +1418,29 @@ func (s *Server) breadthConnectFlow(ctx context.Context, primaryEp discover.Endp
 		return
 	}
 
-	startDone := make(chan struct{})
-	go func() {
-		defer close(startDone)
-		if err := attempter.Start(ctx); err != nil {
-			s.breadthConnectWarnf("breadth bulk connector start: %v", err)
-		}
-	}()
+	// Start runs under the budget and returns before the attempt is judged:
+	// Stop does nothing while Start is still connecting. Until 2026-12-01 the
+	// flow gave up on a slow dial without waiting, the dial seated a session
+	// on the lane's client id that nothing owned, and every later dial was
+	// refused with 326 until the daemon restarted.
+	startCtx, cancelStart := context.WithTimeout(ctx, breadthClientStartBudget)
+	startErr := attempter.Start(startCtx)
+	timedOut := errors.Is(startCtx.Err(), context.DeadlineExceeded)
+	cancelStart()
 
-	select {
-	case <-startDone:
-	case <-time.After(breadthClientStartBudget):
-		s.breadthConnectWarnf("breadth bulk connector: handshake timeout after %s (cid=%d); refresh will use 'no gateway' fallback until next tick", breadthClientStartBudget, bulkEp.ClientID)
-		_ = attempter.Stop()
-		return
-	case <-ctx.Done():
+	if ctx.Err() != nil {
 		_ = attempter.Stop()
 		return
 	}
-
 	if !attempter.IsReady() {
-		s.breadthConnectWarnf("breadth bulk connector: not ready after Start (cid=%d); skipping", bulkEp.ClientID)
+		switch {
+		case startErr != nil:
+			s.breadthConnectWarnf("breadth bulk connector start: %v", startErr)
+		case timedOut:
+			s.breadthConnectWarnf("breadth bulk connector: handshake timeout after %s (cid=%d); refresh will use 'no gateway' fallback until next tick", breadthClientStartBudget, bulkEp.ClientID)
+		default:
+			s.breadthConnectWarnf("breadth bulk connector: not ready after Start (cid=%d); skipping", bulkEp.ClientID)
+		}
 		_ = attempter.Stop()
 		return
 	}
@@ -1478,8 +1480,9 @@ func (s *Server) stopBreadthConnector() {
 	}
 }
 
-// breadthClientStartBudget bounds the bulk-historical handshake. Set
-const breadthClientStartBudget = 12 * time.Second
+// breadthClientStartBudget bounds the bulk-historical handshake. A var so a
+// test can shorten it, as perCandidateConnectBudget.
+var breadthClientStartBudget = 12 * time.Second
 
 // contractCacheSaveInterval is how often the background loop reads
 const contractCacheSaveInterval = 60 * time.Second
