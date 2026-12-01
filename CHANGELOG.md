@@ -2,6 +2,16 @@
 
 All notable changes to this project are documented here. The project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html), and release entries follow [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) categories (Added / Changed / Deprecated / Removed / Fixed / Security).
 
+## v3.49.1 — 2026-12-01 16:36 CET
+
+### What's new
+
+- Canary now reconnects its second connection to the broker, the one that downloads price history in bulk, after Trader Workstation or IB Gateway loses its own link to IBKR. Until now that connection could stay refused until Canary was restarted, and readings built on that history, such as market breadth, stopped updating.
+
+### Fixed
+
+- A bulk-history connection attempt that ran past its time limit was left running. It could later claim the connection's client id, the number IBKR uses to tell connections apart, with nothing using it, and every new attempt was then refused as a duplicate (IBKR error 326). Canary now ends an attempt past its limit before it starts the next.
+
 ## v3.49.0 — 2026-12-01 08:40 CET
 
 ### What's new
