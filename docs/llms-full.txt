@@ -1,6 +1,17 @@
 # Canary full context
 
-Updated: 2026-11-28 14:07 CET
+Updated: 2026-12-01 08:40 CET
+
+Version 3.49 adds a strike list to Add: an add market request with `ladder`
+returns up to nine listed strikes of one expiry around a chosen strike, each
+with its quote and its expiry's delta range, and a strike outside that range
+can be picked while every order check still applies. Before the US open and
+after the close the positions read values a held US option at its stock's last
+price then (`at_stock_price`), as a model estimate that no rule or order reads.
+The volume signal fetches a newly watched stock's 20 earlier sessions in one
+request. The market read counts an opening gap as added to or given back only
+after two closes in a row, and the short-interest screen answers `pending`
+while it fetches FINRA's latest report.
 
 Version 3.48 has the tools read through `canary mcp` and the Go client pass on
 every field the daemon serves, including fields added after the client was

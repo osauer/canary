@@ -2,6 +2,24 @@
 
 All notable changes to this project are documented here. The project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html), and release entries follow [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) categories (Added / Changed / Deprecated / Removed / Fixed / Security).
 
+## v3.49.0 — 2026-12-01 08:40 CET
+
+### What's new
+
+- Add, the flow that sizes a new option position, can list the other strikes of one expiry date. An add market request with `ladder` (an expiry and a strike to centre on) returns up to nine listed strikes nearest that strike, each with its quote and the delta range Canary suggests for that expiry. A strike outside the range can be picked: the range decides only which strike Canary suggests. Order limits and checks apply to such a pick as to any other.
+- Before the US open and after the close, the positions read gives each held US option an `at_stock_price` block: a model value per share at the price its stock last traded then, the change against the option's last price, and that change in money for the contracts held. It is an estimate, not a quote, and nothing in Canary decides on it.
+- The volume signal gives a newly watched stock its first reading sooner. The 20 earlier sessions it compares with now come in one broker request, not five.
+
+### Changed
+
+- When an index opens beyond the prior day's range, the market read says the session has added to that gap, or given it back, only after two five-minute closes in a row. Until now one close decided, and the reading could switch between `gap_holds` and a breakout tag with every bar.
+- The short-interest screen answers `pending` while it fetches FINRA's latest report, when the saved one was fetched more than 48 hours ago. Until now the first read after days without a reader showed the old report as `stale` seconds before the new one arrived. `stale` now means the latest fetch failed or FINRA's own report is old.
+- After a session that closed early, the volume signal says that it has no reading because no earlier sessions of the same length exist to compare with (`comparable_baseline_sessions_unavailable`). Until now a weekend read reported `outside_regular_session`, which hid the cause.
+
+### Fixed
+
+- A proposal held back by an order you queued kept saying it waited for that order to be placed after the order had reached the broker. It is now judged again as soon as the queued order is sent, ends or expires.
+
 ## v3.48.1 — 2026-11-29 20:53 CET
 
 ### What's new

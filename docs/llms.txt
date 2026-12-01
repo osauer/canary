@@ -1,6 +1,6 @@
 # Canary
 
-Updated: 2026-11-28 14:07 CET. Current release: v3.48.0.
+Updated: 2026-12-01 08:40 CET. Current release: v3.49.0.
 
 Canary is a local risk desk for an Interactive Brokers account. One daemon
 on the user's machine reads a running IB Gateway or TWS session and serves
@@ -15,6 +15,10 @@ https://osauer.dev/canary/docs/zh-hant/) and Simplified Chinese
 (https://osauer.dev/canary/zh-hans/ and https://osauer.dev/canary/docs/zh-hans/);
 English is the master.
 
+Version 3.49 lets Add list one expiry's strikes around the suggested one and
+take a strike outside the usual delta range, values a held US option at its
+stock's pre-market or after-hours price, and reads a newly watched stock's
+volume baseline in one request.
 Version 3.48 has the read tools pass on every field the daemon serves, also
 fields newer than the client, and builds the compact regime view in the daemon.
 `canary edge levels` values results on the calls held, weighted by money.
