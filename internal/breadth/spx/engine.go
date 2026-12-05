@@ -508,6 +508,16 @@ func (e *Engine) execute(ctx context.Context, plan []fetchPlan, windows map[stri
 		if err == nil && recovery && len(bars) == 0 {
 			err = errors.New("recovery read returned no observed bars")
 		}
+		if err == nil {
+			// A read while the next session trades ends with that day's
+			// forming bar. It is not a close, and stored it would put the
+			// window a day past the session being measured: every member
+			// then fails Compute's session match (coverage 0/503 for seven
+			// hours on 2026-12-04), and the intraday price would stand as
+			// that day's close once the session rolled.
+			completed := CompletedSessionKey(e.clock())
+			bars = slices.DeleteFunc(bars, func(b Bar) bool { return b.Date > completed })
+		}
 		mu.Lock()
 		defer mu.Unlock()
 		if err != nil {
