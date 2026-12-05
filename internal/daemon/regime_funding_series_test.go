@@ -210,6 +210,37 @@ func TestFetchTreasury13WeekBillAllOrError(t *testing.T) {
 	}
 }
 
+// From 2026-12-02 04:03 CET Treasury answered 404 for both month files for a
+// day and a half. The months fetch concurrently and their errors were joined
+// in the order they arrived, so the same failure read two ways; the series
+// cache, which stays quiet while a failure's text repeats, warned 304 times.
+// The same failure must read the same every time: previous month first.
+func TestFetchTreasury13WeekBillSameFailureReadsTheSame(t *testing.T) {
+	months := treasuryBillMonths(time.Now().UTC())
+	prevMonth, curMonth := months[0], months[1]
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Query().Get("month") == prevMonth {
+			time.Sleep(50 * time.Millisecond) // the current month's answer arrives first
+		}
+		http.NotFound(w, r)
+	}))
+	defer srv.Close()
+
+	orig := treasuryBillRatesXMLURL
+	treasuryBillRatesXMLURL = func(month string) string { return srv.URL + "?month=" + month }
+	t.Cleanup(func() { treasuryBillRatesXMLURL = orig })
+
+	_, err := fetchTreasury13WeekBill(t.Context())
+	if err == nil {
+		t.Fatal("both months 404: got nil error")
+	}
+	prevAt := strings.Index(err.Error(), "month "+prevMonth)
+	curAt := strings.Index(err.Error(), "month "+curMonth)
+	if prevAt < 0 || curAt < 0 || prevAt > curAt {
+		t.Fatalf("the failure does not name the previous month before the current one, whichever answered first:\n%v", err)
+	}
+}
+
 // A fetch whose newest observation is older than the cached entry's must not
 // replace it: the cache keeps the newer copy, re-stamps its fetch time, and
 // the caller's read uses the retained series, not the regressed fetch.

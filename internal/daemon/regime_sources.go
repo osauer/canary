@@ -13,6 +13,7 @@ import (
 	"sort"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/osauer/canary/v3/internal/publichttp"
@@ -160,20 +161,24 @@ func fetchTreasury13WeekBill(ctx context.Context) ([]regimeSeriesPoint, error) {
 		points []regimeSeriesPoint
 		err    error
 	}
-	ch := make(chan monthResult, len(months))
-	for _, month := range months {
-		go func() {
+	// Results are read in month order, not arrival order: the series cache
+	// stays quiet while a failure's text repeats, and two failed months
+	// joined as they arrived read two ways (304 warnings on 2026-12-02/03).
+	var results [len(months)]monthResult
+	var wg sync.WaitGroup
+	for i, month := range months {
+		wg.Go(func() {
 			points, err := fetchTreasury13WeekBillMonth(ctx, month)
 			if err != nil {
 				err = fmt.Errorf("month %s: %w", month, err)
 			}
-			ch <- monthResult{points: points, err: err}
-		}()
+			results[i] = monthResult{points: points, err: err}
+		})
 	}
+	wg.Wait()
 	merged := []regimeSeriesPoint{}
 	var errs []error
-	for range months {
-		res := <-ch
+	for _, res := range results {
 		if res.err != nil {
 			errs = append(errs, res.err)
 			continue
