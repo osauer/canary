@@ -115,6 +115,20 @@ func (s *Store) ReplaceStatementProjection(ctx context.Context, scopeKey string,
 		return strings.Compare(a.StatementFileKey, b.StatementFileKey)
 	}
 	versionRecords, versionMetadata := partitionStatementMetadata(slices.SortedStableFunc(slices.Values(recordVersions), byReport))
+	// Hashed here, before the writer lock: a year-to-date report repeats
+	// every unchanged row, and the retained files offer about a million.
+	dayOffers := make([]offeredVersion, len(days))
+	for i, day := range days {
+		dayOffers[i] = offerVersion(day.RawJSON, day.AccountKey, day.Day, day.EquityBaseText)
+	}
+	recordOffers := make([]offeredVersion, len(versionRecords))
+	for i, record := range versionRecords {
+		recordOffers[i] = offerVersion(record.RawJSON, record.Kind, record.RecordKey, record.AccountKey, formatTime(record.EffectiveAt))
+	}
+	metadataOffers := make([]offeredVersion, len(versionMetadata))
+	for i, record := range versionMetadata {
+		metadataOffers[i] = offerVersion(record.RawJSON, record.RecordKey, record.AccountKey, formatTime(record.EffectiveAt))
+	}
 	return s.criticalMutation(ctx, func(tx *sql.Tx) error {
 		now := time.Now().UTC()
 		stamp := formatTime(now)
@@ -125,9 +139,23 @@ VALUES(?,?,?,?,?,?,?,?) ON CONFLICT(scope_key,file_key,sha256) DO NOTHING`, scop
 				return fmt.Errorf("append statement file version: %w", err)
 			}
 		}
-		for _, day := range days {
+		// A year-to-date report repeats every unchanged row, so nearly all
+		// offered versions are already held. One statement per offered row
+		// kept the writer lock for 20 to 40 s on 463 retained files
+		// (2026-12-02 to 12-05), with alert commits and the order journal
+		// waiting behind it. Each table's held identities are read once and
+		// only rows outside them reach an insert, whose own NOT EXISTS check
+		// stays the authority.
+		heldDays, err := heldVersionsTx(ctx, tx, scopeKey, statementVersionDedupTables[0])
+		if err != nil {
+			return err
+		}
+		for i, day := range days {
 			file := fileByKey[day.StatementFileKey]
-			rawDigest := sha256.Sum256(day.RawJSON)
+			rawDigest := dayOffers[i].raw
+			if heldDays.holds(dayOffers[i].identity) {
+				continue
+			}
 			if _, err := tx.ExecContext(ctx, `INSERT INTO statement_equity_day_versions
 (scope_key,account_key,day,equity_base_text,statement_file_key,statement_file_sha256,generated_at,raw_json,raw_sha256,recorded_at)
 SELECT ?,?,?,?,?,?,?,?,?,? WHERE NOT EXISTS (SELECT 1 FROM statement_equity_day_versions
@@ -137,9 +165,16 @@ SELECT ?,?,?,?,?,?,?,?,?,? WHERE NOT EXISTS (SELECT 1 FROM statement_equity_day_
 				return fmt.Errorf("append statement equity-day version: %w", err)
 			}
 		}
-		for _, record := range versionRecords {
+		heldRecords, err := heldVersionsTx(ctx, tx, scopeKey, statementVersionDedupTables[1])
+		if err != nil {
+			return err
+		}
+		for i, record := range versionRecords {
 			file := fileByKey[record.StatementFileKey]
-			rawDigest := sha256.Sum256(record.RawJSON)
+			rawDigest := recordOffers[i].raw
+			if heldRecords.holds(recordOffers[i].identity) {
+				continue
+			}
 			if _, err := tx.ExecContext(ctx, `INSERT INTO statement_record_versions
 (scope_key,record_kind,record_key,account_key,effective_at,statement_file_key,statement_file_sha256,generated_at,raw_json,raw_sha256,recorded_at)
 SELECT ?,?,?,?,?,?,?,?,?,?,? WHERE NOT EXISTS (SELECT 1 FROM statement_record_versions
@@ -149,9 +184,16 @@ SELECT ?,?,?,?,?,?,?,?,?,?,? WHERE NOT EXISTS (SELECT 1 FROM statement_record_ve
 				return fmt.Errorf("append statement record version: %w", err)
 			}
 		}
-		for _, record := range versionMetadata {
+		heldMetadata, err := heldVersionsTx(ctx, tx, scopeKey, statementVersionDedupTables[2])
+		if err != nil {
+			return err
+		}
+		for i, record := range versionMetadata {
 			file := fileByKey[record.StatementFileKey]
-			rawDigest := sha256.Sum256(record.RawJSON)
+			rawDigest := metadataOffers[i].raw
+			if heldMetadata.holds(metadataOffers[i].identity) {
+				continue
+			}
 			if _, err := tx.ExecContext(ctx, `INSERT INTO statement_metadata_versions
 (scope_key,record_key,account_key,effective_at,statement_file_key,statement_file_sha256,generated_at,raw_json,raw_sha256,recorded_at)
 SELECT ?,?,?,?,?,?,?,?,?,? WHERE NOT EXISTS (SELECT 1 FROM statement_metadata_versions
@@ -214,9 +256,64 @@ SELECT ?,?,?,?,?,?,?,?,?,? WHERE NOT EXISTS (SELECT 1 FROM statement_metadata_ve
 				return err
 			}
 		}
-		_, err := advanceHeadTx(ctx, tx, 0, now)
+		_, err = advanceHeadTx(ctx, tx, 0, now)
 		return err
 	})
+}
+
+// heldVersions is the set of content identities one version table holds for
+// a scope: the columns statementVersionDedupTables names, after scope_key.
+type heldVersions map[[sha256.Size]byte]struct{}
+
+// heldVersionsTx reads the identities table holds for scopeKey.
+func heldVersionsTx(ctx context.Context, tx *sql.Tx, scopeKey string, table struct {
+	table, id string
+	identity  []string
+}) (heldVersions, error) {
+	columns := table.identity[1:] // scope_key leads every identity
+	cursor, err := tx.QueryContext(ctx, `SELECT `+strings.Join(columns, ",")+` FROM `+table.table+` WHERE scope_key=?`, scopeKey)
+	if err != nil {
+		return nil, fmt.Errorf("read held %s: %w", table.table, err)
+	}
+	defer cursor.Close()
+	held := heldVersions{}
+	row := make([]any, len(columns))
+	dest := make([]any, len(columns))
+	for i := range row {
+		dest[i] = &row[i]
+	}
+	for cursor.Next() {
+		if err := cursor.Scan(dest...); err != nil {
+			return nil, fmt.Errorf("read held %s: %w", table.table, err)
+		}
+		held[sha256.Sum256([]byte(encodeCurrentValues(row)))] = struct{}{}
+	}
+	if err := cursor.Err(); err != nil {
+		return nil, fmt.Errorf("read held %s: %w", table.table, err)
+	}
+	return held, nil
+}
+
+// offeredVersion is one offered row's payload digest and content identity.
+type offeredVersion struct{ raw, identity [sha256.Size]byte }
+
+// offerVersion hashes a payload and joins its digest to the identity columns
+// that precede raw_sha256 in statementVersionDedupTables.
+func offerVersion(rawJSON []byte, columns ...any) offeredVersion {
+	v := offeredVersion{raw: sha256.Sum256(rawJSON)}
+	v.identity = sha256.Sum256([]byte(encodeCurrentValues(append(columns, v.raw[:]))))
+	return v
+}
+
+// holds reports whether the identity is held, and records it as held: the
+// caller inserts a row it does not hold, and a later copy in the same offer
+// is then the repeat it would have been to the insert's own check.
+func (h heldVersions) holds(identity [sha256.Size]byte) bool {
+	if _, held := h[identity]; held {
+		return true
+	}
+	h[identity] = struct{}{}
+	return false
 }
 
 // currentTable names one current-winner projection: the columns that identify
