@@ -1,0 +1,34 @@
+# canary calendar --days 2 --symbol SPY · COLUMNS=80 · colour off
+Market calendar · US equities · America/New_York
+Source · official_exchange_calendar ·
+  https://www.nyse.com/markets/hours-calendars
+Coverage · 2026-01-01 to 2028-12-31
+2026-12-06 · closed · weekend
+2026-12-07 · regular
+  Session · 2026-12-07T09:30:00-05:00 to 2026-12-07T16:00:00-05:00
+  Night · 2026-12-06T21:00:00-05:00 to 2026-12-07T04:00:00-05:00
+  Pre-market · 2026-12-07T04:00:00-05:00 to 2026-12-07T09:30:00-05:00
+  After-hours · 2026-12-07T16:00:00-05:00 to 2026-12-07T20:00:00-05:00
+Next open · 2026-12-07T09:30:00-05:00
+Stocks now · night session, thin trading · trade date 2026-12-07
+Broker hours · SPY · US/Eastern
+  Can trade · 2026-12-06T21:00:00-05:00 to 2026-12-07T20:00:00-05:00
+  Regular · 2026-12-07T09:30:00-05:00 to 2026-12-07T16:00:00-05:00
+Exchange sessions only; economic releases and earnings require separate evidence.
+# canary calendar --days 2 --symbol SPY · COLUMNS=80 · colour on, ESC written as \x1b
+Market calendar · US equities · America/New_York
+Source · official_exchange_calendar ·
+  https://www.nyse.com/markets/hours-calendars
+Coverage · 2026-01-01 to 2028-12-31
+2026-12-06 · closed · weekend
+2026-12-07 · regular
+  Session · 2026-12-07T09:30:00-05:00 to 2026-12-07T16:00:00-05:00
+  Night · 2026-12-06T21:00:00-05:00 to 2026-12-07T04:00:00-05:00
+  Pre-market · 2026-12-07T04:00:00-05:00 to 2026-12-07T09:30:00-05:00
+  After-hours · 2026-12-07T16:00:00-05:00 to 2026-12-07T20:00:00-05:00
+Next open · 2026-12-07T09:30:00-05:00
+Stocks now · night session, thin trading · trade date 2026-12-07
+Broker hours · SPY · US/Eastern
+  Can trade · 2026-12-06T21:00:00-05:00 to 2026-12-07T20:00:00-05:00
+  Regular · 2026-12-07T09:30:00-05:00 to 2026-12-07T16:00:00-05:00
+Exchange sessions only; economic releases and earnings require separate evidence.

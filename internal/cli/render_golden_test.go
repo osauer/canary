@@ -411,6 +411,7 @@ func renderGoldenCases() []renderGoldenCase {
 			renderPositionsByUnderlyingTo(env, env.Stdout, book)
 		}},
 		{name: "calendar_singapore", argv: []string{"calendar", "--market", "sg", "--days", "3"}, conn: goldenConn{rpc.MethodMarketCalendar: goldenSingaporeCalendar()}},
+		{name: "calendar_us_night", argv: []string{"calendar", "--days", "2", "--symbol", "SPY"}, conn: goldenConn{rpc.MethodMarketCalendar: goldenUSNightCalendar()}},
 		{name: "macro", argv: []string{"macro"}, conn: goldenConn{rpc.MethodMacroSnapshot: goldenMacro()}},
 		{name: "rules", argv: []string{"rules"}, conn: goldenConn{rpc.MethodRulesSnapshot: goldenRules()}},
 		{name: "rules_history", argv: []string{"rules", "history"}, conn: goldenConn{rpc.MethodRulesHistory: goldenRulesHistory()}},
@@ -1586,6 +1587,26 @@ func goldenNotServedBook() *rpc.PositionsResult {
 			{Symbol: "HSI2612", SecType: rpc.SecTypeFuture, Exchange: "SEHK", Currency: "HKD", Quantity: -1, Mark: 25000, MarketValue: -1250000},
 		},
 		ByUnderlying: []rpc.PositionGroup{{Underlying: "00700", Stock: &hk, GroupMarketValue: 116460, GroupUnrealizedPnL: 10740}}}
+}
+
+// goldenUSNightCalendar is the US calendar read on a Sunday night with the
+// night session open: the weekend row, Monday's trade day, the phase of the
+// instant, and the broker's own hours for one stock.
+func goldenUSNightCalendar() rpc.MarketCalendarResult {
+	ny := time.FixedZone("EST", -5*60*60)
+	at := func(d, hour, minute int) time.Time { return time.Date(2026, 12, d, hour, minute, 0, 0, ny) }
+	window := func(from, to time.Time) *rpc.MarketWindow { return &rpc.MarketWindow{Open: from, Close: to} }
+	open, closeAt := at(7, 9, 30), at(7, 16, 0)
+	sunday := rpc.MarketSession{Market: "us_equity", Label: "US equities", Date: "2026-12-06", Timezone: "America/New_York", State: "closed", Reason: "weekend",
+		NextOpen: &open, NextClose: &closeAt, Phase: "overnight", TradeDate: "2026-12-07"}
+	monday := rpc.MarketSession{Market: "us_equity", Label: "US equities", Date: "2026-12-07", Timezone: "America/New_York", State: "regular",
+		Open: open, Close: closeAt, Windows: []rpc.MarketWindow{{Open: open, Close: closeAt}},
+		Extended: &rpc.MarketExtendedHours{Overnight: window(at(6, 21, 0), at(7, 4, 0)), PreMarket: window(at(7, 4, 0), open), PostMarket: window(closeAt, at(7, 20, 0))}}
+	return rpc.MarketCalendarResult{Market: "us_equity", Label: "US equities", Timezone: "America/New_York", AsOf: goldenAt,
+		CoverageStart: "2026-01-01", CoverageEnd: "2028-12-31", Source: "official_exchange_calendar", SourceURL: "https://www.nyse.com/markets/hours-calendars",
+		Session: sunday, Sessions: []rpc.MarketSession{sunday, monday},
+		BrokerHours: &rpc.MarketBrokerHours{Symbol: "SPY", ConID: 756733, Timezone: "US/Eastern", AsOf: goldenAt,
+			Trading: []rpc.MarketWindow{{Open: at(6, 21, 0), Close: at(7, 20, 0)}}, Liquid: []rpc.MarketWindow{{Open: open, Close: closeAt}}}}
 }
 
 // goldenSingaporeCalendar is the Singapore securities calendar over the 2026

@@ -98,7 +98,7 @@ func (s *Server) routeTable() map[string]route {
 		api.MacroSnapshot.Name: serveValue(api.MacroSnapshot, "macro", func(_ context.Context, req *rpc.Request) (rpc.MacroSnapshotResult, error) {
 			return s.handleMacroRequest(*req)
 		}),
-		api.MarketCalendar.Name:       serve(api.MarketCalendar, "market calendar and events", reqOnly(s.handleMarketCalendar)),
+		api.MarketCalendar.Name:       serve(api.MarketCalendar, "market calendar and events", s.handleMarketCalendarRead),
 		api.BreadthSPX.Name:           serve(api.BreadthSPX, "breadth", s.handleBreadthSPX),
 		api.GammaZeroSPX.Name:         serve(api.GammaZeroSPX, "gamma", s.handleGammaZeroSPX),
 		api.RegimeSnapshot.Name:       serve(api.RegimeSnapshot, "regime", s.handleRegimeSnapshot),

@@ -11,6 +11,26 @@ import (
 var simulatedSessions struct {
 	sync.RWMutex
 	windows map[Market][]Window
+	// phase, when set, is the US stock trade-day phase a simulated session
+	// reports in place of regular-or-closed.
+	phase Phase
+}
+
+// SimulateSessionPhase names the US stock trade-day phase a simulated
+// daemon reports while a simulated US equity session is installed: night,
+// pre-market or after-hours, which one synthetic window cannot express. The
+// empty phase returns to regular inside the window and closed outside it.
+// Like SimulateSession, only the simulator path calls it.
+func SimulateSessionPhase(phase Phase) {
+	simulatedSessions.Lock()
+	defer simulatedSessions.Unlock()
+	simulatedSessions.phase = phase
+}
+
+func simulatedPhase() (Phase, bool) {
+	simulatedSessions.RLock()
+	defer simulatedSessions.RUnlock()
+	return simulatedSessions.phase, simulatedSessions.phase != ""
 }
 
 // SimulateSession replaces the official calendar of one market with a single
@@ -40,6 +60,7 @@ func ClearSimulatedSessions() {
 	simulatedSessions.Lock()
 	defer simulatedSessions.Unlock()
 	simulatedSessions.windows = nil
+	simulatedSessions.phase = ""
 }
 
 // simulatedSession is the synthetic session of a market at an instant, if

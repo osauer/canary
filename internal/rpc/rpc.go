@@ -363,6 +363,9 @@ type MarketCalendarParams struct {
 	Date   string    `json:"date,omitempty"`
 	At     time.Time `json:"at,omitzero"`
 	Days   int       `json:"days,omitempty"`
+	// Symbol asks, for the us market only, for the broker's own hours of one
+	// US stock beside the calendar (BrokerHours).
+	Symbol string `json:"symbol,omitempty"`
 }
 
 // MarketWindow is a scheduled interval with an inclusive open and exclusive
@@ -394,6 +397,44 @@ type MarketSession struct {
 	CoverageStart string         `json:"coverage_start,omitempty"`
 	CoverageEnd   string         `json:"coverage_end,omitempty"`
 	Notes         string         `json:"notes,omitempty"`
+	// Extended, Phase and TradeDate describe the US stock trade day around
+	// the regular session. Only the calendar read fills them, and only for
+	// us_equity; State, IsOpen, Open, Close and Windows keep describing the
+	// regular session alone.
+	//
+	// Extended is set on a session date: the night, pre-market and
+	// after-hours windows stocks trade in around its regular session.
+	Extended *MarketExtendedHours `json:"extended,omitempty"`
+	// Phase is where the read's instant falls: overnight, pre_market,
+	// regular, post_market or closed. Set on the session for that instant.
+	Phase string `json:"phase,omitempty"`
+	// TradeDate is the session date a stock trade at that instant carries
+	// (it rolls at 20:00 New York); set while Phase is not closed.
+	TradeDate string `json:"trade_date,omitempty"`
+}
+
+// MarketExtendedHours are the windows US stocks trade in around one regular
+// session. Overnight opens at 21:00 New York on the calendar day before the
+// session date and is absent for dates before the night session existed.
+type MarketExtendedHours struct {
+	Overnight  *MarketWindow `json:"overnight,omitempty"`
+	PreMarket  *MarketWindow `json:"pre_market,omitempty"`
+	PostMarket *MarketWindow `json:"post_market,omitempty"`
+}
+
+// MarketBrokerHours is what the broker itself says one stock's hours are,
+// read from its contract details at AsOf: every window it lists in which
+// the stock can trade, and the ones it calls liquid (the regular session).
+// It is evidence to hold against the calendar, not a schedule Canary acts
+// on. Unavailable says why there are no windows.
+type MarketBrokerHours struct {
+	Symbol      string         `json:"symbol"`
+	ConID       int            `json:"con_id,omitempty"`
+	Timezone    string         `json:"timezone,omitempty"`
+	Trading     []MarketWindow `json:"trading,omitempty"`
+	Liquid      []MarketWindow `json:"liquid,omitempty"`
+	Unavailable string         `json:"unavailable,omitempty"`
+	AsOf        time.Time      `json:"as_of"`
 }
 
 // MarketCalendarResult is MethodMarketCalendar's payload.
@@ -408,6 +449,8 @@ type MarketCalendarResult struct {
 	SourceURL     string          `json:"source_url"`
 	Session       MarketSession   `json:"session"`
 	Sessions      []MarketSession `json:"sessions,omitempty"`
+	// BrokerHours answers MarketCalendarParams.Symbol.
+	BrokerHours *MarketBrokerHours `json:"broker_hours,omitempty"`
 }
 
 // BreadthSPXParams is the input for MethodBreadthSPX. All fields are
