@@ -1,6 +1,6 @@
 # Trading policy
 
-Updated: 2026-12-06 10:16 CET
+Updated: 2026-12-06 11:15 CET
 
 Who decides each limit, which limits can refuse an order, and what never
 becomes permission to send one.
@@ -8,8 +8,11 @@ becomes permission to send one.
 You decide how much capital may be at risk. Canary records those decisions in
 policy files, evaluates them against current evidence and enforces the limits
 that are enforceable. Every order remains your decision: you confirm each
-one, or you list a bucket as pre-authorised and arm it
+one, or you set up the authority it leaves under, a bucket you list as
+pre-authorised and arm or an order you sign in advance
 ([Protection](../operate/protection.md), [Cash management](../operate/cash.md)).
+The one thing Canary sends with neither is a shrink or a cancel of a stop it
+placed itself, when the position falls below the stop.
 
 > A policy result, proposal or preview is never permission to submit an order.
 
@@ -129,7 +132,9 @@ such as `order_limits`.
 
 [Writing a risk policy](risk-policy.md) covers every key. Its capital
 numbers, drawdown levels and reconciliation tolerances have no defaults.
-Mutating commands under `canary policy` accept a human at a terminal only.
+Mutating commands under `canary policy` are refused from an agent session;
+the daemon accepts them from a human origin only, a terminal or a paired
+device.
 
 ### Order limits
 
@@ -175,12 +180,15 @@ How the cap is applied:
 - The bond limit has no exemption. A maturity Canary cannot read is refused.
   Selling a bond you hold is never limited by it.
 
-**Three kinds of order pass the notional cap.**
+**Four kinds of order pass the notional cap.**
 
 - A protective stock stop that sells at most the long position, with no
   competing working sell.
-- A same-currency sweep bill within the sweep's own cap, when the protection
-  policy writes `bills_exempt_from_trading_max_notional = true`.
+- A same-currency sweep bill within the sweep's own cap, only when the
+  protection policy writes `bills_exempt_from_trading_max_notional = true`.
+- The index hedge future, when the order passes the hedge's own rule
+  ([Index hedge](../operate/protection.md#index-hedge)). Any other futures
+  order is refused.
 - An order that reduces delta. It also passes the option contract cap, so a
   tight cap never blocks an exit that takes risk off.
 

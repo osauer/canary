@@ -17,11 +17,13 @@ follows `.agents/docs/risk-policy-contract.md`.
   trade-date cash, not settled cash, because a conversion moves trade-date
   cash at the fill and settles two days later; planning on settled cash would
   repeat the conversion.
-- A loan is repaid only when it is beyond the band (`trigger_base`). A
-  repayment lands between zero and `cushion_base`, never beyond.
+- A loan is repaid only when it is beyond the band (`trigger_base`). A full
+  repayment lands between zero and `cushion_base`; one held to the order cap
+  or short of paying cash stops below zero. None lands beyond the cushion.
 - Leveling never borrows one currency to repay another. A paying currency
   spends at most its trade-date cash, less working and armed buys, less the
-  cushion. A buy without a price bound holds.
+  cushion. A working or armed buy without a price bound keeps its currency
+  from paying.
 - A currency pays only when its cash rate is below the loan's rate, and every
   conversion must earn back its worst-case cost (commission bound plus
   `max_slippage_bp`) within `payback_days`.
@@ -36,8 +38,9 @@ follows `.agents/docs/risk-policy-contract.md`.
   (`fx_spread_beyond_bound`). A delayed, stale, one-sided or crossed quote
   refuses.
 - No RPC caller can preview a conversion: the engine attaches the row's terms
-  (`rpc.OrderPreviewParams.FX`, `json:"-"`). A CASH order outside a leveling
-  row is refused (`unsupported_security_type`).
+  (`rpc.OrderPreviewParams.FX`, `json:"-"`), and a CASH preview without them
+  is a bad request. A CASH proposal outside the exception below is refused
+  (`unsupported_security_type`).
 - The row passes `authority.close_reduce_only` through a typed exception
   (`currencyLevelingReduceException`). At preview, prepare and submit it
   refuses a conversion that could bring in more than its share of the target
@@ -45,8 +48,8 @@ follows `.agents/docs/risk-policy-contract.md`.
   (`conversion_funding_short`) or drift from the row's terms
   (`conversion_terms_drift`).
 - A working CASH order in either currency, or a Canary CASH send not yet
-  acknowledged, holds the row (`conversion_already_working`) and makes the
-  cash sweep's commitments unknown.
+  acknowledged, holds the row (`conversion_already_working`). A working CASH
+  order also makes the cash sweep's commitments unknown.
 - Unknown inputs generate nothing: unreadable cash, a ledger older than a
   confirmed fill, an unreadable open-order list or order cap, unreadable
   rates, a ledger without a USD rate, a missing number.
@@ -113,7 +116,8 @@ kept cash may be spent.
 - Loans rank by loan rate, highest first. Payers are spent cheapest first.
   Canary compares the combinations of the five cheapest allowed payers and
   takes the one that repays in full and saves most after costs; fewer
-  conversions win a tie. If nothing pays back, the loan holds with the reason.
+  conversions win a tie. If none repays in full it takes the best partial
+  one. If nothing pays back, the loan holds with the reason.
 - What one loan takes is set aside before the next loan is planned. Each row
   carries its allotment, so rows approved in any order cannot overdraw a
   payer.
@@ -127,9 +131,10 @@ kept cash may be spent.
   or submit (`conversion_bundle_needs_one_approval`); a plain preview is
   allowed.
 - `trade.proposals.prepare_bundle` prepares every conversion and returns one
-  private reference. `submit_bundle` records the submission before any check,
-  runs every conversion's prepared-submit check with nothing sent, then sends
-  them cheapest payer first and stops at the first refusal.
+  private reference. `submit_bundle` refuses a used reference, changed terms
+  or an expired review, then records the submission, runs every conversion's
+  prepared-submit check with nothing sent, sends them cheapest payer first and
+  stops at the first conversion that is not sent.
 - A reference is used once. A second call reads
   `prepared_reference_consumed` with no outcome; changed terms read
   `prepared_terms_mismatch`.

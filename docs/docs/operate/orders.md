@@ -1,6 +1,6 @@
 # Gated orders and the trading build
 
-Updated: 2026-12-06 09:53 CET
+Updated: 2026-12-06 11:15 CET
 
 After this page you know what Canary can send to IBKR, what it refuses, and
 what each order needs from you before it leaves.
@@ -69,7 +69,8 @@ No order is accepted unless all of this holds:
   `~/.config/ibkr/policies/risk-policy.toml`: a notional cap that scales with
   net liquidation value, an option contract cap, the stock-short and option
   sell-to-open permissions, and the longest maturity of a bond or bill buy
-  ([Order limits](../understand/policy.md#order-limits)). While a key is
+  ([Order limits](../understand/policy.md#order-limits), which also names the
+  four kinds of order that pass the notional cap). While a key is
   missing, every order preview is refused with `order_risk_limit`; a missing
   `max_bond_maturity_years` refuses bond and bill buys only. The old
   `[trading]` keys `max_notional`, `max_option_contracts`, `allow_stock_short`
@@ -78,8 +79,9 @@ No order is accepted unless all of this holds:
   healthy, and `trading.freeze` is off.
 
 `canary settings set trading.freeze=true`, typed at a terminal, blocks every
-new order and every change to a working order at once. Cancels still go
-through. `=false` lifts it. An agent or a paired device cannot set it.
+new order and every change to a working order at once. The freeze does not
+block a cancel; any other blocker, such as a disabled mode, a mismatched
+account or an unhealthy order journal, still refuses one. `=false` lifts it. An agent or a paired device cannot set it.
 
 The repository carries an inert template,
 [`examples/config.toml.trading`](https://github.com/osauer/canary/blob/main/examples/config.toml.trading).

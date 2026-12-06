@@ -1,6 +1,6 @@
 # The rulebook
 
-Updated: 2026-12-06 10:16 CET
+Updated: 2026-12-06 11:15 CET
 
 `canary rules` evaluates twenty discipline checks against the book you hold,
 with limits you set, and reports which are breached. The verdicts are
@@ -87,7 +87,9 @@ Two order paths read the rulebook policy's numbers as limits.
   protection puts are left out. A put bought to protect shares you hold
   passes. A one-shot override of `mandate.vol_target_pct` lifts both limits
   for your own orders until it expires
-  ([Bounded exceptions](risk-policy.md#bounded-exceptions)).
+  ([Bounded exceptions](risk-policy.md#bounded-exceptions)). The mandate
+  refuses an option buy on three further grounds that no rulebook number
+  sets ([Mandate](concepts.md#mandate)).
 - **Stock additions.** `canary add` reads rules 1, 12, 15, 16, 17, 18 and 19
   on the book as it would stand after the purchase. With
   `[position_add] admission_contract = "stock-entry-v1"` in the risk policy,
@@ -95,8 +97,9 @@ Two order paths read the rulebook policy's numbers as limits.
   cannot be measured holds the purchase. `canary add plan --max` stops below
   watch; an exact quantity at watch or act carries a warning you confirm at
   the preview. Rule 15 counts only when the purchase leaves net exposure
-  further from zero. A stock addition is also held while the rulebook policy
-  file is unreviewed or not in force
+  further from zero. Rules 8 and 14 are read too and only warn: neither holds
+  a purchase or lowers a `--max` plan. A stock addition is also held while
+  the rulebook policy file is unreviewed or not in force
   ([Opening or adding stock](risk-policy.md#opening-or-adding-stock)).
 
 ## One measure each

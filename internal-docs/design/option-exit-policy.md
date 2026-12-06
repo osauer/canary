@@ -10,12 +10,14 @@ in [long-option-exits.md](long-option-exits.md).
 ## Contract
 
 - Every row is a proposal. Proposal, preview and token are evidence, never
-  permission: a sale needs the owner's confirmation of the exact order and
-  passes every existing account, mode, freeze, journal and broker-write gate.
+  permission: a sale needs the owner's confirmation of the exact order, or a
+  pre-authorisation of its kind (Decisions and change control), and passes
+  every existing account, mode, freeze, journal and broker-write gate.
   This policy is not protection coverage.
-- Every nonzero held option is evaluated. One that cannot be judged gets a
-  blocked review row with a typed blocker and a next step; it never
-  disappears and never reads as a 0% return.
+- Every nonzero held option is evaluated. A protection leg gets no exit row
+  and is recorded as a hedge. Any other option that cannot be judged gets a
+  blocked review row with a typed blocker and a next step; it never reads as
+  a 0% return.
 - Missing, stale, delayed or one-sided evidence blocks. It is never zero and
   never a pass.
 - V1 is long-only, whole contracts; `allow_short_profit_trail` stays false.
@@ -35,8 +37,8 @@ in [long-option-exits.md](long-option-exits.md).
   There is no regime or VIX multiplier: no replay evidence calibrates one.
 - The rounded initial trail stop must keep `locked_gain_pct` over cost, or the
   row is blocked. The trail measures from the higher of the fresh bid and the
-  carried high water; a bid already through that stop becomes a `profit_take`,
-  a full DAY patient-limit close.
+  carried high water; a bid at or through that stop, with the locked gain
+  kept, becomes a `profit_take`, a full DAY patient-limit close.
 - The option trail is DAY only; the stock bucket's GTC never flows into it
   ([protection-trailing-stop-tif.md](protection-trailing-stop-tif.md)).
 - `waiting` means collection was deferred in a known closed session; a quote
@@ -49,9 +51,10 @@ per-contract declarations as the way to settle it.
 
 - Legs of one right pointing the same way are standalone; only
   opposite-signed legs form a spread.
-- `default_long_calls_directional` classifies ungrouped long calls. A long
-  call is a hedge only where it can cover a short stock: its own underlying,
-  or for an index call any short stock in the book.
+- `default_long_calls_directional` classifies ungrouped long calls and long
+  puts that are not hedge-listed. A long call is a hedge only where it can
+  cover a short stock, a long put only where it can cover a long stock: its
+  own underlying, or for a hedge-listed symbol any such stock in the book.
 - `default_index_puts_protection` keeps hedge-listed long puts as protection
   until a complete current measurement of the whole book says `directional`.
   Borderline or unmeasurable evidence stays a hedge. There is no rule by name.
@@ -68,7 +71,8 @@ per-contract declarations as the way to settle it.
 
 A strategy or an ambiguous underlying is one unit: net premium paid against
 net close value, the same loss line, and a trail Canary manages from the
-unit's high water. It closes through `canary strategies close` or as one combo;
+unit's high water. A unit that paid no net premium is blocked for review
+(`unit_long_premium_required`). It closes through `canary strategies close` or as one combo;
 the single-leg path refuses it (`strategy_workflow_required`). Units get no
 expiry close. `independent_exit = true` on both exact long legs of an inferred
 pair of opposite rights (operator, 2026-09-12) exit-manages each leg alone; it
@@ -90,8 +94,10 @@ overrides no confirmed strategy lineage, guaranteed combo or other gate.
   table; orders already at the broker keep working.
 - `option_loss_exit` and `option_profit_trail` may be listed under
   `[authority].pre_authorised`; the expiry close and the profit take are never
-  placed automatically. An automatic send also needs the device-confirmed
-  standing authority (`automatic_trading_disarmed` without it). Desk submits a reviewed proposal through
+  placed automatically, and neither is a unit exit or a sale of a
+  hedge-listed put. An automatic send also needs the device-confirmed
+  standing authority (`automatic_trading_disarmed` without it) and waits the
+  veto window unless the drawdown brake is latched. Desk submits a reviewed proposal through
   [prepared-proposals.md](prepared-proposals.md), never as a rebuilt order.
 
 ## Residual risk accepted and open items

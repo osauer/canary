@@ -1,6 +1,6 @@
 # Protection and risk reduction
 
-Updated: 2026-12-06 09:52 CET
+Updated: 2026-12-06 11:15 CET
 
 After this page you can read Canary's proposals to close or reduce a position,
 place one, cut a holding or the whole book by a percentage, and decide whether
@@ -15,6 +15,10 @@ the daemon may place a bounded set of protective orders itself.
   policy file, and only while a standing authority you signed on a paired
   device stands ([Pre-authorised buckets](#pre-authorised-buckets)).
   Installing or updating Canary enables neither.
+- Two more things leave without a fresh instruction: an order you signed in
+  advance ([Queued authorisations](#queued-authorisations)), and Canary
+  shrinking or cancelling a stop it placed itself
+  ([Protective stop exemption and guard](#protective-stop-exemption-and-guard)).
 
 For an exit Canary does not model, use TWS.
 
@@ -143,10 +147,15 @@ propose the cuts that bring it back.
   start the reduction. Until the second, the status reads `watching`. A
   verdict you request with `canary mandate` never counts.
 - **Size.** Every verdict sizes the cuts afresh: the smallest whole steps that
-  take the loss measure to 95% of the loss room, cheapest relief first, so
-  far out-of-the-money options go before longer-dated ones and options before
-  shares. Each order is held to the order caps in force; the rest waits for
-  the next cycle.
+  take the loss measure to 95% of the loss room and every name back under its
+  gap cap. In-the-money long options within three sessions of expiry whose
+  exercise would push the book over are cut first, then names over their gap
+  cap, then whatever gives the cheapest relief: the most loss removed for the
+  market value given up, so far out-of-the-money options go before
+  longer-dated ones and options before shares. A held index hedge the book no
+  longer needs is bought back in a row of its own. Each order is held to the order caps in force; the rest waits for
+  the next cycle. At the maximum loss the room is zero: after the same two
+  verdicts the batch cuts the book down to what it never sells.
 - **What it never does.** It never buys back a short option and never sells
   the shares that cover one; the status names such a position for you. It
   never cuts shares below what long puts on them would deliver at exercise.
@@ -271,8 +280,9 @@ stop it placed against the current position. At zero or short it cancels the
 stop; below the stop's quantity it shrinks the stop and keeps its trail and
 price terms. It acts only on a complete position and open-order read, and only
 when two checks at least 20 seconds apart agree. With trading disabled or the
-broker link down it does nothing. Under `trading.freeze` a shrink waits and a
-cancel still goes through.
+broker link down it does nothing. Under `trading.freeze` a shrink waits. The
+freeze does not hold a cancel; every other check on a broker write still
+applies to it.
 
 Two orders Canary placed never sell the same shares twice: a sale through
 Canary beside its own stop is linked to it in a broker one-cancels-all group,

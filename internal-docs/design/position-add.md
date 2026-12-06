@@ -24,18 +24,21 @@ screen. State 2026-12-06 09:56 CET: built, checked at Canary 5ca14221.
 
 ## Limits and evidence
 
-- Existing policy supplies the limits (owner, 2026-10-09 15:52 CEST). The risk
-  constitution's `[position_add]` table is an optional extra cap; nothing is
-  written on install, and `admission_contract = "stock-entry-v1"` routes every
-  long-stock increase through the same review. The code supplies no
-  investment number.
+- Existing policy supplies the limits (owner, 2026-10-09 15:52 CEST). The
+  risk, Rulebook and cash policies must be active and owner-reviewed, or the
+  Add is held. The risk constitution's `[position_add]` table is an optional
+  extra cap; nothing is written on install, and `admission_contract =
+  "stock-entry-v1"` routes every long-stock increase through the same review.
+  A table written without all three keys leaves the capital tier unapproved,
+  which holds `--max` sizing. The code supplies no investment number.
 - Capacity is the smallest whole-share allowance from the allocation caps, the
   per-order notional cap and spendable cash in the stock's currency: the lower
   of trade-date and settled cash, less open purchases with full fee bounds,
   the currency's float and the account reserve from the cash policy. Native
   cash is never pooled and buying power is never a cash budget. A missing
   reserve, float or conversion holds the add. The cash policy's
-  `no_buy_while_borrowed` applies to an Add too.
+  `no_buy_while_borrowed` applies to an Add too; with borrowing allowed
+  (below) only unknown cash still holds.
 - Current and look-ahead margin headroom both keep the approved floor;
   simulated margin release is ignored.
 - Each quantity needs its own accepted broker WhatIf (commission and margin
@@ -57,8 +60,9 @@ screen. State 2026-12-06 09:56 CET: built, checked at Canary 5ca14221.
 - Held government bonds leave the stock allocation only with exact broker
   identity and independent government-issuer evidence.
 - Pending purchases consume cash and risk. An unacknowledged buy, uncertain
-  inventory, an armed queued instruction or a pending non-stock order holds
-  an Add. Working stops give no sizing credit and are not resized.
+  inventory, an armed queued instruction, a pending non-stock order or a
+  pending sale that is not a covered stop holds an Add. Working stops give
+  no sizing credit and are not resized.
 - A quantity off the broker's lot holds with `add_lot_size`; no exchange's lot
   is written into Canary. `add search` exists by owner request (2026-11-23
   06:26 CET: "typing 9988 should offer the HKD title").
@@ -89,11 +93,13 @@ is no default stop distance.
   over-hedge line. Unmeasured: held to the option cap and the budget, refused
   if the cap is unknown. Past the line, or with no long book: refused.
 - Every pick needs live exact quote and model evidence and passes the order
-  gates. `add call-plan` previews at most four candidates.
+  gates. `add call-plan` sizes one exact contract and previews at most four
+  candidate quantities.
 
 ## Not built
 
 Short additions, bond orders, multi-leg orders, modifying an Add, scheduled or
 unattended additions. A flip from short to long is refused. Held corporate
-debt and unresolved non-stock instruments hold a stock Add. Currency leveling
+debt, unresolved non-stock instruments and an ambiguous stock identity hold
+a stock Add. Currency leveling
 proposes no repayment for a borrowed HKD or SGD balance.

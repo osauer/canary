@@ -1,6 +1,6 @@
 # Glossary
 
-Updated: 2026-12-06 10:16 CET
+Updated: 2026-12-06 11:15 CET
 
 The meaning each term has in Canary, in one or two sentences, with the page
 where the term does its work. Other pages use these terms without defining
@@ -11,10 +11,11 @@ them again.
 - **Advisory:** a result that warns and is recorded but cannot refuse or send
   an order. The rulebook's verdicts, the drawdown warn tier and cadence
   reminders are advisory. See [The rulebook](rulebook.md#advisory-verdicts).
-- **Submit authority:** your decision to send an order, for one transaction or
-  for a pre-authorised bucket you listed and armed. A policy result, proposal,
-  alert, preview or token is evidence and never that authority. See
-  [Trading policy](policy.md).
+- **Submit authority:** your decision to send an order: for one transaction,
+  for a pre-authorised bucket you listed and armed, or for a queued
+  authorisation you signed. A policy result, proposal, alert, preview or
+  token is evidence and never that authority. See
+  [Gated orders](../operate/orders.md).
 - **Pre-authorised bucket:** a protection bucket listed under
   `[authority].pre_authorised` in the protection policy (`trailing_stop`,
   `option_loss_exit`, `option_profit_trail`, `budget_reduction`,
@@ -33,9 +34,10 @@ them again.
 - **Preview token:** a daemon-signed record of one order preview. Submitting
   needs a submit-eligible token; minting one sends nothing to the broker. See
   [Gated orders](../operate/orders.md#required-authority).
-- **Freeze:** `trading.freeze`, a runtime setting that blocks every new broker
-  write while cancels stay allowed. Only `canary settings set` from an
-  interactive terminal changes it.
+- **Freeze:** `trading.freeze`, a runtime setting that blocks every new order
+  and every change to a working order. It does not block a cancel, which any
+  other blocker still refuses. Only `canary settings set` from an interactive
+  terminal changes it.
 - **Agent origin:** the label an adapter stamps on a broker-write request. Any
   agent marker in the environment, or a non-terminal stdin, makes the process
   an agent, and no environment variable can claim a human origin. See
@@ -85,8 +87,9 @@ them again.
   `vol_target_pct` a year of the budget base, shrinking with the room left.
 - **Sleeve:** a part of the book for risk accounting: `owner` for what you
   trade yourself, `core` and `overlay` for the rule-based strategies.
-- **Risk allocation:** a sleeve's share of the risk budget. An addition that
-  takes a sleeve over its allocation is refused.
+- **Risk allocation:** a sleeve's share of the risk budget. A stock or ETF
+  addition that takes a sleeve over its allocation is refused; an option buy
+  that does so carries a warning.
 - **Forced reduction:** the mandate's batch of reduce-only orders that cuts
   the book back inside the loss room. See
   [Protection](../operate/protection.md#forced-reduction).

@@ -246,8 +246,9 @@ Go comments cite these numbers. Each line is the decision in force.
 17. 2026-09-30, operator: R1 rule 3 becomes the premium budget (stable id
     `cash_sell_only` kept); its watch tightens by regime and its act is 35 in
     every set by default (reviewer decision 10:12 CEST), so a rise in
-    volatility alone forces no sale. Protection premium counts since
-    2026-10-27 19:52 CET (owner: "Count it"). R2 `cash_reserve_min_pct`
+    volatility alone forces no sale. Protection premium counted from
+    2026-10-27 19:52 CET (owner: "Count it") until 2026-11-22 12:40 CET
+    (commit `331bfba2`); since then it is shown beside the budget, not counted. R2 `cash_reserve_min_pct`
     retired. R3 sell-only is a result-level fact. R4 rule 15's bands become
     regime-conditional; mode stays track. R5 a long book with no protection
     reads rule 12 at 0% coverage, `watch`, reason `unhedged`.

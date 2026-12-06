@@ -1,6 +1,6 @@
 # Concepts
 
-Updated: 2026-12-06 10:16 CET
+Updated: 2026-12-06 11:15 CET
 
 What each measurement means for your book and where it misleads. Terms are in
 the [Glossary](glossary.md). How fresh a reading is and what a missing one
@@ -64,10 +64,11 @@ and classifies them into one regime stage.
 Each row reads green, yellow or red and counts consecutive sessions in that
 band as `streak`. How to read the result:
 
-- **Red is not confirmed stress.** Only volatility, funding and cash credit
-  spreads can open a warning. The HYG/SPY proxy, USD/JPY, gamma and breadth
-  count only beside one of those three. This stops one noisy proxy from
-  setting the stage.
+- **Red is not confirmed stress.** Among the rows, only volatility, funding
+  and cash credit spreads can open a warning. The HYG/SPY proxy, USD/JPY,
+  gamma and breadth count only beside one of those three. This stops one
+  noisy proxy from setting the stage. The day's tape opens a warning without
+  any row: SPY down 1.5% or more, or VIX up 10% or more.
 - **`data_quality` is not calm.** It means required evidence is missing or
   contradictory.
 - **The thresholds are starting assumptions.** Those marked `heuristic` or
@@ -120,11 +121,18 @@ name breaches its gap cap, the loss allowed if that name gaps. It reads
 What the verdict does to orders:
 
 - A stock or ETF order that adds risk is refused with `mandate_budget` while
-  the verdict is `unknown`, when it would take the measure over the room or
-  deepen a gap breach, or when it takes a
+  the verdict is `unknown` or more than five minutes old, when it would take
+  the measure over the room or deepen a gap breach, when no room is left at
+  the maximum loss, or when it takes a
   [sleeve](glossary.md#capital-and-the-mandate) over its risk allocation.
-- Option buys are held to premium limits instead (`mandate_premium`, see
-  [The rulebook](rulebook.md#limits-that-refuse-or-hold-orders)).
+- An option buy is judged differently. The premium limits refuse it
+  (`mandate_premium`, see
+  [The rulebook](rulebook.md#limits-that-refuse-or-hold-orders)), and
+  `mandate_budget` refuses it when there is no verdict or the verdict is more
+  than five minutes old, when no room is left at the maximum loss, or while
+  your own sleeve's stop is engaged. Everything else in the first bullet (an
+  `unknown` verdict, the room, a gap breach, the sleeve's allocation) is a
+  warning on the option buy's preview and does not stop it.
 - Two consecutive scheduled `reduce` verdicts, between five and fifteen
   minutes apart, start a forced reduction: one batch of reduce-only orders
   that cuts the book to 95% of the room. The rows wait for your confirmation
@@ -229,8 +237,9 @@ it does not move any threshold.
 Breadth shows whether an index move is broad or carried by a few large names.
 
 - **Percent above the 50-day average** is the short-term reading. Above 55 is
-  the green band; below 40 with the index near its highs is the narrow-rally
-  warning.
+  the green band and below 40 the red band, wherever the index stands. Below
+  40 with the index near its highs is the narrow-rally pattern to look for;
+  the band does not test for it.
 - **Percent above the 200-day average** is the slower companion.
 - **52-week new highs and lows**, and `net_new_highs_pct`, are context.
 

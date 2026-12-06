@@ -1,6 +1,6 @@
 # Regime dashboard contract
 
-Updated: 2026-12-06 10:14 CET
+Updated: 2026-12-06 11:15 CET
 
 The daemon's Regime engine reads broad-market stress as one of seven stages:
 `quiet`, `early_warning`, `confirmed_stress`, `panic`, `stabilization`,
@@ -81,9 +81,9 @@ error rows are unranked.
   a warning as a witness. A yellow from the level alone opens nothing.
 
 **A witness nobody can read.** When a witness row is failed, unavailable,
-overdue or past its age bound and a co-sign is yellow or red, the stage is
-`early_warning`, never a calm stage and not `data_quality`: what cannot be
-read is assumed to be the worst (owner, 2026-11-18 14:47 CET; it keeps the
+overdue or past its age bound and a co-sign is yellow or red, a stage that
+would read calm reads `early_warning` instead, and not `data_quality`: what
+cannot be read is assumed to be the worst (owner, 2026-11-18 14:47 CET; it keeps the
 operator decision of 2026-08-11 that unknown cash evidence never softens a
 live warning). The warning
 opener is `witness_unavailable`, a red co-sign is named "weak", and the
@@ -105,9 +105,14 @@ A reading that is not due yet is not dark:
 What still bounds the read: no impaired input moves a stress stage below
 `confirmed_stress` when that stands, a stress stage that proves nothing reads
 `data_quality` with the rulebook's last bucket held, and a panic on a current
-SPY fall of 7% or more is never blanked. One loosening exists: when a
-confirmed stress rests on VIX/VIX3M and that row goes dark beside red
-co-signs, the stage is `early_warning` until the row returns.
+SPY fall of 7% or more is never blanked. An outage never reads calmer than
+the confirmation it hid, and there is no exception for VIX/VIX3M: when a
+confirmed stress rests on that row and the row goes dark beside red
+co-signs, the row keeps its last red and its earned confirmation as
+`latched`, the stage reads `data_quality` (governor `stage_blanked`, reason
+`outage_hides_confirmation`), and the rulebook keeps its confirmed
+thresholds until the row returns. The dark-witness `early_warning` above
+therefore applies only where no confirmation is hidden.
 
 ## How inputs report currency
 
@@ -157,12 +162,17 @@ New York sessions at the minimum depth. Values live in `regimeGates`
 | VIX/VIX3M | ratio >= 1.00 | >= 1.05 | 2 | ratio < 0.98 |
 | VVIX | >= 110 | >= 120, which every red meets | 2 | < 115 |
 | HYG/SPY | HYG close 0.25% below its 50-day average | 1.0% below | 2 | HYG close at or above the average |
-| HY OAS | the band | n/a | 1 | < 5.25 and widening < 0.85 pp |
-| Funding | the band | n/a | 1 | < 65 bp |
-| USD/JPY | the band | n/a | 1 | yen move < 1.5% |
+| HY OAS | the band | >= 6.5 | 1 | < 5.25 and widening < 0.85 pp |
+| Funding | the band | >= 105 bp | 1 | < 65 bp |
+| USD/JPY | the band | >= 7.0% | 1 | yen move < 1.5% |
 | Dealer gamma | signed depth >= 0.5% | >= 4.5%, or a profile short across the whole modelled range | 1 | signed depth < -0.5% |
 | Breadth | <= 38% | <= 30% | 2 | >= 45% |
 
+- HY OAS, funding and USD/JPY have no minimum depth beyond the red band and
+  need one session, so a fresh red on any of them is eligible at once. The
+  table carries their fast depths, but no reading is decided by them today.
+- The comparisons are inclusive: a reading exactly at a minimum or fast depth
+  meets it.
 - Gamma depth is the average of the two indexes' depths weighted by gross
   gamma, the same weighting as the band. Negative modelled GEX gives positive
   depth.

@@ -1,6 +1,6 @@
 # Architecture
 
-Updated: 2026-12-06 10:14 CET
+Updated: 2026-12-06 11:15 CET
 
 `canary` runs on your machine and connects to one Interactive Brokers TWS or IB
 Gateway session. This page maps the processes, the packages, the data flows,
@@ -86,7 +86,10 @@ steps:
 Automatic sends (a pre-authorised bucket, or a row Canary Desk sends under
 the Fully armed authority) take the same path and also need the standing
 authority confirmed on a paired device. A queued authorisation takes the same
-path under its own signature. No policy can weaken these gates.
+path under its own signature, and the protective stop guard's shrink or
+cancel of a stop Canary placed takes it under a grant for that one write. A
+cancel is the one write the trading freeze does not block; every other
+blocker still applies to it. No policy can weaken these gates.
 [Gated orders and the trading build](../operate/orders.md) has the user's view
 and [Trading Policy](../understand/policy.md) says who decides each control.
 

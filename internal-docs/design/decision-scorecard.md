@@ -12,9 +12,14 @@ has not decided them.
 
 ## Owner decisions
 
-- 2026-10-14 06:26 CEST: per-decision scoring approved for every strategy on one
-  scale, the owner's included. It is a bounded exception to the owner's refusal
-  of a skill score in Edge (2026-09-21, 2026-10-13); Edge still grades nothing.
+- 2026-10-14 06:26 CEST: per-decision scoring approved. "Fine to score me, but
+  we need to score an algo (or several), I'm just one trader out of many. The
+  system should run by itself within risk boundaries." It is a bounded
+  exception to the owner's refusal of a skill score or hit rate in Edge
+  (2026-09-21, reaffirmed 2026-10-13); Edge itself stays as is.
+- 2026-10-14 ~06:55 CEST: "Goal is to identify strategies, review mine, having
+  a scoring etc." Every strategy, the owner's included, is scored on one
+  scale.
 - Never ask the owner to declare a purpose or thesis. Decisions are derived from
   broker fills.
 
@@ -39,7 +44,10 @@ has not decided them.
 ### The rule sleeve
 
 Fills that Canary's rules or the broker's option lifecycle produced are the
-`rule` sleeve and count for no owner stream (`scorecardSleeveResolver`).
+`rule` sleeve and count for no owner stream (`scorecardSleeveResolver`). The
+rule sleeve is never evidence for any sleeve. Two machine sleeves are scored
+like the owner's, gate included: a `core_rebalance` fill is the `core` sleeve,
+and a `strategy_rebalance` fill takes its register entry's sleeve.
 
 - Open: whether the journal path can tag an owner fill as `rule` is not
   established (`strategy-register.md`, section 5).
@@ -60,9 +68,11 @@ closes and is retried; the result lists it (`history.failures`).
 
 Horizons are 5, 10 and 21 sessions; 10 is primary.
 
-- **Direction.** The underlying's move the decision's way, net of SPY and its
-  sector fund, in units of its own daily noise. β and σ come from the 252
-  sessions before the decision; nothing after entry enters them. Entry is the
+- **Direction.** The underlying's move the decision's way, net of SPY and,
+  where the sector is known and its fund's history covers the window, its
+  sector fund (`entry.market_adjustment`: `spy_sector` or `spy`), in units of
+  its own daily noise. β and σ come from the 252 sessions before the decision,
+  at least 60; nothing after entry enters them. Entry is the
   close of the execution session, not the fill.
 - **Realised against implied** and **wrapper** (options): unknown where no mark,
   closing fill or option event values the option.
@@ -95,8 +105,9 @@ correlation is estimated.
 - A placebo: the units' signs are redrawn 200 times. If the shuffles reach the
   bar too often, the evidence is in magnitudes, not directions, and the stream
   is not established.
-- The Holm correction applies once more than one sleeve is live. The rule sleeve
-  never is.
+- The Holm correction applies once more than one sleeve has units in its
+  entries stream at the primary horizon (`applyHolm`). The rule sleeve never
+  is one; the `core` and register sleeves are.
 
 ### Gates
 
@@ -138,5 +149,6 @@ served beside the new ones. They were to go one release after v3.24.
 ## Surfaces
 
 `scorecard.read` serves the publication the worker saved; readers never compute
-a score. The worker runs after start, every two hours and when Edge's statement
-evidence changes.
+a score. Without a Flex query configured the read is `unavailable`
+(`flex_configuration_required`). The worker runs after start, every two hours
+and after every Edge rebuild pass (`kickScorecardRebuild`).

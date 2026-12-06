@@ -37,7 +37,8 @@ order quantity.
   the lowest admitted rating. IBKR sends no ratings for bonds (checked
   2026-10-07), so this decision stays open and B3 stays the proof.
 - B6 (2026-10-07 08:27 CEST): while `max_bond_maturity_years` is missing, only
-  bond and bill buys are refused; every other order is judged as usual. This
+  bond and bill buys are refused; every other order, exits and stops included,
+  is judged as usual. This
   departs on purpose from the rule that a missing `[order_limits]` key refuses
   every preview, so a missing bond key cannot block an exit.
 - B7 (2026-10-07 19:39 CEST): TWS's API precautions for bonds are bypassed in
@@ -47,7 +48,8 @@ order quantity.
   whose limit is at least 100 plus the coupon for the years left is refused
   (`bond_negative_yield`), sweep bills included.
 - Size: no separate face cap. The order cap in force of `[order_limits]`
-  bounds every bond order.
+  bounds every bond order named by identifier; a cash-sweep bill may instead
+  pass up to the sweep's own cap (`cashSweepTradingCapExempt`).
 - Technical numbers kept in code, acknowledged 2026-10-06 21:34 CEST ("Keep in
   code"): a buy maturing within 7 days is refused; the ECB list serves until 4
   days past its publication date; a TreasuryDirect or OpenFIGI answer serves
@@ -62,9 +64,10 @@ order quantity.
   order cannot be modified (cancel and preview again). The caller sets no
   limit price.
 - Every order still needs the owner's transaction-specific instruction.
-- A bond short or flip is refused. A sale may not exceed the held face less
-  every other sale of the line working at the broker, and is refused while
-  the broker's open-order list is unavailable.
+- A bond short or flip is refused. A sale of at most the confirmed held face
+  is admitted like every other held-long exit; other sales of the line working
+  at the broker do not reduce it (owner decision 2026-10-12 19:55 CEST,
+  `validateOrderRiskAuthority`).
 - The order is the cash sweep's shape: LMT DAY on the line's tick, priced from
   a live two-sided quote inside the line's own hours.
 - Value for the order cap is face × price / 100, plus for a buy one year's
@@ -84,31 +87,34 @@ A buy needs every step. A sell needs steps 1, 5 and 6.
 
    | Issuer | Source | Admits | Refuses |
    |---|---|---|---|
-   | US Treasury (CUSIP 912…) | TreasuryDirect by CUSIP | Bill, Note, Bond, CMB | TIPS, FRN |
+   | US Treasury (CUSIP 912…) | TreasuryDirect by CUSIP | security type Bill, Note or Bond | TIPS, FRN |
    | Any ISIN on the ECB list | ECB eligible marketable assets, daily file | bond, MTN, bill, covered bond; zero or fixed coupon | ABS, multi-cédulas, variable coupon |
    | UK gilt, UK Treasury bill | OpenFIGI by ISIN, checked against IBKR | ticker UKT or UKTB | UKTI (index-linked) |
    | Government of Canada | OpenFIGI by ISIN, checked against IBKR | ticker CAN or CTB | CANRRB (real return) |
 
    ECB issuer group IG2, TreasuryDirect, and the UK and Canada rows are class
    `government`; any other ECB row is `investment_grade`. Anything else is
-   refused with the reason. A failed source refuses the buy.
+   refused with the reason. A failed source refuses the buy. Every ISIN that
+   is not a US Treasury is looked up on the ECB list first: a UK or Canadian
+   ISIN the list carries is judged by the list alone, and OpenFIGI is asked
+   only when the list lacks it or cannot be read (`bondBuyEvidence`).
 3. Not indexed. A line IBKR flags with notice 2130 (factor-priced) is refused
    even when a source admits it, because its price is per 100 of indexed
    principal. The ECB codes inflation-linked bonds as fixed coupon, so the
    notice is the only signal on that path. The daemon remembers every flagged
-   contract.
+   contract in memory, until it restarts.
 4. Maturity lies after the next seven days and within
-   `max_bond_maturity_years`. A disagreement between evidence and IBKR
-   refuses.
-5. Currency. `--currency` is required and must equal the evidence's and the
-   line's currency. Only USD, EUR, GBP and CAD are admitted.
+   `max_bond_maturity_years`. A maturity IBKR sends, or a coupon it sends
+   other than zero, that differs from the evidence refuses.
+5. Currency. `--currency` is required and must equal the line's currency and,
+   on a buy, the evidence's. Only USD, EUR, GBP and CAD are admitted.
 6. Quantity. The unit follows the line's type (`cashSweepBondConvention`). A
    BILL line counts as its sweep instrument does (assumption A5 of
    [cash-sweep.md](cash-sweep.md)): 1,000 of face in USD and EUR, 1 in GBP
    and CAD. A BOND line counts 1,000 of face in USD and 1 in EUR, GBP and CAD
    (`cashSweepBondFacePerUnit`). The face must be a whole number of units on
-   the line's grid, and a buy's WhatIf initial-margin change must lie within
-   0.005 to 1.2 of the order's value.
+   the line's grid, and a buy's accepted WhatIf initial-margin change must lie
+   within 0.005 to 1.2 of the order's value (`bond_unit_mismatch`).
 
 ## What still bounds risk
 

@@ -40,17 +40,19 @@ is a `[mandate.strategies.<id>]` table. Code reads one list,
   fund line, machine allocations above `vol_target_pct`, a live entry on a rule
   this build serves no rows for, a live `kill_drawdown_k` of 1 or more.
 - **Holds that strategy only**, named: a required key unwritten, a rule not
-  compiled in, a `spec_hash` that is not the compiled rule's. It serves no
-  target, rows or shadow record.
+  compiled in, a `spec_hash` that is not the compiled rule's, a rule written in
+  the other table form, a `signal` not in the library. It serves no rows and no
+  shadow record, and its verdict reads hold.
 - **Daemon holds** leave the entry live: a data hold, the kill rule past its
-  bound, `kill_drawdown_k` unwritten. Buys stop; a sale the rule wants goes to
-  the owner (`core.owner_review`).
+  bound, `kill_drawdown_k` unwritten. Buys stop; only the sale to zero the
+  frozen month wants is served, for the owner's review (`core.owner_review`).
 
 ### The compiled rule catalogue
 
 `internal/register` carries `core-ibcf-v1` (bucket `core_rebalance`) and the
 parameterised `timed-holding-v1` (bucket `strategy_rebalance`). Neither bucket
-is pre-authorisable.
+is pre-authorisable. The loader allows one entry per rule, so one
+`timed-holding-v1` entry at a time.
 
 A spec hash names a spec, not its code. So a compiled rule's parity fixture is
 pinned to its rule and hash in a test: a behaviour change under the same hash
@@ -67,8 +69,10 @@ the owner's citation (`strategy-evaluator.md` §4).
 | live with an entry hold | its hold | its reservation while it holds positions |
 
 A reservation moves only with the owner's written stage, scale or removal, never
-with data or a build. Otherwise a new build would drop it and the next breach
-would cut the holding first.
+with data. An entry hold (a key, a build that no longer carries the rule)
+keeps the reservation while the sleeve holds positions; otherwise a new build
+would drop it and the next breach would cut the holding first. A flat sleeve
+on an entry hold reserves nothing.
 
 ### Rows for every live entry
 
@@ -77,10 +81,11 @@ as built"): one `strategy_rebalance` row, episode
 `strategy:<id>:<account>:<mode>:<YYYY-MM>`, never pre-authorisable, never queued
 to the open. Placement is in `mandate-risk-budget.md`, "Placement".
 
-Phase 3 (Option B) arms terms that name the rule, the spec hash, the scale and
-the allocation. An edit of any key of any entry withdraws the standing mandate
-for strategy buys until the owner confirms again (`deskRegisterDigest`). Sales,
-reductions and protection still go.
+Phase 3 (Option B) binds the arming to a digest of every entry's keys and the
+core's and overlay's allocations. An edit of any of them withdraws the standing
+mandate for strategy buys until the owner confirms again (`deskRegisterDigest`).
+Sales, reductions and protection still go, except a row served for the owner's
+review, which the standing mandate never sends (owner, 2026-10-19).
 
 ## 3. Shadow on the production path
 
@@ -90,9 +95,10 @@ reductions and protection still go.
 - The hypothetical verdict is never kept, served or counted in the forced
   reduction's streak. Nothing is reserved.
 - The record is append-only in `daemon.db`, scope `shadow/<id>`, kinds
-  `decision`, `intent`, `fill`, with unique keys so a retry never doubles the
-  position. A fill is the whole quantity at the session's close; a missing close
-  leaves it pending.
+  `decision`, `hold`, `intent`, `fill`, with unique keys so a retry never
+  doubles the position. Only an entry in effective stage shadow writes it; a
+  live entry keeps none. A fill is the whole quantity at the session's close;
+  a missing close leaves it pending.
 - No order path reads the shadow scope (a test scans for it), and shadow
   produces no proposal row.
 - A shadow fill is not evidence of the live fill rate.
@@ -101,15 +107,17 @@ reductions and protection still go.
 ## 4. Strategies declare their data
 
 - Each compiled rule declares the series and option chains it reads. The
-  recorder reads US chains only. The core declares none.
+  recorder reads US chains only. The core declares its fund's series, a
+  `timed-holding-v1` entry its fund's and its signal line's; no rule in the
+  catalogue declares a chain.
 - Canary collects what holdings and every entry with a compiled rule declare,
   in any stage, plus the research list. Collection needs no live entry: a
   chain's past can never be recorded later.
 - A strategy's series rides its own loop after the verdict, under
   `strategy:<id>:con:<contract id>`, so it never ages the verdict.
 - Chain priority inside the recorder's limits: held underlyings, live
-  strategies, shadow and suspended ones, the research list. The rest is recorded
-  `skipped_symbol_cap`.
+  strategies, then shadow, suspended and held ones, the research list. The
+  rest is recorded `skipped_symbol_cap`.
 - `chains.recorder.enabled` is the owner's off switch: unset, the recorder runs.
 
 ### Settings: classes the daemon enforces
@@ -134,6 +142,7 @@ purchases are not settings and stay the owner's.
 - An entry-rule template's fills count as the owner's until the rule is
   registered with its own entry, sleeve and allocation. Today
   `desk.execution.submit` refuses an entry-rule addition (`intent_not_served`).
+  Before one is served, the resolver must count it as the owner's, with a test.
 - Open: the scorecard resolver tags a fill `rule` when its journal transmit
   origin is the daemon's. Whether an owner fill can carry that origin was not
   established; it needs a round-trip test before any classification changes.

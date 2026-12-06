@@ -185,9 +185,9 @@ max(1% of equity, 1,000 in base currency), is a suspected flow
 - It clears when declared or statement flows bring the unexplained part back
   under the threshold, when the broker's executions carry the whole cash and
   quantity change, or on a reconciled statement covering its New York date. A
-  held reading that fits both a P&L reset and continuous P&L is cleared only by
-  a statement covering the latest such reading; a declaration does not clear
-  it. By hand: `canary policy capital-event deposit|withdrawal --amount …
+  held reading that fits both a P&L reset and continuous P&L is cleared by a
+  statement covering the latest such reading or by executions that carry the
+  whole change; a declaration does not clear it. By hand: `canary policy capital-event deposit|withdrawal --amount …
   --effective-at …`.
 - Owner, 2026-10-19 06:35 UTC: keep the net-equity admission filter; do not
   hold the room at every ambiguous daily reset. Holding every reading whose P&L
@@ -331,7 +331,11 @@ Owner, 2026-10-23 18:22 CEST.
   makes the verdict unknown ("Count them, fail closed", 2026-11-14 09:45 CET).
 - The reduction never sells those puts; the verdict reads `reduce` until the
   owner trims (rule 12's trim, owner's device only, 2026-11-14 05:45 CET).
-- Protection's premium counts in the premium budget ("Count it", 2026-10-27).
+- Protection premium is not counted in the premium budget, the per-name cap
+  or the option buy gate since 2026-11-22 12:40 CET (commit `331bfba2`); it is
+  shown beside the figure. From 2026-10-27 ("Count it") until then it counted.
+  A put with no long book to protect, or past twice the widest band, is a
+  directional short and counts.
 - The expiry cut is still judged on volatility.
 
 ## Fallback volatility

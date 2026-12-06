@@ -35,8 +35,8 @@ bands come from `BuildRegimeClusterBands` (`internal/rpc/history_index.go`).
   while the required inputs are usable.
 - Broken or overdue evidence is `data_quality` ("Market state undefined —
   data incomplete"), never a weak market warning. A confirmed stress or panic
-  that is proven on current evidence survives an unrelated defect, with
-  readiness degraded.
+  that is proven on current evidence survives an unrelated defect below the
+  blank floor of two clusters, with readiness degraded.
 - The severity governor (Part 2) then caps what the stage may demand and
   records every cap in `lifecycle.governors[]`.
 
@@ -62,17 +62,19 @@ counts.
 | HYG/SPY proxy | co-sign | `hyg_spy_credit_proxy_v1` | HYG close < 50DMA and SPY close ≥ 97% of its 52-week high | 2 / 0.25% below / 1.0% below | HYG closes at or above its 50DMA |
 | USD/JPY | co-sign | `usd_jpy_carry_proxy_v1` | yen +2% or more over the week | 1 / none / 7.0% | < 1.5% |
 | Dealer gamma | co-sign | `dealer_gamma_v3` | spot > 2% below gamma-zero, or wholly short profile, or the weighted vote | 1 / 0.5% below / 4.5% below | spot > 0.5% above gamma-zero |
-| SPX breadth | co-sign | `spx_breadth_50dma_v1` | < 40% of members above 50DMA | 2 / 38% / 30% | > 45% |
+| SPX breadth | co-sign | `spx_breadth_50dma_v1` | < 40% of members above 50DMA | 2 / 38% / 30% | ≥ 45% |
 
 - All eight sets are `pending_backtest` (`HeuristicThresholds` is the only
   constructor). The day-one depths are the least grounded numbers here.
 - The VVIX and funding yellows are transitions, not zones: level plus a rise
   (`vvixRise5DPct`, `fundingRise5Bps`). A missing rise holds yellow. Operator
-  decision 2026-08-11: unknown evidence never softens a live warning.
+  decision 2026-08-11; it follows that day's rule for cash credit, "unknown
+  cash evidence never softens a live warning".
 - Streak sessions are New York trading days. A session held red by the exit
   rule counts. A missing streak entry counts as session 1.
 - Exit rules are applied once, in the daemon, so the served band already
-  includes them. No reader re-bands.
+  includes them. No reader re-bands a served row; `internal/regimerows` keeps
+  a raw fallback only for a row that carries no served band.
 - Row bands and policy are separate: a cluster can read yellow while its row
   reads red, and the row's `band_reason` must say why.
 
@@ -105,10 +107,12 @@ not show:
   closed-date snapshots.
 - **Panic needs a current SPY print** (2026-11-18). `rpc.RegimeSPYTapeCurrency`
   decides for every reader: a print dated within the current New York trading
-  date is current, live or frozen after the close. Without one a panic falls
-  to `confirmed_stress` when that is proven (`stage_downgraded`,
-  `tape_not_current`). A panic on a current print at −7% or worse is exempt
-  from the blank floor.
+  date is current, live or frozen after the close. Without one the vote
+  reads no SPY move, so the stage is `confirmed_stress` when that is proven.
+  A voted panic that cannot prove itself beside an impaired input falls to
+  `confirmed_stress` when that can (`regimeLifecycleFallBack`:
+  `stage_downgraded`, `tape_not_current`). A panic on a current print at −7%
+  or worse is exempt from the blank floor.
 - **A stress stage never drops below the confirmed bucket because an input is
   impaired.** If it proves nothing it is blanked to `data_quality` and the
   rulebook latch holds.
@@ -118,19 +122,23 @@ not show:
   instruction 2026-11-21 06:54 CET). When an outage hides a red that had
   confirmed, and the snapshot re-read with those reds counted is confirmed
   stress, the stage blanks (`stage_blanked`, `outage_hides_confirmation`) and
-  the rulebook latches the worse of its held bucket and the hidden stage's
-  (`rulesRegimeProjectedBucket`).
+  the rulebook latches the worse of its held bucket and the bucket of the
+  stage the blank replaced (`rulesRegimeProjectedBucket`).
 
-Severity governor, in order:
+Severity governor (`applyRegimeSeverityGovernor`). The exemption in 3 is
+tested first, then the two caps in order:
 
 1. **Provenance cap.** While a confirming cluster's threshold set is
    `pending_backtest`, `confirmed_stress` reads watch, not act, unless the
    same snapshot carries a tape co-sign (SPY −1.5% or worse, VIX +10% or
    more, or a same-session term inversion) or every confirming set is
    promoted. Panic on a current tape reads urgent.
-2. **Quality cap.** A confirming cluster that is not `fresh` caps severity at
-   watch (`confirming_cluster_quality`). A defect outside the confirming set
-   does not cap; that gap is accepted, since it only errs toward caution.
+2. **Quality cap.** A confirming cluster that is not current (`fresh`, with
+   clean data quality and source health) caps severity at watch
+   (`confirming_cluster_quality`). A cluster that keeps its confirmation
+   through its own `not_due` window caps only when fewer than two current
+   clusters confirm. A defect outside the confirming set does not cap; that
+   gap is accepted, since it only errs toward caution.
 3. **Three standing stress witnesses page** (owner ruling 2026-11-18 16:56
    CET: "Yes, keep the page"). When equity volatility, funding and cash
    credit are all eligible red and standing, `confirmed_stress` is exempt
@@ -173,10 +181,11 @@ app hashes the monitor result to detect change, so clients derive age from
 - A change to the stage vote has no marker of its own: split the corpus at
   the install by date and commit. Splits so far: 2026-10-05, and 2026-11-18
   (roles change; `vvix_daily_v2` to `_v3` marks the same install).
-- The lifecycle fingerprint is `lifecycle-fp-v3`. It projects governor
-  action and reason only, never ages, depths or raw readings. A version bump
-  re-fires active alerts once, and on the first start the alert producer
-  refuses the retained snapshot until the next publication.
+- The lifecycle fingerprint is `lifecycle-fp-v3`. Governors enter it as
+  action and reason only; it carries no ages, depths or raw readings. A
+  version bump re-keys every reader that dedupes on it once, and on the
+  first start the alert producer refuses the retained snapshot
+  (`evidence_fingerprint_invalid`) until the next publication.
 - History imported at the SQLite cutover is stored as observations with
   `decision_eligible=false`, never as decisions or current state.
 
@@ -188,8 +197,11 @@ version label. The 2026-11-18 history replay does not meet this.
 
 ## Part 5: One copy of each rule
 
-Band rules, the vote, row roles and headline wording each have one copy in
-`internal/rpc`. The CLI, the stress read, the app and MCP render served values.
+The vote, row roles, gates, published band texts and headline wording each
+have one copy in `internal/rpc`; the band classifiers are in
+`internal/daemon/regime_streaks.go`. The CLI, the stress read, the app and MCP
+render served values. `internal/regimerows` repeats the band levels for its
+raw fallback (Part 1).
 
 ## Part 6: Settings
 
@@ -222,20 +234,23 @@ was red most days.
 ### Stress witnesses and co-signs
 
 - **Stress witnesses** measure stress directly: VIX term structure, VVIX,
-  funding and the cash credit row. Only a witness starts a warning. A witness
-  stands when its red is eligible, with no further condition.
+  funding and the cash credit row. Among the rows only a witness starts a
+  warning; the tape arms (`spy_tape`, `vix_tape`) open one without a row. A
+  witness stands when its red is eligible, with no further condition.
 - **Co-signs** are the HYG proxy, breadth, USD/JPY and dealer gamma. A
   co-sign red stays red, and may confirm, only while a witness stands;
   otherwise its cluster reads yellow and the red is context. Co-signs never
   confirm each other. The tape can still confirm with every red a co-sign;
   `confirmed_by` then names `tape`.
 - The roles have one copy, `regimeRowRoles`. Each row's standing (`counts`,
-  `waiting`, `context`) is decided once in `BuildRegimeClusterBands` and
-  served as `row_standings`, which is never persisted.
+  `waiting`, `context`, or `weak` for a co-sign red that a dark-witness
+  warning names) is decided once in `BuildRegimeClusterBands` and served as
+  `row_standings`, which is never persisted.
 - **Cash credit widening opens a warning.** HY OAS wider by
   `rpc.RegimeCreditWideningYellowPP` over 20 observations, on a current cash
   row, opens `early_warning` (`cash_widening`) without a red. A yellow from
-  the level alone opens nothing.
+  the level alone opens nothing by itself; a witness at yellow opens
+  `three_yellows` when three clusters are at yellow or worse.
 
 Replay finding of 2026-11-18 (`TestRegimeHistoryReplay`, daily closes kept
 outside Git, 1,003 sessions from 2022-11-17; outcome is SPY's lowest close in
@@ -287,7 +302,8 @@ decisions Part 4 requires.
 - **A short VIX3M carry is not dark** (owner 2026-11-19 06:19 CET: "Yes,
   apply"). A row typed `stale` inside the carry tolerance degrades readiness
   only. The words a co-sign-only day shows ("Normal regime", amber, the
-  context sentence) were approved in the same answer.
+  context sentence) were approved in the same answer set ("Approve as
+  written").
 - **A witness is judged by its own row**, not by a cluster-mate's outage.
 - **An eligible witness red stands whatever the tape does.** The isolated
   equity-vol corroboration rule is removed.

@@ -1,6 +1,6 @@
 # Cash management
 
-Updated: 2026-12-06 09:53 CET
+Updated: 2026-12-06 11:15 CET
 
 After this page you can switch on the cash sweep, which buys short government
 bills with idle cash in the same currency, and currency leveling, which
@@ -73,7 +73,11 @@ and quotes one with `canary market --symbol <ISIN-or-CUSIP> --type BILL`.
 settled cash. Free cash is that amount less working and armed buys, less
 `keep_cash`, less the reserve. Above `min_order_notional` the sweep proposes
 one buy, held to the order cap. When cash falls below what must be kept, it
-proposes selling the nearest maturity to cover the gap.
+proposes selling the nearest maturity to cover the gap. A sale is held to the
+same cap and the next cycle sells the rest. While a currency conversion works
+at the broker, in either direction, Canary cannot say what any currency has
+committed, and the sweep lists no row in any currency. A conversion that
+filled holds the sweep the same way until it has settled.
 
 **Settled cash must be proven** per currency. Without proof the currency
 holds at `settlement_unknown`, and waiting does not clear it; see
@@ -93,19 +97,21 @@ All figures are in the account's base currency at the broker's ledger rate.
   A shortfall never makes another currency sell.
 - **Order bounds.** A buy is at least `min_order_notional` and at most the
   larger of `max_order_notional` and `max_order_pct_nlv` percent of NLV, on
-  the `order_step_base` grid.
+  the `order_step_base` grid. A sale has the same upper bound and no
+  minimum.
 - **NLV unreadable.** When a percentage is set and NLV cannot be read, every
   currency holds and nothing is bought or sold.
 - **Trading-cap exemption.** With `bills_exempt_from_trading_max_notional =
   true`, a same-currency bill order of the sweep may exceed the
   `[order_limits]` order cap, up to the sweep's own cap and never beyond.
-  Stocks, ETFs, the fallback ETF and conversions keep the `[order_limits]`
-  cap. Without the key the exemption is off.
+  No other cash order has this exemption: a leveling conversion keeps the
+  `[order_limits]` cap. Without the key the exemption is off.
 - **No buys while borrowed.** With `no_buy_while_borrowed = true`, no bill is
   bought in any currency while any currency's cash is negative, because the
   loan usually costs more than a bill earns. Rows stay listed with
-  `currency_borrowed`. Sales still go ahead. A currency whose cash cannot be
-  read holds buys with `borrowing_unknown`.
+  `currency_borrowed`. Under the same key, a currency whose cash cannot be
+  read holds every buy with `borrowing_unknown`. Sales still go ahead in both
+  cases. With the key false or missing, neither holds a buy.
 - **Stock adds on borrowed currency.** With `buy_stock_on_borrowed_currency =
   true`, a stock add may borrow the shortfall in its own currency while the
   account's free cash across all currencies covers the purchase. The order
@@ -190,7 +196,7 @@ not arrive, `canary proposals bundle-status --bundle-ref-stdin` reads what
 happened and sends nothing. The MCP tools carry none of these commands.
 
 Each row says why it holds. While a conversion works at the broker, the sweep
-holds too. A loan smaller than `trigger_base` stays, and with
+holds too, in every currency. A loan smaller than `trigger_base` stays, and with
 `no_buy_while_borrowed` the sweep's buys wait until you repay it yourself.
 
 A conversion can realise a taxable currency gain or loss. Canary keeps no tax

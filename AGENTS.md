@@ -8,8 +8,7 @@ broker, risk or order state.
 - Desk: the owner's separate console, a client that drives Canary over RPC.
 - Operator machine: the owner's computer, where the live daemon and account
   run.
-- Primary tree: the main checkout that `make install` and `make
-  restart-daemon` build the live daemon from, as opposed to a worktree.
+- Primary tree: the main checkout, as opposed to a worktree.
 
 ## Authority
 
@@ -60,8 +59,7 @@ broker, risk or order state.
   in `make test-sim` ([simulator guide](internal-docs/guides/tws-simulator.md)).
 - Live smoke is for a change to the IBKR integration, not for docs or UI
   work. It proves nothing about OpenD: an OpenD change takes `make test` and
-  `scripts/opend-witness.sh` against the simulator (`make opend-sim`), and
-  never `make restart-daemon`, which would restart the live IBKR daemon.
+  `scripts/opend-witness.sh` against the simulator (`make opend-sim`).
 - After a daemon or CLI change in the primary tree: `make restart-daemon`,
   then verify redacted status and the changed command.
 - Before installing a build that changes what the daemon stores or how it

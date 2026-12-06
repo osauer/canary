@@ -27,20 +27,30 @@ or untyped evidence; a defect).
   that confirmed while `fresh` keeps it through its own `not_due` window
   (2026-11-22, see [regime-calibration.md](regime-calibration.md), Part 8).
 - `not_due` and `pending` both require age within the cluster's served
-  `max_age_seconds`; past it the row is `overdue`. A dead feed serving its
-  last value never reads healthy off-hours.
+  `max_age_seconds`; past it the cluster is `overdue`, so a dead feed serving
+  its last value does not read healthy off-hours. One exception: a VVIX close
+  on its dated `not_due` schedule is bounded by its next due time instead
+  (`regimeRowWithinMaxAge`).
 - `pending` needs the typed in-flight marker and the window. Without either
   it is `overdue`, so a hung compute still surfaces. Dealer gamma and breadth
   are the two inputs that use it.
-- A failed refresh is `stale`, never `not_due`.
+- A failed in-session refresh is never `not_due`: that class is for a closed
+  publication window, and for the VIX3M leg's `vix3mOpenGrace` from 09:31.
+  The one row class served `stale` is the VIX3M carry inside its tolerance
+  (decision C); past it the row is `overdue`.
 - One defective or impaired cluster degrades readiness, caps confidence and is
   named in `lifecycle.governors[]`. The read is `data_quality` at the blank
   floor, below `RegimeVerdictFloor` ranked clusters, on a defect no cluster
-  owns, or when the stage's own evidence is not current. A gamma blocked on
+  owns, when the stage's own evidence is not current, or when an outage hides
+  a confirmation (regime-calibration.md, Part 2). A panic on a current SPY
+  print at −7% or worse is exempt from the floor. A gamma blocked on
   open interest, model source or coverage is still a defect; only a
   cadence-only block is excused.
-- The severity cap stays strict: a confirming cluster that is anything but
-  `fresh` caps severity. Relaxing it would raise severity, so it was left.
+- The severity cap keeps the strict cluster test: a confirming cluster that
+  is not current caps severity. Since 2026-11-22 one case is relaxed: a
+  cluster holding its confirmation through its own `not_due` window caps only
+  when fewer than two current clusters confirm
+  (`regimeImpairedConfirmingClusters`, `internal/rpc/lifecycle.go`).
 - The term-inversion tape co-sign keeps the whole vol cluster's test (it reads
   the ratio, so it depends on VIX3M); only the VIX day-change arms are scoped
   to the VIX leg.
@@ -55,8 +65,10 @@ or untyped evidence; a defect).
 | D | Readiness while gamma is `pending` | `ready`, the pending row disclosed | `BuildRegimeLifecycle` |
 
 B was decided for defects and is applied to defects plus impairments, the
-stricter reading. Breadth's 90-minute post-close window reads `pending`, the
-same word as gamma's, with unchanged authority.
+stricter reading. While a dark-witness warning is open only witness clusters
+count toward it (regime-calibration.md, Part 8). Breadth's 90-minute
+publication window after its post-close refresh reads `pending`, the same
+word as gamma's, with unchanged authority.
 
 ## Policy version and the decision corpus
 

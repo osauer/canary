@@ -1,6 +1,6 @@
 # Writing a risk policy
 
-Updated: 2026-12-06 10:16 CET
+Updated: 2026-12-06 11:15 CET
 
 The personal risk policy is one TOML file you write. It holds your capital
 numbers, the drawdown ladder, the per-order limits and, if you want one, the
@@ -79,8 +79,9 @@ hedge unplaceable.
 
 `owner_stop_pct` gives your own sleeve a drawdown stop inside the book's
 maximum loss. When the sleeve's drawdown reaches it, the forced reduction
-cuts the sleeve to half its risk, once, and the sleeve adds nothing until the
-drawdown is five points under the stop.
+cuts the sleeve to half its risk, once, and the sleeve adds nothing, stock or
+option, until the drawdown is back under the release level: five points under
+the stop, or half the stop when the stop is below ten.
 
 ## The drawdown brake
 
@@ -138,8 +139,10 @@ route pins, the freeze, preview tokens, the broker's WhatIf and origin gating
 have no keys and cannot be overridden.
 
 The governance commands (`capital-event`, `override`, `reset-drawdown`,
-`correct-peak`) accept a human at a terminal only. An agent can read the
-policy and run the read-only `canary_policy_check`.
+`correct-peak`) are refused from an agent session. The daemon accepts these
+writes from a human origin only: you at a terminal, or you on a paired
+device. An agent can read the policy and run the read-only
+`canary_policy_check`.
 
 ## Opening or adding stock
 

@@ -4,7 +4,9 @@ Canary measures the rate and credit risk of held bills and bonds and shows the
 facts a holder needs. This page is for anyone changing those measures or
 proposing a bond limit. State at 2026-12-06 10:05 CET: phase 1 (measure and
 show) and the bill and bond facts are built and on main; phases 2 and 3 wait
-for owner numbers. No bond threshold exists anywhere in Canary.
+for owner numbers. No rate, credit or concentration threshold for bonds exists
+in Canary; the only bond limits are the admission rules of a buy in
+[bond-orders.md](bond-orders.md).
 
 The record follows `.agents/docs/risk-policy-contract.md`. Bond orders are in
 [bond-orders.md](bond-orders.md).
@@ -21,18 +23,20 @@ The record follows `.agents/docs/risk-policy-contract.md`. Bond orders are in
 
 ## Contract
 
-- The equity and option rules (delta, premium, concentration by underlying)
-  do not see bonds. A held bill or bond never enters the portfolio's equity
-  delta.
+- The equity and option measures do not count bonds: a held bill or bond
+  never enters the portfolio's equity delta, and a bond buy pushes no side of
+  rule 15's net exposure.
 - Currency curves (USD, EUR, GBP, CAD) are measured separately and never
   netted. No row assumes bonds hedge equities.
-- A held line without maturity and coupon evidence is reported as unmeasured.
-  It never reads as a pass or as zero.
+- A held bond without maturity and coupon evidence is reported as unmeasured
+  with the reason (`risk_unmeasured`); a bill without evidence is measured
+  from its classified maturity. An unmeasured line never reads as a pass, and
+  the book names it because the rate-risk sum then understates.
 - Everything here is advisory. A hard pre-trade gate needs a later owner
   decision.
 - Desk displays these figures and computes none of its own.
-- Ratings are broker text: shown and compared, never followed as an
-  instruction.
+- Ratings are broker text: shown as sent (`BondContract.Ratings`), read for
+  no decision and never followed as an instruction.
 
 ## Phase 1
 
@@ -44,15 +48,20 @@ Built: `internal/risk/bond_measure.go`, `internal/daemon/bond_risk.go`.
 - Held lines take coupon, maturity, issuer and class from the issuer evidence
   a buy is admitted by. A bill without evidence is measured as a zero-coupon
   line of unknown class and counts as non-government. A factor-priced line, an
-  unclassified line, or one whose maturity disagrees with its evidence is
-  named as not in the sums.
+  unclassified line, one whose maturity disagrees with its evidence, or one
+  without a mark is named as unmeasured: it is missing from the rate-risk sum,
+  and its value still counts in the value and issuer sums, and as
+  non-government unless its class is government, when the base value is known
+  (`risk.SummarizeBondBook`).
 - Surfaces: the positions `bonds` section and `bond_risk` summary (CLI, JSON,
   MCP `canary_positions`); a buy preview's yield, duration and one-point loss;
-  the stress read's "Rates and credit" row, which always reads observe.
+  the stress read's "Rates and credit" row, which always reads observe and is
+  absent when no bond is held.
 - The stress read's equity exposure row shows its gross figure without bonds
   as evidence only.
 - IBKR sends no ratings for bonds (checked 2026-10-07), so no rating is shown.
-  The fallback label for an ECB-listed line is "ECB-eligible, BBB- or better".
+  Not built: the proposed fallback label "ECB-eligible, BBB- or better"; an
+  ECB-listed line carries its class and evidence source instead.
 - Not built: the brief does not show bond risk.
 
 ## Bill and bond facts
@@ -69,11 +78,15 @@ face. A fact that cannot be stated is nil with a reason field.
   not a quote.
 - Gain since purchase is on clean price without coupon income, split into
   carry, rates and spread; the parts sum to the total. Purchase lots come from
-  Canary's order journal, else the broker's average cost.
+  Canary's order journal, else the broker's average cost. Without a purchase
+  date the total is the broker's unrealised gain and nothing is split.
 - Spread applies only to a BTF, measured against the Bubill nearest in
-  maturity. It needs the benchmark's yield on the purchase day, which Canary
-  records daily in daemon.db (`bond_yield_records_v1`). A lot bought before
-  the first record has no spread part.
+  maturity. It needs the benchmark's yield on the purchase day; a positions
+  read records one yield per day for each held bill whose gain it could split,
+  in daemon.db
+  (`bond_yield_records_v1`). A lot bought before the first record takes the
+  first record after it and its spread part runs from that day; a lot with no
+  record has no spread part and the reason is served.
 - The prior close date is the prior weekday; exchange holidays are not
   checked.
 - The facts never wait on the gateway: a missing quote is requested detached

@@ -2,8 +2,9 @@
 
 A backend (Desk) prepares one exact close or reduce proposal, keeps a private
 reference, shows the owner the returned preview and submits that same preview
-once. For anyone changing prepare, submit, the readiness object or the
-decision log. Built (`proposal_prepared.go`, `proposal_readiness.go`,
+once; a cash sweep order or a leveling conversion is prepared the same way.
+For anyone changing prepare, submit, the readiness object or the decision
+log. Built (`proposal_prepared.go`, `proposal_readiness.go`,
 `decision_log.go`; checked 2026-12-06 10:13 CET). The surface is
 `canary proposals` with `prepare`, `submit --prepared-ref-stdin` and
 `prepared-status`; it has no MCP tool.
@@ -21,9 +22,11 @@ decision log. Built (`proposal_prepared.go`, `proposal_readiness.go`,
   everything current, then places with the original token, which lasts at
   most ten minutes (`orderPreviewTokenTTL`) and is never renewed. Changed or
   expired evidence needs a newly reviewed preparation.
-- A reference sends at most once, across concurrent requests and restarts,
-  and never again after an uncertain result, a freeze, an expiry or a lost
-  reply. Accepted means the transport result, not a broker acknowledgement.
+- A reference sends at most once, across concurrent requests and restarts.
+  A consumed reference never sends again, also after an uncertain result, a
+  freeze, an expiry or a lost reply; the caller keeps an uncertain outcome
+  for review. Accepted means the transport result, not a broker
+  acknowledgement.
 - Status reads local state only. Prepared means unconsumed, not eligible. A
   missing or unreadable record must never be read as unused.
 - A leveling repayment of several conversions is one bundle behind one
@@ -44,9 +47,10 @@ stored, and authorises nothing. The first matching class sets `code`:
   session is closed.
 - `default_send_at` is the open plus 15 minutes for options, 5 for stocks.
   At a stress open the options offset is 30 minutes for `budget_reduction`,
-  `theta_hygiene`, `risk_reduction` and `cash_sweep` rows (owner decision
-  2026-09-30 12:35 CEST, narrowed to those rows by the reviewer decision of
-  13:18). Loss exits, expiry closes and trailing stops keep 15: a stop is a
+  `theta_hygiene`, `risk_reduction`, `cash_sweep` and `mandate_reduction`
+  rows (owner decision 2026-09-30 12:35 CEST, narrowed to the first four by
+  the reviewer decision of 13:18; a sweep row's bill is not an option and
+  keeps 5). Loss exits, expiry closes and trailing stops keep 15: a stop is a
   stop. Constants: `proposal_readiness.go`.
 - `queueable` marks the rows [queued-authorisations.md](queued-authorisations.md)
   may carry.

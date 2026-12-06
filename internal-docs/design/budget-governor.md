@@ -11,17 +11,23 @@ into the protection policy file.
 
 - Every row is a SELL of a long option that reduces or closes.
 - Protection legs are never selected: a leg the option-purpose derivation
-  calls protection, a hedge-listed long put (Rulebook `hedge_symbols`), or an
-  option covering a stock of its own underlying.
+  calls protection, or an option covering a stock position. A hedge-listed
+  long put (Rulebook `hedge_symbols`) follows its measured whole-book role:
+  protection is never selected, an unmeasured put is left out and counted,
+  and one measured as directional is a line like any other (owner,
+  2026-11-14 06:18 CET, "No, measured role";
+  [option-exit-policy.md](option-exit-policy.md)). Its sale is never
+  automatic and its preview measures the role again.
 - A leg of a multi-leg unit is measured but never trimmed alone
   (`strategy_workflow_required`). A stale mark blocks its order
   (`fresh_option_quote_required`). Nil is unavailable, never zero.
 - The governor places nothing. `mode = "shadow"` (the default) lists rows that
   preview and submit refuse (`shadow_mode`); `mode = "active"` makes them
-  ordinary proposals under every gate. The only automatic path is the
-  pre-authorisation scheduler, for a bucket listed under
+  ordinary proposals under every gate. Canary sends a row itself on two
+  paths only: the pre-authorisation scheduler, for a bucket listed under
   `[authority].pre_authorised` and with the device-confirmed standing
-  authority in force.
+  authority in force, and an owner-signed queued authorisation for the open
+  ([queued-authorisations.md](queued-authorisations.md)).
 - Every row sets `never_skip_veto`: a reduction to budget sells premium the
   owner chose to hold, so it waits the full veto window even under the latch.
 - The code carries no cap that acts. Until the owner writes the numbers the
@@ -66,14 +72,17 @@ into the protection policy file.
   `capital.declared_risk_capital` in the risk constitution, not NLV or
   effective risk capital. It acts only while the drawdown block tier is
   latched or breached; otherwise the status says why
-  (`constitution_unapproved`, `enforcement_shadow`, `not_latched`,
-  `currency_mismatch`).
+  (`constitution_unapproved`, `not_latched`, `currency_mismatch`,
+  `unmeasurable`). `enforcement_shadow` is no longer set: the
+  constitution's shadow enforcement class is retired.
 - `rulebook`: the Rulebook's limits as shares of NLV. A line is cut to
   `option_line_act_pct`; when the book's premium at risk reaches
   `premium_budget_act_pct` of the regime set in force, lines are sold until it
   is back at that set's `premium_budget_watch_pct`. No brake is awaited and
-  the two percentage keys must be absent. A rise in volatility alone starts no
-  sale; under confirmed stress the cut goes to the stress watch level.
+  the two percentage keys must be absent. The act level is the same in every
+  regime set by default, so a rise in volatility alone starts no sale; once
+  it is reached under confirmed stress the cut goes to the stress watch
+  level.
 - Under `rulebook` an active governor can sell against Canary's default
   limits. The Rulebook file's review state is advisory: `rulebook_review` is
   on the status and every row names it when it is not a reviewed owner file.
@@ -93,8 +102,8 @@ whole contracts in this order, on both bases:
 - `max_order_notional` caps one order; the rest waits for the next cycle. An
   order is also held to the `[order_limits]` cap and to `max_option_contracts`
   unless the gate passes it as a delta-reducing exit. No cap is lifted.
-- Ignoring a row takes its line out of the ranking; it still counts in the
-  total.
+- Ignoring a row, or locking its holding, takes its line out of the ranking;
+  it still counts in the total.
 - Under confirmed stress the discretionary option rows are sent no earlier
   than 30 minutes after the open instead of 15; stops and loss exits keep 15.
   The offsets are compiled in `internal/daemon/proposal_readiness.go`.

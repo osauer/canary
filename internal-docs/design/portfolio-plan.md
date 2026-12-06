@@ -14,7 +14,8 @@ here: how far Desk connects the selected action to its review path.
 
 - The result is transient evidence. It reserves no cash, creates no preview or
   confirmation token, keeps no durable plan or queue, and submits nothing.
-- It selects one action. Later candidates stay desired additions until a fresh
+- It selects at most one action. Later candidates stay desired additions
+  (`wait_for_replan`) until a fresh
   plan sees the first action's actual outcome, so independent maximum
   calculations never spend the same cash.
 - The mandate grants advisory selection only. An add still needs the
@@ -25,7 +26,10 @@ here: how far Desk connects the selected action to its review path.
   turn Desk AUTO into trading permission.
 - A passive read cannot wake a proposal refresh or the automatic executor.
 - The planner never constructs a generic sale and never liquidates a hedge to
-  meet a stock target. Options, bonds and shorts are outside it.
+  meet a stock target. It builds no option, bond or short order: the only
+  action it sizes is a long-stock addition, and any other next action is an
+  existing reduction or protection proposal named by key and revision.
+- Stocks held or watched without a target are listed as `unassigned`.
 
 ## Mandate
 
@@ -34,8 +38,9 @@ The optional `[portfolio_plan]` section of the risk constitution declares
 Each target supplies `symbol`, a positive `con_id`, `currency`, a distinct
 positive `priority`, `lower_pct_nlv`, `target_pct_nlv`, `upper_pct_nlv`,
 `limit_price`, `entry_regimes` and a `reason`. Every number is the owner's;
-installation writes commented placeholders only. A missing or expired mandate
-yields a held plan and does not block existing reduction reviews.
+installation writes commented placeholders only. A missing or expired mandate,
+or a risk policy that is not active and reviewed, yields a held plan and does
+not block existing reduction reviews.
 
 - A band measures the exact long stock's market value over current NLV.
 - Below the lower band, a permitted regime admits an addition toward the target.
@@ -45,6 +50,8 @@ yields a held plan and does not block existing reduction reviews.
   owner's limit price. Lower priority numbers are considered first.
 - A watchlist entry without an exact identity is unresolved, never a proven
   empty holding.
+- One target above its upper band, or one that cannot be evaluated, holds the
+  whole plan (`portfolio_target_review`): no other target is sized.
 
 ## Sources and selection
 
@@ -52,12 +59,15 @@ yields a held plan and does not block existing reduction reviews.
   revision, the policy fingerprints, the regime, and the reduction engine's
   exact financial book hash. An old snapshot, an expired proposal generation or
   any changed book holds the plan. A read does not renew source age.
-- Existing automatic and queued instructions come first, cash-sweep purchases
-  included. Reduction and protection rows keep their exact keys and scope.
-  Covered alternatives are not added together, and a stop contributes no assumed
-  sale proceeds.
+- An existing automatic or queued instruction, a cash-sweep purchase included,
+  holds the plan until it resolves (`portfolio_existing_instruction`). Next
+  comes the first uncovered reduction or protection row, with its exact key
+  and revision; a blocked one holds the plan. Covered alternatives are not
+  added together, and a stop contributes no assumed sale proceeds.
 - With no unresolved reduction, the first eligible target calls the shared Add
-  planner. Its maximum must be proven; otherwise the plan holds and says so.
+  planner. Its maximum must be proven; otherwise the plan holds and says so. A
+  target that needs less than the maximum gets its own fee and margin check at
+  that smaller quantity.
 - A pending purchase of the same stock must resolve before the target gap is
   filled, so a partial fill never makes the planner buy the rest twice.
 - After sizing, every bound source is checked again. A mismatch removes the

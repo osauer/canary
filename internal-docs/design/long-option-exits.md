@@ -14,7 +14,7 @@ cover control and verification.
 | ID | Requirement | Canary today |
 |---|---|---|
 | LO-P1 | An exit fires when the stock breaks the idea (a level on the underlying, or the event that was the thesis), not when the option's price wobbles. | Partly: the owner can sign a cut level on the stock in an exit plan for one session (owner 2026-11-25: "Two 5-minute closes"; [queued-authorisations.md](queued-authorisations.md)). No rule proposes one. |
-| LO-P2 | A last-resort loss on the premium backs it up. | Built: full close at the Rulebook loss line, owner approval. The mechanism needs refining (Findings). |
+| LO-P2 | A last-resort loss on the premium backs it up. | Built: full close at the Rulebook loss line, on owner approval or pre-authorised (LO-C1). The mechanism needs refining (Findings). |
 | LO-P3 | A protect exit sells with a patient limit inside the spread, never at market. | Partly: closes are patient limits; the rule-driven profit trail is a broker `TRAIL LIMIT`. |
 | LO-P4 | Adding to a long option that is down more than 40% from its cost waits a cooling-off until the next session and shows the loss so far and the days left; it cannot be sent in the moment. No purpose is asked. (Owner 2026-10-24 08:33 CEST: 40%, cooling-off rather than a hard stop.) | Not built. |
 
@@ -26,7 +26,7 @@ visible as each name's share of risk on the mandate.
 
 | ID | Requirement | Canary today |
 |---|---|---|
-| LO-H1 | A winner that grows past its share of the risk budget (premium per name over 15% of NLV, Rulebook `option_name_act_pct`) is trimmed back to it; the rest stays on. | Partly: the cap refuses additions (owner 2026-10-23 18:22 CEST) and book-level budget reductions exist. No per-name trim. |
+| LO-H1 | A winner that grows past its share of the risk budget (premium per name over 15% of NLV, Rulebook `option_name_act_pct`) is trimmed back to it; the rest stays on. | Partly: the cap refuses option buys on the name (`mandate_premium`, owner 2026-10-23 18:22 CEST) unless the owner's one-shot override stands, and book-level budget reductions exist. No per-name trim. |
 | LO-H2 | After a large gain, enough is sold to recover the cost; the rest runs. | Partly: `recover_cost_gain_pct` (default 100) is in `[buckets.trailing_stop.options]` and the replay reads it (owner 2026-10-24 08:55 CEST). The exit is not built; every exit is a full close. |
 | LO-H3 | A winner can be rolled up or out: sell it, buy a further strike or later expiry, keep the direction with less money at risk. The new leg reuses Add's discovery, pricing and sizing; the old leg uses the exit; both go as one combo order at a net price, and the order gates judge the roll by its net change, not as a fresh addition. (Owner 2026-10-24 08:44 CEST.) | Not built. A combo route closes multi-leg units; none closes and opens. |
 | LO-H4 | Any trail follows the stock and scales to how much the stock moves, so one big option day does not stop the position out. | Partly: an owner-signed exit plan trails a held long call on its stock, for one session or carried over (2026-11-24), at the owner's percent. Scaling to the stock's range is not built: `stock_trail_range_multiple` (default 2.5) is read by the replay only, and the rule-driven trail is still on the premium. |
@@ -42,7 +42,7 @@ visible as each name's share of risk on the mandate.
 
 | ID | Requirement | Canary today |
 |---|---|---|
-| LO-C1 | An armed exit acts after a short veto window; the owner can stop it, not stall it. | Partly: `option_loss_exit` and `option_profit_trail` can be pre-authorised; whether they are is the owner's policy file, and an automatic send also needs the device-confirmed standing authority. Expiry close and profit take cannot. |
+| LO-C1 | An armed exit acts after a short veto window; the owner can stop it, not stall it. | Partly: `option_loss_exit` and `option_profit_trail` can be pre-authorised; whether they are is the owner's policy file. An automatic send also needs the device-confirmed standing authority and waits `[authority] veto_window` (default 30 minutes, skipped while the drawdown brake is latched). Expiry close, profit take, unit exits and a sale of a hedge-listed put cannot. |
 | LO-C2 | A position counts against the premium budget at its exit distance while its exit is armed, at full premium otherwise. | Not built. |
 | LO-C3 | Every exit says which job it does and why, in one line. | Partly: proposals carry reasons, no job label. |
 
