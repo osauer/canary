@@ -198,10 +198,11 @@ type alertShadowScopeState struct {
 	lastProtection     alertShadowInputCursor
 	lastOrderIntegrity alertShadowInputCursor
 	lastDataHealth     alertShadowInputCursor
-	// regimePagePrev is the previous regime observation's page rank
-	// (alertShadowRegimePageRank) for the two-snapshot hold. In-memory only:
-	// a daemon restart mid-stress costs at most one extra poll before the
-	// first page, which the hold already tolerates by design.
+	// regimePagePrev is the page rank (alertShadowRegimePageRank) of the last
+	// regime observation that could be read, for the two-snapshot hold. It
+	// is in memory only and decides only whether a NEW episode may open: an
+	// episode the registry already holds satisfies the hold from that
+	// durable record, so a restart cannot close and reopen it.
 	regimePagePrev       int
 	orderConfirmations   map[string]struct{}
 	pendingApplyFailures uint64
@@ -570,13 +571,17 @@ func (c *alertShadowComposer) ObserveRegime(ctx context.Context, scope alertShad
 		return rpc.AlertCandidateSnapshot{}, err
 	}
 	// Two-snapshot hold: a confirmed-stress act state pages only when the
-	// PREVIOUS regime observation was already page-worthy; panic pages
-	// immediately. An episode that already paged stays active through the
-	// hold because its own prior rank satisfies it.
+	// PREVIOUS readable regime observation was already page-worthy; panic
+	// pages immediately. An episode that already paged has served its hold:
+	// the registry's own record of it (previousSeverity) satisfies it, across
+	// a daemon restart as within one process. Without that, the first
+	// snapshot after a restart read as a calm one, closed the episode and
+	// reopened it one snapshot later as a second push.
 	pageRank := alertShadowRegimePageRank(result.Lifecycle)
-	heldOK := pageRank == 2 || (pageRank == 1 && state.regimePagePrev >= 1)
+	heldOK := pageRank == 2 || (pageRank == 1 && (state.regimePagePrev >= 1 || previousSeverity != ""))
 	previous := state.sources[rpc.AlertSourceRegime]
-	state.sources[rpc.AlertSourceRegime] = alertShadowMapRegime(scope, result, observedAt, previousSeverity, heldOK)
+	batch := alertShadowMapRegime(scope, result, observedAt, previousSeverity, heldOK)
+	state.sources[rpc.AlertSourceRegime] = batch
 	cursor := alertShadowInputCursor{AsOf: observedAt.UTC(), Fingerprint: inputFingerprint}
 	snapshot, err := c.applyLocked(ctx, state, observedAt, []rpc.AlertSource{rpc.AlertSourceRegime}, alertShadowCursorRegime, cursor)
 	if err != nil {
@@ -585,7 +590,13 @@ func (c *alertShadowComposer) ObserveRegime(ctx context.Context, scope alertShad
 		return rpc.AlertCandidateSnapshot{}, err
 	}
 	state.lastRegime = cursor
-	state.regimePagePrev = pageRank
+	// Only a reading counts against the hold. A snapshot the producer could
+	// not read as current evidence (data_quality, stale or missing sources)
+	// proves neither stress nor calm, so it leaves the count where it was;
+	// a page-worthy stage always counts, read on partial evidence or not.
+	if pageRank > 0 || batch.Covered {
+		state.regimePagePrev = pageRank
+	}
 	return snapshot, nil
 }
 
@@ -1232,7 +1243,7 @@ func alertShadowMapRegime(scope alertShadowBrokerScope, result rpc.RegimeSnapsho
 		Source: rpc.AlertSourceRegime, Status: alertShadowStatusUnavailable, Reason: alertShadowReasonSourceHealthUnavailable,
 		InputAsOf: observedAt.UTC(), ObservedAt: observedAt.UTC(), EvidenceAsOf: result.AsOf.UTC(),
 		EvidenceHealth: rpc.AlertEvidenceUnavailable, FreshUntil: observedAt.UTC().Add(alertShadowRegimeSilenceHorizon),
-		PolicyFingerprint: policyFingerprint, NegativeSeverity: rpc.AlertSeverityObserve,
+		PolicyFingerprint:   policyFingerprint,
 		NegativeDestination: rpc.AlertDestinationAlerts, Scope: scope, Observations: []alertEpisodeObservation{},
 	}
 	valid, covered, health, reason, evidenceAsOf, lifecycle := alertShadowRegimeEvidence(result, observedAt)
@@ -1248,6 +1259,11 @@ func alertShadowMapRegime(scope alertShadowBrokerScope, result rpc.RegimeSnapsho
 	batch.Covered = covered
 	if covered {
 		batch.Status, batch.Reason = alertShadowStatusCurrent, alertShadowReasonCurrent
+		// Only a reading that can end the episode restates its severity. A
+		// snapshot that cannot be read keeps the episode and the severity it
+		// was last seen at: restated at observe, the next stress snapshot
+		// read as an escalation and pushed the same stress a second time.
+		batch.NegativeSeverity = rpc.AlertSeverityObserve
 	}
 	if !valid {
 		return batch
@@ -1257,6 +1273,7 @@ func alertShadowMapRegime(scope alertShadowBrokerScope, result rpc.RegimeSnapsho
 	if !stageValid {
 		batch.Covered = false
 		batch.NegativeReady = false
+		batch.NegativeSeverity = ""
 		batch.Status, batch.Reason, batch.EvidenceHealth = alertShadowStatusError, alertShadowReasonCandidateInvalid, rpc.AlertEvidenceError
 		return batch
 	}
