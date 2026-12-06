@@ -2,6 +2,7 @@ package risk
 
 import (
 	"math"
+	"strings"
 	"testing"
 	"time"
 )
@@ -294,4 +295,32 @@ func ruleRowByID(rows []RuleRow, id string) RuleRow {
 		}
 	}
 	return RuleRow{}
+}
+
+// The admission contract's explanation names the rules the admission code
+// holds on. It once listed rule 3, which never holds a stock buy, and left
+// out rules 12, 16 and 17, which do.
+func TestAdmissionContractTextNamesTheRulesThatHold(t *testing.T) {
+	c := approvedConstitution()
+	c.PositionAdd = &StockAddPolicy{MaxStockPctNLV: new(60.), MaxUnderlyingStockPctNLV: new(10.), AdmissionContract: StockAddAdmissionV1}
+	for _, row := range ConstitutionLimits(&c) {
+		if row.Key != "position_add.admission_contract" {
+			continue
+		}
+		if !strings.Contains(row.Meaning, "rules 1, 12, 15, 16, 17, 18 and 19 become hard admission checks") ||
+			!strings.Contains(row.Meaning, "rule 3, the option premium budget, does not apply to a stock buy") {
+			t.Fatalf("admission contract text: %s", row.Meaning)
+		}
+		// The claim rests on the code: rule 3 never works against an add.
+		if stockAddWorksAgainst(RuleRow{ID: RuleCashSellOnly, Status: RuleStatusAct}, RuleRow{}) {
+			t.Fatal("rule 3 holds a stock buy; the text says it does not")
+		}
+		for _, id := range []string{RuleSingleNameExposure, RuleHedgeIntegrity, RuleDeltaSwing, RuleClusterStress, RuleLossBudget, RuleMarginHeadroom} {
+			if !stockAddWorksAgainst(RuleRow{ID: id, Status: RuleStatusAct}, RuleRow{}) {
+				t.Fatalf("rule %s does not hold a stock buy; the text says it does", id)
+			}
+		}
+		return
+	}
+	t.Fatal("no admission contract row")
 }

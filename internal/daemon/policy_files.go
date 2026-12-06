@@ -1344,9 +1344,10 @@ func constitutionPolicyTemplateFrom(release string, src config.Trading, srcRead 
 	b.WriteString(`
 # Optional stock opening/addition policy. No values are assigned on install.
 # Choose BOTH percentages and explicitly approve the admission contract.
-# stock-entry-v1 makes Rulebook rules 1, 3, 15, 18 and 19 pass bands mandatory
+# stock-entry-v1 makes Rulebook rules 1, 12 and 15 to 19 hard checks
 # for ALL long-stock increases, including ordinary BUY commands, regardless
-# of advisory display modes. It also requires cash, allocation and margin evidence.
+# of advisory display modes (rules 8 and 14 warn; rule 3 does not apply to a
+# stock buy). It also requires cash, allocation and margin evidence.
 # Allocation values alone do not activate this admission behavior.
 # [position_add]
 # admission_contract = "stock-entry-v1"
