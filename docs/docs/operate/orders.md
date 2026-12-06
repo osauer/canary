@@ -74,6 +74,17 @@ for an order you queue for the open: it is refused when you queue it, and
 checked again when it is sent. A stop or an exit plan you armed is not held
 back by this rule.
 
+Orders already working count. If a sale of the shares is resting at the
+broker, the long call beside them is the only cover left, and selling it is
+refused; the refusal says it counted the orders already working on the
+name. An order that would add cover is never counted before it fills.
+
+A stop Canary proposes on a stock is sized on the shares that cover no
+short option. With 300 shares and one call sold against them, the stop is
+for 200. When every share covers a sold call the row is shown blocked and
+says why: buy the calls back, or close stock and calls together. A stop
+already working at the broker is left as it is.
+
 A regulatory or news halt, or a limit-up/limit-down pause, on a stock blocks
 Canary's proposals for it until the halt lifts.
 

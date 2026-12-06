@@ -59,6 +59,16 @@ type protectiveExitInventory struct {
 	// stop on the same contract and whose new quantity is below the target's
 	// remaining quantity.
 	ReducesWorkingStop bool
+	// CoverRefusal is set when the stop would take the cover from a short
+	// option of its underlying, counting the other working orders on the
+	// name, or when that cannot be ruled out; it says which. Such a stop
+	// keeps the cap (owner decision 2026-12-06 20:48 CET). A stop that only
+	// shrinks a working one is not asked.
+	CoverRefusal string
+	// competing is the remaining quantity of every other working order for
+	// an exact contract and direction, by the count OtherWorkingSameSide
+	// uses; the cover rule asks it for the other lines of the underlying.
+	competing func(contract rpc.ContractParams, action string) float64
 	// LinkedStop is the order reference of Canary's own stop whose
 	// one-cancels-all group the sale joins when it is sent
 	// (planProtectiveOCA): the first fill reduces the other at the broker,
@@ -122,6 +132,9 @@ func protectiveStockExitExempt(draft rpc.OrderDraft, position rpc.OrderPositionI
 	}
 	if inv.ReducesWorkingStop {
 		return true
+	}
+	if inv.CoverRefusal != "" {
+		return false
 	}
 	if math.IsNaN(inv.OtherWorkingSameSide) || math.IsInf(inv.OtherWorkingSameSide, 0) || inv.OtherWorkingSameSide < 0 {
 		return false
@@ -331,6 +344,7 @@ func protectiveExitInventoryFromSnapshot(snapshot ibkrlib.OpenOrderSnapshot, jou
 		}
 		return total
 	}
+	inv.competing = competing
 	if group := draft.StrategyGroup; group != nil {
 		inv.OtherWorkingSameSideByLeg = make(map[int]float64, len(group.Legs))
 		for _, leg := range group.Legs {
@@ -405,7 +419,16 @@ func (s *Server) captureProtectiveExitInventory(ctx context.Context, status rpc.
 	if err != nil || !sameBrokerScope(scope, want) {
 		return protectiveExitInventory{}
 	}
-	return protectiveExitInventoryFromSnapshot(snapshot, journal, scope, draft, target)
+	inv := protectiveExitInventoryFromSnapshot(snapshot, journal, scope, draft, target)
+	if protectiveStockExitCandidate(draft, position) && !inv.ReducesWorkingStop {
+		// One positions read per protective stock stop preview.
+		if pos, skip := s.coverPositions(ctx); !skip {
+			if b := uncoveredShortBlocker(pos, want, draft, inv); b != nil {
+				inv.CoverRefusal, _, _ = strings.Cut(b.Message, "; Canary does not send")
+			}
+		}
+	}
+	return inv
 }
 
 // protectiveExitProposalBlocker is the readiness side of the exemption for a

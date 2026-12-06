@@ -211,7 +211,7 @@ func TestProtectionLeavesTheCoreToTheForcedReduction(t *testing.T) {
 	policy, status := rig.server.protectionPolicies.Active()
 	coreRow := automaticTestStockRow()
 	coreRow.ConID, coreRow.Symbol = 103, "SYC"
-	coreStop, ok := trailingStopStockProposal(policy, status, coreRow, rpc.TradeProposalSourceFingerprints{}, rig.now, true, 0.01)
+	coreStop, ok := trailingStopStockProposal(policy, status, coreRow, rpc.TradeProposalSourceFingerprints{}, rig.now, true, 0.01, 0)
 	if !ok {
 		t.Fatal("no trailing stop for the core line")
 	}

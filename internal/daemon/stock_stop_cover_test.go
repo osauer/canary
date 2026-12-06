@@ -1,0 +1,67 @@
+package daemon
+
+import (
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/osauer/canary/v3/internal/rpc"
+)
+
+// Owner decision 2026-12-06 20:48 CET: a stock stop is sized on the shares
+// that cover no short option. Sold on a trigger, covering shares would
+// leave the option uncovered; a line covered whole gets no stop, and the
+// row says so.
+func TestAStockStopLeavesOutSharesThatCoverAShortOption(t *testing.T) {
+	t.Parallel()
+	opt := func(conID int, right, expiry string, qty float64) rpc.PositionView {
+		return rpc.PositionView{Symbol: "SYN", SecType: rpc.SecTypeOption, ConID: conID, Quantity: qty, Multiplier: 100, Expiry: expiry, Strike: 30, Right: right}
+	}
+	for _, tc := range []struct {
+		name     string
+		shares   float64
+		options  []rpc.PositionView
+		covering float64
+		quantity int
+		effect   string
+		blocked  bool
+	}{
+		{"no option on the name: the whole line", 500, nil, 0, 500, rpc.OrderPositionEffectClose, false},
+		{"three sold calls: 300 shares stay out", 500, []rpc.PositionView{opt(2, "C", "20270115", -3)}, 300, 200, rpc.OrderPositionEffectReduce, false},
+		{"five sold calls: every share covers one", 500, []rpc.PositionView{opt(2, "C", "20270115", -5)}, 500, 500, rpc.OrderPositionEffectClose, true},
+		{"more calls sold than shares cover", 500, []rpc.PositionView{opt(2, "C", "20270115", -8)}, 500, 500, rpc.OrderPositionEffectClose, true},
+		{"a long call that expires no earlier covers the sold calls instead", 500,
+			[]rpc.PositionView{opt(2, "C", "20270115", -3), opt(3, "C", "20270115", 3)}, 0, 500, rpc.OrderPositionEffectClose, false},
+		{"a long call that expires earlier covers nothing", 500,
+			[]rpc.PositionView{opt(2, "C", "20270115", -3), opt(3, "C", "20261218", 3)}, 300, 200, rpc.OrderPositionEffectReduce, false},
+		{"sold puts lean on no long shares", 500, []rpc.PositionView{opt(4, "P", "20270115", -3)}, 0, 500, rpc.OrderPositionEffectClose, false},
+		{"short shares under sold puts", -500, []rpc.PositionView{opt(4, "P", "20270115", -2)}, 200, 300, rpc.OrderPositionEffectReduce, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			row := rpc.PositionView{ConID: 1, Symbol: "SYN", SecType: "STK", Quantity: tc.shares, Mark: 25, Bid: new(24.9), Ask: new(25.1)}
+			pos := &rpc.PositionsResult{Stocks: []rpc.PositionView{row}, Options: tc.options}
+			covering := sharesCoveringShortOptions(pos, row)
+			if covering != tc.covering {
+				t.Fatalf("covering shares = %g, want %g", covering, tc.covering)
+			}
+			p, ok := trailingStopStockProposal(defaultProtectionPolicy(), rpc.ProtectionPolicyStatus{}, row, rpc.TradeProposalSourceFingerprints{}, time.Now().UTC(), true, 0.01, covering)
+			if !ok {
+				t.Fatal("no row: a covered line must still show why it has no stop")
+			}
+			blocked := false
+			for _, b := range p.Blockers {
+				blocked = blocked || b.Code == stockStopCoverCode
+			}
+			if p.Quantity != tc.quantity || p.PositionEffect != tc.effect || blocked != tc.blocked {
+				t.Fatalf("stop for %d (%s), blocked %v (%+v); want %d (%s), blocked %v", p.Quantity, p.PositionEffect, blocked, p.Blockers, tc.quantity, tc.effect, tc.blocked)
+			}
+			said := strings.Join(p.Details, " ")
+			for _, b := range p.Blockers {
+				said += " " + b.Message
+			}
+			if tc.covering > 0 && !strings.Contains(said, "uncovered") {
+				t.Fatalf("the row does not say why shares are left out: %q", said)
+			}
+		})
+	}
+}

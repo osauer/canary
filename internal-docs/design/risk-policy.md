@@ -194,6 +194,20 @@ code is `internal/daemon/delta_reduction.go`.
   short puts need short shares or long puts. A long option covers a short one
   of the same right only if it expires on or after it ("Expires no earlier",
   2026-10-07 12:28 CEST). Closing a spread as one combo passes.
+- **Stops and working orders respect the cover** (owner decision 2026-12-06
+  20:48 CET, "yes to both", on an outside review; written 2026-12-06 21:04 CET). Three parts,
+  all on the cover count above (`deltaCoverage`):
+  a stock trailing-stop proposal is sized on the shares that cover no short
+  option, and a line covered whole gets a blocked row
+  (`shares_cover_short_options`, `sharesCoveringShortOptions`); the
+  protective-exit exemption from the notional cap is withheld from a stop
+  that would take cover (`protectiveExitInventory.CoverRefusal`), except a
+  shrink of a working stop; and both the hand-placed rule and the
+  delta-reducing exit count every other working order on the underlying
+  that takes cover away as filled, and none that adds cover
+  (`workingCoverChanges`). Not judged: a stop already working, the stop
+  guard's shrink, exit plans, the mandate's forced reduction, and a new
+  full-position trail armed through the owner queue.
 - **A hand-placed order never uncovers a short option** (owner decision
   2026-12-06 15:12 CET, on an outside review's finding). The cap rule above
   let such an order out when it was under the cap. An order the owner places

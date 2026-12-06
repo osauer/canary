@@ -873,7 +873,7 @@ func (e *proposalEngine) generateBookWithStrategies(ctx context.Context, policy 
 			var exitBook protectiveExitBook
 			for _, row := range pos.Stocks {
 				trailSizing := e.stockTrailSizing(ctx, policy.Buckets.TrailingStop.StockETF, row, now)
-				if p, ok := trailingStopStockProposal(policy, status, row, sources, now, stockEnabled, e.resolveRowMinTick(row), trailSizing); ok {
+				if p, ok := trailingStopStockProposal(policy, status, row, sources, now, stockEnabled, e.resolveRowMinTick(row), sharesCoveringShortOptions(pos, row), trailSizing); ok {
 					enrichProtectiveStopProposal(&p, row, acct)
 					enrichProposalPositionContext(&p, row, acct)
 					applyMarketEventFlagsToProposal(&p, marketEvents)
@@ -1394,7 +1394,11 @@ func optionSpreadPct(row rpc.PositionView) (float64, bool) {
 	return (ask - bid) / mid * 100, true
 }
 
-func trailingStopStockProposal(policy protectionPolicy, status rpc.ProtectionPolicyStatus, row rpc.PositionView, sources rpc.TradeProposalSourceFingerprints, now time.Time, stockProtectionEnabled bool, minTick float64, sizingInput ...*rpc.TradeProposalTrailSizing) (rpc.TradeProposal, bool) {
+// stockStopCoverCode blocks a stock stop row whose every share covers a
+// short option.
+const stockStopCoverCode = "shares_cover_short_options"
+
+func trailingStopStockProposal(policy protectionPolicy, status rpc.ProtectionPolicyStatus, row rpc.PositionView, sources rpc.TradeProposalSourceFingerprints, now time.Time, stockProtectionEnabled bool, minTick float64, covering float64, sizingInput ...*rpc.TradeProposalTrailSizing) (rpc.TradeProposal, bool) {
 	secType := strings.ToUpper(strings.TrimSpace(row.SecType))
 	if secType != rpc.SecTypeStock && secType != "STK" && secType != "ETF" || row.Quantity == 0 {
 		return rpc.TradeProposal{}, false
@@ -1403,6 +1407,19 @@ func trailingStopStockProposal(policy protectionPolicy, status rpc.ProtectionPol
 	qty, fractionalRemainder := closeReduceQuantity(row.Quantity)
 	if qty == 0 {
 		return rpc.TradeProposal{}, false
+	}
+	// Shares that cover a short option stay out of the stop: sold on a
+	// trigger, they would leave the option uncovered (owner decision
+	// 2026-12-06 20:48 CET, "yes to both"). covering comes from
+	// sharesCoveringShortOptions; a line it covers whole gets a blocked row
+	// that says so instead of no row.
+	effect, fullyCovered := rpc.OrderPositionEffectClose, false
+	if covering > 0 {
+		if free, _ := closeReduceQuantity(math.Abs(row.Quantity) - covering); free >= 1 {
+			qty, fractionalRemainder, effect = free, 0, rpc.OrderPositionEffectReduce
+		} else {
+			fullyCovered = true
+		}
 	}
 	action := rpc.OrderActionSell
 	if row.Quantity < 0 {
@@ -1420,8 +1437,19 @@ func trailingStopStockProposal(policy protectionPolicy, status rpc.ProtectionPol
 	if sizing.ChosenPct > 0 {
 		trailPct = sizing.ChosenPct
 	}
-	p := baseProposal(policy, status, sources, now, rpc.TradeProposalBucketTrailingStop, row, action, qty, rpc.OrderPositionEffectClose, fmt.Sprintf("broker-side trailing stop at %.1f%% below/above the instrument price", trailPct))
+	p := baseProposal(policy, status, sources, now, rpc.TradeProposalBucketTrailingStop, row, action, qty, effect, fmt.Sprintf("broker-side trailing stop at %.1f%% below/above the instrument price", trailPct))
 	p.Contract.MinTick = minTick
+	if covering > 0 {
+		kind := "calls"
+		if row.Quantity < 0 {
+			kind = "puts"
+		}
+		if fullyCovered {
+			proposalBlock(&p, stockStopCoverCode, fmt.Sprintf("all %.4g shares of %s cover short %s; a stop on them would leave the %s uncovered, so none is proposed", math.Abs(row.Quantity), p.Symbol, kind, kind))
+		} else {
+			p.Details = append(p.Details, fmt.Sprintf("%.4g of the %.4g shares cover short %s and are left out of this stop; sold on a trigger they would leave the %s uncovered", covering, math.Abs(row.Quantity), kind, kind))
+		}
+	}
 	p.TIF = policy.Buckets.TrailingStop.effectiveTIF()
 	if fractionalRemainder > 0 {
 		p.Details = append(p.Details, fmt.Sprintf("fractional %.4g shares stay unprotected under the integer order path", fractionalRemainder))

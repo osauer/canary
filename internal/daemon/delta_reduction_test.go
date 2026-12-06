@@ -111,6 +111,15 @@ func TestDeltaReducingExitPassesTheCaps(t *testing.T) {
 	}{
 		{name: "a stock sale that shrinks a long above the notional cap passes", edit: allowShort,
 			draft: deltaTestStockDraft(rpc.OrderActionSell, 400), position: protectiveExitTestPosition(1000, rpc.OrderActionSell, 400), notional: 30000, evidence: ev, inv: deltaTestInventory},
+		// The 8 long calls cover the 8 sold calls beside the shares. With a
+		// sale of those long calls working, 400 fewer shares leave 2 sold
+		// calls with no cover (owner decision 2026-12-06 20:48 CET).
+		{name: "the same sale while a sale of the long calls is working is refused", edit: allowShort,
+			draft: deltaTestStockDraft(rpc.OrderActionSell, 400), position: protectiveExitTestPosition(1000, rpc.OrderActionSell, 400), notional: 30000, evidence: ev,
+			inv: workingSales(map[int]float64{deltaTestLongCalls: 8}), wantErr: []string{"would leave 2 short calls on SYNB uncovered"}},
+		{name: "the same sale while a sale of spare long puts is working passes", edit: allowShort,
+			draft: deltaTestStockDraft(rpc.OrderActionSell, 400), position: protectiveExitTestPosition(1000, rpc.OrderActionSell, 400), notional: 30000, evidence: ev,
+			inv: workingSales(map[int]float64{deltaTestLongPuts: 2})},
 		// A sale of a held long within the shares held passes the short
 		// re-read on current inventory (owner decision 2026-10-10 07:28 CEST).
 		{name: "the same sale passes without allow_stock_short",
