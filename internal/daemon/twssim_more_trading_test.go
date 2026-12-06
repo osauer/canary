@@ -93,6 +93,16 @@ func TestSimulatedTWSHandOrderOnAPenceLineIsRefused(t *testing.T) {
 	if rerr == nil || pv.TokenMinted || !strings.Contains(rerr.Message, "1/100 of its currency") {
 		t.Fatalf("hand order on a line quoted in pence: %+v minted %t, want a refusal naming the unit", rerr, pv.TokenMinted)
 	}
+	// A trailing stop, the order a stop proposal becomes when it is previewed
+	// or submitted, is refused the same way: its stop and trail are prices in
+	// the same unknown unit.
+	pct := 5.0
+	pv, rerr = dispatchJSON[rpc.OrderPreviewResult](t, d.srv, rpc.MethodOrderPreview, rpc.OrderPreviewParams{Action: "SELL",
+		Contract: rpc.ContractParams{Symbol: "SYNG", SecType: "STK", Currency: "GBP", Exchange: "SMART"}, Quantity: 10, OrderType: rpc.OrderTypeTRAIL, TIF: "GTC",
+		Trail: &rpc.OrderTrailSpec{OffsetType: "percent", TrailingPercent: &pct, InitialStopPrice: 2.40}})
+	if rerr == nil || pv.TokenMinted || !strings.Contains(rerr.Message, "1/100 of its currency") {
+		t.Fatalf("trailing stop on a line quoted in pence: %+v minted %t, want a refusal naming the unit", rerr, pv.TokenMinted)
+	}
 	if n := len(d.allPlaces()); n != 0 {
 		t.Fatalf("%d frames went to the broker, want none", n)
 	}
