@@ -40,6 +40,8 @@ Commands (against a running canary-sim in DIR):
                                   every client N times (a burst of order frames)
   session MARKET open             open a market now (us_equity, us_options, de_xetra, uk_lse, hk_hkex)
   session MARKET closed           close it
+  session us_equity night|pre-market|after-hours
+                                  regular session shut, stocks in that phase of the trade day
   session MARKET opens-in SECS    closed now, opens SECS seconds from now
   session MARKET opened-ago SECS  open now, opened SECS seconds ago (so a wait after the
                                   open ends seconds from now), closes 6.5 hours after it
@@ -304,6 +306,22 @@ func setSession(sim *twssim.Server, market string, spec []string, now time.Time)
 		return fmt.Errorf("unknown market %q", market)
 	}
 	const day = 6*time.Hour + 30*time.Minute
+	// Any session command resets the trade-day phase; the three phase
+	// commands below set it again.
+	if cal == marketcal.MarketUSEquity {
+		marketcal.SimulateSessionPhase("")
+	}
+	if phase, ok := map[string]marketcal.Phase{"night": marketcal.PhaseOvernight, "pre-market": marketcal.PhasePreMarket, "after-hours": marketcal.PhasePostMarket}[spec[0]]; ok {
+		if cal != marketcal.MarketUSEquity {
+			return fmt.Errorf("session %s: only us_equity has a %s phase", market, spec[0])
+		}
+		// The regular session is shut in the calendar and at the exchange;
+		// the phase says stocks trade outside it.
+		marketcal.SimulateSession(cal, marketcal.Window{})
+		marketcal.SimulateSessionPhase(phase)
+		sim.SetSession(market, false)
+		return nil
+	}
 	switch spec[0] {
 	case "open":
 		marketcal.SimulateSession(cal, marketcal.Window{Open: now.Add(-time.Hour), Close: now.Add(day)})
@@ -336,7 +354,7 @@ func setSession(sim *twssim.Server, market string, spec []string, now time.Time)
 		sim.SetSession(market, true)
 		time.AfterFunc(time.Until(at), func() { sim.SetSession(market, false) })
 	default:
-		return fmt.Errorf("session %q: open, closed, opens-in SECS, opened-ago SECS or closes-in SECS", spec[0])
+		return fmt.Errorf("session %q: open, closed, night, pre-market, after-hours, opens-in SECS, opened-ago SECS or closes-in SECS", spec[0])
 	}
 	return nil
 }

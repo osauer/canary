@@ -45,3 +45,31 @@ func TestControlsForExitPlans(t *testing.T) {
 		}
 	}
 }
+
+// The trade-day phases a single synthetic window cannot express: the regular
+// session reads shut and the phase says stocks trade outside it. Any other
+// session command returns to regular-or-closed.
+func TestSessionPhaseControls(t *testing.T) {
+	t.Cleanup(marketcal.ClearSimulatedSessions)
+	sim := twssim.Start(t, twssim.Options{})
+	now := time.Now()
+	cal := marketcal.New()
+	for spec, want := range map[string]marketcal.Phase{"night": marketcal.PhaseOvernight, "pre-market": marketcal.PhasePreMarket, "after-hours": marketcal.PhasePostMarket} {
+		if _, err := control(sim, []string{"session", "us_equity", spec}, now); err != nil {
+			t.Fatal(err)
+		}
+		session, err := cal.SessionAt(marketcal.MarketUSEquity, now)
+		if phase, _, _ := cal.USEquityPhaseAt(now); phase != want || err != nil || session.IsOpen {
+			t.Fatalf("%s: phase %q, regular session open %v", spec, phase, session.IsOpen)
+		}
+	}
+	if _, err := control(sim, []string{"session", "us_equity", "open"}, now); err != nil {
+		t.Fatal(err)
+	}
+	if phase, _, _ := cal.USEquityPhaseAt(now); phase != marketcal.PhaseRegular {
+		t.Fatalf("after open: phase %q", phase)
+	}
+	if _, err := control(sim, []string{"session", "us_options", "night"}, now); err == nil {
+		t.Fatal("a night phase for the options market was accepted")
+	}
+}
