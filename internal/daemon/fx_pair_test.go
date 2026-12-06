@@ -94,3 +94,20 @@ func TestSignalRateForAUSDLineMeasuredInEUR(t *testing.T) {
 		t.Fatalf("one pound measures as %v dollars (found %t) on a GBP.USD close of 1.25, want 1.25", rate, ok)
 	}
 }
+
+// A signal line's pair outside the listed majors is asked for as it always
+// was, listing currency first, under the same stored key: nothing here knows
+// which way round the broker lists it, and a kept series must stay in use.
+func TestSignalRateOutsideTheMajorsIsAskedAsBefore(t *testing.T) {
+	for _, pair := range [][2]string{{"EUR", "SEK"}, {"USD", "HKD"}, {"SEK", "EUR"}} {
+		need := strategyFXNeed("fund", pair[0], pair[1])
+		old := mandateHistoryNeed{Key: need.Key, Contract: rpc.ContractParams{Symbol: pair[0], SecType: "CASH", Currency: pair[1], Exchange: "IDEALPRO"}}
+		if need.Contract != old.Contract || bindMandateHistoryNeed(need).Key != bindMandateHistoryNeed(old).Key {
+			t.Fatalf("a %s line measured in %s asks for %s.%s, was %s.%s", pair[0], pair[1], need.Contract.Symbol, need.Contract.Currency, pair[0], pair[1])
+		}
+		series := &mandateHistorySeries{Key: need.Key, Contract: need.Contract, Dates: []string{"2026-09-29", "2026-09-30"}, Closes: []float64{11.5, 11.5}}
+		if rate, ok := strategyRateOn(series, pair[0], "2026-09-30"); !ok || rate != 11.5 {
+			t.Fatalf("%s.%s at 11.5 converts one %s at %v (found %t), want 11.5 as before", pair[0], pair[1], pair[0], rate, ok)
+		}
+	}
+}

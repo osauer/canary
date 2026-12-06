@@ -253,20 +253,21 @@ func mandateHistoryNeeds(pos *rpc.PositionsResult, base string, lines map[string
 // mandateFXNeed is the rate series a book in base reads for a line in ccy.
 // mandateSeriesInput turns its closes into base units per unit of ccy.
 func mandateFXNeed(base, ccy string) mandateHistoryNeed {
-	return mandateHistoryNeed{Key: "fx:" + ccy, Contract: fxHistoryContract(ccy, base)}
+	return mandateHistoryNeed{Key: "fx:" + ccy, Contract: fxHistoryContract(base, ccy)}
 }
 
-// fxHistoryContract is the pair whose daily closes convert from into to, as
-// the broker lists it. A pair exists one way round only (EUR.USD, never
-// USD.EUR), in the order of the majors canonicalOrderFXContract keeps for
-// order pricing; asked the other way the broker has no such contract and the
-// series stays missing for good. A pair outside those majors is asked for
-// quoted in from, as every pair was before: for it nothing here knows the
-// listed order. Whoever reads the closes checks which way the pair runs
+// fxHistoryContract is the pair symbol.currency as the broker lists it. A
+// pair exists one way round only (EUR.USD, never USD.EUR), in the order of
+// the majors canonicalOrderFXContract keeps for order pricing; asked the
+// other way the broker has no such contract and the series stays missing
+// for good. So a pair of two majors comes back in the listed order,
+// whichever way it was asked. A pair outside those majors comes back as
+// asked, as every pair did before: for it nothing here knows the listed
+// order. Whoever reads the closes checks which way the pair runs
 // (fxSeriesQuotedIn).
-func fxHistoryContract(from, to string) rpc.ContractParams {
-	symbol, currency := normCcy(to), normCcy(from)
-	if listed, _, err := canonicalOrderFXContract(from, to); err == nil {
+func fxHistoryContract(symbol, currency string) rpc.ContractParams {
+	symbol, currency = normCcy(symbol), normCcy(currency)
+	if listed, _, err := canonicalOrderFXContract(symbol, currency); err == nil {
 		symbol, currency = listed.Symbol, listed.Currency
 	}
 	// The venue is left out, as it always was: a kept series is found again
