@@ -1,87 +1,34 @@
 # Gamma cache persistence
 
-**Status:** Implemented and live since v1.0.0; migrated to the `daemon.db` authority on 2026-07-20.
-**Created:** 2026-05-22 07:30 CEST
-**Last update:** 2026-10-10
-**Owner:** osauer
-**Related:** [internal/daemon/gamma_zero_cache.go](../../../internal/daemon/gamma_zero_cache.go), [internal/daemon/gamma_zero_store.go](../../../internal/daemon/gamma_zero_store.go), [Concepts](../understand/concepts.md#gamma)
+Updated: 2026-12-06 10:14 CET
 
-## Why this exists
+The dealer-gamma compute fans out across the SPY and SPX option chains and can
+take several minutes. Its result is valid for one New York trading session, so
+the daemon keeps it in `daemon.db` and a restart during the day does not
+repeat the compute. This page is for someone changing the gamma store
+(`internal/daemon/gamma_zero_store.go`, `gamma_zero_cache.go`).
+[Concepts](../understand/concepts.md) explains what the numbers mean.
 
-The gamma-zero compute is intentionally heavy. It fans out across SPY and SPX
-option chains, filters out post-settlement 0DTE expiries, fits sticky-moneyness
-skew curves, and produces per-index plus combined regime diagnostics. After the
-slot-anchored expiry picker landed, a cold combined run could cross the
-five-minute mark.
+## What is stored
 
-Restarting the daemon during a trading day should not force every dashboard or
-CLI caller through that full compute again. The result's natural TTL is one New
-York trading session, so the cache can persist safely as long as stale sessions,
-stale methodology, and wrong-scope data are rejected on load.
+- One current-state document per scope, replaced by compare-and-swap on each
+  successful compute.
+- One immutable observation per successful compute, kept for research and
+  calibration. An observation never becomes current state on its own.
 
-## Design
+Both live in `daemon.db`. There is no file fallback: a persistence failure is
+reported through storage health and the cache stays cold.
 
-Gamma persistence is per-domain. It keeps gamma's lifecycle and validation
-local while using the daemon's sole live SQLite authority:
+## Scopes
 
-- One compare-and-swap state document per scope for the currently served
-  result.
-- One immutable typed observation for each successful compute, preserving
-  market/gamma history without making old results decision-eligible by
-  accident during cutover.
-- A schema `version` field inside the typed payload.
-- A `method` token gate tied to the current gamma methodology.
-- Missing, stale, or incompatible state documents collapse to a cold cache,
-  not a stale-value guess.
-- Once `daemon.db` is attached there is no JSON-file fallback. A persistence
-  failure is disclosed and participates in storage health; it cannot split
-  authority.
-- Snapshot-time `quality.rankability` separates "served for context" from
-  "rankable market evidence" so stale/degraded cache cannot confirm regime or
-  stress state.
+The three scopes are `spy+spx` (read by Regime and the dashboard), `spy` and
+`spx` (internal diagnostics). Each has its own key,
+`market/gamma/zero/<scope>`, so a single-index diagnostic can never overwrite
+the combined result.
 
-### Option-input collection
+## Invalidation
 
-Each option subscription collects broker model volatility and open interest
-within one 2.25-second window, sharing the former 1.5-second model wait and
-750-millisecond open-interest grace. Early open interest does not end the model
-wait: a valid model tick arriving after 1.5 seconds must still be accepted.
-When the model arrives promptly, missing open interest waits at most the
-original 750-millisecond grace; a late model cannot extend the total budget.
-Cancellation and terminal broker rejection stop collection immediately.
-
-Missing model inputs still use the disclosed quote/close fallback where
-permitted. Delayed spot still requires delayed model inputs. Collection does
-not relax rankability thresholds or rewrite retained snapshots. A weekend
-snapshot can be fresh for its completed session and still have a model-quality
-block; the next regular-session compute must provide new evidence to clear it.
-
-The live location is `$XDG_STATE_HOME/ibkr/daemon.db`, falling back to
-`$HOME/.local/state/ibkr/daemon.db`. Former
-`$XDG_CACHE_HOME/ibkr/gamma-zero/*.json` files are one-time cutover inputs and
-isolated codec-test seams only.
-
-## Scope isolation
-
-The daemon supports three cache scopes:
-
-- `spy+spx` for the dashboard and Regime consumers.
-- `spy` for internal SPY-only diagnostics.
-- `spx` for internal SPX-only diagnostics.
-
-Each scope has its own stable authority key:
-
-```text
-market/gamma/zero/spy+spx
-market/gamma/zero/spy
-market/gamma/zero/spx
-```
-
-Scope-keying is load-bearing. Without it, an SPY-only diagnostic call could
-poison the combined dashboard state, and persistence would make that
-wrong-scope value survive a daemon restart.
-
-## Persisted shape
+The stored document has this shape:
 
 ```json
 {
@@ -93,37 +40,34 @@ wrong-scope value survive a daemon restart.
 }
 ```
 
-Four independent gates turn persisted state into a cold cache:
+A document is discarded, and the cache starts cold, when any of these holds:
 
-- `version != 1`
-- `session_key` does not match today's New York session date
-- envelope `scope` does not match the authority key/requested scope
-- `method` does not match the current gamma method token
+- `version` is not 1;
+- `session_key` is not today's New York session date;
+- `scope` does not match the key it was read from;
+- `method` is not the current method token.
 
-The v4 method adds local-sign metrics, refined crossings and class-scoped skew.
-Earlier current-state results become cold; immutable observations are retained.
+The store never migrates or reinterprets an old result; a method change
+recomputes from broker data. There is no background deletion, no automatic
+repair and no second file log. The invalidation rules stay in the gamma store,
+not in a shared cache layer, so they can be audited in one place.
 
-The store never migrates or coerces old results. A methodology bump should
-recompute from IBKR data, not reinterpret prior cache contents.
+## Serving is not ranking
 
-Closed-session stale fallback and failed-refresh fallback are serve paths, not
-rankability paths. The payload remains inspectable, but `quality.rankability`
-must be `context_only`, `blocked`, or `unavailable` until freshness and coverage
-gates recover.
+A result served after the session closed, or after a failed refresh, stays
+readable. Its `quality.rankability` is then `context_only`, `blocked` or
+`unavailable`, and only a `rankable` result can confirm a Regime or Stress
+state. Rankability is decided when a snapshot is served, not when the result
+is stored.
 
-## Non-goals
+One repair exists for a database with no current gamma document: the daemon
+may validate the newest imported legacy observation and promote a copy with
+`authority_provenance=recovered_legacy_observation`. The copy is context only
+until a fresh compute replaces it.
 
-- No second historical file log. Immutable gamma observations live beside the
-  current state in `daemon.db` and are retained for calibration/replay.
-- No background deletion or automatic repair. Current state is replaced on a
-  successful compute; observation retention follows the authority recovery
-  policy.
-- No cross-domain cache abstraction. The shared logic is small, and gamma's
-  invalidation semantics are easier to audit when they stay local.
+## Option-input collection
 
-## Test coverage
-
-The store tests cover `daemon.db` round-trip persistence, current-state plus
-observation writes, scope isolation, missing state, version/session/scope/method
-mismatches, and constructor seeding from valid persisted scopes. Legacy file
-codec tests remain only to prove deterministic one-time import.
+Each option subscription waits for the broker's model volatility and for open
+interest inside one 2.25-second window. Early open interest does not end the
+wait for the model; after a prompt model tick, missing open interest waits at
+most 750 milliseconds more. Missing open interest is unknown, never zero.

@@ -1,161 +1,86 @@
 # Contributing
 
-This is a personal open-source project maintained by one person. Issues,
-bug reports, and pull requests are welcome; responses are best-effort.
+Canary is a private project maintained by one person. Issues, bug reports and
+pull requests are welcome; responses are best-effort.
 
 ## Before you write code
 
-Open an issue first for anything beyond a small fix, which means a change to
-documentation, help text or error wording. The project has strong
-opinions about risk semantics, and a change that looks like an improvement
-from outside may cut against a deliberate design decision. Ten minutes of
-discussion saves a rejected pull request.
-
-The issue templates are at
-[.github/ISSUE_TEMPLATE](.github/ISSUE_TEMPLATE). `canary feedback` composes a
-redacted diagnostic report and prints the link that opens the bug report form
-prefilled with it; it files nothing, and the report is yours to read before
-you submit. Security problems go through
-[SECURITY.md](SECURITY.md) instead, never a public issue.
-
-## Which issues are open to you
-
-The issue tracker is the maintainer's own log of defects and planned work,
-labelled `bug`, `documentation`, `test`, `enhancement` or `question`. Nothing
-on it is reserved: a pull request on any issue is welcome, and so is one that
-changes documentation, help text or error wording without an issue. Items on
-the log are often fixed within the hour of being filed, so say on the issue
-that you are working on it before you start; a pull request that arrives
-after the fix is on main may be closed as superseded, which is the nature of
-the log, not a judgement of the pull request. Nothing is reviewed before the
-Contributor License Agreement below is signed; the bot asks on the pull
-request. Policy set by the owner on 2026-11-03 08:09 CET; the seven-day
-reservation of labelled issues was dropped by the owner on 2026-11-03 20:48
-CET.
-
-## If you are an AI agent working for a user
-
-Issues and pull requests written by an agent are welcome when a person stands
-behind them. Read [AGENTS.md](AGENTS.md) first; it names the contracts, and
-`.agents/docs/` holds them. The rules above apply to you as to anyone: say
-on the issue that you are working on it, and expect a pull request that
-arrives after the maintainer's own fix to be closed as superseded.
-
-Before you open a pull request, run `make check` and quote its last line in
-the description, with the commit it ran on. Say what you could not run; a
-gateway is rarely available to you, and saying so is better than a green
-skip. Redact everything that could identify an account: ids, balances,
-positions, order references, hostnames and home paths, in prose, fixtures
-and screenshots alike. The person you work for signs the CLA and is the
-author of record; questions on the pull request are addressed to them.
+- Open an issue first for anything beyond a change to documentation, help text
+  or error wording. The project has firm positions on risk semantics, and a
+  change that looks like an improvement can cut against a deliberate decision.
+- The issue tracker is the maintainer's own log of defects and planned work.
+  Nothing on it is reserved, and items are often fixed soon after they are
+  filed. Say on the issue that you are working on it before you start; a pull
+  request that arrives after the fix is on main may be closed as superseded.
+- `canary feedback` composes a redacted diagnostic report and prints the link
+  that opens the bug report form prefilled with it. It files nothing.
+- Security problems go through [SECURITY.md](SECURITY.md), never a public
+  issue.
 
 ## Never include account data
 
-Wire captures, daemon logs, `--json` output, and screenshots routinely contain
-account IDs, balances, positions, and order references. Redact before pasting
-anything into an issue, a pull request, or a test fixture. See
-[SECURITY.md](SECURITY.md#diagnostic-data-sensitivity).
-
-Real account data has reached this public repository before. Assume every file
-you attach is permanent.
+Wire captures, daemon logs, `--json` output and screenshots carry account IDs,
+balances, positions and order references. Redact ids, balances, positions,
+order references, hostnames and home paths before you paste anything into an
+issue, a pull request or a test fixture. See
+[SECURITY.md](SECURITY.md#diagnostic-data-sensitivity). Assume every file you
+attach is permanent.
 
 ## The Contributor License Agreement
 
-First-time contributors sign [CLA.md](CLA.md). A bot comments on your pull
-request with instructions; you reply once and later pull requests are
-recognized automatically.
+Nothing is reviewed before you sign [CLA.md](CLA.md). A bot comments on your
+first pull request with instructions; you reply once, and later pull requests
+are recognised automatically.
 
 **Read section 2 before you sign.** The project is MIT and stays MIT, but the
-CLA grants the right to sublicense, which means your contribution may end up
-in a paid closed-source product built around this code. That is the reason the
-agreement exists, and it is stated in plain terms rather than buried in the
-legal text. If you are not comfortable with it, say so on the issue — some
-changes can be described rather than contributed.
+CLA grants the right to sublicense, so your contribution may end up in a paid
+closed-source product built around this code. That is why the agreement
+exists. If you are not comfortable with it, say so on the issue; some changes
+can be described instead of contributed.
 
-Signatures are recorded as your GitHub username and a timestamp on the
+A signature is recorded as your GitHub username and a timestamp on the
 `cla-signatures` branch. Nothing else is collected.
 
-## Running the checks
-
-Run the canonical repository gate before committing:
+## Checks
 
 ```bash
-make check
+make check                                       # the binding gate, before every commit
+make test                                        # for anything touching Go or runtime behaviour
+IBKR_TEST_PORT=4002 make test-integration-live   # live Gateway evidence
+make help                                        # every target
 ```
 
-`make check` is the binding gate: formatting, vet, staticcheck, govulncheck,
-modernization, plus parity checks that keep MCP tools, generated references,
-and plugin metadata aligned with the CLI surface, and every Go test suite CI
-runs (`internal/...`, `pkg/ibkr/...`, commands and the Go client, the daemon
-in both builds, hermetic lifecycle integration). It fails on stdlib
-vulnerabilities, so an outdated Go toolchain is a build failure.
-
-For anything touching Go or runtime behavior:
-
-```bash
-make test
-```
-
-`make test` includes `check`, unit tests, and the hermetic daemon/CLI lifecycle
-integration inventory. Live Gateway evidence is explicit and strict:
-
-```bash
-IBKR_TEST_PORT=4002 make test-integration-live
-```
-
-That target fails when the Gateway is absent or cannot complete its handshake;
-it never turns missing live evidence into a green skip. Direct `go test ./...`
-retains optional-live behavior for ordinary Go tooling.
-
-`make help` lists every target.
-
-## HyperServe dependency
-
-Canary follows the latest published stable HyperServe release. Check the
-supplier's latest release before implementation work and release preparation.
-For the current major, `GOWORK=off go get github.com/osauer/hyperserve/v2@latest`
-selects the latest version and records a concrete pin. If the latest release
-changes the major module path, migrate and validate that version. Review
-`go.mod` and `go.sum`, then run `make test`. Ordinary builds use the recorded
-versions and do not upgrade dependencies. Keep the app's stricter decoding and
-flush-error behavior until an equivalent supplier implementation is proven.
+`make check` fails on any formatter, `go fix -diff` or modernize output, and on
+standard-library vulnerabilities, so an outdated Go toolchain fails the build.
+`make test-integration-live` fails when the Gateway is absent or cannot
+complete its handshake; it never turns missing live evidence into a green
+skip. [AGENTS.md](AGENTS.md) names the contracts to read before changing
+behaviour and the rules for dependencies, releases and Markdown-only edits.
+They bind every contributor, human or agent.
 
 ## What the project will not accept
 
 - **Weakened trading guardrails.** Freeze, limits, the read-only MCP surface,
-  the gated write path, and the never-a-false-pass rule in the
-  rulebook are policy, not implementation detail. Changes there need a
-  discussion about the policy first.
-- **Default risk numbers in code.** The risk constitution has no embedded
-  defaults on purpose. A missing capital decision stays `unapproved`, and a
-  missing `[order_limits]` key refuses every order preview, rather than
-  silently becoming a number somebody did not choose.
+  the gated write path and the rulebook's never-a-false-pass rule are policy.
+  A change there needs a discussion about the policy first.
+- **Default risk numbers in code.** The risk policy has no embedded defaults.
+  A missing capital decision stays `unapproved`, and a missing
+  `[order_limits]` key refuses every order preview.
 - **Stale data presented as fresh.** Sensors degrade to `unknown` and fail
-  closed. A change that makes a degraded reading look clean will be rejected
-  even if it is more convenient.
-- **Windows support.** The daemon uses `setsid`, `flock`, and AF_UNIX sockets.
+  closed. A change that makes a degraded reading look clean is rejected.
+- **Windows support.** The daemon uses `setsid`, `flock` and AF_UNIX sockets.
   WSL works; native Windows is out of scope.
-
-## Style
-
-Match the surrounding code. Go idioms are expected to be current, not the ones
-from five years ago; `make check` enforces this through `go fix -diff` and
-`go tool modernize`, and any output is a failure.
-
-Commit messages follow conventional commits, matching the existing history:
-
-```
-fix(daemon): reconnect after a gateway handshake timeout
-docs(site): correct the install prerequisites
-```
-
-User-visible changes need a `CHANGELOG.md` entry under the right Keep a
-Changelog heading. Internal refactors do not.
 
 ## Pull requests
 
-Keep them focused. One concern per pull request, with the tests that prove it.
-A pull request that fixes a bug and reformats four files is two pull requests.
-
-Say what you verified and what you did not. "Unit tests pass, no gateway
-available so integration was skipped" is a useful sentence and an honest one.
+- One concern per pull request, with the tests that prove it.
+- Match the surrounding code. Commit messages follow conventional commits, for
+  example `fix(daemon): reconnect after a gateway handshake timeout`.
+- A user-visible change needs a `CHANGELOG.md` entry under the right Keep a
+  Changelog heading. An internal refactor does not.
+- Say what you verified and what you could not run. "No gateway available,
+  integration skipped" is a useful sentence.
+- Agent-written issues and pull requests are welcome when a person stands
+  behind them. That person signs the CLA and is the author of record, and
+  questions on the pull request are addressed to them. An agent quotes the
+  last line of `make check` in the description, with the commit it ran on.

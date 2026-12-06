@@ -23,7 +23,7 @@ import (
 )
 
 // Pre-authorised protection submission (owner decision D3, 2026-09-21; see
-// internal-docs/design/pre-authorised-protection.md).
+// docs/docs/operate/protection.md, "Pre-authorised buckets").
 //
 // The daemon places the protective orders it already proposes, for the
 // buckets the owner lists under [authority].pre_authorised: one durable

@@ -276,7 +276,8 @@ func (st *riskCapitalStore) mandateFlowCheckLocked(m *mandateCapitalStateV1, c *
 			// clock, journaled for the record and for the statement to confirm,
 			// never a hold (the alternative, holding every such reading until
 			// reconciliation, was declined on 2026-10-18 22:15 CEST under the
-			// owner's decision of the evening; mandate-risk-budget.md).
+			// owner's decision of the evening; mandate-risk-budget.md,
+			// "Undeclared cash flows").
 			st.appendRiskPolicyJournal(map[string]any{
 				"version": 1, "at": now.UTC(), "kind": "mandate_pnl_basis_jump",
 				"pnl_move_base": step, "equity_move_base": move, "threshold_base": threshold, "equity_base": equityBase, "equity_as_of": asOf.UTC(),

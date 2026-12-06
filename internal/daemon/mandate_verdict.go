@@ -57,8 +57,8 @@ type mandateVerdictCache struct {
 	// overStreak counts consecutive scheduled evaluations reading over or
 	// reduce, each at least mandateStreakSpacing and at most
 	// mandateStreakMaxGap after the last one counted (streakAt), under one
-	// policy (streakFP); the forced reduction starts at two, or at one on a
-	// gap-cap breach (mandate_reduction.go). Any reading, scheduled or not,
+	// policy (streakFP); the forced reduction starts at two, a gap-cap breach
+	// included (mandateReductionOverReadings). Any reading, scheduled or not,
 	// that is neither over nor reduce resets it. scheduledAt is the last
 	// scheduled evaluation, which keeps the cadence however often reads
 	// evaluate.

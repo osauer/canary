@@ -1,121 +1,53 @@
-# Canary SPA Development
+# Canary SPA development
 
-Updated: 2026-06-05 17:42 CEST
+How to change the app served by `canary app` and verify what the browser
+really shows. Read with [web/app/AGENTS.md](../../web/app/AGENTS.md) and the
+[authority matrix](../../.agents/docs/spa-authority-matrix.md), which owns the
+P/L wording rules.
 
-This guide covers the fast path for changing and verifying the Canary SPA served
-by `canary app`.
+## The app is embedded
 
-## Mental Model
-
-The app is not served from loose source files during normal local preview. It is
-embedded in the `canary` binary and served by the long-running `canary app` process.
-After changing `web/app`, install a new binary and restart the app host before
-trusting the browser.
-
-Use:
+The SPA is compiled into the `canary` binary and served by the long-running
+`canary app` process. After an edit under `web/app`, install a new binary and
+restart the app host before trusting the browser:
 
 ```sh
 make app-refresh
-```
-
-This runs the install/restart path and prints a fresh local pairing URL for
-`http://127.0.0.1:8765`.
-
-## Browser Preview
-
-The root URL is authenticated. For a fresh browser context, create a local
-pairing URL:
-
-```sh
 canary app pair --public-url http://127.0.0.1:8765 --json
 ```
 
-Open the returned `.url`. A successful pairing redirects to
-`http://127.0.0.1:8765/` with title `Canary · IBKR`.
+The first installs, restarts and prints a local pairing URL. The second makes
+one for a fresh browser context; open the returned `.url`. Keep the shared
+host on the LAN-capable default bind so one process serves the local browser
+and the paired phone. Codex previews use the `canary-preview` skill on port
+8766 and leave 8765 alone.
 
-Keep the shared host on the LAN-capable default bind so the same process can
-serve the Codex Browser on `127.0.0.1` and a phone on the Mac's LAN URL. Use
-loopback-only hosts only for deliberately isolated tests.
-
-## Fast Gates
-
-During SPA iteration:
+## Gates
 
 ```sh
-make app-check
+make app-check                                      # fast contracts, every edit
+make app-refresh-smoke APP_SMOKE_BROWSER=webkit     # rendered behaviour; pairs
+make app-smoke-read-only APP_SMOKE_BROWSER=webkit   # no pairing, no mutation
+make app-render-check APP_SMOKE_BROWSER=webkit      # hermetic, synthetic
 ```
 
-For rendered behavior:
+- `app-smoke-read-only` installs and restarts nothing. It allows only GET and
+  HEAD against the running loopback host, compares every served asset with
+  this checkout, and ties the listener to the installed binary and commit. Use
+  it when pairing and settings changes are forbidden.
+  `APP_SMOKE_REQUIRE_READY=true` makes alert-pipeline readiness binding.
+- `app-render-check` is the binding browser gate for pairing, reload,
+  device-cookie recovery and rendering. It blocks every external request, so
+  it cannot reach the desk daemon or account data. Never combine it with a
+  fixture that discovers the default daemon.
+- Before completion run the repository gate from `AGENTS.md`.
 
-```sh
-make app-refresh-smoke APP_SMOKE_BROWSER=webkit
-```
+## Rules
 
-The full live smoke creates and completes a short-lived pairing session. When
-deployment verification is authorized to read the running app but pairing and
-settings mutation are forbidden, use the explicit non-mutating mode instead:
-
-```sh
-make app-smoke-read-only APP_SMOKE_BROWSER=webkit
-```
-
-It does not install or restart anything. Against the already-running loopback
-host it allows only GET/HEAD requests, expects the unpaired lock screen,
-compares every served embedded asset with this checkout, validates the
-local-only app-status contract, and ties the single listener to the installed
-binary and exact checkout commit. Set `APP_SMOKE_REQUIRE_READY=true` when alert
-producer/dispatcher readiness is part of acceptance; otherwise readiness is
-reported separately from HTTP/deployment integrity.
-
-Before completion, still run the repo gate from `AGENTS.md` when the task is
-expected to be done end to end.
-
-## Browser Debugging
-
-Use the in-app Browser for visible QA and interaction. If the Browser's
-page-evaluate sandbox is missing a browser global such as `fetch`, split the
-debugging path:
-
-- read rendered DOM values from the Browser;
-- read raw live data with CLI/API commands;
-- compare the intended concept rather than only rendered text.
-
-If in-app Browser screenshots time out, Playwright/WebKit screenshots are a
-valid fallback. Mention the fallback in the final note so reviewers know which
-surface produced the image.
-
-## P/L Semantics
-
-Be explicit in UI copy and tests:
-
-- `Daily P/L` is start-of-trading-day P/L.
-- `Open P/L` or `Unrealized P/L` is current open-position cost-basis P/L.
-- `Realized P/L` is separate; a daily attribution can include realized moves,
-  so unrealized-only totals can be misleading.
-- Quote absolute and percent move describe market price movement, not position
-  P/L.
-- Avoid `total P/L` unless the UI defines the total and reconciles to that
-  definition.
-
-When the UI compares account Daily P/L to grouped underlying winners/losers,
-the grouped view should use the same daily concept, with tolerance for live tick
-timing and formatting.
-
-## Regime Posture
-
-When a regime label appears benign but readiness is degraded, indicators are
-yellow, or data is unavailable, ask a trading/risk agent for two answers:
-
-- what posture should the UI show for a human operator?
-- why is the data missing or degraded?
-
-Prefer a canonical backend posture/data-quality fix over CSS-only coloring.
-
-## Live Smoke Failures
-
-Live smoke failures are artifacts, not annoyances. Capture the exact assertion,
-wire/log path, and the relevant command output. Do not hide a failure by
-rerunning silently.
-
-A rerun can be useful while diagnosing external gateway nondeterminism, but the
-first failure must still be reported.
+- Browser QA is read-only.
+- When a regime label looks benign but readiness is degraded or data is
+  missing, fix the posture in the backend snapshot, not in CSS.
+- A live smoke failure is evidence. Report the first failure, with its
+  assertion and log path, even when a rerun passes.
+- If in-app browser screenshots time out, Playwright with WebKit is a valid
+  fallback. Say which surface produced the image.

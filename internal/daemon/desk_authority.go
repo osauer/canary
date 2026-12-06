@@ -38,7 +38,7 @@ type deskAuthorityRecord struct {
 	// entry's rule, cited spec, sleeve, stage, scale and allocation,
 	// deskRegisterDigest): a register edit after it withdraws the mandate
 	// for strategy rows until the owner confirms again (strategy-register.md
-	// section 2, "Option B's armed terms").
+	// section 2, "Rows for every live entry").
 	RegisterDigest string `json:"register_digest,omitempty"`
 }
 
