@@ -44,6 +44,9 @@ const (
 	// deskBlockerProtectionOwnerOnly: a sale of a put on a hedge-listed
 	// index, which only the owner sends.
 	deskBlockerProtectionOwnerOnly = "protection_owner_only"
+	// deskBlockerReservedLine: a protection sale on the core's line or on a
+	// line a live register entry reserves, which only the owner sends.
+	deskBlockerReservedLine = "reserved_line_owner_only"
 )
 
 // deskExecutionGrant is the request-scoped fact the write gate checks for
@@ -154,6 +157,14 @@ func (e *proposalEngine) deskSubmitBlockers(prop rpc.TradeProposal, grant *deskE
 	// (owner decision 2026-11-14 05:45 CET).
 	if hedgePutSale(e.rulebookPolicy(), prop) {
 		return []rpc.TradingBlocker{{Code: deskBlockerProtectionOwnerOnly, Message: "a put on a hedge-listed index is sold on your confirmation only; nothing was sent", Action: "Confirm the row on your device."}}
+	}
+	// A reserved line is left out of automatic protection sales (core-sleeve
+	// design, D5, owner decision 2026-10-18 08:06 CEST, which names Desk's
+	// controller too). Canary's own path has had the exclusion in
+	// automaticBucket; this path had none. The mandate's forced reduction and
+	// the entry's own rows still go.
+	if !rpc.StrategyRowBucket(prop.Bucket) && prop.Bucket != rpc.TradeProposalBucketMandateReduction && e.coreLine(prop) {
+		return []rpc.TradingBlocker{{Code: deskBlockerReservedLine, Message: e.automaticExcludedReason(prop) + "; nothing was sent", Action: "Confirm the row on your device."}}
 	}
 	if want := deskExecutionStrategyEpisode(prop); want != "" && want != episode {
 		return []rpc.TradingBlocker{{Code: deskBlockerEpisodeMismatch, Message: fmt.Sprintf("a strategy row's item names the row's session episode %q; this item names %q", want, episode)}}

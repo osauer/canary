@@ -254,3 +254,46 @@ func TestProtectionLeavesTheCoreToTheForcedReduction(t *testing.T) {
 		t.Fatal("the submit gate admits an automatic sale of the core line")
 	}
 }
+
+// D5 on Desk's path: the controller's protection sales leave the core's line
+// out, as Canary's own pre-authorised sales do. A trailing stop or budget
+// reduction on it is the owner's to send; the mandate's forced reduction and
+// the core's own rebalance row still go.
+func TestDeskSubmitLeavesTheCoreLineToTheOwner(t *testing.T) {
+	t.Parallel()
+	rig := newAutomaticTestRig(t, `pre_authorised = ["trailing_stop", "mandate_reduction"]`)
+	rig.server.riskPolicies = &riskPolicyManager{active: testCoreConstitution()}
+	if err := rig.server.rememberCore(t.Context(), &coreContract{Version: coreContractDocVer, ISIN: core.ISIN, ConID: 103, Symbol: "SYC", PrimaryExch: "IBIS", Currency: core.Currency, Market: marketcal.MarketDEXetra}); err != nil {
+		t.Fatal(err)
+	}
+	reserved := func(blockers []rpc.TradingBlocker) bool {
+		for _, b := range blockers {
+			if b.Code == deskBlockerReservedLine {
+				return true
+			}
+		}
+		return false
+	}
+	gate := func(bucket, orderType, class string, conID int) []rpc.TradingBlocker {
+		row := rpc.TradeProposal{Key: bucket + ":synthetic", Revision: "rev-1", Bucket: bucket, Symbol: "SYC", Action: rpc.OrderActionSell, Quantity: 2,
+			OrderType: orderType, Contract: rpc.ContractParams{ConID: conID, Symbol: "SYC", SecType: "STK", Currency: "EUR"}}
+		grant := &deskExecutionGrant{Key: row.Key, Revision: row.Revision, Class: class}
+		rig.server.deskExecutionGrant.Store(grant)
+		return rig.engine.deskSubmitBlockers(row, grant, "")
+	}
+	if !reserved(gate(rpc.TradeProposalBucketTrailingStop, rpc.OrderTypeTRAIL, rpc.DeskClassProtect, 103)) {
+		t.Fatal("Desk's trailing stop on the core's line was not refused")
+	}
+	if !reserved(gate(rpc.TradeProposalBucketBudgetReduction, rpc.OrderTypeLMT, rpc.DeskClassReduce, 103)) {
+		t.Fatal("Desk's budget reduction on the core's line was not refused")
+	}
+	if reserved(gate(rpc.TradeProposalBucketMandateReduction, rpc.OrderTypeLMT, rpc.DeskClassReduce, 103)) {
+		t.Fatal("the mandate's forced reduction on the core's line was refused")
+	}
+	if reserved(gate(rpc.TradeProposalBucketCoreRebalance, rpc.OrderTypeLMT, rpc.DeskClassReduce, 103)) {
+		t.Fatal("the core's own rebalance sale was refused")
+	}
+	if reserved(gate(rpc.TradeProposalBucketTrailingStop, rpc.OrderTypeTRAIL, rpc.DeskClassProtect, 999)) {
+		t.Fatal("another line's stop was refused as reserved")
+	}
+}
