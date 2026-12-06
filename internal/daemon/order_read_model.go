@@ -798,6 +798,11 @@ func dayOrderSessionDeadline(cal *marketcal.Calendar, view rpc.OrderView, placed
 		PrimaryExch: view.PrimaryExch,
 		Currency:    view.Currency,
 	})
+	// A US stock order marked to work outside regular hours is the broker's
+	// until the trade day ends at 20:00 New York, not until the 16:00 close.
+	if view.OutsideRTH && market == marketcal.MarketUSEquity {
+		return cal.USEquityExtendedEnd(placed)
+	}
 	ses, err := cal.SessionAt(market, placed)
 	if err != nil {
 		return time.Time{}, false

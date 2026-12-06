@@ -2,12 +2,12 @@ package daemon
 
 import (
 	"context"
-	"encoding/json"
 	"strings"
 	"time"
 
 	"github.com/osauer/canary/v3/internal/marketcal"
 	"github.com/osauer/canary/v3/internal/rpc"
+	"github.com/osauer/canary/v3/internal/rpc/api"
 	ibkr "github.com/osauer/canary/v3/pkg/ibkr"
 )
 
@@ -23,8 +23,8 @@ func (s *Server) handleMarketCalendarRead(ctx context.Context, req *rpc.Request)
 		return nil, err
 	}
 	var p rpc.MarketCalendarParams
-	if len(req.Params) > 0 {
-		_ = json.Unmarshal(req.Params, &p)
+	if err := decodeFor(api.MarketCalendar, req.Params, &p); err != nil {
+		return nil, err
 	}
 	symbol := strings.ToUpper(strings.TrimSpace(p.Symbol))
 	if out.Market != string(marketcal.MarketUSEquity) {

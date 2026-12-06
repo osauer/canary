@@ -214,13 +214,16 @@ func (s *Server) appendEdgeSessionStamp(ctx context.Context, stamp edgeSessionSt
 	return fmt.Errorf("edge session stamp conflicted repeatedly")
 }
 
-// edgeDecisionSessions names the US session of a decision's New York date
+// edgeDecisionSessions names the US session of a decision's trade date
 // (empty when that day had none) and the session before that date, from the
-// official calendar. Outside the calendar's coverage neither is named:
-// guessing a weekday would label a holiday as a session.
+// official calendar. The trade date is the New York date, and from the first
+// night session (2026-12-06) it rolls at 20:00: a fill at 21:30 on Monday
+// belongs to Tuesday's session and Monday's is the one before it. Earlier
+// decisions keep the date they had. Outside the calendar's coverage neither
+// is named: guessing a weekday would label a holiday as a session.
 func edgeDecisionSessions(executedAt time.Time) (prior, own string) {
 	cal := marketcal.New()
-	day := nyTime(executedAt)
+	day := marketcal.USEquityTradeDate(executedAt)
 	noon := time.Date(day.Year(), day.Month(), day.Day(), 12, 0, 0, 0, day.Location())
 	for back := range 11 {
 		session, err := cal.SessionAt(marketcal.MarketUSEquity, noon.AddDate(0, 0, -back))

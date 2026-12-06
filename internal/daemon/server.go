@@ -683,6 +683,9 @@ type Server struct {
 	// previewSessionAt replaces the official calendar behind the preview
 	// session gate and proposal readiness; nil reads marketcal.
 	previewSessionAt func(marketcal.Market, time.Time) (marketcal.Session, error)
+	// orderStockPhaseAt replaces the US stock trade-day phase behind the
+	// outside-hours order rule (outsideHoursRefusal); tests only.
+	orderStockPhaseAt func(time.Time) (marketcal.Phase, bool)
 	// answerPath remembers, per connection lane, when a history stall was
 	// last redialled.
 	answerPath answerPathSupervisor

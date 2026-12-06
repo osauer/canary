@@ -375,6 +375,9 @@ func (s *Server) previewOrder(ctx context.Context, p rpc.OrderPreviewParams) (*r
 	if err := s.previewMarketClosedRefusal(contract, p.OrderType, p.Strategy, p.LimitPrice, p.Trail, s.orderNow()); err != nil {
 		return nil, err
 	}
+	if err := s.outsideHoursRefusal(contract, p.OrderType, p.OutsideRTH || (scope == rpc.OrderTokenScopeModify && replaceView.OutsideRTH), s.orderNow()); err != nil {
+		return nil, err
+	}
 	if isFX {
 		if err := currencyLevelingSessionRefusal(s.orderNow()); err != nil {
 			return nil, err
@@ -758,7 +761,7 @@ func (s *Server) previewOrder(ctx context.Context, p rpc.OrderPreviewParams) (*r
 		warnings = append(warnings, rpc.DataWarning{
 			Code:     "outside_rth_requested",
 			Severity: "info",
-			Message:  "outside_rth=true was explicitly requested.",
+			Message:  "outside_rth=true was explicitly requested. On a US stock the order works before the open and after the close today and ends at 20:00 New York; it is not sent while it would work in the night session.",
 		})
 	}
 	warnings = append(warnings, rulebookPreviewWarnings(s.rulesForPreview(ctx), draft, position)...)
