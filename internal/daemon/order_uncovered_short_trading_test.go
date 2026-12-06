@@ -77,6 +77,20 @@ func TestAHandPlacedSaleOfASpreadsLongLegIsRefused(t *testing.T) {
 			t.Fatalf("send = %v with %d broker sends, want the refusal and nothing sent", err, sent())
 		}
 	})
+	// Only an order that can take cover away waits on the positions list.
+	t.Run("unreadable positions hold the sale and never a purchase", func(t *testing.T) {
+		srv, _ := rig(t, -2)
+		srv.orderDeltaPositionsForTest = func(context.Context) (*rpc.PositionsResult, error) { return nil, errors.New("gateway unavailable") }
+		if _, err := srv.previewOrder(t.Context(), hand); err == nil || !strings.Contains(err.Error(), "preview again") {
+			t.Fatalf("sale with positions unreadable: %v, want it to wait for a new preview", err)
+		}
+		buy := hand
+		buy.Action = "buy"
+		srv.orderPreviewPositionImpact = fixedPreviewPosition(2, 4, rpc.OrderPositionEffectIncrease)
+		if _, err := srv.previewOrder(t.Context(), buy); err != nil && strings.Contains(err.Error(), "cover") {
+			t.Fatalf("a purchase was held for the cover rule: %v", err)
+		}
+	})
 	t.Run("with nothing sold against it the long put sells", func(t *testing.T) {
 		srv, sent := rig(t, 0)
 		res, err := srv.previewOrder(t.Context(), hand)

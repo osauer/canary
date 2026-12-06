@@ -62,7 +62,9 @@ the exchanges' night session, where trading is thin. A preview taken earlier
 is refused the same way if the night has begun when you place it. The flag
 is not accepted on a trailing stop.
 
-An order you place yourself never takes the cover from a short option. If
+A single order you preview and place yourself (`canary order`, or the
+app's order form) is refused when it would take the cover from a short
+option. If
 you hold a spread, selling the bought leg on its own is refused, and so is
 selling the shares under calls you have sold: the preview names the short
 options it would leave uncovered. Close the legs together as one combination

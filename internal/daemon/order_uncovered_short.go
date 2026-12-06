@@ -104,17 +104,22 @@ func uncoveredShortBlocker(pos *rpc.PositionsResult, scope brokerStateScope, dra
 }
 
 // uncoveredShortRefusal asks uncoveredShortBlocker for a hand-placed order,
-// from one current positions read. An order that sells nothing held long and
-// buys back no short shares cannot take cover away and costs no read. A test
-// that replaced the broker behind previews without a positions seam keeps
-// the rule out of its way, as previewSession does.
-func (s *Server) uncoveredShortRefusal(ctx context.Context, status rpc.TradingStatus, draft rpc.OrderDraft, handPlaced bool) error {
+// from one current positions read. Only an order that can take cover away
+// reaches the read: a sale out of a long position, or a buy-back of short
+// shares, by the position the preview itself measured. Every other order (a
+// purchase, a sale that opens, an option bought back) is answered without
+// one, so an unreadable positions list never stands in its way. A test that
+// replaced the broker behind previews without a positions seam keeps the
+// rule out of its way, as previewSession does.
+func (s *Server) uncoveredShortRefusal(ctx context.Context, status rpc.TradingStatus, draft rpc.OrderDraft, position rpc.OrderPositionImpact, handPlaced bool) error {
 	if s == nil || !handPlaced || draft.StrategyGroup != nil || draft.Contract.ConID <= 0 {
 		return nil
 	}
 	sells := strings.EqualFold(strings.TrimSpace(draft.Action), rpc.OrderActionSell)
-	if !sells && !isStockLikeRiskSecType(draft.Contract.SecType) {
-		return nil // buying an option back or buying one never removes cover
+	sellsLong := sells && position.Before > 0
+	buysBackShortShares := !sells && position.Before < 0 && isStockLikeRiskSecType(draft.Contract.SecType)
+	if !sellsLong && !buysBackShortShares {
+		return nil
 	}
 	var pos *rpc.PositionsResult
 	var err error
