@@ -113,6 +113,16 @@ func (c *Connector) reviewedTerminalReason(key string) (string, bool) {
 	return reviewedTerminalMatch(c.reviewedTerminal, key)
 }
 
+// reviewedTerminalContract reports whether contract is a stock the reviewed
+// terminal set covers. The broker holds no security definition for such a
+// stock, so a contract lookup for it is refused before it is sent: a lookup
+// that asked anyway repeated, and logged the broker's code 200, on every
+// cycle of whichever caller held the position.
+func (c *Connector) reviewedTerminalContract(contract Contract) bool {
+	_, covered := c.reviewedTerminalReason(MarketDataKeyForContract(contract))
+	return covered
+}
+
 // reviewedTerminalMatch reports whether a bare symbol or market-data route key
 // is covered by set. Compound keys (see MarketDataKeyForContract) match only
 // for STK, and only when any explicit ConID agrees with the entry's.

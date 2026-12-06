@@ -3130,6 +3130,9 @@ func (c *Connector) ResolveOrderContractForSession(ctx context.Context, binding 
 	if contract.Symbol == "" || contract.SecType == "" || contract.Currency == "" {
 		return ResolvedOrderContract{}, fmt.Errorf("contract symbol, secType, and currency are required")
 	}
+	if c.reviewedTerminalContract(contract) {
+		return ResolvedOrderContract{}, ErrSymbolInactive
+	}
 	if timeout <= 0 {
 		timeout = 5 * time.Second
 	}
@@ -3378,6 +3381,9 @@ func sameResolvedStrike(a, b float64) bool {
 func (c *Connector) ContractDetailsFirst(ctx context.Context, contract Contract, timeout time.Duration) (*ContractDetailsLite, error) {
 	if !c.isConnected() {
 		return nil, fmt.Errorf("not connected to IBKR")
+	}
+	if c.reviewedTerminalContract(contract) {
+		return nil, ErrSymbolInactive
 	}
 	c.mu.RLock()
 	conn := c.conn
