@@ -50,17 +50,18 @@ func TestHedgeTrimMeasuresThePair(t *testing.T) {
 	}
 }
 
-// Protection premium is named beside the premium budget and the book's
-// premium at risk, not counted in them.
-func TestPremiumBudgetShowsProtectionBeside(t *testing.T) {
+// Protection premium counts in the premium budget and in the book's premium
+// at risk, with its share named (owner decision 2026-10-27 19:52 CET, "Count
+// it", restored 2026-12-06 12:29 CET after 331bfba2 had taken it out).
+func TestPremiumBudgetCountsProtection(t *testing.T) {
 	in := premiumInputs(RegimeBucketCalm, false)
 	r := rowByID(t, EvaluateRulebook(in, limitsAllModes(RuleModeAlert)), RuleCashSellOnly)
-	if r.Observed == nil || *r.Observed != 27 || r.ImpactBase != 27000 {
-		t.Fatalf("premium budget = %+v, want 27%% without the 5,000 protection put", r)
+	if r.Observed == nil || *r.Observed != 32 || r.ImpactBase != 32000 {
+		t.Fatalf("premium budget = %+v, want 32%% with the 5,000 protection put counted", r)
 	}
 	report := PremiumAtRisk(ClassifyNamePutRoles(in.Names, DefaultRulebookPolicy()))
-	if report.TotalBase != 27000 || report.HedgeBase != 5000 {
-		t.Fatalf("report total %.0f hedge %.0f, want 27,000 with 5,000 beside", report.TotalBase, report.HedgeBase)
+	if report.TotalBase != 32000 || report.HedgeBase != 5000 {
+		t.Fatalf("report total %.0f hedge %.0f, want 32,000 with 5,000 of it protection", report.TotalBase, report.HedgeBase)
 	}
 }
 
