@@ -105,14 +105,7 @@ func TestCalendarReadPhaseAndTradeDate(t *testing.T) {
 	}
 }
 
-func TestBrokerHoursWindows(t *testing.T) {
-	rows := brokerHoursWindows("US/Eastern", "20261207:0400-20261207:2000;20261208:0400-20261208:2000")
-	if len(rows) != 2 || rows[0].Open.UTC().Format(time.RFC3339) != "2026-12-07T09:00:00Z" {
-		t.Fatalf("rows %+v", rows)
-	}
-	if brokerHoursWindows("", "20261207:0400-20261207:2000") != nil || brokerHoursWindows("US/Eastern", "garbage") != nil {
-		t.Fatal("an unreadable list must give no windows")
-	}
+func TestBrokerHoursWithoutABroker(t *testing.T) {
 	out := (&Server{}).stockBrokerHours(context.Background(), "SPY", time.Unix(1, 0))
 	if out.Unavailable == "" || len(out.Trading) != 0 {
 		t.Fatalf("without a broker: %+v", out)

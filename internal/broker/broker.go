@@ -502,6 +502,29 @@ type ListingSearch interface {
 	SearchListings(ctx context.Context, binding SessionBinding, pattern string) ([]Listing, error)
 }
 
+// HoursWindow is one interval, open inclusive and close exclusive, in which
+// the broker says an instrument trades.
+type HoursWindow struct {
+	Open, Close time.Time
+}
+
+// InstrumentHours is what a broker's own record says an instrument's hours
+// are: every window it lists as tradable and the ones it calls liquid (the
+// regular session), in the zone the broker names. Either list may be empty.
+type InstrumentHours struct {
+	Instrument Instrument
+	Timezone   string
+	Trading    []HoursWindow
+	Liquid     []HoursWindow
+}
+
+// InstrumentHoursReader reads an instrument's hours from the broker for a
+// session. Only a broker whose contract record carries hours implements it;
+// a binding that is no longer current fails.
+type InstrumentHoursReader interface {
+	InstrumentHours(ctx context.Context, binding SessionBinding, in Instrument, timeout time.Duration) (InstrumentHours, error)
+}
+
 // Instruments resolves a requested instrument to the broker's exact one for
 // a session. A binding that is no longer current fails.
 type Instruments interface {

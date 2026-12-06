@@ -5,10 +5,10 @@ import (
 	"strings"
 	"time"
 
+	"github.com/osauer/canary/v3/internal/broker"
 	"github.com/osauer/canary/v3/internal/marketcal"
 	"github.com/osauer/canary/v3/internal/rpc"
 	"github.com/osauer/canary/v3/internal/rpc/api"
-	ibkr "github.com/osauer/canary/v3/pkg/ibkr"
 )
 
 // handleMarketCalendarRead serves the calendar read: handleMarketCalendar's
@@ -89,40 +89,44 @@ func attachUSEquityTradeDay(cal *marketcal.Calendar, out *rpc.MarketCalendarResu
 	}
 }
 
-// stockBrokerHours reads the broker's hours for one US stock from its
-// contract details: a read of the contract's description, nothing else. The
+// stockBrokerHours reads the broker's hours for one US stock through the
+// broker seam: a read of the contract's description, nothing else. The
 // calendar is embedded and cannot be checked against the broker without it.
 func (s *Server) stockBrokerHours(ctx context.Context, symbol string, now time.Time) *rpc.MarketBrokerHours {
 	out := &rpc.MarketBrokerHours{Symbol: symbol, AsOf: now}
-	c := s.gatewayConnector()
-	if c == nil {
-		out.Unavailable = "no broker connection that reports contract hours"
+	reads := s.brokerReads()
+	if reads == nil {
+		out.Unavailable = "broker not connected"
 		return out
 	}
-	binding, ok := c.CaptureSession()
+	hours, ok := reads.(broker.InstrumentHoursReader)
+	if !ok {
+		out.Unavailable = "this broker connection does not report contract hours"
+		return out
+	}
+	binding, ok := reads.Capture()
 	if !ok {
 		out.Unavailable = "broker not connected"
 		return out
 	}
-	resolved, err := c.ResolveOrderContractForSession(ctx, binding, ibkr.Contract{Symbol: symbol, SecType: "STK", Exchange: "SMART", Currency: "USD"}, 5*time.Second)
+	got, err := hours.InstrumentHours(ctx, binding, broker.Instrument{Broker: reads.Kind(), Symbol: symbol, SecType: "STK", Venue: "SMART", Currency: "USD"}, 5*time.Second)
 	if err != nil {
 		out.Unavailable = "the broker did not resolve this stock: " + err.Error()
 		return out
 	}
-	out.ConID, out.Timezone = resolved.Contract.ConID, resolved.TimeZoneID
-	out.Trading, out.Liquid = brokerHoursWindows(resolved.TimeZoneID, resolved.TradingHours), brokerHoursWindows(resolved.TimeZoneID, resolved.LiquidHours)
+	if id, ok := got.Instrument.IDInt(); ok {
+		out.ConID = id
+	}
+	out.Timezone = got.Timezone
+	out.Trading, out.Liquid = brokerHoursWindows(got.Trading), brokerHoursWindows(got.Liquid)
 	if len(out.Trading) == 0 && len(out.Liquid) == 0 {
 		out.Unavailable = "the broker sent no readable hours for this stock"
 	}
 	return out
 }
 
-func brokerHoursWindows(zone, hours string) []rpc.MarketWindow {
-	if strings.TrimSpace(hours) == "" || strings.TrimSpace(zone) == "" {
-		return nil
-	}
-	windows, err := ibkr.ParseTradingHours(zone, hours)
-	if err != nil {
+func brokerHoursWindows(windows []broker.HoursWindow) []rpc.MarketWindow {
+	if len(windows) == 0 {
 		return nil
 	}
 	rows := make([]rpc.MarketWindow, 0, len(windows))

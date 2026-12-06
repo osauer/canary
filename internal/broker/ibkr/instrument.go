@@ -112,3 +112,32 @@ func (a *Adapter) SearchListings(ctx context.Context, b broker.SessionBinding, p
 	}
 	return out, nil
 }
+
+// InstrumentHours reads the hours IBKR's contract details list for in within
+// the session b names. A list that does not parse is left empty.
+func (a *Adapter) InstrumentHours(ctx context.Context, b broker.SessionBinding, in broker.Instrument, timeout time.Duration) (broker.InstrumentHours, error) {
+	cb, ok := a.concreteFor(b)
+	if !ok || !a.conn.SessionCurrent(cb) {
+		return broker.InstrumentHours{}, errSessionChanged
+	}
+	resolved, err := a.conn.ResolveOrderContractForSession(ctx, cb, Contract(in), timeout)
+	if err != nil {
+		return broker.InstrumentHours{}, err
+	}
+	read := func(hours string) []broker.HoursWindow {
+		if strings.TrimSpace(hours) == "" || strings.TrimSpace(resolved.TimeZoneID) == "" {
+			return nil
+		}
+		windows, err := ibkrlib.ParseTradingHours(resolved.TimeZoneID, hours)
+		if err != nil {
+			return nil
+		}
+		out := make([]broker.HoursWindow, 0, len(windows))
+		for _, w := range windows {
+			out = append(out, broker.HoursWindow{Open: w.Open, Close: w.Close})
+		}
+		return out
+	}
+	return broker.InstrumentHours{Instrument: Instrument(resolved.Contract), Timezone: resolved.TimeZoneID,
+		Trading: read(resolved.TradingHours), Liquid: read(resolved.LiquidHours)}, nil
+}
