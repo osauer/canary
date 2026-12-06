@@ -1,6 +1,6 @@
 # Canary full context
 
-Updated: 2026-12-01 08:40 CET
+Updated: 2026-12-06 11:15 CET
 
 Version 3.49 adds a strike list to Add: an add market request with `ladder`
 returns up to nine listed strikes of one expiry around a chosen strike, each
@@ -413,8 +413,8 @@ limit. The per-order limits now live in the risk constitution,
 liquidation value between a floor and ceiling in the policy file. A temporary
 larger cap is one override that Canary records in its journal. The cash sweep's
 reserve follows net liquidation value and planned needs, each bill order stays
-between a minimum and a maximum size and bill buys wait while any currency is
-borrowed. The daemon now produces the portfolio stress verdict and the position
+between a minimum and a maximum size and, with `no_buy_while_borrowed = true`,
+bill buys wait while any currency is borrowed. The daemon now produces the portfolio stress verdict and the position
 risk flags; the CLI, MCP tools, app and Go client show the installed daemon's
 answer. `canary setups coverage`, `options` and `markouts` print readable output
 by default (`--json` returns the previous output), and the status, market,
@@ -497,14 +497,31 @@ placement, modification, cancellation, or exercise tools, and no resource
 subscriptions.
 
 The separate opt-in `canary-trading` tarballs add constrained CLI and app broker
-actions. A trading action still requires the matching build, verified account
-and mode pins, fresh confirmation or preflight where applicable, journal health,
-daemon authorization, and `trading.freeze=false`. No release command or agent
-instruction grants a broker write. Trading builds also support explicitly pre-authorised defensive proposals within the existing policy and execution gates.
+actions. An order leaves on the user's instruction for that exact transaction.
+It leaves without a fresh instruction only under an authority the user set up:
+a bucket the user listed as pre-authorised in a policy file, while a standing
+authority the user signed on a paired device stands, after a notice and a veto
+window (with the drawdown brake latched, stops and option exits may go without
+the wait); or a queued authorisation the user signed for one order. The
+pre-authorisable buckets are the trailing stop, the option loss exit, the
+option profit trail, the budget reduction, the mandate's forced reduction and
+the cash sweep, which also buys bills. The lists ship empty and nothing ships
+armed. The open-source install has no signer for the standing authority or for
+a queued authorisation, so there every such order waits for the user. An alert, plan, proposal, preview, earlier instruction or
+"ready" status is never authority for a new order, and no release command or
+agent instruction grants a broker write.
+
+Every order still requires the matching build, verified account and mode pins,
+a current preview token where one applies, journal health, the risk policy's
+order limits and `trading.freeze=false`. The freeze blocks every new order and
+every change to a working order. It does not block a cancel, which every other
+blocker still refuses.
 Since v3.18, a protective stop guard in trading builds writes on its own, but
 only shrinks or cancels stop orders Canary itself placed when the position falls
 below them. Stops placed by hand are never changed. A freeze holds a shrink but
 not a cancel, and every other write gate still applies.
+Details: https://osauer.dev/canary/docs/operate/orders.html and
+https://osauer.dev/canary/docs/operate/protection.html
 
 ## Install and version lines
 
@@ -564,6 +581,20 @@ Run the server with `canary mcp`. It exposes these read-only tools:
 - `canary_policy_check` (since v3.18.0): plausibility check of config.toml and the policy files against each other and the live book; each finding has a severity, the keys involved, a reason and, where one applies, a suggested fix. Read-only; it never changes a limit.
 - `canary_proposals`: read-only close/reduce protection candidates.
 - `canary_opportunities`: read-only held-option exercise candidates.
+- `canary_account_intraday`: net liquidation through the current and previous US session in five-minute readings; a missing reading is a gap, never a carried value.
+- `canary_portfolio_plan`: the next portfolio action under target bands the user wrote; advisory, it reserves no cash and grants no authority.
+- `canary_add`: the permitted whole-share addition to a named stock at an explicit currency and limit price; a plan only, it prepares and sends no order.
+- `canary_market_read`: today's US session against the prior one, with tags that name a condition once it holds; every threshold is returned and marked heuristic.
+- `canary_market_tape`: rallies and reversals in daily index prices, a fixed leader basket, relative volume and VIX.
+- `canary_mandate`: the mandate verdict, with the loss measure, the loss room, any forced reduction and the regime gate.
+- `canary_core`, `canary_strategy`: the decision of the core sleeve or of one rule-based strategy in the risk policy; no order.
+- `canary_strategy_one`: a read-only screen of trade plans sized by the regime gate.
+- `canary_scorecard`: past position changes per sleeve, scored some sessions later against the market and the sector.
+- `canary_reporting_costs`: the half-spread each fill paid against the quote kept at the fill.
+- `canary_feedback`: composes a redacted defect report and a prefilled bug-form link for a person to submit.
+
+The generated reference lists every tool with its parameters:
+https://osauer.dev/canary/docs/reference/mcp-tools.html
 
 Breadth, gamma, and corporate-event engines remain internal daemon inputs.
 Regime and Stress provide detailed CLI/MCP reads, while Brief remains the summary.

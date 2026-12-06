@@ -1,305 +1,123 @@
-# Post-Trade Truth (Phase 3a): Flex Ingestion and Reconciliation
+# Post-trade truth (phase 3a): Flex ingestion and reconciliation
 
-Updated: 2026-10-18 16:35 CEST
-Status: implemented (phase 3a, 2026-07-13) — live since risk-policy v2 with
-the Flex pull configured. R3/R4 flipped 2026-07-18 with risk-policy v3
-(statement-authoritative flows, clean-report auto-extend of the reconcile
-clock); `docs/docs/operate/daily-desk.md` carries the current operator contract and
-implementation detail. This document is also the post-trade authority contract the
-harness guide names as the second First Harness Milestone artifact
-(internal-docs/guides/trading-harness-development.md), alongside the risk
-constitution (internal-docs/design/risk-policy.md).
+The daemon fetches IBKR Flex statements daily and reconciles the declared
+capital ledger against them. This page is the post-trade authority contract
+named by [the harness guide](../guides/trading-harness-development.md),
+beside [risk-policy.md](risk-policy.md). State at 2026-12-06 10:05 CET: built
+and live since 2026-07-13; statement flows authoritative since risk-policy v3
+(2026-07-18). The operator's procedure is in
+`docs/docs/operate/daily-desk.md`.
 
-Phase 3a turns weekly capital reconciliation from a human attestation into a
-machine diff against broker records. Broker truth comes from IBKR Flex
-statements; the declared capital-event ledger and the local order journal
-are claims and intent, never truth. Everything here is read-only toward the
-broker: no order path, no submit eligibility, no freeze, no pins.
+Code: `internal/flexstmt` (pure parser), `internal/daemon/flex_fetch.go`,
+`recon_engine.go`, `recon_auto_extend.go`.
 
-## Decisions (operator, 2026-07-13)
+## Contract
 
-1. **Ingestion: Flex Web Service pull.** The daemon fetches statements
-   itself using a Flex token + query id. Chosen over the recommended file
-   drop; the accepted risks are recorded under Residual risk and the
-   credential rules below are the mitigation.
-2. **Cadence: daily.** One scheduled fetch per day. Daily
-   `EquitySummaryInBase` rows arrive either way; what daily buys is
-   next-morning detection of undeclared flows.
-3. **Reconcile gate: required from day one.** Once 3a ships,
-   `canary policy capital-event reconcile` refuses without referencing a recon
-   report whose exceptions are all resolved. No shadow period. The escape
-   valve for tooling outages is the existing one-shot override mechanism
-   (below), not a soft mode.
-4. **Deferred, still unapproved:** strategy-attribution tagging (needs
-   Phase 2 experience); the 3b measurement reports; any alerting or
-   auto-generated report artefacts (Phase 4).
+- Broker truth for flows and daily equity is the Flex statement. The declared
+  capital-event ledger and the order journal are claims and intent, never
+  truth.
+- Everything here is read-only toward the broker. It touches no order path,
+  submit eligibility, blocker, freeze, pin or token.
+- Statement content is untrusted data. Extraction is typed; an unknown line
+  type becomes an `uncategorized` exception, never a silent drop and never an
+  action.
+- Missing data never improves the picture: a missing statement, a parser gap
+  or an ambiguous match degrades visibly.
+- Two candidate matches for one line is an exception, never a best pick.
+- Reconcile and every resolution verb are human-only. A dismissal carries the
+  report id.
+- Recon is deferred from MCP: sign-off and dismissal are human governance
+  acts, and the read view is CLI-first (`canary recon`).
+- The Flex token lives in its own file (`~/.config/ibkr/flex-token`, mode
+  0600, path set under `[flex]`). It never appears in config.toml, settings,
+  RPC results, logs, journals or errors, and agent sessions must not read it.
+  Settings show only `flex.configured`. An expired token reads as statement
+  source `unavailable` with a renewal message; renewal is a human act at IBKR.
+- Raw XML is kept immutably under `~/.local/state/ibkr/statements/`, one file
+  per fetch, so every report can be reproduced.
+- Each retained response is bound to a fingerprint of the configured Flex
+  query id. Output of another or unknown query cannot satisfy Recon or Edge
+  until refetched under the current query.
+- A newer broker generation supersedes; a strictly older one is rejected so
+  cached data cannot roll a report back. Restatements supersede by account-day
+  and line id, and superseded lines are kept marked.
+- Parsed statements are reused only after hashing the current file bytes.
+  Name, size, time or generation never establish a match.
+- Edge reads the typed SQLite projection of the active query generation in one
+  read transaction. The XML remains evidence; the projection is the analytical
+  authority.
 
-Numbers approved by the operator (2026-07-13, second interview) and
-recorded in the untracked risk-policy.toml v2 under `[recon]`: a percentage
-amount tolerance with a small EUR floor; a date window in business days; a
-maximum statement age for a reconcile in calendar days (a tighter age was
-rejected as failing every Monday); fetch retry/backoff stays code-owned
-engineering constants. The values live only in the operator's TOML.
+## Decisions
 
-## Four things, kept separate
+Operator, 2026-07-13:
 
-- **Policy:** `max_unreconciled_days` and the reconcile-gate semantics live
-  in the risk constitution. Requiring a report-backed reconcile changes what
-  that key *means*, so shipping 3a includes a `policy_version` bump and a
-  schema note — never a silent code-side reinterpretation.
-- **Measurement:** statement records, the daily equity series, and the
-  recon report. All typed, all carrying `as_of`, source, and finality.
-- **Enforcement:** unchanged in 3a. The capital tier already degrades to
-  `unknown` when the reconcile clock expires; 3a changes how the clock is
-  fed, not what expiry does.
-- **Reporting:** `canary recon` renders the latest report; the reconcile
-  journal entry records which report was reviewed and how each exception
-  was resolved.
+1. Ingestion is a Flex Web Service pull by the daemon, chosen over a file
+   drop.
+2. Cadence is daily.
+3. The reconcile gate is required from day one, with no shadow period.
+   `canary policy capital-event reconcile --report <id>` refuses without a
+   report that exists, is fresh and has zero unresolved exceptions. The escape
+   during a statement outage is a one-shot override on
+   `capital.max_unreconciled_days`, journaled and expiring, never a soft mode.
+4. Still unapproved: strategy-attribution tagging, the 3b measurement reports
+   (drawdown attribution, execution quality, adherence scoring), alerting and
+   auto-generated report artefacts.
 
-## Authority
+The tolerances (amount tolerance with a floor, date window in business days,
+maximum statement age) live only in the operator's `risk-policy.toml` under
+`[recon]`. Fetch retry and backoff are code constants.
 
-| Concept | Authoritative source | Typed contract | Finality | Fallback / unavailable |
-|---|---|---|---|---|
-| External cash flows, dividends, interest, fees, transfers, corporate actions | Flex statement line items | `internal/flexstmt` typed records | Final per report date; later restatements supersede by (account-day, line id) | statement source `unavailable`; recon report not producible |
-| Daily equity curve (EUR base) | Flex `EquitySummaryInBase` | equity-series store | Same restatement rule | runtime observations remain, divergence metric marked unknown |
-| Declared flows | daemon.db `capital_events` / append-only event log | existing v1 typed events | Provisional until matched | storage unavailable; no file fallback |
-| Order intent and lifecycle | daemon.db order events and projections | existing typed order lifecycle | Never broker truth | storage unavailable; broker writes fail closed |
-| Recon verdict | daemon recon engine | `rpc` recon report (id, fingerprint, coverage window, exceptions) | Regenerated per ingest; report id pins content | absent → reconcile refuses, clock runs out, tier degrades as today |
-| Reconcile sign-off | human, via gated verb | journal entry referencing report id + resolutions | Final once journaled | one-shot override on `capital.max_unreconciled_days` extends the clock during outages (journaled, expiring, human-only) |
+2026-07-18, risk-policy v3: statement-confirmed flows are the authoritative
+`cumFlows` input and matched declarations are a provisional bridge for the
+fetch lag. A clean, fresh report whose equity check is inside
+`recon.max_equity_divergence_pct` extends the reconcile clock automatically,
+journaled as origin `daemon-auto` with the report id. A statement flow with no
+declaration is the non-exception category `confirmed`.
 
-## Ingestion
+Owner, 2026-10-22 13:56 CEST: compare equity on the same valuation and FX
+basis, retain the evidence, and keep policy limits unchanged.
 
-**Credential rules (the price of the pull decision).** The Flex token
-lives in its own file, `~/.config/ibkr/flex-token`, mode 0600, path
-configurable under a new strict-loader `[flex]` config section (query id,
-token path, enable flag). The token never appears in config.toml itself,
-settings surfaces, RPC results, logs, journals, or errors; the settings
-surface may show only `flex.configured: true/false` with source `config`.
-Agent sessions must not read the token file — same standing as the
-order-preview key. Token expiry (IBKR tokens expire on the order of a
-year) surfaces as statement-source health `unavailable` with a renewal
-action message; renewal is a human act at IBKR.
+Accepted residual risk (operator, 2026-07-13): a standing broker-history
+credential exists on disk; a parser gap on a real statement can stall
+reconciliation until fixed; the daily fetch adds a network dependency whose
+failure shows as staleness.
 
-**Fetch mechanics.** Flex is a two-step API (SendRequest returns a
-reference code; GetStatement polls until the report is generated) with
-aggressive server-side throttling. The daemon makes its first automatic
-attempt at 06:30 Europe/Berlin, before the morning report, and retries a
-temporary failure every 30 minutes. It evaluates the check on every local
-calendar day, but the daily target is the latest completed US equity session
-date from the embedded exchange calendar (`flex_schedule.go`). A weekend or
-exchange holiday presents the same target as the previous check, so the
-scheduler stays current without a broker call and names the next window
-instead. IBKR publishes no statement for a non-session date, and a range that
-ended on a Saturday was observed to return the undocumented Flex code 1025.
-A date outside the embedded calendar's coverage falls back to the plain
-completed date rather than blocking the check. The scheduler never invents a
-broker coverage date: the report's own `toDate` remains the truth and may be
-the last business day. Every successful response is parsed and compared again,
-even when IBKR returns the same `whenGenerated` value, because the configured
-Flex query may have changed. Changed contents at the same generation are
-retained as the latest query result; strictly older broker generations remain
-rejected so stale cached data cannot roll the report back. The scheduler is
-single-flight and its v2 cursor stores the daily target separately from broker
-coverage, so a restart, interrupted download, or failed local projection
-resumes without silently marking the report current. Raw XML is retained
-immutably under `~/.local/state/ibkr/statements/` (0700/0600), one file per fetch, so every
-recon report is reproducible from kept evidence.
+## Fetching
 
-Canary Edge shares this credential and request lane. Its initial activation
-uses four paced, durably resumable ranges covering the inclusive trailing 365
-days. The ordinary daily request explicitly refreshes the trailing 35 days;
-Edge revalidates the full year monthly. Each completed range refreshes the same
-transactional statement projection before the next range is scheduled. A range
-advances only when the returned statement interval fully contains the requested
-inclusive dates; a shorter or stale response is retained but retried and cannot
-stamp a full revalidation.
-
-Each retained response is bound to an opaque fingerprint of the configured
-Flex Query ID, and each query publishes into a separate SQLite scope.
-Pre-fingerprint XML remains immutable broker evidence but has unknown query
-provenance, so a configured query must refetch it under its own tag before it
-can satisfy schema coverage, Recon, or Edge. Retired query output is excluded
-the same way. Open Positions is projected as an explicit per-statement
-snapshot, including the broker-significant empty snapshot.
-
-**Parsing.** `internal/flexstmt` is a pure, fixture-tested parser: XML in,
-typed records out. Statement text is untrusted broker data — typed
-extraction only, unknown line types land in an `uncategorized` bucket that
-always surfaces as an exception, never a silent drop, and nothing in a
-statement can carry an instruction anywhere. Restatements supersede by
-(account-day, line id); superseded lines are kept with a superseded mark
-for audit.
-
-Recurring reconciliation, performance, FX and settled-cash reads reuse daemon-owned parsed
-statements only after hashing the current file bytes. File names, size,
-modification time and broker generation alone never establish a match. The
-in-memory view retains only the current query's selected file set; changes,
-deletions and corrupt replacements are observed on the next read. Concurrent
-readers share one cancellable parsing lane. Completed per-file parses survive
-a cancelled cold scan, with at most one verified version per selected file.
-Only parsing is reused: policy,
-account selection, ledger matching, dismissals and time are evaluated afresh.
-FX and settled-cash readers also retain their before/after checks against the
-accepted SQLite inventory and current query/account authority.
-
-Edge calculation never resolves those retained XML versions independently. It
-reads typed current records, daily equity, and statement/query-coverage metadata
-from the active query generation in one SQLite read transaction and fingerprints
-those same rows. The original XML remains broker evidence; the generation-scoped
-SQLite projection is the sole live analytical authority.
+The first automatic attempt is at 06:30 Europe/Berlin, with a retry every 30
+minutes after a temporary failure. The target is the latest completed US
+equity session. The report's own `toDate` is the coverage truth; the scheduler
+never invents one. Edge shares the credential and request lane.
 
 ## Reconciliation
 
-Every ingest regenerates the recon report over the coverage window:
-
-- **Flow matching:** statement deposits/withdrawals/transfers vs. declared
-  ledger events, matched on type + amount (within the approved tolerance)
-  + value date (within the approved window). Categories: `matched`,
-  `missing_from_ledger` (statement flow with no declaration — the
-  undeclared-withdrawal case), `ledger_only` (declaration with no statement
-  line — fat-finger or timing), `amount_mismatch`, `date_mismatch`,
-  `uncategorized` (unknown statement line type).
-- **Non-flow lines** (dividends, withholding, interest, fees, corporate
-  actions) are classified and *excluded* from flow matching by type — the
-  machine, not the weekly eyeball, now guards the only channel that could
-  understate drawdown (declaring a loss as a withdrawal would produce a
-  `ledger_only` exception).
-- **Ambiguity never auto-resolves.** Two candidate matches for one line is
-  an exception, not a best-effort pick (never-false-match, the recon
-  analogue of never-false-pass).
-- **Resolutions**, all journaled: declare the missing event
-  (`missing_from_ledger`), counter-declare (`ledger_only`), or dismiss with
-  reason — dismiss is human-only and carries the report id.
-- **Equity series:** daily `EquitySummaryInBase` is stored and compared
-  with the runtime-observed peak/drawdown; divergence beyond a disclosed
-  bound is a report warning (a data-quality fact about the runtime
-  sampler, not an exception to resolve).
-- Once flows are statement-confirmed, statement values become the
-  authoritative `cumFlows` input and matched declarations are demoted to
-  provisional bridge entries for the fetch lag (Rückbau R3/R4).
-
-**The reconcile verb after 3a:** `canary policy capital-event reconcile
---report <id>` requires a report that exists, covers through the approved
-max age, and has zero unresolved exceptions. Human-only, as today. Since
-risk-policy v3 (2026-07-18) a clean, fresh report with a common-valuation equity
-check inside `recon.max_equity_divergence_pct` extends the clock
-automatically (journaled as origin `daemon-auto` with the report id); the
-verb remains for exception-bearing reports and deliberate sign-offs, and a
-statement flow with no declaration is the non-exception category
-`confirmed` under v3 (under v2 it stays the `missing_from_ledger`
-exception). During
-a statement-source outage the sanctioned path is a one-shot override on
-`capital.max_unreconciled_days` — journaled, reasoned, expiring — which
-keeps outages visible instead of adding a quiet soft mode.
-
-## Surfaces
-
-`internal/flexstmt` (pure parser) → daemon statement store + recon/Edge engines +
-schedulers → typed `internal/rpc` results → CLI, MCP, and authenticated app
-adapters. Canary receives only a redacted daily-report or Edge state,
-actual broker coverage date, safe reason, and retry timing. It separates
-report retrieval from report comparison and offers an authenticated
-`Check again` action when that action is safe. Credentials, raw broker text,
-paths, identifiers, and balances never cross that boundary. New `[flex]`
-config regenerates the config reference (`make docs-regen`). The evaluation
-half of `recon.status` is the evaluator's own judgement (`autoExtendHoldFor`,
-`recon_auto_extend.go`): a clean report that does not extend the clock says
-why in `evaluation.detail`, without a report id, an amount or a threshold,
-and a statement past `recon.max_report_age_days` reads `report_stale`
-(attention required), a clean report not yet judged `evaluation_pending`
-(waiting), both bare `evaluation_failed` before 2026-10-18. The daemon judges
-a report again when a revised policy is adopted and after a dismissal, since
-either gives it a new id.
+- Statement deposits, withdrawals and transfers are matched to declared events
+  on type, amount within tolerance and value date within the window.
+- Categories: `matched`, `confirmed`, `ledger_only`, `amount_mismatch`,
+  `date_mismatch`, `uncategorized`. Under risk-policy v2 an undeclared flow is
+  the exception `missing_from_ledger`.
+- Dividends, withholding, interest, fees and corporate actions are excluded
+  from flow matching by type. Declaring a loss as a withdrawal therefore
+  surfaces as `ledger_only`.
+- Resolutions are journaled: declare, counter-declare, or dismiss with a
+  reason.
+- `recon.status` names why a clean report did not extend the clock, without an
+  amount or threshold. A statement past `recon.max_report_age_days` reads
+  `report_stale`; a report not yet judged reads `evaluation_pending`. A
+  report is judged again after a policy revision or a dismissal.
 
 ### Comparable equity evidence
 
-Recorded owner instruction, 2026-10-22 13:56 CEST: compare on the same valuation and FX
-basis, retain the evidence, and keep policy limits unchanged.
-
-A calendar date is not a valuation basis. The daemon retains the independent
-runtime NLV, its observation time, native currency NLVs and broker FX rates,
-and exact positions with their observed market values. Display-repaired FX
-never enters this evidence. The scoped capital document keeps the existing
-rolling sample window; the governance journal retains each evaluated comparison,
-including held comparisons, independently of that window. A report ID binds
-these inputs as well as the statement generation and fingerprint.
-
-For the latest statement day, the comparator revalues that runtime sample at
-the statement's closing marks and FX. It adds the native NLV FX adjustment and
-the positions' market-value adjustment to the original runtime NLV. It does
-not substitute statement balances for runtime balances: the original aggregate
-residual remains in the comparison. The unchanged policy divergence limit
-applies to this normalized difference. Original amounts and raw divergence
-remain separate diagnostic evidence; backtests distinguish raw date pairs from
-comparable pairs.
-
-Both position streams must describe the same marked book at monetary precision;
-statement and runtime quantities, contract identity, currency and multiplier
-must match. The initial valuation bridge supports stocks and options. Missing
-rates, incomplete statement closing components, unsupported instruments,
-changed inventory, another account/base currency/date, and historical samples
-without retained basis produce an unverified comparison and extend no clock.
-This does not reconstruct intraday transactions or turn price/FX adjustments
-into evidence about the timing of cash movements.
-
-## Rückbau
-
-| # | Retired | Replaced by | Trigger |
-|---|---|---|---|
-| R1 | Bare reconcile attestation | Report-backed reconcile | At 3a cutover (operator chose no shadow period); `policy_version` bump carries the semantic change |
-| R2 | "Not an Activity Statement — ask for an export" disclaimers (MCP orders-history description, skills) | Pointer to the statement/recon surface | 3a shipped |
-| R3 | Declared flows as the only `cumFlows` source | Statement-confirmed flows authoritative; declarations provisional bridge | Done 2026-07-18 (risk-policy v3). The two-cycle gate was replaced by the backfill-backtest review (operator-ergonomics decision 4); dual-compute display stays until R5 |
-| R4 | Late-deposit peak-correction heuristic (`effective_at` vs. peak time) | Statement value-date correction, once per line id | Done 2026-07-18, with R3 (risk-policy v3) |
-| R5 | Attestation-era reconcile prose in risk-policy.md and explain strings | This contract | With R1 |
-
-## Safety invariants
-
-- Read-only toward the broker; nothing here touches submit eligibility,
-  blockers, freeze, pins, tokens, or any order path.
-- Reconcile and every resolution verb stay human-origin-only.
-- Statement content is untrusted data; typed extraction only; unknown
-  content becomes exceptions, never actions.
-- The Flex token is never readable through any RPC, log, journal, or
-  settings surface, and never by agent sessions.
-- Data absence never improves the picture: missing statements, parser
-  gaps, and ambiguous matches all degrade loudly.
-
-## Residual risk (accepted by the operator, 2026-07-13)
-
-- A standing broker-history credential exists on disk (mitigated to a
-  0600 single-purpose file outside config, but it exists).
-- Require-from-day-one means a parser gap on a real statement quirk can
-  stall reconciliation until fixed; the override valve keeps the stall
-  visible rather than painless.
-- Daily scheduled fetch adds a network dependency to a truth-critical
-  path; failure memory and LKG raw files bound the damage to staleness.
-
-## Verification
-
-Recorded, anonymized Flex XML fixtures (normal, restatement, unknown line
-type, FX-converted flow, in-kind transfer, corporate action, malformed);
-recon engine table tests per category incl. ambiguity-never-auto-resolves
-and dismiss-requires-human; equity-series divergence cases; reconcile-verb
-refusal cases (no report, stale report, unresolved exceptions); token
-never in any marshaled output (grep-style test over RPC results and logs);
-daily-window tests across winter, summer, and DST; restart tests before and
-after raw retention; broker-generation regression and same-date correction
-tests; automatic-retry, action-required, and unavailable Canary fixtures;
-every hold the evaluator knows named by `recon.status` and valid under the
-contract (`TestReconAutomationStatusNamesTheHold`, a revised policy judged
-again: `TestRiskPolicyRevisionTriggersReconEvaluation`);
-`make check` + `make test` binding; live artifact: redacted `canary recon
---json` (report id, category counts, coverage window — no amounts) plus a
-journaled report-backed reconcile performed by the operator.
+For the latest statement day the runtime NLV sample is revalued at the
+statement's closing marks and FX, and the unchanged divergence limit applies
+to that normalised difference. Statement balances never replace runtime
+balances, and display-repaired FX never enters the evidence. The bridge
+supports stocks and options. A missing rate, an unsupported instrument, a
+changed inventory or a sample without retained basis gives an unverified
+comparison and extends no clock.
 
 ## Rollback
 
-Revert the 3a files; retained raw statements and the recon store are inert
-orphans. The reconcile verb's report requirement retires by policy
-revision, returning to bare attestation. No trading-path change either way.
-
-## Out of scope
-
-3b measurement reports (drawdown attribution, execution quality, adherence
-scoring — gated on Phase 2 data), alerting, auto-generated artefacts,
-strategy tagging, capital-allocation responses.
+Reverting the phase 3a code leaves the retained statements and recon store
+inert. The report requirement retires only by a policy revision. Neither
+changes a trading path.

@@ -25,7 +25,7 @@ import (
 
 // The strategy evaluator (internal-docs/design/strategy-evaluator.md): one
 // verdict per entry of the strategy register, in the shape the core sleeve's
-// target has had since phase 1 (core-sleeve.md). The daemon keeps the
+// target has had from the start. The daemon keeps the
 // entry's instrument's own closes (the line IBKR lists under its ISIN and
 // currency, core_resolve.go, read by contract id on its primary exchange,
 // judged fresh on that exchange's calendar, and never read by the book's
@@ -394,7 +394,7 @@ func (s *Server) refreshCoreTarget(ctx context.Context) {
 // after the mandate verdict: the core as before the evaluator, then each
 // later entry, whose instrument is resolved and whose series is read here,
 // after the verdict, so no entry ages the book's verdict (strategy-
-// evaluator.md §5).
+// register.md, section 4).
 func (s *Server) refreshStrategies(ctx context.Context) {
 	if s.riskPolicies == nil {
 		return
@@ -850,7 +850,7 @@ func (s *Server) evaluateStrategyTarget(ctx context.Context, now time.Time, r re
 		case res.Kill.MaxDrawdownK == nil && r.State == register.StateLive:
 			// A live entry without a bound has a kill rule that cannot
 			// fire: it holds, as any unwritten key holds, until the owner
-			// writes the bound (strategy-register.md, 2026-10-19).
+			// writes the bound (strategy-evaluator.md §3).
 			hold(fmt.Sprintf("kill rule: kill_drawdown_k is unwritten in [%s], so the kill rule cannot fire: buys stop until the bound is written", register.Table(r.Entry)))
 		}
 	}

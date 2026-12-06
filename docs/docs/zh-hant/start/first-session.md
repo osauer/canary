@@ -1,6 +1,6 @@
 ---
 translation-of: docs/docs/start/first-session.md
-source-revision: 5c365add89daed36f8045f77db8ba108eb2aa3b6
+source-revision: 8de500e1eec15df7658eb4bc015be57b9298a75d
 nav-title: 首次使用
 summary: 有指引的半小時：讀取帳戶、執行簡報、查看規則手冊，並解讀回傳的內容。
 description: Canary 首次使用的七步導覽：閘道健康、帳戶、持倉、每日簡報、規則手冊與政策讀取、指定代號的技術分析，以及透過代理進行相同的讀取。
@@ -8,9 +8,9 @@ description: Canary 首次使用的七步導覽：閘道健康、帳戶、持倉
 
 # 首次使用 {#your-first-session}
 
-更新：2026-11-04 09:23 CET
+更新：2026-12-06 09:58 CET
 
-本導覽只使用唯讀指令。它假設 Canary 已安裝，並且有一個本機 IB Gateway 或 TWS 工作階段可用。[安裝與首次運行](install.md)涵蓋設定。
+讀完本頁，你已把 Canary 的主要讀取指令各執行一次，並知道每個答案的意思。這裏每個指令都只會讀取。Canary 必須已安裝，而 IB Gateway 或 TWS 正在運行：[安裝與首次運行](install.md)。範例中的數值均為虛構。
 
 ## 1. 檢查連線 {#1-check-the-connection}
 
@@ -18,29 +18,23 @@ description: Canary 首次使用的七步導覽：閘道健康、帳戶、持倉
 canary status
 ```
 
-第一行是 Canary 的整體判斷，其下的 `Trading` 行說明你能否交易：
-
 ```text
 Canary  READY
 Trading        disabled
 
 Broker
   Session        DU0000000 (PAPER) via 127.0.0.1:4002, client 15
-
-Trading
-  Executions     other-client fills not yet observed · required TWS Master API
-                 client ID: 15
 ```
 
-`disabled` 是預設值：Canary 讀取你的帳戶，不會落任何訂單。`Session` 行指出帳戶、它是模擬還是真實帳戶，以及 Canary 找到的通訊埠。守護程序是保持經紀商連線的背景程序，在某個指令第一次需要它時會自行啟動。`OFFLINE` 連同 `Reason` 行表示經紀商連線尚未建立；[故障排除](troubleshooting.md)解釋每一則訊息。`Executions` 行說明你在 TWS 輸入的成交是否會到達 Canary：只有當 TWS 的 Master API client ID 是 Canary 的客戶端 ID 時才會，詳見[安裝與首次運行](install.md#check-it-worked-canary-status)。
+第一行是 Canary 的判斷。`Trading disabled` 是預設值：Canary 讀取你的帳戶，不會落任何訂單。`Session` 指出帳戶、它是模擬還是真實帳戶，以及通訊埠。`OFFLINE` 連同 `Reason` 行表示經紀商連線尚未建立；見[故障排除](troubleshooting.md)。其餘各行見[安裝與首次運行](install.md#check-it-worked-canary-status)。
 
-一個就緒的 Gateway 並不會設定 IBKR 結單。在依賴對帳、按結單推算的權益或 Canary Edge 之前，請先完成[設定經紀商報表](reporting.md)。它為這三個使用方建立一個共用的 Activity Flex Query。然後核對獨立的報表通道：
+閘道連線正常，並不代表 Canary 取得你的經紀商結單。對帳、結單權益、Canary Edge 和匯率貢獻都透過同一個 Activity Flex Query 讀取結單，[設定經紀商報表](reporting.md)會建立它。然後檢查：
 
 ```sh
 canary reporting status
 ```
 
-這會分辨本機憑證、經紀商可達性、報表新鮮度、觀察到的欄位、未回傳的區段，以及回傳但為空、因而尚無法證明其欄位選擇的區段。
+`action` 行說明要更改甚麼，`missing` 列出結單資料列已證明缺少的欄位。
 
 ## 2. 讀取帳戶和持倉 {#2-read-the-account-and-book}
 
@@ -49,19 +43,33 @@ canary account
 canary positions --by underlying
 ```
 
-兩項讀取都識別一個選定的帳戶和模式。每個持倉都帶有 IBKR 回報的上市場所。缺失的值保持缺失，而無法解析的多帳戶登入會被拒絕，不會被合併。在依賴總敞口之前，先檢查持倉的新鮮度和 Greeks 覆蓋率。
+```text
+Account  DU0000000 · base=EUR · paper · type=INDIVIDUAL
+  Net liquidation         € 250,000.00
+  Daily P&L                   € 500.00
+```
 
-## 3. 讀取交易台簡報 {#3-read-the-desk-brief}
+兩個讀取都指明一個帳戶，並說明它是模擬還是真實帳戶。每個持倉以其本身的貨幣顯示金額。IBKR 沒有傳來的數值會保持缺失，絕不會顯示為零。一個登入帶有多個帳戶時會被拒絕，不會合併。依賴持倉表之前，請查看表下方的 `as of` 時間。
+
+## 3. 讀取每日簡報 {#3-read-the-daily-brief}
 
 ```sh
 canary brief
 ```
 
-預設檢視先顯示評估的完整度，然後是需要審視的發現、帶日期的背景資料，以及分組的覆蓋缺口。缺失的觀察時間會明確標示；一項保留的發現不會僅因為簡報是現在產生而變成最新。
+```text
+Daily brief · 6 Nov 14:00 CET
+  Markets read constructive with one unconfirmed stress signal; the book needs
+  one review before the open.
 
-使用 `canary brief --details` 查看完整的 Review 和 Ready 證據及來源診斷。應用程式提供相同的概覽並可展開詳情。`canary regime --explain` 展開全部八項市場指標、它們的觀察時間、閾值和各自獨立的來源故障。`canary stress --details` 展開組合風險證據和診斷。JSON 和 MCP 保留完整的型別化證據；精簡的人類可讀檢視不會改變風險決策。
+Needs review
+  SYNA concentration is 42.0% of net liquidation, above rule 1's act level
+    of 40%; review the position size before adding exposure.
+```
 
-## 4. 查看規則手冊 {#4-inspect-the-rulebook}
+簡報先以一句話概括市場和持倉，然後列出需要檢視的項目，再列出覆蓋缺口，即 Canary 讀不到的輸入。由較早一次讀取沿用下來的發現會保留自己的時間。`canary brief --details` 會加上依據和每個來源的狀態；`canary regime --explain` 和 `canary stress --details` 展開市場和投資組合風險的依據。
+
+## 4. 查看規則和你的限額 {#4-check-the-rules-and-your-limits}
 
 ```sh
 canary rules
@@ -69,9 +77,13 @@ canary policy show
 canary recon show
 ```
 
-`rules` 回報最嚴重的諮詢性發現和每個未知的輸入。`policy show` 識別已核准的風險憲章。`recon show` 把保留的經紀商結單與已申報的資本分類帳比較。讀取指令不會確認、覆寫、駁回或更改任何狀態。
+- `canary rules` 以交易規則手冊檢查持倉，最嚴重的排在最前：`ACT`，然後 `WATCH`，然後 `?`，即輸入讀不到的規則。`?` 絕不算通過。
+- `canary policy show` 讀取你的風險政策，即你在 `risk-policy.toml` 寫下的資本和虧損限額。新安裝時，資本數字只是佔位值，所以它顯示 `NOT ARMED`，並列出尚待你寫下的決定（這是指尚未填寫的數字，與自動下單無關）。[交易政策](../understand/policy.md)解釋這些決定。
+- `canary recon show` 把 Canary 保存的經紀商結單，與你申報的存款和提款比較。[對帳](../operate/reconciliation.md)解釋每一行。
 
-## 5. 查看目前的工作 {#5-inspect-current-work}
+這些指令都不會確認、撤銷或更改任何東西。
+
+## 5. 查看待處理的工作 {#5-look-at-pending-work}
 
 ```sh
 canary proposals list
@@ -79,38 +91,36 @@ canary opportunities list
 canary orders open
 ```
 
-方案（proposals）是只限平倉或減倉的保護候選項目，以及在你啟用閒置現金調撥（cash sweep）時的國庫券買入。機會（opportunities）是期權行使的候選項目。訂單讀取查看本機的生命週期日誌。這些記錄是證據，不是向經紀商寫入的授權；任何動作都需要獨立的交易版本、一份新的精確審視契約、守護程序重新核證，以及針對該筆交易的明確指示。
+方案（proposals）是 Canary 建議用來平倉或減倉的訂單，啟用閒置現金調撥（cash sweep）後還包括其國庫券訂單。機會（opportunities）是值得行使的持有期權。`canary orders open` 顯示 Canary 自己的訂單紀錄和經紀商回報的訂單。
 
-## 6. 分析一個明確指定的代號 {#6-analyze-an-explicitly-named-symbol}
+這些列表都不能發出任何東西。訂單需要獨立的交易版本、對該張訂單的最新預覽，以及守護程序在發出前再檢查一次。之後，它按你對該張訂單的指示發出；如果是你預先授權的項目，則在常設授權已啟用的情況下，於否決期過後發出。完整規則見[設有關卡的訂單與交易版本](../operate/orders.md)。
+
+## 6. 分析指定的代號 {#6-analyse-a-named-symbol}
 
 ```sh
-canary technical SPY,QQQ
+canary technical SYNA
 ```
 
-技術分析讀取為指定的股票或 ETF 批量整理每日趨勢、相對強度、ATR 和流動性證據。它會回報已退化的歷史數據，而不會無聲地為不完整的行排名。
+這會給出你所指定的每隻股票或 ETF 的趨勢、相對 SPY 的強弱、每日波幅和成交量。歷史數據不完整的代號顯示 `partial` 或 `error`；不會按缺失的部分排名。
 
 ## 7. 透過 MCP 主機提問 {#7-ask-through-an-mcp-host}
 
-隨附的 MCP 伺服器是唯讀的。直接提出問題，而不是指定工具：
+MCP 伺服器只會讀取。直接提問即可，由主機選擇工具。
 
 | 提問 | 通常使用的工具 |
 | --- | --- |
-| 「今天有甚麼需要注意？」 | `canary_brief` |
+| 「今天有甚麼需要留意？」 | `canary_brief` |
 | 「我的帳戶情況如何？」 | `canary_account`，然後 `canary_positions` |
-| 「我按標的資產的敞口是多少？」 | `canary_positions` |
-| 「經紀商報表是否已為對帳和 Edge 準備好？」 | `canary_reporting` |
-| 「我過去的股票、ETF 和期權活動實際帶來了甚麼？」 | `canary_edge` |
-| 「我過去的哪些建倉、加倉、減倉或平倉在 20 個交易日內的價格影響最大？」 | `canary_edge` |
-| 「規則手冊的哪些輸入是未知的？」 | `canary_rules` |
+| 「經紀商報表是否已可供對帳和 Edge 使用？」 | `canary_reporting` |
+| 「我過去的交易帶來了甚麼？」 | `canary_edge` |
+| 「規則手冊有哪些輸入是未知的？」 | `canary_rules` |
 | 「有沒有保護或行使的候選項目？」 | `canary_proposals` 或 `canary_opportunities` |
-| 「為甚麼一張本機訂單仍然未完成？」 | `canary_orders_open`，然後 `canary_order_status` |
+| 「為甚麼某張訂單仍未完成？」 | `canary_orders_open`，然後 `canary_order_status` |
 
-MCP 沒有資源訂閱、預覽工具、設定寫入、治理寫入或向經紀商寫入的工具。 [與代理協作](../operate/agents.md)有主機設定和證據規則。
+[MCP 工具參考](../reference/mcp-tools.md)列出每個工具，[與代理協作](../operate/agents.md)說明代理應如何使用它們。
 
 ## 下一步去哪裏 {#where-to-go-next}
 
-- 如果按結單支援的行缺失或仍需要第一份報表，看[設定經紀商報表](reporting.md)。
-- [每日交易台](../operate/daily-desk.md)了解每日的工作流程。
-- [訂單與交易安全](../operate/orders.md)了解受約束的審視邊界。
-- [感測器](../understand/sensors.md)了解數據類型、新鮮度、來源健康、最後良好值和警告的語義。
-- [更新](updating.md)了解穩定主要版本的更新行為。
+- [每日交易台](../operate/daily-desk.md)：日常流程。
+- [感測器](../understand/sensors.md)：每項數據警告的意思。
+- [更新](updating.md)：讓 Canary 保持最新。

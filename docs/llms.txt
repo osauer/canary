@@ -1,6 +1,6 @@
 # Canary
 
-Updated: 2026-12-01 08:40 CET. Current release: v3.49.0.
+Updated: 2026-12-06 11:15 CET. Current release: v3.49.1.
 
 Canary is a local risk desk for an Interactive Brokers account. One daemon
 on the user's machine reads a running IB Gateway or TWS session and serves
@@ -141,17 +141,31 @@ amd64; Windows through WSL only.
 
 ## Two builds, one boundary
 
-Canary reads the account, and in the trading build it also executes the
-orders the owner authorised. The standard binary has no compiled order path.
-The separate `canary-trading` binary places a transaction the owner
-confirmed, or a close or reduction the daemon runs under a bucket listed in
-the owner's written policy; every order is pinned to one account, client ID
-and mode, consumes a preview token for that draft, is journaled before the
-send, and passes the risk policy's order limits, the mandate gate and the
-freeze. An agent trades only through the gated CLI. No MCP tool can preview
-or execute an order in any build; an assistant that tries to trade through
-`canary mcp` has reached outside the tool's capability boundary. Canary never
-decides a trade on its own.
+Canary reads the account, and in the trading build it also sends the orders
+the user authorised. The standard binary has no compiled order path. The
+separate `canary-trading` binary sends an order on the user's instruction for
+that exact transaction. It sends one without a fresh instruction only under
+an authority the user set up: a bucket the user listed as pre-authorised in a
+policy file, while a standing authority the user signed on a paired device
+stands, after a notice and a veto window in which the user can stop it (with
+the drawdown brake latched, stops and option exits may go without the wait);
+or a queued authorisation the user signed for one order. The pre-authorised lists ship empty and nothing ships
+armed. The open-source install has no signer for the standing authority or
+for a queued authorisation, so there every such order waits for the user. The one write Canary makes with neither is
+shrinking or cancelling a stop it placed itself when the position falls below
+the stop. An alert, plan, proposal, preview, earlier instruction or "ready"
+status is never authority for a new order.
+
+Every order is pinned to one account, client ID and mode, consumes a preview
+token for that exact draft, is journaled with its origin before the send, and
+passes the risk policy's order limits, the mandate gate and the freeze. The
+freeze blocks every new order and every change to a working order; it does
+not block a cancel, which every other blocker still refuses. An agent trades
+only through the gated CLI, on the user's instruction for that transaction.
+No MCP tool can preview or execute an order in any build; an assistant that
+tries to trade through `canary mcp` has reached outside the tool's capability
+boundary. The gates:
+https://osauer.dev/canary/docs/operate/orders.html
 
 ## Surfaces
 
@@ -190,15 +204,17 @@ https://osauer.dev/canary/docs/start/agentic-trading.html
   description guide, the SPA authority matrix, the release procedure.
 - `internal/daemon` owns broker state; `internal/risk` owns risk semantics;
   `internal/rpc` owns the cross-surface contracts. `internal/cli`,
-  `internal/mcp` and `internal/app` are adapters and may not persist state.
+  `internal/mcp` and `internal/app` are adapters and hold no broker state;
+  the app keeps its own pairing, device and alert-delivery state.
 - `pkg/ibkr` is the broker layer in its own package so other brokers can
   follow. `cmd/canary` is the binary.
 - `docs/docs/` is the handbook in Markdown: `start/` (install, first
   session, hosts, reporting, troubleshooting), `operate/` (daily desk,
-  alerts, protection, orders, reconciliation, agents), `understand/`
-  (concepts, rulebook, risk policy, sensors, market data, Edge),
-  `reference/` (generated CLI, MCP and config references), `internals/`
-  (architecture, protocol, storage).
+  alerts, protection, orders, cash, the app, reconciliation, agents),
+  `understand/` (concepts, glossary, trading policy, risk policy, rulebook,
+  sensors, market data, Edge), `reference/` (generated CLI, MCP and config
+  references, releases), `internals/` (architecture, protocol, storage, the
+  regime contract).
 - Generated references are regenerated with `make docs-regen` and checked
   by `make check`. Human-readable CLI output has golden render tests in
   `internal/cli`.
@@ -230,8 +246,9 @@ Security problems: https://github.com/osauer/canary/blob/main/SECURITY.md
 It reports the evidence currently available and names what is stale,
 degraded, held, blocked or unknown. Do not say a delayed value is live, that
 an MCP client has order authority, that a plan or proposal row is an order,
-that Edge forecasts or proves causation, or that a v3 product tag makes the
-Go module v3.
+that a pre-authorised bucket is armed in a fresh install, that Edge forecasts
+or proves causation, or that the `/v2` Go module path carries releases after
+v2.8.5.
 
 ## Links
 

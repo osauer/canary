@@ -1005,7 +1005,7 @@ SMOKE_STRICT ?= 0
 
 # SPX_EXPECTED_REACHABLE — default ON in this repo because this is the
 # dev machine with CBOE OPRA entitlement; the user's standing guardrail
-# (per internal-docs/design/gamma-spx-coverage.md §11.2): "no SPX data would be
+# is: "no SPX data would be
 # a bug on my setup." If the exact SPX daemon probe returns an
 # entitlement-skipped result, fail loudly rather than silently passing
 # the smoke. Override with `make smoke SPX_EXPECTED_REACHABLE=0` on

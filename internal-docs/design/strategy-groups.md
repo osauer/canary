@@ -1,176 +1,101 @@
-# Strategy Groups and Group Exits
+# Strategy groups and group orders
 
-Status: approved design for the first implementation.
+TWS reports positions as single contracts. A strategy group gives a multi-leg
+option position one durable identity, so its loss, alerts, reductions and exit
+are handled as one unit. Read this before changing
+`internal/daemon/strategy_open.go`, `strategy_add.go`, `strategy_orders.go` or
+`strategy_line.go`.
 
-## Purpose
-
-Canary receives positions from TWS as individual contracts. A multi-leg option
-position still needs one durable identity so its loss, alerts, reductions, and
-exit can be handled as one strategy.
-
-The first implementation covers strategy reconstruction, full close, and
-proportional reduction. Rolling and free-form leg adjustment remain out of
-scope.
+State, checked against the code 2026-12-06 10:07 CET: built. `canary strategies`
+serves `list`, `close`, `reduce`, `add`, `open`, `spreads` and `spread-plan`.
+Not built: a stored group registry, grouping by broker combination lineage or
+by operator confirmation, rolling and free-form leg adjustment.
 
 ## Authority
 
-The daemon owns the strategy registry in `daemon.db`. RPC carries typed group
-and operation contracts. CLI and app surfaces render that authority and never
-construct a group or combo order themselves.
-
-Each strategy revision binds:
-
-- broker account and trading mode;
-- an opaque strategy id and monotonically increasing revision;
-- exact positive ConIDs;
-- signed integer leg ratios and allocated quantities;
-- the grouping source and confidence;
-- the live position fingerprint used for the most recent reconciliation.
-
-Every held contract quantity may be allocated at most once. Any remainder is a
-standalone position. A strategy closes when its allocated legs disappear.
-Assignment, exercise, expiry, an external trade, or a manual TWS adjustment
-creates a new live-position fingerprint and requires reconciliation before a
-later group operation.
+- The daemon owns the groups. It keeps no registry: each positions read
+  rebuilds them from the current book (`internal/strategy`) and from the
+  strategy orders in Canary's order journal (`reconcileJournaledStrategyGroups`).
+  The CLI and apps render them and never construct a group or a combination
+  order.
+- A group carries an id, a revision, exact contract ids, signed leg ratios and
+  quantities, its source (`canary_lineage` or `inferred`) and a fingerprint of
+  the positions it was read from. An operation names the id and the revision
+  it expects.
+- A held contract quantity is allocated at most once. Any remainder is a
+  standalone line.
+- Assignment, exercise, expiry or an outside trade changes the book. A recorded
+  group whose legs no longer form whole units reads `review_required` and is
+  not actionable; while the order journal cannot be read no group is.
 
 ## Grouping sources
 
-Grouping uses this order of authority:
+In order of authority: Canary order lineage; reconstruction from current
+contracts, only when exactly one decomposition exists (two legs, a butterfly,
+an iron condor or iron butterfly, a covered call, a collar); standalone lines.
+The design's broker combination lineage and one stored operator confirmation
+are not built. A covered call is described, not actionable as a unit.
 
-1. Canary order lineage.
-2. Broker combo lineage when the TWS contract and order callbacks carry it.
-3. An unambiguous reconstruction from current exact contracts and quantities.
-4. One operator confirmation stored in the registry.
-5. Conservative standalone positions when no safe grouping exists.
-
-Automatic reconstruction is allowed only when one exact decomposition exists.
-Several plausible decompositions are ambiguous even when each is a familiar
-option structure. Canary must not choose one because it produces the lowest
-risk number. Legs of one right that all point the same way (two long calls at
-different strikes or expiries, three long puts) have exactly one
-decomposition, each leg on its own: no leg's payoff depends on another, so they
-are standalone positions, not a vertical, calendar or diagonal (2026-09-18).
-Only opposite-signed legs reconstruct into a spread. An ambiguous set is still
-one position for exit purposes: the proposal engine evaluates all of its legs
-as one unit and says that no combo route exists for it.
+Several plausible decompositions are ambiguous, and Canary never picks the one
+with the lowest risk number. Legs of one right that point the same way are
+standalone lines, not a spread (2026-09-18). An ambiguous set is still evaluated
+as one unit for exits; it has no combination route, and single-contract
+proposal rows on its legs are blocked (`strategy_workflow_required`).
 
 ## Operations
 
-`close` reverses every remaining leg in the strategy's ratio.
+Every operation is one IBKR `BAG` DAY limit order. Canary never falls back to
+a sequence of single-leg orders. Only combinations under the guaranteed-route
+policy can be previewed or submitted: every leg an exact USD option of 100
+shares on SMART, on the US Eastern clock (`guaranteedUSOptionComboLeg`).
 
-`reduce` accepts a positive number of whole strategy units. If a strategy has
-three 1x2 units, reducing one unit closes one contract of the first leg and two
-contracts of the second. A percentage shortcut is valid only when it resolves
-to a whole number of units. An operation that would distort a leg ratio is
-rejected.
+- **`close`** reverses every remaining leg in the group's ratio.
+- **`reduce`** takes whole strategy units. An operation that would distort a leg
+  ratio is refused.
+- **`add`** opens every leg of a held group in its ratio as one order, judged
+  once as that order (owner, 2026-11-22: "When adding, we add the strategy").
+- **`open`** buys a new debit vertical from flat (owner, 2026-11-24 07:19 CET:
+  "Yes, spreads only"): one option bought and one of the same underlying,
+  expiry, right and class sold further out of the money, 1:1, at a net debit
+  below the strike width. A credit spread, a ratio, a calendar, a diagonal and a
+  naked sale are refused whatever the permission says.
 
-Both operations become one IBKR `BAG` limit order. The preview names the price
-as either "Pay up to" or "Receive at least" and includes:
+Gating of an `open` or a covered `add` (`strategy_add.go`):
 
-- every leg and its before/after quantity;
-- strategy id, revision, operation, and units;
-- the net debit or credit limit;
-- broker WhatIf and margin evidence;
-- the resulting strategy and portfolio risk;
-- the route's guaranteed-combo classification.
+- The order cap, the mandate's premium limits and the loss measure read the net
+  debit. Each leg meets `[order_limits].max_option_contracts`.
+- The sold leg needs no `allow_option_sell_to_open`.
+- A bear put spread on a Rulebook hedge symbol, or over held shares, is a hedge
+  entry like a single put: it meets the order cap and the contract cap only,
+  per order.
+- An `add` that is not covered (a credit, a ratio, a sold leg no bought leg of
+  the order caps) is an addition like any other: the order cap reads the gross
+  premium of its legs, the sold legs need `allow_option_sell_to_open`, the
+  brake applies, and the mandate refuses what it cannot measure.
 
-`open` buys a new debit vertical from flat as one combination (owner request
-2026-11-24 07:00 CET; 07:19 CET, asked whether Desk may sell the short leg of
-a defined-risk spread sent as one combination order: "Yes, spreads only"). It
-takes the two exact contracts, not a strategy id: one option bought and one of
-the same underlying, expiry, right, contract size and trading class sold
-further out of the money (a bull call spread or a bear put spread), 1:1, at a
-net debit above zero and below the strike width. It is gated as a covered add
-(`internal/daemon/strategy_add.go`): the order cap reads the debit at the
-limit, each leg meets `[order_limits].max_option_contracts`, the sold leg
-needs no `allow_option_sell_to_open`, the mandate's premium limits and loss
-measure read the debit, and a bear put spread on a Rulebook hedge symbol (or
-over held shares) is a hedge entry like the single put. A credit spread, a
-ratio, a calendar or diagonal and a naked sale are refused whatever the
-permission says. The order records its lineage under the id the grouping
-gives the filled legs, so the fill is the strategy `list`, `reduce` and
-`close` then act on. The name may hold other options, and the bought contract
-may be held already (owner's case 2026-11-24: a call held on the name, a call spread
-opened beside or over it): the order record makes the spread a group of its
-own, and what the book holds beyond it is grouped again on its own, extra
-bought contracts a line of their own. The sold contract must not be held, nor
-the bought one held short. A recorded vertical counts its units by its sold
-leg; a sold leg the bought one no longer covers is for review, and a vertical
-with nothing sold is closed. While a group shares a contract with a line of its
-own, single-contract proposals on that contract stay blocked
-(`proposal_strategy_legs.go`) and its exits go through the group.
+After an `open`:
 
-The mandate's loss measure counts a held vertical at what the pair can still
-lose, the bought leg's value less the sold leg's (`risk.SpreadPairs`, the
-pairing the premium at risk already used), so the measure after an open's
-fill is what the open was admitted at. A sold leg nothing covers offsets
-nothing.
+- The order records its lineage, so the fill is the group later operations act
+  on. The sold contract must not be held already, nor the bought one held short.
+- A sold leg the bought one no longer covers goes to review.
+- While a group shares a contract with a standalone line, single-contract
+  proposals on that contract stay blocked.
+- The loss measure counts a held vertical at what the pair can still lose
+  (`risk.SpreadPairs`).
 
-`strategy.spread_plan` (`canary strategies spread-plan`) sizes an open for a
-budget with exact previews of the combination: the broker's fee bound, the
-option cap per leg, the order cap on the net premium and, for a bear put
-spread on a Rulebook hedge symbol, rule 12's over-hedge line read with the
-spread's net delta. `held_by` names the limit that held the size.
-
-`strategy.spreads` (`canary strategies spreads`) is the open's pricing
-evidence: for one exact bought option, the listed sold strikes of its expiry
-beyond it, each leg's quote and delta, and the spread's net bid, ask and
-midpoint, width, maximum gain and loss per unit and breakeven. Its default sold
-strike is the one whose delta is nearest `short_delta_ratio` of the bought
-option's, among strikes that take back at least `min_saving` of its premium and
-sit at least `cap_expected_moves` one-sigma moves to expiry beyond the price.
-The numbers live in the opportunity policy's `[add].spread`; a file without it
-uses Canary's default (0.50, 0.25, 0.50), which the result marks
+The default sold strike's rule numbers live in the opportunity policy's
+`[add].spread`; a file without the table uses Canary's default, marked
 `canary_default`.
 
-The first implementation submits only combinations covered by Canary's closed,
-documented guaranteed-route policy. Unknown and non-guaranteed combinations
-may be inspected but are not submit-eligible. Canary never falls back to a
-sequence of single-leg orders.
+## Preview, submit and fills
 
-## Preview and submit binding
-
-A group preview token binds the complete draft plus the account, mode, client,
-gateway session, trading-control generation, strategy id and revision, every
-leg, every ratio, every current allocated quantity, the portfolio receipt, the
-live-position fingerprint, price, order type, and time in force.
-
-Submit repeats the normal broker-write authorization and rejects a stale token
-when any bound value changed. A preview token is evidence, not broker-write
-authority.
-
-## Fills and reconciliation
-
-A guaranteed combo may fill fewer strategy units than requested. That is a
-valid partial reduction when the filled legs retain their ratio. Canary reports
-the filled and remaining strategy units and evaluates risk after each fill.
-The unfilled combo remains one working order until cancellation or expiry.
-Repricing requires a fresh preview.
-
-Execution details are reconciled per leg as well as at combo level. A leg
-imbalance marks the operation `reconcile_required`, shows the remaining
-exposure, and blocks another group operation until current broker positions
-are reconciled. Cancellation targets the combo order. A partially filled
-cancel leaves the completed strategy-unit reduction in place.
-
-## Excluded workflow
-
-Canary does not add a rolling workflow in this phase. A roll performed in TWS
-is observed as a position change. The old grouping is retired or revised, and
-Canary asks for confirmation only when the new grouping cannot be reconstructed
-safely.
-
-## Verification
-
-Required coverage includes:
-
-- exact and ambiguous reconstruction;
-- no double allocation of a contract quantity;
-- close and whole-unit reduction math for 1x1, 1x2, and four-leg groups;
-- stale strategy revision and live-position fingerprint rejection;
-- guaranteed-route admission and non-guaranteed rejection;
-- protobuf `BAG` encoding with all exact ConIDs, actions, and ratios;
-- accepted WhatIf binding before token minting;
-- proportional partial fills and broken-ratio reconciliation;
-- CLI JSON preservation and human debit/credit wording;
-- full daemon/CLI tests and live smoke without transmitting an order.
+- A preview token binds the whole draft (the group's id, revision and position
+  fingerprint, every leg), the account, mode and client, the portfolio and
+  trading-control generations, the quote and the WhatIf. Submit
+  refuses it when any bound value changed. A token is evidence, not authority.
+- A combination may fill fewer units than asked; that is valid while the legs
+  keep their ratio. Repricing needs a fresh preview.
+- After a leg imbalance the group reads `review_required` and is not
+  actionable until the legs form whole units again. The design's operation
+  state `reconcile_required` is not built.
+- A roll done in TWS is observed as a position change.

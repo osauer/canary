@@ -242,8 +242,8 @@ func withPositions(t *testing.T, srv *Server, pos *rpc.PositionsResult) *mandate
 	return input
 }
 
-// Placement by lineage (mandate-risk-budget.md, "Placement"; refuter
-// findings F1, F2 and F4, 2026-10-19): units of the line the owner bought
+// Placement by lineage (mandate-risk-budget.md, "Placement", rules 1 to 5;
+// 2026-10-19): units of the line the owner bought
 // stay the owner's, the entry's are what its own fills left, a line both
 // hold is split into two legs, a hand sale beyond the owner's units takes
 // the entry's, and the entry holds while the owner holds any of its line.

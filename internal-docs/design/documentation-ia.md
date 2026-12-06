@@ -1,109 +1,47 @@
 # Documentation structure
 
-Updated: 2026-08-10 08:25 CEST
+The rules for adding or retiring a page of the public handbook at
+<https://osauer.dev/canary/docs/>. Read before touching `docs/docs/` or the
+generator manifest. State: in force since 2026-08-10.
 
-How the public documentation at <https://osauer.dev/canary/docs/> is organised,
-why it is organised that way, and what still has to be written.
-
-## The problem this replaced
-
-Before this change the site published fifteen documentation pages with no index
-and no navigation entry. Nine of them had no inbound link from the landing page
-or the header, so they were reachable only through the sitemap and through
-cross-references buried in other pages. The landing page and the generated
-pages carried two different navigation lists with nothing keeping them in step.
-Trader guides, generated reference, architecture deep-dives, and internal specs
-all sat at one flat level, so a reader arriving at any of them had no way to
-tell who the page was written for or what to read next.
-
-## What the structure is
-
-Five sections, ordered by how far the reader has travelled: get it running,
-run it, understand what it says, look things up, see how it is built. The first
-four are written for someone trading their own account. The fifth is for
-someone reading the code.
-
-| Section | URL | For |
-| --- | --- | --- |
-| Start | `/canary/docs/start/` | Installing, connecting a host, the first session, updates, and what to do when it breaks. |
-| Operate | `/canary/docs/operate/` | The daily loop: briefs, agents, the paired app, order previews, protection, reconciliation. |
-| Understand | `/canary/docs/understand/` | What each measurement means and who sets the limits it is measured against. |
-| Reference | `/canary/docs/reference/` | Command, tool, and configuration lookups. Generated from the code wherever possible. |
-| Under the hood | `/canary/docs/internals/` | Architecture, storage, the wire protocol, published design notes, packaging. |
-
-`docs/` is the published site and holds nothing else. Design records and
-developer guides live in `internal-docs/`; the task contracts and hygiene notes
-an agent is told to load live in `.agents/docs/`. The line between those two is
-whether a document instructs the agent or describes the system. Three former
-`docs/design/` and `docs/specs/` documents had genuine public value and moved
-into Under the hood instead.
-
-## Decisions worth recording
-
-**Markdown sits beside the HTML it produces.** `docs/docs/internals/storage.md`
-publishes to `/canary/docs/internals/storage.html`, and the generator derives the
-second from the first. There is no mapping table to keep honest, a link that is
-correct in the source is already correct on the site, and the Markdown reads
-correctly on GitHub too. The manifest adds only what the file system cannot
-say: section, index copy, and retired URLs.
-
-**The site root is `docs/`, so `/canary/docs/` lands at `docs/docs/` on disk.**
-Mildly surprising in a diff, and worth it: a "Documentation" navigation entry
-should lead to a URL that says `docs`.
-
-**Every retired URL redirects.** The fifteen pages that moved kept their old
-paths as generated `noindex` redirect stubs pointing at the canonical URL. The
-generator owns those stubs, so `make docs-html-check` protects them the same
-way it protects the pages.
-
-**Planned pages appear without a page.** A planned entry carries a title and a
-one-line scope and renders on the index with a "not written yet" marker and no
-link. It produces no HTML, no URL, and no sitemap entry. A reader can see the
-whole shape of the handbook; a search engine only ever sees finished work. The
-brief for each one lives in `internal-docs/drafts/`, outside the site tree, so
-it is never served.
-
-**Three checks stop the structure from rotting.** The generator refuses a
-manifest entry without a section, title, and summary. One test asserts the
-hand-written landing page carries the same navigation items in the same order
-as the generated pages. Another asserts every published page is in the sitemap
-and no retired URL is still listed.
-
-## What is published
-
-Twenty-nine pages as of 2026-08-10, every section filled. The three reference
-pages (`cli`, `mcp-tools`, `config`) are generated from the registries they
-document via `make docs-regen`. The v3 reduction (2026-08-09) removed the
-`internals/opportunity-research` and `internals/regime-backtest` pages together
-with their features and dropped `reference/mcp-resources` when MCP resources
-were retired.
-
-## What is missing
-
-Nothing outstanding. The fourteen-page backlog this section used to hold was
-written out in July 2026 and `internal-docs/drafts/` was emptied on 2026-07-25;
-that directory's README is the record. New pages enter as `statusPlanned`
-entries in the generator manifest (`scripts/docgen/docs-html/main.go`) with a
-draft brief in `internal-docs/drafts/`.
-
-## Page-level work, separate from structure
-
-Three pages are long enough to be worth splitting, and none of it is urgent.
-`understand/sensors.md` runs 3,400 words across five sensor families and would
-read better as one page per family. `internals/architecture.md` runs 3,600 words
-but is a reference-style read with a section index, so it can stay whole.
-`understand/concepts.md` overlaps `sensors.md` in several places; once the
-glossary and market-data pages exist, some of that overlap should collapse.
+`docs/` is the published site and holds nothing else. Design records live in
+`internal-docs/`; contracts an agent is told to load live in `.agents/docs/`.
+The reference pages (`cli`, `mcp-tools`, `config`) are generated by
+`make docs-regen` and never hand-edited.
 
 ## Adding a page
 
-1. Write the Markdown at `docs/docs/<section>/<page>.md`. That path is the URL.
-2. Add or update the manifest entry in `scripts/docgen/docs-html/main.go`:
-   `Source`, `Section`, `NavTitle`, `Summary`, `Description`, and
-   `Layout: "architecture"` if it is long enough to want a section index. The
-   output path is derived from `Source`.
-3. `make pages-build`.
-4. Add the URL to `docs/sitemap.xml` with an honest `lastmod`. The test will
-   tell you if you forget.
-5. If it is a page an agent should find, add it to `llms.txt` and
-   `llms-full.txt` and move their `Updated:` stamps.
+1. Write the Markdown at `docs/docs/<section>/<page>.md`. That path is the
+   URL; there is no mapping table. Sections: `start`, `operate`, `understand`,
+   `reference`, `internals`.
+2. Add the manifest entry in `scripts/docgen/docs-html/main.go`: `Source`,
+   `Section`, `NavTitle`, `Summary`, `Description`, and
+   `Layout: "architecture"` when the page wants a section index.
+3. Run `make pages-build` and inspect the artifact under `dist/pages`. The
+   generator refuses tracked HTML twins.
+4. Add the URL to `docs/sitemap.xml` with an honest `lastmod`.
+5. If an agent should find the page, add it to `docs/llms.txt` and
+   `docs/llms-full.txt` and move their `Updated:` stamps.
+
+A page that is planned but not written enters the manifest as `statusPlanned`
+with `Draft` and `Page`; its brief goes in
+[`internal-docs/drafts/`](../drafts/README.md). It shows on the index as "not
+written yet" and produces no HTML, URL or sitemap entry. To publish it, change
+the entry to `statusPublished`, replace `Draft` and `Page` with `Source`, and
+delete the brief.
+
+## Retiring or moving a page
+
+Every retired URL redirects. List the old path in the page's `Legacy` field;
+the generator writes a `noindex` redirect stub. Remove the old URL from the
+sitemap.
+
+## The three checks
+
+`make docs-html-check` builds and validates the exact artifact Pages deploys.
+
+- The generator refuses a manifest entry without a section, title and summary.
+- A test asserts the hand-written landing page carries the same navigation
+  items, in the same order, as the generated pages.
+- A test asserts every published page is in the sitemap and no retired URL is
+  still listed.

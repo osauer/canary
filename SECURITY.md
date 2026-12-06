@@ -2,7 +2,7 @@
 
 ## Reporting a vulnerability
 
-Please report security issues privately — not via public GitHub issues.
+Report security issues privately, not in a public GitHub issue.
 
 Open a draft advisory via GitHub Private Vulnerability Reporting at
 <https://github.com/osauer/canary/security/advisories/new>. Plain English is
@@ -20,13 +20,13 @@ reporting address.
 - Investigated and triaged within 30 days for most reports.
 - Verified issues get a patched release before the advisory is made public. You will be credited in the advisory and in `CHANGELOG.md` under `### Security`, unless you prefer to stay anonymous.
 
-This is a personal open-source project, not a funded program — responses are best-effort, but reports are taken seriously.
+Canary is a private project, not a funded program. Responses are best-effort, and reports are taken seriously.
 
 ## Supported versions
 
 The current product major and its maintained N-1 line receive security fixes.
-During the v3 transition, v3 and later release from `main`, while v2
-maintenance releases cut from `release/2.x`. N-1 accepts only safety, security,
+v3 and later release from `main`, while v2 maintenance releases are cut from
+`release/2.x`. N-1 accepts only safety, security,
 data-loss, and broker-compatibility fixes, and every applicable fix is
 forward-ported to `main`. Retiring N-1 requires the overlap, maintenance-release,
 migration, rollback, and explicit-decision evidence documented in the
@@ -34,9 +34,9 @@ migration, rollback, and explicit-decision evidence documented in the
 
 ## Scope
 
-**In scope** — the daemon, CLI, stdio MCP server, Claude Code plugin, the `pkg/ibkr` wire-protocol implementation, the install script, and the published release artifacts in this repository.
+**In scope:** the daemon, CLI, stdio MCP server, Claude Code plugin, the `pkg/ibkr` wire-protocol implementation, the install script, and the published release artifacts in this repository.
 
-**Out of scope** — vulnerabilities in Interactive Brokers' TWS / IB Gateway software (please report those directly to IBKR), vulnerabilities in upstream Go modules (please notify the upstream maintainer; this project will re-release after the fix lands), and denial-of-service against the local daemon by a user who already has shell access on the same machine (the daemon is intended for single-user local use).
+**Out of scope:** vulnerabilities in Interactive Brokers' TWS / IB Gateway software (please report those directly to IBKR), vulnerabilities in upstream Go modules (please notify the upstream maintainer; this project will re-release after the fix lands), and denial-of-service against the local daemon by a user who already has shell access on the same machine (the daemon is intended for single-user local use).
 
 ## Threat model
 
@@ -49,7 +49,7 @@ which IBKR answers without creating an order, and journals the preview
 locally; it and the proposal and opportunity previews mint tokens that only a
 trading build can submit (preview kept in the standard build by owner
 decision, 2026-10-20 13:30 CEST). MCP has no preview or execution
-tools in either build (see [README §Safety](README.md#safety-and-privacy)). The daemon listens only on a Unix-domain
+tools in either build (see [README, Safety](README.md#safety)). The daemon listens only on a Unix-domain
 socket in the user's runtime directory, never on a TCP port. It speaks to a
 locally-running IB Gateway or TWS over loopback. `canary app`, the server the
 paired phone app talks to, is a separate process that runs only if you start it
@@ -69,7 +69,7 @@ symbols to Nasdaq, and optional remote access carries app traffic through the
 configured relay. [PRIVACY.md](PRIVACY.md#network-access) inventories the
 destinations, triggers, and disclosed data classes.
 
-Reports that demonstrate a deviation from those properties — a successful place / modify / cancel / trade reaching the gateway, a daemon listener on a non-loopback or non-Unix socket, or undocumented or broader-than-documented data egress — take priority.
+Reports that demonstrate a deviation from those properties take priority: a successful place / modify / cancel / trade reaching the gateway, a daemon listener on a non-loopback or non-Unix socket, or undocumented or broader-than-documented data egress.
 
 ### Agent-origin write gating (trading builds)
 
@@ -80,25 +80,23 @@ writes use the same structural gates as human writes: a submit-eligible
 preview token per write, pinned gateway/account/mode checked against the
 connected session, a trading-capable build, a writable local journal, broker
 WhatIf/eligibility checks where applicable, and the runtime `trading.freeze`
-switch. (The typed `live/<account>` confirmation and the config
-acknowledgement keys were removed 2026-06-11 as same-file duplication that
-only slowed live order entry.)
+switch.
 
-Honest limits of this interlock:
+Limits of this interlock:
 
 - It is a **safety interlock, not a security boundary**. Origin is asserted
   by the calling process; any same-uid process can forge it, call the daemon
   socket directly, or edit the config.
 - **Cancel remains freeze-exempt** (refusing a cancel can strand a worse
   position), but note the asymmetry: cancelling a protective stop *removes*
-  protection. Cancels journal their origin; a future tightening can restrict
-  agent cancels to agent-placed orders.
+  protection. Cancels journal their origin.
 - A paired PWA request carries the `human-paired-device` origin; the daemon
   cannot distinguish a human click from browser automation. Pairing scopes
   user-driven app access, not agent submit authority. Repo agents keep browser
   QA read-only and use the agent-origin gated CLI for an explicitly requested
   write. App writes still require the preview token and server-validated
   account/mode confirmation fields.
+
 ### Opt-in daemon protection scheduling
 
 Trading builds also recognize `daemon-preauthorised`, restricted to the running
@@ -127,22 +125,22 @@ boundary.
 
 Every GitHub release from v1.0.0 onward ships signed checksums for the published install assets:
 
-1. `canary-vX.Y.Z-<os>-<arch>.tar.gz` — the shell/manual binary tarballs.
-2. `canary-vX.Y.Z.mcpb` — the versioned Claude Desktop MCP Bundle, when published.
-3. `canary.mcpb` — stable latest-download alias for the same MCP Bundle bytes, when published.
-4. `SHA256SUMS` — one line per tarball and MCPB asset with its SHA-256.
-5. `SHA256SUMS.asc` — a PGP detached signature over `SHA256SUMS`, produced by the maintainer's release-signing key.
-6. `SHA256SUMS.ed25519` — a compact Ed25519 signature over the same bytes, produced by a dedicated key held in macOS Keychain.
+1. `canary-vX.Y.Z-<os>-<arch>.tar.gz`: the shell/manual binary tarballs.
+2. `canary-vX.Y.Z.mcpb`: the versioned Claude Desktop MCP Bundle, when published.
+3. `canary.mcpb`: stable latest-download alias for the same MCP Bundle bytes, when published.
+4. `SHA256SUMS`: one line per tarball and MCPB asset with its SHA-256.
+5. `SHA256SUMS.asc`: a PGP detached signature over `SHA256SUMS`, produced by the maintainer's release-signing key.
+6. `SHA256SUMS.ed25519`: a compact Ed25519 signature over the same bytes, produced by a dedicated key held in macOS Keychain.
 
-`install.sh` and older Canary binaries continue to require the PGP signature. Current `canary update` binaries require the compact signature and never fall back to PGP. Both public keys are pinned locally; neither verifier bootstraps trust from the release download. A release whose required signature cannot be checked is treated as compromised.
+`install.sh` and older Canary binaries require the PGP signature. Current `canary update` binaries require the compact signature and never fall back to PGP. Both public keys are pinned locally; neither verifier bootstraps trust from the release download. A release whose required signature cannot be checked is treated as compromised.
 
 The MCP Registry publish metadata for an MCPB release also includes the versioned bundle URL and `fileSha256`. That registry hash is a discovery/install integrity hint; the signed `SHA256SUMS` file remains the release-level trust anchor.
 
-The MCPB container itself is not yet code-signed. Do not treat the `.mcpb` file as signed unless `mcpb verify canary-vX.Y.Z.mcpb` succeeds. Signed checksums and the MCP Registry hash are the current integrity mechanisms for MCPB releases; self-signed bundles are not a trust upgrade.
+The MCPB container itself is not code-signed. Do not treat the `.mcpb` file as signed unless `mcpb verify canary-vX.Y.Z.mcpb` succeeds. Signed checksums and the MCP Registry hash are the integrity mechanisms for MCPB releases; self-signed bundles are not a trust upgrade.
 
 ### Release-signing keys
 
-The PGP identity remains published for manual verification and compatibility with older installers:
+The PGP identity is published for manual verification and compatibility with older installers:
 
 | | |
 |---|---|
@@ -163,7 +161,7 @@ The compact updater signature uses a separate raw Ed25519 key:
 
 ### Verifying a release by hand
 
-If you want to verify a downloaded tarball without trusting `canary update`:
+To verify a downloaded tarball without trusting `canary update`:
 
 ```sh
 # 1. Get the maintainer's key (one of two equivalent paths).
@@ -187,11 +185,11 @@ gpg --verify SHA256SUMS.asc SHA256SUMS
 shasum -a 256 -c SHA256SUMS --ignore-missing
 ```
 
-Both lines must end in `Good signature` and `OK` respectively. Either failing means the release is corrupted or tampered.
+The first command must report `Good signature` and the second `OK`. Either failing means the release is corrupted or tampered with.
 
 ### What this does and doesn't defend against
 
-**Defends against**: a GitHub account compromise that swaps both the tarball and `SHA256SUMS` — the attacker doesn't have the maintainer's private key, so the produced `SHA256SUMS.asc` won't verify. Also defends against MITM scenarios past github.com's TLS.
+**Defends against**: a GitHub account compromise that swaps both the tarball and `SHA256SUMS`. The attacker does not have the maintainer's private key, so the `SHA256SUMS.asc` they produce does not verify. Also defends against interception past github.com's TLS.
 
 **Does not defend against**: theft of either signing private key and supply-chain attacks on the Go module graph at build time (separate from release integrity; tracked by `govulncheck` in `make check`).
 
@@ -201,7 +199,7 @@ The signing keys are long-lived trust identities. Rotating the compact key requi
 
 ## Diagnostic data sensitivity
 
-Two opt-in environment variables write the raw IBKR wire protocol to disk. Both are off by default and only active when explicitly set; neither is on the autospawn path. Captured frames include account IDs, contract identifiers (symbol / conid / strike / expiry), order references, P&L numbers, and execution details — anything the gateway sends. Treat the resulting files as account-sensitive.
+Opt-in environment variables write the raw IBKR wire protocol to disk. They are off by default and only active when explicitly set; none is on the autospawn path. Captured frames include account IDs, contract identifiers (symbol / conid / strike / expiry), order references, P&L numbers, and execution details: anything the gateway sends. Treat the resulting files as account-sensitive.
 
 | Variable | Effect |
 |---|---|
@@ -210,4 +208,4 @@ Two opt-in environment variables write the raw IBKR wire protocol to disk. Both 
 | `IBKR_WIRE_RING_SIZE=N` | Bound on the in-memory ring (default 256 frames). |
 | `IBKR_PACKET_LOG_TEMPLATE=/path/to/packets.bin` | Independent low-level packet logger writing raw bytes (length-prefixed). Same sensitivity as the wire log; lower-level shape. |
 
-If you share a wire log for debugging, redact the `Symbol`, `ReqID`, and `Fields` columns where they carry account-level data. The README's Troubleshooting section has the user-facing pointer; this entry is the security-side warning.
+If you share a wire log for debugging, redact the `Symbol`, `ReqID`, and `Fields` columns where they carry account-level data. [Troubleshooting](docs/docs/start/troubleshooting.md) has the user-facing steps; this entry is the security-side warning.
