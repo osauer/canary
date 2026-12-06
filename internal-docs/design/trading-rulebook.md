@@ -280,6 +280,19 @@ Go comments cite these numbers. Each line is the decision in force.
     treated as absent.
 23. 2026-10-31, owner 11:39 CET: no surface asks for a hand-typed earnings
     date; WSH is consulted only with the subscription.
+24. 2026-12-06, owner 20:48 CET ("yes to both", on an outside review's
+    finding): hedge credit follows expiry. A long option that earns hedge
+    credit offsets stock and the short options that expire no later than it,
+    never a short option that expires later; an unknown expiry on either
+    side offsets nothing. Before, every leg of an issuer was netted in one
+    sum, so a 30-day long put cancelled a 365-day short put that it leaves
+    standing alone eleven months of the year. The credit on stock is
+    unchanged. It is the rule the order cap already applies to short legs
+    ("Expires no earlier", 2026-10-07 12:28 CEST). Rules 1, 8, 17 and 18,
+    the issuer trim and the stock-add sizing read the one netting
+    (`internal/risk/concentration.go`, `netByExpiry`); rule 16 reads present
+    dollar delta, where no credit is given, and is unchanged. An issuer with
+    no short option outliving a long nets exactly as before.
 
 ## Not built
 

@@ -115,6 +115,8 @@ type issuerLegModel struct {
 	// option keeps only its premium at risk.
 	counted bool
 	delta   *float64
+	// expiry is an option leg's expiry as YYYYMMDD, empty when unknown.
+	expiry string
 }
 
 // issuerEval is one issuer's netting shared by rules 1, 8, 16, 17 and 18.
@@ -128,6 +130,11 @@ type issuerEval struct {
 	strikeSpace bool
 	gaps        []string
 	status      string // rule 1 verdict for this issuer: pass | watch | act | unknown
+	// byExpiry says the issuer holds a counted long option beside a short
+	// option that outlives it (or whose expiry, or its own, is unknown), so
+	// the legs are netted under the expiry rule (netByExpiry) and not as one
+	// sum. Every other issuer nets exactly as before the rule.
+	byExpiry bool
 }
 
 // scenarioReady reports whether the issuer can be moved by a percentage, as
@@ -137,11 +144,105 @@ func (e issuerEval) scenarioReady() bool { return e.measured && !e.strikeSpace }
 // pnlAt is the issuer's profit at price factor m (every line's price times m)
 // against current marks, in base currency.
 func (e issuerEval) pnlAt(m float64) float64 {
-	total := 0.0
+	return e.net(func(l issuerLegModel) float64 { return e.legPnL(l, m) })
+}
+
+// net sums one amount per leg (its profit at a price, or its upward slope)
+// into the issuer's. Under the expiry rule a counted long option's gain
+// offsets only what LongOptionOffsets allows; when that leaves a loss the
+// result is that loss, and a long's gain the rule bars is not netted
+// against it.
+func (e issuerEval) net(amount func(issuerLegModel) float64) float64 {
+	raw := 0.0
 	for _, l := range e.legs {
-		total += e.legPnL(l, m)
+		raw += amount(l)
 	}
-	return total
+	if !e.byExpiry {
+		return raw
+	}
+	var freeGain, freeLoss float64
+	var shortLoss, longGain []expiryAmount
+	for _, l := range e.legs {
+		a := amount(l)
+		switch {
+		case !l.stock && l.units < 0 && a < 0:
+			shortLoss = append(shortLoss, expiryAmount{-a, l.expiry})
+		case !l.stock && l.units > 0 && l.counted && a > 0:
+			longGain = append(longGain, expiryAmount{a, l.expiry})
+		case a >= 0:
+			freeGain += a
+		default:
+			freeLoss -= a
+		}
+	}
+	if loss := netByExpiry(freeGain, freeLoss, shortLoss, longGain); loss > 0 {
+		return -loss
+	}
+	return raw
+}
+
+// LongOptionOffsets reports whether a counted long option expiring on
+// longExpiry may offset a short option expiring on shortExpiry (both
+// YYYYMMDD): only when the short expires no later than the long. A long that
+// expires first leaves the short standing alone afterwards, and an unknown
+// expiry on either side proves nothing. Stock has no expiry, so a counted
+// long option always offsets it. Owner decision 2026-12-06 20:48 CET; it is
+// the rule the delta-reduction cover applies to option lines ("Expires no
+// earlier", owner decision 2026-10-07 12:28 CEST).
+func LongOptionOffsets(longExpiry, shortExpiry string) bool {
+	return longExpiry != "" && shortExpiry != "" && shortExpiry <= longExpiry
+}
+
+// expiryAmount is a non-negative amount of base currency tied to an option
+// leg's expiry.
+type expiryAmount struct {
+	amount float64
+	expiry string
+}
+
+// netByExpiry is the loss left after the best offsetting the expiry rule
+// allows. shortLoss are the short options' losses and longGain the counted
+// long options' gains, each with its expiry; freeLoss is every other loss
+// (stock, option premium) and freeGain every other gain (stock, premium
+// taken in). A long gain may pay a short loss only where LongOptionOffsets
+// says so and any free loss; a free gain pays anything.
+//
+// The shorts' eligible longs are nested (a long that covers a later short
+// covers every earlier one), so the loss no long can reach is the largest
+// shortfall over the shorts taken latest first.
+func netByExpiry(freeGain, freeLoss float64, shortLoss, longGain []expiryAmount) float64 {
+	latest := func(a, b expiryAmount) int {
+		switch {
+		case a.expiry == b.expiry:
+			return 0
+		case a.expiry == "": // unknown: no long reaches it
+			return -1
+		case b.expiry == "":
+			return 1
+		}
+		return strings.Compare(b.expiry, a.expiry)
+	}
+	shorts := slices.Clone(shortLoss)
+	slices.SortStableFunc(shorts, latest)
+	unmet, owed, shortTotal, longTotal := 0.0, 0.0, 0.0, 0.0
+	for _, g := range longGain {
+		longTotal += g.amount
+	}
+	for _, short := range shorts {
+		owed += short.amount
+		shortTotal += short.amount
+		reach := 0.0
+		for _, g := range longGain {
+			if LongOptionOffsets(g.expiry, short.expiry) {
+				reach += g.amount
+			}
+		}
+		unmet = math.Max(unmet, owed-reach)
+	}
+	// What the longs did not spend on shorts pays free losses, never the
+	// shorts they could not reach.
+	spare := longTotal - (shortTotal - unmet)
+	return math.Max(0, unmet+math.Max(0, freeLoss-spare)-freeGain)
 }
 
 func (e issuerEval) legPnL(l issuerLegModel, m float64) float64 {
@@ -159,11 +260,7 @@ func (e issuerEval) legPnL(l issuerLegModel, m float64) float64 {
 // upwardSlope is the rate the issuer's value changes with m beyond every
 // strike: negative means it keeps losing as the price rises.
 func (e issuerEval) upwardSlope() float64 {
-	slope := 0.0
-	for _, l := range e.legs {
-		slope += e.legUpwardSlope(l)
-	}
-	return slope
+	return e.net(e.legUpwardSlope)
 }
 
 func (e issuerEval) legUpwardSlope(l issuerLegModel) float64 {
@@ -188,6 +285,25 @@ func (e issuerEval) grid(takeoverGapPct float64) []float64 {
 	for _, l := range e.legs {
 		if !l.stock && l.strike > 0 {
 			points = append(points, l.strike/e.lines[l.line].spot)
+		}
+	}
+	if e.byExpiry {
+		// Under the expiry rule a leg counts differently as a gain and as a
+		// loss, so the price where it turns is a kink too: between two
+		// points of this grid every leg keeps its sign and the loss is
+		// convex, so the worst case still sits on a grid point.
+		for _, l := range e.legs {
+			if l.stock || !l.counted || l.strike <= 0 || l.units == 0 || l.fx == 0 {
+				continue
+			}
+			premium := l.nowBase / (l.units * l.fx) // per share, at current marks
+			turn := l.strike + premium
+			if !isCall(l.right) {
+				turn = l.strike - premium
+			}
+			if premium > 0 && turn > 0 {
+				points = append(points, turn/e.lines[l.line].spot)
+			}
 		}
 	}
 	sort.Float64s(points)
@@ -326,6 +442,9 @@ func (c *ruleContext) evaluateIssuer(issuer string, names []NameInput) issuerEva
 			}
 			m := issuerLegModel{out: leg, line: li, right: strings.ToUpper(l.Right[:1]), strike: l.Strike,
 				units: l.Quantity * l.Multiplier, fx: *l.FXToBase, nowBase: l.MarketValueBase, counted: true, delta: l.Delta}
+			if !l.Expiry.IsZero() {
+				m.expiry = l.Expiry.Format("20060102")
+			}
 			if l.Quantity > 0 {
 				credited, note := c.hedgeCredit(l, earn)
 				protects := (isPut(l.Right) && downside) || (isCall(l.Right) && upside)
@@ -363,8 +482,35 @@ func (c *ruleContext) evaluateIssuer(issuer string, names []NameInput) issuerEva
 	if earn.note != "" {
 		e.exposure.Notes = append(e.exposure.Notes, earn.note)
 	}
+	e.markExpiryRule()
 	c.measureIssuer(&e)
 	return e
+}
+
+// markExpiryRule finds the counted long options a short option outlives,
+// says so on their lines, and switches the issuer to netting by expiry.
+func (e *issuerEval) markExpiryRule() {
+	for i := range e.legs {
+		long := &e.legs[i]
+		if long.stock || long.units <= 0 || !long.counted {
+			continue
+		}
+		var barred []string
+		for _, short := range e.legs {
+			if !short.stock && short.units < 0 && !LongOptionOffsets(long.expiry, short.expiry) {
+				barred = append(barred, short.out.Leg)
+			}
+		}
+		if len(barred) == 0 {
+			continue
+		}
+		e.byExpiry = true
+		why := "expires before " + strings.Join(barred, ", ")
+		if long.expiry == "" {
+			why = "its expiry is unknown, so it is not set against " + strings.Join(barred, ", ")
+		}
+		long.out.Note = joinNote(long.out.Note, why+" — offsets stock and short options that expire no later, not that")
+	}
 }
 
 // measureIssuer fills the worst case, bands and rule 1 status of a built book.
@@ -762,6 +908,73 @@ type IssuerTrimPlan struct {
 	// LossAfter can price any other reduction of the same leg.
 	per, others []float64
 	unit        float64
+	// lossAt prices a kept fraction of the leg for an issuer netted under
+	// the expiry rule, where the leg's P&L does not add to the others'.
+	lossAt func(keep float64) float64
+}
+
+// planTrimByExpiry is PlanIssuerTrim's solve for an issuer netted under the
+// expiry rule. There a leg's profit does not add to the others' (a long's
+// gain counts against some losses and not others), so the loss at each size
+// is read from the netting itself. It is still convex in the size: the
+// sizes that meet the target form one interval, found on whole units.
+func (e issuerEval) planTrimByExpiry(pick int, loss, target float64, grid []float64) (IssuerTrimPlan, bool) {
+	leg := e.legs[pick]
+	unit := math.Abs(leg.out.Quantity)
+	lossAt := func(k float64) float64 {
+		scaled := e
+		scaled.legs = slices.Clone(e.legs)
+		scaled.legs[pick].units *= k
+		scaled.legs[pick].nowBase *= k
+		worst := 0.0
+		for _, m := range grid {
+			worst = math.Max(worst, -scaled.pnlAt(m))
+		}
+		return worst
+	}
+	plan := IssuerTrimPlan{Issuer: e.exposure.Issuer, Symbol: leg.out.Symbol, Stock: leg.stock, Held: leg.out.Quantity,
+		LossBeforeBase: loss, TargetBase: target, WatchPct: e.exposure.WatchPct, ActPct: e.exposure.ActPct,
+		lossAt: lossAt, unit: unit}
+	if !leg.stock {
+		plan.Leg = leg.out.Leg
+	}
+	whole := int(math.Floor(unit + 1e-9))
+	if whole < 1 {
+		return IssuerTrimPlan{}, false
+	}
+	at := func(n int) float64 { return lossAt(float64(n) / unit) }
+	// The size with the smallest loss: the loss falls, then rises, as the
+	// kept size grows (a tie keeps the larger size).
+	lo, hi := 0, whole
+	for lo < hi {
+		mid := (lo + hi) / 2
+		if at(mid+1) <= at(mid)+1e-9 {
+			lo = mid + 1
+		} else {
+			hi = mid
+		}
+	}
+	keep := lo
+	if at(keep) <= target+1e-9 {
+		plan.Reachable = true
+		// The largest kept size that still meets the target.
+		lo, hi = keep, whole
+		for lo < hi {
+			mid := (lo + hi + 1) / 2
+			if at(mid) <= target+1e-9 {
+				lo = mid
+			} else {
+				hi = mid - 1
+			}
+		}
+		keep = lo
+	}
+	plan.Quantity = math.Round((unit-float64(keep))*1e6) / 1e6
+	plan.LossAfterBase = at(keep)
+	if plan.Quantity <= 0 {
+		return IssuerTrimPlan{}, false
+	}
+	return plan, true
 }
 
 // LossAfter is the issuer's worst-case loss in base currency after reducing
@@ -769,6 +982,9 @@ type IssuerTrimPlan struct {
 // same price grid the plan was solved on. An order capped below the planned
 // quantity reports its own loss after, never the plan's.
 func (p IssuerTrimPlan) LossAfter(q float64) float64 {
+	if p.unit > 0 && p.lossAt != nil {
+		return p.lossAt(1 - math.Min(math.Max(q, 0), p.unit)/p.unit)
+	}
 	if p.unit <= 0 || len(p.per) == 0 {
 		return p.LossAfterBase
 	}
@@ -812,6 +1028,9 @@ func PlanIssuerTrim(in RuleInputs, pol RulebookPolicy, symbol string) (IssuerTri
 	leg := e.legs[pick]
 	target := e.exposure.WatchPct / 100 * c.nlv
 	grid := e.grid(gap)
+	if e.byExpiry {
+		return e.planTrimByExpiry(pick, loss, target, grid)
+	}
 	// Per scenario: loss_j(k) = −(others_j + k·per_j), where k scales the
 	// leg's quantity (1 = held, 0 = closed).
 	per := make([]float64, len(grid))
