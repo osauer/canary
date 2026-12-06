@@ -267,3 +267,43 @@ func TestExpiryRuleWorstCaseSitsOnTheGrid(t *testing.T) {
 		t.Fatalf("only %d random calendars checked", checked)
 	}
 }
+
+// The stock-add sizing reads the same netting. Four sold puts that outlive
+// four bought puts hold the issuer over rule 1's watch level by themselves,
+// so no share is added and the refusal names rule 1; with bought puts that
+// last as long, the spread nets to a credit and shares are added.
+func TestStockAddIsSizedOnTheExpiryRule(t *testing.T) {
+	in := stockAddFixture()
+	in.Policy.MaxUnderlyingStockPctNLV = new(60.)
+	in.Rulebook.SingleNameWatchPct, in.Rulebook.SingleNameActPct = 30, 40
+	in.FreeCash, in.OrderCapBase = 50000, 50000
+	legs := func(longDTE int) []LegInput {
+		return []LegInput{optLeg("SYNA", "P", 100, 4, 3, longDTE, 100), optLeg("SYNA", "P", 100, -4, 8, 365, 100)}
+	}
+	rule1 := func(longDTE, shares int) float64 {
+		book := concInputs()
+		book.Names = []NameInput{withLegs(stockLine("SYNA", float64(shares), 100), legs(longDTE)...)}
+		if shares == 0 {
+			book.Names = []NameInput{optionsOnly("SYNA", legs(longDTE)...)}
+		}
+		return issuerOf(t, book, in.Rulebook, "SYNA").WorstCaseLossPct
+	}
+
+	in.Rules.Names = []NameInput{{Symbol: "SYNA", ExposureBaseComplete: true, Legs: legs(365)}}
+	covered := SizeStockAdd(in)
+	if covered.Quantity == 0 {
+		t.Fatalf("no add beside a spread that nets to a credit: %+v", covered.Blockers)
+	}
+	if at := rule1(365, covered.Quantity); at >= 30 {
+		t.Fatalf("beside the covered spread %d shares leave rule 1 at %v%%, at or over its watch level", covered.Quantity, at)
+	}
+
+	in.Rules.Names = []NameInput{{Symbol: "SYNA", ExposureBaseComplete: true, Legs: legs(30)}}
+	calendar := SizeStockAdd(in)
+	if calendar.Quantity != 0 || len(calendar.Blockers) == 0 || !strings.Contains(calendar.Blockers[0].Message, "36.8% of NLV") {
+		t.Fatalf("beside sold puts that stand alone at %v%% of NLV the add is sized %d shares (blockers %+v); want none", rule1(30, 0), calendar.Quantity, calendar.Blockers)
+	}
+	if got := rule1(30, 0); got != 36.8 {
+		t.Fatalf("the calendar alone reads %v%% on rule 1, want 36.8", got)
+	}
+}

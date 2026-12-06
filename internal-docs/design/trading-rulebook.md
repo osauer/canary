@@ -290,9 +290,15 @@ Go comments cite these numbers. Each line is the decision in force.
     unchanged. It is the rule the order cap already applies to short legs
     ("Expires no earlier", 2026-10-07 12:28 CEST). Rules 1, 8, 17 and 18,
     the issuer trim and the stock-add sizing read the one netting
-    (`internal/risk/concentration.go`, `netByExpiry`); rule 16 reads present
-    dollar delta, where no credit is given, and is unchanged. An issuer with
-    no short option outliving a long nets exactly as before.
+    (`internal/risk/concentration.go`, `netByExpiry`). An issuer with no
+    short option outliving a long nets exactly as before.
+
+    Build's reading, not the owner's decision: rule 16 is left as it was. It
+    sums each line's present dollar delta, a figure for today in which no
+    hedge credit is given or withheld, so a 30-day long put's delta still
+    nets against a 365-day short put's there. The review that led to the
+    decision listed rule 16 among the rules covered; whether the delta
+    swing should also net by expiry is open.
 
 ## Not built
 
