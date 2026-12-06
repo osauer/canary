@@ -39,7 +39,7 @@ func TestSimulatedTWSOutsideHoursOrderNeverWorksAtNight(t *testing.T) {
 	}
 
 	// Night: refused at preview, nothing sent, not even a WhatIf.
-	marketcal.SimulateSessionPhase(marketcal.PhaseOvernight)
+	marketcal.SimulateSessionPhase(string(marketcal.PhaseOvernight))
 	_, rerr := marked()
 	refusedForTheNight("night preview", rerr)
 	if frames := d.allPlaces(); len(frames) != 0 {
@@ -47,12 +47,12 @@ func TestSimulatedTWSOutsideHoursOrderNeverWorksAtNight(t *testing.T) {
 	}
 
 	// After-hours: the preview stands. The night begins before it is placed.
-	marketcal.SimulateSessionPhase(marketcal.PhasePostMarket)
+	marketcal.SimulateSessionPhase(string(marketcal.PhasePostMarket))
 	preview, rerr := marked()
 	if rerr != nil || preview.PreviewToken == "" {
 		t.Fatalf("after-hours preview: %+v", rerr)
 	}
-	marketcal.SimulateSessionPhase(marketcal.PhaseOvernight)
+	marketcal.SimulateSessionPhase(string(marketcal.PhaseOvernight))
 	_, rerr = d.place(preview.PreviewToken)
 	refusedForTheNight("placing an after-hours preview at night", rerr)
 	if sent := d.realPlaces(); len(sent) != 0 {
@@ -60,7 +60,7 @@ func TestSimulatedTWSOutsideHoursOrderNeverWorksAtNight(t *testing.T) {
 	}
 
 	// Pre-market: sent once, as a DAY limit with the mark.
-	marketcal.SimulateSessionPhase(marketcal.PhasePreMarket)
+	marketcal.SimulateSessionPhase(string(marketcal.PhasePreMarket))
 	preview, rerr = marked()
 	if rerr != nil {
 		t.Fatalf("pre-market preview: %+v", rerr)

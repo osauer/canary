@@ -311,7 +311,7 @@ func setSession(sim *twssim.Server, market string, spec []string, now time.Time)
 	if cal == marketcal.MarketUSEquity {
 		marketcal.SimulateSessionPhase("")
 	}
-	if phase, ok := map[string]marketcal.Phase{"night": marketcal.PhaseOvernight, "pre-market": marketcal.PhasePreMarket, "after-hours": marketcal.PhasePostMarket}[spec[0]]; ok {
+	if phase, ok := map[string]string{"night": "overnight", "pre-market": "pre_market", "after-hours": "post_market"}[spec[0]]; ok {
 		if cal != marketcal.MarketUSEquity {
 			return fmt.Errorf("session %s: only us_equity has a %s phase", market, spec[0])
 		}

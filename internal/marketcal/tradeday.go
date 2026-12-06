@@ -137,7 +137,7 @@ func (c *Calendar) USEquityPhaseAt(at time.Time) (phase Phase, day TradeDay, kno
 		day = TradeDay{Date: simulated.Date, Regular: Window{Open: simulated.Open, Close: simulated.Close}}
 		phase = day.PhaseAt(at)
 		if forced, ok := simulatedPhase(); ok {
-			phase = forced
+			phase = Phase(forced)
 		}
 		if phase == PhaseClosed {
 			return PhaseClosed, TradeDay{}, true

@@ -129,7 +129,7 @@ func TestUSEquityPhaseFollowsSimulatedSession(t *testing.T) {
 	if phase, _, _ := cal.USEquityPhaseAt(now.Add(2 * time.Hour)); phase != PhaseClosed {
 		t.Fatalf("after a simulated session: phase %q, want closed", phase)
 	}
-	SimulateSessionPhase(PhaseOvernight)
+	SimulateSessionPhase(string(PhaseOvernight))
 	if phase, _, _ := cal.USEquityPhaseAt(now); phase != PhaseOvernight {
 		t.Fatalf("simulated night: phase %q, want overnight", phase)
 	}

@@ -13,21 +13,23 @@ var simulatedSessions struct {
 	windows map[Market][]Window
 	// phase, when set, is the US stock trade-day phase a simulated session
 	// reports in place of regular-or-closed.
-	phase Phase
+	phase string
 }
 
 // SimulateSessionPhase names the US stock trade-day phase a simulated
 // daemon reports while a simulated US equity session is installed: night,
-// pre-market or after-hours, which one synthetic window cannot express. The
-// empty phase returns to regular inside the window and closed outside it.
-// Like SimulateSession, only the simulator path calls it.
-func SimulateSessionPhase(phase Phase) {
+// pre-market or after-hours ("overnight", "pre_market", "post_market"), which
+// one synthetic window cannot express. The empty phase returns to regular
+// inside the window and closed outside it. Like SimulateSession, only the
+// simulator path calls it. It takes a plain string so that this file and the
+// simulator still compile laid over an older daemon (make store-compat-check).
+func SimulateSessionPhase(phase string) {
 	simulatedSessions.Lock()
 	defer simulatedSessions.Unlock()
 	simulatedSessions.phase = phase
 }
 
-func simulatedPhase() (Phase, bool) {
+func simulatedPhase() (string, bool) {
 	simulatedSessions.RLock()
 	defer simulatedSessions.RUnlock()
 	return simulatedSessions.phase, simulatedSessions.phase != ""
