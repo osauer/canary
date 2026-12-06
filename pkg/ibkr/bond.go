@@ -94,6 +94,11 @@ type BondContractDetails struct {
 	TradingClass string
 	MinTick      float64
 	// The remaining fields are set only on a Complete frame.
+	// PriceMagnifier is the broker's price scale from an ordinary
+	// contractData frame, 1 for a price in the quote's convention; 0 when
+	// the frame carries none (a bondContractData frame never does) or the
+	// line was not read from a frame.
+	PriceMagnifier int
 	ValidExchanges string
 	LongName       string
 	TimeZoneID     string

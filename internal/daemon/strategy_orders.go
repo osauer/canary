@@ -386,6 +386,9 @@ func (s *Server) resolveStrategyLeg(ctx context.Context, authority *orderPreview
 	if err != nil {
 		return rpc.ContractParams{}, "", fmt.Errorf("%w: exact strategy leg resolution failed: %v", ErrTradingDisabled, err)
 	}
+	if err := resolvedOrderPriceUnitRefusal(resolved); err != nil {
+		return rpc.ContractParams{}, "", err
+	}
 	out := contract
 	out.ConID, out.Symbol, out.SecType = resolved.Contract.ConID, resolved.Contract.Symbol, resolved.Contract.SecType
 	out.Expiry, out.Strike, out.Right = resolved.Contract.Expiry, resolved.Contract.Strike, resolved.Contract.Right

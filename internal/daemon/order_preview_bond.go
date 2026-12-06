@@ -95,6 +95,9 @@ func (s *Server) resolvePreviewBondContract(ctx context.Context, authority *orde
 	if err != nil {
 		return fail(fmt.Errorf("%w: bond contract details: %v", ErrTradingDisabled, err))
 	}
+	if err := bondOrderPriceUnitRefusal(line); err != nil {
+		return fail(err)
+	}
 	requestBound := terms.ResolutionSource == cashSweepResolutionRequestBound
 	if requestBound {
 		var exactLines []ibkrlib.BondContractDetails

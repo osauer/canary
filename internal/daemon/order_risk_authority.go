@@ -134,6 +134,9 @@ func (s *Server) resolvePreviewOrderContractLot(ctx context.Context, authority *
 	if err != nil {
 		return rpc.ContractParams{}, one, orderContractResolutionError(err)
 	}
+	if err := resolvedOrderPriceUnitRefusal(resolved); err != nil {
+		return rpc.ContractParams{}, one, err
+	}
 	lotMin, lotIncrement := resolved.StockLot()
 	lot := stockLot{min: lotMin, increment: lotIncrement}
 	result := contract

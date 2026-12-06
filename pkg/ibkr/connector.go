@@ -3069,6 +3069,12 @@ type ContractDetailsLite struct {
 	// MinSize and SizeIncrement are the broker's order size rules, 0 when
 	// the frame carries none.
 	MinSize, SizeIncrement float64
+	// PriceMagnifier is the broker's price scale for the contract: 1 for a
+	// price in the contract's currency, 100 for a London line quoted in
+	// pence. 0 means the broker's frame was not read for it (a row seeded
+	// from a position or a cache), so the unit is not known. Nothing scales
+	// a price by it; an order path refuses a contract whose value is not 1.
+	PriceMagnifier int
 }
 
 // ResolvedOrderContract is an unambiguous broker contract-details identity
@@ -3091,6 +3097,9 @@ type ResolvedOrderContract struct {
 	// MinSize and SizeIncrement are the broker's order size rules from the
 	// contract details, 0 when it sent none (StockLot reads them).
 	MinSize, SizeIncrement float64
+	// PriceMagnifier is ContractDetailsLite.PriceMagnifier: 1 for a price in
+	// the contract's currency, 0 when the broker did not say.
+	PriceMagnifier int
 }
 
 // StockLot is the whole-share lot a stock order on this contract must use:
@@ -3306,7 +3315,8 @@ func exactOrderContract(request Contract, details []ContractDetailsLite) (Resolv
 		if selected != nil {
 			if selected.ConID != detail.ConID || !strings.EqualFold(selected.Exchange, detail.Exchange) ||
 				!strings.EqualFold(selected.PrimaryExch, detail.PrimaryExch) || !strings.EqualFold(selected.LocalSymbol, detail.LocalSymbol) ||
-				!strings.EqualFold(selected.TradingClass, detail.TradingClass) || selected.UnderConID != detail.UnderConID || selected.Multiplier != detail.Multiplier {
+				!strings.EqualFold(selected.TradingClass, detail.TradingClass) || selected.UnderConID != detail.UnderConID || selected.Multiplier != detail.Multiplier ||
+				selected.PriceMagnifier != detail.PriceMagnifier {
 				return ResolvedOrderContract{}, fmt.Errorf("contract details are ambiguous")
 			}
 			continue
@@ -3346,7 +3356,7 @@ func exactOrderContract(request Contract, details []ContractDetailsLite) (Resolv
 	if route := listingRouteFromDetail(*selected); resolved.SecType == "STK" && strings.EqualFold(resolved.Exchange, "SMART") && route.refusesSMART {
 		resolved.Exchange, resolved.PrimaryExch = route.primary, route.primary
 	}
-	return ResolvedOrderContract{ValidExchanges: selected.ValidExchanges, MarketRuleIDs: selected.MarketRuleIDs, Contract: resolved, UnderConID: selected.UnderConID, MinTick: selected.MinTick, TimeZoneID: selected.TimeZoneID, TradingHours: selected.TradingHours, LiquidHours: selected.LiquidHours, Industry: selected.Industry, Category: selected.Category, StockType: selected.StockType, MinSize: selected.MinSize, SizeIncrement: selected.SizeIncrement}, nil
+	return ResolvedOrderContract{ValidExchanges: selected.ValidExchanges, MarketRuleIDs: selected.MarketRuleIDs, Contract: resolved, UnderConID: selected.UnderConID, MinTick: selected.MinTick, TimeZoneID: selected.TimeZoneID, TradingHours: selected.TradingHours, LiquidHours: selected.LiquidHours, Industry: selected.Industry, Category: selected.Category, StockType: selected.StockType, MinSize: selected.MinSize, SizeIncrement: selected.SizeIncrement, PriceMagnifier: selected.PriceMagnifier}, nil
 }
 
 // exactOrderContractRouteMatches applies caller-supplied routing as an
@@ -3436,6 +3446,9 @@ func mergeContractDetailsLite(base, incoming ContractDetailsLite) ContractDetail
 	}
 	if base.LiquidHours == "" && incoming.LiquidHours != "" {
 		base.LiquidHours = incoming.LiquidHours
+	}
+	if base.PriceMagnifier == 0 && incoming.PriceMagnifier > 0 {
+		base.PriceMagnifier = incoming.PriceMagnifier
 	}
 	if base.MinTick == 0 && incoming.MinTick > 0 {
 		base.MinTick = incoming.MinTick
@@ -4422,8 +4435,10 @@ func parseContractDetailsLite(fields []string, expectedReqID int, serverVersion 
 	_ = safeGet(fields, idx) // valid exchanges
 	idx++
 
+	priceMagnifier := 0
 	if version >= 2 {
-		idx++ // price magnifier
+		priceMagnifier = parseIntSafe(safeGet(fields, idx))
+		idx++
 	}
 	underConID := 0
 	if version >= 4 {
@@ -4493,6 +4508,7 @@ func parseContractDetailsLite(fields []string, expectedReqID int, serverVersion 
 		LiquidHours:  liquidHours,
 		MinTick:      minTick,
 		MinSize:      minSize, SizeIncrement: sizeIncrement,
+		PriceMagnifier: priceMagnifier,
 	}, true
 }
 

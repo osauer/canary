@@ -441,7 +441,7 @@ func decodeContractDataLine(fields []string, reqID int, layout bondFrameLayout) 
 	r.str("order types")
 	tail.ValidExchanges = r.str("valid exchanges")
 	if version >= 2 {
-		r.integer("price magnifier")
+		tail.PriceMagnifier = r.integer("price magnifier")
 	}
 	if version >= 4 {
 		r.integer("underlying contract id")

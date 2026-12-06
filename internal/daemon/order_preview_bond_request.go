@@ -120,6 +120,9 @@ func (s *Server) resolvePreviewBondRequest(ctx context.Context, authority *order
 	if err := bondRequestIdentity(req, line); err != nil {
 		return fail(fmt.Errorf("%w: %v", ErrTradingDisabled, err))
 	}
+	if err := bondOrderPriceUnitRefusal(line); err != nil {
+		return fail(err)
+	}
 	rules, err := ibkrlib.BondOrderRulesFrom(line)
 	if err != nil {
 		return fail(fmt.Errorf("%w: %v", ErrTradingDisabled, err))

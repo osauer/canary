@@ -4,6 +4,7 @@ package daemon
 
 import (
 	"math"
+	"strings"
 	"testing"
 
 	"github.com/osauer/canary/v3/internal/rpc"
@@ -32,16 +33,20 @@ func TestSimulatedTWSWorkingOptionOrderHoldsAStockAdd(t *testing.T) {
 	t.Logf("the owner reads: %s (%s)", plan.Blockers[0].Message, plan.Blockers[0].Kind)
 }
 
-// A EUR line on Xetra and a GBP line on the LSE (quoted in pence, price
-// magnifier 100): one plan and one preview each, recorded as Canary answers.
+// A EUR line on Xetra previews; a GBP line on the LSE, quoted in pence (price
+// magnifier 100), is refused at the plan and at the preview, in words, and
+// nothing reaches the wire for it: not the order, not a what-if. The
+// simulated line stands at 250 pence and the add asks for 2.51, the same
+// price in pounds; before the refusal that limit went to the broker as it
+// was.
 func TestSimulatedTWSEuropeanAdds(t *testing.T) {
 	for _, tc := range []struct {
-		name  string
-		add   rpc.AddParams
-		limit float64
+		name    string
+		add     rpc.AddParams
+		refused bool
 	}{
-		{"EUR-IBIS", rpc.AddParams{Contract: rpc.ContractParams{Symbol: "SYNE", Currency: "EUR"}, LimitPrice: 40.10, Quantity: 10}, 40.10},
-		{"GBP-LSE", rpc.AddParams{Contract: rpc.ContractParams{Symbol: "SYNG", Currency: "GBP"}, LimitPrice: 2.51, Quantity: 10}, 2.51},
+		{"EUR-IBIS", rpc.AddParams{Contract: rpc.ContractParams{Symbol: "SYNE", Currency: "EUR"}, LimitPrice: 40.10, Quantity: 10}, false},
+		{"GBP-LSE", rpc.AddParams{Contract: rpc.ContractParams{Symbol: "SYNG", Currency: "GBP"}, LimitPrice: 2.51, Quantity: 10}, true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			d := startSimDesk(t, twssim.Options{Book: twssim.EuropeanBook()}, true)
@@ -59,7 +64,37 @@ func TestSimulatedTWSEuropeanAdds(t *testing.T) {
 			if len(d.realPlaces()) != 0 {
 				t.Fatal("a preview transmitted an order")
 			}
+			if !tc.refused {
+				if rerr != nil || !pv.TokenMinted || len(plan.Blockers) != 0 {
+					t.Fatalf("a line priced in its own currency was refused: plan %+v, preview %q", plan.Blockers, msg)
+				}
+				return
+			}
+			const words = "1/100 of its currency"
+			if len(plan.Blockers) == 0 || !strings.Contains(plan.Blockers[0].Message, words) {
+				t.Fatalf("the plan for a line quoted in pence: blockers %+v, want one naming the unit", plan.Blockers)
+			}
+			if rerr == nil || pv.TokenMinted || !strings.Contains(rerr.Message, words) {
+				t.Fatalf("the preview for a line quoted in pence: %q minted %t, want a refusal naming the unit", msg, pv.TokenMinted)
+			}
+			if n := len(d.allPlaces()); n != 0 {
+				t.Fatalf("%d frames went to the broker for a line quoted in pence, want none", n)
+			}
 		})
+	}
+}
+
+// A hand order on the line quoted in pence is refused the same way.
+func TestSimulatedTWSHandOrderOnAPenceLineIsRefused(t *testing.T) {
+	d := startSimDesk(t, twssim.Options{Book: twssim.EuropeanBook()}, true)
+	limit := 2.51
+	pv, rerr := dispatchJSON[rpc.OrderPreviewResult](t, d.srv, rpc.MethodOrderPreview, rpc.OrderPreviewParams{Action: "BUY",
+		Contract: rpc.ContractParams{Symbol: "SYNG", SecType: "STK", Currency: "GBP", Exchange: "SMART"}, Quantity: 10, OrderType: "LMT", LimitPrice: &limit, Strategy: "explicit-limit", TIF: "DAY"})
+	if rerr == nil || pv.TokenMinted || !strings.Contains(rerr.Message, "1/100 of its currency") {
+		t.Fatalf("hand order on a line quoted in pence: %+v minted %t, want a refusal naming the unit", rerr, pv.TokenMinted)
+	}
+	if n := len(d.allPlaces()); n != 0 {
+		t.Fatalf("%d frames went to the broker, want none", n)
 	}
 }
 
