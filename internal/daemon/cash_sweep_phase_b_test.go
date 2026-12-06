@@ -1209,3 +1209,28 @@ func TestMarketBondCheckCarriesAttempts(t *testing.T) {
 		t.Fatalf("untraced miss = %+v", res)
 	}
 }
+
+// The live settlement estimate never certifies itself (Known is always false
+// in production), so a hold that waited for Known never held. A bill sale
+// Canary's own journal shows inside the window, with the broker still
+// reporting unsettled cash, holds new purchases: unverified evidence may
+// hold, it may not release.
+func TestCashSweepHoldsWhileABillSaleSettles(t *testing.T) {
+	now := cashSweepTestNow()
+	policy := cashSweepTestPolicy(rpc.CashSweepModeShadow, 1e9)
+	in := cashSweepTestInput(map[string]float64{"USD": 60000})
+	row := in.Ledger["USD"]
+	row.Settled = new(52000.0)
+	in.Ledger["USD"] = row
+	in.Settlement = cashSweepSettlement{Reason: "the order journal has no verified settlement dates", EquivalentSales: map[string]float64{"USD": 8000}}
+	st := cashSweepCurrencyOf(t, cashSweepPlanFor(policy, in, now), "USD").status
+	if st.State != rpc.CashSweepStateHold {
+		t.Fatalf("a bill sale is settling and the sweep would buy again: %+v", st)
+	}
+	// Unsettled cash without a journaled bill sale (a stock sale, say) is no
+	// liquidity top-up: the sweep invests settled free cash as before.
+	in.Settlement.EquivalentSales = nil
+	if st := cashSweepCurrencyOf(t, cashSweepPlanFor(policy, in, now), "USD").status; st.State != rpc.CashSweepStateInvest {
+		t.Fatalf("unsettled cash from no bill sale held the sweep: %+v", st)
+	}
+}

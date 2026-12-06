@@ -434,7 +434,11 @@ func cashSweepPlanCurrency(bucket *protectionCashSweepPolicy, in cashSweepInput,
 	available := cp.cash - cp.committed
 	minimum := cashSweepMinimum(tranche, sizing.MinOrderBase, cp.rate)
 	switch {
-	case in.Settlement.Known && cp.pending > cashSweepMoneyEpsilon:
+	// The live estimate never certifies Known, so this hold cannot wait for
+	// it: a bill sale the journal shows inside the window, while cash is
+	// still unsettled, is enough to hold. Unverified evidence may hold a
+	// purchase; it never releases one.
+	case cp.pending > cashSweepMoneyEpsilon && (in.Settlement.Known || in.Settlement.EquivalentSales[ccy] > cashSweepMoneyEpsilon):
 		st.State, st.Reason = rpc.CashSweepStateHold, "pending bill-sale proceeds are restoring liquidity; do not reinvest before settlement"
 	case available+cp.pending < cp.bandKeep-cashSweepMoneyEpsilon:
 		cashSweepPlanRedeem(&cp, sizing, cfg, holdings, now)
