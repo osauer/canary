@@ -677,6 +677,9 @@ func validateOrderRiskAuthority(limits risk.OrderLimitsInForce, draft rpc.OrderD
 	// 18:35 CEST); every other order keeps the order cap in force.
 	sweepBill := cashSweepTradingCapExempt(draft, position, notional)
 	if notional.BaseNotional > limits.CapBase && !protectiveExit && !sweepBill && !deltaExempt && !futureExempt {
+		if exit.CoverRefusal != "" && protectiveStockExitCandidate(draft, position) {
+			return fmt.Errorf("order notional %s exceeds the order cap in force %s; a protective stop passes the cap only when it leaves every short option covered, and %s", risk.FormatOrderMoney(notional.BaseNotional, baseCurrency), limits.Summary, exit.CoverRefusal)
+		}
 		return fmt.Errorf("order notional %s exceeds the order cap in force %s%s", risk.FormatOrderMoney(notional.BaseNotional, baseCurrency), limits.Summary, deltaWhy)
 	}
 	if strategyAdd(draft) != nil {

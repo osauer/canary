@@ -56,6 +56,16 @@ func TestProtectiveStockExitExemptionBoundary(t *testing.T) {
 	}{
 		{name: "whole-position trailing stop passes both gates", draft: protectiveExitTestDraft("STK", rpc.OrderTypeTRAIL, 4000),
 			position: protectiveExitTestPosition(4000, rpc.OrderActionSell, 4000), notional: 30000, inv: current},
+		// A stop that would take the cover from a short option keeps the
+		// cap (owner decision 2026-12-06 20:48 CET); one that only shrinks
+		// a working stop is never held back.
+		{name: "whole-position stop on shares under sold calls keeps the cap", draft: protectiveExitTestDraft("STK", rpc.OrderTypeTRAIL, 4000),
+			position: protectiveExitTestPosition(4000, rpc.OrderActionSell, 4000), notional: 30000,
+			inv:     protectiveExitInventory{Current: true, CoverRefusal: "this sale would leave 40 short calls on SYN uncovered"},
+			wantErr: "leaves every short option covered, and this sale would leave 40 short calls on SYN uncovered"},
+		{name: "a shrink of a working stop passes whatever it covers", draft: protectiveExitTestDraft("STK", rpc.OrderTypeTRAIL, 3000),
+			position: protectiveExitTestPosition(4000, rpc.OrderActionSell, 3000), notional: 22500,
+			inv: protectiveExitInventory{Current: true, ReducesWorkingStop: true, CoverRefusal: "this sale would leave 40 short calls on SYN uncovered"}},
 		{name: "trail limit is a stop", draft: protectiveExitTestDraft("STK", rpc.OrderTypeTRAILLIMIT, 4000),
 			position: protectiveExitTestPosition(4000, rpc.OrderActionSell, 4000), notional: 30000, inv: current},
 		{name: "ETF stop", draft: protectiveExitTestDraft("ETF", rpc.OrderTypeTRAIL, 300),

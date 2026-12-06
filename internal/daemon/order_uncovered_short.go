@@ -3,6 +3,7 @@ package daemon
 import (
 	"context"
 	"fmt"
+	"math"
 	"strings"
 
 	"github.com/osauer/canary/v3/internal/rpc"
@@ -34,10 +35,13 @@ const previewUncoveredShortCode = "uncovered_short_option"
 // cover calls. It reads quantities, right and expiry only, so a book with no
 // Greeks is judged the same. What an order opens is not this rule's: a sale
 // that opens a short option is left to the rules that already judge it. A
-// combo is judged by the strategy path. Positions that are not current, or
+// combo is judged by the strategy path. Every other working order on the
+// underlying that takes cover away counts as filled (owner decision
+// 2026-12-06 20:48 CET); open orders that cannot be read ask for a new
+// preview. Positions that are not current, or
 // not this account's, cannot show the cover, and the order waits for a
 // current read.
-func uncoveredShortBlocker(pos *rpc.PositionsResult, scope brokerStateScope, draft rpc.OrderDraft) *rpc.TradingBlocker {
+func uncoveredShortBlocker(pos *rpc.PositionsResult, scope brokerStateScope, draft rpc.OrderDraft, inv protectiveExitInventory) *rpc.TradingBlocker {
 	underlying := normSym(draft.Contract.Symbol)
 	option := strings.EqualFold(strings.TrimSpace(draft.Contract.SecType), "OPT")
 	if draft.StrategyGroup != nil || draft.Quantity <= 0 || draft.Contract.ConID <= 0 || underlying == "" || (!option && !isStockLikeRiskSecType(draft.Contract.SecType)) {
@@ -54,44 +58,44 @@ func uncoveredShortBlocker(pos *rpc.PositionsResult, scope brokerStateScope, dra
 		!strings.EqualFold(strings.TrimSpace(pos.Authority.Scope.AccountMode), strings.TrimSpace(scope.Mode)):
 		return wait("the positions it read are not this account's")
 	}
-	cover := deltaCoverage{Shares: map[int]float64{}}
+	cover := underlyingCover(pos, underlying)
 	before, held := 0.0, false
-	for _, row := range pos.Stocks {
-		if normSym(row.Symbol) != underlying || row.Quantity == 0 || ibkrlib.IsBillOrBond(row.SecType) || !rpc.PositionQuotesAsStock(row) {
-			continue
+	if option {
+		for _, leg := range cover.Options {
+			if leg.ConID == draft.Contract.ConID {
+				before, held = before+leg.Quantity, true
+			}
 		}
-		cover.Shares[row.ConID] += row.Quantity
-		if !option && row.ConID == draft.Contract.ConID {
-			before, held = cover.Shares[row.ConID], true
-		}
-	}
-	for _, row := range pos.Options {
-		if normSym(row.Symbol) != underlying || row.Quantity == 0 {
-			continue
-		}
-		cover.Options = append(cover.Options, deltaCoverLeg{ConID: row.ConID, Right: strings.ToUpper(strings.TrimSpace(row.Right)), Expiry: row.Expiry, Quantity: row.Quantity, Multiplier: float64(optionMultiplier(row))})
-		if option && row.ConID == draft.Contract.ConID {
-			before, held = before+row.Quantity, true
-		}
+	} else {
+		before, held = cover.Shares[draft.Contract.ConID], cover.Shares[draft.Contract.ConID] != 0
 	}
 	if !held {
 		return nil // nothing held in this contract: the order opens, and takes no cover away
 	}
-	after := before + float64(draft.Quantity)
-	verb := "buy-back"
+	// Every other working order on the name that takes cover away counts as
+	// filled; the order is judged on what it adds to that.
+	pending, working, told := cover.workingCoverChanges(underlying, inv)
+	if !told {
+		return wait("it cannot read every open order on " + underlying)
+	}
+	after, verb := before+float64(draft.Quantity), "buy-back"
 	if strings.EqualFold(strings.TrimSpace(draft.Action), rpc.OrderActionSell) {
 		after, verb = before-float64(draft.Quantity), "sale"
 	}
-	changes := []deltaChange{{ConID: draft.Contract.ConID, Contract: draft.Contract, Action: draft.Action, Before: before, After: after}}
-	callsBefore, putsBefore := cover.uncovered(nil)
-	callsAfter, putsAfter := cover.uncovered(changes)
+	with := withChanges(pending, []deltaChange{{ConID: draft.Contract.ConID, Contract: draft.Contract, Action: draft.Action, Before: before, After: after}})
+	callsBefore, putsBefore := cover.uncovered(pending)
+	callsAfter, putsAfter := cover.uncovered(with)
 	refuse := func(n float64, kind string) *rpc.TradingBlocker {
 		count := deltaContracts(n)
 		if count != "1" {
 			kind += "s"
 		}
+		message := fmt.Sprintf("this %s would leave %s short %s on %s uncovered", verb, count, kind, underlying)
+		if working {
+			message += ", counting the orders already working on " + underlying
+		}
 		return &rpc.TradingBlocker{Code: previewUncoveredShortCode,
-			Message: fmt.Sprintf("this %s would leave %s short %s on %s uncovered; Canary does not send a hand-placed order that takes the cover from a short option", verb, count, kind, underlying),
+			Message: message + "; Canary does not send a hand-placed order that takes the cover from a short option",
 			Action:  "Close the legs together as one combo order, or buy the short options back first."}
 	}
 	switch {
@@ -103,6 +107,59 @@ func uncoveredShortBlocker(pos *rpc.PositionsResult, scope brokerStateScope, dra
 	return nil
 }
 
+// underlyingCover collects the stock and option lines of one underlying as
+// the cover rule counts them.
+func underlyingCover(pos *rpc.PositionsResult, underlying string) deltaCoverage {
+	cover := deltaCoverage{Shares: map[int]float64{}}
+	if pos == nil {
+		return cover
+	}
+	for _, row := range pos.Stocks {
+		if normSym(row.Symbol) != underlying || row.Quantity == 0 || row.ConID <= 0 || ibkrlib.IsBillOrBond(row.SecType) || !rpc.PositionQuotesAsStock(row) {
+			continue
+		}
+		cover.Shares[row.ConID] += row.Quantity
+	}
+	for _, row := range pos.Options {
+		if normSym(row.Symbol) != underlying || row.Quantity == 0 {
+			continue
+		}
+		cover.Options = append(cover.Options, deltaCoverLeg{ConID: row.ConID, Right: strings.ToUpper(strings.TrimSpace(row.Right)), Expiry: row.Expiry, Quantity: row.Quantity, Multiplier: float64(optionMultiplier(row))})
+	}
+	return cover
+}
+
+// sharesCoveringShortOptions is how many of a stock line's shares the cover
+// rule counts against short options of its underlying: long shares under
+// sold calls no long call covers, short shares under sold puts. Zero when
+// the book holds none.
+func sharesCoveringShortOptions(pos *rpc.PositionsResult, row rpc.PositionView) float64 {
+	cover := underlyingCover(pos, normSym(row.Symbol))
+	if cover.Shares[row.ConID] == 0 {
+		return 0
+	}
+	// Without any shares, what stays uncovered is what the shares cover.
+	var flat []deltaChange
+	other := 0.0
+	for conID, quantity := range cover.Shares {
+		flat = append(flat, deltaChange{ConID: conID, Before: quantity, After: 0})
+		if conID != row.ConID && (quantity > 0) == (row.Quantity > 0) {
+			other += math.Abs(quantity)
+		}
+	}
+	calls, puts := cover.uncovered(flat)
+	need := 0.0
+	for _, leg := range cover.Options {
+		switch {
+		case row.Quantity > 0 && leg.Quantity < 0 && strings.HasPrefix(leg.Right, "C"):
+			need = calls * max(leg.Multiplier, 1)
+		case row.Quantity < 0 && leg.Quantity < 0 && strings.HasPrefix(leg.Right, "P"):
+			need = puts * max(leg.Multiplier, 1)
+		}
+	}
+	return min(math.Abs(row.Quantity), max(0, need-other))
+}
+
 // uncoveredShortRefusal asks uncoveredShortBlocker for a hand-placed order,
 // from one current positions read. Only an order that can take cover away
 // reaches the read: a sale out of a long position, or a buy-back of short
@@ -111,7 +168,7 @@ func uncoveredShortBlocker(pos *rpc.PositionsResult, scope brokerStateScope, dra
 // one, so an unreadable positions list never stands in its way. A test that
 // replaced the broker behind previews without a positions seam keeps the
 // rule out of its way, as previewSession does.
-func (s *Server) uncoveredShortRefusal(ctx context.Context, status rpc.TradingStatus, draft rpc.OrderDraft, position rpc.OrderPositionImpact, handPlaced bool) error {
+func (s *Server) uncoveredShortRefusal(ctx context.Context, status rpc.TradingStatus, draft rpc.OrderDraft, position rpc.OrderPositionImpact, handPlaced bool, target orderPreviewReplaceTarget) error {
 	if s == nil || !handPlaced || draft.StrategyGroup != nil || draft.Contract.ConID <= 0 {
 		return nil
 	}
@@ -121,24 +178,42 @@ func (s *Server) uncoveredShortRefusal(ctx context.Context, status rpc.TradingSt
 	if !sellsLong && !buysBackShortShares {
 		return nil
 	}
-	var pos *rpc.PositionsResult
+	pos, skip := s.coverPositions(ctx)
+	if skip {
+		return nil
+	}
+	scope := recordScope(status.Broker, status.Account, status.Mode)
+	// The working orders are read fresh here, at preview and again at the
+	// send; the order being changed is left out of them.
+	var inv protectiveExitInventory
+	journal, journaled := s.journalOrderViewsForInventory()
+	if snapshot, got, ierr := s.brokerOpenOrderInventory(ctx, !journaled); ierr == nil && sameBrokerScope(got, scope) {
+		inv = protectiveExitInventoryFromSnapshot(snapshot, journal, got, draft, target)
+	}
+	b := uncoveredShortBlocker(pos, scope, draft, inv)
+	if b == nil {
+		return nil
+	}
+	return refusePreview(errBadRequest(b.Message), *b)
+}
+
+// coverPositions is the current positions read the cover rule judges on;
+// nil when it cannot be read. skip is true only for a test that replaced the
+// broker behind previews without a positions seam, as previewSession does.
+func (s *Server) coverPositions(ctx context.Context) (pos *rpc.PositionsResult, skip bool) {
 	var err error
 	switch {
 	case s.orderDeltaPositionsForTest != nil:
 		pos, err = s.orderDeltaPositionsForTest(ctx)
 	case s.hasOrderPreviewBrokerTestSeam():
-		return nil
+		return nil, true
 	default:
 		readCtx, cancel := requestCtx(ctx, rpc.MethodPositionsList)
 		defer cancel()
 		pos, err = s.handlePositionsList(readCtx, &rpc.Request{})
 	}
 	if err != nil {
-		pos = nil
+		return nil, false
 	}
-	b := uncoveredShortBlocker(pos, recordScope(status.Broker, status.Account, status.Mode), draft)
-	if b == nil {
-		return nil
-	}
-	return refusePreview(errBadRequest(b.Message), *b)
+	return pos, false
 }

@@ -613,7 +613,7 @@ func (s *Server) previewOrder(ctx context.Context, p rpc.OrderPreviewParams) (*r
 	}
 	exitInventory := s.captureProtectiveExitInventory(ctx, status, draft, position, replaceTarget)
 	limits := s.orderLimitsInForceForPreview(ctx, positionAuthority.BaseCurrency)
-	if err := s.uncoveredShortRefusal(ctx, status, draft, position, p.HandPlaced); err != nil {
+	if err := s.uncoveredShortRefusal(ctx, status, draft, position, p.HandPlaced, replaceTarget); err != nil {
 		return nil, err
 	}
 	deltaEvidence := s.captureDeltaReductionEvidence(ctx, status, draft, position, limits, notionalAuthority)

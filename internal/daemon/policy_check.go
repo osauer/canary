@@ -141,7 +141,7 @@ func (b *PolicyCheckBook) exitLowersAbsoluteDelta(p PolicyCheckPosition, units f
 	if _, failed := ev.netAfter(changes); failed != nil {
 		return false, false, unmeasured
 	}
-	ok, clause := ev.judge(p.Underlying, changes)
+	ok, clause := ev.judge(p.Underlying, changes, nil)
 	if ok {
 		return true, true, ""
 	}

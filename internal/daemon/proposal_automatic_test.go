@@ -147,7 +147,7 @@ func automaticTestStockRow() rpc.PositionView {
 func (r *automaticTestRig) stopProposal() rpc.TradeProposal {
 	r.t.Helper()
 	policy, status := r.server.protectionPolicies.Active()
-	prop, ok := trailingStopStockProposal(policy, status, automaticTestStockRow(), rpc.TradeProposalSourceFingerprints{}, r.now, true, 0.01)
+	prop, ok := trailingStopStockProposal(policy, status, automaticTestStockRow(), rpc.TradeProposalSourceFingerprints{}, r.now, true, 0.01, 0)
 	if !ok {
 		r.t.Fatal("no trailing-stop proposal generated")
 	}

@@ -532,6 +532,70 @@ func uncoveredShares(shorts, longs []deltaCoverLine, shares float64) float64 {
 	return max(0, remaining-shares)
 }
 
+// workingCoverChanges is the underlying's lines as they would stand if every
+// other working order that takes cover away filled: a sale out of a long
+// line, a buy-back of short shares. No working order that adds cover is
+// credited. working reports whether any such order counts; ok is false when
+// the open orders cannot be read or a working order's quantity cannot be
+// told.
+func (c deltaCoverage) workingCoverChanges(underlying string, inv protectiveExitInventory) (changes []deltaChange, working, ok bool) {
+	if !inv.Current || inv.competing == nil {
+		return nil, false, false
+	}
+	add := func(contract rpc.ContractParams, quantity float64, option bool) bool {
+		action := rpc.OrderActionSell
+		if quantity < 0 {
+			if option {
+				return true
+			}
+			action = rpc.OrderActionBuy
+		}
+		other := inv.competing(contract, action)
+		if math.IsNaN(other) || math.IsInf(other, 0) || other < 0 {
+			return false
+		}
+		if other == 0 {
+			return true
+		}
+		after := quantity - other
+		if quantity < 0 {
+			after = quantity + other
+		}
+		if (quantity > 0) != (after > 0) {
+			after = 0
+		}
+		working = true
+		changes = append(changes, deltaChange{ConID: contract.ConID, Contract: contract, Action: action, Before: quantity, After: after})
+		return true
+	}
+	for conID, quantity := range c.Shares {
+		if quantity != 0 && !add(rpc.ContractParams{ConID: conID, Symbol: underlying, SecType: "STK"}, quantity, false) {
+			return nil, false, false
+		}
+	}
+	for _, leg := range c.Options {
+		if leg.Quantity != 0 && !add(rpc.ContractParams{ConID: leg.ConID, Symbol: underlying, SecType: "OPT"}, leg.Quantity, true) {
+			return nil, false, false
+		}
+	}
+	return changes, working, true
+}
+
+// withChanges lays an order's changes over the working ones: the order
+// trades from where the working orders would leave each line.
+func withChanges(working, order []deltaChange) []deltaChange {
+	out := slices.Clone(working)
+	for _, change := range order {
+		i := slices.IndexFunc(out, func(w deltaChange) bool { return w.ConID == change.ConID })
+		if i < 0 {
+			out = append(out, change)
+			continue
+		}
+		out[i].After += change.After - change.Before
+	}
+	return out
+}
+
 // removesCover reports whether the order sells long shares or long calls
 // (the cover of short calls) or buys back short shares or sells long puts
 // (the cover of short puts).
@@ -556,7 +620,7 @@ func (c deltaCoverage) removesCover(changes []deltaChange) (calls, puts bool) {
 // judge applies the rule to a current measurement: the order's changes must
 // lower the underlying's absolute delta and the book's, and must not take
 // cover away from a short option. It returns the reason a refusal carries.
-func (ev deltaReductionEvidence) judge(name string, changes []deltaChange) (bool, string) {
+func (ev deltaReductionEvidence) judge(name string, changes, working []deltaChange) (bool, string) {
 	after, failed := ev.netAfter(changes)
 	if failed != nil {
 		return false, fmt.Sprintf("; the %s position has changed since the order was previewed; preview again", strings.TrimPrefix(deltaContractDesc(failed.Contract), "the "))
@@ -580,8 +644,9 @@ func (ev deltaReductionEvidence) judge(name string, changes []deltaChange) (bool
 	// long in a calendar is not cover, but selling it on its own still leaves
 	// the far short uncovered; closing or reducing the calendar as one combo
 	// lowers the count and passes).
-	callsBefore, putsBefore := ev.Cover.uncovered(nil)
-	callsAfter, putsAfter := ev.Cover.uncovered(changes)
+	// Other working orders that take cover away count as filled (working).
+	callsBefore, putsBefore := ev.Cover.uncovered(working)
+	callsAfter, putsAfter := ev.Cover.uncovered(withChanges(working, changes))
 	sellsCallCover, sellsPutCover := ev.Cover.removesCover(changes)
 	verb := "sale"
 	if len(changes) == 1 && strings.EqualFold(strings.TrimSpace(changes[0].Action), rpc.OrderActionBuy) {
@@ -653,7 +718,16 @@ func deltaReducingExit(draft rpc.OrderDraft, position rpc.OrderPositionImpact, e
 		return false, fmt.Sprintf("; a close or reduction passes the cap when it lowers the absolute delta of %s and of the whole book, but that delta cannot be measured (%s)", name, why)
 	}
 	changes := deltaReductionChanges(draft, position)
-	if ok, why := ev.judge(name, changes); !ok {
+	// Another working order on the name may sell the cover this order
+	// leaves standing; unreadable open orders are refused just below.
+	// (An inventory not built from a broker snapshot carries only the
+	// order's own line; protectiveExitInventoryFromSnapshot always sets
+	// the lookup.)
+	working, _, told := ev.Cover.workingCoverChanges(name, inv)
+	if inv.Current && inv.competing != nil && !told {
+		return false, "; Canary cannot determine how much another working order would trade on " + name + ", so it cannot rule out a short option left uncovered; the cap still applies"
+	}
+	if ok, why := ev.judge(name, changes, working); !ok {
 		return false, why
 	}
 	// Two exits of one line, each judged against the same position, would
@@ -764,7 +838,7 @@ func (x *deltaExitPlan) admits(row rpc.PositionView, action string, qty int) boo
 	if !ok {
 		return false
 	}
-	ok, _ = ev.judge(ev.Underlying, changes)
+	ok, _ = ev.judge(ev.Underlying, changes, nil)
 	return ok
 }
 

@@ -204,7 +204,7 @@ func (e *proposalEngine) prepareOwnerQueue(ctx context.Context, p rpc.TradePropo
 	// the open: the cover rule answers before anything is signed.
 	if p.Order != nil && !p.FullPosition {
 		draft := rpc.OrderDraft{Action: order.Action, Contract: contract, Quantity: order.Quantity}
-		if err := s.uncoveredShortRefusal(ctx, s.currentTradingStatus(), draft, position.Impact, true); err != nil {
+		if err := s.uncoveredShortRefusal(ctx, s.currentTradingStatus(), draft, position.Impact, true, orderPreviewReplaceTarget{}); err != nil {
 			if r, ok := errors.AsType[*previewRefusal](err); ok && len(r.blockers) > 0 {
 				out.Blockers = r.blockers
 				return out, nil
