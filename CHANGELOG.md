@@ -2,6 +2,16 @@
 
 All notable changes to this project are documented here. The project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html), and release entries follow [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) categories (Added / Changed / Deprecated / Removed / Fixed / Security).
 
+## v3.50.1 — 2026-12-06 18:20 CET
+
+### What's new
+
+- A single order you place yourself can no longer leave a short option without its cover.
+
+### Changed
+
+- A single order you preview and place yourself is refused when it would take the cover from a short option: selling the long leg of a spread on its own, or closing the stock that covers a call or put you are short. The refusal is `uncovered_short_option`, at preview and again when the order is sent or modified, and it says how many options would be left uncovered. Close the legs together as one combo order, or buy the short options back first. Until now only orders Canary proposes were held to this (since v3.44.0); an order that leaves the cover as it is goes through as before.
+
 ## v3.50.0 — 2026-12-06 14:04 CET
 
 ### What's new
