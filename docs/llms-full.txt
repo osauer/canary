@@ -1,7 +1,12 @@
 # Canary full context
 
-Updated: 2026-12-06 11:15 CET
+Updated: 2026-12-06 14:04 CET
 
+Version 3.50 describes the 23-hour US stock trade day in the calendar read
+(`extended` windows, `phase` and `trade_date`), reads the broker's own hours
+for a stock, refuses an order marked for outside regular hours when it would
+work in the night session, and counts protection premium in the premium
+budget again.
 Version 3.49 adds a strike list to Add: an add market request with `ladder`
 returns up to nine listed strikes of one expiry around a chosen strike, each
 with its quote and its expiry's delta range, and a strike outside that range

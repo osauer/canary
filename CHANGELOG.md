@@ -2,6 +2,33 @@
 
 All notable changes to this project are documented here. The project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html), and release entries follow [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) categories (Added / Changed / Deprecated / Removed / Fixed / Security).
 
+## v3.50.0 — 2026-12-06 14:04 CET
+
+### What's new
+
+- US exchanges trade stocks 23 hours a day from Sunday 6 December 2026, 21:00 New York. The calendar read now describes the whole trade day of a US stock: for each session date an `extended` block with the night session (from 21:00 the evening before to 04:00), pre-market and after-hours windows, and for the asked instant its `phase` (`overnight`, `pre_market`, `regular`, `post_market`, `closed`) and `trade_date`, which rolls at 20:00. `state`, `is_open`, `open`, `close` and `windows` still describe the regular session only; nothing you relied on changed.
+- `canary calendar --symbol SPY`, and the calendar tool's `symbol`, add the hours the broker's own record lists for that stock, so the calendar can be compared with what the broker will do.
+
+### Changed
+
+- An order marked to work outside regular hours (`--outside-rth`) on a US stock is sent only between 04:00 and 20:00 New York on a session day (17:00 when the exchange closes early). At night, in the 20:00 pause, on a weekend or on a holiday it is refused with `outside_hours_not_allowed`, at preview and again when it is sent or modified. Until now the mark was passed on unchanged, and from this week the broker would work such an order through the night session. The mark is refused on a trailing stop, where the broker does not document it.
+- Protection premium counts in the premium budget, the per-name premium limit and the option buy check again, and the premium budget names protection's share in a note. This returns to the rule in force before v3.44.0; a spread is still counted at what the pair can lose.
+- The trading-halts feed is watched whenever US stocks can trade, at night too. A past decision in `canary edge` made after 20:00 New York is dated by the trade date it belongs to, from the first night session on; earlier decisions keep their dates.
+
+### Fixed
+
+- An order marked to work outside regular hours and good for the day read as expired, and could not be cancelled through Canary, from an hour after the 16:00 close while the broker still held it until 20:00. Nothing was sent or changed at the broker.
+- The cash sweep did not hold new bill purchases while a bill sale was still settling. It now waits for the sale to settle.
+- A protection sale that Canary sends without a per-order confirmation could touch a line you had reserved for your own decisions. Such a line is now left to you on that path too.
+- The text that explains a stock addition named the wrong rules as binding. It now names the rules the check holds on, and those that only warn.
+- After the broker came back during a session, the breadth reading could publish nothing until the next session rolled. A refresh owed for a missed session now keeps to completed closes.
+- Saving one new statement could hold up alerts and order updates for 20 to 40 seconds on a store with many statements. The wait is now under a second, and what is stored is unchanged.
+- A held stock whose shares the issuer had cancelled was asked for at the broker every five minutes, with a warning each time. A failing Treasury bill download repeated its warning in the same way. Both now warn once.
+
+### Security
+
+- HyperServe v2.3.0, which requires the Go release that fixes a crash in Go's HTTP server (GO-2026-6859). Canary already built with that Go release.
+
 ## v3.49.1 — 2026-12-01 16:36 CET
 
 ### What's new
