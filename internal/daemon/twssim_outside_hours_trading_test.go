@@ -73,5 +73,7 @@ func TestSimulatedTWSOutsideHoursOrderNeverWorksAtNight(t *testing.T) {
 	if len(sent) != 1 || !sent[0].OutsideRTH || sent[0].TIF != "DAY" || sent[0].OrderType != "LMT" {
 		t.Fatalf("pre-market frames: %+v", sent)
 	}
-	d.waitStatus(placed.OrderRef, func(v rpc.OrderView) bool { return v.OutsideRTH && v.LifecycleStatus != rpc.OrderLifecycleExpiredInferred })
+	d.waitStatus(placed.OrderRef, func(v rpc.OrderView) bool {
+		return v.OutsideRTH && v.LifecycleStatus != rpc.OrderLifecycleExpiredInferred
+	})
 }
