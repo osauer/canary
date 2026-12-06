@@ -3097,6 +3097,11 @@ type OrderPreviewParams struct {
 	ReplaceID     string `json:"replace_id,omitempty"`
 	TimeoutMs     int    `json:"timeout_ms,omitempty"`
 	Source        string `json:"source,omitempty"`
+	// HandPlaced is daemon-internal: the order.preview handler sets it for an
+	// order the owner places by hand, which is never allowed to take the
+	// cover from a short option (owner decision 2026-12-06 15:12 CET). The
+	// daemon's own previews leave it false. No RPC caller can set it.
+	HandPlaced bool `json:"-"`
 	// ResolvedStrategy is daemon-internal. External RPC callers can identify a
 	// strategy only through StrategyPreviewParams and cannot author combo legs.
 	ResolvedStrategy *StrategyOrderDraft `json:"-"`

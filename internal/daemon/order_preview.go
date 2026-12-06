@@ -32,21 +32,24 @@ const (
 )
 
 type orderPreviewTokenPayload struct {
-	OptionExitEconomics      *rpc.OptionExitEconomicEvidence       `json:"option_exit_economics,omitempty"`
-	Version                  int                                   `json:"version"`
-	AuthorityEpoch           string                                `json:"authority_epoch"`
-	SignerGeneration         int64                                 `json:"signer_generation"`
-	TokenID                  string                                `json:"token_id"`
-	Scope                    string                                `json:"scope"`
-	IssuedAt                 time.Time                             `json:"issued_at"`
-	ExpiresAt                time.Time                             `json:"expires_at"`
-	Mode                     string                                `json:"mode"`
-	Account                  string                                `json:"account"`
-	Endpoint                 string                                `json:"endpoint"`
-	ClientID                 int                                   `json:"client_id"`
-	Draft                    rpc.OrderDraft                        `json:"draft"`
-	Quote                    rpc.OrderQuoteSnapshot                `json:"quote"`
-	Position                 rpc.OrderPositionImpact               `json:"position"`
+	OptionExitEconomics *rpc.OptionExitEconomicEvidence `json:"option_exit_economics,omitempty"`
+	Version             int                             `json:"version"`
+	AuthorityEpoch      string                          `json:"authority_epoch"`
+	SignerGeneration    int64                           `json:"signer_generation"`
+	TokenID             string                          `json:"token_id"`
+	Scope               string                          `json:"scope"`
+	IssuedAt            time.Time                       `json:"issued_at"`
+	ExpiresAt           time.Time                       `json:"expires_at"`
+	Mode                string                          `json:"mode"`
+	Account             string                          `json:"account"`
+	Endpoint            string                          `json:"endpoint"`
+	ClientID            int                             `json:"client_id"`
+	Draft               rpc.OrderDraft                  `json:"draft"`
+	Quote               rpc.OrderQuoteSnapshot          `json:"quote"`
+	Position            rpc.OrderPositionImpact         `json:"position"`
+	// HandPlaced marks a preview the owner asked for by hand; the send and
+	// the modify ask the uncovered-short rule again for it.
+	HandPlaced               bool                                  `json:"hand_placed,omitempty"`
 	PortfolioGeneration      uint64                                `json:"portfolio_generation"`
 	PortfolioAccount         string                                `json:"portfolio_account"`
 	PortfolioEvidenceAt      time.Time                             `json:"portfolio_evidence_at"`
@@ -288,6 +291,7 @@ func (s *Server) handleOrderPreview(ctx context.Context, req *rpc.Request) (*rpc
 	if err := decodeFor(api.OrderPreview, req.Params, &p); err != nil {
 		return nil, err
 	}
+	p.HandPlaced = true
 	return s.previewOrder(ctx, p)
 }
 
@@ -609,6 +613,9 @@ func (s *Server) previewOrder(ctx context.Context, p rpc.OrderPreviewParams) (*r
 	}
 	exitInventory := s.captureProtectiveExitInventory(ctx, status, draft, position, replaceTarget)
 	limits := s.orderLimitsInForceForPreview(ctx, positionAuthority.BaseCurrency)
+	if err := s.uncoveredShortRefusal(ctx, status, draft, p.HandPlaced); err != nil {
+		return nil, err
+	}
 	deltaEvidence := s.captureDeltaReductionEvidence(ctx, status, draft, position, limits, notionalAuthority)
 	if err := validateOrderRiskAuthority(limits, draft, position, notionalAuthority, positionAuthority.BaseCurrency, exitInventory, deltaEvidence); err != nil {
 		return nil, refusePreview(errBadRequest(err.Error()), orderRiskLimitBlocker(limits, err))
@@ -696,6 +703,7 @@ func (s *Server) previewOrder(ctx context.Context, p rpc.OrderPreviewParams) (*r
 		Draft:                    draft,
 		Quote:                    quote,
 		Position:                 position,
+		HandPlaced:               p.HandPlaced,
 		PortfolioGeneration:      positionAuthority.Generation,
 		PortfolioAccount:         positionAuthority.Health.Account,
 		PortfolioEvidenceAt:      positionAuthority.EvidenceAt,

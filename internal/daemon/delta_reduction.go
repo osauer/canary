@@ -37,7 +37,8 @@ import (
 // combos: never leave a short leg uncovered): after the order, the
 // underlying's short calls need long shares or long calls and its short puts
 // need short shares or long puts, and an exit that takes that cover away
-// does not qualify. The order and every other working order in its
+// does not qualify. A hand-placed order that would do so is refused outright
+// since 2026-12-06 (order_uncovered_short.go). The order and every other working order in its
 // direction on the same contract must together stay within the held line,
 // read from the broker's complete open-order inventory; without that
 // inventory the cap applies too, so two exits of one line cannot both pass

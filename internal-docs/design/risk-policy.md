@@ -194,6 +194,17 @@ code is `internal/daemon/delta_reduction.go`.
   short puts need short shares or long puts. A long option covers a short one
   of the same right only if it expires on or after it ("Expires no earlier",
   2026-10-07 12:28 CEST). Closing a spread as one combo passes.
+- **A hand-placed order never uncovers a short option** (owner decision
+  2026-12-06 15:12 CET, on an outside review's finding). The cap rule above
+  let such an order out when it was under the cap. An order the owner places
+  through `order.preview` that would leave more short options of a right
+  uncovered than before is refused at preview and again at the send or the
+  modify (`uncovered_short_option`, `internal/daemon/order_uncovered_short.go`),
+  whatever its size, from quantities, right and expiry alone. The daemon's
+  own previews (the mandate's forced reduction, protective stops, the owner
+  queue, exit plans) are not judged by it; the proposal book holds strategy
+  legs itself. A sale that opens a short option stays with
+  `AllowOptionSellToOpen`.
 - **Working orders.** The order and every other working order in its
   direction on the contract must stay within the held quantity, counted from
   the broker's open-order inventory plus Canary's own journal. An unavailable

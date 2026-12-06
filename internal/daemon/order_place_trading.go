@@ -62,6 +62,9 @@ func (s *Server) placeOrder(ctx context.Context, p rpc.OrderPlaceParams) (*rpc.O
 	if err := s.outsideHoursRefusal(payload.Draft.Contract, payload.Draft.OrderType, payload.Draft.OutsideRTH, s.orderNow()); err != nil {
 		return nil, err
 	}
+	if err := s.uncoveredShortRefusal(ctx, status, payload.Draft, payload.HandPlaced); err != nil {
+		return nil, err
+	}
 	if payload.Draft.Add != nil && len(payload.Draft.Add.Plan.Warnings) > 0 && !p.AcceptAddWarnings {
 		return nil, fmt.Errorf("%w: acknowledge the reviewed Add warnings before submitting", ErrTradingDisabled)
 	}
@@ -269,6 +272,9 @@ func (s *Server) modifyOrderStaged(ctx context.Context, p rpc.OrderModifyParams,
 		return nil, err
 	}
 	if err := s.outsideHoursRefusal(modifyContractForView(view, payload.Draft.Contract), payload.Draft.OrderType, view.OutsideRTH, s.orderNow()); err != nil {
+		return nil, err
+	}
+	if err := s.uncoveredShortRefusal(ctx, status, payload.Draft, payload.HandPlaced); err != nil {
 		return nil, err
 	}
 	if err := s.validateModifyDraft(view, payload.Draft); err != nil {
