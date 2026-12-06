@@ -488,6 +488,7 @@ canary calendar [--market us|us-options|de|uk|jp|hk|sg|au|cn] [--date YYYY-MM-DD
 | `--date` | yes | - |
 | `--at` | yes | - |
 | `--days` | yes | - |
+| `--symbol` | yes | - |
 | `--json` | no | - |
 
 ## `canary macro`

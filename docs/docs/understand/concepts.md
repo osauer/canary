@@ -36,13 +36,14 @@ and `close` for the regular session and adds the rest beside them:
 | --- | --- |
 | Night (`overnight`) | 21:00 the evening before to 04:00 |
 | Pre-market (`pre_market`) | 04:00 to 09:30 |
-| Regular (`regular`) | 09:30 to 16:00 |
-| After-hours (`post_market`) | 16:00 to 20:00, to 17:00 on an early close |
+| Regular (`regular`) | 09:30 to 16:00, to 13:00 on an early close |
+| After-hours (`post_market`) | The close to 20:00, to 17:00 on an early close |
 
 Each session date carries these windows as `extended`. The session for the
 asked instant carries `phase` and `trade_date`, the session date a trade at
 that instant belongs to; it rolls at 20:00. Nothing trades between 20:00 and
-21:00, on the evening before a holiday, or from Friday 20:00 to Sunday 21:00.
+21:00 or from Friday 20:00 to Sunday 21:00, and there is no night session on
+the evening before a holiday.
 `canary calendar --symbol SPY` adds the hours the broker's own record lists
 for that stock, to check the calendar against.
 

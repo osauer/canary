@@ -579,7 +579,7 @@
     },
     {
       "name": "canary_calendar",
-      "description": "Read official exchange sessions to plan work around market opens, closes, holidays, and early closes. Supports US cash equities, US listed options, and Xetra. Preserve timezone, source, coverage bounds, and session.state: unknown is not closed and cannot supply a trading schedule. This is an exchange-session calendar, not an economic-release or earnings calendar; use canary_brief for current held-name event context. Read-only; no scheduling, refresh, or broker actions.",
+      "description": "Read official exchange sessions to plan work around market opens, closes, holidays, and early closes. Supports US cash equities, US listed options, and Xetra. Preserve timezone, source, coverage bounds, and session.state: unknown is not closed and cannot supply a trading schedule. This is an exchange-session calendar, not an economic-release or earnings calendar; use canary_brief for current held-name event context. For US stocks each session date also carries `extended` (the night session from 21:00 New York the evening before, pre-market and after-hours windows) and the session for the asked instant carries `phase` (overnight, pre_market, regular, post_market, closed) and `trade_date`; `state`, `is_open`, `open` and `close` describe the regular session only, so is_open false with phase overnight means stocks are trading thinly outside it. Read-only; no scheduling, refresh, or broker actions.",
       "inputSchema": {
         "type": "object",
         "properties": {

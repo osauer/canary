@@ -27,7 +27,7 @@ const (
 // rules: rule 3 premium budget and rule 4 extrinsic budget (both
 // ex-protection), rule 12 protection band, rule 15 net exposure.
 type RegimeThresholds struct {
-	// PremiumBudgetWatchPct is rule 3's watch level, the budget for new buying: premium at risk in long options, protection included (the higher of price paid and current value, summed) as a percent of NLV. It tightens with the regime; at watch or act option buys are held.
+	// PremiumBudgetWatchPct is rule 3's watch level, the budget for new buying: premium at risk in long options, protection included (the higher of price paid and current value, a spread at what the pair can lose, summed) as a percent of NLV. It tightens with the regime; at watch or act option buys are held.
 	PremiumBudgetWatchPct float64 `toml:"premium_budget_watch_pct" json:"premium_budget_watch_pct"`
 	// PremiumBudgetActPct is rule 3's act level, the cap on the same measure. Canary's default is the same in every regime set, so a rise in volatility alone never forces a sale; tighten it per set if you want. Under basis = rulebook the budget governor sells back to the set's watch level once the total reaches it.
 	PremiumBudgetActPct float64 `toml:"premium_budget_act_pct" json:"premium_budget_act_pct"`
