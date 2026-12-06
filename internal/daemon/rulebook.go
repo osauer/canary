@@ -1116,6 +1116,13 @@ func nonBaseExposure(acct *rpc.AccountResult, pos *rpc.PositionsResult) (*float6
 		if row.ExchangeRate == 0 || (row.NetLiquidationBase == 0 && row.NetLiquidationCcy != 0) {
 			return nil, nil // FX conversion unavailable for this slice of NLV
 		}
+		if !row.NetLiquidationObserved && (row.CashCcy != 0 || row.StockMarketValueCcy != 0) {
+			// The broker sent cash or stock in this currency and no net
+			// liquidation for it: the zero is a missing figure, not a
+			// measurement, and summing it would pass a book that holds
+			// foreign currency.
+			return nil, nil
+		}
 		total += row.NetLiquidationBase
 		ccys = append(ccys, ccy)
 	}

@@ -2339,6 +2339,11 @@ type CurrencyExposure struct {
 	// not quoted.
 	ExchangeRateImplied bool    `json:"exchange_rate_implied,omitempty"`
 	NetLiquidationBase  float64 `json:"net_liquidation_base"`
+	// NetLiquidationObserved says the broker sent this currency's net
+	// liquidation, so NetLiquidationCcy and NetLiquidationBase are its figure
+	// and not an absent field read as zero. Rule 14 sums a row only when this
+	// is set; an unobserved row holding cash or stock leaves the sum unknown.
+	NetLiquidationObserved bool `json:"net_liquidation_observed,omitempty"`
 	// CashObserved says the ledger row carried a CashBalance value, so CashCcy
 	// is an observation and not an absent field read as zero. The cash sweep
 	// reads a currency's cash only when this is set.

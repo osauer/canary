@@ -429,16 +429,17 @@ func buildCurrencyExposure(ledger map[string]broker.CurrencyLedger, baseCcy stri
 		}
 		nlBase := row.NetLiquidationByCurrency * row.ExchangeRate
 		out = append(out, rpc.CurrencyExposure{
-			Currency:             upper,
-			NetLiquidationCcy:    row.NetLiquidationByCurrency,
-			CashCcy:              row.CashBalance,
-			StockMarketValueCcy:  row.StockMarketValue,
-			OptionMarketValueCcy: row.OptionMarketValue,
-			UnrealizedPnLCcy:     row.UnrealizedPnL,
-			RealizedPnLCcy:       row.RealizedPnL,
-			ExchangeRate:         row.ExchangeRate,
-			ExchangeRateImplied:  row.ExchangeRateImplied,
-			NetLiquidationBase:   nlBase,
+			Currency:               upper,
+			NetLiquidationCcy:      row.NetLiquidationByCurrency,
+			CashCcy:                row.CashBalance,
+			StockMarketValueCcy:    row.StockMarketValue,
+			OptionMarketValueCcy:   row.OptionMarketValue,
+			UnrealizedPnLCcy:       row.UnrealizedPnL,
+			RealizedPnLCcy:         row.RealizedPnL,
+			ExchangeRate:           row.ExchangeRate,
+			ExchangeRateImplied:    row.ExchangeRateImplied,
+			NetLiquidationBase:     nlBase,
+			NetLiquidationObserved: row.NetLiquidationObserved,
 		})
 	}
 	slices.SortStableFunc(out, func(a, b rpc.CurrencyExposure) int { return cmp.Compare(a.Currency, b.Currency) })
