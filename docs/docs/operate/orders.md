@@ -53,6 +53,14 @@ Three rules hold in every build:
 
 Exact syntax and flags are in the [CLI reference](../reference/cli.md#canary-order).
 
+`--outside-rth` lets a limit order on a US stock work before the open and
+after the close. Canary sends such an order only between 04:00 and 20:00 New
+York on a session day, and it ends at 20:00. At night, on a weekend or on a
+holiday the preview is refused, because the broker would work the order in
+the exchanges' night session, where trading is thin. A preview taken earlier
+is refused the same way if the night has begun when you place it. The flag
+is not accepted on a trailing stop.
+
 A regulatory or news halt, or a limit-up/limit-down pause, on a stock blocks
 Canary's proposals for it until the halt lifts.
 

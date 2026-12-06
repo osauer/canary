@@ -477,7 +477,7 @@ Official exchange sessions, holidays, early closes, and coverage bounds.
 Guard `read-only`. Also available as an MCP tool.
 
 ```text
-canary calendar [--market us|us-options|de|uk|jp|hk|sg|au|cn] [--date YYYY-MM-DD] [--at RFC3339] [--days N] [--json]
+canary calendar [--market us|us-options|de|uk|jp|hk|sg|au|cn] [--date YYYY-MM-DD] [--at RFC3339] [--days N] [--symbol SYMBOL] [--json]
 ```
 
 **Flags**

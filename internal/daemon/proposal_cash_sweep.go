@@ -434,14 +434,18 @@ func cashSweepPlanCurrency(bucket *protectionCashSweepPolicy, in cashSweepInput,
 	available := cp.cash - cp.committed
 	minimum := cashSweepMinimum(tranche, sizing.MinOrderBase, cp.rate)
 	switch {
-	// The live estimate never certifies Known, so this hold cannot wait for
-	// it: a bill sale the journal shows inside the window, while cash is
-	// still unsettled, is enough to hold. Unverified evidence may hold a
-	// purchase; it never releases one.
-	case cp.pending > cashSweepMoneyEpsilon && (in.Settlement.Known || in.Settlement.EquivalentSales[ccy] > cashSweepMoneyEpsilon):
+	case in.Settlement.Known && cp.pending > cashSweepMoneyEpsilon:
 		st.State, st.Reason = rpc.CashSweepStateHold, "pending bill-sale proceeds are restoring liquidity; do not reinvest before settlement"
 	case available+cp.pending < cp.bandKeep-cashSweepMoneyEpsilon:
 		cashSweepPlanRedeem(&cp, sizing, cfg, holdings, now)
+	// The live estimate never certifies Known, so the hold above never fires
+	// in production. A bill sale the journal shows inside the settlement
+	// window (the last business day), while the broker still reports
+	// unsettled cash, holds a new purchase here, below the redeem case, so it
+	// can stop a purchase and never a redemption. Unverified evidence may
+	// hold a purchase; it never releases one.
+	case cp.pending > cashSweepMoneyEpsilon && in.Settlement.EquivalentSales[ccy] > cashSweepMoneyEpsilon:
+		st.State, st.Reason = rpc.CashSweepStateHold, "pending bill-sale proceeds are restoring liquidity; do not reinvest before settlement"
 	case cp.free > minimum+cashSweepMoneyEpsilon:
 		cashSweepPlanInvest(&cp, sizing, cfg, in, targets, faces, plannable)
 	default:

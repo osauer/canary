@@ -1227,6 +1227,16 @@ func TestCashSweepHoldsWhileABillSaleSettles(t *testing.T) {
 	if st.State != rpc.CashSweepStateHold {
 		t.Fatalf("a bill sale is settling and the sweep would buy again: %+v", st)
 	}
+	// The hold stops a purchase, never a redemption: cash short of keep_cash
+	// even counting what is pending still redeems.
+	short := cashSweepTestInput(map[string]float64{"USD": 3000})
+	shortRow := short.Ledger["USD"]
+	shortRow.Settled = new(2000.0)
+	short.Ledger["USD"] = shortRow
+	short.Settlement = in.Settlement
+	if st := cashSweepCurrencyOf(t, cashSweepPlanFor(policy, short, now), "USD").status; st.State == rpc.CashSweepStateHold && strings.Contains(st.Reason, "pending bill-sale") {
+		t.Fatalf("the purchase hold stood in front of a redemption: %+v", st)
+	}
 	// Unsettled cash without a journaled bill sale (a stock sale, say) is no
 	// liquidity top-up: the sweep invests settled free cash as before.
 	in.Settlement.EquivalentSales = nil

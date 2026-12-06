@@ -173,3 +173,16 @@ func TestEdgeDecisionSessionsFollowTheTradeDate(t *testing.T) {
 		}
 	}
 }
+
+// A stock the request names by contract id alone, or a trail spelled in
+// lower case, does not slip past the rule.
+func TestOutsideHoursRefusalDoesNotFailOpen(t *testing.T) {
+	night := &Server{orderStockPhaseAt: func(time.Time) (marketcal.Phase, bool) { return marketcal.PhaseOvernight, true }}
+	if err := night.outsideHoursRefusal(rpc.ContractParams{ConID: 756733}, "", true, time.Unix(1, 0)); err == nil {
+		t.Error("a marked order on a contract named by id alone passed at night")
+	}
+	day := &Server{orderStockPhaseAt: func(time.Time) (marketcal.Phase, bool) { return marketcal.PhaseRegular, true }}
+	if err := day.outsideHoursRefusal(rpc.ContractParams{Symbol: "SYNTH", SecType: "STK", Currency: "USD"}, "trail limit", true, time.Unix(1, 0)); err == nil {
+		t.Error("a lower-case trail carried the mark")
+	}
+}

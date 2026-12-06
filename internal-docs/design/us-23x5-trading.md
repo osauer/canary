@@ -1,6 +1,29 @@
 # US 23/5 trading: impact review and migration plan
 
-Status: proposed, awaiting decision. No code behind it.
+Status: partly built on branch `us-23x5` (2026-12-06 11:59 CET), on the owner's go of
+2026-12-06 11:31 CET with decision 1 as recommended (no night orders).
+
+Built: changes 1, 2, 3, 4, 5, 8 (the Edge decision date only), 12, the
+simulator's phase controls from change 10, and the docs of change 11 in
+English. Not built, and why:
+
+- Change 6 (tape shocks by trade day): the VIX is not calculated between
+  Sunday 21:00 and Monday 03:15, so what the shock row reads then has to be
+  seen first (witness item 7).
+- Change 7 (chart day): waits on witness item 4, as planned.
+- Change 8, the statement-day fallback: it dates rows of every asset class
+  on the statement clock; a US stock rule does not belong there.
+- Change 9 (SPA chip): a visible change that needs its desktop render
+  inspected; not done in this pass.
+- Change 10, the rest: the simulator does not yet fill a marked order at
+  night or serve hours strings in contract details.
+- Changes 13 to 17: after Desk and after the witness, as planned.
+- Desk's suite and `make broker-sim` against this branch were not run; the
+  calendar's promise to Desk is pinned by a test in Canary instead
+  (`internal/daemon/market_calendar_tradeday_test.go`).
+
+Proof pending: the first night (2026-12-07 03:00 CET) for every behaviour
+above that depends on the clock or on the broker.
 Written: 2026-12-06 10:16 CET, against Canary `5ca14221` (v3.49.1 plus five
 commits) and Desk pinned at Canary v3.49.1.
 Revised: 2026-12-06 11:22 CET on first-hand sources (IBKR's own pages, the
@@ -573,6 +596,10 @@ open Monday 09:30; no order is open.
 10. Do option quotes on SPY and the other 28 names tick between 07:30 and
     09:25? Settles change 17.
 11. Do excess liquidity and the margin figures change at night?
+12. Is the halts feed served at night? It is now due whenever stocks can
+    trade; if the source is quiet between 20:00 and 04:00 the data-health
+    row will read limited every night, and the watch needs the feed's own
+    hours rather than the trade day's.
 
 Proof pending after release: the first Flex statement holding a night fill
 (trade date); what a trailing stop marked for outside regular hours does at

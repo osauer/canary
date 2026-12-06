@@ -28,13 +28,32 @@ Every calendar starts on 2026-01-01.
 | `au` | ASX cash equities (`au_asx`) | 10:00–16:00 Sydney | 2027-12-31 |
 | `cn` | China A-shares, SSE/SZSE (`cn_ashares`) | 09:30–11:30, 13:00–15:00 Shanghai | 2026-12-31 |
 
+US stocks also trade outside the regular session, and since 6 December 2026
+through most of the night. The `us` calendar keeps `state`, `is_open`, `open`
+and `close` for the regular session and adds the rest beside them:
+
+| Phase (`phase`) | New York time |
+| --- | --- |
+| Night (`overnight`) | 21:00 the evening before to 04:00 |
+| Pre-market (`pre_market`) | 04:00 to 09:30 |
+| Regular (`regular`) | 09:30 to 16:00 |
+| After-hours (`post_market`) | 16:00 to 20:00, to 17:00 on an early close |
+
+Each session date carries these windows as `extended`. The session for the
+asked instant carries `phase` and `trade_date`, the session date a trade at
+that instant belongs to; it rolls at 20:00. Nothing trades between 20:00 and
+21:00, on the evening before a holiday, or from Friday 20:00 to Sunday 21:00.
+`canary calendar --symbol SPY` adds the hours the broker's own record lists
+for that stock, to check the calendar against.
+
 What the calendars leave out:
 
 - A date outside coverage returns `state: "unknown"`. Canary does not guess
   from the weekday. A request covers at most 400 calendar days.
 - Only ordinary cash sessions are modelled, with early closes and lunch
-  breaks. Auctions, extended sessions, unscheduled halts, futures, FX, bonds,
-  Eurex and per-class option hours are not.
+  breaks, and the US stock phases above. Auctions, other markets' extended
+  sessions, unscheduled halts, futures, FX, bonds, Eurex and per-class or
+  overnight option hours are not.
 - China A-shares reach an IBKR account through Stock Connect, which trades
   only when Hong Kong and the mainland are both open. Check the HKEX Stock
   Connect calendar near a holiday.
