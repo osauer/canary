@@ -57,3 +57,25 @@ func brokerOrderCombination(order ibkrlib.OrderLifecycleEvent) *rpc.OrderCombina
 	}
 	return out
 }
+
+// orderViewIsCombination reports whether the order is one order on a BAG
+// contract.
+func orderViewIsCombination(view rpc.OrderView) bool {
+	return strings.EqualFold(strings.TrimSpace(view.SecType), "BAG")
+}
+
+// orderEventIsComboLegExecution reports whether ev is the broker's execution
+// report for one leg of the combination order view: an execution (it has an
+// execution ID) on a contract that is not the BAG. IBKR's execution message
+// (ExecutionDetails.proto) is a contract and an execution, and the
+// execution's cumQty and avgPrice belong to that contract; nothing in it
+// counts units of the combination. Such a report is evidence about a leg.
+// It never changes what the order is, how much of it has filled or whether
+// it is done: those come from the broker's order status.
+//
+// A status callback is not one, even when a journal written before 2026-12-06
+// stamped it with a leg's contract from a row the leg had overwritten: it
+// has no execution ID, and its counts are the order's own.
+func orderEventIsComboLegExecution(ev orderJournalEvent, view rpc.OrderView) bool {
+	return orderViewIsCombination(view) && ev.ExecID != "" && strings.TrimSpace(ev.SecType) != "" && !strings.EqualFold(strings.TrimSpace(ev.SecType), "BAG")
+}

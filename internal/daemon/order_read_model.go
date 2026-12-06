@@ -630,14 +630,32 @@ func reconcileFlatPositionProtectiveOrders(views []rpc.OrderView, pos *rpc.Posit
 		}
 		current := positionQuantityForOrderView(pos, *view)
 		remaining := orderViewRemainingQuantity(*view)
-		if orderViewActionCanCloseQuantity(*view, current, remaining) {
-			continue
+		var message string
+		if units, known := comboCloseUnitsHeld(pos, *view); known {
+			// A combination has no position line of its own: it closes
+			// what its legs hold. Read as a line it always held nothing, so
+			// every resting combination close was flagged as a short entry.
+			// The guard stands on the legs: units the held legs no longer
+			// support are still a mismatch.
+			if remaining > 0 && units >= remaining {
+				continue
+			}
+			current = units
+			if strings.EqualFold(strings.TrimSpace(view.Action), rpc.OrderActionBuy) {
+				current = -units
+			}
+			message = fmt.Sprintf("the held legs support %.4g units of this combination close, which has %.4g remaining; broker reconciliation required", units, remaining)
+		} else {
+			if orderViewActionCanCloseQuantity(*view, current, remaining) {
+				continue
+			}
+			message = fmt.Sprintf("current position %.4g no longer supports close-only protective order remaining %.4g; broker reconciliation required", current, remaining)
 		}
 		view.ModifyEligible = false
 		view.LifecycleStatus = rpc.OrderLifecycleUnknownReconcileRequired
 		view.ReconciliationState = "position_mismatch"
 		view.BrokerTruthAsOf = now
-		view.LastMessage = fmt.Sprintf("current position %.4g no longer supports close-only protective order remaining %.4g; broker reconciliation required", current, remaining)
+		view.LastMessage = message
 		classifyProtectiveMismatch(view, current, remaining)
 	}
 }
@@ -707,6 +725,42 @@ func orderViewActionCanCloseQuantity(view rpc.OrderView, current, remaining floa
 	default:
 		return false
 	}
+}
+
+// comboCloseUnitsHeld is how many units of a combination close the held
+// legs support: for each leg, the position on its side of the close (long
+// for a leg the order sells, short for one it buys back) over its ratio,
+// and the smallest of those. known is false for an order that is no
+// combination, or whose legs are not all named by contract ID: such a row
+// is judged as before.
+func comboCloseUnitsHeld(pos *rpc.PositionsResult, view rpc.OrderView) (units float64, known bool) {
+	if pos == nil || !orderViewIsCombination(view) || view.Combination == nil || len(view.Combination.Legs) == 0 {
+		return 0, false
+	}
+	units = math.Inf(1)
+	for _, leg := range view.Combination.Legs {
+		ratio := float64(absOrderRatio(leg.Ratio))
+		if leg.ConID <= 0 || ratio <= 0 {
+			return 0, false
+		}
+		held := 0.0
+		for _, rows := range [][]rpc.PositionView{pos.Options, pos.Stocks} {
+			for _, row := range rows {
+				if row.ConID == leg.ConID {
+					held += row.Quantity
+				}
+			}
+		}
+		switch strings.ToUpper(strings.TrimSpace(leg.Action)) {
+		case rpc.OrderActionSell:
+		case rpc.OrderActionBuy:
+			held = -held
+		default:
+			return 0, false
+		}
+		units = math.Min(units, math.Floor(math.Max(held, 0)/ratio+1e-9))
+	}
+	return units, true
 }
 
 func positionQuantityForOrderView(pos *rpc.PositionsResult, view rpc.OrderView) float64 {
@@ -866,6 +920,13 @@ type orderViewFold struct {
 
 func (f *orderViewFold) merge(ev orderJournalEvent) {
 	if f == nil {
+		return
+	}
+	if orderEventIsComboLegExecution(ev, f.view) {
+		// Evidence about a leg, kept in the order's history. It is not the
+		// order's contract, count or end (orderEventIsComboLegExecution),
+		// in a journal written today or one written before the leg was told
+		// apart.
 		return
 	}
 	// A callback that omits the flag cannot clear explicit deactivation evidence.
@@ -1147,6 +1208,46 @@ func orderJournalEventFromView(view rpc.OrderView, eventType string, at time.Tim
 // broker's first lifecycle event for the order.
 const orderSendAwaitingBrokerMessage = "broker transport returned after frame flush; waiting for broker lifecycle evidence"
 
+// mergeOrderJournalContractIntoView takes the contract an event names.
+func mergeOrderJournalContractIntoView(view *rpc.OrderView, ev orderJournalEvent) {
+	if ev.Symbol != "" {
+		view.Symbol = ev.Symbol
+	}
+	if ev.SecType != "" {
+		view.SecType = ev.SecType
+	}
+	if ev.ConID != 0 {
+		view.ConID = ev.ConID
+	}
+	if ev.Exchange != "" {
+		view.Exchange = ev.Exchange
+	}
+	if ev.PrimaryExch != "" {
+		view.PrimaryExch = ev.PrimaryExch
+	}
+	if ev.Currency != "" {
+		view.Currency = ev.Currency
+	}
+	if ev.LocalSymbol != "" {
+		view.LocalSymbol = ev.LocalSymbol
+	}
+	if ev.TradingClass != "" {
+		view.TradingClass = ev.TradingClass
+	}
+	if ev.Expiry != "" {
+		view.Expiry = ev.Expiry
+	}
+	if ev.Strike != 0 {
+		view.Strike = ev.Strike
+	}
+	if ev.Right != "" {
+		view.Right = ev.Right
+	}
+	if ev.Multiplier != 0 {
+		view.Multiplier = ev.Multiplier
+	}
+}
+
 func mergeOrderJournalEventIntoView(view *rpc.OrderView, ev orderJournalEvent) {
 	if view.AttachedStop == nil && ev.AttachedStop != nil {
 		view.AttachedStop = new(*ev.AttachedStop)
@@ -1207,41 +1308,11 @@ func mergeOrderJournalEventIntoView(view *rpc.OrderView, ev orderJournalEvent) {
 	if ev.BypassPreview {
 		view.BypassPreview = true
 	}
-	if ev.Symbol != "" {
-		view.Symbol = ev.Symbol
-	}
-	if ev.SecType != "" {
-		view.SecType = ev.SecType
-	}
-	if ev.ConID != 0 {
-		view.ConID = ev.ConID
-	}
-	if ev.Exchange != "" {
-		view.Exchange = ev.Exchange
-	}
-	if ev.PrimaryExch != "" {
-		view.PrimaryExch = ev.PrimaryExch
-	}
-	if ev.Currency != "" {
-		view.Currency = ev.Currency
-	}
-	if ev.LocalSymbol != "" {
-		view.LocalSymbol = ev.LocalSymbol
-	}
-	if ev.TradingClass != "" {
-		view.TradingClass = ev.TradingClass
-	}
-	if ev.Expiry != "" {
-		view.Expiry = ev.Expiry
-	}
-	if ev.Strike != 0 {
-		view.Strike = ev.Strike
-	}
-	if ev.Right != "" {
-		view.Right = ev.Right
-	}
-	if ev.Multiplier != 0 {
-		view.Multiplier = ev.Multiplier
+	// A combination's contract is the BAG it was sent as: once the row is
+	// one, no later callback renames it. Journals written before 2026-12-06
+	// hold acknowledgements and statuses stamped with a leg's contract.
+	if !orderViewIsCombination(*view) {
+		mergeOrderJournalContractIntoView(view, ev)
 	}
 	if ev.Action != "" {
 		view.Action = ev.Action

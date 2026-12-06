@@ -645,3 +645,61 @@ func TestSimulatedTWSStrategySpreadPlan(t *testing.T) {
 		}
 	})
 }
+
+// A combination that fills in part. The simulated broker reports one unit of
+// a three-unit reduce: an execution per leg, each with the leg's contract,
+// then the order's status. The order stays the combination it was sent as:
+// open, one of three filled, not offered for a change as a single option and
+// not flagged as a short entry. The rest then fills and the status completes
+// it.
+//
+// The simulator's execution shape for a combination is assumed
+// (pkg/ibkr/twssim/bag.go); what TWS sends is proof pending: first live
+// partial combo fill.
+func TestSimulatedTWSStrategyPartialComboFill(t *testing.T) {
+	d, _ := optionDesk(t, nil, true)
+	st := d.heldVertical()
+	limit := 1.0
+	pv, rerr := d.strategyPreview(st, "reduce", 3, &limit)
+	if rerr != nil || !pv.SubmitEligible {
+		t.Fatalf("reduce preview: %+v", rerr)
+	}
+	d.sim.ArmFault(twssim.Fault{Kind: twssim.FaultPartial, Quantity: 1})
+	placed, rerr := d.place(pv.PreviewToken)
+	if rerr != nil {
+		t.Fatalf("reduce place: %+v", rerr)
+	}
+	isCombo := func(when string, v rpc.OrderView) {
+		t.Helper()
+		if v.SecType != "BAG" || v.Expiry != "" || v.Strike != 0 || v.Right != "" || v.Action != "SELL" || v.Quantity != 3 {
+			t.Fatalf("%s: the order reads as %s %s %s %g %s (con %d), %s %g; want the SELL 3 BAG it was sent as", when, v.SecType, v.Symbol, v.Expiry, v.Strike, v.Right, v.ConID, v.Action, v.Quantity)
+		}
+		if v.ModifyEligible {
+			t.Fatalf("%s: the combination is offered for a change as a single option", when)
+		}
+		if v.ReconciliationState != "" {
+			t.Fatalf("%s: the combination is flagged %s/%s: %s", when, v.ReconciliationState, v.ReconciliationKind, v.LastMessage)
+		}
+	}
+	part := d.waitStatus(placed.OrderRef, func(v rpc.OrderView) bool { return v.Filled == 1 })
+	isCombo("after one unit of three", part)
+	if !part.Open || part.Remaining != 2 || part.Status == "Filled" {
+		t.Fatalf("after one unit of three: open %t, filled %g, remaining %g, status %s; want open with 2 remaining", part.Open, part.Filled, part.Remaining, part.Status)
+	}
+	// It stays so while it rests: every later read replays the leg
+	// executions with the rest of the journal.
+	time.Sleep(2 * time.Second)
+	isCombo("resting, one unit filled", d.status(placed.OrderRef).Order)
+
+	if err := d.sim.Fill(part.ReservedOrderID, 0, 0); err != nil {
+		t.Fatal(err)
+	}
+	// The order's own status carries the count; the acknowledgement that
+	// precedes it says Filled without one.
+	done := d.waitStatus(placed.OrderRef, func(v rpc.OrderView) bool { return v.Status == "Filled" && v.Filled == 3 })
+	isCombo("after the rest", done)
+	if done.Open || done.Filled != 3 {
+		t.Fatalf("after the rest: open %t, filled %g; want closed with 3 filled", done.Open, done.Filled)
+	}
+	d.waitFor("the strategy at 12 units", 15*time.Second, func() bool { return d.strategyUnits(st.ID) == 12 })
+}

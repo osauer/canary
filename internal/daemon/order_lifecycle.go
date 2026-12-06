@@ -472,6 +472,12 @@ func copyOrderJournalIdentityFromView(ev *orderJournalEvent, view rpc.OrderView)
 		ev.ClientID = view.ClientID
 		ev.clientIDPresent = true
 	}
+	if orderEventIsComboLegExecution(*ev, view) {
+		// A leg's execution keeps the leg's own contract and takes nothing
+		// of the order's: with the order's quantity beside the leg's
+		// cumulative quantity it read as the whole order filled.
+		return
+	}
 	if ev.ConID == 0 {
 		ev.ConID = view.ConID
 	}
