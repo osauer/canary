@@ -2,6 +2,26 @@
 
 All notable changes to this project are documented here. The project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html), and release entries follow [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) categories (Added / Changed / Deprecated / Removed / Fixed / Security).
 
+## v3.51.0 — 2026-12-07 00:06 CET
+
+### What's new
+
+- A stop Canary proposes on a stock is sized on the shares that cover no option you have sold. With 300 shares and one call sold against them the stop is for 200; sold on a trigger, the other 100 would leave the call uncovered. When every share covers a sold call the row is shown blocked and says why. A stop already working at the broker is left as it is.
+- The rule that keeps a short option covered counts the orders already working on the same name. With a sale of the shares resting at the broker, the long call beside them is the only cover left, and a hand-placed sale of it is refused; the refusal says it counted the working orders. An order that would add cover is never counted before it fills.
+
+### Changed
+
+- A long option now offsets a short option of the same name only when the short one expires no later. A long put or call that expires first leaves the short one standing alone afterwards, so issuer concentration, the rules built on it and the size `canary add` suggests no longer treat such a pair as hedged. Until now any long option that passed the minimum-days test was set against every short option of the name. A name that holds no such pair reads exactly as before.
+- An order on a line the broker quotes in a fraction of its currency (a London share, quoted in pence) is refused, and so is one on a line whose price unit the broker did not state. Until now a limit meant in pounds was sent as it was on a line quoted in pence. Canary does not convert such prices yet.
+- A protective stop that would take the cover from a short option no longer passes the order notional cap. Shrinking a stop that is already working is never held back.
+
+### Fixed
+
+- After a daemon restart, or one unreadable market snapshot, during confirmed market stress, the stress alert was closed as recovered and sent again a moment later. It now stays open and is not sent twice.
+- A book whose base currency is not the euro, and a strategy signal line measured in another currency, asked the broker for some exchange-rate histories the wrong way round (USD.EUR for EUR.USD); the series never arrived, the mandate stayed unknown and the strategy entry was held. A euro-base book's mandate was not affected.
+- The currency exposure rule read 0% and passed when the broker had sent cash or stock in a currency but no net liquidation for it. It now reads unknown.
+- A partial fill of one leg of a combination order could give the order that leg's contract, mark it filled before it was, or leave it open to a change the broker would refuse; a resting combination close was flagged for reconciliation although its legs were held. Nothing was sent or changed at the broker by this.
+
 ## v3.50.2 — 2026-12-06 19:29 CET
 
 ### What's new

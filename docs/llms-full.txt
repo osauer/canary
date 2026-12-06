@@ -1,7 +1,12 @@
 # Canary full context
 
-Updated: 2026-12-06 14:04 CET
+Updated: 2026-12-07 00:06 CET
 
+Version 3.51 sizes a proposed stock stop on the shares that cover no sold
+option, counts working orders when it checks that a short option stays
+covered, credits a long option against a short one only when the short one
+expires no later, and refuses an order on a line the broker quotes in a
+fraction of its currency.
 Version 3.50 describes the 23-hour US stock trade day in the calendar read
 (`extended` windows, `phase` and `trade_date`), reads the broker's own hours
 for a stock, refuses an order marked for outside regular hours when it would

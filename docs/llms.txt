@@ -1,6 +1,6 @@
 # Canary
 
-Updated: 2026-12-06 14:04 CET. Current release: v3.50.0.
+Updated: 2026-12-07 00:06 CET. Current release: v3.51.0.
 
 Canary is a local risk desk for an Interactive Brokers account. One daemon
 on the user's machine reads a running IB Gateway or TWS session and serves
@@ -15,6 +15,11 @@ https://osauer.dev/canary/docs/zh-hant/) and Simplified Chinese
 (https://osauer.dev/canary/zh-hans/ and https://osauer.dev/canary/docs/zh-hans/);
 English is the master.
 
+Version 3.51 sizes a proposed stock stop on the shares that cover no sold
+option, counts working orders when it checks that a short option stays
+covered, credits a long option against a short one only when the short one
+expires no later, and refuses an order on a line the broker quotes in a
+fraction of its currency.
 Version 3.50 describes the 23-hour US stock trade day in the calendar read
 (`extended` windows, `phase` and `trade_date`), reads the broker's own hours
 for a stock, refuses an order marked for outside regular hours when it would
