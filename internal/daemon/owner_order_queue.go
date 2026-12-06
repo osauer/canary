@@ -3,6 +3,7 @@ package daemon
 import (
 	"context"
 	"crypto/sha256"
+	"errors"
 	"fmt"
 	"math"
 	"slices"
@@ -199,6 +200,18 @@ func (e *proposalEngine) prepareOwnerQueue(ctx context.Context, p rpc.TradePropo
 	if err != nil {
 		return block(previewPositionUnavailableCode, err.Error())
 	}
+	// An order the owner wrote is hand-placed whether it is sent now or at
+	// the open: the cover rule answers before anything is signed.
+	if p.Order != nil && !p.FullPosition {
+		draft := rpc.OrderDraft{Action: order.Action, Contract: contract, Quantity: order.Quantity}
+		if err := s.uncoveredShortRefusal(ctx, s.currentTradingStatus(), draft, position.Impact, true); err != nil {
+			if r, ok := errors.AsType[*previewRefusal](err); ok && len(r.blockers) > 0 {
+				out.Blockers = r.blockers
+				return out, nil
+			}
+			return block(previewUncoveredShortCode, err.Error())
+		}
+	}
 	policy, status := s.protectionPolicies.Active()
 	bound := p.WorstPrice
 	if bound == 0 && order.LimitPrice != nil {
@@ -357,6 +370,13 @@ func (e *proposalEngine) resolveOwnerQueue(ctx context.Context, rec queuedAuthRe
 	return p, nil, "", ""
 }
 
+// ownerQueueHandAuthored reports a single order the owner wrote for the
+// queue: not a copied proposal row, not full-position protection and not a
+// record of an exit plan.
+func ownerQueueHandAuthored(t rpc.QueuedAuthTerms) bool {
+	return t.OwnerOrder != nil && t.Bucket == "owner_order" && !t.OwnerOrder.FullPosition && queuedPlanOf(t) == nil
+}
+
 // submitOwnerQueue runs through the existing preview and place gates. The
 // queue's shared beforePlace callback journals its intent before any frame.
 func (e *proposalEngine) submitOwnerQueue(ctx context.Context, rec queuedAuthRecord, prop rpc.TradeProposal, opts proposalSubmitOptions) (out rpc.TradeProposalSubmitResult, err error) {
@@ -393,6 +413,10 @@ func (e *proposalEngine) submitOwnerQueue(ctx context.Context, rec queuedAuthRec
 		p.Strategy = rpc.OrderStrategyBoundedLimit
 		p.Bounded = &rpc.OrderBoundedLimit{Concession: 0, WorstPrice: t.WorstPrice, MaxSpreadPctOfMid: t.MaxSpreadPctOfMid}
 	}
+	// The owner's own order is judged again at the send, as an immediate
+	// one is: the book may have changed since it was signed. A stop or an
+	// exit plan the owner armed is not held back by the cover rule.
+	p.HandPlaced = ownerQueueHandAuthored(t)
 	preview, err := e.server.previewOrder(ctx, p)
 	if err != nil {
 		return out, err

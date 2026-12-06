@@ -69,7 +69,10 @@ you hold a spread, selling the bought leg on its own is refused, and so is
 selling the shares under calls you have sold: the preview names the short
 options it would leave uncovered. Close the legs together as one combination
 order, or buy the short options back first. A long option counts as cover
-for a short one of the same kind that expires no later.
+for a short one of the same kind that expires no later. The same holds
+for an order you queue for the open: it is refused when you queue it, and
+checked again when it is sent. A stop or an exit plan you armed is not held
+back by this rule.
 
 A regulatory or news halt, or a limit-up/limit-down pause, on a stock blocks
 Canary's proposals for it until the halt lifts.
