@@ -40,7 +40,12 @@ func strategySignalSeriesKey(id string, conID int) string {
 // closes from the listing's currency to the one they are measured in.
 func strategyFXNeed(id, from, to string) mandateHistoryNeed {
 	return mandateHistoryNeed{Key: fmt.Sprintf("%s%s:fx:%s%s", strategySeriesKeyPrefix, id, from, to),
-		Contract: rpc.ContractParams{Symbol: from, SecType: "CASH", Currency: to, Exchange: "IDEALPRO"}}
+		Contract: fxHistoryContract(from, to)}
+}
+
+// strategyFXPair names the pair a rate need reads, as the broker lists it.
+func strategyFXPair(need mandateHistoryNeed) string {
+	return need.Contract.Symbol + "." + need.Contract.Currency
 }
 
 // strategyFXMaxGap is how far back a session's rate may be found: a rate
@@ -127,7 +132,7 @@ func (s *Server) strategySignalSeries(ctx context.Context, r register.Resolved, 
 	fxNeed := strategyFXNeed(r.Entry.ID, k.Currency, r.SignalIn)
 	ev.FXKey = fxNeed.Key
 	fx := s.mandateHistoryForNeed(ctx, fxNeed)
-	pair := k.Currency + "." + r.SignalIn
+	pair := strategyFXPair(fxNeed)
 	switch {
 	case fx == nil:
 		hold("no daily %s rate yet to measure the signal line %s in %s; the desk reads it on IDEALPRO on the background lane", pair, k.Symbol, r.SignalIn)
@@ -169,7 +174,7 @@ func (s *Server) strategySignalSeries(ctx context.Context, r register.Resolved, 
 	}
 	closes := make([]float64, end)
 	for i, d := range series.Dates[:end] {
-		rate, ok := strategyRateOn(fx, d)
+		rate, ok := strategyRateOn(fx, k.Currency, d)
 		if !ok && !forDecision && i > 0 && closes[i-1] > 0 {
 			// The mandate reads the series to its last convertible close.
 			end = i
@@ -201,8 +206,10 @@ func (s *Server) strategySignalSeries(ctx context.Context, r register.Resolved, 
 // The rate dated the session itself is never read: it completes only after
 // the US close, hours after a European close, so a month decided on it
 // would read differently once it arrived; the previous session's rate is
-// fixed when the month freezes.
-func strategyRateOn(fx *mandateHistorySeries, date string) (float64, bool) {
+// fixed when the month freezes. The rate converts out of from: a series
+// whose pair is quoted in from (EUR.USD for a dollar line measured in euros)
+// is turned over.
+func strategyRateOn(fx *mandateHistorySeries, from, date string) (float64, bool) {
 	day, err := time.Parse(time.DateOnly, date)
 	if err != nil {
 		return 0, false
@@ -215,7 +222,14 @@ func strategyRateOn(fx *mandateHistorySeries, date string) (float64, bool) {
 	if err != nil || day.Sub(prev) > strategyFXMaxGap {
 		return 0, false
 	}
-	return fx.Closes[i-1], fx.Closes[i-1] > 0
+	rate := fx.Closes[i-1]
+	if !(rate > 0) {
+		return 0, false
+	}
+	if fx.Contract.Symbol != "" && fxSeriesQuotedIn(fx, from) {
+		rate = 1 / rate
+	}
+	return rate, true
 }
 
 // strategyPrevWeekday is the weekday before a date: the rate session a

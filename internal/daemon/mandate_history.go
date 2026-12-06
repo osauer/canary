@@ -240,7 +240,7 @@ func mandateHistoryNeeds(pos *rpc.PositionsResult, base string, lines map[string
 		if ccy == "" || ccy == base || base == "" {
 			continue
 		}
-		add(mandateHistoryNeed{Key: "fx:" + ccy, Contract: rpc.ContractParams{Symbol: base, SecType: "CASH", Currency: ccy, Exchange: "IDEALPRO"}})
+		add(mandateFXNeed(base, ccy))
 	}
 	out := make([]mandateHistoryNeed, 0, len(needs))
 	for _, need := range needs {
@@ -248,6 +248,38 @@ func mandateHistoryNeeds(pos *rpc.PositionsResult, base string, lines map[string
 	}
 	slices.SortFunc(out, func(a, b mandateHistoryNeed) int { return strings.Compare(a.Key, b.Key) })
 	return out
+}
+
+// mandateFXNeed is the rate series a book in base reads for a line in ccy.
+// mandateSeriesInput turns its closes into base units per unit of ccy.
+func mandateFXNeed(base, ccy string) mandateHistoryNeed {
+	return mandateHistoryNeed{Key: "fx:" + ccy, Contract: fxHistoryContract(ccy, base)}
+}
+
+// fxHistoryContract is the pair whose daily closes convert from into to, as
+// the broker lists it. A pair exists one way round only (EUR.USD, never
+// USD.EUR), in the order of the majors canonicalOrderFXContract keeps for
+// order pricing; asked the other way the broker has no such contract and the
+// series stays missing for good. A pair outside those majors is asked for
+// quoted in from, as every pair was before: for it nothing here knows the
+// listed order. Whoever reads the closes checks which way the pair runs
+// (fxSeriesQuotedIn).
+func fxHistoryContract(from, to string) rpc.ContractParams {
+	symbol, currency := normCcy(to), normCcy(from)
+	if listed, _, err := canonicalOrderFXContract(from, to); err == nil {
+		symbol, currency = listed.Symbol, listed.Currency
+	}
+	// The venue is left out, as it always was: a kept series is found again
+	// by this identity (bindMandateHistoryNeed).
+	return rpc.ContractParams{Symbol: symbol, SecType: "CASH", Currency: currency, Exchange: "IDEALPRO"}
+}
+
+// fxSeriesQuotedIn reports whether a kept rate series is quoted in ccy: its
+// closes are units of ccy per unit of the pair's other currency. A series
+// kept without its contract is one from before the pair order was fixed,
+// when every pair was asked for quoted in the converted currency.
+func fxSeriesQuotedIn(series *mandateHistorySeries, ccy string) bool {
+	return normCcy(series.Contract.Symbol) != normCcy(ccy)
 }
 
 // mandateOptionUnderlyingContract is the contract an option's underlying
@@ -425,11 +457,12 @@ func mandateSeriesDue(series *mandateHistorySeries, now time.Time) bool {
 }
 
 // mandateSeriesInput converts a persisted series to the evaluator's: an FX
-// series (the base currency's pair, quoted as units of the other currency
-// per base unit) is inverted to base units per unit of that currency.
+// series reads as base units per unit of the other currency. A pair quoted
+// in that currency (EUR.USD for a EUR book's dollars) is inverted; one
+// quoted in base (EUR.USD for a USD book's euros) already reads that way.
 func mandateSeriesInput(series *mandateHistorySeries, now time.Time) mandate.Series {
 	out := mandate.Series{Key: series.Key, Dates: slices.Clone(series.Dates), Closes: slices.Clone(series.Closes), AsOf: series.FetchedAt, Stale: mandateSeriesStale(series, now)}
-	if strings.HasPrefix(series.Key, "fx:") {
+	if ccy, ok := strings.CutPrefix(mandateHistoryLogicalKey(series.Key), "fx:"); ok && fxSeriesQuotedIn(series, ccy) {
 		for i, c := range out.Closes {
 			out.Closes[i] = 1 / c
 		}

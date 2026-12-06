@@ -1332,10 +1332,10 @@ func (s *Server) mandateOrderBook(draft rpc.OrderDraft, in *mandate.Input, now t
 		}
 	}
 	if base := normCcy(in.BaseCurrency); ccy != base {
-		if series, ok := fresh(mandateHistoryNeed{Key: "fx:" + ccy, Contract: rpc.ContractParams{Symbol: base, SecType: "CASH", Currency: ccy, Exchange: "IDEALPRO"}}); ok {
+		if series, ok := fresh(mandateFXNeed(base, ccy)); ok {
 			book.FX[ccy] = mandateSeriesInput(series, now)
 		} else {
-			missing = append(missing, mandateMissing{need: mandateHistoryNeed{Key: "fx:" + ccy, Contract: rpc.ContractParams{Symbol: base, SecType: "CASH", Currency: ccy, Exchange: "IDEALPRO"}},
+			missing = append(missing, mandateMissing{need: mandateFXNeed(base, ccy),
 				reason: "no daily history for the " + base + "/" + ccy + " exchange rate yet; the desk is fetching it"})
 		}
 		if _, ok := book.FXNow[ccy]; !ok {
