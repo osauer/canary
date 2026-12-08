@@ -378,7 +378,7 @@ func (s *Server) planProtectiveStopGuardPass(ctx context.Context, scope brokerSt
 	if err != nil || !sameBrokerScope(inventoryScope, scope) {
 		return nil, "the broker's complete open-order inventory is unavailable"
 	}
-	views, _, err := s.loadOrderViews()
+	views, err := s.loadOrderViewList()
 	if err != nil {
 		return nil, "the order journal is unavailable"
 	}

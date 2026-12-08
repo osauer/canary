@@ -30,7 +30,7 @@ func (s *Server) protectiveOCABeforePlace(ctx context.Context, status rpc.Tradin
 	if !protectiveOCACandidate(draft) {
 		return protectiveOCALink{}, nil
 	}
-	views, _, err := s.loadOrderViews()
+	views, err := s.loadOrderViewList()
 	if err != nil {
 		return protectiveOCALink{}, fmt.Errorf("%w: the order journal cannot be read, so Canary cannot rule out its own stop on this line: %v", ErrTradingDisabled, err)
 	}
@@ -121,7 +121,7 @@ func (s *Server) awaitProtectiveOCAStep(ctx context.Context, step protectiveStop
 	}
 	deadline := time.Now().Add(wait)
 	for {
-		views, _, err := s.loadOrderViews()
+		views, err := s.loadOrderViewList()
 		if err == nil {
 			for _, view := range views {
 				if view.OrderRef != step.View.OrderRef || view.ReservedOrderID != step.View.ReservedOrderID {

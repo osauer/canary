@@ -370,7 +370,7 @@ func (e *proposalEngine) currencyLevelingOrderBlockers(ctx context.Context, p rp
 			Message: fmt.Sprintf("a conversion in %s or %s is already working at the broker; this row waits until it fills or is cancelled, then recomputes from the new balances", b.Currency, b.FundingCurrency),
 			Action:  "Keep the working conversion, or cancel it at the broker first; this row then recomputes."}}
 	}
-	views, _, err := e.server.loadOrderViews()
+	views, err := e.server.loadOrderViewList()
 	switch {
 	case errors.Is(err, ErrTradingDisabled):
 		return nil

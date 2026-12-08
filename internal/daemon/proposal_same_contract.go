@@ -545,7 +545,7 @@ func (e *proposalEngine) reductionOrderBlockers(ctx context.Context, p rpc.Trade
 // Without an order journal (a build without trading) nothing is sent, so
 // that reads as none.
 func (e *proposalEngine) sameContractUnacknowledgedOrder(p rpc.TradeProposal, scope brokerStateScope) (rpc.OrderView, bool, error) {
-	views, _, err := e.server.loadOrderViews()
+	views, err := e.server.loadOrderViewList()
 	if errors.Is(err, ErrTradingDisabled) {
 		return rpc.OrderView{}, false, nil
 	}

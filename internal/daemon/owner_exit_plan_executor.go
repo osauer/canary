@@ -243,7 +243,7 @@ func (e *proposalEngine) settleCarriedTrailSales(ctx context.Context) {
 		held := max(position.Impact.Before, 0)
 		// What the ended attempt sold, when the journal recorded its end.
 		sold := 0
-		if views, _, err := s.loadOrderViews(); err == nil {
+		if views, err := s.loadOrderViewList(); err == nil {
 			for _, v := range views {
 				if v.OrderRef == rec.OrderRef && v.ConID == rec.Terms.Contract.ConID {
 					sold = int(math.Round(max(v.Filled, 0)))

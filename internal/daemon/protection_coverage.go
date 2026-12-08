@@ -26,7 +26,7 @@ func (s *Server) attachProtectionCoverage(ctx context.Context, res *rpc.Position
 		res.ProtectionCoverage = buildProtectionCoverage(res, nil, false, "server unavailable", now)
 		return
 	}
-	views, _, err := s.loadOrderViews()
+	views, err := s.loadOrderViewList()
 	if err != nil {
 		res.ProtectionCoverage = buildProtectionCoverage(res, nil, false, err.Error(), now)
 		return

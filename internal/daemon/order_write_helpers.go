@@ -14,7 +14,7 @@ func (s *Server) openOrderViewForWrite(id string, status rpc.TradingStatus) (rpc
 	if id == "" {
 		return rpc.OrderView{}, errBadRequest("order id is required")
 	}
-	views, _, err := s.loadOrderViews()
+	views, err := s.loadOrderViewList()
 	if err != nil {
 		return rpc.OrderView{}, err
 	}

@@ -167,7 +167,7 @@ func (s *Server) mandateArmedStops(ctx context.Context, pos *rpc.PositionsResult
 	// Attached children require the durable parent-fill/child-activation
 	// proof used by protection coverage. An unavailable journal proves no
 	// child active; standalone broker stops can still be measured.
-	views, _, _ := s.loadOrderViews()
+	views, _ := s.loadOrderViewList()
 	working := brokerWorkingOrders(snapshot, views, scope)
 	// An OCA member on another contract, or a non-stop member, can remove
 	// this line's protection too. Group the complete inventory before filtering.

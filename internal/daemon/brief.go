@@ -1119,7 +1119,7 @@ func briefHedgeCost(pos *rpc.PositionsResult, base string, pol risk.RulebookPoli
 }
 
 func (s *Server) briefWorkingOrders() rpc.BriefCountRow {
-	views, _, err := s.loadOrderViews()
+	views, err := s.loadOrderViewList()
 	if err != nil {
 		return rpc.BriefCountRow{BriefRowState: briefUnavailable("open-orders journal unavailable: " + err.Error())}
 	}

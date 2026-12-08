@@ -2801,7 +2801,7 @@ func (e *proposalEngine) duplicateProtectiveBlockers(ctx context.Context, p rpc.
 	var views []rpc.OrderView
 	var err error
 	if len(currentPositions) > 0 && currentPositions[0] != nil {
-		views, _, err = e.server.loadOrderViews()
+		views, err = e.server.loadOrderViewList()
 	} else {
 		views, _, err = e.server.loadOrderViewsReconciled(ctx)
 	}

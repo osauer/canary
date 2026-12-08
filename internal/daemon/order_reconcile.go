@@ -51,7 +51,7 @@ func (s *Server) reconcileOrderJournalWithBroker(ctx context.Context) {
 		// single connection's snapshot would close other accounts' rows.
 		return
 	}
-	views, _, err := s.loadOrderViews()
+	views, err := s.loadOrderViewList()
 	if err != nil {
 		s.warnf("order reconcile: load order views: %v", err)
 		return
@@ -92,7 +92,7 @@ func (s *Server) reconcileOrderJournalWithBroker(ctx context.Context) {
 
 	// Snapshot callbacks are journaled synchronously before openOrderEnd. Reload
 	// the heads after completion, and bind a compare-and-append to the exact
-	currentViews, _, head, err := s.loadOrderViewsAtStableHead()
+	currentViews, head, err := s.loadOrderViewListAtStableHead()
 	if err != nil {
 		s.warnf("order reconcile: reload current order heads: %v", err)
 		return
@@ -215,27 +215,55 @@ func orderReconcileUnacknowledgedCandidate(v rpc.OrderView, now time.Time) bool 
 const orderJournalHeadSettle = 25 * time.Millisecond
 
 func (s *Server) loadOrderViewsAtStableHead() ([]rpc.OrderView, map[string][]rpc.OrderEvent, int64, error) {
+	var views []rpc.OrderView
+	var eventsByKey map[string][]rpc.OrderEvent
+	head, err := s.readAtStableOrderHead(func() (err error) {
+		views, eventsByKey, err = s.loadOrderViews()
+		return err
+	})
+	if err != nil {
+		return nil, nil, 0, err
+	}
+	return views, eventsByKey, head, nil
+}
+
+// loadOrderViewListAtStableHead is loadOrderViewsAtStableHead for a reader
+// that never looks at the events (see loadOrderViewList).
+func (s *Server) loadOrderViewListAtStableHead() ([]rpc.OrderView, int64, error) {
+	var views []rpc.OrderView
+	head, err := s.readAtStableOrderHead(func() (err error) {
+		views, err = s.loadOrderViewList()
+		return err
+	})
+	if err != nil {
+		return nil, 0, err
+	}
+	return views, head, nil
+}
+
+// readAtStableOrderHead runs read until the journal head is the same before
+// and after it, and returns that head.
+func (s *Server) readAtStableOrderHead(read func() error) (int64, error) {
 	for attempt := range 3 {
 		if attempt > 0 {
 			time.Sleep(orderJournalHeadSettle)
 		}
 		before, err := s.orderJournal.AuthorityHead()
 		if err != nil {
-			return nil, nil, 0, err
+			return 0, err
 		}
-		views, eventsByKey, err := s.loadOrderViews()
-		if err != nil {
-			return nil, nil, 0, err
+		if err := read(); err != nil {
+			return 0, err
 		}
 		after, err := s.orderJournal.AuthorityHead()
 		if err != nil {
-			return nil, nil, 0, err
+			return 0, err
 		}
 		if before.LastEventSeq == after.LastEventSeq {
-			return views, eventsByKey, after.LastEventSeq, nil
+			return after.LastEventSeq, nil
 		}
 	}
-	return nil, nil, 0, errOrderJournalHeadUnstable
+	return 0, errOrderJournalHeadUnstable
 }
 
 func (s *Server) snapshotOpenOrdersFrom(ctx context.Context, c *ibkrlib.Connector) (ibkrlib.OpenOrderSnapshot, error) {

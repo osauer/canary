@@ -144,3 +144,40 @@ func TestEdgeHealthWarmReadsAvoidPublicationDecode(t *testing.T) {
 		t.Fatalf("closed storage reused ready Edge health: %+v", got)
 	}
 }
+
+// A reader that wants only the order list must not pay for the journal's
+// length: on the live journal the per-call copy of every event was where
+// half the daemon's busy threads stood in debugger snapshots (2026-12-08).
+func TestOrderListReadsDoNotGrowWithEventHistory(t *testing.T) {
+	s, ev := healthJournalFixture(t)
+	read := func() float64 {
+		return testing.AllocsPerRun(3, func() {
+			views, err := s.loadOrderViewList()
+			if err != nil || len(views) != 1 || !views[0].Open {
+				t.Fatalf("order list: rows=%d err=%v", len(views), err)
+			}
+		})
+	}
+	read() // fold the journal once
+	short := read()
+	ev.Trail = &rpc.OrderTrailSpec{OffsetType: "percent", TrailingPercent: new(1.), InitialStopPrice: 100}
+	for range 200 {
+		ev.At = ev.At.Add(time.Second)
+		if err := s.orderJournal.Append(ev); err != nil {
+			t.Fatal(err)
+		}
+	}
+	read() // fold the appended events once
+	long := read()
+	if long > short+8 {
+		t.Fatalf("an order-list read grew with the order's history: %.0f allocations before 200 more events, %.0f after", short, long)
+	}
+	views, err := s.loadOrderViewList()
+	if err != nil || len(views) != 1 || views[0].Trail == nil {
+		t.Fatalf("order list after appends: %+v err=%v", views, err)
+	}
+	*views[0].Trail.TrailingPercent = 99
+	if again, err := s.loadOrderViewList(); err != nil || *again[0].Trail.TrailingPercent != 1 {
+		t.Fatalf("caller mutated the retained order view: err=%v", err)
+	}
+}

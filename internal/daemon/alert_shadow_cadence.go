@@ -534,7 +534,7 @@ func (s *Server) observeProtectionAlertShadowHeartbeatOnce(ctx context.Context, 
 		receiptBinding.session = snapshotBinding.session
 	}
 
-	views, _, orderHead, orderErr := s.loadOrderViewsAtStableHead()
+	views, orderHead, orderErr := s.loadOrderViewListAtStableHead()
 	if orderErr != nil {
 		if !final && orderViewReadTransient(orderErr) && ctx != nil && ctx.Err() == nil {
 			s.debugf("alert producer: Protection heartbeat journal read transient (%v); rebuilding", orderErr)

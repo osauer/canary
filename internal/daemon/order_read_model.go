@@ -398,6 +398,19 @@ func orderHistoryLimitations() []string {
 	}
 }
 
+// loadOrderViewList returns the order list alone, for the readers that never
+// look at an order's events. loadOrderViews hands each caller its own copy of
+// every stored event of every order; on the live journal that copy, made on
+// each brief, positions read, proposal refresh and alert heartbeat, was where
+// half the daemon's busy threads stood in debugger snapshots (2026-12-08).
+func (s *Server) loadOrderViewList() ([]rpc.OrderView, error) {
+	projection, err := s.loadOrderReadProjection()
+	if err != nil {
+		return nil, err
+	}
+	return projection.viewsAt(s.orderNow()), nil
+}
+
 func (s *Server) loadOrderViews() ([]rpc.OrderView, map[string][]rpc.OrderEvent, error) {
 	projection, err := s.loadOrderReadProjection()
 	if err != nil {

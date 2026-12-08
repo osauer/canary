@@ -71,7 +71,7 @@ func (s *Server) validateProtectedStockAdd(ctx context.Context, a *orderPreviewB
 }
 
 func (s *Server) hasAttachedStockStop(c rpc.ContractParams) bool {
-	views, _, err := s.loadOrderViews()
+	views, err := s.loadOrderViewList()
 	if err != nil {
 		return true
 	}

@@ -233,7 +233,7 @@ func (e *proposalEngine) followQueuedSent(ctx context.Context) {
 	if len(sent) == 0 || e.server == nil {
 		return
 	}
-	views, _, err := e.server.loadOrderViews()
+	views, err := e.server.loadOrderViewList()
 	if err != nil {
 		return
 	}

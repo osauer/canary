@@ -366,7 +366,7 @@ func (s *Server) finishTWSOrderControl(ctx context.Context, scope brokerStateSco
 // order is tracked by the journal (then the ordinary path owns it), absent,
 // or different from the reviewed terms.
 func (s *Server) twsOrderControlTarget(ctx context.Context, scope brokerStateScope, p rpc.OrderTWSControlParams) (ibkrlib.TWSOrderControlTarget, *rpc.TradingBlocker) {
-	views, _, err := s.loadOrderViews()
+	views, err := s.loadOrderViewList()
 	if err != nil {
 		return ibkrlib.TWSOrderControlTarget{}, &rpc.TradingBlocker{Code: rpc.TWSOrderControlBlockerInventory, Message: "the order journal is unavailable; nothing was sent: " + err.Error()}
 	}
