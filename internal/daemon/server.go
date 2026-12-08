@@ -1539,6 +1539,16 @@ func (s *Server) seedConnectorFromCache(c *ibkrlib.Connector) {
 	if c == nil || len(s.contractCacheLoaded) == 0 {
 		return
 	}
+	// The loaded map is the store as it was at the primary's last connect;
+	// an identity the primary has since replaced must not be seeded back.
+	s.mu.Lock()
+	primary := s.connector
+	s.mu.Unlock()
+	if primary != nil && primary != c {
+		for sym, conID := range primary.RetiredContracts() {
+			c.RetireContract(sym, conID)
+		}
+	}
 	seeded := 0
 	for sym, detail := range s.contractCacheLoaded {
 		if c.SeedContractDetails(sym, detail) {
@@ -1568,15 +1578,29 @@ func (s *Server) saveContractCache() {
 	if s.contractStore == nil {
 		return
 	}
-	merged := map[string]ibkrlib.ContractDetailsLite{}
-	for _, c := range []*ibkrlib.Connector{s.gatewayConnector(), s.breadthGatewayConnector()} {
+	// The bulk lane is listed first so the primary lane wins a conflict: the
+	// primary is reseeded from this store on every reconnect, while the bulk
+	// lane can outlive it holding the startup copy.
+	lanes := []*ibkrlib.Connector{s.breadthGatewayConnector(), s.gatewayConnector()}
+	retired := map[string]int{}
+	for _, c := range lanes {
+		if c != nil {
+			maps.Copy(retired, c.RetiredContracts())
+		}
+	}
+	snapshots := make([]map[string]ibkrlib.ContractDetailsLite, 0, len(lanes))
+	for _, c := range lanes {
 		if c == nil {
 			continue
 		}
-		// Both connectors should resolve to the same ConID for a
-		// because both values are valid IBKR contract identities.
-		maps.Copy(merged, c.SnapshotContracts())
+		// Carry each lane's retired identities to the other, so a lane
+		// that never re-read the symbol drops the stale copy too.
+		for sym, conID := range retired {
+			c.RetireContract(sym, conID)
+		}
+		snapshots = append(snapshots, c.SnapshotContracts())
 	}
+	merged := mergeContractSnapshots(retired, snapshots...)
 	// Option contracts come from the primary connector only (gamma's
 	options := map[string]ibkrlib.ContractDetailsLite{}
 	if primary := s.gatewayConnector(); primary != nil {
@@ -1590,6 +1614,24 @@ func (s *Server) saveContractCache() {
 	if err := s.contractStore.SaveRetainingOptions(merged, options, hash); err != nil {
 		s.logger.Warnf("contract cache: save: %v", err)
 	}
+}
+
+// mergeContractSnapshots folds per-lane contract snapshots into the map the
+// store persists. A later snapshot wins a conflict. An entry still carrying
+// an identity IBKR retired for its symbol is dropped, whichever lane holds it:
+// persisting it made every reconnect seed the retired conID, draw code 200 and
+// log "Contract identity ... changed" again (2026-12, nineteen repeats).
+func mergeContractSnapshots(retired map[string]int, snapshots ...map[string]ibkrlib.ContractDetailsLite) map[string]ibkrlib.ContractDetailsLite {
+	merged := map[string]ibkrlib.ContractDetailsLite{}
+	for _, snapshot := range snapshots {
+		for sym, detail := range snapshot {
+			if conID, ok := retired[sym]; ok && conID == detail.ConID {
+				continue
+			}
+			merged[sym] = detail
+		}
+	}
+	return merged
 }
 
 // pruneNonMembers returns a new map containing only entries whose

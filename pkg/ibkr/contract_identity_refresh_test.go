@@ -128,3 +128,45 @@ func TestDailyHistoryDoesNotRefreshAFreshIdentity(t *testing.T) {
 		t.Fatalf("history=%v lookups=%d, want one of each", g.history, g.lookups)
 	}
 }
+
+// A replaced identity is remembered: the daemon reseeds a reconnected lane from
+// daemon.db, and before 2026-12 the store still held the retired conID, so every
+// reconnect drew code 200 and logged the identity change again.
+func TestReplacedIdentityIsNotSeededBack(t *testing.T) {
+	c, _ := newRetiredIdentityConnector(t, "921971937", "921971937", 10794)
+	if _, err := c.FetchHistoricalDailyBars(context.Background(), "OKE", 30, 5*time.Second); err != nil {
+		t.Fatalf("read = %v, want bars under the current identity", err)
+	}
+	if got := c.RetiredContracts()["OKE"]; got != 10794 {
+		t.Fatalf("retired identity = %d, want 10794", got)
+	}
+	c.contractMu.Lock()
+	delete(c.contractCache, "OKE")
+	c.contractMu.Unlock()
+	if c.SeedContractDetails("OKE", ContractDetailsLite{Symbol: "OKE", SecType: "STK", ConID: 10794}) {
+		t.Fatal("seeded the retired identity back")
+	}
+	if !c.SeedContractDetails("OKE", ContractDetailsLite{Symbol: "OKE", SecType: "STK", ConID: 921971937}) {
+		t.Fatal("refused the current identity")
+	}
+}
+
+// RetireContract drops only the cached entry that carries the retired conID.
+func TestRetireContractDropsOnlyTheRetiredIdentity(t *testing.T) {
+	c, _ := newRetiredIdentityConnector(t, "921971937", "921971937", 921971937)
+	if c.RetireContract("oke", 10794) {
+		t.Fatal("dropped an entry carrying a different conID")
+	}
+	if cached := c.cachedContractDetail("OKE"); cached == nil || cached.ConID != 921971937 {
+		t.Fatalf("cached identity = %+v, want conID 921971937 kept", cached)
+	}
+	if !c.RetireContract("OKE", 921971937) {
+		t.Fatal("kept an entry carrying the retired conID")
+	}
+	if cached := c.cachedContractDetail("OKE"); cached != nil {
+		t.Fatalf("cached identity = %+v, want none", cached)
+	}
+	if c.RetireContract("", 1) || c.RetireContract("OKE", 0) {
+		t.Fatal("accepted an empty symbol or conID")
+	}
+}

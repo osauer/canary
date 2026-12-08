@@ -163,6 +163,7 @@ type Connector struct {
 	// Lightweight contract details cache to improve routing during OOH sessions
 	contractMu         sync.RWMutex
 	contractCache      map[string]ContractDetailsLite
+	retiredContracts   map[string]int       // symbol -> conID IBKR rejected; guarded by contractMu
 	listingRoutes      map[int]listingRoute // by conID; guarded by contractMu
 	inactiveMu         sync.RWMutex
 	inactiveSymbols    map[string]inactiveSymbolState
@@ -3800,8 +3801,50 @@ func (c *Connector) SeedContractDetails(symbol string, detail ContractDetailsLit
 	if existing, ok := c.contractCache[key]; ok && existing.ConID != 0 {
 		return false
 	}
+	if retired, ok := c.retiredContracts[key]; ok && retired == detail.ConID {
+		// A persisted or sibling-lane copy of an identity this connector
+		// already replaced; seeding it would redraw the code 200.
+		return false
+	}
 	c.contractCache[key] = detail
 	return true
+}
+
+// RetireContract records that IBKR rejected conID for symbol and drops a
+// cached entry that still carries it. Later seeds of that identity are
+// refused. The daemon uses it to carry a replacement one lane found to the
+// other lane, so neither lane persists the retired identity again. It reports
+// whether a cached entry was dropped.
+func (c *Connector) RetireContract(symbol string, conID int) bool {
+	key := strings.ToUpper(strings.TrimSpace(symbol))
+	if key == "" || conID == 0 {
+		return false
+	}
+	c.contractMu.Lock()
+	defer c.contractMu.Unlock()
+	c.recordRetiredContractLocked(key, conID)
+	if cached, ok := c.contractCache[key]; ok && cached.ConID == conID {
+		delete(c.contractCache, key)
+		return true
+	}
+	return false
+}
+
+// RetiredContracts returns a caller-owned copy of the identities this
+// connector has seen IBKR retire, by symbol.
+func (c *Connector) RetiredContracts() map[string]int {
+	c.contractMu.RLock()
+	defer c.contractMu.RUnlock()
+	out := make(map[string]int, len(c.retiredContracts))
+	maps.Copy(out, c.retiredContracts)
+	return out
+}
+
+func (c *Connector) recordRetiredContractLocked(key string, conID int) {
+	if c.retiredContracts == nil {
+		c.retiredContracts = make(map[string]int)
+	}
+	c.retiredContracts[key] = conID
 }
 
 // FetchContractDetails returns cached contract details for symbol when a
@@ -8814,6 +8857,12 @@ func (c *Connector) refreshRetiredContract(symbol string, rejectedConID int, req
 	if !requireConID && !explicitContractRouteMatches(requested, candidate) {
 		return Contract{}, false
 	}
+	// Remember the retired identity so a seed from daemon.db or the other
+	// lane cannot bring it back; without this the store kept the old conID
+	// and every reconnect drew the same rejection and this warning again.
+	c.contractMu.Lock()
+	c.recordRetiredContractLocked(strings.ToUpper(strings.TrimSpace(symbol)), rejectedConID)
+	c.contractMu.Unlock()
 	c.logWarn("Contract identity for %s changed (conID %d -> %d); replaced the cached contract", symbol, rejectedConID, detail.ConID)
 	return candidate, true
 }
