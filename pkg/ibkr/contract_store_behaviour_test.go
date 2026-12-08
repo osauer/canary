@@ -548,3 +548,61 @@ func TestContractStoreConcurrentSaveAndLoadStayConsistent(t *testing.T) {
 		t.Fatalf("temp files left behind: %v", tmp)
 	}
 }
+
+// The daemon saves the contract cache every minute. An unchanged snapshot
+// is not handed to the authority again (as_of alone used to make every save
+// a multi-megabyte rewrite under the store's write lock), the retained
+// options come from memory rather than a read of the stored document, and a
+// failed save is retried in full on the next call.
+func TestContractStoreSkipsAnUnchangedAuthoritySnapshot(t *testing.T) {
+	authority := &mdTAuthority{}
+	store := NewContractStore(t.TempDir())
+	if err := store.UseAuthority(authority); err != nil {
+		t.Fatal(err)
+	}
+	keep := mdTOptionKey("20991231", 100, "C")
+	contracts := map[string]ContractDetailsLite{"SYNX": {Symbol: "SYNX", ConID: 4242}}
+	if err := store.SaveRetainingOptions(contracts, map[string]ContractDetailsLite{keep: {ConID: 5}}, "h"); err != nil {
+		t.Fatal(err)
+	}
+	if authority.saves != 1 {
+		t.Fatalf("first save: authority saves = %d, want 1", authority.saves)
+	}
+
+	// Reads of the stored document now fail: nothing below may need one.
+	authority.mu.Lock()
+	authority.loadErr = errors.New("synthetic read refusal")
+	authority.mu.Unlock()
+
+	// A later lane snapshot without options, otherwise the same: unchanged.
+	if err := store.SaveRetainingOptions(contracts, nil, "h"); err != nil {
+		t.Fatalf("unchanged save: %v", err)
+	}
+	if authority.saves != 1 {
+		t.Fatalf("unchanged save: authority saves = %d, want 1", authority.saves)
+	}
+
+	authority.mu.Lock()
+	authority.saveErr = errors.New("synthetic write refusal")
+	authority.mu.Unlock()
+	changed := map[string]ContractDetailsLite{"SYNX": {Symbol: "SYNX", ConID: 4343}}
+	if err := store.SaveRetainingOptions(changed, nil, "h"); err == nil {
+		t.Fatal("authority save failure hidden")
+	}
+	authority.mu.Lock()
+	authority.saveErr = nil
+	authority.mu.Unlock()
+	if err := store.SaveRetainingOptions(changed, nil, "h"); err != nil {
+		t.Fatal(err)
+	}
+	if authority.saves != 2 {
+		t.Fatalf("changed save after a failure: authority saves = %d, want 2", authority.saves)
+	}
+	var env contractCacheFile
+	if err := json.Unmarshal(authority.payload, &env); err != nil {
+		t.Fatal(err)
+	}
+	if env.Contracts["SYNX"].ConID != 4343 || env.Options[keep].ConID != 5 {
+		t.Fatalf("published = %+v, want the new contract and the retained option", env)
+	}
+}

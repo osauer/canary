@@ -27,6 +27,15 @@ type ContractStore struct {
 
 	mu        sync.Mutex
 	authority ContractCacheAuthority
+
+	// After the first authority save, the content this store last published
+	// (as_of excluded) and the options it holds. The daemon is the only
+	// writer of its authority document, so an unchanged snapshot is skipped
+	// without reading the multi-megabyte document back, and the retained
+	// options are merged from memory. Reset by UseAuthority.
+	published        bool
+	publishedDigest  [sha256.Size]byte
+	publishedOptions map[string]ContractDetailsLite
 }
 
 // ContractCacheAuthority stores the encoded contract-cache envelope for a
@@ -67,6 +76,7 @@ func (s *ContractStore) UseAuthority(authority ContractCacheAuthority) error {
 	}
 	s.mu.Lock()
 	s.authority = authority
+	s.published, s.publishedDigest, s.publishedOptions = false, [sha256.Size]byte{}, nil
 	s.mu.Unlock()
 	return nil
 }
@@ -283,14 +293,20 @@ func (s *ContractStore) Save(contracts map[string]ContractDetailsLite, options m
 func (s *ContractStore) SaveRetainingOptions(contracts map[string]ContractDetailsLite, options map[string]ContractDetailsLite, membersHash string) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	previous, ok, err := s.loadEnvelopeLocked()
-	if err != nil {
-		return fmt.Errorf("load retained option contracts: %w", err)
+	var retained map[string]ContractDetailsLite
+	if s.authority != nil && s.published {
+		retained = s.publishedOptions
+	} else {
+		previous, ok, err := s.loadEnvelopeLocked()
+		if err != nil {
+			return fmt.Errorf("load retained option contracts: %w", err)
+		}
+		if ok && previous.Version == contractStoreVersion {
+			retained = previous.Options
+		}
 	}
-	merged := make(map[string]ContractDetailsLite, len(previous.Options)+len(options))
-	if ok && previous.Version == contractStoreVersion {
-		maps.Copy(merged, previous.Options)
-	}
+	merged := make(map[string]ContractDetailsLite, len(retained)+len(options))
+	maps.Copy(merged, retained)
 	maps.Copy(merged, options)
 	return s.saveLocked(contracts, merged, membersHash)
 }
@@ -326,11 +342,31 @@ func (s *ContractStore) saveLocked(contracts map[string]ContractDetailsLite, opt
 		Options:     filteredOptions,
 	}
 	if s.authority != nil {
+		// as_of changes on every save, so the envelope never matched the
+		// stored one and the whole cache was rewritten every minute under
+		// the store's write lock. Publish only when the content changed.
+		content, err := json.Marshal(struct {
+			Version     int                            `json:"version"`
+			MembersHash string                         `json:"members_hash"`
+			Contracts   map[string]ContractDetailsLite `json:"contracts"`
+			Options     map[string]ContractDetailsLite `json:"options"`
+		}{env.Version, env.MembersHash, env.Contracts, env.Options})
+		if err != nil {
+			return fmt.Errorf("encode contracts: %w", err)
+		}
+		digest := sha256.Sum256(content)
+		if s.published && digest == s.publishedDigest {
+			return nil
+		}
 		payload, err := json.Marshal(env)
 		if err != nil {
 			return fmt.Errorf("encode contracts: %w", err)
 		}
-		return s.authority.SaveContractCache(payload, env.AsOf)
+		if err := s.authority.SaveContractCache(payload, env.AsOf); err != nil {
+			return err
+		}
+		s.published, s.publishedDigest, s.publishedOptions = true, digest, filteredOptions
+		return nil
 	}
 
 	if err := os.MkdirAll(s.dir, 0o755); err != nil {
