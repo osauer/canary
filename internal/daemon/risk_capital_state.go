@@ -636,7 +636,9 @@ func (st *riskCapitalStore) persistLocked(force bool) error {
 		// whole document, valuation samples included, under the store's
 		// write lock. A scope switch forces the previous scope's commit, and
 		// the first reading of a day is forced by the caller.
-		if !force && len(st.pendingEvents) == 0 && !st.saveFailed && !st.lastPersistAt.IsZero() && st.now().Sub(st.lastPersistAt) < riskCapitalPersistEvery {
+		// A wall-clock step backwards reads as elapsed, so it cannot hold
+		// writes back until the clock catches up.
+		if since := st.now().Sub(st.lastPersistAt); !force && len(st.pendingEvents) == 0 && !st.saveFailed && !st.lastPersistAt.IsZero() && since >= 0 && since < riskCapitalPersistEvery {
 			return nil
 		}
 		doc := st.sqliteDocumentLocked()

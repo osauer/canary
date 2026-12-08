@@ -114,7 +114,9 @@ func (s *Server) persistDataHealthHistory(ctx context.Context) {
 		// not a transition, so they wait for the slower clock. Until 2026-12
 		// they bumped the diagnostic revision and the whole document was
 		// rewritten on every 30 s check.
-		if successRevision == s.dataHealth.persistedSuccessRevision || (!s.dataHealth.successPersistedAt.IsZero() && now.Sub(s.dataHealth.successPersistedAt) < dataHealthSuccessPersistEvery) {
+		// A wall-clock step backwards reads as elapsed.
+		since := now.Sub(s.dataHealth.successPersistedAt)
+		if successRevision == s.dataHealth.persistedSuccessRevision || (!s.dataHealth.successPersistedAt.IsZero() && since >= 0 && since < dataHealthSuccessPersistEvery) {
 			s.dataHealth.mu.Unlock()
 			return
 		}
