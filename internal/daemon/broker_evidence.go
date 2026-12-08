@@ -230,20 +230,24 @@ func writeAuthorityWatermark(path string, head corestore.AuthorityHead) error {
 		}
 	}
 	if !unchanged {
-		if err := writePrivateStateAtomic(path, encoded); err != nil {
+		// The content is synced before the rename publishes it. Synced only
+		// after the rename, a crash between the two could leave the name on
+		// an empty or partial file, and the next open fails closed on it.
+		if err := writeSyncedPrivateStateAtomic(path, encoded); err != nil {
 			return fmt.Errorf("write authority watermark: %w", err)
 		}
-	}
-	f, err := os.OpenFile(path, os.O_RDWR, 0)
-	if err != nil {
-		return fmt.Errorf("open authority watermark for sync: %w", err)
-	}
-	if err := f.Sync(); err != nil {
-		_ = f.Close()
-		return fmt.Errorf("sync authority watermark: %w", err)
-	}
-	if err := f.Close(); err != nil {
-		return fmt.Errorf("close authority watermark: %w", err)
+	} else {
+		f, err := os.OpenFile(path, os.O_RDWR, 0)
+		if err != nil {
+			return fmt.Errorf("open authority watermark for sync: %w", err)
+		}
+		if err := f.Sync(); err != nil {
+			_ = f.Close()
+			return fmt.Errorf("sync authority watermark: %w", err)
+		}
+		if err := f.Close(); err != nil {
+			return fmt.Errorf("close authority watermark: %w", err)
+		}
 	}
 	dir, err := os.Open(filepath.Dir(path))
 	if err != nil {
@@ -494,6 +498,41 @@ func writePrivateStateAtomic(path string, data []byte) error {
 	}
 	if err := tmp.Chmod(0o600); err != nil {
 		return fmt.Errorf("chmod temp: %w", err)
+	}
+	if err := tmp.Close(); err != nil {
+		return fmt.Errorf("close temp: %w", err)
+	}
+	if err := os.Rename(tmpPath, path); err != nil {
+		return fmt.Errorf("rename %s: %w", path, err)
+	}
+	return nil
+}
+
+// writeSyncedPrivateStateAtomic is writePrivateStateAtomic with the temporary
+// file synced before the rename, for files a crash must never leave torn. The
+// caller syncs the directory.
+func writeSyncedPrivateStateAtomic(path string, data []byte) error {
+	if err := ensurePrivateStateDir(path); err != nil {
+		return err
+	}
+	base := filepath.Base(path)
+	tmp, err := os.CreateTemp(filepath.Dir(path), base+".tmp.*")
+	if err != nil {
+		return fmt.Errorf("create temp: %w", err)
+	}
+	tmpPath := tmp.Name()
+	defer func() {
+		_ = tmp.Close()
+		_ = os.Remove(tmpPath)
+	}()
+	if _, err := tmp.Write(data); err != nil {
+		return fmt.Errorf("write temp: %w", err)
+	}
+	if err := tmp.Chmod(0o600); err != nil {
+		return fmt.Errorf("chmod temp: %w", err)
+	}
+	if err := tmp.Sync(); err != nil {
+		return fmt.Errorf("sync temp: %w", err)
 	}
 	if err := tmp.Close(); err != nil {
 		return fmt.Errorf("close temp: %w", err)
