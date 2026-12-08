@@ -201,9 +201,15 @@ func (e *proposalEngine) prepareOwnerQueue(ctx context.Context, p rpc.TradePropo
 		return block(previewPositionUnavailableCode, err.Error())
 	}
 	// An order the owner wrote is hand-placed whether it is sent now or at
-	// the open: the cover rule answers before anything is signed.
-	if p.Order != nil && !p.FullPosition {
+	// the open: the cover rule answers before anything is signed. Protection
+	// armed on the full position trails every share held, whatever the row
+	// it was armed from proposed, so it is judged on the whole line (owner,
+	// 2026-12-08 17:10 CET: refused at arming; one already armed is left).
+	if p.Order != nil || p.FullPosition {
 		draft := rpc.OrderDraft{Action: order.Action, Contract: contract, Quantity: order.Quantity}
+		if p.FullPosition {
+			draft.Quantity = max(draft.Quantity, int(position.Impact.Before))
+		}
 		if err := s.uncoveredShortRefusal(ctx, s.currentTradingStatus(), draft, position.Impact, true, orderPreviewReplaceTarget{}); err != nil {
 			if r, ok := errors.AsType[*previewRefusal](err); ok && len(r.blockers) > 0 {
 				out.Blockers = r.blockers

@@ -71,8 +71,10 @@ options it would leave uncovered. Close the legs together as one combination
 order, or buy the short options back first. A long option counts as cover
 for a short one of the same kind that expires no later. The same holds
 for an order you queue for the open: it is refused when you queue it, and
-checked again when it is sent. A stop or an exit plan you armed is not held
-back by this rule.
+checked again when it is sent. A trailing stop on your whole position is
+refused when you arm it if it would sell shares that cover a call you have
+sold; a stop on the shares that cover nothing is still offered. A stop or an
+exit plan already armed is not held back by this rule.
 
 Orders already working count. If a sale of the shares is resting at the
 broker, the long call beside them is the only cover left, and selling it is

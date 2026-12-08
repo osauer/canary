@@ -101,3 +101,24 @@ func TestSimulatedTWSHandSaleCountsAWorkingStopOnTheSameName(t *testing.T) {
 		t.Fatalf("hand sale of the long call beside a working stop on the shares: %+v, want the uncovered-short refusal", rerr)
 	}
 }
+
+// D2d. The same 300 shares: the stop row is for 200, but protection armed
+// on the full position would trail all 300 and sell the 100 under the sold
+// call with them. The queue refuses it when it is prepared.
+func TestSimulatedTWSFullPositionTrailNeverTakesTheCover(t *testing.T) {
+	book, _, _ := coverBook(t, 300, 0)
+	d, _ := optionDesk(t, book, true)
+	p, ok := d.synaStop()
+	if !ok {
+		t.Fatal("no stop row for SYNA")
+	}
+	e := d.srv.tradeProposals
+	scope := e.currentScope()
+	q, err := e.QueuePrepare(t.Context(), rpc.TradeProposalQueuePrepareParams{OwnerOrder: true, FullPosition: true, Key: p.Key, Revision: p.Revision, AccountID: scope.Account, AccountMode: scope.Mode})
+	if err != nil || q.Accepted || len(q.Blockers) == 0 || q.Blockers[0].Code != previewUncoveredShortCode {
+		t.Fatalf("full-position trail on 300 shares under a sold call: accepted %v, blockers %+v, err %v; want %s", q.Accepted, q.Blockers, err, previewUncoveredShortCode)
+	}
+	if frames := d.allPlaces(); len(frames) != 0 {
+		t.Fatalf("the refused protection sent %d order frames", len(frames))
+	}
+}

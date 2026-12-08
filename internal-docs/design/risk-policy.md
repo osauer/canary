@@ -206,8 +206,10 @@ code is `internal/daemon/delta_reduction.go`.
   delta-reducing exit count every other working order on the underlying
   that takes cover away as filled, and none that adds cover
   (`workingCoverChanges`). Not judged: a stop already working, the stop
-  guard's shrink, exit plans, the mandate's forced reduction, and a new
-  full-position trail armed through the owner queue.
+  guard's shrink, exit plans and the mandate's forced reduction. Protection
+  armed on the full position through the owner queue is refused when it is
+  prepared, judged on every share held (owner decision 2026-12-08 17:10
+  CET); one already armed is left as it is.
 - **A hand-placed order never uncovers a short option** (owner decision
   2026-12-06 15:12 CET, on an outside review's finding). The cap rule above
   let such an order out when it was under the cap. An order the owner places
