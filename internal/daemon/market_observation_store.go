@@ -2,6 +2,7 @@ package daemon
 
 import (
 	"context"
+	"crypto/sha256"
 	"errors"
 	"fmt"
 	"github.com/osauer/canary/v3/internal/breadth/spx"
@@ -127,18 +128,26 @@ func saveMarketStateContext(ctx context.Context, store *corestore.Store, scopeKe
 
 // saveMarketDocument publishes the current document without appending an
 // observation. It is the common path for refreshable current market state.
+//
+// A payload byte-identical to the stored document is not written again: the
+// commit would hold the store's write lock (shared with broker order evidence)
+// and pay its fsyncs for nothing. Only the revision and digest are read, never
+// the document itself, which for some kinds is megabytes. Callers learn
+// nothing from the revision (only an error is returned), so skipping it
+// changes no reader; a writer whose payload carries a fresh timestamp on
+// every save gains nothing until it leaves that timestamp out.
 func saveMarketDocument(ctx context.Context, store *corestore.Store, scopeKey, stateKind string, payload []byte) error {
 	if store == nil {
 		return errors.New("market observation authority is not attached")
 	}
+	digest := sha256.Sum256(payload)
 	for range marketAuthorityWriteAttempts {
-		doc, ok, err := store.GetStateDocument(ctx, scopeKey, stateKind)
+		revision, stored, ok, err := store.StateDocumentDigest(ctx, scopeKey, stateKind)
 		if err != nil {
 			return err
 		}
-		var revision int64
-		if ok {
-			revision = doc.Revision
+		if ok && stored == digest {
+			return nil
 		}
 		_, err = store.CompareAndSwapStateDocument(ctx, corestore.StateDocumentCAS{
 			ScopeKey:         scopeKey,

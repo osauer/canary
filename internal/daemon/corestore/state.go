@@ -47,6 +47,36 @@ FROM state_documents WHERE scope_key=? AND kind=?`, scopeKey, kind).Scan(&doc.Re
 	return doc, true, nil
 }
 
+// StateDocumentDigest returns the revision and stored SHA-256 digest of the
+// current document for scopeKey and kind without reading the document itself.
+// The boolean is false when no document exists. It lets a writer that only
+// needs the revision, or wants to know whether its payload is already stored,
+// skip loading and re-hashing a document that can be megabytes. The content is
+// not verified here; GetStateDocument and the open-time integrity pass do that.
+func (s *Store) StateDocumentDigest(ctx context.Context, scopeKey, kind string) (int64, [sha256.Size]byte, bool, error) {
+	var digest [sha256.Size]byte
+	if err := validateKey("scope key", scopeKey, 512); err != nil {
+		return 0, digest, false, err
+	}
+	if err := validateKey("state kind", kind, 128); err != nil {
+		return 0, digest, false, err
+	}
+	var revision int64
+	var stored []byte
+	err := s.db.QueryRowContext(ctx, `SELECT revision, document_sha256 FROM state_documents WHERE scope_key=? AND kind=?`, scopeKey, kind).Scan(&revision, &stored)
+	if errors.Is(err, sql.ErrNoRows) {
+		return 0, digest, false, nil
+	}
+	if err != nil {
+		return 0, digest, false, fmt.Errorf("get state document digest: %w", s.latchCorruptRead(err))
+	}
+	if len(stored) != sha256.Size {
+		return 0, digest, false, errorsf("stored state document digest is malformed")
+	}
+	copy(digest[:], stored)
+	return revision, digest, true, nil
+}
+
 // CompareAndSwapStateDocument commits one revision and advances the authority
 // head atomically. A stale expected revision returns RevisionConflictError.
 func (s *Store) CompareAndSwapStateDocument(ctx context.Context, update StateDocumentCAS) (StateDocument, error) {
