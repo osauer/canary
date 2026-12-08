@@ -107,16 +107,24 @@ func (s *Server) persistDataHealthHistory(ctx context.Context) {
 	}
 	s.dataHealth.mu.Lock()
 	revision := s.dataHealth.diagnosticRevision
+	successRevision := s.dataHealth.successRevision
+	now := s.orderNow()
 	if revision == s.dataHealth.persistedDiagnosticRevision {
-		s.dataHealth.mu.Unlock()
-		return
+		// Only receipt clocks moved: they are display and restart context,
+		// not a transition, so they wait for the slower clock. Until 2026-12
+		// they bumped the diagnostic revision and the whole document was
+		// rewritten on every 30 s check.
+		if successRevision == s.dataHealth.persistedSuccessRevision || (!s.dataHealth.successPersistedAt.IsZero() && now.Sub(s.dataHealth.successPersistedAt) < dataHealthSuccessPersistEvery) {
+			s.dataHealth.mu.Unlock()
+			return
+		}
 	}
 	records := make([]dataHealthDiagnostic, 0, len(s.dataHealth.observations))
 	for id, o := range s.dataHealth.observations {
 		if instrumentHealthID(id) {
 			continue
 		}
-		history, truncated := retainDataHealthHistory(slices.Clone(o.row.History), s.orderNow())
+		history, truncated := retainDataHealthHistory(slices.Clone(o.row.History), now)
 		records = append(records, dataHealthDiagnostic{Version: dataHealthDiagnosticVersion, ID: id, FirstObserved: o.row.FirstObserved, LastSuccess: o.row.LastSuccess, Transitions: history, Truncated: o.row.HistoryTruncated || truncated})
 	}
 	s.dataHealth.mu.Unlock()
@@ -133,5 +141,12 @@ func (s *Server) persistDataHealthHistory(ctx context.Context) {
 	s.dataHealth.historyUnavailable = err != nil
 	if err == nil {
 		s.dataHealth.persistedDiagnosticRevision = revision
+		s.dataHealth.persistedSuccessRevision = successRevision
+		s.dataHealth.successPersistedAt = now
 	}
 }
+
+// dataHealthSuccessPersistEvery bounds how often receipt clocks alone are
+// written. A restart can show a last success up to this much older than the
+// real one; every state transition is still written on the next check.
+const dataHealthSuccessPersistEvery = 10 * time.Minute

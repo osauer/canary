@@ -41,10 +41,13 @@ type dataHealthState struct {
 	loopWG                      sync.WaitGroup
 	wake                        chan struct{}
 	diagnosticRevision          uint64
+	successRevision             uint64 // LastSuccess-only changes; persisted on a slower clock
 	feedObservations            map[string]map[string]dataHealthObservation
 	reports                     map[string]rpc.DataHealthResult
 	latest                      rpc.DataHealthResult
 	persistedDiagnosticRevision uint64
+	persistedSuccessRevision    uint64
+	successPersistedAt          time.Time
 	historyUnavailable          bool
 	historyProbedAt             time.Time
 }
@@ -84,7 +87,9 @@ func (s *Server) recordDataHealth(row rpc.DataSourceHealth, session broker.Sessi
 		row.LastSuccess = row.ReceivedAt
 	}
 	if row.LastSuccess != previous.row.LastSuccess {
-		state.diagnosticRevision++
+		// A receipt clock moves on nearly every check; on its own it is
+		// persisted on dataHealthSuccessPersistEvery, not every 30 s.
+		state.successRevision++
 	}
 	if !found || dataHealthCondition(row) != dataHealthCondition(previous.row) {
 		reason := ""
