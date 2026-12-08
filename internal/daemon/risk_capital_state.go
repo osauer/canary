@@ -628,6 +628,17 @@ func replayCapitalEventSlice(events []capitalEventV1) capitalEventReplay {
 
 func (st *riskCapitalStore) persistLocked(force bool) error {
 	if st.core != nil {
+		// The equity cache (last reading, daily samples) is throttled as
+		// riskCapitalPersistEvery says; latch, peak, tier, scope and event
+		// writes arrive forced and always commit. Until 2026-12 the throttle
+		// sat below this branch and guarded only the legacy file, so every
+		// account read (the 30 s proposal refresh among them) rewrote the
+		// whole document, valuation samples included, under the store's
+		// write lock. A scope switch forces the previous scope's commit, and
+		// the first reading of a day is forced by the caller.
+		if !force && len(st.pendingEvents) == 0 && !st.saveFailed && !st.lastPersistAt.IsZero() && st.now().Sub(st.lastPersistAt) < riskCapitalPersistEvery {
+			return nil
+		}
 		doc := st.sqliteDocumentLocked()
 		raw, err := json.Marshal(doc)
 		if err == nil {
@@ -844,6 +855,11 @@ func (st *riskCapitalStore) observeWithValuation(equityBase float64, pnl mandate
 	}
 	dayKey := asOf.UTC().Format("2006-01-02")
 	_, alreadyObservedToday := st.state.DailyEquity[dayKey]
+	if !alreadyObservedToday {
+		// The day's first reading triggers a reconciliation pass in the
+		// caller; commit it at once so a restart cannot report it twice.
+		force = true
+	}
 	st.state.DailyEquity[dayKey] = equityBase
 	if valuation != nil && valuation.AsOf.Equal(asOf) && valuation.EquityBase == equityBase {
 		if st.state.DailyValuation == nil {
