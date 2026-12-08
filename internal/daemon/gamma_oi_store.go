@@ -162,6 +162,30 @@ func (s *gammaOpenInterestStore) SaveMerged(updates map[string]gammaOIRecord) er
 		}
 		current[key] = rec
 	}
+	// Drop what the only reader would refuse (gammaLegOpenInterest checks
+	// validCarriedGammaOI): records past their settlement or older than the
+	// carry window. Nothing pruned them before 2026-12, so every expired SPX
+	// and SPY contract stayed in the document, which grew daily and was
+	// rewritten whole on every compute. The reference is the newest update's
+	// observation, the compute's own clock, not the wall clock. A stored
+	// record observed after the reference is never judged against it: a
+	// late-finishing older compute must not wipe a newer one's records.
+	var reference time.Time
+	for _, rec := range updates {
+		if rec.ObservedAt.After(reference) {
+			reference = rec.ObservedAt
+		}
+	}
+	if !reference.IsZero() {
+		for key, rec := range current {
+			if rec.ObservedAt.After(reference) {
+				continue
+			}
+			if !validCarriedGammaOI(rec, reference) {
+				delete(current, key)
+			}
+		}
+	}
 	now := time.Now().UTC()
 	env := gammaOIStateEnvelope{
 		Version:   gammaOIPersistVersion,
