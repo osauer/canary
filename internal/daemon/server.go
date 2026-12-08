@@ -1517,6 +1517,17 @@ func (s *Server) seedFromContractStore(c *ibkrlib.Connector) {
 		s.logger.Infof("contract cache: SPX members hash changed (%s → %s); pruned to %d current-member entries", savedHash, currentHash, len(loaded))
 	}
 	s.contractCacheLoaded = loaded
+	// A bulk lane that outlived the old primary may hold retirements the
+	// store does not show yet (the save runs once a minute); take them
+	// before seeding so the new primary does not seed a retired conID.
+	s.mu.Lock()
+	bulk := s.breadthConnector
+	s.mu.Unlock()
+	if bulk != nil && bulk != c {
+		for sym, conID := range bulk.RetiredContracts() {
+			c.RetireContract(sym, conID)
+		}
+	}
 	seeded := 0
 	for sym, detail := range loaded {
 		if c.SeedContractDetails(sym, detail) {
