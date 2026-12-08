@@ -223,9 +223,20 @@ func (s *Server) twsOrderControl(ctx context.Context, action string, p rpc.Order
 	// The order must be working at the broker outside the journal, as the
 	// owner reviewed it. The inventory is the daemon's own all-client read;
 	// the client-0 bind checks the same terms again on the wire.
-	target, blocker := s.twsOrderControlTarget(ctx, scope, p)
+	target, view, blocker := s.twsOrderControlTarget(ctx, scope, p)
 	if blocker != nil {
 		return s.finishTWSOrderControl(ctx, scope, p, refuseTWS(result, *blocker))
+	}
+	// A change keeps the order working, so the order's own outside-hours mark
+	// is held to the night rule here as at preview, place and token modify
+	// (outsideHoursRefusal; owner's decision of 2026-12-06 11:31 CET). Until
+	// 2026-12-08 this path sent a change to a marked order at any hour. A
+	// cancel ends the order and stays allowed.
+	if action == ibkrlib.TWSOrderControlModify {
+		if err := s.outsideHoursRefusal(modifyContractForView(view, rpc.ContractParams{}), view.OrderType, view.OutsideRTH, s.orderNow()); err != nil {
+			return s.finishTWSOrderControl(ctx, scope, p, refuseTWS(result, rpc.TradingBlocker{Code: previewOutsideHoursCode, Message: err.Error() + "; nothing was sent",
+				Action: "Change it in the pre-market, regular or after-hours session, or cancel it."}))
+		}
 	}
 	if p.RequestID == "" {
 		// Journal every attempt, under a daemon-made id when the caller
@@ -365,35 +376,35 @@ func (s *Server) finishTWSOrderControl(ctx context.Context, scope brokerStateSco
 // open-order inventory and refuses when the inventory is unavailable, the
 // order is tracked by the journal (then the ordinary path owns it), absent,
 // or different from the reviewed terms.
-func (s *Server) twsOrderControlTarget(ctx context.Context, scope brokerStateScope, p rpc.OrderTWSControlParams) (ibkrlib.TWSOrderControlTarget, *rpc.TradingBlocker) {
+func (s *Server) twsOrderControlTarget(ctx context.Context, scope brokerStateScope, p rpc.OrderTWSControlParams) (ibkrlib.TWSOrderControlTarget, rpc.OrderView, *rpc.TradingBlocker) {
 	views, err := s.loadOrderViewList()
 	if err != nil {
-		return ibkrlib.TWSOrderControlTarget{}, &rpc.TradingBlocker{Code: rpc.TWSOrderControlBlockerInventory, Message: "the order journal is unavailable; nothing was sent: " + err.Error()}
+		return ibkrlib.TWSOrderControlTarget{}, rpc.OrderView{}, &rpc.TradingBlocker{Code: rpc.TWSOrderControlBlockerInventory, Message: "the order journal is unavailable; nothing was sent: " + err.Error()}
 	}
 	waitCtx, cancel := context.WithTimeout(ctx, ordersOpenInventoryWait)
 	defer cancel()
 	snapshot, inventoryScope, err := s.brokerOpenOrderInventory(waitCtx, false)
 	if err != nil || !sameBrokerScope(inventoryScope, scope) {
-		return ibkrlib.TWSOrderControlTarget{}, &rpc.TradingBlocker{Code: rpc.TWSOrderControlBlockerInventory, Message: "the broker's open-order list is unavailable; nothing was sent"}
+		return ibkrlib.TWSOrderControlTarget{}, rpc.OrderView{}, &rpc.TradingBlocker{Code: rpc.TWSOrderControlBlockerInventory, Message: "the broker's open-order list is unavailable; nothing was sent"}
 	}
 	for _, row := range brokerWorkingOrders(snapshot, views, scope) {
 		if row.Order.PermID != p.PermID {
 			continue
 		}
 		if row.Journal != nil {
-			return ibkrlib.TWSOrderControlTarget{}, &rpc.TradingBlocker{Code: rpc.TWSOrderControlBlockerNotEligible, Message: "this order was placed through Canary; cancel or change it on the ordinary path"}
+			return ibkrlib.TWSOrderControlTarget{}, rpc.OrderView{}, &rpc.TradingBlocker{Code: rpc.TWSOrderControlBlockerNotEligible, Message: "this order was placed through Canary; cancel or change it on the ordinary path"}
 		}
 		view := untrackedOrderView(row.Order, scope, snapshot.AsOf)
 		if reason := twsOrderControlTermsDiffer(view, p.Terms); reason != "" {
-			return ibkrlib.TWSOrderControlTarget{}, &rpc.TradingBlocker{Code: rpc.TWSOrderControlBlockerChanged, Message: "the order changed since it was reviewed: " + reason + "; nothing was sent"}
+			return ibkrlib.TWSOrderControlTarget{}, rpc.OrderView{}, &rpc.TradingBlocker{Code: rpc.TWSOrderControlBlockerChanged, Message: "the order changed since it was reviewed: " + reason + "; nothing was sent"}
 		}
 		return ibkrlib.TWSOrderControlTarget{
 			PermID: row.Order.PermID, ConID: row.Order.ConID, Symbol: row.Order.Symbol, SecType: row.Order.SecType, Action: row.Order.Action,
 			Quantity: row.Order.TotalQuantity, Filled: row.Order.Filled, OrderType: row.Order.OrderType, LimitPrice: row.Order.LimitPrice,
 			AuxPrice: row.Order.AuxPrice, TIF: row.Order.TIF,
-		}, nil
+		}, view, nil
 	}
-	return ibkrlib.TWSOrderControlTarget{}, &rpc.TradingBlocker{Code: rpc.TWSOrderControlBlockerNotFound, Message: "the order is not working at the broker outside Canary's journal; it may have filled or been cancelled; nothing was sent"}
+	return ibkrlib.TWSOrderControlTarget{}, rpc.OrderView{}, &rpc.TradingBlocker{Code: rpc.TWSOrderControlBlockerNotFound, Message: "the order is not working at the broker outside Canary's journal; it may have filled or been cancelled; nothing was sent"}
 }
 
 func twsOrderControlTermsDiffer(view rpc.OrderView, terms rpc.OrderTWSControlTerms) string {

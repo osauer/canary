@@ -15,7 +15,18 @@ func (s *Server) AddOutsideStop(conID int, quantity, stop float64) (int, error) 
 	return s.addOutside(conID, "SELL", "STP", quantity, 0, stop)
 }
 
+// AddOutsideHoursOrder lists a working day limit order placed outside the
+// client and marked to work outside regular trading hours, as a hand order in
+// TWS with that box ticked is.
+func (s *Server) AddOutsideHoursOrder(conID int, action string, quantity, limit float64) (int, error) {
+	return s.addOutsideOrder(conID, action, "LMT", quantity, limit, 0, "DAY", true)
+}
+
 func (s *Server) addOutside(conID int, action, orderType string, quantity, limit, aux float64) (int, error) {
+	return s.addOutsideOrder(conID, action, orderType, quantity, limit, aux, "GTC", false)
+}
+
+func (s *Server) addOutsideOrder(conID int, action, orderType string, quantity, limit, aux float64, tif string, outsideRTH bool) (int, error) {
 	in, ok := s.book.instrument(conID)
 	if !ok {
 		return 0, fmt.Errorf("twssim: contract %d is not listed", conID)
@@ -25,7 +36,7 @@ func (s *Server) addOutside(conID int, action, orderType string, quantity, limit
 	id := 900000 + s.outsideID
 	s.mu.Unlock()
 	s.store(PlaceOrder{OrderID: id, ClientID: 0, ConID: in.ConID, Symbol: in.Symbol, SecType: in.SecType, Exchange: in.Exchange, Currency: in.Currency,
-		Action: action, Quantity: quantity, OrderType: orderType, LimitPrice: limit, AuxPrice: aux, TIF: "GTC"}, "Submitted")
+		Action: action, Quantity: quantity, OrderType: orderType, LimitPrice: limit, AuxPrice: aux, TIF: tif, OutsideRTH: outsideRTH}, "Submitted")
 	return id, nil
 }
 

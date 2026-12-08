@@ -9,8 +9,10 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/osauer/canary/v3/internal/config"
+	"github.com/osauer/canary/v3/internal/marketcal"
 	"github.com/osauer/canary/v3/internal/rpc"
 	ibkrlib "github.com/osauer/canary/v3/pkg/ibkr"
 )
@@ -25,6 +27,7 @@ type twsControlRig struct {
 	receipt       ibkrlib.TWSOrderControlReceipt
 	runErr        error
 	inventoryDown bool
+	outsideRTH    bool // the manual order carries the outside-regular-hours mark
 }
 
 type twsControlRun struct {
@@ -58,7 +61,7 @@ func newTWSControlRig(t *testing.T) *twsControlRig {
 		return ibkrlib.OpenOrderSnapshot{Complete: true, AsOf: srv.orderNow(), Orders: []ibkrlib.OrderLifecycleEvent{{
 			Type: ibkrlib.OrderLifecycleEventOpenOrder, OrderID: 0, PermID: 31, ClientID: 0, ClientIDPresent: true, Status: "Submitted",
 			Symbol: "AAPL", SecType: "STK", ConID: 265598, Exchange: "SMART", Currency: "USD", LocalSymbol: "AAPL", TradingClass: "NMS",
-			Action: rpc.OrderActionBuy, TotalQuantity: 100, OrderType: rpc.OrderTypeLMT, LimitPrice: 150, TIF: rpc.OrderTIFDay, Account: "DU1234567",
+			Action: rpc.OrderActionBuy, TotalQuantity: 100, OrderType: rpc.OrderTypeLMT, LimitPrice: 150, TIF: rpc.OrderTIFDay, Account: "DU1234567", OutsideRth: rig.outsideRTH,
 		}}}, scope, nil
 	}
 	srv.twsOrderControlRun = func(_ context.Context, cfg ibkrlib.TWSOrderControlConfig, action string, target ibkrlib.TWSOrderControlTarget, replacement ibkrlib.TWSOrderControlReplacement) (ibkrlib.TWSOrderControlReceipt, error) {
@@ -257,5 +260,55 @@ func TestTWSOrderControlOrdersOpenShowsEligibility(t *testing.T) {
 	}
 	if res.UntrackedControl != rpc.TWSOrderControlStatusAvailable || len(res.Untracked) != 1 || !res.Untracked[0].CancelEligible || !res.Untracked[0].ModifyEligible {
 		t.Fatalf("orders open = control %q untracked %+v, want an eligible row under an available control", res.UntrackedControl, res.Untracked)
+	}
+}
+
+// The owner's decision of 2026-12-06 11:31 CET: no night orders, and a change
+// that keeps one working counts. A change to an order placed by hand in TWS
+// with the outside-regular-hours mark is refused while US stocks are in the
+// night session, and nothing reaches the wire; the cancel still runs, and so
+// does a change in the day session or to an order without the mark.
+func TestTWSOrderControlModifyHonoursTheNightRule(t *testing.T) {
+	change := func(t *testing.T, phase marketcal.Phase, marked bool, action string) (*twsControlRig, *rpc.OrderTWSControlResult) {
+		t.Helper()
+		rig := newTWSControlRig(t)
+		rig.outsideRTH = marked
+		rig.srv.orderStockPhaseAt = func(time.Time) (marketcal.Phase, bool) { return phase, true }
+		p := twsControlTestParams("desk-night")
+		if action == ibkrlib.TWSOrderControlModify {
+			rig.receipt.BrokerStatus = "Submitted"
+			p.Replacement = &rpc.OrderTWSControlReplacement{Quantity: 60, LimitPrice: 149.5}
+		}
+		res, err := rig.srv.twsOrderControl(context.Background(), action, p)
+		if err != nil {
+			t.Fatalf("%s: %v", action, err)
+		}
+		return rig, res
+	}
+	rig, res := change(t, marketcal.PhaseOvernight, true, ibkrlib.TWSOrderControlModify)
+	if res.Accepted || res.Outcome != rpc.TWSOrderControlOutcomeRefused || len(res.Blockers) == 0 || res.Blockers[0].Code != previewOutsideHoursCode {
+		t.Fatalf("night change of a marked order: res=%+v, want a refusal with %s", res, previewOutsideHoursCode)
+	}
+	if len(rig.runs) != 0 {
+		t.Fatalf("night change of a marked order reached the wire: %d runs", len(rig.runs))
+	}
+	scope := brokerStateScope{Account: "DU1234567", Mode: rpc.AccountModePaper}
+	var outcome twsOrderControlOutcomeRow
+	if ok, err := rig.srv.twsOrderControlEvent(context.Background(), twsOrderControlKey(scope, "outcome", "desk-night"), &outcome); err != nil || !ok || outcome.Outcome != rpc.TWSOrderControlOutcomeRefused {
+		t.Fatalf("refusal outcome row ok=%t err=%v row=%+v, want the refusal journaled", ok, err, outcome)
+	}
+	for _, tc := range []struct {
+		name   string
+		phase  marketcal.Phase
+		marked bool
+		action string
+	}{
+		{"night cancel of a marked order", marketcal.PhaseOvernight, true, ibkrlib.TWSOrderControlCancel},
+		{"day change of a marked order", marketcal.PhaseRegular, true, ibkrlib.TWSOrderControlModify},
+		{"night change of an unmarked order", marketcal.PhaseOvernight, false, ibkrlib.TWSOrderControlModify},
+	} {
+		if rig, res := change(t, tc.phase, tc.marked, tc.action); !res.Accepted || len(rig.runs) != 1 {
+			t.Errorf("%s: res=%+v runs=%d, want it to run", tc.name, res, len(rig.runs))
+		}
 	}
 }
