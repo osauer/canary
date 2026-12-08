@@ -480,6 +480,10 @@ func ensurePrivateStateDir(path string) error {
 }
 
 func writePrivateStateAtomic(path string, data []byte) error {
+	return writePrivateState(path, data, false)
+}
+
+func writePrivateState(path string, data []byte, syncBeforeRename bool) error {
 	if err := ensurePrivateStateDir(path); err != nil {
 		return err
 	}
@@ -498,6 +502,11 @@ func writePrivateStateAtomic(path string, data []byte) error {
 	}
 	if err := tmp.Chmod(0o600); err != nil {
 		return fmt.Errorf("chmod temp: %w", err)
+	}
+	if syncBeforeRename {
+		if err := tmp.Sync(); err != nil {
+			return fmt.Errorf("sync temp: %w", err)
+		}
 	}
 	if err := tmp.Close(); err != nil {
 		return fmt.Errorf("close temp: %w", err)
@@ -512,35 +521,7 @@ func writePrivateStateAtomic(path string, data []byte) error {
 // file synced before the rename, for files a crash must never leave torn. The
 // caller syncs the directory.
 func writeSyncedPrivateStateAtomic(path string, data []byte) error {
-	if err := ensurePrivateStateDir(path); err != nil {
-		return err
-	}
-	base := filepath.Base(path)
-	tmp, err := os.CreateTemp(filepath.Dir(path), base+".tmp.*")
-	if err != nil {
-		return fmt.Errorf("create temp: %w", err)
-	}
-	tmpPath := tmp.Name()
-	defer func() {
-		_ = tmp.Close()
-		_ = os.Remove(tmpPath)
-	}()
-	if _, err := tmp.Write(data); err != nil {
-		return fmt.Errorf("write temp: %w", err)
-	}
-	if err := tmp.Chmod(0o600); err != nil {
-		return fmt.Errorf("chmod temp: %w", err)
-	}
-	if err := tmp.Sync(); err != nil {
-		return fmt.Errorf("sync temp: %w", err)
-	}
-	if err := tmp.Close(); err != nil {
-		return fmt.Errorf("close temp: %w", err)
-	}
-	if err := os.Rename(tmpPath, path); err != nil {
-		return fmt.Errorf("rename %s: %w", path, err)
-	}
-	return nil
+	return writePrivateState(path, data, true)
 }
 
 // ErrPersistenceInUse means another process owns the daemon state database.
