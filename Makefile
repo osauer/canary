@@ -904,14 +904,20 @@ test-internal: trading-package-scope-check ## Run internal/... under -race exclu
 # listed test reported once. Within one process the ~1,240 non-parallel
 # tests ran one after another and were the whole wall-clock cost.
 DAEMON_SHARDS ?= 6
+DAEMON_DEFAULT_SHARDS ?= 8
+DAEMON_TRADING_SHARDS ?= 4
 test-daemon-default: trading-package-scope-check ## Daemon root default build (sharded) + hermetic lifecycle integration
 	@set -eu; \
-		$(LEG) daemon-default ./scripts/sharded-go-test.sh -shards $(DAEMON_SHARDS) -timeout 600s ./internal/daemon & pid1=$$!; \
+		$(LEG) daemon-default ./scripts/sharded-go-test.sh -shards $(DAEMON_DEFAULT_SHARDS) -timeout 600s ./internal/daemon & pid1=$$!; \
 		$(MAKE) test-integration & pid2=$$!; \
 		st=0; wait $$pid1 || st=1; wait $$pid2 || st=1; exit $$st
 
-test-daemon-trading: trading-package-scope-check ## Daemon root trading build (write path, sharded)
-	$(LEG) daemon-trading ./scripts/sharded-go-test.sh -tags trading -shards $(DAEMON_SHARDS) -timeout 600s $(TRADING_DAEMON_TESTS)
+test-daemon-trading: trading-package-scope-check ## Daemon root trading build (write path + trading-sensitive tests, sharded)
+	@set -eu; \
+		skip="$$(mktemp "$${TMPDIR:-/tmp}/canary-trading-skip.XXXXXX")"; \
+		trap 'rm -f "$$skip"' EXIT HUP INT TERM; \
+		./scripts/daemon-trading-skip-list.sh internal/daemon >"$$skip"; \
+		$(LEG) daemon-trading ./scripts/sharded-go-test.sh -tags trading -skip-file "$$skip" -shards $(DAEMON_TRADING_SHARDS) -timeout 600s $(TRADING_DAEMON_TESTS)
 
 # The three legs are make prerequisites of one sub-make, not three recipe
 # lines, so they share the caller's job slots and run side by side. Until

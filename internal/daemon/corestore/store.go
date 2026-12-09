@@ -11,11 +11,31 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"syscall"
 	"time"
 
 	"modernc.org/sqlite"
 )
+
+var testFastSync atomic.Bool
+
+// SetTestFastSync relaxes SQLite fsync/fullfsync barriers on throwaway temp
+// databases in non-corestore Go test binaries (*.test). It is a no-op in
+// production executables and is never enabled by corestore's own durability
+// tests, so production and corestore pragma checks always run with fullfsync.
+func SetTestFastSync(enabled bool) {
+	if enabled && (len(os.Args) == 0 || !strings.HasSuffix(filepath.Base(os.Args[0]), ".test")) {
+		return
+	}
+	testFastSync.Store(enabled)
+}
+
+// TestFastSyncEnabled reports whether test-only fast sync is active in this
+// Go test binary. Always false in production binaries.
+func TestFastSyncEnabled() bool {
+	return testFastSync.Load()
+}
 
 const defaultBusyTimeout = 5 * time.Second
 
@@ -415,9 +435,15 @@ func sqliteDSN(path string, busy time.Duration, readOnly bool) string {
 	} else {
 		// journal_mode(WAL) is set by openAuthorityDB, after locking_mode.
 		q.Add("_pragma", "locking_mode(EXCLUSIVE)")
-		q.Add("_pragma", "synchronous(FULL)")
-		q.Add("_pragma", "fullfsync(ON)")
-		q.Add("_pragma", "checkpoint_fullfsync(ON)")
+		if testFastSync.Load() {
+			q.Add("_pragma", "synchronous(OFF)")
+			q.Add("_pragma", "fullfsync(OFF)")
+			q.Add("_pragma", "checkpoint_fullfsync(OFF)")
+		} else {
+			q.Add("_pragma", "synchronous(FULL)")
+			q.Add("_pragma", "fullfsync(ON)")
+			q.Add("_pragma", "checkpoint_fullfsync(ON)")
+		}
 		q.Add("_pragma", "journal_size_limit("+strconv.Itoa(walSizeLimit)+")")
 		q.Add("_pragma", "foreign_keys(ON)")
 		q.Add("_pragma", "busy_timeout("+strconv.FormatInt(busy.Milliseconds(), 10)+")")
@@ -444,8 +470,12 @@ func verifyPragmas(ctx context.Context, db *sql.DB, busy time.Duration) error {
 		return fmt.Errorf("verify locking mode: got %q, want exclusive", locking)
 	}
 	var synchronous, foreignKeys, busyMS, fullfsync, checkpointFullfsync, journalLimit int64
-	if err := db.QueryRowContext(ctx, `PRAGMA synchronous`).Scan(&synchronous); err != nil || synchronous != 2 {
-		return fmt.Errorf("verify synchronous FULL: value=%d error=%w", synchronous, err)
+	wantSync, wantFullFsync := int64(2), int64(1)
+	if testFastSync.Load() {
+		wantSync, wantFullFsync = 0, 0
+	}
+	if err := db.QueryRowContext(ctx, `PRAGMA synchronous`).Scan(&synchronous); err != nil || synchronous != wantSync {
+		return fmt.Errorf("verify synchronous: value=%d want=%d error=%w", synchronous, wantSync, err)
 	}
 	if err := db.QueryRowContext(ctx, `PRAGMA foreign_keys`).Scan(&foreignKeys); err != nil || foreignKeys != 1 {
 		return fmt.Errorf("verify foreign keys: value=%d error=%w", foreignKeys, err)
@@ -453,11 +483,11 @@ func verifyPragmas(ctx context.Context, db *sql.DB, busy time.Duration) error {
 	if err := db.QueryRowContext(ctx, `PRAGMA busy_timeout`).Scan(&busyMS); err != nil || busyMS != busy.Milliseconds() {
 		return fmt.Errorf("verify busy timeout: value=%d error=%w", busyMS, err)
 	}
-	if err := db.QueryRowContext(ctx, `PRAGMA fullfsync`).Scan(&fullfsync); err != nil || fullfsync != 1 {
-		return fmt.Errorf("verify fullfsync: value=%d error=%w", fullfsync, err)
+	if err := db.QueryRowContext(ctx, `PRAGMA fullfsync`).Scan(&fullfsync); err != nil || fullfsync != wantFullFsync {
+		return fmt.Errorf("verify fullfsync: value=%d want=%d error=%w", fullfsync, wantFullFsync, err)
 	}
-	if err := db.QueryRowContext(ctx, `PRAGMA checkpoint_fullfsync`).Scan(&checkpointFullfsync); err != nil || checkpointFullfsync != 1 {
-		return fmt.Errorf("verify checkpoint fullfsync: value=%d error=%w", checkpointFullfsync, err)
+	if err := db.QueryRowContext(ctx, `PRAGMA checkpoint_fullfsync`).Scan(&checkpointFullfsync); err != nil || checkpointFullfsync != wantFullFsync {
+		return fmt.Errorf("verify checkpoint fullfsync: value=%d want=%d error=%w", checkpointFullfsync, wantFullFsync, err)
 	}
 	if err := db.QueryRowContext(ctx, `PRAGMA journal_size_limit`).Scan(&journalLimit); err != nil || journalLimit != walSizeLimit {
 		return fmt.Errorf("verify journal size limit: value=%d error=%w", journalLimit, err)

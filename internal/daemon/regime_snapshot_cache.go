@@ -672,6 +672,15 @@ func (cache *regimeSnapshotCache) recoverClockLocked(now time.Time) {
 	}
 }
 
+func (cache *regimeSnapshotCache) clearFailureBackoff() {
+	if cache == nil {
+		return
+	}
+	cache.mu.Lock()
+	cache.lastAttemptAt = time.Time{}
+	cache.mu.Unlock()
+}
+
 func (cache *regimeSnapshotCache) refreshDueLocked(now time.Time) bool {
 	if cache.failureCode == rpc.RegimeAuthorityFailureNone ||
 		cache.failureCode == rpc.RegimeAuthorityFailureNoLastGood ||

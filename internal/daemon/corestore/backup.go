@@ -288,6 +288,9 @@ func syncFile(path string) error {
 }
 
 func syncDir(path string) error {
+	if testFastSync.Load() {
+		return nil
+	}
 	dir, err := os.Open(path)
 	if err != nil {
 		return err

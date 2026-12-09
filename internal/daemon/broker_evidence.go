@@ -229,14 +229,21 @@ func writeAuthorityWatermark(path string, head corestore.AuthorityHead) error {
 			unchanged = true
 		}
 	}
+	fastSync := corestore.TestFastSyncEnabled()
 	if !unchanged {
 		// The content is synced before the rename publishes it. Synced only
 		// after the rename, a crash between the two could leave the name on
 		// an empty or partial file, and the next open fails closed on it.
-		if err := writeSyncedPrivateStateAtomic(path, encoded); err != nil {
+		var err error
+		if fastSync {
+			err = writePrivateState(path, encoded, false)
+		} else {
+			err = writeSyncedPrivateStateAtomic(path, encoded)
+		}
+		if err != nil {
 			return fmt.Errorf("write authority watermark: %w", err)
 		}
-	} else {
+	} else if !fastSync {
 		f, err := os.OpenFile(path, os.O_RDWR, 0)
 		if err != nil {
 			return fmt.Errorf("open authority watermark for sync: %w", err)
@@ -248,6 +255,9 @@ func writeAuthorityWatermark(path string, head corestore.AuthorityHead) error {
 		if err := f.Close(); err != nil {
 			return fmt.Errorf("close authority watermark: %w", err)
 		}
+	}
+	if fastSync {
+		return nil
 	}
 	dir, err := os.Open(filepath.Dir(path))
 	if err != nil {

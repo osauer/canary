@@ -178,6 +178,7 @@ func (s *Server) recordOpenDVerdict(ctx context.Context, conn *futu.Connector, e
 	s.opendWasReady.Store(health.Ready)
 	if health.Ready && !wasReady {
 		s.postConnectSetupDone.Store(true)
+		s.wakeRegimeRefreshOnBrokerReady()
 		s.mu.Lock()
 		s.lastConnectError = ""
 		s.mu.Unlock()

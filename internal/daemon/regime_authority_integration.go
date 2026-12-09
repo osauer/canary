@@ -153,6 +153,27 @@ func (s *Server) handleGammaPublication(scope string) {
 	}
 }
 
+// wakeRegimeRefreshOnBrokerReady clears any pre-connect failure backoff on the
+// regime snapshot cache and wakes the refresh loop so a regime read right after
+// TWS or OpenD connects does not wait out a 30s retry window from a pre-connect
+// session-unavailable attempt.
+func (s *Server) wakeRegimeRefreshOnBrokerReady() {
+	if s == nil {
+		return
+	}
+	if s.regimeSnapshots != nil {
+		s.regimeSnapshots.clearFailureBackoff()
+	}
+	wake := s.regimeRefreshWakeSender()
+	if wake == nil {
+		return
+	}
+	select {
+	case wake <- struct{}{}:
+	default:
+	}
+}
+
 // stressEvaluationWakeChannel returns the daemon-lifetime, capacity-one wake
 // channel. A buffered wake survives startup ordering and naturally coalesces
 // repeated signals while Stress is already evaluating.

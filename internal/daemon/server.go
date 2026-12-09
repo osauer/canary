@@ -2650,6 +2650,7 @@ func (s *Server) postConnectSetup(a connectAttempter, ep discover.Endpoint) {
 	// loop in pkg/ibkr) and the synchronous sentinel-setting above
 	s.seedSimulatedEvidence()
 	s.postConnectSetupDone.Store(true)
+	s.wakeRegimeRefreshOnBrokerReady()
 	// The evaluator starts before the gateway handshake so daemon startup never
 	// depends on an app process. Wake it now that account and portfolio streams
 	// coalesced wake after market authority advances.
