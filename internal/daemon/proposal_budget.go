@@ -9,6 +9,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/osauer/canary/v3/internal/marketcal"
 	"github.com/osauer/canary/v3/internal/risk"
 	"github.com/osauer/canary/v3/internal/rpc"
 )
@@ -799,6 +800,22 @@ func budgetLegRole(cfg protectionTrailOptionPolicy, row rpc.PositionView, pos *r
 	return risk.IndexPutRoleDirectional
 }
 
+// optionOnUSOptionsCalendar reports whether an option row trades on the US
+// options calendar, the only option calendar the daemon holds
+// (optionSessionOpen). A row is off it only when its currency is known and
+// not USD and neither venue is a US exchange: a Eurex option is then not held
+// to New York's hours, and its own Stale flag is what says its mark is old.
+// An unknown currency stays on the US calendar, so nothing passes unjudged.
+func optionOnUSOptionsCalendar(row rpc.PositionView) bool {
+	if ccy := normCcy(row.Currency); ccy == "" || ccy == "USD" {
+		return true
+	}
+	return slices.ContainsFunc([]string{row.PrimaryExch, row.Exchange}, func(venue string) bool {
+		m, ok := venueMarket(venue)
+		return ok && m == marketcal.MarketUSEquity
+	})
+}
+
 // budgetLinePnLBase reads the unrealised P&L in base currency, converting the
 // local figure when only the rate is known. Nil means unknown.
 func budgetLinePnLBase(row rpc.PositionView, base string) *float64 {
@@ -851,7 +868,7 @@ func (e *proposalEngine) budgetReductionProposals(policy protectionPolicy, statu
 		// close and cannot serve as a fresh quote for automated sizing.
 		if line.row.Stale {
 			budgetBlock(&p, rpc.TradingBlocker{Code: "fresh_option_quote_required", Message: "the position mark is stale, so the measured line value cannot price an order", Action: "Refresh during the options session (09:30-16:00 ET) so the mark is current before acting."})
-		} else if !optionSessionOpen(now) {
+		} else if optionOnUSOptionsCalendar(line.row) && !optionSessionOpen(now) {
 			budgetBlock(&p, rpc.TradingBlocker{Code: "fresh_option_quote_required", Message: "the US options session is closed, so the option mark is not a fresh quote for order sizing", Action: "Refresh during the options session (09:30-16:15 ET) so the mark is current before acting."})
 		}
 		if line.unit {

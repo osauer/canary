@@ -412,7 +412,7 @@ func (e *proposalEngine) mandateReductionProposals(policy protectionPolicy, stat
 		// 23/5 mixed-mark policy (Owner decision 2026-12-09 07:06 CET):
 		// outside the US options session, option rows are unmarked and cannot
 		// serve as a fresh quote for automated reduction sizing.
-		optionClosed := !optionSessionOpen(now)
+		optionClosed := optionOnUSOptionsCalendar(c.row) && !optionSessionOpen(now)
 		staleOption := (c.row.Stale || optionClosed) && strings.EqualFold(positionWireSecType(c.row.SecType), "OPT")
 		if !staleOption {
 			// A row blocked here is not sent, so the later rows are judged

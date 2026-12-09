@@ -3,7 +3,6 @@
 package daemon
 
 import (
-	"context"
 	"path/filepath"
 	"testing"
 
@@ -39,18 +38,29 @@ func TestBrokerWireGuardReleaseBeforeGuardDoesNotLeakControlLock(t *testing.T) {
 	srv.platformSettings.mu.Unlock()
 }
 
-func TestTWSOrderControlRefusesAgentOrigin(t *testing.T) {
-	rig := newTWSControlRig(t)
-	params := twsControlTestParams("agent-1")
-	params.Origin = rpc.OrderOriginAgent
-	res, err := rig.srv.twsOrderControl(context.Background(), ibkrlib.TWSOrderControlModify, params)
-	if err != nil {
-		t.Fatalf("twsOrderControl: %v", err)
-	}
-	if res.Accepted || res.Outcome != rpc.TWSOrderControlOutcomeRefused {
-		t.Fatalf("agent origin result = %+v, want refused", res)
-	}
-	if len(rig.runs) != 0 {
-		t.Fatalf("agent origin ran client-0 control %d times, want 0", len(rig.runs))
+// Desk's device-confirmed path runs the CLI with no terminal, so its cancel and
+// change of a TWS order arrive as agent. The gates and the reviewed terms
+// decide, not the origin label.
+func TestTWSOrderControlRunsForDeskAgentOrigin(t *testing.T) {
+	for _, action := range []string{ibkrlib.TWSOrderControlCancel, ibkrlib.TWSOrderControlModify} {
+		t.Run(action, func(t *testing.T) {
+			rig := newTWSControlRig(t)
+			params := twsControlTestParams("desk-agent-1")
+			params.Origin = rpc.OrderOriginAgent
+			if action == ibkrlib.TWSOrderControlModify {
+				rig.receipt.BrokerStatus = "Submitted"
+				params.Replacement = &rpc.OrderTWSControlReplacement{Quantity: 60, LimitPrice: 149.5}
+			}
+			res, err := rig.srv.twsOrderControl(t.Context(), action, params)
+			if err != nil {
+				t.Fatalf("twsOrderControl: %v", err)
+			}
+			if !res.Accepted || res.Origin != rpc.OrderOriginAgent {
+				t.Fatalf("agent origin result = %+v, want accepted with the agent origin recorded", res)
+			}
+			if len(rig.runs) != 1 || rig.runs[0].action != action {
+				t.Fatalf("agent origin ran client-0 control %d times, want one %s", len(rig.runs), action)
+			}
+		})
 	}
 }

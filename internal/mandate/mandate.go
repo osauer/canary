@@ -1090,9 +1090,17 @@ func simulate(in Input, legs []Leg, returns map[string][]float64) simulation {
 		}
 	}
 	// gapLoss is the loss when the named underlyings gap together in one
-	// direction (sign −1 down, +1 up), every other line held.
+	// direction (sign −1 down, +1 up), every other line held. The up-gap
+	// leaves the protection puts out, as the loss measure does: the reduction
+	// never sells them, so a breach on their lost value would have no cure.
+	// The down-gap credits them like any long put.
+	upLegs := slices.DeleteFunc(slices.Clone(legs), protectionPut)
 	gapLoss := func(names []string, sign float64) float64 {
-		return shockLoss(legs, fxNow, func(l Leg) float64 {
+		gapped := legs
+		if sign > 0 {
+			gapped = upLegs
+		}
+		return shockLoss(gapped, fxNow, func(l Leg) float64 {
 			if slices.Contains(names, l.Underlying) {
 				return 1 + sign*gapMoves[l.Underlying]
 			}
@@ -1225,11 +1233,18 @@ func broadIndexUnderlying(legs []Leg, underlying string) bool {
 	return found
 }
 
+// protectionPut reports whether a leg is a long put marked as protection
+// (Leg.Protection).
+func protectionPut(l Leg) bool {
+	return l.Protection && l.Kind == KindOption && l.Quantity > 0 && l.Right == "P"
+}
+
 // upsideLoser reports whether an underlying carries a leg that loses when
-// its price gaps up: short stock, a short call, or a long put.
+// its price gaps up: short stock, a short call, or a long put that is not
+// protection.
 func upsideLoser(legs []Leg, underlying string) bool {
 	for _, l := range legs {
-		if l.Underlying != underlying || l.Quantity == 0 {
+		if l.Underlying != underlying || l.Quantity == 0 || protectionPut(l) {
 			continue
 		}
 		if l.Quantity < 0 && (l.Kind == KindStock || l.Kind == KindOption && l.Right == "C") {

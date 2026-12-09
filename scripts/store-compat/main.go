@@ -15,6 +15,12 @@
 //  3. the previous build starts on the store the candidate wrote and serves
 //     the regime again.
 //
+// A schema bump has no phase 3: the previous build refuses a newer schema, so
+// the upgrade is one-way. The gate then fails unless the new version is
+// listed in oneWaySchemaUpgrades with the owner's decision, and checks only
+// that the previous build refuses cleanly and that a pre-upgrade backup
+// exists.
+//
 // A phase fails with the daemon's own error line. The candidate's run takes
 // the regime cache's five-minute freshness; a candidate that only started
 // has written nothing a rollback would meet, so the gate fails rather than
@@ -174,10 +180,6 @@ func run(previous, candidate string, keep bool) error {
 	if err != nil {
 		return fmt.Errorf("previous schema version (%s): %w", previous, err)
 	}
-	prevHeadBytes, err := os.ReadFile(filepath.Join(stack, filepath.FromSlash(storePath)) + ".head")
-	if err != nil {
-		return fmt.Errorf("read previous authority watermark (%s): %w", previous, err)
-	}
 	if _, err := phase(candBin, stack, book, "candidate starts on it", true, false); err != nil {
 		return fmt.Errorf("candidate (%s) on the store %s wrote: %w", candLabel, previous, err)
 	}
@@ -194,10 +196,11 @@ func run(previous, candidate string, keep bool) error {
 	}
 	fmt.Printf("store-compat: the candidate took the stored regime snapshot from revision %d to %d (schema v%d -> v%d)\n", written, rewritten, prevSchema, candSchema)
 	if candSchema > prevSchema {
-		if err := verifySchemaUpgradeRollback(prevBin, stack, book, previous, candLabel, prevSchema, candSchema, prevHeadBytes); err != nil {
+		if err := verifyOneWaySchemaUpgrade(prevBin, stack, book, previous, candLabel, prevSchema, candSchema); err != nil {
 			return err
 		}
-		fmt.Println("store-compat: OK")
+		fmt.Printf("store-compat: OK, ONE-WAY: schema v%d -> v%d has no rollback; %s refuses this store, and going back means restoring the pre-upgrade backup offline and losing every write since (%s)\n",
+			prevSchema, candSchema, previous, oneWaySchemaUpgrades[candSchema])
 		return nil
 	}
 	if _, err := phase(prevBin, stack, book, "previous starts on the candidate's store (rollback)", false, false); err != nil {
@@ -220,15 +223,31 @@ func schemaVersion(stack string) (int, error) {
 	return version, nil
 }
 
-// verifySchemaUpgradeRollback verifies a deliberate schema version bump:
-// 1) the previous binary refuses the upgraded store cleanly (fail closed);
-// 2) the candidate left a pre-upgrade backup for the vN->vM transition;
-// 3) restoring that backup allows the previous binary to start and serve again.
-func verifySchemaUpgradeRollback(prevBin, stack, book, previous, candLabel string, prevSchema, candSchema int, prevHeadBytes []byte) error {
-	if _, err := phase(prevBin, stack, book, "previous refuses upgraded store (fail-closed check)", false, false); err == nil {
-		return fmt.Errorf("rollback: %s unexpectedly opened schema v%d store written by %s", previous, candSchema, candLabel)
+// oneWaySchemaUpgrades lists the schema versions the owner has accepted as
+// one-way, each with the decision behind it. The previous build refuses a
+// newer schema by design, so a bump can never pass phase 3; it ships only
+// when its version is listed here. Adding a line is the owner's decision,
+// never a way to get a gate green.
+var oneWaySchemaUpgrades = map[int]string{
+	11: "owner, 2026-12-09 08:39 CET: v11 already runs on the operator's store, fix forward",
+}
+
+// verifyOneWaySchemaUpgrade is what the gate can honestly say about a schema
+// bump: the version is an accepted one-way upgrade, the previous build
+// refuses the upgraded store cleanly instead of misreading it, and the
+// candidate left a pre-upgrade backup at the previous schema. It does not
+// prove a rollback, because there is none: until 2026-12-09 this branch
+// restored the backup and rewrote the authority watermark by hand, a recovery
+// no procedure performs and one that drops every write since the upgrade.
+func verifyOneWaySchemaUpgrade(prevBin, stack, book, previous, candLabel string, prevSchema, candSchema int) error {
+	if _, accepted := oneWaySchemaUpgrades[candSchema]; !accepted {
+		return fmt.Errorf("candidate (%s) takes the store from schema v%d to v%d, which %s cannot open: the upgrade is one-way and v%d is not in oneWaySchemaUpgrades; the owner accepts a one-way upgrade there, or the change drops the schema bump",
+			candLabel, prevSchema, candSchema, previous, candSchema)
+	}
+	if _, err := phase(prevBin, stack, book, "previous refuses the upgraded store", false, false); err == nil {
+		return fmt.Errorf("%s opened the schema v%d store %s wrote: it must refuse a schema it does not know", previous, candSchema, candLabel)
 	} else if !strings.Contains(err.Error(), "future schema version") {
-		return fmt.Errorf("rollback: %s failed on schema v%d with unexpected error: %w", previous, candSchema, err)
+		return fmt.Errorf("%s failed on the schema v%d store with an error other than the schema refusal: %w", previous, candSchema, err)
 	}
 	dbPath := filepath.Join(stack, filepath.FromSlash(storePath))
 	pattern := filepath.Join(filepath.Dir(dbPath), "backups", fmt.Sprintf("%s-schema-v%d-to-v%d-*.db", filepath.Base(dbPath), prevSchema, candSchema))
@@ -236,34 +255,26 @@ func verifySchemaUpgradeRollback(prevBin, stack, book, previous, candLabel strin
 	if err != nil {
 		return fmt.Errorf("locate pre-upgrade backup: %w", err)
 	}
-	var backupPath string
 	for _, m := range matches {
 		if strings.HasSuffix(m, ".target.db") {
 			continue
 		}
-		backupPath = m
-		break
+		db, err := sql.Open("sqlite", "file:"+m+"?mode=ro")
+		if err != nil {
+			return fmt.Errorf("open pre-upgrade backup %s: %w", m, err)
+		}
+		var version int
+		err = db.QueryRow(`PRAGMA user_version`).Scan(&version)
+		db.Close()
+		if err != nil {
+			return fmt.Errorf("read pre-upgrade backup %s: %w", m, err)
+		}
+		if version != prevSchema {
+			return fmt.Errorf("pre-upgrade backup %s is at schema v%d, want v%d", m, version, prevSchema)
+		}
+		return nil
 	}
-	if backupPath == "" {
-		return fmt.Errorf("rollback: candidate (%s) upgraded schema v%d -> v%d without leaving a pre-upgrade backup matching %s", candLabel, prevSchema, candSchema, pattern)
-	}
-	data, err := os.ReadFile(backupPath)
-	if err != nil {
-		return fmt.Errorf("read pre-upgrade backup %s: %w", backupPath, err)
-	}
-	for _, suffix := range []string{"-wal", "-shm"} {
-		_ = os.Remove(dbPath + suffix)
-	}
-	if err := os.WriteFile(dbPath, data, 0o600); err != nil {
-		return fmt.Errorf("restore pre-upgrade backup to %s: %w", dbPath, err)
-	}
-	if err := os.WriteFile(dbPath+".head", prevHeadBytes, 0o600); err != nil {
-		return fmt.Errorf("restore pre-upgrade authority watermark to %s.head: %w", dbPath, err)
-	}
-	if _, err := phase(prevBin, stack, book, "previous starts on restored pre-upgrade backup (rollback)", false, false); err != nil {
-		return fmt.Errorf("rollback: %s on restored v%d backup: %w", previous, prevSchema, err)
-	}
-	return nil
+	return fmt.Errorf("candidate (%s) upgraded schema v%d -> v%d without leaving a pre-upgrade backup matching %s", candLabel, prevSchema, candSchema, pattern)
 }
 
 // snapshotRevision reads the stored regime snapshot's revision from the

@@ -194,9 +194,11 @@ func (s *Server) twsOrderControl(ctx context.Context, action string, p rpc.Order
 		result.Message = firstTradingBlockerMessage(auth.Blockers)
 		return result, nil
 	}
-	if !originIsHuman(origin) {
-		return refuse(rpc.TWSOrderControlBlockerGate, "TWS order control is human-only by policy; confirm on your terminal or paired device")
-	}
+	// The origin is an audit label and grants nothing: Desk's device-confirmed
+	// path reaches this handler as agent (it runs the CLI with no terminal), so
+	// a human-only refusal here, in place from eb55d9c9 on 2026-12-09, stopped
+	// every Desk cancel and change of a TWS order. The gates above and the
+	// reviewed-terms match below bound the write for every origin.
 	if bindingErr != nil {
 		return refuse(rpc.TWSOrderControlBlockerGate, bindingErr.Error())
 	}

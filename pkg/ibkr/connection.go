@@ -2681,7 +2681,14 @@ func (c *Connection) handleErrorMessage(fields []string, epoch uint64) (postLeas
 	code, _ := strconv.Atoi(errorCode)
 	isHMDSPacing := code == 162 && strings.Contains(strings.ToLower(errorMsg), "pacing")
 	if (code == 100 || isHMDSPacing) && epoch == c.BrokerSessionEpoch() && c.rateLimiter != nil {
-		c.rateLimiter.recordRateLimitError()
+		// 100 is the socket-wide message rate and may stop all traffic; a
+		// historical pacing violation pauses historical requests only, never
+		// an order, a preview or an account read.
+		if isHMDSPacing {
+			c.rateLimiter.recordHistoricalPacingError()
+		} else {
+			c.rateLimiter.recordRateLimitError()
+		}
 	}
 
 	// Log important errors for debugging

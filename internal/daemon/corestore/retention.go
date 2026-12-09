@@ -3,16 +3,28 @@ package corestore
 import (
 	"context"
 	"database/sql"
+	"errors"
 	"fmt"
 	"strings"
 	"time"
 )
 
-// RetentionOptions configures one tiered retention pass over daemon.db.
-// Transient state document kinds, expired preview-token tombstones, and aged
-// observations may be pruned while permanent audit tables (event_log,
-// order_events, statement history) remain untouched.
-// Owner instruction 2026-12-09 07:06 CET.
+// ErrRetentionClockUnverified reports a retention pass that deleted nothing
+// because the newest stored observation is older than ClockEvidenceAfter.
+// Obeying the caller's clock would then mean that nothing was recorded for the
+// whole evidence window, so either the clock or the store is not to be
+// trusted.
+var ErrRetentionClockUnverified = errors.New("corestore: retention clock is not confirmed by stored observations")
+
+// RetentionOptions configures one retention pass over daemon.db. Only
+// transient state document kinds and expired preview-token tombstones are
+// pruned. The observation ledger and the permanent audit tables (event_log,
+// order_events, statement history) are never touched: the ledger is the audit
+// record, it holds fill quotes, scorecard decisions, setup markouts and
+// earnings proofs that are read years back or by id, and its delete guard is
+// lifted only by a migration (internal-docs/design/authority-contract-cache-bloat.md).
+// Owner instruction 2026-12-09 07:06 CET. Until 2026-12-09 08:39 CET the pass
+// also deleted every observation older than 180 days, whatever its kind.
 type RetentionOptions struct {
 	// StateDocumentKinds lists transient state_documents kinds eligible for
 	// age-based pruning when updated_at precedes StateDocumentBefore.
@@ -23,32 +35,57 @@ type RetentionOptions struct {
 	// this cutoff. Zero disables preview-token pruning.
 	PreviewTokenBefore time.Time
 
-	// ObservationBefore prunes observations with observed_at_ms before this
-	// cutoff while always keeping the newest observation per (scope_key, kind).
-	// Zero disables observation pruning.
-	ObservationBefore time.Time
+	// ClockEvidenceAfter is the clock check for the whole pass and is
+	// required: when the newest stored observation is older than it, nothing
+	// is deleted and PruneRetention returns ErrRetentionClockUnverified. A
+	// store with no observations is not pruned either.
+	ClockEvidenceAfter time.Time
 }
 
 // RetentionReport summarizes rows removed by one PruneRetention pass.
 type RetentionReport struct {
 	StateDocumentsDeleted int64
 	PreviewTokensDeleted  int64
-	ObservationsDeleted   int64
 }
 
 // TotalDeleted reports the total number of rows removed across all tiers.
 func (r RetentionReport) TotalDeleted() int64 {
-	return r.StateDocumentsDeleted + r.PreviewTokensDeleted + r.ObservationsDeleted
+	return r.StateDocumentsDeleted + r.PreviewTokensDeleted
 }
 
 // PruneRetention removes expired rows according to opts while preserving every
-// append-only trigger, schema manifest object, and newest observation per
-// (scope_key, kind). No write transaction commits when nothing qualifies.
+// append-only trigger and schema manifest object. No write transaction commits
+// when nothing qualifies, and none opens when the clock check fails
+// (ErrRetentionClockUnverified).
 func (s *Store) PruneRetention(ctx context.Context, opts RetentionOptions) (RetentionReport, error) {
 	if s == nil || s.db == nil {
 		return RetentionReport{}, fmt.Errorf("core store is not open")
 	}
 	var report RetentionReport
+	if opts.ClockEvidenceAfter.IsZero() {
+		return report, errorsf("retention clock evidence cutoff is required")
+	}
+	evidenceCutoffMs := opts.ClockEvidenceAfter.UTC().UnixMilli()
+
+	// Clock check, before any candidate is collected. It bounds one failure:
+	// a clock that has jumped ahead of everything the store holds. Some
+	// observations are stamped by this machine, so an append made under the
+	// wrong clock satisfies the check afterwards. A store with no observation
+	// has no evidence either way; it is left alone without an error, since a
+	// new install has nothing aged to prune.
+	var newestObsMs sql.NullInt64
+	if err := s.db.QueryRowContext(ctx, `SELECT MAX(observed_at_ms) FROM observations`).Scan(&newestObsMs); err != nil {
+		return report, fmt.Errorf("read newest observation for retention clock check: %w", err)
+	}
+	if !newestObsMs.Valid {
+		return report, nil
+	}
+	if newestObsMs.Int64 < evidenceCutoffMs {
+		return report, fmt.Errorf("%w: newest observation %s is older than %s",
+			ErrRetentionClockUnverified,
+			time.UnixMilli(newestObsMs.Int64).UTC().Format(time.RFC3339),
+			opts.ClockEvidenceAfter.UTC().Format(time.RFC3339))
+	}
 
 	// Pre-check candidate keys outside a write transaction so an idle sweep
 	// performs zero SQLite writes and does not advance the authority head.
@@ -124,27 +161,7 @@ func (s *Store) PruneRetention(ctx context.Context, opts RetentionOptions) (Rete
 		_ = rows.Close()
 	}
 
-	var pruneObs bool
-	var obsCutoffMs int64
-	if !opts.ObservationBefore.IsZero() {
-		obsCutoffMs = opts.ObservationBefore.UTC().UnixMilli()
-		var hasOld int
-		err := s.db.QueryRowContext(ctx, `SELECT EXISTS(
-			SELECT 1 FROM observations o
-			WHERE o.observed_at_ms < ?
-			  AND o.observation_id < (
-			      SELECT MAX(o2.observation_id)
-			      FROM observations o2
-			      WHERE o2.scope_key = o.scope_key AND o2.kind = o.kind
-			  )
-		)`, obsCutoffMs).Scan(&hasOld)
-		if err != nil {
-			return report, fmt.Errorf("check aged observations for retention: %w", err)
-		}
-		pruneObs = hasOld == 1
-	}
-
-	if len(staleDocs) == 0 && len(staleTokens) == 0 && !pruneObs {
+	if len(staleDocs) == 0 && len(staleTokens) == 0 {
 		return report, nil
 	}
 
@@ -174,26 +191,6 @@ func (s *Store) PruneRetention(ctx context.Context, opts RetentionOptions) (Rete
 			}
 			if _, err := tx.ExecContext(ctx, appendOnlyDeleteTrigger("consumed_preview_tokens")); err != nil {
 				return fmt.Errorf("restore preview token delete guard: %w", err)
-			}
-		}
-
-		if pruneObs {
-			if _, err := tx.ExecContext(ctx, `DROP TRIGGER observations_no_delete`); err != nil {
-				return fmt.Errorf("suspend observations delete guard: %w", err)
-			}
-			res, err := tx.ExecContext(ctx, `DELETE FROM observations
-				WHERE observed_at_ms < ?
-				  AND observation_id NOT IN (
-				      SELECT MAX(observation_id) FROM observations GROUP BY scope_key, kind
-				  )`, obsCutoffMs)
-			if err != nil {
-				return fmt.Errorf("delete aged observations: %w", err)
-			}
-			if n, err := res.RowsAffected(); err == nil {
-				report.ObservationsDeleted = n
-			}
-			if _, err := tx.ExecContext(ctx, appendOnlyDeleteTrigger("observations")); err != nil {
-				return fmt.Errorf("restore observations delete guard: %w", err)
 			}
 		}
 

@@ -41,6 +41,13 @@ type RateLimiter struct {
 	circuitThreshold int
 	circuitCooldown  time.Duration
 
+	// Historical-only pause after repeated historical pacing violations
+	// (error 162). It shares the threshold and cooldown above and is guarded
+	// by circuitMu; it never refuses anything but RequestTypeHistorical.
+	historicalPacingErrors    int
+	lastHistoricalPacingError time.Time
+	historicalOpenUntil       time.Time
+
 	// Control
 	ctx    context.Context
 	cancel context.CancelFunc
@@ -737,23 +744,52 @@ func (rl *RateLimiter) openCircuit(openUntil time.Time) {
 	rl.circuitMu.Unlock()
 }
 
+// recordHistoricalPacingError counts one historical pacing violation (error
+// 162). The broker is pacing its historical farm, not the socket, so a burst
+// pauses historical requests only: orders, previews, account reads and
+// subscriptions are never refused on its account.
+func (rl *RateLimiter) recordHistoricalPacingError() {
+	now := time.Now()
+	rl.circuitMu.Lock()
+	if now.Sub(rl.lastHistoricalPacingError) >= rl.circuitCooldown {
+		rl.historicalPacingErrors = 0
+	}
+	rl.lastHistoricalPacingError = now
+	rl.historicalPacingErrors++
+	count := rl.historicalPacingErrors
+	opened := false
+	openUntil := now.Add(rl.circuitCooldown)
+	if rl.circuitThreshold > 0 && count >= rl.circuitThreshold && rl.historicalOpenUntil.Before(openUntil) {
+		rl.historicalOpenUntil = openUntil
+		opened = true
+	}
+	rl.circuitMu.Unlock()
+
+	rateLimiterLogger.Warnf("IBKR historical pacing violation detected (consecutive: %d)", count)
+	if opened {
+		rateLimiterLogger.Warnf("Historical pacing pause until %s; other requests are not affected", openUntil.Format(time.RFC3339))
+	}
+}
+
 func (rl *RateLimiter) checkCircuit(reqType RequestType) error {
 	rl.circuitMu.Lock()
 	defer rl.circuitMu.Unlock()
 
-	if rl.circuitOpenUntil.IsZero() {
-		return nil
-	}
-
 	now := time.Now()
-	if now.After(rl.circuitOpenUntil) {
-		rl.circuitOpenUntil = time.Time{}
-		return nil
+	if !rl.circuitOpenUntil.IsZero() {
+		if now.After(rl.circuitOpenUntil) {
+			rl.circuitOpenUntil = time.Time{}
+		} else if reqType != RequestTypeHeartbeat && reqType != RequestTypeMarketDataCancel {
+			return fmt.Errorf("rate limiter circuit breaker open until %s", rl.circuitOpenUntil.Format(time.RFC3339))
+		}
 	}
 
-	if reqType == RequestTypeHeartbeat || reqType == RequestTypeMarketDataCancel {
+	if reqType != RequestTypeHistorical || rl.historicalOpenUntil.IsZero() {
 		return nil
 	}
-
-	return fmt.Errorf("rate limiter circuit breaker open until %s", rl.circuitOpenUntil.Format(time.RFC3339))
+	if now.After(rl.historicalOpenUntil) {
+		rl.historicalOpenUntil = time.Time{}
+		return nil
+	}
+	return fmt.Errorf("historical pacing pause until %s", rl.historicalOpenUntil.Format(time.RFC3339))
 }
