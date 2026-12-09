@@ -63,6 +63,20 @@ func (a *Adapter) UnsubscribeForSession(ctx context.Context, b broker.SessionBin
 	return a.conn.UnsubscribeSharedMarketDataForSession(ctx, cb, key)
 }
 
+// SnapshotSymbol returns one symbol's cached quote without copying every
+// active subscription.
+func (a *Adapter) SnapshotSymbol(key string) (*broker.Quote, bool) {
+	if a == nil || a.conn == nil {
+		return nil, false
+	}
+	md, ok := a.conn.MarketDataForSymbol(key)
+	if !ok || md == nil {
+		return nil, false
+	}
+	q := Quote(md)
+	return &q, true
+}
+
 // Snapshot is the connector's detached market-data cache, mapped.
 func (a *Adapter) Snapshot() map[string]*broker.Quote {
 	if a == nil || a.conn == nil {

@@ -32,12 +32,12 @@ func BriefQuote(ctx context.Context, c *ibkrlib.Connector, symbol string, fields
 		return broker.BriefQuote{}, ibkrlib.ErrIBKRUnavailable
 	}
 	sym := strings.ToUpper(strings.TrimSpace(symbol))
-	subscribeErr := c.SubscribeMarketData(ctx, sym, fields)
-	defer func() { _ = c.UnsubscribeMarketData(sym) }()
+	release, subscribeErr := c.AcquireBriefQuote(ctx, sym, fields)
+	defer release()
 
 	var seen broker.BriefQuote
 	read := func() bool {
-		d, ok := c.MarketDataSnapshot()[sym]
+		d, ok := c.MarketDataForSymbol(sym)
 		if !ok {
 			return false
 		}

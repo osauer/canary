@@ -418,8 +418,18 @@ func (m *subManager) tickLoop(e *subEntry) {
 			if noReaders {
 				continue
 			}
-			data := c.Snapshot()
-			md, ok := data[e.sym]
+			var (
+				md *broker.Quote
+				ok bool
+			)
+			if single, hasSingle := c.(interface {
+				SnapshotSymbol(string) (*broker.Quote, bool)
+			}); hasSingle {
+				md, ok = single.SnapshotSymbol(e.sym)
+			} else {
+				data := c.Snapshot()
+				md, ok = data[e.sym]
+			}
 			if !ok || md == nil {
 				continue
 			}

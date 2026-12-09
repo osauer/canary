@@ -82,16 +82,23 @@ func uncoveredShortBlocker(pos *rpc.PositionsResult, scope brokerStateScope, dra
 	if strings.EqualFold(strings.TrimSpace(draft.Action), rpc.OrderActionSell) {
 		after, verb = before-float64(draft.Quantity), "sale"
 	}
-	with := withChanges(pending, []deltaChange{{ConID: draft.Contract.ConID, Contract: draft.Contract, Action: draft.Action, Before: before, After: after}})
+	orderChange := deltaChange{ConID: draft.Contract.ConID, Contract: draft.Contract, Action: draft.Action, Before: before, After: after}
+	with := withChanges(pending, []deltaChange{orderChange})
 	callsBefore, putsBefore := cover.uncovered(pending)
 	callsAfter, putsAfter := cover.uncovered(with)
-	refuse := func(n float64, kind string) *rpc.TradingBlocker {
+	// Also compare the order directly against held positions alone: when a
+	// far-away resting working order already exhausts share cover, callsBefore
+	// is already positive and clamping shares at zero would otherwise let a
+	// second marketable sale pass with callsAfter == callsBefore.
+	callsHeld, putsHeld := cover.uncovered(nil)
+	callsAlone, putsAlone := cover.uncovered([]deltaChange{orderChange})
+	refuse := func(n float64, kind string, fromWorking bool) *rpc.TradingBlocker {
 		count := deltaContracts(n)
 		if count != "1" {
 			kind += "s"
 		}
 		message := fmt.Sprintf("this %s would leave %s short %s on %s uncovered", verb, count, kind, underlying)
-		if working {
+		if fromWorking {
 			message += ", counting the orders already working on " + underlying
 		}
 		return &rpc.TradingBlocker{Code: previewUncoveredShortCode,
@@ -100,9 +107,13 @@ func uncoveredShortBlocker(pos *rpc.PositionsResult, scope brokerStateScope, dra
 	}
 	switch {
 	case callsAfter > callsBefore+1e-9:
-		return refuse(callsAfter, "call")
+		return refuse(callsAfter, "call", working)
+	case callsAlone > callsHeld+1e-9:
+		return refuse(callsAlone, "call", false)
 	case putsAfter > putsBefore+1e-9:
-		return refuse(putsAfter, "put")
+		return refuse(putsAfter, "put", working)
+	case putsAlone > putsHeld+1e-9:
+		return refuse(putsAlone, "put", false)
 	}
 	return nil
 }
@@ -148,14 +159,20 @@ func sharesCoveringShortOptions(pos *rpc.PositionsResult, row rpc.PositionView) 
 		}
 	}
 	calls, puts := cover.uncovered(flat)
-	need := 0.0
+	mult := 0.0
 	for _, leg := range cover.Options {
 		switch {
 		case row.Quantity > 0 && leg.Quantity < 0 && strings.HasPrefix(leg.Right, "C"):
-			need = calls * max(leg.Multiplier, 1)
+			mult = max(mult, max(leg.Multiplier, 1))
 		case row.Quantity < 0 && leg.Quantity < 0 && strings.HasPrefix(leg.Right, "P"):
-			need = puts * max(leg.Multiplier, 1)
+			mult = max(mult, max(leg.Multiplier, 1))
 		}
+	}
+	need := 0.0
+	if row.Quantity > 0 {
+		need = calls * mult
+	} else if row.Quantity < 0 {
+		need = puts * mult
 	}
 	return min(math.Abs(row.Quantity), max(0, need-other))
 }

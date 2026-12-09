@@ -746,6 +746,11 @@ func (c *ruleContext) optionLinePremium() RuleRow {
 					Note: "premium not convertible to base — no FX rate for the leg's currency"})
 				continue
 			}
+			if !figures[i].OK {
+				unmeasured = append(unmeasured, RuleOffender{Symbol: n.Symbol, Leg: l.Desc, Status: RuleStatusUnknown,
+					Note: figures[i].Why})
+				continue
+			}
 			// A losing line counts at the price paid: its fall in value must
 			// not free room to buy more of it. A gaining line counts at its
 			// value, which is what it can still lose.

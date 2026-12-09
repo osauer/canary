@@ -154,6 +154,19 @@ func reduceSweepCandidates(pos, exposure *rpc.PositionsResult, percent int) (can
 		if soldAgainstBlocker(pos, row) != nil {
 			continue
 		}
+		if isStockLikeRiskSecType(row.SecType) {
+			if covered := sharesCoveringShortOptions(pos, row); covered > 0 {
+				free := max(0, math.Abs(row.Quantity)-covered)
+				if free < 1 {
+					continue
+				}
+				if row.Quantity < 0 {
+					row.Quantity = -free
+				} else {
+					row.Quantity = free
+				}
+			}
+		}
 		isOption := positionWireSecType(row.SecType) == "OPT"
 		dd, ok := positionDollarDelta(row, isOption)
 		if !ok {

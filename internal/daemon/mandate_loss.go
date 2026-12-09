@@ -122,7 +122,21 @@ func mandateNetSpreadLosses(legs []mandate.Leg, rows []rpc.PositionView, base st
 		paired, covered := map[int]float64{}, map[int]float64{}
 		for _, p := range risk.SpreadPairs(name) {
 			long, sold := name[p.Long], name[p.Sold]
-			value := math.Abs(long.MarketValueBase)*p.Contracts/long.Quantity - math.Abs(sold.MarketValueBase)*p.Contracts/-sold.Quantity
+			var value float64
+			if math.Abs(long.MarketValueBase) > 0 {
+				value = math.Abs(long.MarketValueBase)*p.Contracts/long.Quantity - math.Abs(sold.MarketValueBase)*p.Contracts/-sold.Quantity
+			} else if long.CostBasisBase != nil && *long.CostBasisBase > 0 {
+				// An unmarked long leg falls back to net cost basis so a debit
+				// spread cannot disappear from the loss measure as zero.
+				longCost := *long.CostBasisBase * p.Contracts / long.Quantity
+				soldCredit := 0.0
+				if sold.CostBasisBase != nil && *sold.CostBasisBase > 0 {
+					soldCredit = *sold.CostBasisBase * p.Contracts / -sold.Quantity
+				} else if math.Abs(sold.MarketValueBase) > 0 {
+					soldCredit = math.Abs(sold.MarketValueBase) * p.Contracts / -sold.Quantity
+				}
+				value = longCost - soldCredit
+			}
 			paired[p.Long] += math.Max(value, 0)
 			covered[p.Long] += p.Contracts
 		}

@@ -343,10 +343,12 @@ func (s *Server) requireBrokerWriteTransactionCurrent(binding brokerWriteTransac
 //lint:ignore U1000 Used by the trading-tagged physical write path.
 func (s *Server) brokerWireGuard(binding brokerWriteTransactionBinding, status rpc.TradingStatus, cancel bool) (func() error, func()) {
 	var leaseMu sync.Mutex
+	var released bool
 	var releaseLease func()
 	var releaseAuthority func()
 	release := func() {
 		leaseMu.Lock()
+		released = true
 		if releaseLease != nil {
 			releaseLease()
 			releaseLease = nil
@@ -363,10 +365,15 @@ func (s *Server) brokerWireGuard(binding brokerWriteTransactionBinding, status r
 		}
 		if binding.deskAuthority != nil || binding.standingAuthority {
 			leaseMu.Lock()
+			if released {
+				leaseMu.Unlock()
+				return fmt.Errorf("%w: broker wire guard released before transmission", ErrTradingDisabled)
+			}
 			if releaseAuthority != nil {
 				leaseMu.Unlock()
 				return fmt.Errorf("%w: repeated automatic wire guard", ErrTradingDisabled)
 			}
+			leaseMu.Unlock()
 			lock := func() (func(), error) {
 				return s.lockDeskAuthorityForWire(context.Background(), binding.deskAuthority, status)
 			}
@@ -375,8 +382,13 @@ func (s *Server) brokerWireGuard(binding brokerWriteTransactionBinding, status r
 			}
 			unlockAuthority, err := lock()
 			if err != nil {
-				leaseMu.Unlock()
 				return err
+			}
+			leaseMu.Lock()
+			if released || releaseAuthority != nil {
+				leaseMu.Unlock()
+				unlockAuthority()
+				return fmt.Errorf("%w: broker wire guard released before transmission", ErrTradingDisabled)
 			}
 			releaseAuthority = unlockAuthority
 			leaseMu.Unlock()
@@ -431,9 +443,12 @@ func (s *Server) brokerWireGuard(binding brokerWriteTransactionBinding, status r
 		}
 		_, currentControlGeneration, frozen, unlock := s.lockEffectiveTradingControlSnapshot()
 		leaseMu.Lock()
-		if releaseLease != nil {
+		if released || releaseLease != nil {
 			leaseMu.Unlock()
 			unlock()
+			if released {
+				return fmt.Errorf("%w: broker wire guard released before transmission", ErrTradingDisabled)
+			}
 			return fmt.Errorf("%w: broker wire guard was invoked more than once", ErrTradingDisabled)
 		}
 		releaseLease = unlock

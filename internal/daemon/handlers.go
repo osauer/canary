@@ -1521,12 +1521,16 @@ func (s *Server) prewarmOptionUnderlyingCloses(ctx context.Context, c *ibkrlib.C
 		}
 	}
 	var jobs []rpc.ContractParams
+	now := time.Now()
 	for _, row := range options {
 		contract, key := optionUnderlyingCloseContract(row)
 		if key == "" || held[key] {
 			continue
 		}
 		held[key] = true
+		if _, cached := s.prevCloses.get(key, now); cached {
+			continue
+		}
 		jobs = append(jobs, contract)
 	}
 	runBounded(jobs, positionsPrewarmWorkers, func(contract rpc.ContractParams) {

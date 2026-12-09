@@ -105,13 +105,20 @@ func (s *Store) WithAcceptedStateDocument(ctx context.Context, scope, kind strin
 		return ErrBlocked
 	}
 	s.writeMu.Lock()
-	defer s.writeMu.Unlock()
+	locked := true
+	defer func() {
+		if locked {
+			s.writeMu.Unlock()
+		}
+	}()
 	if !s.Health().Ready {
 		return ErrBlocked
 	}
-	doc, found, err := s.GetStateDocument(ctx, scope, kind)
+	doc, found, err := s.getStateDocumentRaw(ctx, scope, kind)
 	if err != nil {
-		return err
+		locked = false
+		s.writeMu.Unlock()
+		return s.latchCorruptRead(err)
 	}
 	return accept(doc, found)
 }

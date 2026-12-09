@@ -17,6 +17,14 @@ import (
 // The boolean is false when no document exists; a digest mismatch is an error,
 // never absence.
 func (s *Store) GetStateDocument(ctx context.Context, scopeKey, kind string) (StateDocument, bool, error) {
+	doc, found, err := s.getStateDocumentRaw(ctx, scopeKey, kind)
+	if err != nil {
+		return StateDocument{}, false, s.latchCorruptRead(err)
+	}
+	return doc, found, nil
+}
+
+func (s *Store) getStateDocumentRaw(ctx context.Context, scopeKey, kind string) (StateDocument, bool, error) {
 	if err := validateKey("scope key", scopeKey, 512); err != nil {
 		return StateDocument{}, false, err
 	}
@@ -32,7 +40,7 @@ FROM state_documents WHERE scope_key=? AND kind=?`, scopeKey, kind).Scan(&doc.Re
 		return StateDocument{}, false, nil
 	}
 	if err != nil {
-		return StateDocument{}, false, fmt.Errorf("get state document: %w", s.latchCorruptRead(err))
+		return StateDocument{}, false, fmt.Errorf("get state document: %w", err)
 	}
 	digest := sha256.Sum256(doc.JSON)
 	if len(storedDigest) != sha256.Size || !bytes.Equal(storedDigest, digest[:]) {

@@ -49,12 +49,13 @@ func (c *Connector) recordDelayedQuoteAvailable(key string) {
 }
 
 func (c *Connector) subscribeSharedQuote(ctx context.Context, key string, fields []string, spec mdReplaySpec) error {
-	c.subMu.RLock()
-	existing := c.subscriptions[key] != nil
-	c.subMu.RUnlock()
-	if existing {
+	c.subMu.Lock()
+	if existing := c.subscriptions[key]; existing != nil {
+		existing.externalReaders = 1
+		c.subMu.Unlock()
 		return nil
 	}
+	c.subMu.Unlock()
 	mode, err := c.sharedQuoteMode(key)
 	if err != nil {
 		return err
@@ -63,9 +64,10 @@ func (c *Connector) subscribeSharedQuote(ctx context.Context, key string, fields
 	if err != nil {
 		return err
 	}
-	sub := &Subscription{Symbol: key, Fields: fields, LastTime: time.Now(), RejectCh: make(chan SubscriptionRejection, 1), replaySpec: &spec, delayedFallback: mode == 4}
+	sub := &Subscription{Symbol: key, Fields: fields, LastTime: time.Now(), RejectCh: make(chan SubscriptionRejection, 1), replaySpec: &spec, delayedFallback: mode == 4, externalReaders: 1}
 	c.subMu.Lock()
-	if c.subscriptions[key] != nil {
+	if existing := c.subscriptions[key]; existing != nil {
+		existing.externalReaders = 1
 		c.subMu.Unlock()
 		return nil
 	}

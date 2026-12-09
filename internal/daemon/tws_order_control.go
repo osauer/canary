@@ -194,6 +194,9 @@ func (s *Server) twsOrderControl(ctx context.Context, action string, p rpc.Order
 		result.Message = firstTradingBlockerMessage(auth.Blockers)
 		return result, nil
 	}
+	if !originIsHuman(origin) {
+		return refuse(rpc.TWSOrderControlBlockerGate, "TWS order control is human-only by policy; confirm on your terminal or paired device")
+	}
 	if bindingErr != nil {
 		return refuse(rpc.TWSOrderControlBlockerGate, bindingErr.Error())
 	}

@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"github.com/osauer/canary/v3/internal/breadth/spx"
 	"github.com/osauer/canary/v3/internal/daemon/corestore"
+	"github.com/osauer/canary/v3/internal/marketcal"
 	ibkrlib "github.com/osauer/canary/v3/pkg/ibkr"
 	"time"
 )
@@ -300,12 +301,18 @@ const (
 	// see type-doc comment. Long enough to suppress a tight retry loop
 	// from a misbehaving caller within the same RPC tick.
 	greeksNegativeTTL = 10 * time.Second
+	// greeksNegativeClosedTTL prevents 10s closed-market option resubscribe
+	// churn all night and weekend when IBKR stops emitting model Greeks.
+	greeksNegativeClosedTTL = 5 * time.Minute
 )
 
 func newGreeksCache() *greeksCache {
 	return &greeksCache{
-		inner: newTTLMap[string, greeksEntry](func(e greeksEntry, _ time.Time) time.Duration {
+		inner: newTTLMap[string, greeksEntry](func(e greeksEntry, now time.Time) time.Duration {
 			if !e.ok {
+				if ses, err := marketcal.New().SessionAt(marketcal.MarketUSOptions, now); err == nil && ses.State != marketcal.StateUnknown && !ses.IsOpen {
+					return greeksNegativeClosedTTL
+				}
 				return greeksNegativeTTL
 			}
 			return greeksTTL

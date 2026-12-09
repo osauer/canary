@@ -117,6 +117,7 @@ func (c *marketEventCache) readBorrowInventory(ctx context.Context, symbols, unq
 	observations := make(map[string]marketEventBorrowInventoryRecord)
 	var flags []rpc.MarketEventFlag
 	oldest := time.Time{}
+	newest := time.Time{}
 	for i, md := range probes {
 		if !marketEventInventoryReceiptCurrent(md, now) {
 			continue
@@ -126,12 +127,36 @@ func (c *marketEventCache) readBorrowInventory(ctx context.Context, symbols, unq
 		if oldest.IsZero() || md.ShortableTickAt.Before(oldest) {
 			oldest = md.ShortableTickAt
 		}
+		if newest.IsZero() || md.ShortableTickAt.After(newest) {
+			newest = md.ShortableTickAt
+		}
 		if flag, ok := marketEventBorrowInventoryFlag(sym, *md, now); ok {
 			flags = append(flags, flag)
 		}
 	}
-	if err := c.persistBorrowInventory(ctx, now, observations); err != nil {
-		return unknown("shortable-share observations could not be retained")
+	// Persist only when new ticks actually arrived or records changed, and key
+	// the persisted envelope by newest tick receipt time rather than wall-clock
+	// now so unchanged polls hit saveMarketDocument's SHA-256 skip instead of
+	// committing every 5s/30s.
+	changed := len(jobs) > 0
+	if !changed && len(observations) > 0 {
+		c.mu.Lock()
+		for sym, rec := range observations {
+			if prev, ok := c.shortableReceipts[sym]; !ok || prev != rec {
+				changed = true
+				break
+			}
+		}
+		c.mu.Unlock()
+	}
+	if changed && len(observations) > 0 {
+		persistAt := newest
+		if persistAt.IsZero() {
+			persistAt = now
+		}
+		if err := c.persistBorrowInventory(ctx, persistAt, observations); err != nil {
+			return unknown("shortable-share observations could not be retained")
+		}
 	}
 	if ctx.Err() != nil || !current() {
 		return unknown("shortable-share session changed before publication")

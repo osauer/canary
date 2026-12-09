@@ -140,6 +140,7 @@ func (s *Server) resolvePreviewOrderContractLot(ctx context.Context, authority *
 	lotMin, lotIncrement := resolved.StockLot()
 	lot := stockLot{min: lotMin, increment: lotIncrement}
 	result := contract
+	result.Market = "" // authoritative venue and currency come from the broker below
 	result.ConID = resolved.Contract.ConID
 	result.Symbol = resolved.Contract.Symbol
 	result.SecType = resolved.Contract.SecType

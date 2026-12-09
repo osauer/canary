@@ -47,6 +47,16 @@ func (s *Server) outsideHoursRefusal(contract rpc.ContractParams, orderType stri
 	if market, ok := quoteSessionMarketForContract(contract); !ok || market != marketcal.MarketUSEquity {
 		return nil
 	}
+	// listingMarket defaults unknown venues/currencies (e.g. EUR/GBP/CAD/CHF on
+	// SMART) to US equity; do not apply US night hours to a non-USD stock unless
+	// its venue is explicitly a US exchange.
+	if ccy := normCcy(contract.Currency); ccy != "" && ccy != "USD" {
+		if m, ok := venueMarket(contract.PrimaryExch); !ok || m != marketcal.MarketUSEquity {
+			if m2, ok2 := venueMarket(contract.Exchange); !ok2 || m2 != marketcal.MarketUSEquity {
+				return nil
+			}
+		}
+	}
 	phase, known, checked := s.stockPhaseForOrder(now)
 	if !checked {
 		return nil

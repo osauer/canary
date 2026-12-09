@@ -133,6 +133,7 @@ type marketEventCache struct {
 	borrowFeeFallbackMu       sync.Mutex
 	regSHO                    marketEventRegSHOEntry
 	halts                     marketEventHaltsEntry
+	haltsPersistedAt          time.Time
 	borrowFees                marketEventBorrowFeeEntry
 	borrowFeesLastAttempt     *marketEventBorrowFeeAttempt
 	borrowFeesRevision        int64
@@ -569,15 +570,27 @@ func (c *marketEventCache) loadHalts(ctx context.Context, now time.Time) (market
 		return haltsFallback(cached, now, c.haltsFreshFor, err)
 	}
 	entry.FetchedAt = now
-	if err := c.persistHalts(ctx, entry); err != nil {
-		c.mu.Lock()
-		c.haltsFailedAt = now
-		cached := cloneHaltsEntry(c.halts)
-		c.mu.Unlock()
-		return haltsFallback(cached, now, c.haltsFreshFor, fmt.Errorf("persist normalized trading-halts snapshot: %w", err))
+	c.mu.Lock()
+	unchangedHalts := !c.haltsPersistedAt.IsZero() &&
+		entry.AsOf.Equal(c.halts.AsOf) &&
+		slices.Equal(entry.Records, c.halts.Records) &&
+		now.Sub(c.haltsPersistedAt) >= 0 &&
+		now.Sub(c.haltsPersistedAt) < 15*time.Minute
+	c.mu.Unlock()
+	if !unchangedHalts {
+		if err := c.persistHalts(ctx, entry); err != nil {
+			c.mu.Lock()
+			c.haltsFailedAt = now
+			cached := cloneHaltsEntry(c.halts)
+			c.mu.Unlock()
+			return haltsFallback(cached, now, c.haltsFreshFor, fmt.Errorf("persist normalized trading-halts snapshot: %w", err))
+		}
 	}
 	c.mu.Lock()
 	c.halts = cloneHaltsEntry(entry)
+	if !unchangedHalts {
+		c.haltsPersistedAt = now
+	}
 	c.haltsFailedAt = time.Time{}
 	c.mu.Unlock()
 	return entry, haltsOKHealth(entry, now, c.haltsFreshFor), nil

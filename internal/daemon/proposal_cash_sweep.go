@@ -1273,8 +1273,18 @@ func (e *proposalEngine) cashSweepSettlement(scope brokerStateScope, now time.Ti
 		return cashSweepSettlement{Since: since, Reason: "no order journal is attached; settled cash is unknown"}
 	}
 	if started := e.server.startedAt; started.IsZero() || started.After(since) {
-		return cashSweepSettlement{Since: since, Reason: fmt.Sprintf("Canary's order journal covers fills only since the daemon started (%s), inside the settlement estimate window from %s; it cannot prove settled cash, which requires a broker SettledCash observation",
-			started.UTC().Format(time.RFC3339), since.Format(time.DateOnly))}
+		reason := fmt.Sprintf("Canary's order journal covers fills only since the daemon started (%s), inside the settlement estimate window from %s; it cannot prove settled cash, which requires a broker SettledCash observation",
+			started.UTC().Format(time.RFC3339), since.Format(time.DateOnly))
+		// Even after a restart inside the window, still read the persistent
+		// order journal so settling bill sales recorded there continue to hold
+		// new purchases (unverified evidence may hold, never release).
+		if views, eventsByKey, err := e.server.loadOrderViews(); err == nil {
+			estimate := cashSweepSettlementFrom(views, eventsByKey, scope, since)
+			estimate.Known = false
+			estimate.Reason = reason
+			return estimate
+		}
+		return cashSweepSettlement{Since: since, Reason: reason}
 	}
 	views, eventsByKey, err := e.server.loadOrderViews()
 	if err != nil {

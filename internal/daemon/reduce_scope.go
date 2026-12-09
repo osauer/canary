@@ -135,6 +135,19 @@ func reduceScopedCandidates(pos *rpc.PositionsResult, p rpc.TradeProposalReduceP
 		if soldAgainstBlocker(pos, row) != nil {
 			continue
 		}
+		if isStockLikeRiskSecType(row.SecType) {
+			if covered := sharesCoveringShortOptions(pos, row); covered > 0 {
+				free := max(0, math.Abs(row.Quantity)-covered)
+				if free < 1 {
+					continue
+				}
+				if row.Quantity < 0 {
+					row.Quantity = -free
+				} else {
+					row.Quantity = free
+				}
+			}
+		}
 		var ddBase float64
 		if row.Stale {
 			block("position_stale", fmt.Sprintf("%s has no current price to size a trim", symbol), "Refresh positions once the market quotes it.")

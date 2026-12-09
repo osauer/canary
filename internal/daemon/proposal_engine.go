@@ -53,8 +53,11 @@ type proposalEngine struct {
 	strategyInputs func(now time.Time) []coreRowInput
 	// resolve returns the proposal a preview or submit names. Test seam; nil
 	// re-validates against a fresh refresh (revalidatedProposal).
-	resolve  func(ctx context.Context, key, revision string) (rpc.TradeProposal, []rpc.TradingBlocker, error)
-	snapshot rpc.TradeProposalSnapshot
+	resolve             func(ctx context.Context, key, revision string) (rpc.TradeProposal, []rpc.TradingBlocker, error)
+	snapshot            rpc.TradeProposalSnapshot
+	lastPersisted       bool
+	lastPersistedDigest [sha256.Size]byte
+	lastPersistedStore  *proposalStore
 	// cutStepNext paces the stepping attempts of a placed mandate cut, by
 	// record key (mandate_cut_step.go).
 	cutStepMu     sync.Mutex
@@ -730,6 +733,15 @@ func (e *proposalEngine) refresh(ctx context.Context, show bool) (rpc.TradePropo
 	snap.CurrencyLeveling = leveling
 	snap.Counts.CurrencyLeveling = currencyLevelingCounts(proposals)
 	return e.installScoped(snap, scope, show, thetaSuppressions)
+}
+
+func proposalSnapshotContentDigest(snap rpc.TradeProposalSnapshot) ([sha256.Size]byte, bool) {
+	snap.AsOf = time.Time{}
+	raw, err := json.Marshal(snap)
+	if err != nil {
+		return [sha256.Size]byte{}, false
+	}
+	return sha256.Sum256(raw), true
 }
 
 // installScoped re-resolves the broker scope immediately before publishing a
@@ -3621,8 +3633,19 @@ func (e *proposalEngine) installSnapshot(snap rpc.TradeProposalSnapshot, show bo
 		if e.store == nil {
 			return errors.New("proposal store is not attached")
 		}
-		if err := e.store.SaveCurrentWithEvents(context.Background(), snap, generated); err != nil {
-			return fmt.Errorf("persist proposal snapshot: %w", err)
+		digest, digestOK := proposalSnapshotContentDigest(snap)
+		e.mu.Lock()
+		skipSave := len(generated) == 0 && digestOK && e.lastPersisted && e.lastPersistedStore == e.store && e.lastPersistedDigest == digest
+		e.mu.Unlock()
+		if !skipSave {
+			if err := e.store.SaveCurrentWithEvents(context.Background(), snap, generated); err != nil {
+				return fmt.Errorf("persist proposal snapshot: %w", err)
+			}
+			if digestOK {
+				e.mu.Lock()
+				e.lastPersisted, e.lastPersistedDigest, e.lastPersistedStore = true, digest, e.store
+				e.mu.Unlock()
+			}
 		}
 	}
 	e.replaceSnapshot(snap)

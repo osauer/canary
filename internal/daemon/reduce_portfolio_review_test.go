@@ -13,6 +13,9 @@ func TestReducePortfolioReview(t *testing.T) {
 	put := reduceTestOptionRow(1)
 	put.Right, put.Delta, put.LocalSymbol, put.TradingClass = "P", new(-0.5), "SYN  261218P00030000", "SYN"
 	shortOption := reduceTestOptionRow(-1)
+	// Place the unsupported short call on its own underlying so it does not
+	// turn SYN's 100 shares into a covered call (which the cover rule holds).
+	shortOption.Symbol, shortOption.LocalSymbol, shortOption.TradingClass = "SHORTC", "SHORTC 261218C00030000", "SHORTC"
 	small := reduceTestStockRow(1)
 	small.ConID, small.Symbol = 303, "SMALL"
 	opposite := reduceTestStockRow(20)

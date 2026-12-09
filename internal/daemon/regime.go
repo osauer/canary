@@ -484,9 +484,25 @@ func regimeNow(deps *regimeDeps) time.Time {
 // without a request, which the snapshot marks unsupplied.
 func productionRegimeDeps(reads broker.Reads, sources regimeSources, logWarnf func(format string, args ...any), seriesCache *regimeSeriesCache, historyCache *regimeHistoryCache) *regimeDeps {
 	officialSeries := sources.official
+	vvixSeries := sources.vvix
+	vix3mSeries := sources.vix3m
 	if seriesCache != nil {
 		officialSeries = func(ctx context.Context, seriesID string) ([]regimeSeriesPoint, error) {
 			return seriesCache.fetch(ctx, seriesID, sources.official)
+		}
+		if sources.vvix != nil {
+			vvixSeries = func(ctx context.Context) ([]regimeSeriesPoint, error) {
+				return seriesCache.fetch(ctx, "CBOE_VVIX", func(ctx context.Context, _ string) ([]regimeSeriesPoint, error) {
+					return sources.vvix(ctx)
+				})
+			}
+		}
+		if sources.vix3m != nil {
+			vix3mSeries = func(ctx context.Context) ([]regimeSeriesPoint, error) {
+				return seriesCache.fetch(ctx, "CBOE_VIX3M", func(ctx context.Context, _ string) ([]regimeSeriesPoint, error) {
+					return sources.vix3m(ctx)
+				})
+			}
 		}
 	}
 	look := func(ctx context.Context, symbol string, fields []string, timeout time.Duration, done func(broker.BriefQuote) bool) (broker.BriefQuote, error) {
@@ -524,8 +540,8 @@ func productionRegimeDeps(reads broker.Reads, sources regimeSources, logWarnf fu
 		},
 		gaps:           gaps,
 		officialSeries: officialSeries,
-		vvixSeries:     sources.vvix,
-		vix3mSeries:    sources.vix3m,
+		vvixSeries:     vvixSeries,
+		vix3mSeries:    vix3mSeries,
 		logWarnf:       logWarnf,
 	}
 }

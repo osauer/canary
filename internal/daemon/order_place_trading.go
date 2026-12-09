@@ -277,6 +277,11 @@ func (s *Server) modifyOrderStaged(ctx context.Context, p rpc.OrderModifyParams,
 	if err := s.uncoveredShortRefusal(ctx, status, payload.Draft, payload.Position, payload.HandPlaced, replaceTargetFromView(view)); err != nil {
 		return nil, err
 	}
+	if payload.Draft.Trail != nil && (view.Trail == nil || payload.Draft.Trail.InitialStopPrice != view.Trail.InitialStopPrice) {
+		if msg := s.trailRedemptionGuard(ctx, payload.Draft); msg != "" {
+			return nil, fmt.Errorf("%w: %s", ErrTradingDisabled, msg)
+		}
+	}
 	if err := s.validateModifyDraft(view, payload.Draft); err != nil {
 		return nil, err
 	}

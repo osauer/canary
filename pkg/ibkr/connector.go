@@ -423,6 +423,10 @@ type Subscription struct {
 	// Option readers share one line until the final matching reader leaves.
 	optionReaders int
 	optionSession ConnectorSessionBinding
+	// BriefQuote readers share an existing line without tearing it down when
+	// another subscriber (externalReaders > 0) holds it.
+	briefReaders    int
+	externalReaders int
 	// readCurrency is the currency a symbol subscription was sent in, after
 	// the read route settled it (routeListingForRead): a held Hong Kong
 	// listing quoted by bare symbol prices in HKD, whatever the symbol's
@@ -4864,13 +4868,15 @@ func (c *Connector) SubscribeMarketData(ctx context.Context, symbol string, fiel
 			return missErr
 		}
 	}
-	c.subMu.RLock()
+	c.subMu.Lock()
 	if sub, exists := c.subscriptions[symbol]; exists {
-		c.subMu.RUnlock()
-		marketDataLogger.Debugf("%s: SubscribeMarketData(%s) is a no-op; existing subscription reqID=%d", c.name, symbol, sub.ReqID)
+		sub.externalReaders = 1
+		reqID := sub.ReqID
+		c.subMu.Unlock()
+		marketDataLogger.Debugf("%s: SubscribeMarketData(%s) is a no-op; existing subscription reqID=%d", c.name, symbol, reqID)
 		return nil
 	}
-	c.subMu.RUnlock()
+	c.subMu.Unlock()
 
 	spec := mdReplaySpec{symbol: symbol}
 	if c.conn != nil && c.conn.IsConnected() {
@@ -5089,123 +5095,139 @@ func (c *Connector) ensureMarketDataSubscription(ctx context.Context, symbol str
 		return false, absErr
 	}
 	c.subMu.Lock()
-	defer c.subMu.Unlock()
-
-	// Helper to (re)request from IBKR, mapping reqID
-	var sentCurrency string
-	request := func() (int, error) {
-		if !c.IsReady() {
-			return 0, fmt.Errorf("IBKR connection not ready")
-		}
-
-		contract, hasDetail := c.prepareContract(symbol, 2*time.Second, true)
-		contract, hasDetail = c.waitForContractDetails(symbol, contract, hasDetail)
-		if contract.SecType == "STK" && !hasDetail && contract.ConID == 0 {
-			contract.PrimaryExch = ""
-		}
-		hydrated := hasDetail || contract.ConID != 0
-		if !hydrated {
-			if late := c.awaitContractDetail(symbol, contractHydrationGrace); late != nil {
-				if c.applyContractDetail(*late, &contract) && contract.ConID != 0 {
-					hydrated = true
-				}
-			}
-		}
-		if !hydrated {
-			return 0, fmt.Errorf("contract details pending for %s", symbol)
-		}
-		contract = c.routeListingForRead(contract)
-		sentCurrency = contract.Currency
-
-		var (
-			reqID int
-			err   error
-		)
-
-		reqID, err = c.conn.RequestMarketDataWithContract(ctx, contract, "100,101,104,106,165,221,233,236", false, false)
-		if err != nil {
-			return 0, err
-		}
-		c.reqIDMap[reqID] = symbol
-		return reqID, nil
-	}
-
+	var (
+		existed       bool
+		oldReqID      int
+		oldWireCancel bool
+		oldConn       *Connection
+	)
 	if sub, exists := c.subscriptions[symbol]; exists {
-		// Refresh if stale
-		if resetObservations || (staleAfter > 0 && time.Since(sub.LastTime) >= staleAfter) {
-			if sub.ReqID != 0 {
-				if conn := c.conn; conn != nil && conn.IsConnected() && wireCancelNeeded(sub) {
-					// The id is forgotten just below and a new line requested,
-					// so a cancel that fails here stays owed.
-					if err := conn.releaseMarketDataLineForEpoch(context.Background(), sub.ReqID, conn.BrokerSessionEpoch()); err != nil {
-						marketDataLogger.Warnf("%s: Failed to cancel stale market data for %s (ReqID: %d): %v", c.name, symbol, sub.ReqID, err)
-					}
-				} else if conn != nil {
-					// Server-side-rejected reqID or no live session: the wire
-					// cancel would only draw error 300, but slot accounting
-					// must stay in sync. The per-reqID release is idempotent
-					conn.releaseMarketDataSlot(sub.ReqID)
-				}
-				// Reset subscription metadata so the new request can cleanly
-				// re-register. The cancelled id leaves the map too: a 200 or
-				// 354 TWS had queued for it must not be read as the
-				// replacement's verdict.
-				delete(c.reqIDMap, sub.ReqID)
-				sub.ReqID = 0
-				sub.Observed = false
-				// Drain any stale rejection left by the previous reqID so
-				// the next poller doesn't fast-abort on it.
-				if sub.RejectCh != nil {
-					select {
-					case <-sub.RejectCh:
-					default:
-					}
-				} else {
-					sub.RejectCh = make(chan SubscriptionRejection, 1)
-				}
-			}
-			if resetObservations {
-				resetSubscriptionObservations(sub)
-			}
-			reqID, err := request()
-			if err != nil {
-				marketDataLogger.Warnf("%s: Failed to refresh market data for %s: %v", c.name, symbol, err)
-				return false, err
-			}
-			sub.ReqID = reqID
-			sub.readCurrency = sentCurrency
-			sub.LastTime = time.Now()
-			marketDataLogger.Debugf("%s: Refreshed market data subscription for %s (ReqID: %d)", c.name, symbol, reqID)
-			return true, nil
+		if !resetObservations && (staleAfter <= 0 || time.Since(sub.LastTime) < staleAfter) {
+			c.subMu.Unlock()
+			// Already subscribed and fresh enough
+			return false, nil
 		}
-		// Already subscribed and fresh enough
-		return false, nil
+		existed = true
+		if sub.ReqID != 0 {
+			oldReqID = sub.ReqID
+			oldWireCancel = wireCancelNeeded(sub)
+			oldConn = c.conn
+			// Reset subscription metadata so the new request can cleanly
+			// re-register. The cancelled id leaves the map too: a 200 or
+			// 354 TWS had queued for it must not be read as the
+			// replacement's verdict.
+			delete(c.reqIDMap, sub.ReqID)
+			sub.ReqID = 0
+			sub.Observed = false
+			// Drain any stale rejection left by the previous reqID so
+			// the next poller doesn't fast-abort on it.
+			if sub.RejectCh != nil {
+				select {
+				case <-sub.RejectCh:
+				default:
+				}
+			} else {
+				sub.RejectCh = make(chan SubscriptionRejection, 1)
+			}
+		}
+		if resetObservations {
+			resetSubscriptionObservations(sub)
+		}
+	}
+	c.subMu.Unlock()
+
+	// Cancel any stale line and hydrate/request outside c.subMu so the single
+	// IBKR TCP reader goroutine is never blocked behind contract hydration or
+	// rate-limited wire I/O.
+	if oldReqID != 0 && oldConn != nil {
+		if oldConn.IsConnected() && oldWireCancel {
+			if err := oldConn.releaseMarketDataLineForEpoch(context.Background(), oldReqID, oldConn.BrokerSessionEpoch()); err != nil {
+				marketDataLogger.Warnf("%s: Failed to cancel stale market data for %s (ReqID: %d): %v", c.name, symbol, oldReqID, err)
+			}
+		} else {
+			oldConn.releaseMarketDataSlot(oldReqID)
+		}
 	}
 
-	// No existing subscription: create and request
-	reqID := 0
-	if c.IsReady() {
-		if rid, err := request(); err == nil {
-			reqID = rid
-		} else {
-			marketDataLogger.Warnf("%s: Failed to request market data for %s: %v", c.name, symbol, err)
-			return false, err
-		}
-	} else {
+	if !c.IsReady() {
 		return false, fmt.Errorf("IBKR connection not ready")
 	}
 
-	sub := &Subscription{
-		Symbol:   symbol,
-		ReqID:    reqID,
-		Fields:   fields,
-		LastTime: time.Now(),
-		RejectCh: make(chan SubscriptionRejection, 1),
-
-		readCurrency: sentCurrency,
+	contract, hasDetail := c.prepareContract(symbol, 2*time.Second, true)
+	contract, hasDetail = c.waitForContractDetails(symbol, contract, hasDetail)
+	if contract.SecType == "STK" && !hasDetail && contract.ConID == 0 {
+		contract.PrimaryExch = ""
 	}
-	c.subscriptions[symbol] = sub
-	marketDataLogger.Debugf("%s: Subscribed to market data for %s (ReqID: %d)", c.name, symbol, reqID)
+	hydrated := hasDetail || contract.ConID != 0
+	if !hydrated {
+		if late := c.awaitContractDetail(symbol, contractHydrationGrace); late != nil {
+			if c.applyContractDetail(*late, &contract) && contract.ConID != 0 {
+				hydrated = true
+			}
+		}
+	}
+	if !hydrated {
+		return false, fmt.Errorf("contract details pending for %s", symbol)
+	}
+	contract = c.routeListingForRead(contract)
+	sentCurrency := contract.Currency
+
+	c.mu.RLock()
+	conn := c.conn
+	c.mu.RUnlock()
+	if conn == nil || !c.IsReady() {
+		return false, fmt.Errorf("IBKR connection not ready")
+	}
+	reqID, err := conn.RequestMarketDataWithContract(ctx, contract, "100,101,104,106,165,221,233,236", false, false)
+	if err != nil {
+		if existed {
+			marketDataLogger.Warnf("%s: Failed to refresh market data for %s: %v", c.name, symbol, err)
+		} else {
+			marketDataLogger.Warnf("%s: Failed to request market data for %s: %v", c.name, symbol, err)
+		}
+		return false, err
+	}
+
+	var releaseDuplicate bool
+	c.subMu.Lock()
+	if sub, exists := c.subscriptions[symbol]; exists {
+		if sub.ReqID != 0 {
+			releaseDuplicate = true
+		} else {
+			c.reqIDMap[reqID] = symbol
+			sub.ReqID = reqID
+			sub.readCurrency = sentCurrency
+			sub.LastTime = time.Now()
+		}
+	} else if existed {
+		// Unsubscribed concurrently while refreshing.
+		releaseDuplicate = true
+	} else {
+		c.reqIDMap[reqID] = symbol
+		c.subscriptions[symbol] = &Subscription{
+			Symbol:       symbol,
+			ReqID:        reqID,
+			Fields:       fields,
+			LastTime:     time.Now(),
+			RejectCh:     make(chan SubscriptionRejection, 1),
+			readCurrency: sentCurrency,
+		}
+	}
+	c.subMu.Unlock()
+
+	if releaseDuplicate {
+		if conn.IsConnected() {
+			_ = conn.releaseMarketDataLineForEpoch(context.Background(), reqID, conn.BrokerSessionEpoch())
+		} else {
+			conn.releaseMarketDataSlot(reqID)
+		}
+		return false, nil
+	}
+	if existed {
+		marketDataLogger.Debugf("%s: Refreshed market data subscription for %s (ReqID: %d)", c.name, symbol, reqID)
+	} else {
+		marketDataLogger.Debugf("%s: Subscribed to market data for %s (ReqID: %d)", c.name, symbol, reqID)
+	}
 	return true, nil
 }
 
@@ -5299,6 +5321,11 @@ func (c *Connector) unsubscribeMarketData(ctx context.Context, symbol string, bi
 	}
 	if sub.optionReaders > 1 {
 		sub.optionReaders--
+		c.subMu.Unlock()
+		return nil
+	}
+	if sub.briefReaders > 0 {
+		sub.externalReaders = 0
 		c.subMu.Unlock()
 		return nil
 	}
@@ -9019,6 +9046,10 @@ func shouldRetryHistorical(err error) bool {
 	if hErr, ok := errors.AsType[*HistoricalRequestError](err); ok {
 		switch hErr.Code {
 		case 162:
+			switch classifyHistoricalRequestFailure(hErr) {
+			case HistoricalFailurePacing, HistoricalFailureNotEntitled, HistoricalFailureContractUnavailable:
+				return false
+			}
 			// Another route cannot find a contract the broker does not know.
 			return !historicalUnknownContract(hErr)
 		}
@@ -9826,62 +9857,126 @@ func orderBrokerErrorMessage(code int, message, advancedRejectJSON string) strin
 	return fmt.Sprintf("broker error %d: %s", code, message)
 }
 
+// AcquireBriefQuote ensures a market-data subscription exists for symbol
+// without disturbing a shared line held by another subscriber (such as
+// subManager or display). The returned release function unsubscribes only when
+// no external subscriber and no other brief reader remain.
+func (c *Connector) AcquireBriefQuote(ctx context.Context, symbol string, fields []string) (func(), error) {
+	if c == nil {
+		return func() {}, ErrIBKRUnavailable
+	}
+	sym := strings.ToUpper(strings.TrimSpace(symbol))
+	var releaseOnce sync.Once
+	release := func() {
+		releaseOnce.Do(func() {
+			var shouldCancel bool
+			c.subMu.Lock()
+			if sub, exists := c.subscriptions[sym]; exists {
+				if sub.briefReaders > 0 {
+					sub.briefReaders--
+				}
+				shouldCancel = sub.briefReaders == 0 && sub.externalReaders == 0 && sub.optionReaders == 0
+			}
+			c.subMu.Unlock()
+			if shouldCancel {
+				_ = c.UnsubscribeMarketData(sym)
+			}
+		})
+	}
+	c.subMu.Lock()
+	if sub, exists := c.subscriptions[sym]; exists {
+		sub.briefReaders++
+		c.subMu.Unlock()
+		return release, nil
+	}
+	c.subMu.Unlock()
+
+	err := c.SubscribeMarketData(ctx, sym, fields)
+	c.subMu.Lock()
+	if sub, exists := c.subscriptions[sym]; exists {
+		sub.briefReaders++
+		if err == nil && sub.externalReaders == 1 {
+			// We opened this line on behalf of BriefQuote; clear externalReaders
+			// so release() cleans it up unless another subscriber adopts it.
+			sub.externalReaders = 0
+		}
+		c.subMu.Unlock()
+		return release, err
+	}
+	c.subMu.Unlock()
+	return func() {}, err
+}
+
+// MarketDataForSymbol returns a detached point-in-time copy of one symbol's
+// cached market data without copying the entire subscription map.
+func (c *Connector) MarketDataForSymbol(symbol string) (*MarketData, bool) {
+	c.subMu.RLock()
+	defer c.subMu.RUnlock()
+	sub, ok := c.subscriptions[symbol]
+	if !ok || sub == nil {
+		return nil, false
+	}
+	return c.snapshotSubscriptionLocked(symbol, sub), true
+}
+
 // MarketDataSnapshot returns a detached point-in-time copy of all locally
 // respective tick class arrives. None guarantees broker-source freshness.
 func (c *Connector) MarketDataSnapshot() map[string]*MarketData {
 	c.subMu.RLock()
 	defer c.subMu.RUnlock()
 
-	data := make(map[string]*MarketData)
-
+	data := make(map[string]*MarketData, len(c.subscriptions))
 	for symbol, sub := range c.subscriptions {
-		dataType := c.subscriptionDataType(sub)
-		if sub.previousQuote != nil && sub.LastPriceTickAt.IsZero() {
-			dataType = sub.previousDataType
-			sub = sub.previousQuote
-		}
-		data[symbol] = &MarketData{
-			FeedType:        dataType,
-			Symbol:          symbol,
-			Currency:        subscriptionCurrency(sub),
-			Bid:             sub.Bid,
-			Ask:             sub.Ask,
-			Last:            sub.LastPrice,
-			MarkPrice:       sub.MarkPrice,
-			BidSize:         int(sub.BidSize),
-			AskSize:         int(sub.AskSize),
-			Volume:          sub.Volume,
-			VolumeObserved:  sub.VolumeObserved,
-			VolumeAt:        sub.VolumeAt,
-			AvgVolume:       sub.AvgVolume,
-			LastTickAt:      sub.LastTickAt,
-			LastPriceTickAt: sub.LastPriceTickAt,
-			LastAt:          sub.LastAt, BidAt: sub.BidAt, AskAt: sub.AskAt, MarkAt: sub.MarkAt, CloseAt: sub.CloseAt,
-			LastTradeTime:     sub.LastTradeTime,
-			OpenInt:           sub.OpenInt,
-			OpenIntObserved:   sub.OpenIntObserved,
-			ShortableShares:   sub.ShortableShares,
-			ShortableObserved: sub.ShortableObserved,
-			ShortableTickAt:   sub.ShortableTickAt,
-			Close:             sub.PrevClose,
-			Open:              sub.Open,
-			High:              sub.High,
-			Low:               sub.Low,
-			Week13Low:         sub.Week13Low,
-			Week13High:        sub.Week13High,
-			Week26Low:         sub.Week26Low,
-			Week26High:        sub.Week26High,
-			Week52Low:         sub.Week52Low,
-			Week52High:        sub.Week52High,
-			IV:                sub.IV,
-			BidYield:          cloneYield(sub.bidYield),
-			AskYield:          cloneYield(sub.askYield),
-			LastYield:         cloneYield(sub.lastYield),
-			Timestamp:         sub.LastTime,
-		}
+		data[symbol] = c.snapshotSubscriptionLocked(symbol, sub)
 	}
-
 	return data
+}
+
+func (c *Connector) snapshotSubscriptionLocked(symbol string, sub *Subscription) *MarketData {
+	dataType := c.subscriptionDataType(sub)
+	if sub.previousQuote != nil && sub.LastPriceTickAt.IsZero() {
+		dataType = sub.previousDataType
+		sub = sub.previousQuote
+	}
+	return &MarketData{
+		FeedType:        dataType,
+		Symbol:          symbol,
+		Currency:        subscriptionCurrency(sub),
+		Bid:             sub.Bid,
+		Ask:             sub.Ask,
+		Last:            sub.LastPrice,
+		MarkPrice:       sub.MarkPrice,
+		BidSize:         int(sub.BidSize),
+		AskSize:         int(sub.AskSize),
+		Volume:          sub.Volume,
+		VolumeObserved:  sub.VolumeObserved,
+		VolumeAt:        sub.VolumeAt,
+		AvgVolume:       sub.AvgVolume,
+		LastTickAt:      sub.LastTickAt,
+		LastPriceTickAt: sub.LastPriceTickAt,
+		LastAt:          sub.LastAt, BidAt: sub.BidAt, AskAt: sub.AskAt, MarkAt: sub.MarkAt, CloseAt: sub.CloseAt,
+		LastTradeTime:     sub.LastTradeTime,
+		OpenInt:           sub.OpenInt,
+		OpenIntObserved:   sub.OpenIntObserved,
+		ShortableShares:   sub.ShortableShares,
+		ShortableObserved: sub.ShortableObserved,
+		ShortableTickAt:   sub.ShortableTickAt,
+		Close:             sub.PrevClose,
+		Open:              sub.Open,
+		High:              sub.High,
+		Low:               sub.Low,
+		Week13Low:         sub.Week13Low,
+		Week13High:        sub.Week13High,
+		Week26Low:         sub.Week26Low,
+		Week26High:        sub.Week26High,
+		Week52Low:         sub.Week52Low,
+		Week52High:        sub.Week52High,
+		IV:                sub.IV,
+		BidYield:          cloneYield(sub.bidYield),
+		AskYield:          cloneYield(sub.askYield),
+		LastYield:         cloneYield(sub.lastYield),
+		Timestamp:         sub.LastTime,
+	}
 }
 
 // subscriptionCurrency is the currency a subscription's prices are in: the

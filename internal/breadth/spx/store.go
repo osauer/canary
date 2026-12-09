@@ -2,6 +2,7 @@ package spx
 
 import (
 	"context"
+	"crypto/sha256"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -151,14 +152,14 @@ func (s *Store) checkpointWindows(windows map[string]ConstituentWindow, asOf tim
 		return err
 	}
 	ctx := context.Background()
+	digest := sha256.Sum256(payload)
 	for range 4 {
-		doc, ok, err := s.authority.GetStateDocument(ctx, breadthAuthorityScope, breadthWindowsStateKind)
+		revision, stored, ok, err := s.authority.StateDocumentDigest(ctx, breadthAuthorityScope, breadthWindowsStateKind)
 		if err != nil {
 			return err
 		}
-		var revision int64
-		if ok {
-			revision = doc.Revision
+		if ok && stored == digest {
+			return nil
 		}
 		_, err = s.authority.CompareAndSwapStateDocument(ctx, corestore.StateDocumentCAS{
 			ScopeKey: breadthAuthorityScope, Kind: breadthWindowsStateKind,
@@ -251,14 +252,14 @@ func (s *Store) saveAuthorityPayload(ctx context.Context, stateKind, observation
 	_ = observationKind
 	_ = observedAt
 	_ = metadata
+	digest := sha256.Sum256(payload)
 	for range 4 {
-		doc, ok, err := s.authority.GetStateDocument(ctx, breadthAuthorityScope, stateKind)
+		revision, stored, ok, err := s.authority.StateDocumentDigest(ctx, breadthAuthorityScope, stateKind)
 		if err != nil {
 			return err
 		}
-		var revision int64
-		if ok {
-			revision = doc.Revision
+		if ok && stored == digest {
+			return nil
 		}
 		_, err = s.authority.CompareAndSwapStateDocument(ctx, corestore.StateDocumentCAS{
 			ScopeKey: breadthAuthorityScope, Kind: stateKind,

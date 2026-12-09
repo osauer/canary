@@ -29,8 +29,13 @@ const fxCacheFreshWindow = 15 * time.Minute
 // mid-confirm) whenever one quote times out.
 const fxCacheTTL = 72 * time.Hour
 
-// fxPersistMinInterval throttles best-effort durable flushes of the cache.
+// fxPersistMinInterval throttles best-effort durable flushes when a rate changed.
 const fxPersistMinInterval = time.Minute
+
+// fxPersistUnchangedInterval throttles timestamp-only flushes when every rate
+// is identical (e.g. overnight and weekends), keeping persisted timestamps well
+// inside fxCacheTTL without committing every minute.
+const fxPersistUnchangedInterval = 30 * time.Minute
 
 const (
 	fxAuthorityScope    = "market/fx/lkg"
@@ -55,8 +60,10 @@ type fxRateCache struct {
 	degraded map[string]bool
 	// store persists last-known-good rates across daemon restarts; nil
 	store *fxRateStore
-	// lastPersist throttles store flushes to fxPersistMinInterval.
+	// lastPersist throttles store flushes to fxPersistMinInterval (or
+	// fxPersistUnchangedInterval when no rate value changed).
 	lastPersist time.Time
+	dirty       bool
 	// persistFailing dedupes save-error WARNs to once per episode
 	persistFailing bool
 	logger         *Logger
@@ -132,25 +139,35 @@ func (f *fxRateCache) put(baseCcy, ccy string, rate float64) {
 	}
 	f.mu.Lock()
 	defer f.mu.Unlock()
-	f.rates[fxPairKey(baseCcy, ccy)] = fxCachedRate{rate: rate, at: f.now()}
+	key := fxPairKey(baseCcy, ccy)
+	if prev, ok := f.rates[key]; !ok || prev.rate != rate {
+		f.dirty = true
+	}
+	f.rates[key] = fxCachedRate{rate: rate, at: f.now()}
 	f.persistLocked()
 }
 
 // persistLocked flushes the rate map to the store, best-effort and
-// throttled to fxPersistMinInterval. The write stays under f.mu — a
-// <1 KiB atomic file replace at most once a minute is cheaper than a
-// snapshot-outside-the-lock dance. Save errors WARN once per episode,
-// not once per flush.
+// throttled to fxPersistMinInterval when rates changed (or
+// fxPersistUnchangedInterval when only timestamps moved). Save errors WARN
+// once per episode, not once per flush.
 func (f *fxRateCache) persistLocked() {
 	if f.store == nil {
 		return
 	}
 	now := f.now()
-	if now.Sub(f.lastPersist) < fxPersistMinInterval {
+	interval := fxPersistUnchangedInterval
+	if f.dirty {
+		interval = fxPersistMinInterval
+	}
+	if since := now.Sub(f.lastPersist); !f.lastPersist.IsZero() && since >= 0 && since < interval {
 		return
 	}
 	f.lastPersist = now
 	err := f.store.save(f.rates)
+	if err == nil {
+		f.dirty = false
+	}
 	switch {
 	case err != nil && !f.persistFailing:
 		f.persistFailing = true

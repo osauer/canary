@@ -321,6 +321,8 @@ func regimeSeriesObservationSource(seriesID string) string {
 		return "federal_reserve"
 	case fredSeriesTBill3M:
 		return "us_treasury"
+	case "CBOE_VVIX", "CBOE_VIX3M":
+		return "cboe"
 	default:
 		return "fred"
 	}

@@ -22,7 +22,9 @@ func (s *Server) startDataHealthChecks(ctx context.Context) {
 	s.dataHealth.loopWG.Go(func() {
 		ticker := time.NewTicker(30 * time.Second)
 		defer ticker.Stop()
+		var lastQuoteProbeAt time.Time
 		for {
+			manual := false
 			select {
 			case <-ctx.Done():
 				return
@@ -31,27 +33,38 @@ func (s *Server) startDataHealthChecks(ctx context.Context) {
 					continue
 				}
 			case <-wake:
+				manual = true
 			}
 			if ctx.Err() != nil {
 				return
 			}
-			s.dataHealth.mu.Lock()
-			s.dataHealth.latest = rpc.DataHealthResult{}
-			s.dataHealth.checkResult = rpc.DataCheckResult{StartedAt: s.orderNow(), Running: true, Detail: "Checking due quote capabilities; other producers retain their schedules"}
-			s.dataHealth.mu.Unlock()
-			checkCtx, cancel := context.WithTimeout(ctx, 24*time.Second)
-			result := s.runDataHealthCheck(checkCtx)
-			cancel()
+			now := s.orderNow()
+			skipQuoteProbe := !manual && !lastQuoteProbeAt.IsZero() && now.Sub(lastQuoteProbeAt) >= 0 && now.Sub(lastQuoteProbeAt) < quoteHealthObservationValidity
+			var result rpc.DataCheckResult
+			if !skipQuoteProbe {
+				s.dataHealth.mu.Lock()
+				s.dataHealth.latest = rpc.DataHealthResult{}
+				s.dataHealth.checkResult = rpc.DataCheckResult{StartedAt: now, Running: true, Detail: "Checking due quote capabilities; other producers retain their schedules"}
+				s.dataHealth.mu.Unlock()
+				checkCtx, cancel := context.WithTimeout(ctx, 24*time.Second)
+				result = s.runDataHealthCheck(checkCtx)
+				cancel()
+				if result.Checked > 0 {
+					lastQuoteProbeAt = s.orderNow()
+				}
+			}
 			if s.opend == nil && s.brokerReadyForChecks() {
 				s.checkHistorySource(ctx, s.fetchMarketHistoryDays)
 			}
 			persistCtx, persistCancel := context.WithTimeout(ctx, 2*time.Second)
 			s.persistDataHealthHistory(persistCtx)
 			persistCancel()
-			s.dataHealth.mu.Lock()
-			s.dataHealth.checkResult = result
-			s.dataHealth.latest = rpc.DataHealthResult{}
-			s.dataHealth.mu.Unlock()
+			if !skipQuoteProbe {
+				s.dataHealth.mu.Lock()
+				s.dataHealth.checkResult = result
+				s.dataHealth.latest = rpc.DataHealthResult{}
+				s.dataHealth.mu.Unlock()
+			}
 		}
 	})
 }

@@ -780,7 +780,10 @@ func (s *Store) recoverTransientHeadWatermarkLocked(ctx context.Context) (bool, 
 		s.disableTransientRecoveryForCritical(err)
 		return false, fmt.Errorf("read authority head for recovery: %w", err)
 	}
-	if err := requireMinimumHead(head, s.recoveryMinimumHead); err != nil {
+	s.healthMu.RLock()
+	minHead := s.recoveryMinimumHead
+	s.healthMu.RUnlock()
+	if err := requireMinimumHead(head, minHead); err != nil {
 		s.disableTransientRecovery("rollback")
 		return false, err
 	}

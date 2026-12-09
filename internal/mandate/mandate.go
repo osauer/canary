@@ -1226,13 +1226,16 @@ func broadIndexUnderlying(legs []Leg, underlying string) bool {
 }
 
 // upsideLoser reports whether an underlying carries a leg that loses when
-// its price gaps up: short stock or a short call.
+// its price gaps up: short stock, a short call, or a long put.
 func upsideLoser(legs []Leg, underlying string) bool {
 	for _, l := range legs {
-		if l.Underlying != underlying || l.Quantity >= 0 {
+		if l.Underlying != underlying || l.Quantity == 0 {
 			continue
 		}
-		if l.Kind == KindStock || l.Kind == KindOption && l.Right == "C" {
+		if l.Quantity < 0 && (l.Kind == KindStock || l.Kind == KindOption && l.Right == "C") {
+			return true
+		}
+		if l.Quantity > 0 && l.Kind == KindOption && l.Right == "P" {
 			return true
 		}
 	}

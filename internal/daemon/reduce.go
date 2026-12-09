@@ -247,6 +247,23 @@ func reduceTargetRow(pos *rpc.PositionsResult, conID int, symbol string) (rpc.Po
 		return row, []rpc.TradingBlocker{*b}
 	}
 	row.Quantity = line
+	if isStockLikeRiskSecType(row.SecType) {
+		if covered := sharesCoveringShortOptions(pos, row); covered > 0 {
+			free := max(0, math.Abs(row.Quantity)-covered)
+			if free < 1 {
+				return row, []rpc.TradingBlocker{{
+					Code:    previewUncoveredShortCode,
+					Message: fmt.Sprintf("all shares of %s cover short options; reducing them would leave short options uncovered", strings.ToUpper(strings.TrimSpace(row.Symbol))),
+					Action:  "Close the short options first or close both legs together.",
+				}}
+			}
+			if row.Quantity < 0 {
+				row.Quantity = -free
+			} else {
+				row.Quantity = free
+			}
+		}
+	}
 	return row, nil
 }
 

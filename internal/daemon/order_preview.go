@@ -423,6 +423,9 @@ func (s *Server) previewOrder(ctx context.Context, p rpc.OrderPreviewParams) (*r
 		if err != nil {
 			return nil, previewStageRefusal(previewContractUnresolvedCode, err)
 		}
+		if err := s.outsideHoursRefusal(contract, p.OrderType, p.OutsideRTH || (scope == rpc.OrderTokenScopeModify && replaceView.OutsideRTH), s.orderNow()); err != nil {
+			return nil, err
+		}
 	}
 	if contract.MinTick <= 0 && previewAuthority == nil && !isBond {
 		// Socket-free unit seams retain the historical helper. Production uses
@@ -1429,10 +1432,18 @@ func trailNotionalReferencePrice(action string, trail *rpc.OrderTrailSpec, quote
 	if ref, err := trailQuoteReferencePrice(action, quote); err == nil && ref > 0 {
 		return ref
 	}
+	best := 0.0
 	if trail != nil && trail.InitialStopPrice > 0 {
-		return trail.InitialStopPrice
+		best = trail.InitialStopPrice
 	}
-	return 0
+	// Never let an artificially small user-supplied InitialStopPrice understate
+	// notional below the market when any quote reference price is present.
+	for _, ptr := range []*float64{quote.Bid, quote.Ask, quote.Last, quote.Mark, quote.Midpoint} {
+		if ptr != nil && positiveFinite(*ptr) && *ptr > best {
+			best = *ptr
+		}
+	}
+	return best
 }
 
 func positiveFinite(v float64) bool {

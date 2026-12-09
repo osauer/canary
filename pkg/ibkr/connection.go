@@ -980,8 +980,19 @@ func (c *Connection) closeConnection() {
 }
 
 // closeSocket unblocks a reader without clearing fields it may still access.
+// socketWriteTimeout bounds any single TCP write/flush so a wedged gateway
+// socket cannot hold transportMu or deadlock Disconnect indefinitely.
+const socketWriteTimeout = 10 * time.Second
+
+func (c *Connection) setSocketWriteDeadline(d time.Time) {
+	if c.conn != nil {
+		_ = c.conn.SetWriteDeadline(d)
+	}
+}
+
 func (c *Connection) closeSocket() {
 	if c.conn != nil {
+		_ = c.conn.SetWriteDeadline(time.Now())
 		_ = c.conn.Close()
 	}
 }
@@ -1282,8 +1293,11 @@ func (c *Connection) connectAttempt(ctx context.Context, useTLS bool, outboundEp
 
 // Disconnect closes the protocol session and stops its background work.
 func (c *Connection) Disconnect() error {
-	// Invalidate queued protected sends before publishing the disconnect.
-	c.invalidateOutboundSession(false)
+	// Revoke outbound authority atomically and close the socket first so any
+	// goroutine blocked inside a TCP Write/Flush under transportMu wakes
+	// immediately instead of deadlocking invalidateOutboundSession or
+	// rateLimiter.Stop.
+	c.publishRevokedOutboundSession()
 	c.statusMu.Lock()
 	wasConnected := c.status == StatusConnected
 	c.status = StatusDisconnected
@@ -1294,20 +1308,21 @@ func (c *Connection) Disconnect() error {
 		close(c.stopChan)
 	})
 
+	// Cancel context and close the socket before waiting on transportMu or
+	// rate-limiter workers so a wedged write cannot stall shutdown.
+	if c.cancel != nil {
+		c.cancel()
+	}
+	c.closeSocket()
+
+	c.invalidateOutboundSession(false)
+
 	// Stop the rate limiter - this drains the queue and waits for in-flight requests
 	if c.rateLimiter != nil {
 		c.rateLimiter.Stop()
 	}
 
 	// Do not flush: the buffer may hold a partial frame that IBKR would reject.
-
-	// Cancel context
-	if c.cancel != nil {
-		c.cancel()
-	}
-
-	// Close the socket before waiting, but retain fields until the reader exits.
-	c.closeSocket()
 
 	// Bound the wait in case a platform socket close fails to unblock Read.
 	waitDone := make(chan struct{})
@@ -1440,6 +1455,9 @@ func (c *Connection) heartbeatMonitor() {
 				c.logOwnedWarn(connectLogger, "Heartbeat timeout: the Gateway answered nothing for %s (Client ID: %d)", silent.Round(time.Second), c.config.ClientID)
 				c.handleDisconnection(fmt.Errorf("heartbeat timeout: no answer for %s", silent.Round(time.Second)))
 				return
+			} else if silent < c.config.HeartbeatInterval/2 {
+				// Recent inbound frames already proved the socket alive.
+				continue
 			}
 
 			// Send heartbeat request to IBKR. A failed send is left to the
@@ -1455,7 +1473,10 @@ func (c *Connection) heartbeatMonitor() {
 // handleDisconnection triggers reconnection if auto-reconnect is enabled
 func (c *Connection) handleDisconnection(err error) {
 	// Preserve brokerSessionEpoch for late inbound receipt attribution, but
-	// revoke all outbound authority before any reconnect can reuse the object.
+	// revoke all outbound authority and unblock any wedged TCP write before
+	// acquiring transportMu.
+	c.publishRevokedOutboundSession()
+	c.setSocketWriteDeadline(time.Now())
 	c.invalidateOutboundSession(true)
 	c.statusMu.Lock()
 	if c.status != StatusConnected {
@@ -2658,7 +2679,8 @@ func (c *Connection) handleErrorMessage(fields []string, epoch uint64) (postLeas
 
 	// Check the error code to determine if it's informational or an actual error
 	code, _ := strconv.Atoi(errorCode)
-	if code == 100 && epoch == c.BrokerSessionEpoch() && c.rateLimiter != nil {
+	isHMDSPacing := code == 162 && strings.Contains(strings.ToLower(errorMsg), "pacing")
+	if (code == 100 || isHMDSPacing) && epoch == c.BrokerSessionEpoch() && c.rateLimiter != nil {
 		c.rateLimiter.recordRateLimitError()
 	}
 
@@ -4070,6 +4092,7 @@ func (c *Connection) sendMessage(msg []byte) error {
 	}
 
 	// Use rate limiter for all messages
+	admitted := c.outboundSessionState.Load()
 	return c.rateLimiter.Submit(RequestTypeGeneral, func() error {
 		c.writeMu.Lock()
 		defer c.writeMu.Unlock()
@@ -4086,7 +4109,7 @@ func (c *Connection) sendMessage(msg []byte) error {
 		if err := c.waitForHandshakeReady(); err != nil {
 			return err
 		}
-		return c.withTransport(false, func() error {
+		return c.withSessionTransport(admitted, func() error {
 			if c.writer == nil {
 				return fmt.Errorf("ibkr: send before writer initialised (connection state inconsistent)")
 			}
@@ -4100,6 +4123,9 @@ func (c *Connection) sendMessage(msg []byte) error {
 
 			// Debug: hex dump outgoing message
 			c.logOutgoingMessageHex(msg)
+
+			c.setSocketWriteDeadline(time.Now().Add(socketWriteTimeout))
+			defer c.setSocketWriteDeadline(time.Time{})
 
 			if _, err := c.writer.Write(lengthBytes); err != nil {
 				return err
@@ -4279,6 +4305,8 @@ func (c *Connection) sendBoundFrames(ctx context.Context, msg []byte, reqType Re
 			if dataType != 0 || repairMode {
 				c.marketDataDefaultMode, c.marketDataModeEpoch, c.marketDataModeDirty = defaultMode, currentEpoch, true
 			}
+			c.setSocketWriteDeadline(time.Now().Add(socketWriteTimeout))
+			defer c.setSocketWriteDeadline(time.Time{})
 			for _, frame := range frames {
 				fields := c.decodeOutboundMessage(frame)
 				msgID := determineMessageID(c.serverVersion, frame)
