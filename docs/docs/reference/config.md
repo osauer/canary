@@ -285,6 +285,7 @@ Read at process startup. Override TOML config where applicable; see the per-var 
 | `CANARY_DAEMON_SUPERVISOR` | Set to `launchd` by the daemon's macOS launchd agent, never by hand. It tells the daemon that launchd started it, so it ends with status 0 when it refuses to start and honours a stop before it starts. |
 | `CANARY_INSTALL_DIR` | Override the install directory for `canary update`. Defaults to `$HOME/.local/bin` only when the running binary is installed there; custom installations require an explicit override. The release pipeline uses this to sandbox dog-food installs to a temporary directory. |
 | `CANARY_LOG` | Override the daemon log file path. Defaults to `$XDG_STATE_HOME/ibkr/ibkr-daemon.log` or `$HOME/.local/state/ibkr/ibkr-daemon.log`. |
+| `CANARY_SIM_REGIME_FRESH_FOR` | Override regime snapshot cache freshness in canary-sim (simulator only; ignored by production daemons) |
 | `CANARY_SOCKET` | Override the daemon IPC socket path. Defaults to `$XDG_RUNTIME_DIR/ibkr/ibkr.sock` or `$HOME/.cache/ibkr/ibkr.sock`. |
 | `CANARY_SPX_MEMBERS_AUTO_REFRESH` | Symmetric override of `[spx] members_auto_refresh`. `1` force-enables, `0` force-disables, unset / other defers to TOML. |
 | `IBKR_PACKET_LOG_TEMPLATE` | Template path for raw IBKR wire-packet logs. Trailing `/` treats as directory; `%d` placeholder gets the gateway client ID. Unset disables wire logging. |

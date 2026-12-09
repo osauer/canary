@@ -209,31 +209,41 @@ func TestBudgetRulebookBasisCutsThePremiumBudgetBackToWatch(t *testing.T) {
 	if err := validateProtectionPolicy(policy); err != nil {
 		t.Fatal(err)
 	}
-	pos := budgetTestBook() // AAA 6×2,000 (loss 1,000), BBB 4×2,500 (loss 4,000), CCC 2×3,000 (gain); 28,000 at risk
-	input := budgetGovernorInput{Rulebook: risk.DefaultRulebookPolicy(), RulebookStatus: reviewedRulebookStatus(), NLVBase: new(80000.0), AccountBaseCurrency: "EUR"}
+	// budgetTestBook(): SPY 3×2,000 + TEST 1×1,000 (7,000 protection) +
+	// AAA 6×2,000 (loss 1,000), BBB 4×2,500 (loss 4,000), CCC 2×3,000 (gain);
+	// 35,000 total Rule 3 premium at risk (protection included, never sold).
+	pos := budgetTestBook()
+	input := budgetGovernorInput{Rulebook: risk.DefaultRulebookPolicy(), RulebookStatus: reviewedRulebookStatus(), NLVBase: new(100000.0), AccountBaseCurrency: "EUR"}
 	rows, st := (&proposalEngine{}).budgetReductionProposals(policy, rpc.ProtectionPolicyStatus{}, input, nil, pos, rpc.TradeProposalSourceFingerprints{}, nil, brokerStateScope{}, optionExitTestTime())
-	// 28,000 is 35% of 80,000: exactly the calm act level, so the total pass
-	// runs. Line limit 10% = 8,000: AAA sells 2, BBB 1 (6,500 at risk). Back
-	// to the 25% budget is 8,000; BBB (largest loss) sells 1 more.
+	// 35,000 is 35% of 100,000: exactly the calm act level, so the total pass
+	// runs. Line limit 10% = 10,000: AAA sells 1 (2,000 at risk). Back to the
+	// 25% budget is 10,000; remaining 8,000 is covered by BBB (largest loss,
+	// 2,500/contract -> 4 contracts). Protection legs (501, 502) are never sold.
 	if st == nil || st.Basis != rpc.BudgetBasisRulebook || st.State != rpc.BudgetStateOverBudget || st.PremiumExcessBase == nil ||
-		math.Abs(*st.PremiumExcessBase-8000) > 1e-6 || st.PremiumPctOfNLV == nil || math.Abs(*st.PremiumPctOfNLV-35) > 1e-9 ||
+		math.Abs(*st.PremiumExcessBase-10000) > 1e-6 || st.PremiumPctOfNLV == nil || math.Abs(*st.PremiumPctOfNLV-35) > 1e-9 ||
 		st.PremiumBudgetWatchPct != 25 || st.PremiumBudgetActPct != 35 || st.PremiumBudgetSet != "calm" ||
 		st.ProtectionLegs != 2 || st.Rows != 2 || !st.Shadow || st.AvailableFundsBase != nil {
 		t.Fatalf("status = %+v", st)
 	}
 	assertBudgetRowsReduceOnly(t, rows, pos)
 	byID := budgetRowsByConID(rows)
-	if aaa := byID[601]; aaa.Quantity != 2 || aaa.Budget == nil || aaa.Budget.Cap != "per_line" || aaa.Budget.Basis != rpc.BudgetBasisRulebook {
+	if _, sold := byID[501]; sold {
+		t.Fatal("protection put SPY was offered for sale")
+	}
+	if _, sold := byID[502]; sold {
+		t.Fatal("protection put TEST was offered for sale")
+	}
+	if aaa := byID[601]; aaa.Quantity != 1 || aaa.Budget == nil || aaa.Budget.Cap != "per_line" || aaa.Budget.Basis != rpc.BudgetBasisRulebook {
 		t.Fatalf("AAA = %+v", aaa.Budget)
 	}
 	bbb := byID[602]
-	if bbb.Quantity != 2 || bbb.Budget.Cap != "per_line+total" || bbb.Budget.ContractsTotal != 1 || bbb.Budget.PremiumBudgetActPct != 35 ||
+	if bbb.Quantity != 4 || bbb.Budget.Cap != "total" || bbb.Budget.ContractsTotal != 4 || bbb.Budget.PremiumBudgetActPct != 35 ||
 		bbb.Budget.PremiumExcessBase == nil || !strings.Contains(bbb.Reason, "at or above the Rulebook's 35% premium budget act level (calm set)") ||
 		!strings.Contains(bbb.Reason, "cut back to its 25% budget") || strings.Contains(bbb.Reason, "reserve") || strings.Contains(bbb.Reason, "available funds") {
 		t.Fatalf("BBB = %+v %s", bbb.Budget, bbb.Reason)
 	}
 	if !slices.ContainsFunc(bbb.Details, func(d string) bool {
-		return strings.HasPrefix(d, "premium budget (calm set): 28000 EUR at risk (35.0% of NLV)")
+		return strings.HasPrefix(d, "premium budget (calm set): 35000 EUR at risk (35.0% of NLV)")
 	}) {
 		t.Fatalf("BBB details do not name the premium budget: %v", bbb.Details)
 	}
@@ -243,7 +253,7 @@ func TestBudgetRulebookBasisCutsThePremiumBudgetBackToWatch(t *testing.T) {
 
 	// Above the budget but under its act level: the total pass waits, only
 	// the line limit sells.
-	input.NLVBase = new(80500.0)
+	input.NLVBase = new(100500.0)
 	rows, st = (&proposalEngine{}).budgetReductionProposals(policy, rpc.ProtectionPolicyStatus{}, input, nil, pos, rpc.TradeProposalSourceFingerprints{}, nil, brokerStateScope{}, optionExitTestTime())
 	if st.State != rpc.BudgetStateOverBudget || st.PremiumExcessBase != nil {
 		t.Fatalf("under the act level: %+v", st)
@@ -254,9 +264,9 @@ func TestBudgetRulebookBasisCutsThePremiumBudgetBackToWatch(t *testing.T) {
 		}
 	}
 
-	// Volatility alone forces no sale: 28% under confirmed stress is over the
+	// Volatility alone forces no sale: 29.2% under confirmed stress is over the
 	// 15% budget but under the 35% cap, so only the line limit sells.
-	input.NLVBase, input.RegimeStage = new(100000.0), risk.RegimeBucketConfirmed
+	input.NLVBase, input.RegimeStage = new(120000.0), risk.RegimeBucketConfirmed
 	rows, st = (&proposalEngine{}).budgetReductionProposals(policy, rpc.ProtectionPolicyStatus{}, input, nil, pos, rpc.TradeProposalSourceFingerprints{}, nil, brokerStateScope{}, optionExitTestTime())
 	if st.PremiumBudgetWatchPct != 15 || st.PremiumBudgetActPct != 35 || st.PremiumBudgetSet != "confirmed-stress" || st.PremiumExcessBase != nil {
 		t.Fatalf("confirmed set under the cap: %+v", st)
@@ -267,12 +277,12 @@ func TestBudgetRulebookBasisCutsThePremiumBudgetBackToWatch(t *testing.T) {
 		}
 	}
 	// Once the cap is reached in stress, the cut goes to the stress budget:
-	// 35% of 80,000 back to 15% is 16,000. Line limit 8,000: AAA 2, BBB 1
-	// (6,500); BBB (largest loss) then sells its last 3, AAA 1 more.
-	input.NLVBase = new(80000.0)
+	// 35% of 100,000 back to 15% is 20,000. Line limit 10,000: AAA 1 (2,000);
+	// BBB (largest loss) sells all 4 (10,000), AAA sells 4 more (8,000).
+	input.NLVBase = new(100000.0)
 	rows, st = (&proposalEngine{}).budgetReductionProposals(policy, rpc.ProtectionPolicyStatus{}, input, nil, pos, rpc.TradeProposalSourceFingerprints{}, nil, brokerStateScope{}, optionExitTestTime())
 	byID = budgetRowsByConID(rows)
-	if st.PremiumExcessBase == nil || math.Abs(*st.PremiumExcessBase-16000) > 1e-6 || byID[602].Quantity != 4 || byID[601].Quantity != 3 {
+	if st.PremiumExcessBase == nil || math.Abs(*st.PremiumExcessBase-20000) > 1e-6 || byID[602].Quantity != 4 || byID[601].Quantity != 5 {
 		t.Fatalf("confirmed set at the cap: %+v rows %+v", st, byID)
 	}
 	if _, sold := byID[603]; sold {

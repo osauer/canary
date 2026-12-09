@@ -799,6 +799,7 @@ type Server struct {
 	dataHealthObserveTest    func(context.Context, alertShadowDataHealthInput) error
 	dataHealthObserveBackoff time.Duration
 	alertShadowLoopWG        sync.WaitGroup
+	retentionLoopWG          sync.WaitGroup
 	// postConnectSetupDone latches true at the end of the first
 	// in pkg/ibkr) and postConnectSetup finishing its synchronous
 	// the daemon never re-enters a "starting up" state from the
@@ -1832,6 +1833,7 @@ func (s *Server) Start(ctx context.Context) error {
 	s.startChainRecorder(serverCtx)
 	s.startDataHealthChecks(serverCtx)
 	s.startOutsideOpenerWatch(serverCtx)
+	s.startDataRetentionLoop(serverCtx)
 	go s.runCoreStoreRecoveryLoop(serverCtx)
 	go s.runAccountPnLAuthorityLoop(serverCtx)
 	go s.runAccountIntradayLoop(serverCtx)
@@ -2113,8 +2115,11 @@ var errNoIBKRConnector = errors.New("this daemon serves another broker and holds
 func (s *Server) runConnectAttempt(ctx context.Context, primary discover.Endpoint) {
 	defer func() {
 		s.mu.Lock()
+		connected := s.connector != nil && s.connector.IsReady()
+		s.lastReconnectAttemptAt = s.now()
 		s.connectInFlight = false
 		s.mu.Unlock()
+		s.noteReconnectOutcome(ctx, connected)
 	}()
 	s.connectWithFailover(ctx, primary)
 }

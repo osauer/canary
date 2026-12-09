@@ -272,7 +272,10 @@ func (s *Server) buildAccountSummaryWithAuthority(ctx context.Context, observe b
 					valuation = captureReconValuation(raw, positions, res.AsOf, s.reconFX.quotes(ctx, raw, s.nowUTC(), s.fetchReconFXQuote))
 				}
 			}
-			if firstDailyObservation := s.riskCapital.observeWithValuation(res.NetLiquidation, pnl, res.AsOf, pol, capitalScope, recoveryAllowed, valuation); firstDailyObservation {
+			// 23/5 mixed-mark policy (Owner decision 2026-12-09 07:06 CET):
+			// advance ratcheting peaks only while the US options session is open;
+			// the drawdown brake latch itself remains live 24/7.
+			if firstDailyObservation := s.riskCapital.observeWithValuationAndSession(res.NetLiquidation, pnl, res.AsOf, pol, capitalScope, recoveryAllowed, valuation, optionSessionOpen(res.AsOf)); firstDailyObservation {
 				// Re-evaluate when today's first runtime account observation arrives.
 				s.evaluateRiskPolicyV3Reconciliation()
 			}

@@ -597,11 +597,106 @@ func budgetTotalPass(lines []budgetLine, order []int, excess float64, unit func(
 // shares of NLV. A line whose premium at risk (the higher of price paid and
 // value) exceeds option_line_act_pct is cut to it. When the book's premium at
 // risk reaches rule 3's premium budget act level of the regime set in force
+// budgetRulebookMeasureLines measures long option exposure using Rule 2 /
+// Rule 3's exact risk.PremiumAtRiskLegs calculation (netting covering debit
+// spreads) and returns:
+//   - sellable directional lines for per-line and total reduction passes, and
+//   - total Rule 3 premium at risk across sellable + protection legs (so
+//     protection puts count in the Rule 3 budget total while remaining
+//     non-sellable by the governor).
+//
+// Owner instruction 2026-12-09 07:06 CET.
+func budgetRulebookMeasureLines(policy protectionPolicy, rulebook risk.RulebookPolicy, pos *rpc.PositionsResult, st *rpc.TradeProposalBudgetStatus, now time.Time) ([]budgetLine, float64) {
+	if pos == nil {
+		return nil, 0
+	}
+	book := *pos
+	if len(book.ByUnderlying) == 0 {
+		book.ByUnderlying = groupByUnderlying(book.Stocks, book.Options, st.BaseCurrency, nil)
+	}
+	names := mapRuleNames(&book, rulebook, st.BaseCurrency)
+	type figKey struct {
+		sym  string
+		desc string
+	}
+	figuresByLeg := make(map[figKey][]risk.PremiumAtRiskFigure)
+	for _, n := range names {
+		figs := risk.PremiumAtRiskLegs(n.Legs)
+		for i, leg := range n.Legs {
+			if leg.Quantity <= 0 {
+				continue
+			}
+			k := figKey{sym: normSym(n.Symbol), desc: leg.Desc}
+			figuresByLeg[k] = append(figuresByLeg[k], figs[i])
+		}
+	}
+	popFigure := func(row rpc.PositionView) (risk.PremiumAtRiskFigure, bool) {
+		k := figKey{sym: normSym(row.Symbol), desc: legDesc(row)}
+		list := figuresByLeg[k]
+		if len(list) == 0 {
+			return risk.PremiumAtRiskFigure{}, false
+		}
+		fig := list[0]
+		figuresByLeg[k] = list[1:]
+		return fig, true
+	}
+
+	var lines []budgetLine
+	totalAtRisk := 0.0
+	intents := directionalOptionIntents(policy.Buckets.TrailingStop.Options)
+	strategyLegs, ambiguous := optionExitStrategyScope(pos, intents, now)
+	for _, row := range pos.Options {
+		if row.Quantity <= 0 || math.IsNaN(row.Quantity) || math.IsInf(row.Quantity, 0) || positionWireSecType(row.SecType) != "OPT" {
+			continue
+		}
+		fig, hasFig := popFigure(row)
+		role := budgetLegRole(policy.Buckets.TrailingStop.Options, row, pos, strategyLegs, ambiguous, rulebook, now)
+		switch role {
+		case risk.IndexPutRoleUnclassified:
+			st.ExcludedLegs++
+			if hasFig && fig.OK {
+				totalAtRisk += fig.AtRisk
+			}
+			continue
+		case risk.IndexPutRoleProtection:
+			st.ProtectionLegs++
+			if hasFig && fig.OK {
+				totalAtRisk += fig.AtRisk
+			}
+			continue
+		}
+		contracts := int(math.Floor(row.Quantity + 1e-9))
+		if row.MarketValueBase == nil || contracts <= 0 || !hasFig || !fig.OK {
+			st.ExcludedLegs++
+			continue
+		}
+		line := budgetLine{
+			row:        row,
+			contracts:  contracts,
+			valueBase:  max(*row.MarketValueBase, 0),
+			atRiskBase: fig.AtRisk,
+			unit:       strategyLegs[row.ConID] || ambiguous[normSym(row.Symbol)],
+		}
+		line.unitBase = line.valueBase / float64(contracts)
+		line.pnlBase = budgetLinePnLBase(row, st.BaseCurrency)
+		if line.pnlBase != nil && *line.pnlBase < 0 {
+			line.lossBase = -*line.pnlBase
+		}
+		lines = append(lines, line)
+		totalAtRisk += line.atRiskBase
+		st.IncludedLegs++
+	}
+	return lines, totalAtRisk
+}
+
+// budgetRulebookPlan plans reductions on the Rulebook's own limits:
 // (at or above, like rule 3), lines are sold in rank order until the
 // total is back at that set's watch level, counting each contract at its
 // premium at risk (rule 1's trim convention: act triggers, watch is the
-// target). It needs the account's NLV, not the risk constitution or available
-// funds, and waits for no brake.
+// target). Protection puts count in Rule 3's total while remaining
+// non-sellable, and debit spreads are netted via risk.PremiumAtRiskLegs
+// (Owner instruction 2026-12-09 07:06 CET). It needs the account's NLV, not
+// the risk constitution or available funds, and waits for no brake.
 func budgetRulebookPlan(policy protectionPolicy, input budgetGovernorInput, pos *rpc.PositionsResult, now time.Time) budgetPlan {
 	mode := policy.Buckets.BudgetReduction.effectiveMode()
 	rb := input.Rulebook
@@ -627,15 +722,10 @@ func budgetRulebookPlan(policy protectionPolicy, input budgetGovernorInput, pos 
 	}
 	plan.perLineCap = rb.OptionLineActPct / 100 * plan.nlv
 	plan.totalCap = watchPct / 100 * plan.nlv
-	plan.lines, _ = budgetMeasureLines(policy, rb, pos, st, now)
-	if st.IncludedLegs == 0 && st.ExcludedLegs > 0 {
+	plan.lines, plan.total = budgetRulebookMeasureLines(policy, rb, pos, st, now)
+	if st.IncludedLegs == 0 && st.ProtectionLegs == 0 && st.ExcludedLegs > 0 {
 		st.State, st.Reason = rpc.BudgetStateUnmeasurable, fmt.Sprintf("%d long option %s without a base market value or index-put classification; nothing can be measured", st.ExcludedLegs, pluralNoun(st.ExcludedLegs, "leg"))
 		return plan
-	}
-	// The Rulebook's measure is premium at risk, not value: a losing line
-	// counts at the price paid, so a fall in value frees no budget.
-	for _, line := range plan.lines {
-		plan.total += line.atRiskBase
 	}
 	st.MeasuredPremiumBase = new(plan.total)
 	st.PremiumPctOfNLV = new(plan.total / plan.nlv * 100)
@@ -756,8 +846,13 @@ func (e *proposalEngine) budgetReductionProposals(policy protectionPolicy, statu
 			continue
 		}
 		p := budgetReductionRow(policy, status, sources, now, plan, line, cut)
+		// 23/5 mixed-mark policy (Owner decision 2026-12-09 07:06 CET):
+		// outside the US options session, option marks are frozen at the prior
+		// close and cannot serve as a fresh quote for automated sizing.
 		if line.row.Stale {
 			budgetBlock(&p, rpc.TradingBlocker{Code: "fresh_option_quote_required", Message: "the position mark is stale, so the measured line value cannot price an order", Action: "Refresh during the options session (09:30-16:00 ET) so the mark is current before acting."})
+		} else if !optionSessionOpen(now) {
+			budgetBlock(&p, rpc.TradingBlocker{Code: "fresh_option_quote_required", Message: "the US options session is closed, so the option mark is not a fresh quote for order sizing", Action: "Refresh during the options session (09:30-16:15 ET) so the mark is current before acting."})
 		}
 		if line.unit {
 			budgetBlock(&p, strategyLegBlocker(pos, line.row.ConID))

@@ -170,6 +170,14 @@ func run(previous, candidate string, keep bool) error {
 	if err != nil {
 		return fmt.Errorf("previous writes the store (%s): %w", previous, err)
 	}
+	prevSchema, err := schemaVersion(stack)
+	if err != nil {
+		return fmt.Errorf("previous schema version (%s): %w", previous, err)
+	}
+	prevHeadBytes, err := os.ReadFile(filepath.Join(stack, filepath.FromSlash(storePath)) + ".head")
+	if err != nil {
+		return fmt.Errorf("read previous authority watermark (%s): %w", previous, err)
+	}
 	if _, err := phase(candBin, stack, book, "candidate starts on it", true, false); err != nil {
 		return fmt.Errorf("candidate (%s) on the store %s wrote: %w", candLabel, previous, err)
 	}
@@ -180,11 +188,81 @@ func run(previous, candidate string, keep bool) error {
 	if rewritten <= written {
 		return fmt.Errorf("candidate (%s) served a regime of its own but the stored snapshot stayed at revision %d: it wrote nothing for the rollback to meet", candLabel, written)
 	}
-	fmt.Printf("store-compat: the candidate took the stored regime snapshot from revision %d to %d\n", written, rewritten)
+	candSchema, err := schemaVersion(stack)
+	if err != nil {
+		return fmt.Errorf("candidate schema version (%s): %w", candLabel, err)
+	}
+	fmt.Printf("store-compat: the candidate took the stored regime snapshot from revision %d to %d (schema v%d -> v%d)\n", written, rewritten, prevSchema, candSchema)
+	if candSchema > prevSchema {
+		if err := verifySchemaUpgradeRollback(prevBin, stack, book, previous, candLabel, prevSchema, candSchema, prevHeadBytes); err != nil {
+			return err
+		}
+		fmt.Println("store-compat: OK")
+		return nil
+	}
 	if _, err := phase(prevBin, stack, book, "previous starts on the candidate's store (rollback)", false, false); err != nil {
 		return fmt.Errorf("rollback: %s on the store %s wrote: %w", previous, candLabel, err)
 	}
 	fmt.Println("store-compat: OK")
+	return nil
+}
+
+func schemaVersion(stack string) (int, error) {
+	db, err := sql.Open("sqlite", "file:"+filepath.Join(stack, filepath.FromSlash(storePath))+"?mode=ro")
+	if err != nil {
+		return 0, err
+	}
+	defer db.Close()
+	var version int
+	if err := db.QueryRow(`PRAGMA user_version`).Scan(&version); err != nil {
+		return 0, fmt.Errorf("read store schema version: %w", err)
+	}
+	return version, nil
+}
+
+// verifySchemaUpgradeRollback verifies a deliberate schema version bump:
+// 1) the previous binary refuses the upgraded store cleanly (fail closed);
+// 2) the candidate left a pre-upgrade backup for the vN->vM transition;
+// 3) restoring that backup allows the previous binary to start and serve again.
+func verifySchemaUpgradeRollback(prevBin, stack, book, previous, candLabel string, prevSchema, candSchema int, prevHeadBytes []byte) error {
+	if _, err := phase(prevBin, stack, book, "previous refuses upgraded store (fail-closed check)", false, false); err == nil {
+		return fmt.Errorf("rollback: %s unexpectedly opened schema v%d store written by %s", previous, candSchema, candLabel)
+	} else if !strings.Contains(err.Error(), "future schema version") {
+		return fmt.Errorf("rollback: %s failed on schema v%d with unexpected error: %w", previous, candSchema, err)
+	}
+	dbPath := filepath.Join(stack, filepath.FromSlash(storePath))
+	pattern := filepath.Join(filepath.Dir(dbPath), "backups", fmt.Sprintf("%s-schema-v%d-to-v%d-*.db", filepath.Base(dbPath), prevSchema, candSchema))
+	matches, err := filepath.Glob(pattern)
+	if err != nil {
+		return fmt.Errorf("locate pre-upgrade backup: %w", err)
+	}
+	var backupPath string
+	for _, m := range matches {
+		if strings.HasSuffix(m, ".target.db") {
+			continue
+		}
+		backupPath = m
+		break
+	}
+	if backupPath == "" {
+		return fmt.Errorf("rollback: candidate (%s) upgraded schema v%d -> v%d without leaving a pre-upgrade backup matching %s", candLabel, prevSchema, candSchema, pattern)
+	}
+	data, err := os.ReadFile(backupPath)
+	if err != nil {
+		return fmt.Errorf("read pre-upgrade backup %s: %w", backupPath, err)
+	}
+	for _, suffix := range []string{"-wal", "-shm"} {
+		_ = os.Remove(dbPath + suffix)
+	}
+	if err := os.WriteFile(dbPath, data, 0o600); err != nil {
+		return fmt.Errorf("restore pre-upgrade backup to %s: %w", dbPath, err)
+	}
+	if err := os.WriteFile(dbPath+".head", prevHeadBytes, 0o600); err != nil {
+		return fmt.Errorf("restore pre-upgrade authority watermark to %s.head: %w", dbPath, err)
+	}
+	if _, err := phase(prevBin, stack, book, "previous starts on restored pre-upgrade backup (rollback)", false, false); err != nil {
+		return fmt.Errorf("rollback: %s on restored v%d backup: %w", previous, prevSchema, err)
+	}
 	return nil
 }
 
@@ -298,6 +376,9 @@ func phase(bin, stack, book, name string, publish, streak bool) (reading, error)
 	// and a daemon that reconciled its store before the session opened read
 	// another session than it wrote under on a day the exchange is shut.
 	cmd := exec.Command(bin, "-dir", stack, "-book", book, "-session", "us_equity open")
+	if publish {
+		cmd.Env = append(os.Environ(), "CANARY_SIM_REGIME_FRESH_FOR=3s")
+	}
 	cmd.Stdout, cmd.Stderr = new(bytes.Buffer), &stderr
 	if err := cmd.Start(); err != nil {
 		return reading{}, err

@@ -15,6 +15,7 @@ func TestBudgetHoldingLocksPreventSendAfterNotice(t *testing.T) {
 	for _, state := range []string{"unlocked", "locked", "unreadable"} {
 		t.Run(state, func(t *testing.T) {
 			rig := newAutomaticTradingRig(t, `pre_authorised = ["budget_reduction"]`)
+			rig.now = optionExitTestTime()
 			broker := &brokerCallLog{}
 			broker.install(rig.server)
 			rows, _ := (&proposalEngine{}).budgetReductionProposals(budgetTestPolicy(rpc.BudgetReductionModeActive, 20, 15), rpc.ProtectionPolicyStatus{}, budgetLatchedInput(), nil, budgetTestBook(), rpc.TradeProposalSourceFingerprints{}, nil, brokerStateScope{}, rig.now)

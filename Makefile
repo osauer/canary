@@ -93,7 +93,7 @@ MCP_REGISTRY_AUTO_LOGIN ?= 1
 MCP_REGISTRY_LOGIN_METHOD ?= github
 STORE_COMPAT_PREVIOUS ?=
 
-.PHONY: help test-sim store-compat-check ci-gate-scope-check broker-reach-check opend-sim futu-proto-check futu-proto-regen reduction-metrics reduction-metrics-check regression-spine-check regression-spine-contract-check build install restart-daemon uninstall test test-pkg test-support test-internal test-daemon test-daemon-default test-daemon-trading test-integration test-integration-live trading-package-scope-check clean install-plugin install-plugin-refresh install-skill uninstall-skill all check commit-check product-identity-check go-dependencies-check go-doc-check gofmt-check vet-check staticcheck-check govulncheck-check fmt app-check app-log-contract-check scheduled-monitor-check app-contract-check app-syntax-check app-browser-helper-check app-auth-check app-behavior-check app-service-worker-check app-render-check remote-relay-check release-packaging-check app-refresh app-refresh-smoke app-smoke app-smoke-read-only release _release-run _release-publish release-resume _release-resume-run release-binaries release-mcpb release-checksums release-payload-inventory-check release-registry-server registry-login release-auth-preflight release-origin-check release-ci-wait _release-ci-wait-historical release-main-candidate-check release-source-candidate-check release-controller-source-check release-source-mode-check release-tag-candidate-check release-plugin-tag-candidate-check release-github-candidate-check release-github-assets registry-publish registry-publish-verify-first release-verify release-smoke release-site-check smoke smoke-build smoke-contract-check smoke-only smoke-fast version plugin-check parity-check modernize modernize-check refresh-spx-members refresh-fund-sectors hook-version-check registry-version-check changelog-check changelog-lint changelog-lint-historical docs-html-check pages-build pages-coverage account-data-check hook-behavior-check agent-config-check docs-translations-check
+.PHONY: help test-sim store-compat-check ci-gate-scope-check broker-reach-check opend-sim futu-proto-check futu-proto-regen reduction-metrics reduction-metrics-check regression-spine-check regression-spine-contract-check build install _install-built restart-daemon uninstall test test-pkg test-support test-internal test-daemon test-daemon-default test-daemon-trading test-integration test-integration-live trading-package-scope-check clean install-plugin install-plugin-refresh install-skill uninstall-skill all check check-fast commit-check product-identity-check go-dependencies-check go-doc-check gofmt-check vet-check staticcheck-check govulncheck-check fmt app-check app-log-contract-check scheduled-monitor-check app-contract-check app-syntax-check app-browser-helper-check app-auth-check app-behavior-check app-service-worker-check app-render-check remote-relay-check release-packaging-check app-refresh app-refresh-smoke app-smoke app-smoke-read-only release _release-run _release-publish release-resume _release-resume-run release-binaries release-mcpb release-checksums release-payload-inventory-check release-registry-server registry-login release-auth-preflight release-origin-check release-ci-wait _release-ci-wait-historical release-main-candidate-check release-source-candidate-check release-controller-source-check release-source-mode-check release-tag-candidate-check release-plugin-tag-candidate-check release-github-candidate-check release-github-assets registry-publish registry-publish-verify-first release-verify release-smoke release-site-check smoke smoke-build smoke-contract-check smoke-only smoke-fast version plugin-check parity-check modernize modernize-check refresh-spx-members refresh-fund-sectors hook-version-check registry-version-check changelog-check changelog-lint changelog-lint-historical docs-html-check pages-build pages-coverage account-data-check hook-behavior-check agent-config-check docs-translations-check
 
 help: ## List available targets
 	@awk 'BEGIN {FS = ":.*##"; print "Available targets (default: help):\n"} \
@@ -128,7 +128,9 @@ build: ## Compile the canonical bin/canary executable
 		echo "      For order placement build with: make install GO_TAGS=trading"; \
 	;; esac
 
-install: build ## Install only the canonical canary executable to $(PREFIX)/bin
+install: build _install-built ## Install only the canonical canary executable to $(PREFIX)/bin
+
+_install-built:
 	@install -d "$(PREFIX)/bin"
 	@for path in "$(PREFIX)/bin/canary" "$(PREFIX)/bin/ibkr"; do \
 		if [ -e "$$path" ] || [ -L "$$path" ]; then \
@@ -167,7 +169,7 @@ restart-daemon: build ## Install + restart daemon, skipped when the binary is un
 		pgrep -f "$(PREFIX)/bin/canary daemon" >/dev/null 2>&1; then \
 		echo "binary unchanged and daemon running — skipping restart (FORCE=1 to bounce anyway)"; \
 	else \
-		$(MAKE) --no-print-directory install && \
+		$(MAKE) --no-print-directory _install-built && \
 		"$(PREFIX)/bin/canary" restart --timeout $(RESTART_TIMEOUT) $(if $(FORCE),--force,); \
 	fi
 
@@ -274,7 +276,7 @@ uninstall: ## Remove Canary and any pre-upgrade executable residue from $(PREFIX
 	rm -f "$(PREFIX)/bin/canary" "$(PREFIX)/bin/ibkr" "$(PREFIX)/bin/canary.bak" "$(PREFIX)/bin/ibkr.bak"
 	@echo "Removed Canary executables and pre-upgrade residue from $(PREFIX)/bin"
 
-TEST_JOBS ?= 5
+TEST_JOBS ?= 8
 TEST_MAKEFLAGS = $(if $(filter 0,$(MAKELEVEL)),-j$(TEST_JOBS),)
 # Every gate leg runs under the timer, which prints its elapsed and CPU time
 # and passes its exit status through unchanged.
@@ -379,6 +381,9 @@ check: ## agent config/hooks + Go docs/format/vet/staticcheck/vulns + modernize/
 	$(LEG) check $(MAKE) $(CHECK_MAKEFLAGS) $(CHECK_TARGETS)
 	$(call gate-stamp,check)
 
+check-fast: ## Fast inner-loop Go gate: gofmt + vet + staticcheck + cached non-daemon tests (use make check before commit)
+	$(LEG) check-fast $(MAKE) $(CHECK_MAKEFLAGS) gofmt-check vet-check staticcheck-check test-internal test-pkg test-support
+
 # The vendored OpenD definitions and the Go generated from them. The check binds
 # files to pkg/futu/internal/pb/MANIFEST without protoc; only the regeneration
 # (a developer action, and its own CI job) proves the code came from them.
@@ -447,8 +452,12 @@ gofmt-check: ## Verify tracked / non-gitignored Go files are gofmt'd
 # what `go list` matches, minus gitignored directories such as tmp/ probes,
 # which `./...` would otherwise include (same scope as gofmt-check).
 vet-check: ## Run go vet (both default and trading-tag builds)
-	pkgs=$$(./scripts/go-tracked-packages.sh ./...) && go vet $$pkgs
-	pkgs=$$(./scripts/go-tracked-packages.sh -tags trading ./...) && go vet -tags trading $$pkgs
+	@set -e; \
+		pkgs_default=$$(./scripts/go-tracked-packages.sh ./...); \
+		pkgs_trading=$$(./scripts/go-tracked-packages.sh -tags trading ./...); \
+		go vet $$pkgs_default & pid1=$$!; \
+		go vet -tags trading $$pkgs_trading & pid2=$$!; \
+		st=0; wait $$pid1 || st=1; wait $$pid2 || st=1; exit $$st
 
 # Merge build results so helpers used only by trading are not falsely marked
 # unused in the read-only build. Analysis and merge failures both remain fatal.
@@ -460,23 +469,27 @@ staticcheck-check: ## Run and merge staticcheck for default and trading builds
 		trap 'rm -rf "$$dir"' EXIT HUP INT TERM; \
 		export STATICCHECK_CACHE="$$dir/cache"; \
 		tool=$$(go -C tools tool -n staticcheck); \
-		pkgs=$$(./scripts/go-tracked-packages.sh ./...); \
-		"$$tool" -f binary $$pkgs > "$$dir/default"; \
-		pkgs=$$(./scripts/go-tracked-packages.sh -tags trading ./...); \
-		"$$tool" -f binary -tags trading $$pkgs > "$$dir/trading"; \
+		pkgs_default=$$(./scripts/go-tracked-packages.sh ./...); \
+		pkgs_trading=$$(./scripts/go-tracked-packages.sh -tags trading ./...); \
+		"$$tool" -f binary $$pkgs_default > "$$dir/default" & pid1=$$!; \
+		"$$tool" -f binary -tags trading $$pkgs_trading > "$$dir/trading" & pid2=$$!; \
+		st=0; wait $$pid1 || st=1; wait $$pid2 || st=1; \
+		[ "$$st" -eq 0 ] || exit $$st; \
 		"$$tool" -merge "$$dir/default" "$$dir/trading"
 
 # Reachability depends on source and build tags, not only dependencies. Always
 # scan both product builds; a dependency-only daily stamp can hide new calls
 # into vulnerable code. Go and the scanner retain their own download caches.
 govulncheck-check: ## Scan both product builds, developer tools and docs generator
-	@pkgs=$$(./scripts/go-tracked-packages.sh ./...) && \
-		tool=$$(go -C tools tool -n govulncheck) && "$$tool" $$pkgs
-	@pkgs=$$(./scripts/go-tracked-packages.sh -tags trading ./...) && \
-		tool=$$(go -C tools tool -n govulncheck) && "$$tool" -tags trading $$pkgs
-	@tool=$$(go -C tools tool -n govulncheck) && \
-		"$$tool" -C tools -tags=tools -scan=module && \
-		(cd scripts/docgen/docs-html && "$$tool" ./...)
+	@set -e; \
+		tool=$$(go -C tools tool -n govulncheck); \
+		pkgs_default=$$(./scripts/go-tracked-packages.sh ./...); \
+		pkgs_trading=$$(./scripts/go-tracked-packages.sh -tags trading ./...); \
+		"$$tool" $$pkgs_default & pid1=$$!; \
+		"$$tool" -tags trading $$pkgs_trading & pid2=$$!; \
+		"$$tool" -C tools -tags=tools -scan=module & pid3=$$!; \
+		(cd scripts/docgen/docs-html && "$$tool" ./...) & pid4=$$!; \
+		st=0; wait $$pid1 || st=1; wait $$pid2 || st=1; wait $$pid3 || st=1; wait $$pid4 || st=1; exit $$st
 
 # Validate the Claude Code plugin + marketplace manifests with the official
 # `claude plugin validate` tool. The TestSkill* gates in internal/cli (run
@@ -615,21 +628,31 @@ parity-check: ## Verify MCP tool inventory matches the CLI surface
 modernize-check: ## go fix -diff + modernize gate (Go idiom drift vs go.mod's go version)
 	@./scripts/go-tracked-packages_test.sh
 	@./scripts/check-go-analysis_test.sh
-	@pkgs=$$(./scripts/go-tracked-packages.sh ./...) || exit 1; \
-	out=$$(go fix -diff $$pkgs) || { printf 'go fix failed\n%s\n' "$$out" >&2; exit 1; }; \
-	if [ -n "$$out" ]; then \
-		echo "go fix found pending changes:"; echo "$$out"; \
-		echo "apply with: make modernize"; exit 1; \
-	fi
-	@pkgs=$$(./scripts/go-tracked-packages.sh ./...) || exit 1; \
-	pkgs=$$(printf '%s\n' "$$pkgs" | grep -v '^\./pkg/futu/internal/pb/' || true); \
-	tool=$$(go -C tools tool -n modernize) || exit 1; \
-	out=$$("$$tool" $$pkgs 2>&1 1>/dev/null) || { printf 'modernize failed\n%s\n' "$$out" >&2; exit 1; }; \
-	out=$$(printf '%s\n' "$$out" | grep -v '^go: downloading ' || true); \
-	if [ -n "$$out" ]; then \
-		echo "modernize found pending changes:"; echo "$$out"; \
-		echo "apply with: make modernize"; exit 1; \
-	fi
+	@set -e; \
+		dir=$$(mktemp -d "$${TMPDIR:-/tmp}/canary-modernize.XXXXXX"); \
+		trap 'rm -rf "$$dir"' EXIT HUP INT TERM; \
+		pkgs=$$(./scripts/go-tracked-packages.sh ./...) || exit 1; \
+		mod_pkgs=$$(printf '%s\n' "$$pkgs" | grep -v '^\./pkg/futu/internal/pb/' || true); \
+		tool=$$(go -C tools tool -n modernize) || exit 1; \
+		(go fix -diff $$pkgs >"$$dir/fix.out" 2>&1) & pid1=$$!; \
+		("$$tool" $$mod_pkgs 2>"$$dir/mod.out" 1>/dev/null) & pid2=$$!; \
+		fix_rc=0; wait $$pid1 || fix_rc=$$?; \
+		mod_rc=0; wait $$pid2 || mod_rc=$$?; \
+		if [ "$$fix_rc" -ne 0 ]; then \
+			printf 'go fix failed\n'; cat "$$dir/fix.out"; exit 1; \
+		fi >&2; \
+		if [ -s "$$dir/fix.out" ]; then \
+			echo "go fix found pending changes:"; cat "$$dir/fix.out"; \
+			echo "apply with: make modernize"; exit 1; \
+		fi; \
+		if [ "$$mod_rc" -ne 0 ]; then \
+			printf 'modernize failed\n'; cat "$$dir/mod.out"; exit 1; \
+		fi >&2; \
+		out=$$(grep -v '^go: downloading ' "$$dir/mod.out" || true); \
+		if [ -n "$$out" ]; then \
+			echo "modernize found pending changes:"; echo "$$out"; \
+			echo "apply with: make modernize"; exit 1; \
+		fi
 
 modernize: ## Apply go fix + modernize rewrites in place
 	pkgs=$$(./scripts/go-tracked-packages.sh ./...) && go fix $$pkgs
@@ -788,20 +811,23 @@ fmt: ## Apply gofmt -w to every tracked / non-gitignored .go file
 # build of pkg/futu arrives with its order writes, on its own line outside
 # TRADING_PKG_TESTS so trading-package-scope-check stays exact.
 test-pkg: trading-package-scope-check ## Run pkg/ibkr/... (both build modes) and pkg/futu/... tests under -race, then hold pkg/futu to its 80% coverage floor
-	$(LEG) pkg go test -race -timeout=180s ./pkg/ibkr/...
-	$(LEG) pkg-trading go test -race -timeout=180s -tags trading $(TRADING_PKG_TESTS)
-	$(LEG) pkg-futu go test -race -timeout=180s ./pkg/futu/...
 	@set -eu; \
-		prof="$$(mktemp "$${TMPDIR:-/tmp}/pkg-futu-cover.XXXXXX")"; \
-		trap 'rm -f "$$prof"' EXIT HUP INT TERM; \
-		go test -coverpkg=./pkg/futu -coverprofile="$$prof" ./pkg/futu >/dev/null; \
-		pct="$$(go tool cover -func="$$prof" | awk '/^total:/ {print $$NF}')"; \
-		n="$${pct%\%}"; n="$${n%.*}"; \
-		if [ "$$n" -lt 80 ]; then \
-			echo "test-pkg: pkg/futu statement coverage $$pct is below the 80% floor (go test -coverpkg=./pkg/futu ./pkg/futu)" >&2; \
-			exit 1; \
-		fi; \
-		echo "test-pkg: pkg/futu statement coverage $$pct (floor 80%)"
+		$(LEG) pkg go test -race -timeout=180s ./pkg/ibkr/... & pid1=$$!; \
+		$(LEG) pkg-trading go test -race -timeout=180s -tags trading $(TRADING_PKG_TESTS) & pid2=$$!; \
+		$(LEG) pkg-futu go test -race -timeout=180s ./pkg/futu/... & pid3=$$!; \
+		( \
+			prof="$$(mktemp "$${TMPDIR:-/tmp}/pkg-futu-cover.XXXXXX")"; \
+			trap 'rm -f "$$prof"' EXIT HUP INT TERM; \
+			go test -coverpkg=./pkg/futu -coverprofile="$$prof" ./pkg/futu >/dev/null; \
+			pct="$$(go tool cover -func="$$prof" | awk '/^total:/ {print $$NF}')"; \
+			n="$${pct%\%}"; n="$${n%.*}"; \
+			if [ "$$n" -lt 80 ]; then \
+				echo "test-pkg: pkg/futu statement coverage $$pct is below the 80% floor (go test -coverpkg=./pkg/futu ./pkg/futu)" >&2; \
+				exit 1; \
+			fi; \
+			echo "test-pkg: pkg/futu statement coverage $$pct (floor 80%)" \
+		) & pid4=$$!; \
+		st=0; wait $$pid1 || st=1; wait $$pid2 || st=1; wait $$pid3 || st=1; wait $$pid4 || st=1; exit $$st
 
 # Command entrypoints, the public Go client (the root package and its fake
 # daemon in canarytest) and the hermetic registry metadata helper are shipped
@@ -877,10 +903,12 @@ test-internal: trading-package-scope-check ## Run internal/... under -race exclu
 # processes with private HOME/XDG directories, accepted only when every
 # listed test reported once. Within one process the ~1,240 non-parallel
 # tests ran one after another and were the whole wall-clock cost.
-DAEMON_SHARDS = 6
+DAEMON_SHARDS ?= 6
 test-daemon-default: trading-package-scope-check ## Daemon root default build (sharded) + hermetic lifecycle integration
-	$(LEG) daemon-default ./scripts/sharded-go-test.sh -shards $(DAEMON_SHARDS) -timeout 600s ./internal/daemon
-	$(MAKE) test-integration
+	@set -eu; \
+		$(LEG) daemon-default ./scripts/sharded-go-test.sh -shards $(DAEMON_SHARDS) -timeout 600s ./internal/daemon & pid1=$$!; \
+		$(MAKE) test-integration & pid2=$$!; \
+		st=0; wait $$pid1 || st=1; wait $$pid2 || st=1; exit $$st
 
 test-daemon-trading: trading-package-scope-check ## Daemon root trading build (write path, sharded)
 	$(LEG) daemon-trading ./scripts/sharded-go-test.sh -tags trading -shards $(DAEMON_SHARDS) -timeout 600s $(TRADING_DAEMON_TESTS)

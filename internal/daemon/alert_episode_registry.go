@@ -31,6 +31,13 @@ const (
 	alertShadowDispositionDuplicate    = "duplicate"
 	alertShadowDispositionStale        = "stale"
 	alertShadowDispositionEquivocation = "equivocation"
+
+	// alertEpisodeIdlePersistInterval bounds SQLite writes when alert shadow
+	// loops produce unchanged idle heartbeats. Episode transitions and source
+	// state changes persist immediately; idle heartbeat timestamps and duplicate
+	// counters stay in memory and flush on this slower cadence.
+	// Owner instruction 2026-12-09 07:06 CET.
+	alertEpisodeIdlePersistInterval = 5 * time.Minute
 )
 
 // alertEpisodeObservation is an already-classified, redacted producer fact.
@@ -69,11 +76,13 @@ type alertEpisodeEvaluation struct {
 
 // alertEpisodeRegistry owns producer lifecycle identity and its durable audit.
 type alertEpisodeRegistry struct {
-	mu            sync.Mutex
-	core          *corestore.Store
-	revision      int64
-	document      alertEpisodeRegistryDocument
-	inactiveLimit int
+	mu              sync.Mutex
+	core            *corestore.Store
+	revision        int64
+	document        alertEpisodeRegistryDocument
+	persistedDoc    alertEpisodeRegistryDocument
+	lastPersistedAt time.Time
+	inactiveLimit   int
 }
 
 type alertEpisodeRegistryDocument struct {
@@ -233,9 +242,23 @@ func (r *alertEpisodeRegistry) Apply(ctx context.Context, evaluation alertEpisod
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	for range alertEpisodeRegistryCASAttempts {
-		next, _, err := applyAlertEpisodeEvaluation(r.document, evaluation, r.inactiveLimit)
+		next, decisions, err := applyAlertEpisodeEvaluation(r.document, evaluation, r.inactiveLimit)
 		if err != nil {
 			return rpc.AlertCandidateSnapshot{}, err
+		}
+		needsPersist := r.revision == 0 ||
+			len(decisions) > 0 ||
+			r.lastPersistedAt.IsZero() ||
+			evaluation.AsOf.Before(r.lastPersistedAt) ||
+			evaluation.AsOf.Sub(r.lastPersistedAt) >= alertEpisodeIdlePersistInterval ||
+			!alertEpisodeDocumentsMateriallyEqual(r.persistedDoc, next)
+		if !needsPersist {
+			r.document = next
+			scopeDocument, ok := findAlertEpisodeScope(next.Scopes, evaluation.AuthorityScope)
+			if !ok {
+				return rpc.AlertCandidateSnapshot{}, errors.New("alert episode scope is missing")
+			}
+			return alertEpisodeSnapshot(scopeDocument, evaluation.AsOf)
 		}
 		documentJSON, err := json.Marshal(next)
 		if err != nil {
@@ -257,6 +280,8 @@ func (r *alertEpisodeRegistry) Apply(ctx context.Context, evaluation alertEpisod
 		}
 		r.revision = saved.Revision
 		r.document = next
+		r.persistedDoc = cloneAlertEpisodeRegistryDocument(next)
+		r.lastPersistedAt = evaluation.AsOf.UTC()
 		scopeDocument, ok := findAlertEpisodeScope(next.Scopes, evaluation.AuthorityScope)
 		if !ok {
 			return rpc.AlertCandidateSnapshot{}, errors.New("persisted alert episode scope is missing")
@@ -346,6 +371,13 @@ func (r *alertEpisodeRegistry) RecordInputDisposition(ctx context.Context, autho
 		if err := validateAlertEpisodeRegistryDocument(next, r.inactiveLimit); err != nil {
 			return err
 		}
+		// Keep duplicate-input commissioning counters in memory so idle polling
+		// never triggers a SQLite write; they flush on the next material write
+		// or heartbeat. Owner instruction 2026-12-09 07:06 CET.
+		if disposition == alertShadowDispositionDuplicate && r.revision > 0 {
+			r.document = next
+			return nil
+		}
 		raw, err := json.Marshal(next)
 		if err != nil {
 			return fmt.Errorf("encode alert episode registry disposition: %w", err)
@@ -365,6 +397,8 @@ func (r *alertEpisodeRegistry) RecordInputDisposition(ctx context.Context, autho
 		}
 		r.revision = saved.Revision
 		r.document = next
+		r.persistedDoc = cloneAlertEpisodeRegistryDocument(next)
+		r.lastPersistedAt = at.UTC()
 		return nil
 	}
 	return errors.New("persist alert registry input disposition: repeated revision conflict")
@@ -510,7 +544,51 @@ func (r *alertEpisodeRegistry) reload(ctx context.Context) error {
 	}
 	r.revision = doc.Revision
 	r.document = decoded
+	r.persistedDoc = cloneAlertEpisodeRegistryDocument(decoded)
+	r.lastPersistedAt = decoded.UpdatedAt.UTC()
 	return nil
+}
+
+// alertEpisodeDocumentsMateriallyEqual reports whether two registry documents
+// carry identical durable state (scopes, coverage posture, source statuses, and
+// episode records), ignoring volatile idle-heartbeat timestamps and counters.
+func alertEpisodeDocumentsMateriallyEqual(a, b alertEpisodeRegistryDocument) bool {
+	if a.Version != b.Version || a.NextOccurrenceSequence != b.NextOccurrenceSequence || len(a.Scopes) != len(b.Scopes) {
+		return false
+	}
+	for i := range a.Scopes {
+		sa, sb := a.Scopes[i], b.Scopes[i]
+		if sa.AuthorityScope != sb.AuthorityScope ||
+			sa.Coverage.State != sb.Coverage.State ||
+			sa.Coverage.Freshness != sb.Coverage.Freshness ||
+			!slices.Equal(sa.Coverage.ExpectedSources, sb.Coverage.ExpectedSources) ||
+			!slices.Equal(sa.Coverage.CoveredSources, sb.Coverage.CoveredSources) ||
+			len(sa.SourceStates) != len(sb.SourceStates) ||
+			len(sa.Episodes) != len(sb.Episodes) {
+			return false
+		}
+		for j := range sa.SourceStates {
+			xa, xb := sa.SourceStates[j], sb.SourceStates[j]
+			if xa.Source != xb.Source || xa.Status != xb.Status || xa.Reason != xb.Reason ||
+				xa.EvidenceHealth != xb.EvidenceHealth || xa.Covered != xb.Covered {
+				return false
+			}
+		}
+		for j := range sa.Episodes {
+			ea, eb := sa.Episodes[j], sb.Episodes[j]
+			if ea.AuthorityScope != eb.AuthorityScope || ea.EpisodeKey != eb.EpisodeKey || ea.OccurrenceKey != eb.OccurrenceKey ||
+				ea.Source != eb.Source || ea.Kind != eb.Kind || ea.PresentationCode != eb.PresentationCode ||
+				ea.State != eb.State || ea.Severity != eb.Severity || ea.EvidenceFingerprint != eb.EvidenceFingerprint ||
+				ea.EvidenceHealth != eb.EvidenceHealth || ea.Destination != eb.Destination ||
+				!ea.StateChangedAt.Equal(eb.StateChangedAt) || ea.PolicyFingerprint != eb.PolicyFingerprint ||
+				ea.ProducerDecisionReason != eb.ProducerDecisionReason || ea.RegistryDecisionReason != eb.RegistryDecisionReason ||
+				ea.LastObservationFingerprint != eb.LastObservationFingerprint || ea.LastEscalationFingerprint != eb.LastEscalationFingerprint ||
+				ea.EmitRecovered != eb.EmitRecovered {
+				return false
+			}
+		}
+	}
+	return true
 }
 
 func applyAlertEpisodeEvaluation(base alertEpisodeRegistryDocument, evaluation alertEpisodeEvaluation, inactiveLimit int) (alertEpisodeRegistryDocument, []alertEpisodeDecision, error) {

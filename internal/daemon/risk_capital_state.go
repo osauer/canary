@@ -808,6 +808,16 @@ func (st *riskCapitalStore) ObserveWithPnL(equityBase float64, pnl mandatePnLRea
 }
 
 func (st *riskCapitalStore) observeWithValuation(equityBase float64, pnl mandatePnLReading, asOf time.Time, c *risk.Constitution, scope brokerStateScope, recoveryAllowed bool, valuation *rpc.ReconRuntimeValuation) bool {
+	return st.observeWithValuationAndSession(equityBase, pnl, asOf, c, scope, recoveryAllowed, valuation, true)
+}
+
+// observeWithValuationAndSession records an account equity reading and evaluates
+// the drawdown brake. When optionsOpen is false (US options session closed
+// under 23/5 overnight stock trading), ratcheting high-water marks (drawdown
+// peak and mandate HWM) stay frozen once seeded so mixed overnight marks cannot
+// manufacture a phantom peak, while the drawdown brake latch and automatic
+// release stay live 24/7. Owner decision 2026-12-09 07:06 CET.
+func (st *riskCapitalStore) observeWithValuationAndSession(equityBase float64, pnl mandatePnLReading, asOf time.Time, c *risk.Constitution, scope brokerStateScope, recoveryAllowed bool, valuation *rpc.ReconRuntimeValuation, optionsOpen bool) bool {
 	if st == nil || equityBase <= 0 || math.IsNaN(equityBase) || math.IsInf(equityBase, 0) || asOf.IsZero() {
 		return false
 	}
@@ -885,11 +895,14 @@ func (st *riskCapitalStore) observeWithValuation(equityBase float64, pnl mandate
 	}
 
 	flows, _, _ := st.effectiveFlowsLocked(c)
-	if st.observeMandateLocked(c, equityBase, pnl, asOf, flows, now) {
+	if st.observeMandateWithSessionLocked(c, equityBase, pnl, asOf, flows, now, optionsOpen) {
 		force = true
 	}
 	adjusted := equityBase - flows
-	if !st.state.Seeded || adjusted > st.state.AdjustedPeakBase {
+	// Freeze peak ratcheting while US options are closed (23/5 mixed-mark
+	// policy; Owner decision 2026-12-09 07:06 CET). Initial seeding still
+	// succeeds so the 24/7 drawdown brake has a baseline on a brand-new store.
+	if !st.state.Seeded || (optionsOpen && adjusted > st.state.AdjustedPeakBase) {
 		// Every peak ratchet is journaled: the peak is monotonic runtime
 		// glitch) can poison, and an unexplained jump must be diagnosable
 		st.appendRiskPolicyJournal(map[string]any{

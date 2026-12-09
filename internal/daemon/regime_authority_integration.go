@@ -3,10 +3,44 @@ package daemon
 import (
 	"context"
 	"fmt"
-	"github.com/osauer/canary/v3/internal/rpc"
 	"maps"
+	"os"
+	"strings"
 	"time"
+
+	"github.com/osauer/canary/v3/internal/rpc"
 )
+
+// docgen:env CANARY_SIM_REGIME_FRESH_FOR | Override regime snapshot cache freshness in canary-sim (simulator only; ignored by production daemons)
+const envSimRegimeFreshFor = "CANARY_SIM_REGIME_FRESH_FOR"
+
+func (s *Server) regimeSnapshotTiming() (freshFor, refreshAhead, pollEvery time.Duration) {
+	freshFor = regimeSnapshotFreshFor
+	refreshAhead = regimeSnapshotRefreshAhead
+	pollEvery = regimeSnapshotRefreshPoll
+	if s == nil || !s.simulator {
+		return freshFor, refreshAhead, pollEvery
+	}
+	raw := strings.TrimSpace(os.Getenv(envSimRegimeFreshFor))
+	if raw == "" {
+		return freshFor, refreshAhead, pollEvery
+	}
+	d, err := time.ParseDuration(raw)
+	if err != nil || d <= 0 || d >= freshFor {
+		return freshFor, refreshAhead, pollEvery
+	}
+	freshFor = d
+	if ahead := d / 3; ahead > 0 && ahead < refreshAhead {
+		refreshAhead = ahead
+	}
+	if poll := d / 6; poll > 0 && poll < pollEvery {
+		if poll < 250*time.Millisecond {
+			poll = 250 * time.Millisecond
+		}
+		pollEvery = poll
+	}
+	return freshFor, refreshAhead, pollEvery
+}
 
 const (
 	// Regime's operational last-good window follows the existing five-minute
@@ -34,8 +68,9 @@ func (s *Server) attachRegimeSnapshotAuthority(startupContext, daemonContext con
 	if s == nil || s.coreStore == nil {
 		return fmt.Errorf("regime snapshot SQLite authority is unavailable")
 	}
+	freshFor, _, _ := s.regimeSnapshotTiming()
 	cache, err := loadRegimeSnapshotCache(startupContext, daemonContext, s.coreStore, regimeSnapshotCacheOptions{
-		FreshFor:          regimeSnapshotFreshFor,
+		FreshFor:          freshFor,
 		RefreshTimeout:    regimeSnapshotRefreshTimeout,
 		FailureRetryAfter: regimeSnapshotFailureRetry,
 	})
@@ -72,6 +107,7 @@ func (s *Server) stopServerContextAndWait() {
 	s.regimeRefreshLoopWG.Wait()
 	s.rulebookRefreshLoopWG.Wait()
 	s.alertShadowLoopWG.Wait()
+	s.retentionLoopWG.Wait()
 	s.stressEvaluationLoopWG.Wait()
 	s.stopDataHealthAlertShadowWorker()
 	if cache != nil {
@@ -213,8 +249,10 @@ func (s *Server) startRegimeRefreshLoop(ctx context.Context) {
 	if s == nil || ctx == nil || ctx.Err() != nil || s.regimeSnapshots == nil {
 		return
 	}
+	_, refreshAhead, pollEvery := s.regimeSnapshotTiming()
 	s.regimeRefreshLoopWG.Go(func() {
-		s.regimeRefreshLoop(ctx, regimeSnapshotRefreshPoll, s.regimeRefreshGatewayReady, s.acquireRegimeSnapshot)
+		runRegimeRefreshLoop(ctx, s.regimeSnapshots, pollEvery, refreshAhead, s.regimeRefreshWakeChannel(), s.regimeRefreshGatewayReady, s.acquireRegimeSnapshot,
+			func() { s.recordHeldEdgeSessionStamp(ctx) })
 	})
 }
 

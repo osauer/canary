@@ -457,8 +457,15 @@ func mandateCashMove(last mandateFlowBase, pnl mandatePnLReading, flows float64)
 // It returns whether the document must persist at once (a start, a new
 // high-water mark, a flow suspicion raised or cleared, or a new ambiguous
 // P&L reset in an existing hold); daily samples
-// persist with the ordinary throttle.
 func (st *riskCapitalStore) observeMandateLocked(c *risk.Constitution, equityBase float64, pnl mandatePnLReading, asOf time.Time, flows float64, now time.Time) bool {
+	return st.observeMandateWithSessionLocked(c, equityBase, pnl, asOf, flows, now, true)
+}
+
+// observeMandateWithSessionLocked advances the mandate HWM and checks flows.
+// When optionsOpen is false (US options closed under 23/5 overnight trading),
+// a seeded mandate high-water mark stays frozen so overnight stock-only marks
+// cannot ratchet it higher (Owner decision 2026-12-09 07:06 CET).
+func (st *riskCapitalStore) observeMandateWithSessionLocked(c *risk.Constitution, equityBase float64, pnl mandatePnLReading, asOf time.Time, flows float64, now time.Time, optionsOpen bool) bool {
 	if c == nil || c.Mandate == nil {
 		return false
 	}
@@ -503,6 +510,10 @@ func (st *riskCapitalStore) observeMandateLocked(c *risk.Constitution, equityBas
 	switch {
 	case !m.Seeded:
 		advance(adjusted)
+	case !optionsOpen:
+		// 23/5 mixed-mark policy (Owner decision 2026-12-09 07:06 CET): hold
+		// the confirmed options-session HWM while options are closed.
+		m.PendingHigh, m.PendingHighAt = 0, time.Time{}
 	case m.FlowSuspect != nil:
 		// The room is held while a flow is suspected: no new high, and a
 		// pending one does not carry over.

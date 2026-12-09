@@ -637,8 +637,23 @@ func computeGammaZeroFor(
 		sym, params.WorkerCount, params.ExpiryCount, params.StrikeWidthPct, params.SweepRangePct)
 
 	// 1. Underlying spot snapshot.
+	// 23/5 mixed-mark policy (Owner decision 2026-12-09 07:06 CET, Change 16):
+	// when a forced gamma run executes while the US options session is shut,
+	// prefer the last options-session spot held by Canary so spot and frozen
+	// closed-session volatilities align to the same session.
 	progress.Store(2)
-	spot, dataType, spotErr := snapshotUnderlyingForGamma(ctx, c, sym, 5*time.Second)
+	var spot float64
+	var dataType string
+	var spotErr error
+	if !optionSessionOpen(startWall) {
+		if closedSpot := gammaClosedSessionSpotFromContext(ctx); closedSpot > 0 {
+			spot = closedSpot
+			dataType = "frozen"
+		}
+	}
+	if spot <= 0 {
+		spot, dataType, spotErr = snapshotUnderlyingForGamma(ctx, c, sym, 5*time.Second)
+	}
 	if spot <= 0 {
 		return nil, gammaSpotUnavailableError(sym, spotErr)
 	}
@@ -1418,6 +1433,25 @@ func gammaSpotFromQuote(d ibkrlib.MarketData) float64 {
 		return d.Ask
 	case d.MarkPrice > 0:
 		return d.MarkPrice
+	}
+	return 0
+}
+
+type gammaClosedSessionSpotKey struct{}
+
+func withGammaClosedSessionSpot(ctx context.Context, spot float64) context.Context {
+	if spot <= 0 {
+		return ctx
+	}
+	return context.WithValue(ctx, gammaClosedSessionSpotKey{}, spot)
+}
+
+func gammaClosedSessionSpotFromContext(ctx context.Context) float64 {
+	if ctx == nil {
+		return 0
+	}
+	if spot, ok := ctx.Value(gammaClosedSessionSpotKey{}).(float64); ok && spot > 0 {
+		return spot
 	}
 	return 0
 }

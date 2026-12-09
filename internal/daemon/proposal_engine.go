@@ -14,6 +14,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/osauer/canary/v3/internal/marketcal"
 	"github.com/osauer/canary/v3/internal/risk"
 	"github.com/osauer/canary/v3/internal/rpc"
 	"github.com/osauer/canary/v3/internal/rpc/api"
@@ -1482,6 +1483,11 @@ func trailingStopStockProposal(policy protectionPolicy, status rpc.ProtectionPol
 	}
 	if reference <= 0 {
 		proposalBlock(&p, "missing_reference_price", "stock/ETF trailing stop requires bid/ask or a positive portfolio mark")
+	}
+	// 23/5 mixed-mark policy (Owner decision 2026-12-09 07:06 CET): do not
+	// seed a stock/ETF trailing stop from a thin overnight quote.
+	if strings.EqualFold(strings.TrimSpace(row.TradePhase), string(marketcal.PhaseOvernight)) {
+		proposalBlock(&p, "overnight_stock_quote", "stock/ETF trailing stop is not seeded from an overnight (23/5) quote; wait for regular or extended-hours liquidity")
 	}
 	if row.SpreadPct != nil && *row.SpreadPct > cfg.MaxSpreadPctOfMid {
 		proposalBlock(&p, "wide_spread", fmt.Sprintf("stock/ETF spread %.1f%% exceeds policy max %.1f%% of mid", *row.SpreadPct, cfg.MaxSpreadPctOfMid))

@@ -96,6 +96,7 @@ type Store struct {
 	alertDeliveryVolatile           *AlertDeliveryHealth
 	alertDeliveryVolatileGeneration uint64
 	alertDeliveryQuarantine         *alertDeliveryQuarantine
+	lastAlertDeliverySaveAt         time.Time
 	loadedAlertDeliveryRaw          json.RawMessage
 	loadedAlertDeliveryDecodeErr    error
 	loadedPushJournalDiscarded      error

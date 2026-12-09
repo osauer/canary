@@ -582,7 +582,40 @@ func runUnderlyingPhaseOnce(
 			stopping = func() bool { return serverCtx.Err() != nil }
 		}
 	}
+	// 23/5 mixed-mark policy (Owner decision 2026-12-09 07:06 CET, Change 16):
+	// when a forced gamma run executes with US options closed, anchor spot on
+	// the last options-session price Canary holds so spot and closed-session
+	// volatilities come from the same session rather than a live night stock print.
+	if s != nil {
+		if now := s.now(); !optionSessionOpen(now) {
+			if closedSpot := s.lastOptionsSessionSpot(underlying, now); closedSpot > 0 {
+				bgCtx = withGammaClosedSessionSpot(bgCtx, closedSpot)
+			}
+		}
+	}
 	return computeGammaZeroFor(bgCtx, c, underlying, params, productionLegFetcher, time.Now, innerProg, logger, stopping, s.gammaOI, s.gammaGrids)
+}
+
+func (s *Server) lastOptionsSessionSpot(underlying string, now time.Time) float64 {
+	if s == nil {
+		return 0
+	}
+	sym := normSym(underlying)
+	scope := strings.ToLower(sym)
+	if s.zeroGamma != nil {
+		if env, ok := s.zeroGamma.snapshotCombinedSlice(scope, func() time.Time { return now }); ok && env.Result != nil && env.Result.SpotUnderlying > 0 {
+			return env.Result.SpotUnderlying
+		}
+		if own := s.zeroGamma.snapshotCurrent(scope, func() time.Time { return now }); own.Result != nil && own.Result.SpotUnderlying > 0 {
+			return own.Result.SpotUnderlying
+		}
+	}
+	if s.prevCloses != nil {
+		if entry, ok := s.prevCloses.get(sym, now); ok && entry.value > 0 {
+			return entry.value
+		}
+	}
+	return 0
 }
 
 // gammaScopeForRequest maps the requested scope onto the actual

@@ -725,6 +725,7 @@ WHEN NEW.floor < OLD.floor BEGIN SELECT RAISE(ABORT, 'order id floor cannot decr
 		edgeStatementMetadataMigration(),
 		statementVersionDedupMigration(),
 		earningsEventsMigration(),
+		stateDocumentsKindIndexMigration(),
 	)
 }
 
@@ -750,6 +751,20 @@ func earningsEventsMigration() migration {
   PRIMARY KEY (symbol, event_date, source)
 ) STRICT`,
 			`CREATE INDEX earnings_events_symbol_date ON earnings_events(symbol, event_date)`,
+		},
+	}
+}
+
+// stateDocumentsKindIndexMigration is migration 11: index state_documents by
+// kind so bounded-retention queries (chart cache, setup coverage, expired
+// proposal preparation/bundle pruning) avoid full-table scans under writeMu.
+// Owner instruction 2026-12-09 07:06 CET.
+func stateDocumentsKindIndexMigration() migration {
+	return migration{
+		version: 11,
+		name:    "state_documents_kind_index",
+		statements: []string{
+			`CREATE INDEX state_documents_kind ON state_documents(kind)`,
 		},
 	}
 }

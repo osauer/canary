@@ -409,7 +409,11 @@ func (e *proposalEngine) mandateReductionProposals(policy protectionPolicy, stat
 		if qty <= 0 {
 			continue
 		}
-		staleOption := c.row.Stale && strings.EqualFold(positionWireSecType(c.row.SecType), "OPT")
+		// 23/5 mixed-mark policy (Owner decision 2026-12-09 07:06 CET):
+		// outside the US options session, option rows are unmarked and cannot
+		// serve as a fresh quote for automated reduction sizing.
+		optionClosed := !optionSessionOpen(now)
+		staleOption := (c.row.Stale || optionClosed) && strings.EqualFold(positionWireSecType(c.row.SecType), "OPT")
 		if !staleOption {
 			// A row blocked here is not sent, so the later rows are judged
 			// against the book without it.
@@ -420,7 +424,11 @@ func (e *proposalEngine) mandateReductionProposals(policy protectionPolicy, stat
 		}
 		p := e.mandateReductionRow(policy, status, sources, now, in, st, batch, c, qty, waits, ccy)
 		if staleOption {
-			budgetBlock(&p, rpc.TradingBlocker{Code: "fresh_option_quote_required", Message: "the position mark is stale, so the order cannot be priced from it", Action: "Refresh during the options session (09:30-16:00 ET) so the mark is current before acting."})
+			msg := "the position mark is stale, so the order cannot be priced from it"
+			if !c.row.Stale && optionClosed {
+				msg = "the US options session is closed, so the option mark is not a fresh quote for order sizing"
+			}
+			budgetBlock(&p, rpc.TradingBlocker{Code: "fresh_option_quote_required", Message: msg, Action: "Refresh during the options session (09:30-16:15 ET) so the mark is current before acting."})
 		}
 		enrichProposalPositionContext(&p, c.row, acct)
 		applyMarketEventFlagsToProposal(&p, marketEvents)

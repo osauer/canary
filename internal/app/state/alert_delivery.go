@@ -1,9 +1,11 @@
 package state
 
 import (
+	"bytes"
 	"cmp"
 	"crypto/sha256"
 	"encoding/hex"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"maps"
@@ -43,7 +45,12 @@ const (
 	AlertDeliveryHealthClassNoSubscription = "no_active_subscription"
 	AlertDeliveryHealthClassSigningKeys    = "signing_keys_unavailable"
 	AlertDeliveryHealthClassSender         = "sender_unavailable"
-	AlertDeliveryHealthClassFuse           = "push_fuse_tripped"
+
+	// alertDeliveryIdlePersistInterval bounds atomic state.json rewrites when
+	// 1-minute alert candidate polls carry no material state change.
+	// Owner instruction 2026-12-09 07:06 CET.
+	alertDeliveryIdlePersistInterval = 10 * time.Minute
+	AlertDeliveryHealthClassFuse     = "push_fuse_tripped"
 
 	AlertDeliveryEndRecovered  = "recovered"
 	AlertDeliveryEndOmitted    = "authoritative_omission"
@@ -512,6 +519,18 @@ func (s *Store) ObserveAlertSnapshot(snapshot rpc.AlertCandidateSnapshot) (Alert
 		return AlertDeliveryView{}, s.setAlertDeliveryOverflowLocked(prior, snapshot.AsOf)
 	}
 	s.recomputeAlertDeliveryHealthLocked(next, snapshot.AsOf)
+	if prior != nil && prior.Generation > 0 && !scopeChanged && !allowBaselineRefresh &&
+		!s.lastAlertDeliverySaveAt.IsZero() &&
+		snapshot.AsOf.After(s.lastAlertDeliverySaveAt) &&
+		snapshot.AsOf.Sub(s.lastAlertDeliverySaveAt) < alertDeliveryIdlePersistInterval &&
+		alertDeliveryDataMateriallyEqual(prior, next, snapshot) {
+		next.Generation = prior.Generation
+		next.Snapshot = cloneAlertSnapshot(snapshot)
+		next.Version = AlertDeliveryVersion
+		s.data.AlertDelivery = next
+		s.clearAlertDeliveryVolatileLocked()
+		return s.alertDeliveryViewLocked(next, time.Now().UTC()), nil
+	}
 	if err := s.bumpAlertDeliveryGenerationLocked(next); err != nil {
 		return AlertDeliveryView{}, err
 	}
@@ -523,8 +542,45 @@ func (s *Store) ObserveAlertSnapshot(snapshot rpc.AlertCandidateSnapshot) (Alert
 		s.noteAlertDeliverySaveFailureLocked(snapshot.AsOf)
 		return AlertDeliveryView{}, err
 	}
+	s.lastAlertDeliverySaveAt = snapshot.AsOf.UTC()
 	s.clearAlertDeliveryVolatileLocked()
 	return s.alertDeliveryViewLocked(next, time.Now().UTC()), nil
+}
+
+func alertDeliveryDataMateriallyEqual(prior, next *alertDeliveryData, incoming rpc.AlertCandidateSnapshot) bool {
+	if prior == nil || next == nil {
+		return false
+	}
+	normalize := func(src *alertDeliveryData, snap rpc.AlertCandidateSnapshot) []byte {
+		cp := cloneAlertDeliveryData(src)
+		cp.Generation = 0
+		cp.SourceWatermarks = nil
+		cp.SourceWatermarksByScope = nil
+		cp.Health.UpdatedAt = time.Time{}
+		cp.Snapshot = cloneAlertSnapshot(snap)
+		cp.Snapshot.AsOf = time.Time{}
+		cp.Snapshot.Coverage.AsOf = time.Time{}
+		for i := range cp.Snapshot.Sources {
+			cp.Snapshot.Sources[i].InputAsOf = time.Time{}
+			cp.Snapshot.Sources[i].ObservedAt = time.Time{}
+			cp.Snapshot.Sources[i].EvidenceAsOf = time.Time{}
+			cp.Snapshot.Sources[i].FreshUntil = time.Time{}
+		}
+		for i := range cp.Snapshot.Candidates {
+			cp.Snapshot.Candidates[i].ObservedAt = time.Time{}
+		}
+		for i := range cp.Episodes {
+			cp.Episodes[i].LastSeenAt = time.Time{}
+		}
+		raw, err := json.Marshal(cp)
+		if err != nil {
+			return nil
+		}
+		return raw
+	}
+	a := normalize(prior, prior.Snapshot)
+	b := normalize(next, incoming)
+	return len(a) > 0 && bytes.Equal(a, b)
 }
 
 func unavailableAlertSnapshot(snapshot rpc.AlertCandidateSnapshot) rpc.AlertCandidateSnapshot {
