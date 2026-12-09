@@ -49,6 +49,9 @@ broker, risk or order state.
 
 `make help` lists the targets.
 
+- Mid-iteration Go checks: `make check-fast` (`gofmt`, `vet`, `staticcheck`,
+  and cached non-daemon tests); keep `make check` before a commit and
+  `make test` for Go or runtime changes.
 - Go or runtime change: `make test`. Before a commit: `make check`.
 - Markdown only: `make account-data-check product-identity-check` plus the
   documentation gates the change touches.
