@@ -137,7 +137,9 @@ Version stamps that must equal the target:
 - The pipeline runs `make store-compat-check` before the tag (added
   2026-11-27): the release commit must start on the store the previous release
   wrote, and the reverse. About five minutes, no broker session. On failure
-  fix the reader or the writer, never the check. Run it by hand first when the
+  fix the reader or the writer, never the check. A schema bump cannot be
+  rolled back: the check fails unless the owner has accepted the version as
+  one-way (`oneWaySchemaUpgrades`), and its OK line then says so. Run it by hand first when the
   release changes what the daemon stores.
 - Nothing proves the shipped binary talks to IBKR before it publishes. Run
   `make smoke-fast` or `make smoke` when the candidate touched the wire path.

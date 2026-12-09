@@ -67,6 +67,9 @@ broker, risk or order state.
   build's commit>`. A build that cannot start on the running store, or that
   the running build cannot start after, fails there instead of live
   (2026-11-24: eleven minutes of refused starts and no way back).
+  A schema bump is one-way (the previous build refuses the newer store) and
+  passes only when its version is in `oneWaySchemaUpgrades` in
+  `scripts/store-compat/main.go`; adding one is the owner's decision.
 
 ## Dependencies
 
