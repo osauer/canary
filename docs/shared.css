@@ -1,12 +1,52 @@
 :root {
+  color-scheme: light dark;
   --paper: #f7f5ef;
   --paper-strong: #fffdf7;
   --ink: #101827;
+  --body-ink: #26364d;
   --muted: #42526a;
   --line: #d8d2c4;
   --green: #087f6b;
   --green-dark: #055f52;
   --terminal: #0e1626;
+  --code-border: #d5cdbc;
+  --code-ink: #172033;
+  --th-bg: #ece7db;
+  --btn-ink: #fffdf7;
+}
+:root[data-theme=dark] {
+  color-scheme: dark;
+  --paper: #1f1d1b;
+  --paper-strong: #282623;
+  --ink: #f2e8df;
+  --body-ink: #d9cfc5;
+  --muted: #b3a79c;
+  --line: #3b3632;
+  --green: #4fc3c9;
+  --green-dark: #6ad3d8;
+  --terminal: #151820;
+  --code-border: #46403b;
+  --code-ink: #f2e8df;
+  --th-bg: #302d29;
+  --btn-ink: #101827;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme]) {
+    color-scheme: dark;
+    --paper: #1f1d1b;
+    --paper-strong: #282623;
+    --ink: #f2e8df;
+    --body-ink: #d9cfc5;
+    --muted: #b3a79c;
+    --line: #3b3632;
+    --green: #4fc3c9;
+    --green-dark: #6ad3d8;
+    --terminal: #151820;
+    --code-border: #46403b;
+    --code-ink: #f2e8df;
+    --th-bg: #302d29;
+    --btn-ink: #101827;
+  }
 }
 * { box-sizing: border-box; }
 html { scroll-behavior: smooth; }
@@ -79,23 +119,24 @@ a { color: var(--green-dark); text-underline-offset: 0.18em; }
 }
 .doc h3 { margin: 30px 0 10px; font-size: 22px; line-height: 1.22; }
 .doc h4 { margin: 24px 0 8px; font-size: 18px; }
-.doc p, .doc li { color: #26364d; font-size: 17px; }
+.doc p, .doc li { color: var(--body-ink); font-size: 17px; }
 .doc ul, .doc ol { padding-left: 26px; }
 .doc li { margin: 6px 0; }
 .doc code {
-  border: 1px solid #d5cdbc;
+  border: 1px solid var(--code-border);
   border-radius: 5px;
   background: var(--paper-strong);
   padding: 0.08em 0.28em;
-  color: #172033;
+  color: var(--code-ink);
   font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
   font-size: 0.92em;
 }
 .doc pre {
+  position: relative;
   overflow-x: auto;
   border-radius: 8px;
   background: var(--terminal);
-  padding: 18px;
+  padding: 46px 18px 18px;
   border: 1px solid #26364c;
 }
 .doc pre code {
@@ -126,7 +167,7 @@ a { color: var(--green-dark); text-underline-offset: 0.18em; }
   vertical-align: top;
   text-align: left;
 }
-.doc th { color: var(--ink); background: #ece7db; }
+.doc th { color: var(--ink); background: var(--th-bg); }
 .doc img { max-width: 100%; height: auto; }
 .doc hr { margin: 38px 0; border: 0; border-top: 1px solid var(--line); }
 footer {
@@ -312,4 +353,50 @@ footer .fineprint { margin-top: 10px; font-size: 13px; opacity: .8; }
   .layout-hub .hub-item > a,
   .layout-hub .hub-item.is-planned { grid-template-columns: 1fr; gap: 4px; }
   .layout-hub .hub-flag { justify-self: start; }
+}
+
+/* Subdued polish: transitions, scroll fade cues for wide tables/code, and copy buttons. */
+a, .lang-links a, .sidenav-section a, .layout-hub .hub-item > a, .layout-architecture .toc a {
+  transition: color .18s ease, background-color .18s ease, border-color .18s ease;
+}
+.copy-code-btn {
+  position: absolute;
+  top: 10px;
+  right: 10px;
+  z-index: 2;
+  display: inline-flex;
+  align-items: center;
+  min-height: 30px;
+  padding: 4px 10px;
+  border: 1px solid rgba(255, 255, 255, 0.22);
+  border-radius: 5px;
+  background: rgba(14, 22, 38, 0.85);
+  color: #eef3ff;
+  font: 600 12px/1 inherit;
+  cursor: pointer;
+  transition: background-color .16s ease, border-color .16s ease;
+}
+.copy-code-btn:hover { background: var(--green); border-color: var(--green); color: var(--btn-ink); }
+.copy-code-btn:focus-visible { outline: 2px solid var(--green); outline-offset: 2px; }
+.copy-code-btn[data-copied="true"] { background: var(--green); border-color: var(--green); color: var(--btn-ink); }
+
+@property --fade-start { syntax: "<length>"; inherits: false; initial-value: 0px; }
+@property --fade-end { syntax: "<length>"; inherits: false; initial-value: 0px; }
+@supports (animation-timeline: scroll(self inline)) {
+  .tblwrap {
+    --fade-size: 2rem;
+    mask:
+      linear-gradient(black, black) no-clip subtract,
+      linear-gradient(to right, black, transparent) 0 0 / var(--fade-start) 100% no-repeat no-clip,
+      linear-gradient(to right, transparent, black) 100% 0 / var(--fade-end) 100% no-repeat no-clip;
+    animation: doc-fade-start linear both, doc-fade-end linear both;
+    animation-timeline: scroll(self inline);
+    animation-range: 0 var(--fade-size), calc(100% - var(--fade-size)) 100%;
+  }
+}
+@keyframes doc-fade-start { to { --fade-start: var(--fade-size); } }
+@keyframes doc-fade-end { from { --fade-end: var(--fade-size); } }
+
+@media (prefers-reduced-motion: no-preference) {
+  @view-transition { navigation: auto; }
 }

@@ -35,20 +35,25 @@
     "url": "https://osauer.dev/canary/claude-desktop-interactive-brokers/"
   }
   </script>
+  <meta name="color-scheme" content="light dark">
+  <script src="/assets/theme.js?v=20261206"></script>
   <link rel="stylesheet" href="../shared.css">
   <style>
     .button {
       display: inline-flex;
+      align-items: center;
       justify-content: center;
       min-height: 44px;
       border: 1px solid #075f52;
       border-radius: 7px;
       background: var(--green);
-      color: #fffdf7;
+      color: var(--btn-ink, #fffdf7);
       padding: 0 18px;
       font-weight: 750;
+      text-decoration: none;
+      transition: background-color .18s ease, border-color .18s ease;
     }
-    .button:hover { background: var(--green-dark); }
+    .button:hover { background: var(--green-dark); color: var(--btn-ink, #fffdf7); }
     .callout {
       padding: 16px 18px;
     }
@@ -57,7 +62,7 @@
 <body>
   <div class="topline"></div>
   <header class="wrap nav" aria-label="Primary">
-    <a class="brand" href="../index.html">Canary</a>
+    <a class="brand" href="../index.html"><img src="../social/canary-icon.png" width="34" height="34" alt="">Canary</a>
     <nav class="nav-links" aria-label="Site">
       <a href="../index.html#install">Install</a>
       <a href="https://github.com/osauer/canary">GitHub</a>
@@ -116,8 +121,7 @@ canary setup claude-desktop</code></pre>
 <p>Restart Claude Desktop after upgrading the binary, because an MCP host keeps the spawned server process until it exits. An MCPB install carries its own embedded binary. To update it, download and reinstall the latest <code>canary.mcpb</code>.</p>
 <h2 id="references">References</h2>
 <ul>
-<li><a href="https://osauer.dev/canary/interactive-brokers-mcp-server/">Interactive Brokers MCP server</a> for an overview of the local MCP server.</li>
-<li><a href="https://osauer.dev/canary/interactive-brokers-mcp-server/">Interactive Brokers MCP server</a> for the full project setup.</li>
+<li><a href="https://osauer.dev/canary/interactive-brokers-mcp-server/">Interactive Brokers MCP server</a> for an overview of the local MCP server and full project setup.</li>
 <li><a href="../docs/reference/mcp-tools.html">MCP tools reference</a> for the tool schema Claude chooses from.</li>
 </ul>
   </main>

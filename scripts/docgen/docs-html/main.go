@@ -491,6 +491,8 @@ var documentTemplate = template.Must(template.New("document").Parse(`<!doctype h
 {{.Alternates}}  <link rel="icon" type="image/png" href="{{.RootPrefix}}social/canary-icon.png">
 {{.SocialHead}}
   <script type="application/ld+json">{{.JSONLD}}</script>
+  <meta name="color-scheme" content="light dark">
+  <script src="/assets/theme.js?v=20261206"></script>
   <link rel="stylesheet" href="{{.RootPrefix}}shared.css">
   <script src="{{.RootPrefix}}lang.js"></script>
 </head>

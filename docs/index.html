@@ -11,8 +11,8 @@
   <link rel="preload" href="/assets/fonts/instrument-sans-latin.woff2" as="font" type="font/woff2" crossorigin>
   <link rel="preload" href="/assets/fonts/instrument-serif-latin.woff2" as="font" type="font/woff2" crossorigin>
   <meta name="color-scheme" content="light dark">
-  <script src="/assets/theme.js?v=20261008"></script>
-  <link rel="stylesheet" href="/assets/site.css?v=20261008-footer">
+  <script src="/assets/theme.js?v=20261206"></script>
+  <link rel="stylesheet" href="/assets/site.css?v=20261206">
   <meta property="og:type" content="website">
   <meta property="og:site_name" content="Canary">
   <meta property="og:locale" content="en_GB">
@@ -93,7 +93,9 @@
     .film-aside h2 { font: 400 28px/1.1 var(--serif); margin: 8px 0 8px; }
     .film-aside p:not(.kicker) { color: var(--muted); font-size: 15px; margin: 0; max-width: 46ch; }
     .audiences { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 20px; padding-block: 0 56px; }
-    .audience { display: flex; flex-direction: column; border: 1px solid var(--line); border-radius: 10px; padding: 26px 26px 26px; background: color-mix(in srgb, var(--ink) 3%, var(--paper)); }
+    .audience { display: flex; flex-direction: column; border: 1px solid var(--line); border-radius: 10px; padding: 26px 26px 26px; background: color-mix(in srgb, var(--ink) 3%, var(--paper)); transition: transform .24s cubic-bezier(.22, 1, .36, 1), border-color .18s ease, box-shadow .24s ease; }
+    .audience:hover { border-color: color-mix(in srgb, var(--moss) 55%, var(--line)); box-shadow: var(--shadow); }
+    @media (prefers-reduced-motion: no-preference) { .audience:hover { transform: translateY(-2px); } }
     .audience .kicker { margin: 0; color: var(--moss-deep); }
     .audience h2 { font: 400 30px/1.1 var(--serif); letter-spacing: -.01em; margin: 10px 0 14px; max-width: 16ch; }
     .audience p:not(.kicker) { font-size: 16px; margin: 0 0 12px; }
@@ -101,24 +103,26 @@
     .audience .needs a, .audience p a { color: inherit; }
     .audience-actions { margin-top: auto; padding-top: 12px; display: flex; flex-wrap: wrap; align-items: center; gap: 12px 18px; }
     .audience-actions .text-link { margin-top: 0; }
-    .audience .button { display: inline-flex; align-items: center; min-height: 44px; padding: 0 18px; border-radius: 6px; background: var(--moss); color: var(--paper); font-weight: 600; text-decoration: none; }
-    .audience .button:hover { background: var(--moss-deep); }
+    .audience .button { display: inline-flex; align-items: center; min-height: 44px; padding: 0 18px; border-radius: 6px; background: var(--moss); color: var(--paper); font-weight: 600; text-decoration: none; transition: background-color .18s ease; }
+    .audience .button:hover { background: var(--moss-deep); color: var(--paper); }
     .audience .button:focus-visible { outline: 2px solid var(--ink); outline-offset: 3px; }
     .recent { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 28px 36px; }
     .recent li { border-top: 1px solid var(--line); padding-top: 16px; color: var(--muted); font-size: 16px; }
     .recent b { display: block; color: var(--ink); font-weight: 500; margin-bottom: 6px; }
     .recent small { display: block; margin-top: 8px; font-size: 13px; }
+    .site-header { flex-wrap: wrap; }
+    .site-header .site-nav a { white-space: nowrap; }
     .site-header .lang-links { display: flex; align-items: center; gap: 2px; margin-left: 20px; font-size: 13px; }
-    .site-header .lang-links a { padding: 3px 9px; border: 1px solid transparent; border-radius: 999px; color: var(--muted); text-decoration: none; white-space: nowrap; }
-    .site-header .lang-links a[aria-current="true"] { border-color: var(--line); color: var(--ink); }
-    .site-header .lang-links a:hover { color: var(--ink); }
+    .site-header .lang-links a { padding: 3px 9px; border: 1px solid transparent; border-radius: 999px; color: var(--muted); text-decoration: none; white-space: nowrap; transition: color .18s ease, border-color .18s ease, background-color .18s ease; }
+    .site-header .lang-links a[aria-current="true"] { border-color: var(--line); color: var(--ink); background: color-mix(in srgb, var(--ink) 4%, var(--paper)); }
+    .site-header .lang-links a:hover { color: var(--ink); border-color: var(--line); }
     main a[hreflang="en"]:lang(zh)::after { content: "EN"; margin-left: 6px; padding: 0 4px; border: 1px solid var(--line); border-radius: 3px; color: var(--muted); font-size: 10px; font-weight: 600; letter-spacing: .04em; vertical-align: 1px; }
     :lang(zh) .audience h2, :lang(zh) .film-aside h2, :lang(zh) .section h2 { letter-spacing: 0; line-height: 1.25; }
     :lang(zh) .audience h2 { max-width: none; text-wrap: balance; }
     .translation-note { margin: 0 0 16px; color: var(--muted); font-size: 13px; }
     .translation-note.is-stale { color: var(--ink); }
     @media (max-width: 1100px) { .canary-hero { gap: 36px; } .audiences { grid-template-columns: 1fr 1fr; } .audiences .audience:last-child { grid-column: 1 / -1; } .recent { grid-template-columns: 1fr 1fr; } }
-    @media (max-width: 760px) { .film-aside { grid-template-columns: 1fr; gap: 16px; } .canary-hero { grid-template-columns: 1fr; gap: 28px; padding-block: 36px 40px; } .canary-hero h1 { font-size: 72px; } .audiences, .recent { grid-template-columns: 1fr; gap: 20px; } .audience { padding: 20px; } .audience h2 { font-size: 28px; } }
+    @media (max-width: 760px) { .site-header { min-height: auto; padding-block: 14px; row-gap: 4px; } .site-header .site-nav { gap: 4px 16px; } .site-header .site-nav a { min-height: 36px; } .site-header .lang-links { flex-basis: 100%; margin-left: 0; padding-top: 2px; flex-wrap: wrap; gap: 4px; } .film-aside { grid-template-columns: 1fr; gap: 16px; } .canary-hero { grid-template-columns: 1fr; gap: 28px; padding-block: 36px 40px; } .canary-hero h1 { font-size: 72px; } .audiences, .recent { grid-template-columns: 1fr; gap: 20px; } .audience { padding: 20px; } .audience h2 { font-size: 28px; } }
   </style>
 </head>
 <body>
