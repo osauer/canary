@@ -1,7 +1,12 @@
 # Canary full context
 
-Updated: 2026-12-07 00:06 CET
+Updated: 2026-12-11 21:15 CET
 
+Version 3.52 writes far less to the daemon's store, keeps the shares that
+cover a sold option out of every reduce, refuses a night change to a TWS
+order marked for outside regular hours, holds drawdown peaks while US options
+are closed, and upgrades the store on first start in a way v3.51.0 and
+earlier cannot open. Canary is built with Go 1.27.5.
 Version 3.51 sizes a proposed stock stop on the shares that cover no sold
 option, counts working orders when it checks that a short option stays
 covered, credits a long option against a short one only when the short one

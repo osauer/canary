@@ -2,6 +2,39 @@
 
 All notable changes to this project are documented here. The project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html), and release entries follow [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) categories (Added / Changed / Deprecated / Removed / Fixed / Security).
 
+## v3.52.0 — 2026-12-11 21:15 CET
+
+### What's new
+
+- The daemon writes far less to its store. A document whose content has not changed is no longer written again: market data, the contract cache, borrow inventory, proposals and opportunities. Unchanged exchange rates are saved every 30 minutes and unchanged trading halts every 15. The data-health clocks are saved at most every ten minutes and the equity reading behind the drawdown brake at most once a minute; every change the brake acts on is still saved at once. After a crash the last equity reading can be up to a minute old and a feed's last-success time up to ten minutes old.
+- Reduce, the portfolio reduce and the stock stop leave the shares that cover an option you have sold, also when the options on a name have different contract sizes. Protection armed on a full position is refused when it would sell such shares; protection already armed is left as it is.
+- Once a day the daemon removes stored proposals that were never acted on and used preview tokens, both older than 30 days. The record of what Canary observed and decided, the order history and the option-chain history are never pruned. Nothing is removed when the machine's clock is far ahead of everything stored.
+
+### Changed
+
+- The first start of this version upgrades the store and keeps a backup of it from before the upgrade. v3.51.0 and earlier refuse the upgraded store, and there is no supported way back to them.
+- A change to an order placed by hand in TWS and marked for outside regular hours is refused at night, on weekends and on holidays, as a new order of that kind already is. Until now the change was sent. A cancel is still allowed.
+- While US options are closed the drawdown peak and the mandate's high-water mark no longer rise, because option marks are stale then; the drawdown brake itself still works around the clock. Proposals that size an option listed in the US wait for US options hours; an option on a non-US exchange is not held back.
+- With the option budget on the Rulebook basis, it counts a debit spread at what it can lose, not at the premium of its long leg, and counts protection puts in the total without ever proposing to sell them. Until now each long leg counted in full and protection puts were left out.
+- A long put now counts in the mandate's test of a sharp rise. A put on one of the Rulebook's hedge symbols does not, held or in an order you are previewing. A debit spread without a mark counts at its cost in the mandate's loss measure.
+- A sale that would uncover an option you have sold is refused also when a working order has already claimed the cover.
+- The long-option rule reads unknown, no longer passing, when a long option cannot be measured, and the currency exposure rule reads unknown, no longer zero, for a currency that holds only options and has no net-liquidation figure from the broker. A trailing stop's size is no longer understated against the order cap, and a change to a trailing stop's stop price passes the same check as a new stop.
+- After five historical-data pacing errors in a row, history requests pause for ten seconds; nothing else is held. A history request the broker has answered as unavailable or not entitled is not asked again at once.
+
+### Fixed
+
+- A send to the broker whose caller gave up at the last moment could leave the trading-settings lock held, and the next settings change, a freeze included, then waited forever. Such a send is now refused before anything is written.
+- A contract the broker had replaced with a new identity came back from the cache after each reconnect and was rejected again. The replacement is now kept.
+- After a restart the cash sweep still holds a new bill purchase while a bill sale from the previous business day has not settled.
+- A stock outside the US was judged on US night hours when its own exchange's hours were not yet known. It is now checked again once the listing is resolved.
+- A crash at the wrong moment while the store's watermark was written could leave it unreadable, and the daemon then refused to start. The watermark is now safely on disk before it replaces the old one.
+- `canary restart` no longer waits 25 seconds when the Gateway refuses the connection outright.
+- The file of carried open interest behind the gamma read grew every trading day with expired contracts; it now keeps only what a read would use.
+
+### Security
+
+- Canary is built with Go 1.27.5, which fixes six standard-library vulnerabilities in 1.27.4 (GO-2026-7037, GO-2026-7038, GO-2026-7039, GO-2026-7049, GO-2026-7051, GO-2026-7052). The tool that packs the Claude Desktop bundle uses node-forge 1.4.4.
+
 ## v3.51.0 — 2026-12-07 00:06 CET
 
 ### What's new
