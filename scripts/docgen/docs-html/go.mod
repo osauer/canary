@@ -1,6 +1,6 @@
 module github.com/osauer/canary-docs-html
 
-go 1.27.4
+go 1.27.5
 
 require (
 	github.com/longbridgeapp/opencc v0.3.13
