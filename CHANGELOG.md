@@ -17,9 +17,9 @@ All notable changes to this project are documented here. The project adheres to 
 - While US options are closed the drawdown peak and the mandate's high-water mark no longer rise, because option marks are stale then; the drawdown brake itself still works around the clock. Proposals that size an option listed in the US wait for US options hours; an option on a non-US exchange is not held back.
 - With the option budget on the Rulebook basis, it counts a debit spread at what it can lose, not at the premium of its long leg, and counts protection puts in the total without ever proposing to sell them. Until now each long leg counted in full and protection puts were left out.
 - A long put now counts in the mandate's test of a sharp rise. A put on one of the Rulebook's hedge symbols does not, held or in an order you are previewing. A debit spread without a mark counts at its cost in the mandate's loss measure.
-- A sale that would uncover an option you have sold is refused also when a working order has already claimed the cover.
+- A sale that would uncover an option you have sold is refused also when an order already working has used up the cover. Until now such a second sale passed.
 - The long-option rule reads unknown, no longer passing, when a long option cannot be measured, and the currency exposure rule reads unknown, no longer zero, for a currency that holds only options and has no net-liquidation figure from the broker. A trailing stop's size is no longer understated against the order cap, and a change to a trailing stop's stop price passes the same check as a new stop.
-- After five historical-data pacing errors in a row, history requests pause for ten seconds; nothing else is held. A history request the broker has answered as unavailable or not entitled is not asked again at once.
+- After five historical-data pacing errors in quick succession, history requests pause for ten seconds; nothing else is held. A history request the broker has answered as unavailable or not entitled is not asked again at once.
 
 ### Fixed
 
