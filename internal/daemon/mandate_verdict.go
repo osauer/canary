@@ -342,7 +342,11 @@ func (s *Server) evaluateMandate(ctx context.Context, refreshAccount bool) *rpc.
 		evidence.PositionsAsOf = pos.AsOf
 		var reasons []string
 		in.Legs, in.NotModelled, in.FXNow, reasons = mandateLegsFromPositions(pos, base, now)
-		mandateMarkProtection(in.Legs, s.rulebookPolicy())
+		rulebook := s.rulebookPolicy()
+		mandateMarkProtection(in.Legs, rulebook)
+		// The same list for the legs an order adds later (mandateOrderLeg),
+		// which carry no mark: a previewed hedge put stays out of the up-gap.
+		in.ProtectionUnderlyings = rulebook.HedgeSymbols
 		// Protection the book has outgrown counts in the measure: the
 		// contracts rule 12's trim names (proposal_hedge_trim.go).
 		if engine := s.tradeProposals; engine != nil && capital.Known && capital.EquityBase > 0 {

@@ -448,6 +448,23 @@ func lowersAbsoluteDelta(before, after float64) bool {
 // opposite-signed legs of one right, internal/strategy). Share-equivalents
 // are converted to contracts at the short legs' multiplier.
 func (c deltaCoverage) uncovered(changes []deltaChange) (calls, puts float64) {
+	callShares, putShares, callMult, putMult := c.uncoveredShareCounts(changes)
+	if callMult > 0 {
+		calls = callShares / callMult
+	}
+	if putMult > 0 {
+		puts = putShares / putMult
+	}
+	return calls, puts
+}
+
+// uncoveredShareCounts is uncovered before the conversion to contracts: the
+// unprotected short exposure of each right in shares, and the multiplier
+// uncovered divides it by (the last short leg's of that right, zero when
+// there is none). A caller that wants shares reads them here; converting the
+// contract count back at any one multiplier is wrong as soon as the short
+// legs of a right differ in theirs.
+func (c deltaCoverage) uncoveredShareCounts(changes []deltaChange) (callShares, putShares, callMult, putMult float64) {
 	shares := 0.0
 	for _, q := range c.Shares {
 		shares += q
@@ -466,7 +483,6 @@ func (c deltaCoverage) uncovered(changes []deltaChange) (calls, puts float64) {
 		}
 	}
 	var shortCalls, longCalls, shortPuts, longPuts []deltaCoverLine
-	var callMult, putMult float64
 	for _, leg := range c.Options {
 		q := quantity(leg)
 		mult := max(leg.Multiplier, 1)
@@ -486,12 +502,12 @@ func (c deltaCoverage) uncovered(changes []deltaChange) (calls, puts float64) {
 		}
 	}
 	if callMult > 0 {
-		calls = uncoveredShares(shortCalls, longCalls, max(shares, 0)) / callMult
+		callShares = uncoveredShares(shortCalls, longCalls, max(shares, 0))
 	}
 	if putMult > 0 {
-		puts = uncoveredShares(shortPuts, longPuts, max(-shares, 0)) / putMult
+		putShares = uncoveredShares(shortPuts, longPuts, max(-shares, 0))
 	}
-	return calls, puts
+	return callShares, putShares, callMult, putMult
 }
 
 // deltaCoverLine is one option line of a right, in share-equivalents.

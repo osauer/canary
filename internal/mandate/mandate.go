@@ -405,6 +405,12 @@ type Input struct {
 	Policy       Policy
 	Capital      Capital
 	Legs         []Leg
+	// ProtectionUnderlyings names the hedge-listed underlyings. A long put on
+	// one is protection in the up-gap whether or not its leg carries the
+	// Protection mark, so an order for a put the book does not hold yet is
+	// judged there as the book will hold it. The loss measure still goes by
+	// the mark alone.
+	ProtectionUnderlyings []string
 	// Series holds the underlyings' closes by symbol, including the index.
 	Series map[string]Series
 	// FX holds, per non-base currency, the base units one unit of it buys,
@@ -1094,7 +1100,9 @@ func simulate(in Input, legs []Leg, returns map[string][]float64) simulation {
 	// leaves the protection puts out, as the loss measure does: the reduction
 	// never sells them, so a breach on their lost value would have no cure.
 	// The down-gap credits them like any long put.
-	upLegs := slices.DeleteFunc(slices.Clone(legs), protectionPut)
+	upLegs := slices.DeleteFunc(slices.Clone(legs), func(l Leg) bool {
+		return protectionPut(l) || longPut(l) && slices.Contains(in.ProtectionUnderlyings, l.Underlying)
+	})
 	gapLoss := func(names []string, sign float64) float64 {
 		gapped := legs
 		if sign > 0 {
@@ -1113,7 +1121,7 @@ func simulate(in Input, legs []Leg, returns map[string][]float64) simulation {
 	// 09:41 CET, and full gap with no beta, 09:58 CET).
 	if index != nil {
 		index.DownLossBase = gapLoss(index.Members, -1)
-		if slices.ContainsFunc(index.Members, func(name string) bool { return upsideLoser(legs, name) }) {
+		if slices.ContainsFunc(index.Members, func(name string) bool { return upsideLoser(upLegs, name) }) {
 			up := gapLoss(index.Members, 1)
 			index.UpLossBase = &up
 		}
@@ -1141,7 +1149,7 @@ func simulate(in Input, legs []Leg, returns map[string][]float64) simulation {
 			continue
 		}
 		u.GapDownLossBase = gapLoss([]string{name}, -1)
-		if upsideLoser(legs, name) {
+		if upsideLoser(upLegs, name) {
 			up := gapLoss([]string{name}, 1)
 			u.GapUpLossBase = &up
 		}
@@ -1236,7 +1244,11 @@ func broadIndexUnderlying(legs []Leg, underlying string) bool {
 // protectionPut reports whether a leg is a long put marked as protection
 // (Leg.Protection).
 func protectionPut(l Leg) bool {
-	return l.Protection && l.Kind == KindOption && l.Quantity > 0 && l.Right == "P"
+	return l.Protection && longPut(l)
+}
+
+func longPut(l Leg) bool {
+	return l.Kind == KindOption && l.Quantity > 0 && l.Right == "P"
 }
 
 // upsideLoser reports whether an underlying carries a leg that loses when

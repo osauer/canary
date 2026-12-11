@@ -65,3 +65,27 @@ func TestAStockStopLeavesOutSharesThatCoverAShortOption(t *testing.T) {
 		})
 	}
 }
+
+// Sold calls of one name can differ in their multiplier (an adjusted series
+// beside a standard one). The shares they lean on are the sum of each line's
+// own share-equivalent, whatever order the book lists them in: from
+// 2026-12-09 the count was converted back at the largest multiplier, which
+// held back every share of this line.
+func TestSharesCoveringSoldCallsOfMixedMultipliers(t *testing.T) {
+	t.Parallel()
+	call := func(conID, multiplier int) rpc.PositionView {
+		return rpc.PositionView{Symbol: "SYN", SecType: rpc.SecTypeOption, ConID: conID, Quantity: -1, Multiplier: multiplier, Expiry: "20270115", Strike: 30, Right: "C"}
+	}
+	row := rpc.PositionView{ConID: 1, Symbol: "SYN", SecType: "STK", Quantity: 500, Mark: 25}
+	for name, options := range map[string][]rpc.PositionView{
+		"standard listed last": {call(3, 10), call(2, 100)},
+		"adjusted listed last": {call(2, 100), call(3, 10)},
+	} {
+		t.Run(name, func(t *testing.T) {
+			pos := &rpc.PositionsResult{Stocks: []rpc.PositionView{row}, Options: options}
+			if got := sharesCoveringShortOptions(pos, row); got != 110 {
+				t.Fatalf("covering shares = %g, want 110 (100 + 10)", got)
+			}
+		})
+	}
+}

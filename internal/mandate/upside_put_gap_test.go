@@ -119,3 +119,35 @@ func TestProtectionPutAddsNothingToAShortCallsUpGap(t *testing.T) {
 		})
 	}
 }
+
+// An order for a hedge put adds a leg with no Protection mark (the daemon
+// marks held lines only). Its underlying is on the hedge list, so the up-gap
+// leaves it out as it will once the put is held; from 2026-12-09 the preview
+// read it as an upside loser and could breach on protection being bought.
+func TestOrderedHedgePutDoesNotBreachTheUpGap(t *testing.T) {
+	for _, tc := range upGapCases {
+		t.Run(tc.name, func(t *testing.T) {
+			in := testInput(t, []Leg{upGapPut(tc.name, tc.currency, false)})
+			in.ProtectionUnderlyings = []string{tc.name}
+			v := Evaluate(in)
+			u := upGapUnderlying(t, v, tc.name, tc.broad)
+			// The loss measure still counts the unmarked put, so the status is
+			// not asserted here; the up-gap is.
+			if u.GapUpLossBase != nil || u.GapBreach || len(v.Stresses.GapBreaches) != 0 {
+				t.Fatalf("up-gap %v breach %v breaches %v, want no up-gap loss on an ordered hedge put", u.GapUpLossBase, u.GapBreach, v.Stresses.GapBreaches)
+			}
+			if g := v.Stresses.IndexGap; g != nil && (g.UpLossBase != nil || g.Breach) {
+				t.Fatalf("index gap %+v, want no up loss on an ordered hedge put", g)
+			}
+			held := Evaluate(testInput(t, []Leg{upGapPut(tc.name, tc.currency, true)}))
+			if h := upGapUnderlying(t, held, tc.name, tc.broad); u.GapDownLossBase != h.GapDownLossBase || v.Stresses.IndexLossBase != held.Stresses.IndexLossBase {
+				t.Fatalf("down %g index fall %g, want the held put's %g and %g", u.GapDownLossBase, v.Stresses.IndexLossBase, h.GapDownLossBase, held.Stresses.IndexLossBase)
+			}
+			// A put on a name off the list is still directional.
+			in.ProtectionUnderlyings = []string{"OTHER"}
+			if d := upGapUnderlying(t, Evaluate(in), tc.name, tc.broad); d.GapUpLossBase == nil || !d.GapBreach {
+				t.Fatalf("up-gap %v breach %v, want a breach for a put off the hedge list", d.GapUpLossBase, d.GapBreach)
+			}
+		})
+	}
+}

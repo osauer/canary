@@ -158,21 +158,15 @@ func sharesCoveringShortOptions(pos *rpc.PositionsResult, row rpc.PositionView) 
 			other += math.Abs(quantity)
 		}
 	}
-	calls, puts := cover.uncovered(flat)
-	mult := 0.0
-	for _, leg := range cover.Options {
-		switch {
-		case row.Quantity > 0 && leg.Quantity < 0 && strings.HasPrefix(leg.Right, "C"):
-			mult = max(mult, max(leg.Multiplier, 1))
-		case row.Quantity < 0 && leg.Quantity < 0 && strings.HasPrefix(leg.Right, "P"):
-			mult = max(mult, max(leg.Multiplier, 1))
-		}
-	}
+	// In shares, not contracts: short legs of one right can differ in their
+	// multiplier, and a contract count converted back at one of them (the
+	// largest, from eb55d9c9 on 2026-12-09) overstated the shares needed.
+	callShares, putShares, _, _ := cover.uncoveredShareCounts(flat)
 	need := 0.0
 	if row.Quantity > 0 {
-		need = calls * mult
+		need = callShares
 	} else if row.Quantity < 0 {
-		need = puts * mult
+		need = putShares
 	}
 	return min(math.Abs(row.Quantity), max(0, need-other))
 }
