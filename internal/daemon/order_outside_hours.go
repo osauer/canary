@@ -44,18 +44,8 @@ func (s *Server) outsideHoursRefusal(contract rpc.ContractParams, orderType stri
 		return refuse("a trailing stop cannot be marked to work outside regular hours: the broker does not say what such an order does there",
 			"Preview the trailing stop without the outside-hours mark.")
 	}
-	if market, ok := quoteSessionMarketForContract(contract); !ok || market != marketcal.MarketUSEquity {
+	if !tradesUSStockDay(contract) {
 		return nil
-	}
-	// listingMarket defaults unknown venues/currencies (e.g. EUR/GBP/CAD/CHF on
-	// SMART) to US equity; do not apply US night hours to a non-USD stock unless
-	// its venue is explicitly a US exchange.
-	if ccy := normCcy(contract.Currency); ccy != "" && ccy != "USD" {
-		if m, ok := venueMarket(contract.PrimaryExch); !ok || m != marketcal.MarketUSEquity {
-			if m2, ok2 := venueMarket(contract.Exchange); !ok2 || m2 != marketcal.MarketUSEquity {
-				return nil
-			}
-		}
 	}
 	phase, known, checked := s.stockPhaseForOrder(now)
 	if !checked {
@@ -89,4 +79,23 @@ func (s *Server) stockPhaseForOrder(at time.Time) (phase marketcal.Phase, known,
 	}
 	phase, _, known = marketcal.New().USEquityPhaseAt(at)
 	return phase, known, true
+}
+
+// tradesUSStockDay reports whether a stock trades on the US stock trade day,
+// night session included. listingMarket defaults unknown venues and
+// currencies (EUR, GBP, CAD or CHF on SMART) to US equity, so a non-USD stock
+// counts only when its venue is explicitly a US exchange.
+func tradesUSStockDay(contract rpc.ContractParams) bool {
+	if market, ok := quoteSessionMarketForContract(contract); !ok || market != marketcal.MarketUSEquity {
+		return false
+	}
+	if ccy := normCcy(contract.Currency); ccy != "" && ccy != "USD" {
+		for _, venue := range []string{contract.PrimaryExch, contract.Exchange} {
+			if m, ok := venueMarket(venue); ok && m == marketcal.MarketUSEquity {
+				return true
+			}
+		}
+		return false
+	}
+	return true
 }

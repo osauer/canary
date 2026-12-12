@@ -1485,8 +1485,13 @@ func trailingStopStockProposal(policy protectionPolicy, status rpc.ProtectionPol
 		proposalBlock(&p, "missing_reference_price", "stock/ETF trailing stop requires bid/ask or a positive portfolio mark")
 	}
 	// 23/5 mixed-mark policy (Owner decision 2026-12-09 07:06 CET): do not
-	// seed a stock/ETF trailing stop from a thin overnight quote.
-	if strings.EqualFold(strings.TrimSpace(row.TradePhase), string(marketcal.PhaseOvernight)) {
+	// seed a stock/ETF trailing stop from a thin overnight quote. The clock
+	// decides, not the last trade's phase: a stock that has not traded tonight
+	// still carries its after-hours trade while its bid and ask are the
+	// night's. The 20:00 pause, weekends and holidays are not the night
+	// session and keep the rule they had; outside the calendar Canary holds
+	// the phase is unknown and nothing is blocked.
+	if overnightUSStock(row, now) {
 		proposalBlock(&p, "overnight_stock_quote", "stock/ETF trailing stop is not seeded from an overnight (23/5) quote; wait for regular or extended-hours liquidity")
 	}
 	if row.SpreadPct != nil && *row.SpreadPct > cfg.MaxSpreadPctOfMid {
@@ -4355,4 +4360,16 @@ func (s *Server) autoTradeStatus() rpc.AutoTradeStatus {
 	// these blockers also gate manual preview and submit of reduce-only work.
 	out.Blocked = len(out.Blockers) > 0
 	return out
+}
+
+// overnightUSStock reports whether a US-listed stock's quotes at now are the
+// night session's. The row is a stock or ETF already (STK, ETF or STOCK);
+// the calendar knows the IBKR spelling only.
+func overnightUSStock(row rpc.PositionView, now time.Time) bool {
+	contract := rpc.ContractParams{SecType: "STK", Currency: row.Currency, Exchange: row.Exchange, PrimaryExch: row.PrimaryExch}
+	if now.IsZero() || !tradesUSStockDay(contract) {
+		return false
+	}
+	phase, _, known := marketcal.New().USEquityPhaseAt(now)
+	return known && phase == marketcal.PhaseOvernight
 }
