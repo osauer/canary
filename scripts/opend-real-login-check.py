@@ -41,8 +41,7 @@ print("  ", opend.get("quote_rights"))
 account = read("account")
 print("3. Funds")
 print("   base currency:", account.get("base_currency"),
-      "| ledger currencies:", sorted((account.get("currency_ledger") or {}).keys()) or
-      account.get("authority", {}).get("ledger_currency_count"))
+      "| ledger currencies:", account.get("authority", {}).get("ledger_currency_count"))
 print("   read:", account.get("authority", {}).get("availability"),
       "| mode:", account.get("authority", {}).get("scope", {}).get("account_mode"))
 fields = account.get("authority", {}).get("fields", {})

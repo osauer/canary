@@ -837,7 +837,7 @@ test-pkg: trading-package-scope-check ## Run pkg/ibkr/... (both build modes) and
 test-support: ## Run command, Go client and CI/release support tests under -race
 	$(LEG) support-cmd go test -race -timeout=180s ./cmd/...
 	$(LEG) support-client go test -race -timeout=60s . ./canarytest
-	$(LEG) support-scripts go test -race -timeout=60s ./scripts/release-registry-server ./scripts/release-ci-wait ./scripts/release-sign-ed25519
+	$(LEG) support-scripts go test -race -timeout=60s ./scripts/release-registry-server ./scripts/release-ci-wait ./scripts/release-sign-ed25519 ./scripts/refresh-fund-sectors
 
 # The TWS simulator's scenarios: the real daemon against pkg/ibkr/twssim
 # (internal-docs/guides/tws-simulator.md). The normal gate runs only their
