@@ -108,7 +108,11 @@ func TestSimulatedTWSHandOrderChangeNeverWorksAtNight(t *testing.T) {
 		t.Fatal(err)
 	}
 	var hand rpc.OrderView
-	d.waitFor("the hand order in the open-order list", 30*time.Second, func() bool {
+	// An order placed by another client reaches the daemon only with its next
+	// open-order request, and one answer is reused for
+	// protectionOrderSnapshotRefreshEvery. The wait covers two such periods; a
+	// shorter one failed whenever the last request had just been answered.
+	d.waitFor("the hand order in the open-order list", 2*protectionOrderSnapshotRefreshEvery, func() bool {
 		open, rerr := dispatchJSON[rpc.OrdersOpenResult](t, d.srv, rpc.MethodOrdersOpen, rpc.OrdersOpenParams{})
 		if rerr != nil {
 			return false
