@@ -13,7 +13,7 @@ body:
       label: Where did this happen?
       options:
         - Canary app
-        - Remote Canary app beta
+        - Remote Canary app
         - CLI
         - MCP server
         - Install or update

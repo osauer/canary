@@ -13,7 +13,7 @@ body:
       label: Where would this fit?
       options:
         - Canary app
-        - Remote Canary app beta
+        - Remote Canary app
         - CLI
         - MCP server
         - Install or update
