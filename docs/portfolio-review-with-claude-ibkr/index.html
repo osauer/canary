@@ -24,7 +24,7 @@
       "name": "Oliver Sauer",
       "url": "https://github.com/osauer"
     },
-    "dateModified": "2026-10-05T22:11:00+02:00",
+    "dateModified": "2026-12-12T06:55:00+01:00",
     "description": "Use Canary and Claude to review an Interactive Brokers portfolio from the local IB Gateway or TWS session you already run.",
     "headline": "Portfolio review with Claude and IBKR",
     "isPartOf": {
@@ -52,7 +52,7 @@
   </header>
   <main class="wrap doc">
 <h1 id="portfolio-review-with-claude-and-ibkr">Portfolio review with Claude and IBKR</h1>
-<p>Updated: 2026-10-05 22:11 CEST</p>
+<p>Updated: 2026-12-12 06:55 CET</p>
 <p><code>canary mcp</code> lets Claude review an Interactive Brokers portfolio from the local IB Gateway or TWS session you already use. The assistant gets structured account, position, technical, rulebook, source-health, proposal, opportunity and order-lifecycle context, and no execution authority.</p>
 <p>A review can also draw on the discipline tools. <code>canary_rules</code> runs the daily rulebook checklist over the live book (concentration, premium caps, theta budget, expiry runway, earnings coverage, hedge integrity, margin headroom) and names the offenders. Missing data counts as unknown, never as a pass, so a cold daemon cannot flatter the book. In the terminal, <code>canary policy</code> reports drawdown against your personal risk policy, and <code>canary recon</code> checks the daily broker statement against your declared ledger.</p>
 <p>The review stays separate from execution. You collect account and market evidence, name the missing inputs and decide which questions deserve a closer look.</p>
@@ -72,7 +72,7 @@
 <ul>
 <li><code>canary_brief</code> for Canary's assembled Review and Ready overview, including inputs it could not read</li>
 <li><code>canary_account</code> for net liquidation, buying power, cash, margin and daily P&amp;L</li>
-<li><code>canary_positions</code> for holdings, option legs, Greeks and per-underlying grouping</li>
+<li><code>canary_positions</code> for holdings, grouped option strategies, Greeks and per-underlying exposure</li>
 <li><code>canary_technical</code> for daily evidence on explicitly named stocks or ETFs</li>
 <li><code>canary_rules</code> for ranked rulebook findings and unknown inputs</li>
 <li><code>canary_policy_check</code> for whether your limits and policy files add up against each other and the account</li>
@@ -107,7 +107,7 @@ Risk dashboard
 Top findings
 1. Underlying A has the largest effective delta after options. The stock line understates the true exposure.
 2. Underlying B has stale quote context. Recheck during the next open session before sizing anything.
-3. Underlying C has high implied move versus recent realized range. Review whether the option premium is still paying for the risk.
+3. Underlying C has high implied move versus recent realised range. Review whether the option premium is still paying for the risk.
 
 Next review steps
 - Re-run the brief when its named source is due for refresh.

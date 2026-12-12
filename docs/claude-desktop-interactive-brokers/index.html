@@ -24,7 +24,7 @@
       "name": "Oliver Sauer",
       "url": "https://github.com/osauer"
     },
-    "dateModified": "2026-08-10T08:25:00+02:00",
+    "dateModified": "2026-12-12T06:55:00+01:00",
     "description": "Install Canary for Claude Desktop on Mac with the MCPB bundle. Check the prerequisites, download the release bundle, enable IB Gateway or TWS API access and run a first check in Claude.",
     "headline": "Claude Desktop install for Interactive Brokers",
     "isPartOf": {
@@ -72,7 +72,7 @@
   </header>
   <main class="wrap doc">
 <h1 id="claude-desktop-install-for-interactive-brokers">Claude Desktop install for Interactive Brokers</h1>
-<p>Updated: 2026-08-10 08:25 CEST</p>
+<p>Updated: 2026-12-12 06:55 CET</p>
 <p>Follow this path on a Mac to use Claude Desktop with Interactive Brokers through <code>canary</code>. The MCP Bundle (<code>.mcpb</code>) packages the <code>canary</code> MCP server for Claude Desktop. It does not install Interactive Brokers software or enable broker API access for you.</p>
 <p>Once it is installed, Claude can read the account, portfolio and market context that your local IBKR session and subscriptions make available. It can also read the daily brief and the advisory rulebook verdict.</p>
 <p>Search results may also show IBKR Desktop, the Interactive Brokers trading platform. That is a different product. This page covers Claude Desktop using the local <code>canary mcp</code> server through IB Gateway or TWS.</p>
@@ -100,7 +100,7 @@
 <h2 id="first-checks">First checks</h2>
 <p>With Claude Desktop relaunched and IB Gateway or TWS still running, open a new chat and ask a simple account or market question:</p>
 <blockquote><p>What is in my IBKR account?</p></blockquote>
-<p>If Claude reports that the gateway is unreachable, leave Claude open and check that IB Gateway or TWS is logged in with API access enabled. Then quit Claude Desktop completely and reopen it.</p>
+<p>If Claude reports that the gateway is unreachable, leave Claude open and check that IB Gateway or TWS is logged in with API access enabled. If you also have the CLI installed, <code>canary status</code> names each Gateway setting that differs from what Canary expects. Then quit Claude Desktop completely and reopen it.</p>
 <div class="callout">
 <p><strong>Safety boundary:</strong> Claude can read account and market context through this server. The bundled MCP server has no tools to place, modify, cancel or transmit broker orders.</p>
 </div>

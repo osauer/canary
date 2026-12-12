@@ -1,6 +1,6 @@
 # Storage
 
-Updated: 2026-12-06 10:14 CET
+Updated: 2026-12-12 06:55 CET
 
 The daemon keeps its durable state in one local SQLite file, `daemon.db`,
 through a pure-Go driver inside the `canary` binary. After a restart the
@@ -37,9 +37,9 @@ an event together. Several writers or hosts would need a different design.
 
 ## The data model
 
-[![Physical entity relationships in daemon.db schema version 10](../../diagrams/sqlite-data-model.svg)](../../diagrams/sqlite-data-model.svg)
+[![Physical entity relationships in daemon.db schema version 11](../../diagrams/sqlite-data-model.svg)](../../diagrams/sqlite-data-model.svg)
 
-The diagram shows schema version 10; the canonical definition is
+The diagram shows schema version 11; the canonical definition is
 `internal/daemon/corestore/schema.go`, and the diagram build fails when the
 two disagree. Solid lines are SQLite foreign keys. Dashed lines are
 relationships only Go code enforces.
