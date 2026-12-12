@@ -558,7 +558,7 @@ func (s *Server) fetchFXStatement(ctx context.Context, from, to time.Time) (flex
 			return flexFetchOutcome{}, &flexFetchFailure{reason: rpc.ReconReportReasonReportInvalid, detail: "historical FX report does not match requested range"}
 		}
 	}
-	return retainFlexStatementWithGenerationPolicy(ctx, raw, flexEvidenceSelection{ActiveQueryFingerprint: flexQueryFingerprint(query)}, true)
+	return retainFlexStatementAgainst(ctx, raw, flexEvidenceSelection{ActiveQueryFingerprint: flexQueryFingerprint(query)}, true, s.loadCachedRetainedFlexStatements)
 }
 
 func (s *Server) handleFXBackfill(ctx context.Context) (*rpc.FXResult, error) {

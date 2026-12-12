@@ -672,7 +672,7 @@ func (s *Server) retainFlexStatementForQuery(ctx context.Context, raw []byte, qu
 	if !validFlexQueryFingerprint(queryFingerprint) || selection.ActiveQueryFingerprint != queryFingerprint {
 		return flexFetchOutcome{}, &flexFetchFailure{reason: rpc.ReconReportReasonAuthorityUnavailable, retryable: true, detail: "Flex query generation changed during retention"}
 	}
-	return retainFlexStatementWithGenerationPolicy(ctx, raw, selection, historical)
+	return retainFlexStatementAgainst(ctx, raw, selection, historical, s.loadCachedRetainedFlexStatements)
 }
 
 func retainFlexStatementSelected(ctx context.Context, raw []byte, selection flexEvidenceSelection) (flexFetchOutcome, error) {
@@ -685,6 +685,18 @@ func retainFlexStatementSelected(ctx context.Context, raw []byte, selection flex
 // global freshness guard. Historical FX acquisition and Edge's statement
 // chunks use this: IBKR can re-serve a range's earlier generation.
 func retainFlexStatementWithGenerationPolicy(ctx context.Context, raw []byte, selection flexEvidenceSelection, historical bool) (flexFetchOutcome, error) {
+	return retainFlexStatementAgainst(ctx, raw, selection, historical, func(ctx context.Context) ([]flexstmt.Statement, []string, error) {
+		return loadRetainedFlexStatementsContextSelected(ctx, nil, selection)
+	})
+}
+
+// retainFlexStatementAgainst judges raw against the statements already
+// retained for selection, which retained returns, and keeps it. The retained
+// set is read once: until 2026-12-12 it was parsed from XML twice for every
+// historical report, a minute of CPU and tens of gigabytes of allocation on
+// the live store for each day the FX backfill asked for after a restart. The
+// daemon passes its content-verified cache (loadCachedRetainedFlexStatements).
+func retainFlexStatementAgainst(ctx context.Context, raw []byte, selection flexEvidenceSelection, historical bool, retained func(context.Context) ([]flexstmt.Statement, []string, error)) (flexFetchOutcome, error) {
 	statements, err := flexstmt.ParseContext(ctx, raw)
 	if err != nil {
 		return flexFetchOutcome{}, &flexFetchFailure{reason: rpc.ReconReportReasonReportInvalid, retryable: true, detail: "Flex report did not match the expected format"}
@@ -707,14 +719,14 @@ func retainFlexStatementWithGenerationPolicy(ctx context.Context, raw []byte, se
 	if coverageFrom.IsZero() || coverageTo.IsZero() || coverageFrom.After(coverageTo) || generated.IsZero() {
 		return flexFetchOutcome{}, &flexFetchFailure{reason: rpc.ReconReportReasonReportInvalid, retryable: true, detail: "Flex report did not carry a coverage date"}
 	}
-	_, latestGenerated, evidenceOK := latestFlexEvidenceSelected(ctx, selection)
+	held, problems, heldErr := retained(ctx)
+	_, latestGenerated, evidenceOK := latestFlexEvidenceOf(held, problems, heldErr)
 	if historical {
-		retained, _, err := loadRetainedFlexStatementsContextSelected(ctx, nil, selection)
-		if err != nil {
+		if heldErr != nil {
 			return flexFetchOutcome{}, &flexFetchFailure{reason: rpc.ReconReportReasonStorageFailed, retryable: true, detail: "historical daily generations could not be verified"}
 		}
 		for _, incoming := range statements {
-			for _, old := range retained {
+			for _, old := range held {
 				if old.AccountID == incoming.AccountID && old.FromDate.Equal(incoming.FromDate) && old.ToDate.Equal(incoming.ToDate) && incoming.WhenGenerated.Before(old.WhenGenerated) {
 					return flexFetchOutcome{}, &flexFetchFailure{reason: rpc.ReconReportReasonReportNotReady, retryable: true, detail: "IBKR returned an older daily report generation"}
 				}
@@ -766,6 +778,13 @@ func findRetainedFlexReportSelected(dir string, raw []byte, selection flexEviden
 			return "", false, err
 		}
 		if !included {
+			continue
+		}
+		// A report of another length cannot be this one; reading it whole
+		// only to compare cost the size of the store on every fetch.
+		if info, err := entry.Info(); err != nil {
+			return "", false, err
+		} else if info.Size() != int64(len(raw)) {
 			continue
 		}
 		path := filepath.Join(dir, entry.Name())
@@ -924,11 +943,16 @@ func flexFailureBrokerCode(err error) string {
 }
 
 func (s *Server) latestFlexEvidence(ctx context.Context) (coverage, generated time.Time, valid bool) {
-	return latestFlexEvidenceSelected(ctx, s.flexEvidenceSelection())
+	return latestFlexEvidenceOf(s.loadCachedRetainedFlexStatements(ctx))
 }
 
-func latestFlexEvidenceSelected(ctx context.Context, selection flexEvidenceSelection) (coverage, generated time.Time, valid bool) {
-	statements, problems, err := loadRetainedFlexStatementsContextSelected(ctx, nil, selection)
+// loadCachedRetainedFlexStatements is the active query's retained statements
+// from the daemon's parsed cache; every file is still hashed on each call.
+func (s *Server) loadCachedRetainedFlexStatements(ctx context.Context) ([]flexstmt.Statement, []string, error) {
+	return s.loadActiveRetainedFlexStatementsContext(ctx, nil)
+}
+
+func latestFlexEvidenceOf(statements []flexstmt.Statement, problems []string, err error) (coverage, generated time.Time, valid bool) {
 	if err != nil || len(problems) > 0 || len(statements) == 0 {
 		return time.Time{}, time.Time{}, false
 	}

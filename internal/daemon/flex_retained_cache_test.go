@@ -287,3 +287,51 @@ func TestRetainedFlexColdCancelledScanPreservesCompletedFiles(t *testing.T) {
 		t.Fatalf("next scan could not finish: rows=%d problems=%v err=%v", len(got), problems, err)
 	}
 }
+
+// A backfill fetch compares the incoming report's generation with what is
+// already retained. That comparison must reuse the parsed statements: on the
+// live store (496 files, 392 MB, 2026-12-12) it parsed every retained file
+// twice per fetch, about a minute of CPU each, for every day the backfill
+// asked for after a restart.
+func TestHistoricalFetchDoesNotReparseRetainedStatements(t *testing.T) {
+	t.Setenv("XDG_STATE_HOME", t.TempDir())
+	srv := &Server{cfg: &config.Resolved{Flex: config.Flex{Enabled: true, QueryID: "synthetic-query"}}}
+	var body strings.Builder
+	body.WriteString("<CashTransactions>")
+	for i := range 1000 {
+		fmt.Fprintf(&body, `<CashTransaction transactionID="fixture-%d" type="Dividends" currency="EUR" fxRateToBase="1" amount="1" dateTime="20260102;120000"/>`, i)
+	}
+	body.WriteString("</CashTransactions>")
+	retained := fmt.Sprintf("flex-%s-20260103-120000.000000000-aaaaaaaaaaaa.xml", srv.configuredFlexQueryFingerprint())
+	writeFlexFixtureForAccount(t, retained, "REDACTED", "20260103;120000", "20260101", "20260102", body.String())
+	day := time.Date(2026, 8, 20, 0, 0, 0, 0, time.UTC)
+	srv.flexRawDateRangeLockedFn = func(context.Context, time.Time, time.Time, int, string, string) ([]byte, error) {
+		return reportingFlexFixture("20260820", "20260820"), nil
+	}
+	fetch := func() {
+		t.Helper()
+		if _, err := srv.fetchFXStatement(t.Context(), day, day); err != nil {
+			t.Fatalf("historical fetch: %v", err)
+		}
+	}
+	fetch() // retains the day's report and parses the retained set once
+	parse := testing.AllocsPerRun(1, func() {
+		if got, problems, err := loadRetainedFlexStatementsContextSelected(t.Context(), nil, srv.flexEvidenceSelection()); err != nil || len(problems) != 0 || len(got) != 2 {
+			t.Fatalf("retained statements=%d problems=%v err=%v", len(got), problems, err)
+		}
+	})
+	again := testing.AllocsPerRun(3, fetch)
+	if again >= parse/10 {
+		t.Fatalf("a repeated historical fetch allocates like a parse of the retained statements: %.0f against %.0f for one full parse", again, parse)
+	}
+	t.Logf("repeated historical fetch: %.0f allocations, one full parse %.0f", again, parse)
+
+	// The generation rule still holds on the cached statements: an older
+	// generation of a retained daily report is refused.
+	srv.flexRawDateRangeLockedFn = func(context.Context, time.Time, time.Time, int, string, string) ([]byte, error) {
+		return []byte(strings.Replace(string(reportingFlexFixture("20260820", "20260820")), `whenGenerated="20260824;120000"`, `whenGenerated="20260823;120000"`, 1)), nil
+	}
+	if _, err := srv.fetchFXStatement(t.Context(), day, day); err == nil {
+		t.Fatal("an older generation of a retained daily report was accepted")
+	}
+}
