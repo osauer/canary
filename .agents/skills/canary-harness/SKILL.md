@@ -3,7 +3,7 @@ name: canary-harness
 description: Use the repo-local Canary MCP/CLI for Interactive Brokers account, market, Edge performance review, rulebook, stress, proposal, opportunity, and order investigations while developing the trading harness. Read/preview first; explicit current-turn broker writes use only the gated CLI.
 ---
 
-Updated: 2026-09-05
+Updated: 2026-12-12
 
 ## Contract
 
@@ -18,8 +18,10 @@ transmit. An explicit current-turn broker-write request uses only the
 agent-origin gated CLI; trading readiness, route/account/client pins, preview
 tokens, broker WhatIf/eligibility, freeze state, journaling, and daemon
 authorization remain binding. A minted preview token is not submit authority.
-Settings/freeze changes, policy/reconciliation governance writes, and
-destructive daemon maintenance remain human-only.
+Settings changes (the pre-tool hook lets an agent set only the collection
+settings, such as `chains.recorder.symbols`), freeze changes,
+policy/reconciliation governance writes, and destructive daemon maintenance
+remain human-only.
 
 Preserve typed evidence exactly: nil is unavailable rather than zero; report
 live/delayed/frozen data, freshness, stale reasons, session context, source
