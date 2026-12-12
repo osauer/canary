@@ -7,8 +7,8 @@
 #   canary trading status
 #   canary policy check
 #
-# Stable Canary releases are read-only. Trading builds are experimental,
-# provided as-is, and intended for explicit operator testing.
+# The standard Canary build cannot send orders. This template is for the
+# separate trading build, which is experimental and provided as-is.
 
 [gateway]
 # Pick one concrete endpoint. Do not rely on auto-detection when trading.
@@ -31,17 +31,24 @@ mode = "paper"
 # The per-order limits are not set in this file. They live in the risk policy,
 # ~/.config/ibkr/policies/risk-policy.toml, under [order_limits]:
 # max_order_floor_base, max_order_pct_nlv, max_order_ceiling_base,
-# max_option_contracts, allow_stock_short and allow_option_sell_to_open.
+# max_option_contracts, allow_stock_short, allow_option_sell_to_open,
+# max_bond_maturity_years, reduce_allowance_pct and
+# reduce_option_allowance_pct.
 # Canary writes that file with the table when it is missing; review the values
 # with `canary policy show order_limits`. A risk-policy.toml written before
 # the table existed gains it at the next daemon start, after a backup, from
-# any retired [trading] keys you still set, else Canary's defaults. Until
-# every key is written, every order preview is refused with order_risk_limit. max_notional, max_option_contracts, allow_stock_short and
-# allow_option_sell_to_open under [trading] are retired: they still load but
-# are never read.
+# any retired [trading] keys you still set, else Canary's defaults. Until the
+# six keys from max_order_floor_base to allow_option_sell_to_open are written,
+# every order preview is refused with order_risk_limit. A missing
+# max_bond_maturity_years refuses bond buys only. A missing
+# reduce_allowance_pct or reduce_option_allowance_pct refuses only orders
+# that reduce a position by a percentage.
+#
+# max_notional, max_option_contracts, allow_stock_short and
+# allow_option_sell_to_open under [trading] are retired: that one migration
+# is the only thing that still reads them.
 
 # There are no separate live acknowledgement keys: [trading].mode = "live" plus
 # the [gateway] pins above are the whole config gate, and the loader rejects the
 # retired acknowledgement keys. Before switching to live, verify the exact live
-# endpoint, client ID, and account values. Paper-smoke evidence is informational
-# and release-pipeline-only; it does not gate live mode.
+# endpoint, client ID, and account values.

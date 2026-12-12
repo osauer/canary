@@ -1,11 +1,11 @@
 # Canary Portfolio Review — MCP Workflow
 
-Last updated: 2026-08-27
+Last updated: 2026-12-12
 
 Use Canary's read-only MCP tools to review the user's current Interactive
-Brokers context. Produce analysis and review tasks only. The MCP server has
-read-only tools and no resource subscriptions, settings writes, order previews, or broker
-execution tools.
+Brokers context. Produce analysis and review tasks only. The MCP server's
+tools are read-only: none of them changes a setting, returns an order preview
+that could be submitted, or sends an order.
 
 ## Workflow
 
@@ -19,17 +19,19 @@ execution tools.
    field-availability flags; missing is not zero.
 4. Use `canary_technical` only for explicitly named stocks or ETFs where daily
    trend, relative strength, ATR, or liquidity evidence would change the review.
-5. Use `canary_proposals` for close/reduce-only protection candidates and
-   `canary_opportunities` for option-exercise candidates. They may refresh
-   daemon analysis but cannot preview or execute an action.
-6. Use `canary_trading_status`, `canary_orders_open`,
+5. When the brief points to one of them, use `canary_regime` for the market
+   indicators behind the regime verdict, `canary_stress` for the full
+   portfolio-stress evidence, and `canary_calendar` for exchange sessions.
+6. Use `canary_proposals` for the protection candidates Canary has prepared
+   for existing positions and `canary_opportunities` for option-exercise
+   candidates. They may refresh daemon analysis but cannot preview or
+   execute an action.
+7. Use `canary_trading_status`, `canary_orders_open`,
    `canary_orders_history`, or `canary_order_status` only to explain current
    readiness or lifecycle state. These tools do not authorize a broker action.
 
-The daemon also evaluates calendar, quote, event, breadth, gamma, regime,
-stress, and reconciliation inputs. Consume those through the brief, rules,
-proposals, and app when present; do not invent retired MCP tool names for the
-underlying sensors.
+Breadth, gamma and reconciliation reach you through the brief. If a tool you
+expect is not in the server's list, say so; do not guess at a tool name.
 
 ## Output
 
