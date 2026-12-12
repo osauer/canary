@@ -2,6 +2,18 @@
 
 All notable changes to this project are documented here. The project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html), and release entries follow [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) categories (Added / Changed / Deprecated / Removed / Fixed / Security).
 
+## v3.52.2 — 2026-12-12 16:58 CET
+
+### What's new
+
+- Three faults are fixed: a broker session that could no longer send, a quote read that could cancel a price stream in use, and stock stops proposed from night-session quotes.
+
+### Fixed
+
+- When the Gateway did not take a send within the time limit, the daemon kept the broker session although nothing more could be sent on it, and requests failed until the session was restarted. The session now ends and the daemon reconnects. How a failed order send is reported did not change; nothing you relied on changed.
+- A one-off quote read could cancel a live price stream that another reader was still using, when the two arrived at the same moment. The stream is now kept for as long as anyone uses it.
+- A trailing stop on a US-listed stock or ETF was still proposed from the thin quotes of the US night session. Such a row is now shown blocked during the night session and says why; it returns in extended and regular hours.
+
 ## v3.52.1 — 2026-12-12 07:30 CET
 
 ### What's new
