@@ -13,7 +13,7 @@ body:
       label: Where did this happen?
       options:
         - Canary app
-        - Remote Canary app beta
+        - Remote Canary app
         - CLI
         - MCP server
         - Install or update
@@ -26,7 +26,7 @@ body:
     attributes:
       label: Canary version
       description: Run `canary version` if available.
-      placeholder: "v3.52.0"
+      placeholder: "v3.52.1"
   - type: textarea
     id: summary
     attributes:

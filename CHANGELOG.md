@@ -2,6 +2,24 @@
 
 All notable changes to this project are documented here. The project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html), and release entries follow [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) categories (Added / Changed / Deprecated / Removed / Fixed / Security).
 
+## v3.52.1 — 2026-12-12 07:30 CET
+
+### What's new
+
+- The files that ship beside the program were checked against today's commands and corrected: the privacy statement, the example prompts, the trading config template and the permission template for Claude Code. No behaviour of the daemon, the CLI or the MCP server changed.
+
+### Fixed
+
+- The permission template `settings/canary.settings.json` allowed every command starting with `canary rules`, which also covered `canary rules policy set` and `reset`. Both are now denied in the template, and ten read commands it lacked are allowed. If you copied the template, copy it again.
+- `PRIVACY.md` did not mention the OpenD connection, the bond lookups at TreasuryDirect and OpenFIGI, the FINRA short-interest file, who runs the default remote relay, or the launchd agent file on macOS. It now does, and it stops the daemon with `canary stop`.
+- The two example prompts asked for fields the brief no longer has and said that regime, stress and calendar had no tools.
+- `examples/config.toml.trading` listed six of the nine order-limit keys and named a paper smoke test that no longer exists.
+- Two English start pages were missing from the site map, and an old address redirected twice.
+
+### Removed
+
+- Four diagram PNGs that no page used; the pages embed the SVGs. An unused search-engine key file was removed from the site.
+
 ## v3.52.0 — 2026-12-11 21:15 CET
 
 ### What's new

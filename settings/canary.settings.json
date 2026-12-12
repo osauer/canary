@@ -1,12 +1,15 @@
 {
   "permissions": {
     "allow": [
+      "Bash(canary add plan*)",
       "Bash(canary account*)",
       "Bash(canary positions*)",
       "Bash(canary technical*)",
+      "Bash(canary calendar*)",
       "Bash(canary brief*)",
       "Bash(canary regime*)",
       "Bash(canary stress*)",
+      "Bash(canary edge*)",
       "Bash(canary rules*)",
       "Bash(canary proposals status*)",
       "Bash(canary proposals list*)",
@@ -21,10 +24,19 @@
       "Bash(canary orders open*)",
       "Bash(canary orders history*)",
       "Bash(canary order status*)",
+      "Bash(canary lending fees*)",
+      "Bash(canary lending rates*)",
+      "Bash(canary lending screen*)",
+      "Bash(canary lending market*)",
+      "Bash(canary short-interest screen*)",
+      "Bash(canary data health*)",
+      "Bash(canary data check*)",
       "Bash(canary status*)",
       "Bash(canary version*)"
     ],
     "deny": [
+      "Bash(canary rules policy set*)",
+      "Bash(canary rules policy reset*)",
       "Bash(canary daemon purge*)",
       "Bash(canary daemon reset*)",
       "Bash(canary daemon wipe*)"

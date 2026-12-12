@@ -26,7 +26,7 @@ body:
       label: Where did you notice it?
       options:
         - Canary app
-        - Remote Canary app beta
+        - Remote Canary app
         - CLI
         - MCP server
         - Website or docs
