@@ -287,6 +287,10 @@ type Connection struct {
 	errorCount        int
 	lastError         error
 
+	// failedWrites carries a send's failed write to heartbeatMonitor, which
+	// ends the session; see endSessionAfterFailedWrite.
+	failedWrites chan failedWriteReport
+
 	// Reconnection control
 	reconnectChan chan struct{}
 	stopChan      chan struct{}
@@ -855,6 +859,7 @@ func NewConnection(config *ConnectionConfig) *Connection {
 		config:              config,
 		status:              StatusDisconnected,
 		reconnectChan:       make(chan struct{}, 1),
+		failedWrites:        make(chan failedWriteReport, 1),
 		stopChan:            make(chan struct{}),
 		msgHandlers:         make(map[int][]handlerEntry),
 		mktDataType:         make(map[int]int),
@@ -970,6 +975,17 @@ func (c *Connection) dialEndpoint(ctx context.Context, useTLS bool) (net.Conn, e
 	return tlsConn, nil
 }
 
+// attachSocket makes netConn the transport of the session being opened.
+func (c *Connection) attachSocket(netConn net.Conn) {
+	c.conn = netConn
+	c.reader = bufio.NewReader(netConn)
+	c.writer = bufio.NewWriter(netConn)
+
+	c.scanner = bufio.NewScanner(netConn)
+	c.scanner.Split(c.scanMessages)
+	c.scanner.Buffer(make([]byte, 4096), 1024*1024) // 1MB max message
+}
+
 // closeConnection drops transport fields after the reader goroutine has exited.
 func (c *Connection) closeConnection() {
 	c.closeSocket()
@@ -988,6 +1004,62 @@ func (c *Connection) setSocketWriteDeadline(d time.Time) {
 	if c.conn != nil {
 		_ = c.conn.SetWriteDeadline(d)
 	}
+}
+
+// writeFailure is a socket a write or flush to it failed on, and why.
+type writeFailure struct {
+	conn net.Conn
+	err  error
+}
+
+// failedWrite records a failed write. Call it under the transport lock,
+// where c.conn is the socket written to.
+func (c *Connection) failedWrite(err error) *writeFailure {
+	return &writeFailure{conn: c.conn, err: err}
+}
+
+// failedWriteReport is a failed write and the session generation it wrote in.
+type failedWriteReport struct {
+	admitted uint64
+	failure  *writeFailure
+}
+
+// endSessionAfterFailedWrite hands a failed write to the session's own
+// goroutine, heartbeatMonitor, which ends the session. The sender learns of
+// its failure at once and runs no loss handler: it may hold locks they take,
+// and the send path stays clear of the daemon's callbacks. One report is
+// enough; a full channel already holds one.
+func (c *Connection) endSessionAfterFailedWrite(admitted uint64, failed *writeFailure) {
+	if failed == nil {
+		return
+	}
+	select {
+	case c.failedWrites <- failedWriteReport{admitted: admitted, failure: failed}:
+	default:
+	}
+}
+
+// endSessionOnFailedWrite ends the session whose socket refused a write.
+// The buffered writer keeps that error, so the session can never send again,
+// and a Gateway that stopped reading still streams ticks, so the heartbeat
+// stays fresh: without this the daemon kept a session that could only fail.
+// It runs on heartbeatMonitor, so never under the transport lock
+// (handleDisconnection takes it), and only for the generation that wrote, so a late error from a retired
+// socket cannot end its successor. The socket is closed after the loss is
+// recorded, which ends its reader; a reconnect has its own socket by then.
+// It reports whether it ended the session.
+func (c *Connection) endSessionOnFailedWrite(admitted uint64, failed *writeFailure) bool {
+	if failed == nil || failed.conn == nil || c.outboundSessionState.Load()>>1 != admitted>>1 {
+		return false
+	}
+	ended := false
+	if c.Status() == StatusConnected {
+		c.logOwnedWarn(connectLogger, "Send to the Gateway failed, ending the session (Client ID: %d): %v", c.config.ClientID, failed.err)
+		c.handleDisconnection(fmt.Errorf("send to the Gateway failed: %w", failed.err))
+		ended = true
+	}
+	_ = failed.conn.Close()
+	return ended
 }
 
 func (c *Connection) closeSocket() {
@@ -1216,13 +1288,7 @@ func (c *Connection) connectAttempt(ctx context.Context, useTLS bool, outboundEp
 		}
 	}()
 
-	c.conn = netConn
-	c.reader = bufio.NewReader(netConn)
-	c.writer = bufio.NewWriter(netConn)
-
-	c.scanner = bufio.NewScanner(netConn)
-	c.scanner.Split(c.scanMessages)
-	c.scanner.Buffer(make([]byte, 4096), 1024*1024) // 1MB max message
+	c.attachSocket(netConn)
 
 	connectLogger.Infof("Client %d: Starting handshake...", c.config.ClientID)
 	if err := c.handshake(); err != nil {
@@ -1424,7 +1490,8 @@ func (c *Connection) calculateBackoff(attempt int) time.Duration {
 	return time.Duration(delay)
 }
 
-// heartbeatMonitor checks connection health periodically
+// heartbeatMonitor checks connection health periodically and ends a session
+// a send could not write to (endSessionAfterFailedWrite).
 func (c *Connection) heartbeatMonitor() {
 	defer c.wg.Done()
 
@@ -1435,6 +1502,10 @@ func (c *Connection) heartbeatMonitor() {
 		select {
 		case <-c.stopChan:
 			return
+		case r := <-c.failedWrites:
+			if c.endSessionOnFailedWrite(r.admitted, r.failure) {
+				return
+			}
 		case <-ticker.C:
 			c.statusMu.RLock()
 			status := c.status
@@ -4116,6 +4187,8 @@ func (c *Connection) sendMessage(msg []byte) error {
 		if err := c.waitForHandshakeReady(); err != nil {
 			return err
 		}
+		var dead *writeFailure
+		defer func() { c.endSessionAfterFailedWrite(admitted, dead) }()
 		return c.withSessionTransport(admitted, func() error {
 			if c.writer == nil {
 				return fmt.Errorf("ibkr: send before writer initialised (connection state inconsistent)")
@@ -4135,16 +4208,19 @@ func (c *Connection) sendMessage(msg []byte) error {
 			defer c.setSocketWriteDeadline(time.Time{})
 
 			if _, err := c.writer.Write(lengthBytes); err != nil {
+				dead = c.failedWrite(err)
 				return err
 			}
 
 			if _, err := c.writer.Write(msg); err != nil {
+				dead = c.failedWrite(err)
 				return err
 			}
 
 			c.logPacketOutbound(msg)
 
 			if err := c.writer.Flush(); err != nil {
+				dead = c.failedWrite(err)
 				return err
 			}
 			if c.writer.Buffered() > 0 {
@@ -4239,6 +4315,8 @@ func (c *Connection) sendBoundFrames(ctx context.Context, msg []byte, reqType Re
 		if err := dispatchCtx.Err(); err != nil {
 			return brokerSendError(err, SendDispositionDefinitelyUnsent, protectedSend)
 		}
+		var dead *writeFailure
+		defer func() { c.endSessionAfterFailedWrite(outboundState, dead) }()
 		err := c.withSessionTransport(outboundState, func() error {
 			if protectedSend && c.publicationBarrier != nil {
 				// Daemon connector publication takes the exclusive side before it
@@ -4324,11 +4402,13 @@ func (c *Connection) sendBoundFrames(ctx context.Context, msg []byte, reqType Re
 				n, err := c.writer.Write(lengthBytes)
 				accepted += n
 				if err != nil {
+					dead = c.failedWrite(err)
 					return brokerSendError(err, bufferedWriteDisposition(c.writer, bufferedBefore, accepted), protectedSend)
 				}
 				n, err = c.writer.Write(frame)
 				accepted += n
 				if err != nil {
+					dead = c.failedWrite(err)
 					return brokerSendError(err, bufferedWriteDisposition(c.writer, bufferedBefore, accepted), protectedSend)
 				}
 				if c.wireTap != nil {
@@ -4337,6 +4417,7 @@ func (c *Connection) sendBoundFrames(ctx context.Context, msg []byte, reqType Re
 				c.logPacketOutbound(frame)
 			}
 			if err := c.writer.Flush(); err != nil {
+				dead = c.failedWrite(err)
 				return brokerSendError(err, bufferedWriteDisposition(c.writer, bufferedBefore, accepted), protectedSend)
 			}
 			if dataType != 0 || repairMode {
@@ -7796,20 +7877,31 @@ func (c *Connection) RequestCurrentTime() error {
 	}
 
 	msg := c.encodeMsg(reqCurrentTime, "1")
+	admitted := c.outboundSessionState.Load()
 	return c.rateLimiter.SubmitWithRetries(RequestTypeHeartbeat, func() error {
+		var dead *writeFailure
+		defer func() { c.endSessionAfterFailedWrite(admitted, dead) }()
 		return c.withTransport(false, func() error {
 			lengthBytes := make([]byte, 4)
 			binary.BigEndian.PutUint32(lengthBytes, uint32(len(msg)))
 
+			c.setSocketWriteDeadline(time.Now().Add(socketWriteTimeout))
+			defer c.setSocketWriteDeadline(time.Time{})
 			if _, err := c.writer.Write(lengthBytes); err != nil {
+				dead = c.failedWrite(err)
 				return err
 			}
 
 			if _, err := c.writer.Write(msg); err != nil {
+				dead = c.failedWrite(err)
 				return err
 			}
 
-			return c.writer.Flush()
+			if err := c.writer.Flush(); err != nil {
+				dead = c.failedWrite(err)
+				return err
+			}
+			return nil
 		})
 	}, 0) // No retries: heartbeat failures should surface immediately
 }
