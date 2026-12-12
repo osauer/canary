@@ -70,8 +70,11 @@ type Connector struct {
 	config  *ConnectorConfig
 	conn    *Connection
 
-	fetchContractDetails    func(string, time.Duration) ([]ContractDetailsLite, error)
-	contractTimingHook      func(string, time.Duration, bool)
+	fetchContractDetails func(string, time.Duration) ([]ContractDetailsLite, error)
+	contractTimingHook   func(string, time.Duration, bool)
+	// briefQuoteOpenHook, a test seam, runs after AcquireBriefQuote found no
+	// line and before it opens one.
+	briefQuoteOpenHook      func()
 	resolveWSHContract      func(context.Context, string, time.Duration) (*ContractDetailsLite, error)
 	resolveWSHExactContract func(context.Context, string, int, time.Duration) (*ContractDetailsLite, error)
 	wshNow                  func() time.Time
@@ -4839,13 +4842,20 @@ const sharedGenericTicks = "100,101,104,106,165,221,233,236"
 // subscription with no live request. Use [Connector.UnsubscribeMarketData] for
 // cleanup.
 func (c *Connector) SubscribeMarketData(ctx context.Context, symbol string, fields []string) error {
+	_, err := c.subscribeMarketData(ctx, symbol, fields, externalQuoteReader)
+	return err
+}
+
+// subscribeMarketData is SubscribeMarketData for one kind of reader. It
+// returns the line the reader was counted on, nil when none holds it.
+func (c *Connector) subscribeMarketData(ctx context.Context, symbol string, fields []string, reader quoteReader) (*Subscription, error) {
 	symbol = strings.ToUpper(symbol)
 	if reason, inactive := c.inactiveReason(symbol); inactive {
 		if reason == "" {
 			reason = "inactive"
 		}
 		c.logDebug("Skipping SubscribeMarketData for inactive symbol %s (%s)", symbol, reason)
-		return ErrSymbolInactive
+		return nil, ErrSymbolInactive
 	}
 	defaultRouteKey := DefaultMarketDataKeyForSymbol(symbol)
 	if defaultRouteKey != "" && defaultRouteKey != symbol {
@@ -4854,7 +4864,7 @@ func (c *Connector) SubscribeMarketData(ctx context.Context, symbol string, fiel
 				reason = "inactive"
 			}
 			c.logDebug("Skipping SubscribeMarketData for inactive route %s (%s)", defaultRouteKey, reason)
-			return ErrSymbolInactive
+			return nil, ErrSymbolInactive
 		}
 	}
 
@@ -4865,16 +4875,16 @@ func (c *Connector) SubscribeMarketData(ctx context.Context, symbol string, fiel
 	if !c.hasActiveContract(symbol) {
 		if missErr := c.contractResolutionMissFor(symbol); missErr != nil {
 			c.logDebug("Skipping SubscribeMarketData for %s (%v)", symbol, missErr)
-			return missErr
+			return nil, missErr
 		}
 	}
 	c.subMu.Lock()
 	if sub, exists := c.subscriptions[symbol]; exists {
-		sub.externalReaders = 1
+		sub.addQuoteReader(reader)
 		reqID := sub.ReqID
 		c.subMu.Unlock()
 		marketDataLogger.Debugf("%s: SubscribeMarketData(%s) is a no-op; existing subscription reqID=%d", c.name, symbol, reqID)
-		return nil
+		return sub, nil
 	}
 	c.subMu.Unlock()
 
@@ -4884,7 +4894,7 @@ func (c *Connector) SubscribeMarketData(ctx context.Context, symbol string, fiel
 		contract, ready = c.waitForContractDetails(symbol, contract, ready)
 		if !ready && contract.ConID == 0 {
 			if missErr := c.contractResolutionMissFor(symbol); missErr != nil {
-				return missErr
+				return nil, missErr
 			}
 		}
 		if ready {
@@ -4893,7 +4903,7 @@ func (c *Connector) SubscribeMarketData(ctx context.Context, symbol string, fiel
 			spec.primaryExch = contract.PrimaryExch
 		}
 	}
-	return c.subscribeSharedQuote(ctx, symbol, fields, spec)
+	return c.subscribeSharedQuote(ctx, symbol, fields, spec, reader)
 }
 
 // SubscribeMarketDataWithContract ensures a streaming subscription exists for
@@ -4924,7 +4934,8 @@ func (c *Connector) SubscribeMarketDataWithContract(ctx context.Context, contrac
 	if isBondMarketDataContract(contract) {
 		ticks = ""
 	}
-	return key, c.subscribeSharedQuote(ctx, key, fields, mdReplaySpec{contract: contract, genericTicks: ticks})
+	_, err := c.subscribeSharedQuote(ctx, key, fields, mdReplaySpec{contract: contract, genericTicks: ticks}, externalQuoteReader)
+	return key, err
 }
 
 // SubscribeMarketDataWithContractForSession creates a short-lived,
@@ -5291,12 +5302,20 @@ func (c *Connector) UnsubscribeMarketDataContext(ctx context.Context, symbol str
 	return c.unsubscribeMarketData(ctx, symbol, nil, nil)
 }
 
+func (c *Connector) unsubscribeMarketData(ctx context.Context, symbol string, binding *ConnectorSessionBinding, expected *Subscription) error {
+	return c.unsubscribeQuoteReader(ctx, symbol, binding, expected, externalQuoteReader)
+}
+
 // UnsubscribeSharedMarketDataForSession releases a shared line only if binding still
 // names the cache generation. Retired callers cannot remove a successor line.
 func (c *Connector) UnsubscribeSharedMarketDataForSession(ctx context.Context, binding ConnectorSessionBinding, symbol string) error {
 	return c.unsubscribeMarketData(ctx, symbol, &binding, nil)
 }
-func (c *Connector) unsubscribeMarketData(ctx context.Context, symbol string, binding *ConnectorSessionBinding, expected *Subscription) error {
+
+// unsubscribeQuoteReader drops one reader of a line and removes the line,
+// cancelling it on the wire, when no reader is left. The count and the
+// removal are one lock hold.
+func (c *Connector) unsubscribeQuoteReader(ctx context.Context, symbol string, binding *ConnectorSessionBinding, expected *Subscription, reader quoteReader) error {
 	symbol = strings.ToUpper(symbol)
 	c.mu.RLock()
 	conn := c.conn
@@ -5319,15 +5338,25 @@ func (c *Connector) unsubscribeMarketData(ctx context.Context, symbol string, bi
 		c.subMu.Unlock()
 		return nil
 	}
-	if sub.optionReaders > 1 {
-		sub.optionReaders--
-		c.subMu.Unlock()
-		return nil
-	}
-	if sub.briefReaders > 0 {
-		sub.externalReaders = 0
-		c.subMu.Unlock()
-		return nil
+	if reader == briefQuoteReader {
+		if sub.briefReaders > 0 {
+			sub.briefReaders--
+		}
+		if sub.briefReaders > 0 || sub.externalReaders > 0 || sub.optionReaders > 0 {
+			c.subMu.Unlock()
+			return nil
+		}
+	} else {
+		if sub.optionReaders > 1 {
+			sub.optionReaders--
+			c.subMu.Unlock()
+			return nil
+		}
+		if sub.briefReaders > 0 {
+			sub.externalReaders = 0
+			c.subMu.Unlock()
+			return nil
+		}
 	}
 	if sub.optionSession.connection != nil {
 		conn, epoch = sub.optionSession.connection, sub.optionSession.epoch
@@ -9861,50 +9890,37 @@ func orderBrokerErrorMessage(code int, message, advancedRejectJSON string) strin
 // without disturbing a shared line held by another subscriber (such as
 // subManager or display). The returned release function unsubscribes only when
 // no external subscriber and no other brief reader remain.
+//
+// The reader is counted under the same lock hold that finds or records the
+// line, and release decides and removes it under one lock hold too: a brief
+// reader that saw another subscriber's line as its own, or a release racing
+// a new subscriber, had cancelled a stream still in use.
 func (c *Connector) AcquireBriefQuote(ctx context.Context, symbol string, fields []string) (func(), error) {
 	if c == nil {
 		return func() {}, ErrIBKRUnavailable
 	}
 	sym := strings.ToUpper(strings.TrimSpace(symbol))
-	var releaseOnce sync.Once
-	release := func() {
-		releaseOnce.Do(func() {
-			var shouldCancel bool
-			c.subMu.Lock()
-			if sub, exists := c.subscriptions[sym]; exists {
-				if sub.briefReaders > 0 {
-					sub.briefReaders--
-				}
-				shouldCancel = sub.briefReaders == 0 && sub.externalReaders == 0 && sub.optionReaders == 0
-			}
-			c.subMu.Unlock()
-			if shouldCancel {
-				_ = c.UnsubscribeMarketData(sym)
-			}
-		})
-	}
 	c.subMu.Lock()
-	if sub, exists := c.subscriptions[sym]; exists {
-		sub.briefReaders++
-		c.subMu.Unlock()
-		return release, nil
+	sub := c.subscriptions[sym]
+	if sub != nil {
+		sub.addQuoteReader(briefQuoteReader)
 	}
 	c.subMu.Unlock()
-
-	err := c.SubscribeMarketData(ctx, sym, fields)
-	c.subMu.Lock()
-	if sub, exists := c.subscriptions[sym]; exists {
-		sub.briefReaders++
-		if err == nil && sub.externalReaders == 1 {
-			// We opened this line on behalf of BriefQuote; clear externalReaders
-			// so release() cleans it up unless another subscriber adopts it.
-			sub.externalReaders = 0
+	var err error
+	if sub == nil {
+		if c.briefQuoteOpenHook != nil {
+			c.briefQuoteOpenHook()
 		}
-		c.subMu.Unlock()
-		return release, err
+		sub, err = c.subscribeMarketData(ctx, sym, fields, briefQuoteReader)
 	}
-	c.subMu.Unlock()
-	return func() {}, err
+	if sub == nil {
+		return func() {}, err
+	}
+	return sync.OnceFunc(func() {
+		ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
+		defer cancel()
+		_ = c.unsubscribeQuoteReader(ctx, sym, nil, sub, briefQuoteReader)
+	}), err
 }
 
 // MarketDataForSymbol returns a detached point-in-time copy of one symbol's

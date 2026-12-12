@@ -48,28 +48,32 @@ func (c *Connector) recordDelayedQuoteAvailable(key string) {
 	}
 }
 
-func (c *Connector) subscribeSharedQuote(ctx context.Context, key string, fields []string, spec mdReplaySpec) error {
+// subscribeSharedQuote opens or joins the shared line for key and counts
+// reader on it in the same lock hold. It returns the line the reader was
+// counted on, nil when the request failed and no line holds the reader.
+func (c *Connector) subscribeSharedQuote(ctx context.Context, key string, fields []string, spec mdReplaySpec, reader quoteReader) (*Subscription, error) {
 	c.subMu.Lock()
 	if existing := c.subscriptions[key]; existing != nil {
-		existing.externalReaders = 1
+		existing.addQuoteReader(reader)
 		c.subMu.Unlock()
-		return nil
+		return existing, nil
 	}
 	c.subMu.Unlock()
 	mode, err := c.sharedQuoteMode(key)
 	if err != nil {
-		return err
+		return nil, err
 	}
 	contract, ticks, err := marketDataReplayRequest(spec)
 	if err != nil {
-		return err
+		return nil, err
 	}
-	sub := &Subscription{Symbol: key, Fields: fields, LastTime: time.Now(), RejectCh: make(chan SubscriptionRejection, 1), replaySpec: &spec, delayedFallback: mode == 4, externalReaders: 1}
+	sub := &Subscription{Symbol: key, Fields: fields, LastTime: time.Now(), RejectCh: make(chan SubscriptionRejection, 1), replaySpec: &spec, delayedFallback: mode == 4}
+	sub.addQuoteReader(reader)
 	c.subMu.Lock()
 	if existing := c.subscriptions[key]; existing != nil {
-		existing.externalReaders = 1
+		existing.addQuoteReader(reader)
 		c.subMu.Unlock()
-		return nil
+		return existing, nil
 	}
 	c.subscriptions[key] = sub
 	c.subMu.Unlock()
@@ -77,7 +81,7 @@ func (c *Connector) subscribeSharedQuote(ctx context.Context, key string, fields
 	conn := c.conn
 	c.mu.RUnlock()
 	if conn == nil || !conn.IsConnected() {
-		return nil
+		return sub, nil
 	}
 	origin := ConnectorSessionBinding{connector: c, connection: conn, epoch: conn.BrokerSessionEpoch()}
 	if mode == 4 {
@@ -99,12 +103,12 @@ func (c *Connector) subscribeSharedQuote(ctx context.Context, key string, fields
 	})
 	if err != nil {
 		c.removeSharedQuoteRequest(key, sub, id)
-		return err
+		return nil, err
 	}
 	if !adopted {
 		// No record names the new line: a cancel that fails stays owed.
 		_ = conn.releaseMarketDataLineForEpoch(ctx, id, origin.epoch)
-		return fmt.Errorf("quote subscription removed during request")
+		return nil, fmt.Errorf("quote subscription removed during request")
 	}
 	if mode == 4 {
 		// A line opened on the delayed feed because of a recorded refusal
@@ -118,7 +122,26 @@ func (c *Connector) subscribeSharedQuote(ctx context.Context, key string, fields
 		}
 		c.scheduleQuoteLiveRetryAt(origin, key, sub, probeAt)
 	}
-	return nil
+	return sub, nil
+}
+
+// quoteReader is the kind of subscriber a shared line counts.
+type quoteReader int
+
+const (
+	// externalQuoteReader is a streaming subscriber (subManager, display).
+	externalQuoteReader quoteReader = iota
+	// briefQuoteReader is a point-in-time read (AcquireBriefQuote).
+	briefQuoteReader
+)
+
+// addQuoteReader counts one reader. Call it under subMu.
+func (sub *Subscription) addQuoteReader(reader quoteReader) {
+	if reader == briefQuoteReader {
+		sub.briefReaders++
+		return
+	}
+	sub.externalReaders = 1
 }
 
 func (c *Connector) removeSharedQuoteRequest(key string, sub *Subscription, id int) {
