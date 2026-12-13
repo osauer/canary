@@ -61,4 +61,6 @@ and no decision reads the log. A preview's, a prepare's and a queue prepare's
 line also carries `steps_ms`: how long each step took (the proposal
 revalidation as `resolve` with its `refresh_*` parts, then `contract`,
 `position`, `quote`, `what_if` and the rest; names in `step_timing.go`).
-Step names and milliseconds only.
+Step names and milliseconds only. A refresh a caller asked for
+(`canary proposals refresh`) writes a `proposal.refresh` line with the same
+record; the background refresh writes none.

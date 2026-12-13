@@ -82,6 +82,7 @@ const (
 	decisionPreviewed = "previewed"
 	decisionPrepared  = "prepared"
 	decisionSubmitted = "submitted"
+	decisionRefreshed = "refreshed"
 	decisionBlocked   = "blocked"
 	decisionRefused   = "refused"
 

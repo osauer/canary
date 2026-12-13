@@ -15,6 +15,8 @@ import (
 var knownSteps = map[string]bool{
 	stepResolve: true, stepRefreshAccount: true, stepRefreshPositions: true, stepRefreshRegime: true, stepRefreshEvents: true,
 	stepRefreshGenerate: true, stepRefreshSweep: true, stepRefreshLeveling: true, stepRefreshInstall: true,
+	stepGenerateRisk: true, stepGenerateBudget: true, stepGenerateMandate: true, stepGenerateCore: true,
+	stepGenerateStockTrails: true, stepGenerateOptionBook: true, stepGenerateOptionQuotes: true,
 	stepContract: true, stepPosition: true, stepQuote: true, stepNotional: true, stepExitInventory: true, stepLimits: true,
 	stepCover: true, stepDeltaEvidence: true, stepMandatePremium: true, stepWhatIf: true, stepPermission: true, stepAdd: true,
 	stepAttachedStop: true, stepPostChecks: true, stepRetain: true, stepStore: true,

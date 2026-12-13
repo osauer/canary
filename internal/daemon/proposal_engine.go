@@ -855,10 +855,12 @@ func (e *proposalEngine) generateBookWithStrategies(ctx context.Context, policy 
 		}
 	}
 	if policy.Buckets.RiskReduction.Enabled {
+		done := timeStep(ctx, stepGenerateRisk)
 		trims := e.riskReductionProposals(ctx, policy, status, acct, pos, sources, now)
 		// Rule 12's trim of over-sized index protection shares the bucket
 		// (proposal_hedge_trim.go).
 		trims = append(trims, e.hedgeTrimProposals(ctx, policy, status, acct, pos, sources, now)...)
+		done()
 		for _, p := range trims {
 			applyMarketEventFlagsToProposal(&p, marketEvents)
 			if !e.isIgnored(scope, p.Key) {
@@ -867,22 +869,29 @@ func (e *proposalEngine) generateBookWithStrategies(ctx context.Context, policy 
 		}
 	}
 	if policy.Buckets.BudgetReduction.enabled() {
+		done := timeStep(ctx, stepGenerateBudget)
 		rows, st := e.budgetReductionProposals(policy, status, e.resolveBudgetInput(acct, now), acct, pos, sources, marketEvents, scope, now)
+		done()
 		out = append(out, rows...)
 		budget = st
 	}
 	// The mandate's forced reduction needs no bucket table: it runs whenever
 	// the risk constitution carries [mandate] (mandate_reduction.go).
-	if rows, st := e.mandateReductionProposals(policy, status, e.resolveMandateInput(ctx, policy, pos, scope, now), acct, pos, sources, marketEvents, now); st != nil {
-		out = append(out, rows...)
-		mandateStatus = st
+	done := timeStep(ctx, stepGenerateMandate)
+	mandateRows, mandateSt := e.mandateReductionProposals(policy, status, e.resolveMandateInput(ctx, policy, pos, scope, now), acct, pos, sources, marketEvents, now)
+	done()
+	if mandateSt != nil {
+		out = append(out, mandateRows...)
+		mandateStatus = mandateSt
 	}
 	// The core sleeve's monthly row needs no bucket table either: it runs
 	// whenever the constitution carries [mandate.core] and the core is live
 	// (core_rebalance.go).
-	if rows, st := e.coreRebalanceProposals(ctx, policy, status, e.resolveCoreInput(ctx, scope, mandateStatus, out, now), sources, now); st != nil {
-		out = append(out, rows...)
-		coreStatus = st
+	done = timeStep(ctx, stepGenerateCore)
+	coreRows, coreSt := e.coreRebalanceProposals(ctx, policy, status, e.resolveCoreInput(ctx, scope, mandateStatus, out, now), sources, now)
+	if coreSt != nil {
+		out = append(out, coreRows...)
+		coreStatus = coreSt
 	}
 	// Every other live register entry's month is served the same way, one
 	// row per entry and decision at most, after the core's.
@@ -892,6 +901,7 @@ func (e *proposalEngine) generateBookWithStrategies(ctx context.Context, policy 
 			strategyStatus = append(strategyStatus, *st)
 		}
 	}
+	done()
 	if policy.Buckets.TrailingStop.Enabled {
 		stockEnabled := true
 		if e != nil && e.server != nil {
@@ -899,6 +909,7 @@ func (e *proposalEngine) generateBookWithStrategies(ctx context.Context, policy 
 		}
 		if policy.Buckets.TrailingStop.StockETF.Enabled {
 			var exitBook protectiveExitBook
+			stockTrails := timeStep(ctx, stepGenerateStockTrails)
 			for _, row := range pos.Stocks {
 				trailSizing := e.stockTrailSizing(ctx, policy.Buckets.TrailingStop.StockETF, row, now)
 				if p, ok := trailingStopStockProposal(policy, status, row, sources, now, stockEnabled, e.resolveRowMinTick(row), sharesCoveringShortOptions(pos, row), trailSizing); ok {
@@ -916,6 +927,7 @@ func (e *proposalEngine) generateBookWithStrategies(ctx context.Context, policy 
 					}
 				}
 			}
+			stockTrails()
 		}
 		if policy.Buckets.TrailingStop.Options.Enabled {
 			intents := directionalOptionIntents(policy.Buckets.TrailingStop.Options)
@@ -937,7 +949,9 @@ func (e *proposalEngine) generateBookWithStrategies(ctx context.Context, policy 
 			if needEvidence {
 				// One complete book per refresh; independent exits and units
 				// participate together in the same exposure calculation.
+				done := timeStep(ctx, stepGenerateOptionBook)
 				economicEvidence = e.optionExitEvidence(ctx, pos, now)
+				done()
 			}
 			for _, row := range pos.Options {
 				if row.Quantity == 0 || unitCovered[row.ConID] {
@@ -976,7 +990,9 @@ func (e *proposalEngine) generateBookWithStrategies(ctx context.Context, policy 
 				quoteRequested := intentCurrent && row.Quantity > 0 && !economicEvidence.Closed
 				quoteFailure := ""
 				if quoteRequested {
+					done := timeStep(ctx, stepGenerateOptionQuotes)
 					exactRow, quoteFailure = e.optionExitExactQuote(ctx, row)
+					done()
 				}
 				// The expiry window reads moneyness from this refresh's exact
 				// book evidence only, and the profit trail resumes from the high
@@ -4299,7 +4315,14 @@ func (s *Server) handleTradeProposalsRefresh(ctx context.Context, req *rpc.Reque
 		snap := emptyProposalSnapshot(s.orderNow())
 		return &snap, nil
 	}
+	// A refresh a caller asked for writes one timed line, so where a refresh
+	// spends its time can be read without waiting for a preparation. The
+	// background refresh writes none.
+	started := time.Now()
+	ctx, steps := withStepTimes(ctx)
 	snap, err := s.tradeProposals.Refresh(ctx, p.Show)
+	s.tradeProposals.recordDecision(proposalDecision{event: "refresh", accepted: err == nil && len(snap.Blockers) == 0, accept: decisionRefreshed,
+		blockers: snap.Blockers, err: err, mode: snap.AccountMode, started: started, steps: steps})
 	rpc.CompactCashSweepDecisionHistory(&snap)
 	return &snap, err
 }

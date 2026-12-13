@@ -22,6 +22,15 @@ const (
 	stepRefreshLeveling  = "refresh_leveling"
 	stepRefreshInstall   = "refresh_install"
 
+	// Parts of refresh_generate; what they leave is the untimed buckets.
+	stepGenerateRisk         = "generate_risk"
+	stepGenerateBudget       = "generate_budget"
+	stepGenerateMandate      = "generate_mandate"
+	stepGenerateCore         = "generate_core" // the core's row and every other strategy's
+	stepGenerateStockTrails  = "generate_stock_trails"
+	stepGenerateOptionBook   = "generate_option_book"
+	stepGenerateOptionQuotes = "generate_option_quotes"
+
 	stepContract       = "contract"
 	stepPosition       = "position"
 	stepQuote          = "quote"
