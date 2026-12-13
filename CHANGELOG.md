@@ -2,6 +2,20 @@
 
 All notable changes to this project are documented here. The project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html), and release entries follow [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) categories (Added / Changed / Deprecated / Removed / Fixed / Security).
 
+## v3.53.2 — 2026-12-13 18:24 CET
+
+### What's new
+
+- Statement times are read on IBKR's own clock, so a statement no longer looks four or five hours older than it is.
+
+### Added
+
+- A documentation page on using Canary's Go client for the Interactive Brokers TWS API.
+
+### Fixed
+
+- IBKR writes a statement's generation time in New York time without saying so, and Canary read it as UTC. `canary recon show` therefore showed the statement four or five hours early, the report-age limit counted from that earlier time, and an exercise could wait for a later statement although the one that proved it had arrived. The time is now read as New York time wherever it meets a clock. No money figure changes; the reconciliation report id changes once.
+
 ## v3.53.1 — 2026-12-13 15:49 CET
 
 ### What's new
