@@ -319,6 +319,12 @@ func annotateCashInterestRows(res *rpc.AccountResult, rows []cashInterestTierRow
 			cash = new(row.CashCcy)
 		}
 		rates := cashInterestRatesFor(rows, sectionSeen, reason, normCcy(row.Currency), cash, readAt, now)
+		if rates.Debit.State != rpc.CashInterestStateAvailable && cash != nil && *cash < 0 {
+			if day := cashInterestChargedFrom(row.SettledCashSchedule, now); day != "" {
+				rates.Debit.ChargedFrom = day
+				rates.Debit.Reason = fmt.Sprintf("not charged yet: the broker charges interest on settled cash, and %s settles below zero on %s", normCcy(row.Currency), day)
+			}
+		}
 		row.Interest = &rates
 	}
 	for i := range res.CurrencyExposure {
@@ -327,6 +333,42 @@ func annotateCashInterestRows(res *rpc.AccountResult, rows []cashInterestTierRow
 	if res.BaseCurrencyLedger != nil {
 		annotate(res.BaseCurrencyLedger)
 	}
+}
+
+// cashInterestChargedFrom is the day a negative trade-date balance starts
+// paying interest when it has not settled yet: on an admitted settlement
+// schedule, today's settled point (the latest dated today or earlier, else
+// the first) is not below zero and a later point is; it returns that later
+// point's date. Anything else returns "", and the stale-row reason stands.
+func cashInterestChargedFrom(sched *rpc.SettledCashSchedule, now time.Time) string {
+	if !settledCashScheduleAdmitted(sched) || len(sched.Points) == 0 {
+		return ""
+	}
+	points := slices.Clone(sched.Points)
+	slices.SortFunc(points, func(a, b rpc.SettledCashPoint) int { return cmp.Compare(a.Date, b.Date) })
+	today := now.In(cashInterestBerlin()).Format(time.DateOnly)
+	current := 0
+	for i, p := range points {
+		if p.Date <= today {
+			current = i
+		}
+	}
+	if points[current].Amount < 0 {
+		return ""
+	}
+	for _, p := range points[current+1:] {
+		if p.Amount < 0 {
+			return p.Date
+		}
+	}
+	return ""
+}
+
+func cashInterestBerlin() *time.Location {
+	if loc, err := time.LoadLocation("Europe/Berlin"); err == nil {
+		return loc
+	}
+	return time.UTC
 }
 
 // cashInterestCreditSide is the credit side a sweep row and the policy check

@@ -60,9 +60,15 @@ type CashInterestSide struct {
 	// GeneratedAt is when the broker generated the statement that carried
 	// it. LastValueDate is the latest value date seen when the side is
 	// unavailable for being stale.
-	ValueDate     string    `json:"value_date,omitempty"`
-	LastValueDate string    `json:"last_value_date,omitempty"`
-	GeneratedAt   time.Time `json:"generated_at,omitzero"`
+	ValueDate     string `json:"value_date,omitempty"`
+	LastValueDate string `json:"last_value_date,omitempty"`
+	// ChargedFrom is set on an unavailable debit side whose loan has not
+	// settled: the trade-date balance is negative but the settled balance is
+	// not yet, so the broker charges nothing until this date (YYYY-MM-DD),
+	// the first day the settlement schedule shows the settled balance below
+	// zero.
+	ChargedFrom string    `json:"charged_from,omitempty"`
+	GeneratedAt time.Time `json:"generated_at,omitzero"`
 	// Tiers are every tier the statement listed for the value date, lowest
 	// threshold first.
 	Tiers []CashInterestTier `json:"tiers,omitempty"`

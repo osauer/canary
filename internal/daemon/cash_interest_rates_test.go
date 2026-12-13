@@ -240,3 +240,37 @@ func TestCashInterestRateReadsOnlyAnAvailableNonnegativeRate(t *testing.T) {
 		t.Fatalf("words: %q", words)
 	}
 }
+
+// A negative trade-date balance that has not settled pays no interest yet:
+// the broker charges on settled cash, so the debit side names the day the
+// settlement schedule first shows the settled balance below zero instead of
+// calling a days-old rate stale (2026-12-13: a USD loan from a trade on
+// Friday read "rate unavailable" until it settled on Monday).
+func TestCashInterestDebitIsNotChargedUntilTheLoanSettles(t *testing.T) {
+	rows, seen := cashInterestTiersFrom(cashInterestFixtureStatements(t))
+	sunday := time.Date(2026, 10, 18, 9, 0, 0, 0, time.UTC)
+	schedule := func(status string, points ...rpc.SettledCashPoint) *rpc.SettledCashSchedule {
+		return &rpc.SettledCashSchedule{Status: status, Points: points}
+	}
+	read := func(sched *rpc.SettledCashSchedule) rpc.CashInterestSide {
+		res := &rpc.AccountResult{BaseCurrency: "EUR", CurrencyExposure: []rpc.CurrencyExposure{
+			{Currency: "USD", CashCcy: -4000, CashObserved: true, SettledCashSchedule: sched}}}
+		annotateCashInterestRows(res, rows, seen, "", sunday, sunday)
+		return res.CurrencyExposure[0].Interest.Debit
+	}
+	pending := read(schedule(rpc.SettledCashScheduleAdmitted, rpc.SettledCashPoint{Date: "2026-10-19", Amount: -4000}, rpc.SettledCashPoint{Date: "2026-10-18", Amount: 1200}))
+	if pending.State != rpc.CashInterestStateUnavailable || pending.ChargedFrom != "2026-10-19" ||
+		pending.Reason != "not charged yet: the broker charges interest on settled cash, and USD settles below zero on 2026-10-19" {
+		t.Fatalf("an unsettled loan: %+v", pending)
+	}
+	for name, sched := range map[string]*rpc.SettledCashSchedule{
+		"no schedule":      nil,
+		"held schedule":    schedule(rpc.SettledCashScheduleHeld, rpc.SettledCashPoint{Date: "2026-10-18", Amount: 1200}, rpc.SettledCashPoint{Date: "2026-10-19", Amount: -4000}),
+		"already settled":  schedule(rpc.SettledCashScheduleAdmitted, rpc.SettledCashPoint{Date: "2026-10-18", Amount: -4000}),
+		"never below zero": schedule(rpc.SettledCashScheduleAdmitted, rpc.SettledCashPoint{Date: "2026-10-18", Amount: 1200}, rpc.SettledCashPoint{Date: "2026-10-19", Amount: 300}),
+	} {
+		if side := read(sched); side.ChargedFrom != "" || strings.Contains(side.Reason, "not charged yet") {
+			t.Fatalf("%s: %+v", name, side)
+		}
+	}
+}
