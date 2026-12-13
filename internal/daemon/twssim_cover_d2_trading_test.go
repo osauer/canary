@@ -78,6 +78,41 @@ func TestSimulatedTWSFullyCoveredStockGetsNoStop(t *testing.T) {
 	}
 }
 
+// D2b2. SYNA held on two stock lines of 100 shares, one sold call: either
+// line could be the cover, so neither gets a stop. Before 2026-12-13 each
+// line counted the other as the cover and both got a stop for all 100.
+func TestSimulatedTWSTwoLinesOfOneSymbolBothKeepTheCover(t *testing.T) {
+	book, _, _ := coverBook(t, 100, 0)
+	const secondLine = 900901
+	book.AddInstrument(twssim.Instrument{ConID: secondLine, Symbol: "SYNA", SecType: "STK", Exchange: "SMART", PrimaryExch: "TSE", Currency: "USD", TradingClass: "SYNA", LongName: "SYNTHETIC A INC", MinTick: 0.01, Price: 50, Spread: 0.02})
+	book.SetPosition(secondLine, 100, 48)
+	d, _ := optionDesk(t, book, true)
+	snap, rerr := dispatchJSON[rpc.TradeProposalSnapshot](t, d.srv, rpc.MethodTradeProposalsRefresh, rpc.TradeProposalRefreshParams{})
+	if rerr != nil {
+		t.Fatalf("proposals: %+v", rerr)
+	}
+	rows := 0
+	for _, p := range snap.Proposals {
+		if p.Bucket != rpc.TradeProposalBucketTrailingStop || p.Contract.ConID != planSYNA && p.Contract.ConID != secondLine {
+			continue
+		}
+		rows++
+		blocked := false
+		for _, b := range p.Blockers {
+			blocked = blocked || b.Code == stockStopCoverCode
+		}
+		if !blocked || p.State != rpc.TradeProposalStateBlocked {
+			t.Errorf("line %d: stop for %d shares, state %s, blockers %+v; want blocked by %s", p.Contract.ConID, p.Quantity, p.State, p.Blockers, stockStopCoverCode)
+		}
+	}
+	if rows != 2 {
+		t.Fatalf("%d stop rows for the two SYNA lines, want 2", rows)
+	}
+	if frames := d.allPlaces(); len(frames) != 0 {
+		t.Fatalf("%d order frames were sent", len(frames))
+	}
+}
+
 // D2c. The long call covers the sold call, so the 100 shares may go; with
 // a stop on those shares already working at the broker, a hand sale of the
 // long call would leave the sold call with nothing, and is refused.

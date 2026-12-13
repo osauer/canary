@@ -144,6 +144,13 @@ func underlyingCover(pos *rpc.PositionsResult, underlying string) deltaCoverage 
 // rule counts against short options of its underlying: long shares under
 // sold calls no long call covers, short shares under sold puts. Zero when
 // the book holds none.
+//
+// A symbol held on several stock lines (a dual listing): each line holds
+// back the full number the options need, up to its own size (owner decision
+// 2026-12-13 15:43 CET). Until then each line took the others as the cover
+// and held back only the rest, so 100 and 100 shares under one sold call
+// held back nothing on either line. Across the lines this holds back more
+// than the options need; no pair of stops can leave one uncovered.
 func sharesCoveringShortOptions(pos *rpc.PositionsResult, row rpc.PositionView) float64 {
 	cover := underlyingCover(pos, normSym(row.Symbol))
 	if cover.Shares[row.ConID] == 0 {
@@ -151,12 +158,8 @@ func sharesCoveringShortOptions(pos *rpc.PositionsResult, row rpc.PositionView) 
 	}
 	// Without any shares, what stays uncovered is what the shares cover.
 	var flat []deltaChange
-	other := 0.0
 	for conID, quantity := range cover.Shares {
 		flat = append(flat, deltaChange{ConID: conID, Before: quantity, After: 0})
-		if conID != row.ConID && (quantity > 0) == (row.Quantity > 0) {
-			other += math.Abs(quantity)
-		}
 	}
 	// In shares, not contracts: short legs of one right can differ in their
 	// multiplier, and a contract count converted back at one of them (the
@@ -168,7 +171,7 @@ func sharesCoveringShortOptions(pos *rpc.PositionsResult, row rpc.PositionView) 
 	} else if row.Quantity < 0 {
 		need = putShares
 	}
-	return min(math.Abs(row.Quantity), max(0, need-other))
+	return min(math.Abs(row.Quantity), need)
 }
 
 // uncoveredShortRefusal asks uncoveredShortBlocker for a hand-placed order,

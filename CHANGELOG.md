@@ -2,6 +2,16 @@
 
 All notable changes to this project are documented here. The project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html), and release entries follow [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) categories (Added / Changed / Deprecated / Removed / Fixed / Security).
 
+## v3.53.1 — 2026-12-13 15:49 CET
+
+### What's new
+
+- One fix for a book that holds the same symbol on two stock lines, such as a dual listing, with sold calls over it.
+
+### Fixed
+
+- With one symbol held on two stock lines under sold calls, each line counted the other's shares as the cover, so the proposed stops and reduce could together sell shares the calls needed. Each line now keeps the full number of shares the options need, up to its own size; a book with one line per symbol is unchanged.
+
 ## v3.53.0 — 2026-12-13 15:08 CET
 
 ### What's new

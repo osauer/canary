@@ -89,3 +89,38 @@ func TestSharesCoveringSoldCallsOfMixedMultipliers(t *testing.T) {
 		})
 	}
 }
+
+// One symbol can be held on two stock lines (a dual listing). Each line
+// used to count the other's shares as the cover and hold back only the
+// rest, so 100 and 100 shares under one sold call both got a full-size
+// stop, and both triggering left the call naked. Owner decision 2026-12-13
+// 15:43 CET: each line holds back the full number of shares the short
+// options need, up to its own size. That holds back more than the calls
+// need across the lines; it can never leave one uncovered.
+func TestEachStockLineOfASymbolHoldsBackTheFullCover(t *testing.T) {
+	t.Parallel()
+	call := func(qty float64) rpc.PositionView {
+		return rpc.PositionView{Symbol: "SYN", SecType: rpc.SecTypeOption, ConID: 9, Quantity: qty, Multiplier: 100, Expiry: "20270115", Strike: 30, Right: "C"}
+	}
+	for _, tc := range []struct {
+		name         string
+		a, b         float64
+		calls        float64
+		heldA, heldB float64
+	}{
+		{"one call over 100 and 100", 100, 100, -1, 100, 100},
+		{"four calls over 300 and 200", 300, 200, -4, 300, 200},
+		{"one call over 300 and 200", 300, 200, -1, 100, 100},
+		{"a short line beside a long one covers no call", 300, -200, -1, 100, 0},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			lineA := rpc.PositionView{ConID: 1, Symbol: "SYN", SecType: "STK", Currency: "USD", Quantity: tc.a, Mark: 25}
+			lineB := rpc.PositionView{ConID: 2, Symbol: "SYN", SecType: "STK", Currency: "CAD", Quantity: tc.b, Mark: 34}
+			pos := &rpc.PositionsResult{Stocks: []rpc.PositionView{lineA, lineB}, Options: []rpc.PositionView{call(tc.calls)}}
+			gotA, gotB := sharesCoveringShortOptions(pos, lineA), sharesCoveringShortOptions(pos, lineB)
+			if gotA != tc.heldA || gotB != tc.heldB {
+				t.Fatalf("held back %g and %g, want %g and %g", gotA, gotB, tc.heldA, tc.heldB)
+			}
+		})
+	}
+}
