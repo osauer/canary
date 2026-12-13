@@ -342,10 +342,12 @@ var (
 // currentRow holds one desired row as SQL arguments, in currentTable column order.
 type currentRow struct{ key, values []any }
 
-// storedRow is one existing current row, encoded for comparison.
+// storedRow is one existing current row, each content column encoded for
+// comparison, in currentTable.values order.
 type storedRow struct {
-	key          []any
-	values, refs string
+	key    []any
+	values []string
+	refs   string
 }
 
 func (t currentTable) where() string {
@@ -379,7 +381,11 @@ func loadCurrentTx(ctx context.Context, tx *sql.Tx, scopeKey string, table curre
 			return nil, fmt.Errorf("read current %s: %w", table.label, err)
 		}
 		values := row[len(table.keys):]
-		stored[encodeCurrentValues(row[:len(table.keys)])] = storedRow{key: row[:len(table.keys)], values: encodeCurrentValues(values), refs: table.refsOf(values)}
+		encoded := make([]string, len(values))
+		for i := range values {
+			encoded[i] = encodeCurrentValues(values[i : i+1])
+		}
+		stored[encodeCurrentValues(row[:len(table.keys)])] = storedRow{key: row[:len(table.keys)], values: encoded, refs: table.refsOf(values)}
 	}
 	if err := cursor.Err(); err != nil {
 		return nil, fmt.Errorf("read current %s: %w", table.label, err)
@@ -424,7 +430,6 @@ func reconcileCurrentTx(ctx context.Context, tx *sql.Tx, scopeKey string, table 
 		return err
 	}
 	columns := append(slices.Clone(table.keys), table.values...)
-	update := `UPDATE ` + table.name + ` SET ` + strings.Join(table.values, "=?,") + `=?,updated_at=? WHERE ` + table.where()
 	insert := `INSERT INTO ` + table.name + ` (scope_key,` + strings.Join(columns, ",") + `,updated_at) VALUES(?` + strings.Repeat(",?", len(columns)+1) + `)`
 	for _, row := range rows {
 		key := encodeCurrentValues(row.key)
@@ -436,9 +441,25 @@ func reconcileCurrentTx(ctx context.Context, tx *sql.Tx, scopeKey string, table 
 			if _, err := tx.ExecContext(ctx, insert, args...); err != nil {
 				return fmt.Errorf("write current %s: %w", table.label, err)
 			}
-		case old.values != encodeCurrentValues(row.values):
-			args := append(append(append(slices.Clone(row.values), stamp), scopeKey), row.key...)
-			if _, err := tx.ExecContext(ctx, update, args...); err != nil {
+		default:
+			// Only the columns that differ are set. SQLite re-checks every
+			// referencing row when an UPDATE names a referenced column, even
+			// with its value unchanged: restamping the ingest time of 452
+			// inventory rows with their digest in the SET list took 10 s
+			// under the writer lock (2026-12-13).
+			var set []string
+			var args []any
+			for i, column := range table.values {
+				if old.values[i] != encodeCurrentValues(row.values[i:i+1]) {
+					set = append(set, column+"=?")
+					args = append(args, row.values[i])
+				}
+			}
+			if len(set) == 0 {
+				continue
+			}
+			args = append(append(append(args, stamp), scopeKey), row.key...)
+			if _, err := tx.ExecContext(ctx, `UPDATE `+table.name+` SET `+strings.Join(set, ",")+`,updated_at=? WHERE `+table.where(), args...); err != nil {
 				return fmt.Errorf("write current %s: %w", table.label, err)
 			}
 		}
