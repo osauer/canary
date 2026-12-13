@@ -461,6 +461,7 @@ type headingInfo struct {
 type templateData struct {
 	Lang            string
 	Title           string
+	FullTitle       string
 	Description     string
 	Canonical       string
 	RootPrefix      string
@@ -485,7 +486,7 @@ var documentTemplate = template.Must(template.New("document").Parse(`<!doctype h
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>{{.Title}} | Canary</title>
+  <title>{{.FullTitle}}</title>
   <meta name="description" content="{{.Description}}">
   <link rel="canonical" href="{{.Canonical}}">
 {{.Alternates}}  <link rel="icon" type="image/png" href="{{.RootPrefix}}social/canary-icon.png">
@@ -608,6 +609,19 @@ func (r *siteRenderer) pageVersions(englishSource string) map[string]string {
 // alternatesHTML renders the hreflang links that let a search engine send a
 // reader straight to the page in their language. x-default is English, the
 // master.
+// htmlTitle adds the product and broker name to a page title when the title
+// does not already name Interactive Brokers, IBKR, moomoo or Futu, so search
+// crawlers do not index "Canary" as an unrelated word.
+func htmlTitle(title string) string {
+	lower := strings.ToLower(title)
+	for _, broker := range []string{"interactive brokers", "ibkr", "moomoo", "futu", "盈透", "富途"} {
+		if strings.Contains(lower, broker) {
+			return title + " | Canary"
+		}
+	}
+	return title + " | Canary for IBKR"
+}
+
 // socialHeadHTML is a handbook page's link preview: what a chat app or social
 // site shows when the page is shared, in the page's language.
 func socialHeadHTML(lang *langSpec, page pageSpec, title, description, canonical string, versions map[string]string) string {
@@ -618,7 +632,7 @@ func socialHeadHTML(lang *langSpec, page pageSpec, title, description, canonical
 		image = lang.SocialImage
 	}
 	esc := template.HTMLEscapeString
-	fullTitle, description, imageURL := esc(title+" | Canary"), esc(description), esc(publicBaseURL+image)
+	fullTitle, description, imageURL := esc(htmlTitle(title)), esc(description), esc(publicBaseURL+image)
 	var out strings.Builder
 	fmt.Fprintf(&out, "  <meta property=\"og:type\" content=\"article\">\n")
 	fmt.Fprintf(&out, "  <meta property=\"og:site_name\" content=\"Canary\">\n")
@@ -955,6 +969,7 @@ func (r *siteRenderer) renderDoc(lang *langSpec, page pageSpec, t *translation, 
 	data := templateData{
 		Lang:            lang.Tag,
 		Title:           headings[0].Text,
+		FullTitle:       htmlTitle(headings[0].Text),
 		Description:     description,
 		Canonical:       canonical,
 		RootPrefix:      rootPrefix,
@@ -1010,7 +1025,7 @@ func insertAfterH1(body, note string) string {
 
 const generatorNotice = template.HTML("<!-- Generated from Markdown by scripts/docgen/docs-html. DO NOT EDIT. -->")
 
-const hubDescription = "The Canary handbook: install and first run, the daily desk routine, how to read each measurement, generated command and tool references, and the system design underneath."
+const hubDescription = "Canary documentation for Interactive Brokers (IBKR): install, MCP server setup for Claude and Cursor, JSON CLI and MCP tool references, and rules."
 
 // renderHub builds the handbook index of one language from the manifest.
 // Planned pages appear while only finished pages are reachable and indexable.
@@ -1093,6 +1108,7 @@ func (r *siteRenderer) renderHub(lang *langSpec) ([]byte, error) {
 	err = documentTemplate.Execute(&out, templateData{
 		Lang:            lang.Tag,
 		Title:           lang.ui.Documentation,
+		FullTitle:       htmlTitle(lang.ui.Documentation),
 		Description:     lang.ui.HubDescription,
 		Canonical:       canonical,
 		RootPrefix:      rootPrefix,
