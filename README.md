@@ -19,7 +19,7 @@ your past trades, from your broker statements. The same readings come as text,
 as JSON, in a paired phone app, and as MCP tools for hosts such as Claude
 Desktop, Claude Code, Cursor or Zed.
 
-**[Handbook](https://osauer.dev/canary/docs/)** · [Install](docs/docs/start/install.md) · [First session](docs/docs/start/first-session.md) · [MCP hosts](docs/docs/start/hosts.md) · [CLI reference](docs/docs/reference/cli.md) · [MCP tools](docs/docs/reference/mcp-tools.md) · [Troubleshooting](docs/docs/start/troubleshooting.md)
+**[Handbook](https://osauer.dev/canary/docs/)** · [Install](docs/docs/start/install.md) · [First session](docs/docs/start/first-session.md) · [MCP hosts](docs/docs/start/hosts.md) · [CLI reference](docs/docs/reference/cli.md) · [MCP tools](docs/docs/reference/mcp-tools.md) · [Interactive Brokers MCP server](https://osauer.dev/canary/interactive-brokers-mcp-server/) · [Troubleshooting](docs/docs/start/troubleshooting.md)
 
 ## Install
 

@@ -1,6 +1,6 @@
 # Connect an MCP host
 
-Updated: 2026-12-06 09:53 CET
+Updated: 2026-12-13 10:10 CET
 
 After this page your AI assistant can call Canary's read-only tools.
 [Install Canary](install.md) first.
@@ -14,6 +14,10 @@ because the host must run on the same machine as Canary.
 The MCP tools read. None of them previews or places an order, in any build.
 [Gated orders and the trading build](../operate/orders.md) describes the
 confirmed order path.
+
+[Interactive Brokers MCP server](../../interactive-brokers-mcp-server/index.html)
+explains what an assistant can and cannot do through these tools, and how
+Canary differs from IBKR's own connector.
 
 ## Claude Desktop
 
