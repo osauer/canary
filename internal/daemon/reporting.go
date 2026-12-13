@@ -17,6 +17,32 @@ import (
 
 const reportingValidationPollAttempts = 12
 
+// serveReportingStatus and serveReportingValidate answer the RPC. A caller
+// that did not ask for optional_sections gets the result without it, because
+// readers built before the key existed refuse a result that carries it.
+func (s *Server) serveReportingStatus(ctx context.Context, req *rpc.Request) (*rpc.ReportingStatusResult, error) {
+	var params rpc.ReportingStatusParams
+	if err := decodeFor(api.ReportingStatus, req.Params, &params); err != nil {
+		return nil, err
+	}
+	result, err := s.handleReportingStatus(ctx)
+	if result != nil && !params.OptionalSections {
+		result.OptionalSections = nil
+	}
+	return result, err
+}
+
+func (s *Server) serveReportingValidate(ctx context.Context, req *rpc.Request) (*rpc.ReportingValidationResult, error) {
+	result, err := s.handleReportingValidate(ctx, req)
+	if result != nil {
+		var params rpc.ReportingValidateParams
+		if decodeFor(api.ReportingValidate, req.Params, &params) != nil || !params.OptionalSections {
+			result.OptionalSections = nil
+		}
+	}
+	return result, err
+}
+
 func (s *Server) handleReportingStatus(ctx context.Context) (*rpc.ReportingStatusResult, error) {
 	now := time.Now()
 	if s != nil && s.now != nil {

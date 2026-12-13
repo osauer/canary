@@ -97,7 +97,7 @@ This gives the trend, strength relative to SPY, the daily range and volume for e
 
 ## 7. Ask through an MCP host
 
-The MCP server only reads. Ask the question; the host picks the tool.
+The MCP tools only read, with one exception: `canary_reporting_setup` opens the statement setup page in your own browser and takes no input. Ask the question; the host picks the tool.
 
 | Ask | Typical tool |
 | --- | --- |

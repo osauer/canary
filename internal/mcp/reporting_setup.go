@@ -11,8 +11,10 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
+	"syscall"
 	"time"
 
 	"github.com/osauer/canary/v3/internal/dial"
@@ -30,7 +32,7 @@ var reportingSetupTool = Tool{
 	ReadOnlyHint:   new(false),
 	DaemonOptional: true,
 	RPCMethods:     []string{rpc.MethodReportingStatus},
-	Description:    "Open Canary's private local browser setup window (127.0.0.1) so the user can connect or renew their IBKR Activity Flex statement in three guided steps without touching Terminal. Use when the user asks to set up, connect, fix, or renew IBKR reporting/statements, or after canary_reporting, canary_edge, canary_reporting_performance, canary_reporting_fx, or canary_recon_status reports `mcp_setup` needing setup and the user wants to proceed. Do NOT call just to check status (use canary_reporting instead), do NOT call silently without user intent, and NEVER ask the user to paste a Flex token, Query ID, or account ID into chat. Accepts no parameters, writes no config or broker state itself, and needs no Claude Desktop restart once the user finishes in the browser.",
+	Description:    "Open Canary's private local browser setup window (127.0.0.1) so the user can connect or renew their IBKR Activity Flex statement in three guided steps without touching Terminal. Use when the user asks to set up, connect, fix, or renew IBKR reporting/statements, or after canary_reporting, canary_edge, canary_reporting_performance, canary_reporting_fx, or canary_recon_status reports `mcp_setup` needing setup and the user wants to proceed. Do NOT call just to check status (use canary_reporting instead), do NOT call silently without user intent, and NEVER ask the user to paste a Flex token, Query ID, or account ID into chat. Accepts no parameters and writes no config or broker state itself. When the user submits in the browser, Canary saves the credentials locally and restarts its daemon, so reads may fail briefly until it is back; no Claude Desktop restart is needed.",
 	JSONSchema:     schemaObject(nil, nil),
 	Handler: func(ctx context.Context, _ *dial.Conn, args json.RawMessage) (json.RawMessage, error) {
 		var empty struct{}
@@ -151,7 +153,7 @@ func launchReportingSetupWindow(ctx context.Context) (json.RawMessage, error) {
 
 	expires := parsed.ExpiresInSeconds
 	if expires <= 0 {
-		expires = 600
+		expires = 1800
 	}
 	res := reportingSetupLaunchResult{
 		Opened:              parsed.Opened,
@@ -175,7 +177,12 @@ func stopActiveReportingSetup() {
 	activeReportingSetupProc = nil
 	activeReportingSetupMu.Unlock()
 	if prev != nil && prev.Process != nil {
-		_ = prev.Process.Kill()
+		// Ask, never kill: the helper may be halfway through a daemon
+		// restart the user just started in the browser. On SIGTERM it stops
+		// listening and exits once that restart is done.
+		if err := prev.Process.Signal(syscall.SIGTERM); err != nil {
+			_ = prev.Process.Kill()
+		}
 	}
 }
 
@@ -197,8 +204,9 @@ func isLoopbackSetupURL(raw string) bool {
 	return u.Scheme == "http" && u.Hostname() == "127.0.0.1" && u.Port() != ""
 }
 
-// reportingSetupSafeEnv passes only OS UI and Canary path-scope variables to
-// the setup helper subprocess so unrelated MCP host secrets are never inherited.
+// reportingSetupSafeEnv passes only OS UI variables, Canary path-scope
+// variables and what a daemon restart needs to the setup helper subprocess,
+// so unrelated MCP host secrets are never inherited.
 func reportingSetupSafeEnv(getenv func(string) string) []string {
 	pathScopeKeys := []string{
 		"HOME",
@@ -234,6 +242,17 @@ func reportingSetupSafeEnv(getenv func(string) string) []string {
 		}
 	}
 	for _, key := range uiKeys {
+		if value := getenv(key); value != "" {
+			env = append(env, key+"="+value)
+		}
+	}
+	// The helper restarts the daemon. It carries what decides the daemon's
+	// scope and feeds, or the restart starts another daemon than the one
+	// that was running.
+	for _, key := range dial.DaemonStartEnvKeys() {
+		if slices.Contains(pathScopeKeys, key) {
+			continue
+		}
 		if value := getenv(key); value != "" {
 			env = append(env, key+"="+value)
 		}

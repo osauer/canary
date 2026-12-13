@@ -1,6 +1,12 @@
 # Canary full context
 
-Updated: 2026-12-11 21:15 CET
+Updated: 2026-12-13 15:09 CET
+
+Version 3.53 connects IBKR statements from a setup page in the browser,
+served only on the local machine; `canary setup reporting` opens it, and in
+Claude Desktop the `canary_reporting_setup` tool does, so no Flex token
+passes through a chat. The first statement is fetched right after setup, and
+reporting status lists the optional statement sections.
 
 Version 3.52 writes far less to the daemon's store, keeps the shares that
 cover a sold option out of every reduce, refuses a night change to a TWS
@@ -560,7 +566,9 @@ cut from `release/2.x`; product v3 and later are cut from `main`.
 
 ## MCP tools
 
-Run the server with `canary mcp`. It exposes these read-only tools:
+Run the server with `canary mcp`. It exposes these tools. All of them only read, except
+`canary_reporting_setup`, which opens the local statement setup page in the
+user's browser and takes no input:
 
 - `canary_status`: daemon, gateway, storage, and source health.
 - `canary_data_health`: passive service-health report with source clocks, restrictions and retry state; paginate with its revision.
@@ -584,6 +592,7 @@ Run the server with `canary mcp`. It exposes these read-only tools:
 - `canary_stress`: full portfolio-stress assessment with risk evidence and source health.
 - `canary_brief`: current daemon-composed desk summary and Action Queue.
 - `canary_reporting`: redacted broker-reporting setup and evidence status.
+- `canary_reporting_setup` (since v3.53.0): opens the local browser page where the user connects or renews the IBKR Flex statement; takes no input and no credentials.
 - `canary_reporting_performance`: retained statement equity series with dated external flows and year-to-date income sums; computes no return.
 - `canary_reporting_fx` (since v3.16.0): completed statement-day FX contribution, period coverage and dated gaps; read-only, with no backfill trigger.
 - `canary_lending_fees` (since v3.16.0): bounded earned net-fee history, with coverage and unproved payment/P&L linkage; no broker changes.

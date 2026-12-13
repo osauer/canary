@@ -50,8 +50,8 @@
         "applicationCategory": "FinanceApplication",
         "applicationSubCategory": "Model Context Protocol server",
         "operatingSystem": "macOS, Linux, Unix",
-        "softwareVersion": "3.52.2",
-        "dateModified": "2026-12-12",
+        "softwareVersion": "3.53.0",
+        "dateModified": "2026-12-13",
         "codeRepository": "https://github.com/osauer/canary",
         "isAccessibleForFree": true,
         "sameAs": [
@@ -740,8 +740,8 @@
       <div>
         <div class="section-head">
           <h2>What it does not expose.</h2>
-          <p>The MCP server offers read-only tools and nothing else. It has no resources, settings writes, previews or execution tools. Each release also publishes a separate, clearly marked <code>canary-trading</code> binary for constrained, opt-in order management in the CLI and app. MCP stays read-only. An assistant that tries to trade through <code>canary mcp</code> has reached outside the tool's capability boundary.</p>
-          <p>Read-only is a capability boundary, not a claim that market data is complete. Account and market inputs still depend on the connected account's entitlements, the market session and source freshness.</p>
+          <p>The MCP server has no resources, settings writes, previews or execution tools. Every tool reads, except one that opens the statement setup page in your own browser and takes no input. Each release also publishes a separate, clearly marked <code>canary-trading</code> binary for constrained, opt-in order management in the CLI and app. MCP has no order tools in either build. An assistant that tries to trade through <code>canary mcp</code> has reached outside the tool's capability boundary.</p>
+          <p>Having no order tools is a capability boundary, not a claim that market data is complete. Account and market inputs still depend on the connected account's entitlements, the market session and source freshness.</p>
         </div>
       </div>
       <ul class="list negative">
@@ -861,7 +861,7 @@ canary setup reporting   # optional: IBKR statements for performance, Edge and F
         <li>Runs locally against IB Gateway or TWS, with no hosted broker connector in the middle.</li>
         <li>Evaluates your risk rulebook, mandate risk budget, market regime, SPX dealer gamma and S&amp;P 500 breadth continuously.</li>
         <li>Reconciles Flex statements to separate FX contribution, stock-lending income and retrospective Edge outcomes.</li>
-        <li>Keeps the MCP server strictly read-only: no order entry, no limit edits, and no prompt can send a trade.</li>
+        <li>Keeps orders out of the MCP server: no order entry, no limit edits, and no prompt can send a trade.</li>
       </ul>
     </section>
 

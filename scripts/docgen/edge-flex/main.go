@@ -60,7 +60,7 @@ func render() string {
 	out.WriteString("## Optional currency conversion rates\n\n")
 	out.WriteString("Some Client Portal account and interface variants offer a `Currency Conversion Rate` section; others do not. When it is available, selecting all four fields (`dateTime`, `fromCurrency`, `toCurrency`, and `rate`) gives Edge dated broker FX evidence for non-base-currency horizons. Its XML shape is `ConversionRates > ConversionRate`. It is optional and its absence never blocks reporting setup. `Forex Balances` and `Forex P/L Details` are different reports and are not substitutes. Rows that still lack enough broker-stated FX evidence remain unscored with a typed reason.\n\n")
 	out.WriteString("## Optional capability sections\n\n")
-	out.WriteString("These sections are optional and never block reporting setup or degrade core readiness. Adding them in the same Activity Flex Query unlocks FX contribution, cash-sweep settlement baselines, broker cash interest rates, currency-leveling rates, and stock-lending reporting:\n\n")
+	out.WriteString("These sections are optional and never block reporting setup or degrade core readiness. Adding them in the same Activity Flex Query adds FX contribution, cash-sweep settlement baselines, broker cash interest rates, currency-leveling rates, and stock-lending reporting:\n\n")
 	for _, opt := range flexstmt.OptionalQueryManifest() {
 		fmt.Fprintf(out, "- **%s** (`%s > %s`): %s.\n", opt.Label, opt.Container, opt.Row, opt.Purpose)
 	}

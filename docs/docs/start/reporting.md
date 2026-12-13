@@ -161,7 +161,7 @@ to the terminal prompt; pass `--web` or `--terminal` to pick explicitly.
 ### What Canary checks
 
 Whether you enter the Query ID and token in the local browser page (which binds
-strictly to `127.0.0.1` with a one-time link and closes once active or after 10
+strictly to `127.0.0.1` with a one-time link and closes once active or after 30
 minutes idle) or in `--terminal` mode (echo off), Canary writes the token to a
 private `0600` file, fetches a live test report in memory, and replaces your
 local config only if validation passes. If IBKR returned CSV, a Trade

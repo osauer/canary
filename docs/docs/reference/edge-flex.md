@@ -176,7 +176,7 @@ Some Client Portal account and interface variants offer a `Currency Conversion R
 
 ## Optional capability sections
 
-These sections are optional and never block reporting setup or degrade core readiness. Adding them in the same Activity Flex Query unlocks FX contribution, cash-sweep settlement baselines, broker cash interest rates, currency-leveling rates, and stock-lending reporting:
+These sections are optional and never block reporting setup or degrade core readiness. Adding them in the same Activity Flex Query adds FX contribution, cash-sweep settlement baselines, broker cash interest rates, currency-leveling rates, and stock-lending reporting:
 
 - **Cash Report** (`CashReport > CashReportCurrency`): FX contribution, currency-leveling balances, and cash-sweep settlement baseline.
 - **Interest Accruals** (`InterestAccruals > InterestAccrualsCurrency`): FX contribution and currency-leveling interest rates.

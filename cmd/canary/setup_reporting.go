@@ -63,13 +63,22 @@ func setupReporting(args []string) int {
 	return setupReportingTerminal(*acceptUnproved, *noRestart)
 }
 
+// reportingSetupWindowIdle is how long the setup window stays up without a
+// request. Creating the Flex query and the token at IBKR happens in another
+// tab and takes a first-time user longer than ten minutes.
+const reportingSetupWindowIdle = 30 * time.Minute
+
+// runReportingRestart is the restart a successful setup ends with.
+var runReportingRestart = cli.RunRestart
+
 func setupReportingWeb(noOpen, printURLJSON, noRestart bool) int {
 	srv, err := reportingsetup.Start(reportingsetup.Options{
-		IdleTimeout: 10 * time.Minute,
+		IdleTimeout: reportingSetupWindowIdle,
 		Callbacks: reportingsetup.Callbacks{
 			Validate: validateReportingCandidate,
-			Activate: func(ctx context.Context, queryID, candidatePath string) (string, error) {
-				return activateReportingCandidate(ctx, queryID, candidatePath, noRestart, io.Discard, io.Discard)
+			Activate: func(ctx context.Context, queryID, candidatePath string) (reportingsetup.Activation, error) {
+				msg, saved, err := activateReportingCandidate(ctx, queryID, candidatePath, noRestart, io.Discard, io.Discard)
+				return reportingsetup.Activation{Message: msg, Saved: saved}, err
 			},
 		},
 	})
@@ -91,7 +100,7 @@ func setupReportingWeb(noOpen, printURLJSON, noRestart bool) int {
 			URL              string `json:"url"`
 			Opened           bool   `json:"opened"`
 			ExpiresInSeconds int    `json:"expires_in_seconds"`
-		}{URL: launchURL, Opened: opened, ExpiresInSeconds: 600})
+		}{URL: launchURL, Opened: opened, ExpiresInSeconds: int(reportingSetupWindowIdle / time.Second)})
 		fmt.Fprintln(os.Stdout, string(payload))
 	} else {
 		if opened {
@@ -105,6 +114,9 @@ func setupReportingWeb(noOpen, printURLJSON, noRestart bool) int {
 
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
+	// Wait lets an activation in flight finish after the first signal; a
+	// second one ends the process the usual way.
+	context.AfterFunc(ctx, stop)
 	if srv.Wait(ctx) {
 		if !printURLJSON {
 			fmt.Fprintln(os.Stdout, "Connected! Canary is now fetching your IBKR statements.")
@@ -174,12 +186,12 @@ func setupReportingTerminal(acceptUnproved, noRestart bool) int {
 		}
 	}
 
-	msg, err := activateReportingCandidate(ctx, queryID, candidatePath, noRestart, os.Stdout, os.Stderr)
+	msg, saved, err := activateReportingCandidate(ctx, queryID, candidatePath, noRestart, os.Stdout, os.Stderr)
+	promoted = saved
 	if err != nil {
 		fmt.Fprintf(os.Stderr, "canary setup reporting: %v\n", err)
 		return 1
 	}
-	promoted = true
 	if msg != "" {
 		fmt.Fprintln(os.Stdout, msg)
 	}
@@ -212,7 +224,7 @@ func validateReportingCandidate(ctx context.Context, queryID string, token []byt
 		return nil, "", nil, errors.New("the Canary daemon could not be reached; existing reporting configuration was not changed")
 	}
 	var validation rpc.ReportingValidationResult
-	err = rpc.Call(callCtx, conn, api.ReportingValidate, rpc.ReportingValidateParams{QueryID: queryID, TokenPath: candidatePath}, &validation)
+	err = rpc.Call(callCtx, conn, api.ReportingValidate, rpc.ReportingValidateParams{QueryID: queryID, TokenPath: candidatePath, OptionalSections: true}, &validation)
 	_ = conn.Close()
 	if err != nil {
 		cleanup()
@@ -221,15 +233,19 @@ func validateReportingCandidate(ctx context.Context, queryID string, token []byt
 	return &validation, candidatePath, cleanup, nil
 }
 
-func activateReportingCandidate(ctx context.Context, queryID, candidatePath string, noRestart bool, out, errOut io.Writer) (string, error) {
+// activateReportingCandidate points the local config at the candidate token
+// and restarts the daemon. saved is true once the config names the candidate
+// file, also when the restart then fails: the caller keeps the file from
+// then on, because the next daemon start reads it.
+func activateReportingCandidate(ctx context.Context, queryID, candidatePath string, noRestart bool, out, errOut io.Writer) (msg string, saved bool, err error) {
 	configPath, err := filepath.Abs(config.DefaultPath())
 	if err != nil {
-		return "", errors.New("the local config path could not be resolved")
+		return "", false, errors.New("the local config path could not be resolved")
 	}
 	configPath = filepath.Clean(configPath)
 	backup, err := config.UpdateFlexConfigAtomic(configPath, queryID, candidatePath)
 	if err != nil {
-		return "", errors.New("candidate was valid, but local configuration promotion failed")
+		return "", false, errors.New("candidate was valid, but local configuration promotion failed")
 	}
 	fmt.Fprintln(out, "Validated reporting configuration activated atomically.")
 	if backup != "" {
@@ -250,12 +266,12 @@ func activateReportingCandidate(ctx context.Context, queryID, candidatePath stri
 		fmt.Fprintln(errOut, "Reporting is active, but a superseded private token file could not be removed.")
 	}
 	if noRestart {
-		return "Run `canary restart`, then `canary reporting status` to load and check it.", nil
+		return "Run `canary restart`, then `canary reporting status` to load and check it.", true, nil
 	}
-	if code := cli.RunRestart(ctx, nil, out, errOut); code != 0 {
-		return "", errors.New("reporting configuration is saved, but the daemon restart failed; run `canary restart`")
+	if code := runReportingRestart(ctx, nil, out, errOut); code != 0 {
+		return "", true, errors.New("reporting configuration is saved, but the daemon restart failed; run `canary restart`")
 	}
-	return "Canary saved your credentials privately, restarted the daemon, and started fetching your statements. No Claude Desktop restart is needed.", nil
+	return "Canary saved your credentials privately, restarted the daemon, and started fetching your statements. No Claude Desktop restart is needed.", true, nil
 }
 
 func canOpenLocalBrowser() bool {
@@ -545,7 +561,7 @@ func printPostSetupReportingStatus(ctx context.Context) int {
 	}
 	defer conn.Close()
 	var status rpc.ReportingStatusResult
-	if err := rpc.Call(ctx, conn, api.ReportingStatus, rpc.NoParams{}, &status); err != nil {
+	if err := rpc.Call(ctx, conn, api.ReportingStatus, rpc.ReportingStatusParams{}, &status); err != nil {
 		fmt.Fprintln(os.Stderr, "Reporting configuration is active; run `canary reporting status` to inspect it.")
 		return 0
 	}

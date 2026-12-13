@@ -2,6 +2,30 @@
 
 All notable changes to this project are documented here. The project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html), and release entries follow [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) categories (Added / Changed / Deprecated / Removed / Fixed / Security).
 
+## v3.53.0 — 2026-12-13 15:08 CET
+
+### What's new
+
+- Connecting IBKR statements now happens on a page in your browser, and from Claude Desktop without a terminal at all. `canary setup reporting` opens the page, served only on this machine (`127.0.0.1`): it gives you the text to paste into IBKR's query builder, takes the Query ID and the Flex token, tests them against IBKR and tells you what to fix when the report is not usable. In Claude Desktop, ask "Set up Canary broker reporting" and the new `canary_reporting_setup` tool opens the same page; the token never passes through the chat. Over SSH, on a machine without a display, or with `--terminal`, the wizard runs in the terminal as before.
+- After setup Canary fetches the first statement at once instead of waiting for the next morning. Until statements are connected, `canary status` now reports broker statements as `Not set up · run canary setup reporting` instead of `Action required`.
+
+### Added
+
+- `canary reporting status` and `canary_reporting` list the optional statement sections (cash report, interest tiers, stock lending and others) and whether your query returns each. A missing optional section never blocks setup.
+- When a negative cash balance comes from a trade that has not settled, `canary account` says the loan is not charged yet and names the day interest starts; `--json` carries that day as `charged_from` on the debit side.
+
+### Changed
+
+- One MCP tool is no longer a pure read: `canary_reporting_setup` takes no input and opens the local setup page. Until now every MCP tool was read-only; as before, none can preview or send an order or change a limit.
+- The automatic FX backfill asks IBKR again only for days that have no report or that a newer report can repair. Before, it asked at every daemon start for days whose report it had already read and could not use. `canary reporting fx --backfill` still retries those.
+
+### Fixed
+
+- A manual statement refresh could turn a current statement status into a half-hourly retry that said the daily report was not published yet, when IBKR had only re-sent the report Canary already held.
+- With several hundred retained statements the daemon stayed above one CPU core for ten minutes or more after a restart, and one new report held up other writes for about 14 seconds; the restart load is gone and the hold is about a second.
+- The paired app's reconciliation alerts told you to edit the config file by hand. They now point to `canary setup reporting`.
+- The permission template `settings/canary.settings.json` lacked the read commands `canary reporting status`, `performance` and `costs`.
+
 ## v3.52.2 — 2026-12-12 16:58 CET
 
 ### What's new

@@ -559,3 +559,66 @@ func TestReportingCandidateValidationPinpointsFormatAndBrokerErrors(t *testing.T
 		}
 	})
 }
+
+// reportingV2ResultKeys are the top-level keys a reader built at v3.52.2 or
+// earlier accepts in a reporting result. Such a reader refuses any other key,
+// so a caller that asks for nothing new must get nothing new. Do not add to
+// this list: a new key is sent only to a caller that asks for it.
+var reportingV2ResultKeys = []string{
+	"schema_version", "state", "outcome", "reason", "manifest_version", "local", "broker", "evidence",
+	"broker_code", "schema_fingerprint", "ready_for_rotation", "requirements",
+	"missing_requirements", "unproved_sections", "action",
+}
+
+func TestReportingResultsStayReadableByV2Clients(t *testing.T) {
+	tokenPath := writeReportingTestToken(t)
+	now := time.Date(2026, 11, 21, 8, 32, 0, 0, time.UTC)
+	srv := &Server{now: func() time.Time { return now }}
+	srv.flexRawDateRangeLockedFn = func(context.Context, time.Time, time.Time, int, string, string) ([]byte, error) {
+		return reportingFlexFixture("20260801", "20260824"), nil
+	}
+	keysOf := func(t *testing.T, v any) map[string]json.RawMessage {
+		t.Helper()
+		encoded, err := json.Marshal(v)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var keys map[string]json.RawMessage
+		if err := json.Unmarshal(encoded, &keys); err != nil {
+			t.Fatal(err)
+		}
+		return keys
+	}
+
+	// An older client sends the params it knows.
+	old, _ := json.Marshal(map[string]string{"query_id": "111", "token_path": tokenPath})
+	res, err := srv.serveReportingValidate(t.Context(), &rpc.Request{Params: old})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for key := range keysOf(t, res) {
+		if !slices.Contains(reportingV2ResultKeys, key) {
+			t.Errorf("a v2 client is sent %q in reporting.validate and refuses the whole result", key)
+		}
+	}
+
+	asked, _ := json.Marshal(rpc.ReportingValidateParams{QueryID: "111", TokenPath: tokenPath, OptionalSections: true})
+	res, err = srv.serveReportingValidate(t.Context(), &rpc.Request{Params: asked})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(res.OptionalSections) != len(flexstmt.OptionalQueryManifest()) {
+		t.Fatalf("a caller that asked got %d optional sections", len(res.OptionalSections))
+	}
+
+	// reporting.status: a v2 client sends no params at all.
+	status, err := srv.serveReportingStatus(t.Context(), &rpc.Request{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for key := range keysOf(t, status) {
+		if !slices.Contains(reportingV2ResultKeys, key) {
+			t.Errorf("a v2 client is sent %q in reporting.status and refuses the whole result", key)
+		}
+	}
+}

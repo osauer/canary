@@ -1,11 +1,11 @@
 {
   "name": "canary",
   "title": "Canary MCP Server",
-  "description": "Canary's read-only MCP source catalogue for Interactive Brokers: daily brief, portfolio and market evidence, broker reporting, reconciled FX contribution, earned stock-lending fees, indicative borrowing-rate and FINRA short-interest research, Edge review, rules, policy plausibility checks and action discovery. This catalogue follows main; new tools may precede the latest signed binary or MCP Bundle.",
+  "description": "Canary's MCP source catalogue for Interactive Brokers, with no order tools: daily brief, portfolio and market evidence, broker reporting, reconciled FX contribution, earned stock-lending fees, indicative borrowing-rate and FINRA short-interest research, Edge review, rules, policy plausibility checks and action discovery. This catalogue follows main; new tools may precede the latest signed binary or MCP Bundle.",
   "homepage": "https://osauer.dev/canary/",
   "repository": "https://github.com/osauer/canary",
   "license": "MIT",
-  "version": "3.52.2",
+  "version": "3.53.0",
   "transport": {
     "type": "stdio",
     "command": "canary",
@@ -56,7 +56,7 @@
     "can_place_orders": false,
     "can_modify_orders": false,
     "can_cancel_orders": false,
-    "summary": "The MCP surface is read-only in every release variant. It cannot preview, place, modify, cancel, exercise, or transmit a broker action. Broker actions remain on explicitly confirmed CLI and paired-app paths."
+    "summary": "No MCP tool can preview, place, modify, cancel, exercise, or transmit a broker action, in any release variant. Every tool reads, except canary_reporting_setup, which opens the local statement setup page in the user's browser and takes no input. Broker actions remain on explicitly confirmed CLI and paired-app paths."
   },
   "keywords": [
     "Interactive Brokers",

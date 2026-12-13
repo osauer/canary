@@ -90,8 +90,8 @@ zh: 透過具類型定義的工具讀取 IBKR 數據。
 en: Start with <a href="llms.txt">llms.txt</a>: what Canary is, what its tools return and where their limits are. Figures carry their source and age. What Canary cannot confirm is reported as missing, never as zero.
 zh: 先看 <a href="llms.txt">llms.txt</a>：Canary 是甚麼、其工具傳回甚麼、限制在哪裏。數字均附來源及時效。Canary 無法確認的內容會報告為缺失，絕不顯示為零。
 
-en: Every MCP tool is read-only: it cannot preview or send an order, or change a limit. Install details are in the <a href="mcp-server.json">server manifest</a>.
-zh: 每個 MCP 工具都是唯讀的：不能預覽或發送訂單，也不能更改限額。安裝詳情見<a href="mcp-server.json">伺服器清單</a>。
+en: No MCP tool can preview or send an order, or change a limit. One opens the statement setup page in your browser; the rest only read. Install details are in the <a href="mcp-server.json">server manifest</a>.
+zh: 沒有任何 MCP 工具能預覽或發送訂單，也不能更改限額。其中一個會在你的瀏覽器開啟結單設定頁面，其餘都只讀取。安裝詳情見<a href="mcp-server.json">伺服器清單</a>。
 
 en: MCP tools
 zh: MCP 工具
@@ -261,8 +261,8 @@ zh: Canary 透過本機 TWS 或 IB Gateway 連線，與 Interactive Brokers 配�
 en: Can Canary submit orders?
 zh: Canary 可以提交訂單嗎？
 
-en: Yes, through the optional trading build and its approval checks. Standard downloads and all MCP tools are read-only. See the <a href="docs/operate/orders.html">order guide</a>.
-zh: 可以，透過選用的交易版本及其審批檢查。標準下載版本及所有 MCP 工具都是唯讀的。見<a href="docs/operate/orders.html">訂單指南</a>。
+en: Yes, through the optional trading build and its approval checks. Standard downloads cannot send an order, and no MCP tool can in any build. See the <a href="docs/operate/orders.html">order guide</a>.
+zh: 可以，透過選用的交易版本及其審批檢查。標準下載版本不能發送訂單，任何版本的 MCP 工具亦不能。見<a href="docs/operate/orders.html">訂單指南</a>。
 
 en: How does Canary differ from IBKR’s official MCP connector?
 zh: Canary 與 IBKR 官方 MCP 連接器有何不同？

@@ -72,10 +72,10 @@
   <text class="body" x="664" y="172">• Expiry: <tspan class="mono">1 Year</tspan> (default is 6 Hours!)</text>
   <text class="body" x="664" y="189">• Generate &amp; copy <tspan class="bold">Current Token</tspan></text>
   <text class="body" x="664" y="206">• Log out of Client Portal</text>
-  <text class="bold" x="664" y="236">Activate locally in Terminal</text>
+  <text class="bold" x="664" y="236">Connect in the setup window</text>
   <text class="mono" x="664" y="256">canary setup reporting</text>
-  <text class="body" x="664" y="276">Claude Desktop (.mcpb): paste the</text>
-  <text class="body" x="664" y="292">exact <tspan class="mono">setup_command</tspan> Claude shows.</text>
+  <text class="body" x="664" y="276">or, with no Terminal, ask Claude:</text>
+  <text class="body" x="664" y="292">“Set up Canary broker reporting”</text>
   <text class="body" x="664" y="314">Token stays in <tspan class="mono">0600</tspan> file · no ⌘Q needed.</text>
 
   <!-- Single-session warning bar -->

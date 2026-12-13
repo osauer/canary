@@ -105,7 +105,7 @@ canary technical SYNA
 
 ## 7. 透過 MCP 主機提問 {#7-ask-through-an-mcp-host}
 
-MCP 伺服器只會讀取。直接提問即可，由主機選擇工具。
+MCP 工具只會讀取，只有一個例外：`canary_reporting_setup` 會在你自己的瀏覽器開啟結單設定頁面，不接受任何輸入。直接提問即可，由主機選擇工具。
 
 | 提問 | 通常使用的工具 |
 | --- | --- |

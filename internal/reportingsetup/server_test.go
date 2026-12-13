@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"io"
 	"net/http"
 	"net/http/cookiejar"
@@ -22,9 +23,9 @@ func TestLoopbackSetupServerRejectsUnauthenticatedAndCrossOriginRequests(t *test
 				t.Fatal("validate called on rejected request")
 				return nil, "", nil, nil
 			},
-			Activate: func(context.Context, string, string) (string, error) {
+			Activate: func(context.Context, string, string) (Activation, error) {
 				t.Fatal("activate called on rejected request")
-				return "", nil
+				return Activation{}, nil
 			},
 		},
 		IdleTimeout: 30 * time.Second,
@@ -120,9 +121,9 @@ func TestLoopbackSetupServerConnectsAndAutoAcceptsQuietAccount(t *testing.T) {
 					},
 				}, "/tmp/candidate-token", func() { cleaned = true }, nil
 			},
-			Activate: func(_ context.Context, queryID, candidatePath string) (string, error) {
+			Activate: func(_ context.Context, queryID, candidatePath string) (Activation, error) {
 				activatedQuery = queryID + ":" + candidatePath
-				return "Connected and fetching statements.", nil
+				return Activation{Message: "Connected and fetching statements.", Saved: true}, nil
 			},
 		},
 		IdleTimeout: 30 * time.Second,
@@ -160,5 +161,178 @@ func TestLoopbackSetupServerConnectsAndAutoAcceptsQuietAccount(t *testing.T) {
 	}
 	if !srv.Wait(t.Context()) {
 		t.Fatal("Wait() reported not connected")
+	}
+}
+
+func readyValidation(cleaned *bool) func(context.Context, string, []byte) (*rpc.ReportingValidationResult, string, func(), error) {
+	return func(context.Context, string, []byte) (*rpc.ReportingValidationResult, string, func(), error) {
+		return &rpc.ReportingValidationResult{
+			SchemaVersion:    rpc.ReportingSchemaVersion,
+			Outcome:          rpc.ReportingValidationReady,
+			ManifestVersion:  flexstmt.ManifestVersion,
+			ReadyForRotation: true,
+		}, "/tmp/candidate-token", func() { *cleaned = true }, nil
+	}
+}
+
+// sessionClient returns a client holding the setup session cookie.
+func sessionClient(t *testing.T, srv *Server) *http.Client {
+	t.Helper()
+	jar, _ := cookiejar.New(nil)
+	client := &http.Client{Jar: jar}
+	resp, err := client.Get(srv.LaunchURL())
+	if err != nil {
+		t.Fatal(err)
+	}
+	resp.Body.Close()
+	return client
+}
+
+func connectRequestFor(ctx context.Context, srv *Server) *http.Request {
+	payload, _ := json.Marshal(connectRequest{QueryID: "123456", Token: "synthetic-token"})
+	req, _ := http.NewRequestWithContext(ctx, http.MethodPost, "http://"+srv.Addr()+"/api/connect", bytes.NewReader(payload))
+	req.Header.Set("Origin", "http://"+srv.Addr())
+	req.Header.Set("X-Canary-Setup", "1")
+	req.Header.Set("Content-Type", "application/json")
+	return req
+}
+
+// Once the config names the candidate token, a failed restart must not
+// delete that file: the next daemon start reads it.
+func TestSavedTokenSurvivesFailedRestart(t *testing.T) {
+	cleaned := false
+	srv, err := Start(Options{Callbacks: Callbacks{
+		Validate: readyValidation(&cleaned),
+		Activate: func(context.Context, string, string) (Activation, error) {
+			return Activation{Saved: true}, errors.New("restart failed")
+		},
+	}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer srv.Close()
+
+	resp, err := sessionClient(t, srv).Do(connectRequestFor(t.Context(), srv))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var out connectResponse
+	if err := json.NewDecoder(resp.Body).Decode(&out); err != nil {
+		t.Fatal(err)
+	}
+	resp.Body.Close()
+	if cleaned {
+		t.Fatal("the token file the config now names was removed")
+	}
+	if out.Status != "error" || !strings.Contains(out.Message, "saved") || !strings.Contains(out.Message, "canary restart") {
+		t.Fatalf("the reader is not told the credentials are saved and what to run: %+v", out)
+	}
+}
+
+func TestUnsavedCandidateIsRemovedWhenActivationFails(t *testing.T) {
+	cleaned := false
+	srv, err := Start(Options{Callbacks: Callbacks{
+		Validate: readyValidation(&cleaned),
+		Activate: func(context.Context, string, string) (Activation, error) {
+			return Activation{}, errors.New("config write failed")
+		},
+	}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer srv.Close()
+
+	resp, err := sessionClient(t, srv).Do(connectRequestFor(t.Context(), srv))
+	if err != nil {
+		t.Fatal(err)
+	}
+	resp.Body.Close()
+	if !cleaned {
+		t.Fatal("a candidate the config never named was left behind")
+	}
+}
+
+// Activation stops and restarts the daemon. Closing the tab, or closing the
+// server, must not cut it short.
+func TestActivationOutlivesTheBrowserRequestAndHoldsClose(t *testing.T) {
+	cleaned := false
+	started := make(chan struct{})
+	release := make(chan struct{})
+	finished := make(chan error, 1)
+	srv, err := Start(Options{Callbacks: Callbacks{
+		Validate: readyValidation(&cleaned),
+		Activate: func(ctx context.Context, _, _ string) (Activation, error) {
+			close(started)
+			<-release
+			finished <- ctx.Err()
+			return Activation{Saved: true}, nil
+		},
+	}})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	client := sessionClient(t, srv)
+	reqCtx, closeTab := context.WithCancel(t.Context())
+	go func() {
+		if resp, err := client.Do(connectRequestFor(reqCtx, srv)); err == nil {
+			resp.Body.Close()
+		}
+	}()
+	<-started
+	closeTab()
+
+	closed := make(chan struct{})
+	go func() {
+		_ = srv.Close()
+		close(closed)
+	}()
+	select {
+	case <-closed:
+		t.Fatal("Close returned while the activation was still running")
+	case <-time.After(2500 * time.Millisecond): // past Close's own shutdown grace
+	}
+	close(release)
+	if err := <-finished; err != nil {
+		t.Fatalf("the activation was cancelled with the browser request: %v", err)
+	}
+	select {
+	case <-closed:
+	case <-time.After(5 * time.Second):
+		t.Fatal("Close did not return after the activation finished")
+	}
+	if cleaned {
+		t.Fatal("the saved token was removed")
+	}
+}
+
+// The window's clock restarts on every request: the reader spends most of
+// the setup in IBKR's portal and comes back.
+func TestIdleClockRestartsOnRequests(t *testing.T) {
+	cleaned := false
+	srv, err := Start(Options{
+		Callbacks: Callbacks{
+			Validate: readyValidation(&cleaned),
+			Activate: func(context.Context, string, string) (Activation, error) { return Activation{}, nil },
+		},
+		IdleTimeout: 600 * time.Millisecond,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer srv.Close()
+	client := sessionClient(t, srv)
+	for range 4 {
+		time.Sleep(300 * time.Millisecond)
+		resp, err := client.Get("http://" + srv.Addr() + "/")
+		if err != nil {
+			t.Fatalf("the window closed %v after the last request although requests kept arriving: %v", 300*time.Millisecond, err)
+		}
+		resp.Body.Close()
+	}
+	select {
+	case <-srv.done:
+	case <-time.After(3 * time.Second):
+		t.Fatal("the window never closed after going idle")
 	}
 }

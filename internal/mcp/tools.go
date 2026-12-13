@@ -525,7 +525,7 @@ var Tools = []Tool{
 		JSONSchema:   schemaObject(nil, nil),
 		Handler: func(ctx context.Context, conn *dial.Conn, _ json.RawMessage) (json.RawMessage, error) {
 			var res rpc.ReportingStatusResult
-			if err := rpc.Call(ctx, conn, api.ReportingStatus, rpc.NoParams{}, &res); err != nil {
+			if err := rpc.Call(ctx, conn, api.ReportingStatus, rpc.ReportingStatusParams{OptionalSections: true}, &res); err != nil {
 				return nil, err
 			}
 			if err := rpc.ValidateReportingStatusResult(res); err != nil {

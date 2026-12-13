@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 )
@@ -116,5 +117,36 @@ func TestLaunchReportingSetupWindowFallbackReturnsLoopbackURLAndRejectsRemote(t 
 	reportingSetupExecutable = func() (string, error) { return badBin, nil }
 	if _, err := launchReportingSetupWindow(t.Context()); err == nil {
 		t.Fatal("non-loopback setup URL was accepted")
+	}
+}
+
+// The helper restarts the daemon, so it carries the variables that decide
+// the daemon's scope and feeds; unrelated host variables stay out.
+func TestReportingSetupEnvCarriesWhatADaemonRestartNeeds(t *testing.T) {
+	host := map[string]string{
+		"HOME":                            "/home/u",
+		"CANARY_SPX_MEMBERS_AUTO_REFRESH": "0",
+		"HTTPS_PROXY":                     "http://proxy.example:3128",
+		"TZ":                              "Europe/Berlin",
+		"UNRELATED_HOST_SECRET":           "x",
+	}
+	env := reportingSetupSafeEnv(func(key string) string { return host[key] })
+	for _, want := range []string{"CANARY_SPX_MEMBERS_AUTO_REFRESH=0", "HTTPS_PROXY=http://proxy.example:3128", "TZ=Europe/Berlin"} {
+		if !slices.Contains(env, want) {
+			t.Errorf("helper environment lacks %s", want)
+		}
+	}
+	for _, entry := range env {
+		if strings.HasPrefix(entry, "UNRELATED_HOST_SECRET=") {
+			t.Error("an unrelated host variable reached the helper")
+		}
+	}
+	seen := map[string]bool{}
+	for _, entry := range env {
+		key, _, _ := strings.Cut(entry, "=")
+		if seen[key] {
+			t.Errorf("%s is passed twice", key)
+		}
+		seen[key] = true
 	}
 }

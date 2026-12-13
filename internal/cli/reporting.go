@@ -40,7 +40,7 @@ func runReporting(ctx context.Context, env *Env, args []string) int {
 		return fail(env, "reporting status: usage is `canary reporting status [--json]`")
 	}
 	var result rpc.ReportingStatusResult
-	if err := rpc.Call(ctx, env.Conn, api.ReportingStatus, rpc.NoParams{}, &result); err != nil {
+	if err := rpc.Call(ctx, env.Conn, api.ReportingStatus, rpc.ReportingStatusParams{OptionalSections: true}, &result); err != nil {
 		return fail(env, "reporting status: %v", err)
 	}
 	if *jsonOut {

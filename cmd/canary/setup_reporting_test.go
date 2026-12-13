@@ -3,6 +3,8 @@ package main
 import (
 	"bufio"
 	"bytes"
+	"context"
+	"io"
 	"os"
 	"path/filepath"
 	"strings"
@@ -189,5 +191,30 @@ func TestSetupReportingFlagValidationAndSSHBrowserFallback(t *testing.T) {
 	t.Setenv("SSH_CONNECTION", "1.2.3.4 12345 5.6.7.8 22")
 	if canOpenLocalBrowser() {
 		t.Fatal("canOpenLocalBrowser returned true inside SSH_CONNECTION")
+	}
+}
+
+// A restart that fails after the config was written still reports the
+// candidate as saved, so no caller removes the token the config now names.
+func TestActivateReportsSavedWhenRestartFails(t *testing.T) {
+	dir := t.TempDir()
+	t.Setenv("CANARY_CONFIG", filepath.Join(dir, "config.toml"))
+	candidate, err := writeCandidateReportingToken(dir, []byte("synthetic-token"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	prev := runReportingRestart
+	runReportingRestart = func(context.Context, []string, io.Writer, io.Writer) int { return 1 }
+	t.Cleanup(func() { runReportingRestart = prev })
+
+	_, saved, err := activateReportingCandidate(t.Context(), "123456", candidate, false, io.Discard, io.Discard)
+	if err == nil {
+		t.Fatal("a failed restart was reported as success")
+	}
+	if !saved {
+		t.Fatal("the config names the candidate token, but it was reported as not saved")
+	}
+	if _, statErr := os.Stat(candidate); statErr != nil {
+		t.Fatalf("candidate token file: %v", statErr)
 	}
 }

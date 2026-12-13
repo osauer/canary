@@ -42,8 +42,8 @@
         },
         "applicationCategory": "FinanceApplication",
         "operatingSystem": "macOS, Linux, Unix",
-        "softwareVersion": "3.52.2",
-        "dateModified": "2026-12-12",
+        "softwareVersion": "3.53.0",
+        "dateModified": "2026-12-13",
         "downloadUrl": "https://github.com/osauer/canary/releases/latest",
         "codeRepository": "https://github.com/osauer/canary",
         "softwareHelp": "https://osauer.dev/canary/interactive-brokers-mcp-server/",
@@ -178,7 +178,7 @@
         <p class="kicker">For AI agents</p>
         <h2 id="aud-agent-title">Read IBKR data through typed tools.</h2>
         <p>Start with <a href="llms.txt">llms.txt</a>: what Canary is, what its tools return and where their limits are. Figures carry their source and age. What Canary cannot confirm is reported as missing, never as zero.</p>
-        <p class="needs">Every MCP tool is read-only: it cannot preview or send an order, or change a limit. Install details are in the <a href="mcp-server.json">server manifest</a>.</p>
+        <p class="needs">No MCP tool can preview or send an order, or change a limit. One opens the statement setup page in your browser; the rest only read. Install details are in the <a href="mcp-server.json">server manifest</a>.</p>
         <div class="audience-actions">
           <a class="text-link" href="llms.txt">llms.txt<span class="arrow" aria-hidden="true">→</span></a>
           <a class="text-link" href="docs/reference/mcp-tools.html">MCP tools<span class="arrow" aria-hidden="true">→</span></a>
@@ -275,7 +275,7 @@ canary setup reporting
         <h3>Which brokers does Canary support?</h3>
         <p>Canary works with Interactive Brokers through a local TWS or IB Gateway session. Market data depends on your IBKR subscriptions. There is also experimental read-only support for Futu and moomoo through OpenD (stocks and ETFs only; no orders). See the <a href="docs/start/moomoo-opend.html">moomoo and Futu guide</a>.</p>
         <h3>Can Canary submit orders?</h3>
-        <p>Yes, through the optional trading build and its approval checks. Standard downloads and all MCP tools are read-only. See the <a href="docs/operate/orders.html">order guide</a>.</p>
+        <p>Yes, through the optional trading build and its approval checks. Standard downloads cannot send an order, and no MCP tool can in any build. See the <a href="docs/operate/orders.html">order guide</a>.</p>
         <h3>How does Canary differ from IBKR’s official MCP connector?</h3>
         <p>IBKR’s hosted connector exposes direct broker access through the cloud. Canary runs locally against IB Gateway or TWS and adds a continuous risk engine: your rulebook, whole-book risk budget, market regime and breadth sensors, Flex reconciliation, FX attribution, Edge reviews and grouped option strategies, all behind a read-only MCP boundary. See <a href="interactive-brokers-mcp-server/#vs-ibkr-mcp">Canary vs IBKR’s MCP connector</a>.</p>
         <h3>Does Canary work with an IBKR account in Hong Kong or Singapore?</h3>

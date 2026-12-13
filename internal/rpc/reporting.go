@@ -48,11 +48,25 @@ const (
 	ReportingReasonAccountScopeMismatch   = "report_account_scope_mismatch"
 )
 
+// ReportingStatusParams is the request of reporting.status.
+//
+// The reporting results are closed to unknown keys, and readers built before
+// optional_sections existed (Canary up to v3.52.2, and anything compiled
+// against it) refuse a result that carries it. The daemon therefore sends
+// optional_sections only to a caller that asks. A new result key needs the
+// same opt-in; TestReportingResultsStayReadableByV2Clients holds the line.
+type ReportingStatusParams struct {
+	OptionalSections bool `json:"optional_sections,omitempty"`
+}
+
 // ReportingValidateParams references candidate credentials without carrying
 // the Flex token over RPC. The result never echoes either value.
+// OptionalSections asks for the optional_sections key; see
+// ReportingStatusParams.
 type ReportingValidateParams struct {
-	QueryID   string `json:"query_id"`
-	TokenPath string `json:"token_path"`
+	QueryID          string `json:"query_id"`
+	TokenPath        string `json:"token_path"`
+	OptionalSections bool   `json:"optional_sections,omitempty"`
 }
 
 // ReportingValidationResult is the redacted outcome of one explicit

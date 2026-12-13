@@ -9,7 +9,10 @@
 //     Origin, and a custom request header to prevent DNS rebinding and CSRF.
 //   - Zeroes token bytes after writing the private 0600 file and never logs
 //     or returns credentials.
-//   - Exits automatically after one successful activation or after IdleTimeout.
+//   - Exits automatically after one successful activation, or once no
+//     request has arrived for IdleTimeout. An activation in flight is never
+//     cut short: it stops and restarts the daemon, and half of that leaves
+//     the daemon down.
 package reportingsetup
 
 import (
@@ -37,15 +40,26 @@ var setupPageHTML []byte
 
 const (
 	sessionCookieName = "canary_reporting_setup"
-	defaultIdleTTL    = 10 * time.Minute
-	maxBodyBytes      = 8 * 1024
+	defaultIdleTTL    = 30 * time.Minute
+	// activateTimeout bounds one activation once it no longer follows the
+	// browser request's lifetime.
+	activateTimeout = 10 * time.Minute
+	maxBodyBytes    = 8 * 1024
 )
 
 // Callbacks decouple the HTTP server from filesystem, daemon, and restart
 // side effects so the full onboarding flow can be tested hermetically.
 type Callbacks struct {
 	Validate func(ctx context.Context, queryID string, token []byte) (*rpc.ReportingValidationResult, string, func(), error)
-	Activate func(ctx context.Context, queryID, candidateTokenPath string) (string, error)
+	Activate func(ctx context.Context, queryID, candidateTokenPath string) (Activation, error)
+}
+
+// Activation is what Activate did. Saved is true once the local config names
+// the candidate token file, also when a later step (the daemon restart)
+// failed: from then on the file is the live token and must not be removed.
+type Activation struct {
+	Message string
+	Saved   bool
 }
 
 // Options configures a local reporting setup server.
@@ -65,10 +79,15 @@ type Server struct {
 	callbacks Callbacks
 
 	idleTimeout time.Duration
+	idleTimer   *time.Timer
 	doneOnce    sync.Once
 	done        chan struct{}
-	connected   bool
+
 	mu          sync.Mutex
+	idle        *sync.Cond // signalled when activations reaches zero
+	connected   bool
+	closing     bool
+	activations int
 }
 
 // Start binds 127.0.0.1:0 and starts serving the local reporting setup page.
@@ -102,6 +121,8 @@ func Start(opts Options) (*Server, error) {
 		idleTimeout: idle,
 		done:        make(chan struct{}),
 	}
+	s.idle = sync.NewCond(&s.mu)
+	s.idleTimer = time.AfterFunc(idle, func() { _ = s.Close() })
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /", s.handlePage)
 	mux.HandleFunc("POST /api/connect", s.handleConnect)
@@ -114,15 +135,6 @@ func Start(opts Options) (*Server, error) {
 	go func() {
 		_ = s.httpSrv.Serve(ln)
 		s.finish()
-	}()
-	go func() {
-		timer := time.NewTimer(s.idleTimeout)
-		defer timer.Stop()
-		select {
-		case <-timer.C:
-			_ = s.Close()
-		case <-s.done:
-		}
 	}()
 	return s, nil
 }
@@ -138,6 +150,7 @@ func (s *Server) Addr() string {
 }
 
 // Wait blocks until setup completes, the idle timer fires, or ctx cancels.
+// It returns only after an activation in flight has finished.
 func (s *Server) Wait(ctx context.Context) bool {
 	select {
 	case <-s.done:
@@ -149,17 +162,63 @@ func (s *Server) Wait(ctx context.Context) bool {
 	return s.connected
 }
 
-// Close shuts down the loopback listener immediately.
+// Close stops accepting requests and returns once an activation in flight
+// has finished, so the caller never exits halfway through a daemon restart.
 func (s *Server) Close() error {
+	s.mu.Lock()
+	s.closing = true
+	s.mu.Unlock()
 	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
 	defer cancel()
 	err := s.httpSrv.Shutdown(ctx)
+	s.mu.Lock()
+	for s.activations > 0 {
+		s.idle.Wait()
+	}
+	s.mu.Unlock()
 	s.finish()
 	return err
 }
 
 func (s *Server) finish() {
-	s.doneOnce.Do(func() { close(s.done) })
+	s.doneOnce.Do(func() {
+		s.idleTimer.Stop()
+		close(s.done)
+	})
+}
+
+// beginActivation reports false once the server is closing; an activation
+// that has begun holds Close until endActivation.
+func (s *Server) beginActivation() bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.closing {
+		return false
+	}
+	s.activations++
+	s.idleTimer.Stop()
+	return true
+}
+
+func (s *Server) endActivation() {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.activations--
+	if s.activations == 0 {
+		if !s.closing {
+			s.idleTimer.Reset(s.idleTimeout)
+		}
+		s.idle.Broadcast()
+	}
+}
+
+// touch restarts the idle clock on a request, unless an activation holds it.
+func (s *Server) touch() {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if !s.closing && s.activations == 0 {
+		s.idleTimer.Reset(s.idleTimeout)
+	}
 }
 
 func (s *Server) guard(next http.Handler) http.Handler {
@@ -169,6 +228,7 @@ func (s *Server) guard(next http.Handler) http.Handler {
 			http.Error(w, "invalid host", http.StatusForbidden)
 			return
 		}
+		s.touch()
 		next.ServeHTTP(w, r)
 	})
 }
@@ -311,16 +371,36 @@ func (s *Server) handleConnect(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	msg, err := s.callbacks.Activate(r.Context(), queryID, candidatePath)
-	if err != nil {
+	if !s.beginActivation() {
 		writeJSON(w, http.StatusOK, connectResponse{
 			Status:  "error",
-			Title:   "Could not save local configuration",
-			Message: "Validation succeeded, but Canary could not update local config. Try again.",
+			Title:   "Setup window is closing",
+			Message: "Nothing was changed. Run setup again from Claude or Terminal.",
 		})
 		return
 	}
-	promoted = true
+	// Activation stops and restarts the daemon. A closed or reloaded tab
+	// cancels the request; it must not cancel a restart already under way.
+	actCtx, cancel := context.WithTimeout(context.WithoutCancel(r.Context()), activateTimeout)
+	act, err := s.callbacks.Activate(actCtx, queryID, candidatePath)
+	cancel()
+	s.endActivation()
+	// Once the config names the candidate file it is the live token.
+	promoted = act.Saved
+	if err != nil {
+		resp := connectResponse{
+			Status:  "error",
+			Title:   "Could not save local configuration",
+			Message: "Validation succeeded, but Canary could not update local config. Nothing was changed. Try again.",
+		}
+		if act.Saved {
+			resp.Title = "Saved, but Canary did not restart"
+			resp.Message = "Your Query ID and token are saved. Canary could not restart to load them: run `canary restart` in Terminal, then `canary reporting status`."
+		}
+		writeJSON(w, http.StatusOK, resp)
+		return
+	}
+	msg := act.Message
 	s.mu.Lock()
 	s.connected = true
 	s.mu.Unlock()

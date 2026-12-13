@@ -77,17 +77,6 @@ func agentDomain() string { return "gui/" + strconv.Itoa(os.Getuid()) }
 
 func agentTarget() string { return agentDomain() + "/" + productidentity.DaemonLaunchAgentLabel }
 
-// agentScopeKeys are the variables that decide which config, state, log and
-// socket a daemon uses. They are the agent's scope: the agent runs one
-// daemon, for the scope that installed it, and a starter in another scope
-// gets the direct start and leaves the agent alone.
-var agentScopeKeys = []string{"XDG_CONFIG_HOME", "XDG_STATE_HOME", "XDG_CACHE_HOME", "XDG_RUNTIME_DIR", "CANARY_CONFIG", "CANARY_LOG", "CANARY_SPX_MEMBERS_AUTO_REFRESH"}
-
-// agentPassKeys are carried into the agent from the shell that installs it
-// and are not part of the scope. launchd gives a job a bare environment, so
-// without them a daemon behind a proxy would lose its feeds.
-var agentPassKeys = []string{"HTTPS_PROXY", "HTTP_PROXY", "ALL_PROXY", "NO_PROXY", "https_proxy", "http_proxy", "all_proxy", "no_proxy", "TZ", "IBKR_PACKET_LOG_TEMPLATE"}
-
 // agentScopeEnv and agentSocketEnv are written into the agent's environment
 // as its identity: the scope it serves and the socket its daemon owns. The
 // daemon does not read them.

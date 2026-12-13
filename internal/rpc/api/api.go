@@ -62,7 +62,7 @@ var (
 	AlertDeliveryProof                   = rpc.Define[rpc.PushDeliveryProof, rpc.AlertDeliveryProofResult](rpc.MethodAlertDeliveryProof)
 	RulesHistory                         = rpc.Define[rpc.RulesHistoryParams, rpc.RulesHistoryResult](rpc.MethodRulesHistory)
 	ReconEquity                          = rpc.Define[rpc.ReconEquityParams, rpc.ReconEquityResult](rpc.MethodReconEquity)
-	ReportingStatus                      = rpc.Define[rpc.NoParams, rpc.ReportingStatusResult](rpc.MethodReportingStatus)
+	ReportingStatus                      = rpc.Define[rpc.ReportingStatusParams, rpc.ReportingStatusResult](rpc.MethodReportingStatus)
 	FX                                   = rpc.Define[rpc.NoParams, rpc.FXResult](rpc.MethodFX)
 	FXBackfill                           = rpc.Define[rpc.NoParams, rpc.FXResult](rpc.MethodFXBackfill)
 	ReportingPerformance                 = rpc.Define[rpc.NoParams, rpc.ReportingPerformanceResult](rpc.MethodReportingPerformance)

@@ -1,16 +1,16 @@
 # Canary
 
-Updated: 2026-12-12 20:40 CET. Current release: v3.52.2.
+Updated: 2026-12-13 15:09 CET. Current release: v3.53.0.
 
 Canary is a local risk desk for an Interactive Brokers account. One daemon
 on the user's machine reads a running IB Gateway or TWS session and serves
-the same evidence to four adapters: a shell CLI, a read-only MCP server, a
+the same evidence to four adapters: a shell CLI, an MCP server with no order tools, a
 paired phone app and a Go client. It is a private open-source project by one
 maintainer, MIT licensed, with no hosted service and no telemetry. Compared
 with IBKR's official hosted MCP connector, Canary runs locally without a cloud
 intermediary and adds a continuous risk engine (rulebook, mandate risk budget,
 market regime and breadth, Flex reconciliation, FX attribution, Edge review
-and grouped option strategies) behind a read-only MCP boundary
+and grouped option strategies) behind an MCP boundary with no order tools
 (https://osauer.dev/canary/interactive-brokers-mcp-server/#vs-ibkr-mcp).
 
 This file is the map. The release history, tool list and command list are
@@ -19,6 +19,12 @@ exist in Traditional Chinese (https://osauer.dev/canary/zh-hant/ and
 https://osauer.dev/canary/docs/zh-hant/) and Simplified Chinese
 (https://osauer.dev/canary/zh-hans/ and https://osauer.dev/canary/docs/zh-hans/);
 English is the master.
+
+Version 3.53 connects IBKR statements from a setup page in the browser,
+served only on the local machine; `canary setup reporting` opens it, and in
+Claude Desktop the `canary_reporting_setup` tool does, so no Flex token
+passes through a chat. The first statement is fetched right after setup, and
+reporting status lists the optional statement sections.
 
 Version 3.52 writes far less to the daemon's store, keeps the shares that
 cover a sold option out of every reduce, refuses a night change to a TWS
@@ -191,7 +197,8 @@ https://osauer.dev/canary/docs/operate/orders.html
 
 - MCP: `canary mcp` over stdio, or the Claude Desktop bundle `canary.mcpb`.
   Read-only tools for status, account, positions, brief, rules, regime,
-  stress, reporting, lending, short interest, Edge, calendars and orders.
+  stress, reporting, lending, short interest, Edge, calendars and orders,
+  and one tool that opens the local statement setup page in the browser.
   Reference: https://osauer.dev/canary/docs/reference/mcp-tools.html
 - CLI: `canary brief`, `canary positions --by underlying`, `--json` on every
   read. Reference: https://osauer.dev/canary/docs/reference/cli.html
