@@ -276,7 +276,7 @@ func (s *Server) handleConnect(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusOK, connectResponse{
 			Status:  "error",
 			Title:   "Could not reach Canary",
-			Message: "Make sure IB Gateway or TWS is running and try again.",
+			Message: "Log out of IBKR Client Portal so IB Gateway or TWS can reconnect, make sure IB Gateway or TWS is running, and try again.",
 		})
 		return
 	}

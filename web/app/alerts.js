@@ -136,8 +136,8 @@ function reconciliationView(reconciliation) {
 }
 
 function reportActionCopy(reason) {
-  if (["token_missing", "token_invalid", "token_expired"].includes(reason)) return "Renew the Flex Web Service token in IBKR Client Portal, replace ~/.config/ibkr/flex-token, then check again.";
-  if (["query_missing", "query_invalid", "flex_disabled"].includes(reason)) return "Configure the Activity Flex Query in ~/.config/ibkr/config.toml, restart Canary, then check again.";
+  if (["token_missing", "token_invalid", "token_expired"].includes(reason)) return "Generate a 1-year Flex Web Service token in IBKR Client Portal, then run canary setup reporting on your computer (or ask Claude to set up your IBKR statements).";
+  if (["query_missing", "query_invalid", "flex_disabled"].includes(reason)) return "Run canary setup reporting on your computer (or ask Claude to set up your IBKR statements) to connect your IBKR Activity Flex Query.";
   if (reason === "ip_restricted") return "Allow this Mac's public IP for Flex reports in IBKR Client Portal, then check again.";
   if (reason === "service_inactive") return "Reactivate Flex Web Service in IBKR Client Portal, then check again.";
   if (["response_invalid", "report_invalid"].includes(reason)) return "IBKR returned a report Canary could not safely use. Check again; recreate the query if it repeats.";

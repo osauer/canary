@@ -253,7 +253,11 @@ func (s *Server) handleReportingValidate(ctx context.Context, req *rpc.Request) 
 	if reason := validateReportingCandidateAccountScope(statements, s.currentBrokerStateScope()); reason != "" {
 		result.Outcome = rpc.ReportingValidationActionRequired
 		result.Reason = reason
-		result.Action = "Keep the active query and select exactly the one account Canary uses in the candidate query."
+		if reason == rpc.ReportingReasonAccountScopeMismatch {
+			result.Action = "Keep the active query and select the exact IBKR account Canary uses in IB Gateway or TWS (do not mix a paper DU* account with a live session)."
+		} else {
+			result.Action = "Keep the active query and select exactly one concrete account (using its real Account ID, not an alias or consolidated report) in the candidate query."
+		}
 		return result, nil
 	}
 	populateReportingValidationEvidence(result, statements)
@@ -331,6 +335,14 @@ func validateReportingCandidateAccountScope(statements []flexstmt.Statement, sco
 	if brokerScopeAccountConcrete(scope.Account) {
 		for account := range accounts {
 			if !strings.EqualFold(account, strings.TrimSpace(scope.Account)) {
+				return rpc.ReportingReasonAccountScopeMismatch
+			}
+		}
+		return ""
+	}
+	if scope.Mode == rpc.AccountModePaper || scope.Mode == rpc.AccountModeLive {
+		for account := range accounts {
+			if accountModeForStatus(0, account) != scope.Mode {
 				return rpc.ReportingReasonAccountScopeMismatch
 			}
 		}

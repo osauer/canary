@@ -276,6 +276,15 @@ zh: Canary 需要哪些 TWS 或 IB Gateway 設定？
 en: Run <code>canary status</code>. Its Gateway setup line names each setting that differs from what Canary needs, in plain words. Canary reads the settings once after each connect and never changes one. See <a href="docs/start/troubleshooting.html">troubleshooting</a>.
 zh: 運行 <code>canary status</code>。其中的 Gateway 設定一行會以淺白文字指出每項與 Canary 所需不同的設定。Canary 在每次連線後讀取設定一次，絕不更改。見<a href="docs/start/troubleshooting.html">故障排除</a>。
 
+en: How do I connect IBKR statements for performance, Edge and FX?
+zh: 如何連接 IBKR 結單以使用表現、Edge 及外匯歸因？
+
+en: Run <code>canary setup reporting</code>, or ask Claude to set up your IBKR statements. Canary opens a local page in your browser on <code>127.0.0.1</code> with the IBKR Activity Flex Query steps, checks your Query ID and token against IBKR, and saves them privately on your machine. The token stays out of chat and off the network. See <a href="docs/start/reporting.html">Set up broker reporting</a>.
+zh: 運行 <code>canary setup reporting</code>，或請 Claude 為你設定 IBKR 結單。Canary 會在瀏覽器於 <code>127.0.0.1</code> 開啟本機頁面，列出 IBKR Activity Flex Query 的步驟，向 IBKR 核對你的 Query ID 及 token，並在本機私密儲存。Token 不會進入對話或外傳網絡。見<a href="docs/start/reporting.html">設定經紀商報表</a>。
+
+en: Set up broker reporting
+zh: 設定經紀商報表
+
 en: Build on it
 zh: 以此為基礎開發
 
@@ -1131,8 +1140,8 @@ zh: Interactive Brokers TWS 協定的獨立 Go 實作，附 CLI、守護程序�
 en: A short animated film about a risk alert. Every figure in it is synthetic.
 zh: 一部關於風險警報的動畫短片。片中所有數字均為虛構。
 
-en: curl -fsSL https://raw.githubusercontent.com/osauer/canary/main/install.sh | sh\ncanary status    # which gateway and account it reached\ncanary brief     # what needs attention today\n\n# Claude Desktop\ncanary setup claude-desktop\n\n# Claude Code plugin\n/plugin marketplace add osauer/canary\n/plugin install canary@canary\n\n# then ask:\n# "How does my IBKR account look today?"
-zh: curl -fsSL https://raw.githubusercontent.com/osauer/canary/main/install.sh | sh\ncanary status    # 連接到哪個 Gateway 及帳戶\ncanary brief     # 今日需要留意甚麼\n\n# Claude Desktop\ncanary setup claude-desktop\n\n# Claude Code 外掛程式\n/plugin marketplace add osauer/canary\n/plugin install canary@canary\n\n# 然後問：\n# 「我的 IBKR 帳戶今日狀況如何？」
+en: curl -fsSL https://raw.githubusercontent.com/osauer/canary/main/install.sh | sh\ncanary status    # which gateway and account it reached\ncanary brief     # what needs attention today\n\n# Claude Desktop\ncanary setup claude-desktop\n\n# IBKR statements (for performance, Edge, reconciliation and FX)\ncanary setup reporting\n\n# Claude Code plugin\n/plugin marketplace add osauer/canary\n/plugin install canary@canary\n\n# then ask:\n# "How does my IBKR account look today?"
+zh: curl -fsSL https://raw.githubusercontent.com/osauer/canary/main/install.sh | sh\ncanary status    # 連接到哪個 Gateway 及帳戶\ncanary brief     # 今日需要留意甚麼\n\n# Claude Desktop\ncanary setup claude-desktop\n\n# IBKR 結單（用於表現、Edge、對帳及外匯歸因）\ncanary setup reporting\n\n# Claude Code 外掛程式\n/plugin marketplace add osauer/canary\n/plugin install canary@canary\n\n# 然後問：\n# 「我的 IBKR 帳戶今日狀況如何？」
 
 keep: osauer.dev
 keep: Canary Desk

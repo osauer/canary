@@ -53,7 +53,7 @@ to check detail levels, **Select All**, Delivery and General settings before
 saving:
 
 ```text
-Create an XML Activity Flex Query for one selected account covering the Last 365 Calendar Days with no symbol or model filters. Select all fields in each section: Trades at Executions detail, Financial Instrument Information, Open Positions at Summary detail, Options Exercises Assignments and Expirations, Corporate Actions, Transfers, Cash Transactions, Net Asset Value (NAV) Summary in Base, Cash Report, Interest Accruals, Currency Conversion Rate, and Interest Details (Tiers).
+Create an XML Activity Flex Query for one selected account (use the real Account ID, no account alias, no symbol or model filters) covering the Last 365 Calendar Days with Date Format yyyyMMdd, Time Format HHmmss, Date/Time Separator ; (semicolon), and Breakout by Currency enabled. Select all fields in each section: Trades at Executions detail, Financial Instrument Information, Open Positions at Summary detail, Options Exercises Assignments and Expirations, Corporate Actions, Transfers, Cash Transactions at Detail level, Net Asset Value (NAV) Summary in Base, Cash Report (with currency breakout), Interest Accruals (with currency breakout), Currency Conversion Rate, Interest Details (Tiers), Securities Borrowed/Lent, Securities Borrowed/Lent Activity, and Securities Borrowed/Lent Fee Details.
 ```
 
 > IBKR's AI drafter sometimes omits fields or leaves Trades at Summary detail.
@@ -84,10 +84,10 @@ All**, then save the section. Canary ignores fields it does not use. Leave
 | **Options, Exercises, Assignments and Expirations** | All fields | Required | Option lifecycle and exercise reconciliation |
 | **Corporate Actions** | All fields | Required | Splits, mergers and exclusions |
 | **Transfers (ACATS, Internal)** | All fields | Required | Capital flow reconciliation and performance flows |
-| **Cash Transactions** | All fields | Required | Deposits, withdrawals, dividends, interest, tax, fees |
+| **Cash Transactions** | **Detail** | Required | Deposits, withdrawals, dividends, interest, tax, fees |
 | **Net Asset Value (NAV) Summary in Base** | All fields | Required | Daily equity series, reconciliation and Edge account P&L |
-| **Cash Report** | All fields | Optional | FX contribution, currency leveling and cash-sweep baseline |
-| **Interest Accruals** | All fields | Optional | FX contribution and measured currency-leveling rates |
+| **Cash Report** | Per-currency rows | Optional | FX contribution, currency leveling and cash-sweep baseline |
+| **Interest Accruals** | Per-currency rows | Optional | FX contribution and measured currency-leveling rates |
 | **Currency Conversion Rate** | All fields | Optional | FX contribution and dated non-base Edge horizons *(not offered in all Portal variants; Forex Balances/P&L Details are not substitutes)* |
 | **Interest Details (Tiers)** | All fields | Optional | Broker credit/debit cash rates in `canary account`, cash sweep and policy check |
 | **Securities Borrowed/Lent** | All fields | Optional | Managed stock loans in Positions and FX lending balances *(if enrolled)* |
@@ -113,6 +113,7 @@ Under **General Configuration**:
 - **Date Format:** `yyyyMMdd`
 - **Time Format:** `HHmmss` (24-hour)
 - **Date/Time Separator:** `;` (semicolon)
+- **Breakout by Currency:** **Yes** (so Cash Report and Interest Accruals carry native currency rows rather than Base Summary alone)
 - Keep the real **Account ID** in the XML, not an alias.
 
 Click **Continue**, then **Create**. On the Flex Queries page, click the
@@ -256,21 +257,25 @@ client ID (`15` unless you set `[gateway] client_id`). The `Executions` row of
 then it reads `other-client fills not yet observed`, which does not mean the
 TWS setting is wrong.
 
-## FX contribution backfill
+## FX contribution
 
 If you included **Cash Report**, **Interest Accruals** and **Currency
-Conversion Rate** (plus the lending sections if enrolled) in Step 1, start the
-daily FX history backfill once reporting is active:
+Conversion Rate** (plus the lending sections if enrolled) in Step 1, the daemon
+starts fetching the year's single-day FX statements automatically once
+reporting is active. Under IBKR's pacing limits, a full year takes an hour or
+more in the background; a period with a gap shows the known days and the
+missing dates and gives no total.
+
+If you add those FX sections to an existing query later — after Canary has
+already fetched daily reports that lacked them — tell Canary to retry those
+earlier days:
 
 ```sh
 canary reporting fx --backfill
 ```
 
-FX contribution fetches one single-day statement per reporting date across the
-year (under IBKR's pacing limits, a full year takes an hour or more in the
-background). A period with a gap shows the known days and the missing dates and
-gives no total. An agent can read the result through `canary_reporting_fx` but
-cannot start the backfill.
+An agent can read the result through `canary_reporting_fx` but cannot trigger a
+retry backfill.
 
 IBKR documents the Portal steps in
 [Create an Activity Flex Query](https://www.ibkrguides.com/clientportal/performanceandstatements/activityflex.htm).

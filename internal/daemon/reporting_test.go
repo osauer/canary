@@ -368,6 +368,7 @@ func TestReportingCandidateRejectsConsolidatedOrWrongAccountWithoutExposingIdent
 		name     string
 		raw      []byte
 		gateway  string
+		port     *int
 		wantCode string
 	}{
 		{
@@ -384,11 +385,19 @@ func TestReportingCandidateRejectsConsolidatedOrWrongAccountWithoutExposingIdent
 			gateway:  "ANOTHER_ACCOUNT",
 			wantCode: rpc.ReportingReasonAccountScopeMismatch,
 		},
+		{
+			name: "paper candidate against live gateway port while offline",
+			raw: []byte(`<?xml version="1.0"?><FlexQueryResponse><FlexStatements count="1">` +
+				`<FlexStatement accountId="DU1234567" fromDate="20260801" toDate="20260824" whenGenerated="20260824;120000"><Transfers/></FlexStatement>` +
+				`</FlexStatements></FlexQueryResponse>`),
+			port:     new(7496),
+			wantCode: rpc.ReportingReasonAccountScopeMismatch,
+		},
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
 			srv := &Server{
-				cfg: &config.Resolved{Gateway: config.Gateway{Account: tc.gateway}},
+				cfg: &config.Resolved{Gateway: config.Gateway{Account: tc.gateway, Port: tc.port}},
 				now: func() time.Time { return time.Date(2026, 8, 24, 12, 0, 0, 0, time.UTC) },
 			}
 			srv.flexRawDateRangeLockedFn = func(context.Context, time.Time, time.Time, int, string, string) ([]byte, error) {

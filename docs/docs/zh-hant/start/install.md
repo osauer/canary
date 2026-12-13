@@ -1,6 +1,6 @@
 ---
 translation-of: docs/docs/start/install.md
-source-revision: c8d5793d2b092501400c210a33a8610ec0749dde
+source-revision: 2172679af9a67d26407930a9d5c6c1dccd26bcf0
 nav-title: 安裝與首次運行
 summary: 先決條件、各種安裝方式，以及證明閘道可達的第一批指令。
 description: 把 Canary 接上盈透證券（Interactive Brokers）帳戶：連線前必須運行甚麼、在 macOS 或 Linux 上選擇哪種安裝方式、如何解讀狀態健康檢查，以及二進位檔、設定、狀態和日誌寫到哪裏。
@@ -8,7 +8,7 @@ description: 把 Canary 接上盈透證券（Interactive Brokers）帳戶：連�
 
 # 安裝與首次運行 {#install-and-first-run}
 
-更新：2026-12-06 09:58 CET
+更新：2026-12-13 12:10 CET
 
 讀完本頁，Canary 已安裝妥當，並連上你自己的 IB Gateway 或 TWS 工作階段，你也看得懂 `canary status`。`canary` 是一個二進位檔：終端機 CLI、供 AI 助理使用的本機 MCP 伺服器，以及保持經紀商連線的背景守護程序（daemon）。沒有任何部分是託管的。
 
@@ -74,6 +74,7 @@ Canary
 - **Gateway setup。** `as expected`，或者每項 Canary 需要你更改的 TWS 或 Gateway 設定各一句。Canary 從不自行更改設定。
 - **Executions。** TWS 只會把你手動輸入的訂單及其成交回報給它的主 API 客戶端。在你把 Global Configuration → API → Settings → Master API client ID 設為 Canary 的客戶端 ID 之前，Canary 的成交報告會漏掉這些成交。見到第一筆這類成交後，這一行會顯示 `all clients (proven HH:MM)`。
 - **Market access。** 當 IBKR 因你的帳戶沒有訂閱而拒絕提供數據（IBKR 代碼 354）時出現，並列出代號。訂閱在 IBKR Client Portal 管理。
+- **Broker statements。** 全新安裝且尚未設定 IBKR Flex 報表前，`canary status` 會顯示 `Broker statements: Not set up · run canary setup reporting`。即時帳戶、持倉、市況階段、壓力測試及規則手冊檢查無需此設定亦可運作；完成[設定經紀商報表](reporting.md)後，即可啟用結單表現、對帳、Canary Edge、匯率貢獻及經紀商現金利率。
 
 `canary status --details` 會加上經紀商的 API 設定，並說明通訊埠是 `discovered`（探測所得）還是在設定中 `pinned`（固定）。`canary status --json` 為腳本提供同一個判斷。
 

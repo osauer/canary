@@ -143,7 +143,7 @@
         <li>Log into <strong>IBKR Client Portal</strong> and go to <strong>Performance &amp; Reports → Flex Queries</strong>.</li>
         <li>Click <strong>Configure with AI</strong>, paste the sentence below, click <strong>Generate</strong>, then <strong>Save</strong>.</li>
       </ol>
-      <div class="prompt-box" id="aiPrompt">Create an XML Activity Flex Query for one selected account covering the Last 365 Calendar Days with no symbol or model filters. Select all fields in each section: Trades at Executions detail, Financial Instrument Information, Open Positions at Summary detail, Options Exercises Assignments and Expirations, Corporate Actions, Transfers, Cash Transactions, Net Asset Value (NAV) Summary in Base, Cash Report, Interest Accruals, Currency Conversion Rate, and Interest Details (Tiers).</div>
+      <div class="prompt-box" id="aiPrompt">Create an XML Activity Flex Query for one selected account (use the real Account ID, no account alias, no symbol or model filters) covering the Last 365 Calendar Days with Date Format yyyyMMdd, Time Format HHmmss, Date/Time Separator ; (semicolon), and Breakout by Currency enabled. Select all fields in each section: Trades at Executions detail, Financial Instrument Information, Open Positions at Summary detail, Options Exercises Assignments and Expirations, Corporate Actions, Transfers, Cash Transactions at Detail level, Net Asset Value (NAV) Summary in Base, Cash Report (with currency breakout), Interest Accruals (with currency breakout), Currency Conversion Rate, Interest Details (Tiers), Securities Borrowed/Lent, Securities Borrowed/Lent Activity, and Securities Borrowed/Lent Fee Details.</div>
       <div class="row">
         <button type="button" class="btn-primary" id="copyPromptBtn">Copy IBKR prompt</button>
         <a class="link-btn btn-secondary" href="https://www.interactivebrokers.com/sso/Login" target="_blank" rel="noopener noreferrer">Open IBKR Portal ↗</a>
@@ -153,10 +153,10 @@
         <summary>Don’t see "Configure with AI"? Click here for manual steps</summary>
         <ul class="manual-list">
           <li>Under <strong>Activity Flex Query</strong> click <strong>+</strong> (not Trade Confirmation).</li>
-          <li>Add these sections with <strong>Select All</strong> fields and empty Filters: <strong>Trades</strong> (Executions), <strong>Financial Instrument Information</strong>, <strong>Open Positions</strong> (Summary), <strong>Options, Exercises, Assignments and Expirations</strong>, <strong>Corporate Actions</strong>, <strong>Transfers</strong>, <strong>Cash Transactions</strong>, <strong>Net Asset Value (NAV) Summary in Base</strong>.</li>
-          <li>Optional (adds FX &amp; cash rates): <strong>Cash Report</strong>, <strong>Interest Accruals</strong>, <strong>Currency Conversion Rate</strong>, <strong>Interest Details (Tiers)</strong>.</li>
-          <li>Under <strong>Delivery Configuration</strong>: single account, Format <strong>XML</strong>, Period <strong>Last 365 Calendar Days</strong>.</li>
-          <li>Under <strong>General Configuration</strong>: Date <code>yyyyMMdd</code>, Time <code>HHmmss</code> (24-hour), Separator <code>;</code>, real Account ID.</li>
+          <li>Add these sections with <strong>Select All</strong> fields and empty Filters: <strong>Trades</strong> (Executions), <strong>Financial Instrument Information</strong>, <strong>Open Positions</strong> (Summary), <strong>Options, Exercises, Assignments and Expirations</strong>, <strong>Corporate Actions</strong>, <strong>Transfers</strong>, <strong>Cash Transactions</strong> (Detail, not Summary), <strong>Net Asset Value (NAV) Summary in Base</strong>.</li>
+          <li>Optional (adds FX, cash rates &amp; stock lending): <strong>Cash Report</strong> and <strong>Interest Accruals</strong> (with <strong>Breakout by Currency</strong> enabled, not Base Summary only), <strong>Currency Conversion Rate</strong>, <strong>Interest Details (Tiers)</strong>, and — if enrolled in stock lending — <strong>Securities Borrowed/Lent</strong>, <strong>Securities Borrowed/Lent Activity</strong>, and <strong>Securities Borrowed/Lent Fee Details</strong>.</li>
+          <li>Under <strong>Delivery Configuration</strong>: single account, Models unrestricted, Format <strong>XML</strong>, Period <strong>Last 365 Calendar Days</strong>.</li>
+          <li>Under <strong>General Configuration</strong>: Date <code>yyyyMMdd</code>, Time <code>HHmmss</code> (24-hour), Separator <code>;</code>, real Account ID (no alias), Breakout by Currency <strong>Yes</strong>.</li>
         </ul>
       </details>
     </section>
