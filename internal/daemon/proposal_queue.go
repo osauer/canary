@@ -818,6 +818,27 @@ func queuedOrderWorkingBlocker(key string) []rpc.TradingBlocker {
 // QueuePrepare fixes the terms of a queued authorisation for one row and
 // returns them with a private reference. It sends nothing and reads no quote.
 func (e *proposalEngine) QueuePrepare(ctx context.Context, p rpc.TradeProposalQueuePrepareParams) (out rpc.TradeProposalQueuePrepareResult, err error) {
+	started := time.Now()
+	ctx, steps := withStepTimes(ctx)
+	// One decision line for every kind of queue preparation: a row's, the
+	// owner's own order and an exit plan. It names what queue_arm names and
+	// never the private reference.
+	defer func() {
+		d := proposalDecision{event: "queue_prepare", key: p.Key, rev: p.Revision, accepted: out.Accepted, accept: decisionQueued,
+			blockers: out.Blockers, err: err, readiness: out.Readiness, mode: e.decisionMode(nil), started: started, steps: steps}
+		switch {
+		case out.Proposal != nil:
+			d.prop = *out.Proposal
+		case out.Queue != nil:
+			d.key, d.prop.Bucket = out.Queue.Terms.Key, out.Queue.Terms.Bucket
+		case out.Plan != nil && len(out.Plan.Queues) > 0:
+			d.key, d.prop.Bucket = out.Plan.Queues[0].Terms.Key, out.Plan.Queues[0].Terms.Bucket
+		}
+		if out.Queue != nil {
+			d.queue = out.Queue.Terms.QueueID
+		}
+		e.recordDecision(d)
+	}()
 	if p.OwnerOrder && p.ExitPlan != nil {
 		return e.prepareExitPlan(ctx, p)
 	}
@@ -827,20 +848,8 @@ func (e *proposalEngine) QueuePrepare(ctx context.Context, p rpc.TradeProposalQu
 	if p.Order != nil || p.FullPosition || p.WorstPrice != 0 || p.ExitPlan != nil {
 		return out, errBadRequest("owner-order terms require the v2 intent kind")
 	}
-	started := time.Now()
 	now := e.clock()
 	out.AsOf = now
-	defer func() {
-		d := proposalDecision{event: "queue_prepare", key: p.Key, rev: p.Revision, accepted: out.Accepted, accept: decisionQueued,
-			blockers: out.Blockers, err: err, readiness: out.Readiness, mode: e.decisionMode(nil), started: started}
-		if out.Proposal != nil {
-			d.prop = *out.Proposal
-		}
-		if out.Queue != nil {
-			d.queue = out.Queue.Terms.QueueID
-		}
-		e.recordDecision(d)
-	}()
 	if p.Quantity < 0 {
 		return out, errBadRequest("queue prepare quantity must not be negative")
 	}
@@ -909,6 +918,7 @@ func (e *proposalEngine) QueuePrepare(ctx context.Context, p rpc.TradeProposalQu
 	rec := &queuedAuthRecord{Version: queuedDocumentVersion, ReferenceHash: sha256.Sum256([]byte(reference)), Terms: terms, TermsDigest: digest,
 		ContractSide: sameContractSide(prop), CreatedAt: now.UTC()}
 	var refused []rpc.TradingBlocker
+	stored := timeStep(ctx, stepStore)
 	err = e.queued.update(ctx, now, func(records map[string]*queuedAuthRecord) []queuedAuthEvent {
 		var events []queuedAuthEvent
 		for _, other := range records {
@@ -932,6 +942,7 @@ func (e *proposalEngine) QueuePrepare(ctx context.Context, p rpc.TradeProposalQu
 		records[id] = rec
 		return append(events, rec.transition(queuedEventPrepared, rpc.QueuedAuthPrepared, now))
 	})
+	stored()
 	if err != nil {
 		out.Blockers = preparedBlocker("queue_not_persisted", "The queued authorisation could not be stored; nothing was queued.")
 		return out, err

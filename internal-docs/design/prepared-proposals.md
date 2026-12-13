@@ -57,4 +57,8 @@ stored, and authorises nothing. The first matching class sets `code`:
 
 Each preview, prepare and submit appends one line to `events.jsonl` beside
 daemon.db. A line never carries a token, a reference or an account number,
-and no decision reads the log.
+and no decision reads the log. A preview's, a prepare's and a queue prepare's
+line also carries `steps_ms`: how long each step took (the proposal
+revalidation as `resolve` with its `refresh_*` parts, then `contract`,
+`position`, `quote`, `what_if` and the rest; names in `step_timing.go`).
+Step names and milliseconds only.

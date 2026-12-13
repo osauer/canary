@@ -513,7 +513,9 @@ func (e *proposalEngine) prepareExitPlan(ctx context.Context, p rpc.TradeProposa
 	if err != nil {
 		return block(rpc.ReadinessBrokerUnavailable, "Broker identity could not be verified.")
 	}
+	done := timeStep(ctx, stepContract)
 	contract, err := s.resolvePreviewOrderContract(ctx, authority, plan.Contract, previewMinTickTimeout)
+	done()
 	if err != nil {
 		return block(previewContractUnresolvedCode, err.Error())
 	}
@@ -575,7 +577,9 @@ func (e *proposalEngine) prepareExitPlan(ctx context.Context, p rpc.TradeProposa
 	if !ok || !day.IsOpen || day.Close.IsZero() {
 		return block("queue_session_unknown", "The trading calendar does not show the regular session open at the plan's start.")
 	}
+	done = timeStep(ctx, stepContract)
 	underlying, err := s.resolvePreviewOrderContract(ctx, authority, mandateOptionUnderlyingContract(strings.ToUpper(strings.TrimSpace(contract.Symbol)), contract.Currency), previewMinTickTimeout)
+	done()
 	if err != nil || underlying.ConID <= 0 || underlying.SecType != "STK" {
 		return block("queue_underlying_unresolved", "The option's underlying stock could not be resolved at the broker.")
 	}
@@ -606,7 +610,9 @@ func (e *proposalEngine) prepareExitPlan(ctx context.Context, p rpc.TradeProposa
 	}
 	// The plan covers the option's line: what is held outside any strategy
 	// that sells against it (strategy_line.go), never a spread's bought leg.
+	done = timeStep(ctx, stepPosition)
 	position, err := s.captureOptionLinePosition(ctx, contract, rpc.OrderActionSell, 1)
+	done()
 	if err != nil {
 		return block(previewPositionUnavailableCode, err.Error())
 	}
@@ -694,6 +700,7 @@ func (e *proposalEngine) prepareExitPlan(ctx context.Context, p rpc.TradeProposa
 	}
 	side := recs[0].ContractSide
 	var refused []rpc.TradingBlocker
+	done = timeStep(ctx, stepStore)
 	err = e.queued.update(ctx, now, func(records map[string]*queuedAuthRecord) []queuedAuthEvent {
 		var events []queuedAuthEvent
 		for _, other := range records {
@@ -719,6 +726,7 @@ func (e *proposalEngine) prepareExitPlan(ctx context.Context, p rpc.TradeProposa
 		}
 		return events
 	})
+	done()
 	if err != nil {
 		out.Blockers = preparedBlocker("queue_not_persisted", "The exit plan could not be stored; nothing was queued.")
 		return out, err
@@ -739,7 +747,9 @@ func (e *proposalEngine) prepareExitPlan(ctx context.Context, p rpc.TradeProposa
 // owner's review only: the live midpoint, else the last or the close. Zero
 // when none is known; nothing executes on it.
 func (e *proposalEngine) exitPlanReferencePrice(ctx context.Context, underlying rpc.ContractParams, now time.Time) (float64, time.Time) {
+	done := timeStep(ctx, stepQuote)
 	q, err := e.server.previewQuote(ctx, underlying, queuedTrailQuoteTimeout)
+	done()
 	if err != nil {
 		return 0, now.UTC()
 	}

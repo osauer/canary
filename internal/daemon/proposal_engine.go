@@ -575,7 +575,9 @@ func (e *proposalEngine) refresh(ctx context.Context, show bool) (rpc.TradePropo
 		}
 		return snap, nil
 	}
+	done := timeStep(ctx, stepRefreshAccount)
 	acct, err := e.server.handleAccountSummary(ctx)
+	done()
 	if err != nil {
 		blockers := []rpc.TradingBlocker{{Code: "account_unavailable", Message: err.Error()}}
 		if snap, ok := e.preserveSnapshotOnRefreshFailure(scope, autoStatus, policyStatus, blockers, show); ok {
@@ -594,7 +596,9 @@ func (e *proposalEngine) refresh(ctx context.Context, show bool) (rpc.TradePropo
 		return snap, err
 	}
 	var portfolioHealth ibkrlib.PortfolioStreamHealth
+	done = timeStep(ctx, stepRefreshPositions)
 	pos, err := e.server.handlePositionsListCaptured(ctx, &rpc.Request{}, &portfolioHealth)
+	done()
 	if err != nil {
 		blockers := []rpc.TradingBlocker{{Code: "positions_unavailable", Message: err.Error()}}
 		if snap, ok := e.preserveSnapshotOnRefreshFailure(scope, autoStatus, policyStatus, blockers, show); ok {
@@ -637,10 +641,14 @@ func (e *proposalEngine) refresh(ctx context.Context, show bool) (rpc.TradePropo
 	rulebookFP := rpc.Fingerprint{Version: rpc.RulebookPolicyFingerprintVersion, Key: rulebookPolicy.FingerprintKey()}
 	rulebookEffective := rpc.Fingerprint{Version: rpc.EffectivePolicyFingerprintVersion, Key: rulebookPolicy.EffectiveFingerprintKey()}
 	sources := rpc.TradeProposalSourceFingerprints{Account: &accountFP, Positions: &positionsFP, Rulebook: &rulebookFP, EffectiveRulebook: rulebookEffective}
+	done = timeStep(ctx, stepRefreshRegime)
 	if fp, ok := e.regimeFingerprint(ctx); ok {
 		sources.Regime = &fp
 	}
+	done()
+	done = timeStep(ctx, stepRefreshEvents)
 	marketEvents := e.marketEventsSnapshot(ctx, pos)
+	done()
 	if marketEvents != nil {
 		fp := marketEvents.Fingerprint
 		if fp.Key == "" {
@@ -648,10 +656,16 @@ func (e *proposalEngine) refresh(ctx context.Context, show bool) (rpc.TradePropo
 		}
 		sources.MarketEvents = &fp
 	}
+	done = timeStep(ctx, stepRefreshGenerate)
 	proposals, thetaSuppressions, hedges, budget, mandateStatus, coreStatus, strategyStatus := e.generateBookWithStrategies(ctx, policy, policyStatus, acct, pos, sources, marketEvents, scope, now)
+	done()
+	done = timeStep(ctx, stepRefreshSweep)
 	sweepRows, sweep := e.cashSweepProposals(ctx, policy, policyStatus, acct, pos, sources, scope, now)
+	done()
 	proposals = append(proposals, sweepRows...)
+	done = timeStep(ctx, stepRefreshLeveling)
 	levelingRows, leveling := e.currencyLevelingProposals(ctx, policy, policyStatus, acct, sources, scope, now)
+	done()
 	proposals = append(proposals, levelingRows...)
 	slices.SortStableFunc(proposals, func(a, b rpc.TradeProposal) int {
 		if a.Score > b.Score {
@@ -733,6 +747,7 @@ func (e *proposalEngine) refresh(ctx context.Context, show bool) (rpc.TradePropo
 	snap.Counts.CashSweep, snap.Counts.CashSweepShadow = cashSweepCounts(proposals)
 	snap.CurrencyLeveling = leveling
 	snap.Counts.CurrencyLeveling = currencyLevelingCounts(proposals)
+	defer timeStep(ctx, stepRefreshInstall)()
 	return e.installScoped(snap, scope, show, thetaSuppressions)
 }
 
@@ -2408,9 +2423,10 @@ func marketEventBlockProposal(prop *rpc.TradeProposal, flag rpc.MarketEventFlag,
 
 func (e *proposalEngine) Preview(ctx context.Context, p rpc.TradeProposalPreviewParams) (rpc.TradeProposalPreviewResult, error) {
 	started := time.Now()
+	ctx, steps := withStepTimes(ctx)
 	out, err := e.preview(ctx, p, nil, nil)
 	d := proposalDecision{event: "preview", prop: out.Proposal, key: p.Key, rev: p.Revision, accepted: out.Accepted, accept: decisionPreviewed,
-		blockers: out.Blockers, err: err, readiness: out.Readiness, tokenID: out.PreviewTokenID, mode: e.decisionMode(out.Preview), started: started}
+		blockers: out.Blockers, err: err, readiness: out.Readiness, tokenID: out.PreviewTokenID, mode: e.decisionMode(out.Preview), started: started, steps: steps}
 	if out.Preview != nil {
 		d.orderRef = out.Preview.Draft.OrderRef
 	}
@@ -2473,7 +2489,10 @@ func (e *proposalEngine) preview(ctx context.Context, p rpc.TradeProposalPreview
 		e.appendBlocked(prop, prop.Key, prop.Revision, blockers, nil)
 		return rpc.TradeProposalPreviewResult{Proposal: prop, PreviewTokenID: preview.PreviewTokenID, PreviewTokenExpiresAt: preview.PreviewTokenExpiresAt, Preview: sanitizeProposalPreviewForProposal(preview, prop), Blockers: blockers, AsOf: now}, nil
 	}
-	if blockers := e.duplicateProtectiveBlockers(ctx, prop); len(blockers) > 0 {
+	postChecks := timeStep(ctx, stepPostChecks)
+	duplicates := e.duplicateProtectiveBlockers(ctx, prop)
+	postChecks()
+	if blockers := duplicates; len(blockers) > 0 {
 		e.appendBlocked(prop, prop.Key, prop.Revision, blockers, nil)
 		return rpc.TradeProposalPreviewResult{Proposal: prop, PreviewTokenID: preview.PreviewTokenID, PreviewTokenExpiresAt: preview.PreviewTokenExpiresAt, Preview: sanitizeProposalPreviewForProposal(preview, prop), Blockers: blockers, AsOf: now}, nil
 	}
@@ -2486,7 +2505,10 @@ func (e *proposalEngine) preview(ctx context.Context, p rpc.TradeProposalPreview
 		e.appendBlocked(prop, prop.Key, prop.Revision, blockers, nil)
 		return rpc.TradeProposalPreviewResult{Proposal: prop, PreviewTokenID: preview.PreviewTokenID, PreviewTokenExpiresAt: preview.PreviewTokenExpiresAt, SubmitEligible: false, Preview: sanitizeProposalPreviewForProposal(preview, prop), Blockers: blockers, AsOf: now}, nil
 	}
-	if blockers := e.revalidateOptionExitEconomics(ctx, prop, preview); len(blockers) > 0 {
+	postChecks = timeStep(ctx, stepPostChecks)
+	economics := e.revalidateOptionExitEconomics(ctx, prop, preview)
+	postChecks()
+	if blockers := economics; len(blockers) > 0 {
 		e.appendBlocked(prop, prop.Key, prop.Revision, blockers, nil)
 		return rpc.TradeProposalPreviewResult{Proposal: prop, Blockers: blockers, AsOf: e.clock()}, nil
 	}
@@ -2520,6 +2542,7 @@ func (e *proposalEngine) submitProposal(ctx context.Context, p rpc.TradeProposal
 // resolver (budget tests) or the injected revalidation (pre-authorisation
 // tests) when set, otherwise the live account and position revalidation.
 func (e *proposalEngine) resolveProposal(ctx context.Context, key, revision string) (rpc.TradeProposal, []rpc.TradingBlocker, error) {
+	defer timeStep(ctx, stepResolve)()
 	if e != nil && e.resolve != nil {
 		return e.resolve(ctx, key, revision)
 	}

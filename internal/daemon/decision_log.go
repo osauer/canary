@@ -58,6 +58,9 @@ type decisionEvent struct {
 	Session string      `json:"session_state,omitempty"`
 	OpensAt *time.Time  `json:"opens_at,omitempty"`
 	Ms      int64       `json:"ms"`
+	// Steps is how long the named steps of a preparation took, in
+	// milliseconds (step_timing.go): fixed step names and times only.
+	Steps map[string]int64 `json:"steps_ms,omitempty"`
 }
 
 type decisionIDs struct {
@@ -150,6 +153,8 @@ type proposalDecision struct {
 	queue string
 	code  string
 	note  string
+	// steps times a preparation's steps (step_timing.go).
+	steps *stepTimes
 }
 
 // recordDecision appends d to the decision log. It warns once per process
@@ -165,6 +170,7 @@ func (e *proposalEngine) recordDecision(d proposalDecision) {
 	if !d.started.IsZero() {
 		ev.Ms = max(time.Since(d.started).Milliseconds(), 0)
 	}
+	ev.Steps = d.steps.snapshot()
 	for _, b := range d.blockers {
 		if code := strings.TrimSpace(b.Code); code != "" && !slices.Contains(ev.Codes, code) {
 			ev.Codes = append(ev.Codes, code)

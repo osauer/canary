@@ -400,6 +400,7 @@ func (s *Server) previewOrder(ctx context.Context, p rpc.OrderPreviewParams) (*r
 	}
 	var bondTerms *rpc.OrderBondTerms
 	var bondRules ibkrlib.BondOrderRules
+	done := timeStep(ctx, stepContract)
 	if isBond {
 		var terms rpc.OrderBondTerms
 		var session *rpc.BondSession
@@ -410,6 +411,7 @@ func (s *Server) previewOrder(ctx context.Context, p rpc.OrderPreviewParams) (*r
 		} else {
 			contract, terms, bondRules, session, err = s.resolvePreviewBondContract(ctx, previewAuthority, contract, *p.Bond, min(timeout, bondDetailsWait))
 		}
+		done()
 		if err != nil {
 			return nil, previewStageRefusal(previewContractUnresolvedCode, err)
 		}
@@ -420,6 +422,7 @@ func (s *Server) previewOrder(ctx context.Context, p rpc.OrderPreviewParams) (*r
 		bondTerms = &terms
 	} else {
 		contract, err = s.resolvePreviewOrderContract(ctx, previewAuthority, contract, min(timeout, previewMinTickTimeout))
+		done()
 		if err != nil {
 			return nil, previewStageRefusal(previewContractUnresolvedCode, err)
 		}
@@ -437,11 +440,13 @@ func (s *Server) previewOrder(ctx context.Context, p rpc.OrderPreviewParams) (*r
 	// manual TWS order has not already consumed the apparent exit capacity.
 	permissionBinding := s.reduceFillBinding()
 	var positionAuthority orderPositionAuthority
+	done = timeStep(ctx, stepPosition)
 	if previewAuthority != nil {
 		positionAuthority, err = s.captureBoundOrderPositionAuthority(ctx, previewAuthority.connector, previewAuthority.session, status, contract, action, p.Quantity)
 	} else {
 		positionAuthority, err = s.capturePreviewOrderPositionAuthority(ctx, status, contract, action, p.Quantity)
 	}
+	done()
 	if err != nil {
 		return nil, previewStageRefusal(previewPositionUnavailableCode, err)
 	}
@@ -490,6 +495,7 @@ func (s *Server) previewOrder(ctx context.Context, p rpc.OrderPreviewParams) (*r
 	}
 
 	var quote rpc.OrderQuoteSnapshot
+	done = timeStep(ctx, stepQuote)
 	switch {
 	case isFX:
 		quote, err = s.fetchPreviewFXQuote(ctx, previewAuthority, contract, timeout)
@@ -498,6 +504,7 @@ func (s *Server) previewOrder(ctx context.Context, p rpc.OrderPreviewParams) (*r
 	default:
 		quote, err = s.fetchPreviewQuoteBound(ctx, contract, timeout, previewAuthority)
 	}
+	done()
 	if err != nil {
 		return nil, previewStageRefusal(previewQuoteUnavailableCode, err)
 	}
@@ -606,7 +613,9 @@ func (s *Server) previewOrder(ctx context.Context, p rpc.OrderPreviewParams) (*r
 			return nil, err
 		}
 	}
+	done = timeStep(ctx, stepNotional)
 	notionalAuthority, err := s.captureOrderNotionalAuthority(ctx, previewAuthority, notional, contract.Currency, positionAuthority.BaseCurrency, timeout)
+	done()
 	if err != nil {
 		return nil, previewStageRefusal(previewNotionalUnavailableCode, err)
 	}
@@ -614,12 +623,21 @@ func (s *Server) previewOrder(ctx context.Context, p rpc.OrderPreviewParams) (*r
 	if scope == rpc.OrderTokenScopeModify {
 		replaceTarget = replaceTargetFromView(replaceView)
 	}
+	done = timeStep(ctx, stepExitInventory)
 	exitInventory := s.captureProtectiveExitInventory(ctx, status, draft, position, replaceTarget)
+	done()
+	done = timeStep(ctx, stepLimits)
 	limits := s.orderLimitsInForceForPreview(ctx, positionAuthority.BaseCurrency)
-	if err := s.uncoveredShortRefusal(ctx, status, draft, position, p.HandPlaced, replaceTarget); err != nil {
+	done()
+	done = timeStep(ctx, stepCover)
+	err = s.uncoveredShortRefusal(ctx, status, draft, position, p.HandPlaced, replaceTarget)
+	done()
+	if err != nil {
 		return nil, err
 	}
+	done = timeStep(ctx, stepDeltaEvidence)
 	deltaEvidence := s.captureDeltaReductionEvidence(ctx, status, draft, position, limits, notionalAuthority)
+	done()
 	if err := validateOrderRiskAuthority(limits, draft, position, notionalAuthority, positionAuthority.BaseCurrency, exitInventory, deltaEvidence); err != nil {
 		return nil, refusePreview(errBadRequest(err.Error()), orderRiskLimitBlocker(limits, err))
 	}
@@ -628,7 +646,10 @@ func (s *Server) previewOrder(ctx context.Context, p rpc.OrderPreviewParams) (*r
 		mandateDraft.OrderRef = replaceView.OrderRef
 	}
 	// Read broker inventory and correlated fill quantities outside the wire lock.
-	if _, err := s.prepareMandatePremium(ctx, mandateDraft, position); err != nil {
+	done = timeStep(ctx, stepMandatePremium)
+	_, err = s.prepareMandatePremium(ctx, mandateDraft, position)
+	done()
+	if err != nil {
 		return nil, refusePreview(errBadRequest("Mandate premium: "+err.Error()), rpc.TradingBlocker{Code: rpc.MandatePremiumBlockerCode, Message: "Mandate premium: " + err.Error(), Action: "Refresh orders and positions before adding option premium."})
 	}
 	brake, brakeWarnings := s.riskPolicyBrake(mandateDraft, position)
@@ -641,11 +662,13 @@ func (s *Server) previewOrder(ctx context.Context, p rpc.OrderPreviewParams) (*r
 	}
 	permissionAt := s.nowUTC()
 	var whatIf rpc.OrderWhatIfResult
+	done = timeStep(ctx, stepWhatIf)
 	if scope == rpc.OrderTokenScopeModify {
 		whatIf, err = s.fetchModifyPreviewWhatIfBound(ctx, status, replaceView, draft, timeout, previewAuthority)
 	} else {
 		whatIf, err = s.fetchPreviewWhatIfBound(ctx, status, draft, timeout, previewAuthority)
 	}
+	done()
 	if err != nil {
 		return nil, previewStageRefusal(previewWhatIfFailedCode, err)
 	}
@@ -657,7 +680,9 @@ func (s *Server) previewOrder(ctx context.Context, p rpc.OrderPreviewParams) (*r
 	// an inconclusive answer keeps the denial and cannot mint a token.
 	// Modification previews supply the same permission evidence; an
 	// accepted reduce or close supplies none.
+	done = timeStep(ctx, stepPermission)
 	s.noteBoundBrokerPermissionPreview(ctx, status, draft, positionAuthority, previewAuthority, permissionBinding, whatIf, permissionAt)
+	done()
 	if b := s.brokerPermissionBlocker(contract); b != nil && position.Effect != rpc.OrderPositionEffectReduce && position.Effect != rpc.OrderPositionEffectClose {
 		return nil, refusePreview(errBadRequest(b.Message), *b)
 	}
@@ -673,7 +698,9 @@ func (s *Server) previewOrder(ctx context.Context, p rpc.OrderPreviewParams) (*r
 		if scope != rpc.OrderTokenScopePlace {
 			return nil, errBadRequest("An Add order needs a new exact review; modification is not supported")
 		}
+		done = timeStep(ctx, stepAdd)
 		evidence, addErr := s.validateStockAddDraft(ctx, draft, whatIf)
+		done()
 		if addErr != nil {
 			return nil, refusePreviewCode("stock_add_held", addErr)
 		}
@@ -686,7 +713,10 @@ func (s *Server) previewOrder(ctx context.Context, p rpc.OrderPreviewParams) (*r
 		if scope != rpc.OrderTokenScopePlace || draft.Add == nil {
 			return nil, errBadRequest("attached stop requires a new stock Add review")
 		}
-		if err := s.validateProtectedStockAdd(ctx, previewAuthority, draft); err != nil {
+		done = timeStep(ctx, stepAttachedStop)
+		err = s.validateProtectedStockAdd(ctx, previewAuthority, draft)
+		done()
+		if err != nil {
 			return nil, err
 		}
 		scope = rpc.OrderTokenScopeProtectedAdd
