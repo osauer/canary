@@ -4,9 +4,12 @@ Updated: 2026-12-13 19:15 CET. Current release: v3.53.1.
 
 ## 1. What it does
 
-- **MCP server for Interactive Brokers (`canary mcp`):** connects a local IB Gateway (10.37+) or Trader Workstation (TWS) session on macOS, Linux or WSL to Claude Desktop, Claude Code, Cursor, Zed, Continue and other stdio MCP hosts. Serves portfolio positions and underlying exposure, a 20-rule risk checklist, a whole-book historical-simulation risk budget, an eight-row market regime monitor, S&P 500 breadth, IBKR Activity Flex statement reconciliation, multi-currency FX attribution, earned stock-lending fees, borrowing-rate and FINRA short-interest screens, and Edge post-trade markout reviews.
-- **JSON CLI and paired app (`canary`, `canary app`):** one local daemon reads the broker session once and serves identical figures as human-readable terminal views, `--json` CLI output for scripts and custom agent harnesses, and a paired phone/desktop PWA.
-- **Go client for the TWS API (`github.com/osauer/canary/v3/pkg/ibkr`):** clean-room Go implementation of the Interactive Brokers TWS socket wire protocol with no vendor SDK, paired with `pkg/ibkr/twssim` (an in-process loopback TWS simulator for `go test`), `package canary` (typed Go client for a running Canary daemon), and `canarytest` (Unix-socket fake daemon).
+Local Go daemon, stdio MCP server (`canary mcp`), JSON CLI (`canary`), paired app and clean-room Go TWS API client (`pkg/ibkr`) for an Interactive Brokers account running IB Gateway or Trader Workstation (TWS).
+
+- **MCP server for Interactive Brokers (`canary mcp`):** connects local IB Gateway (10.37+) or TWS on macOS, Linux or WSL to Claude Desktop, Claude Code, Cursor, Zed and Continue.
+- **Portfolio, market and statement reads:** positions, underlying exposure, 20-rule risk checks, whole-book risk budget, eight-row market regime, S&P 500 breadth, Activity Flex reconciliation, FX attribution, stock-lending fees, borrowing/FINRA short-interest screens and Edge markout reviews.
+- **JSON CLI and paired app (`canary`, `canary app`):** one local daemon reads the broker session once and serves identical figures to terminal views, `--json` scripts and a paired phone/desktop PWA.
+- **Go client for the TWS API (`github.com/osauer/canary/v3/pkg/ibkr`):** clean-room Go TWS wire-protocol library with no vendor SDK, paired with `pkg/ibkr/twssim` (loopback TWS simulator for `go test`), `package canary` (daemon client) and `canarytest` (fake daemon).
 - **Experimental OpenD reader:** optional read-only stock and ETF support for moomoo and Futu accounts via local OpenD (`kind = "opend"`).
 
 ## 2. How to install it

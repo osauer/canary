@@ -127,8 +127,9 @@
     .hero-lockup { display: flex; align-items: center; gap: 14px; }
     .hero-lockup .kicker { margin: 0; }
     .hero-mark { width: 52px; height: 52px; border-radius: 12px; }
-    .canary-hero h1 { font: 400 clamp(72px, 7.4vw, 112px)/.9 var(--serif); letter-spacing: -.035em; margin: 22px 0 0; }
-    .canary-hero .lead { margin-top: 22px; max-width: none; }
+    .canary-hero h1 { margin: 22px 0 0; font-weight: 400; }
+    .canary-hero .hero-name { display: block; font: 400 clamp(72px, 7.4vw, 112px)/.9 var(--serif); letter-spacing: -.035em; }
+    .canary-hero .lead { display: block; margin-top: 22px; font-family: var(--sans); font-size: clamp(18px, 1.65vw, 21px); line-height: 1.5; letter-spacing: -.01em; max-width: none; }
     .canary-hero .sub { margin-top: 14px; color: var(--muted); max-width: 48ch; }
     .canary-hero .proof { margin-top: 20px; font-size: 13px; color: var(--ink); }
     .canary-hero .proof span { white-space: nowrap; }
@@ -170,7 +171,7 @@
     .translation-note { margin: 0 0 16px; color: var(--muted); font-size: 13px; }
     .translation-note.is-stale { color: var(--ink); }
     @media (max-width: 1100px) { .canary-hero { gap: 36px; } .audiences { grid-template-columns: 1fr 1fr; } .audiences .audience:last-child { grid-column: 1 / -1; } .recent { grid-template-columns: 1fr 1fr; } }
-    @media (max-width: 760px) { .site-header { min-height: auto; padding-block: 14px; row-gap: 4px; } .site-header .site-nav { gap: 4px 16px; } .site-header .site-nav a { min-height: 36px; } .site-header .lang-links { flex-basis: 100%; margin-left: 0; padding-top: 2px; flex-wrap: wrap; gap: 4px; } .film-aside { grid-template-columns: 1fr; gap: 16px; } .canary-hero { grid-template-columns: 1fr; gap: 28px; padding-block: 36px 40px; } .canary-hero h1 { font-size: 72px; } .audiences, .recent { grid-template-columns: 1fr; gap: 20px; } .audience { padding: 20px; } .audience h2 { font-size: 28px; } }
+    @media (max-width: 760px) { .site-header { min-height: auto; padding-block: 14px; row-gap: 4px; } .site-header .site-nav { gap: 4px 16px; } .site-header .site-nav a { min-height: 36px; } .site-header .lang-links { flex-basis: 100%; margin-left: 0; padding-top: 2px; flex-wrap: wrap; gap: 4px; } .film-aside { grid-template-columns: 1fr; gap: 16px; } .canary-hero { grid-template-columns: 1fr; gap: 28px; padding-block: 36px 40px; } .canary-hero .hero-name { font-size: 72px; } .canary-hero .lead { font-size: 18px; } .audiences, .recent { grid-template-columns: 1fr; gap: 20px; } .audience { padding: 20px; } .audience h2 { font-size: 28px; } }
   </style>
 </head>
 <body>
@@ -189,8 +190,7 @@
     <section class="wrap hero canary-hero" aria-labelledby="hero-title">
       <div class="hero-copy">
         <div class="hero-lockup"><img class="hero-mark" src="social/canary-icon.png" width="192" height="192" alt="Canary app icon"><p class="kicker">Open source · Go</p></div>
-        <h1 id="hero-title">Canary</h1>
-        <p class="lead">Interactive Brokers (IBKR) MCP server, risk-desk CLI and Go TWS client.</p>
+        <h1 id="hero-title"><span class="hero-name">Canary</span> <span class="lead">Interactive Brokers (IBKR) MCP server, risk-desk CLI and Go TWS client.</span></h1>
         <p class="sub">Canary connects to your IBKR account on your own machine, reads your book and the market, checks your risk rules every minute and drafts the protection they call for. Claude, your scripts and the paired phone app all read the same figures.</p>
         <p class="proof"><span>MIT licence ·</span> <span>Signed releases ·</span> <span>No telemetry ·</span> <span><a href="https://github.com/osauer/canary">GitHub</a> ·</span> <span><a href="https://github.com/osauer/canary/releases/latest">Release notes</a></span></p>
       </div>
