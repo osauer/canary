@@ -325,7 +325,8 @@ func attributeFX(end, start *flexstmt.FXSnapshot) rpc.FXDay {
 
 // The worker resumes from accepted daily statements. It shares the existing
 // Flex request lane with ten seconds between SendRequests (at most six/minute).
-// A read never starts a job; startup and the owner's CLI backfill do.
+// A read never starts a job; startup and the owner's CLI backfill do. Only
+// the owner's backfill asks again for a day whose own report cannot be used.
 func (s *Server) startFXWorker(ctx context.Context) {
 	if s == nil || s.cfg == nil || !s.cfg.Flex.Enabled || ctx == nil {
 		return
@@ -347,6 +348,8 @@ func (s *Server) startFXWorker(ctx context.Context) {
 	s.fxMu.Unlock()
 	go func() {
 		attempted := map[string]bool{}
+		// Set by the owner's backfill, until that round has nothing left.
+		retryUnusable := false
 		activeQuery := ""
 		var backoff fxBackoff
 		defer func() { s.fxMu.Lock(); s.fxRunning = false; s.fxWorker = false; s.fxMu.Unlock() }()
@@ -380,56 +383,13 @@ func (s *Server) startFXWorker(ctx context.Context) {
 				if !seeded {
 					_, err = s.fetchFXStatement(ctx, seedFrom, seedTo)
 				} else {
-					result := buildFX(rows, now)
-					lending := map[string]bool{}
-					for _, st := range rows {
-						if st.FX != nil {
-							for _, day := range st.FX.LendingDays {
-								lending[day] = true
-							}
-						}
-					}
-					required := map[string]bool{}
-					for _, d := range result.Days {
-						if d.Contribution == nil {
-							required[d.Day] = true
-							if d.PreviousDay != "" {
-								required[d.PreviousDay] = true
-							}
-						}
-					}
-					complete := map[string]bool{}
-					selected := map[string]bool{}
-					sort.SliceStable(rows, func(i, j int) bool { return rows[i].WhenGenerated.After(rows[j].WhenGenerated) })
-					for _, st := range rows {
-						if st.FX != nil && st.FX.SingleDay && !selected[st.FX.Day] {
-							selected[st.FX.Day] = true
-							complete[st.FX.Day] = st.FX.Reason == ""
-						}
-					}
-					for _, d := range result.Days {
-						if d.Contribution == nil && d.Reason != "daily_snapshot_missing" && d.Reason != "opening_snapshot_missing" {
-							complete[d.Day] = false
-							complete[d.PreviousDay] = false
-						}
-					}
-					dates := []string{}
-					for day := range required {
-						if !complete[day] && !attempted[day] {
-							dates = append(dates, day)
-						}
-					}
-					sort.Slice(dates, func(i, j int) bool {
-						if lending[dates[i]] != lending[dates[j]] {
-							return lending[dates[i]]
-						}
-						return dates[i] > dates[j]
-					})
+					dates := fxBackfillDates(rows, buildFX(rows, now), attempted, retryUnusable)
 					s.fxMu.Lock()
 					s.fxRunning = len(dates) > 0
 					s.fxMu.Unlock()
 					if len(dates) == 0 {
 						delay = time.Minute
+						retryUnusable = false
 					} else {
 						attemptedDay = dates[0]
 						attempted[dates[0]] = true
@@ -475,10 +435,73 @@ func (s *Server) startFXWorker(ctx context.Context) {
 			case <-wake:
 				timer.Stop()
 				attempted = map[string]bool{}
+				retryUnusable = true
 				backoff.failures = 0
 			}
 		}
 	}()
+}
+
+// fxBackfillDates lists the days whose single-day report the worker should
+// request next, lending days first, then newest first. A day is requested
+// when it has no report, or when its figure fails for a reason between
+// reports that a newer generation can cure (a restated NAV, a boundary that
+// does not meet). A day whose own newest report was read and cannot be used
+// is requested only with retryUnusable, and neither that day nor its
+// neighbours are requested on its account: the broker sends the same content
+// again. On 2026-12-13 a dividend accrual the attribution does not support
+// had nine days requested at every daemon start, one more each trading day.
+func fxBackfillDates(rows []flexstmt.Statement, result rpc.FXResult, attempted map[string]bool, retryUnusable bool) []string {
+	lending := map[string]bool{}
+	for _, st := range rows {
+		if st.FX != nil {
+			for _, day := range st.FX.LendingDays {
+				lending[day] = true
+			}
+		}
+	}
+	complete := map[string]bool{}
+	unusable := map[string]string{}
+	selected := map[string]bool{}
+	sort.SliceStable(rows, func(i, j int) bool { return rows[i].WhenGenerated.After(rows[j].WhenGenerated) })
+	for _, st := range rows {
+		if st.FX != nil && st.FX.SingleDay && !selected[st.FX.Day] {
+			selected[st.FX.Day] = true
+			complete[st.FX.Day] = st.FX.Reason == ""
+			unusable[st.FX.Day] = st.FX.Reason
+		}
+	}
+	required := map[string]bool{}
+	for _, d := range result.Days {
+		if d.Contribution != nil {
+			continue
+		}
+		required[d.Day] = true
+		if d.PreviousDay != "" {
+			required[d.PreviousDay] = true
+		}
+		if d.Reason == "daily_snapshot_missing" || d.Reason == "opening_snapshot_missing" {
+			continue
+		}
+		if own, opening := unusable[d.Day], unusable[d.PreviousDay]; own != "" && d.Reason == own || opening != "" && d.Reason == "opening_"+opening {
+			continue
+		}
+		complete[d.Day] = false
+		complete[d.PreviousDay] = false
+	}
+	dates := []string{}
+	for day := range required {
+		if !complete[day] && !attempted[day] && (retryUnusable || unusable[day] == "") {
+			dates = append(dates, day)
+		}
+	}
+	sort.Slice(dates, func(i, j int) bool {
+		if lending[dates[i]] != lending[dates[j]] {
+			return lending[dates[i]]
+		}
+		return dates[i] > dates[j]
+	})
+	return dates
 }
 
 // fxBackoff spaces the FX backfill's retries while one failure lasts: a

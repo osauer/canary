@@ -9,6 +9,7 @@ import (
 	"math"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -319,6 +320,68 @@ func TestFXCanonicalNAVAndCurrencyFailures(t *testing.T) {
 			t.Fatal("short calendar certified YTD")
 		}
 	})
+}
+
+// A day whose own single-day report cannot be used is not requested again by
+// the automatic backfill, nor are its neighbours on its account: the broker
+// sends the same content, and only a restart-scoped list ended the loop
+// (2026-12-13: nine days requested at every daemon start). The owner's
+// backfill still retries them, and a day that lacks a report or whose figure
+// a newer generation can cure is still requested.
+func TestFXBackfillLeavesUnusableReportsToTheOwner(t *testing.T) {
+	now := time.Date(2026, 1, 9, 12, 0, 0, 0, time.UTC)
+	dates := []string{"2025-12-31", "2026-01-01", "2026-01-02", "2026-01-05", "2026-01-06", "2026-01-07", "2026-01-08"}
+	fixture := func() []flexstmt.Statement {
+		rows := []flexstmt.Statement{}
+		equity := []flexstmt.EquityRow{}
+		for i, d := range dates {
+			day, _ := time.Parse(performanceDayFormat, d)
+			f := fxTestSnapshot(d, "2025-12-30", 1000, 0, .9)
+			if i > 0 {
+				f.PreviousDay = dates[i-1]
+			}
+			if d == "2026-01-05" || d == "2026-01-06" {
+				f.Reason = "unsupported_native_nav_component"
+			}
+			rows = append(rows, flexstmt.Statement{FromDate: day, ToDate: day, WhenGenerated: now, FX: f})
+			equity = append(equity, flexstmt.EquityRow{ReportDate: day, TotalBase: 1000})
+		}
+		return append(rows, flexstmt.Statement{FromDate: time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC), ToDate: time.Date(2026, 1, 8, 0, 0, 0, 0, time.UTC), WhenGenerated: now, Equity: equity})
+	}
+	pick := func(rows []flexstmt.Statement, attempted map[string]bool, owner bool) []string {
+		return fxBackfillDates(rows, buildFX(rows, now), attempted, owner)
+	}
+	rows := fixture()
+	result := buildFX(rows, now)
+	for _, d := range result.Days {
+		if failing := d.Day >= "2026-01-05" && d.Day <= "2026-01-07"; failing != (d.Contribution == nil) {
+			t.Fatalf("fixture: %s contribution=%v reason=%q", d.Day, d.Contribution, d.Reason)
+		}
+	}
+	if got := pick(rows, map[string]bool{}, false); len(got) != 0 {
+		t.Fatalf("automatic backfill requests %v again; no refetch can cure an unusable report", got)
+	}
+	if got := pick(fixture(), map[string]bool{}, true); !slices.Equal(got, []string{"2026-01-06", "2026-01-05"}) {
+		t.Fatalf("owner backfill requests %v, want the two unusable days", got)
+	}
+	if got := pick(fixture(), map[string]bool{"2026-01-06": true}, true); !slices.Equal(got, []string{"2026-01-05"}) {
+		t.Fatalf("owner backfill after one attempt requests %v", got)
+	}
+
+	// The opening day of an unusable day has no report yet: requested once.
+	rows = fixture()
+	rows = append(rows[:2], rows[3:]...) // drop the 2026-01-02 report
+	if got := pick(rows, map[string]bool{}, false); !slices.Equal(got, []string{"2026-01-02"}) {
+		t.Fatalf("missing report beside unusable days: requests %v, want 2026-01-02", got)
+	}
+
+	// A restated NAV on a day with a readable report is cured by a newer
+	// generation: still requested, with its opening day.
+	rows = fixture()
+	rows[7].Equity[6].TotalBase++
+	if got := pick(rows, map[string]bool{}, false); !slices.Equal(got, []string{"2026-01-08", "2026-01-07"}) {
+		t.Fatalf("restated NAV: requests %v, want 2026-01-08 and its opening day", got)
+	}
 }
 
 // fxWorkerHarness is a Flex-enabled daemon whose retained statements are
