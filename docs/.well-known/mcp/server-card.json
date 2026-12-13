@@ -736,6 +736,14 @@
       }
     },
     {
+      "name": "canary_reporting_setup",
+      "description": "Open Canary's private local browser setup window (127.0.0.1) so the user can connect or renew their IBKR Activity Flex statement in three guided steps without touching Terminal. Use when the user asks to set up, connect, fix, or renew IBKR reporting/statements, or after canary_reporting, canary_edge, canary_reporting_performance, canary_reporting_fx, or canary_recon_status reports `mcp_setup` needing setup and the user wants to proceed. Do NOT call just to check status (use canary_reporting instead), do NOT call silently without user intent, and NEVER ask the user to paste a Flex token, Query ID, or account ID into chat. Accepts no parameters, writes no config or broker state itself, and needs no Claude Desktop restart once the user finishes in the browser.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {}
+      }
+    },
+    {
       "name": "canary_reporting_fx",
       "description": "Read completed daily FX valuation contribution for investments, currency cash and native accrued interest, in the portfolio base currency. Use for the effect of exchange rates over Day, week-to-date, month-to-date and YTD. Returns ascending daily contributions, reconciled period totals, explicit missing dates and acquisition progress. Null/absent money is unavailable evidence, never zero; no_exposure means no gross foreign exposure throughout a complete period. Uses closing native values, including price/income interaction and actual conversion principal correction. Does not report asset performance, realised currency tax lots or live intraday P\u0026L. Use canary_reporting_performance for portfolio performance facts and canary_account for live P\u0026L. Read-only cached evidence: cannot start backfill, alter configuration or transmit orders.",
       "inputSchema": {

@@ -19,7 +19,7 @@ your past trades, from your broker statements. The same readings come as text,
 as JSON, in a paired phone app, and as MCP tools for hosts such as Claude
 Desktop, Claude Code, Cursor or Zed.
 
-**[Handbook](https://osauer.dev/canary/docs/)** · [Install](docs/docs/start/install.md) · [First session](docs/docs/start/first-session.md) · [MCP hosts](docs/docs/start/hosts.md) · [CLI reference](docs/docs/reference/cli.md) · [MCP tools](docs/docs/reference/mcp-tools.md) · [Interactive Brokers MCP server](https://osauer.dev/canary/interactive-brokers-mcp-server/) · [Troubleshooting](docs/docs/start/troubleshooting.md)
+**[Handbook](https://osauer.dev/canary/docs/)** · [Install](docs/docs/start/install.md) · [Broker reporting](docs/docs/start/reporting.md) · [First session](docs/docs/start/first-session.md) · [MCP hosts](docs/docs/start/hosts.md) · [CLI reference](docs/docs/reference/cli.md) · [MCP tools](docs/docs/reference/mcp-tools.md) · [Interactive Brokers MCP server](https://osauer.dev/canary/interactive-brokers-mcp-server/) · [Troubleshooting](docs/docs/start/troubleshooting.md)
 
 ## Install
 
@@ -61,6 +61,15 @@ is missing or stale?" In a terminal, every data command takes `--json`;
 `canary status` explains connection problems and `canary data health` names
 missing or stale data. For the phone app, run `canary app`, then
 `canary app pair`, and scan the QR code.
+
+**Broker statements.** Live positions, balances and rules read IB Gateway
+directly. Reconciliation, statement performance, Canary Edge, FX attribution
+and broker cash rates read an IBKR Activity Flex Query. Run
+`canary setup reporting` (or ask Claude to set up your IBKR statements) to open
+a local setup page in your browser on `127.0.0.1` that walks through the IBKR
+steps, checks your Query ID and token against IBKR, and saves them privately on
+your machine. [Set up broker reporting](docs/docs/start/reporting.md) has the
+full steps and the terminal fallback.
 
 ## Safety
 

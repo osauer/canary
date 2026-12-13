@@ -106,4 +106,5 @@ built. Read the page before changing the code it names.
 | [trading-harness-development](guides/trading-harness-development.md) | From an owner decision to an enforced control |
 | [tws-simulator](guides/tws-simulator.md) | The simulated TWS, `canary-sim` and `make test-sim` |
 | [canary-spa-dev](guides/canary-spa-dev.md) | Changing and verifying the embedded app |
+| [ibkr-third-party-reporting-application](guides/ibkr-third-party-reporting-application.md) | Ready-to-send IBKR Third-Party Services reporting listing package |
 | [build-capacity](guides/build-capacity.md) | What the gates do when disk space runs low |

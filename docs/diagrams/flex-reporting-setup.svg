@@ -1,0 +1,85 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="960" height="420" viewBox="0 0 960 420" role="img" aria-labelledby="flex-setup-title flex-setup-desc">
+  <title id="flex-setup-title">IBKR Activity Flex Query setup checkpoints</title>
+  <desc id="flex-setup-desc">Three Client Portal checkpoints for Canary broker reporting: Activity Flex Query sections with Select All, XML Delivery and yyyyMMdd semicolon General Configuration, and 1-Year Flex Web Service Token activated in Canary without restarting Claude Desktop.</desc>
+  <defs>
+    <style>
+      .bg { fill: #fbfaf7; }
+      .card { fill: #ffffff; stroke: #d7d2c8; stroke-width: 1.5; rx: 10; }
+      .warn { fill: #fef6e7; stroke: #d97706; stroke-width: 1.25; rx: 8; }
+      .badge { fill: #1f6e52; rx: 12; }
+      .badge-text { font: 700 12px -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; fill: #ffffff; }
+      .title { font: 700 18px -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; fill: #1a1f2e; }
+      .h2 { font: 700 14px -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; fill: #1a1f2e; }
+      .body { font: 400 12px -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; fill: #374151; }
+      .bold { font: 600 12px -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; fill: #1a1f2e; }
+      .mono { font: 600 11.5px ui-monospace, SFMono-Regular, Menlo, monospace; fill: #14532d; }
+      .warn-text { font: 600 11.5px -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; fill: #92400e; }
+      .arrow { stroke: #1f6e52; stroke-width: 2; fill: none; marker-end: url(#ah); }
+    </style>
+    <marker id="ah" markerWidth="8" markerHeight="8" refX="7" refY="4" orient="auto">
+      <path d="M0,0 L8,4 L0,8 z" fill="#1f6e52"/>
+    </marker>
+  </defs>
+  <rect class="bg" x="0" y="0" width="960" height="420" rx="12"/>
+  <text class="title" x="28" y="38">IBKR Client Portal — One-Pass Activity Flex Setup</text>
+  <text class="body" x="28" y="58">Performance &amp; Reports → Flex Queries · Read-only statement feed (no trading or account-management authority)</text>
+
+  <!-- Step 1 -->
+  <rect class="card" x="28" y="78" width="284" height="254"/>
+  <rect class="badge" x="44" y="92" width="60" height="22"/>
+  <text class="badge-text" x="74" y="107" text-anchor="middle">STEP 1</text>
+  <text class="h2" x="114" y="108">Activity Flex Query (+)</text>
+  <text class="body" x="44" y="132">Not Trade Confirmation Flex Query.</text>
+  <text class="bold" x="44" y="152">Required (Select All, empty Filters):</text>
+  <text class="body" x="44" y="170">• Trades — <tspan class="mono">Executions</tspan></text>
+  <text class="body" x="44" y="187">• Open Positions — <tspan class="mono">Summary</tspan></text>
+  <text class="body" x="44" y="204">• Financial Instrument Info · Option EAE</text>
+  <text class="body" x="44" y="221">• Corporate Actions · Transfers</text>
+  <text class="body" x="44" y="238">• Cash Transactions · NAV in Base</text>
+  <text class="bold" x="44" y="262">Optional (add now for FX &amp; rates):</text>
+  <text class="body" x="44" y="280">• Cash Report · Interest Accruals</text>
+  <text class="body" x="44" y="297">• Currency Conversion Rate · Tiers</text>
+  <text class="body" x="44" y="314">• Securities Borrowed/Lent (3 sections)</text>
+
+  <line class="arrow" x1="312" y1="205" x2="334" y2="205"/>
+
+  <!-- Step 2 -->
+  <rect class="card" x="338" y="78" width="284" height="254"/>
+  <rect class="badge" x="354" y="92" width="60" height="22"/>
+  <text class="badge-text" x="384" y="107" text-anchor="middle">STEP 2</text>
+  <text class="h2" x="424" y="108">Delivery &amp; General</text>
+  <text class="bold" x="354" y="136">Delivery Configuration</text>
+  <text class="body" x="354" y="155">• Accounts: <tspan class="mono">Single Canary account</tspan></text>
+  <text class="body" x="354" y="172">  (never Consolidated)</text>
+  <text class="body" x="354" y="189">• Models: Unrestricted</text>
+  <text class="body" x="354" y="206">• Format: <tspan class="mono">XML</tspan> (never CSV/Text)</text>
+  <text class="body" x="354" y="223">• Period: <tspan class="mono">Last 365 Calendar Days</tspan></text>
+  <text class="bold" x="354" y="250">General Configuration</text>
+  <text class="body" x="354" y="269">• Date Format: <tspan class="mono">yyyyMMdd</tspan></text>
+  <text class="body" x="354" y="286">• Time Format: <tspan class="mono">HHmmss</tspan> (24-hour)</text>
+  <text class="body" x="354" y="303">• Separator: <tspan class="mono">;</tspan> · Real Account ID</text>
+  <text class="body" x="354" y="320">Save → click (i) icon → copy <tspan class="bold">Query ID</tspan></text>
+
+  <line class="arrow" x1="622" y1="205" x2="644" y2="205"/>
+
+  <!-- Step 3 -->
+  <rect class="card" x="648" y="78" width="284" height="254"/>
+  <rect class="badge" x="664" y="92" width="60" height="22"/>
+  <text class="badge-text" x="694" y="107" text-anchor="middle">STEP 3</text>
+  <text class="h2" x="734" y="108">1-Year Token &amp; Activate</text>
+  <text class="bold" x="664" y="136">Flex Web Service Configuration</text>
+  <text class="body" x="664" y="155">• Enable <tspan class="mono">Flex Web Service Status</tspan></text>
+  <text class="body" x="664" y="172">• Expiry: <tspan class="mono">1 Year</tspan> (default is 6 Hours!)</text>
+  <text class="body" x="664" y="189">• Generate &amp; copy <tspan class="bold">Current Token</tspan></text>
+  <text class="body" x="664" y="206">• Log out of Client Portal</text>
+  <text class="bold" x="664" y="236">Activate locally in Terminal</text>
+  <text class="mono" x="664" y="256">canary setup reporting</text>
+  <text class="body" x="664" y="276">Claude Desktop (.mcpb): paste the</text>
+  <text class="body" x="664" y="292">exact <tspan class="mono">setup_command</tspan> Claude shows.</text>
+  <text class="body" x="664" y="314">Token stays in <tspan class="mono">0600</tspan> file · no ⌘Q needed.</text>
+
+  <!-- Single-session warning bar -->
+  <rect class="warn" x="28" y="348" width="904" height="52"/>
+  <text class="warn-text" x="44" y="370">IBKR single-session rule: logging into Client Portal with the same username disconnects IB Gateway / TWS while you are logged in.</text>
+  <text class="body" x="44" y="389">Log out of Client Portal after copying your Query ID &amp; Token so IB Gateway reconnects cleanly (or use a second IBKR username). Never paste tokens into chat.</text>
+</svg>

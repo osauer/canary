@@ -765,6 +765,7 @@
         <p>Open the <code>.mcpb</code> file with Claude Desktop, drag it into the app or install it from its settings. You need IB Gateway 10.37+ or TWS running locally and an IBKR Pro account with TWS API access.</p>
         <p>Use TWS when the desktop platform is already part of your workflow, and IB Gateway when you want a lighter, headless API process. The tools are the same in both cases. Only the local IBKR process behind the API socket changes.</p>
         <p>For Claude Code, install the plugin or add the server directly with <code>claude mcp add canary -- /ABSOLUTE/PATH/TO/canary mcp</code>. <a href="../docs/start/hosts.html">Hosts</a> covers Claude Desktop, Claude Code, Cursor, Zed and any other stdio host.</p>
+        <p>Live reads work as soon as IB Gateway or TWS is running. For statement-backed tools (performance, Edge, reconciliation and FX), run <code>canary setup reporting</code> or ask Claude to set up your IBKR statements; <a href="../docs/start/reporting.html">Set up broker reporting</a> has the steps.</p>
       </div>
       <div class="terminal">
         <div class="terminal-bar">
@@ -775,7 +776,8 @@
         </div>
         <pre><code># Shell, Cursor, Continue, Zed, generic MCP hosts
 curl -fsSL https://raw.githubusercontent.com/osauer/canary/main/install.sh | sh
-canary setup claude-desktop</code></pre>
+canary setup claude-desktop
+canary setup reporting   # optional: IBKR statements for performance, Edge and FX</code></pre>
       </div>
     </section>
 

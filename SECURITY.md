@@ -49,7 +49,7 @@ which IBKR answers without creating an order, and journals the preview
 locally; it and the proposal and opportunity previews mint tokens that only a
 trading build can submit (preview kept in the standard build by owner
 decision, 2026-10-20 13:30 CEST). MCP has no preview or execution
-tools in either build (see [README, Safety](README.md#safety)). The daemon listens only on a Unix-domain
+tools in either build (see [README, Safety](README.md#safety)). One non-read-only MCP launcher tool, `canary_reporting_setup` (owner decision, 2026-12-13 11:11 CET), takes zero parameters and opens Canary's ephemeral local browser setup window (`canary setup reporting --web`) so desktop users can connect IBKR Flex reporting without Terminal or pasting secrets into chat. That helper binds strictly to `127.0.0.1` on an ephemeral port, requires a 256-bit one-time launch nonce exchanged for an `HttpOnly; SameSite=Strict` session cookie, rejects non-matching `Host`, `Origin`, or missing `X-Canary-Setup` headers, writes no broker state, and shuts down automatically after activation or 10 minutes idle. The daemon listens only on a Unix-domain
 socket in the user's runtime directory, never on a TCP port. It speaks to a
 locally-running IB Gateway or TWS over loopback. `canary app`, the server the
 paired phone app talks to, is a separate process that runs only if you start it

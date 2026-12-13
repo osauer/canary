@@ -26,7 +26,7 @@ func runSetup(args []string) int {
 			fmt.Println()
 			fmt.Printf("Usage: %s setup [target]\n", productidentity.Executable)
 			fmt.Printf("       %s setup app [--remote] [--remote-url URL]\n", productidentity.Executable)
-			fmt.Printf("       %s setup reporting [--accept-unproved] [--no-restart]\n", productidentity.Executable)
+			fmt.Printf("       %s setup reporting [--web|--terminal] [--no-restart]\n", productidentity.Executable)
 			fmt.Println()
 			fmt.Println("Supported targets:")
 			fmt.Println("  claude-desktop  (default)")
@@ -164,6 +164,7 @@ func setupClaudeDesktop() int {
 	fmt.Println("  1. Fully quit Claude Desktop (⌘Q on macOS — not just close the window).")
 	fmt.Println("  2. Reopen it.")
 	fmt.Println("  3. Ask Claude something like \"what's in my IBKR account?\" and it'll call the canary_* tools.")
+	fmt.Println("  4. Optional: run `canary setup reporting` for performance, Edge, reconciliation and FX feeds.")
 	fmt.Println()
 	fmt.Println("Troubleshooting log: ~/Library/Logs/Claude/mcp-server-canary.log")
 	return 0

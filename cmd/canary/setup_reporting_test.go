@@ -142,3 +142,52 @@ func TestPruneSupersededReportingTokensRejectsFilesystemRoot(t *testing.T) {
 		t.Fatal("filesystem-root token cleanup was accepted")
 	}
 }
+
+func TestConfirmUnprovedReportingActivationDefaultsYesWhenEquityPassed(t *testing.T) {
+	t.Parallel()
+
+	withEquity := &rpc.ReportingValidationResult{
+		Outcome: rpc.ReportingValidationUnproved,
+		Requirements: []rpc.ReportingSectionRequirement{
+			{Key: "equity", Label: "Net Asset Value (NAV) Summary in Base", Status: flexstmt.QueryRequirementObserved},
+			{Key: "transfers", Label: "Transfers", Status: flexstmt.QueryRequirementAbsent},
+		},
+	}
+	var out bytes.Buffer
+	if !confirmUnprovedReportingActivation(&out, bufio.NewReader(strings.NewReader("\n")), withEquity) {
+		t.Fatalf("default Return aborted valid unproved setup: %s", out.String())
+	}
+	if !strings.Contains(out.String(), "[Y/n]") || !strings.Contains(out.String(), "Transfers") {
+		t.Fatalf("prompt output = %q", out.String())
+	}
+	if confirmUnprovedReportingActivation(&bytes.Buffer{}, bufio.NewReader(strings.NewReader("n\n")), withEquity) {
+		t.Fatal("explicit 'n' activated unproved setup")
+	}
+
+	withoutEquity := &rpc.ReportingValidationResult{
+		Outcome: rpc.ReportingValidationUnproved,
+		Requirements: []rpc.ReportingSectionRequirement{
+			{Key: "equity", Label: "Net Asset Value (NAV) Summary in Base", Status: flexstmt.QueryRequirementAbsent},
+		},
+	}
+	if confirmUnprovedReportingActivation(&bytes.Buffer{}, bufio.NewReader(strings.NewReader("\n")), withoutEquity) {
+		t.Fatal("default Return activated setup when equity itself was absent")
+	}
+}
+
+func TestSetupReportingFlagValidationAndSSHBrowserFallback(t *testing.T) {
+	if code := setupReporting([]string{"--web", "--terminal"}); code != 2 {
+		t.Fatalf("expected exit 2 for --web --terminal, got %d", code)
+	}
+	if code := setupReporting([]string{"--terminal", "--no-open"}); code != 2 {
+		t.Fatalf("expected exit 2 for --terminal --no-open, got %d", code)
+	}
+	if code := setupReporting([]string{"--help"}); code != 0 {
+		t.Fatalf("expected exit 0 for --help, got %d", code)
+	}
+
+	t.Setenv("SSH_CONNECTION", "1.2.3.4 12345 5.6.7.8 22")
+	if canOpenLocalBrowser() {
+		t.Fatal("canOpenLocalBrowser returned true inside SSH_CONNECTION")
+	}
+}

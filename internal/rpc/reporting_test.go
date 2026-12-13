@@ -136,6 +136,31 @@ func TestReportingDegradedStatusDoesNotFabricateProjectionEvidence(t *testing.T)
 	}
 }
 
+func TestReportingOptionalSectionsRoundTripAndRejectInvalidStatus(t *testing.T) {
+	t.Parallel()
+
+	result := validReportingStatusFixture()
+	result.OptionalSections = []ReportingOptionalSection{
+		{Key: "cash_report", Label: "Cash Report", Purpose: "FX contribution", Status: "observed"},
+		{Key: "slb_fees", Label: "Securities Borrowed/Lent Fee Details", Purpose: "Earned stock-lending fees", Status: "absent"},
+	}
+	encoded, err := json.Marshal(result)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var decoded ReportingStatusResult
+	if err := json.Unmarshal(encoded, &decoded); err != nil {
+		t.Fatalf("optional sections failed round trip: %v", err)
+	}
+	if len(decoded.OptionalSections) != 2 || decoded.OptionalSections[0].Status != "observed" {
+		t.Fatalf("decoded optional sections = %+v", decoded.OptionalSections)
+	}
+	result.OptionalSections[0].Status = "missing"
+	if err := ValidateReportingStatusResult(result); err == nil {
+		t.Fatal("accepted non-presence status on optional section")
+	}
+}
+
 func validReportingStatusFixture() ReportingStatusResult {
 	return ReportingStatusResult{
 		SchemaVersion: ReportingSchemaVersion, State: ReportingStateActionRequired,

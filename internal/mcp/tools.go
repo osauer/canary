@@ -519,7 +519,7 @@ var Tools = []Tool{
 	{
 		Name:         "canary_reporting",
 		Title:        "Canary Broker Reporting Status",
-		Description:  "Read shared IBKR statement-reporting setup, broker reachability, backfill state, absent sections, present-empty sections, and proven missing fields for Recon and Edge. Read-only; returns no Query ID or token and cannot validate candidates, refresh reports, or change setup. IBKR only; on OpenD the result reports `not_applicable`.",
+		Description:  "Read shared IBKR statement-reporting setup, broker reachability, backfill state, absent sections, present-empty sections, optional section coverage, and proven missing fields for Recon, performance, FX and Edge. When setup or token renewal is needed, offer to call `canary_reporting_setup` to open the local browser setup window (no Terminal needed), or fall back to `mcp_setup.setup_command` in a terminal; no host restart is needed afterwards, and never ask the user to paste a Flex token or account ID into chat. Read-only; returns no Query ID or token and cannot validate candidates, refresh reports, or change setup. IBKR only; on OpenD the result reports `not_applicable`.",
 		ReadOnlyHint: new(true),
 		RPCMethods:   []string{rpc.MethodReportingStatus},
 		JSONSchema:   schemaObject(nil, nil),
@@ -534,6 +534,7 @@ var Tools = []Tool{
 			return json.Marshal(res)
 		},
 	},
+	reportingSetupTool,
 	{
 		Name:         "canary_reporting_fx",
 		Title:        "Canary FX Contribution",

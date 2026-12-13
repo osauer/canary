@@ -239,9 +239,9 @@ type Tool struct {
 	Description string
 	// InputSchema is the JSON Schema for Call's args.
 	InputSchema json.RawMessage
-	// ReadOnly reports the catalogue's read-only hint. Every catalogue tool
-	// is read-only today; the field keeps a future write tool from passing
-	// as a read.
+	// ReadOnly reports the catalogue's read-only hint. Every data-reading
+	// catalogue tool is read-only; canary_reporting_setup sets false so MCP
+	// hosts ask confirmation before opening the local browser setup window.
 	ReadOnly bool
 	// Methods lists the daemon methods the tool may invoke.
 	Methods []string

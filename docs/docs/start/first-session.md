@@ -1,6 +1,6 @@
 # Your first session
 
-Updated: 2026-12-06 09:58 CET
+Updated: 2026-12-13 12:10 CET
 
 After this page you have run each of Canary's main reads once and know what its answer means. Every command here only reads. Canary must be installed with IB Gateway or TWS running: [Install and first run](install.md). The samples carry synthetic values.
 
@@ -20,7 +20,7 @@ Broker
 
 The first line is Canary's verdict. `Trading disabled` is the default: Canary reads your account and sends no orders. `Session` names the account, paper or live, and the port. `OFFLINE` with a `Reason` row means the broker connection is not up; see [Troubleshooting](troubleshooting.md). [Install and first run](install.md#check-it-worked-canary-status) explains the other rows.
 
-A working gateway connection does not give Canary your broker statements. Reconciliation, statement equity, Canary Edge and FX contribution read them through one Activity Flex Query, which [Set up broker reporting](reporting.md) creates. Then check it:
+A working gateway connection does not give Canary your broker statements. Reconciliation, statement equity, Canary Edge, FX contribution and broker cash rates read them through one Activity Flex Query. Run `canary setup reporting` (or ask Claude to set up your IBKR statements) to open the local browser setup page, or follow [Set up broker reporting](reporting.md). Then check it:
 
 ```sh
 canary reporting status
@@ -104,6 +104,7 @@ The MCP server only reads. Ask the question; the host picks the tool.
 | "What needs attention today?" | `canary_brief` |
 | "How does my account look?" | `canary_account`, then `canary_positions` |
 | "Is broker reporting ready for reconciliation and Edge?" | `canary_reporting` |
+| "Set up my IBKR statements" | `canary_reporting_setup` |
 | "What did my past trades deliver?" | `canary_edge` |
 | "Which rulebook inputs are unknown?" | `canary_rules` |
 | "Are there protection or exercise candidates?" | `canary_proposals` or `canary_opportunities` |

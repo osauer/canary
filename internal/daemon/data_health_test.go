@@ -342,3 +342,15 @@ func TestReportingHealthMaintenanceDoesNotExcuseAnOlderGap(t *testing.T) {
 		t.Fatalf("a gap older than the maintenance read as an expected delay: %+v", row)
 	}
 }
+
+func TestReportingHealthNamesSetupCommandWhenFlexIsUnconfigured(t *testing.T) {
+	row := reportingDataHealth(func(context.Context) (*rpc.ReportingStatusResult, error) {
+		return &rpc.ReportingStatusResult{
+			State:  rpc.ReportingStateActionRequired,
+			Reason: rpc.ReconReportReasonFlexDisabled,
+		}, nil
+	}, time.Now())
+	if row == nil || row.State != "unavailable" || !strings.Contains(row.Receiving, "canary setup reporting") {
+		t.Fatalf("unconfigured reporting data health = %+v, want setup command hint", row)
+	}
+}

@@ -348,32 +348,31 @@ func (s *Server) startFlexFetch(ctx context.Context, manual bool) bool {
 		now = s.now()
 	}
 	targetDate, firstAttempt := flexDailyWindow(now)
-	if now.Before(firstAttempt) {
-		return false
-	}
 	parent := context.WithoutCancel(ctx)
 	s.mu.Lock()
 	if s.serverCtx != nil {
 		parent = s.serverCtx
 	}
 	s.mu.Unlock()
-	operationCtx, operationCancel := context.WithTimeout(parent, flexFetchTimeout)
 	selection := s.flexEvidenceSelection()
 	st := &s.flexFetch
 	st.mu.Lock()
 	if st.stopping || st.busy {
 		st.mu.Unlock()
-		operationCancel()
 		return false
 	}
 	if !flexFetchStateMatchesSelection(st.state, selection) {
 		st.state = flexFetchStateV2{Version: flexFetchStateVersion, QueryFingerprint: selection.ActiveQueryFingerprint}
 	}
-	if manual && !st.state.LastAttempt.IsZero() && now.Sub(st.state.LastAttempt) < flexManualRetryFloor {
+	if now.Before(firstAttempt) && !(st.state.LastSuccess.IsZero() && !s.hasCommittedFlexEvidence()) {
 		st.mu.Unlock()
-		operationCancel()
 		return false
 	}
+	if manual && !st.state.LastAttempt.IsZero() && now.Sub(st.state.LastAttempt) < flexManualRetryFloor {
+		st.mu.Unlock()
+		return false
+	}
+	operationCtx, operationCancel := context.WithTimeout(parent, flexFetchTimeout)
 	failedTarget := st.state.TargetDate
 	st.busy = true
 	st.done = make(chan struct{})
@@ -1012,7 +1011,8 @@ func (s *Server) flexFetchStatusAt(now time.Time) rpc.ReconFetchStatus {
 		status.State = rpc.ReconReportStateChecking
 		return status
 	}
-	manualWindowOpen := !now.Before(firstAttempt)
+	initialBootstrap := !evidenceOK && persisted.LastSuccess.IsZero()
+	manualWindowOpen := !now.Before(firstAttempt) || initialBootstrap
 	canCheckNow := func() bool {
 		return manualWindowOpen && (persisted.LastAttempt.IsZero() || now.Sub(persisted.LastAttempt) >= flexManualRetryFloor)
 	}
@@ -1054,7 +1054,7 @@ func (s *Server) flexFetchStatusAt(now time.Time) rpc.ReconFetchStatus {
 			}
 		}
 	}
-	if now.Before(firstAttempt) {
+	if now.Before(firstAttempt) && !initialBootstrap {
 		status.State, status.Reason, status.NextAttempt = rpc.ReconReportStateWaiting, rpc.ReconReportReasonBeforeDailyWindow, firstAttempt
 		status.RetryAutomatic = true
 		status.LastError = ""
@@ -1064,6 +1064,16 @@ func (s *Server) flexFetchStatusAt(now time.Time) rpc.ReconFetchStatus {
 	status.State, status.Reason = rpc.ReconReportStateDue, rpc.ReconReportReasonCoveragePending
 	status.CanCheckNow = canCheckNow()
 	return status
+}
+
+func (s *Server) hasCommittedFlexEvidence() bool {
+	if s == nil || s.coreStore == nil {
+		return false
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), unaryDeadline(rpc.MethodStatusHealth))
+	defer cancel()
+	_, _, evidenceOK, _ := s.coreStore.StatementCoverage(ctx, s.activeStatementProjectionScope())
+	return evidenceOK
 }
 
 func flexFetchStateMatchesSelection(state flexFetchStateV2, selection flexEvidenceSelection) bool {

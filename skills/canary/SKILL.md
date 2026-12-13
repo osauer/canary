@@ -55,6 +55,33 @@ recon show`, each with `--json`.
   Completed-day truth comes from reconciliation (`canary recon show`).
 - Never expose account ids, order references or preview tokens.
 
+## Broker reporting setup (IBKR Flex)
+
+Performance history (`canary_reporting_performance`), Canary Edge (`canary_edge`),
+reconciliation (`canary_recon_status`), FX contribution (`canary_reporting_fx`),
+broker cash interest rates and stock-lending fees all read IBKR Activity Flex
+statements.
+
+- When the user asks to connect/fix/renew IBKR statements, or a
+  statement-backed tool reports `action_required` / `mcp_setup`, offer to call
+  `canary_reporting_setup` so Canary opens its private 3-step local browser
+  setup window (`127.0.0.1`) — no Terminal and no Claude Desktop restart
+  needed. Only fall back to `mcp_setup.setup_command` in Terminal on headless
+  or SSH environments.
+- **Never** ask the user to paste a Flex Web Service token, Account ID or
+  token-screen screenshot into chat. Credentials are entered only in Canary's
+  local browser setup page (or `canary setup reporting --terminal` with echo
+  off), which writes a `0600` file locally.
+- **Visual pre-save check:** If the user shares a screenshot of their IBKR
+  *Activity Flex Query editor* (with Account IDs cropped/hidden), verify before
+  they click Create: `Activity Flex Query` (not Trade Confirmation), `Trades`
+  at `Executions`, `Open Positions` at `Summary`, all 8 core sections (plus
+  optional FX/Cash/Tiers/Lending sections when desired), empty Filters,
+  `Format = XML`, `Period = Last 365 Calendar Days`, `Date Format = yyyyMMdd`,
+  `Time Format = HHmmss`, separator `;`, and remind them to set the Flex Web
+  Service token expiry to **1 Year** (not the 6-hour default) and log out of
+  Client Portal afterwards so IB Gateway reconnects cleanly.
+
 ## Actions
 
 Discovery is not authority to trade. `proposals` and `opportunities` return

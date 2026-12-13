@@ -72,7 +72,7 @@
   </header>
   <main class="wrap doc">
 <h1 id="claude-desktop-install-for-interactive-brokers">Claude Desktop install for Interactive Brokers</h1>
-<p>Updated: 2026-12-12 06:55 CET</p>
+<p>Updated: 2026-12-13 11:25 CET</p>
 <p>Follow this path on a Mac to use Claude Desktop with Interactive Brokers through <code>canary</code>. The MCP Bundle (<code>.mcpb</code>) packages the <code>canary</code> MCP server for Claude Desktop. It does not install Interactive Brokers software or enable broker API access for you.</p>
 <p>Once it is installed, Claude can read the account, portfolio and market context that your local IBKR session and subscriptions make available. It can also read the daily brief and the advisory rulebook verdict.</p>
 <p>Search results may also show IBKR Desktop, the Interactive Brokers trading platform. That is a different product. This page covers Claude Desktop using the local <code>canary mcp</code> server through IB Gateway or TWS.</p>
@@ -114,6 +114,15 @@
 <li>&#34;What orders filled this week?&#34;</li>
 </ul>
 <p>Claude receives structured account and market data from <code>canary mcp</code>. It receives no order-entry tool.</p>
+<h2 id="broker-statements">Broker statements for performance and Edge</h2>
+<p>Live account figures, positions, market context and rulebook checks work as soon as IB Gateway or TWS is connected. Statement-backed tools (performance history, Canary Edge, reconciliation, FX contribution and broker cash interest rates) read an IBKR Activity Flex Query.</p>
+<ol>
+<li>Ask Claude: <em>&#34;Set up my IBKR statements.&#34;</em></li>
+<li>Approve <code>canary_reporting_setup</code> when Claude asks. Canary opens a local setup page in your browser on <code>127.0.0.1</code>; you do not need Terminal.</li>
+<li>Follow the steps on that page to create the Activity Flex Query and a 1-year Flex Web Service token in IBKR Client Portal, click Log Out in Client Portal so IB Gateway reconnects, then enter the Query ID and token on Canary&#39;s local page and test it.</li>
+<li>Keep your Flex token and Account ID out of Claude chat. Once the page reports that reporting is active, return to Claude without restarting Claude Desktop.</li>
+</ol>
+<p>For the full section list or the terminal fallback, see <a href="../docs/start/reporting.html">Set up broker reporting</a>.</p>
 <h2 id="shell-managed-alternative">Shell-managed alternative</h2>
 <p>Most Claude Desktop users on a Mac should use the MCPB above. Choose the shell-managed path only if you want one shared binary for Claude Desktop, Cursor, Continue, Zed and the terminal:</p>
 <pre><code>curl -fsSL https://raw.githubusercontent.com/osauer/canary/main/install.sh | sh

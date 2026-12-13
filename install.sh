@@ -482,7 +482,8 @@ if [ "$upgrading_existing" = "1" ]; then
 		printf '    This starts the Canary-named daemon and migrates supported existing state before broker connection.\n'
 	fi
 else
-	printf '  %s•%s Try the CLI:           %scanary account%s   (needs IB Gateway running)\n' "$GREEN" "$RESET" "$BOLD" "$RESET"
+	printf '  %s•%s Try the CLI:           %scanary status%s            (needs IB Gateway running)\n' "$GREEN" "$RESET" "$BOLD" "$RESET"
+	printf '  %s•%s Connect IBKR Flex:     %scanary setup reporting%s   (for performance, Edge, recon & FX)\n' "$GREEN" "$RESET" "$BOLD" "$RESET"
 fi
 printf '  %s•%s Wire Claude Desktop:   %scanary setup claude-desktop%s\n' "$GREEN" "$RESET" "$BOLD" "$RESET"
 printf '  %s•%s Full docs:             https://github.com/%s\n' "$GREEN" "$RESET" "$REPO"

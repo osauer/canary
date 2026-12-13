@@ -1208,6 +1208,9 @@ Subcommands: `claude-desktop`, `app`, `reporting`.
 
 | Flag | Takes a value | Allowed values |
 |------|---------------|----------------|
+| `--web` | no | - |
+| `--terminal` | no | - |
+| `--no-open` | no | - |
 | `--accept-unproved` | no | - |
 | `--no-restart` | no | - |
 | `--remote` | no | - |

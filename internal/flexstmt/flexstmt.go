@@ -103,6 +103,10 @@ type Statement struct {
 	WhenGenerated   time.Time
 	ManifestVersion string
 	Coverage        []SectionCoverage
+	// OptionalCoverage records container presence for optional query sections
+	// (FX, cash settlement, cash interest tiers, stock lending) separately from
+	// Coverage so core Recon/Edge coverage and fingerprints never shift.
+	OptionalCoverage []SectionCoverage
 	// CashBalances and SettlementCoverage are optional settlement evidence;
 	// they do not change the Recon/Edge reporting query requirements.
 	CashBalances       []CashBalance

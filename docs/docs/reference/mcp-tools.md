@@ -4,7 +4,7 @@
 
 These are the tools `canary mcp` exposes to MCP clients (Claude Code, Claude Desktop, or any other MCP host). Every public tool uses the canonical `canary_*` namespace. Each entry lists the tool name an LLM picks against, the description the LLM reads to decide whether to invoke, and the parameter schema the LLM binds against.
 
-**46 tools** total. Listed in registration order, aligned with the agent-appropriate CLI commands. Local lifecycle commands such as `setup`, `update`, `restart`, `mcp`, `daemon`, and `version` are intentionally excluded from MCP tools.
+**47 tools** total. Listed in registration order, aligned with the agent-appropriate CLI commands. Local lifecycle commands such as `setup`, `update`, `restart`, `mcp`, `daemon`, and `version` are intentionally excluded from MCP tools.
 
 ## `canary_add`
 
@@ -307,7 +307,13 @@ Start here for the daemon's current desk summary: regime stage and verdict, port
 
 ## `canary_reporting`
 
-Read shared IBKR statement-reporting setup, broker reachability, backfill state, absent sections, present-empty sections, and proven missing fields for Recon and Edge. Read-only; returns no Query ID or token and cannot validate candidates, refresh reports, or change setup. IBKR only; on OpenD the result reports `not_applicable`.
+Read shared IBKR statement-reporting setup, broker reachability, backfill state, absent sections, present-empty sections, optional section coverage, and proven missing fields for Recon, performance, FX and Edge. When setup or token renewal is needed, offer to call `canary_reporting_setup` to open the local browser setup window (no Terminal needed), or fall back to `mcp_setup.setup_command` in a terminal; no host restart is needed afterwards, and never ask the user to paste a Flex token or account ID into chat. Read-only; returns no Query ID or token and cannot validate candidates, refresh reports, or change setup. IBKR only; on OpenD the result reports `not_applicable`.
+
+*No parameters.*
+
+## `canary_reporting_setup`
+
+Open Canary's private local browser setup window (127.0.0.1) so the user can connect or renew their IBKR Activity Flex statement in three guided steps without touching Terminal. Use when the user asks to set up, connect, fix, or renew IBKR reporting/statements, or after canary_reporting, canary_edge, canary_reporting_performance, canary_reporting_fx, or canary_recon_status reports `mcp_setup` needing setup and the user wants to proceed. Do NOT call just to check status (use canary_reporting instead), do NOT call silently without user intent, and NEVER ask the user to paste a Flex token, Query ID, or account ID into chat. Accepts no parameters, writes no config or broker state itself, and needs no Claude Desktop restart once the user finishes in the browser.
 
 *No parameters.*
 

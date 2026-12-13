@@ -159,6 +159,22 @@ func renderReportingStatus(env *Env, result *rpc.ReportingStatusResult) {
 			fmt.Fprintf(env.Stdout, "  empty: %s (%s%s; section returned with no rows)\n", section.Key, section.Label, detail)
 		}
 	}
+	if len(result.OptionalSections) > 0 {
+		var present, absent []string
+		for _, opt := range result.OptionalSections {
+			if opt.Status == "observed" || opt.Status == "empty" {
+				present = append(present, opt.Label)
+			} else if opt.Status == "absent" {
+				absent = append(absent, opt.Label)
+			}
+		}
+		if len(present) > 0 {
+			fmt.Fprintf(env.Stdout, "  optional observed: %s\n", strings.Join(present, ", "))
+		}
+		if len(absent) > 0 {
+			fmt.Fprintf(env.Stdout, "  optional not returned: %s\n", strings.Join(absent, ", "))
+		}
+	}
 	if result.Action != "" {
 		fmt.Fprintf(env.Stdout, "  action: %s\n", result.Action)
 	}

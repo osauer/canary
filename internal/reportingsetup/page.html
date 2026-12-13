@@ -1,0 +1,352 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Connect Interactive Brokers Statements · Canary</title>
+  <style>
+    :root {
+      --bg: #f6f4ee;
+      --card: #ffffff;
+      --ink: #1a1f2e;
+      --muted: #525866;
+      --line: #dfdbd0;
+      --green: #1f6e52;
+      --green-hover: #17543e;
+      --green-soft: #eaf5f0;
+      --amber-bg: #fef6e7;
+      --amber-line: #d97706;
+      --amber-ink: #8a4b08;
+      --red-bg: #fef2f2;
+      --red-line: #dc2626;
+      --red-ink: #991b1b;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      background: var(--bg);
+      color: var(--ink);
+      font: 16px/1.5 -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+      padding: 32px 18px 64px;
+    }
+    .wrap { max-width: 680px; margin: 0 auto; }
+    header { margin-bottom: 24px; }
+    .kicker {
+      font-size: 12px; font-weight: 700; letter-spacing: .08em;
+      text-transform: uppercase; color: var(--green); margin: 0 0 6px;
+    }
+    h1 { font-size: 28px; line-height: 1.2; margin: 0 0 8px; letter-spacing: -.015em; }
+    .sub { margin: 0; color: var(--muted); font-size: 15px; }
+    .banner {
+      background: var(--amber-bg); border: 1px solid #f2cf8d; border-left: 4px solid var(--amber-line);
+      border-radius: 10px; padding: 12px 14px; font-size: 14px; color: var(--amber-ink);
+      margin-bottom: 18px;
+    }
+    .card {
+      background: var(--card); border: 1px solid var(--line); border-radius: 14px;
+      padding: 22px 24px; margin-bottom: 16px;
+      box-shadow: 0 1px 2px rgba(26, 31, 46, .04);
+    }
+    .step-head { display: flex; align-items: center; gap: 10px; margin-bottom: 10px; }
+    .pill {
+      display: inline-flex; align-items: center; justify-content: center;
+      width: 26px; height: 26px; border-radius: 999px;
+      background: var(--green); color: #fff; font-weight: 700; font-size: 13px; flex-shrink: 0;
+    }
+    h2 { font-size: 18px; margin: 0; }
+    p { margin: 0 0 12px; }
+    p:last-child { margin-bottom: 0; }
+    ol { margin: 0 0 14px; padding-left: 20px; }
+    li { margin-bottom: 6px; }
+    .prompt-box {
+      background: #f9f8f4; border: 1px solid var(--line); border-radius: 10px;
+      padding: 12px 14px; font-size: 13.5px; color: var(--ink);
+      margin: 10px 0 12px; user-select: all;
+    }
+    .row { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; }
+    button, .link-btn {
+      display: inline-flex; align-items: center; justify-content: center; gap: 8px;
+      min-height: 44px; padding: 0 18px; border-radius: 9px; border: 0;
+      font: 600 15px/1 -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+      cursor: pointer; text-decoration: none; transition: background-color .15s ease;
+    }
+    .btn-primary { background: var(--green); color: #fff; }
+    .btn-primary:hover { background: var(--green-hover); }
+    .btn-primary:disabled { opacity: .6; cursor: wait; }
+    .btn-secondary {
+      background: #fff; color: var(--ink); border: 1px solid var(--line);
+    }
+    .btn-secondary:hover { background: #f3f1ea; }
+    .copied { font-size: 13.5px; font-weight: 600; color: var(--green); }
+    details { margin-top: 12px; font-size: 14px; color: var(--muted); }
+    summary { cursor: pointer; font-weight: 600; color: var(--ink); }
+    .manual-list { margin: 10px 0 0; padding-left: 18px; line-height: 1.6; }
+    .visual-hints {
+      display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin: 12px 0 6px;
+    }
+    @media (max-width: 560px) { .visual-hints { grid-template-columns: 1fr; } }
+    .hint {
+      border: 1px solid var(--line); border-radius: 10px; padding: 12px; background: #fcfbf8;
+      font-size: 13.5px;
+    }
+    .hint strong { display: block; margin-bottom: 4px; color: var(--ink); }
+    .circle {
+      display: inline-block; padding: 1px 7px; border-radius: 999px;
+      border: 2px solid #dc2626; color: #991b1b; font-weight: 700; font-size: 12px;
+      background: #fff;
+    }
+    .field { margin-bottom: 14px; }
+    label { display: block; font-size: 14px; font-weight: 600; margin-bottom: 5px; }
+    .input-wrap { display: flex; gap: 8px; }
+    input {
+      width: 100%; min-height: 44px; padding: 10px 12px; border-radius: 9px;
+      border: 1px solid #c9c4b8; font-size: 16px; background: #fff; color: var(--ink);
+    }
+    input:focus { outline: 2px solid var(--green); outline-offset: 1px; border-color: var(--green); }
+    .toggle-btn {
+      min-height: 44px; padding: 0 12px; font-size: 13px; flex-shrink: 0;
+    }
+    .feedback {
+      display: none; margin-top: 14px; border-radius: 10px; padding: 14px 16px; font-size: 14.5px;
+    }
+    .feedback.show { display: block; }
+    .feedback.error { background: var(--red-bg); border: 1px solid #fecaca; color: var(--red-ink); }
+    .feedback.warn { background: var(--amber-bg); border: 1px solid #f2cf8d; color: var(--amber-ink); }
+    .feedback.ok { background: var(--green-soft); border: 1px solid #a7dfc6; color: #124936; }
+    .feedback ul { margin: 8px 0 0; padding-left: 18px; }
+    .chips { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 10px; }
+    .chip {
+      display: inline-block; padding: 4px 10px; border-radius: 999px; font-size: 12.5px;
+      font-weight: 600; background: #fff; border: 1px solid #b5decb; color: #124936;
+    }
+    .chip.muted { border-color: var(--line); color: var(--muted); }
+    .privacy {
+      margin-top: 18px; text-align: center; font-size: 13px; color: var(--muted);
+    }
+  </style>
+</head>
+<body>
+  <main class="wrap">
+    <header>
+      <p class="kicker">Canary · Local Setup</p>
+      <h1>Connect your IBKR statements</h1>
+      <p class="sub">Used for performance history, trade reviews, reconciliation, FX attribution, and broker cash rates. Read-only: Canary cannot place orders with this token.</p>
+    </header>
+
+    <div class="banner">
+      <strong>Before you log into IBKR:</strong> IBKR allows one login at a time. Logging into Client Portal pauses IB Gateway. When you finish Step 2, click <strong>Log Out</strong> in IBKR so IB Gateway reconnects.
+    </div>
+
+    <section class="card">
+      <div class="step-head"><span class="pill">1</span><h2>Create the report in IBKR</h2></div>
+      <ol>
+        <li>Log into <strong>IBKR Client Portal</strong> and go to <strong>Performance &amp; Reports → Flex Queries</strong>.</li>
+        <li>Click <strong>Configure with AI</strong>, paste the sentence below, click <strong>Generate</strong>, then <strong>Save</strong>.</li>
+      </ol>
+      <div class="prompt-box" id="aiPrompt">Create an XML Activity Flex Query for one selected account covering the Last 365 Calendar Days with no symbol or model filters. Select all fields in each section: Trades at Executions detail, Financial Instrument Information, Open Positions at Summary detail, Options Exercises Assignments and Expirations, Corporate Actions, Transfers, Cash Transactions, Net Asset Value (NAV) Summary in Base, Cash Report, Interest Accruals, Currency Conversion Rate, and Interest Details (Tiers).</div>
+      <div class="row">
+        <button type="button" class="btn-primary" id="copyPromptBtn">Copy IBKR prompt</button>
+        <a class="link-btn btn-secondary" href="https://www.interactivebrokers.com/sso/Login" target="_blank" rel="noopener noreferrer">Open IBKR Portal ↗</a>
+        <span class="copied" id="copiedMsg" aria-live="polite"></span>
+      </div>
+      <details>
+        <summary>Don’t see "Configure with AI"? Click here for manual steps</summary>
+        <ul class="manual-list">
+          <li>Under <strong>Activity Flex Query</strong> click <strong>+</strong> (not Trade Confirmation).</li>
+          <li>Add these sections with <strong>Select All</strong> fields and empty Filters: <strong>Trades</strong> (Executions), <strong>Financial Instrument Information</strong>, <strong>Open Positions</strong> (Summary), <strong>Options, Exercises, Assignments and Expirations</strong>, <strong>Corporate Actions</strong>, <strong>Transfers</strong>, <strong>Cash Transactions</strong>, <strong>Net Asset Value (NAV) Summary in Base</strong>.</li>
+          <li>Optional (adds FX &amp; cash rates): <strong>Cash Report</strong>, <strong>Interest Accruals</strong>, <strong>Currency Conversion Rate</strong>, <strong>Interest Details (Tiers)</strong>.</li>
+          <li>Under <strong>Delivery Configuration</strong>: single account, Format <strong>XML</strong>, Period <strong>Last 365 Calendar Days</strong>.</li>
+          <li>Under <strong>General Configuration</strong>: Date <code>yyyyMMdd</code>, Time <code>HHmmss</code> (24-hour), Separator <code>;</code>, real Account ID.</li>
+        </ul>
+      </details>
+    </section>
+
+    <section class="card">
+      <div class="step-head"><span class="pill">2</span><h2>Copy your two numbers from IBKR</h2></div>
+      <div class="visual-hints">
+        <div class="hint">
+          <strong>Number 1: Query ID</strong>
+          Next to your saved query, click the <span class="circle">i</span> info icon and copy the short numeric <strong>Query ID</strong>.
+        </div>
+        <div class="hint">
+          <strong>Number 2: Flex Token</strong>
+          Open <strong>Flex Web Service Configuration</strong>, turn it <strong>ON</strong>, change expiry to <span class="circle">1 Year</span> (not 6 Hours), and click <strong>Generate New Token</strong>.
+        </div>
+      </div>
+      <p style="margin-top:10px;font-size:14px;color:var(--muted);">Done copying? Click <strong>Log Out</strong> in IBKR Client Portal so IB Gateway stays connected.</p>
+    </section>
+
+    <section class="card">
+      <div class="step-head"><span class="pill">3</span><h2>Paste them here to connect</h2></div>
+      <form id="connectForm" autocomplete="off">
+        <div class="field">
+          <label for="queryId">IBKR Activity Flex Query ID</label>
+          <input id="queryId" name="query_id" type="text" inputmode="numeric" pattern="[0-9]+" placeholder="e.g. 123456" required autocomplete="off" spellcheck="false">
+        </div>
+        <div class="field">
+          <label for="token">Flex Web Service Token</label>
+          <div class="input-wrap">
+            <input id="token" name="token" type="password" placeholder="Paste your token here" required autocomplete="new-password" spellcheck="false">
+            <button type="button" class="btn-secondary toggle-btn" id="toggleTokenBtn">Show</button>
+          </div>
+        </div>
+        <div class="row">
+          <button type="submit" class="btn-primary" id="connectBtn">Test &amp; Connect</button>
+          <span id="busyMsg" style="font-size:14px;color:var(--muted);"></span>
+        </div>
+      </form>
+      <div id="feedback" class="feedback" role="status" aria-live="polite"></div>
+    </section>
+
+    <p class="privacy">This page runs only on your computer (127.0.0.1) and closes automatically. Your token is saved privately in <code>~/.config/ibkr/</code> and is never shared with Claude or any server.</p>
+  </main>
+
+  <script>
+    const promptEl = document.getElementById("aiPrompt");
+    const copyBtn = document.getElementById("copyPromptBtn");
+    const copiedMsg = document.getElementById("copiedMsg");
+    const tokenEl = document.getElementById("token");
+    const toggleBtn = document.getElementById("toggleTokenBtn");
+    const form = document.getElementById("connectForm");
+    const connectBtn = document.getElementById("connectBtn");
+    const busyMsg = document.getElementById("busyMsg");
+    const feedback = document.getElementById("feedback");
+
+    copyBtn.addEventListener("click", async () => {
+      try {
+        await navigator.clipboard.writeText(promptEl.textContent.trim());
+        copiedMsg.textContent = "Copied! Paste into IBKR → Configure with AI.";
+        setTimeout(() => { copiedMsg.textContent = ""; }, 4000);
+      } catch {
+        const range = document.createRange();
+        range.selectNodeContents(promptEl);
+        const sel = window.getSelection();
+        sel.removeAllRanges();
+        sel.addRange(range);
+        copiedMsg.textContent = "Selected — press Command-C / Ctrl-C to copy.";
+      }
+    });
+
+    toggleBtn.addEventListener("click", () => {
+      const hidden = tokenEl.type === "password";
+      tokenEl.type = hidden ? "text" : "password";
+      toggleBtn.textContent = hidden ? "Hide" : "Show";
+    });
+
+    function showFeedback(kind, title, detail, items, chips) {
+      feedback.className = "feedback show " + kind;
+      feedback.textContent = "";
+      const strong = document.createElement("strong");
+      strong.textContent = title;
+      feedback.appendChild(strong);
+      if (detail) {
+        const p = document.createElement("p");
+        p.style.marginTop = "6px";
+        p.textContent = detail;
+        feedback.appendChild(p);
+      }
+      if (items && items.length) {
+        const ul = document.createElement("ul");
+        for (const item of items) {
+          const li = document.createElement("li");
+          li.textContent = item;
+          ul.appendChild(li);
+        }
+        feedback.appendChild(ul);
+      }
+      if (chips && chips.length) {
+        const wrap = document.createElement("div");
+        wrap.className = "chips";
+        for (const chip of chips) {
+          const span = document.createElement("span");
+          span.className = chip.ok ? "chip" : "chip muted";
+          span.textContent = (chip.ok ? "✓ " : "○ ") + chip.label;
+          wrap.appendChild(span);
+        }
+        feedback.appendChild(wrap);
+      }
+    }
+
+    async function submitConnect(acceptUnproved) {
+      const queryId = document.getElementById("queryId").value.trim();
+      const token = tokenEl.value.trim();
+      if (!/^[0-9]{1,32}$/.test(queryId)) {
+        showFeedback("error", "Query ID must be numbers only.", "Click the (i) icon next to your Activity Flex Query in IBKR to copy its numeric Query ID.");
+        return;
+      }
+      if (!token) {
+        showFeedback("error", "Please paste your Flex Web Service token.");
+        return;
+      }
+      connectBtn.disabled = true;
+      busyMsg.textContent = "Checking your report with IBKR (usually 5–20 seconds)…";
+      feedback.className = "feedback";
+      try {
+        const res = await fetch("/api/connect", {
+          method: "POST",
+          headers: {
+            "Content-Type": "application/json",
+            "X-Canary-Setup": "1"
+          },
+          credentials: "same-origin",
+          body: JSON.stringify({ query_id: queryId, token, accept_unproved: acceptUnproved })
+        });
+        const data = await res.json();
+        if (data.status === "connected") {
+          tokenEl.value = "";
+          const chips = [
+            { label: "Performance & Reconciliation", ok: true },
+            { label: "Canary Edge", ok: true }
+          ];
+          for (const opt of (data.optional_sections || [])) {
+            chips.push({ label: opt.label, ok: opt.status === "observed" || opt.status === "empty" });
+          }
+          showFeedback(
+            "ok",
+            "Connected! You can close this window and go back to Claude.",
+            data.message || "Canary saved your credentials privately, restarted in the background, and started fetching your statements. No Claude Desktop restart is needed.",
+            null,
+            chips
+          );
+          connectBtn.textContent = "Connected ✓";
+          busyMsg.textContent = "";
+          return;
+        }
+        if (data.status === "needs_confirm") {
+          showFeedback(
+            "warn",
+            "Almost done — double-check quiet sections",
+            data.message || "IBKR did not return some sections, which is normal if you had no matching activity in the last 35 days.",
+            data.issues || []
+          );
+          const btn = document.createElement("button");
+          btn.type = "button";
+          btn.className = "btn-primary";
+          btn.style.marginTop = "12px";
+          btn.textContent = "I checked them — Connect anyway";
+          btn.addEventListener("click", () => submitConnect(true));
+          feedback.appendChild(btn);
+          connectBtn.disabled = false;
+          busyMsg.textContent = "";
+          return;
+        }
+        showFeedback(
+          "error",
+          data.title || "Could not connect yet",
+          data.message || "Check your IBKR query settings and try again.",
+          data.issues || []
+        );
+      } catch (err) {
+        showFeedback("error", "Setup window disconnected", "Run setup again from Claude or Terminal.");
+      }
+      connectBtn.disabled = false;
+      busyMsg.textContent = "";
+    }
+
+    form.addEventListener("submit", (e) => {
+      e.preventDefault();
+      submitConnect(false);
+    });
+  </script>
+</body>
+</html>

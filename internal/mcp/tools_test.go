@@ -72,8 +72,15 @@ func hasMCPSubtool(names map[string]bool, parent string) bool {
 }
 
 func TestNoTradingTools(t *testing.T) {
+	// Owner decision 2026-12-13 11:11 CET: canary_reporting_setup is the sole
+	// non-readOnlyHint MCP tool so MCP hosts ask human confirmation before
+	// opening Canary's ephemeral local loopback browser setup window. It
+	// accepts no parameters and touches no broker or order path.
+	nonReadOnlyAllowed := map[string]bool{
+		"canary_reporting_setup": true,
+	}
 	for _, tool := range Tools {
-		if tool.ReadOnlyHint != nil && !*tool.ReadOnlyHint {
+		if tool.ReadOnlyHint != nil && !*tool.ReadOnlyHint && !nonReadOnlyAllowed[tool.Name] {
 			t.Errorf("%s is not marked read-only", tool.Name)
 		}
 		for _, verb := range []string{"preview", "place", "modify", "cancel", "exercise", "submit"} {

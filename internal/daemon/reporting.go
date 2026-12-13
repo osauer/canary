@@ -68,6 +68,7 @@ func (s *Server) handleReportingStatus(ctx context.Context) (*rpc.ReportingStatu
 		}
 	}
 	result.MissingRequirements = flexstmt.MissingQueryRequirements(currentStatements)
+	result.OptionalSections = reportingOptionalSections(currentStatements)
 	result.Evidence.SchemaFingerprint = flexstmt.QuerySchemaFingerprint(currentStatements)
 	for _, statement := range allStatements {
 		if statement.ToDate.After(result.Evidence.CoverageTo) {
@@ -183,6 +184,7 @@ func reportingStatementsFromMetadata(records []corestore.StatementRecord) ([]fle
 			ToDate           time.Time                  `json:"to_date"`
 			ManifestVersion  string                     `json:"manifest_version"`
 			Coverage         []flexstmt.SectionCoverage `json:"coverage"`
+			OptionalCoverage []flexstmt.SectionCoverage `json:"optional_coverage,omitempty"`
 		}
 		if err := json.Unmarshal(record.RawJSON, &item); err != nil || item.Version != statementProjectionVersion ||
 			item.FromDate.IsZero() || item.ToDate.IsZero() || item.FromDate.After(item.ToDate) ||
@@ -192,7 +194,8 @@ func reportingStatementsFromMetadata(records []corestore.StatementRecord) ([]fle
 		statements = append(statements, flexstmt.Statement{
 			AccountID: record.AccountKey, FromDate: item.FromDate.UTC(), ToDate: item.ToDate.UTC(),
 			WhenGenerated: record.GeneratedAt.UTC(), ManifestVersion: item.ManifestVersion,
-			Coverage: append([]flexstmt.SectionCoverage(nil), item.Coverage...),
+			Coverage:         append([]flexstmt.SectionCoverage(nil), item.Coverage...),
+			OptionalCoverage: append([]flexstmt.SectionCoverage(nil), item.OptionalCoverage...),
 		})
 	}
 	return statements, nil
@@ -236,7 +239,7 @@ func (s *Server) handleReportingValidate(ctx context.Context, req *rpc.Request) 
 		result.Outcome = rpc.ReportingValidationActionRequired
 		result.Reason = reason
 		result.BrokerCode = flexFailureBrokerCode(err)
-		result.Action = reportingValidationFailureAction(reason, result.BrokerCode)
+		result.Action = reportingValidationFailureAction(reason, result.BrokerCode, now)
 		return result, nil
 	}
 	defer clear(raw)
@@ -244,7 +247,7 @@ func (s *Server) handleReportingValidate(ctx context.Context, req *rpc.Request) 
 	if err != nil {
 		result.Outcome = rpc.ReportingValidationActionRequired
 		result.Reason = rpc.ReconReportReasonReportInvalid
-		result.Action = "IBKR returned a report Canary could not validate; keep the active query and review the reporting guide."
+		result.Action = flexstmt.DiagnoseInvalidCandidateReport(raw, err)
 		return result, nil
 	}
 	if reason := validateReportingCandidateAccountScope(statements, s.currentBrokerStateScope()); reason != "" {
@@ -296,6 +299,7 @@ func populateReportingValidationEvidence(result *rpc.ReportingValidationResult, 
 		}
 	}
 	result.SchemaFingerprint = flexstmt.QuerySchemaFingerprint(statements)
+	result.OptionalSections = reportingOptionalSections(statements)
 	switch {
 	case len(result.MissingRequirements) > 0:
 		result.Outcome = rpc.ReportingValidationActionRequired
@@ -346,18 +350,42 @@ func validReportingQueryID(value string) bool {
 	return true
 }
 
-func reportingValidationFailureAction(reason, brokerCode string) string {
+func reportingOptionalSections(statements []flexstmt.Statement) []rpc.ReportingOptionalSection {
+	evidence := flexstmt.OptionalSectionEvidence(statements)
+	if len(evidence) == 0 {
+		return nil
+	}
+	manifest := flexstmt.OptionalQueryManifest()
+	out := make([]rpc.ReportingOptionalSection, 0, len(manifest))
+	for i, section := range manifest {
+		out = append(out, rpc.ReportingOptionalSection{
+			Key: section.Key, Label: section.Label, Purpose: section.Purpose, Status: evidence[i].Status,
+		})
+	}
+	return out
+}
+
+func reportingValidationFailureAction(reason, brokerCode string, now time.Time) string {
 	if brokerCode == "1003" {
 		return "IBKR reports that no statement is available for the latest completed reporting date; retry after the next statement publication, or review the query/account selection if it persists."
 	}
+	if brokerCode == "1025" && flexSaturdayMaintenance(now) {
+		return "IBKR's Flex Web Service is in its scheduled Saturday maintenance window (code 1025). Keep the active query and run canary setup reporting again after maintenance."
+	}
 	if brokerCode == "1025" {
-		return "IBKR returned an undocumented Flex response; review Flex Web Service/query configuration or contact IBKR."
+		return "IBKR returned an undocumented Flex response (code 1025); review Flex Web Service and Activity Flex Query configuration, or try again shortly."
 	}
 	switch reason {
-	case rpc.ReconReportReasonTokenInvalid, rpc.ReconReportReasonTokenExpired,
-		rpc.ReconReportReasonIPRestricted, rpc.ReconReportReasonServiceInactive,
-		rpc.ReconReportReasonQueryInvalid:
-		return "Keep the active query and review the candidate Flex Web Service/query configuration."
+	case rpc.ReconReportReasonServiceInactive:
+		return "Flex Web Service is turned off in IBKR Client Portal (code 1011). Open Flex Queries -> Flex Web Service Configuration, enable Flex Web Service Status, set expiry to 1 Year, generate a token, and validate again."
+	case rpc.ReconReportReasonTokenInvalid:
+		return "IBKR rejected the Flex token (code 1015). Copy the Current Token from Flex Web Service Configuration (not the Query ID) and paste it cleanly without extra spaces."
+	case rpc.ReconReportReasonTokenExpired:
+		return "The Flex token has expired (code 1012). Open Flex Web Service Configuration in IBKR Client Portal, set expiry to 1 Year, generate a new token, and validate again."
+	case rpc.ReconReportReasonIPRestricted:
+		return "The Flex token's IP restriction blocked this machine (code 1013). Update or clear Valid IP Addresses in Flex Web Service Configuration, save, and validate again."
+	case rpc.ReconReportReasonQueryInvalid:
+		return "IBKR rejected the Query ID. Click the info (i) icon next to your saved Activity Flex Query in Client Portal and copy its numeric Query ID under the same account."
 	case rpc.ReconReportReasonReportNotReady, rpc.ReconReportReasonServiceBusy,
 		rpc.ReconReportReasonRateLimited, rpc.ReconReportReasonNetworkUnavailable:
 		return "Keep the active query and retry candidate validation after the broker service recovers."
@@ -402,7 +430,7 @@ func setReportingOverallStatus(result *rpc.ReportingStatusResult, evidenceLoadFa
 	switch {
 	case !result.Local.Enabled:
 		result.State, result.Reason = rpc.ReportingStateActionRequired, rpc.ReconReportReasonFlexDisabled
-		result.Action = "Enable broker reporting, then run canary setup reporting."
+		result.Action = "Run canary setup reporting to validate and activate your IBKR Activity Flex Query and token."
 		return
 	case !result.Local.QueryConfigured:
 		result.State, result.Reason = rpc.ReportingStateActionRequired, rpc.ReconReportReasonQueryMissing

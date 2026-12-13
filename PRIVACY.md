@@ -1,6 +1,6 @@
 # Privacy
 
-Last reviewed: 2026-12-12
+Last reviewed: 2026-12-13
 
 `canary` is a local client for an Interactive Brokers account or, as an experimental option, a moomoo or Futu account. The default/read-only binary and
 the MCP surface cannot submit broker orders. A separately published
@@ -34,6 +34,7 @@ By default, data stays on your machine:
 - CLI output is written to your terminal.
 - MCP tool results are sent over stdio to the local MCP client that launched `canary mcp`.
 - The daemon listens on a local Unix-domain socket, not a public TCP port.
+- `canary setup reporting` (including when launched from Claude Desktop via `canary_reporting_setup`) starts an ephemeral local HTTP page bound strictly to `127.0.0.1` with a one-time random session link so you can enter your IBKR Flex Query ID and token in your browser without touching Terminal or pasting secrets into AI chat. The page closes automatically once connected (or after 10 minutes idle); the Flex token never enters MCP or chat transcripts.
 - The daemon talks to IB Gateway or TWS over the configured gateway host, normally loopback.
 - With the OpenD broker, the daemon talks to OpenD at the configured `[opend]`
   host, this machine (127.0.0.1) unless you change it. Canary does not

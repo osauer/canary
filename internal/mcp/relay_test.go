@@ -89,6 +89,7 @@ var typedTools = map[string]string{
 	"canary_orders_history":        "withholds broker prose from models",
 	"canary_order_status":          "withholds broker prose from models",
 	"canary_reporting":             "validated before it is returned; not relayed until a result with figures proves it here",
+	"canary_reporting_setup":       "launches the local loopback browser setup window; returns no daemon result",
 	"canary_reporting_fx":          "validated before it is returned; not relayed until a result with figures proves it here",
 	"canary_reporting_performance": "validated before it is returned; not relayed until a result with figures proves it here",
 	"canary_reporting_costs":       "validated before it is returned; not relayed until a result with figures proves it here",

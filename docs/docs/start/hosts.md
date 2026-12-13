@@ -96,8 +96,10 @@ server process alive across chats, and `canary restart` does not replace it.
 See [Updating](updating.md).
 
 The [MCP tools reference](../reference/mcp-tools.md) lists every tool and
-parameter. Setup, update, restart, the watchlist and changes to policy or
-reconciliation stay in the terminal.
+parameter. `canary_reporting_setup` can open Canary's local browser setup
+window for IBKR Flex statements (taking no credentials in chat); other setup,
+update, restart, watchlist, and policy or reconciliation changes stay in the
+terminal.
 
 ## Continuously running agents
 

@@ -118,3 +118,54 @@ func TestMCPActivationCommandPinsScopeAndQuotesPaths(t *testing.T) {
 		t.Fatal("missing home must withhold command")
 	}
 }
+
+func TestMCPReportingSetupGuidanceTargetsBundledExecutableWithoutHostRestart(t *testing.T) {
+	t.Setenv("HOME", t.TempDir())
+	srv := &Server{version: "v3.52.2"}
+
+	raw, _ := json.Marshal(rpc.ReportingStatusResult{
+		SchemaVersion:   rpc.ReportingSchemaVersion,
+		State:           rpc.ReportingStateActionRequired,
+		Reason:          rpc.ReconReportReasonFlexDisabled,
+		ManifestVersion: "canary-reporting-flex-v2",
+		Broker:          rpc.ReportingBrokerStatus{State: rpc.ReconReportStateActionRequired, Reason: rpc.ReconReportReasonFlexDisabled, Reachability: rpc.ReportingReachabilityUnknown},
+		Evidence:        rpc.ReportingEvidenceStatus{State: rpc.ReportingEvidenceNotReceived},
+		Requirements:    []rpc.ReportingSectionRequirement{{Key: "equity", Label: "NAV", Status: "not_received", Fields: []string{"total"}}},
+	})
+	enriched := srv.withReportingSetupGuidance("canary_reporting", raw)
+	var decoded struct {
+		State string                  `json:"state"`
+		Setup *reportingSetupGuidance `json:"mcp_setup"`
+	}
+	if err := json.Unmarshal(enriched, &decoded); err != nil {
+		t.Fatal(err)
+	}
+	if decoded.Setup == nil || decoded.Setup.SetupTool != "canary_reporting_setup" || !strings.HasSuffix(decoded.Setup.SetupCommand, " setup reporting") || decoded.Setup.HostRestartRequired {
+		t.Fatalf("unexpected mcp_setup = %+v", decoded.Setup)
+	}
+	if !strings.Contains(decoded.Setup.Guidance, "Never paste your Flex token") {
+		t.Fatalf("guidance missing token safety warning: %q", decoded.Setup.Guidance)
+	}
+
+	// Current reporting status must not attach mcp_setup.
+	currentRaw, _ := json.Marshal(rpc.ReportingStatusResult{
+		SchemaVersion:   rpc.ReportingSchemaVersion,
+		State:           rpc.ReportingStateCurrent,
+		ManifestVersion: "canary-reporting-flex-v2",
+		Local:           rpc.ReportingLocalStatus{Enabled: true, QueryConfigured: true, TokenFilePresent: true, TokenFilePrivate: true},
+		Broker:          rpc.ReportingBrokerStatus{State: rpc.ReconReportStateCurrent, Reachability: rpc.ReportingReachabilityReachable},
+		Evidence:        rpc.ReportingEvidenceStatus{State: rpc.ReportingEvidenceObserved, SchemaFingerprint: "flex_schema_0123456789abcdef"},
+		Requirements:    []rpc.ReportingSectionRequirement{{Key: "equity", Label: "NAV", Status: "observed", Fields: []string{"total"}}},
+	})
+	unchanged := srv.withReportingSetupGuidance("canary_reporting", currentRaw)
+	if strings.Contains(string(unchanged), `"mcp_setup"`) {
+		t.Fatalf("current status unexpectedly included mcp_setup: %s", unchanged)
+	}
+
+	// FX unavailable due to unconfigured Flex also attaches mcp_setup.
+	fxRaw := json.RawMessage(`{"state":"unavailable","reason":"reporting_authority_unavailable"}`)
+	fxEnriched := srv.withReportingSetupGuidance("canary_reporting_fx", fxRaw)
+	if !strings.Contains(string(fxEnriched), `"mcp_setup"`) {
+		t.Fatalf("unconfigured FX result missing mcp_setup: %s", fxEnriched)
+	}
+}

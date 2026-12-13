@@ -488,3 +488,65 @@ func TestReportingStatusReadsSaturdayFlex1025AsMaintenance(t *testing.T) {
 		t.Fatalf("Saturday 1025 is a source concern in data health: %+v", row)
 	}
 }
+
+func TestReportingCandidateValidationPinpointsFormatAndBrokerErrors(t *testing.T) {
+	tokenPath := writeReportingTestToken(t)
+	now := time.Date(2026, 11, 21, 8, 32, 0, 0, time.UTC) // Saturday NY
+	srv := &Server{now: func() time.Time { return now }}
+
+	t.Run("csv response names XML format fix", func(t *testing.T) {
+		srv.flexRawDateRangeLockedFn = func(context.Context, time.Time, time.Time, int, string, string) ([]byte, error) {
+			return []byte(`"BOF","20260801","20260824"`), nil
+		}
+		params, _ := json.Marshal(rpc.ReportingValidateParams{QueryID: "111", TokenPath: tokenPath})
+		res, err := srv.handleReportingValidate(t.Context(), &rpc.Request{Params: params})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if res.Outcome != rpc.ReportingValidationActionRequired || !strings.Contains(res.Action, "XML") {
+			t.Fatalf("csv validation result = %+v", res)
+		}
+	})
+
+	t.Run("service inactive names Flex Web Service toggle and 1 Year expiry", func(t *testing.T) {
+		srv.flexRawDateRangeLockedFn = func(context.Context, time.Time, time.Time, int, string, string) ([]byte, error) {
+			return nil, flexEnvelopeFailure("1011")
+		}
+		params, _ := json.Marshal(rpc.ReportingValidateParams{QueryID: "111", TokenPath: tokenPath})
+		res, err := srv.handleReportingValidate(t.Context(), &rpc.Request{Params: params})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if res.BrokerCode != "1011" || !strings.Contains(res.Action, "1 Year") {
+			t.Fatalf("1011 validation result = %+v", res)
+		}
+	})
+
+	t.Run("saturday 1025 names maintenance", func(t *testing.T) {
+		srv.flexRawDateRangeLockedFn = func(context.Context, time.Time, time.Time, int, string, string) ([]byte, error) {
+			return nil, flexEnvelopeFailure("1025")
+		}
+		params, _ := json.Marshal(rpc.ReportingValidateParams{QueryID: "111", TokenPath: tokenPath})
+		res, err := srv.handleReportingValidate(t.Context(), &rpc.Request{Params: params})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if res.BrokerCode != "1025" || !strings.Contains(res.Action, "Saturday maintenance") {
+			t.Fatalf("Saturday 1025 validation result = %+v", res)
+		}
+	})
+
+	t.Run("optional sections surface without blocking rotation", func(t *testing.T) {
+		srv.flexRawDateRangeLockedFn = func(context.Context, time.Time, time.Time, int, string, string) ([]byte, error) {
+			return reportingFlexFixture("20260801", "20260824"), nil
+		}
+		params, _ := json.Marshal(rpc.ReportingValidateParams{QueryID: "111", TokenPath: tokenPath})
+		res, err := srv.handleReportingValidate(t.Context(), &rpc.Request{Params: params})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !res.ReadyForRotation || res.Outcome != rpc.ReportingValidationReady || len(res.OptionalSections) != len(flexstmt.OptionalQueryManifest()) {
+			t.Fatalf("optional validation result = %+v", res)
+		}
+	})
+}

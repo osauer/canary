@@ -204,7 +204,7 @@ func reportingDataHealth(read func(context.Context) (*rpc.ReportingStatusResult,
 	case rpc.ReportingStateCurrent:
 		row.State, row.Receiving = "current", "Current"
 	case rpc.ReportingStateUnavailable, rpc.ReportingStateActionRequired:
-		row.State, row.Receiving = "unavailable", "Action required"
+		row.State, row.Receiving = "unavailable", reportingActionReceivingLabel(report.Reason)
 	default:
 		row.State, row.Receiving = "limited", "Coverage incomplete"
 	}
@@ -223,6 +223,19 @@ func reportingDataHealth(read func(context.Context) (*rpc.ReportingStatusResult,
 		row.ProblemIDs = []string{row.ID}
 	}
 	return &row
+}
+
+func reportingActionReceivingLabel(reason string) string {
+	switch reason {
+	case rpc.ReconReportReasonFlexDisabled:
+		return "Not set up · run canary setup reporting"
+	case rpc.ReconReportReasonQueryMissing, rpc.ReconReportReasonTokenMissing:
+		return "Setup incomplete · run canary setup reporting"
+	case rpc.ReconReportReasonTokenExpired:
+		return "Token expired · run canary setup reporting"
+	default:
+		return "Action required"
+	}
 }
 
 // statementWaitIsScheduled reports the wait before Canary's own first Flex

@@ -1,117 +1,180 @@
 # Set up broker reporting
 
-Updated: 2026-12-06 09:53 CET
+Updated: 2026-12-13 12:10 CET
 
 After this page Canary can fetch your account statements from Interactive
-Brokers. Reconciliation, statement-based performance, Canary Edge and FX
-contribution all read them. A working Gateway connection does not provide
-them: you create one **Activity Flex Query** in the IBKR Client Portal and give
-Canary its Query ID and a token.
+Brokers. Reconciliation, statement-based performance, Canary Edge, FX
+contribution, broker cash interest rates and stock-lending income all read
+them. A working Gateway connection does not provide them: you create one
+Activity Flex Query in the IBKR Client Portal and give Canary its Query ID and
+a token.
+
+To start the setup:
+
+- **In Claude Desktop:** ask Claude *"Set up my IBKR statements"* and approve
+  the prompt. Canary opens a local setup page in your browser on `127.0.0.1`.
+  You do not need Terminal or a Claude Desktop restart.
+- **From a terminal:** run `canary setup reporting`. On macOS and Linux
+  desktops it opens the same local browser page; over SSH or in headless shells
+  it runs in the terminal instead (or pass `--terminal`).
 
 The token only retrieves statements. It grants no order or account-management
-authority. Keep it private: never paste it into a shell command, a support
-message, a screenshot or Canary's TOML file.
+authority. Keep it private: never paste it into a shell command, an AI chat, a
+support message, a screenshot or Canary's TOML file.
 
-## 1. Create the query
+[![IBKR Activity Flex Query setup checkpoints](../../diagrams/flex-reporting-setup.svg)](../../diagrams/flex-reporting-setup.svg)
+
+## Before you start: IBKR's single-session rule
+
+IBKR allows one active session per username across IB Gateway, TWS and Client
+Portal. Logging into Client Portal with the same username disconnects IB
+Gateway or TWS, and an auto-reconnecting Gateway can log you out of Client
+Portal mid-setup.
+
+- Complete Steps 1–3 below, click **Log Out** in Client Portal, and let IB
+  Gateway reconnect.
+- To avoid session handoffs altogether, create a second IBKR user login in
+  Account Management dedicated to IB Gateway or TWS.
+
+## 1. Create one Activity Flex Query
 
 1. In Client Portal open **Performance & Reports → Flex Queries** (or **Menu →
    Reporting → Flex Queries**). If an account selector opens, pick only the
    account Canary uses.
-2. Under **Activity Flex Query** click **+**. A Trade Confirmation Flex Query
-   does not contain the sections Canary needs.
+2. Under **Activity Flex Query** click **+**. Do not use Trade Confirmation
+   Flex Query: it does not contain the statement sections Canary needs.
 3. Name it, for example `Canary Reporting`.
-4. Add each section below. In its field picker choose **Select All**, then
-   save the section. Canary ignores fields it does not use.
 
-| Section in Client Portal | Detail |
-| --- | --- |
-| Trades | Executions |
-| Financial Instrument Information | All fields |
-| Open Positions | Summary |
-| Options, Exercises, Assignments and Expirations | All fields |
-| Corporate Actions | All fields |
-| Transfers (ACATS, Internal) | All fields |
-| Cash Transactions | All fields |
-| Net Asset Value (NAV) Summary in Base | All fields |
+### Drafting sections with IBKR's "Configure with AI"
 
-Leave **Filters** empty. A symbol filter hides account activity that Canary
-must reconcile.
+If your Client Portal shows **Configure with AI** on the Flex Queries page, you
+can paste the prompt below to draft the sections, then open **Edit Manually**
+to check detail levels, **Select All**, Delivery and General settings before
+saving:
 
-If the Portal offers **Currency Conversion Rate**, add it with all fields. It
-supplies dated exchange rates for holdings outside the base currency; without
-it Canary leaves an affected Edge result unscored. **Forex Balances** and
-**Forex P/L Details** are different reports and do not replace it.
+```text
+Create an XML Activity Flex Query for one selected account covering the Last 365 Calendar Days with no symbol or model filters. Select all fields in each section: Trades at Executions detail, Financial Instrument Information, Open Positions at Summary detail, Options Exercises Assignments and Expirations, Corporate Actions, Transfers, Cash Transactions, Net Asset Value (NAV) Summary in Base, Cash Report, Interest Accruals, Currency Conversion Rate, and Interest Details (Tiers).
+```
 
-The exact fields Canary reads are listed in the generated
+> IBKR's AI drafter sometimes omits fields or leaves Trades at Summary detail.
+> Open **Edit Manually**, check the table below, and let `canary setup
+> reporting` verify the saved query against IBKR.
+
+### Checking the editor with a screenshot
+
+If you use Claude Desktop or Claude Code, you can take a screenshot of the
+**Activity Flex Query editor** (with your Account ID cropped or hidden) and ask
+it to check your sections, detail levels and format settings before clicking
+**Create**. Never share screenshots of the Flex Web Service token screen, and
+never paste a token or Account ID into chat.
+
+### Sections to include
+
+Add every **Required** section below so reconciliation, performance and Edge
+work, plus whichever **Optional** sections your account offers so you do not
+have to edit the query later. In each section's field picker choose **Select
+All**, then save the section. Canary ignores fields it does not use. Leave
+**Filters** empty.
+
+| Section in Client Portal | Detail | Level | Used by |
+| --- | --- | --- | --- |
+| **Trades** | **Executions** | Required | Edge, Scorecard, YTD realised P&L, exercise recon |
+| **Financial Instrument Information** | All fields | Required | Contract metadata, option strikes and expiries |
+| **Open Positions** | **Summary** | Required | Edge open snapshot, FX book, comparable equity |
+| **Options, Exercises, Assignments and Expirations** | All fields | Required | Option lifecycle and exercise reconciliation |
+| **Corporate Actions** | All fields | Required | Splits, mergers and exclusions |
+| **Transfers (ACATS, Internal)** | All fields | Required | Capital flow reconciliation and performance flows |
+| **Cash Transactions** | All fields | Required | Deposits, withdrawals, dividends, interest, tax, fees |
+| **Net Asset Value (NAV) Summary in Base** | All fields | Required | Daily equity series, reconciliation and Edge account P&L |
+| **Cash Report** | All fields | Optional | FX contribution, currency leveling and cash-sweep baseline |
+| **Interest Accruals** | All fields | Optional | FX contribution and measured currency-leveling rates |
+| **Currency Conversion Rate** | All fields | Optional | FX contribution and dated non-base Edge horizons *(not offered in all Portal variants; Forex Balances/P&L Details are not substitutes)* |
+| **Interest Details (Tiers)** | All fields | Optional | Broker credit/debit cash rates in `canary account`, cash sweep and policy check |
+| **Securities Borrowed/Lent** | All fields | Optional | Managed stock loans in Positions and FX lending balances *(if enrolled)* |
+| **Securities Borrowed/Lent Activity** | All fields | Optional | FX lending activity *(if enrolled)* |
+| **Securities Borrowed/Lent Fee Details** | All fields | Optional | Stock lending income in `canary lending fees` and Edge *(if enrolled)* |
+
+Missing optional sections do not block setup or degrade core reporting status.
+Features that need an unconfigured optional section read as unavailable, never
+as zero. The exact XML attributes Canary checks are listed in the generated
 [reporting Flex query reference](../reference/edge-flex.md).
 
-### Optional stock lending
-
-If the account lends shares, add **Securities Borrowed/Lent** and
-**Securities Borrowed/Lent Fee Details** with all fields. Canary then shows
-the loans and the net fees you earned; see
-[lending in Edge](../understand/edge.md#stock-lending-income). Without these
-sections lending income reads as unavailable, never as zero, and nothing else
-is blocked. Enrolment stays a setting at IBKR, and whether the sections are
-offered depends on your account.
-
-### Optional cash interest rates
-
-Add **Interest Details (Tiers)** with all fields to see the broker's own credit
-and debit rate on each currency's cash. Canary never assumes these rates.
-Without the section, or when the latest rate is more than two business days
-old, the rate reads as unavailable in:
-
-- the **Cash interest** block of `canary account`;
-- the benefit estimate on each invest row of the cash sweep;
-- the sweep-economics rule of `canary policy check`, which is skipped for that
-  currency.
-
-## 2. Configure delivery
+## 2. Configure delivery and date format
 
 Under **Delivery Configuration**:
 
 - **Accounts:** the one account Canary uses, not a consolidated report.
 - **Models:** unrestricted.
-- **Format:** XML.
-- **Period:** Last 365 Calendar Days.
+- **Format:** **XML** (not CSV or Text).
+- **Period:** **Last 365 Calendar Days**.
 
-Under **General Configuration** choose date format `yyyyMMdd`, 24-hour time and
-`;` as the date/time separator. Keep the real Account ID in the XML, not an
-alias.
+Under **General Configuration**:
+
+- **Date Format:** `yyyyMMdd`
+- **Time Format:** `HHmmss` (24-hour)
+- **Date/Time Separator:** `;` (semicolon)
+- Keep the real **Account ID** in the XML, not an alias.
 
 Click **Continue**, then **Create**. On the Flex Queries page, click the
-query's information icon and note its **Query ID**.
+query's information (`i`) icon and copy its numeric **Query ID**.
 
-## 3. Enable the Flex Web Service
+## 3. Enable the Flex Web Service (set 1-Year expiry)
 
 On the Flex Queries page open **Flex Web Service Configuration**, enable
-**Flex Web Service Status**, save, and generate a token. Choose a long expiry:
-Canary stops receiving statements when the token expires. If you set an IP
-restriction, it must allow the machine that runs Canary.
+**Flex Web Service Status**, save, and generate a token:
 
-Generating a new token invalidates the old one at once. Rotate it only when
-you are ready to give Canary the new value immediately.
+- **Token expiry:** change it from IBKR's **6 Hours** default to **1 Year** (or
+  the longest period offered). Leaving the 6-hour default causes Canary to stop
+  receiving statements the next morning.
+- **IP restriction:** optional; if set, it must allow the machine running
+  Canary.
+
+Generating a new token invalidates the old one immediately. Copy the **Current
+Token**, then click **Log Out** in Client Portal so IB Gateway / TWS can stay
+connected.
 
 ## 4. Activate it in Canary
+
+### Claude Desktop (`.mcpb`)
+
+Ask Claude *"Set up my IBKR statements"* (or *"Check my broker reporting
+setup"*). When you approve `canary_reporting_setup`, Canary opens a local setup
+page in your browser on `127.0.0.1` with the IBKR prompt, Query ID and token
+pointers, and a masked form. Never paste your Flex token or Account ID into
+Claude chat. Once setup completes, return to Claude: you do not need to quit or
+restart Claude Desktop, because `canary mcp` connects to the restarted daemon
+on the next message.
+
+### Command line
 
 ```sh
 canary setup reporting
 ```
 
-The wizard asks for the Query ID and reads the token with echo off: paste it
-and press Return; nothing appears while you paste. Canary stores the token in
-a private file, fetches a report with the new values, and switches to them
-only if that report passes. A query that already works stays active until
-then. On success the daemon restarts; `--no-restart` leaves that to you.
+On macOS and Linux desktops, `canary setup reporting` opens the same local
+`127.0.0.1` page in your browser. Over SSH or in headless shells it falls back
+to the terminal prompt; pass `--web` or `--terminal` to pick explicitly.
 
-A period with no trades, transfers or corporate actions cannot show whether
-you selected every field in those sections. An empty section is accepted as
-no activity, and its fields are checked when the first row arrives. For a
-section the report did not return at all, the wizard names the Portal section
-to fix and asks before continuing; `--accept-unproved` skips that question. A
-returned row that lacks a required field always stops activation. Do not
-place a trade just to fill a section.
+### What Canary checks
+
+Whether you enter the Query ID and token in the local browser page (which binds
+strictly to `127.0.0.1` with a one-time link and closes once active or after 10
+minutes idle) or in `--terminal` mode (echo off), Canary writes the token to a
+private `0600` file, fetches a live test report in memory, and replaces your
+local config only if validation passes. If IBKR returned CSV, a Trade
+Confirmation query, the wrong date format, an inactive Flex service or a wrong
+token or Query ID, Canary names the Client Portal setting to change.
+
+A 35-day window with no transfers, corporate actions or option expirations
+cannot prove the columns of those sections because IBKR omits enabled sections
+that have no rows. When core account equity passes with no missing fields, the
+browser page activates and lists any quiet sections; `--terminal` lets you
+press Return (`[Y/n]`) to activate. A returned row missing a required field
+always stops activation. Do not place a trade just to fill a section.
+
+On success Canary restarts the daemon and starts fetching your first statement
+right away rather than waiting for the `06:30 Europe/Berlin` daily window, then
+paces the 365-day Edge backfill.
 
 ### Manual configuration fallback
 
@@ -162,8 +225,8 @@ canary edge
 
 | Reporting state | Meaning | What to do |
 | --- | --- | --- |
-| `current` | Fresh statements satisfy every requirement the report can show. | Nothing. |
-| `backfilling` | Canary is waiting for its first usable report or building the year of history. | Wait; it retries by itself. The first Edge review takes several minutes. |
+| `current` | Fresh statements satisfy every core requirement the report can show. | Nothing. |
+| `backfilling` | Canary is fetching its first statement or pacing the year of history. | Wait; it retries by itself. The first Edge review takes several minutes. |
 | `configured` | Setup is sound, but a required section was not returned. | If the account had that activity, add the section with Select All and save. |
 | `action_required` | A credential problem, a returned row missing a named field, or a broker response that needs attention. | Follow the named reason. |
 | `unavailable` | Canary cannot read its local reporting settings. | Check the `[flex]` block and the token file. |
@@ -175,7 +238,8 @@ Flex maintenance.
 
 To repair a query, edit it in the Portal and keep its Query ID. Canary checks
 the next report and rebuilds its history by itself. Run
-`canary setup reporting` again only for a new Query ID or token.
+`canary setup reporting` again only for a new Query ID, a rotated token, or an
+immediate check.
 
 In Edge, `insufficient_evidence` means the year's report came back without a
 Trades section. If the account traded in that period, add Trades at Executions
@@ -192,31 +256,21 @@ client ID (`15` unless you set `[gateway] client_id`). The `Executions` row of
 then it reads `other-client fills not yet observed`, which does not mean the
 TWS setting is wrong.
 
-## FX contribution
+## FX contribution backfill
 
-`canary reporting fx` shows how much of the portfolio's change came from
-exchange rates, in the account's base currency, for the day, week, month and
-year to date. It is computed from statements up to the last completed
-reporting day. It is not live intraday P&L and not realised currency tax-lot
-P&L. FX contribution plus other P&L equals the change in portfolio value after
-external flows; the combined effect of a price change and a rate change is
-counted as FX.
-
-It needs three more sections in the same query, with all fields: **Cash
-Report**, **Interest Accruals** and **Currency Conversion Rate**. If the
-account lends securities, also add **Securities Borrowed/Lent** and
-**Securities Borrowed/Lent Activity**. After saving the query, start the daily
-history:
+If you included **Cash Report**, **Interest Accruals** and **Currency
+Conversion Rate** (plus the lending sections if enrolled) in Step 1, start the
+daily FX history backfill once reporting is active:
 
 ```sh
 canary reporting fx --backfill
 ```
 
-A period with a gap shows the known days and the missing dates and gives no
-total. Missing evidence is named and never shown as zero. An account with no
-foreign-currency exposure in the period gets a note and no chart. An agent
-can read the same result through the `canary_reporting_fx` tool but cannot
-start the backfill.
+FX contribution fetches one single-day statement per reporting date across the
+year (under IBKR's pacing limits, a full year takes an hour or more in the
+background). A period with a gap shows the known days and the missing dates and
+gives no total. An agent can read the result through `canary_reporting_fx` but
+cannot start the backfill.
 
 IBKR documents the Portal steps in
 [Create an Activity Flex Query](https://www.ibkrguides.com/clientportal/performanceandstatements/activityflex.htm).

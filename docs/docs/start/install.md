@@ -66,6 +66,7 @@ Canary
 - **Gateway setup.** `as expected`, or one sentence per TWS or Gateway setting that Canary needs changed. Canary never changes a setting itself.
 - **Executions.** TWS reports orders you enter by hand, and their fills, only to its master API client. Until you set Global Configuration → API → Settings → Master API client ID to Canary's client ID, Canary's execution reports miss those fills. The row reads `all clients (proven HH:MM)` once one has been seen.
 - **Market access.** Appears when IBKR refused data your account is not subscribed to (IBKR code 354), and names the symbol. Subscriptions are managed in IBKR Client Portal.
+- **Broker statements.** On a fresh install before IBKR Flex reporting is connected, `canary status` surfaces `Broker statements: Not set up · run canary setup reporting`. Live account, positions, regime, stress and rulebook checks work without it; [Set up broker reporting](reporting.md) unlocks statement performance, reconciliation, Canary Edge, FX contribution and broker cash interest rates.
 
 `canary status --details` adds the broker's API settings and says whether the port was `discovered` or `pinned` in your config. `canary status --json` carries the same verdict for scripts.
 

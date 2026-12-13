@@ -49,6 +49,7 @@ type statementMetadataProjectionPayload struct {
 	ToDate           time.Time                    `json:"to_date"`
 	ManifestVersion  string                       `json:"manifest_version"`
 	Coverage         []flexstmt.SectionCoverage   `json:"coverage"`
+	OptionalCoverage []flexstmt.SectionCoverage   `json:"optional_coverage,omitempty"`
 	PositionSnapshot []flexstmt.OpenPosition      `json:"position_snapshot"`
 	Financing        *flexstmt.FinancingStatement `json:"financing,omitempty"`
 }
@@ -371,6 +372,7 @@ func addStatementTypedRecords(versions *[]corestore.StatementRecord, file statem
 		Version: statementProjectionVersion, QueryFingerprint: queryFingerprint,
 		FromDate: statement.FromDate.UTC(), ToDate: statement.ToDate.UTC(),
 		ManifestVersion: statement.ManifestVersion, Coverage: append([]flexstmt.SectionCoverage(nil), statement.Coverage...),
+		OptionalCoverage: append([]flexstmt.SectionCoverage(nil), statement.OptionalCoverage...),
 		PositionSnapshot: positionSnapshot, Financing: statement.Financing,
 	}); err != nil {
 		return err

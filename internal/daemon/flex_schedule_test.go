@@ -205,3 +205,21 @@ func TestFlexFetchRecoversFromAWeekendDatedTarget(t *testing.T) {
 		t.Fatalf("recovery fetch targets=%v, want exactly %s", *targets, friday)
 	}
 }
+
+func TestFlexFetchBootstrapsNewQueryBeforeMorningWindow(t *testing.T) {
+	// 20:00 New York on Monday is 02:00 Tuesday Berlin — before the 06:30 Berlin
+	// daily window, yet Friday's statement is already published. A newly activated
+	// query with zero committed evidence should fetch immediately instead of
+	// waiting 4.5 hours.
+	now := berlinTestTime(t, 2026, 9, 22, 2, 0)
+	s, targets := newFlexScheduleTestServer(t, &now)
+	status := s.flexFetchStatusAt(now)
+	if status.State != rpc.ReconReportStateDue || !status.CanCheckNow {
+		t.Fatalf("new-query pre-window status = %+v, want due and checkable now", status)
+	}
+	s.maybeFetchFlex(t.Context())
+	s.flexFetch.wg.Wait()
+	if friday := utcDate(2026, 9, 18); len(*targets) != 1 || !(*targets)[0].Equal(friday) {
+		t.Fatalf("bootstrap targets = %v, want [%s]", *targets, friday)
+	}
+}

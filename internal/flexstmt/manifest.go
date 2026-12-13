@@ -106,6 +106,96 @@ var canonicalManifest = []ManifestSection{
 	},
 }
 
+// OptionalManifestSection describes an optional Activity Flex Query section
+// that unlocks additional reporting capabilities (FX contribution, cash
+// settlement projection, cash interest rates, stock lending) without blocking
+// core Recon/Edge readiness or altering QuerySchemaFingerprint.
+type OptionalManifestSection struct {
+	Key       string
+	Label     string
+	Container string
+	Row       string
+	Purpose   string
+}
+
+var optionalManifest = []OptionalManifestSection{
+	{
+		Key: "cash_report", Label: "Cash Report", Container: "CashReport", Row: "CashReportCurrency",
+		Purpose: "FX contribution, currency-leveling balances, and cash-sweep settlement baseline",
+	},
+	{
+		Key: "interest_accruals", Label: "Interest Accruals", Container: "InterestAccruals", Row: "InterestAccrualsCurrency",
+		Purpose: "FX contribution and currency-leveling interest rates",
+	},
+	{
+		Key: "conversion_rates", Label: "Currency Conversion Rate", Container: "ConversionRates", Row: "ConversionRate",
+		Purpose: "FX contribution and dated non-base-currency Edge horizons",
+	},
+	{
+		Key: "interest_tiers", Label: "Interest Details (Tiers)", Container: "TierInterestDetails", Row: "TierInterestDetail",
+		Purpose: "Broker cash credit/debit rates in account and cash-sweep checks",
+	},
+	{
+		Key: "slb_loans", Label: "Securities Borrowed/Lent", Container: "SLBOpenContracts", Row: "SLBOpenContract",
+		Purpose: "Stock lending loan balances and FX lending attribution",
+	},
+	{
+		Key: "slb_activities", Label: "Securities Borrowed/Lent Activity", Container: "SLBActivities", Row: "SLBActivity",
+		Purpose: "Stock lending activity for FX attribution",
+	},
+	{
+		Key: "slb_fees", Label: "Securities Borrowed/Lent Fee Details", Container: "SLBFees", Row: "SLBFee",
+		Purpose: "Earned stock-lending fees",
+	},
+}
+
+// OptionalQueryManifest returns a defensive copy of the optional Activity Flex
+// Query sections. Missing or unavailable optional sections never block core
+// reporting activation or degrade core readiness.
+func OptionalQueryManifest() []OptionalManifestSection {
+	return append([]OptionalManifestSection(nil), optionalManifest...)
+}
+
+// OptionalSectionEvidence reports container-level presence for optional Flex
+// sections without enforcing unproven field schemas. It returns nil when
+// retained statements predate optional coverage inspection so older SQLite
+// projections never falsely read as absent.
+func OptionalSectionEvidence(statements []Statement) []QuerySectionEvidence {
+	if len(statements) == 0 {
+		return nil
+	}
+	observed := make(map[string]*observedManifestSection, len(optionalManifest))
+	for _, statement := range statements {
+		for _, coverage := range statement.OptionalCoverage {
+			section := observed[coverage.Key]
+			if section == nil {
+				section = &observedManifestSection{fields: map[string]bool{}}
+				observed[coverage.Key] = section
+			}
+			section.present = section.present || coverage.Present
+			section.rows += coverage.RowCount
+		}
+	}
+	if len(observed) == 0 {
+		return nil
+	}
+	evidence := make([]QuerySectionEvidence, 0, len(optionalManifest))
+	for _, opt := range optionalManifest {
+		row := QuerySectionEvidence{Key: opt.Key}
+		section := observed[opt.Key]
+		switch {
+		case section == nil || !section.present:
+			row.Status = QueryRequirementAbsent
+		case section.rows == 0:
+			row.Status = QueryRequirementEmpty
+		default:
+			row.Status = QueryRequirementObserved
+		}
+		evidence = append(evidence, row)
+	}
+	return evidence
+}
+
 // CanonicalQueryManifest returns a defensive copy of the one supported query
 // profile. Callers may format it, but cannot mutate parser authority.
 func CanonicalQueryManifest() []ManifestSection {

@@ -321,7 +321,7 @@ func parseEdgeRecords(ctx context.Context, data []byte, statements []Statement) 
 	if len(doc.Statements) != len(statements) {
 		return fmt.Errorf("edge flex statement count mismatch")
 	}
-	coverage, err := inspectCoverage(ctx, data)
+	coverage, optionalCoverage, err := inspectCoverage(ctx, data)
 	if err != nil {
 		return err
 	}
@@ -329,6 +329,7 @@ func parseEdgeRecords(ctx context.Context, data []byte, statements []Statement) 
 		st := &statements[i]
 		st.ManifestVersion = ManifestVersion
 		st.Coverage = cloneCoverage(coverage)
+		st.OptionalCoverage = cloneCoverage(optionalCoverage)
 		if err := parseTrades(raw, st); err != nil {
 			return err
 		}
@@ -561,17 +562,25 @@ func parseFXRates(raw xmlEdgeStatement, st *Statement) error {
 	return nil
 }
 
-func inspectCoverage(ctx context.Context, data []byte) ([]SectionCoverage, error) {
+func inspectCoverage(ctx context.Context, data []byte) ([]SectionCoverage, []SectionCoverage, error) {
 	manifest := CanonicalQueryManifest()
-	byContainer := make(map[string]int, len(manifest))
-	byRow := make(map[string][]int, len(manifest))
-	coverage := make([]SectionCoverage, len(manifest))
+	optional := OptionalQueryManifest()
+	total := len(manifest) + len(optional)
+	byContainer := make(map[string]int, total)
+	byRow := make(map[string][]int, total)
+	coverage := make([]SectionCoverage, total)
 	for i, section := range manifest {
 		coverage[i].Key = section.Key
 		byContainer[section.Container] = i
 		byRow[section.Row] = append(byRow[section.Row], i)
 	}
-	observed := make([]map[string]struct{}, len(manifest))
+	for j, section := range optional {
+		i := len(manifest) + j
+		coverage[i].Key = section.Key
+		byContainer[section.Container] = i
+		byRow[section.Row] = append(byRow[section.Row], i)
+	}
+	observed := make([]map[string]struct{}, total)
 	for i := range observed {
 		observed[i] = make(map[string]struct{})
 	}
@@ -582,7 +591,7 @@ func inspectCoverage(ctx context.Context, data []byte) ([]SectionCoverage, error
 			if err.Error() == "EOF" {
 				break
 			}
-			return nil, fmt.Errorf("inspect Flex query coverage: %w", err)
+			return nil, nil, fmt.Errorf("inspect Flex query coverage: %w", err)
 		}
 		start, ok := tok.(xml.StartElement)
 		if !ok {
@@ -606,7 +615,7 @@ func inspectCoverage(ctx context.Context, data []byte) ([]SectionCoverage, error
 			coverage[i].ObservedFields = append(coverage[i].ObservedFields, field)
 		}
 		sort.Strings(coverage[i].ObservedFields)
-		if coverage[i].RowCount > 0 {
+		if i < len(manifest) && coverage[i].RowCount > 0 {
 			for _, required := range manifest[i].RequiredFields {
 				if _, ok := observed[i][required]; !ok {
 					coverage[i].MissingFields = append(coverage[i].MissingFields, required)
@@ -614,7 +623,7 @@ func inspectCoverage(ctx context.Context, data []byte) ([]SectionCoverage, error
 			}
 		}
 	}
-	return coverage, nil
+	return coverage[:len(manifest)], coverage[len(manifest):], nil
 }
 
 func cloneCoverage(in []SectionCoverage) []SectionCoverage {

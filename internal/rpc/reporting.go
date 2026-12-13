@@ -66,6 +66,7 @@ type ReportingValidationResult struct {
 	SchemaFingerprint   string                        `json:"schema_fingerprint,omitempty"`
 	ReadyForRotation    bool                          `json:"ready_for_rotation"`
 	Requirements        []ReportingSectionRequirement `json:"requirements"`
+	OptionalSections    []ReportingOptionalSection    `json:"optional_sections,omitempty"`
 	MissingRequirements []string                      `json:"missing_requirements,omitempty"`
 	UnprovedSections    []string                      `json:"unproved_sections,omitempty"`
 	Action              string                        `json:"action,omitempty"`
@@ -82,6 +83,7 @@ type ReportingStatusResult struct {
 	Broker              ReportingBrokerStatus         `json:"broker"`
 	Evidence            ReportingEvidenceStatus       `json:"evidence"`
 	Requirements        []ReportingSectionRequirement `json:"requirements"`
+	OptionalSections    []ReportingOptionalSection    `json:"optional_sections,omitempty"`
 	MissingRequirements []string                      `json:"missing_requirements,omitempty"`
 	UnprovedSections    []string                      `json:"unproved_sections,omitempty"`
 	Action              string                        `json:"action,omitempty"`
@@ -129,6 +131,16 @@ type ReportingSectionRequirement struct {
 	MissingFields []string `json:"missing_fields,omitempty"`
 }
 
+// ReportingOptionalSection summarizes container presence for an optional
+// Activity Flex Query section. Missing optional sections never block setup or
+// degrade core readiness.
+type ReportingOptionalSection struct {
+	Key     string `json:"key"`
+	Label   string `json:"label"`
+	Purpose string `json:"purpose"`
+	Status  string `json:"status"`
+}
+
 // MarshalJSON validates the reporting status contract before encoding it.
 func (result ReportingStatusResult) MarshalJSON() ([]byte, error) {
 	if err := ValidateReportingStatusResult(result); err != nil {
@@ -145,7 +157,7 @@ func (result *ReportingStatusResult) UnmarshalJSON(data []byte) error {
 	var decoded wire
 	if err := decodeReportingJSONObject(data,
 		[]string{"schema_version", "state", "manifest_version", "local", "broker", "evidence", "requirements"},
-		[]string{"reason", "missing_requirements", "unproved_sections", "action"},
+		[]string{"reason", "optional_sections", "missing_requirements", "unproved_sections", "action"},
 		&decoded,
 	); err != nil {
 		return err
@@ -174,7 +186,7 @@ func (result *ReportingValidationResult) UnmarshalJSON(data []byte) error {
 	var decoded wire
 	if err := decodeReportingJSONObject(data,
 		[]string{"schema_version", "outcome", "manifest_version", "ready_for_rotation", "requirements"},
-		[]string{"reason", "broker_code", "schema_fingerprint", "missing_requirements", "unproved_sections", "action"},
+		[]string{"reason", "broker_code", "schema_fingerprint", "optional_sections", "missing_requirements", "unproved_sections", "action"},
 		&decoded,
 	); err != nil {
 		return err
@@ -310,6 +322,9 @@ func ValidateReportingStatusResult(result ReportingStatusResult) error {
 	if err := validateReportingSectionEvidence(result.Requirements, result.MissingRequirements, result.UnprovedSections); err != nil {
 		return err
 	}
+	if err := validateReportingOptionalSections(result.OptionalSections); err != nil {
+		return err
+	}
 	if len(result.Action) > 500 || strings.ContainsAny(result.Action, "\r\n") {
 		return errors.New("invalid reporting action")
 	}
@@ -337,6 +352,9 @@ func ValidateReportingValidationResult(result ReportingValidationResult) error {
 		return errors.New("invalid reporting validation schema fingerprint")
 	}
 	if err := validateReportingSectionEvidence(result.Requirements, result.MissingRequirements, result.UnprovedSections); err != nil {
+		return err
+	}
+	if err := validateReportingOptionalSections(result.OptionalSections); err != nil {
 		return err
 	}
 	if result.ReadyForRotation != (result.Outcome == ReportingValidationReady || result.Outcome == ReportingValidationUnproved) {
@@ -413,6 +431,28 @@ func validateReportingSectionEvidence(requirements []ReportingSectionRequirement
 			return errors.New("invalid reporting unproved section")
 		}
 		seen[section] = true
+	}
+	return nil
+}
+
+func validateReportingOptionalSections(sections []ReportingOptionalSection) error {
+	seen := make(map[string]bool, len(sections))
+	for _, section := range sections {
+		if !safeReportingToken(section.Key) || seen[section.Key] {
+			return errors.New("invalid reporting optional section key")
+		}
+		if strings.TrimSpace(section.Label) == "" || len(section.Label) > 128 || strings.ContainsAny(section.Label, "\r\n") {
+			return errors.New("invalid reporting optional section label")
+		}
+		if strings.TrimSpace(section.Purpose) == "" || len(section.Purpose) > 256 || strings.ContainsAny(section.Purpose, "\r\n") {
+			return errors.New("invalid reporting optional section purpose")
+		}
+		switch section.Status {
+		case "observed", "empty", "absent", "not_received":
+		default:
+			return errors.New("invalid reporting optional section status")
+		}
+		seen[section.Key] = true
 	}
 	return nil
 }

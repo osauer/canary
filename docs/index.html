@@ -254,6 +254,9 @@ canary brief     # what needs attention today
 # Claude Desktop
 canary setup claude-desktop
 
+# IBKR statements (for performance, Edge, reconciliation and FX)
+canary setup reporting
+
 # Claude Code plugin
 /plugin marketplace add osauer/canary
 /plugin install canary@canary
@@ -279,6 +282,8 @@ canary setup claude-desktop
         <p>Yes. You connect the same way whichever IBKR company holds your account, and the brief, exchange calendars and currencies follow what you hold. See the <a href="docs/start/ibkr-hong-kong-singapore.html">Hong Kong and Singapore guide</a>. Claude may not be offered where you are: in November 2026 Anthropic’s <a href="https://www.anthropic.com/supported-countries">list of supported regions</a> did not include Hong Kong, Macau or mainland China. The CLI and paired app work without it, and other MCP hosts can use the same tools with a model that is available where you are.</p>
         <h3>Which TWS or IB Gateway settings does Canary need?</h3>
         <p>Run <code>canary status</code>. Its Gateway setup line names each setting that differs from what Canary needs, in plain words. Canary reads the settings once after each connect and never changes one. See <a href="docs/start/troubleshooting.html">troubleshooting</a>.</p>
+        <h3>How do I connect IBKR statements for performance, Edge and FX?</h3>
+        <p>Run <code>canary setup reporting</code>, or ask Claude to set up your IBKR statements. Canary opens a local page in your browser on <code>127.0.0.1</code> with the IBKR Activity Flex Query steps, checks your Query ID and token against IBKR, and saves them privately on your machine. The token stays out of chat and off the network. See <a href="docs/start/reporting.html">Set up broker reporting</a>.</p>
       </div>
     </section>
 
@@ -620,6 +625,7 @@ fmt.Println(summary.AccountID)</code></pre>
       <div class="guide-links">
         <a href="interactive-brokers-mcp-server/">Interactive Brokers MCP server</a>
         <a href="claude-desktop-interactive-brokers/">Claude Desktop install</a>
+        <a href="docs/start/reporting.html">Set up broker reporting</a>
         <a href="docs/start/hosts.html">Claude Code and other hosts</a>
         <a href="docs/start/your-llm.html">Connect the LLM you already use</a>
         <a href="docs/start/agentic-trading.html">Agentic trading</a>
