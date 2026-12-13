@@ -674,11 +674,21 @@ Canary service.
 
 ## References
 
+- Canary home: https://osauer.dev/canary/
+- Interactive Brokers MCP server: https://osauer.dev/canary/interactive-brokers-mcp-server/
+- Claude Desktop install: https://osauer.dev/canary/claude-desktop-interactive-brokers/
+- Portfolio review with Claude: https://osauer.dev/canary/portfolio-review-with-claude-ibkr/
+- Go Interactive Brokers TWS API library: https://osauer.dev/canary/go-interactive-brokers-tws-api/
 - Documentation: https://osauer.dev/canary/docs/
 - Install: https://osauer.dev/canary/docs/start/install.html
 - First session: https://osauer.dev/canary/docs/start/first-session.html
+- Broker reporting setup: https://osauer.dev/canary/docs/start/reporting.html
+- MCP hosts: https://osauer.dev/canary/docs/start/hosts.html
+- IBKR Hong Kong and Singapore: https://osauer.dev/canary/docs/start/ibkr-hong-kong-singapore.html
+- moomoo and Futu via OpenD: https://osauer.dev/canary/docs/start/moomoo-opend.html
 - MCP reference: https://osauer.dev/canary/docs/reference/mcp-tools.html
 - CLI reference: https://osauer.dev/canary/docs/reference/cli.html
+- Go API reference: https://pkg.go.dev/github.com/osauer/canary/v3/pkg/ibkr
 - Daily desk: https://osauer.dev/canary/docs/operate/daily-desk.html
 - Orders: https://osauer.dev/canary/docs/operate/orders.html
 - Reconciliation: https://osauer.dev/canary/docs/operate/reconciliation.html

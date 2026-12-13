@@ -19,7 +19,7 @@ your past trades, from your broker statements. The same readings come as text,
 as JSON, in a paired phone app, and as MCP tools for hosts such as Claude
 Desktop, Claude Code, Cursor or Zed.
 
-**[Handbook](https://osauer.dev/canary/docs/)** · [Install](docs/docs/start/install.md) · [Broker reporting](docs/docs/start/reporting.md) · [First session](docs/docs/start/first-session.md) · [MCP hosts](docs/docs/start/hosts.md) · [CLI reference](docs/docs/reference/cli.md) · [MCP tools](docs/docs/reference/mcp-tools.md) · [Interactive Brokers MCP server](https://osauer.dev/canary/interactive-brokers-mcp-server/) · [Troubleshooting](docs/docs/start/troubleshooting.md)
+**[Handbook](https://osauer.dev/canary/docs/)** · [Install](docs/docs/start/install.md) · [Broker reporting](docs/docs/start/reporting.md) · [First session](docs/docs/start/first-session.md) · [MCP hosts](docs/docs/start/hosts.md) · [CLI reference](docs/docs/reference/cli.md) · [MCP tools](docs/docs/reference/mcp-tools.md) · [Interactive Brokers MCP server](https://osauer.dev/canary/interactive-brokers-mcp-server/) · [Go TWS API library](https://osauer.dev/canary/go-interactive-brokers-tws-api/) · [Troubleshooting](docs/docs/start/troubleshooting.md)
 
 ## Install
 
@@ -115,9 +115,11 @@ check what Canary shows against your broker.
 
 **Go.** The module `github.com/osauer/canary/v3` holds the daemon's Go client
 and `pkg/ibkr`, a clean-room library for the TWS wire protocol that carries no
-policy, authorisation or journal. Use the module version that matches your
-daemon (v3.38.0 or later): a newer client can send fields an older daemon
-refuses.
+policy, authorisation or journal (plus `pkg/ibkr/twssim`, a loopback TWS
+simulator for tests). Use the module version that matches your daemon (v3.38.0
+or later): a newer client can send fields an older daemon refuses. See the
+[Go TWS API guide](https://osauer.dev/canary/go-interactive-brokers-tws-api/)
+and [`pkg.go.dev`](https://pkg.go.dev/github.com/osauer/canary/v3/pkg/ibkr).
 The API reference is on
 [pkg.go.dev](https://pkg.go.dev/github.com/osauer/canary/v3/pkg/ibkr).
 

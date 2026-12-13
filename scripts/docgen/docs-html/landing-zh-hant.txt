@@ -999,6 +999,9 @@ zh: <code>pkg/ibkr</code> 自行處理 TWS 通訊協定，無需供應商 SDK，
 en: To read a running Canary from your own program, import the module root. <code>canarytest</code> serves it on a temporary socket for your tests.
 zh: 要從你自己的程式讀取運行中的 Canary，請匯入模組根目錄。<code>canarytest</code> 在臨時 socket 上提供服務，供你測試使用。
 
+en: Go TWS API library
+zh: Go TWS API 函式庫
+
 en: Go API reference
 zh: Go API 參考
 
@@ -1131,8 +1134,8 @@ zh: Canary 連結及個人檔案
 en: Open-source tools for an Interactive Brokers account: ask Claude Desktop about your portfolio, script the JSON CLI and Go library, or read IBKR data through read-only MCP tools.
 zh: 盈透證券（Interactive Brokers）帳戶的開源工具：向 Claude Desktop 查詢你的投資組合，編寫 JSON CLI 及 Go 函式庫的腳本，或透過唯讀 MCP 工具讀取 IBKR 數據。持有港股的帳戶同樣可用 CLI 及 MCP 工具。
 
-en: Canary | Open-source Interactive Brokers tools for Claude, CLI and Go
-zh: Canary | 盈透證券（Interactive Brokers）開源工具：Claude、CLI 及 Go
+en: Canary | Interactive Brokers (IBKR) Risk Desk, MCP Server, CLI &amp; Go
+zh: Canary | 盈透證券（IBKR）風險工作台、MCP 伺服器、CLI 及 Go
 
 en: Independent Go implementation of the Interactive Brokers TWS protocol, with a CLI, a daemon, MCP tools and a paired app.
 zh: Interactive Brokers TWS 協定的獨立 Go 實作，附 CLI、守護程序、MCP 工具及配對應用程式。

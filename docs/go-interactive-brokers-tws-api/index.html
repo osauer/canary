@@ -1,0 +1,296 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Go Interactive Brokers TWS API Library | pkg/ibkr &amp; TWS Simulator</title>
+  <meta name="description" content="Clean-room Go client for the Interactive Brokers (IBKR) TWS and IB Gateway wire protocol: pkg/ibkr, a loopback TWS simulator (pkg/ibkr/twssim), and the Canary daemon Go client.">
+  <link rel="canonical" href="https://osauer.dev/canary/go-interactive-brokers-tws-api/">
+
+  <meta property="og:type" content="article">
+  <meta property="og:url" content="https://osauer.dev/canary/go-interactive-brokers-tws-api/">
+  <meta property="og:title" content="Go Interactive Brokers TWS API Library | pkg/ibkr &amp; TWS Simulator">
+  <meta property="og:description" content="Connect Go programs directly to IB Gateway or TWS with no vendor SDK, run deterministic tests against a loopback TWS simulator, or query a local Canary risk daemon.">
+  <meta property="og:image" content="https://osauer.dev/canary/social/social-preview.png">
+  <meta property="og:image:width" content="1280">
+  <meta property="og:image:height" content="640">
+  <meta name="twitter:card" content="summary_large_image">
+  <meta name="twitter:title" content="Go Interactive Brokers TWS API Library | pkg/ibkr &amp; TWS Simulator">
+  <meta name="twitter:description" content="Clean-room Go TWS wire-protocol library (pkg/ibkr), loopback TWS simulator (pkg/ibkr/twssim), and Canary daemon client.">
+  <meta name="twitter:image" content="https://osauer.dev/canary/social/social-preview.png">
+
+  <script type="application/ld+json">
+  {
+    "@context": "https://schema.org",
+    "@graph": [
+      {
+        "@type": "TechArticle",
+        "headline": "Go Interactive Brokers TWS API library and loopback simulator",
+        "description": "How to use github.com/osauer/canary/v3 in Go: direct TWS and IB Gateway wire-protocol access with pkg/ibkr, deterministic broker testing with pkg/ibkr/twssim, and typed daemon queries with package canary.",
+        "url": "https://osauer.dev/canary/go-interactive-brokers-tws-api/",
+        "dateModified": "2026-12-13",
+        "author": {
+          "@type": "Person",
+          "name": "Oliver Sauer",
+          "url": "https://osauer.dev/",
+          "sameAs": [
+            "https://github.com/osauer",
+            "https://www.linkedin.com/in/osauer/"
+          ]
+        },
+        "about": [
+          "Go programming language",
+          "Interactive Brokers",
+          "IBKR",
+          "TWS API",
+          "IB Gateway"
+        ]
+      },
+      {
+        "@type": "SoftwareSourceCode",
+        "name": "github.com/osauer/canary/v3/pkg/ibkr",
+        "codeRepository": "https://github.com/osauer/canary",
+        "programmingLanguage": "Go",
+        "runtimePlatform": "macOS, Linux, Unix",
+        "license": "https://github.com/osauer/canary/blob/main/LICENSE",
+        "sameAs": [
+          "https://pkg.go.dev/github.com/osauer/canary/v3/pkg/ibkr",
+          "https://pkg.go.dev/github.com/osauer/canary/v3/pkg/ibkr/twssim",
+          "https://pkg.go.dev/github.com/osauer/canary/v3"
+        ],
+        "about": "Clean-room Go implementation of the Interactive Brokers TWS wire protocol, with an in-process loopback TWS simulator for deterministic tests."
+      },
+      {
+        "@type": "FAQPage",
+        "mainEntity": [
+          {
+            "@type": "Question",
+            "name": "Does pkg/ibkr require an Interactive Brokers SDK or C++/Java wrapper?",
+            "acceptedAnswer": {
+              "@type": "Answer",
+              "text": "No. pkg/ibkr is a pure Go, clean-room implementation of the TWS socket wire protocol. It connects directly to a local IB Gateway or Trader Workstation (TWS) TCP port and redistributes no Interactive Brokers source code or binary libraries."
+            }
+          },
+          {
+            "@type": "Question",
+            "name": "When should I import pkg/ibkr versus the root canary package?",
+            "acceptedAnswer": {
+              "@type": "Answer",
+              "text": "Import github.com/osauer/canary/v3/pkg/ibkr when your Go program wants to own a raw TWS or IB Gateway socket connection directly without policy, risk or journaling layers. Import github.com/osauer/canary/v3 when a Canary daemon is already running on the machine and you want its reconciled positions, risk rulebook verdicts, market regime, FX attribution and Edge readings over a local Unix socket."
+            }
+          },
+          {
+            "@type": "Question",
+            "name": "Can pkg/ibkr send orders in a default go build?",
+            "acceptedAnswer": {
+              "@type": "Answer",
+              "text": "In a default build without build tags, unrestricted position-changing methods (SubmitOrder, PlaceOrder, CancelOrder and ExerciseOptions) return ErrTradingDisabled before sending a wire frame. Building with -tags trading enables those transport methods; WhatIf margin previews and PaperOrderGate-validated paper-account methods are present in both build modes. Direct library callers are responsible for their own application-level authorisation and risk controls."
+            }
+          },
+          {
+            "@type": "Question",
+            "name": "How can I test Go TWS code in CI without IB Gateway or a paper account?",
+            "acceptedAnswer": {
+              "@type": "Answer",
+              "text": "Import github.com/osauer/canary/v3/pkg/ibkr/twssim. twssim.Start spins up an in-process loopback TCP server speaking TWS API server version 203 with a deterministic account book, quotes, option chains, daily bars, WhatIf previews, order fills and scripted error faults."
+            }
+          }
+        ]
+      },
+      {
+        "@type": "BreadcrumbList",
+        "itemListElement": [
+          {
+            "@type": "ListItem",
+            "position": 1,
+            "name": "Canary",
+            "item": "https://osauer.dev/canary/"
+          },
+          {
+            "@type": "ListItem",
+            "position": 2,
+            "name": "Go Interactive Brokers TWS API library",
+            "item": "https://osauer.dev/canary/go-interactive-brokers-tws-api/"
+          }
+        ]
+      }
+    ]
+  }
+  </script>
+  <meta name="color-scheme" content="light dark">
+  <script src="/assets/theme.js?v=20261206"></script>
+  <link rel="stylesheet" href="../shared.css">
+  <style>
+    .callout {
+      padding: 16px 18px;
+    }
+    .pkg-table {
+      width: 100%;
+      border-collapse: collapse;
+      margin: 18px 0 24px;
+      font-size: 0.95rem;
+    }
+    .pkg-table th,
+    .pkg-table td {
+      text-align: left;
+      vertical-align: top;
+      padding: 10px 12px;
+      border-bottom: 1px solid var(--line);
+    }
+    .pkg-table th {
+      font-weight: 650;
+    }
+  </style>
+</head>
+<body>
+  <div class="topline"></div>
+  <header class="wrap nav" aria-label="Primary">
+    <a class="brand" href="../index.html"><img src="../social/canary-icon.png" width="34" height="34" alt="">Canary</a>
+    <nav class="nav-links" aria-label="Site">
+      <a href="../index.html#install">Install</a>
+      <a href="https://pkg.go.dev/github.com/osauer/canary/v3/pkg/ibkr">pkg.go.dev</a>
+      <a href="../docs/internals/architecture.html">Architecture</a>
+      <a href="https://github.com/osauer/canary">GitHub</a>
+    </nav>
+  </header>
+  <main class="wrap doc">
+    <h1 id="go-interactive-brokers-tws-api-library">Go Interactive Brokers TWS API library</h1>
+    <p>Updated: 2026-12-13 CET</p>
+    <p>The Go module <code>github.com/osauer/canary/v3</code> exposes two ways to integrate an Interactive Brokers (IBKR) session from Go: a clean-room TWS wire-protocol client (<code>pkg/ibkr</code>) that dials IB Gateway or Trader Workstation directly over TCP, and a typed Unix-socket client (<code>package canary</code>) that reads a running local Canary daemon.</p>
+    <p>Both ship with in-process test servers—<code>pkg/ibkr/twssim</code> for the TWS socket protocol and <code>canarytest</code> for the Canary daemon protocol—so CI suites run under <code>go test -race</code> without a live broker session, credentials or network access.</p>
+
+    <h2 id="packages">Packages in <code>github.com/osauer/canary/v3</code></h2>
+    <table class="pkg-table">
+      <thead>
+        <tr>
+          <th>Import path</th>
+          <th>Role</th>
+        </tr>
+      </thead>
+      <tbody>
+        <tr>
+          <td><a href="https://pkg.go.dev/github.com/osauer/canary/v3/pkg/ibkr"><code>github.com/osauer/canary/v3/pkg/ibkr</code></a></td>
+          <td>Clean-room Go client for the TWS and IB Gateway wire protocol (<code>Connector</code> and low-level <code>Connection</code>). Pure Go, MIT licensed, no vendor SDK and no redistributed IBKR code. Carries transport only—no policy, authorisation or order journal.</td>
+        </tr>
+        <tr>
+          <td><a href="https://pkg.go.dev/github.com/osauer/canary/v3/pkg/ibkr/twssim"><code>github.com/osauer/canary/v3/pkg/ibkr/twssim</code></a></td>
+          <td>Loopback TCP TWS simulator speaking server version 203. Answers handshakes, account streams, positions, contract lookups, quotes, option chains, daily bars, WhatIf order previews, combination (<code>BAG</code>) and single-leg orders, and scripted broker faults.</td>
+        </tr>
+        <tr>
+          <td><a href="https://pkg.go.dev/github.com/osauer/canary/v3"><code>github.com/osauer/canary/v3</code></a></td>
+          <td>Go client (<code>package canary</code>) for a running Canary daemon. Executes the read catalogue that <code>canary mcp</code> serves over the local Unix socket, without an MCP subprocess in between.</td>
+        </tr>
+        <tr>
+          <td><a href="https://pkg.go.dev/github.com/osauer/canary/v3/canarytest"><code>github.com/osauer/canary/v3/canarytest</code></a></td>
+          <td>Fake Canary daemon on a temporary Unix socket (<code>canarytest.Serve(t)</code>) for unit tests of Go applications built on <code>package canary</code>.</td>
+        </tr>
+      </tbody>
+    </table>
+
+    <h2 id="install">Install and module versioning</h2>
+    <p>Since v3.38.0, every Canary release tag is a valid Go module version on the <code>/v3</code> path (the older <code>/v2</code> module path ended at v2.8.5):</p>
+    <pre><code>go get github.com/osauer/canary/v3@latest</code></pre>
+    <p>If your program uses the root <code>canary</code> client to talk to a running Canary daemon, pin the module version to match the installed daemon binary (<code>canary version</code>) so request arguments and typed fields stay aligned.</p>
+
+    <h2 id="direct-tws-connection">1. Connect directly to IB Gateway or TWS (<code>pkg/ibkr</code>)</h2>
+    <p><code>ibkr.Connection</code> owns one framed socket session, handshake and request ID sequence; <code>ibkr.Connector</code> builds on it with lifecycle management, reconnects, subscriptions and request/response helpers. Most callers construct a <code>Connector</code>:</p>
+    <pre><code>package main
+
+import (
+	"context"
+	"fmt"
+	"time"
+
+	"github.com/osauer/canary/v3/pkg/ibkr"
+)
+
+func run(ctx context.Context) error {
+	cfg := ibkr.DefaultConfig()
+	cfg.Host = "127.0.0.1"
+	cfg.Port = 4002 // IB Gateway paper port (4001 live; TWS: 7497 paper, 7496 live)
+
+	conn := ibkr.NewConnector(&amp;ibkr.ConnectorConfig{
+		PreferredClientID: 17,
+		BaseConfig:        cfg,
+	})
+	if err := conn.Start(ctx); err != nil {
+		return err
+	}
+	defer conn.Stop()
+
+	summary, err := conn.RequestAccountSummary(ctx, 5*time.Second)
+	if err != nil {
+		return err
+	}
+	fmt.Println(summary.AccountID, summary.NetLiquidation)
+	return nil
+}</code></pre>
+    <p>Protocol coverage follows what Canary’s risk and execution harness uses in production—account summaries, multi-currency cash and settlement observations, stock, option, future and bond contracts, snapshots and streaming quotes, historical bars, option chains, open orders, executions and WhatIf evaluations—rather than wrapping every legacy TWS opcode. The package is silent by default; install a <code>log/slog</code> sink with <code>ibkr.SetLogger</code> when diagnosing wire traffic.</p>
+
+    <h2 id="tws-simulator-tests">2. Test against a loopback TWS simulator (<code>pkg/ibkr/twssim</code>)</h2>
+    <p>Testing broker client code usually forces a choice between brittle mocks and a live paper Gateway. <code>twssim.Start</code> binds an ephemeral <code>127.0.0.1</code> port (refusing non-loopback interfaces and standard live TWS ports) so your real <code>ibkr.Connector</code> runs its full wire codec in <code>go test</code>:</p>
+    <pre><code>func TestAccountSummaryAgainstSim(t *testing.T) {
+	sim := twssim.Start(t, twssim.Options{})
+	host, portStr, _ := net.SplitHostPort(sim.Addr())
+	port, _ := strconv.Atoi(portStr)
+
+	cfg := ibkr.DefaultConfig()
+	cfg.Host = host
+	cfg.Port = port
+
+	conn := ibkr.NewConnector(&amp;ibkr.ConnectorConfig{
+		PreferredClientID: 1,
+		BaseConfig:        cfg,
+	})
+	ctx := context.Background()
+	if err := conn.Start(ctx); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(conn.Stop)
+
+	summary, err := conn.RequestAccountSummary(ctx, 3*time.Second)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if summary.AccountID == "" {
+		t.Fatal("expected synthetic account ID")
+	}
+}</code></pre>
+    <p><code>twssim</code> decodes <code>placeOrder</code> and <code>cancelOrder</code> against the IB Gateway 10.50 protocol-buffer schema, records every client frame on <code>sim.Recorder()</code>, and supports scripted error faults (such as order rejections, delayed definitions, closed sessions and dropped sockets).</p>
+
+    <h2 id="daemon-client">3. Query a running Canary daemon (<code>package canary</code>)</h2>
+    <p>When Canary is already running beside IB Gateway on the host, importing the root package lets a Go tool read reconciled portfolio risk, rulebook checks, market regime, Activity Flex attribution and daily briefs without opening a second TWS client ID:</p>
+    <pre><code>client := canary.New(canary.Options{})
+raw, err := client.Call(ctx, "canary_brief", nil)
+if err != nil {
+	return err
+}
+fmt.Printf("%s\n", raw)</code></pre>
+    <p>In unit tests, <code>srv := canarytest.Serve(t)</code> provides a fresh Unix-socket daemon double; point <code>canary.Options{SocketPath: srv.SocketPath()}</code> at it and register method handlers per test.</p>
+
+    <div class="callout">
+      <p><strong>Order-write boundary in <code>pkg/ibkr</code>:</strong> <code>pkg/ibkr</code> is a wire transport, not an authority boundary. In default builds (without <code>-tags trading</code>), unrestricted order-entry methods (<code>Connector.SubmitOrder</code>, <code>Connection.PlaceOrder</code>, <code>CancelOrder</code> and <code>ExerciseOptions</code>) return <code>ibkr.ErrTradingDisabled</code> before writing a frame. Building with <code>-tags trading</code> enables those raw transport methods; WhatIf previews and <code>PaperOrderGate</code>-checked paper methods compile in both modes. Direct library callers must supply their own confirmation, risk-limit, freeze and journaling controls, or route execution through the <a href="../docs/operate/orders.html">gated Canary daemon</a>.</p>
+    </div>
+
+    <h2 id="faq">Common questions</h2>
+    <h3>Does <code>pkg/ibkr</code> need CGo, Java or an official IBKR library?</h3>
+    <p>No. It is pure Go with standard TCP sockets and protocol-buffer framing, cross-compiles cleanly for macOS and Linux (<code>arm64</code> and <code>amd64</code>), and has no CGo dependency.</p>
+
+    <h3>Which IB Gateway or TWS version is required?</h3>
+    <p>IB Gateway 10.37 or newer, or TWS with socket API access enabled on an IBKR Pro account. Order-entry frames use the modern protocol-buffer wire format (TWS server version 203+).</p>
+
+    <h3>Can I use <code>pkg/ibkr</code> standalone without running the Canary daemon?</h3>
+    <p>Yes. <code>pkg/ibkr</code> and <code>pkg/ibkr/twssim</code> have no dependency on the Canary daemon, CLI or MCP server.</p>
+
+    <h2 id="references">References</h2>
+    <ul>
+      <li><a href="https://pkg.go.dev/github.com/osauer/canary/v3/pkg/ibkr"><code>pkg/ibkr</code> on pkg.go.dev</a> — full type and method documentation.</li>
+      <li><a href="https://pkg.go.dev/github.com/osauer/canary/v3/pkg/ibkr/twssim"><code>pkg/ibkr/twssim</code> on pkg.go.dev</a> — loopback TWS simulator reference and modelled assumptions.</li>
+      <li><a href="../docs/internals/architecture.html">Canary architecture</a> — how the daemon, risk engine, RPC boundary and adapters fit together.</li>
+      <li><a href="../docs/internals/protocol.html">Daemon protocol</a> — local Unix-socket RPC framing behind <code>package canary</code>.</li>
+      <li><a href="../interactive-brokers-mcp-server/">Interactive Brokers MCP server</a> — using the same local engine from Claude Desktop, Claude Code, Cursor or Zed.</li>
+    </ul>
+  </main>
+  <footer><div class="wrap"><a href="../index.html">Canary</a><a href="../interactive-brokers-mcp-server/">IBKR MCP</a><a href="https://pkg.go.dev/github.com/osauer/canary/v3/pkg/ibkr">pkg.go.dev</a><a href="https://github.com/osauer/canary">GitHub</a><a href="https://github.com/osauer/canary/blob/main/PRIVACY.md">Privacy</a><a href="https://github.com/osauer/canary/blob/main/SECURITY.md">Security</a></div><div class="wrap fineprint">Independent third-party project. "Interactive Brokers", "IBKR", "TWS", and "IB Gateway" are trademarks of Interactive Brokers Group, Inc. or its affiliates. Not financial advice.</div></footer>
+</body>
+</html>

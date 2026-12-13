@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Canary | Open-source Interactive Brokers tools for Claude, CLI and Go</title>
+  <title>Canary | Interactive Brokers (IBKR) Risk Desk, MCP Server, CLI &amp; Go</title>
   <meta name="description" content="Open-source tools for an Interactive Brokers account: ask Claude Desktop about your portfolio, script the JSON CLI and Go library, or read IBKR data through read-only MCP tools.">
   <link rel="canonical" href="https://osauer.dev/canary/">
   <link rel="alternate" type="text/plain" title="Canary summary for AI agents" href="llms.txt">
@@ -17,13 +17,13 @@
   <meta property="og:site_name" content="Canary">
   <meta property="og:locale" content="en_GB">
   <meta property="og:url" content="https://osauer.dev/canary/">
-  <meta property="og:title" content="Canary | Open-source Interactive Brokers tools for Claude, CLI and Go">
+  <meta property="og:title" content="Canary | Interactive Brokers (IBKR) Risk Desk, MCP Server, CLI &amp; Go">
   <meta property="og:description" content="Open-source tools for an Interactive Brokers account: ask Claude Desktop about your portfolio, script the JSON CLI and Go library, or read IBKR data through read-only MCP tools.">
   <meta property="og:image" content="https://osauer.dev/canary/social/social-preview.png">
   <meta property="og:image:width" content="1280">
   <meta property="og:image:height" content="640">
   <meta name="twitter:card" content="summary_large_image">
-  <meta name="twitter:title" content="Canary | Open-source Interactive Brokers tools for Claude, CLI and Go">
+  <meta name="twitter:title" content="Canary | Interactive Brokers (IBKR) Risk Desk, MCP Server, CLI &amp; Go">
   <meta name="twitter:description" content="Open-source tools for an Interactive Brokers account: ask Claude Desktop about your portfolio, script the JSON CLI and Go library, or read IBKR data through read-only MCP tools.">
   <meta name="twitter:image" content="https://osauer.dev/canary/social/social-preview.png">
   <script type="application/ld+json">
@@ -38,15 +38,26 @@
         "author": {
           "@type": "Person",
           "name": "Oliver Sauer",
-          "url": "https://osauer.dev/"
+          "url": "https://osauer.dev/",
+          "sameAs": [
+            "https://github.com/osauer",
+            "https://www.linkedin.com/in/osauer/"
+          ]
         },
         "applicationCategory": "FinanceApplication",
+        "applicationSubCategory": "Model Context Protocol server",
         "operatingSystem": "macOS, Linux, Unix",
-        "softwareVersion": "3.53.0",
+        "softwareVersion": "3.53.1",
         "dateModified": "2026-12-13",
         "downloadUrl": "https://github.com/osauer/canary/releases/latest",
         "codeRepository": "https://github.com/osauer/canary",
         "softwareHelp": "https://osauer.dev/canary/interactive-brokers-mcp-server/",
+        "sameAs": [
+          "https://github.com/osauer/canary",
+          "https://pkg.go.dev/github.com/osauer/canary/v3",
+          "https://pkg.go.dev/github.com/osauer/canary/v3/pkg/ibkr",
+          "https://glama.ai/mcp/servers/osauer/canary"
+        ],
         "isAccessibleForFree": true
       },
       {
@@ -57,6 +68,43 @@
         "runtimePlatform": "macOS, Linux, Unix",
         "license": "https://github.com/osauer/canary/blob/main/LICENSE",
         "about": "Independent Go implementation of the Interactive Brokers TWS protocol, with a CLI, a daemon, MCP tools and a paired app."
+      },
+      {
+        "@type": "FAQPage",
+        "mainEntity": [
+          {
+            "@type": "Question",
+            "name": "Which brokers does Canary support?",
+            "acceptedAnswer": {
+              "@type": "Answer",
+              "text": "Canary works with Interactive Brokers through a local TWS or IB Gateway session. There is also experimental read-only support for Futu and moomoo through OpenD (stocks and ETFs only; no orders)."
+            }
+          },
+          {
+            "@type": "Question",
+            "name": "Can Canary submit orders?",
+            "acceptedAnswer": {
+              "@type": "Answer",
+              "text": "Yes, through the optional trading build and its approval checks. Standard downloads cannot send an order, and no MCP tool can in any build."
+            }
+          },
+          {
+            "@type": "Question",
+            "name": "How does Canary differ from IBKR's official MCP connector?",
+            "acceptedAnswer": {
+              "@type": "Answer",
+              "text": "IBKR's hosted connector exposes direct broker access through the cloud. Canary runs locally against IB Gateway or TWS and adds a continuous risk engine: rulebook checks, whole-book risk budget, market regime and breadth sensors, Flex reconciliation, FX attribution, Edge reviews and grouped option strategies, all behind an MCP boundary with no order tools."
+            }
+          },
+          {
+            "@type": "Question",
+            "name": "How do I connect IBKR statements for performance, Edge and FX?",
+            "acceptedAnswer": {
+              "@type": "Answer",
+              "text": "Run canary setup reporting, or ask Claude to set up Canary broker reporting. Canary opens a local page in your browser on 127.0.0.1 with the IBKR Activity Flex Query steps, checks your Query ID and token against IBKR, and saves them privately on your machine."
+            }
+          }
+        ]
       },
       {
         "@type": "VideoObject",
@@ -635,6 +683,7 @@ fmt.Println(summary.AccountID)</code></pre>
         <a href="canary-remote/">Remote access</a>
         <a href="docs/reference/mcp-tools.html">MCP tool reference</a>
         <a href="docs/reference/cli.html">CLI reference</a>
+        <a href="go-interactive-brokers-tws-api/">Go TWS API library</a>
         <a href="https://pkg.go.dev/github.com/osauer/canary/v3/pkg/ibkr">Go API reference</a>
         <a href="docs/internals/architecture.html">Architecture</a>
         <a href="docs/understand/policy.html">Trading policy</a>
