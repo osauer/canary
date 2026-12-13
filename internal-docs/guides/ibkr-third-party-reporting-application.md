@@ -30,61 +30,36 @@ Fill in the bracketed placeholders in the draft email below:
 - `[Optional: Legal Entity / Individual Developer Name]` (confirm with IBKR whether an individual/open-source maintainer can be listed or if a business entity is required)
 - `[Optional: Your IBKR Account ID — only if sending via IBKR Secure Message Center; never publish in git]`
 
-## Ready-to-send email draft
+## Ready-to-send first email
+
+Keep the initial email short. IBKR's team will reply with their onboarding questionnaire; keep the full field table below for that second step.
 
 **To:** `reportingintegration@interactivebrokers.com`
-**Subject:** Third-Party Services Reporting Integration Request — Canary (Open-Source Local IBKR Portfolio & Risk Tool)
+**Subject:** Third-Party Services listing inquiry — Canary (local open-source IBKR tool)
 
 > Hello IBKR Reporting Integration Team,
 >
-> I am the creator of **Canary** (`https://osauer.dev/canary/` | `https://github.com/osauer/canary`), an MIT-licensed, local-first portfolio risk, performance, and reconciliation tool for Interactive Brokers clients.
+> I maintain Canary (`https://osauer.dev/canary/`, `https://github.com/osauer/canary`), an MIT-licensed desktop tool that Interactive Brokers clients run locally alongside IB Gateway or TWS for portfolio risk checks, reconciliation, and performance tracking.
 >
-> We would like to apply to list **Canary** under **Client Portal → Performance & Reports → Third-Party Reports → Third-Party Services**, so IBKR clients using Canary can enable our predefined Activity Flex Query with one checkbox instead of manually assembling 15 sections.
+> Right now our users have to build an Activity Flex Query by hand in Client Portal. I would like to ask about listing Canary under **Performance & Reports → Third-Party Reports → Third-Party Services**, so users can enable a predefined Activity Flex Query with a single checkbox and retrieve their Query ID and Token directly in Client Portal.
 >
-> **Architecture & Security Summary**
-> - **Delivery model:** Client-side pull via IBKR's **Flex Web Service v3** (`FlexStatementService.SendRequest` / `GetStatement`).
-> - **Date-range overrides required:** Canary passes explicit `fd=YYYYMMDD` and `td=YYYYMMDD` parameters on `SendRequest` (for 35-day rolling checks, 365-day historical backfill chunks, and single-day `fd=D&td=D` reports for daily FX attribution and interest measurement). Please confirm that a Third-Party Services Query ID supports `fd`/`td` date-range overrides.
-> - **Local execution only:** Canary runs strictly on the client's own machine. We do not operate a central server, do not collect or store client tokens or account data, and do not request SFTP push delivery.
-> - **Read-only reporting scope:** Used solely for post-trade reconciliation, performance series, FX attribution, broker cash interest rates, stock-lending observations, and historical trade review.
+> A quick note on architecture: Canary runs entirely on the client's own computer and pulls read-only XML statements directly via Flex Web Service v3 (`SendRequest` / `GetStatement`). We do not run a central server, do not receive SFTP pushes, and never hold client tokens or account data.
 >
-> Please send us the **Third-Party Services Onboarding Questionnaire** and let us know what is required to list a local, open-source Flex Web Service client.
+> Could you send me the onboarding questionnaire and let me know:
+> 1. What is required to list a local, open-source Flex Web Service client under Third-Party Services?
+> 2. Whether a Third-Party Services Query ID supports `fd`/`td` date-range overrides on `SendRequest` (Canary requests both multi-day windows and single-day statements)?
 >
-> For reference, here is our exact Activity Flex Query specification (`canary-reporting-flex-v2`):
-> - **Query type:** Activity Flex Query
-> - **Format:** Uncompressed XML (`<FlexQueryResponse>`, no custom XML namespace)
-> - **Account scope:** Single account, real `accountId` (no account alias substitution; not consolidated)
-> - **Models / Segments:** Models = None / Unrestricted; Account Segment = All (not split by segment)
-> - **Period:** Must accept `fd`/`td` date-range overrides via `SendRequest` (default e.g. `Last 365 Calendar Days` or `Custom Date Range`)
-> - **Date / Time / Separator:** `yyyyMMdd`, `HHmmss` (24-hour), `;` (semicolon)
-> - **Breakout by Currency:** Yes — native per-currency rows required in Cash Report, Interest Accruals, and Interest Details (Tiers) (not `BASE_SUMMARY` only)
-> - **Filters:** None (all empty)
-> - **Core sections (Select All fields):**
->   1. Trades — Level of Detail: **Executions**
->   2. Financial Instrument Information — All fields
->   3. Open Positions — Level of Detail: **Summary**
->   4. Options, Exercises, Assignments and Expirations — All fields
->   5. Corporate Actions — All fields
->   6. Transfers — Detail / individual transfers, all fields
->   7. Cash Transactions — Level of Detail: **Detail** (individual dated rows, not Summary), all fields
->   8. Net Asset Value (NAV) Summary in Base — All fields
-> - **Optional sections (Select All fields, to include if available in the Third-Party template):**
->   9. Cash Report — **Per-currency rows** (Breakout by Currency = Yes), all fields
->   10. Interest Accruals — **Per-currency rows** (Breakout by Currency = Yes), all fields
->   11. Currency Conversion Rate (`ConversionRates/ConversionRate`) — All fields *(please confirm availability across IBKR regional entities; Forex Balances / P&L Details are not substitutes)*
->   12. Interest Details (Tiers) (`TierInterestDetails/TierInterestDetail`) — Per-currency rows, all fields *(please confirm exact portal section name and XML availability for Third-Party templates)*
->   13. Securities Borrowed/Lent (`SLBOpenContracts/SLBOpenContract`) — All fields
->   14. Securities Borrowed/Lent Activity (`SLBActivities/SLBActivity`) — All fields
->   15. Securities Borrowed/Lent Fee Details (`SLBFees/SLBFee`) — All fields
+> Happy to share our full Activity Flex Query specification once you let me know the right format.
 >
 > Best regards,
 >
 > `[Your Full Name]`
-> Creator, Canary (`https://osauer.dev/canary/`)
+> `https://osauer.dev/canary/`
 > `[Your Email Address]`
 
-## Exact Flex Query template specification (`canary-reporting-flex-v2`)
+## Step 2 reference: Exact Flex Query template specification (`canary-reporting-flex-v2`)
 
-Audited against `internal/flexstmt/` (`manifest.go`, `flexstmt.go`, `edge_records.go`, `settlement.go`, `fx.go`, `financing.go`, `interest_tiers.go`) and `internal/daemon/flex_fetch.go`. Every section uses **Select All** fields and **empty filters**.
+Use this specification once IBKR replies with their Third-Party Onboarding Questionnaire (do not paste all of it into the first email). Audited against `internal/flexstmt/` (`manifest.go`, `flexstmt.go`, `edge_records.go`, `settlement.go`, `fx.go`, `financing.go`, `interest_tiers.go`) and `internal/daemon/flex_fetch.go`. Every section uses **Select All** fields and **empty filters**.
 
 ### General & delivery settings
 
