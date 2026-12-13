@@ -87,9 +87,9 @@
     @media (max-width: 560px) { .visual-hints { grid-template-columns: 1fr; } }
     .hint {
       border: 1px solid var(--line); border-radius: 10px; padding: 12px; background: #fcfbf8;
-      font-size: 13.5px;
+      font-size: 13.5px; line-height: 1.55;
     }
-    .hint strong { display: block; margin-bottom: 4px; color: var(--ink); }
+    .hint-title { display: block; font-weight: 700; margin-bottom: 4px; color: var(--ink); }
     .circle {
       display: inline-block; padding: 1px 7px; border-radius: 999px;
       border: 2px solid #dc2626; color: #991b1b; font-weight: 700; font-size: 12px;
@@ -141,9 +141,10 @@
       <div class="step-head"><span class="pill">1</span><h2>Create the report in IBKR</h2></div>
       <ol>
         <li>Log into <strong>IBKR Client Portal</strong> and go to <strong>Performance &amp; Reports → Flex Queries</strong>.</li>
-        <li>Click <strong>Configure with AI</strong>, paste the sentence below, click <strong>Generate</strong>, then <strong>Save</strong>.</li>
+        <li>Click <strong>Configure with AI</strong>, paste the 194-character prompt below, and click <strong>Generate Flex Query</strong>.</li>
+        <li>Click <strong>Edit Manually</strong>, change <strong>Delivery Configuration → Format</strong> from CSV to <span class="circle">XML</span> (and for FX reports, set <strong>General Configuration → Include Currency Rates?</strong> to <strong>Yes</strong>), then click <strong>Continue</strong> and <strong>Save</strong>.</li>
       </ol>
-      <div class="prompt-box" id="aiPrompt">Create an XML Activity Flex Query for one selected account (use the real Account ID, no account alias, no symbol or model filters) covering the Last 365 Calendar Days with Date Format yyyyMMdd, Time Format HHmmss, Date/Time Separator ; (semicolon), and Breakout by Currency enabled. Select all fields in each section: Trades at Executions detail, Financial Instrument Information, Open Positions at Summary detail, Options Exercises Assignments and Expirations, Corporate Actions, Transfers, Cash Transactions at Detail level, Net Asset Value (NAV) Summary in Base, Cash Report (with currency breakout), Interest Accruals (with currency breakout), Currency Conversion Rate, Interest Details (Tiers), Securities Borrowed/Lent, Securities Borrowed/Lent Activity, and Securities Borrowed/Lent Fee Details.</div>
+      <div class="prompt-box" id="aiPrompt">XML, last 365 days, all fields: Trades executions, Open Positions summary, Cash Transactions, Transfers, Corporate Actions, Option Exercises, Securities Info, NAV, Cash Report, Interest Accruals</div>
       <div class="row">
         <button type="button" class="btn-primary" id="copyPromptBtn">Copy IBKR prompt</button>
         <a class="link-btn btn-secondary" href="https://www.interactivebrokers.com/sso/Login" target="_blank" rel="noopener noreferrer">Open IBKR Portal ↗</a>
@@ -154,9 +155,9 @@
         <ul class="manual-list">
           <li>Under <strong>Activity Flex Query</strong> click <strong>+</strong> (not Trade Confirmation).</li>
           <li>Add these sections with <strong>Select All</strong> fields and empty Filters: <strong>Trades</strong> (Executions), <strong>Financial Instrument Information</strong>, <strong>Open Positions</strong> (Summary), <strong>Options, Exercises, Assignments and Expirations</strong>, <strong>Corporate Actions</strong>, <strong>Transfers</strong>, <strong>Cash Transactions</strong> (Detail, not Summary), <strong>Net Asset Value (NAV) Summary in Base</strong>.</li>
-          <li>Optional (adds FX, cash rates &amp; stock lending): <strong>Cash Report</strong> and <strong>Interest Accruals</strong> (with <strong>Breakout by Currency</strong> enabled, not Base Summary only), <strong>Currency Conversion Rate</strong>, <strong>Interest Details (Tiers)</strong>, and — if enrolled in stock lending — <strong>Securities Borrowed/Lent</strong>, <strong>Securities Borrowed/Lent Activity</strong>, and <strong>Securities Borrowed/Lent Fee Details</strong>.</li>
+          <li>Optional (adds FX, cash rates &amp; stock lending): <strong>Cash Report</strong> and <strong>Interest Accruals</strong> (with <strong>Breakout by Currency</strong> enabled, not Base Summary only), <strong>Currency Conversion Rate</strong> (or set <strong>Include Currency Rates? Yes</strong> below), <strong>Interest Details (Tiers)</strong>, and — if enrolled in stock lending — <strong>Securities Borrowed/Lent</strong>, <strong>Securities Borrowed/Lent Activity</strong>, and <strong>Securities Borrowed/Lent Fee Details</strong>.</li>
           <li>Under <strong>Delivery Configuration</strong>: single account, Models unrestricted, Format <strong>XML</strong>, Period <strong>Last 365 Calendar Days</strong>.</li>
-          <li>Under <strong>General Configuration</strong>: Date <code>yyyyMMdd</code>, Time <code>HHmmss</code> (24-hour), Separator <code>;</code>, real Account ID (no alias), Breakout by Currency <strong>Yes</strong>.</li>
+          <li>Under <strong>General Configuration</strong>: Date <code>yyyyMMdd</code>, Time <code>HHmmss</code> (24-hour), Separator <code>;</code>, Include Currency Rates <strong>Yes</strong>, Display Account Alias <strong>No</strong>.</li>
         </ul>
       </details>
     </section>
@@ -165,11 +166,11 @@
       <div class="step-head"><span class="pill">2</span><h2>Copy your two numbers from IBKR</h2></div>
       <div class="visual-hints">
         <div class="hint">
-          <strong>Number 1: Query ID</strong>
+          <span class="hint-title">Number 1: Query ID</span>
           Next to your saved query, click the <span class="circle">i</span> info icon and copy the short numeric <strong>Query ID</strong>.
         </div>
         <div class="hint">
-          <strong>Number 2: Flex Token</strong>
+          <span class="hint-title">Number 2: Flex Token</span>
           Open <strong>Flex Web Service Configuration</strong>, turn it <strong>ON</strong>, change expiry to <span class="circle">1 Year</span> (not 6 Hours), and click <strong>Generate New Token</strong>.
         </div>
       </div>

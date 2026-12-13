@@ -68,6 +68,19 @@ func TestLoopbackSetupServerRejectsUnauthenticatedAndCrossOriginRequests(t *test
 	if resp.StatusCode != http.StatusOK || !strings.Contains(string(body), "Connect your IBKR statements") {
 		t.Fatalf("authenticated GET status = %d", resp.StatusCode)
 	}
+	// IBKR's "Configure Query with AI" input has a hard 200-character limit.
+	const marker = `<div class="prompt-box" id="aiPrompt">`
+	_, after, ok := strings.Cut(string(body), marker)
+	if !ok {
+		t.Fatal("missing aiPrompt element in page.html")
+	}
+	prompt, _, ok := strings.Cut(after, "</div>")
+	if !ok || len(prompt) == 0 || len(prompt) > 200 {
+		t.Fatalf("aiPrompt length = %d, must be 1..200 characters for IBKR Configure with AI", len(prompt))
+	}
+	if strings.Contains(string(body), ".hint strong { display: block") {
+		t.Fatal("regression: .hint strong display:block breaks inline bold text in Card 2")
+	}
 
 	// Cross-origin POST must be rejected even with session cookie.
 	postReq, _ := http.NewRequest(http.MethodPost, "http://"+srv.Addr()+"/api/connect", strings.NewReader(`{"query_id":"123","token":"secret"}`))

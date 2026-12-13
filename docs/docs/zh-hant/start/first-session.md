@@ -1,6 +1,6 @@
 ---
 translation-of: docs/docs/start/first-session.md
-source-revision: c1b45333ee91fb1a98fa78fbc1ffe5d6866d2779
+source-revision: b68439017a04aad5f9e3ae498bcb678c66d01063
 nav-title: 首次使用
 summary: 有指引的半小時：讀取帳戶、執行簡報、查看規則手冊，並解讀回傳的內容。
 description: Canary 首次使用的七步導覽：閘道健康、帳戶、持倉、每日簡報、規則手冊與政策讀取、指定代號的技術分析，以及透過代理進行相同的讀取。
@@ -28,7 +28,7 @@ Broker
 
 第一行是 Canary 的判斷。`Trading disabled` 是預設值：Canary 讀取你的帳戶，不會落任何訂單。`Session` 指出帳戶、它是模擬還是真實帳戶，以及通訊埠。`OFFLINE` 連同 `Reason` 行表示經紀商連線尚未建立；見[故障排除](troubleshooting.md)。其餘各行見[安裝與首次運行](install.md#check-it-worked-canary-status)。
 
-閘道連線正常，並不代表 Canary 取得你的經紀商結單。對帳、結單權益、Canary Edge、匯率貢獻及經紀商現金利率都透過同一個 Activity Flex Query 讀取結單。執行 `canary setup reporting`（或請 Claude 為你設定 IBKR 結單）即可開啟本機瀏覽器設定頁面，亦可參閱[設定經紀商報表](reporting.md)。然後檢查：
+閘道連線正常，並不代表 Canary 取得你的經紀商結單。對帳、結單權益、Canary Edge、匯率貢獻及經紀商現金利率都透過同一個 Activity Flex Query 讀取結單。執行 `canary setup reporting`（或請 Claude 設定 Canary 經紀商報表）即可開啟本機瀏覽器設定頁面，亦可參閱[設定經紀商報表](reporting.md)。然後檢查：
 
 ```sh
 canary reporting status
@@ -112,7 +112,7 @@ MCP 伺服器只會讀取。直接提問即可，由主機選擇工具。
 | 「今天有甚麼需要留意？」 | `canary_brief` |
 | 「我的帳戶情況如何？」 | `canary_account`，然後 `canary_positions` |
 | 「經紀商報表是否已可供對帳和 Edge 使用？」 | `canary_reporting` |
-| 「設定我的 IBKR 結單」 | `canary_reporting_setup` |
+| 「設定 Canary 經紀商報表」 | `canary_reporting_setup` |
 | 「我過去的交易帶來了甚麼？」 | `canary_edge` |
 | 「規則手冊有哪些輸入是未知的？」 | `canary_rules` |
 | 「有沒有保護或行使的候選項目？」 | `canary_proposals` 或 `canary_opportunities` |

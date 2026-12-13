@@ -11,9 +11,10 @@ a token.
 
 To start the setup:
 
-- **In Claude Desktop:** ask Claude *"Set up my IBKR statements"* and approve
-  the prompt. Canary opens a local setup page in your browser on `127.0.0.1`.
-  You do not need Terminal or a Claude Desktop restart.
+- **In Claude Desktop:** ask Claude *"Set up Canary broker reporting"* (or
+  *"Open the Canary reporting setup window"*) and approve the prompt. Canary
+  opens a local setup page in your browser on `127.0.0.1`. You do not need
+  Terminal or a Claude Desktop restart.
 - **From a terminal:** run `canary setup reporting`. On macOS and Linux
   desktops it opens the same local browser page; over SSH or in headless shells
   it runs in the terminal instead (or pass `--terminal`).
@@ -47,18 +48,19 @@ Portal mid-setup.
 
 ### Drafting sections with IBKR's "Configure with AI"
 
-If your Client Portal shows **Configure with AI** on the Flex Queries page, you
-can paste the prompt below to draft the sections, then open **Edit Manually**
-to check detail levels, **Select All**, Delivery and General settings before
-saving:
+If your Client Portal shows **Configure with AI** on the Flex Queries page, its
+input box has a **200-character limit**. Paste this 194-character prompt to
+draft all core and FX sections with every column selected:
 
 ```text
-Create an XML Activity Flex Query for one selected account (use the real Account ID, no account alias, no symbol or model filters) covering the Last 365 Calendar Days with Date Format yyyyMMdd, Time Format HHmmss, Date/Time Separator ; (semicolon), and Breakout by Currency enabled. Select all fields in each section: Trades at Executions detail, Financial Instrument Information, Open Positions at Summary detail, Options Exercises Assignments and Expirations, Corporate Actions, Transfers, Cash Transactions at Detail level, Net Asset Value (NAV) Summary in Base, Cash Report (with currency breakout), Interest Accruals (with currency breakout), Currency Conversion Rate, Interest Details (Tiers), Securities Borrowed/Lent, Securities Borrowed/Lent Activity, and Securities Borrowed/Lent Fee Details.
+XML, last 365 days, all fields: Trades executions, Open Positions summary, Cash Transactions, Transfers, Corporate Actions, Option Exercises, Securities Info, NAV, Cash Report, Interest Accruals
 ```
 
-> IBKR's AI drafter sometimes omits fields or leaves Trades at Summary detail.
-> Open **Edit Manually**, check the table below, and let `canary setup
-> reporting` verify the saved query against IBKR.
+> IBKR's AI drafter sets all columns, detail levels (`Execution`, `Summary`,
+> `Detail`) and `yyyyMMdd;HHmmss` automatically, **but often leaves Delivery
+> Configuration → Format set to `CSV`**. Before saving, click **Edit
+> Manually**, switch **Format** from `CSV` to **XML** (and for FX reports, set
+> **General Configuration → Include Currency Rates?** to **Yes**), then save.
 
 ### Checking the editor with a screenshot
 
@@ -113,8 +115,8 @@ Under **General Configuration**:
 - **Date Format:** `yyyyMMdd`
 - **Time Format:** `HHmmss` (24-hour)
 - **Date/Time Separator:** `;` (semicolon)
-- **Breakout by Currency:** **Yes** (so Cash Report and Interest Accruals carry native currency rows rather than Base Summary alone)
-- Keep the real **Account ID** in the XML, not an alias.
+- **Include Currency Rates?:** **Yes** (needed for FX contribution when your Portal uses the General Configuration toggle instead of a separate section)
+- **Display Account Alias in Place of Account ID?:** **No** (keep the real **Account ID** in the XML)
 
 Click **Continue**, then **Create**. On the Flex Queries page, click the
 query's information (`i`) icon and copy its numeric **Query ID**.
@@ -138,10 +140,10 @@ connected.
 
 ### Claude Desktop (`.mcpb`)
 
-Ask Claude *"Set up my IBKR statements"* (or *"Check my broker reporting
-setup"*). When you approve `canary_reporting_setup`, Canary opens a local setup
-page in your browser on `127.0.0.1` with the IBKR prompt, Query ID and token
-pointers, and a masked form. Never paste your Flex token or Account ID into
+Ask Claude *"Set up Canary broker reporting"* (or *"Open the Canary reporting
+setup window"*). When you approve `canary_reporting_setup`, Canary opens a local
+setup page in your browser on `127.0.0.1` with the IBKR prompt, Query ID and
+token pointers, and a masked form. Never paste your Flex token or Account ID into
 Claude chat. Once setup completes, return to Claude: you do not need to quit or
 restart Claude Desktop, because `canary mcp` connects to the restarted daemon
 on the next message.

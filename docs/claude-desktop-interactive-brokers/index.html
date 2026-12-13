@@ -93,8 +93,8 @@
 <li>Start IB Gateway or TWS and log in to the account you want Claude to read.</li>
 <li>Confirm that API socket access is enabled in the IBKR app. Canary finds the default local ports on its own.</li>
 <li>Download <code>canary.mcpb</code> with the button above.</li>
-<li>Open the downloaded <code>.mcpb</code> file with Claude Desktop, drag it into the app or use Settings &gt; Extensions &gt; Advanced settings &gt; Install Extension.</li>
-<li>Review the extension details and approve the install in Claude Desktop.</li>
+<li>Open the downloaded <code>.mcpb</code> file with Claude Desktop (double-click it in Finder or drag it onto the Claude Desktop window).</li>
+<li>Review the extension details, approve the install, and check <strong>Settings &gt; Plugins &gt; Active</strong> to confirm <strong>Canary</strong> appears as a <em>Desktop extension</em>.</li>
 <li>Quit Claude Desktop completely with Command-Q and reopen it. Claude then starts the bundled <code>canary</code> MCP server.</li>
 </ol>
 <h2 id="first-checks">First checks</h2>
@@ -117,7 +117,7 @@
 <h2 id="broker-statements">Broker statements for performance and Edge</h2>
 <p>Live account figures, positions, market context and rulebook checks work as soon as IB Gateway or TWS is connected. Statement-backed tools (performance history, Canary Edge, reconciliation, FX contribution and broker cash interest rates) read an IBKR Activity Flex Query.</p>
 <ol>
-<li>Ask Claude: <em>&#34;Set up my IBKR statements.&#34;</em></li>
+<li>Ask Claude: <em>&#34;Set up Canary broker reporting.&#34;</em></li>
 <li>Approve <code>canary_reporting_setup</code> when Claude asks. Canary opens a local setup page in your browser on <code>127.0.0.1</code>; you do not need Terminal.</li>
 <li>Follow the steps on that page to create the Activity Flex Query and a 1-year Flex Web Service token in IBKR Client Portal, click Log Out in Client Portal so IB Gateway reconnects, then enter the Query ID and token on Canary&#39;s local page and test it.</li>
 <li>Keep your Flex token and Account ID out of Claude chat. Once the page reports that reporting is active, return to Claude without restarting Claude Desktop.</li>

@@ -65,7 +65,7 @@ missing or stale data. For the phone app, run `canary app`, then
 **Broker statements.** Live positions, balances and rules read IB Gateway
 directly. Reconciliation, statement performance, Canary Edge, FX attribution
 and broker cash rates read an IBKR Activity Flex Query. Run
-`canary setup reporting` (or ask Claude to set up your IBKR statements) to open
+`canary setup reporting` (or ask Claude to set up Canary broker reporting) to open
 a local setup page in your browser on `127.0.0.1` that walks through the IBKR
 steps, checks your Query ID and token against IBKR, and saves them privately on
 your machine. [Set up broker reporting](docs/docs/start/reporting.md) has the
