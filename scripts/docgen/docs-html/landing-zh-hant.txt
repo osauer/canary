@@ -18,8 +18,8 @@ zh: 關於
 en: Open source · Go
 zh: 開源 · Go
 
-en: Portfolio, risk and order tools for Interactive Brokers.
-zh: 盈透證券（Interactive Brokers）的投資組合、風險及訂單工具。
+en: Interactive Brokers (IBKR) MCP server, risk-desk CLI and Go TWS client.
+zh: 盈透證券（IBKR）MCP 伺服器、風險工作台 CLI 及 Go TWS 客戶端。
 
 en: Canary connects to your IBKR account on your own machine, reads your book and the market, checks your risk rules every minute and drafts the protection they call for. Claude, your scripts and the paired phone app all read the same figures.
 zh: Canary 在你自己的電腦上連接 IBKR 帳戶，讀取你的投資組合及市場數據，每分鐘檢查你的風險規則，並草擬規則要求的保護措施。Claude、你的腳本及已配對的手機應用程式，讀取的都是同一組數字。
@@ -32,9 +32,6 @@ zh: 已簽署的發行版本 ·
 
 en: No telemetry ·
 zh: 無遙測 ·
-
-en: A private project ·
-zh: 私人項目 ·
 
 en: Release notes
 zh: 發行說明
@@ -66,8 +63,8 @@ zh: 設定指南
 en: For engineers
 zh: 給工程師
 
-en: Build your trading system on it.
-zh: 以它為基礎，建立你的交易系統。
+en: Script the IBKR CLI and Go client.
+zh: 編寫 IBKR CLI 腳本及使用 Go 客戶端。
 
 en: A local daemon holds the IBKR connection, your risk policy and the order journal. Every CLI command returns JSON, so the CLI is your API. Go programs can use the daemon client, or the TWS protocol with no vendor SDK.
 zh: 本機守護程序（daemon）負責維持 IBKR 連線，並保管你的風險政策及訂單日誌。每個 CLI 指令都會傳回 JSON，因此 CLI 就是你的 API。Go 程式可以使用守護程序客戶端，或直接使用 TWS 協定，無需供應商 SDK。
@@ -84,8 +81,8 @@ zh: 交易版本
 en: For AI agents
 zh: 給 AI 代理
 
-en: Read IBKR data through typed tools.
-zh: 透過具類型定義的工具讀取 IBKR 數據。
+en: Read IBKR data with local MCP tools.
+zh: 透過本機 MCP 工具讀取 IBKR 數據。
 
 en: Start with <a href="llms.txt">llms.txt</a>: what Canary is, what its tools return and where their limits are. Figures carry their source and age. What Canary cannot confirm is reported as missing, never as zero.
 zh: 先看 <a href="llms.txt">llms.txt</a>：Canary 是甚麼、其工具傳回甚麼、限制在哪裏。數字均附來源及時效。Canary 無法確認的內容會報告為缺失，絕不顯示為零。
@@ -96,26 +93,26 @@ zh: 沒有任何 MCP 工具能預覽或發送訂單，也不能更改限額。�
 en: MCP tools
 zh: MCP 工具
 
-en: Your book, with its evidence
-zh: 你的投資組合，連同證據
+en: IBKR positions and reconciliation
+zh: IBKR 持倉與結單對帳
 
 en: Positions, exposure and reconciliation against broker statements. Stale or missing data stays labelled, never filled in.
 zh: 持倉、風險敞口，並與券商結單對帳。過時或缺失的數據會保留標示，絕不填補。
 
-en: The market around it
-zh: 投資組合所處的市場環境
+en: Market regime, breadth and stress
+zh: 市況階段、市場廣度與壓力
 
 en: Regime, breadth, stress, calendars and market events, each with its source and its age.
 zh: 市況階段、市場廣度、壓力、日曆及市場事件，各自附來源及時效。
 
-en: Rules that draft protection
-zh: 草擬保護措施的規則
+en: Risk rules that draft protection
+zh: 草擬保護措施的風險規則
 
 en: A rulebook checks the book every minute. When a rule trips, Canary drafts the stop, exit or budget cut it calls for.
 zh: 規則手冊每分鐘檢查投資組合。規則一旦觸發，Canary 便草擬其要求的止蝕、平倉或削減預算。
 
-en: Orders within your limits
-zh: 限額以內的訂單
+en: Gated orders within your limits
+zh: 受控於限額以內的訂單
 
 en: The opt-in trading build sends the orders you confirm or pre-authorise by rule, and shrinks or cancels its own stops when you hold fewer shares. Standard downloads are read-only.
 zh: 需自行選用的交易版本會發送你確認或按規則預先授權的訂單；當你持有的股數減少時，會縮減或取消自己設下的止蝕盤。標準下載版本是唯讀的。
