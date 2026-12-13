@@ -718,6 +718,20 @@ func retainFlexStatementAgainst(ctx context.Context, raw []byte, selection flexE
 	if coverageFrom.IsZero() || coverageTo.IsZero() || coverageFrom.After(coverageTo) || generated.IsZero() {
 		return flexFetchOutcome{}, &flexFetchFailure{reason: rpc.ReconReportReasonReportInvalid, retryable: true, detail: "Flex report did not carry a coverage date"}
 	}
+	// A report Canary already holds is accepted before any generation check:
+	// IBKR re-serves the report it generated last when asked again soon
+	// after, and that copy is not stale evidence (2026-12-13: a manual
+	// refresh was refused as older than reports of other ranges fetched
+	// since, and reported the statement as not yet published).
+	dir, err := flexStatementsDirPath()
+	if err != nil {
+		return flexFetchOutcome{}, &flexFetchFailure{reason: rpc.ReconReportReasonStorageFailed, retryable: true, detail: "Flex report storage is unavailable"}
+	}
+	if retainedPath, duplicate, err := findRetainedFlexReportSelected(dir, raw, selection); err != nil {
+		return flexFetchOutcome{}, &flexFetchFailure{reason: rpc.ReconReportReasonStorageFailed, retryable: true, detail: "retained Flex reports could not be verified"}
+	} else if duplicate {
+		return flexFetchOutcome{Path: retainedPath, CoverageFrom: coverageFrom, CoverageTo: coverageTo, WhenGenerated: generated}, nil
+	}
 	held, problems, heldErr := retained(ctx)
 	_, latestGenerated, evidenceOK := latestFlexEvidenceOf(held, problems, heldErr)
 	if historical {
@@ -735,15 +749,6 @@ func retainFlexStatementAgainst(ctx context.Context, raw []byte, selection flexE
 	}
 	if evidenceOK && generated.Before(latestGenerated) {
 		return flexFetchOutcome{}, &flexFetchFailure{reason: rpc.ReconReportReasonReportNotReady, retryable: true, detail: "IBKR returned an older report generation"}
-	}
-	dir, err := flexStatementsDirPath()
-	if err != nil {
-		return flexFetchOutcome{}, &flexFetchFailure{reason: rpc.ReconReportReasonStorageFailed, retryable: true, detail: "Flex report storage is unavailable"}
-	}
-	if retainedPath, duplicate, err := findRetainedFlexReportSelected(dir, raw, selection); err != nil {
-		return flexFetchOutcome{}, &flexFetchFailure{reason: rpc.ReconReportReasonStorageFailed, retryable: true, detail: "retained Flex reports could not be verified"}
-	} else if duplicate {
-		return flexFetchOutcome{Path: retainedPath, CoverageFrom: coverageFrom, CoverageTo: coverageTo, WhenGenerated: generated}, nil
 	}
 	digest := sha256.Sum256(raw)
 	prefix := "flex-"

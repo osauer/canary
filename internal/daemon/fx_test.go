@@ -174,6 +174,38 @@ func TestFXPeriodsAndHistoricalExposure(t *testing.T) {
 	}
 }
 
+// IBKR re-serves a report it generated earlier when it is asked again soon
+// after. A copy Canary already holds is that report, not stale evidence, even
+// when newer reports of other ranges arrived since: on 2026-12-13 a manual
+// refresh got back the morning's daily report, was refused as older than the
+// FX backfill's single-day reports fetched two minutes after it, and turned a
+// current statement status into a half-hourly retry saying the report was
+// not published. A different, older generation is still refused.
+func TestFlexRetentionAcceptsAReservedHeldCopy(t *testing.T) {
+	t.Setenv("XDG_STATE_HOME", t.TempDir())
+	selection := flexEvidenceSelection{ActiveQueryFingerprint: flexQueryFingerprint("synthetic-query")}
+	daily := []byte(strings.ReplaceAll(string(reportingFlexFixture("20260720", "20260824")), "20260824;120000", "20260825;023400"))
+	first, err := retainFlexStatementWithGenerationPolicy(t.Context(), daily, selection, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	single := []byte(strings.ReplaceAll(string(reportingFlexFixture("20260820", "20260820")), "20260824;120000", "20260825;023600"))
+	if _, err := retainFlexStatementWithGenerationPolicy(t.Context(), single, selection, true); err != nil {
+		t.Fatal(err)
+	}
+	again, err := retainFlexStatementWithGenerationPolicy(t.Context(), daily, selection, false)
+	if err != nil {
+		t.Fatalf("a re-served copy of a held daily report was refused: %v", err)
+	}
+	if again.Path != first.Path {
+		t.Fatalf("re-served copy stored again: %s, held %s", again.Path, first.Path)
+	}
+	older := []byte(strings.ReplaceAll(string(daily), "20260825;023400", "20260825;013400"))
+	if _, err := retainFlexStatementWithGenerationPolicy(t.Context(), older, selection, false); err == nil {
+		t.Fatal("an older generation not held was accepted")
+	}
+}
+
 func TestFXHistoricalRetentionScopesGeneration(t *testing.T) {
 	t.Setenv("XDG_STATE_HOME", t.TempDir())
 	selection := flexEvidenceSelection{ActiveQueryFingerprint: flexQueryFingerprint("synthetic-query")}
