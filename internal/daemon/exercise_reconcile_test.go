@@ -16,6 +16,13 @@ import (
 
 func exerciseReconcileFixture(t *testing.T) (*Server, rpc.ExerciseReconcileParams, orderJournalEvent) {
 	t.Helper()
+	return exerciseReconcileFixtureGenerated(t, time.Hour)
+}
+
+// exerciseReconcileFixtureGenerated stores the statement evidence with a
+// whenGenerated label at the given offset from the exercise attempt.
+func exerciseReconcileFixtureGenerated(t *testing.T, generatedOffset time.Duration) (*Server, rpc.ExerciseReconcileParams, orderJournalEvent) {
+	t.Helper()
 	s := newOrderPreviewTestServer(t, config.Trading{Mode: config.TradingModePaper})
 	s.cfg.Flex = config.Flex{Enabled: true, QueryID: "synthetic-query"}
 	at := time.Date(2026, 5, 28, 14, 0, 0, 0, time.UTC)
@@ -30,7 +37,7 @@ func exerciseReconcileFixture(t *testing.T) (*Server, rpc.ExerciseReconcileParam
 	trade := flexstmt.Trade{AccountID: e.Account, ConID: 101, UnderlyingConID: 102, AssetClass: "OPT", Side: "SELL", OpenClose: "C", Quantity: new(-1.0), TradeID: "trade-one", ExecutionID: "execution-one", ExecutedAt: at.Add(time.Minute)}
 	optionRaw, _ := json.Marshal(option)
 	tradeRaw, _ := json.Marshal(trade)
-	records := []corestore.StatementRecord{{Kind: corestore.StatementRecordOptionEvent, RecordKey: "option-one", AccountKey: e.Account, EffectiveAt: at, GeneratedAt: at.Add(time.Hour), StatementFileKey: file.FileKey, StatementFileSHA256: digest, RawJSON: optionRaw}, {Kind: corestore.StatementRecordTrade, RecordKey: "trade-one", AccountKey: e.Account, EffectiveAt: trade.ExecutedAt, GeneratedAt: at.Add(time.Hour), StatementFileKey: file.FileKey, StatementFileSHA256: digest, RawJSON: tradeRaw}}
+	records := []corestore.StatementRecord{{Kind: corestore.StatementRecordOptionEvent, RecordKey: "option-one", AccountKey: e.Account, EffectiveAt: at, GeneratedAt: at.Add(generatedOffset), StatementFileKey: file.FileKey, StatementFileSHA256: digest, RawJSON: optionRaw}, {Kind: corestore.StatementRecordTrade, RecordKey: "trade-one", AccountKey: e.Account, EffectiveAt: trade.ExecutedAt, GeneratedAt: at.Add(generatedOffset), StatementFileKey: file.FileKey, StatementFileSHA256: digest, RawJSON: tradeRaw}}
 	if err := s.coreStore.ReplaceStatementProjection(t.Context(), s.activeStatementProjectionScope(), []corestore.StatementFileRecord{file}, nil, records, nil); err != nil {
 		t.Fatal(err)
 	}
@@ -45,6 +52,13 @@ func exerciseReconcileFixture(t *testing.T) (*Server, rpc.ExerciseReconcileParam
 	}
 	row := list.Requests[0]
 	return s, rpc.ExerciseReconcileParams{RequestRef: row.RequestRef, Revision: row.Revision, EvidenceID: row.Evidence[0].ID, ConfirmComplete: true, Origin: rpc.OrderOriginHumanTTY}, e
+}
+
+// A statement IBKR generated after the exercise counts as its evidence even
+// when its label reads earlier in UTC: IBKR writes whenGenerated in New York
+// time, so the 10:30 label is 14:30Z in May, after the 14:00Z attempt.
+func TestExerciseEvidenceReadsGenerationOnTheStatementClock(t *testing.T) {
+	exerciseReconcileFixtureGenerated(t, -210*time.Minute)
 }
 
 func reconcileExerciseForTest(t *testing.T, s *Server, p rpc.ExerciseReconcileParams) (*rpc.ExerciseReconcileResult, error) {

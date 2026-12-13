@@ -50,7 +50,7 @@ func matchingExerciseEvidence(record pendingExerciseRecord, snapshot corestore.S
 	}
 	var out []exerciseEvidence
 	for _, item := range snapshot.Records {
-		if item.Kind != corestore.StatementRecordOptionEvent || !strings.EqualFold(item.AccountKey, e.Account) || item.StatementFileSHA256 == ([sha256.Size]byte{}) || !item.GeneratedAt.After(e.At) {
+		if item.Kind != corestore.StatementRecordOptionEvent || !strings.EqualFold(item.AccountKey, e.Account) || item.StatementFileSHA256 == ([sha256.Size]byte{}) || !flexstmt.GeneratedInstant(item.GeneratedAt).After(e.At) {
 			continue
 		}
 		var option flexstmt.OptionEvent
@@ -69,7 +69,7 @@ func matchingExerciseEvidence(record pendingExerciseRecord, snapshot corestore.S
 			}
 			// Date-only trades cannot establish ordering against a timed request.
 			local := row.ExecutedAt.In(flexstmt.StatementLocation())
-			if row.ConID != int64(r.Option.ConID) || row.UnderlyingConID != int64(r.Underlying.ConID) || row.AssetClass != "OPT" || row.Quantity == nil || math.Abs(*row.Quantity) != float64(r.Quantity) || row.Side != "SELL" || row.OpenClose != "C" || row.ExecutionID == "" || !row.ExecutedAt.After(e.At) || row.ExecutedAt.After(candidate.GeneratedAt) || local.Hour() == 0 && local.Minute() == 0 && local.Second() == 0 {
+			if row.ConID != int64(r.Option.ConID) || row.UnderlyingConID != int64(r.Underlying.ConID) || row.AssetClass != "OPT" || row.Quantity == nil || math.Abs(*row.Quantity) != float64(r.Quantity) || row.Side != "SELL" || row.OpenClose != "C" || row.ExecutionID == "" || !row.ExecutedAt.After(e.At) || row.ExecutedAt.After(flexstmt.GeneratedInstant(candidate.GeneratedAt)) || local.Hour() == 0 && local.Minute() == 0 && local.Second() == 0 {
 				continue
 			}
 			matches = append(matches, candidate)

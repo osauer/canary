@@ -39,7 +39,7 @@ type retainedStatementMerge struct {
 	equityByDay      map[string]flexstmt.EquityRow
 	statementByDay   map[string]flexstmt.Statement // the day's closing basis: newest statement with a single-day FX snapshot
 	classifiedCounts map[string]int
-	statementAsOf    time.Time
+	statementAsOf    time.Time // newest generation, as an instant (GeneratedInstant)
 	coverageFrom     time.Time
 	coverageTo       time.Time
 }
@@ -320,8 +320,8 @@ func mergeRetainedStatements(statements []flexstmt.Statement) retainedStatementM
 	}
 	seenLine := make(map[string]bool)
 	for _, st := range statements {
-		if st.WhenGenerated.After(merged.statementAsOf) {
-			merged.statementAsOf = st.WhenGenerated
+		if generated := flexstmt.GeneratedInstant(st.WhenGenerated); generated.After(merged.statementAsOf) {
+			merged.statementAsOf = generated
 		}
 		if merged.coverageFrom.IsZero() || st.FromDate.Before(merged.coverageFrom) {
 			merged.coverageFrom = st.FromDate

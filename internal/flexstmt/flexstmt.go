@@ -97,9 +97,11 @@ type EquityRow struct {
 
 // Statement is one parsed Flex statement.
 type Statement struct {
-	AccountID       string
-	FromDate        time.Time
-	ToDate          time.Time
+	AccountID string
+	FromDate  time.Time
+	ToDate    time.Time
+	// WhenGenerated is IBKR's zone-less generation label, its wall clock kept
+	// as UTC for ordering and identity. GeneratedInstant reads it as a time.
 	WhenGenerated   time.Time
 	ManifestVersion string
 	Coverage        []SectionCoverage
@@ -371,6 +373,18 @@ var statementLocation = sync.OnceValue(func() *time.Location {
 
 // StatementLocation is the zone the statement's trade times are written in.
 func StatementLocation() *time.Location { return statementLocation() }
+
+// GeneratedInstant reads a whenGenerated label as the instant IBKR generated
+// the statement. IBKR writes it on the statement clock, US Eastern: each of
+// the 506 retained statements arrived 4 h (EDT) or 5 h (EST) after its label
+// (checked 2026-12-13). Use it wherever a generation time meets a real clock.
+func GeneratedInstant(label time.Time) time.Time {
+	if label.IsZero() {
+		return label
+	}
+	l := label.UTC()
+	return time.Date(l.Year(), l.Month(), l.Day(), l.Hour(), l.Minute(), l.Second(), l.Nanosecond(), StatementLocation()).UTC()
+}
 
 // lineID prefers the broker transaction id; a line without one gets a
 // stable content hash so restatement supersede-by-id still works.
