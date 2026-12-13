@@ -1131,8 +1131,11 @@ zh: Shell、AI 助手、已配對手機及你自己的 Go 程式碼，都透過�
 en: Canary links and profiles
 zh: Canary 連結及個人檔案
 
-en: Open-source tools for an Interactive Brokers account: ask Claude Desktop about your portfolio, script the JSON CLI and Go library, or read IBKR data through read-only MCP tools.
-zh: 盈透證券（Interactive Brokers）帳戶的開源工具：向 Claude Desktop 查詢你的投資組合，編寫 JSON CLI 及 Go 函式庫的腳本，或透過唯讀 MCP 工具讀取 IBKR 數據。持有港股的帳戶同樣可用 CLI 及 MCP 工具。
+en: Canary app icon
+zh: Canary 圖示
+
+en: Local risk desk for Interactive Brokers (IBKR): read portfolio, regime and Flex data in Claude via MCP, script the JSON CLI, or build on the Go API.
+zh: 盈透證券（IBKR）本機風險工作台：透過 MCP 在 Claude 讀取持倉、市況及 Flex 結單數據，編寫 JSON CLI 腳本，或以 Go API 開發。
 
 en: Canary | Interactive Brokers (IBKR) Risk Desk, MCP Server, CLI &amp; Go
 zh: Canary | 盈透證券（IBKR）風險工作台、MCP 伺服器、CLI 及 Go
