@@ -1,12 +1,17 @@
 # Canary
 
-Updated: 2026-12-11 21:15 CET. Current release: v3.52.0.
+Updated: 2026-12-12 20:40 CET. Current release: v3.52.2.
 
 Canary is a local risk desk for an Interactive Brokers account. One daemon
 on the user's machine reads a running IB Gateway or TWS session and serves
 the same evidence to four adapters: a shell CLI, a read-only MCP server, a
 paired phone app and a Go client. It is a private open-source project by one
-maintainer, MIT licensed, with no hosted service and no telemetry.
+maintainer, MIT licensed, with no hosted service and no telemetry. Compared
+with IBKR's official hosted MCP connector, Canary runs locally without a cloud
+intermediary and adds a continuous risk engine (rulebook, mandate risk budget,
+market regime and breadth, Flex reconciliation, FX attribution, Edge review
+and grouped option strategies) behind a read-only MCP boundary
+(https://osauer.dev/canary/interactive-brokers-mcp-server/#vs-ibkr-mcp).
 
 This file is the map. The release history, tool list and command list are
 in https://osauer.dev/canary/llms-full.txt. The landing page and the start pages

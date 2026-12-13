@@ -50,7 +50,7 @@
         "applicationCategory": "FinanceApplication",
         "applicationSubCategory": "Model Context Protocol server",
         "operatingSystem": "macOS, Linux, Unix",
-        "softwareVersion": "3.52.0",
+        "softwareVersion": "3.52.2",
         "dateModified": "2026-12-12",
         "codeRepository": "https://github.com/osauer/canary",
         "isAccessibleForFree": true,
@@ -85,6 +85,14 @@
             "acceptedAnswer": {
               "@type": "Answer",
               "text": "Not in the standard downloads. The MCP bundle and the plain Canary tarballs are read-only builds, compiled without tools to place, modify or cancel orders. Each release also publishes a clearly marked canary-trading tarball for users who explicitly opt into order management. It ships with warnings and layered safeguards and is never installed by default."
+            }
+          },
+          {
+            "@type": "Question",
+            "name": "How does Canary differ from Interactive Brokers' official MCP connector?",
+            "acceptedAnswer": {
+              "@type": "Answer",
+              "text": "Interactive Brokers' official connector gives AI hosts cloud access to your account for direct queries and broker-assisted orders. Canary runs locally on your own machine against IB Gateway or TWS and adds a continuous risk and research engine: rulebook checks, a whole-book risk budget, market regime and S&P 500 breadth sensors, Flex statement reconciliation, FX contribution, Edge trade reviews, borrowing and FINRA short-interest screens, and grouped option strategies, all behind a read-only MCP boundary."
             }
           }
         ]
@@ -839,6 +847,22 @@ canary setup claude-desktop</code></pre>
       </div>
     </section>
 
+    <section class="wrap split" id="vs-ibkr-mcp">
+      <div>
+        <div class="section-head">
+          <h2>Canary vs IBKR’s official MCP connector.</h2>
+          <p>Interactive Brokers offers its own hosted MCP connector for direct account access and broker-assisted orders. Canary solves a different problem: it runs a local risk and research engine beside IB Gateway or TWS, and lets Claude, Cursor, scripts and your phone read the same computed evidence.</p>
+          <p>Use IBKR’s hosted connector when you want a cloud link without running local software. Use Canary, alone or alongside it, when you want broker data kept on your own machine, computed risk and statement checks behind a hard read-only MCP boundary, and one daemon shared across your CLI, Go code and AI host.</p>
+        </div>
+      </div>
+      <ul class="list">
+        <li>Runs locally against IB Gateway or TWS, with no hosted broker connector in the middle.</li>
+        <li>Evaluates your risk rulebook, mandate risk budget, market regime, SPX dealer gamma and S&amp;P 500 breadth continuously.</li>
+        <li>Reconciles Flex statements to separate FX contribution, stock-lending income and retrospective Edge outcomes.</li>
+        <li>Keeps the MCP server strictly read-only: no order entry, no limit edits, and no prompt can send a trade.</li>
+      </ul>
+    </section>
+
     <section class="wrap split">
       <div>
         <div class="section-head">
@@ -870,6 +894,10 @@ canary setup claude-desktop</code></pre>
         <article class="card">
           <h3>Does it expose trading tools?</h3>
           <p>Not in the standard downloads. The MCP bundle and the plain <code>canary</code> tarballs are read-only builds, compiled without tools to place, modify or cancel orders. Each release also publishes a clearly marked <code>canary-trading</code> tarball for users who explicitly opt into order management. It ships with warnings and layered safeguards.</p>
+        </article>
+        <article class="card">
+          <h3>How does Canary differ from IBKR’s official MCP connector?</h3>
+          <p>IBKR’s official connector provides hosted cloud access to your account. Canary runs locally against IB Gateway or TWS and adds a continuous risk engine: rulebook checks, mandate risk budget, market regime and breadth sensors, Flex reconciliation, FX attribution, Edge reviews and grouped option strategies, all behind a read-only MCP boundary.</p>
         </article>
       </div>
     </section>

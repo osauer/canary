@@ -42,7 +42,7 @@
         },
         "applicationCategory": "FinanceApplication",
         "operatingSystem": "macOS, Linux, Unix",
-        "softwareVersion": "3.52.0",
+        "softwareVersion": "3.52.2",
         "dateModified": "2026-12-12",
         "downloadUrl": "https://github.com/osauer/canary/releases/latest",
         "codeRepository": "https://github.com/osauer/canary",
@@ -273,6 +273,8 @@ canary setup claude-desktop
         <p>Canary works with Interactive Brokers through a local TWS or IB Gateway session. Market data depends on your IBKR subscriptions. There is also experimental read-only support for Futu and moomoo through OpenD (stocks and ETFs only; no orders). See the <a href="docs/start/moomoo-opend.html">moomoo and Futu guide</a>.</p>
         <h3>Can Canary submit orders?</h3>
         <p>Yes, through the optional trading build and its approval checks. Standard downloads and all MCP tools are read-only. See the <a href="docs/operate/orders.html">order guide</a>.</p>
+        <h3>How does Canary differ from IBKR’s official MCP connector?</h3>
+        <p>IBKR’s hosted connector exposes direct broker access through the cloud. Canary runs locally against IB Gateway or TWS and adds a continuous risk engine: your rulebook, whole-book risk budget, market regime and breadth sensors, Flex reconciliation, FX attribution, Edge reviews and grouped option strategies, all behind a read-only MCP boundary. See <a href="interactive-brokers-mcp-server/#vs-ibkr-mcp">Canary vs IBKR’s MCP connector</a>.</p>
         <h3>Does Canary work with an IBKR account in Hong Kong or Singapore?</h3>
         <p>Yes. You connect the same way whichever IBKR company holds your account, and the brief, exchange calendars and currencies follow what you hold. See the <a href="docs/start/ibkr-hong-kong-singapore.html">Hong Kong and Singapore guide</a>. Claude may not be offered where you are: in November 2026 Anthropic’s <a href="https://www.anthropic.com/supported-countries">list of supported regions</a> did not include Hong Kong, Macau or mainland China. The CLI and paired app work without it, and other MCP hosts can use the same tools with a model that is available where you are.</p>
         <h3>Which TWS or IB Gateway settings does Canary need?</h3>
