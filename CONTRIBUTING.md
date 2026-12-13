@@ -74,8 +74,11 @@ They bind every contributor, human or agent.
 ## Pull requests
 
 - One concern per pull request, with the tests that prove it.
-- Match the surrounding code. Commit messages follow conventional commits, for
-  example `fix(daemon): reconnect after a gateway handshake timeout`.
+- Match the surrounding code.
+- A commit subject names the area, then says what is now true, for example
+  `Orders: a change to an outside-hours order is refused at night`. Keep it to
+  72 characters and one concern per commit. The body, wrapped at 72, gives the
+  symptom, the cause, and what changed and what did not.
 - A user-visible change needs a `CHANGELOG.md` entry under the right Keep a
   Changelog heading. An internal refactor does not.
 - Say what you verified and what you could not run. "No gateway available,
