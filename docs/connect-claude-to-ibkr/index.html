@@ -3,12 +3,127 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta name="robots" content="noindex">
-  <meta http-equiv="refresh" content="0; url=../#install">
-  <link rel="canonical" href="https://osauer.dev/canary/">
-  <title>Install Canary for Claude | Canary</title>
+  <title>Connect Claude to IBKR (Interactive Brokers) | Canary</title>
+  <meta name="description" content="Connect Claude to IBKR: Claude Desktop bundle, Claude Code plugin or any MCP host. Local and read-only, through IB Gateway or TWS.">
+  <link rel="canonical" href="https://osauer.dev/canary/connect-claude-to-ibkr/">
+
+  <meta property="og:type" content="article">
+  <meta property="og:url" content="https://osauer.dev/canary/connect-claude-to-ibkr/">
+  <meta property="og:title" content="Connect Claude to IBKR (Interactive Brokers) | Canary">
+  <meta property="og:description" content="Connect Claude to IBKR: Claude Desktop bundle, Claude Code plugin or any MCP host. Local and read-only, through IB Gateway or TWS.">
+  <meta property="og:image" content="https://osauer.dev/canary/social/social-preview.png">
+  <meta property="og:image:width" content="1280">
+  <meta property="og:image:height" content="640">
+  <meta name="twitter:card" content="summary_large_image">
+  <script type="application/ld+json">
+{
+    "@context": "https://schema.org",
+    "@type": "TechArticle",
+    "author": {
+      "@type": "Person",
+      "name": "Oliver Sauer",
+      "url": "https://github.com/osauer"
+    },
+    "dateModified": "2026-12-14T08:30:00+01:00",
+    "description": "Connect Claude to IBKR: Claude Desktop bundle, Claude Code plugin or any MCP host. Local and read-only, through IB Gateway or TWS.",
+    "headline": "Connect Claude to IBKR",
+    "isPartOf": {
+      "@type": "SoftwareApplication",
+      "name": "Canary",
+      "url": "https://osauer.dev/canary/"
+    },
+    "url": "https://osauer.dev/canary/connect-claude-to-ibkr/"
+  }
+  </script>
+  <meta name="color-scheme" content="light dark">
+  <script src="/assets/theme.js?v=20261206"></script>
+  <link rel="stylesheet" href="../shared.css">
+  <style>
+    .button {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      min-height: 44px;
+      border: 1px solid #075f52;
+      border-radius: 7px;
+      background: var(--green);
+      color: var(--btn-ink, #fffdf7);
+      padding: 0 18px;
+      font-weight: 750;
+      text-decoration: none;
+      transition: background-color .18s ease, border-color .18s ease;
+    }
+    .button:hover { background: var(--green-dark); color: var(--btn-ink, #fffdf7); }
+    .callout {
+      padding: 16px 18px;
+    }
+  </style>
 </head>
 <body>
-  <p>This setup page has moved to the <a href="../#install">Canary install section</a>.</p>
+  <div class="topline"></div>
+  <header class="wrap nav" aria-label="Primary">
+    <a class="brand" href="../index.html"><img src="../social/canary-icon.png" width="34" height="34" alt="">Canary</a>
+    <nav class="nav-links" aria-label="Site">
+      <a href="../index.html#install">Install</a>
+      <a href="https://github.com/osauer/canary">GitHub</a>
+      <a href="../docs/reference/mcp-tools.html">MCP tools</a>
+      <a href="../docs/operate/agents.html">Agent guide</a>
+    </nav>
+  </header>
+  <main class="wrap doc">
+<h1 id="connect-claude-to-ibkr">Connect Claude to IBKR</h1>
+<p>Updated: 2026-12-14 08:30 CET</p>
+<p>To connect Claude to an Interactive Brokers (IBKR) account, run <code>canary</code> on the same machine as IB Gateway or TWS and add it to Claude as a local MCP server. Claude can then read your account, positions, market context and risk checks. It gets no tool to place, change or cancel an order.</p>
+<h2 id="pick-your-claude">Pick your Claude</h2>
+<table>
+<thead><tr><th>You use</th><th>How to connect</th><th>What it takes</th></tr></thead>
+<tbody>
+<tr><td>Claude Desktop on a Mac</td><td>Open the <code>canary.mcpb</code> bundle</td><td>One download</td></tr>
+<tr><td>Claude Code</td><td>Install the binary, then the plugin</td><td>Three commands</td></tr>
+<tr><td>Cursor, Zed or another MCP host</td><td>Point the host at <code>canary mcp</code></td><td>One config entry</td></tr>
+</tbody>
+</table>
+<p>Claude in a browser cannot use this connection: the host program must run on the same machine as Canary.</p>
+<h2 id="before-you-start">Before you start</h2>
+<ul>
+<li>An IBKR Pro account. IBKR Lite has no TWS API access.</li>
+<li>IB Gateway 10.37 or newer, or Trader Workstation (TWS), running and logged in. Paper and live both work.</li>
+<li>API socket access enabled in that app, under Global Configuration → API → Settings.</li>
+<li>macOS or Linux. On Windows, install inside WSL as on Linux.</li>
+</ul>
+<h2 id="claude-desktop">Connect Claude Desktop to IBKR</h2>
+<ol>
+<li>Start IB Gateway or TWS and log in.</li>
+<li>Download the bundle and open it with Claude Desktop.</li>
+<li>Approve the extension, then quit Claude Desktop with Command-Q and reopen it.</li>
+</ol>
+<p><a class="button" href="https://github.com/osauer/canary/releases/latest/download/canary.mcpb">Download canary.mcpb</a></p>
+<p>The <a href="../claude-desktop-interactive-brokers/">Claude Desktop install page</a> shows each click and the first checks.</p>
+<h2 id="claude-code">Connect Claude Code to IBKR</h2>
+<p>Install the binary, then the plugin:</p>
+<pre><code>curl -fsSL https://raw.githubusercontent.com/osauer/canary/main/install.sh | sh
+claude plugin marketplace add osauer/canary
+claude plugin install canary@canary</code></pre>
+<p>The plugin does not contain the binary; it runs the <code>canary</code> it finds on your machine. Without the plugin, register the server directly:</p>
+<pre><code>claude mcp add canary -- /ABSOLUTE/PATH/TO/canary mcp</code></pre>
+<h2 id="other-hosts">Cursor, Zed and other MCP hosts</h2>
+<p>Every host needs the same two things: the absolute path of the <code>canary</code> binary and the single argument <code>mcp</code>. <a href="../docs/start/hosts.html">Connect an MCP host</a> has the configuration for each.</p>
+<h2 id="first-question">Ask the first question</h2>
+<p>With IB Gateway or TWS still running, open a new chat and ask:</p>
+<blockquote><p>How does my IBKR account look today?</p></blockquote>
+<p>If Claude reports that the gateway is unreachable, check that IB Gateway or TWS is logged in with API access enabled. If you installed the binary, <code>canary status</code> names each Gateway setting that differs from what Canary expects.</p>
+<div class="callout">
+<p><strong>Safety boundary:</strong> Claude reads account and market context through this server. The MCP server has no tools to place, modify, cancel or transmit broker orders, in any build.</p>
+</div>
+<h2 id="canary-or-ibkr-connector">Canary or IBKR&#39;s own connector?</h2>
+<p>IBKR&#39;s hosted connector exposes direct broker access through the cloud. Canary runs locally against IB Gateway or TWS and adds a continuous risk engine behind a read-only MCP boundary. See <a href="../interactive-brokers-mcp-server/#vs-ibkr-mcp">Canary vs IBKR&#39;s MCP connector</a>.</p>
+<h2 id="next">Next</h2>
+<ul>
+<li><a href="../portfolio-review-with-claude-ibkr/">Portfolio review with Claude and IBKR</a> for daily review prompts.</li>
+<li><a href="../docs/reference/mcp-tools.html">MCP tools reference</a> for everything Claude can read.</li>
+<li><a href="../docs/start/troubleshooting.html">Troubleshooting</a> if the connection does not come up.</li>
+</ul>
+  </main>
+  <footer><div class="wrap"><a href="../index.html">Canary</a><a href="https://github.com/osauer/canary">GitHub</a><a href="https://github.com/osauer/canary/blob/main/PRIVACY.md">Privacy</a><a href="https://github.com/osauer/canary/blob/main/SECURITY.md">Security</a></div><div class="wrap fineprint">Not financial advice. Canary is analysis software; nothing here is a recommendation to buy or sell any security.</div></footer>
 </body>
 </html>
