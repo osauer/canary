@@ -37,13 +37,10 @@ func (e *proposalEngine) Prepare(ctx context.Context, p rpc.TradeProposalPreview
 
 func (e *proposalEngine) prepare(ctx context.Context, p rpc.TradeProposalPreviewParams, gate func(rpc.TradeProposal) []rpc.TradingBlocker) (rpc.TradeProposalPrepareResult, error) {
 	started := time.Now()
-	ctx, steps := withStepTimes(ctx)
 	p.FastPath = false // A backend preparation always resolves current evidence.
 	var out rpc.TradeProposalPrepareResult
 	preview, err := e.preview(ctx, p, gate, func(prop rpc.TradeProposal, preview *rpc.OrderPreviewResult) error {
-		done := timeStep(ctx, stepRetain)
 		ref, preparation, err := e.retainPreparation(ctx, prop, preview)
-		done()
 		if err != nil {
 			return err
 		}
@@ -54,7 +51,7 @@ func (e *proposalEngine) prepare(ctx context.Context, p rpc.TradeProposalPreview
 	// The decision names the preparation by its ID; the private reference
 	// never leaves this result.
 	d := proposalDecision{event: "prepare", prop: out.Proposal, key: p.Key, rev: p.Revision, accepted: out.Accepted && out.PreparedRef != "", accept: decisionPrepared,
-		blockers: out.Blockers, err: err, readiness: out.Readiness, tokenID: out.PreviewTokenID, mode: e.decisionMode(out.Preview), started: started, steps: steps}
+		blockers: out.Blockers, err: err, readiness: out.Readiness, tokenID: out.PreviewTokenID, mode: e.decisionMode(out.Preview), started: started}
 	if out.Preparation != nil {
 		d.preparation = out.Preparation.ID
 	}

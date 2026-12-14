@@ -181,9 +181,7 @@ func (e *proposalEngine) prepareOwnerQueue(ctx context.Context, p rpc.TradePropo
 	if err != nil {
 		return block(rpc.ReadinessBrokerUnavailable, "Broker identity could not be verified.")
 	}
-	done := timeStep(ctx, stepContract)
 	contract, err := s.resolvePreviewOrderContract(ctx, authority, order.Contract, previewMinTickTimeout)
-	done()
 	if err != nil {
 		return block(previewContractUnresolvedCode, err.Error())
 	}
@@ -198,9 +196,7 @@ func (e *proposalEngine) prepareOwnerQueue(ctx context.Context, p rpc.TradePropo
 			return block("queue_not_offered", "The market is ready; place the order now.")
 		}
 	}
-	done = timeStep(ctx, stepPosition)
 	position, err := s.capturePreviewOrderPositionAuthority(ctx, s.currentTradingStatus(), contract, order.Action, order.Quantity)
-	done()
 	if err != nil {
 		return block(previewPositionUnavailableCode, err.Error())
 	}
@@ -214,10 +210,7 @@ func (e *proposalEngine) prepareOwnerQueue(ctx context.Context, p rpc.TradePropo
 		if p.FullPosition {
 			draft.Quantity = max(draft.Quantity, int(position.Impact.Before))
 		}
-		done = timeStep(ctx, stepCover)
-		err := s.uncoveredShortRefusal(ctx, s.currentTradingStatus(), draft, position.Impact, true, orderPreviewReplaceTarget{})
-		done()
-		if err != nil {
+		if err := s.uncoveredShortRefusal(ctx, s.currentTradingStatus(), draft, position.Impact, true, orderPreviewReplaceTarget{}); err != nil {
 			if r, ok := errors.AsType[*previewRefusal](err); ok && len(r.blockers) > 0 {
 				out.Blockers = r.blockers
 				return out, nil
@@ -270,10 +263,7 @@ func (e *proposalEngine) prepareOwnerQueue(ctx context.Context, p rpc.TradePropo
 		// The owner signs the Add warnings the plan review shows, priced at the
 		// signed cap. A plan that cannot be computed now carries none, so any
 		// warning at the send stops it, as before.
-		done = timeStep(ctx, stepAdd)
-		plan, err := s.planStockAdd(ctx, rpc.AddParams{Contract: contract, LimitPrice: bound, Quantity: order.Quantity})
-		done()
-		if err == nil && len(plan.Blockers) == 0 {
+		if plan, err := s.planStockAdd(ctx, rpc.AddParams{Contract: contract, LimitPrice: bound, Quantity: order.Quantity}); err == nil && len(plan.Blockers) == 0 {
 			terms.OwnerOrder.AddWarnings = slices.Clone(plan.Warnings)
 		}
 	}
@@ -295,7 +285,6 @@ func (e *proposalEngine) prepareOwnerQueue(ctx context.Context, p rpc.TradePropo
 	}
 	rec := &queuedAuthRecord{Version: queuedDocumentVersion, ReferenceHash: sha256.Sum256([]byte(reference)), Terms: terms, TermsDigest: digest, ContractSide: sameContractSide(prop), CreatedAt: now.UTC()}
 	var refused bool
-	done = timeStep(ctx, stepStore)
 	err = e.queued.update(ctx, now, func(records map[string]*queuedAuthRecord) []queuedAuthEvent {
 		for _, other := range records {
 			if other.ContractSide == rec.ContractSide && sameBrokerScope(other.scope(), scope) && (other.liveIntent() || other.State == rpc.QueuedAuthSent) {
@@ -312,7 +301,6 @@ func (e *proposalEngine) prepareOwnerQueue(ctx context.Context, p rpc.TradePropo
 		records[id] = rec
 		return append(events, rec.transition(queuedEventPrepared, rpc.QueuedAuthPrepared, now))
 	})
-	done()
 	if err != nil {
 		return out, err
 	}

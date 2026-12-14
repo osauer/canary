@@ -584,9 +584,7 @@ func (e *proposalEngine) refreshFor(ctx context.Context, show bool, preparing st
 		}
 		return snap, nil
 	}
-	done := timeStep(ctx, stepRefreshAccount)
 	acct, err := e.server.handleAccountSummary(ctx)
-	done()
 	if err != nil {
 		blockers := []rpc.TradingBlocker{{Code: "account_unavailable", Message: err.Error()}}
 		if snap, ok := e.preserveSnapshotOnRefreshFailure(scope, autoStatus, policyStatus, blockers, show); ok {
@@ -605,9 +603,7 @@ func (e *proposalEngine) refreshFor(ctx context.Context, show bool, preparing st
 		return snap, err
 	}
 	var portfolioHealth ibkrlib.PortfolioStreamHealth
-	done = timeStep(ctx, stepRefreshPositions)
 	pos, err := e.server.handlePositionsListCaptured(ctx, &rpc.Request{}, &portfolioHealth)
-	done()
 	if err != nil {
 		blockers := []rpc.TradingBlocker{{Code: "positions_unavailable", Message: err.Error()}}
 		if snap, ok := e.preserveSnapshotOnRefreshFailure(scope, autoStatus, policyStatus, blockers, show); ok {
@@ -650,14 +646,10 @@ func (e *proposalEngine) refreshFor(ctx context.Context, show bool, preparing st
 	rulebookFP := rpc.Fingerprint{Version: rpc.RulebookPolicyFingerprintVersion, Key: rulebookPolicy.FingerprintKey()}
 	rulebookEffective := rpc.Fingerprint{Version: rpc.EffectivePolicyFingerprintVersion, Key: rulebookPolicy.EffectiveFingerprintKey()}
 	sources := rpc.TradeProposalSourceFingerprints{Account: &accountFP, Positions: &positionsFP, Rulebook: &rulebookFP, EffectiveRulebook: rulebookEffective}
-	done = timeStep(ctx, stepRefreshRegime)
 	if fp, ok := e.regimeFingerprint(ctx); ok {
 		sources.Regime = &fp
 	}
-	done()
-	done = timeStep(ctx, stepRefreshEvents)
 	marketEvents := e.marketEventsSnapshot(ctx, pos)
-	done()
 	if marketEvents != nil {
 		fp := marketEvents.Fingerprint
 		if fp.Key == "" {
@@ -665,18 +657,12 @@ func (e *proposalEngine) refreshFor(ctx context.Context, show bool, preparing st
 		}
 		sources.MarketEvents = &fp
 	}
-	done = timeStep(ctx, stepRefreshGenerate)
 	proposals, thetaSuppressions, hedges, budget, mandateStatus, coreStatus, strategyStatus := e.generateBookWithStrategies(ctx, policy, policyStatus, acct, pos, sources, marketEvents, scope, now)
-	done()
 	cashRows, sweep, leveling, carried := e.carriedCashRows(preparing, policyStatus, scope, now)
 	if !carried {
-		done = timeStep(ctx, stepRefreshSweep)
-		cashRows, sweep = e.cashSweepProposals(ctx, policy, policyStatus, acct, pos, sources, scope, now)
-		done()
-		done = timeStep(ctx, stepRefreshLeveling)
 		var levelingRows []rpc.TradeProposal
+		cashRows, sweep = e.cashSweepProposals(ctx, policy, policyStatus, acct, pos, sources, scope, now)
 		levelingRows, leveling = e.currencyLevelingProposals(ctx, policy, policyStatus, acct, sources, scope, now)
-		done()
 		cashRows = append(cashRows, levelingRows...)
 		e.mu.Lock()
 		e.cashAsOf = now
@@ -763,7 +749,6 @@ func (e *proposalEngine) refreshFor(ctx context.Context, show bool, preparing st
 	snap.Counts.CashSweep, snap.Counts.CashSweepShadow = cashSweepCounts(proposals)
 	snap.CurrencyLeveling = leveling
 	snap.Counts.CurrencyLeveling = currencyLevelingCounts(proposals)
-	defer timeStep(ctx, stepRefreshInstall)()
 	return e.installScoped(snap, scope, show, thetaSuppressions)
 }
 
@@ -871,12 +856,10 @@ func (e *proposalEngine) generateBookWithStrategies(ctx context.Context, policy 
 		}
 	}
 	if policy.Buckets.RiskReduction.Enabled {
-		done := timeStep(ctx, stepGenerateRisk)
 		trims := e.riskReductionProposals(ctx, policy, status, acct, pos, sources, now)
 		// Rule 12's trim of over-sized index protection shares the bucket
 		// (proposal_hedge_trim.go).
 		trims = append(trims, e.hedgeTrimProposals(ctx, policy, status, acct, pos, sources, now)...)
-		done()
 		for _, p := range trims {
 			applyMarketEventFlagsToProposal(&p, marketEvents)
 			if !e.isIgnored(scope, p.Key) {
@@ -885,29 +868,22 @@ func (e *proposalEngine) generateBookWithStrategies(ctx context.Context, policy 
 		}
 	}
 	if policy.Buckets.BudgetReduction.enabled() {
-		done := timeStep(ctx, stepGenerateBudget)
 		rows, st := e.budgetReductionProposals(policy, status, e.resolveBudgetInput(acct, now), acct, pos, sources, marketEvents, scope, now)
-		done()
 		out = append(out, rows...)
 		budget = st
 	}
 	// The mandate's forced reduction needs no bucket table: it runs whenever
 	// the risk constitution carries [mandate] (mandate_reduction.go).
-	done := timeStep(ctx, stepGenerateMandate)
-	mandateRows, mandateSt := e.mandateReductionProposals(policy, status, e.resolveMandateInput(ctx, policy, pos, scope, now), acct, pos, sources, marketEvents, now)
-	done()
-	if mandateSt != nil {
-		out = append(out, mandateRows...)
-		mandateStatus = mandateSt
+	if rows, st := e.mandateReductionProposals(policy, status, e.resolveMandateInput(ctx, policy, pos, scope, now), acct, pos, sources, marketEvents, now); st != nil {
+		out = append(out, rows...)
+		mandateStatus = st
 	}
 	// The core sleeve's monthly row needs no bucket table either: it runs
 	// whenever the constitution carries [mandate.core] and the core is live
 	// (core_rebalance.go).
-	done = timeStep(ctx, stepGenerateCore)
-	coreRows, coreSt := e.coreRebalanceProposals(ctx, policy, status, e.resolveCoreInput(ctx, scope, mandateStatus, out, now), sources, now)
-	if coreSt != nil {
-		out = append(out, coreRows...)
-		coreStatus = coreSt
+	if rows, st := e.coreRebalanceProposals(ctx, policy, status, e.resolveCoreInput(ctx, scope, mandateStatus, out, now), sources, now); st != nil {
+		out = append(out, rows...)
+		coreStatus = st
 	}
 	// Every other live register entry's month is served the same way, one
 	// row per entry and decision at most, after the core's.
@@ -917,7 +893,6 @@ func (e *proposalEngine) generateBookWithStrategies(ctx context.Context, policy 
 			strategyStatus = append(strategyStatus, *st)
 		}
 	}
-	done()
 	if policy.Buckets.TrailingStop.Enabled {
 		stockEnabled := true
 		if e != nil && e.server != nil {
@@ -925,7 +900,6 @@ func (e *proposalEngine) generateBookWithStrategies(ctx context.Context, policy 
 		}
 		if policy.Buckets.TrailingStop.StockETF.Enabled {
 			var exitBook protectiveExitBook
-			stockTrails := timeStep(ctx, stepGenerateStockTrails)
 			for _, row := range pos.Stocks {
 				trailSizing := e.stockTrailSizing(ctx, policy.Buckets.TrailingStop.StockETF, row, now)
 				if p, ok := trailingStopStockProposal(policy, status, row, sources, now, stockEnabled, e.resolveRowMinTick(row), sharesCoveringShortOptions(pos, row), trailSizing); ok {
@@ -943,7 +917,6 @@ func (e *proposalEngine) generateBookWithStrategies(ctx context.Context, policy 
 					}
 				}
 			}
-			stockTrails()
 		}
 		if policy.Buckets.TrailingStop.Options.Enabled {
 			intents := directionalOptionIntents(policy.Buckets.TrailingStop.Options)
@@ -965,9 +938,7 @@ func (e *proposalEngine) generateBookWithStrategies(ctx context.Context, policy 
 			if needEvidence {
 				// One complete book per refresh; independent exits and units
 				// participate together in the same exposure calculation.
-				done := timeStep(ctx, stepGenerateOptionBook)
 				economicEvidence = e.optionExitEvidence(ctx, pos, now)
-				done()
 			}
 			for _, row := range pos.Options {
 				if row.Quantity == 0 || unitCovered[row.ConID] {
@@ -1006,9 +977,7 @@ func (e *proposalEngine) generateBookWithStrategies(ctx context.Context, policy 
 				quoteRequested := intentCurrent && row.Quantity > 0 && !economicEvidence.Closed
 				quoteFailure := ""
 				if quoteRequested {
-					done := timeStep(ctx, stepGenerateOptionQuotes)
 					exactRow, quoteFailure = e.optionExitExactQuote(ctx, row)
-					done()
 				}
 				// The expiry window reads moneyness from this refresh's exact
 				// book evidence only, and the profit trail resumes from the high
@@ -2455,10 +2424,9 @@ func marketEventBlockProposal(prop *rpc.TradeProposal, flag rpc.MarketEventFlag,
 
 func (e *proposalEngine) Preview(ctx context.Context, p rpc.TradeProposalPreviewParams) (rpc.TradeProposalPreviewResult, error) {
 	started := time.Now()
-	ctx, steps := withStepTimes(ctx)
 	out, err := e.preview(ctx, p, nil, nil)
 	d := proposalDecision{event: "preview", prop: out.Proposal, key: p.Key, rev: p.Revision, accepted: out.Accepted, accept: decisionPreviewed,
-		blockers: out.Blockers, err: err, readiness: out.Readiness, tokenID: out.PreviewTokenID, mode: e.decisionMode(out.Preview), started: started, steps: steps}
+		blockers: out.Blockers, err: err, readiness: out.Readiness, tokenID: out.PreviewTokenID, mode: e.decisionMode(out.Preview), started: started}
 	if out.Preview != nil {
 		d.orderRef = out.Preview.Draft.OrderRef
 	}
@@ -2521,10 +2489,7 @@ func (e *proposalEngine) preview(ctx context.Context, p rpc.TradeProposalPreview
 		e.appendBlocked(prop, prop.Key, prop.Revision, blockers, nil)
 		return rpc.TradeProposalPreviewResult{Proposal: prop, PreviewTokenID: preview.PreviewTokenID, PreviewTokenExpiresAt: preview.PreviewTokenExpiresAt, Preview: sanitizeProposalPreviewForProposal(preview, prop), Blockers: blockers, AsOf: now}, nil
 	}
-	postChecks := timeStep(ctx, stepPostChecks)
-	duplicates := e.duplicateProtectiveBlockers(ctx, prop)
-	postChecks()
-	if blockers := duplicates; len(blockers) > 0 {
+	if blockers := e.duplicateProtectiveBlockers(ctx, prop); len(blockers) > 0 {
 		e.appendBlocked(prop, prop.Key, prop.Revision, blockers, nil)
 		return rpc.TradeProposalPreviewResult{Proposal: prop, PreviewTokenID: preview.PreviewTokenID, PreviewTokenExpiresAt: preview.PreviewTokenExpiresAt, Preview: sanitizeProposalPreviewForProposal(preview, prop), Blockers: blockers, AsOf: now}, nil
 	}
@@ -2537,10 +2502,7 @@ func (e *proposalEngine) preview(ctx context.Context, p rpc.TradeProposalPreview
 		e.appendBlocked(prop, prop.Key, prop.Revision, blockers, nil)
 		return rpc.TradeProposalPreviewResult{Proposal: prop, PreviewTokenID: preview.PreviewTokenID, PreviewTokenExpiresAt: preview.PreviewTokenExpiresAt, SubmitEligible: false, Preview: sanitizeProposalPreviewForProposal(preview, prop), Blockers: blockers, AsOf: now}, nil
 	}
-	postChecks = timeStep(ctx, stepPostChecks)
-	economics := e.revalidateOptionExitEconomics(ctx, prop, preview)
-	postChecks()
-	if blockers := economics; len(blockers) > 0 {
+	if blockers := e.revalidateOptionExitEconomics(ctx, prop, preview); len(blockers) > 0 {
 		e.appendBlocked(prop, prop.Key, prop.Revision, blockers, nil)
 		return rpc.TradeProposalPreviewResult{Proposal: prop, Blockers: blockers, AsOf: e.clock()}, nil
 	}
@@ -2585,7 +2547,6 @@ func (e *proposalEngine) resolveForPreparation(ctx context.Context, key, revisio
 }
 
 func (e *proposalEngine) resolveRow(ctx context.Context, key, revision string, forPreparation bool) (rpc.TradeProposal, []rpc.TradingBlocker, error) {
-	defer timeStep(ctx, stepResolve)()
 	if e != nil && e.resolve != nil {
 		return e.resolve(ctx, key, revision)
 	}
@@ -4346,14 +4307,7 @@ func (s *Server) handleTradeProposalsRefresh(ctx context.Context, req *rpc.Reque
 		snap := emptyProposalSnapshot(s.orderNow())
 		return &snap, nil
 	}
-	// A refresh a caller asked for writes one timed line, so where a refresh
-	// spends its time can be read without waiting for a preparation. The
-	// background refresh writes none.
-	started := time.Now()
-	ctx, steps := withStepTimes(ctx)
 	snap, err := s.tradeProposals.Refresh(ctx, p.Show)
-	s.tradeProposals.recordDecision(proposalDecision{event: "refresh", accepted: err == nil && len(snap.Blockers) == 0, accept: decisionRefreshed,
-		blockers: snap.Blockers, err: err, mode: snap.AccountMode, started: started, steps: steps})
 	rpc.CompactCashSweepDecisionHistory(&snap)
 	return &snap, err
 }

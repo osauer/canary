@@ -67,10 +67,4 @@ preparation and every refresh compute them (owner instruction 2026-12-14
 
 Each preview, prepare and submit appends one line to `events.jsonl` beside
 daemon.db. A line never carries a token, a reference or an account number,
-and no decision reads the log. A preview's, a prepare's and a queue prepare's
-line also carries `steps_ms`: how long each step took (the proposal
-revalidation as `resolve` with its `refresh_*` parts, then `contract`,
-`position`, `quote`, `what_if` and the rest; names in `step_timing.go`).
-Step names and milliseconds only. A refresh a caller asked for
-(`canary proposals refresh`) writes a `proposal.refresh` line with the same
-record; the background refresh writes none.
+and no decision reads the log.
