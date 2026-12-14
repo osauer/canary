@@ -15,7 +15,7 @@ func TestGermanBillFactsheetIsReadOnceADayAndOutagesAreNotRetriedPerBill(t *test
 	now := time.Date(2026, 12, 14, 9, 0, 0, 0, time.UTC)
 	isins := []string{"DE000BU0E352", "DE000BU0E378", "DE000BU0E360", "DE000BU0E386", "DE000BU0E394"}
 	fetched := 0
-	down := errors.New("german bill factsheet is unreachable")
+	down := errGermanBillUnreachable
 	var failing bool
 	cache := &germanBillCache{now: func() time.Time { return now }, fetch: func(_ context.Context, isin string) (germanBill, error) {
 		fetched++
@@ -70,4 +70,48 @@ func TestGermanBillFactsheetIsReadOnceADayAndOutagesAreNotRetriedPerBill(t *test
 	failing = false
 	now = now.Add(15 * time.Minute)
 	rebuild("recovered", isins, 16, false)
+
+	// A factsheet the site answers and Canary refuses holds only its own
+	// bill, whichever order the bills are listed in.
+	refused := errors.New("german bill factsheet is not the expected bill")
+	bad := "DE000BU0E402"
+	fetched = 0
+	perBill := &germanBillCache{now: func() time.Time { return now }, fetch: func(_ context.Context, isin string) (germanBill, error) {
+		fetched++
+		if isin == bad {
+			return germanBill{}, refused
+		}
+		return germanBill{ISIN: isin, FetchedAt: now}, nil
+	}}
+	for round, want := range []int{3, 3, 4} {
+		if _, err := perBill.read(context.Background(), bad); !errors.Is(err, refused) {
+			t.Fatalf("round %d: the refused bill = %v", round, err)
+		}
+		for _, isin := range isins[:2] {
+			if bill, err := perBill.read(context.Background(), isin); err != nil || bill.ISIN != isin {
+				t.Fatalf("round %d: %s behind a refused bill = %+v, %v", round, isin, bill, err)
+			}
+		}
+		if fetched != want {
+			t.Fatalf("round %d: %d requests, want %d", round, fetched, want)
+		}
+		now = now.Add(8 * time.Minute)
+	}
+
+	// A read its caller cut short is not remembered as a failure.
+	fetched = 0
+	cut := &germanBillCache{now: func() time.Time { return now }, fetch: func(context.Context, string) (germanBill, error) {
+		fetched++
+		return germanBill{}, errGermanBillUnreachable
+	}}
+	ended, cancel := context.WithCancel(context.Background())
+	cancel()
+	for range 2 {
+		if _, err := cut.read(ended, isins[0]); err == nil {
+			t.Fatal("a cut read returned a bill")
+		}
+	}
+	if fetched != 2 {
+		t.Fatalf("after a read its caller cut short the next read made %d requests in all, want 2", fetched)
+	}
 }

@@ -2,6 +2,7 @@ package daemon
 
 import (
 	"context"
+	"errors"
 	"sync"
 	"time"
 )
@@ -17,15 +18,27 @@ import (
 // Without it every rebuild fetched every listed ISIN: five requests each 30
 // seconds, about 2.7 s of the rebuild, and with the issuer's site unreachable
 // two 5 s timeouts ran into cashSweepResolveBudget on every rebuild (measured
-// 2026-12-14). One failure therefore holds every ISIN's read until the retry.
+// 2026-12-14). A request the site did not answer therefore holds every
+// ISIN's read until the retry; a factsheet that answered and was refused
+// holds only its own, so one bad bill cannot starve the others. A read cut
+// short by its caller is no evidence about either and is not remembered.
 type germanBillCache struct {
-	mu       sync.Mutex
-	bills    map[string]germanBill
-	failedAt time.Time
-	failure  error
+	mu     sync.Mutex
+	bills  map[string]germanBill
+	failed map[string]germanBillFailure
+	site   germanBillFailure
 	// fetch and now are test seams; nil reads the factsheet and the clock.
 	fetch func(context.Context, string) (germanBill, error)
 	now   func() time.Time
+}
+
+type germanBillFailure struct {
+	at  time.Time
+	err error
+}
+
+func (f germanBillFailure) holds(now time.Time) bool {
+	return f.err != nil && now.Sub(f.at) < treasuryBillUniverseRetry
 }
 
 func (c *germanBillCache) read(ctx context.Context, isin string) (germanBill, error) {
@@ -43,19 +56,32 @@ func (c *germanBillCache) read(ctx context.Context, isin string) (germanBill, er
 		delete(c.bills, isin)
 		have = false
 	}
-	failure, waiting := c.failure, !c.failedAt.IsZero() && now.Sub(c.failedAt) < treasuryBillUniverseRetry
+	held := c.site
+	if own := c.failed[isin]; own.holds(now) {
+		held = own
+	}
 	c.mu.Unlock()
+	waiting := held.holds(now)
 	if have && (waiting || now.Sub(kept.FetchedAt) < treasuryBillUniverseRefresh) {
 		return kept, nil
 	}
 	if waiting {
-		return germanBill{}, failure
+		return germanBill{}, held.err
 	}
 	bill, err := fetch(ctx, isin)
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	if err != nil {
-		c.failedAt, c.failure = clock(), err
+		switch failure := (germanBillFailure{at: clock(), err: err}); {
+		case ctx.Err() != nil:
+		case errors.Is(err, errGermanBillUnreachable):
+			c.site = failure
+		default:
+			if c.failed == nil {
+				c.failed = map[string]germanBillFailure{}
+			}
+			c.failed[isin] = failure
+		}
 		if have {
 			return kept, nil
 		}
@@ -65,5 +91,7 @@ func (c *germanBillCache) read(ctx context.Context, isin string) (germanBill, er
 		c.bills = map[string]germanBill{}
 	}
 	c.bills[isin] = bill
+	delete(c.failed, isin)
+	c.site = germanBillFailure{}
 	return bill, nil
 }

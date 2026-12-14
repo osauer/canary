@@ -26,6 +26,9 @@ type germanBill struct {
 	IssueDate, MaturityDate, FetchedAt time.Time
 }
 
+// errGermanBillUnreachable is a request the issuer's site did not answer.
+var errGermanBillUnreachable = errors.New("german bill factsheet is unreachable")
+
 var germanBillHTTPClient = &http.Client{
 	Timeout:       5 * time.Second,
 	CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
@@ -49,7 +52,7 @@ func fetchGermanBillWith(ctx context.Context, client *http.Client, isin string, 
 	publichttp.SetUserAgent(req)
 	resp, err := client.Do(req)
 	if err != nil {
-		return germanBill{}, errors.New("german bill factsheet is unreachable")
+		return germanBill{}, errGermanBillUnreachable
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode != http.StatusOK {
