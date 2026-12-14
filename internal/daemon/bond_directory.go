@@ -89,6 +89,8 @@ type bondQuoteEntry struct {
 	quote rpc.BondQuote
 	err   error
 	at    time.Time
+	// closed marks a quote read while the line's own session was closed.
+	closed bool
 }
 
 // errBondLookupPending means the lookup is still running; the next read
@@ -194,8 +196,16 @@ func (d *bondDirectory) quoteFor(ctx context.Context, line ibkrlib.BondContractD
 	}
 	if e, ok := d.quotes[line.ConID]; ok {
 		ttl := bondQuoteTTL
-		if e.err != nil {
+		switch {
+		case e.err != nil:
 			ttl = bondQuoteErrorTTL
+		case e.closed && !e.quote.Fresh && bondLineClosed(line, d.clock()):
+			// Nothing moves a bill's quote while its session is closed, and
+			// a read then waits the whole bondQuoteTimeout for a bid or ask
+			// that cannot come: up to six bills a currency, every other
+			// cycle, all night. The quote read after the close stands until
+			// the open, or for a day.
+			ttl = bondDetailsTTL
 		}
 		if d.clock().Sub(e.at) < ttl {
 			d.mu.Unlock()
@@ -209,9 +219,17 @@ func (d *bondDirectory) quoteFor(ctx context.Context, line ibkrlib.BondContractD
 	}
 	q, err := quote(ctx, line)
 	d.mu.Lock()
-	d.quotes[line.ConID] = bondQuoteEntry{quote: *rpc.CloneBondQuote(&q), err: err, at: d.clock()}
+	at := d.clock()
+	d.quotes[line.ConID] = bondQuoteEntry{quote: *rpc.CloneBondQuote(&q), err: err, at: at, closed: bondLineClosed(line, at)}
 	d.mu.Unlock()
 	return q, err
+}
+
+// bondLineClosed reports a line whose contract hours say its session is
+// closed at the instant. Unknown hours are not closed.
+func bondLineClosed(line ibkrlib.BondContractDetails, at time.Time) bool {
+	session, known := bondSessionAt(cashSweepBondSession(&line, "", at), at)
+	return known && !session.IsOpen
 }
 
 // bondSupport returns the server's bond support, building the directory on
