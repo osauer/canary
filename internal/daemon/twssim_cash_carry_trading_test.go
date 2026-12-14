@@ -16,18 +16,7 @@ import (
 func TestSimulatedTWSPreparationKeepsTheBooksCashRows(t *testing.T) {
 	book, _, _ := coverBook(t, 300, 0)
 	d, _ := optionDesk(t, book, true)
-	stop, ok := d.synaStop()
-	if !ok {
-		t.Fatal("no stop row for SYNA")
-	}
 	e := d.srv.tradeProposals
-	e.mu.Lock()
-	planted := cloneProposalSnapshot(e.snapshot)
-	e.mu.Unlock()
-	planted.Proposals = append(planted.Proposals, rpc.TradeProposal{Key: "cash-sweep:planted", Bucket: rpc.TradeProposalBucketCashSweep, State: rpc.TradeProposalStateGenerated, Shadow: true, Details: []string{"planted"}})
-	planted.CashSweep = &rpc.TradeProposalCashSweepStatus{Rows: 1, Reason: "planted"}
-	e.replaceSnapshot(planted)
-
 	cashRowOf := func(snap rpc.TradeProposalSnapshot) (rpc.TradeProposal, bool) {
 		for _, p := range snap.Proposals {
 			if p.Key == "cash-sweep:planted" {
@@ -44,31 +33,66 @@ func TestSimulatedTWSPreparationKeepsTheBooksCashRows(t *testing.T) {
 		}
 		return res
 	}
-
-	var first rpc.TradeProposalSnapshot
-	for round := range 2 {
-		res := preview(stop.Key, stop.Revision)
-		for _, b := range res.Blockers {
-			if b.Code == "stale_revision" || b.Code == "proposal_not_found" {
-				t.Fatalf("round %d: the stop no longer resolves: %+v", round, res.Blockers)
+	// fullRebuilds counts the rebuilds that computed their own cash rows.
+	fullRebuilds := func() int {
+		e.mu.Lock()
+		defer e.mu.Unlock()
+		n := 0
+		for rebuilt, cashAsOf := range e.cashAsOf {
+			if rebuilt == cashAsOf.UnixNano() {
+				n++
 			}
 		}
-		snap := e.Snapshot(false)
-		row, ok := cashRowOf(snap)
-		if !ok || len(row.Details) != 1 || row.Details[0] != "planted" || snap.CashSweep == nil || snap.CashSweep.Reason != "planted" || snap.Counts.CashSweep != 1 {
-			t.Fatalf("round %d: after a stop's preparation the book serves cash row %+v (found %v), status %+v, count %d; want the row the last rebuild served", round, row, ok, snap.CashSweep, snap.Counts.CashSweep)
-		}
-		if round == 0 {
-			first = snap
-			continue
-		}
-		if firstRow, _ := cashRowOf(first); snap.Revision != first.Revision || row.Revision != firstRow.Revision {
-			t.Fatalf("a second preparation moved the book from %s to %s and the cash row from %s to %s", first.Revision, snap.Revision, firstRow.Revision, row.Revision)
-		}
+		return n
 	}
 
-	row, _ := cashRowOf(e.Snapshot(false))
-	res := preview(row.Key, row.Revision)
+	// The daemon's own cycle rebuilds in full and drops the planted row; an
+	// attempt it lands in proves nothing and is run again.
+	kept := false
+	for range 6 {
+		stop, ok := d.synaStop()
+		if !ok {
+			t.Fatal("no stop row for SYNA")
+		}
+		before := fullRebuilds()
+		e.mu.Lock()
+		planted := cloneProposalSnapshot(e.snapshot)
+		e.mu.Unlock()
+		planted.Proposals = append(planted.Proposals, rpc.TradeProposal{Key: "cash-sweep:planted", Bucket: rpc.TradeProposalBucketCashSweep, State: rpc.TradeProposalStateGenerated, Shadow: true, Details: []string{"planted"}})
+		planted.CashSweep = &rpc.TradeProposalCashSweepStatus{Rows: 1, Reason: "planted"}
+		e.replaceSnapshot(planted)
+
+		var snaps []rpc.TradeProposalSnapshot
+		for range 2 {
+			res := preview(stop.Key, stop.Revision)
+			for _, b := range res.Blockers {
+				if b.Code == "proposal_not_found" {
+					t.Fatalf("the stop no longer resolves: %+v", res.Blockers)
+				}
+			}
+			snaps = append(snaps, e.Snapshot(false))
+		}
+		if fullRebuilds() != before {
+			continue
+		}
+		for round, snap := range snaps {
+			row, ok := cashRowOf(snap)
+			if !ok || len(row.Details) != 1 || row.Details[0] != "planted" || snap.CashSweep == nil || snap.CashSweep.Reason != "planted" || snap.Counts.CashSweep != 1 {
+				t.Fatalf("round %d: after a stop's preparation the book serves cash row %+v (found %v), status %+v, count %d; want the row the last rebuild served", round, row, ok, snap.CashSweep, snap.Counts.CashSweep)
+			}
+		}
+		firstRow, _ := cashRowOf(snaps[0])
+		if row, _ := cashRowOf(snaps[1]); snaps[1].Revision != snaps[0].Revision || row.Revision != firstRow.Revision {
+			t.Fatalf("a second preparation moved the book from %s to %s and the cash row from %s to %s", snaps[0].Revision, snaps[1].Revision, firstRow.Revision, row.Revision)
+		}
+		kept = true
+		break
+	}
+	if !kept {
+		t.Fatal("every stop preparation computed the cash rows again; want them kept from the last rebuild")
+	}
+
+	res := preview("cash-sweep:planted", "any")
 	if _, still := cashRowOf(e.Snapshot(false)); still || len(res.Blockers) != 1 || res.Blockers[0].Code != "proposal_not_found" {
 		t.Fatalf("the cash row's own preparation kept the planted row: blockers %+v", res.Blockers)
 	}

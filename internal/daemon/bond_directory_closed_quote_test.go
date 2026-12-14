@@ -11,9 +11,10 @@ import (
 )
 
 // While a bill's session is closed the directory asks the gateway for its
-// quote once and serves that answer until the open, or for a day. A quote
-// read in session, a live one, a failed one and a line without hours keep
-// the one-minute and thirty-second lives they had.
+// quote once and serves that price until the open, or for a day. A quote
+// read in session, a live one, a failed one, one without a price, one from
+// before the last session and a line without hours keep the one-minute and
+// thirty-second lives they had.
 func TestBondQuoteReadOnceWhileItsSessionIsClosed(t *testing.T) {
 	berlin, err := time.LoadLocation("Europe/Berlin")
 	if err != nil {
@@ -90,10 +91,24 @@ func TestBondQuoteReadOnceWhileItsSessionIsClosed(t *testing.T) {
 	step("a failure", at(15, 19, 4), failing, 9)
 	step("a failure, a minute on", at(15, 19, 5), failing, 10)
 
+	// A read that brought no price is asked again after a minute.
+	empty := line
+	empty.ConID = 7304
+	answer = func() (rpc.BondQuote, error) { return rpc.BondQuote{StaleReason: "no price arrived"}, nil }
+	step("no price", at(15, 19, 6), empty, 11)
+	step("no price, two minutes on", at(15, 19, 8), empty, 12)
+
+	// A close read before one session is not the close after it.
+	skipped := line
+	skipped.ConID = 7305
+	answer = func() (rpc.BondQuote, error) { return stale(), nil }
+	step("before Wednesday's open", at(16, 3, 0), skipped, 13)
+	step("after Wednesday's close", at(16, 18, 0), skipped, 14)
+
 	// Hours the contract does not carry are not a closed session.
 	unknown := line
 	unknown.ConID, unknown.LiquidHours, unknown.TradingHours = 7301, "", ""
 	answer = func() (rpc.BondQuote, error) { return stale(), nil }
-	step("no hours", at(15, 20, 0), unknown, 11)
-	step("no hours, two minutes on", at(15, 20, 2), unknown, 12)
+	step("no hours", at(16, 20, 0), unknown, 15)
+	step("no hours, two minutes on", at(16, 20, 2), unknown, 16)
 }

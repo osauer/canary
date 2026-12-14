@@ -56,9 +56,9 @@ type proposalEngine struct {
 	// re-validates against a fresh refresh (revalidatedProposal).
 	resolve  func(ctx context.Context, key, revision string) (rpc.TradeProposal, []rpc.TradingBlocker, error)
 	snapshot rpc.TradeProposalSnapshot
-	// cashAsOf is when the served snapshot's cash-sweep and
-	// currency-leveling rows were last computed (proposal_cash_carry.go).
-	cashAsOf            time.Time
+	// cashAsOf is when a rebuild's cash-sweep and currency-leveling rows
+	// were computed, by the rebuild's own time (proposal_cash_carry.go).
+	cashAsOf            map[int64]time.Time
 	lastPersisted       bool
 	lastPersistedDigest [sha256.Size]byte
 	lastPersistedStore  *proposalStore
@@ -658,16 +658,15 @@ func (e *proposalEngine) refreshFor(ctx context.Context, show bool, preparing st
 		sources.MarketEvents = &fp
 	}
 	proposals, thetaSuppressions, hedges, budget, mandateStatus, coreStatus, strategyStatus := e.generateBookWithStrategies(ctx, policy, policyStatus, acct, pos, sources, marketEvents, scope, now)
-	cashRows, sweep, leveling, carried := e.carriedCashRows(preparing, policyStatus, scope, now)
+	cashRows, sweep, leveling, cashAsOf, carried := e.carriedCashRows(preparing, policyStatus, scope, now)
 	if !carried {
 		var levelingRows []rpc.TradeProposal
 		cashRows, sweep = e.cashSweepProposals(ctx, policy, policyStatus, acct, pos, sources, scope, now)
 		levelingRows, leveling = e.currencyLevelingProposals(ctx, policy, policyStatus, acct, sources, scope, now)
 		cashRows = append(cashRows, levelingRows...)
-		e.mu.Lock()
-		e.cashAsOf = now
-		e.mu.Unlock()
+		cashAsOf = now
 	}
+	e.noteCashAsOf(now, cashAsOf)
 	proposals = append(proposals, cashRows...)
 	slices.SortStableFunc(proposals, func(a, b rpc.TradeProposal) int {
 		if a.Score > b.Score {

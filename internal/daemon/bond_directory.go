@@ -199,12 +199,13 @@ func (d *bondDirectory) quoteFor(ctx context.Context, line ibkrlib.BondContractD
 		switch {
 		case e.err != nil:
 			ttl = bondQuoteErrorTTL
-		case e.closed && !e.quote.Fresh && bondLineClosed(line, d.clock()):
+		case e.closed && !e.quote.Fresh && e.quote.HasPrice() && bondLineClosedSince(line, e.at, d.clock()):
 			// Nothing moves a bill's quote while its session is closed, and
 			// a read then waits the whole bondQuoteTimeout for a bid or ask
 			// that cannot come: up to six bills a currency, every other
-			// cycle, all night. The quote read after the close stands until
-			// the open, or for a day.
+			// cycle, all night. The price read after the close stands until
+			// the open, or for a day. A read that brought no price is asked
+			// again as before: it may have been cut short.
 			ttl = bondDetailsTTL
 		}
 		if d.clock().Sub(e.at) < ttl {
@@ -230,6 +231,22 @@ func (d *bondDirectory) quoteFor(ctx context.Context, line ibkrlib.BondContractD
 func bondLineClosed(line ibkrlib.BondContractDetails, at time.Time) bool {
 	session, known := bondSessionAt(cashSweepBondSession(&line, "", at), at)
 	return known && !session.IsOpen
+}
+
+// bondLineClosedSince reports a line whose session is closed now and did
+// not open after from, as far as its contract hours say.
+func bondLineClosedSince(line ibkrlib.BondContractDetails, from, now time.Time) bool {
+	if !bondLineClosed(line, now) {
+		return false
+	}
+	if windows, _, ok := line.SessionWindows(); ok {
+		for _, w := range windows {
+			if w.Open.After(from) && !w.Open.After(now) {
+				return false
+			}
+		}
+	}
+	return true
 }
 
 // bondSupport returns the server's bond support, building the directory on

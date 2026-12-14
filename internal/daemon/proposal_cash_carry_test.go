@@ -28,15 +28,16 @@ func TestCarriedCashRowsOnlyForAnotherRowsPreparation(t *testing.T) {
 		}
 	}
 	engine := func(edit func(*proposalEngine)) *proposalEngine {
-		e := &proposalEngine{cadence: 30 * time.Second, now: func() time.Time { return now }, snapshot: served(), cashAsOf: now.Add(-20 * time.Second)}
+		e := &proposalEngine{cadence: 30 * time.Second, now: func() time.Time { return now }, snapshot: served()}
+		e.noteCashAsOf(e.snapshot.AsOf, now.Add(-45*time.Second))
 		if edit != nil {
 			edit(e)
 		}
 		return e
 	}
 
-	rows, sweep, leveling, ok := engine(nil).carriedCashRows("stop", status, scope, now)
-	if !ok || len(rows) != 2 || rows[0].Key != "bill" || rows[1].Key != "fx" || sweep == nil || sweep.Rows != 1 || leveling == nil || leveling.Rows != 1 {
+	rows, sweep, leveling, cashAsOf, ok := engine(nil).carriedCashRows("stop", status, scope, now)
+	if !ok || !cashAsOf.Equal(now.Add(-45*time.Second)) || len(rows) != 2 || rows[0].Key != "bill" || rows[1].Key != "fx" || sweep == nil || sweep.Rows != 1 || leveling == nil || leveling.Rows != 1 {
 		t.Fatalf("a stop's preparation carried %+v %+v %+v ok=%v, want the bill and conversion rows with their statuses", rows, sweep, leveling, ok)
 	}
 
@@ -48,16 +49,20 @@ func TestCarriedCashRowsOnlyForAnotherRowsPreparation(t *testing.T) {
 		scope  brokerStateScope
 		edit   func(*proposalEngine)
 	}{
-		"not a preparation":         {key: ""},
-		"the bill's own":            {key: "bill"},
-		"the conversion's own":      {key: "fx"},
-		"a row the book lacks":      {key: "gone"},
-		"another account":           {key: "stop", scope: brokerStateScope{Account: "DU7654321", Mode: "paper"}},
-		"another mode":              {key: "stop", scope: brokerStateScope{Account: scope.Account, Mode: "live"}},
-		"an edited policy":          {key: "stop", status: otherPolicy},
-		"cash rows past their age":  {key: "stop", edit: func(e *proposalEngine) { e.cashAsOf = now.Add(-61 * time.Second) }},
-		"cash rows never computed":  {key: "stop", edit: func(e *proposalEngine) { e.cashAsOf = time.Time{} }},
-		"a rebuild not yet served":  {key: "stop", edit: func(e *proposalEngine) { e.cashAsOf = now.Add(-5 * time.Second) }},
+		"not a preparation":        {key: ""},
+		"the bill's own":           {key: "bill"},
+		"the conversion's own":     {key: "fx"},
+		"a row the book lacks":     {key: "gone"},
+		"another account":          {key: "stop", scope: brokerStateScope{Account: "DU7654321", Mode: "paper"}},
+		"another mode":             {key: "stop", scope: brokerStateScope{Account: scope.Account, Mode: "live"}},
+		"an edited policy":         {key: "stop", status: otherPolicy},
+		"cash rows past their age": {key: "stop", edit: func(e *proposalEngine) { e.noteCashAsOf(e.snapshot.AsOf, now.Add(-61*time.Second)) }},
+		"cash rows never computed": {key: "stop", edit: func(e *proposalEngine) { e.cashAsOf = nil }},
+		"another rebuild's record": {key: "stop", edit: func(e *proposalEngine) {
+			e.cashAsOf = nil
+			e.noteCashAsOf(now.Add(-5*time.Second), now.Add(-5*time.Second))
+		}},
+		"a bill set aside since":    {key: "stop", edit: func(e *proposalEngine) { e.ignored = map[string]struct{}{scopedIgnoreKey(scope, "bill"): {}} }},
 		"a book loaded from disk":   {key: "stop", edit: func(e *proposalEngine) { e.snapshot.LoadedFromState = true }},
 		"a book kept after failure": {key: "stop", edit: func(e *proposalEngine) { e.snapshot.Blockers = []rpc.TradingBlocker{{Code: "account_unavailable"}} }},
 		"no book":                   {key: "stop", edit: func(e *proposalEngine) { e.snapshot = rpc.TradeProposalSnapshot{} }},
@@ -69,7 +74,7 @@ func TestCarriedCashRowsOnlyForAnotherRowsPreparation(t *testing.T) {
 		if sc.Account == "" {
 			sc = scope
 		}
-		if rows, _, _, ok := engine(tc.edit).carriedCashRows(tc.key, st, sc, now); ok || rows != nil {
+		if rows, _, _, _, ok := engine(tc.edit).carriedCashRows(tc.key, st, sc, now); ok || rows != nil {
 			t.Errorf("%s: carried %+v, want the rebuild to compute the cash rows", name, rows)
 		}
 	}
