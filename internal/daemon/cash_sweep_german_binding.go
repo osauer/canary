@@ -18,7 +18,7 @@ type germanBillSource interface {
 }
 
 func (src serverBillSource) germanBill(ctx context.Context, isin string, _ time.Time) (germanBill, error) {
-	return fetchGermanBill(ctx, isin)
+	return src.s.bondSupport().german.read(ctx, isin)
 }
 
 // cashSweepGermanCandidate binds an exact issuer factsheet to the single

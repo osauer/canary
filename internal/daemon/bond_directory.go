@@ -28,6 +28,9 @@ type cashSweepBonds struct {
 	mu       sync.Mutex
 	dir      *bondDirectory
 	universe *billUniverse
+	// german keeps the issuer factsheets read for the owner's German bills
+	// (cash_sweep_german_cache.go).
+	german germanBillCache
 	// source replaces the bill source the proposal engine reads; nil reads
 	// the daemon's own (tests set it).
 	source cashSweepBillSource
@@ -89,8 +92,6 @@ type bondQuoteEntry struct {
 	quote rpc.BondQuote
 	err   error
 	at    time.Time
-	// closed marks a quote read while the line's own session was closed.
-	closed bool
 }
 
 // errBondLookupPending means the lookup is still running; the next read
@@ -196,17 +197,8 @@ func (d *bondDirectory) quoteFor(ctx context.Context, line ibkrlib.BondContractD
 	}
 	if e, ok := d.quotes[line.ConID]; ok {
 		ttl := bondQuoteTTL
-		switch {
-		case e.err != nil:
+		if e.err != nil {
 			ttl = bondQuoteErrorTTL
-		case e.closed && !e.quote.Fresh && e.quote.HasPrice() && bondLineClosedSince(line, e.at, d.clock()):
-			// Nothing moves a bill's quote while its session is closed, and
-			// a read then waits the whole bondQuoteTimeout for a bid or ask
-			// that cannot come: up to six bills a currency, every other
-			// cycle, all night. The price read after the close stands until
-			// the open, or for a day. A read that brought no price is asked
-			// again as before: it may have been cut short.
-			ttl = bondDetailsTTL
 		}
 		if d.clock().Sub(e.at) < ttl {
 			d.mu.Unlock()
@@ -220,33 +212,9 @@ func (d *bondDirectory) quoteFor(ctx context.Context, line ibkrlib.BondContractD
 	}
 	q, err := quote(ctx, line)
 	d.mu.Lock()
-	at := d.clock()
-	d.quotes[line.ConID] = bondQuoteEntry{quote: *rpc.CloneBondQuote(&q), err: err, at: at, closed: bondLineClosed(line, at)}
+	d.quotes[line.ConID] = bondQuoteEntry{quote: *rpc.CloneBondQuote(&q), err: err, at: d.clock()}
 	d.mu.Unlock()
 	return q, err
-}
-
-// bondLineClosed reports a line whose contract hours say its session is
-// closed at the instant. Unknown hours are not closed.
-func bondLineClosed(line ibkrlib.BondContractDetails, at time.Time) bool {
-	session, known := bondSessionAt(cashSweepBondSession(&line, "", at), at)
-	return known && !session.IsOpen
-}
-
-// bondLineClosedSince reports a line whose session is closed now and did
-// not open after from, as far as its contract hours say.
-func bondLineClosedSince(line ibkrlib.BondContractDetails, from, now time.Time) bool {
-	if !bondLineClosed(line, now) {
-		return false
-	}
-	if windows, _, ok := line.SessionWindows(); ok {
-		for _, w := range windows {
-			if w.Open.After(from) && !w.Open.After(now) {
-				return false
-			}
-		}
-	}
-	return true
 }
 
 // bondSupport returns the server's bond support, building the directory on

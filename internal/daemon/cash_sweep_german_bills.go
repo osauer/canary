@@ -31,8 +31,9 @@ var germanBillHTTPClient = &http.Client{
 	CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
 }
 
-// fetchGermanBill reads one exact official factsheet, without credentials,
-// redirects, persistent cache or stale fallback. Dates are checked at receipt.
+// fetchGermanBill reads one exact official factsheet, without credentials or
+// redirects. Dates are checked at receipt. The daemon reads it through
+// germanBillCache, which keeps a receipt in memory only.
 func fetchGermanBill(ctx context.Context, isin string) (germanBill, error) {
 	return fetchGermanBillWith(ctx, germanBillHTTPClient, isin, time.Now)
 }
