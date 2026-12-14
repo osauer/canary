@@ -2,7 +2,7 @@
 
 All notable changes to this project are documented here. The project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html), and release entries follow [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) categories (Added / Changed / Deprecated / Removed / Fixed / Security).
 
-## v3.53.3 — 2026-12-14 09:21 CET
+## v3.53.3 — 2026-12-14 09:36 CET
 
 ### What's new
 
@@ -10,8 +10,8 @@ All notable changes to this project are documented here. The project adheres to 
 
 ### Fixed
 
-- A preview or preparation of a proposal waited 3 to 11 seconds because Canary first recomputed the cash-sweep and currency-leveling rows, asking the broker for bill quotes each time. Preparing any other row now keeps those rows as the last refresh served them. A submit still rebuilds everything first; nothing you relied on changed.
-- While a bill's market was closed, a proposal refresh could wait about 10 seconds on bill quotes that could not arrive, every minute. A bill's quote is now read once after the close and kept until its market reopens. Prices and order checks are unchanged.
+- A preview or preparation of a proposal waited 3 to 11 seconds because Canary first recomputed the cash-sweep and currency-leveling rows. Preparing any other row now keeps those rows as the last refresh served them. A submit still rebuilds everything first; nothing you relied on changed.
+- Every proposal refresh fetched the German issuer's factsheet again for each listed EUR bill, which cost about 3 seconds, and about 10 seconds on every refresh while the issuer's site did not answer. A factsheet is now read once a day and a failed read is retried after 15 minutes. Bill dates and order checks are unchanged.
 
 ## v3.53.2 — 2026-12-13 18:24 CET
 
