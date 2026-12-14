@@ -4,13 +4,13 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Connect Claude to IBKR (Interactive Brokers) | Canary</title>
-  <meta name="description" content="Connect Claude to IBKR in minutes: Claude Desktop bundle, Claude Code plugin or any MCP host. Local and read-only, through IB Gateway or TWS.">
+  <meta name="description" content="Connect Claude to IBKR: Claude Desktop bundle, Claude Code plugin or any MCP host. Local and read-only, through IB Gateway or TWS.">
   <link rel="canonical" href="https://osauer.dev/canary/connect-claude-to-ibkr/">
 
   <meta property="og:type" content="article">
   <meta property="og:url" content="https://osauer.dev/canary/connect-claude-to-ibkr/">
   <meta property="og:title" content="Connect Claude to IBKR (Interactive Brokers) | Canary">
-  <meta property="og:description" content="Connect Claude to IBKR in minutes: Claude Desktop bundle, Claude Code plugin or any MCP host. Local and read-only, through IB Gateway or TWS.">
+  <meta property="og:description" content="Connect Claude to IBKR: Claude Desktop bundle, Claude Code plugin or any MCP host. Local and read-only, through IB Gateway or TWS.">
   <meta property="og:image" content="https://osauer.dev/canary/social/social-preview.png">
   <meta property="og:image:width" content="1280">
   <meta property="og:image:height" content="640">
@@ -25,7 +25,7 @@
       "url": "https://github.com/osauer"
     },
     "dateModified": "2026-12-14T08:30:00+01:00",
-    "description": "Connect Claude to IBKR in minutes: Claude Desktop bundle, Claude Code plugin or any MCP host. Local and read-only, through IB Gateway or TWS.",
+    "description": "Connect Claude to IBKR: Claude Desktop bundle, Claude Code plugin or any MCP host. Local and read-only, through IB Gateway or TWS.",
     "headline": "Connect Claude to IBKR",
     "isPartOf": {
       "@type": "SoftwareApplication",
@@ -76,10 +76,10 @@
 <p>To connect Claude to an Interactive Brokers (IBKR) account, run <code>canary</code> on the same machine as IB Gateway or TWS and add it to Claude as a local MCP server. Claude can then read your account, positions, market context and risk checks. It gets no tool to place, change or cancel an order.</p>
 <h2 id="pick-your-claude">Pick your Claude</h2>
 <table>
-<thead><tr><th>You use</th><th>How to connect</th><th>Time</th></tr></thead>
+<thead><tr><th>You use</th><th>How to connect</th><th>What it takes</th></tr></thead>
 <tbody>
-<tr><td>Claude Desktop on a Mac</td><td>Open the <code>canary.mcpb</code> bundle</td><td>A few minutes</td></tr>
-<tr><td>Claude Code</td><td>Install the binary, then the plugin</td><td>Two commands</td></tr>
+<tr><td>Claude Desktop on a Mac</td><td>Open the <code>canary.mcpb</code> bundle</td><td>One download</td></tr>
+<tr><td>Claude Code</td><td>Install the binary, then the plugin</td><td>Three commands</td></tr>
 <tr><td>Cursor, Zed or another MCP host</td><td>Point the host at <code>canary mcp</code></td><td>One config entry</td></tr>
 </tbody>
 </table>
@@ -111,7 +111,7 @@ claude plugin install canary@canary</code></pre>
 <h2 id="first-question">Ask the first question</h2>
 <p>With IB Gateway or TWS still running, open a new chat and ask:</p>
 <blockquote><p>How does my IBKR account look today?</p></blockquote>
-<p>If Claude reports that the gateway is unreachable, check that IB Gateway or TWS is logged in with API access enabled. <code>canary status</code> names each Gateway setting that differs from what Canary expects.</p>
+<p>If Claude reports that the gateway is unreachable, check that IB Gateway or TWS is logged in with API access enabled. If you installed the binary, <code>canary status</code> names each Gateway setting that differs from what Canary expects.</p>
 <div class="callout">
 <p><strong>Safety boundary:</strong> Claude reads account and market context through this server. The MCP server has no tools to place, modify, cancel or transmit broker orders, in any build.</p>
 </div>
