@@ -54,8 +54,11 @@ type proposalEngine struct {
 	strategyInputs func(now time.Time) []coreRowInput
 	// resolve returns the proposal a preview or submit names. Test seam; nil
 	// re-validates against a fresh refresh (revalidatedProposal).
-	resolve             func(ctx context.Context, key, revision string) (rpc.TradeProposal, []rpc.TradingBlocker, error)
-	snapshot            rpc.TradeProposalSnapshot
+	resolve  func(ctx context.Context, key, revision string) (rpc.TradeProposal, []rpc.TradingBlocker, error)
+	snapshot rpc.TradeProposalSnapshot
+	// cashAsOf is when the served snapshot's cash-sweep and
+	// currency-leveling rows were last computed (proposal_cash_carry.go).
+	cashAsOf            time.Time
 	lastPersisted       bool
 	lastPersistedDigest [sha256.Size]byte
 	lastPersistedStore  *proposalStore
@@ -447,7 +450,13 @@ func (e *proposalEngine) snapshotForRead(show, refresh bool) rpc.TradeProposalSn
 const proposalRefreshWarnStreak = 3
 
 func (e *proposalEngine) Refresh(ctx context.Context, show bool) (rpc.TradeProposalSnapshot, error) {
-	snap, err := e.refresh(ctx, show)
+	return e.refreshServed(ctx, show, "")
+}
+
+// refreshServed is Refresh for a preparation of the row preparing names (""
+// for every other caller): see carriedCashRows.
+func (e *proposalEngine) refreshServed(ctx context.Context, show bool, preparing string) (rpc.TradeProposalSnapshot, error) {
+	snap, err := e.refreshFor(ctx, show, preparing)
 	e.noteRefreshOutcome(snap, err)
 	e.decorateAutomatic(&snap)
 	e.decorateQueued(&snap)
@@ -535,7 +544,7 @@ func (e *proposalEngine) RefreshHealth() proposalRefreshHealth {
 	}
 }
 
-func (e *proposalEngine) refresh(ctx context.Context, show bool) (rpc.TradeProposalSnapshot, error) {
+func (e *proposalEngine) refreshFor(ctx context.Context, show bool, preparing string) (rpc.TradeProposalSnapshot, error) {
 	now := e.clock()
 	cfg := e.server.cfg.AutoTrade.WithDefaults()
 	autoStatus := e.server.autoTradeStatus()
@@ -659,14 +668,21 @@ func (e *proposalEngine) refresh(ctx context.Context, show bool) (rpc.TradePropo
 	done = timeStep(ctx, stepRefreshGenerate)
 	proposals, thetaSuppressions, hedges, budget, mandateStatus, coreStatus, strategyStatus := e.generateBookWithStrategies(ctx, policy, policyStatus, acct, pos, sources, marketEvents, scope, now)
 	done()
-	done = timeStep(ctx, stepRefreshSweep)
-	sweepRows, sweep := e.cashSweepProposals(ctx, policy, policyStatus, acct, pos, sources, scope, now)
-	done()
-	proposals = append(proposals, sweepRows...)
-	done = timeStep(ctx, stepRefreshLeveling)
-	levelingRows, leveling := e.currencyLevelingProposals(ctx, policy, policyStatus, acct, sources, scope, now)
-	done()
-	proposals = append(proposals, levelingRows...)
+	cashRows, sweep, leveling, carried := e.carriedCashRows(preparing, policyStatus, scope, now)
+	if !carried {
+		done = timeStep(ctx, stepRefreshSweep)
+		cashRows, sweep = e.cashSweepProposals(ctx, policy, policyStatus, acct, pos, sources, scope, now)
+		done()
+		done = timeStep(ctx, stepRefreshLeveling)
+		var levelingRows []rpc.TradeProposal
+		levelingRows, leveling = e.currencyLevelingProposals(ctx, policy, policyStatus, acct, sources, scope, now)
+		done()
+		cashRows = append(cashRows, levelingRows...)
+		e.mu.Lock()
+		e.cashAsOf = now
+		e.mu.Unlock()
+	}
+	proposals = append(proposals, cashRows...)
 	slices.SortStableFunc(proposals, func(a, b rpc.TradeProposal) int {
 		if a.Score > b.Score {
 			return -1
@@ -2542,7 +2558,7 @@ func (e *proposalEngine) previewProposal(ctx context.Context, p rpc.TradeProposa
 			return prop, blockers, nil
 		}
 	}
-	return e.resolveProposal(ctx, p.Key, p.Revision)
+	return e.resolveForPreparation(ctx, p.Key, p.Revision)
 }
 
 func (e *proposalEngine) submitProposal(ctx context.Context, p rpc.TradeProposalSubmitParams, fastPathEnabled bool) (rpc.TradeProposal, []rpc.TradingBlocker, error) {
@@ -2558,6 +2574,17 @@ func (e *proposalEngine) submitProposal(ctx context.Context, p rpc.TradeProposal
 // resolver (budget tests) or the injected revalidation (pre-authorisation
 // tests) when set, otherwise the live account and position revalidation.
 func (e *proposalEngine) resolveProposal(ctx context.Context, key, revision string) (rpc.TradeProposal, []rpc.TradingBlocker, error) {
+	return e.resolveRow(ctx, key, revision, false)
+}
+
+// resolveForPreparation is resolveProposal for a step that sends nothing: a
+// preview, a preparation, a queue preparation. Its rebuild may keep the last
+// rebuild's cash rows (carriedCashRows); a submit never does.
+func (e *proposalEngine) resolveForPreparation(ctx context.Context, key, revision string) (rpc.TradeProposal, []rpc.TradingBlocker, error) {
+	return e.resolveRow(ctx, key, revision, true)
+}
+
+func (e *proposalEngine) resolveRow(ctx context.Context, key, revision string, forPreparation bool) (rpc.TradeProposal, []rpc.TradingBlocker, error) {
 	defer timeStep(ctx, stepResolve)()
 	if e != nil && e.resolve != nil {
 		return e.resolve(ctx, key, revision)
@@ -2565,7 +2592,7 @@ func (e *proposalEngine) resolveProposal(ctx context.Context, key, revision stri
 	if e != nil && e.revalidateForTest != nil {
 		return e.revalidateForTest(ctx, key, revision)
 	}
-	return e.revalidatedProposal(ctx, key, revision)
+	return e.revalidatedProposal(ctx, key, revision, forPreparation)
 }
 
 func (e *proposalEngine) fastPathPreviewProposal(key, revision string) (rpc.TradeProposal, []rpc.TradingBlocker, bool) {
@@ -3103,12 +3130,16 @@ func (e *proposalEngine) Ignore(p rpc.TradeProposalIgnoreParams) rpc.TradePropos
 	return rpc.TradeProposalIgnoreResult{Accepted: true, Key: key, Revision: revision, Message: "proposal ignored", AsOf: now}
 }
 
-func (e *proposalEngine) revalidatedProposal(ctx context.Context, key, revision string) (rpc.TradeProposal, []rpc.TradingBlocker, error) {
+func (e *proposalEngine) revalidatedProposal(ctx context.Context, key, revision string, forPreparation bool) (rpc.TradeProposal, []rpc.TradingBlocker, error) {
 	key, revision = strings.TrimSpace(key), strings.TrimSpace(revision)
 	if key == "" || revision == "" {
 		return rpc.TradeProposal{}, []rpc.TradingBlocker{{Code: "bad_request", Message: "proposal key and revision are required"}}, nil
 	}
-	snap, err := e.Refresh(ctx, false)
+	preparing := ""
+	if forPreparation {
+		preparing = key
+	}
+	snap, err := e.refreshServed(ctx, false, preparing)
 	if err != nil && len(snap.Proposals) == 0 {
 		return rpc.TradeProposal{}, snap.Blockers, err
 	}

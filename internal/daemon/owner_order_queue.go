@@ -124,7 +124,7 @@ func (e *proposalEngine) prepareOwnerQueue(ctx context.Context, p rpc.TradePropo
 		}
 	} else {
 		var blockers []rpc.TradingBlocker
-		prop, blockers, err = e.resolveProposal(ctx, p.Key, p.Revision)
+		prop, blockers, err = e.resolveForPreparation(ctx, p.Key, p.Revision)
 		if err != nil || len(blockers) > 0 {
 			out.Blockers = blockers
 			return out, err

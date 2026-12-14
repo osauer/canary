@@ -861,7 +861,7 @@ func (e *proposalEngine) QueuePrepare(ctx context.Context, p rpc.TradeProposalQu
 		out.Blockers = preparedBlocker("fast_path_disabled", "Proposal submit is disabled by [auto_trade].fast_path_enabled, so nothing can be queued.")
 		return out, nil
 	}
-	prop, blockers, err := e.resolveProposal(ctx, p.Key, p.Revision)
+	prop, blockers, err := e.resolveForPreparation(ctx, p.Key, p.Revision)
 	if prop.Key != "" {
 		out.Proposal = &prop
 	}

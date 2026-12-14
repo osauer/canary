@@ -55,6 +55,16 @@ stored, and authorises nothing. The first matching class sets `code`:
 - `queueable` marks the rows [queued-authorisations.md](queued-authorisations.md)
   may carry.
 
+A preview, a prepare and a queue prepare rebuild the book before they answer.
+For a row that is not a cash-sweep or currency-leveling row, that rebuild
+keeps the cash rows and statuses the last rebuild served instead of asking
+the broker for bill lines, quotes and the currency ledger again, as long as
+they are no older than a served row may be to be acted on (twice the
+cadence) and the session and policy are unchanged
+(`proposal_cash_carry.go`). A submit, a queued send, a cash row's own
+preparation and every refresh compute them (owner instruction 2026-12-14
+07:49 CET).
+
 Each preview, prepare and submit appends one line to `events.jsonl` beside
 daemon.db. A line never carries a token, a reference or an account number,
 and no decision reads the log. A preview's, a prepare's and a queue prepare's
