@@ -47,7 +47,8 @@ func (s *Server) tradingStatusWithWriteProjection(ep discover.Endpoint, includeW
 // stagingTradingStatus is the trading status on the staging gate: where
 // config.toml does not enable trading, the account staging is tied to stands
 // in for the mode and the pins (order_staging.go). It is read only by the
-// staging review and order.stage, never by a placing path.
+// staging review, order.stage and the journal's binding of a transmitted
+// staged order's reports, never by a placing path.
 func (s *Server) stagingTradingStatus(ep discover.Endpoint) rpc.TradingStatus {
 	return s.tradingStatusFor(ep, false, true)
 }

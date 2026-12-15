@@ -99,8 +99,8 @@ What Canary can and cannot see of a staged order:
 
 No Canary order view shows a staged order while it waits; `canary staging`
 is where to look, and it follows the order to its fill once you transmit
-it. Where `config.toml` enables trading, `canary orders` shows a transmitted
-one too. Cancel or change it in TWS.
+it. `canary orders` shows a transmitted one too, as an open order while it
+works. Cancel or change it in TWS.
 
 If the connection drops while Canary is writing the order, it says the order
 may have reached TWS. Look for the line there before staging it again.

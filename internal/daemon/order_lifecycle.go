@@ -4,6 +4,7 @@
 package daemon
 
 import (
+	"github.com/osauer/canary/v3/internal/config"
 	"strings"
 	"sync/atomic"
 	"time"
@@ -134,6 +135,14 @@ func (s *Server) appendOrderLifecycleEvent(ev ibkrlib.OrderLifecycleEvent) bool 
 	ep := s.endpoint
 	s.mu.Unlock()
 	status := s.tradingStatus(ep)
+	if status.Mode == config.TradingModeDisabled {
+		// Where config.toml enables no trading, the only orders of this
+		// client are staged ones a person transmitted. Their review's journal
+		// row was written under the staging gate's account and mode, so their
+		// reports are bound to the same; under "disabled" no report could be
+		// journalled at all.
+		status = s.stagingTradingStatus(ep)
+	}
 	if journalEvent.Account == "" {
 		journalEvent.Account = status.Account
 	}

@@ -119,8 +119,10 @@ would trip both.
   account and order reference; a status or error without a reference only
   where the ID already names a record that has not ended; none after three
   days, because order IDs repeat after a TWS reset. On a configuration that
-  enables no trading the journal's pairing of a transmitted order is
-  unverified; the staging record does not depend on it. An order transmitted and
+  enables no trading the journal binds those reports to the staging gate's
+  account and mode, the scope the review's row was written under (until
+  2026-12-15 17:27 CET it bound them to the mode "disabled", every append
+  failed and the journal was left uncertain; found on paper). An order transmitted and
   filled while the daemon was down stays `waiting` until it ages out.
 - The document keeps the last 200 orders. A build that finds a newer version
   refuses to load it, so an unknown switch is never read as on.
@@ -187,6 +189,16 @@ would trip both.
   Paper, same isolated daemon, 17:03 CET: the review of a one-share buy
   passed with that warning and the broker's WhatIf accepted; review only,
   no line written.
+- Paper, same isolated daemon (no `[trading]` table, no declared capital),
+  2026-12-15, on the owner's go for that one order: 17:18 CET the daemon
+  staged a one-share buy far below the market; the record read `waiting`,
+  `orders.open` was empty and the owner saw the untransmitted line in TWS.
+  17:26 CET he pressed Transmit: the record read `transmitted (broker:
+  Submitted)`. The journal did not follow (the defect above); with the fix,
+  after a daemon restart, 17:28 CET: `orders.open` lists the order and the
+  journal row reads Submitted, with no warning in the log. The daemon path
+  to a held line and its follow after Transmit are thereby proven on real
+  TWS, paper. First live order: proof pending.
 - Standard build as a process, 2026-12-15 13:16 CET: `canary-sim` built
   without the `trading` tag, the untagged `canary` CLI and `canary mcp`
   against it. The CLI and the MCP tool each staged an order through the real

@@ -566,3 +566,51 @@ func TestStagedBuyWithoutDeclaredCapitalStagesWithAWarning(t *testing.T) {
 		t.Fatalf("a staged buy on declared, unproven capital: %v %+v, want drawdown_brake", err, blockers)
 	}
 }
+
+// On a configuration that enables no trading, the journal follows a staged
+// order a person transmitted: its first openOrder is journalled under the
+// staging gate's account and mode, the order shows as open while it works,
+// and no report is lost (2026-12-15 17:26 CET, paper: every report of a
+// transmitted order failed to append under the mode "disabled").
+func TestJournalFollowsATransmittedOrderWithoutATradingTable(t *testing.T) {
+	srv, _ := newOrderStagingTestServer(t)
+	if _, err := srv.stageOrder(t.Context(), rpc.OrderStageParams{PreviewToken: stageReview(t, srv).PreviewToken}); err != nil {
+		t.Fatalf("stage: %v", err)
+	}
+	rec := srv.orderStaging.snapshot().Orders[0]
+	openRows := func() []rpc.OrderView {
+		t.Helper()
+		views, _, err := srv.loadOrderViews()
+		if err != nil {
+			t.Fatal(err)
+		}
+		var open []rpc.OrderView
+		for _, v := range views {
+			if v.Open {
+				open = append(open, v)
+			}
+		}
+		return open
+	}
+	if rows := openRows(); len(rows) != 0 {
+		t.Fatalf("open rows while the order waits: %+v", rows)
+	}
+	report := ibkrlib.OrderLifecycleEvent{Type: ibkrlib.OrderLifecycleEventOpenOrder, OrderID: rec.OrderID, PermID: 7001, ClientID: 15, ClientIDPresent: true,
+		Account: rec.Account, OrderRef: rec.OrderRef, Status: "Submitted", Symbol: rec.Symbol, SecType: "STK"}
+	if !srv.appendOrderLifecycleEvent(report) {
+		t.Fatal("the first report of the transmitted order was not journalled")
+	}
+	if rows := openRows(); len(rows) != 1 || rows[0].OrderRef != rec.OrderRef || rows[0].PermID != 7001 {
+		t.Fatalf("open rows after Transmit: %+v, want the staged order", rows)
+	}
+	if srv.orderLifecyclePersistenceUncertain.Load() {
+		t.Fatal("a transmitted staged order left the journal uncertain")
+	}
+	filled := ibkrlib.OrderLifecycleEvent{Type: ibkrlib.OrderLifecycleEventStatus, OrderID: rec.OrderID, PermID: 7001, ClientID: 15, ClientIDPresent: true, Status: "Filled", Filled: 1}
+	if !srv.appendOrderLifecycleEvent(filled) {
+		t.Fatal("the fill was not journalled")
+	}
+	if rows := openRows(); len(rows) != 0 {
+		t.Fatalf("open rows after the fill: %+v", rows)
+	}
+}
