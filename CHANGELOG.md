@@ -2,6 +2,41 @@
 
 All notable changes to this project are documented here. The project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html), and release entries follow [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) categories (Added / Changed / Deprecated / Removed / Fixed / Security).
 
+## v3.54.0 — 2026-12-15 18:55 CET
+
+### What's new
+
+- Your assistant can now prepare an order for you in TWS. It stages a stock or ETF limit order as a line in TWS that is not sent (TWS calls it untransmitted), after Canary has checked it against your limits and IBKR has evaluated it. Nothing reaches the market until you press Transmit on that line in TWS, and you can delete it there instead.
+- Staging is switched on after this update, in the standard version too. It works only while `Read-Only API` is unticked in TWS; while that box is ticked nothing can be staged. `canary staging off` in a terminal switches staging off for good: later updates leave it off, and the assistant's tool cannot switch it back on.
+- A new page compares Canary with IBKR's own MCP connector, row by row.
+
+### Added
+
+- `canary staging order buy|sell SYMBOL QTY --limit PRICE` and the MCP tool `canary_staging_order` stage one order shape: a stock or ETF, at a limit price, for the day, in regular trading hours. `--review` and `review_only` show Canary's review and stage nothing.
+- `canary staging` shows the switch, the account staging is tied to, the caps, and every staged order with what IBKR last reported: waiting, transmitted, filled or ended. Once you transmit an order, `canary orders` lists it as an open order while it works.
+- `canary staging on` and `canary staging off` switch staging, and so does the MCP tool `canary_staging`. Switching off removes no line that already waits in TWS. `canary staging clear`, in a terminal only, stops counting waiting lines you deleted in TWS.
+- Two caps in `[order_limits]` of `risk-policy.toml`: `max_staged_waiting` (5) and `max_staged_per_day` (20), each counted over 24 hours. One order per instrument waits at a time.
+- Staging needs TWS with Global Configuration → API → Settings → `Read-Only API` unticked. Canary refuses to stage while it is ticked. It also refuses through IB Gateway, which has no order window, and through OpenD.
+- A staged purchase is checked against your risk capital, the amount you declared in `risk-policy.toml` as what you put at risk. It is refused while the loss limit on that amount is reached or cannot be checked. If you never declared one, the purchase is staged and Canary's review warns that no loss limit was checked. A sale that reduces a holding is never held back by this.
+- A page comparing Canary with IBKR's official MCP connector, with a Markdown version for assistants. The pages on connecting Claude, the MCP server and the Go client have Markdown versions too.
+- Homebrew installs the standard version: `brew install osauer/tap/canary`.
+
+### Changed
+
+- The website and the plugin listing no longer describe Canary's assistant tools as read-only, because an assistant can now stage an order. They say instead that no MCP tool sends, changes or cancels an order in any build.
+- Three MCP tools are not marked read-only: `canary_staging_order`, `canary_staging` and, as before, `canary_reporting_setup`.
+
+### Security
+
+- Staging gives an assistant one write to your broker session that it did not have: an order line in TWS that is not sent. An assistant misled by text it has read can stage orders, up to the two caps and one per instrument. It can switch staging off, and back on only if it was the one that switched it off. Its tools cannot transmit, change or cancel an order or change the caps. If you do not want staging, run `canary staging off` in a terminal after updating.
+- You are the control. TWS shows the staged order but not Canary's review or its warnings, so read each line before you press Transmit. Canary cannot see or remove a waiting line. One you neither transmit nor delete stays in TWS, stops counting against the caps after 24 hours, and still works at its limit if you transmit it on a later day. Delete the lines you do not want.
+- Unticking `Read-Only API` in TWS lets every program connected to the TWS API on your computer send orders, not only Canary. With the standard version, leave it ticked if you do not use staging: Canary then stages nothing and everything else works as before. The trading version already needs it unticked.
+- The terminal-only steps (`canary staging on` after your own off, `canary staging clear`, moving the account tie) are a safety interlock, not a security boundary: a program that runs commands as you with a terminal of its own can do what you can.
+- Staging is tied to one account: the one in `config.toml`, or else the one TWS was logged in to when the first order was staged. While TWS is logged in to another account, staging is refused. Only `canary staging on` in a terminal moves the tie.
+- The order paths of the trading version are unchanged: placing, changing and cancelling pass the same gates as before. A staging review cannot be used to place an order, and a placing review cannot stage one.
+- The first start after the update adds the two cap keys to `risk-policy.toml` and keeps the previous file in the same folder as `risk-policy.toml.bak-<version>-<time>`. v3.53.3 and earlier reject a policy file that holds those keys: before going back to an older version, copy that backup over `risk-policy.toml`.
+- A staged order has not been tried on a live account before this release. It was driven on an IBKR paper account in TWS, from staging through Transmit to a cancel.
+
 ## v3.53.3 — 2026-12-14 09:36 CET
 
 ### What's new

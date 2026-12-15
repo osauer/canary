@@ -68,7 +68,7 @@
       "name": "Can Canary place trades through an assistant?",
       "acceptedAnswer": {
         "@type": "Answer",
-        "text": "No. The assistant can stage a stock or ETF limit order in TWS, and nothing is sent until you press Transmit there. It has no tool that sends, changes or cancels an order. A separate trading version of Canary lets you place orders yourself, from its command line or the phone app. See the order guide."
+        "text": "No. The assistant can stage a stock or ETF limit order in TWS, and nothing is sent until you press Transmit there. It has no tool that sends, changes or cancels an order. A separate trading version of Canary places orders from its command line or the phone app, behind its own gates. An assistant that can run commands on your computer can use that command line too. See the order guide."
       }
     },
     {
@@ -242,7 +242,7 @@
           <tr><th scope="row">What is open to your local network</th><td>IBKR&#39;s pages do not say. The connector runs on IBKR&#39;s servers.</td><td>Nothing by default. If you start Canary&#39;s optional phone app, it is served over unencrypted HTTP on your local network, to paired devices only. Run it on a network you trust.</td></tr>
           <tr><th scope="row">What the AI provider receives</th><td>Whatever the assistant reads through a tool.</td><td>The same.</td></tr>
           <tr><th scope="row">Other parties that receive data</th><td>None named besides IBKR. Its privacy policy is linked from the connector listing.</td><td>Canary sends no telemetry or account data to its maintainer. To fetch earnings dates and bond details, it sends tickers and bond identifiers you hold to public sources such as Nasdaq and TreasuryDirect, without quantities or account details. If you turn on remote access for the phone app, its traffic passes through a relay the maintainer runs. If you turn on phone notifications, the browser&#39;s push service receives a redacted alert.</td></tr>
-          <tr><th scope="row">If the assistant is misled by text it reads</th><td>It can draft an order. Nothing is submitted until you submit it yourself at IBKR.</td><td>It can stage orders in TWS, five waiting at most, and switch staging on or off. A staged order does nothing until you press Transmit, so read every line in TWS before you do. No tool sends, changes or cancels an order or changes a limit.</td></tr>
+          <tr><th scope="row">If the assistant is misled by text it reads</th><td>It can draft an order. Nothing is submitted until you submit it yourself at IBKR.</td><td>It can stage orders in TWS, at most five and 20 a day, each counted over 24 hours, and switch staging off, or back on unless you switched it off in a terminal. A staged order does nothing until you press Transmit, so read every line in TWS before you do. No tool sends, changes or cancels an order or changes a limit.</td></tr>
           <tr><th scope="row">Account data stored on your machine</th><td>IBKR&#39;s pages do not say. The connector runs on IBKR&#39;s servers.</td><td>A local database and logs, protected only by your user account.</td></tr>
           <tr><th scope="row">Software you have to trust</th><td>IBKR&#39;s hosted service.</td><td>An open-source program. Each release has signed checksums, so you can check that a download is genuine.</td></tr>
           <tr><th scope="row">Who stands behind it</th><td>Interactive Brokers, with its customer support.</td><td>An independent maintainer. No support contract. Security problems can be reported privately on GitHub.</td></tr>
@@ -278,8 +278,8 @@
         <p>An assistant answers when asked, and a limit can be crossed between two questions. Canary checks your rules every minute, and the daily brief lists what changed.</p>
         <h3>Statements reconciled with the account</h3>
         <p>Returns, the currency effect and lending fees are in broker statements, not in the live session. Canary reads the statements, reconciles them with the account and reports each figure.</p>
-        <h3>The assistant cannot send an order</h3>
-        <p>An assistant acts on text it reads, including text you did not write. Canary gives the assistant no tool that sends an order. The most a misled assistant can do is stage orders in TWS, and those do nothing until you press Transmit.</p>
+        <h3>No MCP tool sends an order</h3>
+        <p>An assistant acts on text it reads, including text you did not write. Canary's MCP server gives the assistant no tool that sends an order. With the standard version, the most a misled assistant can do is stage orders in TWS, and those do nothing until you press Transmit.</p>
       </div>
     </section>
 
@@ -313,7 +313,7 @@
         <h3>Is Canary an official Interactive Brokers product?</h3>
         <p>No. Canary is an independent open-source project. Interactive Brokers does not build, endorse or support it.</p>
         <h3>Can Canary place trades through an assistant?</h3>
-        <p>No. The assistant can stage a stock or ETF limit order in TWS, and nothing is sent until you press Transmit there. It has no tool that sends, changes or cancels an order. A separate trading version of Canary lets you place orders yourself, from its command line or the phone app. See the <a href="../docs/operate/orders.html">order guide</a>.</p>
+        <p>No. The assistant can stage a stock or ETF limit order in TWS, and nothing is sent until you press Transmit there. It has no tool that sends, changes or cancels an order. A separate trading version of Canary places orders from its command line or the phone app, behind its own gates. An assistant that can run commands on your computer can use that command line too. See the <a href="../docs/operate/orders.html">order guide</a>.</p>
         <h3>Does my account data stay on my machine?</h3>
         <p>Not all of it. The broker connection and Canary&#39;s database stay on your machine. What the assistant reads through a tool goes to the AI provider you chose, as it does with any connector. Canary also sends tickers and bond identifiers you hold, without quantities, to public sources. See the row on other parties in the table.</p>
       </div>

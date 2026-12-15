@@ -1,6 +1,6 @@
 ---
 translation-of: docs/docs/start/install.md
-source-revision: 2172679af9a67d26407930a9d5c6c1dccd26bcf0
+source-revision: f118f11e3b4ac98a2d775fc2aad5371a4edd301a
 nav-title: 安裝與首次運行
 summary: 先決條件、各種安裝方式，以及證明閘道可達的第一批指令。
 description: 把 Canary 接上盈透證券（Interactive Brokers）帳戶：連線前必須運行甚麼、在 macOS 或 Linux 上選擇哪種安裝方式、如何解讀狀態健康檢查，以及二進位檔、設定、狀態和日誌寫到哪裏。
@@ -25,7 +25,8 @@ description: 把 Canary 接上盈透證券（Interactive Brokers）帳戶：連�
 | 方式 | 做法 | 適用情況 |
 | --- | --- | --- |
 | Claude Desktop 套件 | 以 Claude Desktop 開啟 [`canary.mcpb`](https://github.com/osauer/canary/releases/latest/download/canary.mcpb) | Claude Desktop 是你唯一的主機。套件自帶二進位檔；[Claude Desktop 安裝頁面](../../claude-desktop-interactive-brokers/index.html)列出每個步驟。 |
-| Shell 安裝程式 | `curl -fsSL https://raw.githubusercontent.com/osauer/canary/main/install.sh \| sh` | 你想要一個供終端機和每個 MCP 主機共用的二進位檔。 |
+| Shell 安裝程式 | `curl -fsSL https://raw.githubusercontent.com/osauer/canary/main/install.sh \| sh` | 你想要一個經 GPG 核對、放在 `~/.local/bin` 的二進位檔，供終端機和每個 MCP 主機共用。 |
+| Homebrew | `brew install osauer/tap/canary` | 你用 Homebrew 管理 macOS 或 Linux 的 CLI 二進位檔。它安裝標準版本的二進位檔（絕不會是 `canary-trading`），並以 SHA-256 核對。 |
 | 發行版 tarball | 從[最新發行版](https://github.com/osauer/canary/releases/latest)下載 `canary-vX.Y.Z-<os>-<arch>.tar.gz`，並對照 `SHA256SUMS` 核對 | 你手動核對下載檔案。 |
 | 從 Go 原始碼構建 | `go install github.com/osauer/canary/v3/cmd/canary@latest` | 你想從原始碼構建 CLI。它未經簽署，也不能落單。 |
 

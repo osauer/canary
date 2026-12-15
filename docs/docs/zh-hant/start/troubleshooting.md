@@ -1,6 +1,6 @@
 ---
 translation-of: docs/docs/start/troubleshooting.md
-source-revision: 452a8d635063c95481b5c9684b06d49c0555162f
+source-revision: 0eecf669445ddb341896ccd42dda2ff813431174
 nav-title: 故障排除
 summary: 閘道無法連接、報價過時、守護程序無法啟動，以及解答每個問題的日誌。
 description: Canary 以症狀為先的修復方法：閘道探測和握手錯誤、無法啟動的守護程序、延遲或凍結的報價、市場廣度和 Gamma 的狀態、MCP 主機接線，以及日誌的位置。
@@ -8,7 +8,7 @@ description: Canary 以症狀為先的修復方法：閘道探測和握手錯誤
 
 # 故障排除 {#troubleshooting}
 
-更新：2026-12-06 09:58 CET
+更新：2026-12-15 13:05 CET
 
 在下面找出你遇到的症狀；每一節都指出原因和修復方法。先執行 `canary status`：它印出 `READY`、`STARTING`、`ATTENTION` 或 `OFFLINE`，而 Canary 離線時，`Last attempt` 行會引用本頁其中一則訊息。輸入缺失或過時的話，執行 `canary data health`。
 

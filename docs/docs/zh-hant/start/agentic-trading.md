@@ -1,6 +1,6 @@
 ---
 translation-of: docs/docs/start/agentic-trading.md
-source-revision: 06d9bd4440600392a8b6b085b137783a658640c3
+source-revision: a5b24692f09a6d1ebe2f5ca90c336c37ae3c0832
 nav-title: AI 代理交易
 summary: AI 代理在盈透證券帳戶上可以做甚麼、不可以做甚麼，以及一張訂單要過哪些關才會發出。
 description: 讓 AI 代理協助看管盈透證券（Interactive Brokers）帳戶：代理可以讀取甚麼、如何全日留意市場，以及落單前需要交易版本、Canary 的檢查和你對該筆交易的指示。

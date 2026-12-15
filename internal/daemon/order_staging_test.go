@@ -271,6 +271,9 @@ func TestStageOrderRecordFollowsTheSend(t *testing.T) {
 	if n := len(srv.orderStaging.snapshot().Orders); n != 0 {
 		t.Fatalf("%d records after a definite non-send", n)
 	}
+	if pin := srv.orderStaging.snapshot().PinAccount; pin != "" {
+		t.Fatalf("an order that was not sent left staging tied to %q", pin)
+	}
 	srv.orderStageBroker = func(context.Context, *ibkrlib.Contract, *ibkrlib.RawOrder) error {
 		return ibkrlib.WithSendDisposition(errors.New("write interrupted"), ibkrlib.SendDispositionMayHaveWritten)
 	}
@@ -498,6 +501,9 @@ func TestStagingTiesOnlyOnAStagedOrder(t *testing.T) {
 	srv.orderStaging.mu.Lock()
 	srv.orderStaging.unreadable = errors.New("newer document version")
 	srv.orderStaging.mu.Unlock()
+	if st := srv.stagingStatusView(); st.Enabled || st.Refusal == "" {
+		t.Fatalf("status on an unreadable record = %+v, want off with the reason", st)
+	}
 	if _, err := srv.stageOrder(t.Context(), rpc.OrderStageParams{PreviewToken: review.PreviewToken}); err == nil || !strings.Contains(err.Error(), "cannot read its record") {
 		t.Fatalf("staging on an unreadable record: %v", err)
 	}
@@ -612,5 +618,55 @@ func TestJournalFollowsATransmittedOrderWithoutATradingTable(t *testing.T) {
 	}
 	if rows := openRows(); len(rows) != 0 {
 		t.Fatalf("open rows after the fill: %+v", rows)
+	}
+}
+
+// A person's off holds against an assistant: only a person at a terminal
+// switches staging back on. An assistant's own off it may undo.
+func TestAPersonsSwitchOffHoldsAgainstAnAssistant(t *testing.T) {
+	srv, _ := newOrderStagingTestServer(t)
+	set := func(on bool, origin string) error {
+		_, err := srv.setStaging(t.Context(), rpc.StagingSetParams{Enabled: on, Origin: origin})
+		return err
+	}
+	if err := set(false, rpc.OrderOriginAgent); err != nil {
+		t.Fatal(err)
+	}
+	if err := set(true, rpc.OrderOriginAgent); err != nil {
+		t.Fatalf("an assistant undoing its own off: %v", err)
+	}
+	if err := set(false, rpc.OrderOriginHumanTTY); err != nil {
+		t.Fatal(err)
+	}
+	if err := set(true, rpc.OrderOriginAgent); err == nil || !errors.Is(err, errStagingRefused) || !strings.Contains(err.Error(), "in a terminal") {
+		t.Fatalf("an assistant switching on after a person's off: %v, want refused", err)
+	}
+	if st := srv.stagingStatusView(); st.Enabled {
+		t.Fatal("staging is on after the refused switch")
+	}
+	if err := set(true, rpc.OrderOriginHumanTTY); err != nil {
+		t.Fatalf("the person switching it back on: %v", err)
+	}
+	if st := srv.stagingStatusView(); !st.Enabled {
+		t.Fatal("staging is off after the person switched it on")
+	}
+}
+
+// The order-ID floor covers every recorded staged order, however old: a held
+// line may outlive the window its record is followed for.
+func TestOrderIDFloorKeepsOldRecords(t *testing.T) {
+	srv, _ := newOrderStagingTestServer(t)
+	if _, err := srv.stageOrder(t.Context(), rpc.OrderStageParams{PreviewToken: stageReview(t, srv).PreviewToken}); err != nil {
+		t.Fatalf("stage: %v", err)
+	}
+	id := srv.orderStaging.snapshot().Orders[0].OrderID
+	if _, err := srv.orderStaging.update(t.Context(), func(d *orderStagingData) error {
+		d.Orders[0].StagedAt = d.Orders[0].StagedAt.Add(-30 * 24 * time.Hour)
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if floor := srv.stagedOrderIDFloor(); floor != id {
+		t.Fatalf("floor = %d with a month-old record of order %d", floor, id)
 	}
 }

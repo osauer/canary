@@ -58,7 +58,11 @@ presses Transmit or deletes it in TWS. This is the only write to the broker a
 standard build makes. It is reachable from the CLI (`canary staging order`)
 and from two MCP tools, `canary_staging_order` and `canary_staging` (status,
 on, off), so an assistant misled by text it has read can stage orders and
-switch staging on or off. What bounds it:
+switch staging off, or back on after its own off. What bounds it:
+
+- Staging that a person switched off in a terminal (`canary staging off`)
+  stays off: the MCP switch refuses to turn it back on, and only
+  `canary staging on` in a terminal does.
 
 - The sender used for staging cannot encode a transmitting or what-if frame,
   and a second check refuses any frame that carries either field before it is
@@ -72,8 +76,9 @@ switch staging on or off. What bounds it:
   `risk-policy.toml` cap how many orders wait untransmitted and how many are
   staged, each within 24 hours. Canary writes 5 and 20. No MCP tool changes
   them.
-- Staging is tied to one account, the one TWS was logged in to when the
-  first order was staged, and is refused through IB Gateway and OpenD. While
+- Staging is tied to one account: the one in `config.toml`, or else the one
+  TWS was logged in to when the first order was staged. It is refused
+  through IB Gateway and OpenD. While
   TWS is logged in to another account, staging is refused. Only a person at
   a terminal moves the tie (`canary staging on`); the MCP switch cannot.
 - One order per instrument waits at a time. An order that waits is not yet
@@ -89,8 +94,11 @@ Limits: TWS does not report an untransmitted order to the API, so Canary
 cannot see one being deleted and cannot remove one itself. The person at TWS
 is the control: read each staged line before pressing Transmit. Canary's
 order views do not show a staged order while it waits; `canary staging`
-does. Once a person transmits it, `canary staging` follows it to its fill. Staging has been driven on a paper account and in the
-simulator, not yet on a live account.
+does. Once a person transmits it, `canary staging` follows it to its fill.
+A waiting line stops counting against the caps 24 hours after it was
+staged, but stays in TWS until a person transmits or deletes it. Staging
+has been driven on a paper account and in the simulator, not yet on a live
+account.
 
 One further MCP tool that does not only read is a launcher, `canary_reporting_setup`. It takes no parameters and opens Canary's ephemeral local browser setup window (`canary setup reporting --web`) so desktop users can connect IBKR Flex reporting without Terminal or pasting secrets into chat. That helper binds strictly to `127.0.0.1` on an ephemeral port, requires a 256-bit one-time launch nonce exchanged for an `HttpOnly; SameSite=Strict` session cookie, rejects non-matching `Host`, `Origin`, or missing `X-Canary-Setup` headers, writes no broker state, and shuts down automatically after activation or 30 minutes idle. The daemon listens only on a Unix-domain
 socket in the user's runtime directory, never on a TCP port. It speaks to a

@@ -292,7 +292,9 @@ func (s *Server) stageOrder(ctx context.Context, p rpc.OrderStageParams) (*rpc.O
 	// slot taken in one stored step, a review can be staged once, and an
 	// order that may have reached TWS is never without a record.
 	tieHere := s.cfg == nil || s.cfg.Trading.WithDefaults().Mode == config.TradingModeDisabled && strings.TrimSpace(s.cfg.Gateway.Account) == ""
+	tied := false
 	if _, err := s.orderStaging.update(ctx, func(d *orderStagingData) error {
+		tied = false
 		if tieHere && strings.TrimSpace(d.PinAccount) == "" {
 			// First use: the order that passed every check ties staging to
 			// its account, in the stored step that takes its slot. A request
@@ -301,6 +303,7 @@ func (s *Server) stageOrder(ctx context.Context, p rpc.OrderStageParams) (*rpc.O
 				return fmt.Errorf("%w: TWS names no single account to tie staging to", errStagingRefused)
 			}
 			d.PinAccount, d.PinnedAt, d.PinnedBy = record.Account, now, record.Origin
+			tied = true
 		}
 		if d.Disabled {
 			return errOrderStagingOff
@@ -334,6 +337,11 @@ func (s *Server) stageOrder(ctx context.Context, p rpc.OrderStageParams) (*rpc.O
 				}
 			}
 			d.Orders = kept
+			if tied && d.PinAccount == record.Account && d.PinnedAt.Equal(now) {
+				// The order that tied staging to its account was not sent:
+				// the tie it wrote goes with it.
+				d.PinAccount, d.PinnedAt, d.PinnedBy = "", time.Time{}, ""
+			}
 			return nil
 		}); err != nil {
 			s.warnf("staged order %s: remove unsent record: %v", record.OrderRef, err)
@@ -501,6 +509,11 @@ func (s *Server) setStaging(ctx context.Context, p rpc.StagingSetParams) (*rpc.S
 		if d.Disabled == !p.Enabled {
 			return nil
 		}
+		if p.Enabled && d.SwitchedBy == rpc.OrderOriginHumanTTY && origin != rpc.OrderOriginHumanTTY {
+			// A person's off holds: an assistant that could switch staging
+			// back on would make the switch no protection at all.
+			return fmt.Errorf("%w: order staging was switched off by a person at a terminal; only `canary staging on`, run in a terminal, switches it back on", errStagingRefused)
+		}
 		d.Disabled, d.SwitchedAt, d.SwitchedBy = !p.Enabled, now, origin
 		return nil
 	}); err != nil {
@@ -529,7 +542,8 @@ func (s *Server) stagingStatusView() *rpc.StagingStatus {
 		return out
 	}
 	data := s.orderStaging.snapshot()
-	out.Enabled = !data.Disabled
+	// An unreadable record reads as off: the stored switch is unknown.
+	out.Enabled = !data.Disabled && s.orderStaging.unreadableRefusal() == nil
 	out.Waiting, out.Today = data.counts(now)
 	out.Orders = data.Orders
 	out.Frozen = s.tradingFrozen()

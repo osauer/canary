@@ -1,6 +1,6 @@
 ---
 translation-of: docs/docs/start/your-llm.md
-source-revision: fa9146c7f5fbc6e00a91a213d61c19a7af2d7046
+source-revision: 852aec60f4e699f8247496c834a6a9c68823c70e
 nav-title: 接入你慣用的 AI
 summary: 把盈透證券帳戶接入 Claude、Cursor 或其他 MCP 主機，在對話中直接查詢持倉和風險。
 description: 如何把盈透證券（Interactive Brokers）帳戶接入你慣用的大型語言模型：Claude Desktop、Claude Code、Cursor、Zed 或其他 MCP 主機，帳戶資料會去哪裏，以及可以問甚麼。

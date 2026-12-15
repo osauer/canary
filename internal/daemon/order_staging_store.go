@@ -320,17 +320,16 @@ func (s *Server) recordStagedOrderID(orderRef string, orderID int) error {
 	return err
 }
 
-// stagedOrderIDFloor is the highest order ID a staged order still followed
-// may hold in TWS.
+// stagedOrderIDFloor is the highest order ID any recorded staged order
+// holds. No age bound: nothing shows TWS drops a held line after a time, and
+// a floor that is higher than needed only leaves a gap in the IDs.
 func (s *Server) stagedOrderIDFloor() int {
 	if s == nil || s.orderStaging == nil {
 		return 0
 	}
-	floor, now := 0, s.orderNow()
+	floor := 0
 	for _, o := range s.orderStaging.snapshot().Orders {
-		if now.Sub(o.StagedAt) <= stagedOrderFollowFor {
-			floor = max(floor, o.OrderID)
-		}
+		floor = max(floor, o.OrderID)
 	}
 	return floor
 }

@@ -1,6 +1,6 @@
 ---
 translation-of: docs/docs/start/first-session.md
-source-revision: b68439017a04aad5f9e3ae498bcb678c66d01063
+source-revision: ae56665615e1b5b061769136fd266501cc206897
 nav-title: 首次使用
 summary: 有指引的半小時：讀取帳戶、執行簡報、查看規則手冊，並解讀回傳的內容。
 description: Canary 首次使用的七步導覽：閘道健康、帳戶、持倉、每日簡報、規則手冊與政策讀取、指定代號的技術分析，以及透過代理進行相同的讀取。

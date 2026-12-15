@@ -39,7 +39,9 @@ Every build can stage an order: Canary reviews it, then writes it to TWS as
 an untransmitted line. Nothing reaches the market until you press Transmit on
 that line in TWS. You can also delete it there. Staging is on from the start;
 `canary staging off` and `canary staging on` switch it, and so does the
-`canary_staging` MCP tool.
+`canary_staging` MCP tool. When you switch it off in a terminal it stays
+off: an assistant cannot switch it back on, only `canary staging on` in a
+terminal does.
 
 ```sh
 canary staging order buy SAP 10 --limit 180 --market de --review   # the review only
@@ -61,8 +63,9 @@ An assistant does the same with `canary_staging_order`.
   connected to the TWS API send orders, not only Canary.
 - **The same review as a preview.** The order is checked against your account,
   `[order_limits]` and your rules, and IBKR evaluates it (a WhatIf) for margin
-  and commission. A buy that adds to a position and whose review carries
-  warnings is refused; place that one yourself.
+  and commission. A buy that adds to a stock you already hold gets a second
+  review of the enlarged position; if that review has warnings of its own
+  the buy is refused, and you place that one yourself in TWS.
 - **A buy is checked against your risk capital, once you have declared it.**
   With `[capital]` and `[drawdown]` filled in in `risk-policy.toml`
   ([Risk policy](../understand/risk-policy.md)), Canary refuses to stage an
@@ -80,12 +83,17 @@ An assistant does the same with `canary_staging_order`.
   TWS, Canary stages no second one for it. A waiting order is in none of
   the broker's reports, so a second review could not count it: two sales of
   one holding would each pass alone.
-- **One account.** The first staged order ties staging to the account TWS is
+- **One account.** Staging uses the account in `config.toml` if one is set
+  there. Otherwise the first staged order ties staging to the account TWS is
   logged in to. A different account is refused until you run
   `canary staging on` in a terminal yourself while logged in to it. An
   assistant cannot move the tie.
 - **A day order, reviewed once.** If you transmit the line on a later day it
-  works then, at the staged limit, without a new review.
+  works then, at the staged limit, without a new review. Canary cannot see
+  or remove a waiting line, and stops counting it after 24 hours: delete in
+  TWS the lines you do not want. TWS shows the order, not Canary's review
+  or its warnings; those are in what `canary staging order` printed or the
+  assistant showed you.
 - **The freeze applies.** A frozen book stages nothing.
 
 What Canary can and cannot see of a staged order:

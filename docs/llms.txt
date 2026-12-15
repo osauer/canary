@@ -1,6 +1,6 @@
 # Canary — Interactive Brokers (IBKR) MCP Server, Risk-Desk CLI & Go TWS API
 
-Updated: 2026-12-15 17:15 CET. Current release: v3.53.3.
+Updated: 2026-12-15 18:40 CET. Current release: v3.54.0.
 
 ## 1. What it does
 
@@ -86,6 +86,14 @@ Local Go daemon, stdio MCP server (`canary mcp`), JSON CLI (`canary`), paired ap
 - File reproducible bugs at https://github.com/osauer/canary/issues/new/choose, private gateway/account reports at https://osauer.dev/canary/feedback/#private, and security disclosures per https://github.com/osauer/canary/blob/main/SECURITY.md.
 
 ## Recent releases
+
+Version 3.54 lets an assistant stage a simple order in TWS: a stock or ETF
+limit order for the day, reviewed by Canary and evaluated by IBKR, written as
+an untransmitted line that does nothing until the user presses Transmit in
+TWS. `canary staging order` and the `canary_staging_order` tool stage it,
+`canary staging on|off` and `canary_staging` switch it, and two caps in
+`risk-policy.toml` bound it. Staging is on after the update and works in the
+standard build, which still cannot send, change or cancel an order.
 
 Version 3.53 connects IBKR statements from a setup page in the browser,
 served only on the local machine; `canary setup reporting` opens it, and in

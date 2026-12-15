@@ -228,12 +228,13 @@ would trip both.
   rollback restores it. The previous release starts and serves on a store
   that holds the `order_staging` document (checked 2026-12-15 13:19 CET
   against v3.53.3). The release notes must say so.
-- Open owner decision: whether staging, where a person transmits in TWS,
-  should treat undeclared capital as a refusal (today, by the 2026-10-09
-  rule for orders Canary sends) or as a warning in the review.
-- Not proven: cancelling an untransmitted order through the API, whether a
-  staged line survives a TWS restart, whether TWS pushes the reports unasked
-  after Transmit, and anything on a live account. `proof pending: first live
+- Decided 2026-12-15 17:00 CET: undeclared capital warns a staged buy
+  instead of refusing it (above).
+- Proven on paper 2026-12-15: TWS pushes the reports unasked after Transmit
+  and after a cancel in TWS. Not tried, and no feature depends on it:
+  cancelling an untransmitted order through the API, and whether a staged
+  line survives a TWS restart (its record would wait out its 24 hours).
+  Nothing has been staged on a live account: `proof pending: first live
   order`.
 
 ## Open at landing (2026-12-15 18:25 CET)
@@ -249,17 +250,15 @@ On local main since de39f6cd; not installed, not pushed, not released.
 - Release notes must say: a rollback to v3.53.3 needs the risk-policy backup
   written at the first start restored, because that build rejects the two
   staging cap keys.
-- Before a push: rerun the account-data gate with the live daemon connected
-  (its money check was skipped while paper TWS held the session), and
-  re-translate the four zh-Hant pages and four landing strings that are
-  behind their English source.
-- Known and left (second defect review, rated P2): the order-ID floor is 0
-  when the staging record is unreadable, drops records older than 72 hours
-  and is read once when the connector is built, which matters only if TWS
-  does not count a held line in nextValidId; the status view reads "on"
-  while the record is unreadable, though staging refuses; a broker error
-  that arrives after a connector rebuild is not heard and the record waits
-  out its 24 hours; the account tie survives a send that staged nothing.
-- An assistant can switch staging back on after a person switched it off.
+- Closed before the release, 2026-12-15 18:40 CET (owner: "no loose ends"):
+  a person's switch-off at a terminal holds against an assistant, and only
+  `canary staging on` in a terminal undoes it; the order-ID floor covers
+  every recorded staged order, whatever its age; the status view reads off
+  while the record is unreadable; an order that was not sent takes the
+  account tie it wrote with it.
+- By design, not defects: with an unreadable record the order-ID floor is
+  unknown and staging is refused; a broker error that arrives after a
+  connector rebuild is not heard, and that record waits out its 24 hours,
+  holding its place under the caps.
 - The simulated daemon cannot run without a `[trading]` table, so no
   scenario covers the default configuration.

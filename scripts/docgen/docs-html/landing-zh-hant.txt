@@ -24,6 +24,15 @@ zh: 盈透證券（IBKR）MCP 伺服器、風險工作台 CLI 及 Go TWS 客戶�
 en: Canary connects to your IBKR account on your own machine, reads your book and the market, checks your risk rules every minute and drafts the protection they call for. Claude, your scripts and the paired phone app all read the same figures.
 zh: Canary 在你自己的電腦上連接 IBKR 帳戶，讀取你的投資組合及市場數據，每分鐘檢查你的風險規則，並草擬規則要求的保護措施。Claude、你的腳本及已配對的手機應用程式，讀取的都是同一組數字。
 
+en: IBKR’s own MCP connector gives an assistant your account data and can draft orders. Canary checks every position against your risk rules, marks each figure with its source and age, and lets the assistant stage a simple order in TWS that only you can send. <a href="canary-vs-ibkr-mcp-connector/">Compare the two</a>.
+zh: IBKR 自家的 MCP 連接器把你的帳戶數據交給助理，並可草擬訂單。Canary 按你的風險規則檢查每個持倉，為每個數字標明來源及時效，並讓助理在 TWS 預備一張簡單的訂單，只有你才能發送。<a href="canary-vs-ibkr-mcp-connector/">比較兩者</a>。
+
+en: Connect Claude to IBKR
+zh: 把 Claude 連接到 IBKR
+
+en: Canary vs IBKR’s official connector
+zh: Canary 與 IBKR 官方連接器比較
+
 en: MIT licence ·
 zh: MIT 授權 ·
 
