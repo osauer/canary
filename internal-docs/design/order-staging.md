@@ -7,13 +7,18 @@ stage-only sender or the two MCP staging tools. Owner instructions
 2026-12-15: 08:24 CET (stage in TWS, a person transmits there), 09:39 CET (in
 the standard build, switched on, with an on/off switch in the CLI and MCP),
 09:43 CET (caps of 5 waiting and 20 a day, in the policy file), 11:48 CET
-(the account tie is set once, at first use). The domain review of the same
-day added: only a person at a terminal moves the tie, a review ties nothing,
-one order per instrument waits, and `staging.clear`.
+(the account tie is set once, at first use), 20:51 CET ("Single-leg now",
+asked whether the assistant may stage option orders: one option contract per
+order, limit, day, buy or sell, every existing gate unchanged, sell-to-open
+only where the policy allows it; spreads and rolls planned, not built). The
+domain review of the same day added: only a person at a terminal moves the
+tie, a review ties nothing, one order per instrument waits, and
+`staging.clear`.
 
 Code: `pkg/ibkr/stage_order.go`, `internal/daemon/order_staging.go`,
 `internal/daemon/order_staging_store.go`, `internal/cli/staging.go`,
-`internal/mcp/staging.go`.
+`internal/mcp/staging.go`; the premium count in
+`internal/daemon/mandate_options_gate.go` (`addStagedOptionPremium`).
 
 ## Contract
 
@@ -21,10 +26,33 @@ Code: `pkg/ibkr/stage_order.go`, `internal/daemon/order_staging.go`,
   an encoder that never sets `transmit` or `whatIf` (Order.proto fields 66
   and 65), and `requireHeldPlaceOrderFrame` refuses a frame that carries
   either before it is written. It always takes a fresh order ID.
-- **One shape.** A stock or ETF (`STK`), `LMT` with an explicit price, `DAY`,
-  regular hours, standing alone: no trail, attached stop, entry link,
-  strategy group, bond, FX, adaptive priority or OCA group. The rule is
-  checked on the request and again on the reviewed draft the token signs.
+- **Two shapes.** A stock or ETF (`STK`), or one option contract (`OPT`,
+  since 2026-12-15 20:51 CET), bought or sold, `LMT` with an explicit price,
+  `DAY`, regular hours, standing alone. Refused: combinations (`BAG`) and
+  rolls, trail, attached stop, entry link, strategy group, bond, FX,
+  futures, adaptive priority, OCA group, a price Canary picks (bounded or
+  allowance limit) and orders outside regular hours. The request rule
+  refuses another `sec_type`, and an option without expiry, strike and
+  right, before any broker work; the reviewed draft the token signs must
+  name one exactly resolved option (contract ID, `YYYYMMDD` expiry, strike,
+  right, multiplier); the sender checks the same on the contract it is
+  handed and still refuses any combo leg and a limit that is not positive.
+- **What bounds a staged option.** Written before the rule was loosened:
+  `[order_limits].max_option_contracts` per order and the notional cap at
+  contracts x limit x multiplier; with a `[mandate]`, the premium limits
+  per name and for the book, which count the premium of every staged option
+  buy still waiting (below); `allow_option_sell_to_open` (default false)
+  decides a sale that opens a short, as for a placed order; the cover rule
+  on a sold call; the broker's WhatIf; the two staging caps; one waiting
+  order per underlying; and the person's Transmit. Worst case under the
+  default policy: up to five waiting option buys, each at most the
+  contract cap and the notional cap, whose premium (the most a bought
+  option loses) the premium budget bounds together; under stock-entry
+  admission, up to five waiting stock buys whose cost, shares and
+  commission bounds the next Add counts together; a person transmitting
+  a line after its 24 hours, or after `staging clear`, transmits premium
+  the count no longer holds (below). Without a `[mandate]` there are no
+  premium limits, for a placed option buy as for a staged one.
 - **Its own token scope.** A review asked with `stage` mints a token of
   scope `stage`. No placing path accepts it and a placing token cannot
   stage. One review stages once; a replay is refused.
@@ -39,10 +67,49 @@ Code: `pkg/ibkr/stage_order.go`, `internal/daemon/order_staging.go`,
   ports 4001 and 4002 only). TWS must have `Read-Only API` off, or it
   accepts no order frame; while the session's settings read reports it on,
   review and staging refuse and name the setting.
-- **One order per instrument waits.** A waiting order is in neither the
+- **One order per underlying waits.** A waiting order is in neither the
   broker's reports nor an open journal row, so position effect, the cover
-  rule and the WhatIf judge each order alone. A second order for a symbol
-  and currency is refused at review and at staging while one waits.
+  rule and the WhatIf judge each order alone. A second order on a symbol
+  (the stock, or an option's underlying) and currency is refused at review
+  and at staging while one waits: another option on the name and the stock
+  alike, because open-or-close is read from the position and a call sold
+  against shares a waiting sale will sell reads as covered. The refusal
+  names what waits ("AAA 2030-01-18 100 C (BUY 1)"). The key guards staged
+  against staged only: a placed order never reads the record.
+- **What a waiting staged order counts against.** One helper,
+  `waitingStagedOrders` (`order_staging_store.go`), yields the staged orders
+  that wait in TWS and no other reader sees: `waiting` inside the 24-hour
+  window, for the book's account, never the order being judged, never one
+  the broker's open orders or an open journal row already lists by its
+  reference. Three readers use it, at review and again at admission under
+  the broker-write lock: the premium limits (below); stock-entry admission
+  (`stockAddEvidence`), where a waiting buy commits its cost and commission
+  bound as cash and margin headroom and its shares count in the book and
+  in `max_stock_pct_nlv`, and a waiting sale or option holds the Add as a
+  working one does (`stagedCommitments`, `stagedOrderEvents`); and the
+  protective-put cover (`pendingPutCover`), where a waiting put buy uses
+  cover and a waiting share sale removes it. Every other reader of
+  commitments (`currentMandateCommitments`, the cash sweep's own plan, the
+  cover rule on a sold call, the exit inventories) does not read the
+  record; see "Open" below. Shown by
+  `TestSimulatedTWSStagedStockBuyCountsInStockEntryAdmission` (before the
+  count: 175 SYNA beside 60 waiting SYNB, as if nothing waited; after: 32,
+  7,171 USD committed) and `TestProtectivePutCountsWaitingStagedOrders`,
+  both failing on the code before 2026-12-15 21:43 CET.
+- **Waiting option buys are committed premium.** `mandatePendingPremium`
+  counts broker working orders and open journal rows; a waiting staged
+  option buy is in neither, so until 2026-12-15 (found in review, shown by
+  `TestMandatePremiumCountsWaitingStagedOptionBuys` failing on the old
+  code) several on different underlyings each passed the book's premium
+  budget alone. Now every record that reads `waiting` inside the 24-hour
+  window, for the book's account, counts quantity x multiplier x limit in
+  base currency (the gate's own rates; no rate refuses), for a placed and a
+  staged review alike, and at the final send check. The order being judged
+  never counts itself (it is in the record before its frame), and an order
+  the broker or the journal already lists by its reference is counted
+  there, once. An unreadable record leaves the waiting premium unknown, so
+  an option buy is refused while it lasts (decided 2026-12-15 21:13 CET:
+  the premium gate fails closed); nothing else changes.
 - **No later order takes a staged ID.** Whether TWS counts an untransmitted
   order in `nextValidId` is unproven, so the daemon raises the connector's
   order-ID floor above every staged order it still follows (three days) when
@@ -107,7 +174,13 @@ would trip both.
   leaves the record waiting, so a warning never frees a place under the caps. After a restart that set is empty, so a late refusal of
   an older line is not heard and the record waits out its 24 hours.
 - A record the daemon cannot read at start (a newer version, a corrupt
-  document) refuses staging and nothing else.
+  document) refuses staging, and fails closed in every reader of what
+  waits: while a `[mandate]` is active every option buy, placed or staged,
+  is refused (its premium cannot be measured); under stock-entry admission
+  every stock Add is held (its pending purchases are unknown); and no put
+  reads as protection of held shares, so the gates judge it as an addition
+  (decided 2026-12-15 21:13 CET for the premium, 21:43 CET for the others,
+  at the coordinator's instruction). Nothing else.
 - The record is written before the frame. A definite non-send removes it; an
   uncertain send keeps it and the caller is told to look in TWS before
   staging again.
@@ -124,8 +197,26 @@ would trip both.
   2026-12-15 17:27 CET it bound them to the mode "disabled", every append
   failed and the journal was left uncertain; found on paper). An order transmitted and
   filled while the daemon was down stays `waiting` until it ages out.
-- The document keeps the last 200 orders. A build that finds a newer version
-  refuses to load it, so an unknown switch is never read as on.
+- The document keeps the last 1200 orders (`orderStagingKeep`). A build
+  that finds a newer version refuses to load it, so an unknown switch is
+  never read as on.
+- Every record carries the contract ID (`con_id`) and the broker's
+  commission bound from the review's WhatIf (`fee_upper`, in the order's
+  currency, absent when the broker gave none). An option's record also
+  carries `sec_type`, `expiry`, `strike`, `right`, `trading_class`,
+  `local_symbol` and `multiplier`, all absent for a stock. They are
+  additive under version 1: the loader is
+  `json.Unmarshal` with no unknown-field check, in this build and in
+  v3.54.1 (`TestStagingRecordOptionFieldsAreAdditive` decodes such a
+  document with v3.54.1's types). Rollback: v3.54.1 starts and reads the
+  document, but its first write of the record rewrites it through its own
+  types and drops these fields. A waiting option then reads as a stock order
+  on its underlying: it still holds its place under the caps and the
+  per-underlying refusal, but its premium is no longer counted, after
+  rolling forward again too, until it leaves the window. A waiting stock
+  buy that lost its `con_id` or `fee_upper` holds every stock-entry Add
+  until it leaves the window (fail closed), as does one staged before these
+  fields existed.
 - The review leaves its `previewed` journal event, as every review does.
   While the order waits that row is not open and nothing counts it. Once a
   person transmits, the broker's first openOrder names the order by its
@@ -140,18 +231,87 @@ would trip both.
 ## Surfaces
 
 - CLI: `canary staging [status]`, `canary staging on|off|clear`, `canary
-  staging order buy|sell SYMBOL QTY --limit PRICE [--review]`. On, off,
+  staging order buy|sell SYMBOL QTY --limit PRICE [--expiry YYYY-MM-DD
+  --strike K --right C|P [--class CLASS]] [--review]`. A staged or reviewed
+  option shows the contract and the total premium; the status names each
+  staged option's contract. On, off,
   clear and order are confirm-class in the catalogue: an agent asks the user
   before running them, and the daemon refuses `clear` and a moved tie from
   any origin but a human terminal.
 - MCP: `canary_staging_order` (review, then stage; `review_only` returns the
   review alone; the token is never returned to the assistant; origin
-  `agent`) and `canary_staging` (status, on, off). With
+  `agent`). An option is `symbol` (the underlying), `expiry` (YYYY-MM-DD or
+  YYYYMMDD), `strike`, `right` (C, P, call, put) and optional
+  `trading_class` and `multiplier`, the fields `canary_chains_live` returns;
+  all three of expiry, strike and right or none, checked before any daemon
+  call. The answer echoes the resolved contract, `position_effect` (opens,
+  closes) and the total premium and `canary_staging` (status, on, off). With
   `canary_reporting_setup` these are the three MCP tools that do not only
   read.
 - The app has no staging screen (`web/app` carries no staging call).
 
 ## Proof
+
+- Single-leg options, 2026-12-15 21:13 CET. Unit tests:
+  `TestStageAnOptionContract` (review, record, the exact contract handed to
+  the sender), `TestOneStagedOrderPerUnderlyingWaits`,
+  `TestStagedOptionKeepsTheOrderGates` (sell-to-open refused by default and
+  admitted where allowed, a closing sale, the contract cap),
+  `TestStageReviewRefusesOtherShapes` (the refused shapes, none reaching a
+  quote read), `TestMandatePremiumCountsWaitingStagedOptionBuys` and
+  `TestMandateBudgetGateHoldsWaitingStagedPremium` (both fail without the
+  count), `TestJournalFollowsATransmittedOptionWithoutATradingTable`,
+  `TestStagingRecordOptionFieldsAreAdditive`, and in `pkg/ibkr`
+  `TestStageOrderWritesAHeldOptionFrame` (the frame read by IBKR's own
+  `Contract.proto` numbers: conId 1, secType 3, lastTradeDateOrContractMonth
+  4, strike 5, right 6, multiplier 7, tradingClass 12; no comboLegs 20; no
+  `Order.proto` whatIf 65 or transmit 66) and `TestStageOrderRefusesOtherShapes`.
+  Simulator: `TestSimulatedTWSStagedOptionWaitsForAPersonsTransmit` drives
+  the daemon and wire client: a sell-to-open refused under the default
+  policy; a one-contract call buy staged held, its frame carrying the
+  option's identity as the broker's field table reads it and nothing the
+  broker drops; nothing listed, working or filled while it waits; the record
+  carrying the contract; another option and the stock on the underlying
+  refused; the staging token refused on place; a second waiting call on
+  another underlying staged and both premiums counted as committed, then
+  the first counted once after its Transmit; the record and the journal
+  following `TransmitHeld` to filled; the freeze refusing. No simulated
+  daemon runs with a `[mandate]`, so the scenario reads the premium count
+  directly rather than through a refused review. First live staged option:
+  `proof pending: first live staged option`.
+- Tick size: an explicit limit is rounded to four decimals
+  (`previewLimitPrice`) and never checked against the contract's price
+  increment, for a staged option as for a placed one. The simulator checks
+  none either: the scenario reviews a 0.053 limit unchanged. An
+  off-increment option limit therefore reaches the broker's WhatIf at
+  review and, if that accepts it, the held line. Whether
+  TWS refuses it then (code 110, which ends the record) or only at
+  Transmit, or re-prices it, is unproven. Open point, no rule invented.
+- Open, read from the code 2026-12-15 21:43 CET. A placed order on a name
+  where a staged order waits is judged against the waiting order by the
+  premium limits, stock-entry admission and the protective-put cover, and
+  by nothing else: it is not refused by the one-per-underlying rule; the
+  cover rule on a sold call (`order_uncovered_short.go:203-208`, broker
+  inventory and journal only) can read a call as covered by shares a
+  waiting staged sale will sell; position effect, the exit inventories and
+  the broker's WhatIf do not see the waiting order; the cash sweep's plan
+  can invest cash a waiting buy needs. The volatility gate
+  (`mandateOrderBook`) counts no working order either, so a waiting order
+  is no worse there. On the sold side, a policy that allows sell-to-open
+  lets each waiting short option be judged alone (one per underlying, at
+  most the waiting cap). After a person transmits a staged buy, stock-entry
+  admission counts the working buy from its staging record's commission
+  bound (`fee_upper`): its remainder at its limit plus the whole bound,
+  once, matched as the lifecycle follows it (order ID, client, account,
+  reference). A transmitted record without a bound (an earlier build, a
+  rollback) still holds the Add until the buy fills or ends, as a working
+  buy of unknown fee does (`transmittedStagedBuys`; the scenario asserts
+  the count, `TestTransmittedStagedBuyCountsFromItsRecord` the rest).
+- A staged stock buy on a policy with stock-entry admission
+  (`position_add.admission_contract`) was reviewed with its Add review and
+  then refused at the stage step ("Add modification needs a new review"):
+  the bind admitted the Add only under the placing scopes. Fixed 2026-12-15
+  21:13 CET; `TestStagedStockBuyUnderStockEntryAdmission` failed before.
 
 - Paper account, server version 203, 2026-12-15: an untransmitted order
   showed in TWS with a Transmit button, appeared in no API read before or

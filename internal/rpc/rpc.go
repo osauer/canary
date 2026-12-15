@@ -3446,21 +3446,39 @@ const (
 
 // StagedOrder is one order Canary staged untransmitted in TWS.
 type StagedOrder struct {
-	OrderRef   string    `json:"order_ref"`
-	OrderID    int       `json:"order_id"`
-	ClientID   int       `json:"client_id"`
-	Account    string    `json:"account"`
-	Mode       string    `json:"mode"`
-	Endpoint   string    `json:"endpoint,omitempty"`
-	Action     string    `json:"action"`
-	Quantity   int       `json:"quantity"`
-	Symbol     string    `json:"symbol"`
-	Currency   string    `json:"currency,omitempty"`
-	LimitPrice float64   `json:"limit_price"`
-	TIF        string    `json:"tif"`
-	Origin     string    `json:"origin,omitempty"`
-	StagedAt   time.Time `json:"staged_at"`
-	State      string    `json:"state"`
+	OrderRef string `json:"order_ref"`
+	OrderID  int    `json:"order_id"`
+	ClientID int    `json:"client_id"`
+	Account  string `json:"account"`
+	Mode     string `json:"mode"`
+	Endpoint string `json:"endpoint,omitempty"`
+	Action   string `json:"action"`
+	Quantity int    `json:"quantity"`
+	// Symbol is the stock, or an option's underlying.
+	Symbol   string `json:"symbol"`
+	Currency string `json:"currency,omitempty"`
+	// ConID is the broker's contract ID of the stock or option. The fields
+	// after it describe a staged option (sec_type OPT) and are absent for a
+	// stock. Added 2026-12-15 (single-leg option staging): additive, the
+	// document version is unchanged.
+	ConID        int     `json:"con_id,omitempty"`
+	SecType      string  `json:"sec_type,omitempty"`
+	Expiry       string  `json:"expiry,omitempty"` // YYYYMMDD
+	Strike       float64 `json:"strike,omitempty"`
+	Right        string  `json:"right,omitempty"` // C | P
+	TradingClass string  `json:"trading_class,omitempty"`
+	LocalSymbol  string  `json:"local_symbol,omitempty"`
+	Multiplier   int     `json:"multiplier,omitempty"`
+	// LimitPrice is per share; for an option, the premium per share.
+	LimitPrice float64 `json:"limit_price"`
+	// FeeUpper is the broker's commission bound from the review's WhatIf,
+	// in the order's currency; absent when the broker gave none. A waiting
+	// buy commits it with its cost (stock-entry admission).
+	FeeUpper *float64  `json:"fee_upper,omitempty"`
+	TIF      string    `json:"tif"`
+	Origin   string    `json:"origin,omitempty"`
+	StagedAt time.Time `json:"staged_at"`
+	State    string    `json:"state"`
 	// BrokerStatus is the broker's last status for the order once a person
 	// has transmitted it; empty while it waits.
 	BrokerStatus string    `json:"broker_status,omitempty"`

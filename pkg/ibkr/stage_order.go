@@ -30,7 +30,8 @@ const (
 // the only order-writing method the standard build can use on a live account.
 //
 // It is deliberately not a switch on the placing path. It builds its own
-// frame, refuses every shape but a plain stock limit day order, and reads the
+// frame, refuses every shape but a plain limit day order for a stock, an ETF
+// or one exactly named option contract, and reads the
 // finished frame back: a frame that carries transmit or whatIf is never
 // written. The order ID is always freshly allocated; an explicit ID (a change
 // to an existing order) is refused. A nil error means the frame was written,
@@ -104,19 +105,33 @@ func (c *Connector) StageOrderForSessionGuarded(ctx context.Context, binding Con
 	if err != nil {
 		return fmt.Errorf("failed to stage order: %w", err)
 	}
+	what := contract.Symbol
+	if strings.EqualFold(contract.SecType, "OPT") {
+		what = fmt.Sprintf("%s %s %g %s (conId %d)", contract.Symbol, contract.Expiry, contract.Strike, strings.ToUpper(contract.Right), contract.ConID)
+	}
 	c.logInfo("Order staged untransmitted: ID=%d, %s %s %d @ %.2f (TIF=%s)",
-		ibkrOrder.OrderID, order.Action, contract.Symbol, order.TotalQty, order.LmtPrice, order.TIF)
+		ibkrOrder.OrderID, order.Action, what, order.TotalQty, order.LmtPrice, order.TIF)
 	return nil
 }
 
-// validateStageOrderShape admits the one shape staging supports: a stock or
-// ETF, bought or sold at a limit, for the day, standing alone.
+// validateStageOrderShape admits the two shapes staging supports: a stock or
+// ETF, or one exactly named option contract (owner instruction 2026-12-15
+// 20:51 CET, "Single-leg now"), bought or sold at a limit, for the day,
+// standing alone. A combination, a roll and every other contract type stay
+// refused.
 func validateStageOrderShape(contract *Contract, order *RawOrder) error {
 	refuse := func(what string) error {
 		return fmt.Errorf("%w: %s", ErrStageOrderRefused, what)
 	}
-	if !strings.EqualFold(strings.TrimSpace(contract.SecType), "STK") {
-		return refuse("only stocks and ETFs can be staged")
+	switch strings.ToUpper(strings.TrimSpace(contract.SecType)) {
+	case "STK":
+	case "OPT":
+		right := strings.ToUpper(strings.TrimSpace(contract.Right))
+		if contract.ConID <= 0 || len(strings.TrimSpace(contract.Expiry)) != 8 || !(contract.Strike > 0) || (right != "C" && right != "P") || contract.Multiplier <= 0 {
+			return refuse("a staged option names one exact contract: its contract ID, expiry, strike, right and multiplier")
+		}
+	default:
+		return refuse("only a stock, an ETF or one option contract can be staged")
 	}
 	if len(contract.ComboLegs) > 0 {
 		return refuse("a combination cannot be staged")

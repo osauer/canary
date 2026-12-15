@@ -941,7 +941,11 @@ func (s *Server) bindPreviewOrderRiskAuthority(ctx context.Context, binding *bro
 		if draft.Add == nil {
 			return fmt.Errorf("%w: equity Add policy now applies; preview again", ErrTradingDisabled)
 		}
-		if payload.Scope != rpc.OrderTokenScopePlace && payload.Scope != rpc.OrderTokenScopeProtectedAdd {
+		// A staging review attaches the Add review as a placing review does
+		// (order_preview.go), so the stage step admits it on the same evidence;
+		// until 2026-12-15 it refused every staged stock buy on a policy with
+		// stock-entry admission (TestStagedStockBuyUnderStockEntryAdmission).
+		if payload.Scope != rpc.OrderTokenScopePlace && payload.Scope != rpc.OrderTokenScopeProtectedAdd && payload.Scope != rpc.OrderTokenScopeStage {
 			return fmt.Errorf("%w: Add modification needs a new review", ErrTradingDisabled)
 		}
 		addEvidence, addErr := s.validateStockAddDraft(ctx, draft, payload.WhatIf)

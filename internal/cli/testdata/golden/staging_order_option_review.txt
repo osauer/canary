@@ -1,0 +1,36 @@
+# canary staging order sell SYNTHB 2 --limit 2.35 --expiry 2030-01-18 --strike 100 --right C --review · COLUMNS=80 · colour off
+
+Canary Staged Order  REVIEW ONLY
+
+Order          SELL 2 contracts SYNTHB 2030-01-18 100 C at limit 2.35 USD per
+               share, day order
+Contract       SYNTHB 300118C00100000, contract ID 9001, multiplier 100
+Account        DU1234567 (paper)
+Total premium  470 USD (2 x 2.35 USD x 100)
+Value          470 USD
+Value (base)   432.40 EUR
+Position       2 -> 0 (close)
+Quote          SYNTHB 300118C00100000 | bid 2.3000 | ask 2.4000 | data live |
+               quality firm
+Broker check   accepted
+
+Nothing was staged. Run the command without --review to stage this order in TWS.
+
+# canary staging order sell SYNTHB 2 --limit 2.35 --expiry 2030-01-18 --strike 100 --right C --review · COLUMNS=80 · colour on, ESC written as \x1b
+
+\x1b[1mCanary Staged Order\x1b[0m  \x1b[2m\x1b[1mREVIEW ONLY\x1b[0m\x1b[0m
+
+\x1b[2mOrder         \x1b[0m SELL 2 contracts SYNTHB 2030-01-18 100 C at limit 2.35 USD per
+               share, day order
+\x1b[2mContract      \x1b[0m SYNTHB 300118C00100000, contract ID 9001, multiplier 100
+\x1b[2mAccount       \x1b[0m DU1234567 (paper)
+\x1b[2mTotal premium \x1b[0m 470 USD (2 x 2.35 USD x 100)
+\x1b[2mValue         \x1b[0m 470 USD
+\x1b[2mValue (base)  \x1b[0m 432.40 EUR
+\x1b[2mPosition      \x1b[0m 2 -> 0 (close)
+\x1b[2mQuote         \x1b[0m SYNTHB 300118C00100000 | bid 2.3000 | ask 2.4000 | data live |
+               quality firm
+\x1b[2mBroker check  \x1b[0m accepted
+
+Nothing was staged. Run the command without --review to stage this order in TWS.
+

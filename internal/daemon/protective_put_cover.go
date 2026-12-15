@@ -188,5 +188,21 @@ func (s *Server) pendingPutCover(draft rpc.OrderDraft) (sold, bought float64, er
 			return 0, 0, err
 		}
 	}
+	// A staged put buy or share sale waiting in TWS is pending too: a person
+	// can transmit it at any moment, and nothing above lists it. Unreadable,
+	// what waits is unknown and no put is protection.
+	staged, err := s.waitingStagedOrders(scope, draft.OrderRef, stagedOrderListedRefs(snapshot.Orders, journal.views))
+	if err != nil {
+		return 0, 0, err
+	}
+	for _, o := range staged {
+		c := rpc.ContractParams{ConID: o.ConID, Symbol: o.Symbol, SecType: "STK", Currency: o.Currency}
+		if o.IsOption() {
+			c.SecType, c.Right, c.Multiplier = "OPT", o.Right, o.Multiplier
+		}
+		if err := addContract(c, strings.ToUpper(strings.TrimSpace(o.Action)), float64(o.Quantity)); err != nil {
+			return 0, 0, err
+		}
+	}
 	return sold, bought, nil
 }
