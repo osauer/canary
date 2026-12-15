@@ -7,24 +7,20 @@
 # canary-trading).
 #
 # Usage:
-#   ./scripts/update-homebrew-tap.sh vX.Y.Z [--dry-run] [--tap-repo OWNER/REPO] [--sums-file PATH]
+#   ./scripts/update-homebrew-tap.sh [--dry-run] [--skip-if-older] [--tap-repo OWNER/REPO] [--tap-remote URL] [--sums-file PATH] vX.Y.Z
 set -eu
 
 usage() {
-  echo "usage: $0 vX.Y.Z [--dry-run] [--tap-repo osauer/homebrew-tap] [--sums-file path/to/SHA256SUMS]" >&2
+  echo "usage: $0 [--dry-run] [--skip-if-older] [--tap-repo osauer/homebrew-tap] [--tap-remote URL] [--sums-file path/to/SHA256SUMS] vX.Y.Z" >&2
 }
-
-tag=${1:-}
-[ -n "$tag" ] || {
-  usage
-  exit 1
-}
-shift
 
 dry_run=0
+skip_if_older=0
 tap_repo="osauer/homebrew-tap"
+tap_remote=""
 source_repo="osauer/canary"
 sums_file=""
+tag=""
 
 while [ $# -gt 0 ]; do
   case "$1" in
@@ -32,9 +28,18 @@ while [ $# -gt 0 ]; do
       dry_run=1
       shift
       ;;
+    --skip-if-older)
+      skip_if_older=1
+      shift
+      ;;
     --tap-repo)
       [ $# -ge 2 ] || { usage; exit 1; }
       tap_repo=$2
+      shift 2
+      ;;
+    --tap-remote)
+      [ $# -ge 2 ] || { usage; exit 1; }
+      tap_remote=$2
       shift 2
       ;;
     --sums-file)
@@ -42,20 +47,55 @@ while [ $# -gt 0 ]; do
       sums_file=$2
       shift 2
       ;;
-    *)
-      echo "update-homebrew-tap: unknown argument '$1'" >&2
+    --*)
+      echo "update-homebrew-tap: unknown option '$1'" >&2
       usage
       exit 1
+      ;;
+    *)
+      if [ -n "$tag" ]; then
+        echo "update-homebrew-tap: unexpected extra argument '$1'" >&2
+        usage
+        exit 1
+      fi
+      tag=$1
+      shift
       ;;
   esac
 done
 
-# Reject prereleases or malformed tags: Homebrew stable tracks stable vX.Y.Z only.
+[ -n "$tag" ] || {
+  usage
+  exit 1
+}
+
+# Stable vX.Y.Z only. In release pipeline mode (--skip-if-older), prereleases
+# skip cleanly rather than failing the release or entering Homebrew stable.
+if printf '%s\n' "$tag" | grep -Eq '^v[0-9]+\.[0-9]+\.[0-9]+-[A-Za-z0-9.-]+$'; then
+  if [ "$skip_if_older" -eq 1 ]; then
+    echo "update-homebrew-tap: skipping prerelease $tag"
+    exit 0
+  fi
+  echo "update-homebrew-tap: stable release tag vX.Y.Z required (got '$tag')" >&2
+  exit 1
+fi
 if ! printf '%s\n' "$tag" | grep -Eq '^v[0-9]+\.[0-9]+\.[0-9]+$'; then
   echo "update-homebrew-tap: stable release tag vX.Y.Z required (got '$tag')" >&2
   exit 1
 fi
 version=${tag#v}
+
+# Compare two plain X.Y.Z semver strings: prints -1, 0, or 1.
+compare_semver() {
+  awk -v a="$1" -v b="$2" 'BEGIN {
+    split(a, av, "."); split(b, bv, ".");
+    for (i = 1; i <= 3; i++) {
+      if ((av[i] + 0) < (bv[i] + 0)) { print -1; exit }
+      if ((av[i] + 0) > (bv[i] + 0)) { print 1; exit }
+    }
+    print 0
+  }'
+}
 
 tmpdir=$(mktemp -d "${TMPDIR:-/tmp}/canary-homebrew-tap.XXXXXX")
 trap 'rm -rf "$tmpdir"' EXIT HUP INT TERM
@@ -147,12 +187,30 @@ if [ "$dry_run" -eq 1 ]; then
 fi
 
 tap_dir="$tmpdir/tap"
-gh repo clone "$tap_repo" "$tap_dir" -- --depth 1 >/dev/null
+if [ -n "$tap_remote" ]; then
+  git clone --depth 1 --quiet "$tap_remote" "$tap_dir"
+else
+  gh repo clone "$tap_repo" "$tap_dir" -- --depth 1 >/dev/null
+fi
 mkdir -p "$tap_dir/Formula"
 
-if [ -f "$tap_dir/Formula/canary.rb" ] && cmp -s "$formula" "$tap_dir/Formula/canary.rb"; then
-  echo "update-homebrew-tap: $tap_repo Formula/canary.rb is already at $tag"
-  exit 0
+if [ -f "$tap_dir/Formula/canary.rb" ]; then
+  current_version=$(sed -n 's/^[[:space:]]*version "\([0-9][0-9]*\.[0-9][0-9]*\.[0-9][0-9]*\)"[[:space:]]*$/\1/p' "$tap_dir/Formula/canary.rb" | head -n 1)
+  if [ -n "$current_version" ]; then
+    cmp_result=$(compare_semver "$version" "$current_version")
+    if [ "$cmp_result" -lt 0 ]; then
+      if [ "$skip_if_older" -eq 1 ]; then
+        echo "update-homebrew-tap: $tap_repo Formula/canary.rb is already at newer v${current_version}; skipping ${tag}"
+        exit 0
+      fi
+      echo "update-homebrew-tap: refusing to downgrade $tap_repo Formula/canary.rb from v${current_version} to ${tag}" >&2
+      exit 1
+    fi
+  fi
+  if cmp -s "$formula" "$tap_dir/Formula/canary.rb"; then
+    echo "update-homebrew-tap: $tap_repo Formula/canary.rb is already at $tag"
+    exit 0
+  fi
 fi
 
 cp "$formula" "$tap_dir/Formula/canary.rb"

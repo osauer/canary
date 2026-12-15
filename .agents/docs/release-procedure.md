@@ -190,8 +190,10 @@ push, lands the commit, `release-auth-preflight`,
 `store-compat-check`, build, `release-ci-wait`, a local tag, artifact
 assembly, `release-ci-wait` again, an atomic push of the branch and tag, the
 plugin tag, a staged draft GitHub release that is verified and then
-published, the registry, and a public self-update proof. That proof runs
-the prior stable standard binary on the release host's OS and architecture
+published, the registry, a public self-update proof, and the Homebrew tap
+update (`osauer/homebrew-tap` `Formula/canary.rb`, standard binary only,
+skipped on prereleases and older maintenance lines). That self-update proof
+runs the prior stable standard binary on the release host's OS and architecture
 only, and does not exercise the trading asset.
 
 - `release-ci-wait` requires the exact candidate SHA's runs of every
@@ -252,9 +254,10 @@ verification.
   sitemap lastmods, `llms.txt`, `llms-full.txt`).
 - Local install: `make restart-daemon` (`FORCE=1` when the running daemon
   predates the install), then capture redacted `canary status --json`.
-- Homebrew tap: `make homebrew-tap-update RELEASE_VERSION=vX.Y.Z` (regenerates
-  `Formula/canary.rb` in `osauer/homebrew-tap` from the published `SHA256SUMS`,
-  standard binary only; idempotent).
+- Homebrew tap: verify `Formula/canary.rb` in `osauer/homebrew-tap` carries
+  `version "X.Y.Z"` (updated automatically by `make release` and
+  `make release-resume`; manual heal if needed:
+  `make homebrew-tap-update RELEASE_VERSION=vX.Y.Z`).
 - If Dependabot files alerts after the tag, run a fresh `govulncheck ./...`
   before reacting.
 
