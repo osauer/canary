@@ -178,7 +178,7 @@ func TestStagedBuyWithoutDeclaredCapitalIsWarnedNotRefused(t *testing.T) {
 	draft := rpc.OrderDraft{Action: rpc.OrderActionBuy, Quantity: 100, Contract: rpc.ContractParams{Symbol: "SYN", SecType: "STK", Currency: "EUR"}}
 	open := rpc.OrderPositionImpact{Before: 0, After: 100, Effect: rpc.OrderPositionEffectOpen}
 
-	srv, st, c, now := brakeTestServer(t)
+	srv, _, c, _ := brakeTestServer(t)
 	c.Capital.DeclaredRiskCapital = nil
 	if blocker, _ := srv.riskPolicyBrakeFor(draft, open, false); blocker == nil || blocker.Code != drawdownBrakeCode {
 		t.Fatalf("a placed buy without declared capital: %+v, want drawdown_brake", blocker)
@@ -193,7 +193,7 @@ func TestStagedBuyWithoutDeclaredCapitalIsWarnedNotRefused(t *testing.T) {
 
 	// Declared capital: missing evidence, stale evidence and a latch all
 	// refuse a staged buy as they refuse a placed one.
-	srv, st, c, now = brakeTestServer(t)
+	srv, st, c, now := brakeTestServer(t)
 	if blocker, _ := srv.riskPolicyBrakeFor(draft, open, true); blocker == nil || !strings.Contains(blocker.Message, "missing") {
 		t.Fatalf("a staged buy on declared capital without an equity reading: %+v, want refused", blocker)
 	}
