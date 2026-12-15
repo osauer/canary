@@ -7,6 +7,7 @@ import (
 	"context"
 	"errors"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -99,11 +100,11 @@ func TestStageOrderOnAFreshInstall(t *testing.T) {
 // A stage token places nothing, and a placing token stages nothing.
 func TestStageTokenAndPlaceTokenDoNotCross(t *testing.T) {
 	srv, sent := newOrderStagingTestServer(t)
-	review := stageReview(t, srv)
 	// On a configuration that enables trading the gates coincide; the scope
 	// alone must keep the tokens apart.
 	srv.cfg.Trading.Mode = config.TradingModePaper
 	srv.cfg.Gateway.Account, srv.cfg.Gateway.ClientID = "DU1234567", new(15)
+	review := stageReview(t, srv)
 	if _, err := srv.verifyPreviewTokenForPlace(review.PreviewToken); err == nil || !strings.Contains(err.Error(), "cannot be used for place") {
 		t.Fatalf("a stage token on the placing path: %v, want a scope refusal", err)
 	}
@@ -313,12 +314,17 @@ func TestStagedOrderCountsWithinTheWindow(t *testing.T) {
 // a person at a terminal moves it.
 func TestStagingAccountTieIsThePersons(t *testing.T) {
 	srv, sent := newOrderStagingTestServer(t)
+	var connected atomic.Pointer[string]
+	connected.Store(new("DU1234567"))
+	srv.gatewayAccountForTrading = func() string { return *connected.Load() }
 	if _, err := srv.stageOrder(t.Context(), rpc.OrderStageParams{PreviewToken: stageReview(t, srv).PreviewToken, Origin: rpc.OrderOriginAgent}); err != nil {
 		t.Fatalf("stage: %v", err)
 	}
 	// TWS is now logged into another account.
-	srv.gatewayAccountForTrading = func() string { return "U7654321" }
+	connected.Store(new("U7654321"))
+	srv.mu.Lock()
 	srv.endpoint.Account = "U7654321"
+	srv.mu.Unlock()
 	review := rpc.OrderPreviewParams{Action: "buy", Contract: rpc.ContractParams{Symbol: "SYNTHC", SecType: "STK"}, Quantity: 1, LimitPrice: new(100.0), Stage: true}
 	if _, err := srv.previewOrder(t.Context(), review); err == nil || !strings.Contains(err.Error(), "tied to another account") {
 		t.Fatalf("review on another account: %v, want the tie refusal", err)
@@ -418,8 +424,12 @@ func TestStagedOrderRecordFollowsOnlyItsOwnReports(t *testing.T) {
 		t.Fatalf("stage: %v", err)
 	}
 	old := srv.orderStaging.snapshot().Orders[2]
-	base := srv.now()
-	srv.now = func() time.Time { return base.Add(4 * 24 * time.Hour) }
+	if _, err := srv.orderStaging.update(t.Context(), func(d *orderStagingData) error {
+		d.Orders[2].StagedAt = d.Orders[2].StagedAt.Add(-4 * 24 * time.Hour)
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
 	srv.noteStagedOrderLifecycle(ibkrlib.OrderLifecycleEvent{Type: ibkrlib.OrderLifecycleEventOpenOrder, OrderID: old.OrderID, ClientID: 15, ClientIDPresent: true, OrderRef: old.OrderRef, Status: "Submitted"}, "DU1234567")
 	if got := srv.orderStaging.snapshot().Orders[2]; got.State != rpc.StagedOrderWaiting {
 		t.Fatalf("an aged-out record followed a report: %+v", got)

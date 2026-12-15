@@ -65,7 +65,10 @@ const (
 	CodeSymbolInactive     = "symbol_inactive"
 	CodeTimeout            = "timeout"
 	CodeTradingDisabled    = "trading_disabled"
-	CodeInternal           = "internal"
+	// CodeOrderStagingRefused means an order was not staged in TWS; the
+	// message says why.
+	CodeOrderStagingRefused = "order_staging_refused"
+	CodeInternal            = "internal"
 )
 
 // CodeRegimeUnavailable means the daemon has no complete, validated

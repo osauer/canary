@@ -48,7 +48,7 @@ Yes and No come from each product's own pages, listed under Sources. "Not listed
 | | IBKR's connector | Canary |
 |---|---|---|
 | Read the account | Yes | Yes |
-| Draft an order for you to approve | Yes. You review and submit it in the AI Instructions tab of an IBKR platform | Yes, a simple one. A stock or ETF limit order for the day, checked against your limits and staged in TWS, where you press Transmit. Needs TWS with its Read-Only API setting off; not with IB Gateway. No options, stops or changes to an order. The number waiting and the number per day are capped. |
+| Draft an order for you to approve | Yes. You review and submit it in the AI Instructions tab of an IBKR platform | Yes, a simple one. A stock or ETF limit order for the day, checked against your limits and staged in TWS, where you press Transmit. Needs TWS with its Read-Only API setting off; not with IB Gateway. No options, stops or changes to an order. The number waiting and the number per day are capped. An order that adds risk is staged only once your risk capital is written in Canary's risk policy and checked against your broker statements; until then Canary stages sales of what you hold. |
 | Send an order without your approval | No. A draft never becomes an order by itself | No. A staged order does nothing until you press Transmit in TWS |
 | Change limits or settings | Not listed | No. It cannot change a limit. It can open the statement setup page on your machine and switch order staging on or off |
 

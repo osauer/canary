@@ -30,13 +30,17 @@ import (
 // and risk-policy.toml [order_limits] caps how many orders may wait and how
 // many may be staged within 24 hours.
 
-const orderStagingRefusedCode = "order_staging_refused"
+const orderStagingRefusedCode = rpc.CodeOrderStagingRefused
+
+// errStagingRefused marks every refusal to stage: the caller reads "not
+// staged" and the reason, under the code order_staging_refused.
+var errStagingRefused = errors.New("not staged")
 
 // stagedOrderRefreshWait bounds the open-order read a staging status makes.
 const stagedOrderRefreshWait = 3 * time.Second
 
 // errOrderStagingOff is the refusal while staging is switched off.
-var errOrderStagingOff = fmt.Errorf("%w: order staging is switched off; turn it on with `canary staging on` or the canary_staging tool", ErrTradingDisabled)
+var errOrderStagingOff = fmt.Errorf("%w: order staging is switched off; turn it on with `canary staging on` or the canary_staging tool", errStagingRefused)
 
 // stagingConfig overlays the staging gate on the configuration. Where
 // config.toml enables trading, its mode and pins stand and nothing changes.
@@ -78,14 +82,14 @@ func (s *Server) stagingConfig(cfg config.Resolved) config.Resolved {
 // order: OpenD, and IB Gateway, which has no order window.
 func (s *Server) stagingGatewayRefusal(ep discover.Endpoint) error {
 	if s != nil && s.opend != nil {
-		return fmt.Errorf("%w: Canary does not send orders through OpenD", ErrTradingDisabled)
+		return fmt.Errorf("%w: Canary does not send orders through OpenD", errStagingRefused)
 	}
 	port := ep.Port
 	if port == 0 && s != nil && s.cfg != nil && s.cfg.Gateway.Port != nil {
 		port = *s.cfg.Gateway.Port
 	}
 	if port == 4001 || port == 4002 {
-		return fmt.Errorf("%w: Canary is connected to IB Gateway, which has no order window to transmit a staged order from; staging needs TWS", ErrTradingDisabled)
+		return fmt.Errorf("%w: Canary is connected to IB Gateway, which has no order window to transmit a staged order from; staging needs TWS", errStagingRefused)
 	}
 	return nil
 }
@@ -94,7 +98,7 @@ func (s *Server) stagingGatewayRefusal(ep discover.Endpoint) error {
 // on. A review ties staging to no account; staging the first order does.
 func (s *Server) stagingStatusForReview(ep discover.Endpoint) (rpc.TradingStatus, error) {
 	if s == nil || s.orderStaging == nil {
-		return rpc.TradingStatus{}, fmt.Errorf("%w: order staging is unavailable", ErrTradingDisabled)
+		return rpc.TradingStatus{}, fmt.Errorf("%w: order staging is unavailable", errStagingRefused)
 	}
 	if s.orderStaging.snapshot().Disabled {
 		return rpc.TradingStatus{}, errOrderStagingOff
@@ -110,7 +114,7 @@ func (s *Server) stagingStatusForReview(ep discover.Endpoint) (rpc.TradingStatus
 	}
 	status := s.stagingTradingStatus(ep)
 	if status.Mode == config.TradingModeDisabled {
-		return rpc.TradingStatus{}, fmt.Errorf("%w: staging is not tied to an account yet and TWS has not named one; connect TWS and try again", ErrTradingDisabled)
+		return rpc.TradingStatus{}, fmt.Errorf("%w: staging is not tied to an account yet and TWS has not named one; connect TWS and try again", errStagingRefused)
 	}
 	return status, nil
 }
@@ -129,7 +133,7 @@ func (s *Server) stagingReadOnlyRefusal() error {
 	if !ok || d.State != "observed" || d.Settings == nil || d.Settings.ReadOnly == nil || !*d.Settings.ReadOnly {
 		return nil
 	}
-	return fmt.Errorf("%w: TWS has Read-Only API switched on, so it accepts no order from Canary, not even one that waits for you. To use order staging, untick Read-Only API in TWS under Global Configuration, API, Settings. That setting is yours to weigh: with it off, TWS accepts orders from programs on this computer", ErrTradingDisabled)
+	return fmt.Errorf("%w: TWS has Read-Only API switched on, so it accepts no order from Canary, not even one that waits for you. To use order staging, untick Read-Only API in TWS under Global Configuration, API, Settings. That setting is yours to weigh: with it off, TWS accepts orders from programs on this computer", errStagingRefused)
 }
 
 // stagingAccountRefusal refuses staging while TWS is logged into another
@@ -144,7 +148,7 @@ func (s *Server) stagingAccountRefusal() error {
 	if pin == "" || connected == "" || !accountMismatchesConnected(pin, connected) {
 		return nil
 	}
-	return fmt.Errorf("%w: order staging is tied to another account than the one TWS is logged into now. To stage orders on this account, run `canary staging on` in a terminal yourself; an assistant cannot move the tie", ErrTradingDisabled)
+	return fmt.Errorf("%w: order staging is tied to another account than the one TWS is logged into now. To stage orders on this account, run `canary staging on` in a terminal yourself; an assistant cannot move the tie", errStagingRefused)
 }
 
 // pinStagingAccount ties staging to the connected session's account. It
@@ -155,7 +159,7 @@ func (s *Server) pinStagingAccount(ctx context.Context, origin string, repin boo
 	repin = repin && origin == rpc.OrderOriginHumanTTY
 	account := strings.TrimSpace(s.connectedGatewayAccount())
 	if !brokerScopeAccountConcrete(account) {
-		return fmt.Errorf("%w: staging is not tied to an account yet and TWS has not named one; connect TWS and try again", ErrTradingDisabled)
+		return fmt.Errorf("%w: staging is not tied to an account yet and TWS has not named one; connect TWS and try again", errStagingRefused)
 	}
 	now := s.orderNow()
 	_, err := s.orderStaging.update(ctx, func(d *orderStagingData) error {
@@ -169,7 +173,7 @@ func (s *Server) pinStagingAccount(ctx context.Context, origin string, repin boo
 		return nil
 	})
 	if err != nil {
-		return fmt.Errorf("%w: record the staging account: %v", ErrTradingDisabled, err)
+		return fmt.Errorf("%w: record the staging account: %v", errStagingRefused, err)
 	}
 	return nil
 }
@@ -220,7 +224,7 @@ func (s *Server) handleOrderStage(ctx context.Context, req *rpc.Request) (*rpc.O
 // The caller holds brokerWriteMu.
 func (s *Server) stageOrder(ctx context.Context, p rpc.OrderStageParams) (*rpc.OrderStageResult, error) {
 	if s == nil || s.orderStaging == nil {
-		return nil, fmt.Errorf("%w: order staging is unavailable", ErrTradingDisabled)
+		return nil, fmt.Errorf("%w: order staging is unavailable", errStagingRefused)
 	}
 	if s.orderStaging.snapshot().Disabled {
 		return nil, errOrderStagingOff
@@ -266,7 +270,7 @@ func (s *Server) stageOrder(ctx context.Context, p rpc.OrderStageParams) (*rpc.O
 	if draft.Add != nil && len(draft.Add.Plan.Warnings) > 0 {
 		// A placed Add needs its warnings acknowledged by the person; a
 		// staged one has nobody to ask before it is written.
-		return nil, fmt.Errorf("%w: this buy adds to a position and its review carries warnings; place it yourself in TWS", ErrTradingDisabled)
+		return nil, fmt.Errorf("%w: this buy adds to a position and its review carries warnings; place it yourself in TWS", errStagingRefused)
 	}
 	if bindingErr != nil {
 		return nil, bindingErr
@@ -276,7 +280,7 @@ func (s *Server) stageOrder(ctx context.Context, p rpc.OrderStageParams) (*rpc.O
 	}
 	maxWaiting, maxPerDay, err := s.stagedOrderCaps()
 	if err != nil {
-		return nil, fmt.Errorf("%w: %v", ErrTradingDisabled, err)
+		return nil, fmt.Errorf("%w: %v", errStagingRefused, err)
 	}
 
 	now := s.orderNow()
@@ -286,7 +290,7 @@ func (s *Server) stageOrder(ctx context.Context, p rpc.OrderStageParams) (*rpc.O
 		LimitPrice: draft.LimitPrice, TIF: draft.TIF, Origin: normalizedWriteOrigin(p.Origin), StagedAt: now, State: rpc.StagedOrderWaiting,
 	}
 	if strings.TrimSpace(record.OrderRef) == "" {
-		return nil, fmt.Errorf("%w: the reviewed order carries no reference", ErrTradingDisabled)
+		return nil, fmt.Errorf("%w: the reviewed order carries no reference", errStagingRefused)
 	}
 	// The record is written before the frame: the caps are judged and the
 	// slot taken in one stored step, a review can be staged once, and an
@@ -297,7 +301,7 @@ func (s *Server) stageOrder(ctx context.Context, p rpc.OrderStageParams) (*rpc.O
 		}
 		for _, o := range d.Orders {
 			if o.OrderRef == record.OrderRef {
-				return fmt.Errorf("%w: this review was already staged; review the order again to stage another", ErrTradingDisabled)
+				return fmt.Errorf("%w: this review was already staged; review the order again to stage another", errStagingRefused)
 			}
 		}
 		if d.waitingFor(record.Symbol, record.Currency, now) {
@@ -305,10 +309,10 @@ func (s *Server) stageOrder(ctx context.Context, p rpc.OrderStageParams) (*rpc.O
 		}
 		waiting, today := d.counts(now)
 		if waiting >= maxWaiting {
-			return fmt.Errorf("%w: %d staged orders already wait in TWS, the most risk-policy.toml allows (order_limits.max_staged_waiting); transmit or delete them in TWS first. A deleted one stops counting 24 hours after it was staged", ErrTradingDisabled, waiting)
+			return fmt.Errorf("%w: %d staged orders already wait in TWS, the most risk-policy.toml allows (order_limits.max_staged_waiting); transmit or delete them in TWS first. A deleted one stops counting 24 hours after it was staged", errStagingRefused, waiting)
 		}
 		if today >= maxPerDay {
-			return fmt.Errorf("%w: %d orders were staged in the last 24 hours, the most risk-policy.toml allows (order_limits.max_staged_per_day)", ErrTradingDisabled, today)
+			return fmt.Errorf("%w: %d orders were staged in the last 24 hours, the most risk-policy.toml allows (order_limits.max_staged_per_day)", errStagingRefused, today)
 		}
 		d.Orders = append(d.Orders, record)
 		return nil
@@ -477,7 +481,7 @@ func (s *Server) handleStagingSet(ctx context.Context, req *rpc.Request) (*rpc.S
 // setStaging turns staging on or off and records who did.
 func (s *Server) setStaging(ctx context.Context, p rpc.StagingSetParams) (*rpc.StagingStatus, error) {
 	if s == nil || s.orderStaging == nil {
-		return nil, fmt.Errorf("%w: order staging is unavailable", ErrTradingDisabled)
+		return nil, fmt.Errorf("%w: order staging is unavailable", errStagingRefused)
 	}
 	now := s.orderNow()
 	origin := normalizedWriteOrigin(p.Origin)
@@ -532,7 +536,7 @@ func (s *Server) stagingStatusView() *rpc.StagingStatus {
 			out.AccountFrom = "config"
 		}
 	}
-	plain := func(err error) string { return strings.TrimPrefix(err.Error(), ErrTradingDisabled.Error()+": ") }
+	plain := func(err error) string { return strings.TrimPrefix(err.Error(), errStagingRefused.Error()+": ") }
 	switch {
 	case data.Disabled:
 		out.Refusal = "order staging is switched off"
@@ -559,7 +563,7 @@ func (s *Server) stagingStatusView() *rpc.StagingStatus {
 // the order journal, so a review cannot count it: two sells of one holding
 // would each pass alone and together leave the account short.
 func errStagedSameInstrument(symbol string) error {
-	return fmt.Errorf("%w: an order for %s already waits in TWS; transmit or delete it there before staging another for the same instrument. If you deleted it, run `canary staging clear` in a terminal, or it stops counting 24 hours after it was staged", ErrTradingDisabled, symbol)
+	return fmt.Errorf("%w: an order for %s already waits in TWS; transmit or delete it there before staging another for the same instrument. If you deleted it, run `canary staging clear` in a terminal, or it stops counting 24 hours after it was staged", errStagingRefused, symbol)
 }
 
 func (s *Server) handleStagingClear(ctx context.Context, req *rpc.Request) (*rpc.StagingStatus, error) {
@@ -576,10 +580,10 @@ func (s *Server) handleStagingClear(ctx context.Context, req *rpc.Request) (*rpc
 // so: an assistant that could clear the count could stage past the cap.
 func (s *Server) clearStagedWaiting(ctx context.Context, p rpc.StagingClearParams) (*rpc.StagingStatus, error) {
 	if s == nil || s.orderStaging == nil {
-		return nil, fmt.Errorf("%w: order staging is unavailable", ErrTradingDisabled)
+		return nil, fmt.Errorf("%w: order staging is unavailable", errStagingRefused)
 	}
 	if p.Origin != rpc.OrderOriginHumanTTY {
-		return nil, fmt.Errorf("%w: only a person at a terminal can clear the waiting staged orders (`canary staging clear`)", ErrTradingDisabled)
+		return nil, fmt.Errorf("%w: only a person at a terminal can clear the waiting staged orders (`canary staging clear`)", errStagingRefused)
 	}
 	now := s.orderNow()
 	if _, err := s.orderStaging.update(ctx, func(d *orderStagingData) error {

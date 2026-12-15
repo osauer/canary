@@ -143,6 +143,19 @@ would trip both.
   pinned account and live mode, so the configuration that enables no
   trading is proven by the unit tests to the sender seam and by the paper
   run, not by a scenario.
+- Paper, isolated standard-build daemon with no `[trading]` table,
+  2026-12-15 13:02 CET: the caps were written at first start; status, the
+  switch, the refused clear from an agent origin and the MCP tools behaved
+  as specified; a buy review was refused by the drawdown brake ("Capital
+  evidence is missing", then "stale" once the capital keys were declared
+  without a reconciliation). No line was written to TWS in that run: the
+  brake's reconciliation evidence needs broker statements or a person's
+  sign-off. The daemon path to a held line on real TWS is therefore proven
+  only in the simulator; the held frame itself was proven on paper by the
+  earlier probe.
+- Open owner decision: whether staging, where a person transmits in TWS,
+  should treat undeclared capital as a refusal (today, by the 2026-10-09
+  rule for orders Canary sends) or as a warning in the review.
 - Not proven: cancelling an untransmitted order through the API, whether a
   staged line survives a TWS restart, whether TWS pushes the reports unasked
   after Transmit, and anything on a live account. `proof pending: first live

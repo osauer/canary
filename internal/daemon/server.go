@@ -3429,6 +3429,8 @@ func classifyError(err error) (string, string) {
 	case errors.Is(err, futu.ErrNotConnected), errors.Is(err, futu.ErrSessionEnded), errors.Is(err, futu.ErrNoScope):
 		// The session dropped between the daemon's check and the broker's read.
 		return rpc.CodeGatewayUnavailable, fmt.Errorf("%w: %w", errOpenDUnavailable, err).Error()
+	case errors.Is(err, errStagingRefused):
+		return rpc.CodeOrderStagingRefused, err.Error()
 	case errors.Is(err, ErrTradingDisabled):
 		return rpc.CodeTradingDisabled, err.Error()
 	case errors.Is(err, ibkrlib.ErrContractDetailsTimeout):
