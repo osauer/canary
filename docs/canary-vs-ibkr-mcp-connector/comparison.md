@@ -35,6 +35,8 @@ Yes and No come from each product's own pages, listed under Sources. "Not listed
 | Several linked accounts | Yes | No. Canary reads one account |
 | Which positions break your risk rules | Not listed | Yes. Checked every minute |
 | Risk budget against your own limits | Not listed | Yes. For the whole book, against limits you set |
+| Plans to protect or reduce positions | Yes. The assistant works them out when you ask | Yes. Canary works them out from your rules: stops, exits and reductions, with their cost |
+| A plan for surplus cash (cash sweep) | Not listed | Yes. Short-dated government bills in the currency you hold. Off by default. |
 | Market regime and breadth | Not listed | Yes. Stress indicators, and the share of S&P 500 stocks above their averages |
 | A daily brief of what changed | Not listed | Yes |
 | Returns, currency effect and lending fees from statements | Not listed | Yes. Reconciled against IBKR Activity Flex statements |

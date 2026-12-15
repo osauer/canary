@@ -31,7 +31,7 @@
       "name": "Oliver Sauer",
       "url": "https://github.com/osauer"
     },
-    "dateModified": "2026-12-15T08:00:00+01:00",
+    "dateModified": "2026-12-15T08:15:00+01:00",
     "description": "IBKR's hosted MCP connector and Canary compared: what an assistant can do with each, security and privacy, and setup.",
     "headline": "Canary vs IBKR's official MCP connector",
     "isPartOf": {
@@ -86,6 +86,9 @@
     .site-header { flex-wrap: wrap; }
     .site-header .site-nav a { white-space: nowrap; }
     .vs-hero { padding-block: 56px 44px; }
+    .hero-lockup { display: flex; align-items: center; gap: 14px; }
+    .hero-lockup .kicker { margin: 0; }
+    .hero-mark { width: 52px; height: 52px; border-radius: 12px; }
     .vs-hero h1 { font: 400 clamp(44px, 5.4vw, 76px)/1 var(--serif); letter-spacing: -.03em; margin: 18px 0 0; max-width: 18ch; }
     .vs-hero .lead { margin-top: 24px; max-width: 60ch; }
     .vs-hero .stamp { margin-top: 18px; font-size: 14px; color: var(--muted); }
@@ -153,7 +156,7 @@
   </header>
     <main id="main" tabindex="-1">
     <section class="wrap hero vs-hero" aria-labelledby="hero-title">
-      <p class="kicker"><a href="../">Canary</a> · Comparison</p>
+      <div class="hero-lockup"><a href="../"><img class="hero-mark" src="../social/canary-icon.png" width="192" height="192" alt="Canary app icon"></a><p class="kicker"><a href="../">Canary</a> · Comparison</p></div>
       <h1 id="hero-title">Canary vs IBKR&#39;s official MCP connector</h1>
       <p class="lead">Both let an AI assistant read your Interactive Brokers account. IBKR&#39;s connector is hosted and can draft orders for you to submit. Canary runs on your machine, checks the account against your risk rules and gives the assistant no order tool. You can use both.</p>
       <p class="stamp">Updated 2026-12-15</p>
@@ -208,6 +211,8 @@
           <tr><th scope="row">Several linked accounts</th><td class="y"><b>Yes</b></td><td class="n"><b>No</b>Canary reads one account</td></tr>
           <tr><th scope="row">Which positions break your risk rules</th><td class="u"><b>Not listed</b></td><td class="y"><b>Yes</b>Checked every minute</td></tr>
           <tr><th scope="row">Risk budget against your own limits</th><td class="u"><b>Not listed</b></td><td class="y"><b>Yes</b>For the whole book, against limits you set</td></tr>
+          <tr><th scope="row">Plans to protect or reduce positions</th><td class="y"><b>Yes</b>The assistant works them out when you ask</td><td class="y"><b>Yes</b>Canary works them out from your rules: stops, exits and reductions, with their cost</td></tr>
+          <tr><th scope="row">A plan for surplus cash (cash sweep)</th><td class="u"><b>Not listed</b></td><td class="y"><b>Yes</b>Short-dated government bills in the currency you hold. Off by default.</td></tr>
           <tr><th scope="row">Market regime and breadth</th><td class="u"><b>Not listed</b></td><td class="y"><b>Yes</b>Stress indicators, and the share of S&amp;P 500 stocks above their averages</td></tr>
           <tr><th scope="row">A daily brief of what changed</th><td class="u"><b>Not listed</b></td><td class="y"><b>Yes</b></td></tr>
           <tr><th scope="row">Returns, currency effect and lending fees from statements</th><td class="u"><b>Not listed</b></td><td class="y"><b>Yes</b>Reconciled against IBKR Activity Flex statements</td></tr>
