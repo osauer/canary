@@ -6,6 +6,7 @@
   <title>Canary vs IBKR&#39;s official MCP connector | Canary</title>
   <meta name="description" content="IBKR&#39;s hosted MCP connector and Canary compared: what an assistant can do with each, security and privacy, and setup.">
   <link rel="canonical" href="https://osauer.dev/canary/canary-vs-ibkr-mcp-connector/">
+  <link rel="alternate" type="text/markdown" title="This comparison as Markdown" href="comparison.md">
   <link rel="icon" type="image/png" href="../social/canary-icon.png">
   <link rel="preload" href="/assets/fonts/instrument-sans-latin.woff2" as="font" type="font/woff2" crossorigin>
   <link rel="preload" href="/assets/fonts/instrument-serif-latin.woff2" as="font" type="font/woff2" crossorigin>
@@ -41,6 +42,46 @@
     "url": "https://osauer.dev/canary/canary-vs-ibkr-mcp-connector/"
   }
   </script>
+  <script type="application/ld+json">
+{
+  "@context": "https://schema.org",
+  "@type": "FAQPage",
+  "mainEntity": [
+    {
+      "@type": "Question",
+      "name": "Can I use both?",
+      "acceptedAnswer": {
+        "@type": "Answer",
+        "text": "Yes. IBKR's connector signs in through IBKR's cloud, and Canary reads the local IB Gateway or TWS session. You can run the daily risk review on Canary and keep IBKR's connector for a look from your phone or an order draft."
+      }
+    },
+    {
+      "@type": "Question",
+      "name": "Is Canary an official Interactive Brokers product?",
+      "acceptedAnswer": {
+        "@type": "Answer",
+        "text": "No. Canary is an independent open-source project. Interactive Brokers does not build, endorse or support it."
+      }
+    },
+    {
+      "@type": "Question",
+      "name": "Can Canary place trades through an assistant?",
+      "acceptedAnswer": {
+        "@type": "Answer",
+        "text": "Not through MCP. Orders exist only in the separate trading build, through its gated CLI or the paired app. See the order guide."
+      }
+    },
+    {
+      "@type": "Question",
+      "name": "Does my account data stay on my machine?",
+      "acceptedAnswer": {
+        "@type": "Answer",
+        "text": "The broker connection does. Whatever the assistant reads through a tool goes to the AI provider you chose, as with any connector."
+      }
+    }
+  ]
+}
+  </script>
   <style>
     .site-header { flex-wrap: wrap; }
     .site-header .site-nav a { white-space: nowrap; }
@@ -55,22 +96,21 @@
     .glance ul { margin: 0; padding: 0; list-style: none; font-size: 16px; }
     .glance li { padding: 7px 0; border-top: 1px solid var(--line); }
     .vs thead td { position: sticky; top: 0; background: var(--paper); box-shadow: inset 0 -2px 0 var(--ink); }
-    .vs { width: 100%; border-collapse: collapse; font-size: 16px; }
-    .vs col.c0 { width: 30%; } .vs col.c1, .vs col.c2 { width: 35%; }
-    .vs thead th { position: sticky; top: 0; z-index: 1; background: var(--paper); text-align: left; padding: 14px 16px; font: 400 26px/1.1 var(--serif); box-shadow: inset 0 -2px 0 var(--ink); }
-    .vs thead th small { display: block; margin-top: 4px; font: 500 12px/1.4 var(--sans); letter-spacing: .08em; text-transform: uppercase; color: var(--muted); }
-    .vs tbody th, .vs td { padding: 13px 16px; vertical-align: top; text-align: left; border-bottom: 1px solid var(--line); }
+    .vs { width: 100%; border-collapse: collapse; font-size: 14.5px; line-height: 1.4; }
+    .vs col.c0 { width: 26%; } .vs col.c1, .vs col.c2 { width: 37%; }
+    .vs thead th { position: sticky; top: 0; z-index: 1; background: var(--paper); text-align: left; padding: 10px 12px; font: 400 22px/1.1 var(--serif); box-shadow: inset 0 -2px 0 var(--ink); }
+    .vs thead th small { display: inline; margin-left: 10px; font: 500 12px/1.4 var(--sans); letter-spacing: .08em; text-transform: uppercase; color: var(--muted); }
+    .vs tbody th, .vs td { padding: 6px 12px; vertical-align: top; text-align: left; border-bottom: 1px solid var(--line); }
     .vs tbody th { font-weight: 500; padding-left: 0; }
     .vs td:last-child { background: color-mix(in srgb, var(--moss) 5%, transparent); }
-    .vs .grp th { padding: 34px 0 10px; border-bottom: 1px solid var(--ink); }
+    .vs .grp th { padding: 22px 0 6px; border-bottom: 1px solid var(--ink); }
     .vs .grp .kicker { color: var(--claret); }
-    .vs td b { display: inline-flex; align-items: center; gap: 7px; font-weight: 600; }
-    .vs td b::before { content: ""; width: 9px; height: 9px; border-radius: 50%; flex: none; }
+    .vs td b { display: inline-flex; align-items: center; gap: 6px; font-weight: 600; margin-right: 8px; white-space: nowrap; }
+    .vs td b::before { content: ""; width: 8px; height: 8px; border-radius: 50%; flex: none; }
     .vs .y b { color: var(--moss-deep); } .vs .y b::before { background: var(--moss); }
     .vs .n b { color: var(--ink); } .vs .n b::before { border: 1.5px solid var(--ink); }
     .vs .u b { color: var(--muted); font-weight: 500; } .vs .u b::before { border: 1.5px dashed var(--muted); }
-    .vs td span { display: block; color: var(--muted); font-size: 15px; line-height: 1.45; }
-    .vs td b + span { margin-top: 3px; }
+    .vs td span { color: var(--muted); }
     .vs .t span { color: var(--ink); }
     .legend { display: flex; flex-wrap: wrap; gap: 8px 22px; margin: 18px 0 0; padding: 0; list-style: none; font-size: 13px; color: var(--muted); }
     .source { margin-top: 14px; font-size: 13px; color: var(--muted); max-width: 90ch; }
@@ -78,7 +118,7 @@
     .canary-answers p { margin: 0 0 26px; max-width: 54ch; }
     .canary-answers p:last-child { margin-bottom: 0; }
     .next-links { display: flex; flex-wrap: wrap; gap: 8px 28px; }
-    @media (max-width: 900px) { .vs-table-wrap { overflow-x: auto; } .glance { grid-template-columns: 1fr; } .vs { font-size: 15px; min-width: 640px; } .vs thead th { font-size: 21px; } }
+    @media (max-width: 900px) { .vs-table-wrap { overflow-x: auto; } .glance { grid-template-columns: 1fr; } .vs { min-width: 680px; } .vs thead th small { display: block; margin: 3px 0 0; } }
   </style>
 </head>
 <body>
@@ -141,16 +181,16 @@
         <tbody>
           <tr class="grp"><th scope="colgroup" colspan="3"><span class="kicker">What you can ask</span></th></tr>
           <tr><th scope="row">Balances, positions and P&amp;L</th><td class="y"><b>Yes</b></td><td class="y"><b>Yes</b></td></tr>
-          <tr><th scope="row">Open orders and past trades</th><td class="y"><b>Yes</b></td><td class="y"><b>Yes</b><span>Read from the broker and the local order journal</span></td></tr>
+          <tr><th scope="row">Open orders and past trades</th><td class="y"><b>Yes</b></td><td class="y"><b>Yes</b><span>Broker and local order journal</span></td></tr>
           <tr><th scope="row">Quotes and price history</th><td class="y"><b>Yes</b></td><td class="y"><b>Yes</b><span>Follows your IBKR market-data subscriptions</span></td></tr>
-          <tr><th scope="row">Allocation and exposure</th><td class="y"><b>Yes</b><span>Portfolio allocation</span></td><td class="y"><b>Yes</b><span>Exposure by underlying, option strategies kept as one unit</span></td></tr>
-          <tr><th scope="row">Which positions break your risk rules</th><td class="u"><b>Not listed</b></td><td class="y"><b>Yes</b><span>A rulebook checks the book every minute and names the offenders</span></td></tr>
-          <tr><th scope="row">Risk budget against your own limits</th><td class="u"><b>Not listed</b></td><td class="y"><b>Yes</b><span>Whole-book budget measured against the mandate you set</span></td></tr>
+          <tr><th scope="row">Allocation and exposure</th><td class="y"><b>Yes</b><span>Portfolio allocation</span></td><td class="y"><b>Yes</b><span>By underlying, option strategies kept as one unit</span></td></tr>
+          <tr><th scope="row">Which positions break your risk rules</th><td class="u"><b>Not listed</b></td><td class="y"><b>Yes</b><span>Checked every minute</span></td></tr>
+          <tr><th scope="row">Risk budget against your own limits</th><td class="u"><b>Not listed</b></td><td class="y"><b>Yes</b><span>Measured against the mandate you set</span></td></tr>
           <tr><th scope="row">Market regime and breadth</th><td class="u"><b>Not listed</b></td><td class="y"><b>Yes</b><span>Each reading carries its source and age</span></td></tr>
           <tr><th scope="row">A daily brief of what changed</th><td class="u"><b>Not listed</b></td><td class="y"><b>Yes</b></td></tr>
           <tr><th scope="row">Returns, currency effect and lending fees from statements</th><td class="u"><b>Not listed</b></td><td class="y"><b>Yes</b><span>Reconciled against IBKR Activity Flex statements</span></td></tr>
           <tr><th scope="row">Borrowing-fee and short-interest screens</th><td class="u"><b>Not listed</b></td><td class="y"><b>Yes</b></td></tr>
-          <tr><th scope="row">Source and age on every figure</th><td class="u"><b>Not listed</b></td><td class="y"><b>Yes</b><span>A missing value is reported as missing, never as zero</span></td></tr>
+          <tr><th scope="row">Source and age on every figure</th><td class="u"><b>Not listed</b></td><td class="y"><b>Yes</b><span>Missing values are reported as missing, never as zero</span></td></tr>
           <tr><th scope="row">Contract search</th><td class="y"><b>Yes</b></td><td class="n"><b>No</b><span>In the CLI, not through MCP</span></td></tr>
           <tr class="grp"><th scope="colgroup" colspan="3"><span class="kicker">What the assistant can do</span></th></tr>
           <tr><th scope="row">Read the account</th><td class="y"><b>Yes</b></td><td class="y"><b>Yes</b></td></tr>
@@ -163,15 +203,15 @@
           <tr><th scope="row">Terminal and scripts</th><td class="n"><b>No</b></td><td class="y"><b>Yes</b><span>Every command returns JSON</span></td></tr>
           <tr><th scope="row">The same figures on every surface</th><td class="u"><b>Not listed</b></td><td class="y"><b>Yes</b><span>Assistant, CLI and paired phone app read one daemon</span></td></tr>
           <tr class="grp"><th scope="colgroup" colspan="3"><span class="kicker">Security and privacy</span></th></tr>
-          <tr><th scope="row">Sign-in</th><td class="t"><span>You sign in on IBKR&#39;s own screen and authorise the AI tool. The tool never receives your IBKR password.</span></td><td class="t"><span>Canary has no sign-in. It uses the IB Gateway or TWS session you logged into and never sees your password.</span></td></tr>
+          <tr><th scope="row">Sign-in</th><td class="t"><span>On IBKR&#39;s own screen. The AI tool never receives your password.</span></td><td class="t"><span>None. Canary uses your logged-in IB Gateway or TWS session and never sees your password.</span></td></tr>
           <tr><th scope="row">Revoking access</th><td class="t"><span>In Client Portal, under Settings.</span></td><td class="t"><span>Remove the server from the host, or stop the daemon.</span></td></tr>
-          <tr><th scope="row">Where the broker connection runs</th><td class="t"><span>IBKR&#39;s cloud.</span></td><td class="t"><span>Your machine. The daemon listens on a local Unix socket and opens no network port.</span></td></tr>
-          <tr><th scope="row">What the AI provider receives</th><td class="t"><span>Whatever the assistant reads through a tool.</span></td><td class="t"><span>The same. Review the retention policy of the AI host you use.</span></td></tr>
-          <tr><th scope="row">Other parties that see data</th><td class="t"><span>IBKR, which already holds the account.</span></td><td class="t"><span>No telemetry. The earnings refresh sends ticker symbols, without quantities or account details, to Nasdaq.</span></td></tr>
-          <tr><th scope="row">If the assistant is misled by text it reads</th><td class="t"><span>It can draft an order. Nothing is sent until you approve it at IBKR.</span></td><td class="t"><span>It can read. It has no tool that reaches an order or a limit.</span></td></tr>
-          <tr><th scope="row">Account data stored on your machine</th><td class="t"><span>None by the connector.</span></td><td class="t"><span>A local database and logs hold account data. They are as safe as your user account.</span></td></tr>
-          <tr><th scope="row">Statement credentials</th><td class="t"><span>Not needed.</span></td><td class="t"><span>The Flex token is entered on a page bound to this machine and stays out of chat.</span></td></tr>
-          <tr><th scope="row">Software you have to trust</th><td class="t"><span>IBKR&#39;s service. Nothing is installed.</span></td><td class="t"><span>An open-source binary. The installer verifies signed checksums against a pinned key.</span></td></tr>
+          <tr><th scope="row">Where the broker connection runs</th><td class="t"><span>IBKR&#39;s cloud.</span></td><td class="t"><span>Your machine. Local Unix socket, no network port.</span></td></tr>
+          <tr><th scope="row">What the AI provider receives</th><td class="t"><span>Whatever the assistant reads through a tool.</span></td><td class="t"><span>The same.</span></td></tr>
+          <tr><th scope="row">Other parties that see data</th><td class="t"><span>IBKR, which already holds the account.</span></td><td class="t"><span>No telemetry. Nasdaq receives ticker symbols for the earnings refresh, without quantities or account details.</span></td></tr>
+          <tr><th scope="row">If the assistant is misled by text it reads</th><td class="t"><span>It can draft an order. Nothing is sent until you approve at IBKR.</span></td><td class="t"><span>It can read. It has no tool that reaches an order or a limit.</span></td></tr>
+          <tr><th scope="row">Account data stored on your machine</th><td class="t"><span>None by the connector.</span></td><td class="t"><span>A local database and logs, as safe as your user account.</span></td></tr>
+          <tr><th scope="row">Statement credentials</th><td class="t"><span>Not needed.</span></td><td class="t"><span>The Flex token is entered on a local page and stays out of chat.</span></td></tr>
+          <tr><th scope="row">Software you have to trust</th><td class="t"><span>IBKR&#39;s service. Nothing is installed.</span></td><td class="t"><span>An open-source binary with signed checksums.</span></td></tr>
           <tr><th scope="row">Who stands behind it</th><td class="t"><span>Interactive Brokers, with its support.</span></td><td class="t"><span>An independent maintainer, with no support contract. Vulnerabilities are reported privately on GitHub.</span></td></tr>
           <tr class="grp"><th scope="colgroup" colspan="3"><span class="kicker">Technical</span></th></tr>
           <tr><th scope="row">Made by</th><td class="t"><span>Interactive Brokers</span></td><td class="t"><span>Independent open-source project, MIT licence</span></td></tr>
