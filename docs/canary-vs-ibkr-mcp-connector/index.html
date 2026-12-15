@@ -4,13 +4,13 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Canary vs IBKR&#39;s official MCP connector | Canary</title>
-  <meta name="description" content="Which Interactive Brokers MCP server fits? IBKR&#39;s hosted connector for cloud access and order drafts, Canary for local, read-only risk checks.">
+  <meta name="description" content="IBKR&#39;s hosted MCP connector shows an assistant your account and drafts orders. Canary runs locally and checks the account against your risk rules.">
   <link rel="canonical" href="https://osauer.dev/canary/canary-vs-ibkr-mcp-connector/">
 
   <meta property="og:type" content="article">
   <meta property="og:url" content="https://osauer.dev/canary/canary-vs-ibkr-mcp-connector/">
   <meta property="og:title" content="Canary vs IBKR&#39;s official MCP connector | Canary">
-  <meta property="og:description" content="Which Interactive Brokers MCP server fits? IBKR&#39;s hosted connector for cloud access and order drafts, Canary for local, read-only risk checks.">
+  <meta property="og:description" content="IBKR&#39;s hosted MCP connector shows an assistant your account and drafts orders. Canary runs locally and checks the account against your risk rules.">
   <meta property="og:image" content="https://osauer.dev/canary/social/social-preview.png">
   <meta property="og:image:width" content="1280">
   <meta property="og:image:height" content="640">
@@ -24,8 +24,8 @@
       "name": "Oliver Sauer",
       "url": "https://github.com/osauer"
     },
-    "dateModified": "2026-12-15T07:45:00+01:00",
-    "description": "Which Interactive Brokers MCP server fits? IBKR's hosted connector for cloud access and order drafts, Canary for local, read-only risk checks.",
+    "dateModified": "2026-12-15T08:10:00+01:00",
+    "description": "IBKR's hosted MCP connector shows an assistant your account and drafts orders. Canary runs locally and checks the account against your risk rules.",
     "headline": "Canary vs IBKR's official MCP connector",
     "isPartOf": {
       "@type": "SoftwareApplication",
@@ -72,19 +72,31 @@
   </header>
   <main class="wrap doc">
 <h1 id="canary-vs-ibkr-mcp-connector">Canary vs IBKR&#39;s official MCP connector</h1>
-<p>Updated: 2026-12-15 07:45 CET</p>
-<p>There are two ways to give an AI assistant your Interactive Brokers (IBKR) account. IBKR&#39;s own connector is a hosted MCP server: nothing to install, and it can draft orders for you to approve. Canary is a local, read-only MCP server that also checks the account against your risk limits. Pick IBKR&#39;s connector for convenience and order drafts; pick Canary when the question is whether the book is within its limits. They can run side by side.</p>
+<p>Updated: 2026-12-15 08:10 CET</p>
+<p>Interactive Brokers runs its own hosted MCP connector. It shows an assistant your balances, positions and prices, and drafts orders for you to approve. Canary is a separate, local MCP server for the same account. It reads the account through IB Gateway or TWS, checks it against your risk rules every minute and hands the assistant the result. The two work side by side.</p>
 <h2 id="which-fits">Which one fits</h2>
 <table>
-<thead><tr><th>You want to…</th><th>Use</th></tr></thead>
+<thead><tr><th>You want to</th><th>Use</th></tr></thead>
 <tbody>
 <tr><td>Ask about balances, positions and prices from a browser or phone</td><td>IBKR&#39;s connector</td></tr>
 <tr><td>Have the assistant draft an order for you to approve at IBKR</td><td>IBKR&#39;s connector</td></tr>
 <tr><td>Connect without installing or running anything</td><td>IBKR&#39;s connector</td></tr>
-<tr><td>Know which positions break your risk rules, and why</td><td>Canary</td></tr>
-<tr><td>Keep broker data on your own machine</td><td>Canary</td></tr>
-<tr><td>Be certain no prompt can reach an order</td><td>Canary</td></tr>
+<tr><td>See which positions break your risk rules, and why</td><td>Canary</td></tr>
+<tr><td>Keep the broker connection on your own machine</td><td>Canary</td></tr>
+<tr><td>Give the assistant no way to reach an order</td><td>Canary</td></tr>
 <tr><td>Read the same figures from a terminal, a script and your phone</td><td>Canary</td></tr>
+</tbody>
+</table>
+<h2 id="what-a-review-needs">What a risk review needs</h2>
+<p>Balances, positions and quotes are enough to ask what you hold. Asking whether the book is within its limits takes five more things. They apply to any assistant on any connector.</p>
+<table>
+<thead><tr><th>The review needs</th><th>Why</th><th>In Canary</th></tr></thead>
+<tbody>
+<tr><td>Figures computed before the assistant sees them</td><td>Given raw position rows, an assistant works out exposure, Greeks and concentration itself, and can give a different answer each time.</td><td>The daemon computes exposure by underlying, groups option strategies and runs the risk rulebook. The assistant reads the verdicts.</td></tr>
+<tr><td>The age of every number</td><td>In a chat answer, a delayed or stale quote looks the same as a live one.</td><td>Every figure carries its source and age. A missing value is reported as missing, never as zero.</td></tr>
+<tr><td>Checks that run while you are not asking</td><td>An assistant answers when asked. A limit can be crossed between two questions.</td><td>The rulebook runs every minute, and the daily brief lists what changed.</td></tr>
+<tr><td>Statements checked against the live account</td><td>Returns, the currency effect and lending fees come from broker statements. The live session does not show them.</td><td>Canary reconciles Activity Flex statements and reports the currency effect for each period and the fees your lent shares earned.</td></tr>
+<tr><td>An order boundary that holds whatever the prompt says</td><td>An assistant acts on text it reads, including text you did not write.</td><td>The MCP server has no order tool in any build.</td></tr>
 </tbody>
 </table>
 <h2 id="side-by-side">Side by side</h2>
@@ -97,47 +109,40 @@
 <tr><td>Needs running locally</td><td>Nothing</td><td>IB Gateway 10.37+ or TWS, logged in</td></tr>
 <tr><td>Works from</td><td>ChatGPT, Claude, Grok and other tools that accept a remote MCP server, including in a browser</td><td>Hosts on the same machine: Claude Desktop, Claude Code, Cursor, Zed, Continue</td></tr>
 <tr><td>Account type</td><td>An IBKR account</td><td>IBKR Pro (IBKR Lite has no TWS API)</td></tr>
-<tr><td>Reads</td><td>Balances, positions, account summary, allocation, orders, trades, quotes, price history, contract search</td><td>The same account state, plus computed evidence: rule verdicts, risk budget, market regime, breadth, statement reconciliation, FX attribution, lending fees</td></tr>
-<tr><td>Orders</td><td>Drafts order instructions that you review and approve at IBKR</td><td>None. The MCP server has no order tool in any build</td></tr>
+<tr><td>Reads</td><td>Balances, positions, account summary, allocation, orders, trades, quotes, price history, contract search</td><td>Account, positions and orders, plus rule verdicts, risk budget, market regime, breadth, statement reconciliation, currency effect and lending fees</td></tr>
+<tr><td>Orders</td><td>Drafts order instructions that you review and approve at IBKR</td><td>None through MCP</td></tr>
 <tr><td>Other surfaces</td><td>The AI tool you connected</td><td>CLI with JSON output, paired phone app, Go client</td></tr>
 </tbody>
 </table>
-<p>The IBKR column follows IBKR&#39;s <a href="https://investors.interactivebrokers.com/en/trading/ai-integrations.php">AI integrations page</a> and its <a href="https://claude.com/connectors/interactive-brokers">Claude connector listing</a> as read on 2026-12-15. IBKR changes its connector on its own schedule; check those pages for the current tool list.</p>
-<h2 id="what-canary-adds">What Canary adds</h2>
-<p>IBKR&#39;s connector answers &ldquo;what do I hold?&rdquo;. Canary answers &ldquo;is what I hold within my limits?&rdquo;. Its daemon reads the account continuously and computes the answer before the assistant asks:</p>
+<p>The IBKR column follows IBKR&#39;s <a href="https://investors.interactivebrokers.com/en/trading/ai-integrations.php">AI integrations page</a> and its <a href="https://claude.com/connectors/interactive-brokers">Claude connector listing</a>, read on 2026-12-15. IBKR changes its connector on its own schedule, so check those pages for the current tool list.</p>
+<h2 id="when-ibkr-fits-better">When IBKR&#39;s connector is the better choice</h2>
 <ul>
-<li><strong>Rule verdicts.</strong> Twenty risk rules, each with a verdict and the inputs behind it. An unknown or stale input stays marked as such.</li>
-<li><strong>A whole-book risk budget</strong> measured against the mandate you set.</li>
-<li><strong>Market context:</strong> an eight-row market regime and S&amp;P 500 breadth.</li>
-<li><strong>Statement checks:</strong> Activity Flex reconciliation, the currency effect for each period and the fees your lent shares earned.</li>
-<li><strong>One source for every surface.</strong> The assistant, the CLI and the phone app read the same daemon, so they report the same figures.</li>
-</ul>
-<h2 id="what-ibkr-does-better">What IBKR&#39;s connector does better</h2>
-<ul>
-<li><strong>No software to run.</strong> Canary needs IB Gateway or TWS open and logged in on the same machine.</li>
-<li><strong>Works in a browser and on a phone.</strong> Canary&#39;s MCP server only reaches hosts on its own machine.</li>
-<li><strong>Order drafts.</strong> Canary&#39;s MCP server will not draft, preview or send one.</li>
-<li><strong>Broker support.</strong> It is IBKR&#39;s own product. Canary is an independent project with no IBKR support behind it.</li>
+<li>You do not want to keep IB Gateway or TWS open. Canary needs one of them running and logged in on the same machine.</li>
+<li>You use an assistant in a browser or on a phone. Canary&#39;s MCP server reaches only hosts on its own machine.</li>
+<li>You want the assistant to draft orders. Canary&#39;s MCP server will not draft, preview or send one.</li>
+<li>You want a product IBKR supports. Canary is an independent project with no IBKR support behind it.</li>
 </ul>
 <h2 id="use-both">Using both</h2>
-<p>The two do not conflict. IBKR&#39;s connector signs in through IBKR&#39;s cloud; Canary reads the local IB Gateway or TWS session. A common split: Canary for the daily risk review, IBKR&#39;s connector for a quick look from a phone or an order draft.</p>
+<p>The two do not conflict. IBKR&#39;s connector signs in through IBKR&#39;s cloud, and Canary reads the local IB Gateway or TWS session. You can run the daily risk review on Canary and keep IBKR&#39;s connector for a look from your phone or an order draft.</p>
 <div class="callout">
 <p><strong>Safety boundary:</strong> Canary&#39;s MCP server has no tools to place, modify, cancel or transmit broker orders, in any build.</p>
 </div>
-<h2 id="faq">Questions</h2>
+<h2 id="faq">FAQ</h2>
 <h3 id="faq-official">Is Canary an official Interactive Brokers product?</h3>
-<p>No. Canary is an independent open-source project. It is not built, endorsed or supported by Interactive Brokers.</p>
+<p>No. Canary is an independent open-source project. Interactive Brokers does not build, endorse or support it.</p>
 <h3 id="faq-replace">Does Canary replace IBKR&#39;s connector?</h3>
-<p>No. It covers a different job: computed risk and statement evidence from a local daemon. For hosted access or order drafts, use IBKR&#39;s connector.</p>
+<p>No. Canary computes risk and statement evidence on your machine. For hosted access or order drafts, use IBKR&#39;s connector.</p>
 <h3 id="faq-trade">Can Canary place trades through an assistant?</h3>
-<p>Not through MCP. Orders exist only in the separate trading build, and only through its gated CLI or paired app.</p>
+<p>Not through MCP. Orders exist only in the separate trading build, through its gated CLI or the paired app.</p>
+<h3 id="faq-private">Does my account data stay on my machine?</h3>
+<p>The broker connection does. Whatever the assistant reads through a tool goes to the AI provider you chose, as with any connector.</p>
 <h2 id="next">Next</h2>
 <ul>
 <li><a href="../connect-claude-to-ibkr/">Connect Claude to IBKR</a> with Canary.</li>
 <li><a href="../interactive-brokers-mcp-server/">Interactive Brokers MCP server</a> for everything the server exposes.</li>
 <li><a href="../docs/reference/mcp-tools.html">MCP tools reference</a>.</li>
 </ul>
-<p><small>Independent third-party project. &ldquo;Interactive Brokers&rdquo;, &ldquo;IBKR&rdquo;, &ldquo;TWS&rdquo; and &ldquo;IB Gateway&rdquo; are trademarks or registered trademarks of Interactive Brokers Group, Inc. or its affiliates. This project is not built, endorsed, sponsored or supported by Interactive Brokers Group, Inc. or its affiliates.</small></p>
+<p><small>Independent third-party project. "Interactive Brokers", "IBKR", "TWS" and "IB Gateway" are trademarks or registered trademarks of Interactive Brokers Group, Inc. or its affiliates. This project is not built, endorsed, sponsored or supported by Interactive Brokers Group, Inc. or its affiliates.</small></p>
   </main>
   <footer><div class="wrap"><a href="../index.html">Canary</a><a href="https://github.com/osauer/canary">GitHub</a><a href="https://github.com/osauer/canary/blob/main/PRIVACY.md">Privacy</a><a href="https://github.com/osauer/canary/blob/main/SECURITY.md">Security</a></div><div class="wrap fineprint">Not financial advice. Canary is analysis software; nothing here is a recommendation to buy or sell any security.</div></footer>
 </body>
