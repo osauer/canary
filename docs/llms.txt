@@ -1,13 +1,13 @@
 # Canary — Interactive Brokers (IBKR) MCP Server, Risk-Desk CLI & Go TWS API
 
-Updated: 2026-12-15 19:30 CET. Current release: v3.54.1.
+Updated: 2026-12-15 21:54 CET. Current release: v3.55.0.
 
 ## 1. What it does
 
 Local Go daemon, stdio MCP server (`canary mcp`), JSON CLI (`canary`), paired app and clean-room Go TWS API client (`pkg/ibkr`) for an Interactive Brokers account running IB Gateway or Trader Workstation (TWS).
 
 - **MCP server for Interactive Brokers (`canary mcp`):** connects local IB Gateway (10.37+) or TWS on macOS, Linux or WSL to Claude Desktop, Claude Code, Cursor, Zed and Continue.
-- **Portfolio, market and statement reads:** positions, underlying exposure, 20-rule risk checks, whole-book risk budget, eight-row market regime, S&P 500 breadth, Activity Flex reconciliation, FX attribution, stock-lending fees, borrowing/FINRA short-interest screens and Edge markout reviews.
+- **Portfolio, market and statement reads:** positions, underlying exposure, 20-rule risk checks, whole-book risk budget, eight-row market regime, S&P 500 breadth, Activity Flex reconciliation, FX attribution, stock-lending fees, borrowing/FINRA short-interest screens, stock and ETF listing search, live option chains and Edge markout reviews.
 - **JSON CLI and paired app (`canary`, `canary app`):** one local daemon reads the broker session once and serves identical figures to terminal views, `--json` scripts and a paired phone/desktop PWA.
 - **Go client for the TWS API (`github.com/osauer/canary/v3/pkg/ibkr`):** clean-room Go TWS wire-protocol library with no vendor SDK, paired with `pkg/ibkr/twssim` (loopback TWS simulator for `go test`), `package canary` (daemon client) and `canarytest` (fake daemon).
 - **Experimental OpenD reader:** optional read-only stock and ETF support for moomoo and Futu accounts via local OpenD (`kind = "opend"`).
@@ -86,6 +86,18 @@ Local Go daemon, stdio MCP server (`canary mcp`), JSON CLI (`canary`), paired ap
 - File reproducible bugs at https://github.com/osauer/canary/issues/new/choose, private gateway/account reports at https://osauer.dev/canary/feedback/#private, and security disclosures per https://github.com/osauer/canary/blob/main/SECURITY.md.
 
 ## Recent releases
+
+Version 3.55 lets an assistant work an option idea through to a staged
+order: `canary_add_search` finds a stock or ETF listing by symbol or company
+name, `canary_chains_expiries` lists an underlying's option expiries with
+at-the-money implied volatility, and `canary_chains_live` reads one expiry's
+strikes with quotes, implied volatility, delta, gamma, theta, vega and open
+interest. `canary_staging_order` and `canary staging order` now stage a
+single option contract (one call or one put) as well as a stock or ETF: a
+limit order for the day, written to TWS as an untransmitted line that does
+nothing until the user presses Transmit. Orders that wait in TWS count
+against the premium limits and the stock-entry checks as working orders do.
+Spreads, rolls, stops and changes to an order cannot be staged.
 
 Version 3.54 lets an assistant stage a simple order in TWS: a stock or ETF
 limit order for the day, reviewed by Canary and evaluated by IBKR, written as

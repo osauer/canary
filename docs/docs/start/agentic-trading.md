@@ -1,6 +1,6 @@
 # Agentic trading on an Interactive Brokers account
 
-Updated: 2026-12-15 12:46 CET
+Updated: 2026-12-15 21:59 CET
 
 After this page you know what an AI agent can do with your Interactive Brokers account through Canary, and what has to be true before an order is sent. The agent can read your book and the market, keep watch if its host wakes it on a schedule, and suggest a trade. Each order stays your decision.
 

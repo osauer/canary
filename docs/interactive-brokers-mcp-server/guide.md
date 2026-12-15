@@ -19,6 +19,7 @@ Canary (`canary mcp`) is a local stdio Model Context Protocol (MCP) server for I
 - **Rules:** ranked verdicts on every risk rule with unknown or degraded inputs kept visible, plus policy plausibility checks against the live book.
 - **Action Queue:** protection and option-exercise candidates (read-only; no preview or execution authority).
 - **Technical:** daily trend, relative strength, ATR and liquidity evidence for named stocks or ETFs.
+- **Listings and option chains:** stock and ETF listings by symbol or company name, and live option expiries and chains with quotes, implied volatility, Greeks and open interest.
 - **Reporting:** statement-backed performance, FX contribution per period and net stock-lending fees from IBKR Activity Flex statements.
 - **Research:** dated borrowing-fee comparisons and FINRA twice-monthly short-interest screens.
 - **Lifecycle:** open and past orders observed in the local journal.

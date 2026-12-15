@@ -120,14 +120,14 @@ func TestMandateBudgetGateHoldsWaitingStagedPremium(t *testing.T) {
 		return ibkr.OpenOrderSnapshot{Complete: true, AsOf: srv.orderNow()}, srv.currentBrokerStateScope(), nil
 	}
 	call := rpc.OrderDraft{Action: rpc.OrderActionBuy, OrderRef: "placed-syna", Quantity: 2, LimitPrice: 8, OrderType: "LMT",
-		Contract: rpc.ContractParams{Symbol: "SYNA", SecType: "OPT", Currency: "USD", Right: "C", Strike: 100, Expiry: "20270115", Multiplier: 100}}
+		Contract: rpc.ContractParams{Symbol: "SYNA", SecType: "OPT", Currency: "USD", Right: "C", Strike: 100, Expiry: "20300118", Multiplier: 100}}
 	srv.orderStaging = &orderStagingStore{}
 	if blocker := srv.mandateBudgetGate(call, mandateOpen); blocker != nil && blocker.Code == rpc.MandatePremiumBlockerCode {
 		t.Fatalf("two calls with nothing staged: %+v, want inside the premium budget", blocker)
 	}
 	scope := srv.currentBrokerStateScope()
 	staged := rpc.StagedOrder{OrderRef: "staged-sync", OrderID: 77, Account: scope.Account, Mode: scope.Mode, Action: "BUY", Quantity: 1,
-		Symbol: "SYNC", Currency: "USD", SecType: "OPT", ConID: 9020, Expiry: "20270115", Strike: 50, Right: "C", Multiplier: 100,
+		Symbol: "SYNC", Currency: "USD", SecType: "OPT", ConID: 9020, Expiry: "20300118", Strike: 50, Right: "C", Multiplier: 100,
 		LimitPrice: 8, TIF: "DAY", StagedAt: srv.orderNow().Add(-time.Minute), State: rpc.StagedOrderWaiting}
 	srv.orderStaging = &orderStagingStore{data: orderStagingData{Version: orderStagingDocVersion, Orders: []rpc.StagedOrder{staged}}}
 	blocker := srv.mandateBudgetGate(call, mandateOpen)
@@ -157,7 +157,7 @@ func TestProtectivePutCountsWaitingStagedOrders(t *testing.T) {
 	}
 	srv.orderStaging = &orderStagingStore{}
 	put := rpc.OrderDraft{Action: rpc.OrderActionBuy, OrderRef: "placed-put", Quantity: 1, LimitPrice: 3, OrderType: "LMT",
-		Contract: rpc.ContractParams{Symbol: "SYNB", SecType: "OPT", Currency: "EUR", Right: "P", Strike: 75, Expiry: "20270115", Multiplier: 100}}
+		Contract: rpc.ContractParams{Symbol: "SYNB", SecType: "OPT", Currency: "EUR", Right: "P", Strike: 75, Expiry: "20300118", Multiplier: 100}}
 	if !srv.protectivePut(put) {
 		t.Fatal("fixture: one put on 100 held SYNB shares is not protective")
 	}
@@ -168,7 +168,7 @@ func TestProtectivePutCountsWaitingStagedOrders(t *testing.T) {
 		srv.orderStaging = &orderStagingStore{data: orderStagingData{Version: orderStagingDocVersion, Orders: []rpc.StagedOrder{o}}}
 	}
 	for name, o := range map[string]rpc.StagedOrder{
-		"a waiting staged put buy": {Action: "BUY", Quantity: 1, LimitPrice: 3, SecType: "OPT", ConID: 9030, Expiry: "20270115", Strike: 70, Right: "P", Multiplier: 100},
+		"a waiting staged put buy": {Action: "BUY", Quantity: 1, LimitPrice: 3, SecType: "OPT", ConID: 9030, Expiry: "20300118", Strike: 70, Right: "P", Multiplier: 100},
 		"a waiting staged sale":    {Action: "SELL", Quantity: 100, LimitPrice: 80, ConID: 9002},
 	} {
 		waiting(o)
@@ -177,7 +177,7 @@ func TestProtectivePutCountsWaitingStagedOrders(t *testing.T) {
 		}
 	}
 	// The staged put itself, judged at its own send check, is protection.
-	waiting(rpc.StagedOrder{Action: "BUY", Quantity: 1, LimitPrice: 3, SecType: "OPT", ConID: 9030, Expiry: "20270115", Strike: 75, Right: "P", Multiplier: 100})
+	waiting(rpc.StagedOrder{Action: "BUY", Quantity: 1, LimitPrice: 3, SecType: "OPT", ConID: 9030, Expiry: "20300118", Strike: 75, Right: "P", Multiplier: 100})
 	self := put
 	self.OrderRef = "staged-synb"
 	if !srv.protectivePut(self) {

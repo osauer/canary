@@ -1,6 +1,6 @@
 # Connect your Interactive Brokers account to the LLM you already use
 
-Updated: 2026-12-15 12:46 CET
+Updated: 2026-12-15 21:59 CET
 
 After this page you can ask the AI assistant you already use about your own positions. Canary has no model of its own. It runs a small MCP server on your machine, and any MCP host on that machine can start it with whichever model the host uses.
 

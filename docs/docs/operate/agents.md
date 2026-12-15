@@ -1,6 +1,6 @@
 # Working with agents
 
-Updated: 2026-12-15 12:46 CET
+Updated: 2026-12-15 21:59 CET
 
 After this page you know what an AI assistant can read through Canary, where
 it should start, the one thing it can prepare for you, and what it can never

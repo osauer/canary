@@ -82,8 +82,9 @@ switch staging off, or back on after its own off. What bounds it:
   through IB Gateway and OpenD. While
   TWS is logged in to another account, staging is refused. Only a person at
   a terminal moves the tie (`canary staging on`); the MCP switch cannot.
-- An option order that would sell to open is refused unless the user's own
-  policy file allows it.
+- An order that sells an option the account does not hold (a sell to open)
+  is refused unless the user's own policy turns on
+  `allow_option_sell_to_open` (`[order_limits]` in `risk-policy.toml`).
 - One order per underlying waits at a time: a stock order and an option on
   the same name count as one. An order that waits is not yet
   in the broker's reports, so a second review could not count it; a second
@@ -100,8 +101,9 @@ is the control: read each staged line before pressing Transmit. Canary's
 order views do not show a staged order while it waits; `canary staging`
 does. Once a person transmits it, `canary staging` follows it to its fill.
 A waiting line stops counting against the caps 24 hours after it was
-staged, but stays in TWS until a person transmits or deletes it. Staging
-has been driven on a paper account and in the simulator, not yet on a live
+staged, but stays in TWS until a person transmits or deletes it. Staging a
+stock or ETF order has been driven on a paper account and in the simulator;
+staging an option only in the simulator. Nothing has been staged on a live
 account.
 
 One further MCP tool that does not only read is a launcher, `canary_reporting_setup`. It takes no parameters and opens Canary's ephemeral local browser setup window (`canary setup reporting --web`) so desktop users can connect IBKR Flex reporting without Terminal or pasting secrets into chat. That helper binds strictly to `127.0.0.1` on an ephemeral port, requires a 256-bit one-time launch nonce exchanged for an `HttpOnly; SameSite=Strict` session cookie, rejects non-matching `Host`, `Origin`, or missing `X-Canary-Setup` headers, writes no broker state, and shuts down automatically after activation or 30 minutes idle. The daemon listens only on a Unix-domain

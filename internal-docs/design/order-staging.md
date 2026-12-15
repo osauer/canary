@@ -287,17 +287,51 @@ would trip both.
   review and, if that accepts it, the held line. Whether
   TWS refuses it then (code 110, which ends the record) or only at
   Transmit, or re-prices it, is unproven. Open point, no rule invented.
-- Open, read from the code 2026-12-15 21:43 CET. A placed order on a name
-  where a staged order waits is judged against the waiting order by the
-  premium limits, stock-entry admission and the protective-put cover, and
-  by nothing else: it is not refused by the one-per-underlying rule; the
-  cover rule on a sold call (`order_uncovered_short.go:203-208`, broker
-  inventory and journal only) can read a call as covered by shares a
-  waiting staged sale will sell; position effect, the exit inventories and
-  the broker's WhatIf do not see the waiting order; the cash sweep's plan
-  can invest cash a waiting buy needs. The volatility gate
-  (`mandateOrderBook`) counts no working order either, so a waiting order
-  is no worse there. On the sold side, a policy that allows sell-to-open
+- Standard build as a process, merged tree at a8f22a1a, 2026-12-15 22:07
+  CET: `canary-sim` and `canary` built without the `trading` tag, driven
+  through `canary mcp` over stdio. `canary_add_search` returned the
+  synthetic listings; `canary_chains_expiries` five expiries with IV;
+  `canary_chains_live` five strikes with bid, ask, IV, delta, gamma, theta,
+  vega, open interest and the contract id on every call leg. The chain
+  answer's `symbol`, `expiry`, `strike` and `trading_class` went back
+  unchanged into `canary_staging_order`: `review_only` returned the
+  resolved contract (con_id, local symbol, multiplier 100), `position_effect`
+  opens and a total premium of 137 USD for one contract at 1.37, and staged
+  nothing; the second call staged it, the record read `waiting` with the
+  contract identity and `fee_upper`; a stock order on the same underlying
+  was refused naming the waiting option; `canary-sim ctl transmit` took the
+  record to `filled` and `canary orders history` to Filled. This is the
+  hand-off between the chain tools and option staging, which each side's
+  own tests cover only in halves. The reviewed draft carries the contract's
+  `min_tick`, so the tick check named above has its input; none is built.
+- Open, probed with throwaway tests at a8f22a1a, 2026-12-15 22:10 CET
+  (each outcome was "admitted"). A placed order on a name where a staged
+  order waits is judged against the waiting order by the premium limits,
+  stock-entry admission and the protective-put cover, and by nothing else.
+  - Position effect. A placed sale that closes a holding is admitted as a
+    close while a staged sale of the same quantity waits; position effect
+    reads the broker position alone (`order_preview.go` ~461). Both
+    together open the short `allow_stock_short` or
+    `allow_option_sell_to_open` forbids. For a stock this has existed since
+    v3.54.0; for an option since this change. A working placed sale does
+    not block a second one either (held-long exit decision, 2026-10-12).
+  - Cover. The cover rule never judges a sell-to-open
+    (`order_uncovered_short.go` ~193): a sold call is admitted on
+    `allow_option_sell_to_open` alone, shares or none, and a sale of the
+    covering shares is admitted beside a sold call that is staged or
+    working but not yet held. That gap is the cover rule's, not staging's;
+    staging adds one more order the rule does not see.
+  - Cash sweep. Its plan reads the broker snapshot and the queued buys
+    (`proposal_cash_sweep.go` ~1404) and treats the cash of a waiting
+    staged buy as free. Since v3.54.0.
+  - The smallest rule that closes the first and the staged half of the
+    second: refuse a hand-placed placing review on an underlying while a
+    staged order waits on it (the `waitingFor` check in `previewOrder`,
+    widened from the stage scope, repeated at the bind), daemon protection
+    orders exempt. It changes what a placed order does: the owner's
+    decision, not taken.
+  The volatility gate (`mandateOrderBook`) counts no working order either,
+  so a waiting order is no worse there. On the sold side, a policy that allows sell-to-open
   lets each waiting short option be judged alone (one per underlying, at
   most the waiting cap). After a person transmits a staged buy, stock-entry
   admission counts the working buy from its staging record's commission

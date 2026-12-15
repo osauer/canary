@@ -1,6 +1,18 @@
 # Canary full context
 
-Updated: 2026-12-15 18:40 CET
+Updated: 2026-12-15 21:54 CET
+
+Version 3.55 lets an assistant work an option idea through to a staged
+order: `canary_add_search` finds a stock or ETF listing by symbol or company
+name, `canary_chains_expiries` lists an underlying's option expiries with
+at-the-money implied volatility, and `canary_chains_live` reads one expiry's
+strikes with quotes, implied volatility, delta, gamma, theta, vega and open
+interest. `canary_staging_order` and `canary staging order` now stage a
+single option contract (one call or one put) as well as a stock or ETF: a
+limit order for the day, written to TWS as an untransmitted line that does
+nothing until the user presses Transmit. Orders that wait in TWS count
+against the premium limits and the stock-entry checks as working orders do.
+Spreads, rolls, stops and changes to an order cannot be staged.
 
 Version 3.54 lets an assistant stage a simple order in TWS: a stock or ETF
 limit order for the day, reviewed by Canary and evaluated by IBKR, written as

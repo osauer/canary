@@ -101,7 +101,7 @@ cat > "$stage/manifest.json" <<JSON
   "display_name": "Canary",
   "version": "$semver",
   "description": "Canary's local Interactive Brokers MCP server for account, market, reporting and decision review; it can stage an order in TWS for you to send.",
-  "long_description": "Canary packages a local Interactive Brokers (IBKR) MCP server for Claude Desktop and other MCPB-compatible clients. It covers health, account, positions, option strategies, named-symbol technical evidence, detailed regime and portfolio stress, broker-reporting status, retrospective Edge review, the daily brief, rulebook, proposals, opportunities, settings, readiness, and order-lifecycle reads. It can stage a limit order for a stock, an ETF or a single option contract in TWS as an untransmitted line that does nothing until you press Transmit there. It exposes no resources, no settings writes and no tool that sends, changes or cancels an order.",
+  "long_description": "Canary packages a local Interactive Brokers (IBKR) MCP server for Claude Desktop and other MCPB-compatible clients. It covers health, account, positions, option strategies, named-symbol technical evidence, stock and ETF listing search, live option chains, detailed regime and portfolio stress, broker-reporting status, retrospective Edge review, the daily brief, rulebook, proposals, opportunities, settings, readiness, and order-lifecycle reads. It can stage a limit order for a stock, an ETF or a single option contract in TWS as an untransmitted line that does nothing until you press Transmit there. It exposes no resources, no settings writes and no tool that sends, changes or cancels an order.",
   "icon": "icon.png",
   "icons": [
     {
@@ -137,8 +137,7 @@ cat > "$stage/manifest.json" <<JSON
     "mcpb",
     "tws-api",
     "claude-desktop",
-    "finance",
-    "read-only"
+    "finance"
   ],
   "license": "MIT",
   "privacy_policies": [

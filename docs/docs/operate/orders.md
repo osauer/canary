@@ -1,6 +1,6 @@
 # Gated orders and the trading build
 
-Updated: 2026-12-15 21:13 CET
+Updated: 2026-12-15 21:59 CET
 
 After this page you know what Canary can send to IBKR, what it refuses, and
 what each order needs from you before it leaves.
@@ -54,17 +54,19 @@ canary staging clear                                               # you deleted
 An assistant does the same with `canary_staging_order`.
 
 - **Two shapes.** A stock or ETF, or one option contract (a single call or
-  put, named by its underlying, expiry, strike and right), bought or sold at a
-  limit price, for the day, in regular trading hours, standing alone. For an
+  put, named by the stock or index it is written on, its expiry, its strike
+  and whether it is a call or a put: `--right C` or `--right P`), bought or
+  sold at a limit price, for the day, in regular trading hours, standing alone. For an
   option the quantity is contracts and the limit is the premium per share;
   the review shows the contract IBKR found and the total premium (contracts
-  x limit x multiplier). Where an underlying lists more than one class of
+  x limit x the contract's multiplier, the number of shares one contract
+  covers). Where an underlying lists more than one class of
   options (SPX and SPXW), give the class with `--class`. Spreads, rolls and
   other orders with several legs, bonds, futures, stops, brackets, changes
   and cancels are not staged: place those yourself in TWS.
 - **Selling an option you do not hold is refused** unless your
   `risk-policy.toml` allows it (`allow_option_sell_to_open` under
-  `[order_limits]`, off unless you turn it on), as for any other order. A
+  `[order_limits]`, off unless you turn it on). A
   sale of an option you hold, which closes it, is staged.
 - **TWS only, with `Read-Only API` off.** IB Gateway has no order window to
   transmit from, so Canary refuses to stage through it. It never stages
@@ -97,7 +99,8 @@ An assistant does the same with `canary_staging_order`.
   pass alone, and a call sold against shares that a waiting sale is about to
   sell would look covered.
 - **Waiting option buys count against your premium limits.** With a
-  `[mandate]` in `risk-policy.toml`, every option buy is checked against the
+  `[mandate]` in `risk-policy.toml`
+  ([Risk policy](../understand/risk-policy.md)), every option buy is checked against the
   premium you may have at risk on one name and across the book. The premium
   of each staged option buy that still waits in TWS is counted there, beside
   your working orders, so several waiting buys cannot pass the limit one at

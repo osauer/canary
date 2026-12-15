@@ -2,6 +2,40 @@
 
 All notable changes to this project are documented here. The project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html), and release entries follow [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) categories (Added / Changed / Deprecated / Removed / Fixed / Security).
 
+## v3.55.0 — 2026-12-15 21:55 CET
+
+### What's new
+
+- Your assistant can now take an option idea from a name to an order waiting in TWS. It can find the listing, list the expiries, read the chain with premiums and Greeks, and stage one call or put as a limit order for the day. As with a staged stock order, nothing reaches the market until you press Transmit on the line in TWS.
+- Orders that wait in TWS now count against your limits the way working orders do, so several waiting orders cannot each pass a limit that they exceed together.
+
+### Added
+
+- MCP tool `canary_add_search`: finds stock and ETF listings by symbol or company name, at most 12, with the contract id, currency and exchange the other tools take. The command `canary add search` has done this since v3.45.0.
+- MCP tool `canary_chains_expiries`: lists the option expiries of one underlying, the nearest 12 with at-the-money implied volatility and the one-sigma implied move.
+- MCP tool `canary_chains_live`: reads one expiry's strikes, up to 15 either side of the spot or of a strike you name, with bid, ask, last, implied volatility, delta, gamma, theta, vega, open interest, volume and the contract id. A value IBKR did not send is empty, never zero. A read opens up to 32 option quotes at once and never takes the last 20 of IBKR's market-data lines; while those are in use it is refused with "try again in a moment".
+- `canary_staging_order` and `canary staging order` stage a single option contract. On the command line: `canary staging order buy|sell SYMBOL QTY --limit PRICE --expiry YYYY-MM-DD --strike K --right C|P [--class CLASS]`. The quantity is contracts and the limit is the premium per share; the review states the total premium, the exact contract IBKR resolved and whether the order opens or closes a position.
+- `canary staging` shows the contract of each staged option.
+
+### Changed
+
+- One staged order per underlying waits at a time: a stock order and an option on the same name exclude each other. Before, the rule read "per instrument" and only stocks could be staged. The refusal names the order that waits.
+- A staged option that would be sold to open is refused unless `allow_option_sell_to_open` in `[order_limits]` of `risk-policy.toml` allows it, the same rule as for an order placed in a trading build. Spreads, rolls, stops, bonds and changes to an order still cannot be staged.
+- A staged purchase that waits in TWS counts as committed: an option's premium against your premium limits, a stock purchase against free cash and the limit on stock as a share of the account. Your limits themselves did not change.
+- A staged purchase you have transmitted counts in `canary add` and `canary_add` with the commission bound from its review, so further additions can still be sized while it works.
+- If Canary cannot read its record of staged orders, it now also refuses an option purchase and holds a stock addition, because what waits in TWS is unknown. Before, it refused staging only.
+
+### Fixed
+
+- A put bought while a staged sale of the same shares waited in TWS could still count as protecting those shares, which exempted it from your premium limits. Orders that wait in TWS are now counted in that check.
+- A staged stock purchase was refused at the last step with "Add modification needs a new review" when `risk-policy.toml` uses the stock-entry admission contract. It is staged now.
+- `canary add search` was missing from the command reference and from `canary add --help`'s usage line.
+
+### Engineering notes
+
+- Rollback to v3.54.1: that version starts on the staged-order record this one writes, but drops the option details at its first write. A waiting staged option then reads as a stock order on its underlying and its premium is no longer counted. Transmit or delete waiting staged options before rolling back.
+- Not yet proven on a live account: a staged option on real TWS, and how TWS treats a limit that is not on the contract's price increment. The speed of the chain read is measured on the next regular US session.
+
 ## v3.54.1 — 2026-12-15 19:30 CET
 
 ### What's new

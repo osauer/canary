@@ -31,7 +31,7 @@ Yes and No come from each product's own pages, listed under Sources. "Not listed
 | Quotes and price history | Yes | Yes. Follows your IBKR market-data subscriptions |
 | Allocation and exposure | Yes. Portfolio allocation and risk exposures | Yes. By underlying, with an option strategy kept as one position |
 | Contract search | Yes | Yes. Stock and ETF listings, by symbol or company name |
-| Option chains | Yes | Yes. Live expiries and strikes with quotes, implied volatility, Greeks and open interest. Recorded daily snapshots in Canary's command line |
+| Option chains | Yes | Yes. Live expiries and strikes with quotes, implied volatility, Greeks and open interest. Recorded daily snapshots are in Canary's command line only. |
 | Several linked accounts | Yes | No. Canary reads one account |
 | Which positions break your risk rules | Not listed | Yes. Checked every minute |
 | Risk budget against your own limits | Not listed | Yes. For the whole book, against limits you set |
@@ -48,7 +48,7 @@ Yes and No come from each product's own pages, listed under Sources. "Not listed
 | | IBKR's connector | Canary |
 |---|---|---|
 | Read the account | Yes | Yes |
-| Draft an order for you to approve | Yes. You review and submit it in the AI Instructions tab of an IBKR platform | Yes, a single order. A stock, an ETF or one option contract (a call or a put), as a limit order for the day, checked against your limits and staged in TWS, where you press Transmit. No spreads, stops or changes to an order. Needs TWS with its Read-Only API setting off, which lets any program on your computer send orders to TWS. |
+| Draft an order for you to approve | Yes. You review and submit it in the AI Instructions tab of an IBKR platform | Yes, single orders. A stock, an ETF or one option contract (a call or a put), as a limit order for the day, checked against your limits and staged in TWS, where you press Transmit. One order per stock can wait, counting options on that stock. No spreads or other orders with several legs, no stops, no changes to an order. Needs TWS with its Read-Only API setting off, which lets any program on your computer send orders to TWS. |
 | Send an order without your approval | No. A draft never becomes an order by itself | No. A staged order does nothing until you press Transmit in TWS |
 | Change limits or settings | Not listed | No. It cannot change a limit or a rule. It can do two things: open the statement setup page on your machine, and switch order staging on or off |
 
@@ -72,7 +72,7 @@ Yes and No come from each product's own pages, listed under Sources. "Not listed
 | What is open to your local network | IBKR's pages do not say. The connector runs on IBKR's servers. | Nothing by default. If you start Canary's optional phone app, it is served over unencrypted HTTP on your local network, to paired devices only. Run it on a network you trust. |
 | What the AI provider receives | Whatever the assistant reads through a tool. | The same. |
 | Other parties that receive data | None named besides IBKR. Its privacy policy is linked from the connector listing. | Canary sends no telemetry or account data to its maintainer. To fetch earnings dates and bond details, it sends tickers and bond identifiers you hold to public sources such as Nasdaq and TreasuryDirect, without quantities or account details. If you turn on remote access for the phone app, its traffic passes through a relay the maintainer runs. If you turn on phone notifications, the browser's push service receives a redacted alert. |
-| If the assistant is misled by text it reads | It can draft an order. Nothing is submitted until you submit it yourself at IBKR. | It can stage orders in TWS, at most five and 20 a day, each counted over 24 hours, and switch staging off, or back on unless you switched it off in a terminal. An option it would sell to open is refused unless your policy file allows it. A staged order does nothing until you press Transmit, so read every line in TWS before you do. No tool sends, changes or cancels an order or changes a limit. |
+| If the assistant is misled by text it reads | It can draft an order. Nothing is submitted until you submit it yourself at IBKR. | It can stage orders in TWS, at most five waiting and at most 20 staged, each counted over 24 hours, and switch staging off, or back on unless you switched it off in a terminal. An order that sells an option you do not hold is refused unless the limits you set allow it. A staged order does nothing until you press Transmit, so read every line in TWS before you do. No tool sends, changes or cancels an order or changes a limit. |
 | Account data stored on your machine | IBKR's pages do not say. The connector runs on IBKR's servers. | A local database and logs, protected only by your user account. |
 | Software you have to trust | IBKR's hosted service. | An open-source program. Each release has signed checksums, so you can check that a download is genuine. |
 | Who stands behind it | Interactive Brokers, with its customer support. | An independent maintainer. No support contract. Security problems can be reported privately on GitHub. |

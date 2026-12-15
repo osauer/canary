@@ -31,7 +31,7 @@
       "name": "Oliver Sauer",
       "url": "https://github.com/osauer"
     },
-    "dateModified": "2026-12-15T13:10:00+01:00",
+    "dateModified": "2026-12-15T21:59:00+01:00",
     "description": "IBKR's hosted MCP connector and Canary compared: what an assistant can do with each, security and privacy, and setup.",
     "headline": "Canary vs IBKR's official MCP connector",
     "isPartOf": {
@@ -207,7 +207,7 @@
           <tr><th scope="row">Quotes and price history</th><td class="y"><b>Yes</b></td><td class="y"><b>Yes</b>Follows your IBKR market-data subscriptions</td></tr>
           <tr><th scope="row">Allocation and exposure</th><td class="y"><b>Yes</b>Portfolio allocation and risk exposures</td><td class="y"><b>Yes</b>By underlying, with an option strategy kept as one position</td></tr>
           <tr><th scope="row">Contract search</th><td class="y"><b>Yes</b></td><td class="y"><b>Yes</b>Stock and ETF listings, by symbol or company name</td></tr>
-          <tr><th scope="row">Option chains</th><td class="y"><b>Yes</b></td><td class="y"><b>Yes</b>Live expiries and strikes with quotes, implied volatility, Greeks and open interest. Recorded daily snapshots in Canary&#39;s command line</td></tr>
+          <tr><th scope="row">Option chains</th><td class="y"><b>Yes</b></td><td class="y"><b>Yes</b>Live expiries and strikes with quotes, implied volatility, Greeks and open interest. Recorded daily snapshots are in Canary&#39;s command line only.</td></tr>
           <tr><th scope="row">Several linked accounts</th><td class="y"><b>Yes</b></td><td class="n"><b>No</b>Canary reads one account</td></tr>
           <tr><th scope="row">Which positions break your risk rules</th><td class="u"><b>Not listed</b></td><td class="y"><b>Yes</b>Checked every minute</td></tr>
           <tr><th scope="row">Risk budget against your own limits</th><td class="u"><b>Not listed</b></td><td class="y"><b>Yes</b>For the whole book, against limits you set</td></tr>
@@ -222,7 +222,7 @@
         <tbody>
           <tr class="grp"><th scope="rowgroup" colspan="3"><span class="kicker">What the assistant can do</span></th></tr>
           <tr><th scope="row">Read the account</th><td class="y"><b>Yes</b></td><td class="y"><b>Yes</b></td></tr>
-          <tr><th scope="row">Draft an order for you to approve</th><td class="y"><b>Yes</b>You review and submit it in the AI Instructions tab of an IBKR platform</td><td class="y"><b>Yes, a single order</b>A stock, an ETF or one option contract (a call or a put), as a limit order for the day, checked against your limits and staged in TWS, where you press Transmit. No spreads, stops or changes to an order. Needs TWS with its Read-Only API setting off, which lets any program on your computer send orders to TWS.</td></tr>
+          <tr><th scope="row">Draft an order for you to approve</th><td class="y"><b>Yes</b>You review and submit it in the AI Instructions tab of an IBKR platform</td><td class="y"><b>Yes, single orders</b>A stock, an ETF or one option contract (a call or a put), as a limit order for the day, checked against your limits and staged in TWS, where you press Transmit. One order per stock can wait, counting options on that stock. No spreads or other orders with several legs, no stops, no changes to an order. Needs TWS with its Read-Only API setting off, which lets any program on your computer send orders to TWS.</td></tr>
           <tr><th scope="row">Send an order without your approval</th><td class="n"><b>No</b>A draft never becomes an order by itself</td><td class="n"><b>No</b>A staged order does nothing until you press Transmit in TWS</td></tr>
           <tr><th scope="row">Change limits or settings</th><td class="u"><b>Not listed</b></td><td class="n"><b>No</b>It cannot change a limit or a rule. It can do two things: open the statement setup page on your machine, and switch order staging on or off</td></tr>
         </tbody>
@@ -242,7 +242,7 @@
           <tr><th scope="row">What is open to your local network</th><td>IBKR&#39;s pages do not say. The connector runs on IBKR&#39;s servers.</td><td>Nothing by default. If you start Canary&#39;s optional phone app, it is served over unencrypted HTTP on your local network, to paired devices only. Run it on a network you trust.</td></tr>
           <tr><th scope="row">What the AI provider receives</th><td>Whatever the assistant reads through a tool.</td><td>The same.</td></tr>
           <tr><th scope="row">Other parties that receive data</th><td>None named besides IBKR. Its privacy policy is linked from the connector listing.</td><td>Canary sends no telemetry or account data to its maintainer. To fetch earnings dates and bond details, it sends tickers and bond identifiers you hold to public sources such as Nasdaq and TreasuryDirect, without quantities or account details. If you turn on remote access for the phone app, its traffic passes through a relay the maintainer runs. If you turn on phone notifications, the browser&#39;s push service receives a redacted alert.</td></tr>
-          <tr><th scope="row">If the assistant is misled by text it reads</th><td>It can draft an order. Nothing is submitted until you submit it yourself at IBKR.</td><td>It can stage orders in TWS, at most five and 20 a day, each counted over 24 hours, and switch staging off, or back on unless you switched it off in a terminal. An option it would sell to open is refused unless your policy file allows it. A staged order does nothing until you press Transmit, so read every line in TWS before you do. No tool sends, changes or cancels an order or changes a limit.</td></tr>
+          <tr><th scope="row">If the assistant is misled by text it reads</th><td>It can draft an order. Nothing is submitted until you submit it yourself at IBKR.</td><td>It can stage orders in TWS, at most five waiting and at most 20 staged, each counted over 24 hours, and switch staging off, or back on unless you switched it off in a terminal. An order that sells an option you do not hold is refused unless the limits you set allow it. A staged order does nothing until you press Transmit, so read every line in TWS before you do. No tool sends, changes or cancels an order or changes a limit.</td></tr>
           <tr><th scope="row">Account data stored on your machine</th><td>IBKR&#39;s pages do not say. The connector runs on IBKR&#39;s servers.</td><td>A local database and logs, protected only by your user account.</td></tr>
           <tr><th scope="row">Software you have to trust</th><td>IBKR&#39;s hosted service.</td><td>An open-source program. Each release has signed checksums, so you can check that a download is genuine.</td></tr>
           <tr><th scope="row">Who stands behind it</th><td>Interactive Brokers, with its customer support.</td><td>An independent maintainer. No support contract. Security problems can be reported privately on GitHub.</td></tr>

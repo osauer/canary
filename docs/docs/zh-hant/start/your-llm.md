@@ -1,6 +1,6 @@
 ---
 translation-of: docs/docs/start/your-llm.md
-source-revision: 852aec60f4e699f8247496c834a6a9c68823c70e
+source-revision: 7f6e3a9cb515fa05abbfc69d58b04dbb4d4a007a
 nav-title: 接入你慣用的 AI
 summary: 把盈透證券帳戶接入 Claude、Cursor 或其他 MCP 主機，在對話中直接查詢持倉和風險。
 description: 如何把盈透證券（Interactive Brokers）帳戶接入你慣用的大型語言模型：Claude Desktop、Claude Code、Cursor、Zed 或其他 MCP 主機，帳戶資料會去哪裏，以及可以問甚麼。
@@ -8,7 +8,7 @@ description: 如何把盈透證券（Interactive Brokers）帳戶接入你慣用
 
 # 把盈透證券帳戶接入你慣用的 AI {#connect-your-interactive-brokers-account-to-the-llm-you-already-use}
 
-更新：2026-12-15 12:46 CET
+更新：2026-12-15 21:55 CET
 
 讀完本頁，你可以在慣用的 AI 助理裏直接問自己的持倉。Canary 本身沒有模型。它在你的電腦上運行一個小型 MCP 伺服器，同一部電腦上的任何 MCP 主機都可以啟動它，用的是主機所設定的模型。
 
@@ -61,4 +61,4 @@ Canary 不用註冊，也不傳送遙測資料。工具的結果會交給主機�
 
 ## 訂單 {#orders}
 
-在任何版本中，MCP 工具都不能發出訂單。它們只會讀取，例外的只有 `canary_reporting_setup`（在你的瀏覽器開啟結單設定頁面）和兩個預備訂單的工具：`canary_staging_order` 會在 TWS 預備一張股票或 ETF 限價單，在你按下 Transmit 之前一直留在那裏；`canary_staging` 則用來開啟或關閉這項預備功能。[AI 代理交易](agentic-trading.md)說明代理可以做甚麼，以及訂單如何發出。
+在任何版本中，MCP 工具都不能發出訂單。它們只會讀取，例外的只有 `canary_reporting_setup`（在你的瀏覽器開啟結單設定頁面）和兩個預備訂單的工具：`canary_staging_order` 會在 TWS 預備一張股票、ETF 或單一期權合約的限價單，在你按下 Transmit 之前一直留在那裏；`canary_staging` 則用來開啟或關閉這項預備功能。[AI 代理交易](agentic-trading.md)說明代理可以做甚麼，以及訂單如何發出。

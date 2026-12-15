@@ -1,6 +1,6 @@
 ---
 translation-of: docs/docs/start/agentic-trading.md
-source-revision: a5b24692f09a6d1ebe2f5ca90c336c37ae3c0832
+source-revision: fdb9c404762677bb868bd06ba3b1b9669cf3a126
 nav-title: AI 代理交易
 summary: AI 代理在盈透證券帳戶上可以做甚麼、不可以做甚麼，以及一張訂單要過哪些關才會發出。
 description: 讓 AI 代理協助看管盈透證券（Interactive Brokers）帳戶：代理可以讀取甚麼、如何全日留意市場，以及落單前需要交易版本、Canary 的檢查和你對該筆交易的指示。
@@ -8,7 +8,7 @@ description: 讓 AI 代理協助看管盈透證券（Interactive Brokers）帳�
 
 # 以 AI 代理在盈透證券帳戶交易 {#agentic-trading-on-an-interactive-brokers-account}
 
-更新：2026-12-15 12:46 CET
+更新：2026-12-15 21:55 CET
 
 讀完本頁，你會知道 AI 代理透過 Canary 可以在你的盈透證券（Interactive Brokers）帳戶上做甚麼，以及訂單發出之前必須符合哪些條件。代理可以讀取你的持倉和市場數據，如果主機能定時喚醒它，還可以持續留意，並向你提出交易構思。每張訂單仍由你決定。
 
@@ -25,7 +25,7 @@ description: 讓 AI 代理協助看管盈透證券（Interactive Brokers）帳�
 - 用 `canary mcp --profile monitor` 做定時檢查，這個設定只開放簡報和狀態。
 - 讀取 Canary 草擬的保護方案，並向你解釋。
 - 擬定一筆交易供你審閱。這只是計劃；未發出之前不算訂單。
-- 用 `canary_staging_order` 在 TWS 預備一張股票或 ETF 限價單。它會以未發送的訂單留在 TWS，直至你按下 Transmit 或把它刪除。見[預備訂單](../operate/orders.md#staged-orders)。
+- 用 `canary_staging_order` 在 TWS 預備一張股票、ETF 或單一期權合約的限價單。它會以未發送的訂單留在 TWS，直至你按下 Transmit 或把它刪除。見[預備訂單](../operate/orders.md#staged-orders)。
 
 以上都不能落單。標準版本沒有落單的程式碼，而任何版本的 MCP 工具都不能發出訂單。
 
