@@ -106,6 +106,9 @@ func (s *Server) stagingStatusForReview(ep discover.Endpoint) (rpc.TradingStatus
 	if err := s.stagingGatewayRefusal(ep); err != nil {
 		return rpc.TradingStatus{}, err
 	}
+	if err := s.orderStaging.unreadableRefusal(); err != nil {
+		return rpc.TradingStatus{}, err
+	}
 	if err := s.stagingAccountRefusal(); err != nil {
 		return rpc.TradingStatus{}, err
 	}
@@ -241,13 +244,6 @@ func (s *Server) stageOrder(ctx context.Context, p rpc.OrderStageParams) (*rpc.O
 	if err := s.stagingReadOnlyRefusal(); err != nil {
 		return nil, err
 	}
-	if s.cfg == nil || s.cfg.Trading.WithDefaults().Mode == config.TradingModeDisabled && strings.TrimSpace(s.cfg.Gateway.Account) == "" {
-		// First use: the tie to the connected account is recorded here, with
-		// the origin that staged, before the order is authorised on it.
-		if err := s.pinStagingAccount(ctx, p.Origin, false); err != nil {
-			return nil, err
-		}
-	}
 	auth, binding, bindingErr := s.authorizeBrokerStageTransaction(p.Origin)
 	if !auth.Allowed {
 		return nil, tradingBlockersError(auth.Blockers)
@@ -295,7 +291,17 @@ func (s *Server) stageOrder(ctx context.Context, p rpc.OrderStageParams) (*rpc.O
 	// The record is written before the frame: the caps are judged and the
 	// slot taken in one stored step, a review can be staged once, and an
 	// order that may have reached TWS is never without a record.
+	tieHere := s.cfg == nil || s.cfg.Trading.WithDefaults().Mode == config.TradingModeDisabled && strings.TrimSpace(s.cfg.Gateway.Account) == ""
 	if _, err := s.orderStaging.update(ctx, func(d *orderStagingData) error {
+		if tieHere && strings.TrimSpace(d.PinAccount) == "" {
+			// First use: the order that passed every check ties staging to
+			// its account, in the stored step that takes its slot. A request
+			// that stages nothing ties nothing.
+			if !brokerScopeAccountConcrete(record.Account) {
+				return fmt.Errorf("%w: TWS names no single account to tie staging to", errStagingRefused)
+			}
+			d.PinAccount, d.PinnedAt, d.PinnedBy = record.Account, now, record.Origin
+		}
 		if d.Disabled {
 			return errOrderStagingOff
 		}
@@ -429,7 +435,13 @@ func (s *Server) sendBoundStagedOrder(ctx context.Context, binding brokerWriteTr
 		if binding.connector == nil {
 			return unsent(brokerWriteTransactionDriftError())
 		}
-		return binding.connector.StageOrderForSessionGuarded(ctx, binding.session, contract, order, wireGuard)
+		return binding.connector.StageOrderForSessionGuarded(ctx, binding.session, contract, order, func() error {
+			if err := wireGuard(); err != nil {
+				return err
+			}
+			// The record learns the order ID before the frame is written.
+			return s.recordStagedOrderID(order.OrderRef, order.OrderID)
+		})
 	})
 	if err != nil && !entered {
 		return unsent(err)
@@ -452,7 +464,7 @@ func (s *Server) refreshStagedOrders(ctx context.Context) {
 	}
 	now, live := s.orderNow(), false
 	for _, o := range s.orderStaging.snapshot().Orders {
-		if (o.State == rpc.StagedOrderWaiting || o.State == rpc.StagedOrderTransmitted) && now.Sub(o.StagedAt) < orderStagingWindow {
+		if (o.State == rpc.StagedOrderWaiting || o.State == rpc.StagedOrderTransmitted) && now.Sub(o.StagedAt) < stagedOrderFollowFor {
 			live = true
 			break
 		}
@@ -540,6 +552,8 @@ func (s *Server) stagingStatusView() *rpc.StagingStatus {
 	switch {
 	case data.Disabled:
 		out.Refusal = "order staging is switched off"
+	case s.orderStaging.unreadableRefusal() != nil:
+		out.Refusal = plain(s.orderStaging.unreadableRefusal())
 	case s.stagingGatewayRefusal(ep) != nil:
 		out.Refusal = plain(s.stagingGatewayRefusal(ep))
 	case s.stagingAccountRefusal() != nil:

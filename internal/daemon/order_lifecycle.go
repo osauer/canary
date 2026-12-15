@@ -152,6 +152,11 @@ func (s *Server) appendOrderLifecycleEvent(ev ibkrlib.OrderLifecycleEvent) bool 
 	// reports here, whatever the journal then makes of the callback.
 	s.noteStagedOrderLifecycle(ev, status.Account)
 	matched, viewsLoaded := s.enrichOrderLifecycleEventFromJournal(&journalEvent)
+	if ev.Type == ibkrlib.OrderLifecycleEventError && ev.Staged && !matched {
+		// A refusal of an order that only waits in TWS belongs to the
+		// staging record; the journal holds no broker order for it.
+		return true
+	}
 	if viewsLoaded && !matched &&
 		(ev.Type == ibkrlib.OrderLifecycleEventOpenOrder || ev.Type == ibkrlib.OrderLifecycleEventStatus) {
 		// reqAllOpenOrders snapshots surface ALL of the account's open

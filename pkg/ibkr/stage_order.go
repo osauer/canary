@@ -78,14 +78,28 @@ func (c *Connector) StageOrderForSessionGuarded(ctx context.Context, binding Con
 	c.brokerIDNamespaceMu.Unlock()
 	defer conn.discardOrderIDReservation(id)
 
+	// The caller's guard runs just before the write and can read the ID
+	// there, to record it before the broker can answer. The ID is kept as
+	// staged, so a broker error for it is delivered, and deliberately not as
+	// placed: a placed ID may be changed without the broker's report of the
+	// order, and a second placeOrder on a staged ID is what would transmit
+	// the held line.
+	order.OrderID = id
+	c.orderMu.Lock()
+	if c.stagedOrderIDs == nil {
+		c.stagedOrderIDs = make(map[int]struct{})
+	}
+	c.stagedOrderIDs[id] = struct{}{}
+	c.orderMu.Unlock()
+
 	err = conn.stageOrderForEpochGuarded(ctx, ibkrOrder, claimEpoch, guard)
-	// The caller learns the ID after a successful or uncertain write. The ID
-	// is deliberately not recorded as placed by this process: a placed ID
-	// may be changed without the broker's report of the order, and a second
-	// placeOrder on a staged ID is what would transmit the held line.
 	if err == nil || SendDispositionOf(err) != SendDispositionDefinitelyUnsent {
-		order.OrderID = ibkrOrder.OrderID
 		order.ClientID = ibkrOrder.ClientID
+	} else {
+		order.OrderID = 0
+		c.orderMu.Lock()
+		delete(c.stagedOrderIDs, id)
+		c.orderMu.Unlock()
 	}
 	if err != nil {
 		return fmt.Errorf("failed to stage order: %w", err)
@@ -213,4 +227,17 @@ func requireHeldPlaceOrderFrame(frame []byte) error {
 		return fmt.Errorf("%w: the frame holds %d order messages", ErrStageOrderRefused, orders)
 	}
 	return nil
+}
+
+// RaiseOrderIDFloor keeps every order ID this Connector hands out above
+// floor: the highest ID a staged order of an earlier session may still hold
+// in TWS.
+func (c *Connector) RaiseOrderIDFloor(floor int) {
+	if c == nil {
+		return
+	}
+	c.mu.RLock()
+	conn := c.conn
+	c.mu.RUnlock()
+	conn.raiseOrderIDFloor(floor)
 }

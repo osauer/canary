@@ -2054,6 +2054,9 @@ func (s *Server) newConnector(ep discover.Endpoint) (*ibkrlib.Connector, error) 
 		OpenOrderSnapshotTimeout: s.openOrderSnapshotProtocolTimeout,
 	}
 	connector := ibkrlib.NewConnector(cc)
+	// No order ID at or under a staged order's: a second placeOrder on a
+	// line that waits in TWS would change or transmit it.
+	connector.RaiseOrderIDFloor(s.stagedOrderIDFloor())
 	connector.SetBackendMaintenanceWindows(s.maintenanceWindows)
 	connector.SetFarmTransitionLog(&s.farmTransitions)
 	connector.SetBackendSessionOpen(func(at time.Time) bool { return s.gatewaySchedule.view.Load().required(at, at) })

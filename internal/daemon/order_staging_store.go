@@ -33,7 +33,7 @@ const (
 	// ends within it.
 	stagedOrderFollowFor = 3 * orderStagingWindow
 	// orderStagingKeep bounds the record; the oldest orders leave first.
-	orderStagingKeep = 200
+	orderStagingKeep = 1200
 )
 
 // orderStagingData is the stored document. Staging is on unless Disabled
@@ -89,10 +89,27 @@ func (d orderStagingData) waitingFor(symbol, currency string, now time.Time) boo
 // orderStagingStore owns the staging document. Without a bound store (unit
 // tests) it keeps the document in memory only.
 type orderStagingStore struct {
-	mu       sync.Mutex
-	core     *corestore.Store
-	revision int64
-	data     orderStagingData
+	mu sync.Mutex
+	// unreadable is why the stored record could not be read at start.
+	// Staging then refuses and the rest of the daemon runs.
+	unreadable error
+	core       *corestore.Store
+	revision   int64
+	data       orderStagingData
+}
+
+// unreadableRefusal refuses staging while the stored record could not be
+// read at start.
+func (m *orderStagingStore) unreadableRefusal() error {
+	if m == nil {
+		return nil
+	}
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if m.unreadable == nil {
+		return nil
+	}
+	return fmt.Errorf("%w: Canary cannot read its record of staged orders (%v); nothing is staged until that is repaired", errStagingRefused, m.unreadable)
 }
 
 func (m *orderStagingStore) snapshot() orderStagingData {
@@ -145,6 +162,9 @@ func (m *orderStagingStore) update(ctx context.Context, change func(*orderStagin
 	}
 	m.mu.Lock()
 	defer m.mu.Unlock()
+	if m.unreadable != nil {
+		return orderStagingData{}, fmt.Errorf("%w: Canary cannot read its record of staged orders (%v)", errStagingRefused, m.unreadable)
+	}
 	for range 3 {
 		next := m.data.clone()
 		next.Version = orderStagingDocVersion
@@ -207,11 +227,12 @@ func (s *Server) noteStagedOrderLifecycle(ev ibkrlib.OrderLifecycleEvent, accoun
 			return ref == o.OrderRef
 		}
 		if refusal {
-			// An error names the order by ID alone, so it is accepted only
-			// for an order the broker has already reported by its reference.
-			// The connector delivers no order error before that report, and
-			// an ID alone could be another client's order.
-			return o.State == rpc.StagedOrderTransmitted
+			// An error names the order by ID alone. It is accepted for an
+			// order the broker has already reported by its reference, and
+			// for a waiting one only when the connector knows the ID as one
+			// it staged in this session: an ID alone could otherwise be
+			// another client's order.
+			return o.State == rpc.StagedOrderTransmitted || ev.Staged && o.State == rpc.StagedOrderWaiting
 		}
 		return ev.Type == ibkrlib.OrderLifecycleEventStatus && o.State == rpc.StagedOrderTransmitted
 	}
@@ -265,4 +286,37 @@ func (s *Server) noteStagedOrderLifecycle(ev ibkrlib.OrderLifecycleEvent, accoun
 // 399 is an order warning; neither ends an order.
 func stagedOrderErrorRefuses(code int) bool {
 	return code > 0 && code != 399 && (code < 2100 || code > 2199)
+}
+
+// recordStagedOrderID writes the broker order ID into a staged order's
+// record. The sender calls it through the wire guard, before the frame, so
+// a broker answer that arrives at once finds the record.
+func (s *Server) recordStagedOrderID(orderRef string, orderID int) error {
+	if orderID <= 0 {
+		return nil
+	}
+	_, err := s.orderStaging.update(context.Background(), func(d *orderStagingData) error {
+		for i, o := range d.Orders {
+			if o.OrderRef == orderRef {
+				d.Orders[i].OrderID = orderID
+			}
+		}
+		return nil
+	})
+	return err
+}
+
+// stagedOrderIDFloor is the highest order ID a staged order still followed
+// may hold in TWS.
+func (s *Server) stagedOrderIDFloor() int {
+	if s == nil || s.orderStaging == nil {
+		return 0
+	}
+	floor, now := 0, s.orderNow()
+	for _, o := range s.orderStaging.snapshot().Orders {
+		if now.Sub(o.StagedAt) <= stagedOrderFollowFor {
+			floor = max(floor, o.OrderID)
+		}
+	}
+	return floor
 }

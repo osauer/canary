@@ -43,6 +43,10 @@ Code: `pkg/ibkr/stage_order.go`, `internal/daemon/order_staging.go`,
   broker's reports nor an open journal row, so position effect, the cover
   rule and the WhatIf judge each order alone. A second order for a symbol
   and currency is refused at review and at staging while one waits.
+- **No later order takes a staged ID.** Whether TWS counts an untransmitted
+  order in `nextValidId` is unproven, so the daemon raises the connector's
+  order-ID floor above every staged order it still follows (three days) when
+  it builds a connector.
 - **A staged ID is not a placed ID.** The sender does not record the order
   ID in `placedOrderIDs`: the change paths trust placed IDs without the
   broker's report, and a second `placeOrder` on a staged ID is what would
@@ -76,7 +80,9 @@ Transmit All.
   and removes nothing from TWS.
 - Where `config.toml` enables trading, its mode and pins stand. Where it
   does not, the first staged order ties staging to the account the connected
-  session reports and records the origin that staged. A review ties nothing:
+  session reports and records the origin that staged, in the stored step
+  that takes the order's slot; a refused request ties nothing. A review ties
+  nothing:
   it reads the connected account. The mode follows the account kind (a `DU`
   account is paper) and the client ID in use is the pinned one. This overlay
   is read on the staging gate only; every other gate still sees trading
@@ -94,6 +100,13 @@ does not list after ten minutes, and an open send-attempted row counts as an
 uncertain order elsewhere; an untransmitted order is never listed, so it
 would trip both.
 
+- The order ID is written into the record through the wire guard, before
+  the frame. The connector keeps the IDs it staged and delivers a broker
+  error for one, marked `Staged`; such a refusal ends a waiting record and
+  is not journalled. After a restart that set is empty, so a late refusal of
+  an older line is not heard and the record waits out its 24 hours.
+- A record the daemon cannot read at start (a newer version, a corrupt
+  document) refuses staging and nothing else.
 - The record is written before the frame. A definite non-send removes it; an
   uncertain send keeps it and the caller is told to look in TWS before
   staging again.
@@ -104,7 +117,9 @@ would trip both.
   record could have moved. A callback is matched by order ID, client ID,
   account and order reference; a status or error without a reference only
   where the ID already names a record that has not ended; none after three
-  days, because order IDs repeat after a TWS reset. An order transmitted and
+  days, because order IDs repeat after a TWS reset. On a configuration that
+  enables no trading the journal's pairing of a transmitted order is
+  unverified; the staging record does not depend on it. An order transmitted and
   filled while the daemon was down stays `waiting` until it ages out.
 - The document keeps the last 200 orders. A build that finds a newer version
   refuses to load it, so an unknown switch is never read as on.

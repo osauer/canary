@@ -135,3 +135,73 @@ func TestStageOrderHonoursTheWireGuard(t *testing.T) {
 		t.Fatalf("%d bytes written past a failed guard", socket.Len())
 	}
 }
+
+// A broker error for an order that only waits in TWS reaches the caller,
+// marked as staged; an error for an ID nobody staged does not.
+func TestStagedOrderErrorIsDelivered(t *testing.T) {
+	_, connector, _, _, _ := newQueuedInstructionReconnectFixture(t)
+	binding, ok := connector.CaptureSession()
+	if !ok {
+		t.Fatal("no session to bind")
+	}
+	var got []OrderLifecycleEvent
+	connector.RegisterOrderLifecycleHandler(func(ev OrderLifecycleEvent) { got = append(got, ev) })
+	order := stageTestOrder()
+	if err := connector.StageOrderForSessionGuarded(t.Context(), binding, stageTestContract(), order, nil); err != nil {
+		t.Fatalf("stage: %v", err)
+	}
+	connector.notifyOrderErrorLifecycleUnderBarrier(binding, order.OrderID+1000, 201, "not ours", "")
+	if len(got) != 0 {
+		t.Fatalf("an error for an unknown order ID was delivered: %+v", got)
+	}
+	connector.notifyOrderErrorLifecycleUnderBarrier(binding, order.OrderID, 201, "Order rejected", "")
+	if len(got) != 1 || got[0].Type != OrderLifecycleEventError || got[0].OrderID != order.OrderID || !got[0].Staged || got[0].ErrorCode != 201 {
+		t.Fatalf("staged order error = %+v, want one staged error event", got)
+	}
+}
+
+// The guard reads the order ID before the frame is written, and a refused
+// guard leaves no staged ID behind.
+func TestStageOrderGuardSeesTheOrderID(t *testing.T) {
+	_, connector, _, _, _ := newQueuedInstructionReconnectFixture(t)
+	binding, ok := connector.CaptureSession()
+	if !ok {
+		t.Fatal("no session to bind")
+	}
+	order, seen := stageTestOrder(), 0
+	if err := connector.StageOrderForSessionGuarded(t.Context(), binding, stageTestContract(), order, func() error {
+		seen = order.OrderID
+		return nil
+	}); err != nil || seen <= 0 || seen != order.OrderID {
+		t.Fatalf("guard saw order ID %d, order has %d, err %v", seen, order.OrderID, err)
+	}
+	refused := stageTestOrder()
+	err := connector.StageOrderForSessionGuarded(t.Context(), binding, stageTestContract(), refused, func() error { return errors.New("guard says no") })
+	if err == nil || SendDispositionOf(err) != SendDispositionDefinitelyUnsent || refused.OrderID != 0 {
+		t.Fatalf("refused guard: err %v, order ID %d", err, refused.OrderID)
+	}
+}
+
+// No order ID at or under the floor is handed out, whatever TWS names as its
+// next valid ID: a held line of an earlier session keeps its ID to itself.
+func TestOrderIDsStayAboveTheStagedFloor(t *testing.T) {
+	_, connector, _, _, _ := newQueuedInstructionReconnectFixture(t)
+	binding, ok := connector.CaptureSession()
+	if !ok {
+		t.Fatal("no session to bind")
+	}
+	first := stageTestOrder()
+	if err := connector.StageOrderForSessionGuarded(t.Context(), binding, stageTestContract(), first, nil); err != nil {
+		t.Fatalf("stage: %v", err)
+	}
+	floor := first.OrderID + 500
+	connector.RaiseOrderIDFloor(floor)
+	connector.RaiseOrderIDFloor(floor - 100) // never lowers
+	next := stageTestOrder()
+	if err := connector.StageOrderForSessionGuarded(t.Context(), binding, stageTestContract(), next, nil); err != nil {
+		t.Fatalf("stage: %v", err)
+	}
+	if next.OrderID <= floor {
+		t.Fatalf("order ID %d handed out at or under the floor %d", next.OrderID, floor)
+	}
+}

@@ -673,11 +673,6 @@ func (s *Server) previewOrder(ctx context.Context, p rpc.OrderPreviewParams) (*r
 		if err := validateStageOrderDraft(draft); err != nil {
 			return nil, err
 		}
-		if draft.Add != nil && len(draft.Add.Plan.Warnings) > 0 {
-			// A placed Add needs its warnings acknowledged by the person; a
-			// staged one has nobody to ask before it is written.
-			return nil, refusePreviewCode(orderStagingRefusedCode, fmt.Errorf("%w: this buy adds to a position and its review carries warnings; place it yourself in TWS", errStagingRefused))
-		}
 		if s.orderStaging.snapshot().waitingFor(draft.Contract.Symbol, draft.Contract.Currency, s.orderNow()) {
 			return nil, refusePreviewCode(orderStagingRefusedCode, errStagedSameInstrument(draft.Contract.Symbol))
 		}
@@ -714,6 +709,11 @@ func (s *Server) previewOrder(ctx context.Context, p rpc.OrderPreviewParams) (*r
 			return nil, refusePreviewCode("stock_add_changed", fmt.Errorf("position changed while preparing Add"))
 		}
 		draft.Add = &evidence.review
+		if scope == rpc.OrderTokenScopeStage && len(draft.Add.Plan.Warnings) > 0 {
+			// A placed Add needs its warnings acknowledged by the person; a
+			// staged one has nobody to ask before it is written.
+			return nil, refusePreviewCode(orderStagingRefusedCode, fmt.Errorf("%w: this buy adds to a position and its review carries warnings; place it yourself in TWS", errStagingRefused))
+		}
 	}
 	if p.AttachedStop != nil {
 		if scope != rpc.OrderTokenScopePlace || draft.Add == nil {

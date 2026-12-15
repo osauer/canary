@@ -307,11 +307,14 @@ type Connection struct {
 	scanner *bufio.Scanner
 
 	// Protocol state
-	serverVersion      int
-	connTime           string
-	reqIDSeq           int
-	reqIDMu            sync.Mutex
-	nextOrderID        int
+	serverVersion int
+	connTime      string
+	reqIDSeq      int
+	reqIDMu       sync.Mutex
+	nextOrderID   int
+	// orderIDFloor is the highest order ID a staged order of an earlier
+	// session may still hold in TWS; no ID at or under it is handed out.
+	orderIDFloor       int
 	haveNextValidID    bool
 	brokerIDExhausted  bool
 	reservedOrderIDs   map[int]struct{}
@@ -5684,7 +5687,7 @@ func (c *Connection) reserveNextOrderIDLocked() (int, uint64, error) {
 	if !c.haveNextValidID || c.brokerIDExhausted {
 		return 0, epoch, fmt.Errorf("broker order ID unavailable before nextValidId or after namespace exhaustion")
 	}
-	id := max(c.nextOrderID, c.reqIDSeq)
+	id := max(c.nextOrderID, c.reqIDSeq, c.orderIDFloor+1)
 	if id <= 0 {
 		id = 1
 	}
@@ -5699,6 +5702,19 @@ func (c *Connection) reserveNextOrderIDLocked() (int, uint64, error) {
 	}
 	c.reservedOrderIDs[id] = struct{}{}
 	return id, epoch, nil
+}
+
+// raiseOrderIDFloor keeps every later order ID above floor. An order sent
+// untransmitted may still sit in TWS under its ID, and a second placeOrder
+// on that ID would change or transmit it; whether TWS counts such an order
+// in nextValidId is unproven, so the client does not rely on it.
+func (c *Connection) raiseOrderIDFloor(floor int) {
+	if c == nil || floor <= 0 || floor >= maxProtoInt32 {
+		return
+	}
+	c.reqIDMu.Lock()
+	c.orderIDFloor = max(c.orderIDFloor, floor)
+	c.reqIDMu.Unlock()
 }
 
 func (c *Connection) observeNextValidOrderID(id int) {

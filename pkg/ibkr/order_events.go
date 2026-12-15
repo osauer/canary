@@ -30,6 +30,10 @@ const (
 // Raw is a copied slice of untrusted wire fields and may be nil for synthesized
 // error events.
 type OrderLifecycleEvent struct {
+	// Staged marks a broker error for an order this Connector sent
+	// untransmitted and the broker has not reported: it is known by the
+	// Connector's own record of the ID alone.
+	Staged   bool
 	ParentID *int // nil means the callback did not report a parent.
 	// ModifyTermsKnown is true only for decoded callbacks whose order fields
 	// were checked for terms the replacement encoder cannot preserve.

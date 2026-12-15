@@ -108,6 +108,10 @@ type Connector struct {
 	placedOrderIDs map[int]struct{}
 	// orderIDHighWater is the bounded monotonic broker-ID reservation frontier.
 	orderIDHighWater int
+	// stagedOrderIDs are the orders this Connector sent untransmitted. They
+	// are in no broker report while they wait, so a broker error for one is
+	// delivered on this set alone. Guarded by orderMu.
+	stagedOrderIDs   map[int]struct{}
 	orderMu          sync.RWMutex
 	orderLifecycleMu sync.RWMutex
 	orderLifecycle   []orderLifecycleHandlerEntry
@@ -9809,13 +9813,15 @@ func (c *Connector) notifyOrderErrorLifecycleUnderBarrier(origin ConnectorSessio
 	c.orderMu.RLock()
 	_, indexed := c.brokerOrderIndex[brokerID]
 	_, direct := c.openOrders[brokerID]
+	_, staged := c.stagedOrderIDs[orderID]
 	c.orderMu.RUnlock()
-	if !indexed && !direct {
+	if !indexed && !direct && !staged {
 		return
 	}
 	message = orderBrokerErrorMessage(code, message, advancedRejectJSON)
 	ev := OrderLifecycleEvent{
 		Type:      OrderLifecycleEventError,
+		Staged:    staged && !indexed && !direct,
 		OrderID:   orderID,
 		ErrorCode: code,
 		Status:    orderBrokerErrorStatus(code),

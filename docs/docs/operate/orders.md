@@ -96,8 +96,9 @@ What Canary can and cannot see of a staged order:
 | `ended` | IBKR refused it when you transmitted it, it was cancelled or made inactive after that, or you cleared it. |
 
 No Canary order view shows a staged order while it waits; `canary staging`
-is where to look. Once you transmit it, `canary orders` shows it like any
-working order. Cancel or change it in TWS.
+is where to look, and it follows the order to its fill once you transmit
+it. Where `config.toml` enables trading, `canary orders` shows a transmitted
+one too. Cancel or change it in TWS.
 
 If the connection drops while Canary is writing the order, it says the order
 may have reached TWS. Look for the line there before staging it again.

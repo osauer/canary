@@ -482,3 +482,49 @@ func TestStagingRefusedWhileTWSIsReadOnly(t *testing.T) {
 		t.Fatalf("%d orders sent to a read-only TWS", len(*sent))
 	}
 }
+
+// A request that stages nothing ties staging to no account, and a record the
+// daemon could not read refuses staging without touching anything else.
+func TestStagingTiesOnlyOnAStagedOrder(t *testing.T) {
+	srv, sent := newOrderStagingTestServer(t)
+	if _, err := srv.stageOrder(t.Context(), rpc.OrderStageParams{PreviewToken: "not-a-token", Origin: rpc.OrderOriginAgent}); err == nil {
+		t.Fatal("a junk token staged an order")
+	}
+	if pin := srv.orderStaging.snapshot().PinAccount; pin != "" {
+		t.Fatalf("a refused request tied staging to %q", pin)
+	}
+	review := stageReview(t, srv)
+	srv.orderStaging.mu.Lock()
+	srv.orderStaging.unreadable = errors.New("newer document version")
+	srv.orderStaging.mu.Unlock()
+	if _, err := srv.stageOrder(t.Context(), rpc.OrderStageParams{PreviewToken: review.PreviewToken}); err == nil || !strings.Contains(err.Error(), "cannot read its record") {
+		t.Fatalf("staging on an unreadable record: %v", err)
+	}
+	if status := srv.stagingStatusView(); !strings.Contains(status.Refusal, "cannot read its record") {
+		t.Fatalf("status = %+v", status)
+	}
+	if len(*sent) != 0 {
+		t.Fatalf("%d orders sent", len(*sent))
+	}
+}
+
+// A broker refusal of a line that only waits ends its record when the
+// connector knows the order as one it staged, and the next order IDs stay
+// above every staged order still followed.
+func TestStagedRefusalAndIDFloor(t *testing.T) {
+	srv, _ := newOrderStagingTestServer(t)
+	if _, err := srv.stageOrder(t.Context(), rpc.OrderStageParams{PreviewToken: stageReview(t, srv).PreviewToken}); err != nil {
+		t.Fatalf("stage: %v", err)
+	}
+	rec := srv.orderStaging.snapshot().Orders[0]
+	if floor := srv.stagedOrderIDFloor(); floor != rec.OrderID {
+		t.Fatalf("order ID floor = %d, want the staged order's %d", floor, rec.OrderID)
+	}
+	srv.noteStagedOrderLifecycle(ibkrlib.OrderLifecycleEvent{Type: ibkrlib.OrderLifecycleEventError, Staged: true, OrderID: rec.OrderID, ErrorCode: 321}, "DU1234567")
+	if got := srv.orderStaging.snapshot().Orders[0]; got.State != rpc.StagedOrderEnded || !strings.Contains(got.BrokerStatus, "code 321") {
+		t.Fatalf("after the broker refused the held line = %+v", got)
+	}
+	if st := srv.stagingStatusView(); st.Waiting != 0 {
+		t.Fatalf("a refused line still holds a slot: %+v", st)
+	}
+}
