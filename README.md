@@ -46,10 +46,11 @@ You need IB Gateway 10.37 or newer, or TWS, with API socket access enabled;
 an IBKR Pro account; and macOS or Linux on arm64 or amd64. Paper and live
 accounts both work. There is no Windows build; use WSL.
 
-The installer puts one signed binary in `~/.local/bin`:
+The installer puts one signed binary in `~/.local/bin` (or install via Homebrew):
 
 ```sh
 curl -fsSL https://raw.githubusercontent.com/osauer/canary/main/install.sh | sh
+# or: brew install osauer/tap/canary
 canary status    # which Gateway and account Canary reached
 canary brief     # what changed and what needs attention
 ```

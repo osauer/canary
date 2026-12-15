@@ -15,9 +15,10 @@ Local Go daemon, stdio MCP server (`canary mcp`), JSON CLI (`canary`), paired ap
 ## 2. How to install it
 
 - **Claude Desktop on macOS (one-click MCP Bundle):** download and open `https://github.com/osauer/canary/releases/latest/download/canary.mcpb`, then quit and relaunch Claude Desktop.
-- **CLI and stdio MCP binary (macOS & Linux, `arm64` / `amd64`, signed checksum verification):**
+- **CLI and stdio MCP binary (macOS & Linux, `arm64` / `amd64`, signed checksum verification, or Homebrew):**
   ```sh
   curl -fsSL https://raw.githubusercontent.com/osauer/canary/main/install.sh | sh
+  # or: brew install osauer/tap/canary
   canary status    # verify IB Gateway / TWS connection and API settings
   canary brief     # daily portfolio, market regime and risk summary
   ```
