@@ -1,3 +1,6 @@
+// Copyright (c) 2026 Oliver Sauer
+// SPDX-License-Identifier: MIT
+
 import { protectionCoverageDetailFact } from "./protection-coverage.js";
 import { $, accountBaseCurrency, accountFieldValue, cleanDetail, hasNumericValue, labelize, money, pct, renderSensitiveText, riskMoney, sensitiveDisplayMoney, sensitiveMoney, sensitiveMoneyHidden, signedClass, signedTone, wholePct } from "./shared.js";
 import { greeksCoverage, greeksMeaning } from "./shell.js";

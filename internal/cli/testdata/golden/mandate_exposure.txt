@@ -1,8 +1,8 @@
 # canary mandate · COLUMNS=80 · colour off
 Mandate  REDUCE
 Since · Sat 5 Sep 12:58 TZ · 1h 02m
-Loss · 131,000 EUR = options at today's value 48,000 EUR + loss to armed stops
-  83,000 EUR · 204% of the loss room 64,101 EUR · unstopped, counting nothing:
+Loss · 91,000 EUR = options at today's value 48,000 EUR + loss to armed stops
+  43,000 EUR · 142% of the loss room 64,101 EUR · unstopped, counting nothing:
   SYNB
 Volatility · 95,880 EUR a year · 1-day swing 6,040 EUR · 99% expected
   shortfall 16,480 EUR · 299% of the sizing budget 32,050 EUR
@@ -14,12 +14,12 @@ Risk base · 232,000 EUR = equity 307,000 EUR − tax reserve 70,000 EUR · flow
   since 2026-09-01 −5,000 EUR
 Stock additions · open · your override of mandate.vol_target_pct lifts the
                   volatility budget until 2026-09-05 10:00 UTC ("earnings week,
-                  adding by hand"); the verdict reads: the loss measure 131,000
-                  EUR (premium at risk 48,000 EUR, stop loss 83,000 EUR) is over
-                  the mandate's loss room 64,101 EUR (204%)
-Option buys · open within the premium limits · warning: the loss measure 131,000
-              EUR (premium at risk 48,000 EUR, stop loss 83,000 EUR) is over the
-              mandate's loss room 64,101 EUR (204%); a gap in SYNA, SYNB would
+                  adding by hand"); the verdict reads: the loss measure 91,000
+                  EUR (premium at risk 48,000 EUR, stop loss 43,000 EUR) is over
+                  the mandate's loss room 64,101 EUR (142%)
+Option buys · open within the premium limits · warning: the loss measure 91,000
+              EUR (premium at risk 48,000 EUR, stop loss 43,000 EUR) is over the
+              mandate's loss room 64,101 EUR (142%); a gap in SYNA, SYNB would
               lose more than the gap cap 22,940 EUR
 Override · mandate.vol_target_pct until 12:00:00 TZ · "earnings week, adding
            by hand" · granted 12:00:00 TZ · ov-20260905-080000-1
@@ -77,8 +77,8 @@ The mandate refuses stock and ETF additions while the loss measure is over the
 # canary mandate · COLUMNS=80 · colour on, ESC written as \x1b
 \x1b[1mMandate\x1b[0m  \x1b[31m\x1b[1mREDUCE\x1b[0m\x1b[0m
 Since · Sat 5 Sep 12:58 TZ · 1h 02m
-Loss · 131,000 EUR = options at today's value 48,000 EUR + loss to armed stops
-  83,000 EUR · 204% of the loss room 64,101 EUR · unstopped, counting nothing:
+Loss · 91,000 EUR = options at today's value 48,000 EUR + loss to armed stops
+  43,000 EUR · 142% of the loss room 64,101 EUR · unstopped, counting nothing:
   SYNB
 Volatility · 95,880 EUR a year · 1-day swing 6,040 EUR · 99% expected
   shortfall 16,480 EUR · 299% of the sizing budget 32,050 EUR
@@ -90,12 +90,12 @@ Risk base · 232,000 EUR = equity 307,000 EUR − tax reserve 70,000 EUR · flow
   since 2026-09-01 −5,000 EUR
 Stock additions · \x1b[32mopen · your override of mandate.vol_target_pct lifts the\x1b[0m
                   \x1b[32mvolatility budget until 2026-09-05 10:00 UTC ("earnings week,\x1b[0m
-                  \x1b[32madding by hand"); the verdict reads: the loss measure 131,000\x1b[0m
-                  \x1b[32mEUR (premium at risk 48,000 EUR, stop loss 83,000 EUR) is over\x1b[0m
-                  \x1b[32mthe mandate's loss room 64,101 EUR (204%)\x1b[0m
-Option buys · \x1b[33mopen within the premium limits · warning: the loss measure 131,000\x1b[0m
-              \x1b[33mEUR (premium at risk 48,000 EUR, stop loss 83,000 EUR) is over the\x1b[0m
-              \x1b[33mmandate's loss room 64,101 EUR (204%); a gap in SYNA, SYNB would\x1b[0m
+                  \x1b[32madding by hand"); the verdict reads: the loss measure 91,000\x1b[0m
+                  \x1b[32mEUR (premium at risk 48,000 EUR, stop loss 43,000 EUR) is over\x1b[0m
+                  \x1b[32mthe mandate's loss room 64,101 EUR (142%)\x1b[0m
+Option buys · \x1b[33mopen within the premium limits · warning: the loss measure 91,000\x1b[0m
+              \x1b[33mEUR (premium at risk 48,000 EUR, stop loss 43,000 EUR) is over the\x1b[0m
+              \x1b[33mmandate's loss room 64,101 EUR (142%); a gap in SYNA, SYNB would\x1b[0m
               \x1b[33mlose more than the gap cap 22,940 EUR\x1b[0m
 Override · \x1b[33mmandate.vol_target_pct until 12:00:00 TZ · "earnings week, adding\x1b[0m
            \x1b[33mby hand" · granted 12:00:00 TZ · ov-20260905-080000-1\x1b[0m

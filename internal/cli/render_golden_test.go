@@ -1,3 +1,6 @@
+// Copyright (c) 2026 Oliver Sauer
+// SPDX-License-Identifier: MIT
+
 package cli
 
 import (
@@ -879,10 +882,10 @@ func goldenMandateExposure() rpc.MandateRiskResult {
 				Unknown: []string{"SYNB 20261218 C 90: no vega from the broker's model"}},
 		}}
 	// The verdict's premium at risk is the exposure view's: 48,000 EUR of
-	// premium beside the 83,000 EUR of stop loss.
-	res.Verdict.Loss = &mandate.LossMeasure{TotalBase: 131000, PremiumBase: 48000, StopLossBase: 83000, RoomBase: 64101, RatioToRoom: 131000.0 / 64101,
-		Names: []mandate.LossName{{Underlying: "SYNA", TotalBase: 131000, PremiumBase: 48000, StopLossBase: 83000}}, Unstopped: []string{"SYNB"}}
-	loss := "the loss measure 131,000 EUR (premium at risk 48,000 EUR, stop loss 83,000 EUR) is over the mandate's loss room 64,101 EUR (204%)"
+	// premium beside the 43,000 EUR of stop loss.
+	res.Verdict.Loss = &mandate.LossMeasure{TotalBase: 91000, PremiumBase: 48000, StopLossBase: 43000, RoomBase: 64101, RatioToRoom: 91000.0 / 64101,
+		Names: []mandate.LossName{{Underlying: "SYNA", TotalBase: 91000, PremiumBase: 48000, StopLossBase: 43000}}, Unstopped: []string{"SYNB"}}
+	loss := "the loss measure 91,000 EUR (premium at risk 48,000 EUR, stop loss 43,000 EUR) is over the mandate's loss room 64,101 EUR (142%)"
 	res.Gate = &rpc.MandateGateView{Reason: "your override of mandate.vol_target_pct lifts the volatility budget until 2026-09-05 10:00 UTC (\"earnings week, adding by hand\"); the verdict reads: " + loss,
 		Options:  &rpc.MandateOptionsGateView{Warning: loss + "; a gap in SYNA, SYNB would lose more than the gap cap 22,940 EUR"},
 		Override: &rpc.MandateOverrideView{ID: "ov-20260905-080000-1", Control: "mandate.vol_target_pct", Reason: "earnings week, adding by hand", GrantedAt: goldenAt.Add(-2 * time.Hour), ExpiresAt: goldenAt.Add(22 * time.Hour)}}

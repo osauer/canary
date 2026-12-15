@@ -1,3 +1,6 @@
+// Copyright (c) 2026 Oliver Sauer
+// SPDX-License-Identifier: MIT
+
 // Package futu implements a clean-room Go client for the Futu OpenD TCP
 // protocol, the gateway process through which Futu and moomoo accounts are
 // reached. It connects to a local OpenD and does not depend on Futu's client

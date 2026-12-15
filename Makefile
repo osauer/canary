@@ -374,7 +374,7 @@ CHECK_TEST_LEGS = test-daemon-trading test-daemon-default test-internal test-pkg
 CI_ONLY_TARGETS = app-render-check regression-spine-check futu-proto-regen
 CHECK_DEPS ?= plugin-check parity-check $(CHECK_TEST_LEGS)
 CHECK_JOBS ?= 8
-CHECK_TARGETS = $(CHECK_DEPS) ci-gate-scope-check agent-config-check reduction-metrics-check regression-spine-contract-check go-dependencies-check broker-reach-check futu-proto-check modernize-check docs-check docs-html-check changelog-check account-data-check product-identity-check release-packaging-check smoke-contract-check app-log-contract-check scheduled-monitor-check app-contract-check app-syntax-check app-browser-helper-check app-auth-check app-behavior-check app-service-worker-check remote-relay-check go-doc-check gofmt-check vet-check staticcheck-check govulncheck-check
+CHECK_TARGETS = $(CHECK_DEPS) ci-gate-scope-check agent-config-check reduction-metrics-check regression-spine-contract-check go-dependencies-check broker-reach-check futu-proto-check modernize-check docs-check docs-html-check changelog-check account-data-check product-identity-check license-headers-check release-packaging-check smoke-contract-check app-log-contract-check scheduled-monitor-check app-contract-check app-syntax-check app-browser-helper-check app-auth-check app-behavior-check app-service-worker-check remote-relay-check go-doc-check gofmt-check vet-check staticcheck-check govulncheck-check
 CHECK_TARGETS += build-space-contract-check timed-leg-contract-check
 CHECK_MAKEFLAGS = $(if $(filter 0,$(MAKELEVEL)),-j$(CHECK_JOBS),)
 check: ## agent config/hooks + Go docs/format/vet/staticcheck/vulns + modernize/plugin/parity/docs/changelog/account/app checks + CI's Go test legs (binding pre-commit gate)
@@ -411,6 +411,10 @@ ci-gate-scope-check: ## Every make target the ci workflow runs is a check leg or
 product-identity-check: ## Reject retired product/module/site/CLI/MCP identities outside reviewed continuity exceptions
 	@./scripts/check-product-identity.sh
 	@./scripts/check-product-identity_test.sh
+
+.PHONY: license-headers-check
+license-headers-check: ## Every hand-written Go, shell and JavaScript file carries the copyright and SPDX lines
+	@./scripts/check-license-headers.sh
 
 go-dependencies-check: ## Enforce the minimal product module and tidy isolated build-tool modules
 	@./scripts/check-go-dependencies.sh

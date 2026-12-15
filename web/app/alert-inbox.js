@@ -1,3 +1,6 @@
+// Copyright (c) 2026 Oliver Sauer
+// SPDX-License-Identifier: MIT
+
 import { state } from "./state.js";
 import { calendarDate, calendarDateTime } from "./shared.js";
 

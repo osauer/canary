@@ -1,3 +1,6 @@
+// Copyright (c) 2026 Oliver Sauer
+// SPDX-License-Identifier: MIT
+
 // Package flexstmt parses IBKR Flex query statements into typed records
 // for the post-trade reconciliation engine
 // (internal-docs/design/post-trade-truth.md). Pure parsing: no I/O, no policy, no

@@ -1,4 +1,7 @@
 #!/usr/bin/env bash
+# Copyright (c) 2026 Oliver Sauer
+# SPDX-License-Identifier: MIT
+
 # Verify canonical Canary decisions and retired ibkr anti-bypass boundaries.
 set -u
 

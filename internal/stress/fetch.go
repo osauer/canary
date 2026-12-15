@@ -1,3 +1,6 @@
+// Copyright (c) 2026 Oliver Sauer
+// SPDX-License-Identifier: MIT
+
 // Package stress composes the portfolio Stress assessment from typed account,
 // position, regime, and market-event inputs.
 //

@@ -1,4 +1,7 @@
 #!/usr/bin/env bash
+# Copyright (c) 2026 Oliver Sauer
+# SPDX-License-Identifier: MIT
+
 #
 # build-mcpb.sh - assemble the release MCP Bundle from the native tarballs.
 # Called by `make release-mcpb` after `make release-binaries` has produced

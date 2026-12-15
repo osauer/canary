@@ -1,3 +1,6 @@
+// Copyright (c) 2026 Oliver Sauer
+// SPDX-License-Identifier: MIT
+
 import { sign } from "./auth.js";
 import { state } from "./state.js";
 

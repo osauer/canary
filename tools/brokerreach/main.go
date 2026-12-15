@@ -1,3 +1,6 @@
+// Copyright (c) 2026 Oliver Sauer
+// SPDX-License-Identifier: MIT
+
 // Command brokerreach finds every daemon route whose handler can reach a
 // direct read of the IBKR connector outside the broker seam, and holds that
 // set to a recorded list that may only shrink.

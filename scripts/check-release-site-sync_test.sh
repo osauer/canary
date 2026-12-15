@@ -1,4 +1,7 @@
 #!/usr/bin/env bash
+# Copyright (c) 2026 Oliver Sauer
+# SPDX-License-Identifier: MIT
+
 # Regression fixture for check-release-site-sync.sh.
 # stamp loop sat *after* the patch-release early return, so no patch cut ever
 # release, the static-site push stays non-patch-only.

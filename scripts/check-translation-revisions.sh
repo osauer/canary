@@ -1,4 +1,7 @@
 #!/bin/sh
+# Copyright (c) 2026 Oliver Sauer
+# SPDX-License-Identifier: MIT
+
 # Every translation's source-revision must be a git blob: the hash of the
 # English file it follows (git hash-object). A commit hash has the same shape,
 # so the generator's format check passes it, and the page then renders as

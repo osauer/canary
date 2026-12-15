@@ -1,3 +1,6 @@
+// Copyright (c) 2026 Oliver Sauer
+// SPDX-License-Identifier: MIT
+
 // Package feedback composes the redacted diagnostic report behind `canary
 // feedback` and the `canary_feedback` MCP tool, and the GitHub new-issue URL
 // that opens the bug report form prefilled with it. It reads the daemon when

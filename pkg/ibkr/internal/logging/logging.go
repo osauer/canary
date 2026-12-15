@@ -1,3 +1,6 @@
+// Copyright (c) 2026 Oliver Sauer
+// SPDX-License-Identifier: MIT
+
 // Package logging is a tiny slog-backed shim that preserves the call-site API
 // the ibkr package was originally written against (Component(name).Debugf/Infof/...).
 //

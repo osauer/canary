@@ -1,3 +1,6 @@
+// Copyright (c) 2026 Oliver Sauer
+// SPDX-License-Identifier: MIT
+
 // Package mandate evaluates the owner's mandate risk budget
 // (internal-docs/design/mandate-risk-budget.md): the loss measure, premium
 // at risk on every bought option plus the cash loss to every armed share

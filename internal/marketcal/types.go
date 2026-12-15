@@ -1,3 +1,6 @@
+// Copyright (c) 2026 Oliver Sauer
+// SPDX-License-Identifier: MIT
+
 // Package marketcal queries embedded official exchange-session calendars
 // without consulting broker contract metadata or the network.
 //

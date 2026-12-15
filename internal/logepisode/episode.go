@@ -1,3 +1,6 @@
+// Copyright (c) 2026 Oliver Sauer
+// SPDX-License-Identifier: MIT
+
 // Package logepisode bounds repeated diagnostics without changing producer state.
 package logepisode
 

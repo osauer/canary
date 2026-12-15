@@ -1,4 +1,7 @@
 #!/usr/bin/env bash
+# Copyright (c) 2026 Oliver Sauer
+# SPDX-License-Identifier: MIT
+
 #
 # build-release-target.sh - build and package one release target.
 # Called by `make release-binaries` via xargs -P so the OS/arch matrix

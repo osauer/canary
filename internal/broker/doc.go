@@ -1,3 +1,6 @@
+// Copyright (c) 2026 Oliver Sauer
+// SPDX-License-Identifier: MIT
+
 // Package broker names the reads every broker must serve to the daemon:
 // session health, account summary, positions, quotes, bars and instrument
 // lookup. It is a type package: no I/O, no policy, no state, and no import of

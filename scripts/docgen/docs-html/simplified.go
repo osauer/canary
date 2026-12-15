@@ -1,3 +1,6 @@
+// Copyright (c) 2026 Oliver Sauer
+// SPDX-License-Identifier: MIT
+
 package main
 
 // Simplified Chinese is derived from the Traditional (Hong Kong) master at

@@ -1,3 +1,6 @@
+// Copyright (c) 2026 Oliver Sauer
+// SPDX-License-Identifier: MIT
+
 // Command canary-sim (build it with -tags trading to place orders) runs the real Canary daemon against the TWS simulator in
 // pkg/ibkr/twssim, in live mode against a placeholder account (U1234567), inside one directory of its own: socket,
 // config, log, policies, state and home. It prints the environment a caller

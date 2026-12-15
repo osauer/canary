@@ -1,3 +1,6 @@
+// Copyright (c) 2026 Oliver Sauer
+// SPDX-License-Identifier: MIT
+
 // Package corestore owns the daemon's authoritative SQLite state in daemon.db.
 //
 // The store exposes typed transactions for mutable state, append-only evidence,

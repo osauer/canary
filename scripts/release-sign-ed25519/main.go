@@ -1,3 +1,6 @@
+// Copyright (c) 2026 Oliver Sauer
+// SPDX-License-Identifier: MIT
+
 // Command release-sign-ed25519 creates or verifies Canary's compact detached
 // release signature. Production signing reads the private key from the macOS
 // login Keychain; only the matching public key is stored in the repository.

@@ -1,3 +1,6 @@
+// Copyright (c) 2026 Oliver Sauer
+// SPDX-License-Identifier: MIT
+
 // Package spx computes S&P 500 breadth measurements locally from a validated
 // constituent universe and daily closes obtained through the daemon's broker
 // connector.

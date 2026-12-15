@@ -1,4 +1,6 @@
 #!/usr/bin/env bash
+# Copyright (c) 2026 Oliver Sauer
+# SPDX-License-Identifier: MIT
 
 # Render the canonical GitHub release body from an explicit CHANGELOG and
 # release-notes template. Callers choose the authority for those two inputs;

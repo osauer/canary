@@ -1,3 +1,6 @@
+// Copyright (c) 2026 Oliver Sauer
+// SPDX-License-Identifier: MIT
+
 // Package api declares every daemon method once, with the request it takes and
 // the result it answers. Clients send through rpc.Call with these declarations
 // and the daemon decodes requests through them, so a request type cannot drift

@@ -1,4 +1,6 @@
 #!/bin/sh
+# Copyright (c) 2026 Oliver Sauer
+# SPDX-License-Identifier: MIT
 
 # Keep the checked-in release CI contract synchronized with every repo-owned
 # workflow GitHub can start for a push to main. The release waiter consumes

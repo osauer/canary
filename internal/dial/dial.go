@@ -1,3 +1,6 @@
+// Copyright (c) 2026 Oliver Sauer
+// SPDX-License-Identifier: MIT
+
 // Package dial connects local adapters to the daemon's typed, newline-delimited
 package dial
 

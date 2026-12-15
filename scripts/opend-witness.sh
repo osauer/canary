@@ -1,4 +1,7 @@
 #!/usr/bin/env bash
+# Copyright (c) 2026 Oliver Sauer
+# SPDX-License-Identifier: MIT
+
 # The OpenD witness: this tree's build against the process simulator, in a scratch
 # world with its own HOME, XDG roots, config and socket, captured into <outdir>.
 # It fails closed: it refuses to start unless every path is inside its scratch

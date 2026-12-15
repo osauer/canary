@@ -1,4 +1,7 @@
 #!/usr/bin/env bash
+# Copyright (c) 2026 Oliver Sauer
+# SPDX-License-Identifier: MIT
+
 # Print the packages `go list "$@"` matches, one ./-relative path per line,
 # keeping only those whose directory holds a tracked or untracked-but-not-
 # ignored .go file. Run from the module root.

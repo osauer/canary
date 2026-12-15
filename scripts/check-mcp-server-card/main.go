@@ -1,3 +1,6 @@
+// Copyright (c) 2026 Oliver Sauer
+// SPDX-License-Identifier: MIT
+
 // Command check-mcp-server-card verifies that public MCP discovery metadata
 // exposes exactly the canonical runtime tool names and input schemas.
 package main

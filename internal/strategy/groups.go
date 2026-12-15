@@ -1,3 +1,6 @@
+// Copyright (c) 2026 Oliver Sauer
+// SPDX-License-Identifier: MIT
+
 // Package strategy reconstructs conservative option-strategy groups from
 // exact current position identities.
 package strategy

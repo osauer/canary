@@ -1,3 +1,6 @@
+// Copyright (c) 2026 Oliver Sauer
+// SPDX-License-Identifier: MIT
+
 // Command wire-assert reads a JSONL wire log (as emitted by
 // IBKR_WIRE_LOG_PATH)
 // and evaluates one named invariant against the frames produced after a

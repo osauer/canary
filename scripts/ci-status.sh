@@ -1,4 +1,7 @@
 #!/usr/bin/env bash
+# Copyright (c) 2026 Oliver Sauer
+# SPDX-License-Identifier: MIT
+
 # SessionStart hook for Claude Code and Codex: one line saying what main's CI
 # last did, so a red main is seen when work starts instead of days later.
 # Prints nothing when gh, jq or the remote is unavailable; never fails the

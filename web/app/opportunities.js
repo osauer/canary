@@ -1,3 +1,6 @@
+// Copyright (c) 2026 Oliver Sauer
+// SPDX-License-Identifier: MIT
+
 import { protectionEmptyRow } from "./protection-coverage.js";
 import { goDurationMinutes, protectionContractLabel } from "./protection.js";
 import { renderAll } from "./render-runtime.js";

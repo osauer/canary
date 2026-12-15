@@ -1,4 +1,6 @@
 #!/usr/bin/env bash
+# Copyright (c) 2026 Oliver Sauer
+# SPDX-License-Identifier: MIT
 
 # Table-driven test for check-changelog-issue-refs.sh. Each case builds a real
 # tagged repository rather than simulating git output, so the fixture stays

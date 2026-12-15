@@ -1,3 +1,6 @@
+// Copyright (c) 2026 Oliver Sauer
+// SPDX-License-Identifier: MIT
+
 // Command canary provides terminal, MCP, app-host, and daemon entry points for
 // the local trading harness. Broker-connected commands adapt typed requests to
 // workflows may run locally. The daemon subcommand owns broker connectivity and

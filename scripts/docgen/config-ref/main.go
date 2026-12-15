@@ -1,3 +1,6 @@
+// Copyright (c) 2026 Oliver Sauer
+// SPDX-License-Identifier: MIT
+
 // Command config-ref emits docs/docs/reference/config.md from two kinds of
 //
 //	for `// docgen:env NAME | description` comments. Name + the

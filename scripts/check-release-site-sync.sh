@@ -1,4 +1,7 @@
 #!/bin/sh
+# Copyright (c) 2026 Oliver Sauer
+# SPDX-License-Identifier: MIT
+
 # check-release-site-sync.sh — gate the public product surfaces before a
 # release. The MCP discovery JSON stamps are checked on EVERY release; the
 # static site push is required only before non-patch releases.

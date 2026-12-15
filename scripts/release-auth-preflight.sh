@@ -1,4 +1,7 @@
 #!/usr/bin/env bash
+# Copyright (c) 2026 Oliver Sauer
+# SPDX-License-Identifier: MIT
+
 #
 # release-auth-preflight.sh - fail-fast auth checks before the release
 #   - gh CLI auth (release-publish creates the GitHub Release page); goes

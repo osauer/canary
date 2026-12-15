@@ -1,3 +1,6 @@
+// Copyright (c) 2026 Oliver Sauer
+// SPDX-License-Identifier: MIT
+
 // Package rpc defines the stable method names, envelopes, and typed payloads
 // broker authority remain in the daemon.
 package rpc

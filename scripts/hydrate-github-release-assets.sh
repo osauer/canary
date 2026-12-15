@@ -1,4 +1,6 @@
 #!/usr/bin/env bash
+# Copyright (c) 2026 Oliver Sauer
+# SPDX-License-Identifier: MIT
 
 # Download an existing GitHub release into a fresh private staging directory,
 # verify its exact signed asset set, then replace only Canary-owned dist output.

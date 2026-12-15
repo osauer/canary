@@ -1,4 +1,7 @@
 #!/usr/bin/env bash
+# Copyright (c) 2026 Oliver Sauer
+# SPDX-License-Identifier: MIT
+
 #
 # registry-publish-verify-first.sh - wait for the Actions OIDC publisher to
 # make exact verified release metadata visible, then run the supplied fallback.

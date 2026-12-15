@@ -1,3 +1,6 @@
+// Copyright (c) 2026 Oliver Sauer
+// SPDX-License-Identifier: MIT
+
 import { refreshPushState } from "./alerts.js";
 import { handleAttentionContextChange, ingestAlerts, ingestAlertsEvent, renderAlerts, scheduleAlertsRefresh } from "./alert-inbox.js";
 import { tryDeviceLogin } from "./auth.js";

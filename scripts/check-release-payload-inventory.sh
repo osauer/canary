@@ -1,4 +1,6 @@
 #!/usr/bin/env bash
+# Copyright (c) 2026 Oliver Sauer
+# SPDX-License-Identifier: MIT
 
 # Prove that an assembled release output holds the exact published payload
 # inventory the release contract fixes: one read-only and one trading archive

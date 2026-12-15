@@ -1,3 +1,6 @@
+// Copyright (c) 2026 Oliver Sauer
+// SPDX-License-Identifier: MIT
+
 // Package canarytest runs a fake Canary daemon for tests of programs built on
 // the canary client. The fake speaks the daemon's real wire types on a fresh
 // Unix socket, answers one request at a time per connection like the daemon,

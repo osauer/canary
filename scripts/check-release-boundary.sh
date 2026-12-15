@@ -1,4 +1,6 @@
 #!/usr/bin/env bash
+# Copyright (c) 2026 Oliver Sauer
+# SPDX-License-Identifier: MIT
 
 # Verify that release publication authority stays in the guarded internal
 # verify artifacts, but they must not grow an independent tag/push/release

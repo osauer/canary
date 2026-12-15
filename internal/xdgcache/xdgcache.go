@@ -1,3 +1,6 @@
+// Copyright (c) 2026 Oliver Sauer
+// SPDX-License-Identifier: MIT
+
 // Package xdgcache provides shared filesystem primitives for user data and
 // caches: same-directory temp-and-rename replacement, non-blocking process
 // locks, and XDG-aware cache-directory resolution.

@@ -1,4 +1,7 @@
 #!/usr/bin/env bash
+# Copyright (c) 2026 Oliver Sauer
+# SPDX-License-Identifier: MIT
+
 #
 # upload-release-assets.sh - upload a locally verified asset set to the
 # STAGED DRAFT release for a tag, in bounded parallel batches.

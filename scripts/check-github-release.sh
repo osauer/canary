@@ -1,4 +1,6 @@
 #!/usr/bin/env bash
+# Copyright (c) 2026 Oliver Sauer
+# SPDX-License-Identifier: MIT
 
 # Verify an existing GitHub release as a complete publication of the local
 # release set. Asset count alone is not authority: metadata, names,

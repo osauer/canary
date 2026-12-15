@@ -1,3 +1,6 @@
+// Copyright (c) 2026 Oliver Sauer
+// SPDX-License-Identifier: MIT
+
 // Package financing deterministically projects managed stock lending and net
 // earned fees from retained statement evidence. It performs no I/O, broker
 // requests, enrollment, policy changes or account-P/L calculation.

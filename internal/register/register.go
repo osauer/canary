@@ -1,3 +1,6 @@
+// Copyright (c) 2026 Oliver Sauer
+// SPDX-License-Identifier: MIT
+
 // Package register is the compiled side of the strategy register
 // (internal-docs/design/strategy-register.md; owner decision 2026-10-18
 // 09:01 CEST: "one register for all machine strategies, the ladder stage in

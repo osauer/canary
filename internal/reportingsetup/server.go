@@ -1,3 +1,6 @@
+// Copyright (c) 2026 Oliver Sauer
+// SPDX-License-Identifier: MIT
+
 // Package reportingsetup serves a short-lived, strictly loopback (127.0.0.1)
 // browser setup page for connecting an IBKR Activity Flex Query and token
 // without requiring a terminal or exposing credentials to an AI chat.

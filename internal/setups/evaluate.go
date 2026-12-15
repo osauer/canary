@@ -1,3 +1,6 @@
+// Copyright (c) 2026 Oliver Sauer
+// SPDX-License-Identifier: MIT
+
 // Package setups evaluates a fixed entry-observation template without I/O.
 package setups
 

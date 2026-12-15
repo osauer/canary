@@ -1,4 +1,7 @@
 #!/bin/sh
+# Copyright (c) 2026 Oliver Sauer
+# SPDX-License-Identifier: MIT
+
 # Canary installer — one-shot binary install for Darwin and Linux.
 #
 #   curl -fsSL https://raw.githubusercontent.com/osauer/canary/main/install.sh | sh

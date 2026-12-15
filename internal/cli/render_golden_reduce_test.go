@@ -1,3 +1,6 @@
+// Copyright (c) 2026 Oliver Sauer
+// SPDX-License-Identifier: MIT
+
 package cli
 
 import (
@@ -130,11 +133,11 @@ func goldenReducePortfolioPlanLongs() rpc.TradeProposalReducePortfolioResult {
 // decision 2026-10-28 20:07 CET).
 func goldenReducePortfolioPlanHedge() rpc.TradeProposalReducePortfolioResult {
 	contract := rpc.ContractParams{ConID: 750001, Symbol: "MES", SecType: "FUT", Exchange: "CME", Currency: "USD", Expiry: "20261218", LocalSymbol: "MESZ6", TradingClass: "MES", Multiplier: 5}
-	return rpc.TradeProposalReducePortfolioResult{Mode: rpc.ReduceModeHedge, PlanOnly: true, BaseCurrency: "EUR", AsOf: goldenAt, LegCount: 1, TotalNotional: 135000,
+	return rpc.TradeProposalReducePortfolioResult{Mode: rpc.ReduceModeHedge, PlanOnly: true, BaseCurrency: "EUR", AsOf: goldenAt, LegCount: 1, TotalNotional: 180000,
 		IndexShockPct: 10, IndexLossBeforeBase: new(15000.0), IndexLossAfterBase: new(1500.0), IndexRisePct: 10, IndexRiseLossBeforeBase: new(-15000.0), IndexRiseLossAfterBase: new(-1500.0),
 		LossMeasureBeforeBase: new(41000.0), LossMeasureAfterBase: new(54500.0), LossRoomBase: new(69000.0), TradeCostBase: new(5.63),
-		Legs: []rpc.TradeProposalReduceLeg{{ConID: 750001, Symbol: "MES", SecType: "FUT", Action: rpc.OrderActionSell, ReduceQuantity: 5, DollarDelta: -135000,
-			Notional: 150000, NotionalCurrency: "USD", NotionalBase: new(135000.0), Contract: &contract}},
+		Legs: []rpc.TradeProposalReduceLeg{{ConID: 750001, Symbol: "MES", SecType: "FUT", Action: rpc.OrderActionSell, ReduceQuantity: 5, DollarDelta: -180000,
+			Notional: 200000, NotionalCurrency: "USD", NotionalBase: new(180000.0), Contract: &contract}},
 		Message: "sell 5 MESZ6 to neutral"}
 }
 

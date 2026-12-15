@@ -1,3 +1,6 @@
+// Copyright (c) 2026 Oliver Sauer
+// SPDX-License-Identifier: MIT
+
 package main
 
 // Register reporting immediately after installation: a connected Gateway is

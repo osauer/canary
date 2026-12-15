@@ -1,4 +1,6 @@
 #!/usr/bin/env bash
+# Copyright (c) 2026 Oliver Sauer
+# SPDX-License-Identifier: MIT
 
 # Bind Git transport to the same canonical repository used by the exact-SHA
 # Actions contract. A forked fetch URL or an alternate/multiple push URL must

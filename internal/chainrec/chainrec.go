@@ -1,3 +1,6 @@
+// Copyright (c) 2026 Oliver Sauer
+// SPDX-License-Identifier: MIT
+
 // Package chainrec records a daily option-chain snapshot for research: one
 // row per contract per run, with quotes, model greeks and open interest, so
 // the desk owns its own options panel instead of buying one.

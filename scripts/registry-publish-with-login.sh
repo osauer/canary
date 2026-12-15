@@ -1,4 +1,7 @@
 #!/usr/bin/env bash
+# Copyright (c) 2026 Oliver Sauer
+# SPDX-License-Identifier: MIT
+
 #
 # registry-publish-with-login.sh - publish MCP Registry metadata and recover
 # from the common expired-JWT case with the publisher's interactive login flow.

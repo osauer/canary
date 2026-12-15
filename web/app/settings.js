@@ -1,3 +1,6 @@
+// Copyright (c) 2026 Oliver Sauer
+// SPDX-License-Identifier: MIT
+
 import { renderProtectionPanel } from "./protection.js";
 import { renderAll } from "./render-runtime.js";
 import { $, accountBaseCurrency, currentSettings, dateFormatMode, labelize, maskAccountId, money, renderFreshnessTimestamp, renderSensitiveAccountId, stockProtectionSettingEnabled } from "./shared.js";

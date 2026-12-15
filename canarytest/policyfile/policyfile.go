@@ -1,3 +1,6 @@
+// Copyright (c) 2026 Oliver Sauer
+// SPDX-License-Identifier: MIT
+
 // Package policyfile serves the daemon's own cash policy methods on a
 // canarytest fake daemon, over a temporary protection policy file: a client's
 // end-to-end tests read, check and write the file exactly as the daemon does,

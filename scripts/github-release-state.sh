@@ -1,4 +1,6 @@
 #!/usr/bin/env bash
+# Copyright (c) 2026 Oliver Sauer
+# SPDX-License-Identifier: MIT
 
 # Resolve whether an exact Canary GitHub release exists without promoting
 # network/auth/API failures into "absent". Only HTTP 200 and 404 are typed

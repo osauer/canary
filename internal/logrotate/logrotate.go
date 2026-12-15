@@ -1,3 +1,6 @@
+// Copyright (c) 2026 Oliver Sauer
+// SPDX-License-Identifier: MIT
+
 // Package logrotate provides the size-capped log file writer shared by the
 // daemon and the app host. Both logs are diagnostic streams (trade audit lives
 // in the order journal), so the policy is deliberately simple: when the file

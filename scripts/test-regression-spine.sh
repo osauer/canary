@@ -1,4 +1,6 @@
 #!/usr/bin/env bash
+# Copyright (c) 2026 Oliver Sauer
+# SPDX-License-Identifier: MIT
 
 # Prove that the compact current test spine still detects selected historical
 # production regressions. Each case extracts committed HEAD, overlays only the

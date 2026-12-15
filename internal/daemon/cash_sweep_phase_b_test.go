@@ -1,3 +1,6 @@
+// Copyright (c) 2026 Oliver Sauer
+// SPDX-License-Identifier: MIT
+
 package daemon
 
 import (
@@ -1107,13 +1110,13 @@ func TestMarketBondCheckFindsABillAskedAsBond(t *testing.T) {
 // The ledger's SettledCash reaches the account result per currency and the
 // sweep's ledger; an absent field stays nil.
 func TestLedgerSettledCashReachesTheSweep(t *testing.T) {
-	res := &rpc.AccountResult{BaseCurrency: "EUR", CurrencyExposure: []rpc.CurrencyExposure{{Currency: "USD", CashCcy: 12000}, {Currency: "GBP", CashCcy: 5}}}
+	res := &rpc.AccountResult{BaseCurrency: "EUR", CurrencyExposure: []rpc.CurrencyExposure{{Currency: "USD", CashCcy: 6000}, {Currency: "GBP", CashCcy: 5}}}
 	annotateLedgerCash(res, map[string]broker.CurrencyLedger{
-		"USD": {CashBalance: 12000, SettledCash: 11500, SettledCashObserved: true, ExchangeRate: 0.9},
+		"USD": {CashBalance: 6000, SettledCash: 5500, SettledCashObserved: true, ExchangeRate: 0.9},
 		"GBP": {CashBalance: 5, ExchangeRate: 1.1},
 		"EUR": {CashBalance: 8000, SettledCash: 7000, SettledCashObserved: true, NetLiquidationByCurrency: 9000, ExchangeRate: 1},
-	}, map[string]string{"$LEDGER:CashBalance_USD": "12000", "$LEDGER:CashBalance_GBP": "5", "$LEDGER:CashBalance_EUR": "8000"})
-	if s := res.CurrencyExposure[0].SettledCashCcy; s == nil || *s != 11500 {
+	}, map[string]string{"$LEDGER:CashBalance_USD": "6000", "$LEDGER:CashBalance_GBP": "5", "$LEDGER:CashBalance_EUR": "8000"})
+	if s := res.CurrencyExposure[0].SettledCashCcy; s == nil || *s != 5500 {
 		t.Fatalf("USD settled = %v", s)
 	}
 	if res.CurrencyExposure[1].SettledCashCcy != nil || res.BaseCurrencyLedger == nil || *res.BaseCurrencyLedger.SettledCashCcy != 7000 {
@@ -1123,7 +1126,7 @@ func TestLedgerSettledCashReachesTheSweep(t *testing.T) {
 	res.Authority = &rpc.AccountDataAuthority{Scope: rpc.AccountDataScope{AccountID: "DU1234567", AccountMode: "paper"}, Availability: rpc.AccountDataAvailable,
 		Freshness: rpc.AccountDataFreshnessCurrent, Fields: &rpc.AccountFieldAvailability{BaseCurrency: true, CurrencyExposure: true}}
 	_, ledger, reason := cashSweepLedger(res)
-	if reason != "" || ledger["USD"].Settled == nil || *ledger["USD"].Settled != 11500 || ledger["GBP"].Settled != nil || *ledger["EUR"].Settled != 7000 {
+	if reason != "" || ledger["USD"].Settled == nil || *ledger["USD"].Settled != 5500 || ledger["GBP"].Settled != nil || *ledger["EUR"].Settled != 7000 {
 		t.Fatalf("sweep ledger = %+v %q", ledger, reason)
 	}
 }

@@ -1,3 +1,6 @@
+// Copyright (c) 2026 Oliver Sauer
+// SPDX-License-Identifier: MIT
+
 // Package procinfo reads the identity of local processes for lifecycle
 // commands (stop, restart, update activation) and best-effort discovery.
 //

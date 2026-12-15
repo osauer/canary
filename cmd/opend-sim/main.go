@@ -1,3 +1,6 @@
+// Copyright (c) 2026 Oliver Sauer
+// SPDX-License-Identifier: MIT
+
 // Command opend-sim serves a synthetic OpenD on a loopback port, for Desk and CLI
 // witnesses of the OpenD path. It speaks the real framing and protobuf against the
 // synthetic book in pkg/futu/futusim. It is not part of the release binaries, reads

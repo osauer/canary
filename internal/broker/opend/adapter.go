@@ -1,3 +1,6 @@
+// Copyright (c) 2026 Oliver Sauer
+// SPDX-License-Identifier: MIT
+
 // Package opend adapts the Futu OpenD client in pkg/futu to the daemon's read
 // seam. One Adapter serves one daemon for its whole life: the pkg/futu connector
 // redials on its own, so the binding's generation stays one and its epoch moves

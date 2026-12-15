@@ -1,3 +1,6 @@
+// Copyright (c) 2026 Oliver Sauer
+// SPDX-License-Identifier: MIT
+
 import { handleAttentionContextChange } from "./alert-inbox.js";
 import { refreshEdge } from "./edge.js";
 import { renderRulesCard, renderStressDetail, renderRegimePanel } from "./stress.js";

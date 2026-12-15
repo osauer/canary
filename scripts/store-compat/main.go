@@ -1,3 +1,6 @@
+// Copyright (c) 2026 Oliver Sauer
+// SPDX-License-Identifier: MIT
+
 // Command store-compat is the store-compatibility gate: a daemon must start on
 // the store the previous build wrote, and the previous build must start on
 // the store the candidate wrote, or an install cannot be rolled back.

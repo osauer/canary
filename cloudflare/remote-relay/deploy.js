@@ -1,4 +1,7 @@
 #!/usr/bin/env node
+// Copyright (c) 2026 Oliver Sauer
+// SPDX-License-Identifier: MIT
+
 // Cloudflare's content endpoint preserves config/metadata, including bindings,
 // secrets and the migration tag. This helper never creates or migrates a Worker.
 // API contracts and operating limits are linked in README.md.

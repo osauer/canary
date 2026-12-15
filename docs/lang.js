@@ -1,3 +1,6 @@
+// Copyright (c) 2026 Oliver Sauer
+// SPDX-License-Identifier: MIT
+
 // Language preference for the generated documentation pages.
 //
 // The site is static, so nothing on the server reads Accept-Language. On a

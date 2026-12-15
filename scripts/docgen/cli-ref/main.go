@@ -1,3 +1,6 @@
+// Copyright (c) 2026 Oliver Sauer
+// SPDX-License-Identifier: MIT
+
 // Command cli-ref emits docs/docs/reference/cli.md from the CLI command
 // registry. Source of truth is the Go code: cli.Catalog() carries the name,
 // summary, usage line, flags, subcommands, guard class, and terminal-app
