@@ -158,6 +158,8 @@ func TestStagingToolsReachOnlyStaging(t *testing.T) {
 	}
 
 	var calls []string
+	wantSecType := "STK"
+	var asked rpc.OrderPreviewParams
 	answer := func(out, result any) error {
 		raw, err := json.Marshal(result)
 		if err != nil {
@@ -174,10 +176,17 @@ func TestStagingToolsReachOnlyStaging(t *testing.T) {
 			if err := json.Unmarshal(raw, &p); err != nil {
 				t.Fatalf("decode preview params: %v", err)
 			}
-			if !p.Stage || p.ReplaceID != "" || p.OrderType != rpc.OrderTypeLMT || p.TIF != rpc.OrderTIFDay || p.LimitPrice == nil || p.OutsideRTH || p.Contract.SecType != "STK" {
-				t.Fatalf("review asked for = %+v, want a plain staging review", p)
+			if !p.Stage || p.ReplaceID != "" || p.OrderType != rpc.OrderTypeLMT || p.TIF != rpc.OrderTIFDay || p.LimitPrice == nil || p.OutsideRTH ||
+				p.Contract.SecType != wantSecType || p.Trail != nil || p.AttachedStop != nil || p.AdaptivePriority != "" || p.Strategy != rpc.OrderStrategyExplicitLimit {
+				t.Fatalf("review asked for = %+v, want a plain staging review of a %s", p, wantSecType)
 			}
-			return answer(out, rpc.OrderPreviewResult{PreviewToken: "tok", PreviewTokenScope: rpc.OrderTokenScopeStage, SubmitEligible: true, Account: "DU1234567"})
+			asked = p
+			draft := rpc.OrderDraft{Action: "BUY", Quantity: p.Quantity, LimitPrice: *p.LimitPrice, Contract: p.Contract}
+			if p.Contract.SecType == "OPT" {
+				draft.Contract.ConID, draft.Contract.Multiplier, draft.Contract.TradingClass, draft.Contract.LocalSymbol = 9001, 100, "SYNTHB", "SYNTHB 300118C00100000"
+			}
+			return answer(out, rpc.OrderPreviewResult{PreviewToken: "tok", PreviewTokenScope: rpc.OrderTokenScopeStage, SubmitEligible: true, Account: "DU1234567",
+				Draft: draft, Position: rpc.OrderPositionImpact{Before: 0, After: float64(p.Quantity), Effect: rpc.OrderPositionEffectOpen}})
 		case rpc.MethodOrderStage:
 			var p rpc.OrderStageParams
 			if err := json.Unmarshal(raw, &p); err != nil || p.PreviewToken != "tok" || p.Origin != rpc.OrderOriginAgent {
@@ -208,6 +217,51 @@ func TestStagingToolsReachOnlyStaging(t *testing.T) {
 	in.ReviewOnly = true
 	if _, err := stageOrder(t.Context(), daemon, in); err != nil || !slices.Equal(calls, []string{rpc.MethodOrderPreview}) {
 		t.Fatalf("review only: calls = %v, err = %v", calls, err)
+	}
+
+	// One option contract (owner instruction 2026-12-15 20:51 CET, "Single-leg
+	// now"), named as canary_chains_live returns it: the review is a staging
+	// review of an OPT contract with the expiry the daemon reads, and the
+	// answer echoes the resolved contract, the effect and the total premium.
+	wantSecType, calls = "OPT", nil
+	opt := stageOrderArgs{Action: "buy", Symbol: "synthb", Quantity: 2, LimitPrice: 2.35, Expiry: "2030-01-18", Strike: 100, Right: "call", TradingClass: "synthb", ReviewOnly: true}
+	raw, err = stageOrder(t.Context(), daemon, opt)
+	if err != nil || !slices.Equal(calls, []string{rpc.MethodOrderPreview}) {
+		t.Fatalf("option review: calls = %v, err = %v", calls, err)
+	}
+	if c := asked.Contract; c.Symbol != "SYNTHB" || c.Expiry != "20300118" || c.Strike != 100 || c.Right != "C" || c.TradingClass != "SYNTHB" || asked.Quantity != 2 || *asked.LimitPrice != 2.35 {
+		t.Fatalf("option review asked for %+v", asked)
+	}
+	out = stageOrderResult{}
+	if err := json.Unmarshal(raw, &out); err != nil {
+		t.Fatal(err)
+	}
+	o := out.Review.Contract.Option
+	if out.Staged || o == nil || o.Underlying != "SYNTHB" || o.Expiry != "2030-01-18" || o.Strike != 100 || o.Right != "C" || o.Multiplier != 100 ||
+		o.TradingClass != "SYNTHB" || o.LocalSymbol == "" || out.Review.Contract.ConID != 9001 || o.TotalPremium != 470 || out.Review.PositionEffect != "opens" {
+		t.Fatalf("option review answer = %s", raw)
+	}
+	// YYYYMMDD and P are read too; a partial option is refused before any
+	// daemon call, and so are option terms on a stock.
+	calls = nil
+	opt.Expiry, opt.Right = "20300118", "p"
+	if _, err := stageOrder(t.Context(), daemon, opt); err != nil || asked.Contract.Right != "P" || asked.Contract.Expiry != "20300118" {
+		t.Fatalf("YYYYMMDD put: %v, asked %+v", err, asked.Contract)
+	}
+	for name, bad := range map[string]stageOrderArgs{
+		"strike missing":      {Action: "buy", Symbol: "SYNTHB", Quantity: 1, LimitPrice: 1, Expiry: "2030-01-18", Right: "C"},
+		"right missing":       {Action: "buy", Symbol: "SYNTHB", Quantity: 1, LimitPrice: 1, Expiry: "2030-01-18", Strike: 100},
+		"expiry missing":      {Action: "buy", Symbol: "SYNTHB", Quantity: 1, LimitPrice: 1, Strike: 100, Right: "C"},
+		"expiry not a date":   {Action: "buy", Symbol: "SYNTHB", Quantity: 1, LimitPrice: 1, Expiry: "Jan 2030", Strike: 100, Right: "C"},
+		"right not C or P":    {Action: "buy", Symbol: "SYNTHB", Quantity: 1, LimitPrice: 1, Expiry: "2030-01-18", Strike: 100, Right: "X"},
+		"class on a stock":    {Action: "buy", Symbol: "SYNTHB", Quantity: 1, LimitPrice: 1, TradingClass: "SYNTHB"},
+		"multiplier on stock": {Action: "buy", Symbol: "SYNTHB", Quantity: 1, LimitPrice: 1, Multiplier: 10},
+		"negative strike":     {Action: "buy", Symbol: "SYNTHB", Quantity: 1, LimitPrice: 1, Expiry: "2030-01-18", Strike: -5, Right: "C"},
+	} {
+		calls = nil
+		if _, err := stageOrder(t.Context(), daemon, bad); err == nil || len(calls) != 0 {
+			t.Errorf("%s: err %v, calls %v; want a refusal before any daemon call", name, err, calls)
+		}
 	}
 }
 

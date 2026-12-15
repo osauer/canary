@@ -5,7 +5,9 @@ package daemon
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
+	"slices"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -235,26 +237,189 @@ func TestStageOrderRefusedWhileFrozen(t *testing.T) {
 	}
 }
 
-// Only a plain stock limit day order is reviewed for staging.
+// Only a plain limit day order for a stock or one option contract is
+// reviewed for staging; every other shape is refused before any broker work.
 func TestStageReviewRefusesOtherShapes(t *testing.T) {
 	srv, _ := newOrderStagingTestServer(t)
+	brokerWork := 0
+	srv.orderPreviewQuote = func(context.Context, rpc.ContractParams, time.Duration) (rpc.OrderQuoteSnapshot, error) {
+		brokerWork++
+		return fixedPreviewQuote(100, 101)(t.Context(), rpc.ContractParams{}, 0)
+	}
 	base := func() rpc.OrderPreviewParams {
 		return rpc.OrderPreviewParams{Action: "buy", Contract: rpc.ContractParams{Symbol: "SYNTHB", SecType: "STK"}, Quantity: 1, LimitPrice: new(100.0), Stage: true}
 	}
+	option := rpc.ContractParams{Symbol: "SYNTHB", SecType: "OPT", Expiry: "20300118", Strike: 100, Right: "C"}
 	for name, mutate := range map[string]func(*rpc.OrderPreviewParams){
-		"no limit":      func(p *rpc.OrderPreviewParams) { p.LimitPrice = nil },
-		"good till":     func(p *rpc.OrderPreviewParams) { p.TIF = "GTC" },
-		"outside hours": func(p *rpc.OrderPreviewParams) { p.OutsideRTH = true },
-		"trail":         func(p *rpc.OrderPreviewParams) { p.OrderType = "TRAIL" },
-		"option": func(p *rpc.OrderPreviewParams) {
-			p.Contract = rpc.ContractParams{Symbol: "SYNTHB", SecType: "OPT", Expiry: "20260619", Strike: 100, Right: "C"}
+		"no limit":             func(p *rpc.OrderPreviewParams) { p.LimitPrice = nil },
+		"good till":            func(p *rpc.OrderPreviewParams) { p.TIF = "GTC" },
+		"outside hours":        func(p *rpc.OrderPreviewParams) { p.OutsideRTH = true },
+		"trail":                func(p *rpc.OrderPreviewParams) { p.OrderType = "TRAIL" },
+		"a price Canary picks": func(p *rpc.OrderPreviewParams) { p.Bounded = &rpc.OrderBoundedLimit{} },
+		"future": func(p *rpc.OrderPreviewParams) {
+			p.Contract = rpc.ContractParams{Symbol: "SYNTHF", SecType: "FUT", Expiry: "203003"}
 		},
+		"combination":             func(p *rpc.OrderPreviewParams) { p.Contract = rpc.ContractParams{Symbol: "SYNTHB", SecType: "BAG"} },
+		"currency":                func(p *rpc.OrderPreviewParams) { p.Contract = rpc.ContractParams{Symbol: "EUR", SecType: "CASH"} },
+		"bond":                    func(p *rpc.OrderPreviewParams) { p.Contract = rpc.ContractParams{SecType: "BOND", ConID: 5} },
+		"option on a future":      func(p *rpc.OrderPreviewParams) { p.Contract = option; p.Contract.SecType = "FOP" },
+		"option without a strike": func(p *rpc.OrderPreviewParams) { p.Contract = option; p.Contract.Strike = 0 },
+		"option without a right":  func(p *rpc.OrderPreviewParams) { p.Contract = option; p.Contract.Right = "" },
+		"option without expiry":   func(p *rpc.OrderPreviewParams) { p.Contract = option; p.Contract.Expiry = "" },
+		"option market order":     func(p *rpc.OrderPreviewParams) { p.Contract = option; p.OrderType = "MKT" },
+		"option adaptive":         func(p *rpc.OrderPreviewParams) { p.Contract = option; p.AdaptivePriority = "Normal" },
+		"option attached stop":    func(p *rpc.OrderPreviewParams) { p.Contract = option; p.AttachedStop = &rpc.AttachedStockStop{} },
 	} {
 		p := base()
 		mutate(&p)
 		if _, err := srv.previewOrder(t.Context(), p); err == nil {
 			t.Errorf("%s: reviewed for staging", name)
 		}
+	}
+	if brokerWork != 0 {
+		t.Fatalf("%d quote reads for shapes refused on the request", brokerWork)
+	}
+	// A draft the token signs is held to the same rule: an option that is not
+	// one exactly resolved contract never stages.
+	for name, mutate := range map[string]func(*rpc.OrderDraft){
+		"unresolved option": func(d *rpc.OrderDraft) { d.Contract.ConID = 0 },
+		"strategy group":    func(d *rpc.OrderDraft) { d.StrategyGroup = &rpc.StrategyOrderDraft{} },
+		"OCA group":         func(d *rpc.OrderDraft) { d.OCAGroup = "g" },
+		"combination":       func(d *rpc.OrderDraft) { d.Contract.SecType = "BAG" },
+	} {
+		d := rpc.OrderDraft{Action: "BUY", Quantity: 1, OrderType: "LMT", LimitPrice: 2.5, TIF: "DAY",
+			Contract: rpc.ContractParams{ConID: 9001, Symbol: "SYNTHB", SecType: "OPT", Expiry: "20300118", Strike: 100, Right: "C", Multiplier: 100}}
+		if err := validateStageOrderDraft(d); err != nil {
+			t.Fatalf("the plain option draft is refused: %v", err)
+		}
+		mutate(&d)
+		if err := validateStageOrderDraft(d); err == nil {
+			t.Errorf("draft with %s admitted", name)
+		}
+	}
+}
+
+// stagingOptionServer is the staging test server with an exact contract
+// resolver: every option resolves to one contract ID by its strike and
+// right, with the multiplier the broker names.
+func stagingOptionServer(t *testing.T) (*Server, *[]*ibkrlib.RawOrder, *[]*ibkrlib.Contract) {
+	t.Helper()
+	srv, sent := newOrderStagingTestServer(t)
+	srv.orderPreviewQuote = fixedPreviewQuote(2.40, 2.60)
+	srv.orderContractResolverForTest = func(_ context.Context, c rpc.ContractParams, _ time.Duration) (rpc.ContractParams, error) {
+		switch strings.ToUpper(c.SecType) {
+		case "OPT":
+			c.ConID = 900000 + int(c.Strike)
+			if c.Right == "P" {
+				c.ConID += 500
+			}
+			c.Multiplier, c.TradingClass, c.Exchange, c.Currency = 100, c.Symbol, "SMART", "USD"
+		default:
+			c.ConID = 800001
+		}
+		return c, nil
+	}
+	contracts := &[]*ibkrlib.Contract{}
+	next := srv.orderStageBroker
+	srv.orderStageBroker = func(ctx context.Context, contract *ibkrlib.Contract, order *ibkrlib.RawOrder) error {
+		*contracts = append(*contracts, contract)
+		return next(ctx, contract, order)
+	}
+	return srv, sent, contracts
+}
+
+func stageOptionReview(srv *Server, action, symbol string, strike float64, right string, qty int, limit float64) (*rpc.OrderPreviewResult, error) {
+	return srv.previewOrder(context.Background(), rpc.OrderPreviewParams{Action: action, Stage: true, Quantity: qty, LimitPrice: &limit,
+		Contract: rpc.ContractParams{Symbol: symbol, SecType: "OPT", Expiry: "20300118", Strike: strike, Right: right}})
+}
+
+// One option contract stages (owner instruction 2026-12-15 20:51 CET,
+// "Single-leg now"): the review prices it per contract, the sender gets the
+// exact contract, and the record names the contract a person finds in TWS.
+func TestStageAnOptionContract(t *testing.T) {
+	srv, sent, contracts := stagingOptionServer(t)
+	review, err := stageOptionReview(srv, "buy", "SYNTHB", 100, "C", 2, 2.50)
+	if err != nil {
+		t.Fatalf("option review: %v", err)
+	}
+	if review.PreviewTokenScope != rpc.OrderTokenScopeStage || !review.SubmitEligible || review.Notional != 500 || review.Draft.Contract.ConID != 900100 || review.Draft.OpenClose != "O" {
+		t.Fatalf("option review: scope %q eligible %v notional %g contract %+v open/close %q", review.PreviewTokenScope, review.SubmitEligible, review.Notional, review.Draft.Contract, review.Draft.OpenClose)
+	}
+	res, err := srv.stageOrder(t.Context(), rpc.OrderStageParams{PreviewToken: review.PreviewToken, Origin: rpc.OrderOriginAgent})
+	if err != nil {
+		t.Fatalf("stage option: %v", err)
+	}
+	if len(*sent) != 1 || len(*contracts) != 1 {
+		t.Fatalf("%d orders and %d contracts sent", len(*sent), len(*contracts))
+	}
+	if c := (*contracts)[0]; c.SecType != "OPT" || c.ConID != 900100 || c.Expiry != "20300118" || c.Strike != 100 || c.Right != "C" || c.Multiplier != 100 || len(c.ComboLegs) != 0 {
+		t.Fatalf("contract sent = %+v", c)
+	}
+	if o := (*sent)[0]; o.Action != "BUY" || o.TotalQty != 2 || o.OrderType != "LMT" || o.LmtPrice != 2.5 || o.TIF != "DAY" || o.OpenClose != "O" {
+		t.Fatalf("order sent = %+v", o)
+	}
+	rec := res.Order
+	if rec.SecType != "OPT" || rec.ConID != 900100 || rec.Expiry != "20300118" || rec.Strike != 100 || rec.Right != "C" || rec.Multiplier != 100 || rec.TradingClass != "SYNTHB" || rec.Symbol != "SYNTHB" {
+		t.Fatalf("record = %+v", rec)
+	}
+	if !strings.Contains(res.Where, "BUY SYNTHB 2030-01-18 100 C line") {
+		t.Fatalf("result does not name the contract that waits: %q", res.Where)
+	}
+}
+
+// One order per underlying waits: while an option waits, another option on
+// the name and a stock order on it are refused, naming what waits; an
+// option on another name stages.
+func TestOneStagedOrderPerUnderlyingWaits(t *testing.T) {
+	srv, sent, _ := stagingOptionServer(t)
+	first, err := stageOptionReview(srv, "buy", "SYNTHB", 100, "C", 1, 2.50)
+	if err != nil {
+		t.Fatal(err)
+	}
+	stock := stageReview(t, srv) // SYNTHB shares, reviewed while nothing waits
+	if _, err := srv.stageOrder(t.Context(), rpc.OrderStageParams{PreviewToken: first.PreviewToken}); err != nil {
+		t.Fatalf("stage: %v", err)
+	}
+	if _, err := stageOptionReview(srv, "buy", "SYNTHB", 110, "C", 1, 1.50); err == nil || !strings.Contains(err.Error(), "SYNTHB 2030-01-18 100 C (BUY 1) already waits in TWS") {
+		t.Fatalf("a second option on the underlying: %v", err)
+	}
+	if _, err := srv.stageOrder(t.Context(), rpc.OrderStageParams{PreviewToken: stock.PreviewToken}); err == nil || !strings.Contains(err.Error(), "SYNTHB 2030-01-18 100 C (BUY 1) already waits in TWS") {
+		t.Fatalf("a stock order on the underlying: %v", err)
+	}
+	other, err := stageOptionReview(srv, "buy", "SYNTHC", 100, "P", 1, 2.50)
+	if err != nil {
+		t.Fatalf("an option on another underlying: %v", err)
+	}
+	if _, err := srv.stageOrder(t.Context(), rpc.OrderStageParams{PreviewToken: other.PreviewToken}); err != nil {
+		t.Fatalf("stage on another underlying: %v", err)
+	}
+	if len(*sent) != 2 {
+		t.Fatalf("%d orders sent, want 2", len(*sent))
+	}
+}
+
+// The order gates judge a staged option as they judge a placed one: a sale
+// that opens a short is refused unless the policy allows it, a sale that
+// closes a held option stages, and the option-contract cap holds.
+func TestStagedOptionKeepsTheOrderGates(t *testing.T) {
+	srv, _, _ := stagingOptionServer(t)
+	srv.orderPreviewPositionImpact = fixedPreviewPosition(0, -1, rpc.OrderPositionEffectOpenShort)
+	if _, err := stageOptionReview(srv, "sell", "SYNTHB", 100, "C", 1, 2.50); err == nil || !strings.Contains(err.Error(), "allow_option_sell_to_open") {
+		t.Fatalf("a staged sell-to-open under the default policy: %v", err)
+	}
+	setTestOrderLimits(srv, func(o *risk.ConstitutionOrderLimits) { o.AllowOptionSellToOpen = new(true) })
+	if review, err := stageOptionReview(srv, "sell", "SYNTHB", 100, "C", 1, 2.50); err != nil || !review.SubmitEligible {
+		t.Fatalf("a staged sell-to-open the policy allows: %v", err)
+	}
+	setTestOrderLimits(srv, func(o *risk.ConstitutionOrderLimits) { o.AllowOptionSellToOpen = new(false) })
+	srv.orderPreviewPositionImpact = fixedPreviewPosition(1, 0, rpc.OrderPositionEffectClose)
+	if review, err := stageOptionReview(srv, "sell", "SYNTHB", 100, "C", 1, 2.50); err != nil || review.Draft.OpenClose != "C" {
+		t.Fatalf("a staged sale that closes a held option: %v", err)
+	}
+	srv.orderPreviewPositionImpact = fixedPreviewPosition(0, 1, rpc.OrderPositionEffectOpen)
+	setTestOrderLimits(srv, func(o *risk.ConstitutionOrderLimits) { o.MaxOptionContracts = new(2) })
+	if _, err := stageOptionReview(srv, "buy", "SYNTHB", 100, "C", 3, 0.50); err == nil || !strings.Contains(err.Error(), "max_option_contracts") {
+		t.Fatalf("a staged option over the contract cap: %v", err)
 	}
 }
 
@@ -668,5 +833,318 @@ func TestOrderIDFloorKeepsOldRecords(t *testing.T) {
 	}
 	if floor := srv.stagedOrderIDFloor(); floor != id {
 		t.Fatalf("floor = %d with a month-old record of order %d", floor, id)
+	}
+}
+
+// A staged stock buy on a policy that has approved stock-entry admission
+// (position_add.admission_contract = stock-entry-v1) carries its Add review
+// in the draft; staging it passes the same admission at the stage step as a
+// placed Add does at place.
+func TestStagedStockBuyUnderStockEntryAdmission(t *testing.T) {
+	s, _ := stockAddTestServer(t)
+	s.riskPolicies.active.PositionAdd = &risk.StockAddPolicy{AdmissionContract: risk.StockAddAdmissionV1, MaxStockPctNLV: new(60.), MaxUnderlyingStockPctNLV: new(10.)}
+	s.cfg.Gateway.Port, s.endpoint.Port = new(7497), 7497
+	s.orderStaging = &orderStagingStore{}
+	var sent []*ibkrlib.RawOrder
+	s.orderStageBroker = func(_ context.Context, _ *ibkrlib.Contract, order *ibkrlib.RawOrder) error {
+		order.OrderID = 101 + len(sent)
+		sent = append(sent, order)
+		return nil
+	}
+	review, err := s.previewOrder(t.Context(), rpc.OrderPreviewParams{Action: "buy", Stage: true, Quantity: 3, LimitPrice: new(100.0),
+		Contract: rpc.ContractParams{Symbol: "SYNA", SecType: "STK", Currency: "USD", Exchange: "SMART", ConID: 101}})
+	if err != nil {
+		t.Fatalf("staging review under stock-entry admission: %v", err)
+	}
+	if review.Draft.Add == nil || review.PreviewTokenScope != rpc.OrderTokenScopeStage || len(review.Draft.Add.Plan.Warnings) != 0 {
+		t.Fatalf("review: add %+v, scope %q", review.Draft.Add, review.PreviewTokenScope)
+	}
+	if _, err := s.stageOrder(t.Context(), rpc.OrderStageParams{PreviewToken: review.PreviewToken, Origin: rpc.OrderOriginAgent}); err != nil {
+		t.Fatalf("staging a reviewed stock buy under stock-entry admission: %v", err)
+	}
+	if len(sent) != 1 || sent[0].TotalQty != 3 {
+		t.Fatalf("orders sent = %+v", sent)
+	}
+}
+
+// The option fields of a staged record are additive under document version
+// 1: this build reads them back after a restart, a stock record carries
+// none of the option fields, and the previous release's record type (v3.54.1, copied
+// below field for field) decodes a document that carries them without an
+// error, as its loader does: plain json.Unmarshal, no unknown-field check.
+func TestStagingRecordOptionFieldsAreAdditive(t *testing.T) {
+	srv, _, _ := stagingOptionServer(t)
+	if err := srv.orderStaging.bindCore(t.Context(), srv.coreStore); err != nil {
+		t.Fatalf("bind: %v", err)
+	}
+	review, err := stageOptionReview(srv, "buy", "SYNTHB", 100, "C", 1, 2.50)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := srv.stageOrder(t.Context(), rpc.OrderStageParams{PreviewToken: review.PreviewToken}); err != nil {
+		t.Fatalf("stage option: %v", err)
+	}
+	if _, err := srv.stageOrder(t.Context(), rpc.OrderStageParams{PreviewToken: stageReviewOf(t, srv, "SYNTHC").PreviewToken}); err != nil {
+		t.Fatalf("stage stock: %v", err)
+	}
+	doc, ok, err := srv.coreStore.GetStateDocument(t.Context(), daemonStateScope, orderStagingKind)
+	if err != nil || !ok {
+		t.Fatalf("stored document: %v %v", ok, err)
+	}
+	restarted := &orderStagingStore{}
+	if err := restarted.bindCore(t.Context(), srv.coreStore); err != nil {
+		t.Fatalf("bind after restart: %v", err)
+	}
+	got := restarted.snapshot()
+	if got.Version != 1 || len(got.Orders) != 2 {
+		t.Fatalf("record after restart = %+v", got)
+	}
+	if o := got.Orders[0]; !o.IsOption() || o.ConID != 900100 || o.Expiry != "20300118" || o.Strike != 100 || o.Right != "C" || o.Multiplier != 100 || o.TradingClass != "SYNTHB" {
+		t.Fatalf("option record after restart = %+v", o)
+	}
+	stock, err := json.Marshal(got.Orders[1])
+	if err != nil {
+		t.Fatal(err)
+	}
+	// A stock record carries its contract ID and commission bound (both
+	// counted by stock-entry admission), none of the option fields.
+	for _, key := range []string{"sec_type", "expiry", "strike", "right", "trading_class", "local_symbol", "multiplier"} {
+		if strings.Contains(string(stock), `"`+key+`"`) {
+			t.Fatalf("a stock record carries %s: %s", key, stock)
+		}
+	}
+	if !strings.Contains(string(stock), `"con_id":800001`) || !strings.Contains(string(stock), `"fee_upper":1`) {
+		t.Fatalf("a stock record lacks its contract ID or commission bound: %s", stock)
+	}
+	// v3.54.1's document and record types.
+	type previousStagedOrder struct {
+		OrderRef     string    `json:"order_ref"`
+		OrderID      int       `json:"order_id"`
+		ClientID     int       `json:"client_id"`
+		Account      string    `json:"account"`
+		Mode         string    `json:"mode"`
+		Endpoint     string    `json:"endpoint,omitempty"`
+		Action       string    `json:"action"`
+		Quantity     int       `json:"quantity"`
+		Symbol       string    `json:"symbol"`
+		Currency     string    `json:"currency,omitempty"`
+		LimitPrice   float64   `json:"limit_price"`
+		TIF          string    `json:"tif"`
+		Origin       string    `json:"origin,omitempty"`
+		StagedAt     time.Time `json:"staged_at"`
+		State        string    `json:"state"`
+		BrokerStatus string    `json:"broker_status,omitempty"`
+		SeenAt       time.Time `json:"seen_at,omitzero"`
+	}
+	var previous struct {
+		Version    int                   `json:"version"`
+		Disabled   bool                  `json:"disabled,omitempty"`
+		SwitchedAt time.Time             `json:"switched_at,omitzero"`
+		SwitchedBy string                `json:"switched_by,omitempty"`
+		PinAccount string                `json:"pin_account,omitempty"`
+		PinnedAt   time.Time             `json:"pinned_at,omitzero"`
+		PinnedBy   string                `json:"pinned_by,omitempty"`
+		Orders     []previousStagedOrder `json:"orders,omitempty"`
+	}
+	if err := json.Unmarshal(doc.JSON, &previous); err != nil {
+		t.Fatalf("the previous release's types refuse the document: %v", err)
+	}
+	if previous.Version != orderStagingDocVersion || len(previous.Orders) != 2 || previous.Orders[0].Symbol != "SYNTHB" || previous.Orders[0].State != rpc.StagedOrderWaiting {
+		t.Fatalf("the previous release reads %+v", previous)
+	}
+}
+
+// A staged option a person transmitted is followed like a staged stock on a
+// configuration that enables no trading: its first openOrder is journalled
+// with the option's contract, the record moves to transmitted and then
+// filled on the contracts the order named.
+func TestJournalFollowsATransmittedOptionWithoutATradingTable(t *testing.T) {
+	srv, _, _ := stagingOptionServer(t)
+	review, err := stageOptionReview(srv, "buy", "SYNTHB", 100, "C", 2, 2.50)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := srv.stageOrder(t.Context(), rpc.OrderStageParams{PreviewToken: review.PreviewToken}); err != nil {
+		t.Fatalf("stage option: %v", err)
+	}
+	rec := srv.orderStaging.snapshot().Orders[0]
+	report := ibkrlib.OrderLifecycleEvent{Type: ibkrlib.OrderLifecycleEventOpenOrder, OrderID: rec.OrderID, PermID: 7101, ClientID: 15, ClientIDPresent: true,
+		Account: rec.Account, OrderRef: rec.OrderRef, Status: "Submitted", Symbol: rec.Symbol, SecType: "OPT", ConID: rec.ConID, Currency: "USD",
+		Expiry: rec.Expiry, Strike: rec.Strike, Right: rec.Right, Multiplier: rec.Multiplier, Action: "BUY", OrderType: "LMT", LimitPrice: rec.LimitPrice,
+		TotalQuantity: 2, Remaining: 2}
+	if !srv.appendOrderLifecycleEvent(report) {
+		t.Fatal("the first report of the transmitted option was not journalled")
+	}
+	views, _, err := srv.loadOrderViews()
+	if err != nil {
+		t.Fatal(err)
+	}
+	var open []rpc.OrderView
+	for _, v := range views {
+		if v.Open {
+			open = append(open, v)
+		}
+	}
+	if len(open) != 1 || open[0].OrderRef != rec.OrderRef || open[0].SecType != "OPT" || open[0].Multiplier != 100 || open[0].ConID != rec.ConID {
+		t.Fatalf("open rows after Transmit: %+v", open)
+	}
+	if got := srv.orderStaging.snapshot().Orders[0]; got.State != rpc.StagedOrderTransmitted {
+		t.Fatalf("record after Transmit = %+v", got)
+	}
+	partial := ibkrlib.OrderLifecycleEvent{Type: ibkrlib.OrderLifecycleEventStatus, OrderID: rec.OrderID, PermID: 7101, ClientID: 15, ClientIDPresent: true, Status: "Submitted", Filled: 1, Remaining: 1}
+	srv.appendOrderLifecycleEvent(partial)
+	if got := srv.orderStaging.snapshot().Orders[0]; got.State != rpc.StagedOrderTransmitted {
+		t.Fatalf("record after one of two contracts filled = %+v", got)
+	}
+	filled := ibkrlib.OrderLifecycleEvent{Type: ibkrlib.OrderLifecycleEventStatus, OrderID: rec.OrderID, PermID: 7101, ClientID: 15, ClientIDPresent: true, Status: "Filled", Filled: 2}
+	if !srv.appendOrderLifecycleEvent(filled) {
+		t.Fatal("the fill was not journalled")
+	}
+	if got := srv.orderStaging.snapshot().Orders[0]; got.State != rpc.StagedOrderFilled {
+		t.Fatalf("record after the fill = %+v", got)
+	}
+}
+
+// What waits in TWS and no other reader sees: waiting inside the window, on
+// this account, not the order judged, not one the broker or an open journal
+// row already lists; an unreadable record is an error.
+func TestWaitingStagedOrdersFilter(t *testing.T) {
+	srv, _ := newOrderStagingTestServer(t)
+	now := srv.orderNow()
+	scope := brokerStateScope{Account: "DU1234567", Mode: "paper"}
+	rec := func(ref string, mutate func(*rpc.StagedOrder)) rpc.StagedOrder {
+		o := rpc.StagedOrder{OrderRef: ref, Account: "DU1234567", Action: "BUY", Quantity: 1, Symbol: "SYNTH" + ref, Currency: "USD", LimitPrice: 10, StagedAt: now.Add(-time.Hour), State: rpc.StagedOrderWaiting}
+		if mutate != nil {
+			mutate(&o)
+		}
+		return o
+	}
+	srv.orderStaging = &orderStagingStore{data: orderStagingData{Version: orderStagingDocVersion, Orders: []rpc.StagedOrder{
+		rec("A", nil),
+		rec("B", func(o *rpc.StagedOrder) { o.State = rpc.StagedOrderTransmitted }),
+		rec("C", func(o *rpc.StagedOrder) { o.StagedAt = now.Add(-25 * time.Hour) }),
+		rec("D", func(o *rpc.StagedOrder) { o.Account = "U7654321" }),
+		rec("E", nil), // the order judged
+		rec("F", nil), // listed by the broker
+		rec("G", nil), // an open journal row
+	}}}
+	listed := stagedOrderListedRefs(
+		[]ibkrlib.OrderLifecycleEvent{{Type: ibkrlib.OrderLifecycleEventOpenOrder, OrderRef: "F", Status: "Submitted", TotalQuantity: 1, Remaining: 1}},
+		[]rpc.OrderView{{OrderRef: "G", Open: true}, {OrderRef: "A", Open: false}})
+	got, err := srv.waitingStagedOrders(scope, "E", listed)
+	if err != nil || len(got) != 1 || got[0].OrderRef != "A" {
+		t.Fatalf("waiting staged orders = %+v, %v; want only A", got, err)
+	}
+	srv.orderStaging = &orderStagingStore{unreadable: errTestUnreadableStaging}
+	if _, err := srv.waitingStagedOrders(scope, "", nil); err == nil {
+		t.Fatal("an unreadable record read as nothing waiting")
+	}
+}
+
+// Stock-entry admission counts a waiting staged order as the working order
+// it becomes on Transmit: a buy's cost and commission bound are committed
+// cash and its shares are in the book; a staged sale or option holds the
+// Add as a working one does; a buy without a recorded commission bound
+// leaves committed cash unknown.
+func TestStockAddCountsWaitingStagedOrders(t *testing.T) {
+	buy := rpc.StagedOrder{OrderRef: "s1", OrderID: 5, ClientID: 15, Account: "DU1234567", Action: "BUY", Quantity: 60, Symbol: "SYNB", Currency: "USD",
+		ConID: 102, LimitPrice: 120, TIF: "DAY", FeeUpper: new(1.0), State: rpc.StagedOrderWaiting}
+	c := cashSweepCommitments{Known: true, Unknown: map[string]string{}, ByCurrency: map[string]float64{}}
+	stagedCommitments(&c, []rpc.StagedOrder{buy})
+	if len(c.Unknown) != 0 || c.ByCurrency["USD"] != 7201 {
+		t.Fatalf("commitments of a waiting buy = %+v, want 7,201 USD", c)
+	}
+	legacy := buy
+	legacy.FeeUpper = nil
+	c = cashSweepCommitments{Known: true, Unknown: map[string]string{}, ByCurrency: map[string]float64{}}
+	stagedCommitments(&c, []rpc.StagedOrder{legacy})
+	if c.Unknown["USD"] == "" {
+		t.Fatalf("a waiting buy without a commission bound counted as known: %+v", c)
+	}
+
+	scope := brokerStateScope{Account: "DU1234567", Mode: "paper"}
+	ledger := map[string]cashSweepLedgerRow{"USD": {ExchangeRate: 1}}
+	syna := rpc.ContractParams{Symbol: "SYNA", SecType: "STK", Currency: "USD", ConID: 101}
+	in := stockAddTestInput()
+	if err := stockAddPending(&in, stagedOrderEvents([]rpc.StagedOrder{buy}), ledger, syna, scope); err != nil {
+		t.Fatalf("a waiting staged buy on another name: %v", err)
+	}
+	if in.StockValueBase != 7200 || !slices.ContainsFunc(in.Rules.Names, func(n risk.NameInput) bool { return n.Symbol == "SYNB" && n.StockQuantity == 60 }) {
+		t.Fatalf("the waiting buy is not in the book: stock value %g, names %+v", in.StockValueBase, in.Rules.Names)
+	}
+	same := buy
+	same.Symbol, same.ConID = "SYNA", 101
+	in = stockAddTestInput()
+	if err := stockAddPending(&in, stagedOrderEvents([]rpc.StagedOrder{same}), ledger, syna, scope); err != nil || in.PendingQuantity != 60 || in.UnderlyingStockBase != 7200 {
+		t.Fatalf("a waiting staged buy of the same stock: %v, pending %g", err, in.PendingQuantity)
+	}
+	sale := buy
+	sale.Action = "SELL"
+	in = stockAddTestInput()
+	if err := stockAddPending(&in, stagedOrderEvents([]rpc.StagedOrder{sale}), ledger, syna, scope); err == nil || !strings.Contains(err.Error(), "pending sale") {
+		t.Fatalf("a waiting staged sale: %v, want the Add held", err)
+	}
+	option := buy
+	option.SecType, option.Expiry, option.Strike, option.Right, option.Multiplier = "OPT", "20300118", 100, "C", 100
+	in = stockAddTestInput()
+	if err := stockAddPending(&in, stagedOrderEvents([]rpc.StagedOrder{option}), ledger, syna, scope); err == nil || !strings.Contains(err.Error(), "non-stock") {
+		t.Fatalf("a waiting staged option: %v, want the Add held", err)
+	}
+}
+
+// A staged buy a person transmitted is counted in stock-entry admission from
+// its record's commission bound: its remainder at its limit plus the whole
+// bound, once. Its journal events leave the cash count's evidence so its
+// open row is not read as unreconciled. A record without a bound, another
+// client's order on the ID, or an order still waiting stays with the rest.
+func TestTransmittedStagedBuyCountsFromItsRecord(t *testing.T) {
+	srv, _ := newOrderStagingTestServer(t)
+	now := srv.orderNow()
+	scope := brokerStateScope{Account: "DU1234567", Mode: "paper"}
+	rec := rpc.StagedOrder{OrderRef: "s1", OrderID: 5, ClientID: 15, Account: "DU1234567", Action: "BUY", Quantity: 60, Symbol: "SYNB", Currency: "USD",
+		ConID: 102, LimitPrice: 119.5, TIF: "DAY", FeeUpper: new(1.0), StagedAt: now.Add(-time.Hour), State: rpc.StagedOrderTransmitted}
+	working := ibkrlib.OrderLifecycleEvent{Type: ibkrlib.OrderLifecycleEventOpenOrder, OrderID: 5, ClientID: 15, ClientIDPresent: true, Account: "DU1234567",
+		OrderRef: "s1", Symbol: "SYNB", SecType: "STK", ConID: 102, Currency: "USD", Action: "BUY", OrderType: "LMT", LimitPrice: 119.5,
+		TotalQuantity: 60, Filled: 20, Remaining: 40, Status: "Submitted"}
+	other := working
+	other.OrderID, other.OrderRef, other.Symbol, other.ConID = 9, "hand", "SYNC", 103
+	events := []orderJournalEvent{{OrderRef: "s1"}, {OrderRef: "hand"}}
+	split := func(r rpc.StagedOrder, o ibkrlib.OrderLifecycleEvent) ([]ibkrlib.OrderLifecycleEvent, []stagedWorkingBuy, []orderJournalEvent) {
+		srv.orderStaging = &orderStagingStore{data: orderStagingData{Version: orderStagingDocVersion, Orders: []rpc.StagedOrder{r}}}
+		return srv.transmittedStagedBuys([]ibkrlib.OrderLifecycleEvent{o, other}, events, scope, now)
+	}
+	rest, matched, kept := split(rec, working)
+	if len(rest) != 1 || rest[0].OrderRef != "hand" || len(matched) != 1 || len(kept) != 1 || kept[0].OrderRef != "hand" {
+		t.Fatalf("split = rest %+v, matched %+v, events %+v", rest, matched, kept)
+	}
+	c := cashSweepCommitments{Known: true, Unknown: map[string]string{}, ByCurrency: map[string]float64{}}
+	transmittedStagedCommitments(&c, matched)
+	if len(c.Unknown) != 0 || c.ByCurrency["USD"] != 40*119.5+1 {
+		t.Fatalf("a partly filled transmitted staged buy commits %+v, want its remainder plus the bound", c)
+	}
+	// Not counted from the record, so a working order of unknown fee as before.
+	noFee := rec
+	noFee.FeeUpper = nil
+	waiting := rec
+	waiting.State = rpc.StagedOrderWaiting
+	anotherClient := working
+	anotherClient.ClientID = 0
+	for name, tc := range map[string]struct {
+		r rpc.StagedOrder
+		o ibkrlib.OrderLifecycleEvent
+	}{
+		"no bound in the record":   {noFee, working},
+		"a record still waiting":   {waiting, working},
+		"another client on the ID": {rec, anotherClient},
+	} {
+		if rest, matched, _ := split(tc.r, tc.o); len(matched) != 0 || len(rest) != 2 {
+			t.Errorf("%s: counted from the record (%+v)", name, matched)
+		}
+	}
+	// A transmitted record is no longer waiting: stagedCommitments never
+	// counts it a second time.
+	srv.orderStaging = &orderStagingStore{data: orderStagingData{Version: orderStagingDocVersion, Orders: []rpc.StagedOrder{rec}}}
+	if w, err := srv.waitingStagedOrders(scope, "", nil); err != nil || len(w) != 0 {
+		t.Fatalf("a transmitted record read as waiting: %+v, %v", w, err)
 	}
 }

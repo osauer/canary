@@ -441,7 +441,38 @@ func (s *Server) mandatePendingPremium(draft rpc.OrderDraft, input *mandate.Inpu
 			return nil, err
 		}
 	}
+	if err := s.addStagedOptionPremium(out, draft, input, scope, base, stagedOrderListedRefs(snapshot.Orders, journal.views)); err != nil {
+		return nil, err
+	}
 	return out, nil
+}
+
+// addStagedOptionPremium adds the premium of every staged option buy that
+// waits in TWS and nothing else lists (waitingStagedOrders): quantity x
+// multiplier x limit, in base currency at the gate's rates; no rate refuses.
+// An unreadable record leaves the waiting premium unknown: refused (decided
+// 2026-12-15 21:13 CET).
+func (s *Server) addStagedOptionPremium(out map[string]float64, draft rpc.OrderDraft, input *mandate.Input, scope brokerStateScope, base string, listed map[string]bool) error {
+	waiting, err := s.waitingStagedOrders(scope, draft.OrderRef, listed)
+	if err != nil {
+		return err
+	}
+	for _, o := range waiting {
+		if !o.IsOption() || !strings.EqualFold(strings.TrimSpace(o.Action), rpc.OrderActionBuy) {
+			continue
+		}
+		fx := 1.0
+		if c := normCcy(o.Currency); c != normCcy(base) {
+			fx = input.FXNow[c]
+		}
+		amount := float64(o.Quantity) * float64(o.Multiplier) * o.LimitPrice * fx
+		sym := normSym(o.Symbol)
+		if o.Quantity <= 0 || o.Multiplier <= 0 || sym == "" || !positiveFinite(fx) || !positiveFinite(amount) || !positiveFinite(out[sym]+amount) {
+			return fmt.Errorf("a staged option purchase waiting in TWS has no bounded premium in %s", base)
+		}
+		out[sym] += amount
+	}
+	return nil
 }
 
 type mandatePremiumFill struct {

@@ -109,12 +109,16 @@ func runStagingOrder(ctx context.Context, env *Env, args []string) int {
 	exchange := fs.String("exchange", "", "IBKR stock exchange override (e.g. SMART, IBIS)")
 	primary := fs.String("primary", "", "IBKR primary-exchange hint when routing through SMART")
 	currency := fs.String("currency", "", "order currency override (e.g. USD, EUR)")
+	expiry := fs.String("expiry", "", "option expiry YYYY-MM-DD; with --strike and --right, stages one option contract on SYMBOL")
+	strike := fs.Float64("strike", 0, "option strike")
+	right := fs.String("right", "", "option right: C (call) or P (put)")
+	class := fs.String("class", "", "option trading class, where the underlying lists more than one (e.g. SPXW)")
 	if err := fs.Parse(args); err != nil {
 		return parseExit(err)
 	}
 	rest := fs.Args()
 	if len(rest) != 3 {
-		return fail(env, "staging order: want `canary staging order buy|sell SYMBOL QTY --limit PRICE`")
+		return fail(env, "staging order: want `canary staging order buy|sell SYMBOL QTY --limit PRICE [--expiry YYYY-MM-DD --strike K --right C|P]`")
 	}
 	qty, err := strconv.Atoi(rest[2])
 	if err != nil || qty <= 0 {
@@ -123,12 +127,38 @@ func runStagingOrder(ctx context.Context, env *Env, args []string) int {
 	if *limit <= 0 {
 		return fail(env, "staging order: --limit PRICE is required; Canary never picks a price for a staged order")
 	}
+	contract := rpc.ContractParams{Symbol: strings.ToUpper(strings.TrimSpace(rest[1])), SecType: "STK", Market: *market,
+		Exchange: *exchange, PrimaryExch: *primary, Currency: *currency}
+	switch given := btoi(*expiry != "") + btoi(*strike != 0) + btoi(*right != ""); {
+	case given == 3:
+		day, err := parseStagingExpiry(*expiry)
+		if err != nil {
+			return fail(env, "staging order: %v", err)
+		}
+		r := strings.ToUpper(strings.TrimSpace(*right))
+		switch r {
+		case "C", "CALL":
+			r = "C"
+		case "P", "PUT":
+			r = "P"
+		default:
+			return fail(env, "staging order: --right %q is neither C (call) nor P (put)", *right)
+		}
+		if *strike <= 0 {
+			return fail(env, "staging order: --strike must be positive")
+		}
+		contract.SecType, contract.Market, contract.PrimaryExch = "OPT", "", ""
+		contract.Expiry, contract.Strike, contract.Right, contract.TradingClass = day, *strike, r, strings.ToUpper(strings.TrimSpace(*class))
+	case given > 0:
+		return fail(env, "staging order: an option needs --expiry, --strike and --right together")
+	case *class != "":
+		return fail(env, "staging order: --class applies to an option; give --expiry, --strike and --right with it")
+	}
 	var review rpc.OrderPreviewResult
 	if err := rpc.Call(ctx, env.Conn, api.OrderPreview, rpc.OrderPreviewParams{
-		Stage:  true,
-		Action: rest[0],
-		Contract: rpc.ContractParams{Symbol: strings.ToUpper(strings.TrimSpace(rest[1])), SecType: "STK", Market: *market,
-			Exchange: *exchange, PrimaryExch: *primary, Currency: *currency},
+		Stage:      true,
+		Action:     rest[0],
+		Contract:   contract,
 		Quantity:   qty,
 		OrderType:  rpc.OrderTypeLMT,
 		LimitPrice: limit,
@@ -162,6 +192,42 @@ func runStagingOrder(ctx context.Context, env *Env, args []string) int {
 	return 0
 }
 
+// parseStagingExpiry reads an option expiry given as YYYY-MM-DD (or
+// YYYYMMDD) and returns it as the daemon reads it, YYYYMMDD.
+func parseStagingExpiry(text string) (string, error) {
+	text = strings.TrimSpace(text)
+	day, err := time.Parse("2006-01-02", text)
+	if err != nil {
+		day, err = time.Parse("20060102", text)
+	}
+	if err != nil {
+		return "", fmt.Errorf("--expiry %q is not a date; give it as YYYY-MM-DD", text)
+	}
+	return day.Format("20060102"), nil
+}
+
+func btoi(b bool) int {
+	if b {
+		return 1
+	}
+	return 0
+}
+
+// stagedDraftOption is the reviewed draft as a staged record, for its
+// contract label; ok is false for a stock.
+func stagedDraftOption(d rpc.OrderDraft) (rpc.StagedOrder, bool) {
+	c := d.Contract
+	if !strings.EqualFold(c.SecType, "OPT") {
+		return rpc.StagedOrder{}, false
+	}
+	mult := c.Multiplier
+	if mult <= 0 {
+		mult = 100
+	}
+	return rpc.StagedOrder{Symbol: c.Symbol, SecType: "OPT", Expiry: c.Expiry, Strike: c.Strike, Right: c.Right, TradingClass: c.TradingClass,
+		LocalSymbol: c.LocalSymbol, ConID: c.ConID, Multiplier: mult, Quantity: d.Quantity, LimitPrice: d.LimitPrice, Currency: c.Currency}, true
+}
+
 func renderStagingOrderText(env *Env, review *rpc.OrderPreviewResult, staged *rpc.OrderStageResult, reviewOnly bool) {
 	out := env.Stdout
 	fmt.Fprintln(out)
@@ -174,9 +240,29 @@ func renderStagingOrderText(env *Env, review *rpc.OrderPreviewResult, staged *rp
 	}
 	fmt.Fprintf(out, "%s  %s\n", env.bold("Canary Staged Order"), env.statusBadge(badge))
 	fmt.Fprintln(out)
-	statusRow(env, out, "Order", fmt.Sprintf("%s %d %s at limit %s, day order", review.Draft.Action, review.Draft.Quantity,
-		review.Draft.Contract.Symbol, risk.FormatOrderMoney(review.Draft.LimitPrice, review.Draft.Contract.Currency)))
-	statusRow(env, out, "Account", fmt.Sprintf("%s (%s)", review.Account, review.Mode))
+	if opt, ok := stagedDraftOption(review.Draft); ok {
+		contracts := "contracts"
+		if opt.Quantity == 1 {
+			contracts = "contract"
+		}
+		statusRow(env, out, "Order", fmt.Sprintf("%s %d %s %s at limit %s per share, day order", review.Draft.Action, review.Draft.Quantity, contracts,
+			opt.ContractLabel(), risk.FormatOrderMoney(review.Draft.LimitPrice, review.Draft.Contract.Currency)))
+		contract := fmt.Sprintf("multiplier %d", opt.Multiplier)
+		if opt.ConID > 0 {
+			contract = fmt.Sprintf("contract ID %d, %s", opt.ConID, contract)
+		}
+		if strings.TrimSpace(opt.LocalSymbol) != "" {
+			contract = strings.TrimSpace(opt.LocalSymbol) + ", " + contract
+		}
+		statusRow(env, out, "Contract", contract)
+		statusRow(env, out, "Account", fmt.Sprintf("%s (%s)", review.Account, review.Mode))
+		statusRow(env, out, "Total premium", fmt.Sprintf("%s (%d x %s x %d)", risk.FormatOrderMoney(float64(opt.Quantity)*opt.LimitPrice*float64(opt.Multiplier), opt.Currency),
+			opt.Quantity, risk.FormatOrderMoney(opt.LimitPrice, opt.Currency), opt.Multiplier))
+	} else {
+		statusRow(env, out, "Order", fmt.Sprintf("%s %d %s at limit %s, day order", review.Draft.Action, review.Draft.Quantity,
+			review.Draft.Contract.Symbol, risk.FormatOrderMoney(review.Draft.LimitPrice, review.Draft.Contract.Currency)))
+		statusRow(env, out, "Account", fmt.Sprintf("%s (%s)", review.Account, review.Mode))
+	}
 	statusRow(env, out, "Value", risk.FormatOrderMoney(review.Notional, review.NotionalCurrency))
 	if review.BaseCurrency != "" && review.BaseCurrency != review.NotionalCurrency {
 		statusRow(env, out, "Value (base)", risk.FormatOrderMoney(review.NotionalBase, review.BaseCurrency))
@@ -255,7 +341,7 @@ func renderStagingStatusText(env *Env, st *rpc.StagingStatus) {
 			case o.BrokerStatus != "":
 				state += " (broker: " + o.BrokerStatus + ")"
 			}
-			fmt.Fprintf(out, "  %s  %s %d %s limit %s  %s\n", o.StagedAt.Local().Format("2006-01-02 15:04"), o.Action, o.Quantity, o.Symbol,
+			fmt.Fprintf(out, "  %s  %s %d %s limit %s  %s\n", o.StagedAt.Local().Format("2006-01-02 15:04"), o.Action, o.Quantity, o.ContractLabel(),
 				risk.FormatOrderMoney(o.LimitPrice, o.Currency), state)
 		}
 	}

@@ -181,10 +181,42 @@ func (s *Server) pinStagingAccount(ctx context.Context, origin string, repin boo
 	return nil
 }
 
+// The shapes staging admits (owner instructions 2026-12-15 08:24 CET for a
+// stock or ETF, 20:51 CET "Single-leg now" for one option contract): a stock
+// or ETF (STK) or one listed option contract (OPT), bought or sold at an
+// explicit limit, for the day, in regular hours, standing alone. Everything
+// else is placed by the person in TWS: combinations, rolls, trails, attached
+// stops, entry links, strategy groups, bonds, FX, futures, Adaptive, OCA
+// groups and orders outside regular hours. A sold option that opens a short
+// is admitted only where [order_limits].allow_option_sell_to_open allows it,
+// as for a placed order (validateOrderRiskAuthority).
+//
+// What bounds a staged option: the order caps (max_option_contracts and the
+// notional cap at quantity x limit x multiplier), the premium limits per name
+// and for the book, which count the premium of every staged option buy still
+// waiting (addStagedOptionPremium), the sell-to-open permission (off by
+// default), the cover rule, the broker's WhatIf, the two staging caps, one
+// waiting order per underlying and the person's Transmit in TWS.
+
+// stagedSecType reports whether staging supports a security type, as a
+// request names it ("" is a stock).
+func stagedSecType(secType string) (option, ok bool) {
+	switch strings.ToUpper(strings.TrimSpace(secType)) {
+	case "", "STK":
+		return false, true
+	case "OPT":
+		return true, true
+	}
+	return false, false
+}
+
 // validateStageOrderRequest refuses, before any broker work, a request for a
 // shape staging does not support.
 func validateStageOrderRequest(p rpc.OrderPreviewParams) error {
+	option, ok := stagedSecType(p.Contract.SecType)
 	switch {
+	case !ok:
+		return errBadRequest("only a stock or ETF (sec_type STK) or one option contract (OPT) can be staged; place any other order yourself in TWS")
 	case p.LimitPrice == nil || *p.LimitPrice <= 0:
 		return errBadRequest("a staged order needs a limit price")
 	case p.OrderType != "" && !strings.EqualFold(strings.TrimSpace(p.OrderType), rpc.OrderTypeLMT):
@@ -193,24 +225,45 @@ func validateStageOrderRequest(p rpc.OrderPreviewParams) error {
 		return errBadRequest("only day orders can be staged")
 	case p.OutsideRTH:
 		return errBadRequest("a staged order works in regular hours only")
-	case p.Trail != nil || p.AttachedStop != nil || p.BondOrder != nil || strings.TrimSpace(p.AdaptivePriority) != "":
-		return errBadRequest("only a plain stock or ETF limit order can be staged")
+	case p.Bounded != nil || p.Allowance != nil:
+		return errBadRequest("a staged order is staged at the limit given; Canary never picks its price")
+	case p.Trail != nil || p.AttachedStop != nil || p.BondOrder != nil || p.FX != nil || strings.TrimSpace(p.AdaptivePriority) != "":
+		return errBadRequest("only a plain limit order for a stock, an ETF or one option contract can be staged")
+	case option && (strings.TrimSpace(p.Contract.Expiry) == "" || p.Contract.Strike <= 0 || strings.TrimSpace(p.Contract.Right) == ""):
+		return errBadRequest("a staged option names its expiry, strike and right")
 	}
 	return nil
 }
 
 // validateStageOrderDraft is the same rule on the reviewed draft, the one the
-// token signs: a stock or ETF, at a limit, for the day, standing alone.
+// token signs: a stock or ETF, or one exactly resolved option contract, at a
+// limit, for the day, standing alone.
 func validateStageOrderDraft(draft rpc.OrderDraft) error {
-	plain := strings.EqualFold(draft.Contract.SecType, "STK") &&
+	c := draft.Contract
+	contract := strings.EqualFold(c.SecType, "STK") ||
+		strings.EqualFold(c.SecType, "OPT") && c.ConID > 0 && len(strings.TrimSpace(c.Expiry)) == 8 && c.Strike > 0 &&
+			(strings.EqualFold(c.Right, "C") || strings.EqualFold(c.Right, "P")) && c.Multiplier > 0
+	plain := contract &&
 		strings.EqualFold(draft.OrderType, rpc.OrderTypeLMT) && draft.LimitPrice > 0 &&
 		strings.EqualFold(draft.TIF, "DAY") && !draft.OutsideRTH && draft.Quantity > 0 &&
 		draft.Trail == nil && draft.AttachedStop == nil && draft.EntryLink == nil && draft.StrategyGroup == nil &&
 		draft.Bond == nil && draft.FX == nil && draft.AdaptivePriority == "" && draft.OCAGroup == "" && draft.OCAType == 0
 	if !plain {
-		return errBadRequest("only a plain stock or ETF limit day order can be staged; place any other order yourself in TWS")
+		return errBadRequest("only a plain limit day order for a stock, an ETF or one exactly named option contract can be staged; place any other order yourself in TWS")
 	}
 	return nil
+}
+
+// stagedOrderRecord is the staging record of a reviewed draft: the order and,
+// for an option, the contract a person finds waiting in TWS.
+func stagedOrderRecord(draft rpc.OrderDraft) rpc.StagedOrder {
+	c := draft.Contract
+	o := rpc.StagedOrder{Action: draft.Action, Quantity: draft.Quantity, Symbol: c.Symbol, Currency: c.Currency, LimitPrice: draft.LimitPrice, TIF: draft.TIF, ConID: c.ConID}
+	if strings.EqualFold(c.SecType, "OPT") {
+		o.SecType, o.Expiry, o.Strike = "OPT", c.Expiry, c.Strike
+		o.Right, o.TradingClass, o.LocalSymbol, o.Multiplier = strings.ToUpper(c.Right), c.TradingClass, c.LocalSymbol, contractMultiplier(c)
+	}
+	return o
 }
 
 func (s *Server) handleOrderStage(ctx context.Context, req *rpc.Request) (*rpc.OrderStageResult, error) {
@@ -280,11 +333,12 @@ func (s *Server) stageOrder(ctx context.Context, p rpc.OrderStageParams) (*rpc.O
 	}
 
 	now := s.orderNow()
-	record := rpc.StagedOrder{
-		OrderRef: draft.OrderRef, ClientID: status.ClientID, Account: status.Account, Mode: status.Mode, Endpoint: status.Endpoint,
-		Action: draft.Action, Quantity: draft.Quantity, Symbol: draft.Contract.Symbol, Currency: draft.Contract.Currency,
-		LimitPrice: draft.LimitPrice, TIF: draft.TIF, Origin: normalizedWriteOrigin(p.Origin), StagedAt: now, State: rpc.StagedOrderWaiting,
+	record := stagedOrderRecord(draft)
+	if fee, ok := cashSweepFeeUpper(&rpc.OrderPreviewResult{WhatIf: payload.WhatIf}, draft.Contract.Currency); ok {
+		record.FeeUpper = new(fee)
 	}
+	record.OrderRef, record.ClientID, record.Account, record.Mode, record.Endpoint = draft.OrderRef, status.ClientID, status.Account, status.Mode, status.Endpoint
+	record.Origin, record.StagedAt, record.State = normalizedWriteOrigin(p.Origin), now, rpc.StagedOrderWaiting
 	if strings.TrimSpace(record.OrderRef) == "" {
 		return nil, fmt.Errorf("%w: the reviewed order carries no reference", errStagingRefused)
 	}
@@ -313,8 +367,8 @@ func (s *Server) stageOrder(ctx context.Context, p rpc.OrderStageParams) (*rpc.O
 				return fmt.Errorf("%w: this review was already staged; review the order again to stage another", errStagingRefused)
 			}
 		}
-		if d.waitingFor(record.Symbol, record.Currency, now) {
-			return errStagedSameInstrument(record.Symbol)
+		if waiting, ok := d.waitingFor(record.Symbol, record.Currency, now); ok {
+			return errStagedSameUnderlying(waiting)
 		}
 		waiting, today := d.counts(now)
 		if waiting >= maxWaiting {
@@ -374,7 +428,7 @@ func (s *Server) stageOrder(ctx context.Context, p rpc.OrderStageParams) (*rpc.O
 				s.warnf("staged order %s: record broker order ID %d: %v", record.OrderRef, order.OrderID, uerr)
 			}
 		}
-		return nil, &orderTransmitError{err: fmt.Errorf("the order may have reached TWS; look for an untransmitted %s %s line there before staging it again: %w", record.Action, record.Symbol, err)}
+		return nil, &orderTransmitError{err: fmt.Errorf("the order may have reached TWS; look for an untransmitted %s %s line there before staging it again: %w", record.Action, record.ContractLabel(), err)}
 	}
 	record.OrderID = order.OrderID
 	if order.ClientID != 0 {
@@ -393,10 +447,10 @@ func (s *Server) stageOrder(ctx context.Context, p rpc.OrderStageParams) (*rpc.O
 		data = s.orderStaging.snapshot()
 	}
 	waiting, today := data.counts(now)
-	s.infof("order staged untransmitted in TWS: %s %d %s limit %g, order %d, origin %s", record.Action, record.Quantity, record.Symbol, record.LimitPrice, record.OrderID, record.Origin)
+	s.infof("order staged untransmitted in TWS: %s %d %s limit %g, order %d, origin %s", record.Action, record.Quantity, record.ContractLabel(), record.LimitPrice, record.OrderID, record.Origin)
 	return &rpc.OrderStageResult{
 		Staged: true, Order: record, Waiting: waiting, Today: today, AsOf: now,
-		Where: fmt.Sprintf("The order waits in TWS as an untransmitted %s %s line on account %s. Nothing is sent to the market until you press Transmit on that line in TWS; delete the line there to drop it. Canary cannot see or withdraw it while it waits. Canary reviewed it at %s: it is a day order, and transmitted on a later day it works then, at this limit, without a new review.", record.Action, record.Symbol, record.Account, now.UTC().Format("2006-01-02 15:04 UTC")),
+		Where: fmt.Sprintf("The order waits in TWS as an untransmitted %s %s line on account %s. Nothing is sent to the market until you press Transmit on that line in TWS; delete the line there to drop it. Canary cannot see or withdraw it while it waits. Canary reviewed it at %s: it is a day order, and transmitted on a later day it works then, at this limit, without a new review.", record.Action, record.ContractLabel(), record.Account, now.UTC().Format("2006-01-02 15:04 UTC")),
 	}, nil
 }
 
@@ -586,12 +640,16 @@ func (s *Server) stagingStatusView() *rpc.StagingStatus {
 	return out
 }
 
-// errStagedSameInstrument refuses a second staged order in an instrument
+// errStagedSameUnderlying refuses a second staged order on an underlying
 // while one waits. A waiting order is in neither the broker's reports nor
-// the order journal, so a review cannot count it: two sells of one holding
-// would each pass alone and together leave the account short.
-func errStagedSameInstrument(symbol string) error {
-	return fmt.Errorf("%w: an order for %s already waits in TWS; transmit or delete it there before staging another for the same instrument. If you deleted it, run `canary staging clear` in a terminal, or it stops counting 24 hours after it was staged", errStagingRefused, symbol)
+// the order journal, so position effect, the cover rule and the WhatIf judge
+// each order alone: two sells of one holding would each pass alone and
+// together leave the account short, and a call sold against shares a staged
+// stock sale is about to sell would read as covered. The key is the
+// underlying, so a stock order and any option on the same name exclude each
+// other.
+func errStagedSameUnderlying(waiting rpc.StagedOrder) error {
+	return fmt.Errorf("%w: an order for %s (%s %d) already waits in TWS; transmit or delete it there before staging another order on %s. If you deleted it, run `canary staging clear` in a terminal, or it stops counting 24 hours after it was staged", errStagingRefused, waiting.ContractLabel(), waiting.Action, waiting.Quantity, waiting.Symbol)
 }
 
 func (s *Server) handleStagingClear(ctx context.Context, req *rpc.Request) (*rpc.StagingStatus, error) {

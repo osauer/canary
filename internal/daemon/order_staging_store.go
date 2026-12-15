@@ -74,16 +74,18 @@ func (d orderStagingData) counts(now time.Time) (waiting, today int) {
 	return waiting, today
 }
 
-// waitingFor reports whether an order for the instrument waits inside the
-// window.
-func (d orderStagingData) waitingFor(symbol, currency string, now time.Time) bool {
+// waitingFor returns the order that waits inside the window on an
+// underlying: the stock, or an option's underlying, in a currency. A staged
+// option and a staged stock order on one name share the key
+// (errStagedSameUnderlying).
+func (d orderStagingData) waitingFor(symbol, currency string, now time.Time) (rpc.StagedOrder, bool) {
 	for _, o := range d.Orders {
 		if o.State == rpc.StagedOrderWaiting && !o.StagedAt.IsZero() && now.Sub(o.StagedAt) < orderStagingWindow &&
 			strings.EqualFold(o.Symbol, symbol) && strings.EqualFold(o.Currency, currency) {
-			return true
+			return o, true
 		}
 	}
-	return false
+	return rpc.StagedOrder{}, false
 }
 
 // orderStagingStore owns the staging document. Without a bound store (unit
@@ -332,4 +334,58 @@ func (s *Server) stagedOrderIDFloor() int {
 		floor = max(floor, o.OrderID)
 	}
 	return floor
+}
+
+// waitingStagedOrders is what waits in TWS and no other commitment reader
+// sees: a staged order whose record reads waiting inside the staging window
+// (the window the caps count in), for the book's account, that is not the
+// order being judged (exclude, its reference) and that the broker's open
+// orders or an open journal row do not already list by its reference
+// (listed). A waiting order is in neither, yet a person can transmit it at
+// any moment, so the premium limits and stock-entry admission count it as
+// they count a working order. A record for another concrete account is not
+// this book's; one the scope cannot place is returned. An unreadable record
+// is an error: what waits is then unknown, and the caller fails closed.
+func (s *Server) waitingStagedOrders(scope brokerStateScope, exclude string, listed map[string]bool) ([]rpc.StagedOrder, error) {
+	if s == nil || s.orderStaging == nil {
+		return nil, nil
+	}
+	if s.orderStaging.unreadableRefusal() != nil {
+		return nil, errors.New("the record of staged orders waiting in TWS cannot be read")
+	}
+	now := s.orderNow()
+	exclude = strings.TrimSpace(exclude)
+	var out []rpc.StagedOrder
+	for _, o := range s.orderStaging.snapshot().Orders {
+		if o.State != rpc.StagedOrderWaiting || o.StagedAt.IsZero() || now.Sub(o.StagedAt) >= orderStagingWindow {
+			continue
+		}
+		if ref := strings.TrimSpace(o.OrderRef); ref != "" && (ref == exclude || listed[ref]) {
+			continue
+		}
+		if brokerScopeAccountConcrete(scope.Account) && !brokerScopedAccountMatches(o.Account, scope) {
+			continue
+		}
+		out = append(out, o)
+	}
+	return out, nil
+}
+
+// stagedOrderListedRefs are the references the broker's open orders and the
+// journal's open rows already carry: an order a person transmitted is
+// counted there, once.
+func stagedOrderListedRefs(orders []ibkrlib.OrderLifecycleEvent, views []rpc.OrderView) map[string]bool {
+	listed := map[string]bool{}
+	for _, o := range orders {
+		if brokerOrderWorking(o) {
+			listed[strings.TrimSpace(o.OrderRef)] = true
+		}
+	}
+	for _, v := range views {
+		if v.Open {
+			listed[strings.TrimSpace(v.OrderRef)] = true
+		}
+	}
+	delete(listed, "")
+	return listed
 }

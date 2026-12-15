@@ -1,6 +1,6 @@
 # Gated orders and the trading build
 
-Updated: 2026-12-15 12:46 CET
+Updated: 2026-12-15 21:13 CET
 
 After this page you know what Canary can send to IBKR, what it refuses, and
 what each order needs from you before it leaves.
@@ -46,15 +46,26 @@ terminal does.
 ```sh
 canary staging order buy SAP 10 --limit 180 --market de --review   # the review only
 canary staging order buy SAP 10 --limit 180 --market de            # review, then stage
+canary staging order buy AAPL 1 --limit 2.35 --expiry 2027-01-15 --strike 250 --right C --review   # one call option, the review only
 canary staging                                                     # what is staged, and the caps
 canary staging clear                                               # you deleted the waiting lines in TWS
 ```
 
 An assistant does the same with `canary_staging_order`.
 
-- **One shape.** A stock or ETF, at a limit price, for the day, in regular
-  trading hours, standing alone. No options, bonds, stops, brackets, changes
-  or cancels. Place anything else yourself in TWS.
+- **Two shapes.** A stock or ETF, or one option contract (a single call or
+  put, named by its underlying, expiry, strike and right), bought or sold at a
+  limit price, for the day, in regular trading hours, standing alone. For an
+  option the quantity is contracts and the limit is the premium per share;
+  the review shows the contract IBKR found and the total premium (contracts
+  x limit x multiplier). Where an underlying lists more than one class of
+  options (SPX and SPXW), give the class with `--class`. Spreads, rolls and
+  other orders with several legs, bonds, futures, stops, brackets, changes
+  and cancels are not staged: place those yourself in TWS.
+- **Selling an option you do not hold is refused** unless your
+  `risk-policy.toml` allows it (`allow_option_sell_to_open` under
+  `[order_limits]`, off unless you turn it on), as for any other order. A
+  sale of an option you hold, which closes it, is staged.
 - **TWS only, with `Read-Only API` off.** IB Gateway has no order window to
   transmit from, so Canary refuses to stage through it. It never stages
   through OpenD. In TWS, untick Global Configuration → API → Settings →
@@ -79,10 +90,18 @@ An assistant does the same with `canary_staging_order`.
   `max_staged_waiting` (Canary writes 5) and `max_staged_per_day` (Canary
   writes 20), each counted over 24 hours
   ([Order limits](../understand/policy.md#order-limits)).
-- **One order per instrument.** While an order for an instrument waits in
-  TWS, Canary stages no second one for it. A waiting order is in none of
-  the broker's reports, so a second review could not count it: two sales of
-  one holding would each pass alone.
+- **One order per underlying.** While an order on a name waits in TWS,
+  Canary stages no second one on that name: not another option on it and
+  not the stock. A waiting order is in none of the broker's reports, so a
+  second review could not count it: two sales of one holding would each
+  pass alone, and a call sold against shares that a waiting sale is about to
+  sell would look covered.
+- **Waiting option buys count against your premium limits.** With a
+  `[mandate]` in `risk-policy.toml`, every option buy is checked against the
+  premium you may have at risk on one name and across the book. The premium
+  of each staged option buy that still waits in TWS is counted there, beside
+  your working orders, so several waiting buys cannot pass the limit one at
+  a time.
 - **One account.** Staging uses the account in `config.toml` if one is set
   there. Otherwise the first staged order ties staging to the account TWS is
   logged in to. A different account is refused until you run
