@@ -20,6 +20,7 @@ func testOrderLimitsTable(floor float64) *risk.ConstitutionOrderLimits {
 		MaxOrderFloorBase: new(floor), MaxOrderPctNLV: new(5.0), MaxOrderCeilingBase: new(max(floor, 100000.0)),
 		MaxOptionContracts: new(5), AllowStockShort: new(false), AllowOptionSellToOpen: new(false),
 		MaxBondMaturityYears: new(30), ReduceAllowancePct: new(1.0), ReduceOptionAllowancePct: new(5.0),
+		MaxStagedWaiting: new(5), MaxStagedPerDay: new(20),
 	}
 }
 

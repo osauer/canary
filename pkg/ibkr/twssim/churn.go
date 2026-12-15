@@ -133,3 +133,33 @@ func (s *Server) MovePrice(conID int, price float64) {
 		s.fill(id, 0, q.bid)
 	}
 }
+
+// TransmitHeld is a person pressing Transmit in TWS on an order the client
+// sent with transmit false: the broker works it as the client's own order
+// and reports it to that client (openOrder with the order reference, then
+// orderStatus). Observed on a paper account at server version 203 on
+// 2026-12-15: the held order is in no open-order read before the transmit
+// and is listed as Submitted under the client's ID after it. That the
+// reports are also pushed unasked is assumed.
+func (s *Server) TransmitHeld(orderID int) error {
+	o, ok := s.order(orderID)
+	if !ok || o.Status != "Untransmitted" {
+		return fmt.Errorf("twssim: order %d is not held untransmitted", orderID)
+	}
+	placed := o.PlaceOrder
+	placed.Transmit = true
+	s.transmit(placed, Fault{}, false)
+	return nil
+}
+
+// HeldOrders lists the orders held untransmitted, as TWS shows them with a
+// Transmit button. No client read reports them.
+func (s *Server) HeldOrders() []Order {
+	var out []Order
+	for _, o := range s.book.Orders() {
+		if o.Status == "Untransmitted" {
+			out = append(out, o)
+		}
+	}
+	return out
+}

@@ -42,6 +42,7 @@ Account, positions, orders and risk
   proposals       Protection proposals to close or reduce positions
   opportunities   Option exercise opportunities
   trading         Check trading permissions and what blocks orders
+  staging         Stage orders in TWS for you to transmit there
   orders          View open orders and locally recorded order history
   order           Preview, place, change, cancel or check orders
 
@@ -123,6 +124,7 @@ Start: canary status — check the broker connection
   \x1b[36mproposals       \x1b[0mProtection proposals to close or reduce positions
   \x1b[36mopportunities   \x1b[0mOption exercise opportunities
   \x1b[36mtrading         \x1b[0mCheck trading permissions and what blocks orders
+  \x1b[36mstaging         \x1b[0mStage orders in TWS for you to transmit there
   \x1b[36morders          \x1b[0mView open orders and locally recorded order history
   \x1b[36morder           \x1b[0mPreview, place, change, cancel or check orders
 

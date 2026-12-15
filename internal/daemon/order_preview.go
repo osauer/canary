@@ -209,7 +209,7 @@ func (s *orderTokenSigner) mint(payload orderPreviewTokenPayload) (token string,
 		payload.Scope = rpc.OrderTokenScopePlace
 	}
 	switch payload.Scope {
-	case rpc.OrderTokenScopePlace, rpc.OrderTokenScopeModify, rpc.OrderTokenScopeExercise, rpc.OrderTokenScopeStrategy, rpc.OrderTokenScopeProtectedAdd:
+	case rpc.OrderTokenScopePlace, rpc.OrderTokenScopeModify, rpc.OrderTokenScopeExercise, rpc.OrderTokenScopeStrategy, rpc.OrderTokenScopeProtectedAdd, rpc.OrderTokenScopeStage:
 	default:
 		return "", "", time.Time{}, fmt.Errorf("unsupported order preview token scope %q", payload.Scope)
 	}
@@ -264,7 +264,7 @@ func (s *orderTokenSigner) verify(token string) (orderPreviewTokenPayload, error
 		return orderPreviewTokenPayload{}, fmt.Errorf("order preview token belongs to signer generation %d in a different authority epoch", payload.SignerGeneration)
 	}
 	switch payload.Scope {
-	case rpc.OrderTokenScopePlace, rpc.OrderTokenScopeModify, rpc.OrderTokenScopeExercise, rpc.OrderTokenScopeStrategy, rpc.OrderTokenScopeProtectedAdd:
+	case rpc.OrderTokenScopePlace, rpc.OrderTokenScopeModify, rpc.OrderTokenScopeExercise, rpc.OrderTokenScopeStrategy, rpc.OrderTokenScopeProtectedAdd, rpc.OrderTokenScopeStage:
 	default:
 		return orderPreviewTokenPayload{}, fmt.Errorf("unsupported order preview token scope %q", payload.Scope)
 	}
@@ -306,6 +306,14 @@ func (s *Server) previewOrder(ctx context.Context, p rpc.OrderPreviewParams) (*r
 	ep := s.endpoint
 	s.mu.Unlock()
 	status := s.tradingStatus(ep)
+	if p.Stage {
+		// A staging review runs on the staging gate: the account staging is
+		// tied to stands in where config.toml does not enable trading.
+		var err error
+		if status, err = s.stagingStatusForReview(ctx, ep, rpc.OrderOriginAgent); err != nil {
+			return nil, refusePreviewCode(orderStagingRefusedCode, err)
+		}
+	}
 	if status.Mode == config.TradingModeDisabled {
 		return nil, refusePreviewCode("trading_disabled", fmt.Errorf("%w: set [trading].mode to paper or live before order preview", ErrTradingDisabled))
 	}
@@ -334,6 +342,15 @@ func (s *Server) previewOrder(ctx context.Context, p rpc.OrderPreviewParams) (*r
 		}
 		scope = rpc.OrderTokenScopeModify
 		replaceView = view
+	}
+	if p.Stage {
+		if scope != rpc.OrderTokenScopePlace {
+			return nil, errBadRequest("a staged order is always a new order; change an existing one in TWS")
+		}
+		if err := validateStageOrderRequest(p); err != nil {
+			return nil, err
+		}
+		scope = rpc.OrderTokenScopeStage
 	}
 
 	_, tradingControlGeneration := s.effectiveTradingControlSnapshot()
@@ -652,6 +669,11 @@ func (s *Server) previewOrder(ctx context.Context, p rpc.OrderPreviewParams) (*r
 	if err != nil {
 		return nil, previewStageRefusal(previewWhatIfFailedCode, err)
 	}
+	if scope == rpc.OrderTokenScopeStage {
+		if err := validateStageOrderDraft(draft); err != nil {
+			return nil, err
+		}
+	}
 	if previewAuthority != nil && !s.orderPreviewBrokerAuthorityCurrent(previewAuthority) {
 		return nil, refusePreviewCode(previewBrokerSessionChangedCode, fmt.Errorf("%w: broker session changed during permission preview", ErrTradingDisabled))
 	}
@@ -673,7 +695,7 @@ func (s *Server) previewOrder(ctx context.Context, p rpc.OrderPreviewParams) (*r
 		}
 	}
 	if p.Add || s.stockAddRequired(draft, position) {
-		if scope != rpc.OrderTokenScopePlace {
+		if scope != rpc.OrderTokenScopePlace && scope != rpc.OrderTokenScopeStage {
 			return nil, errBadRequest("An Add order needs a new exact review; modification is not supported")
 		}
 		evidence, addErr := s.validateStockAddDraft(ctx, draft, whatIf)

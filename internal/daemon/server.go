@@ -501,7 +501,10 @@ type Server struct {
 	// platformSettings persists daemon-owned runtime preferences. Gateway,
 	// account, trading mode, and build capability stay config/build owned;
 	// this store only carries settings the operator may edit at runtime.
-	platformSettings    *platformSettingsStore
+	platformSettings *platformSettingsStore
+	// orderStaging owns the staging switch, the account staging is tied to
+	// and the staged orders (order_staging.go).
+	orderStaging        *orderStagingStore
 	protectionPolicies  *protectionPolicyManager
 	rulebookPolicies    *rulebookPolicyManager
 	tradeProposals      *proposalEngine
@@ -739,8 +742,10 @@ type Server struct {
 	gatewayAccountForTrading func() string
 	orderReserveBrokerID     func(context.Context) (int, error)
 	orderPlaceBroker         func(context.Context, *ibkrlib.Contract, *ibkrlib.RawOrder) error
-	orderCancelBroker        func(context.Context, int) error
-	optionExerciseBroker     func(context.Context, ibkrlib.OptionExerciseRequest) error
+	// orderStageBroker replaces the stage-only sender in tests.
+	orderStageBroker     func(context.Context, *ibkrlib.Contract, *ibkrlib.RawOrder) error
+	orderCancelBroker    func(context.Context, int) error
+	optionExerciseBroker func(context.Context, ibkrlib.OptionExerciseRequest) error
 	// twsOrderControlRun replaces the client-0 control connection in tests;
 	// nil runs ibkrlib.RunTWSOrderControl against the configured endpoint.
 	twsOrderControlRun func(context.Context, ibkrlib.TWSOrderControlConfig, string, ibkrlib.TWSOrderControlTarget, ibkrlib.TWSOrderControlReplacement) (ibkrlib.TWSOrderControlReceipt, error)

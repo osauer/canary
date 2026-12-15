@@ -79,6 +79,10 @@ var relayedTools = map[string][]relayCase{
 		{method: rpc.MethodOpportunitiesSnapshot, result: rpc.OpportunitySnapshot{}},
 		{args: `{"refresh":true}`, method: rpc.MethodOpportunitiesRefresh, result: rpc.OpportunitySnapshot{}},
 	},
+	"canary_staging": {
+		{method: rpc.MethodStagingStatus, result: rpc.StagingStatus{}},
+		{args: `{"action":"off"}`, method: rpc.MethodStagingSet, result: rpc.StagingStatus{}},
+	},
 }
 
 // typedTools keep decoding the daemon's answer into this build's types, each
@@ -93,6 +97,7 @@ var typedTools = map[string]string{
 	"canary_order_status":          "withholds broker prose from models",
 	"canary_reporting":             "validated before it is returned; not relayed until a result with figures proves it here",
 	"canary_reporting_setup":       "launches the local loopback browser setup window; returns no daemon result",
+	"canary_staging_order":         "composes Canary's review with the staging result and withholds the preview token",
 	"canary_reporting_fx":          "validated before it is returned; not relayed until a result with figures proves it here",
 	"canary_reporting_performance": "validated before it is returned; not relayed until a result with figures proves it here",
 	"canary_reporting_costs":       "validated before it is returned; not relayed until a result with figures proves it here",

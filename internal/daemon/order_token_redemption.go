@@ -51,6 +51,26 @@ func (s *Server) verifyPreviewTokenForPlace(token string) (orderPreviewTokenPayl
 }
 
 func (s *Server) verifyPreviewTokenForCurrentGate(token string) (orderPreviewTokenPayload, error) {
+	return s.verifyPreviewTokenForGate(token, false)
+}
+
+// verifyPreviewTokenForStage admits only a token a staging review minted, on
+// the staging gate it was minted for.
+func (s *Server) verifyPreviewTokenForStage(token string) (orderPreviewTokenPayload, error) {
+	payload, err := s.verifyPreviewTokenForGate(token, true)
+	if err != nil {
+		return orderPreviewTokenPayload{}, err
+	}
+	if payload.Scope != rpc.OrderTokenScopeStage {
+		return orderPreviewTokenPayload{}, fmt.Errorf("%w: preview token scope %q cannot be used to stage an order; review it again for staging", ErrTradingDisabled, payload.Scope)
+	}
+	if err := requireSubmitEligiblePreviewToken(payload); err != nil {
+		return orderPreviewTokenPayload{}, err
+	}
+	return payload, nil
+}
+
+func (s *Server) verifyPreviewTokenForGate(token string, staging bool) (orderPreviewTokenPayload, error) {
 	token = strings.TrimSpace(token)
 	if token == "" {
 		return orderPreviewTokenPayload{}, fmt.Errorf("%w: preview token is required", ErrTradingDisabled)
@@ -67,6 +87,9 @@ func (s *Server) verifyPreviewTokenForCurrentGate(token string) (orderPreviewTok
 	ep := s.endpoint
 	s.mu.Unlock()
 	status := s.tradingStatus(ep)
+	if staging {
+		status = s.stagingTradingStatus(ep)
+	}
 	if status.Mode == config.TradingModeDisabled {
 		return orderPreviewTokenPayload{}, fmt.Errorf("%w: set [trading].mode to paper or live before confirming order preview token", ErrTradingDisabled)
 	}

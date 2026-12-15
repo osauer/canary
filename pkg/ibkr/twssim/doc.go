@@ -36,6 +36,9 @@
 //	child order (parentId) waits PreSubmitted, then works   assumed
 //	transmit=false order held, unanswered, until a child    assumed
 //	  with transmit=true transmits the pair
+//	transmit=false order in no open-order read; listed as   observed (paper,
+//	  Submitted under the client ID once a person transmits   2026-12-15); the
+//	  it in TWS (TransmitHeld)                                unasked push assumed
 //	DAY order sent while the session is closed rests        assumed
 //	  PreSubmitted; Submitted and fillable at the open
 //	child rejected: parent left untransmitted at the broker assumed

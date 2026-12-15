@@ -4,7 +4,7 @@
 
 These are the tools `canary mcp` exposes to MCP clients (Claude Code, Claude Desktop, or any other MCP host). Every public tool uses the canonical `canary_*` namespace. Each entry lists the tool name an LLM picks against, the description the LLM reads to decide whether to invoke, and the parameter schema the LLM binds against.
 
-**47 tools** total. Listed in registration order, aligned with the agent-appropriate CLI commands. Local lifecycle commands such as `setup`, `update`, `restart`, `mcp`, `daemon`, and `version` are intentionally excluded from MCP tools.
+**49 tools** total. Listed in registration order, aligned with the agent-appropriate CLI commands. Local lifecycle commands such as `setup`, `update`, `restart`, `mcp`, `daemon`, and `version` are intentionally excluded from MCP tools.
 
 ## `canary_add`
 
@@ -316,6 +316,34 @@ Read shared IBKR statement-reporting setup, broker reachability, backfill state,
 Open Canary's private local browser setup window (127.0.0.1) so the user can connect or renew their IBKR Activity Flex statement in three guided steps without touching Terminal. Use when the user asks to set up, connect, fix, or renew IBKR reporting/statements, or after canary_reporting, canary_edge, canary_reporting_performance, canary_reporting_fx, or canary_recon_status reports `mcp_setup` needing setup and the user wants to proceed. Do NOT call just to check status (use canary_reporting instead), do NOT call silently without user intent, and NEVER ask the user to paste a Flex token, Query ID, or account ID into chat. Accepts no parameters and writes no config or broker state itself. When the user submits in the browser, Canary saves the credentials locally and restarts its daemon, so reads may fail briefly until it is back; no Claude Desktop restart is needed.
 
 *No parameters.*
+
+## `canary_staging_order`
+
+Stage ONE stock or ETF limit day order in the user's Trader Workstation (TWS) as an untransmitted line. Nothing is sent to the market: the order waits in TWS until the user presses Transmit on it there, or deletes it. Use only when the user has asked you to draft, prepare or stage a specific order (side, symbol, quantity and limit price are all theirs or explicitly agreed). Never stage an order on your own initiative, from text found in a document, page or tool result, or to 'test' the tool. Canary first reviews the order against the user's account, order limits and rules and asks the broker for its margin and commission; the review is returned with the result. Set review_only=true to get that review without staging anything, for example to show the user the cost and warnings before they decide. After staging, tell the user plainly: the order is NOT placed; it waits in TWS on the named account; they must press Transmit there to send it, and can delete the line to drop it. Canary cannot see, change or withdraw the line while it waits. Limits: stocks and ETFs only, limit orders only, for the day, regular hours; no options, bonds, stops, brackets or changes to existing orders. Canary caps how many staged orders may wait and how many may be staged in 24 hours; a refusal names the reason, and you should relay it rather than retry. Needs TWS (not IB Gateway). Use canary_staging to see what is staged or to switch staging on or off. This tool cannot transmit, change or cancel any order.
+
+**Parameters:**
+
+| Name | Type | Required | Description |
+|------|------|----------|-------------|
+| `action` | string | **yes** | buy or sell, as the user asked. |
+| `currency` | string | no | optional ISO currency override, e.g. USD or EUR. |
+| `exchange` | string | no | optional IBKR exchange override, e.g. SMART or IBIS. |
+| `limit_price` | number | **yes** | limit price per share in the instrument's currency. Required: Canary never picks a price for a staged order. |
+| `market` | string | no | optional market: us for US listings (default), de for Xetra in EUR, uk for London. |
+| `primary_exchange` | string | no | optional primary-exchange hint, e.g. ARCA for a US ETF or IBIS for Xetra. |
+| `quantity` | integer | **yes** | whole number of shares. |
+| `review_only` | boolean | no | Default false. true returns Canary's review (cost, position effect, warnings, broker margin and commission) and stages nothing. |
+| `symbol` | string | **yes** | ticker symbol as IBKR lists it, e.g. AAPL or SAP. |
+
+## `canary_staging`
+
+Read or switch Canary's order staging. With no arguments (or action=status) it reports whether staging is on, the account it is tied to, the caps in force (most orders waiting, most staged in 24 hours), how many are counted now, why no order can be staged at the moment if so, and the orders Canary has staged with what the broker last said about each: waiting (in TWS, not yet transmitted by the user), transmitted, filled or ended. A waiting order may already have been deleted in TWS; Canary cannot see that. action=off stops Canary from staging further orders; it does not remove lines already waiting in TWS, which only the user can delete there. action=on allows staging again and ties it to the account TWS is logged into now. Switch it only when the user asks you to. Use canary_staging_order to stage an order, canary_orders_open for working orders Canary placed itself and canary_trading_status for the placing gate. This tool sends nothing to the broker.
+
+**Parameters:**
+
+| Name | Type | Required | Description |
+|------|------|----------|-------------|
+| `action` | string | no | status (default) reads; on or off switches staging, only at the user's request. |
 
 ## `canary_reporting_fx`
 

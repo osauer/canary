@@ -37,6 +37,9 @@ type brokerWriteTransactionBinding struct {
 	endpoint                 string
 	clientID                 int
 	origin                   string
+	// stage marks a transaction that can only stage an order untransmitted
+	// in TWS: it is authorised on the staging gate, in every build.
+	stage bool
 	//lint:ignore U1000 Used by the trading-tagged order submission path.
 	orderID int
 	//lint:ignore U1000 Used by the trading-tagged order submission path.
@@ -176,6 +179,17 @@ func (s *Server) daemonPreAuthorisedOriginBlockers(status rpc.TradingStatus) []r
 //
 //lint:ignore U1000 Used by trading-tag broker writes.
 func (s *Server) authorizeBrokerWriteTransaction(origin string, cancel bool) (brokerWriteAuthorization, brokerWriteTransactionBinding, error) {
+	return s.authorizeBrokerTransaction(origin, cancel, false)
+}
+
+// authorizeBrokerStageTransaction is authorizeBrokerWriteTransaction on the
+// staging gate: the same pins, limits, freeze and session binding, without
+// the placing build.
+func (s *Server) authorizeBrokerStageTransaction(origin string) (brokerWriteAuthorization, brokerWriteTransactionBinding, error) {
+	return s.authorizeBrokerTransaction(origin, false, true)
+}
+
+func (s *Server) authorizeBrokerTransaction(origin string, cancel, stage bool) (brokerWriteAuthorization, brokerWriteTransactionBinding, error) {
 	if s == nil {
 		auth := s.currentBrokerWriteAuthorization()
 		return auth, brokerWriteTransactionBinding{}, nil
@@ -194,10 +208,15 @@ func (s *Server) authorizeBrokerWriteTransaction(origin string, cancel bool) (br
 	controlGenerationBefore := uint64(0)
 	var status rpc.TradingStatus
 	var auth brokerWriteAuthorization
-	if cancel {
+	switch {
+	case cancel:
 		status = s.tradingStatusForCancel(ep)
 		auth = s.brokerCancelAuthorization(status)
-	} else {
+	case stage:
+		_, controlGenerationBefore = s.effectiveTradingControlSnapshot()
+		status = s.stagingTradingStatus(ep)
+		auth = s.brokerStageAuthorization(status)
+	default:
 		_, controlGenerationBefore = s.effectiveTradingControlSnapshot()
 		status = s.tradingStatus(ep)
 		auth = s.brokerWriteAuthorization(status)
@@ -234,6 +253,7 @@ func (s *Server) authorizeBrokerWriteTransaction(origin string, cancel bool) (br
 		connectedAccount = connector.AccountID()
 	}
 	binding := brokerWriteTransactionBinding{
+		stage:                    stage,
 		connector:                connector,
 		connectorEpoch:           connectorEpoch,
 		session:                  session,
@@ -261,7 +281,7 @@ func (s *Server) authorizeBrokerWriteTransaction(origin string, cancel bool) (br
 	if s.orderWriteBindingForTest != nil {
 		binding.connector, binding.connectorEpoch, binding.session, binding.scope = s.orderWriteBindingForTest(status)
 		binding.testOnly = true
-	} else if s.orderReserveBrokerID != nil || s.orderPlaceBroker != nil || s.orderCancelBroker != nil || s.optionExerciseBroker != nil {
+	} else if s.orderReserveBrokerID != nil || s.orderPlaceBroker != nil || s.orderCancelBroker != nil || s.optionExerciseBroker != nil || s.orderStageBroker != nil {
 		binding.testOnly = true
 	} else if connector == nil || !sessionCaptured {
 		return auth, brokerWriteTransactionBinding{}, brokerWriteTransactionDriftError()
@@ -400,9 +420,12 @@ func (s *Server) brokerWireGuard(binding brokerWriteTransactionBinding, status r
 			return err
 		}
 		var auth brokerWriteAuthorization
-		if cancel {
+		switch {
+		case cancel:
 			auth = s.brokerCancelAuthorization(status)
-		} else {
+		case binding.stage:
+			auth = s.brokerStageAuthorization(status)
+		default:
 			auth = s.brokerWriteAuthorization(status)
 		}
 		for _, blocker := range s.brokerWriteOriginBlockers(status, binding.origin) {

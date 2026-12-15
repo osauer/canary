@@ -243,8 +243,11 @@ type Tool struct {
 	// InputSchema is the JSON Schema for Call's args.
 	InputSchema json.RawMessage
 	// ReadOnly reports the catalogue's read-only hint. Every data-reading
-	// catalogue tool is read-only; canary_reporting_setup sets false so MCP
-	// hosts ask confirmation before opening the local browser setup window.
+	// catalogue tool is read-only. Three are not, so MCP hosts ask for
+	// confirmation: canary_reporting_setup opens the local browser setup
+	// window, canary_staging_order stages one order untransmitted in TWS for
+	// the user to transmit there, and canary_staging switches staging on or
+	// off. A program that must only read checks this field.
 	ReadOnly bool
 	// Methods lists the daemon methods the tool may invoke.
 	Methods []string

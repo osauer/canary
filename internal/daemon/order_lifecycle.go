@@ -148,6 +148,9 @@ func (s *Server) appendOrderLifecycleEvent(ev ibkrlib.OrderLifecycleEvent) bool 
 		// omitted legacy callback field into exact broker-order identity.
 		journalEvent.ClientID = status.ClientID
 	}
+	// A staged order has no journal row; its record hears the broker's
+	// reports here, whatever the journal then makes of the callback.
+	s.noteStagedOrderLifecycle(ev, status.Account)
 	matched, viewsLoaded := s.enrichOrderLifecycleEventFromJournal(&journalEvent)
 	if viewsLoaded && !matched &&
 		(ev.Type == ibkrlib.OrderLifecycleEventOpenOrder || ev.Type == ibkrlib.OrderLifecycleEventStatus) {

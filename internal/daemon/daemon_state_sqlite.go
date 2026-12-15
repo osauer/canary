@@ -80,6 +80,12 @@ func (s *Server) bindAuthoritativeDaemonState(ctx context.Context, core *coresto
 	if err := s.platformSettings.bindCore(ctx, core); err != nil {
 		return err
 	}
+	if s.orderStaging == nil {
+		s.orderStaging = &orderStagingStore{}
+	}
+	if err := s.orderStaging.bindCore(ctx, core); err != nil {
+		return err
+	}
 	if s.riskCapital == nil {
 		s.riskCapital = &riskCapitalStore{now: s.now}
 	}

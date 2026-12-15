@@ -4,6 +4,7 @@
 package mcp
 
 import (
+	"context"
 	"encoding/json"
 	"fmt"
 	"net"
@@ -79,8 +80,15 @@ func TestNoTradingTools(t *testing.T) {
 	// non-readOnlyHint MCP tool so MCP hosts ask human confirmation before
 	// opening Canary's ephemeral local loopback browser setup window. It
 	// accepts no parameters and touches no broker or order path.
+	//
+	// Owner decisions 2026-12-15 08:24 and 09:39 CET: canary_staging_order
+	// stages one reviewed order untransmitted in TWS for the user to
+	// transmit there, and canary_staging turns staging on and off. Neither
+	// can transmit, change or cancel an order (TestStagingToolsReachOnlyStaging).
 	nonReadOnlyAllowed := map[string]bool{
 		"canary_reporting_setup": true,
+		"canary_staging_order":   true,
+		"canary_staging":         true,
 	}
 	for _, tool := range Tools {
 		if tool.ReadOnlyHint != nil && !*tool.ReadOnlyHint && !nonReadOnlyAllowed[tool.Name] {
@@ -115,10 +123,91 @@ func TestNoToolReachesPreviewOrExecution(t *testing.T) {
 	}
 	for _, tool := range Tools {
 		for _, method := range append(slices.Clone(tool.RPCMethods), mcpToolMethodsForCall(tool.Name, nil)...) {
+			// canary_staging_order asks for a staging review, never a placing
+			// one (owner decision 2026-12-15 08:24 CET); the next test holds
+			// it to that.
+			if tool.Name == stageOrderTool.Name && method == rpc.MethodOrderPreview {
+				continue
+			}
 			if forbidden[method] {
 				t.Errorf("%s reaches %s", tool.Name, method)
 			}
 		}
+	}
+}
+
+// The staging tools reach the staging methods and nothing else of the order
+// path, and every review canary_staging_order asks for is a staging review: its
+// token has the stage scope, which no placing path accepts.
+func TestStagingToolsReachOnlyStaging(t *testing.T) {
+	if got := stageOrderTool.RPCMethods; !slices.Equal(got, []string{rpc.MethodOrderPreview, rpc.MethodOrderStage}) {
+		t.Fatalf("canary_staging_order methods = %v", got)
+	}
+	if got := stagingTool.RPCMethods; !slices.Equal(got, []string{rpc.MethodStagingStatus, rpc.MethodStagingSet}) {
+		t.Fatalf("canary_staging methods = %v", got)
+	}
+	for _, tool := range Tools {
+		if tool.Name == stageOrderTool.Name || tool.Name == stagingTool.Name {
+			continue
+		}
+		for _, method := range append(slices.Clone(tool.RPCMethods), mcpToolMethodsForCall(tool.Name, nil)...) {
+			if method == rpc.MethodOrderStage || method == rpc.MethodStagingSet {
+				t.Errorf("%s reaches %s", tool.Name, method)
+			}
+		}
+	}
+
+	var calls []string
+	answer := func(out, result any) error {
+		raw, err := json.Marshal(result)
+		if err != nil {
+			return err
+		}
+		return json.Unmarshal(raw, out)
+	}
+	daemon := rpc.CallerFunc(func(_ context.Context, method string, params, out any) error {
+		calls = append(calls, method)
+		raw, _ := json.Marshal(params)
+		switch method {
+		case rpc.MethodOrderPreview:
+			var p rpc.OrderPreviewParams
+			if err := json.Unmarshal(raw, &p); err != nil {
+				t.Fatalf("decode preview params: %v", err)
+			}
+			if !p.Stage || p.ReplaceID != "" || p.OrderType != rpc.OrderTypeLMT || p.TIF != rpc.OrderTIFDay || p.LimitPrice == nil || p.OutsideRTH || p.Contract.SecType != "STK" {
+				t.Fatalf("review asked for = %+v, want a plain staging review", p)
+			}
+			return answer(out, rpc.OrderPreviewResult{PreviewToken: "tok", PreviewTokenScope: rpc.OrderTokenScopeStage, SubmitEligible: true, Account: "DU1234567"})
+		case rpc.MethodOrderStage:
+			var p rpc.OrderStageParams
+			if err := json.Unmarshal(raw, &p); err != nil || p.PreviewToken != "tok" || p.Origin != rpc.OrderOriginAgent {
+				t.Fatalf("stage params = %+v, %v", p, err)
+			}
+			return answer(out, rpc.OrderStageResult{Staged: true, Where: "waits in TWS"})
+		}
+		t.Fatalf("unexpected method %s", method)
+		return nil
+	})
+	in := stageOrderArgs{Action: "buy", Symbol: "synthb", Quantity: 1, LimitPrice: 100}
+	raw, err := stageOrder(t.Context(), daemon, in)
+	if err != nil {
+		t.Fatalf("stage: %v", err)
+	}
+	var out stageOrderResult
+	if err := json.Unmarshal(raw, &out); err != nil || !out.Staged || !strings.Contains(out.Guidance, "NOT placed") {
+		t.Fatalf("result = %s, %v", raw, err)
+	}
+	if strings.Contains(string(raw), `"tok"`) {
+		t.Fatalf("the preview token reached the assistant: %s", raw)
+	}
+	if !slices.Equal(calls, []string{rpc.MethodOrderPreview, rpc.MethodOrderStage}) {
+		t.Fatalf("calls = %v", calls)
+	}
+	// A review alone stages nothing.
+	calls = nil
+	in.ReviewOnly = true
+	if _, err := stageOrder(t.Context(), daemon, in); err != nil || !slices.Equal(calls, []string{rpc.MethodOrderPreview}) {
+		t.Fatalf("review only: calls = %v, err = %v", calls, err)
 	}
 }
 

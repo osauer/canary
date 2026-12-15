@@ -41,6 +41,18 @@ func (s *Server) tradingStatusForCancel(ep discover.Endpoint) rpc.TradingStatus 
 }
 
 func (s *Server) tradingStatusWithWriteProjection(ep discover.Endpoint, includeWriteProjection bool) rpc.TradingStatus {
+	return s.tradingStatusFor(ep, includeWriteProjection, false)
+}
+
+// stagingTradingStatus is the trading status on the staging gate: where
+// config.toml does not enable trading, the account staging is tied to stands
+// in for the mode and the pins (order_staging.go). It is read only by the
+// staging review and order.stage, never by a placing path.
+func (s *Server) stagingTradingStatus(ep discover.Endpoint) rpc.TradingStatus {
+	return s.tradingStatusFor(ep, false, true)
+}
+
+func (s *Server) tradingStatusFor(ep discover.Endpoint, includeWriteProjection, staging bool) rpc.TradingStatus {
 	if s != nil {
 		// These hooks are exercised only by the trading-tag write tests, but
 		// Server is compiled in the default read-only build too.
@@ -54,6 +66,9 @@ func (s *Server) tradingStatusWithWriteProjection(ep discover.Endpoint, includeW
 	var cfg config.Resolved
 	if s != nil && s.cfg != nil {
 		cfg = *s.cfg
+	}
+	if staging {
+		cfg = s.stagingConfig(cfg)
 	}
 	tr := cfg.Trading.WithDefaults()
 
@@ -307,7 +322,18 @@ func (s *Server) brokerCancelAuthorization(status rpc.TradingStatus) brokerWrite
 	return s.brokerWriteAuthorizationWithControls(status, false)
 }
 
+// brokerStageAuthorization is the write authorization of the staging gate:
+// every blocker of a placing write except the placing build itself, which
+// the stage-only sender does not need.
+func (s *Server) brokerStageAuthorization(status rpc.TradingStatus) brokerWriteAuthorization {
+	return s.brokerAuthorization(status, true, false)
+}
+
 func (s *Server) brokerWriteAuthorizationWithControls(status rpc.TradingStatus, includeControls bool) brokerWriteAuthorization {
+	return s.brokerAuthorization(status, includeControls, true)
+}
+
+func (s *Server) brokerAuthorization(status rpc.TradingStatus, includeControls, needPlacingBuild bool) brokerWriteAuthorization {
 	auth := brokerWriteAuthorization{Status: status, Route: status.Mode}
 	var blockers []rpc.TradingBlocker
 	add := func(code, message, action string) {
@@ -340,7 +366,7 @@ func (s *Server) brokerWriteAuthorizationWithControls(status rpc.TradingStatus, 
 	if s != nil && s.opend != nil {
 		add(brokerWritesNotServedCode, "Canary does not send orders through OpenD", "Place and manage orders in your Futu or moomoo app.")
 	}
-	if !s.orderBrokerWritesEnabled() {
+	if needPlacingBuild && !s.orderBrokerWritesEnabled() {
 		add("order_writes_unavailable", "order writes are unavailable in this build", "Rebuild the daemon with the trading write capability.")
 	}
 	if s == nil || s.orderJournal == nil {

@@ -538,6 +538,8 @@ var Tools = []Tool{
 		},
 	},
 	reportingSetupTool,
+	stageOrderTool,
+	stagingTool,
 	{
 		Name:         "canary_reporting_fx",
 		Title:        "Canary FX Contribution",

@@ -1,0 +1,40 @@
+# canary staging order buy SYNTHB 10 --limit 100 · COLUMNS=80 · colour off
+
+Canary Staged Order  STAGED IN TWS · NOT PLACED
+
+Order          BUY 10 SYNTHB at limit 100 USD, day order
+Account        DU1234567 (paper)
+Value          1,000 USD
+Value (base)   920 EUR
+Position       0 -> 10 (open)
+Quote          SYNTHB | bid 100.0000 | ask 100.2000 | data live | quality firm
+Broker check   accepted
+
+Warnings:
+  - limit_through_market: The limit is at the bid; the order may not fill at once.
+
+The order waits in TWS as an untransmitted line on account DU1234567.
+Nothing is sent to the market until you press Transmit on that line in TWS.
+Delete the line there to drop it. Canary cannot see or withdraw it while it waits.
+Counted now: 1 waiting, 3 staged in the last 24 hours.
+
+# canary staging order buy SYNTHB 10 --limit 100 · COLUMNS=80 · colour on, ESC written as \x1b
+
+\x1b[1mCanary Staged Order\x1b[0m  \x1b[2m\x1b[1mSTAGED IN TWS · NOT PLACED\x1b[0m\x1b[0m
+
+\x1b[2mOrder         \x1b[0m BUY 10 SYNTHB at limit 100 USD, day order
+\x1b[2mAccount       \x1b[0m DU1234567 (paper)
+\x1b[2mValue         \x1b[0m 1,000 USD
+\x1b[2mValue (base)  \x1b[0m 920 EUR
+\x1b[2mPosition      \x1b[0m 0 -> 10 (open)
+\x1b[2mQuote         \x1b[0m SYNTHB | bid 100.0000 | ask 100.2000 | data live | quality firm
+\x1b[2mBroker check  \x1b[0m accepted
+
+Warnings:
+  - limit_through_market: The limit is at the bid; the order may not fill at once.
+
+The order waits in TWS as an untransmitted line on account DU1234567.
+Nothing is sent to the market until you press Transmit on that line in TWS.
+Delete the line there to drop it. Canary cannot see or withdraw it while it waits.
+Counted now: 1 waiting, 3 staged in the last 24 hours.
+

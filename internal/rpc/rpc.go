@@ -44,6 +44,14 @@ const (
 	MethodOrderPlace              = "order.place"
 	MethodOrderModify             = "order.modify"
 	MethodOrderCancel             = "order.cancel"
+	// MethodOrderStage stages one reviewed order untransmitted in TWS; a
+	// person transmits it there. It is served by every build.
+	MethodOrderStage = "order.stage"
+	// MethodStagingStatus reports the staging switch, the account it is tied
+	// to, the caps in force and the staged orders Canary remembers.
+	MethodStagingStatus = "staging.status"
+	// MethodStagingSet turns staging on or off.
+	MethodStagingSet = "staging.set"
 )
 
 // Error codes classify terminal request failures carried by Error.Code.
@@ -3019,6 +3027,9 @@ const (
 	// OrderTokenScopeStrategy binds a preview token to one proportional close
 	// or reduction of a daemon-owned strategy group.
 	OrderTokenScopeStrategy = "strategy"
+	// OrderTokenScopeStage binds a preview token to staging one order
+	// untransmitted in TWS. It can never place, change or cancel an order.
+	OrderTokenScopeStage = "stage"
 
 	// OrderLifecyclePreviewed is a durable order-lifecycle classification.
 	OrderLifecyclePreviewed = "previewed"
@@ -3105,6 +3116,9 @@ type OrderPreviewParams struct {
 	ReplaceID     string `json:"replace_id,omitempty"`
 	TimeoutMs     int    `json:"timeout_ms,omitempty"`
 	Source        string `json:"source,omitempty"`
+	// Stage asks for a review of an order to stage untransmitted in TWS. The
+	// token it mints has the stage scope and cannot place an order.
+	Stage bool `json:"stage,omitempty"`
 	// HandPlaced is daemon-internal: the order.preview handler sets it for an
 	// order the owner places by hand, which is never allowed to take the
 	// cover from a short option (owner decision 2026-12-06 15:12 CET). The
@@ -3404,6 +3418,91 @@ type OrderPlaceParams struct {
 	// Origin identifies who is asking (OrderOrigin*) for audit and any
 	// origin-specific policy.
 	Origin string `json:"origin,omitempty"`
+}
+
+// OrderStageParams stages the order a stage-scoped preview token reviewed.
+type OrderStageParams struct {
+	PreviewToken string `json:"preview_token"`
+	TimeoutMs    int    `json:"timeout_ms,omitempty"`
+	// Origin identifies who is asking (OrderOrigin*), for the record.
+	Origin string `json:"origin,omitempty"`
+}
+
+// Staged order states. A staged order waits in TWS until a person transmits
+// or deletes it there; Canary learns of a transmit from the broker's first
+// report of the order and of a deletion not at all.
+const (
+	StagedOrderWaiting     = "waiting"
+	StagedOrderTransmitted = "transmitted"
+	StagedOrderFilled      = "filled"
+	StagedOrderEnded       = "ended"
+)
+
+// StagedOrder is one order Canary staged untransmitted in TWS.
+type StagedOrder struct {
+	OrderRef   string    `json:"order_ref"`
+	OrderID    int       `json:"order_id"`
+	ClientID   int       `json:"client_id"`
+	Account    string    `json:"account"`
+	Mode       string    `json:"mode"`
+	Endpoint   string    `json:"endpoint,omitempty"`
+	Action     string    `json:"action"`
+	Quantity   int       `json:"quantity"`
+	Symbol     string    `json:"symbol"`
+	Currency   string    `json:"currency,omitempty"`
+	LimitPrice float64   `json:"limit_price"`
+	TIF        string    `json:"tif"`
+	Origin     string    `json:"origin,omitempty"`
+	StagedAt   time.Time `json:"staged_at"`
+	State      string    `json:"state"`
+	// BrokerStatus is the broker's last status for the order once a person
+	// has transmitted it; empty while it waits.
+	BrokerStatus string    `json:"broker_status,omitempty"`
+	SeenAt       time.Time `json:"seen_at,omitzero"`
+}
+
+// OrderStageResult reports one staged order. Staged means the frame was
+// written to TWS, not that TWS shows the line: Canary cannot read an
+// untransmitted order back.
+type OrderStageResult struct {
+	Staged bool        `json:"staged"`
+	Order  StagedOrder `json:"order"`
+	// Where says in plain words where the person finds the order and what
+	// transmitting it does.
+	Where   string    `json:"where"`
+	Waiting int       `json:"waiting"`
+	Today   int       `json:"today"`
+	AsOf    time.Time `json:"as_of"`
+}
+
+// StagingStatusParams asks for the staging status.
+type StagingStatusParams struct{}
+
+// StagingStatus is the staging switch, what it is tied to and what it holds.
+type StagingStatus struct {
+	Enabled bool `json:"enabled"`
+	// Account is the account staging is tied to; empty until the first order
+	// is staged or staging is turned on with a broker session connected.
+	Account     string `json:"account,omitempty"`
+	AccountFrom string `json:"account_from,omitempty"` // config | staging
+	Mode        string `json:"mode,omitempty"`
+	MaxWaiting  int    `json:"max_waiting,omitempty"`
+	MaxPerDay   int    `json:"max_per_day,omitempty"`
+	Waiting     int    `json:"waiting"`
+	Today       int    `json:"today"`
+	Frozen      bool   `json:"frozen,omitempty"`
+	// Refusal is why no order can be staged right now, in plain words; empty
+	// when one can.
+	Refusal string        `json:"refusal,omitempty"`
+	Orders  []StagedOrder `json:"orders,omitempty"`
+	AsOf    time.Time     `json:"as_of"`
+}
+
+// StagingSetParams turns staging on or off. Turning it on with a broker
+// session connected ties staging to that session's account.
+type StagingSetParams struct {
+	Enabled bool   `json:"enabled"`
+	Origin  string `json:"origin,omitempty"`
 }
 
 // OrderModifyParams applies a constrained modify to a locally tracked open

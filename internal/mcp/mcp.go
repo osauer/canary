@@ -620,6 +620,17 @@ func mcpToolMethodsForCall(name string, args json.RawMessage) []string {
 			return []string{rpc.MethodOpportunitiesRefresh}
 		}
 		return []string{rpc.MethodOpportunitiesSnapshot}
+	case stagingTool.Name:
+		var in struct {
+			Action string `json:"action"`
+		}
+		if len(args) > 0 {
+			_ = json.Unmarshal(args, &in)
+		}
+		if a := strings.ToLower(strings.TrimSpace(in.Action)); a == "on" || a == "off" {
+			return []string{rpc.MethodStagingSet}
+		}
+		return []string{rpc.MethodStagingStatus}
 	}
 	return tool.RPCMethods
 }

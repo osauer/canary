@@ -1,0 +1,34 @@
+# canary staging off · COLUMNS=80 · colour off
+
+Canary Order Staging  OFF
+A staged order waits in TWS, untransmitted.
+Nothing is sent to the market until you press Transmit there.
+
+Account        DU1234567 (paper)
+Waiting        1 of at most 5
+Last 24 hours  3 of at most 20
+Cannot stage   order staging is switched off
+
+Staged orders, newest last:
+  2026-09-04 08:00  SELL 5 SYNTHA limit 100 USD  older than 24 hours, no longer counted
+  2026-09-05 11:00  BUY 20 SYNTHC limit 100 USD  filled (broker: Filled)
+  2026-09-05 12:00  BUY 4 SYNTHD limit 100 USD  transmitted (broker: Submitted)
+  2026-09-05 13:50  BUY 10 SYNTHB limit 100 USD  waiting in TWS
+
+# canary staging off · COLUMNS=80 · colour on, ESC written as \x1b
+
+\x1b[1mCanary Order Staging\x1b[0m  \x1b[33m\x1b[1mOFF\x1b[0m\x1b[0m
+A staged order waits in TWS, untransmitted.
+Nothing is sent to the market until you press Transmit there.
+
+\x1b[2mAccount       \x1b[0m DU1234567 (paper)
+\x1b[2mWaiting       \x1b[0m 1 of at most 5
+\x1b[2mLast 24 hours \x1b[0m 3 of at most 20
+\x1b[2mCannot stage  \x1b[0m order staging is switched off
+
+Staged orders, newest last:
+  2026-09-04 08:00  SELL 5 SYNTHA limit 100 USD  older than 24 hours, no longer counted
+  2026-09-05 11:00  BUY 20 SYNTHC limit 100 USD  filled (broker: Filled)
+  2026-09-05 12:00  BUY 4 SYNTHD limit 100 USD  transmitted (broker: Submitted)
+  2026-09-05 13:50  BUY 10 SYNTHB limit 100 USD  waiting in TWS
+

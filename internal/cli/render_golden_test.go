@@ -360,6 +360,12 @@ func renderGoldenCases() []renderGoldenCase {
 		{name: "trading_status_opend", argv: []string{"trading", "status"}, conn: goldenConn{rpc.MethodTradingStatus: goldenTradingOpenD()}},
 		{name: "trading_status_blocked", argv: []string{"trading", "status"}, conn: goldenConn{rpc.MethodTradingStatus: blockedTrading}, exit: 1},
 		{name: "settings_show", argv: []string{"settings", "show"}, conn: goldenConn{rpc.MethodSettingsGet: goldenSettings()}},
+		{name: "staging_status", argv: []string{"staging"}, conn: goldenConn{rpc.MethodStagingStatus: goldenStaging(true)}},
+		{name: "staging_off", argv: []string{"staging", "off"}, conn: goldenConn{rpc.MethodStagingSet: goldenStaging(false)}},
+		{name: "staging_order", argv: []string{"staging", "order", "buy", "SYNTHB", "10", "--limit", "100"}, conn: goldenConn{
+			rpc.MethodOrderPreview: goldenStagingReview(), rpc.MethodOrderStage: goldenStagedOrder()}},
+		{name: "staging_order_review", argv: []string{"staging", "order", "buy", "SYNTHB", "10", "--limit", "100", "--review"}, conn: goldenConn{
+			rpc.MethodOrderPreview: goldenStagingReview()}},
 		{name: "chains_recorded", argv: []string{"chains", "recorded"}, conn: goldenConn{rpc.MethodChainsRecorded: goldenChainsRecorded()}},
 		{name: "chains_recorded_off", argv: []string{"chains", "recorded"}, conn: goldenConn{rpc.MethodChainsRecorded: goldenChainsOff()}},
 		{name: "chains_recorded_csv", argv: []string{"chains", "recorded", "--date", "2026-10-14", "--csv"}, conn: goldenChainsCSV()},
@@ -1629,4 +1635,49 @@ func goldenSingaporeCalendar() rpc.MarketCalendarResult {
 			{Market: "sg_sgx", Date: "2026-02-17", State: "holiday", Reason: "Chinese New Year"},
 			{Market: "sg_sgx", Date: "2026-02-18", State: "holiday", Reason: "Chinese New Year"},
 		}}
+}
+
+func goldenStagedOrders() []rpc.StagedOrder {
+	order := func(age time.Duration, action string, qty int, symbol, state, status string) rpc.StagedOrder {
+		return rpc.StagedOrder{OrderRef: "canary-" + symbol, OrderID: 101, ClientID: 15, Account: "DU1234567", Mode: "paper",
+			Action: action, Quantity: qty, Symbol: symbol, Currency: "USD", LimitPrice: 100, TIF: "DAY", Origin: rpc.OrderOriginAgent,
+			StagedAt: goldenAt.Add(-age), State: state, BrokerStatus: status}
+	}
+	return []rpc.StagedOrder{
+		order(30*time.Hour, "SELL", 5, "SYNTHA", rpc.StagedOrderWaiting, ""),
+		order(3*time.Hour, "BUY", 20, "SYNTHC", rpc.StagedOrderFilled, "Filled"),
+		order(2*time.Hour, "BUY", 4, "SYNTHD", rpc.StagedOrderTransmitted, "Submitted"),
+		order(10*time.Minute, "BUY", 10, "SYNTHB", rpc.StagedOrderWaiting, ""),
+	}
+}
+
+func goldenStaging(on bool) rpc.StagingStatus {
+	st := rpc.StagingStatus{Enabled: on, Account: "DU1234567", AccountFrom: "staging", Mode: "paper", MaxWaiting: 5, MaxPerDay: 20,
+		Waiting: 1, Today: 3, Orders: goldenStagedOrders(), AsOf: goldenAt}
+	if !on {
+		st.Refusal = "order staging is switched off"
+	}
+	return st
+}
+
+func goldenStagingReview() rpc.OrderPreviewResult {
+	bid, ask := 100.0, 100.2
+	return rpc.OrderPreviewResult{
+		PreviewToken: "synthetic-stage-token", PreviewTokenScope: rpc.OrderTokenScopeStage, TokenMinted: true, SubmitEligible: true, Executable: true,
+		Mode: "paper", Account: "DU1234567", Endpoint: "127.0.0.1:7497", ClientID: 15,
+		Draft: rpc.OrderDraft{Action: rpc.OrderActionBuy, Contract: rpc.ContractParams{Symbol: "SYNTHB", SecType: "STK", Exchange: "SMART", Currency: "USD"},
+			Quantity: 10, OrderType: rpc.OrderTypeLMT, LimitPrice: 100, TIF: rpc.OrderTIFDay, Strategy: rpc.OrderStrategyExplicitLimit, OrderRef: "canary-SYNTHB"},
+		Quote:    rpc.OrderQuoteSnapshot{Symbol: "SYNTHB", Bid: &bid, Ask: &ask, DataType: rpc.MarketDataLive, QuoteQuality: "firm"},
+		Position: rpc.OrderPositionImpact{Before: 0, After: 10, Effect: rpc.OrderPositionEffectOpen},
+		Notional: 1000, NotionalCurrency: "USD", NotionalBase: 920, BaseCurrency: "EUR",
+		WhatIf:   rpc.OrderWhatIfResult{Status: rpc.OrderWhatIfStatusAccepted, Available: true},
+		Warnings: []rpc.DataWarning{{Code: "limit_through_market", Severity: "info", Message: "The limit is at the bid; the order may not fill at once."}},
+		AsOf:     goldenAt,
+	}
+}
+
+func goldenStagedOrder() rpc.OrderStageResult {
+	orders := goldenStagedOrders()
+	return rpc.OrderStageResult{Staged: true, Order: orders[len(orders)-1], Waiting: 1, Today: 3, AsOf: goldenAt,
+		Where: "The order waits in TWS as an untransmitted BUY SYNTHB line on account DU1234567. Nothing is sent to the market until you press Transmit on that line in TWS; delete the line there to drop it. Canary cannot see or withdraw it while it waits."}
 }

@@ -133,6 +133,9 @@ var methodTimings = []MethodTiming{
 	// The resolver asks up to six contract-details forms, each bounded.
 	{Method: MethodCoreResolve, Lifetime: MethodLifetimeUnary, DaemonTimeout: 55 * time.Second},
 	{Method: MethodOrderPlace, Lifetime: MethodLifetimeUnary, DaemonTimeout: 15 * time.Second},
+	{Method: MethodOrderStage, Lifetime: MethodLifetimeUnary, DaemonTimeout: 15 * time.Second},
+	{Method: MethodStagingStatus, Lifetime: MethodLifetimeUnary, DaemonTimeout: 5 * time.Second},
+	{Method: MethodStagingSet, Lifetime: MethodLifetimeUnary, DaemonTimeout: 5 * time.Second},
 	{Method: MethodOrderModify, Lifetime: MethodLifetimeUnary, DaemonTimeout: 15 * time.Second},
 	{Method: MethodOrderCancel, Lifetime: MethodLifetimeUnary, DaemonTimeout: 15 * time.Second},
 	// A client-0 control request: the inventory wait, then connect (10s),
