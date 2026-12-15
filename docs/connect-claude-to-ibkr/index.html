@@ -25,7 +25,7 @@
       "name": "Oliver Sauer",
       "url": "https://github.com/osauer"
     },
-    "dateModified": "2026-12-14T08:30:00+01:00",
+    "dateModified": "2026-12-15T20:25:00+01:00",
     "description": "Connect Claude to IBKR: Claude Desktop bundle, Claude Code plugin or any MCP host. Local, through IB Gateway or TWS; Claude cannot send an order.",
     "headline": "Connect Claude to IBKR",
     "isPartOf": {
@@ -73,7 +73,7 @@
   </header>
   <main class="wrap doc">
 <h1 id="connect-claude-to-ibkr">Connect Claude to IBKR</h1>
-<p>Updated: 2026-12-14 08:30 CET</p>
+<p>Updated: 2026-12-15</p>
 <p>To connect Claude to an Interactive Brokers (IBKR) account, run <code>canary</code> on the same machine as IB Gateway or TWS and add it to Claude as a local MCP server. Claude can then read your account, positions, market context and risk checks. It can stage a simple order in TWS for you to send, and gets no tool to send, change or cancel one.</p>
 <h2 id="pick-your-claude">Pick your Claude</h2>
 <table>
@@ -103,6 +103,7 @@
 <h2 id="claude-code">Connect Claude Code to IBKR</h2>
 <p>Install the binary, then the plugin:</p>
 <pre><code>curl -fsSL https://raw.githubusercontent.com/osauer/canary/main/install.sh | sh
+# or: brew install osauer/tap/canary
 claude plugin marketplace add osauer/canary
 claude plugin install canary@canary</code></pre>
 <p>The plugin does not contain the binary; it runs the <code>canary</code> it finds on your machine. Without the plugin, register the server directly:</p>
