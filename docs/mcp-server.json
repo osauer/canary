@@ -36,6 +36,8 @@
     "positions and exposure",
     "held-option strategy grouping reads",
     "technical and relative-strength screens",
+    "stock and ETF listing search by symbol or company name",
+    "live option expiries and option chains with quotes, implied volatility, Greeks and open interest",
     "detailed market regime and portfolio stress reads",
     "broker-reporting status reads",
     "retrospective broker-truth Edge review",

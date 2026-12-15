@@ -30,8 +30,8 @@ Yes and No come from each product's own pages, listed under Sources. "Not listed
 | Open orders and past trades | Yes | Yes. From the broker and from Canary's own order journal |
 | Quotes and price history | Yes | Yes. Follows your IBKR market-data subscriptions |
 | Allocation and exposure | Yes. Portfolio allocation and risk exposures | Yes. By underlying, with an option strategy kept as one position |
-| Contract search | Yes | No |
-| Option chains | Yes | No. Recorded daily snapshots, in Canary's command line only |
+| Contract search | Yes | Yes. Stock and ETF listings, by symbol or company name |
+| Option chains | Yes | Yes. Live expiries and strikes with quotes, implied volatility, Greeks and open interest. Recorded daily snapshots in Canary's command line |
 | Several linked accounts | Yes | No. Canary reads one account |
 | Which positions break your risk rules | Not listed | Yes. Checked every minute |
 | Risk budget against your own limits | Not listed | Yes. For the whole book, against limits you set |

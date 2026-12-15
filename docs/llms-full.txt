@@ -594,6 +594,9 @@ changes or cancels an order:
 - `canary_recon_status`: redacted statement acquisition and reconciliation health.
 - `canary_market`: benchmark and held-underlying quotes with actual contract identity.
 - `canary_market_history`: bounded observed underlying bars for charts.
+- `canary_add_search` (since v3.55.0): stock and ETF listings by symbol or company name, at most 12, with the contract id, currency and exchange the other tools take.
+- `canary_chains_expiries` (since v3.55.0): the listed option expiries of one underlying, the nearest 12 with at-the-money implied volatility and the one-sigma implied move.
+- `canary_chains_live` (since v3.55.0): one expiry's strikes around the spot or a chosen strike, at most 15 each side, with bid, ask, implied volatility, delta, gamma, theta, vega, open interest and volume; a missing value is unobserved, never zero.
 - `canary_calendar`: exchange sessions, holidays, and upcoming closures.
 - `canary_macro`: cached official economic calendars and publications with source health.
 - `canary_strategies`: current held-option strategy grouping; no order actions.

@@ -43,6 +43,7 @@ itself. It drills into a narrower tool only when the brief points there.
 | The book | `canary_account`, `canary_positions`, `canary_portfolio`, `canary_strategies` |
 | Risk | `canary_stress`, `canary_mandate`, `canary_rules`, `canary_policy_check` |
 | The market | `canary_regime`, `canary_market`, `canary_technical`, `canary_calendar`, `canary_macro` |
+| Listings and option chains | `canary_add_search`, `canary_chains_expiries`, `canary_chains_live` |
 | Proposals and orders | `canary_proposals`, `canary_opportunities`, `canary_orders_open`, `canary_orders_history`, `canary_order_status` |
 | Review | `canary_edge`, `canary_scorecard`, `canary_reporting`, `canary_recon_status` |
 | Health | `canary_status`, `canary_trading_status`, `canary_data_health` |
