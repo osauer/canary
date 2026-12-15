@@ -252,6 +252,9 @@ verification.
   sitemap lastmods, `llms.txt`, `llms-full.txt`).
 - Local install: `make restart-daemon` (`FORCE=1` when the running daemon
   predates the install), then capture redacted `canary status --json`.
+- Homebrew tap: `make homebrew-tap-update RELEASE_VERSION=vX.Y.Z` (regenerates
+  `Formula/canary.rb` in `osauer/homebrew-tap` from the published `SHA256SUMS`,
+  standard binary only; idempotent).
 - If Dependabot files alerts after the tag, run a fresh `govulncheck ./...`
   before reacting.
 

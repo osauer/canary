@@ -1129,6 +1129,13 @@ release-registry-server: ## Generate and validate dist/server.json for MCP Regis
 registry-login: ## Refresh MCP Registry auth token (default: GitHub device flow)
 	$(MCP_PUBLISHER) login $(MCP_REGISTRY_LOGIN_METHOD)
 
+homebrew-tap-update: ## Update osauer/homebrew-tap Formula/canary.rb from a published release's SHA256SUMS
+	@if [ -z "$(RELEASE_VERSION)" ]; then \
+		echo "homebrew-tap-update: RELEASE_VERSION is required, e.g. make homebrew-tap-update RELEASE_VERSION=v3.53.3" >&2; \
+		exit 1; \
+	fi
+	./scripts/update-homebrew-tap.sh "$(RELEASE_VERSION)"
+
 release-auth-preflight: ## Fail-fast signing key + gh auth + registry fallback preconditions
 	@go run ./scripts/release-sign-ed25519 \
 		-public internal/update/release-signing-key.ed25519.pem -check-key
