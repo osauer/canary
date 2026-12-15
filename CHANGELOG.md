@@ -2,6 +2,20 @@
 
 All notable changes to this project are documented here. The project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html), and release entries follow [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) categories (Added / Changed / Deprecated / Removed / Fixed / Security).
 
+## v3.54.1 — 2026-12-15 19:30 CET
+
+### What's new
+
+- Canary's entry in the MCP registry and its Claude Desktop extension no longer call it read-only. Since v3.54.0 an assistant can stage an order in TWS for you to send, and both listings now say so.
+
+### Fixed
+
+- The MCP registry description and the Claude Desktop extension's description in v3.54.0 still said "read-only" and "no broker-write tools", although that version lets an assistant stage an order in TWS. Both now say that it can stage one for you to transmit and has no tool that sends, changes or cancels an order. Nothing in the program changed.
+
+### Added
+
+- The homepage and the MCP server page show the Homebrew install line, `brew install osauer/tap/canary`.
+
 ## v3.54.0 — 2026-12-15 18:55 CET
 
 ### What's new
