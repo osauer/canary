@@ -239,7 +239,8 @@ would trip both.
 
 ## Open at landing (2026-12-15 18:25 CET)
 
-On local main since de39f6cd; not installed, not pushed, not released.
+On local main since de39f6cd. Released as v3.54.0 on 2026-12-15 19:11 CET
+and installed on the live daemon at the tag.
 
 - First live order: proof pending. Installed on the live daemon on
   2026-12-15 18:26 CET (trading build, `store-compat: OK` against v3.53.3);

@@ -1149,8 +1149,8 @@ zh: Interactive Brokers TWS 協定的獨立 Go 實作，附 CLI、守護程序�
 en: A short animated film about a risk alert. Every figure in it is synthetic.
 zh: 一部關於風險警報的動畫短片。片中所有數字均為虛構。
 
-en: curl -fsSL https://raw.githubusercontent.com/osauer/canary/main/install.sh | sh\ncanary status    # which gateway and account it reached\ncanary brief     # what needs attention today\n\n# Claude Desktop\ncanary setup claude-desktop\n\n# IBKR statements (for performance, Edge, reconciliation and FX)\ncanary setup reporting\n\n# Claude Code plugin\n/plugin marketplace add osauer/canary\n/plugin install canary@canary\n\n# then ask:\n# "How does my IBKR account look today?"
-zh: curl -fsSL https://raw.githubusercontent.com/osauer/canary/main/install.sh | sh\ncanary status    # 連接到哪個 Gateway 及帳戶\ncanary brief     # 今日需要留意甚麼\n\n# Claude Desktop\ncanary setup claude-desktop\n\n# IBKR 結單（用於表現、Edge、對帳及外匯歸因）\ncanary setup reporting\n\n# Claude Code 外掛程式\n/plugin marketplace add osauer/canary\n/plugin install canary@canary\n\n# 然後問：\n# 「我的 IBKR 帳戶今日狀況如何？」
+en: curl -fsSL https://raw.githubusercontent.com/osauer/canary/main/install.sh | sh\n# or: brew install osauer/tap/canary\ncanary status    # which gateway and account it reached\ncanary brief     # what needs attention today\n\n# Claude Desktop\ncanary setup claude-desktop\n\n# IBKR statements (for performance, Edge, reconciliation and FX)\ncanary setup reporting\n\n# Claude Code plugin\n/plugin marketplace add osauer/canary\n/plugin install canary@canary\n\n# then ask:\n# "How does my IBKR account look today?"
+zh: curl -fsSL https://raw.githubusercontent.com/osauer/canary/main/install.sh | sh\n# 或：brew install osauer/tap/canary\ncanary status    # 連接到哪個 Gateway 及帳戶\ncanary brief     # 今日需要留意甚麼\n\n# Claude Desktop\ncanary setup claude-desktop\n\n# IBKR 結單（用於表現、Edge、對帳及外匯歸因）\ncanary setup reporting\n\n# Claude Code 外掛程式\n/plugin marketplace add osauer/canary\n/plugin install canary@canary\n\n# 然後問：\n# 「我的 IBKR 帳戶今日狀況如何？」
 
 keep: osauer.dev
 keep: Canary Desk

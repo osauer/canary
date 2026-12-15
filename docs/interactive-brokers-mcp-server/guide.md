@@ -42,6 +42,7 @@ Requirements: an IBKR Pro account (IBKR Lite has no TWS API), IB Gateway 10.37+ 
 - **CLI, Claude Code, Cursor, Zed, Continue:**
   ```sh
   curl -fsSL https://raw.githubusercontent.com/osauer/canary/main/install.sh | sh
+  # or: brew install osauer/tap/canary
   canary setup claude-desktop
   canary setup reporting   # optional: IBKR Activity Flex statements for performance, Edge and FX
   ```
