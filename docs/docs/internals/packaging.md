@@ -40,7 +40,7 @@ Each release carries `canary-vX.Y.Z.mcpb` and a stable `canary.mcpb`, built
 from the standard binaries by `scripts/build-mcpb.sh`. The manifest describes
 the bundle as:
 
-> Canary's local read-only Interactive Brokers MCP server for account, market, reporting, and retrospective decision review.
+> Canary's local Interactive Brokers MCP server for account, market, reporting and decision review; it can stage an order in TWS for you to send.
 
 - Platforms: `compatibility.platforms` is `darwin` and `linux`. The bundle does
   not serve Claude Desktop on Windows.

@@ -193,15 +193,15 @@ fi
 }
 description="$(jq -r '.description' "$packed_stage/manifest.json")"
 long_description="$(jq -r '.long_description' "$packed_stage/manifest.json")"
-[[ "$description" == *"read-only"* ]] || {
-	echo "build-mcpb test: manifest description does not state the read-only boundary" >&2
+[[ "$description" == *"for you to send"* && "$description" != *"read-only"* ]] || {
+	echo "build-mcpb test: manifest description does not say a staged order is the user's to send, or still claims read-only" >&2
 	exit 1
 }
 [[ "$long_description" == *"broker-reporting status"* && "$long_description" == *"retrospective Edge review"* ]] || {
 	echo "build-mcpb test: manifest long description omits reporting or Edge" >&2
 	exit 1
 }
-[[ "$long_description" == *"no resources, order previews, settings writes, or broker-write tools"* ]] || {
+[[ "$long_description" == *"no resources, no settings writes and no tool that sends, changes or cancels an order"* && "$long_description" == *"does nothing until you press Transmit"* ]] || {
 	echo "build-mcpb test: manifest long description does not state the adapter boundaries" >&2
 	exit 1
 }

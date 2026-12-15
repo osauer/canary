@@ -60,7 +60,7 @@ They bind every contributor, human or agent.
 
 ## What the project will not accept
 
-- **Weakened trading guardrails.** Freeze, limits, the read-only MCP surface,
+- **Weakened trading guardrails.** Freeze, limits, the MCP boundary (no tool sends, changes or cancels an order),
   the gated write path and the rulebook's never-a-false-pass rule are policy.
   A change there needs a discussion about the policy first.
 - **Default risk numbers in code.** The risk policy has no embedded defaults.
