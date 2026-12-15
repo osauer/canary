@@ -9,7 +9,7 @@ Canary (`canary mcp`) is a local stdio Model Context Protocol (MCP) server for I
 - **Local stdio MCP:** runs beside your AI host and talks to Canary's local daemon over a Unix socket.
 - **IB Gateway or TWS:** uses your local Interactive Brokers API session, with no hosted broker connector in the middle.
 - **Workflow tools:** covers health, account, positions, grouped option strategies, technical evidence, broker reporting, FX and stock-lending reports, borrowing-fee and FINRA short-interest research, Edge review, the daily brief, risk rules, policy checks, protection proposals, option-exercise opportunities, settings, readiness and order history.
-- **Hard execution boundary:** the MCP server has no tools to transmit, modify, cancel or exercise broker orders, and no tools to edit limits or policy files, in any build.
+- **Hard execution boundary:** the MCP server has no tools to transmit, modify, cancel or exercise broker orders, and no tools to edit limits or policy files, in any build. It can stage a stock or ETF limit order in TWS, where the order waits until you press Transmit.
 
 ## What an assistant can read
 
@@ -27,7 +27,7 @@ Every figure carries its source and age. Unavailable, stale or delayed inputs re
 
 ## What it does not expose
 
-- No MCP tool for transmitting, modifying, cancelling or exercising broker orders.
+- No MCP tool for transmitting, modifying, cancelling or exercising broker orders. Staging an order in TWS for you to transmit is the one order tool.
 - No MCP tool for changing risk limits or policy files.
 - No remote broker proxy or hosted service holding broker credentials.
 - No Python bridge or IBKR jar dependency for the bundled binary.

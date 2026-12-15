@@ -2,7 +2,7 @@
 
 Updated: 2026-12-15. HTML version: https://osauer.dev/canary/connect-claude-to-ibkr/
 
-To connect Claude to an Interactive Brokers (IBKR) account locally, run `canary` on the same machine as IB Gateway or TWS and add it to Claude as a stdio MCP server. Claude can then read your account, positions, market context and risk checks, with no tool to transmit, change or cancel an order.
+To connect Claude to an Interactive Brokers (IBKR) account locally, run `canary` on the same machine as IB Gateway or TWS and add it to Claude as a stdio MCP server. Claude can then read your account, positions, market context and risk checks. It can stage a simple order in TWS for you to send, and gets no tool to send, change or cancel one.
 
 ## Pick your host
 
@@ -57,7 +57,7 @@ With IB Gateway or TWS running, open a new chat and ask:
 
 If Claude reports that the gateway is unreachable, verify IB Gateway or TWS is logged in with API socket access enabled, or run `canary status` to see which Gateway setting differs from what Canary expects.
 
-**Safety boundary:** Claude reads account and market context through this server. The MCP server has no tools to transmit, modify, cancel or exercise broker orders, in any build.
+**Safety boundary:** Claude reads account and market context through this server and can stage a stock or ETF limit order in TWS for you to transmit there. The MCP server has no tools to transmit, modify, cancel or exercise broker orders, in any build.
 
 ## Canary or IBKR's official connector?
 

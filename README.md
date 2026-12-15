@@ -33,7 +33,7 @@ both side by side.
 | | IBKR's official connector | Canary |
 |---|---|---|
 | Where it runs | Hosted on IBKR's servers (remote MCP) | Local daemon on your machine beside IB Gateway or TWS (stdio MCP) |
-| Order authority in MCP | Drafts orders for you to submit at IBKR | No MCP tool transmits, changes or cancels an order in any build |
+| Order authority in MCP | Drafts orders for you to submit at IBKR | Stages a simple order in TWS for you to transmit there. No MCP tool transmits, changes or cancels an order in any build |
 | Continuous risk checks | Not listed | Every position checked every minute against your limits |
 | Evidence & statements | Live balances, positions, quotes, orders | Adds source & age on every figure, Flex reconciliation, FX, lending fees, Edge, regime & breadth |
 | Surfaces | Browser, phone & remote MCP clients | Same local figures across MCP, `--json` CLI, paired phone app & Go client |

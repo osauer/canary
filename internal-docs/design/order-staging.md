@@ -198,7 +198,22 @@ would trip both.
   after a daemon restart, 17:28 CET: `orders.open` lists the order and the
   journal row reads Submitted, with no warning in the log. The daemon path
   to a held line and its follow after Transmit are thereby proven on real
-  TWS, paper. First live order: proof pending.
+  TWS, paper. 17:40 CET he cancelled the order in TWS: the record read
+  `ended (broker: Cancelled)`, `orders.open` was empty and the journal row
+  read Cancelled, with no warning in the log. First live order: proof
+  pending.
+- Owner, 2026-12-15 18:01 CET ("Ack, the new wording is fine"): the public
+  pages no longer call the assistant side read-only. Left the pages:
+  "Read-only by default", "Read-only MCP tools", "The read-only boundary",
+  "Local and read-only", "No order tool for the assistant", "with no order
+  tools" on the server card, the plugin keyword "read-only", and order
+  drafting as something only IBKR's connector does. The changelog names
+  this at release.
+- Owner, 2026-12-15 18:11 CET: the full simulator tier is a development
+  tool, not a landing gate; this branch landed on the staging scenario and
+  the full tier's green run at 8f1d80b5. The simulated daemon always runs
+  with a `[trading]` table, so the tier cannot see the default
+  configuration; both defects of that afternoon were found on paper.
 - Standard build as a process, 2026-12-15 13:16 CET: `canary-sim` built
   without the `trading` tag, the untagged `canary` CLI and `canary mcp`
   against it. The CLI and the MCP tool each staged an order through the real
