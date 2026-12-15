@@ -205,13 +205,13 @@ func (m *orderStagingStore) update(ctx context.Context, change func(*orderStagin
 // its orders. An openOrder names the order by reference and order ID; a later
 // orderStatus carries no reference and is accepted only for an order an
 // openOrder has already identified.
-func (s *Server) noteStagedOrderLifecycle(ev ibkrlib.OrderLifecycleEvent, account string) {
+func (s *Server) noteStagedOrderLifecycle(ev ibkrlib.OrderLifecycleEvent, account string) (named bool) {
 	if s == nil || s.orderStaging == nil || ev.OrderID <= 0 {
-		return
+		return false
 	}
 	refusal := ev.Type == ibkrlib.OrderLifecycleEventError && stagedOrderErrorRefuses(ev.ErrorCode)
 	if ev.Type != ibkrlib.OrderLifecycleEventOpenOrder && ev.Type != ibkrlib.OrderLifecycleEventStatus && !refusal {
-		return
+		return false
 	}
 	now := s.orderNow()
 	matches := func(o rpc.StagedOrder) bool {
@@ -250,14 +250,19 @@ func (s *Server) noteStagedOrderLifecycle(ev ibkrlib.OrderLifecycleEvent, accoun
 	}
 	found := false
 	for _, o := range s.orderStaging.snapshot().Orders {
-		if matches(o) && o.State != rpc.StagedOrderFilled && o.State != rpc.StagedOrderEnded &&
+		if !matches(o) {
+			continue
+		}
+		// The broker's own report of the order, by its reference: a person
+		// transmitted it, so it is a broker order from here on.
+		named = named || ev.Type == ibkrlib.OrderLifecycleEventOpenOrder && strings.TrimSpace(ev.OrderRef) != ""
+		if o.State != rpc.StagedOrderFilled && o.State != rpc.StagedOrderEnded &&
 			(refusal || o.State != next(o) || o.BrokerStatus != strings.TrimSpace(ev.Status)) {
 			found = true
-			break
 		}
 	}
 	if !found {
-		return
+		return named
 	}
 	if _, err := s.orderStaging.update(context.Background(), func(d *orderStagingData) error {
 		for i, o := range d.Orders {
@@ -279,13 +284,22 @@ func (s *Server) noteStagedOrderLifecycle(ev ibkrlib.OrderLifecycleEvent, accoun
 	}); err != nil {
 		s.warnf("staged order %d: record broker status: %v", ev.OrderID, err)
 	}
+	return named
 }
 
 // stagedOrderErrorRefuses reports whether a broker error for an order means
-// the order is not working. Codes 2100 to 2199 are the broker's notices and
-// 399 is an order warning; neither ends an order.
+// the order is not working: the codes the connector itself reads as a
+// rejection or a cancel (103, 110, 201, 202), an unknown contract (200) and
+// a request TWS would not take, its Read-Only API setting among the causes
+// (321). Any other code, a notice or a warning among them, leaves the record
+// as it is: a record ended in error would free its place under the caps
+// while the line may still wait in TWS.
 func stagedOrderErrorRefuses(code int) bool {
-	return code > 0 && code != 399 && (code < 2100 || code > 2199)
+	switch code {
+	case 103, 110, 200, 201, 202, 321:
+		return true
+	}
+	return false
 }
 
 // recordStagedOrderID writes the broker order ID into a staged order's

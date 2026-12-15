@@ -48,10 +48,10 @@ func TestSimulatedTWSStagedOrderWaitsForAPersonsTransmit(t *testing.T) {
 		return st
 	}
 
-	// Staged at a marketable limit: a transmitted order would fill at once.
-	// The second review is taken first: none passes while an order for the
-	// instrument waits.
-	first, second := review(50.10), review(50.10)
+	// Staged below the bid: a transmitted order works until the market
+	// comes to it. The second review is taken first: none passes while an
+	// order for the instrument waits.
+	first, second := review(49.50), review(49.50)
 	staged, rerr := stage(first.PreviewToken)
 	if rerr != nil || !staged.Staged || staged.Order.OrderID <= 0 {
 		t.Fatalf("order.stage: %+v %+v", rerr, staged)
@@ -100,7 +100,25 @@ func TestSimulatedTWSStagedOrderWaitsForAPersonsTransmit(t *testing.T) {
 	if err := d.sim.TransmitHeld(staged.Order.OrderID); err != nil {
 		t.Fatal(err)
 	}
+	// It works at the broker now: the record says transmitted and the
+	// journal lists it as open from the transmit on, not only once it fills.
 	deadline := time.Now().Add(10 * time.Second)
+	for {
+		st := status()
+		open, rerr = dispatchJSON[rpc.OrdersOpenResult](t, d.srv, rpc.MethodOrdersOpen, rpc.OrdersOpenParams{})
+		if rerr == nil && len(st.Orders) == 1 && st.Orders[0].State == rpc.StagedOrderTransmitted && st.Waiting == 0 &&
+			len(open.Orders) == 1 && open.Orders[0].OrderRef == staged.Order.OrderRef && open.Orders[0].ReservedOrderID == staged.Order.OrderID {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("a transmitted, working order: staging %+v, orders.open %+v, %+v", st, open.Orders, rerr)
+		}
+		time.Sleep(100 * time.Millisecond)
+	}
+	if err := d.sim.Fill(staged.Order.OrderID, 0, 0); err != nil {
+		t.Fatal(err)
+	}
+	deadline = time.Now().Add(10 * time.Second)
 	for {
 		st := status()
 		if len(st.Orders) == 1 && st.Orders[0].State == rpc.StagedOrderFilled && st.Waiting == 0 {

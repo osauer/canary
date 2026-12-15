@@ -102,8 +102,9 @@ would trip both.
 
 - The order ID is written into the record through the wire guard, before
   the frame. The connector keeps the IDs it staged and delivers a broker
-  error for one, marked `Staged`; such a refusal ends a waiting record and
-  is not journalled. After a restart that set is empty, so a late refusal of
+  error for one, marked `Staged`; a refusal (codes 103, 110, 200, 201, 202,
+  321) ends a waiting record and is not journalled, and any other code
+  leaves the record waiting, so a warning never frees a place under the caps. After a restart that set is empty, so a late refusal of
   an older line is not heard and the record waits out its 24 hours.
 - A record the daemon cannot read at start (a newer version, a corrupt
   document) refuses staging and nothing else.
@@ -125,9 +126,14 @@ would trip both.
   refuses to load it, so an unknown switch is never read as on.
 - The review leaves its `previewed` journal event, as every review does.
   While the order waits that row is not open and nothing counts it. Once a
-  person transmits, the broker's reports carry the order reference, the
-  journal pairs them with that row and follows the order like a placed one
-  (the scenario asserts filled, closed, never send-attempted).
+  person transmits, the broker's first openOrder names the order by its
+  reference. No open journal row pairs with it (the review's row never was
+  a broker order), so the lifecycle handler journals it on the staging
+  record's match (reference, order ID, client, account); from then on the
+  journal follows the order like a placed one. The scenario asserts it open
+  while it works, then filled, closed and never send-attempted. Until
+  2026-12-15 14:45 CET the handler dropped that first report and the order
+  appeared in `orders.open` only once it filled.
 
 ## Surfaces
 

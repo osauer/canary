@@ -148,16 +148,21 @@ func (s *Server) appendOrderLifecycleEvent(ev ibkrlib.OrderLifecycleEvent) bool 
 		// omitted legacy callback field into exact broker-order identity.
 		journalEvent.ClientID = status.ClientID
 	}
-	// A staged order has no journal row; its record hears the broker's
-	// reports here, whatever the journal then makes of the callback.
-	s.noteStagedOrderLifecycle(ev, status.Account)
+	// A staged order's record hears the broker's reports here, whatever the
+	// journal then makes of the callback.
+	stagedNamed := s.noteStagedOrderLifecycle(ev, status.Account)
 	matched, viewsLoaded := s.enrichOrderLifecycleEventFromJournal(&journalEvent)
 	if ev.Type == ibkrlib.OrderLifecycleEventError && ev.Staged && !matched {
 		// A refusal of an order that only waits in TWS belongs to the
 		// staging record; the journal holds no broker order for it.
 		return true
 	}
-	if viewsLoaded && !matched &&
+	// The first openOrder of a staged order a person transmitted pairs with
+	// no open journal row (its review's row never was a broker order), yet it
+	// is Canary's order by reference, order ID, client and account, as the
+	// staging record just confirmed: it is journalled, so the order shows as
+	// working from the transmit on, not only from its first fill.
+	if viewsLoaded && !matched && !stagedNamed &&
 		(ev.Type == ibkrlib.OrderLifecycleEventOpenOrder || ev.Type == ibkrlib.OrderLifecycleEventStatus) {
 		// reqAllOpenOrders snapshots surface ALL of the account's open
 		// orders, including manual TWS orders this journal has never

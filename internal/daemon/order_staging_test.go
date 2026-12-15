@@ -394,6 +394,7 @@ func TestStagedOrderRecordFollowsOnlyItsOwnReports(t *testing.T) {
 		"another reference on the ID":    func() ibkrlib.OrderLifecycleEvent { e := open; e.OrderRef = "hand-order"; return e }(),
 		"another account":                func() ibkrlib.OrderLifecycleEvent { e := open; e.Account = "U7654321"; return e }(),
 		"a broker notice, not a refusal": {Type: ibkrlib.OrderLifecycleEventError, OrderID: rec.OrderID, ErrorCode: 2109},
+		"a warning for the staged line":  {Type: ibkrlib.OrderLifecycleEventError, Staged: true, OrderID: rec.OrderID, ErrorCode: 404},
 	} {
 		srv.noteStagedOrderLifecycle(ev, "DU1234567")
 		if got := state(); got.State != rpc.StagedOrderWaiting {
