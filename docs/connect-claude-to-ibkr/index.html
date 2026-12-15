@@ -115,7 +115,7 @@ claude plugin install canary@canary</code></pre>
 <blockquote><p>How does my IBKR account look today?</p></blockquote>
 <p>If Claude reports that the gateway is unreachable, check that IB Gateway or TWS is logged in with API access enabled. If you installed the binary, <code>canary status</code> names each Gateway setting that differs from what Canary expects.</p>
 <div class="callout">
-<p><strong>Safety boundary:</strong> Claude reads account and market context through this server and can stage a stock or ETF limit order in TWS for you to transmit there. The MCP server has no tools to transmit, modify or cancel broker orders, in any build.</p>
+<p><strong>Safety boundary:</strong> Claude reads account and market context through this server and can stage a limit order for a stock, an ETF or a single option contract in TWS for you to transmit there. The MCP server has no tools to transmit, modify or cancel broker orders, in any build.</p>
 </div>
 <h2 id="canary-or-ibkr-connector">Canary or IBKR&#39;s own connector?</h2>
 <p>IBKR&#39;s hosted connector exposes direct broker access through the cloud. Canary runs locally against IB Gateway or TWS and adds a continuous risk engine behind an MCP boundary with no tool that sends an order. See <a href="../canary-vs-ibkr-mcp-connector/">Canary vs IBKR&#39;s official MCP connector</a>.</p>

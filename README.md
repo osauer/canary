@@ -104,9 +104,10 @@ full steps and the terminal fallback.
 ## Safety
 
 Canary comes in two builds. The standard binary reads, and has no compiled
-path that sends an order to the market. It can stage a stock or ETF limit
-order in TWS, where the order waits until you press Transmit. The installer,
-the updater and the MCP Bundle never install the trading binary.
+path that sends an order to the market. It can stage a limit order for a
+stock, an ETF or a single option contract in TWS, where the order waits until
+you press Transmit. The installer, the updater and the MCP Bundle never
+install the trading binary.
 
 The trading binary is a separate download. It sends an order you confirmed.
 It sends one without a confirmation each only under an authority you set up

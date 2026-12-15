@@ -52,7 +52,8 @@ decision, 2026-10-20 13:30 CEST). MCP has no tool that mints a token a
 trading build can submit, and no execution tool, in either build (see
 [README, Safety](README.md#safety)).
 
-Every build can stage an order: the daemon writes one reviewed stock or ETF limit day order to TWS with
+Every build can stage an order: the daemon writes one reviewed limit day order for a stock, an ETF or a
+single option contract (a call or a put) to TWS with
 the transmit flag off, where it waits as an untransmitted line until a person
 presses Transmit or deletes it in TWS. This is the only write to the broker a
 standard build makes. It is reachable from the CLI (`canary staging order`)
@@ -81,9 +82,12 @@ switch staging off, or back on after its own off. What bounds it:
   through IB Gateway and OpenD. While
   TWS is logged in to another account, staging is refused. Only a person at
   a terminal moves the tie (`canary staging on`); the MCP switch cannot.
-- One order per instrument waits at a time. An order that waits is not yet
+- An option order that would sell to open is refused unless the user's own
+  policy file allows it.
+- One order per underlying waits at a time: a stock order and an option on
+  the same name count as one. An order that waits is not yet
   in the broker's reports, so a second review could not count it; a second
-  order in the same instrument is refused until the first is transmitted or
+  order on the same underlying is refused until the first is transmitted or
   the person clears it (`canary staging clear`, terminal only).
 - Staging needs TWS's `Read-Only API` setting off, and Canary refuses to
   stage while TWS reports it on. That setting is TWS's own block on every

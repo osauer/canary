@@ -1139,7 +1139,7 @@
     "canPlaceOrders": false,
     "canModifyOrders": false,
     "canCancelOrders": false,
-    "summary": "No MCP tool can preview, place, modify, cancel, exercise, or transmit a broker action, in any release variant. Every tool reads, except canary_reporting_setup, which opens the local statement setup page in the user's browser and takes no input."
+    "summary": "No MCP tool can place, modify, cancel, exercise, or transmit a broker action, in any release variant. canary_staging_order stages one limit day order for a stock, an ETF or a single option contract in TWS as an untransmitted line that does nothing until the user presses Transmit in TWS; canary_staging reports staging and switches it on or off. canary_reporting_setup opens the local statement setup page in the user's browser and takes no input. Every other tool reads."
   },
   "links": {
     "portfolioReview": "https://osauer.dev/canary/portfolio-review-with-claude-ibkr/",

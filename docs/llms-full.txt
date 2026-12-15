@@ -629,7 +629,7 @@ changes or cancels an order:
 - `canary_scorecard`: past position changes per sleeve, scored some sessions later against the market and the sector.
 - `canary_reporting_costs`: the half-spread each fill paid against the quote kept at the fill.
 - `canary_feedback`: composes a redacted defect report and a prefilled bug-form link for a person to submit.
-- `canary_staging_order`: reviews one stock or ETF limit day order and stages it in TWS as an untransmitted line; nothing is sent until the user presses Transmit in TWS. TWS only, not IB Gateway. Use only when the user asked for that order.
+- `canary_staging_order`: reviews one limit day order for a stock, an ETF or a single option contract (a call or a put) and stages it in TWS as an untransmitted line; nothing is sent until the user presses Transmit in TWS. TWS only, not IB Gateway. Use only when the user asked for that order.
 - `canary_staging`: whether staging is on, its caps and the staged orders with their last known state; switches staging on or off when the user asks.
 
 The generated reference lists every tool with its parameters:

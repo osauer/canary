@@ -85,7 +85,7 @@
             "name": "Does Canary expose trading or order-entry tools?",
             "acceptedAnswer": {
               "@type": "Answer",
-              "text": "Only to stage an order. An assistant can stage a stock or ETF limit order in TWS, where it waits until you press Transmit. The standard downloads cannot send, change or cancel an order. Each release also publishes a clearly marked canary-trading tarball for users who explicitly opt into order management. It ships with warnings and layered safeguards."
+              "text": "Only to stage an order. An assistant can stage a limit order for a stock, an ETF or a single option contract in TWS, where it waits until you press Transmit. The standard downloads cannot send, change or cancel an order. Each release also publishes a clearly marked canary-trading tarball for users who explicitly opt into order management. It ships with warnings and layered safeguards."
             }
           },
           {
@@ -741,7 +741,7 @@
       <div>
         <div class="section-head">
           <h2>What it does not expose.</h2>
-          <p>The MCP server has no resources, settings writes or tools that send, change or cancel an order. Every tool reads, with these exceptions: a tool that opens the statement setup page in your own browser, a tool that stages a stock or ETF limit order in TWS as an untransmitted line, and a switch that turns that staging on or off. A staged order does nothing until you press Transmit in TWS. Each release also publishes a separate, clearly marked <code>canary-trading</code> binary for constrained, opt-in order management in the CLI and app. MCP cannot send an order in either build. An assistant that tries to trade through <code>canary mcp</code> has reached outside the tool's capability boundary.</p>
+          <p>The MCP server has no resources, settings writes or tools that send, change or cancel an order. Every tool reads, with these exceptions: a tool that opens the statement setup page in your own browser, a tool that stages a limit order for a stock, an ETF or a single option contract in TWS as an untransmitted line, and a switch that turns that staging on or off. A staged order does nothing until you press Transmit in TWS. Each release also publishes a separate, clearly marked <code>canary-trading</code> binary for constrained, opt-in order management in the CLI and app. MCP cannot send an order in either build. An assistant that tries to trade through <code>canary mcp</code> has reached outside the tool's capability boundary.</p>
           <p>This is a capability boundary, not a claim that market data is complete. Account and market inputs still depend on the connected account's entitlements, the market session and source freshness.</p>
         </div>
       </div>
@@ -898,7 +898,7 @@ canary setup reporting   # optional: IBKR statements for performance, Edge and F
         </article>
         <article class="card">
           <h3>Does it expose trading tools?</h3>
-          <p>Only to stage an order. An assistant can stage a stock or ETF limit order in TWS, where it waits until you press Transmit. The standard downloads cannot send, change or cancel an order. Each release also publishes a clearly marked <code>canary-trading</code> tarball for users who explicitly opt into order management. It ships with warnings and layered safeguards.</p>
+          <p>Only to stage an order. An assistant can stage a limit order for a stock, an ETF or a single option contract in TWS, where it waits until you press Transmit. The standard downloads cannot send, change or cancel an order. Each release also publishes a clearly marked <code>canary-trading</code> tarball for users who explicitly opt into order management. It ships with warnings and layered safeguards.</p>
         </article>
         <article class="card">
           <h3>How does Canary differ from IBKR’s official MCP connector?</h3>

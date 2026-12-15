@@ -17,7 +17,7 @@ After this page you know what an AI agent can do with your Interactive Brokers a
 - Run scheduled checks with `canary mcp --profile monitor`, which offers only the brief and status.
 - Read the protection proposals Canary has drafted and explain them.
 - Work out a trade for you to review. That is a plan; no order exists until one is sent.
-- Stage a stock or ETF limit order in TWS with `canary_staging_order`. It waits there as an untransmitted line until you press Transmit or delete it. See [Staged orders](../operate/orders.md#staged-orders).
+- Stage a limit order for a stock, an ETF or a single option contract in TWS with `canary_staging_order`. It waits there as an untransmitted line until you press Transmit or delete it. See [Staged orders](../operate/orders.md#staged-orders).
 
 None of this can send an order. The standard build contains no code that sends one, and no MCP tool sends one in any build.
 

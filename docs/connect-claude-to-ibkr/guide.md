@@ -58,7 +58,7 @@ With IB Gateway or TWS running, open a new chat and ask:
 
 If Claude reports that the gateway is unreachable, verify IB Gateway or TWS is logged in with API socket access enabled, or run `canary status` to see which Gateway setting differs from what Canary expects.
 
-**Safety boundary:** Claude reads account and market context through this server and can stage a stock or ETF limit order in TWS for you to transmit there. The MCP server has no tools to transmit, modify, cancel or exercise broker orders, in any build.
+**Safety boundary:** Claude reads account and market context through this server and can stage a limit order for a stock, an ETF or a single option contract in TWS for you to transmit there. The MCP server has no tools to transmit, modify, cancel or exercise broker orders, in any build.
 
 ## Canary or IBKR's official connector?
 

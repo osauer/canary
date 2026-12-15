@@ -60,7 +60,7 @@
     "can_stage_orders": true,
     "can_modify_orders": false,
     "can_cancel_orders": false,
-    "summary": "No MCP tool can place, modify, cancel, exercise, or transmit a broker action, in any release variant. canary_staging_order stages one stock or ETF limit day order in TWS as an untransmitted line that does nothing until the user presses Transmit in TWS; canary_staging reports staging and switches it on or off. canary_reporting_setup opens the local statement setup page in the user's browser and takes no input. Every other tool reads. Broker actions remain on explicitly confirmed CLI and paired-app paths."
+    "summary": "No MCP tool can place, modify, cancel, exercise, or transmit a broker action, in any release variant. canary_staging_order stages one limit day order for a stock, an ETF or a single option contract in TWS as an untransmitted line that does nothing until the user presses Transmit in TWS; canary_staging reports staging and switches it on or off. canary_reporting_setup opens the local statement setup page in the user's browser and takes no input. Every other tool reads. Broker actions remain on explicitly confirmed CLI and paired-app paths."
   },
   "keywords": [
     "Interactive Brokers",

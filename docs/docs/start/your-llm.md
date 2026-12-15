@@ -53,4 +53,4 @@ Canary has no sign-up and sends no telemetry. Tool results go to your host and t
 
 ## Orders
 
-No MCP tool can send an order, in any build. All of them only read, except `canary_reporting_setup`, which opens the statement setup page in your browser, and the two staging tools: `canary_staging_order` stages a stock or ETF limit order in TWS, where it waits until you press Transmit, and `canary_staging` switches staging on or off. [Agentic trading](agentic-trading.md) explains what an agent can do and how an order gets sent.
+No MCP tool can send an order, in any build. All of them only read, except `canary_reporting_setup`, which opens the statement setup page in your browser, and the two staging tools: `canary_staging_order` stages a limit order for a stock, an ETF or a single option contract in TWS, where it waits until you press Transmit, and `canary_staging` switches staging on or off. [Agentic trading](agentic-trading.md) explains what an agent can do and how an order gets sent.
