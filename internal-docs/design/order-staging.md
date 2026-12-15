@@ -141,18 +141,32 @@ would trip both.
   instrument refused, the record and the journal following `TransmitHeld`
   to filled, the freeze refusing. The simulator's start guard demands a
   pinned account and live mode, so the configuration that enables no
-  trading is proven by the unit tests to the sender seam and by the paper
-  run, not by a scenario.
+  trading is proven by the unit tests to the sender seam, not by a
+  scenario.
 - Paper, isolated standard-build daemon with no `[trading]` table,
   2026-12-15 13:02 CET: the caps were written at first start; status, the
-  switch, the refused clear from an agent origin and the MCP tools behaved
-  as specified; a buy review was refused by the drawdown brake ("Capital
+  switch and the refused clear from an agent origin behaved as specified; a
+  buy review was refused by the drawdown brake ("Capital
   evidence is missing", then "stale" once the capital keys were declared
   without a reconciliation). No line was written to TWS in that run: the
   brake's reconciliation evidence needs broker statements or a person's
   sign-off. The daemon path to a held line on real TWS is therefore proven
   only in the simulator; the held frame itself was proven on paper by the
   earlier probe.
+- Standard build as a process, 2026-12-15 13:16 CET: `canary-sim` built
+  without the `trading` tag, the untagged `canary` CLI and `canary mcp`
+  against it. The CLI and the MCP tool each staged an order through the real
+  WhatIf and the real sender; `review_only` staged nothing and returned no
+  token; `canary-sim ctl transmit ID` (the person's Transmit) took the record
+  and `canary orders history` to filled; an unknown order tool was refused.
+  That stack pins its account in the configuration, so the account tie at
+  first use stays proven by unit tests and unproven on real TWS.
+- Rollback: the release before this one reads `risk-policy.toml` strictly
+  and refuses the two new keys. The migration that writes them keeps its
+  backup beside the file (`risk-policy.toml.bak-<release>-<time>`); a
+  rollback restores it. The previous release starts and serves on a store
+  that holds the `order_staging` document (checked 2026-12-15 13:19 CET
+  against v3.53.3). The release notes must say so.
 - Open owner decision: whether staging, where a person transmits in TWS,
   should treat undeclared capital as a refusal (today, by the 2026-10-09
   rule for orders Canary sends) or as a warning in the review.
