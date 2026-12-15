@@ -35,6 +35,7 @@ Install the binary, then add the plugin:
 
 ```sh
 curl -fsSL https://raw.githubusercontent.com/osauer/canary/main/install.sh | sh
+# or: brew install osauer/tap/canary
 claude plugin marketplace add osauer/canary
 claude plugin install canary@canary
 ```
