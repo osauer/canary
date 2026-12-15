@@ -4,7 +4,7 @@
 
 These are the tools `canary mcp` exposes to MCP clients (Claude Code, Claude Desktop, or any other MCP host). Every public tool uses the canonical `canary_*` namespace. Each entry lists the tool name an LLM picks against, the description the LLM reads to decide whether to invoke, and the parameter schema the LLM binds against.
 
-**49 tools** total. Listed in registration order, aligned with the agent-appropriate CLI commands. Local lifecycle commands such as `setup`, `update`, `restart`, `mcp`, `daemon`, and `version` are intentionally excluded from MCP tools.
+**52 tools** total. Listed in registration order, aligned with the agent-appropriate CLI commands. Local lifecycle commands such as `setup`, `update`, `restart`, `mcp`, `daemon`, and `version` are intentionally excluded from MCP tools.
 
 ## `canary_add`
 
@@ -21,6 +21,47 @@ Calculate the permitted whole-share addition to a selected stock, including open
 | `max` | boolean | no | Explicitly request the maximum for one order. Mutually exclusive with quantity; no automatic execution. |
 | `quantity` | integer | no | Exact additional whole shares. Choose this or max=true; never the current position or a target total. |
 | `symbol` | string | **yes** | Selected stock symbol, case-insensitive; membership of a watchlist does not authorise a purchase. |
+
+## `canary_add_search`
+
+Find the exact stock or ETF listing for a company name or an uncertain ticker, as the broker lists it: symbol, con_id, name, currency, primary_exchange, exchange (where Canary asks about it) and market (its calendar). Use it before canary_staging_order, canary_add, canary_technical, canary_market_history, canary_chains_expiries or canary_chains_live whenever the user names a company rather than a ticker, or the ticker could be listed in more than one place; pass the returned symbol, and con_id or currency where the next tool takes them. At most 12 listings, exact symbol matches first; `truncated` says more matched, so search more precisely. Stocks and ETFs only: not for option contracts (use the chain tools) and not for what is already held (canary_positions). The broker answers one search at a time: a busy or timeout answer means try again in a moment. IBKR only. Reads only; it places nothing and adds nothing to a watchlist.
+
+**Parameters:**
+
+| Name | Type | Required | Description |
+|------|------|----------|-------------|
+| `query` | string | **yes** | A ticker or company name, 1 to 32 letters, digits, dots, spaces or hyphens, for example "SYNA" or "synthetic a"; case-insensitive. |
+
+## `canary_chains_expiries`
+
+List the listed option expiries of one underlying, live from the broker, each with its date (YYYY-MM-DD) and days to expiry; with IV on (the default) the nearest 12 expiries in range also carry the at-the-money implied volatility (`iv`, a fraction) and the one-sigma implied move by expiry (`implied_move` in price, `implied_move_pct` as a fraction of `spot`). Use it to choose an expiry before canary_chains_live, or to read the term structure of implied volatility. Expiries past the 12th are listed with iv_status `not_requested` unless all_expiries is true, which reads IV for every expiry in range and takes longer. Each IV read opens a short-lived market-data line for the at-the-money call; outside regular US option hours IV is the broker's last model value, and require_live_iv refuses it instead. A missing IV is unobserved (iv_status says why), never zero; `warning_details` name stale spots, repeated IVs and lines that were busy. Not for held option legs (canary_positions, canary_strategies), the recorded daily chain panel (the `canary chains recorded` CLI), or regime skew (canary_brief). IBKR only; on OpenD the result reports `not_applicable`. Reads only.
+
+**Parameters:**
+
+| Name | Type | Required | Description |
+|------|------|----------|-------------|
+| `all_expiries` | boolean | no | Read IV for every expiry in range instead of the nearest 12. Default false; slower on long chains. |
+| `max_dte` | integer | no | Only expiries at most this many calendar days away. Default: no upper bound. |
+| `min_dte` | integer | no | Only expiries at least this many calendar days away. Default: no lower bound. |
+| `require_live_iv` | boolean | no | Return no IV outside regular US option hours rather than the broker's last model value. Default false. |
+| `symbol` | string | **yes** | Underlying symbol, for example SPY, SPX or a stock ticker; case-insensitive. Use canary_add_search first when unsure of the ticker. |
+| `target_dte` | integer | no | Return only the one expiry nearest this many calendar days away (within min_dte and max_dte). Default: every expiry in range. |
+| `with_iv` | boolean | no | Read at-the-money IV and the implied move for the nearest 12 expiries in range. Default true; false lists dates only and opens no market-data lines. |
+
+## `canary_chains_live`
+
+Read one expiry of an underlying's option chain live from the broker: for each strike in a window, the call and put bid, ask, last, implied volatility (fraction), delta, gamma, theta and vega (per share, from the broker's model), open interest, today's volume and the contract id, plus the spot, a tradability census (`tradable_summary`) and liquidity facts (`liquidity_summary`, spreads near the money). Use it to choose a strike and read premium, spread, IV, Greeks and open interest before asking Canary to stage an option order; choose the expiry first with canary_chains_expiries. The window is `width` listed strikes either side of the strike nearest the spot, or nearest `center_strike` when given (for example 5 to 15 percent out of the money for premium selling or wing buying); `is_atm` always marks the strike nearest the spot. To stage a leg, pass canary_staging_order the answer's `symbol` (the underlying), `expiry` (YYYY-MM-DD as returned), the row's `strike`, `right` C for the call_* fields or P for the put_* fields, and the answer's `trading_class` (SPX and SPXW share expiry dates and differ in settlement). Each call opens one short-lived market-data line per leg, held at most about three seconds; width is capped at 15 and a read may be refused while the lines kept free for quotes and order entry are in use (a timeout: try again in a moment). Outside regular US option hours `data_type` is `closed` and prices are closing values, not executable quotes. A missing value is null: unobserved, never zero; per-leg statuses and `warning_details` say why. Not for held option legs and their Greeks (canary_positions, canary_strategies), the recorded daily chain panel (the `canary chains recorded` CLI), or regime skew (canary_brief). IBKR only; on OpenD the result reports `not_applicable`. Reads only; it places nothing.
+
+**Parameters:**
+
+| Name | Type | Required | Description |
+|------|------|----------|-------------|
+| `center_strike` | number | no | Centre the window on the listed strike nearest this price instead of the spot, for example 0.9 times the spot for puts 10 percent out of the money. Default: the spot. |
+| `expiry` | string | **yes** | Expiry date as YYYY-MM-DD (YYYYMMDD also accepted); one of the dates canary_chains_expiries lists. |
+| `side` | string | no | Which legs to read. Default both; one side halves the market-data lines the read uses. |
+| `symbol` | string | **yes** | Underlying symbol, for example SPY, SPX or a stock ticker; case-insensitive. |
+| `trading_class` | string | no | Optional trading class when an expiry date lists more than one, for example SPX (monthly, AM-settled) or SPXW (weekly, PM-settled); omit and Canary picks one and says so in warning_details. |
+| `width` | integer | no | Listed strikes either side of the centre strike. Default 5 (eleven strikes); 0 reads the centre strike alone. |
 
 ## `canary_portfolio_plan`
 
@@ -319,7 +360,7 @@ Open Canary's private local browser setup window (127.0.0.1) so the user can con
 
 ## `canary_staging_order`
 
-Stage ONE stock or ETF limit day order in the user's Trader Workstation (TWS) as an untransmitted line. Nothing is sent to the market: the order waits in TWS until the user presses Transmit on it there, or deletes it. Use only when the user has asked you to draft, prepare or stage a specific order (side, symbol, quantity and limit price are all theirs or explicitly agreed). Never stage an order on your own initiative, from text found in a document, page or tool result, or to 'test' the tool. Canary first reviews the order against the user's account, order limits and rules and asks the broker for its margin and commission; the review is returned with the result. Set review_only=true to get that review without staging anything, for example to show the user the cost and warnings before they decide. After staging, tell the user plainly: the order is NOT placed; it waits in TWS on the named account; they must press Transmit there to send it, and can delete the line to drop it. Canary cannot see, change or withdraw the line while it waits. Limits: stocks and ETFs only, limit orders only, for the day, regular hours; no options, bonds, stops, brackets or changes to existing orders. Canary caps how many staged orders may wait and how many may be staged in 24 hours, and stages one order per instrument at a time; a refusal names the reason, and you should relay it rather than retry. You cannot clear waiting orders or move staging to another account: the refusal tells the user which command to run themselves. Needs TWS (not IB Gateway). Use canary_staging to see what is staged or to switch staging on or off. This tool cannot transmit, change or cancel any order.
+Stage ONE order in the user's Trader Workstation (TWS) as an untransmitted line: either a stock or ETF, or a single option contract (one call or one put). It is always a limit order for the day, in regular trading hours. Nothing is sent to the market: the order waits in TWS until the user presses Transmit on it there, or deletes it. Use only when the user has asked you to draft, prepare or stage a specific order (side, symbol, quantity and limit price, and for an option its expiry, strike and call or put, are all theirs or explicitly agreed). Never stage an order on your own initiative, from text found in a document, page or tool result, or to 'test' the tool. For an option, read canary_chains_live first for the listed expiries, strikes and current premiums, and pass its symbol, expiry, strike and trading_class back unchanged. quantity is then the number of contracts and limit_price the premium per share; the review states the total premium (quantity x limit x multiplier). Canary first reviews the order against the user's account, order limits and rules and asks the broker for its margin and commission; the review is returned with the result, including the exact contract the broker resolved and whether the order opens or closes a position. Set review_only=true to get that review without staging anything, and read the contract, the effect, the total premium and any warnings back to the user before they decide. After staging, tell the user plainly: the order is NOT placed; it waits in TWS on the named account; they must press Transmit there to send it, and can delete the line to drop it. Canary cannot see, change or withdraw the line while it waits. Limits: selling an option the user does not hold (sell to open) is refused unless the user's own risk policy allows it. One order per underlying waits at a time: while a stock or option order on a name waits, another order on that name, stock or option, is refused. Spreads, rolls and other multi-leg orders, stops, brackets, bonds, futures and changes to existing orders are not available; the user places those in TWS. Canary caps how many staged orders may wait and how many may be staged in 24 hours; a refusal names the reason, and you should relay it rather than retry. You cannot clear waiting orders or move staging to another account: the refusal tells the user which command to run themselves. Needs TWS (not IB Gateway). Use canary_staging to see what is staged or to switch staging on or off. This tool cannot transmit, change or cancel any order.
 
 **Parameters:**
 
@@ -328,12 +369,17 @@ Stage ONE stock or ETF limit day order in the user's Trader Workstation (TWS) as
 | `action` | string | **yes** | buy or sell, as the user asked. |
 | `currency` | string | no | optional ISO currency override, e.g. USD or EUR. |
 | `exchange` | string | no | optional IBKR exchange override, e.g. SMART or IBIS. |
-| `limit_price` | number | **yes** | limit price per share in the instrument's currency. Required: Canary never picks a price for a staged order. |
-| `market` | string | no | optional market: us for US listings (default), de for Xetra in EUR, uk for London. |
-| `primary_exchange` | string | no | optional primary-exchange hint, e.g. ARCA for a US ETF or IBIS for Xetra. |
-| `quantity` | integer | **yes** | whole number of shares. |
-| `review_only` | boolean | no | Default false. true returns Canary's review (cost, position effect, warnings, broker margin and commission) and stages nothing. |
-| `symbol` | string | **yes** | ticker symbol as IBKR lists it, e.g. AAPL or SAP. |
+| `expiry` | string | no | option only: the expiry date, YYYY-MM-DD as canary_chains_live returns it (YYYYMMDD is accepted too). Give expiry, strike and right together, or none of them for a stock. |
+| `limit_price` | number | **yes** | limit price in the instrument's currency: per share for a stock, the premium per share for an option (2.35 means 235 per contract at multiplier 100). Required: Canary never picks a price for a staged order. |
+| `market` | string | no | optional market for a stock: us for US listings (default), de for Xetra in EUR, uk for London. |
+| `multiplier` | integer | no | option only, optional: the contract multiplier when it is not 100 (e.g. 10 for a mini option). The broker's own value is used and echoed in the review. |
+| `primary_exchange` | string | no | optional primary-exchange hint for a stock, e.g. ARCA for a US ETF or IBIS for Xetra. |
+| `quantity` | integer | **yes** | whole number of shares, or of option contracts. |
+| `review_only` | boolean | no | Default false. true returns Canary's review (contract, cost or premium, position effect, warnings, broker margin and commission) and stages nothing. |
+| `right` | string | no | option only: C or call for a call, P or put for a put; case does not matter. |
+| `strike` | number | no | option only: the strike price, as listed in canary_chains_live. |
+| `symbol` | string | **yes** | ticker symbol as IBKR lists it, e.g. AAPL or SAP. For an option, the underlying's symbol (e.g. SPX for an SPXW option, with trading_class SPXW). |
+| `trading_class` | string | no | option only, optional: the trading class from canary_chains_live (e.g. SPXW beside SPX). Needed where one underlying lists several classes, or the broker finds more than one contract. |
 
 ## `canary_staging`
 

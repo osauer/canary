@@ -28,7 +28,7 @@ The group column is the heading a command appears under in `canary --help`: Desk
 | [`canary watchlist`](#canary-watchlist) | Markets | View and edit your saved watchlist; no orders or risk-limit changes | `local` | CLI only |
 | [`canary add`](#canary-add) | Desk | Plan a stock addition or opening and review it through existing order confirmation | `read-only` | yes |
 | [`canary setups`](#canary-setups) | Markets | Review volume signals, find standard call options and check prices after entry; no orders or risk-limit changes | `read-only` | CLI only |
-| [`canary chains`](#canary-chains) | Markets | Daily option-chain snapshots the recorder kept: coverage per run and a CSV export of quotes, IV, greeks and open interest | `read-only` | CLI only |
+| [`canary chains`](#canary-chains) | Markets | Daily option-chain snapshots the recorder kept: coverage per run and a CSV export of quotes, IV, greeks and open interest | `read-only` | partly |
 | [`canary calendar`](#canary-calendar) | Markets | Official exchange sessions, holidays, early closes, and coverage bounds | `read-only` | yes |
 | [`canary macro`](#canary-macro) | Markets | Public economic calendar, official publications and source coverage | `read-only` | yes |
 | [`canary regime`](#canary-regime) | Markets | Detailed broad-market regime across volatility, credit, funding, FX, gamma, and breadth | `read-only` | yes |
@@ -391,17 +391,18 @@ JSON
 
 The options session must be open. Read `quantity`, `debit`, `fee_bound`, and `over_budget` before using a result; `debit` includes the fee bound. Sizing returns no submission token and reserves no money. An exact order preview and separate owner confirmation are still required.
 
-MCP exposes stock planning through `canary_add`; `market`, `call-plan` and preview are CLI surfaces, not MCP tools.
+MCP exposes stock planning through `canary_add` and listing search through `canary_add_search`; `market`, `call-plan` and preview are CLI surfaces, not MCP tools.
 
 Guard `read-only`. Also available as an MCP tool.
 
 ```text
 canary add plan|preview SYMBOL --currency CCY --limit PRICE (--quantity N|--max) [--con-id ID] [--stop-price PRICE] [--json]
+canary add search PATTERN [--json]
 canary add market [--json] < request.json
 canary add call-plan [--json] < request.json
 ```
 
-Subcommands: `plan`, `preview`, `market`, `call-plan`.
+Subcommands: `plan`, `preview`, `search`, `market`, `call-plan`.
 
 **Flags**
 
@@ -453,7 +454,7 @@ Subcommands: `evaluate`, `options`, `coverage`, `markouts`.
 
 Daily option-chain snapshots the recorder kept: coverage per run and a CSV export of quotes, IV, greeks and open interest.
 
-Guard `read-only`. CLI only, with no MCP tool: research panel of recorded option chains: bulk CSV export and run coverage for the owner, not a decision input; read-only CLI and RPC only.
+Guard `read-only`. The recorded daily chain panel (`canary chains recorded`: run coverage and a CSV export for research) is CLI only. Live option chains are MCP only: `canary_chains_expiries` lists expiries with at-the-money IV and the implied move, and `canary_chains_live` reads one expiry's strikes with quotes, IV, Greeks and open interest.
 
 ```text
 canary chains recorded [--symbol SYM] [--date YYYY-MM-DD] [--limit N] [--json|--csv]
@@ -1049,7 +1050,7 @@ Guard `read-only`, with `confirm` subcommands. Also available as an MCP tool.
 ```text
 canary staging [status] [--json]
 canary staging on|off|clear [--json]
-canary staging order buy|sell SYMBOL QTY --limit PRICE [--review] [--market us|de|uk] [--exchange X] [--primary X] [--currency CCY] [--json]
+canary staging order buy|sell SYMBOL QTY --limit PRICE [--expiry YYYY-MM-DD --strike K --right C|P [--class CLASS]] [--review] [--market us|de|uk] [--exchange X] [--primary X] [--currency CCY] [--json]
 ```
 
 **Subcommands**
@@ -1074,6 +1075,10 @@ canary staging order buy|sell SYMBOL QTY --limit PRICE [--review] [--market us|d
 | `--exchange` | yes | - |
 | `--primary` | yes | - |
 | `--currency` | yes | - |
+| `--expiry` | yes | - |
+| `--strike` | yes | - |
+| `--right` | yes | - |
+| `--class` | yes | - |
 
 ## `canary orders`
 
