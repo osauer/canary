@@ -1,4 +1,7 @@
 #!/usr/bin/env bash
+# Copyright (c) 2026 Oliver Sauer
+# SPDX-License-Identifier: MIT
+
 # SessionStart hook for the Canary Claude Code plugin.
 #
 # Two warnings, both written to stderr, both non-fatal:

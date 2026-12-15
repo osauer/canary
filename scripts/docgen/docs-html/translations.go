@@ -1,3 +1,6 @@
+// Copyright (c) 2026 Oliver Sauer
+// SPDX-License-Identifier: MIT
+
 package main
 
 // The language layer. English is the master: every page is written in

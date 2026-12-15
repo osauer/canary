@@ -1,4 +1,7 @@
 #!/bin/sh
+# Copyright (c) 2026 Oliver Sauer
+# SPDX-License-Identifier: MIT
+
 # Keep development builds from exhausting the volume that holds live audit data.
 # Below the 8 GiB floor the Go build cache is trimmed, least recently used
 # entries first, until every build filesystem is back above it; the gate never

@@ -1,3 +1,6 @@
+// Copyright (c) 2026 Oliver Sauer
+// SPDX-License-Identifier: MIT
+
 // Package config loads and validates operator-owned TOML configuration for
 // gateway identity, daemon behavior, and capability enablement.
 //

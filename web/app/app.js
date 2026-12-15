@@ -1,3 +1,6 @@
+// Copyright (c) 2026 Oliver Sauer
+// SPDX-License-Identifier: MIT
+
 import { refreshDataHealth, updateDataHealthReceipt } from "./data-health.js";
 import { acknowledgeNoticeOpened, enablePush, renderAlertMode, renderReconciliationCard, sendReconciliationCheck, sendSafeNotificationTest, setAlertMode } from "./alerts.js";
 import { renderAlerts, setupAttentionVisibility } from "./alert-inbox.js";

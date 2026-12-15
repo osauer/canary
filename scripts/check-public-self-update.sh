@@ -1,4 +1,6 @@
 #!/usr/bin/env bash
+# Copyright (c) 2026 Oliver Sauer
+# SPDX-License-Identifier: MIT
 
 # Prove the public stable update path from the prior same-major standard
 # release to the just-published release. The prior executable is trusted only

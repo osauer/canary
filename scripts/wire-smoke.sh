@@ -1,4 +1,7 @@
 #!/usr/bin/env bash
+# Copyright (c) 2026 Oliver Sauer
+# SPDX-License-Identifier: MIT
+
 #
 # protocol-level invariants.
 # This is the single retained gateway/wire smoke used by ordinary and manually

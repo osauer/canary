@@ -1,3 +1,6 @@
+// Copyright (c) 2026 Oliver Sauer
+// SPDX-License-Identifier: MIT
+
 // Command docs-html renders the public documentation site from its Markdown
 // sources into a build directory. Markdown is the only prose authority;
 // generated HTML is never tracked.

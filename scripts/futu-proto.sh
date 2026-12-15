@@ -1,4 +1,7 @@
 #!/bin/sh
+# Copyright (c) 2026 Oliver Sauer
+# SPDX-License-Identifier: MIT
+
 # The vendored OpenD protobuf definitions and the Go generated from them.
 #
 #   futu-proto.sh check [ROOT]   bind files to the manifest; needs no protoc

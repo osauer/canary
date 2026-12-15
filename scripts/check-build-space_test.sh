@@ -1,4 +1,7 @@
 #!/bin/sh
+# Copyright (c) 2026 Oliver Sauer
+# SPDX-License-Identifier: MIT
+
 # All capacity and Go responses are synthetic. No real cache or broker state.
 set -eu
 root=$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)

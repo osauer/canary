@@ -1,3 +1,6 @@
+// Copyright (c) 2026 Oliver Sauer
+// SPDX-License-Identifier: MIT
+
 // Command go-doc-audit reports missing, duplicated, and malformed Go
 // documentation comments without evaluating build constraints.
 package main

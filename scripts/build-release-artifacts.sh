@@ -1,4 +1,7 @@
 #!/usr/bin/env bash
+# Copyright (c) 2026 Oliver Sauer
+# SPDX-License-Identifier: MIT
+
 # Assemble release assets while cwd is an isolated checkout of the exact tag.
 
 set -euo pipefail

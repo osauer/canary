@@ -1,3 +1,6 @@
+// Copyright (c) 2026 Oliver Sauer
+// SPDX-License-Identifier: MIT
+
 package risk
 
 import (
@@ -332,7 +335,7 @@ func limitCases() []limitCase {
 		// warning 100/130, confirmed 75/100.
 		{name: "early warning act", rule: RuleNetExposure, mutate: func(in *RuleInputs) {
 			in.RegimeStage = RegimeBucketEarlyWarning
-			in.Names = append(in.Names, limitsStock("AAA", 135000))
+			in.Names = append(in.Names, limitsStock("AAA", 145000))
 		}, status: RuleStatusAct, watch: f(100), act: f(130)},
 		{name: "confirmed watch", rule: RuleNetExposure, mutate: func(in *RuleInputs) {
 			in.RegimeStage = RegimeBucketConfirmed

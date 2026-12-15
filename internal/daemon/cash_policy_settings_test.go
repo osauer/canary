@@ -1,3 +1,6 @@
+// Copyright (c) 2026 Oliver Sauer
+// SPDX-License-Identifier: MIT
+
 package daemon
 
 import (
@@ -68,12 +71,12 @@ payback_days = 30
 var cashPolicyTestNow = time.Date(2026, 10, 6, 12, 5, 0, 0, time.UTC)
 
 // cashPolicyTestBook is a synthetic account: EUR base, NLV 200,000, EUR
-// cash 60,000, USD borrowed 20,000 on trade-date cash at 0.855 EUR per USD,
+// cash 60,000, USD borrowed 20,000 on trade-date cash at 0.8 EUR per USD,
 // an order cap of 25,000 EUR, rates read to 3 Oct 2026.
 func cashPolicyTestBook() cashPolicyBook {
 	return cashPolicyBook{at: cashPolicyTestNow, base: "EUR", nlv: 200000,
-		cash: map[string]float64{"EUR": 60000, "USD": -20000}, fx: map[string]float64{"EUR": 1, "USD": 0.855}, orderCap: 25000,
-		sweep: cashSweepInput{BaseCurrency: "EUR", Ledger: map[string]cashSweepLedgerRow{"EUR": {Observed: true, TradeDate: 60000, ExchangeRate: 1}, "USD": {Observed: true, TradeDate: -20000, ExchangeRate: 0.855}}},
+		cash: map[string]float64{"EUR": 60000, "USD": -20000}, fx: map[string]float64{"EUR": 1, "USD": 0.8}, orderCap: 25000,
+		sweep: cashSweepInput{BaseCurrency: "EUR", Ledger: map[string]cashSweepLedgerRow{"EUR": {Observed: true, TradeDate: 60000, ExchangeRate: 1}, "USD": {Observed: true, TradeDate: -20000, ExchangeRate: 0.8}}},
 		rates: map[string]currencyLevelingRate{
 			"EUR": {Cash: new(0.014), CashThrough: "2026-10-03"},
 			"USD": {Loan: new(0.051), LoanThrough: "2026-10-03", Cash: new(0.033), CashThrough: "2026-09-12"},
@@ -88,7 +91,7 @@ func cashPolicyTestBook() cashPolicyBook {
 		},
 		tiersSeen: true, tiersReadAt: cashPolicyTestNow.Add(-time.Hour),
 		check: &PolicyCheckBook{BaseCurrency: "EUR", NetLiquidation: 200000, AsOf: cashPolicyTestNow,
-			Cash: map[string]float64{"EUR": 60000, "USD": -20000}, FXToBase: map[string]float64{"EUR": 1, "USD": 0.855}}}
+			Cash: map[string]float64{"EUR": 60000, "USD": -20000}, FXToBase: map[string]float64{"EUR": 1, "USD": 0.8}}}
 }
 
 func cashPolicyServer(t *testing.T, file string) (*Server, string, *corestore.Store) {
@@ -262,8 +265,8 @@ func TestCashPolicyGetReportsEveryKeyWithSourceDefaultBoundsAndHelp(t *testing.T
 	}
 	// Facts from the synthetic book.
 	for key, want := range map[string]string{
-		"cash.leveling.trigger_base":                        "About 11,700 USD. USD is borrowed beyond it now.",
-		"cash.leveling.cushion_base":                        "About 290 USD.",
+		"cash.leveling.trigger_base":                        "About 12,500 USD. USD is borrowed beyond it now.",
+		"cash.leveling.cushion_base":                        "About 310 USD.",
 		"cash.sweep.reserve_floor_base":                     "Now 20,000 EUR: 10% of NLV.",
 		"cash.sweep.max_order_notional":                     "Now 20,000 to 50,000 EUR per order.",
 		"cash.sweep.no_buy_while_borrowed":                  "Bill buys paused: USD is borrowed.",
@@ -882,7 +885,7 @@ func TestCashPolicyConsequencesNameWhatLetsMoreReachTheBroker(t *testing.T) {
 	if !slices.Equal(check.Consequences, want) {
 		t.Fatalf("consequences\n got %q\nwant %q", check.Consequences, want)
 	}
-	if check.SavedVersion != 15 || check.PolicyVersion != 14 || len(check.Changes) != 8 || check.Facts["cash.leveling.trigger_base"] != "About 5,800 USD. USD is borrowed beyond it now." {
+	if check.SavedVersion != 15 || check.PolicyVersion != 14 || len(check.Changes) != 8 || check.Facts["cash.leveling.trigger_base"] != "About 6,300 USD. USD is borrowed beyond it now." {
 		t.Fatalf("check %+v", check)
 	}
 	texts := map[string][2]string{}
@@ -1058,16 +1061,16 @@ func TestCashPolicyBorrowedFactIsTheSweepsOwnTest(t *testing.T) {
 		want string
 	}{
 		{"nothing borrowed", cashPolicyTestFile, func(b *cashPolicyBook) {
-			b.sweep.Ledger["USD"] = cashSweepLedgerRow{Observed: true, TradeDate: 6000, ExchangeRate: 0.855}
+			b.sweep.Ledger["USD"] = cashSweepLedgerRow{Observed: true, TradeDate: 6000, ExchangeRate: 0.8}
 			b.cash["USD"] = 6000
 		}, "No currency is borrowed now."},
 		{"borrowed on trade-date cash", cashPolicyTestFile, nil, "Bill buys paused: USD is borrowed."},
 		{"borrowed on settled cash only", cashPolicyTestFile, func(b *cashPolicyBook) {
-			b.sweep.Ledger["USD"] = cashSweepLedgerRow{Observed: true, TradeDate: 500, Settled: new(-12000.0), ExchangeRate: 0.855}
+			b.sweep.Ledger["USD"] = cashSweepLedgerRow{Observed: true, TradeDate: 500, Settled: new(-12000.0), ExchangeRate: 0.8}
 			b.cash["USD"] = 500
 		}, "Bill buys paused: USD is borrowed on settled cash."},
 		{"cash unknown", cashPolicyTestFile, func(b *cashPolicyBook) {
-			b.sweep.Ledger["USD"] = cashSweepLedgerRow{Observed: true, TradeDate: 6000, ExchangeRate: 0.855}
+			b.sweep.Ledger["USD"] = cashSweepLedgerRow{Observed: true, TradeDate: 6000, ExchangeRate: 0.8}
 			b.cash["USD"] = 6000
 			b.sweep.Ledger["GBP"] = cashSweepLedgerRow{ExchangeRate: 1.15}
 		}, "Bill buys paused: GBP cash can't be read."},
@@ -1075,7 +1078,7 @@ func TestCashPolicyBorrowedFactIsTheSweepsOwnTest(t *testing.T) {
 		// unknown to the sweep (review finding 7, 2026-10-07): the fact lists
 		// the planner's currencies, holdings included, not the ledger's alone.
 		{"equivalents held in a currency without a ledger row", cashPolicyTestFile, func(b *cashPolicyBook) {
-			b.sweep.Ledger["USD"] = cashSweepLedgerRow{Observed: true, TradeDate: 6000, ExchangeRate: 0.855}
+			b.sweep.Ledger["USD"] = cashSweepLedgerRow{Observed: true, TradeDate: 6000, ExchangeRate: 0.8}
 			b.cash["USD"] = 6000
 			b.sweep.Holdings = map[string][]cashSweepHolding{"CAD": {cashSweepTestBill(801, "CAD", cashSweepInstrumentCATBill, 40, 20)}}
 		}, "Bill buys paused: CAD cash can't be read."},

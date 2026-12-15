@@ -1,3 +1,6 @@
+// Copyright (c) 2026 Oliver Sauer
+// SPDX-License-Identifier: MIT
+
 // Command edge-flex emits the Canary reporting Flex-query reference from the
 // parser's canonical manifest. The command and output URL retain their
 // historical names for compatibility. The same manifest drives runtime

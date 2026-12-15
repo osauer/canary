@@ -1,4 +1,7 @@
 #!/usr/bin/env bash
+# Copyright (c) 2026 Oliver Sauer
+# SPDX-License-Identifier: MIT
+
 # Exercise the real Make recipes with synthetic analyzers, including silent
 # failures and both build variants. No private state or network is used.
 set -euo pipefail

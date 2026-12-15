@@ -1,3 +1,6 @@
+// Copyright (c) 2026 Oliver Sauer
+// SPDX-License-Identifier: MIT
+
 package rpc
 
 // PolicyEffectiveView is everything that governs Canary's behaviour, as

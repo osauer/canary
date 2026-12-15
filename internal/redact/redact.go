@@ -1,3 +1,6 @@
+// Copyright (c) 2026 Oliver Sauer
+// SPDX-License-Identifier: MIT
+
 // Package redact is Canary's one text redactor for free text that leaves the
 // machine: the scheduled log monitor's samples and the `canary feedback`
 // report. Neither may carry an account id, a balance, a holding, a broker

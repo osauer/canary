@@ -1,4 +1,7 @@
 #!/bin/sh
+# Copyright (c) 2026 Oliver Sauer
+# SPDX-License-Identifier: MIT
+
 # check-no-account-data.sh — fail the pre-commit gate when tracked/staged
 # files or outgoing commit messages carry real IBKR account data. File
 # checks use the git index (tracked + staged-for-add files); message checks

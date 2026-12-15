@@ -1,3 +1,6 @@
+// Copyright (c) 2026 Oliver Sauer
+// SPDX-License-Identifier: MIT
+
 const ROUTE_COOKIE = "ibkr_remote_route";
 // These route/storage identifiers and the deployed Worker/DO names are
 // not part of Canary's source-level product rename.

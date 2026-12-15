@@ -1,4 +1,7 @@
 #!/bin/sh
+# Copyright (c) 2026 Oliver Sauer
+# SPDX-License-Identifier: MIT
+
 # check-changelog-public.sh — keep CHANGELOG.md source reader-facing.
 set -eu
 

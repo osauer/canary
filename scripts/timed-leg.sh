@@ -1,4 +1,7 @@
 #!/usr/bin/env bash
+# Copyright (c) 2026 Oliver Sauer
+# SPDX-License-Identifier: MIT
+
 # Run one test-gate leg and print its elapsed and CPU time, so a slow gate is
 # attributed to a leg rather than guessed from a whole-run duration. The
 # leg's own exit status is returned unchanged: a timer must never turn a

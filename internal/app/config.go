@@ -1,3 +1,6 @@
+// Copyright (c) 2026 Oliver Sauer
+// SPDX-License-Identifier: MIT
+
 // Package app assembles and runs the independently authenticated Canary HTTP
 // and PWA host. It owns the app state directory, its single-process lock,
 // device authentication, live view cache, alert delivery integration, and

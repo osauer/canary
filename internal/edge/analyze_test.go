@@ -1,3 +1,6 @@
+// Copyright (c) 2026 Oliver Sauer
+// SPDX-License-Identifier: MIT
+
 package edge
 
 import (
@@ -850,7 +853,7 @@ func edgeStatement() flexstmt.Statement {
 		Trades:    []flexstmt.Trade{{RecordID: "trade-one", AccountID: "U", ConID: 123, Symbol: "ACME", AssetClass: "STK", Currency: "USD", FXRateToBase: new(.9), OrderID: "o1", ExecutionID: "e1", ExecutedAt: dayTime("2026-01-05", 12), Side: "BUY", Quantity: new(float64(10)), Price: new(float64(100)), Multiplier: new(float64(1)), Commission: new(float64(-2)), Taxes: new(float64(0)), LevelOfDetail: "EXECUTION"}},
 		Positions: []flexstmt.OpenPosition{{RecordID: "p-latest", AccountID: "U", ConID: 123, Symbol: "ACME", AssetClass: "STK", Currency: "USD", FXRateToBase: new(.9), ReportDate: day("2026-02-01"), Quantity: new(float64(10)), Multiplier: new(float64(1))}},
 		Cash:      []flexstmt.CashLine{{ID: "flow", Category: flexstmt.CategoryFlow, Currency: "EUR", Amount: new(float64(1000)), AmountBase: new(float64(1000)), ValueDate: day("2026-01-15")}},
-		Equity:    []flexstmt.EquityRow{{ReportDate: day("2025-11-12"), TotalBase: 10000}, {ReportDate: day("2026-02-01"), TotalBase: 11500}},
+		Equity:    []flexstmt.EquityRow{{ReportDate: day("2025-11-12"), TotalBase: 30000}, {ReportDate: day("2026-02-01"), TotalBase: 31500}},
 		FXRates:   fx,
 	}
 }

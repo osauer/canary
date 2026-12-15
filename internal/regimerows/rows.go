@@ -1,3 +1,6 @@
+// Copyright (c) 2026 Oliver Sauer
+// SPDX-License-Identifier: MIT
+
 // Package regimerows builds presentation-oriented regime rows, bands, and
 // provenance labels from typed RPC results.
 //

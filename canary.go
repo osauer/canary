@@ -1,3 +1,6 @@
+// Copyright (c) 2026 Oliver Sauer
+// SPDX-License-Identifier: MIT
+
 // Package canary is the Go client for a running Canary daemon.
 //
 // It executes the tool catalogue that canary mcp serves, over the daemon's

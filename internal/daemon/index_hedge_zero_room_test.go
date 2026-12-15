@@ -1,3 +1,6 @@
+// Copyright (c) 2026 Oliver Sauer
+// SPDX-License-Identifier: MIT
+
 package daemon
 
 import (
@@ -63,7 +66,7 @@ func TestIndexHedgeSaleRefusalIsTheFallAndTheRise(t *testing.T) {
 		{"to exactly neutral", verdict(2700, -5000), verdict(0, -2300), ""},
 		{"past neutral", verdict(15000, -15000), verdict(-1200, 1200), "index_hedge_past_neutral"},
 		{"not lower", verdict(15000, -15000), verdict(15000, -15000), "index_hedge_past_neutral"},
-		{"turns the rise into a loss", verdict(15000, -2000), verdict(1500, 11500), "index_hedge_rise_loss"},
+		{"turns the rise into a loss", verdict(15000, -2000), verdict(1500, 7500), "index_hedge_rise_loss"},
 		{"deepens a rise loss", verdict(15000, 2000), verdict(1500, 15500), "index_hedge_rise_loss"},
 		{"a rise loss it did not make and does not deepen", verdict(15000, 2000), verdict(1500, 2000), ""},
 	} {

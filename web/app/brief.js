@@ -1,3 +1,6 @@
+// Copyright (c) 2026 Oliver Sauer
+// SPDX-License-Identifier: MIT
+
 import { setActiveTab, setProtectionSheetOpen, setRulesSheetOpen } from "./chrome.js";
 import { $, calendarDate, calendarDateTime, money, privacyMask, weekdayName } from "./shared.js";
 import { state } from "./state.js";

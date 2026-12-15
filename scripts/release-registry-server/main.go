@@ -1,3 +1,6 @@
+// Copyright (c) 2026 Oliver Sauer
+// SPDX-License-Identifier: MIT
+
 // Command release-registry-server derives a versioned MCP Registry document
 // from an explicit release-tag server.json template and the release bundle's
 // SHA-256 digest.

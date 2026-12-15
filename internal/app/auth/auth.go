@@ -1,3 +1,6 @@
+// Copyright (c) 2026 Oliver Sauer
+// SPDX-License-Identifier: MIT
+
 // Package auth manages Canary device pairing and app-session credentials.
 // Durable device grants and credential hashes belong to the app state store;
 // pairing sessions, challenges, and bearer sessions are process-local,

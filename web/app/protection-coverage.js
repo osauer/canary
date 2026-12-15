@@ -1,3 +1,6 @@
+// Copyright (c) 2026 Oliver Sauer
+// SPDX-License-Identifier: MIT
+
 import { protectionEffectiveBlockers } from "./market-events.js";
 import { accountBaseCurrency, cleanDetail, compactWholeMoney, firstNumber, hasNumericValue, labelize, normalizeCurrency, normalizeSymbol, numberRead, sensitiveDisplayMoney } from "./shared.js";
 import { state } from "./state.js";

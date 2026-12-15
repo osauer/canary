@@ -1,3 +1,6 @@
+// Copyright (c) 2026 Oliver Sauer
+// SPDX-License-Identifier: MIT
+
 // Package ibkrledger reads per-currency cash from an existing authenticated
 // IBKR Web API session. It never creates a brokerage session or sends orders.
 package ibkrledger

@@ -1,3 +1,6 @@
+// Copyright (c) 2026 Oliver Sauer
+// SPDX-License-Identifier: MIT
+
 package twssim
 
 // The broker's protocol-buffer messages the client sends, field by field, as

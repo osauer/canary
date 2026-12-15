@@ -1,4 +1,6 @@
 #!/usr/bin/env bash
+# Copyright (c) 2026 Oliver Sauer
+# SPDX-License-Identifier: MIT
 
 # Delete leftover DRAFT releases carrying this exact tag name so a fresh
 # draft-then-publish attempt is idempotent. Drafts are pipeline staging that

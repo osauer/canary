@@ -1,4 +1,7 @@
 #!/usr/bin/env bash
+# Copyright (c) 2026 Oliver Sauer
+# SPDX-License-Identifier: MIT
+
 # Fixture test for go-tracked-packages.sh: gitignored packages leave the list,
 # everything Go's own `./...` matching keeps stays, and a gitignored package
 # that does not compile no longer fails `go vet` over the list.

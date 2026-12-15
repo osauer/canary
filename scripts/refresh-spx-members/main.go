@@ -1,3 +1,6 @@
+// Copyright (c) 2026 Oliver Sauer
+// SPDX-License-Identifier: MIT
+
 // Command refresh-spx-members pulls the current S&P-500 constituent list from
 // Wikipedia's "List of S&P 500 companies" article and rewrites
 // internal/breadth/spx/members_data.go with the result. Runs as a

@@ -1,3 +1,6 @@
+// Copyright (c) 2026 Oliver Sauer
+// SPDX-License-Identifier: MIT
+
 // Package mcp adapts Canary's read-only desk tools to the Model Context
 // Protocol over stdio. It exposes no broker-write or streaming surface.
 // Wire: newline-delimited JSON-RPC 2.0 over stdin/stdout, no framing headers.

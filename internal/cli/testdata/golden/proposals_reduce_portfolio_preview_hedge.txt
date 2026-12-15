@@ -12,7 +12,7 @@ Index +10%     gains € 15,000.00 now, € 1,500.00 after
 Loss measure   € 41,000.00 now, € 54,500.00 after, of € 69,000.00 room
 Trading cost   € 5.63, half the quoted spread
 Legs           1 eligible · 0 blocked of 1
-Total notional € 135,000.00
+Total notional € 180,000.00
   SELL 5 MES  [eligible]
   contract     MESZ6 · expires 20261218 · ×5
   notional     $ 149,993.75
@@ -35,7 +35,7 @@ Portfolio Reduce Preview  accepted=true
 \x1b[2mLoss measure  \x1b[0m € 41,000.00 now, € 54,500.00 after, of € 69,000.00 room
 \x1b[2mTrading cost  \x1b[0m € 5.63, half the quoted spread
 \x1b[2mLegs          \x1b[0m 1 eligible · 0 blocked of 1
-\x1b[2mTotal notional\x1b[0m € 135,000.00
+\x1b[2mTotal notional\x1b[0m € 180,000.00
   SELL 5 MES  [eligible]
 \x1b[2m  contract    \x1b[0m MESZ6 · expires 20261218 · ×5
 \x1b[2m  notional    \x1b[0m $ 149,993.75

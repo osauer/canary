@@ -1,4 +1,7 @@
 #!/usr/bin/env bash
+# Copyright (c) 2026 Oliver Sauer
+# SPDX-License-Identifier: MIT
+
 # Emit top-level Test* names in internal/daemon that are provably independent
 # of the -tags trading build mode, for sharded-go-test.sh -skip-file on the
 # trading daemon leg. Every skipped test runs under -race in test-daemon-default.

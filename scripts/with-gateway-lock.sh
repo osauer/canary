@@ -1,4 +1,7 @@
 #!/usr/bin/env bash
+# Copyright (c) 2026 Oliver Sauer
+# SPDX-License-Identifier: MIT
+
 #
 # wire smoke, and release smokes each spawn daemons against the same
 #                            sized for a worst-case off-hours release smoke)

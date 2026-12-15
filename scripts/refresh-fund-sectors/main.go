@@ -1,3 +1,6 @@
+// Copyright (c) 2026 Oliver Sauer
+// SPDX-License-Identifier: MIT
+
 // Command refresh-fund-sectors rewrites internal/daemon/fund_sectors_data.go
 // with SPY's GICS sector split. It downloads State Street's daily SPY
 // holdings workbook, sums each holding's weight under the sector the

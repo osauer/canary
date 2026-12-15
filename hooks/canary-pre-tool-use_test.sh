@@ -1,4 +1,7 @@
 #!/usr/bin/env bash
+# Copyright (c) 2026 Oliver Sauer
+# SPDX-License-Identifier: MIT
+
 # Table-driven behavior test for canary-pre-tool-use.sh.
 # The hook is a broker guardrail: false-allow lets an agent reach a write
 # path, false-block breaks read-only workflows (the v1.14.0 cache blocked

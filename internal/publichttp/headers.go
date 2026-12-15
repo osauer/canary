@@ -1,3 +1,6 @@
+// Copyright (c) 2026 Oliver Sauer
+// SPDX-License-Identifier: MIT
+
 // Package publichttp chooses the request identity Canary presents to public
 // data sources. Requests are anonymous by default: they never carry an
 // operator name, contact address or personal URL, and never claim to be a web

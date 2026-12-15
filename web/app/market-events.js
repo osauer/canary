@@ -1,3 +1,6 @@
+// Copyright (c) 2026 Oliver Sauer
+// SPDX-License-Identifier: MIT
+
 import { $, labelize, normalizeSymbol, shortTimeWithZone } from "./shared.js";
 import { state } from "./state.js";
 import { borrowSourceHealth, marketEventHealthVisible, positionsHaveShortStock, relevantMarketEventHealth } from "./exposure-relevance.js";

@@ -1,3 +1,6 @@
+// Copyright (c) 2026 Oliver Sauer
+// SPDX-License-Identifier: MIT
+
 package rpc
 
 // OrderCombination is what a combination (BAG) order trades, so a working

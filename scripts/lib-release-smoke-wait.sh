@@ -1,4 +1,6 @@
 #!/usr/bin/env bash
+# Copyright (c) 2026 Oliver Sauer
+# SPDX-License-Identifier: MIT
 
 # release_smoke_wait_for_task_absent polls a typed status provider until every
 # is never interpreted as settled.

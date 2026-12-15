@@ -1,3 +1,6 @@
+// Copyright (c) 2026 Oliver Sauer
+// SPDX-License-Identifier: MIT
+
 import { $, calendarDate, calendarDateTime, readJSONOrText, weekdayName } from "./shared.js";
 import { state } from "./state.js";
 

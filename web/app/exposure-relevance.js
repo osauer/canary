@@ -1,3 +1,6 @@
+// Copyright (c) 2026 Oliver Sauer
+// SPDX-License-Identifier: MIT
+
 function positionsHaveShortStock(positions = {}) {
   const stocks = positions?.stocks || [];
   if (stocks.some((stock) => positionIsStock(stock) && typeof stock?.quantity === "number" && stock.quantity < 0)) return true;

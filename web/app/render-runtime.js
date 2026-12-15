@@ -1,3 +1,6 @@
+// Copyright (c) 2026 Oliver Sauer
+// SPDX-License-Identifier: MIT
+
 let renderAllHandler = null;
 
 // Feature modules can request a full repaint without importing app.js, the

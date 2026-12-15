@@ -1,4 +1,7 @@
 #!/usr/bin/env bash
+# Copyright (c) 2026 Oliver Sauer
+# SPDX-License-Identifier: MIT
+
 # futu-proto.sh check is green on the tree and red on every change a manifest
 # update did not accompany, each tried in a scratch copy.
 

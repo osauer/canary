@@ -1,3 +1,6 @@
+// Copyright (c) 2026 Oliver Sauer
+// SPDX-License-Identifier: MIT
+
 // Package loglevel owns the shared log-verbosity contract for the daemon and
 // the app host: one four-value level string, and a text handler that keeps
 // process-lifecycle markers visible at any level. With the default now warn,

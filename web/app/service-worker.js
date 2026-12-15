@@ -1,3 +1,6 @@
+// Copyright (c) 2026 Oliver Sauer
+// SPDX-License-Identifier: MIT
+
 const notificationRoutes = Object.freeze({
   monitor: "/?tab=monitor",
   brief: "/?tab=brief",

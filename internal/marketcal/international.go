@@ -1,3 +1,6 @@
+// Copyright (c) 2026 Oliver Sauer
+// SPDX-License-Identifier: MIT
+
 package marketcal
 
 // These finite tables were checked against the linked exchange publications on

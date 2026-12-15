@@ -1,4 +1,6 @@
 #!/usr/bin/env bash
+# Copyright (c) 2026 Oliver Sauer
+# SPDX-License-Identifier: MIT
 
 # Prove that the named annotated release/plugin tag exists both locally and on
 # origin, has the exact tag object, and peels to the release tag's immutable

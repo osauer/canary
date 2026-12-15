@@ -1,4 +1,7 @@
 #!/bin/sh
+# Copyright (c) 2026 Oliver Sauer
+# SPDX-License-Identifier: MIT
+
 # check-changelog-entry.sh — assert the topmost CHANGELOG.md entry matches
 # RELEASE_VERSION and has the required shape (heading + "What's new" stanza
 # + at least one Keep-a-Changelog subsection). Runs from `make release`

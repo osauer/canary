@@ -1,3 +1,6 @@
+// Copyright (c) 2026 Oliver Sauer
+// SPDX-License-Identifier: MIT
+
 // Package twssim is a simulated TWS: a broker and market on a loopback TCP
 // port that speaks the TWS API at server version 203, so the real daemon, its
 // real IBKR connector and its wire codec run against it without TWS, an

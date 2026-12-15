@@ -1,4 +1,6 @@
 #!/usr/bin/env bash
+# Copyright (c) 2026 Oliver Sauer
+# SPDX-License-Identifier: MIT
 
 # A fix that closes a public issue has to tell users which release carries it.
 # Every issue-closing reference in the release range must therefore be named in

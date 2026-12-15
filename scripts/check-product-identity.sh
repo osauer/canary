@@ -1,4 +1,6 @@
 #!/usr/bin/env bash
+# Copyright (c) 2026 Oliver Sauer
+# SPDX-License-Identifier: MIT
 
 # Keep current product authorities on the Canary identity after the breaking
 # storage/IPC identifiers, broker-source identifiers, and migration assertions

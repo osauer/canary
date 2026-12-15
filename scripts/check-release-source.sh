@@ -1,4 +1,6 @@
 #!/usr/bin/env bash
+# Copyright (c) 2026 Oliver Sauer
+# SPDX-License-Identifier: MIT
 
 # Require publication helpers to run from either the clean exact release tag
 # or a clean, current recovery controller on the release line's owning branch.

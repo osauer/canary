@@ -1,3 +1,6 @@
+// Copyright (c) 2026 Oliver Sauer
+// SPDX-License-Identifier: MIT
+
 // Package productidentity defines Canary's public executable identity and the
 // durable pre-rename identifiers that must remain stable for safety.
 //

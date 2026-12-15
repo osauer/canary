@@ -1,3 +1,6 @@
+// Copyright (c) 2026 Oliver Sauer
+// SPDX-License-Identifier: MIT
+
 import { humanList } from "./stress.js";
 import { $, calendarDateTime, cleanDetail, labelize, parseDate, shortTimeWithZone } from "./shared.js";
 import { state } from "./state.js";

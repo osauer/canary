@@ -1,3 +1,6 @@
+// Copyright (c) 2026 Oliver Sauer
+// SPDX-License-Identifier: MIT
+
 // Package core is the strategy evaluator's arithmetic
 // (internal-docs/design/strategy-evaluator.md): one fund held while a trend
 // filter from a small library says so, sized so its volatility is at most

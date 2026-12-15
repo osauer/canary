@@ -1,4 +1,7 @@
 #!/usr/bin/env bash
+# Copyright (c) 2026 Oliver Sauer
+# SPDX-License-Identifier: MIT
+
 # lib-daemon-control.sh — shared helpers for isolated smoke daemons. They avoid
 # stopping the user's canonical daemon and prevent client-ID collisions between
 # concurrent gateway checks.

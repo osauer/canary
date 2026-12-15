@@ -1,3 +1,6 @@
+// Copyright (c) 2026 Oliver Sauer
+// SPDX-License-Identifier: MIT
+
 import { refreshOpenOrders } from "./orders.js";
 import { $, calendarDate, labelize, money, protectionWriteConfirmation, readJSONOrText, renderFreshnessTimestamp } from "./shared.js";
 import { brokerProcessName, state } from "./state.js";

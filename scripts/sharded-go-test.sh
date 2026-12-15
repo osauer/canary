@@ -1,4 +1,7 @@
 #!/usr/bin/env bash
+# Copyright (c) 2026 Oliver Sauer
+# SPDX-License-Identifier: MIT
+
 # Run one Go package's tests under -race, split across several processes.
 #
 #   sharded-go-test.sh [-tags TAGS] [-skip-file FILE] [-shards N] [-timeout D] PACKAGE

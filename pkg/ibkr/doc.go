@@ -1,3 +1,6 @@
+// Copyright (c) 2026 Oliver Sauer
+// SPDX-License-Identifier: MIT
+
 // Package ibkr implements a clean-room Go client for the Interactive Brokers
 // TWS wire protocol. It connects directly to TWS or IB Gateway and does not
 // depend on Interactive Brokers client libraries.

@@ -1,3 +1,6 @@
+// Copyright (c) 2026 Oliver Sauer
+// SPDX-License-Identifier: MIT
+
 // Package futusim is a hermetic OpenD simulator: it speaks the real wire
 // protocol of pkg/futu against a synthetic book, so the client, the daemon
 // and the surfaces are proven without an OpenD, an account or the network.

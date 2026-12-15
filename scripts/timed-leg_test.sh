@@ -1,4 +1,7 @@
 #!/usr/bin/env bash
+# Copyright (c) 2026 Oliver Sauer
+# SPDX-License-Identifier: MIT
+
 # The gate timer must pass a leg's exit status through unchanged, count the
 # CPU of the processes the leg waited for, and summarise the recorded legs.
 

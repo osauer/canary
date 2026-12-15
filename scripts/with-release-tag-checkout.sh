@@ -1,4 +1,7 @@
 #!/usr/bin/env bash
+# Copyright (c) 2026 Oliver Sauer
+# SPDX-License-Identifier: MIT
+
 # Run a release-assembly command from an isolated checkout of the exact tag.
 
 set -euo pipefail

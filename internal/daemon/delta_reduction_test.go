@@ -1,3 +1,6 @@
+// Copyright (c) 2026 Oliver Sauer
+// SPDX-License-Identifier: MIT
+
 package daemon
 
 import (
@@ -18,8 +21,8 @@ import (
 // −0.4), 8 long calls and 8 short calls (delta 0.5), all with multiplier
 // 100. Dollar deltas in base currency as positionDollarDelta measures them:
 // stock +120,000; long puts −48,000; short puts +38,400; long calls +48,000;
-// short calls −48,000; net +110,400. A second stock, OTHR, adds +25,000, so
-// the whole book is +135,400.
+// short calls −48,000; net +110,400. A second stock, OTHR, adds +55,000, so
+// the whole book is +165,400.
 const (
 	deltaTestStock      = 7001
 	deltaTestLongPuts   = 7101
@@ -33,7 +36,7 @@ var deltaTestScope = brokerStateScope{Account: "DU1234567", Mode: rpc.AccountMod
 // deltaTestEvidence is the measurement the gate would read for the book
 // above, built directly.
 func deltaTestEvidence() deltaReductionEvidence {
-	return deltaReductionEvidence{Current: true, Underlying: "SYNB", BaseCurrency: "EUR", NetBefore: 110400, BookBefore: 135400,
+	return deltaReductionEvidence{Current: true, Underlying: "SYNB", BaseCurrency: "EUR", NetBefore: 110400, BookBefore: 165400,
 		Legs: map[int]deltaReductionLeg{
 			deltaTestStock:      {Quantity: 1000, UnitBase: 120},
 			deltaTestLongPuts:   {Quantity: 10, UnitBase: -4800},
@@ -268,7 +271,7 @@ func deltaTestPositions() *rpc.PositionsResult {
 		Stocks: []rpc.PositionView{
 			{Symbol: "SYNB", SecType: rpc.SecTypeStock, ConID: deltaTestStock, Currency: "EUR", Quantity: 1000, Multiplier: 1, Mark: 120, MarketValue: 120000},
 			{Symbol: "SYNB", SecType: "BOND", ConID: 7901, Currency: "EUR", Quantity: 10000, Multiplier: 1, Mark: 99, MarketValue: 9900},
-			{Symbol: "OTHR", SecType: rpc.SecTypeStock, ConID: 7002, Currency: "EUR", Quantity: 2500, Multiplier: 1, Mark: 10, MarketValue: 25000},
+			{Symbol: "OTHR", SecType: rpc.SecTypeStock, ConID: 7002, Currency: "EUR", Quantity: 5500, Multiplier: 1, Mark: 10, MarketValue: 55000},
 		},
 		Options: []rpc.PositionView{
 			option(deltaTestLongPuts, "P", 10, -0.4),
@@ -450,7 +453,7 @@ func TestDeltaRuleJudgesTheWholeBookToo(t *testing.T) {
 	const indexPuts, shortStock = 7301, 7003
 	withHedges := func() *rpc.PositionsResult {
 		pos := deltaTestPositions()
-		// Two long index puts (delta −0.4, spot 500): −40,000; book 95,400.
+		// Two long index puts (delta −0.4, spot 500): −40,000; book 125,400.
 		pos.Options = append(pos.Options, rpc.PositionView{Symbol: "SYNX", SecType: rpc.SecTypeOption, ConID: indexPuts, Currency: "EUR", Quantity: 2, Multiplier: 100,
 			Mark: 12, MarketValue: 2400, Expiry: "20261218", Strike: 500, Right: "P", Delta: f(-0.4), Underlying: f(500)})
 		return pos
@@ -458,17 +461,17 @@ func TestDeltaRuleJudgesTheWholeBookToo(t *testing.T) {
 	sellIndexPuts := rpc.OrderDraft{Action: rpc.OrderActionSell, Quantity: 2, OrderType: rpc.OrderTypeLMT, TIF: rpc.OrderTIFDay,
 		Contract: rpc.ContractParams{ConID: indexPuts, Symbol: "SYNX", SecType: "OPT", Exchange: "SMART", Currency: "EUR", Expiry: "20261218", Strike: 500, Right: "P", Multiplier: 100}}
 	err := deltaTestGate(withHedges(), sellIndexPuts, protectiveExitTestPosition(2, rpc.OrderActionSell, 2), 24000)
-	if err == nil || !strings.Contains(err.Error(), "does not lower the absolute delta of the whole book (95,400 EUR before, 135,400 EUR after), so the cap applies") {
+	if err == nil || !strings.Contains(err.Error(), "does not lower the absolute delta of the whole book (125,400 EUR before, 165,400 EUR after), so the cap applies") {
 		t.Fatalf("closing the index hedge of a net-long book: %v, want the book refusal naming both figures", err)
 	}
 
 	withShort := deltaTestPositions()
-	// A short stock of 100 shares at 50: −5,000; book 130,400.
+	// A short stock of 100 shares at 50: −5,000; book 160,400.
 	withShort.Stocks = append(withShort.Stocks, rpc.PositionView{Symbol: "SHRT", SecType: rpc.SecTypeStock, ConID: shortStock, Currency: "EUR", Quantity: -100, Multiplier: 1, Mark: 50, MarketValue: -5000})
 	coverShort := rpc.OrderDraft{Action: rpc.OrderActionBuy, Quantity: 100, OrderType: rpc.OrderTypeLMT, TIF: rpc.OrderTIFDay,
 		Contract: rpc.ContractParams{ConID: shortStock, Symbol: "SHRT", SecType: "STK", Exchange: "SMART", Currency: "EUR"}}
 	err = deltaTestGate(withShort, coverShort, protectiveExitTestPosition(-100, rpc.OrderActionBuy, 100), 15000)
-	if err == nil || !strings.Contains(err.Error(), "does not lower the absolute delta of the whole book (130,400 EUR before, 135,400 EUR after)") {
+	if err == nil || !strings.Contains(err.Error(), "does not lower the absolute delta of the whole book (160,400 EUR before, 165,400 EUR after)") {
 		t.Fatalf("covering a short stock in a net-long book: %v, want the book refusal", err)
 	}
 
@@ -488,14 +491,14 @@ func TestDeltaRuleJudgesTheWholeBookToo(t *testing.T) {
 	defunct.Stocks = append(defunct.Stocks, rpc.PositionView{Symbol: "DEFN", SecType: rpc.SecTypeStock, ConID: 7004, Currency: "EUR", Quantity: 10, Multiplier: 1,
 		Stale: true, StaleReason: "zero-value portfolio row; likely inactive or defunct", WarningDetails: []rpc.DataWarning{{Code: zeroValueStockPositionCode, Scope: "DEFN"}}})
 	ev := measureDeltaReduction(defunct, deltaTestScope, sell, risk.RulebookPolicy{})
-	if !ev.Current || ev.BookBefore != 135400 || ev.NetBefore != 110400 {
+	if !ev.Current || ev.BookBefore != 165400 || ev.NetBefore != 110400 {
 		t.Fatalf("a zero-value defunct row and a bond row must count as zero: %+v", ev)
 	}
 	if err := deltaTestGate(defunct, sell, protectiveExitTestPosition(1000, rpc.OrderActionSell, 400), 30000); err != nil {
 		t.Fatalf("the sale must still pass beside a defunct row and a bond: %v", err)
 	}
 	defunct.Stocks = append(defunct.Stocks, rpc.PositionView{Symbol: "EUR.USD", SecType: "CASH", ConID: 7801, Currency: "USD", Quantity: 20000, Multiplier: 1, Mark: 1.1, MarketValue: 22000})
-	if ev := measureDeltaReduction(defunct, deltaTestScope, sell, risk.RulebookPolicy{}); !ev.Current || ev.BookBefore != 135400 {
+	if ev := measureDeltaReduction(defunct, deltaTestScope, sell, risk.RulebookPolicy{}); !ev.Current || ev.BookBefore != 165400 {
 		t.Fatalf("a conversion row must count as zero too: %+v", ev)
 	}
 }
