@@ -4,8 +4,9 @@
 // Command cli-ref emits docs/docs/reference/cli.md from the CLI command
 // registry. Source of truth is the Go code: cli.Catalog() carries the name,
 // summary, usage line, flags, subcommands, guard class, and terminal-app
-// support of every subcommand, and mcp.ExcludedCLI carries the recorded
-// reason a command has no MCP tool counterpart.
+// support of every subcommand, mcp.ExcludedCLI carries the recorded
+// reason a command has no MCP tool counterpart, and mcp.PartialCLI the split
+// for a command MCP serves only in part.
 //
 // Invoked by `make docs-regen` (writes the file) and `make docs-check`
 // (writes to a tempfile, diffs against the checked-in copy, fails CI if they
@@ -98,7 +99,7 @@ var commandNotes = map[string]string{
 		"\n" +
 		"The options session must be open. Read `quantity`, `debit`, `fee_bound`, and `over_budget` before using a result; `debit` includes the fee bound. Sizing returns no submission token and reserves no money. An exact order preview and separate owner confirmation are still required.\n" +
 		"\n" +
-		"MCP exposes stock planning through `canary_add`; `market`, `call-plan` and preview are CLI surfaces, not MCP tools.",
+		"MCP exposes stock planning through `canary_add` and listing search through `canary_add_search`; `market`, `call-plan` and preview are CLI surfaces, not MCP tools.",
 	"brief":  "The default view prioritizes assessment completeness, findings, dated context, and coverage gaps. `--details` retains the full Review/Ready evidence and input diagnostics; JSON retains all typed rows and the daemon-authored overview.",
 	"regime": "Recorded readings from stale authority are explicit. `--explain` includes observation times, thresholds, calibration, and source diagnostics. JSON preserves detailed measurements; `--profiles` opts into large gamma arrays.",
 	"stress": "The default view separates findings from coverage gaps. `--details` includes quiet evidence and diagnostics. Required-input failures remain nonzero exits, with full error detail available explicitly.",
@@ -175,6 +176,8 @@ func render(specs []cli.CommandSpec) string {
 		counterpart := "yes"
 		if _, cliOnly := mcp.ExcludedCLI[spec.Name]; cliOnly {
 			counterpart = "CLI only"
+		} else if _, partly := mcp.PartialCLI[spec.Name]; partly {
+			counterpart = "partly"
 		}
 		fmt.Fprintf(out, "| [`canary %s`](#canary-%s) | %s | %s | `%s` | %s |\n",
 			spec.Name, spec.Name, groupTitle(spec.Group), escapeTable(spec.Summary), strictestGuard(spec), counterpart)
@@ -205,6 +208,8 @@ func renderCommand(out *strings.Builder, spec cli.CommandSpec) {
 	out.WriteString(". ")
 	if reason, cliOnly := mcp.ExcludedCLI[spec.Name]; cliOnly {
 		fmt.Fprintf(out, "CLI only, with no MCP tool: %s.\n\n", strings.TrimRight(reason, "."))
+	} else if split, partly := mcp.PartialCLI[spec.Name]; partly {
+		fmt.Fprintf(out, "%s.\n\n", strings.TrimRight(split, "."))
 	} else if spec.Name == "opportunities" {
 		out.WriteString("MCP exposes advisory opportunity snapshots and discovery refresh only; exercise reconciliation is CLI only.\n\n")
 	} else {

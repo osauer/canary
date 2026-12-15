@@ -273,6 +273,7 @@ type Connector struct {
 	optQuoteAsk     map[string]float64 // last observed option ask per underlying
 	optPrevClose    map[string]float64 // tick 9 on the option contract itself (NOT the underlying)
 	optGreeks       map[string]Greeks  // last observed model-computation greeks per option key
+	optGreeksSeen   map[string]GreekComponents
 	optUnderlyingPx map[string]float64 // model-computation underlying price per option key
 
 	// In-flight reqContractDetails requests keyed by reqID let terminal notices
@@ -1227,6 +1228,7 @@ func NewConnector(config *ConnectorConfig) *Connector {
 		optQuoteAsk:            make(map[string]float64),
 		optPrevClose:           make(map[string]float64),
 		optGreeks:              make(map[string]Greeks),
+		optGreeksSeen:          make(map[string]GreekComponents),
 		optUnderlyingPx:        make(map[string]float64),
 		contractDetailsReqs:    make(map[int]*contractDetailsRequest),
 		historicalReqs:         make(map[int]*historicalRequest),
@@ -2988,6 +2990,7 @@ func (c *Connector) invalidateUnstampedConnectorObservations(conn *Connection) {
 	clear(c.optQuoteAsk)
 	clear(c.optPrevClose)
 	clear(c.optGreeks)
+	clear(c.optGreeksSeen)
 	clear(c.optUnderlyingPx)
 	c.optMu.Unlock()
 	c.dataFarmMu.Lock()
@@ -6312,6 +6315,7 @@ func (c *Connector) subscribeOption(ctx context.Context, underlying, tradingClas
 		delete(c.optQuoteAsk, key)
 		delete(c.optPrevClose, key)
 		delete(c.optGreeks, key)
+		delete(c.optGreeksSeen, key)
 		delete(c.optUnderlyingPx, key)
 		c.optReqIDs[reqID] = key
 		c.optMu.Unlock()
@@ -7431,20 +7435,27 @@ func (c *Connector) handleOptionComputation(fields []string) {
 		if !ok {
 			g = Greeks{}
 		}
+		seen := c.optGreeksSeen[symbol]
 		if saneGreek(delta, 1.05) { // delta bounded by 1; tiny slack for binomial drift
-			g.Delta = delta
+			g.Delta, seen.Delta = delta, true
 		}
 		if saneGreek(gamma, 10) {
-			g.Gamma = gamma
+			g.Gamma, seen.Gamma = gamma, true
 		}
 		if saneGreek(theta, 1e6) {
-			g.Theta = theta
+			g.Theta, seen.Theta = theta, true
 		}
 		if saneGreek(vega, 1e6) {
-			g.Vega = vega
+			g.Vega, seen.Vega = vega, true
 		}
 		if g != (Greeks{}) {
 			c.optGreeks[symbol] = g
+		}
+		if seen != (GreekComponents{}) {
+			if c.optGreeksSeen == nil {
+				c.optGreeksSeen = make(map[string]GreekComponents)
+			}
+			c.optGreeksSeen[symbol] = seen
 		}
 		if !math.IsNaN(underlyingPrice) && underlyingPrice > 0 && underlyingPrice < 1e9 {
 			c.optUnderlyingPx[symbol] = underlyingPrice
@@ -9233,6 +9244,26 @@ func (c *Connector) OptionGreeks(symbol string) (Greeks, bool) {
 	defer c.optMu.RUnlock()
 	g, ok := c.optGreeks[symbol]
 	return g, ok
+}
+
+// GreekComponents says which Greeks a model tick has delivered for an option
+// key. A Greek the broker sent as a sentinel stays false, and its value in
+// [Greeks] is then zero by default, not an observation.
+type GreekComponents struct {
+	Delta, Gamma, Theta, Vega bool
+}
+
+// OptionGreeksObserved is [Connector.OptionGreeks] with the components the
+// broker actually delivered, so a reader can tell an unobserved Greek from a
+// zero one. False means no component has been observed.
+func (c *Connector) OptionGreeksObserved(symbol string) (Greeks, GreekComponents, bool) {
+	c.optMu.RLock()
+	defer c.optMu.RUnlock()
+	seen, ok := c.optGreeksSeen[symbol]
+	if !ok {
+		return Greeks{}, GreekComponents{}, false
+	}
+	return c.optGreeks[symbol], seen, true
 }
 
 // OptionUnderlyingPrice returns the underlying price embedded in the latest

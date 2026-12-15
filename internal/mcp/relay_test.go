@@ -35,6 +35,9 @@ type relayCase struct {
 // compiled before the daemon added a field passes that field on.
 var relayedTools = map[string][]relayCase{
 	"canary_add":              {{args: `{"symbol":"AAA","currency":"USD","con_id":1,"quantity":1,"limit_price":10}`, method: rpc.MethodAddPlan, result: rpc.AddPlanResult{}}},
+	"canary_add_search":       {{args: `{"query":"AAA"}`, method: rpc.MethodAddSearch, result: rpc.AddSearchResult{}}},
+	"canary_chains_expiries":  {{args: `{"symbol":"AAA"}`, method: rpc.MethodChainExpiries, result: rpc.ChainExpiriesResult{}}},
+	"canary_chains_live":      {{args: `{"symbol":"AAA","expiry":"2030-01-18"}`, method: rpc.MethodChainFetch, result: rpc.ChainResult{}}},
 	"canary_portfolio_plan":   {{method: rpc.MethodPortfolioPlan, result: rpc.PortfolioPlanResult{}}},
 	"canary_account_intraday": {{method: rpc.MethodAccountIntraday, result: rpc.AccountIntradayResult{}}},
 	"canary_data_health":      {{method: rpc.MethodDataHealth, result: rpc.DataHealthResult{}}},

@@ -365,7 +365,7 @@ func (s *Server) instructions() string {
 	if s.profile == ProfileMonitor {
 		return "Read-only Canary monitor profile. Read `canary_brief` first; use `canary_status` only for connectivity or degraded-input troubleshooting."
 	}
-	return "Canary desk tools. They read; none sends, changes or cancels an order. `canary_staging_order` can leave one order untransmitted in TWS for the user to transmit there, and only when the user asks for it. Start with `canary_brief`; use `canary_edge` only for retrospective decision review, and drill into regime, portfolio stress, account, positions, rules, named-symbol technical analysis, proposals, opportunities, or order history only when the brief points there."
+	return "Canary desk tools. They read; none sends, changes or cancels an order. `canary_staging_order` can leave one order untransmitted in TWS for the user to transmit there, and only when the user asks for it. Start with `canary_brief`; use `canary_edge` only for retrospective decision review, and drill into regime, portfolio stress, account, positions, rules, named-symbol technical analysis, proposals, opportunities, or order history only when the brief points there. For a new trade, `canary_add_search` finds the exact listing; for an option, `canary_chains_expiries` and then `canary_chains_live` give the expiry, strike and trading class to pass to `canary_staging_order`."
 }
 
 // toolDescriptor is the wire shape MCP expects in tools/list.

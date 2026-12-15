@@ -496,6 +496,23 @@ func (c *Connector) IsOptionContractCached(symbol, tradingClass, expiry string, 
 	return ok && entry.ConID != 0
 }
 
+// CachedOptionContractID returns the broker contract id of an option the
+// active connection has already resolved. It sends nothing; false means the
+// contract is not in the cache, not that it is unlisted.
+func (c *Connector) CachedOptionContractID(symbol, tradingClass, expiry string, strike float64, right string) (int, bool) {
+	c.mu.RLock()
+	conn := c.conn
+	c.mu.RUnlock()
+	if conn == nil {
+		return 0, false
+	}
+	key := optionContractKey(symbol, tradingClass, expiry, strike, right)
+	conn.optionContractMu.RLock()
+	defer conn.optionContractMu.RUnlock()
+	entry, ok := conn.optionContractCache[key]
+	return entry.ConID, ok && entry.ConID != 0
+}
+
 // SeedOptionContracts copies resolved entries into the active connection's
 func (c *Connector) SeedOptionContracts(options map[string]ContractDetailsLite) int {
 	c.mu.RLock()

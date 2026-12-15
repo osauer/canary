@@ -302,13 +302,16 @@ type PositionsListParams struct {
 	Type   string `json:"type,omitempty"` // stk | opt
 }
 
-// ChainFetchParams selects strikes around the spot price for an expiry.
+// ChainFetchParams selects strikes around a centre for an expiry: Width
+// listed strikes either side of the one nearest CenterStrike, or nearest the
+// spot price when CenterStrike is zero.
 type ChainFetchParams struct {
-	Symbol       string `json:"symbol"`
-	Expiry       string `json:"expiry"`                  // YYYY-MM-DD
-	Width        int    `json:"width"`                   // ATM ± width
-	Side         string `json:"side"`                    // calls | puts | both
-	TradingClass string `json:"trading_class,omitempty"` // SPX | SPXW for multi-class index chains; empty = auto
+	Symbol       string  `json:"symbol"`
+	Expiry       string  `json:"expiry"`                  // YYYY-MM-DD or YYYYMMDD
+	Width        int     `json:"width"`                   // strikes each side of the centre, at most 15
+	Side         string  `json:"side"`                    // calls | puts | both
+	TradingClass string  `json:"trading_class,omitempty"` // SPX | SPXW for multi-class index chains; empty = auto
+	CenterStrike float64 `json:"center_strike,omitempty"` // strike to centre on; zero = spot
 }
 
 // TechnicalParams asks the daemon to compute weekly-screening indicators from
@@ -2387,13 +2390,22 @@ type ChainStrike struct {
 	Strike float64 `json:"strike"`
 	IsATM  bool    `json:"is_atm,omitempty"`
 
-	CallBid        *float64  `json:"call_bid"`
-	CallAsk        *float64  `json:"call_ask"`
-	CallLast       *float64  `json:"call_last"`
-	CallPrevClose  *float64  `json:"call_prev_close,omitempty"`
-	CallIV         *float64  `json:"call_iv"`
-	CallDelta      *float64  `json:"call_delta"`
-	CallOI         *int64    `json:"call_oi"`
+	CallBid       *float64 `json:"call_bid"`
+	CallAsk       *float64 `json:"call_ask"`
+	CallLast      *float64 `json:"call_last"`
+	CallPrevClose *float64 `json:"call_prev_close,omitempty"`
+	CallIV        *float64 `json:"call_iv"`
+	CallDelta     *float64 `json:"call_delta"`
+	// CallGamma, CallTheta and CallVega come from the broker's model tick,
+	// per share; nil when the broker did not deliver that Greek.
+	CallGamma *float64 `json:"call_gamma,omitempty"`
+	CallTheta *float64 `json:"call_theta,omitempty"`
+	CallVega  *float64 `json:"call_vega,omitempty"`
+	CallOI    *int64   `json:"call_oi"`
+	// CallVolume is the contract's volume today; nil when unobserved.
+	CallVolume *int64 `json:"call_volume,omitempty"`
+	// CallConID is the call's broker contract id when Canary resolved it.
+	CallConID      int       `json:"call_con_id,omitempty"`
 	CallAsOf       time.Time `json:"call_as_of,omitzero"`
 	CallDataStatus string    `json:"call_data_status,omitempty"`
 	CallIVStatus   string    `json:"call_iv_status,omitempty"`
@@ -2405,7 +2417,12 @@ type ChainStrike struct {
 	PutPrevClose  *float64  `json:"put_prev_close,omitempty"`
 	PutIV         *float64  `json:"put_iv"`
 	PutDelta      *float64  `json:"put_delta"`
+	PutGamma      *float64  `json:"put_gamma,omitempty"`
+	PutTheta      *float64  `json:"put_theta,omitempty"`
+	PutVega       *float64  `json:"put_vega,omitempty"`
 	PutOI         *int64    `json:"put_oi"`
+	PutVolume     *int64    `json:"put_volume,omitempty"`
+	PutConID      int       `json:"put_con_id,omitempty"`
 	PutAsOf       time.Time `json:"put_as_of,omitzero"`
 	PutDataStatus string    `json:"put_data_status,omitempty"`
 	PutIVStatus   string    `json:"put_iv_status,omitempty"`

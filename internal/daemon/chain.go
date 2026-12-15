@@ -16,6 +16,7 @@ import (
 
 	ibkrlib "github.com/osauer/canary/v3/pkg/ibkr"
 
+	"github.com/osauer/canary/v3/internal/chainrec"
 	"github.com/osauer/canary/v3/internal/marketcal"
 	"github.com/osauer/canary/v3/internal/rpc"
 	"github.com/osauer/canary/v3/internal/rpc/api"
@@ -24,9 +25,9 @@ import (
 // defaultExpiryIVCap is how many expiries get IV by default — the front
 const defaultExpiryIVCap = 12
 
-// chainExpiryWorkers bounds the per-expiry ATM IV fetcher fan-out.
-// The IBKR market-data farm throttles aggressive subscribe churn; 4
-const chainExpiryWorkers = 4
+// chainExpiryIVWindow is how long one expiry's ATM line waits for its model
+// tick.
+const chainExpiryIVWindow = 2 * time.Second
 
 // handleChainExpiries returns the sorted, deduped option expiries for the
 // with IVStatus="timeout"|"unavailable" — never fail the whole call.
@@ -86,7 +87,7 @@ func (s *Server) handleChainExpiries(ctx context.Context, req *rpc.Request) (*rp
 		work = work[:defaultExpiryIVCap]
 	}
 	if p.RequireLiveIV && !optionSessionOpen(time.Now()) {
-		for _, e := range work {
+		for _, e := range expiries {
 			res.Expiries = append(res.Expiries, rpc.ChainExpiry{
 				Date:      e,
 				DTE:       dteFromDate(today, e),
@@ -163,14 +164,18 @@ func (s *Server) handleChainExpiries(ctx context.Context, req *rpc.Request) (*rp
 	}
 
 	// Workers write index-disjoint rows[j.idx], so no per-write mutex is
-	// needed — wg.Wait inside runBounded provides happens-before to the
-	// caller. The expiryIVs cache is responsible for its own locking.
+	// needed — wg.Wait inside runChainLines provides happens-before to the
+	// caller. The expiryIVs cache is responsible for its own locking. Lines
+	// come from the gate every live chain read shares (see chainMaxLines).
 	tFanout := time.Now()
-	runBounded(jobs, chainExpiryWorkers, func(j job) {
-		if ctx.Err() != nil {
-			return
-		}
-		obs := collectExpiryATMIV(ctx, c, sym, j.expiryYMD, j.atm, 2*time.Second)
+	var busyLegs int
+	var busyMu sync.Mutex
+	linesUntil := chainLinesDeadline(ctx, chainExpiryIVWindow)
+	if liveChainLines.poolAtReserve(c.MarketDataLoad) {
+		linesUntil = time.Now() // ask once; do not wait out a saturated pool
+	}
+	runChainLines(ctx, liveChainLines, c.MarketDataLoad, linesUntil, jobs, func(j job, ticket *chainLineTicket) {
+		obs := collectExpiryATMIV(ctx, c, ticket, sym, j.expiryYMD, j.atm, chainExpiryIVWindow)
 		entry := expiryIVEntry{status: obs.status, source: obs.source, quality: obs.quality, asOf: obs.asOf}
 		if obs.iv != nil {
 			entry.iv = *obs.iv
@@ -183,6 +188,16 @@ func (s *Server) handleChainExpiries(ctx context.Context, req *rpc.Request) (*rp
 		rows[j.idx].IVSource = obs.source
 		rows[j.idx].IVQuality = obs.quality
 		rows[j.idx].IVAsOf = obs.asOf
+	}, func(j job) {
+		// Not cached: a line that was busy says nothing about the expiry.
+		obs := unavailableExpiryIV(chainLineBusyStatus)
+		rows[j.idx].IVStatus = obs.status
+		rows[j.idx].IVSource = obs.source
+		rows[j.idx].IVQuality = obs.quality
+		rows[j.idx].IVAsOf = obs.asOf
+		busyMu.Lock()
+		busyLegs++
+		busyMu.Unlock()
 	})
 	fanoutMs = time.Since(tFanout).Milliseconds()
 	if err := ctx.Err(); err != nil {
@@ -199,13 +214,15 @@ func (s *Server) handleChainExpiries(ctx context.Context, req *rpc.Request) (*rp
 	res.WarningDetails = append(res.WarningDetails, chainSpotWarning(sym, spot)...)
 	res.WarningDetails = append(res.WarningDetails, annotateRepeatedExpiryIV(sym, rows)...)
 	res.WarningDetails = append(res.WarningDetails, chainExpiryIVWarnings(sym, rows, p.RequireLiveIV)...)
+	if busyLegs > 0 {
+		res.WarningDetails = append(res.WarningDetails, chainLinesBusyWarning(sym, busyLegs, "expiries"))
+	}
 
-	// Append the working set, then the rest (without IV) when caller
+	// The working set carries IV; later expiries are listed without it
+	// (iv_status not_requested) unless the caller asked for all of them.
 	res.Expiries = append(res.Expiries, rows...)
-	if p.AllExpiries && len(expiries) > len(work) {
-		for _, e := range expiries[len(work):] {
-			res.Expiries = append(res.Expiries, rpc.ChainExpiry{Date: e, DTE: dteFromDate(today, e)})
-		}
+	for _, e := range expiries[len(work):] {
+		res.Expiries = append(res.Expiries, rpc.ChainExpiry{Date: e, DTE: dteFromDate(today, e), IVStatus: "not_requested"})
 	}
 	return res, nil
 }
@@ -395,16 +412,18 @@ func unavailableExpiryIV(status string) expiryIVObservation {
 // connector's IV cache for up to perStrikeTimeout, then unsubscribes. The IV is
 // routed through a per-contract key so concurrent expiry fan-out for the same
 // underlying cannot overwrite a sibling expiry's model tick.
-func collectExpiryATMIV(ctx context.Context, c *ibkrlib.Connector, symbol, expiryYMD string, strike float64, perStrikeTimeout time.Duration) expiryIVObservation {
+func collectExpiryATMIV(ctx context.Context, c *ibkrlib.Connector, ticket *chainLineTicket, symbol, expiryYMD string, strike float64, perStrikeTimeout time.Duration) expiryIVObservation {
 	expiryT, err := time.Parse("20060102", expiryYMD)
 	if err != nil {
 		return unavailableExpiryIV("unavailable")
 	}
 	reqID, key, err := c.SubscribeOptionIVKeyed(ctx, symbol, expiryT, strike, "C")
+	ticket.opened()
 	if err != nil {
 		return unavailableExpiryIV("unavailable")
 	}
-	// reqID-scoped cancel: the 4-worker fan-out at collectExpiryIVs runs
+	// reqID-scoped cancel: sibling expiries of the same underlying run
+	// concurrently and must not cancel each other's lines.
 	defer c.CancelOptionIV(reqID)
 
 	deadline := time.Now().Add(perStrikeTimeout)
@@ -471,8 +490,196 @@ func annotateRepeatedExpiryIV(symbol string, rows []rpc.ChainExpiry) []rpc.DataW
 	return out
 }
 
-// handleChainFetch returns ATM ± width strikes for the specified expiry.
-// Greeks are populated only when IBKR delivers them.
+// Live chain line use. A live chain read (chain.fetch, and chain.expiries'
+// ATM IV) opens one short-lived market-data line per option leg. The pool
+// holds 100 lines (pkg/ibkr ratelimiter); the live display, held-position
+// quotes, protection and order entry need lines of their own at any moment.
+// What bounds a read's line use:
+//
+//   - every live chain read together holds at most chainMaxLines lines
+//     (liveChainLines, one gate for the daemon);
+//   - no leg opens a line while chainLineReserve or fewer lines are free, and
+//     a chain.fetch that finds the pool at the reserve is refused at once;
+//   - a leg holds its line at most chainLegWindow (chain.expiries'
+//     chainExpiryIVWindow);
+//   - one chain.fetch asks for at most 2*(2*chainMaxWidth+1) legs.
+//
+// Worst case: 32 lines held for up to 3 s each by live chain reads, while 20
+// or more stay free for everything else. Each leg costs two messages
+// (subscribe and cancel); legs that finish early free their line sooner, so a
+// read can ask for more than the 40 messages a second the limiter sends, and
+// the limiter then queues them rather than breach the broker's pacing.
+// Contract identities come from one bulk lookup per expiry
+// (PrewarmOptionChain), not one lookup per leg, unless that lookup fails.
+// A width-15, both-sides read is 62 legs: two waves, at most about 6 s of leg
+// time when lines are free; legs wait at most chainLineWaitMax for lines.
+// The call's 50 s budget holds: spot takes up to 15 s, listed strikes 10 s
+// and the contract lookup 10 s; legs stop asking for lines a window and a
+// second before the call's deadline (chainLinesDeadline).
+const (
+	chainLineReserve = chainrec.LineReserve
+	chainMaxLines    = 32
+	chainMaxWidth    = 15
+	chainLegWindow   = 3 * time.Second
+	// chainPrewarmTimeout bounds the bulk contract lookup for one expiry.
+	chainPrewarmTimeout = 10 * time.Second
+	// chainLineWaitMax bounds how long a read keeps asking for lines once
+	// its legs start; a leg that has none by then is reported as not read.
+	chainLineWaitMax = 15 * time.Second
+	// chainLineBusyStatus marks a leg that got no line before the read's
+	// deadline: unobserved, not missing at the broker.
+	chainLineBusyStatus = "line_busy"
+)
+
+// liveChainLines is the one line gate every live chain read shares.
+var liveChainLines = &chainLineGate{max: chainMaxLines, reserve: chainLineReserve}
+
+// chainLineGate admits live chain legs to market-data lines: at most max at
+// once across every read, and only while more than reserve lines stay free.
+// opening counts legs admitted whose line is not yet in the pool's count, so
+// concurrent admissions cannot all see the same free line.
+type chainLineGate struct {
+	max, reserve int
+
+	mu      sync.Mutex
+	held    int
+	opening int
+}
+
+// chainLineLoad reads the pool; false when no connection is attached.
+type chainLineLoad func() (ibkrlib.MarketDataLoad, bool)
+
+func (g *chainLineGate) roomLocked(load chainLineLoad) bool {
+	if g.held >= g.max {
+		return false
+	}
+	l, ok := load()
+	if !ok || l.LinesCapacity <= 0 {
+		return true
+	}
+	return l.LinesCapacity-l.LinesHeld-g.opening > g.reserve
+}
+
+// poolAtReserve reports a pool whose free lines are already at the reserve:
+// a read started now could only wait.
+func (g *chainLineGate) poolAtReserve(load chainLineLoad) bool {
+	l, ok := load()
+	return ok && l.LinesCapacity > 0 && l.LinesCapacity-l.LinesHeld <= g.reserve
+}
+
+// chainLineTicket is one admitted leg. opened is called once the line's open
+// returned; release once the line is released.
+type chainLineTicket struct {
+	g                *chainLineGate
+	opening, holding bool
+}
+
+func (g *chainLineGate) admit(ctx context.Context, load chainLineLoad, deadline time.Time) (*chainLineTicket, bool) {
+	var tick *time.Ticker
+	for {
+		g.mu.Lock()
+		if g.roomLocked(load) {
+			g.held++
+			g.opening++
+			g.mu.Unlock()
+			if tick != nil {
+				tick.Stop()
+			}
+			return &chainLineTicket{g: g, opening: true, holding: true}, true
+		}
+		g.mu.Unlock()
+		if !time.Now().Before(deadline) {
+			break
+		}
+		if tick == nil {
+			tick = time.NewTicker(pollCadence)
+		}
+		select {
+		case <-ctx.Done():
+			tick.Stop()
+			return nil, false
+		case <-tick.C:
+		}
+	}
+	if tick != nil {
+		tick.Stop()
+	}
+	return nil, false
+}
+
+func (t *chainLineTicket) opened() {
+	if t == nil {
+		return
+	}
+	t.g.mu.Lock()
+	if t.opening {
+		t.opening = false
+		t.g.opening--
+	}
+	t.g.mu.Unlock()
+}
+
+func (t *chainLineTicket) release() {
+	t.opened()
+	t.g.mu.Lock()
+	if t.holding {
+		t.holding = false
+		t.g.held--
+	}
+	t.g.mu.Unlock()
+}
+
+// runChainLines runs fn for every job on a line from gate, with as many legs
+// in flight as the gate admits. A job that gets no line before deadline, or
+// before ctx ends, goes to busy instead.
+func runChainLines[T any](ctx context.Context, gate *chainLineGate, load chainLineLoad, deadline time.Time, jobs []T, fn func(T, *chainLineTicket), busy func(T)) {
+	runBounded(jobs, gate.max, func(j T) {
+		ticket, ok := gate.admit(ctx, load, deadline)
+		if !ok {
+			busy(j)
+			return
+		}
+		defer ticket.release()
+		fn(j, ticket)
+	})
+}
+
+// chainLinesDeadline is the last moment a leg may still ask for a line, so
+// that its window and the answer fit the call's own deadline.
+func chainLinesDeadline(ctx context.Context, window time.Duration) time.Time {
+	limit := time.Now().Add(chainLineWaitMax)
+	if d, ok := ctx.Deadline(); ok {
+		if end := d.Add(-window - time.Second); end.Before(limit) {
+			limit = end
+		}
+	}
+	return limit
+}
+
+// chainLinesBusyError refuses a live chain read when the pool is already at
+// the reserve. It is a timeout to callers, who retry.
+type chainLinesBusyError struct{}
+
+func (chainLinesBusyError) Error() string {
+	return "Market-data lines are nearly all in use, and a live option chain read would take the lines kept free for quotes, protection and order entry; try again in a moment."
+}
+
+func (chainLinesBusyError) Unwrap() error { return context.DeadlineExceeded }
+
+func chainLinesBusyWarning(symbol string, legs int, what string) rpc.DataWarning {
+	return rpc.DataWarning{
+		Code:     "lines_busy",
+		Scope:    symbol,
+		Severity: "data_quality",
+		Message:  fmt.Sprintf("%d %s were not read: no market-data line came free in time.", legs, what),
+		Impact:   "Those values are unobserved, not missing at the broker.",
+		Action:   "Read again in a moment, or ask for fewer strikes.",
+	}
+}
+
+// handleChainFetch returns width strikes either side of a centre (the spot by
+// default, or center_strike) for one expiry, with each leg's quote, model IV,
+// Greeks and open interest as far as the broker delivered them.
 func (s *Server) handleChainFetch(ctx context.Context, req *rpc.Request) (*rpc.ChainResult, error) {
 	var p rpc.ChainFetchParams
 	if err := decodeFor(api.ChainFetch, req.Params, &p); err != nil {
@@ -481,8 +688,11 @@ func (s *Server) handleChainFetch(ctx context.Context, req *rpc.Request) (*rpc.C
 	if p.Symbol == "" {
 		return nil, errBadRequest("symbol required")
 	}
-	if p.Width < 0 {
-		return nil, errBadRequest("width must be >= 0")
+	if p.Width < 0 || p.Width > chainMaxWidth {
+		return nil, errBadRequest(fmt.Sprintf("width must be 0 to %d strikes each side of the centre: every option leg holds a market-data line while it is read", chainMaxWidth))
+	}
+	if p.CenterStrike < 0 || math.IsNaN(p.CenterStrike) || math.IsInf(p.CenterStrike, 0) {
+		return nil, errBadRequest("center_strike must be a positive strike price; omit it to centre on the spot")
 	}
 	if p.Side == "" {
 		p.Side = "both"
@@ -498,15 +708,19 @@ func (s *Server) handleChainFetch(ctx context.Context, req *rpc.Request) (*rpc.C
 	if err != nil {
 		return nil, err
 	}
+	if liveChainLines.poolAtReserve(c.MarketDataLoad) {
+		return nil, chainLinesBusyError{}
+	}
 	dte := daysUntil(expiryYMD)
 
 	// Per-stage budget visibility (same rationale as handleChainExpiries).
 	start := time.Now()
 	sym := strings.ToUpper(p.Symbol)
-	var snapshotMs, legsMs int64
+	var snapshotMs, surfaceMs, prewarmMs, legsMs int64
+	var legCount int
 	defer func() {
-		s.logger.Infof("chain.fetch %s %s done in %dms (snapshot=%dms, legs=%dms)",
-			sym, expiryYMD, time.Since(start).Milliseconds(), snapshotMs, legsMs)
+		s.logger.Infof("chain.fetch %s %s done in %dms (snapshot=%dms, strikes=%dms, contracts=%dms, legs=%d in %dms)",
+			sym, expiryYMD, time.Since(start).Milliseconds(), snapshotMs, surfaceMs, prewarmMs, legCount, legsMs)
 	}()
 
 	tSnapshot := time.Now()
@@ -518,10 +732,16 @@ func (s *Server) handleChainFetch(ctx context.Context, req *rpc.Request) (*rpc.C
 		}
 		return nil, fmt.Errorf("no spot price available for %s (market closed or symbol inactive)", p.Symbol)
 	}
+	centre := spot.Price
+	if p.CenterStrike > 0 {
+		centre = p.CenterStrike
+	}
 	step := strikeStep(spot.Price)
 	atm := math.Round(spot.Price/step) * step
 	requestedClass := strings.ToUpper(strings.TrimSpace(p.TradingClass))
-	surface, err := selectChainFetchSurface(c, sym, expiryYMD, requestedClass, spot.Price, p.Width, time.Now())
+	tSurface := time.Now()
+	surface, err := selectChainFetchSurface(c, sym, expiryYMD, requestedClass, spot.Price, centre, p.Width, time.Now())
+	surfaceMs = time.Since(tSurface).Milliseconds()
 	if err != nil {
 		return nil, err
 	}
@@ -549,47 +769,121 @@ func (s *Server) handleChainFetch(ctx context.Context, req *rpc.Request) (*rpc.C
 	wantCalls := p.Side == "calls" || p.Side == "both"
 	wantPuts := p.Side == "puts" || p.Side == "both"
 
-	// Pre-build the strike grid in display order, then fan the per-leg
 	res.Strikes = surface.strikes
 	if len(res.Strikes) == 0 {
-		res.Strikes = heuristicChainRows(atm, step, p.Width)
+		res.Strikes = heuristicChainRows(atm, step, centre, p.Width)
 	}
 
-	type job struct {
-		idx   int
-		right string
-	}
-	var jobs []job
-	for idx := range res.Strikes {
-		if wantCalls {
-			jobs = append(jobs, job{idx: idx, right: "C"})
-		}
-		if wantPuts {
-			jobs = append(jobs, job{idx: idx, right: "P"})
+	// The broker lists strikes per trading class, not per expiry, so a
+	// window can name strikes this expiry does not list. A complete bulk
+	// lookup of the expiry says which are listed; the window is then taken
+	// from those.
+	tPrewarm := time.Now()
+	if prewarmChainContracts(ctx, c, sym, surface.tradingClass, expiryYMD, res.Strikes, wantCalls, wantPuts) && len(surface.listed) > 0 {
+		if listed := cachedChainStrikes(c, sym, surface.tradingClass, expiryYMD, surface.listed, wantCalls, wantPuts); len(listed) > 0 {
+			res.Strikes = chainRowsAroundStrike(listed, spot.Price, centre, p.Width)
 		}
 	}
+	prewarmMs = time.Since(tPrewarm).Milliseconds()
 
-	// Two workers can target the same strike (one C-leg, one P-leg)
-	var mergeMu sync.Mutex
 	tLegs := time.Now()
-	runBounded(jobs, 4, func(j job) {
-		if ctx.Err() != nil {
-			return
-		}
-		var local rpc.ChainStrike
-		local.Strike = res.Strikes[j.idx].Strike
-		fillOptionLeg(ctx, c, &local, sym, surface.tradingClass, expiryYMD, local.Strike, j.right)
-		mergeMu.Lock()
-		mergeStrikeSide(&res.Strikes[j.idx], &local, j.right)
-		mergeMu.Unlock()
-	})
+	legCount, busy := readChainLegs(ctx, c, liveChainLines, c.MarketDataLoad, res.Strikes, sym, surface.tradingClass, expiryYMD, wantCalls, wantPuts, chainLegWindow, chainLinesDeadline(ctx, chainLegWindow))
 	legsMs = time.Since(tLegs).Milliseconds()
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
 	res.TradableSummary, res.LiquiditySummary = chainSummaries(res, wantCalls, wantPuts)
 	res.WarningDetails = append(surface.warnings, chainWarningDetails(res, wantCalls, wantPuts)...)
+	if busy > 0 {
+		res.WarningDetails = append(res.WarningDetails, chainLinesBusyWarning(sym, busy, "option legs"))
+	}
 	return res, nil
+}
+
+// prewarmChainContracts resolves the expiry's contracts in one bulk lookup
+// when any requested leg is not cached yet, so legs do not each send their
+// own contract lookup. It reports whether that lookup ran and completed:
+// only then does the cache say which strikes the expiry lists. A leg whose
+// contract is still not cached (the lookup failed or timed out) resolves its
+// own contract when it opens its line.
+func prewarmChainContracts(ctx context.Context, c *ibkrlib.Connector, symbol, tradingClass, expiryYMD string, rows []rpc.ChainStrike, wantCalls, wantPuts bool) bool {
+	for _, row := range rows {
+		for _, right := range chainRights(wantCalls, wantPuts) {
+			if c.IsOptionContractCached(symbol, tradingClass, expiryYMD, row.Strike, right) {
+				continue
+			}
+			// One bound for every route the lookup tries.
+			lookupCtx, cancel := context.WithTimeout(ctx, chainPrewarmTimeout)
+			defer cancel()
+			results := c.PrewarmOptionChain(lookupCtx, symbol, []string{expiryYMD}, tradingClass, chainPrewarmTimeout)
+			return len(results) == 1 && results[0].Err == nil && results[0].Dropped == 0 && results[0].Listed > 0
+		}
+	}
+	return false
+}
+
+// cachedChainStrikes keeps the strikes whose contract for a requested right
+// the connection has resolved.
+func cachedChainStrikes(c *ibkrlib.Connector, symbol, tradingClass, expiryYMD string, strikes []float64, wantCalls, wantPuts bool) []float64 {
+	var out []float64
+	for _, strike := range strikes {
+		for _, right := range chainRights(wantCalls, wantPuts) {
+			if c.IsOptionContractCached(symbol, tradingClass, expiryYMD, strike, right) {
+				out = append(out, strike)
+				break
+			}
+		}
+	}
+	return out
+}
+
+func chainRights(wantCalls, wantPuts bool) []string {
+	var rights []string
+	if wantCalls {
+		rights = append(rights, "C")
+	}
+	if wantPuts {
+		rights = append(rights, "P")
+	}
+	return rights
+}
+
+// chainLegReader is the connector surface one live chain leg reads; the
+// IBKR connector is the one in production.
+type chainLegReader interface {
+	HoldOption(ctx context.Context, underlying, tradingClass, expiryYMD string, strike float64, right string) (string, func() error, error)
+	MarketDataForSymbol(key string) (*ibkrlib.MarketData, bool)
+	SubscriptionRejectCh(key string) <-chan ibkrlib.SubscriptionRejection
+	OptionIV(key string) (float64, bool)
+	OptionGreeksObserved(key string) (ibkrlib.Greeks, ibkrlib.GreekComponents, bool)
+	OptionPrevClose(key string) (float64, bool)
+	CachedOptionContractID(symbol, tradingClass, expiry string, strike float64, right string) (int, bool)
+}
+
+// readChainLegs fills every requested leg of rows in place, each on a line
+// from gate, and returns how many legs it asked for and how many got no line.
+// The call and put of one strike write disjoint fields of the same row.
+func readChainLegs(ctx context.Context, r chainLegReader, gate *chainLineGate, load chainLineLoad, rows []rpc.ChainStrike, symbol, tradingClass, expiryYMD string, wantCalls, wantPuts bool, window time.Duration, deadline time.Time) (legs, busy int) {
+	type job struct {
+		idx   int
+		right string
+	}
+	var jobs []job
+	for idx := range rows {
+		for _, right := range chainRights(wantCalls, wantPuts) {
+			jobs = append(jobs, job{idx: idx, right: right})
+		}
+	}
+	var busyMu sync.Mutex
+	runChainLines(ctx, gate, load, deadline, jobs, func(j job, ticket *chainLineTicket) {
+		fillOptionLeg(ctx, r, ticket, &rows[j.idx], symbol, tradingClass, expiryYMD, j.right, window)
+	}, func(j job) {
+		setOptionLegUnavailable(&rows[j.idx], j.right, chainLineBusyStatus)
+		busyMu.Lock()
+		busy++
+		busyMu.Unlock()
+	})
+	return len(jobs), busy
 }
 
 type chainSpotSelection struct {
@@ -748,10 +1042,16 @@ func chainHistoricalSpotFromBars(bars []ibkrlib.HistoricalBar) (float64, string)
 type chainFetchSurface struct {
 	tradingClass string
 	strikes      []rpc.ChainStrike
-	warnings     []rpc.DataWarning
+	// listed is every strike the broker lists for the class (across its
+	// expiries); nil for the generic grid.
+	listed   []float64
+	warnings []rpc.DataWarning
 }
 
-func selectChainFetchSurface(c *ibkrlib.Connector, symbol, expiryYMD, requestedClass string, spot float64, width int, now time.Time) (chainFetchSurface, error) {
+// selectChainFetchSurface picks the trading class and the listed strikes,
+// width either side of the one nearest centre; is_atm stays on the strike
+// nearest spot.
+func selectChainFetchSurface(c *ibkrlib.Connector, symbol, expiryYMD, requestedClass string, spot, centre float64, width int, now time.Time) (chainFetchSurface, error) {
 	sym := strings.ToUpper(strings.TrimSpace(symbol))
 	class := strings.ToUpper(strings.TrimSpace(requestedClass))
 	if class == "" {
@@ -765,7 +1065,7 @@ func selectChainFetchSurface(c *ibkrlib.Connector, symbol, expiryYMD, requestedC
 			atm := math.Round(spot/step) * step
 			return chainFetchSurface{
 				tradingClass: class,
-				strikes:      heuristicChainRows(atm, step, width),
+				strikes:      heuristicChainRows(atm, step, centre, width),
 				warnings: []rpc.DataWarning{{
 					Code:     "classed_chain_unavailable",
 					Scope:    sym,
@@ -787,7 +1087,8 @@ func selectChainFetchSurface(c *ibkrlib.Connector, symbol, expiryYMD, requestedC
 		}
 		out := chainFetchSurface{
 			tradingClass: entry.TradingClass,
-			strikes:      chainRowsFromListedStrikes(entry.Strikes, spot, width),
+			strikes:      chainRowsAroundStrike(entry.Strikes, spot, centre, width),
+			listed:       entry.Strikes,
 		}
 		if auto {
 			out.warnings = append(out.warnings, rpc.DataWarning{
@@ -796,14 +1097,10 @@ func selectChainFetchSurface(c *ibkrlib.Connector, symbol, expiryYMD, requestedC
 				Severity: "info",
 				Message:  fmt.Sprintf("%s expiry %s lists multiple trading classes; selected %s automatically.", sym, expiryDate, entry.TradingClass),
 				Impact:   "Trading classes can have different listed strikes or session behavior on the same date.",
-				Action:   "Pass trading_class (MCP) or --class (CLI) when you need a specific class.",
+				Action:   "Pass trading_class when you need a specific class.",
 			})
 		}
-		return chainFetchSurface{
-			tradingClass: out.tradingClass,
-			strikes:      out.strikes,
-			warnings:     out.warnings,
-		}, nil
+		return out, nil
 	}
 
 	expiryDate := displayExpiry(expiryYMD)
@@ -813,7 +1110,7 @@ func selectChainFetchSurface(c *ibkrlib.Connector, symbol, expiryYMD, requestedC
 		atm := math.Round(spot/step) * step
 		return chainFetchSurface{
 			tradingClass: class,
-			strikes:      heuristicChainRows(atm, step, width),
+			strikes:      heuristicChainRows(atm, step, centre, width),
 			warnings: []rpc.DataWarning{{
 				Code:     "spx_classed_chain_unavailable",
 				Scope:    sym,
@@ -835,7 +1132,8 @@ func selectChainFetchSurface(c *ibkrlib.Connector, symbol, expiryYMD, requestedC
 	}
 	out := chainFetchSurface{
 		tradingClass: entry.TradingClass,
-		strikes:      chainRowsFromListedStrikes(entry.Strikes, spot, width),
+		strikes:      chainRowsAroundStrike(entry.Strikes, spot, centre, width),
+		listed:       entry.Strikes,
 	}
 	if auto {
 		out.warnings = append(out.warnings, rpc.DataWarning{
@@ -844,7 +1142,7 @@ func selectChainFetchSurface(c *ibkrlib.Connector, symbol, expiryYMD, requestedC
 			Severity: "info",
 			Message:  fmt.Sprintf("SPX expiry %s lists multiple trading classes; selected %s automatically.", expiryDate, entry.TradingClass),
 			Impact:   "SPX and SPXW can have different settlement conventions and ConIDs on the same date.",
-			Action:   "Pass trading_class (MCP) or --class (CLI) when you need a specific SPX class.",
+			Action:   "Pass trading_class when you need a specific SPX class.",
 		})
 	}
 	return out, nil
@@ -944,22 +1242,38 @@ func spxChainClasses(entries []ibkrlib.ExpiryClassedStrikes) []string {
 	return classes
 }
 
-func heuristicChainRows(atm, step float64, width int) []rpc.ChainStrike {
-	n := 2*width + 1
-	rows := make([]rpc.ChainStrike, n)
-	for i := range n {
-		offset := i - width
-		rows[i] = rpc.ChainStrike{Strike: atm + float64(offset)*step, IsATM: offset == 0}
+// heuristicChainRows is a generic strike grid of step, width either side of
+// the grid strike nearest centre, for an expiry whose listed strikes could
+// not be read. The row at atm is marked is_atm.
+func heuristicChainRows(atm, step, centre float64, width int) []rpc.ChainStrike {
+	mid := math.Round(centre/step) * step
+	rows := make([]rpc.ChainStrike, 0, 2*width+1)
+	for offset := -width; offset <= width; offset++ {
+		strike := mid + float64(offset)*step
+		if strike <= 0 {
+			continue
+		}
+		rows = append(rows, rpc.ChainStrike{Strike: strike, IsATM: math.Abs(strike-atm) < step/2})
 	}
 	return rows
 }
 
+// chainRowsFromListedStrikes takes width listed strikes either side of the
+// one nearest spot.
 func chainRowsFromListedStrikes(strikes []float64, spot float64, width int) []rpc.ChainStrike {
+	return chainRowsAroundStrike(strikes, spot, spot, width)
+}
+
+// chainRowsAroundStrike takes width listed strikes either side of the one
+// nearest centre (fewer at the edge of the listing, made up on the other
+// side). is_atm marks the strike nearest spot, when it is in the window.
+func chainRowsAroundStrike(strikes []float64, spot, centre float64, width int) []rpc.ChainStrike {
 	clean := dedupeSortedPositiveFloats(strikes)
 	if len(clean) == 0 {
 		return nil
 	}
-	center := closestStrikeIndex(clean, spot)
+	center := closestStrikeIndex(clean, centre)
+	atm := closestStrikeIndex(clean, spot)
 	count := min(2*width+1, len(clean))
 	start := max(center-width, 0)
 	end := start + count
@@ -969,7 +1283,7 @@ func chainRowsFromListedStrikes(strikes []float64, spot float64, width int) []rp
 	}
 	rows := make([]rpc.ChainStrike, 0, end-start)
 	for idx := start; idx < end; idx++ {
-		rows = append(rows, rpc.ChainStrike{Strike: clean[idx], IsATM: idx == center})
+		rows = append(rows, rpc.ChainStrike{Strike: clean[idx], IsATM: idx == atm})
 	}
 	return rows
 }
@@ -1014,167 +1328,121 @@ func displayExpiry(expiryYMD string) string {
 	return expiryYMD
 }
 
-// mergeStrikeSide copies the side-specific fields (call or put)
-// — the C worker only writes Call*, the P worker only writes Put* —
-func mergeStrikeSide(dst, src *rpc.ChainStrike, right string) {
-	if right == "C" {
-		dst.CallBid = src.CallBid
-		dst.CallAsk = src.CallAsk
-		dst.CallLast = src.CallLast
-		dst.CallPrevClose = src.CallPrevClose
-		dst.CallIV = src.CallIV
-		dst.CallDelta = src.CallDelta
-		dst.CallOI = src.CallOI
-		dst.CallAsOf = src.CallAsOf
-		dst.CallDataStatus = src.CallDataStatus
-		dst.CallIVStatus = src.CallIVStatus
-		dst.CallOIStatus = src.CallOIStatus
-		return
-	}
-	dst.PutBid = src.PutBid
-	dst.PutAsk = src.PutAsk
-	dst.PutLast = src.PutLast
-	dst.PutPrevClose = src.PutPrevClose
-	dst.PutIV = src.PutIV
-	dst.PutDelta = src.PutDelta
-	dst.PutOI = src.PutOI
-	dst.PutAsOf = src.PutAsOf
-	dst.PutDataStatus = src.PutDataStatus
-	dst.PutIVStatus = src.PutIVStatus
-	dst.PutOIStatus = src.PutOIStatus
+// chainLegFields points at one side's fields of a chain row.
+type chainLegFields struct {
+	bid, ask, last, prevClose, iv, delta, gamma, theta, vega **float64
+	oi, volume                                               **int64
+	conID                                                    *int
+	asOf                                                     *time.Time
+	dataStatus, ivStatus, oiStatus                           *string
 }
 
-func fillOptionLeg(ctx context.Context, c *ibkrlib.Connector, row *rpc.ChainStrike, symbol, tradingClass, expiryYMD string, strike float64, right string) {
-	key, releaseOption, err := c.HoldOption(ctx, symbol, tradingClass, expiryYMD, strike, right)
+func chainLegOf(row *rpc.ChainStrike, right string) chainLegFields {
+	if right == "C" {
+		return chainLegFields{&row.CallBid, &row.CallAsk, &row.CallLast, &row.CallPrevClose, &row.CallIV, &row.CallDelta, &row.CallGamma, &row.CallTheta, &row.CallVega,
+			&row.CallOI, &row.CallVolume, &row.CallConID, &row.CallAsOf, &row.CallDataStatus, &row.CallIVStatus, &row.CallOIStatus}
+	}
+	return chainLegFields{&row.PutBid, &row.PutAsk, &row.PutLast, &row.PutPrevClose, &row.PutIV, &row.PutDelta, &row.PutGamma, &row.PutTheta, &row.PutVega,
+		&row.PutOI, &row.PutVolume, &row.PutConID, &row.PutAsOf, &row.PutDataStatus, &row.PutIVStatus, &row.PutOIStatus}
+}
+
+// chainLegObservation is what one leg's line delivered. Zero prices and nil
+// pointers are unobserved.
+type chainLegObservation struct {
+	bid, ask, last, prevClose, iv float64
+	greeks                        ibkrlib.Greeks
+	seen                          ibkrlib.GreekComponents
+	oi, volume                    *int64
+}
+
+func (o *chainLegObservation) read(r chainLegReader, key string) {
+	if d, ok := r.MarketDataForSymbol(key); ok && d != nil {
+		if d.Bid > 0 {
+			o.bid = d.Bid
+		}
+		if d.Ask > 0 {
+			o.ask = d.Ask
+		}
+		if d.Last > 0 {
+			o.last = d.Last
+		}
+		if d.OpenIntObserved {
+			o.oi = new(d.OpenInt)
+		}
+		if d.VolumeObserved {
+			o.volume = new(d.Volume)
+		}
+	}
+	if v, ok := r.OptionIV(key); ok && v > 0 {
+		o.iv = v
+	}
+	if g, seen, ok := r.OptionGreeksObserved(key); ok {
+		o.greeks, o.seen = g, seen
+	}
+}
+
+// complete is a leg with nothing left to wait for: both sides of the quote,
+// the model tick and open interest.
+func (o *chainLegObservation) complete() bool {
+	return o.bid > 0 && o.ask > 0 && o.iv > 0 && o.oi != nil
+}
+
+// fillOptionLeg holds one line for the leg and collects its quote, model IV,
+// Greeks and open interest under one window, finishing as soon as all have
+// arrived. Until 2026-12 it waited for them one after another, and a model
+// tick landing more than a second after the first quote was lost while the
+// line was still open.
+func fillOptionLeg(ctx context.Context, r chainLegReader, ticket *chainLineTicket, row *rpc.ChainStrike, symbol, tradingClass, expiryYMD, right string, window time.Duration) {
+	key, releaseOption, err := r.HoldOption(ctx, symbol, tradingClass, expiryYMD, row.Strike, right)
+	ticket.opened()
 	if err != nil {
 		setOptionLegUnavailable(row, right, "subscribe_error")
 		return
 	}
 	defer func() { _ = releaseOption() }()
 
-	asOf := time.Now()
-	deadline := time.Now().Add(2500 * time.Millisecond)
-	var bid, ask, last float64
-	if err := pollMarketData(ctx, c, key, deadline, func(d *ibkrlib.MarketData) bool {
-		asOf = time.Now()
-		if d.Bid > 0 || d.Ask > 0 || d.Last > 0 {
-			bid, ask, last = d.Bid, d.Ask, d.Last
-			return true
-		}
-		return false
-	}); err != nil && err != context.DeadlineExceeded {
+	var obs chainLegObservation
+	err = pollUntilWithReject(ctx, time.Now().Add(window), r.SubscriptionRejectCh(key), key, func() bool {
+		obs.read(r, key)
+		return obs.complete()
+	})
+	if IsSubscriptionRejected(err) {
+		setOptionLegUnavailable(row, right, "subscribe_error")
 		return
 	}
-	// Tick 13 (model option computation) typically arrives a beat after
-	// but IBKR can still deliver IV via model computation. The poll runs
-	var iv float64
-	ivDeadline := time.Now().Add(1 * time.Second)
-	if ivDeadline.After(deadline) {
-		ivDeadline = deadline
+	obs.read(r, key)
+	if px, ok := r.OptionPrevClose(key); ok && px > 0 {
+		obs.prevClose = px
 	}
-	if err := pollUntil(ctx, ivDeadline, func() bool {
-		v, ok := c.OptionIV(key)
-		if ok && v > 0 {
-			iv = v
-			asOf = time.Now()
-			return true
-		}
-		return false
-	}); err != nil && err != context.DeadlineExceeded {
-		return
+	leg := chainLegOf(row, right)
+	*leg.bid, *leg.ask, *leg.last, *leg.prevClose, *leg.iv = positivePtr(obs.bid), positivePtr(obs.ask), positivePtr(obs.last), positivePtr(obs.prevClose), positivePtr(obs.iv)
+	*leg.delta, *leg.gamma, *leg.theta, *leg.vega = nil, nil, nil, nil
+	if obs.seen.Delta {
+		*leg.delta = new(obs.greeks.Delta)
 	}
-	// Greeks: the same SubscribeOption path drives msg-21 model-
-	// landed. Gamma/Theta/Vega aren't surfaced on the chain wire
-	var delta *float64
-	if g, ok := c.OptionGreeks(key); ok {
-		// OptionGreeks' ok flag is the "at least one field populated
-		// (far-OTM near expiry) must surface as a non-nil pointer per
-		// the wire contract.
-		d := g.Delta
-		delta = &d
+	if obs.seen.Gamma {
+		*leg.gamma = new(obs.greeks.Gamma)
 	}
-	var prevClose float64
-	if px, ok := c.OptionPrevClose(key); ok && px > 0 {
-		prevClose = px
+	if obs.seen.Theta {
+		*leg.theta = new(obs.greeks.Theta)
 	}
-	// Opportunistic OI read off the same subscription. Tick types 27
-	var oi *int64
-	oiDeadline := time.Now().Add(optionOpenInterestGrace)
-	if oiDeadline.After(deadline) {
-		oiDeadline = deadline
+	if obs.seen.Vega {
+		*leg.vega = new(obs.greeks.Vega)
 	}
-	if v, observed := waitForOptionOpenInterest(ctx, oiDeadline, func() (int64, bool) {
-		if d, ok := c.MarketDataSnapshot()[key]; ok && d.OpenIntObserved {
-			return d.OpenInt, true
-		}
-		return 0, false
-	}); observed {
-		oi = &v
+	*leg.oi, *leg.volume = obs.oi, obs.volume
+	if id, ok := r.CachedOptionContractID(symbol, tradingClass, expiryYMD, row.Strike, right); ok {
+		*leg.conID = id
 	}
-	dataStatus := optionLegDataStatus(bid, ask, last, prevClose, iv, delta)
-	ivStatus := "unavailable"
-	if iv > 0 {
-		ivStatus = "ok"
+	*leg.asOf = time.Now()
+	*leg.dataStatus = optionLegDataStatus(obs.bid, obs.ask, obs.last, obs.prevClose, obs.iv, *leg.delta)
+	*leg.ivStatus = "unavailable"
+	if obs.iv > 0 {
+		*leg.ivStatus = "ok"
 	}
-	oiStatus := "unavailable"
-	if oi != nil {
-		oiStatus = "ok"
+	*leg.oiStatus = "unavailable"
+	if obs.oi != nil {
+		*leg.oiStatus = "ok"
 	}
-	if right == "C" {
-		if bid > 0 {
-			v := bid
-			row.CallBid = &v
-		}
-		if ask > 0 {
-			v := ask
-			row.CallAsk = &v
-		}
-		if last > 0 {
-			v := last
-			row.CallLast = &v
-		}
-		if prevClose > 0 {
-			v := prevClose
-			row.CallPrevClose = &v
-		}
-		if iv > 0 {
-			v := iv
-			row.CallIV = &v
-		}
-		row.CallDelta = delta
-		row.CallOI = oi
-		row.CallAsOf = asOf
-		row.CallDataStatus = dataStatus
-		row.CallIVStatus = ivStatus
-		row.CallOIStatus = oiStatus
-		return
-	}
-	if bid > 0 {
-		v := bid
-		row.PutBid = &v
-	}
-	if ask > 0 {
-		v := ask
-		row.PutAsk = &v
-	}
-	if last > 0 {
-		v := last
-		row.PutLast = &v
-	}
-	if prevClose > 0 {
-		v := prevClose
-		row.PutPrevClose = &v
-	}
-	if iv > 0 {
-		v := iv
-		row.PutIV = &v
-	}
-	row.PutDelta = delta
-	row.PutOI = oi
-	row.PutAsOf = asOf
-	row.PutDataStatus = dataStatus
-	row.PutIVStatus = ivStatus
-	row.PutOIStatus = oiStatus
 }
 
 func optionLegDataStatus(bid, ask, last, prevClose, iv float64, delta *float64) string {
@@ -1194,18 +1462,11 @@ func setOptionLegUnavailable(row *rpc.ChainStrike, right, status string) {
 	if status == "" {
 		status = "unavailable"
 	}
-	now := time.Now()
-	if right == "C" {
-		row.CallAsOf = now
-		row.CallDataStatus = status
-		row.CallIVStatus = "unavailable"
-		row.CallOIStatus = "unavailable"
-		return
-	}
-	row.PutAsOf = now
-	row.PutDataStatus = status
-	row.PutIVStatus = "unavailable"
-	row.PutOIStatus = "unavailable"
+	leg := chainLegOf(row, right)
+	*leg.asOf = time.Now()
+	*leg.dataStatus = status
+	*leg.ivStatus = "unavailable"
+	*leg.oiStatus = "unavailable"
 }
 
 func chainSummaries(res *rpc.ChainResult, wantCalls, wantPuts bool) (*rpc.ChainTradableSummary, *rpc.ChainLiquiditySummary) {
@@ -1235,7 +1496,7 @@ func chainSummaries(res *rpc.ChainResult, wantCalls, wantPuts bool) (*rpc.ChainT
 			tradable.ModelOnlyLegs++
 		case "subscribe_error":
 			tradable.SubscribeErrorLegs++
-		case "no_quote", "unavailable":
+		case "no_quote", "unavailable", chainLineBusyStatus:
 			tradable.NoQuoteLegs++
 		}
 

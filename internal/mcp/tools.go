@@ -50,6 +50,9 @@ type Tool struct {
 // whatever order we send.
 var Tools = []Tool{
 	stockAddTool(),
+	addSearchTool(),
+	chainsExpiriesTool(),
+	chainsLiveTool(),
 	portfolioPlanTool(),
 	accountIntradayTool(),
 	shortInterestTool(),
@@ -955,11 +958,12 @@ func sanitizeOrderStatusForMCP(res *rpc.OrderStatusResult) {
 // ExcludedCLI is the set of cli.Commands() names that intentionally have no
 // MCP tool counterpart. The parity test consults this so adding a new CLI
 // command without an MCP tool fails the gate unless the exclusion is recorded.
+// A command whose MCP tools cover only part of it is not listed here; its
+// split is in PartialCLI (chains.go).
 var ExcludedCLI = map[string]string{
 	"watchlist": "owner-managed local preferences; typed read-only client and owner CLI, no model mutation tool",
 	"locks":     "owner keep list for bulk and automatic reductions; owner CLI and console only, no model tool",
 	"setups":    "owner-configured entry observations ship through CLI and the typed host client first; no model tool or automatic playbook activation",
-	"chains":    "research panel of recorded option chains: bulk CSV export and run coverage for the owner, not a decision input; read-only CLI and RPC only",
 	"version":   "info-only CLI verb; not useful as a tool call",
 	"mcp":       "transport server mode; the MCP host starts this process, no LLM should call it as a tool",
 	"daemon":    "local background service mode; autospawned by CLI/MCP clients and not an agent operation",

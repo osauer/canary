@@ -29,7 +29,7 @@ func TestNotApplicableIsATypedResult(t *testing.T) {
 	if out["status"] != "not_applicable" || out["tool"] != "canary_edge" || out["reason"] != daemonSaid.Message {
 		t.Fatalf("result %v", out)
 	}
-	for _, name := range []string{"canary_edge", "canary_recon_status", "canary_reporting", "canary_lending_market", "canary_short_interest_screen"} {
+	for _, name := range []string{"canary_edge", "canary_recon_status", "canary_reporting", "canary_lending_market", "canary_short_interest_screen", "canary_chains_expiries", "canary_chains_live"} {
 		tool, ok := lookupTool(name)
 		if !ok {
 			t.Fatalf("no tool %s", name)

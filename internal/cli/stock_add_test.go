@@ -8,6 +8,11 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"go/ast"
+	"go/parser"
+	"go/token"
+	"slices"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -110,7 +115,7 @@ func TestStockAddCatalogDeclaresReadOnlySubcommands(t *testing.T) {
 			}
 			seen[sub.Name] = true
 		}
-		for _, name := range []string{"plan", "preview", "market", "call-plan"} {
+		for _, name := range []string{"plan", "preview", "search", "market", "call-plan"} {
 			if !seen[name] {
 				t.Fatalf("Add %s is missing from the catalog", name)
 			}
@@ -118,6 +123,63 @@ func TestStockAddCatalogDeclaresReadOnlySubcommands(t *testing.T) {
 		return
 	}
 	t.Fatal("Add is missing from the catalog")
+}
+
+// Every action the add dispatcher routes is in the catalogue, which the help
+// summary, the CLI reference and the MCP parity read. `add search` was routed
+// but missing from the catalogue until 2026-12. The routed actions are the
+// string cases runAdd switches on, plus plan and preview, which the flag
+// parser takes as its first argument.
+func TestStockAddCatalogListsEveryRoutedAction(t *testing.T) {
+	file, err := parser.ParseFile(token.NewFileSet(), "stock_add.go", nil, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	routed := []string{"plan", "preview"}
+	for _, decl := range file.Decls {
+		fn, ok := decl.(*ast.FuncDecl)
+		if !ok || fn.Name.Name != "runAdd" {
+			continue
+		}
+		ast.Inspect(fn.Body, func(n ast.Node) bool {
+			clause, ok := n.(*ast.CaseClause)
+			if !ok {
+				return true
+			}
+			for _, expr := range clause.List {
+				if lit, ok := expr.(*ast.BasicLit); ok && lit.Kind == token.STRING {
+					verb, _ := strconv.Unquote(lit.Value)
+					routed = append(routed, verb)
+				}
+			}
+			return true
+		})
+	}
+	if len(routed) <= 2 {
+		t.Fatal("found no routed actions in runAdd")
+	}
+	var listed []string
+	for _, spec := range Catalog() {
+		if spec.Name != "add" {
+			continue
+		}
+		for _, sub := range spec.Subcommands {
+			listed = append(listed, sub.Name)
+		}
+		if !strings.Contains(spec.Usage, "canary add search") {
+			t.Errorf("add usage does not show search: %s", spec.Usage)
+		}
+	}
+	for _, verb := range routed {
+		if !slices.Contains(listed, verb) {
+			t.Errorf("canary add %s is routed but missing from the catalogue %v", verb, listed)
+		}
+	}
+	for _, verb := range listed {
+		if !slices.Contains(routed, verb) {
+			t.Errorf("the catalogue lists canary add %s, which runAdd does not route", verb)
+		}
+	}
 }
 
 func goldenStockAdd() rpc.AddPlanResult {

@@ -472,19 +472,6 @@ func optionOpenInterest(c *ibkrlib.Connector, key string) (int64, bool) {
 	return 0, false
 }
 
-func waitForOptionOpenInterest(ctx context.Context, deadline time.Time, read func() (int64, bool)) (int64, bool) {
-	if read == nil {
-		return 0, false
-	}
-	var oi int64
-	var observed bool
-	_ = pollUntil(ctx, deadline, func() bool {
-		oi, observed = read()
-		return observed
-	})
-	return oi, observed
-}
-
 // bsIVFallback assembles a leg result from Black-Scholes back-solving when
 // composition: optionPriceForBSIV is the only connector read it depends
 // solving from yesterday's close at 14:00 ET on expiry day must use

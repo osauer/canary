@@ -4,6 +4,7 @@ order confirmation
 
 Usage: canary add plan|preview SYMBOL --currency CCY --limit PRICE (--quantity
        N|--max) [--con-id ID] [--stop-price PRICE] [--json]
+       canary add search PATTERN [--json]
        canary add market [--json] < request.json
        canary add call-plan [--json] < request.json
 
@@ -35,6 +36,7 @@ examples.
 
 Usage: \x1b[36mcanary add plan|preview SYMBOL --currency CCY --limit PRICE (--quantity\x1b[0m
        \x1b[36mN|--max) [--con-id ID] [--stop-price PRICE] [--json]\x1b[0m
+       \x1b[36mcanary add search PATTERN [--json]\x1b[0m
        \x1b[36mcanary add market [--json] < request.json\x1b[0m
        \x1b[36mcanary add call-plan [--json] < request.json\x1b[0m
 
