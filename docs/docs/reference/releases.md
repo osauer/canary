@@ -1,6 +1,6 @@
 # Releases and support
 
-Updated: 2026-12-06 10:05 CET
+Updated: 2026-12-15 13:05 CET
 
 Every release publishes two binaries per platform under two names. One reads.
 The other can send orders to your broker. The difference is compiled in, not
@@ -46,7 +46,9 @@ orders listed in [Gated orders](../operate/orders.md), each after its checks
 pass. Trading builds are experimental and provided as-is. [Gated orders and the trading build](../operate/orders.md) has the
 configuration and the gates in full.
 
-The MCP server has no preview or order-entry tool in either build.
+The MCP server has no tool that previews for submission or sends an order in
+either build. Both builds can stage an order in TWS for you to transmit
+there ([Staged orders](../operate/orders.md#staged-orders)).
 
 `canary settings show` prints a `Build` row reading `stable` or
 `experimental-trading`.

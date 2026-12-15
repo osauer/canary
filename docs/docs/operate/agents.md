@@ -1,13 +1,16 @@
 # Working with agents
 
-Updated: 2026-12-06 09:53 CET
+Updated: 2026-12-15 12:46 CET
 
 After this page you know what an AI assistant can read through Canary, where
-it should start, and what it can never do.
+it should start, the one thing it can prepare for you, and what it can never
+do.
 
-`canary mcp` is a read-only server for local AI clients. It reads the same
-results as the CLI and the paired app. It cannot place, modify, cancel or
-exercise an order, and it returns no preview token. The
+`canary mcp` is a server for local AI clients. It reads the same results as
+the CLI and the paired app. It cannot send, modify, cancel or exercise an
+order, and it returns no preview token. It can stage a simple order in TWS,
+which waits there until you press Transmit
+([Staged orders](orders.md#staged-orders)). The
 [MCP tools reference](../reference/mcp-tools.md) lists every tool and its
 parameters.
 

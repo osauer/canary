@@ -28,8 +28,10 @@ CET. The public statement is [SECURITY.md](../../SECURITY.md).
   human-only `canary policy override`.
 - Cancel passes the freeze, because it only reduces risk; its origin is
   still journaled.
-- The MCP surface has no order tool and returns no preview token; agents
-  write through the gated CLI. `hooks/canary-pre-tool-use.sh` is a
+- The MCP surface has no tool that places, changes or cancels an order and
+  returns no preview token; agents write through the gated CLI. Its one
+  broker write is staging an untransmitted order in TWS, which carries the
+  agent origin and its own token scope ([order-staging.md](order-staging.md)). `hooks/canary-pre-tool-use.sh` is a
   client-side second check on write verbs.
 - The journal records the origin of every write, and the order reads serve
   it; a hand order in TWS has none, never a guessed one. The pre-authorised

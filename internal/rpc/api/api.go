@@ -162,6 +162,7 @@ var (
 	OrderStage                           = rpc.Define[rpc.OrderStageParams, rpc.OrderStageResult](rpc.MethodOrderStage)
 	StagingStatus                        = rpc.Define[rpc.StagingStatusParams, rpc.StagingStatus](rpc.MethodStagingStatus)
 	StagingSet                           = rpc.Define[rpc.StagingSetParams, rpc.StagingStatus](rpc.MethodStagingSet)
+	StagingClear                         = rpc.Define[rpc.StagingClearParams, rpc.StagingStatus](rpc.MethodStagingClear)
 	OrderModify                          = rpc.Define[rpc.OrderModifyParams, rpc.OrderModifyResult](rpc.MethodOrderModify)
 	OrderCancel                          = rpc.Define[rpc.OrderCancelParams, rpc.OrderCancelResult](rpc.MethodOrderCancel)
 	OrderTWSCancel                       = rpc.Define[rpc.OrderTWSControlParams, rpc.OrderTWSControlResult](rpc.MethodOrderTWSCancel)

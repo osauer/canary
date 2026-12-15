@@ -17,6 +17,12 @@ broker, risk or order state.
   gated CLI. Pins, previews, eligibility checks, journaling, daemon
   authorisation and the freeze all stay binding. Browser QA is read-only. A
   release never touches the order path.
+- Staging an order (`canary staging order`, `canary_staging_order`) writes
+  an untransmitted line to TWS, and `canary staging on|off` switches it:
+  both need the same instruction in the current turn. Staging ships in every
+  build, switched on (owner, 2026-12-15 08:24 and 09:39 CET); only a person
+  transmits, in TWS. Contract:
+  [order staging](internal-docs/design/order-staging.md).
 - Freeze, limit and policy changes happen only on the owner's instruction in
   the current turn. Carry the change out and record the instruction and time
   in the changed file. Never weaken a guardrail or invent a threshold without

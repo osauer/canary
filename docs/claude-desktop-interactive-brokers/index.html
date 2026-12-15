@@ -102,7 +102,7 @@
 <blockquote><p>What is in my IBKR account?</p></blockquote>
 <p>If Claude reports that the gateway is unreachable, leave Claude open and check that IB Gateway or TWS is logged in with API access enabled. If you also have the CLI installed, <code>canary status</code> names each Gateway setting that differs from what Canary expects. Then quit Claude Desktop completely and reopen it.</p>
 <div class="callout">
-<p><strong>Safety boundary:</strong> Claude can read account and market context through this server. The bundled MCP server has no tools to place, modify, cancel or transmit broker orders.</p>
+<p><strong>Safety boundary:</strong> Claude can read account and market context through this server and stage a stock or ETF limit order in TWS for you to transmit there. The bundled MCP server has no tools to transmit, modify or cancel broker orders.</p>
 </div>
 <h2 id="what-claude-can-ask-through-ibkr">What Claude can ask through Canary</h2>
 <ul>
@@ -113,7 +113,7 @@
 <li>&#34;Which rulebook findings are failing or unknown right now?&#34;</li>
 <li>&#34;What orders filled this week?&#34;</li>
 </ul>
-<p>Claude receives structured account and market data from <code>canary mcp</code>. It receives no order-entry tool.</p>
+<p>Claude receives structured account and market data from <code>canary mcp</code>. Its only order tool stages a line in TWS that does nothing until you press Transmit.</p>
 <h2 id="broker-statements">Broker statements for performance and Edge</h2>
 <p>Live account figures, positions, market context and rulebook checks work as soon as IB Gateway or TWS is connected. Statement-backed tools (performance history, Canary Edge, reconciliation, FX contribution and broker cash interest rates) read an IBKR Activity Flex Query.</p>
 <ol>

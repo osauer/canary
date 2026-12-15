@@ -1048,7 +1048,7 @@ Guard `read-only`, with `confirm` subcommands. Also available as an MCP tool.
 
 ```text
 canary staging [status] [--json]
-canary staging on|off [--json]
+canary staging on|off|clear [--json]
 canary staging order buy|sell SYMBOL QTY --limit PRICE [--review] [--market us|de|uk] [--exchange X] [--primary X] [--currency CCY] [--json]
 ```
 
@@ -1060,6 +1060,7 @@ canary staging order buy|sell SYMBOL QTY --limit PRICE [--review] [--market us|d
 | `on` | `confirm` |
 | `off` | `confirm` |
 | `order` | `confirm` |
+| `clear` | `confirm` |
 
 **Flags**
 

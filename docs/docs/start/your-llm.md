@@ -1,6 +1,6 @@
 # Connect your Interactive Brokers account to the LLM you already use
 
-Updated: 2026-12-06 09:58 CET
+Updated: 2026-12-15 12:46 CET
 
 After this page you can ask the AI assistant you already use about your own positions. Canary has no model of its own. It runs a small MCP server on your machine, and any MCP host on that machine can start it with whichever model the host uses.
 
@@ -53,4 +53,4 @@ Canary has no sign-up and sends no telemetry. Tool results go to your host and t
 
 ## Orders
 
-No MCP tool can send an order, in any build. All of them only read, except `canary_reporting_setup`, which opens the statement setup page in your browser. [Agentic trading](agentic-trading.md) explains what an agent can do and how an order gets sent.
+No MCP tool can send an order, in any build. All of them only read, except `canary_reporting_setup`, which opens the statement setup page in your browser, and the two staging tools: `canary_staging_order` stages a stock or ETF limit order in TWS, where it waits until you press Transmit, and `canary_staging` switches staging on or off. [Agentic trading](agentic-trading.md) explains what an agent can do and how an order gets sent.

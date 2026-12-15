@@ -48,8 +48,8 @@ zh: 適用於 Claude Desktop
 en: Ask Claude about your IBKR account.
 zh: 向 Claude 查詢你的 IBKR 帳戶。
 
-en: Add Canary to Claude Desktop on your Mac, then ask how your holdings did today, which risk rules need attention or what the market is doing. Claude can read your account. It cannot place, change or cancel an order.
-zh: 在 Mac 上把 Canary 加入 Claude Desktop，然後問它你的持倉今日表現如何、哪些風險規則需要留意，或者市場走勢如何。Claude 可以讀取你的帳戶，但不能下達、更改或取消訂單。
+en: Add Canary to Claude Desktop on your Mac, then ask how your holdings did today, which risk rules need attention or what the market is doing. Claude can read your account and stage a simple order in TWS for you to send. It cannot send, change or cancel an order.
+zh: 在 Mac 上把 Canary 加入 Claude Desktop，然後問它你的持倉今日表現如何、哪些風險規則需要留意，或者市場走勢如何。Claude 可以讀取你的帳戶，並可在 TWS 預備一張簡單的訂單，由你親自發送；但它不能發送、更改或取消訂單。
 
 en: Needs an IBKR Pro account, and IB Gateway or TWS (Interactive Brokers’ desktop software) running on your Mac with its API turned on.
 zh: 需要 IBKR Pro 帳戶，並在 Mac 上運行 IB Gateway 或 TWS（Interactive Brokers 的桌面軟件），且已開啟其 API。
@@ -114,8 +114,8 @@ zh: 規則手冊每分鐘檢查投資組合。規則一旦觸發，Canary 便草
 en: Gated orders within your limits
 zh: 受控於限額以內的訂單
 
-en: The opt-in trading build sends the orders you confirm or pre-authorise by rule, and shrinks or cancels its own stops when you hold fewer shares. Standard downloads are read-only.
-zh: 需自行選用的交易版本會發送你確認或按規則預先授權的訂單；當你持有的股數減少時，會縮減或取消自己設下的止蝕盤。標準下載版本是唯讀的。
+en: The opt-in trading build sends the orders you confirm or pre-authorise by rule, and shrinks or cancels its own stops when you hold fewer shares. Standard downloads cannot send an order.
+zh: 需自行選用的交易版本會發送你確認或按規則預先授權的訂單；當你持有的股數減少時，會縮減或取消自己設下的止蝕盤。標準下載版本不能發送訂單。
 
 en: Recent releases
 zh: 近期版本
@@ -264,8 +264,8 @@ zh: 可以，透過選用的交易版本及其審批檢查。標準下載版本�
 en: How does Canary differ from IBKR’s official MCP connector?
 zh: Canary 與 IBKR 官方 MCP 連接器有何不同？
 
-en: IBKR’s hosted connector exposes direct broker access through the cloud. Canary runs locally against IB Gateway or TWS and adds a continuous risk engine: your rulebook, whole-book risk budget, market regime and breadth sensors, Flex reconciliation, FX attribution, Edge reviews and grouped option strategies, all behind a read-only MCP boundary. See <a href="interactive-brokers-mcp-server/#vs-ibkr-mcp">Canary vs IBKR’s MCP connector</a>.
-zh: IBKR 的託管連接器透過雲端直接存取券商帳戶。Canary 則在本機連接 IB Gateway 或 TWS，並加入持續運行的風險引擎：你的規則手冊、整體風險預算、市況階段與市場廣度感測器、Flex 結單對帳、匯率影響歸因、Edge 檢討及期權策略分組，全部置於唯讀 MCP 邊界之後。見<a href="interactive-brokers-mcp-server/#vs-ibkr-mcp">Canary 與 IBKR MCP 連接器比較</a>。
+en: IBKR’s hosted connector exposes direct broker access through the cloud. Canary runs locally against IB Gateway or TWS and adds a continuous risk engine: your rulebook, whole-book risk budget, market regime and breadth sensors, Flex reconciliation, FX attribution, Edge reviews and grouped option strategies, all behind an MCP boundary with no tool that sends an order. See <a href="interactive-brokers-mcp-server/#vs-ibkr-mcp">Canary vs IBKR’s MCP connector</a>.
+zh: IBKR 的託管連接器透過雲端直接存取券商帳戶。Canary 則在本機連接 IB Gateway 或 TWS，並加入持續運行的風險引擎：你的規則手冊、整體風險預算、市況階段與市場廣度感測器、Flex 結單對帳、匯率影響歸因、Edge 檢討及期權策略分組，全部置於一道 MCP 邊界之後，當中沒有任何工具可以發送訂單。見<a href="interactive-brokers-mcp-server/#vs-ibkr-mcp">Canary 與 IBKR MCP 連接器比較</a>。
 
 en: Which TWS or IB Gateway settings does Canary need?
 zh: Canary 需要哪些 TWS 或 IB Gateway 設定？
@@ -294,8 +294,8 @@ zh: Canary 為代理提供每個數字及其來源和時效，並讓每張訂單
 en: MIT-licensed; the source is on GitHub. There is no sign-up and no telemetry.
 zh: MIT 授權；原始碼在 GitHub 上。無需註冊，也沒有遙測。
 
-en: The read-only boundary
-zh: 唯讀邊界
+en: What an assistant can and cannot do
+zh: 助理可以做甚麼、不可以做甚麼
 
 en: Claude Code on your portfolio
 zh: 用 Claude Code 查看投資組合
@@ -312,14 +312,14 @@ zh: 交易所日曆、經濟數據發布及來源健康狀況，告訴長期運�
 en: Decisions and orders
 zh: 決定與訂單
 
-en: Your agent prepares decisions with read-only tools. You authorise orders; Canary checks them against your policy.
-zh: 你的代理以唯讀工具準備決定。訂單由你授權；Canary 按你的政策進行檢查。
+en: Your agent prepares decisions and can stage an order in TWS. You send it; Canary checks it against your policy first.
+zh: 你的代理準備決定，並可在 TWS 預備訂單。訂單由你發送；Canary 會先按你的政策進行檢查。
 
-en: Read-only by default
-zh: 預設唯讀
+en: An assistant cannot send an order
+zh: 助理不能發送訂單
 
-en: The standard build and all MCP tools cannot place an order. MCP cannot change your limits; in Claude Code, the plugin’s hook blocks the commands that can.
-zh: 標準版本及所有 MCP 工具都不能落單。MCP 不能更改你的限額；在 Claude Code 中，外掛程式的 hook 會阻止能夠更改限額的指令。
+en: The standard build and the MCP tools cannot send an order. An assistant can stage one in TWS, where you press Transmit. MCP cannot change your limits; in Claude Code, the plugin’s hook blocks the commands that can.
+zh: 標準版本及 MCP 工具都不能發送訂單。助理可在 TWS 預備一張訂單，由你在 TWS 按下 Transmit 發送。MCP 不能更改你的限額；在 Claude Code 中，外掛程式的 hook 會阻止能夠更改限額的指令。
 
 en: Evidence
 zh: 證據
@@ -399,8 +399,8 @@ zh: 訂單限額跟隨帳戶變動。單一訂單價值的上限會隨帳戶價�
 en: In trading builds, neither that cap nor the short-sale check refuses a protective stop, as long as it sells no more than the stock or ETF you hold, counting your other working sell orders. When you hold fewer shares than one of Canary’s own stops would sell, Canary shrinks or cancels that stop on its own.
 zh: 在交易版本中，只要保護性止蝕盤沽出的數量不超過你持有的股票或 ETF（連同你其他正在生效的沽出訂單計算），該上限及沽空檢查都不會拒絕它。當你持有的股數少於 Canary 自己某個止蝕盤將沽出的數量時，Canary 會自行縮減或取消該止蝕盤。
 
-en: The check only reads; you change a limit by editing your files. Stops you placed by hand are never changed, and standard downloads stay read-only.
-zh: 檢查只作讀取；要更改限額，請編輯你的檔案。你手動設下的止蝕盤絕不會被更改，標準下載版本維持唯讀。
+en: The check only reads; you change a limit by editing your files. Stops you placed by hand are never changed, and standard downloads send no orders.
+zh: 檢查只作讀取；要更改限額，請編輯你的檔案。你手動設下的止蝕盤絕不會被更改，標準下載版本不會發送訂單。
 
 en: How the policy check works
 zh: 政策檢查如何運作
@@ -723,9 +723,6 @@ zh: 每個指令，附 JSON
 en: Your AI assistant
 zh: 你的 AI 助手
 
-en: Read-only MCP tools
-zh: 唯讀 MCP 工具
-
 en: Your phone
 zh: 你的手機
 
@@ -960,8 +957,8 @@ zh: 單一執行檔，適用於 macOS 及 Linux。每個指令都可輸出 JSON�
 en: AI assistants
 zh: AI 助手
 
-en: Read-only MCP tools for Claude and other hosts.
-zh: 供 Claude 及其他主機使用的唯讀 MCP 工具。
+en: MCP tools for Claude and other hosts.
+zh: 供 Claude 及其他主機使用的 MCP 工具。
 
 en: A paired app with live updates and opt-in notifications.
 zh: 已配對的應用程式，提供即時更新及需自行開啟的通知。

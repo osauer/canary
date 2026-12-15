@@ -1,7 +1,7 @@
 {
   "name": "canary",
   "title": "Canary MCP Server",
-  "description": "Canary's MCP source catalogue for Interactive Brokers, with no order tools: daily brief, portfolio and market evidence, broker reporting, reconciled FX contribution, earned stock-lending fees, indicative borrowing-rate and FINRA short-interest research, Edge review, rules, policy plausibility checks and action discovery. This catalogue follows main; new tools may precede the latest signed binary or MCP Bundle.",
+  "description": "Canary's MCP source catalogue for Interactive Brokers, with no tool that sends an order: daily brief, portfolio and market evidence, broker reporting, reconciled FX contribution, earned stock-lending fees, indicative borrowing-rate and FINRA short-interest research, Edge review, rules, policy plausibility checks and action discovery. This catalogue follows main; new tools may precede the latest signed binary or MCP Bundle.",
   "homepage": "https://osauer.dev/canary/",
   "repository": "https://github.com/osauer/canary",
   "license": "MIT",
@@ -45,6 +45,7 @@
     "option exercise opportunity reads",
     "trading-readiness and platform-settings reads",
     "open-order, order-history, and order-status reads",
+    "order staging in TWS for the user to transmit there",
     "completed-day FX contribution reads",
     "earned stock-lending fee history and report coverage reads",
     "indicative borrowing-rate discovery and dated market context reads",
@@ -52,11 +53,12 @@
     "policy and settings plausibility checks against the live book"
   ],
   "safety": {
-    "order_entry_surface": false,
+    "order_entry_surface": true,
     "can_place_orders": false,
+    "can_stage_orders": true,
     "can_modify_orders": false,
     "can_cancel_orders": false,
-    "summary": "No MCP tool can preview, place, modify, cancel, exercise, or transmit a broker action, in any release variant. Every tool reads, except canary_reporting_setup, which opens the local statement setup page in the user's browser and takes no input. Broker actions remain on explicitly confirmed CLI and paired-app paths."
+    "summary": "No MCP tool can place, modify, cancel, exercise, or transmit a broker action, in any release variant. canary_staging_order stages one stock or ETF limit day order in TWS as an untransmitted line that does nothing until the user presses Transmit in TWS; canary_staging reports staging and switches it on or off. canary_reporting_setup opens the local statement setup page in the user's browser and takes no input. Every other tool reads. Broker actions remain on explicitly confirmed CLI and paired-app paths."
   },
   "keywords": [
     "Interactive Brokers",

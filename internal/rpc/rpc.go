@@ -52,6 +52,9 @@ const (
 	MethodStagingStatus = "staging.status"
 	// MethodStagingSet turns staging on or off.
 	MethodStagingSet = "staging.set"
+	// MethodStagingClear records that the person deleted the waiting staged
+	// lines in TWS. Human terminal only.
+	MethodStagingClear = "staging.clear"
 )
 
 // Error codes classify terminal request failures carried by Error.Code.
@@ -3503,6 +3506,12 @@ type StagingStatus struct {
 type StagingSetParams struct {
 	Enabled bool   `json:"enabled"`
 	Origin  string `json:"origin,omitempty"`
+}
+
+// StagingClearParams records that the waiting staged lines were deleted in
+// TWS. The daemon accepts it only from a person at a terminal.
+type StagingClearParams struct {
+	Origin string `json:"origin,omitempty"`
 }
 
 // OrderModifyParams applies a constrained modify to a locally tracked open

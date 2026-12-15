@@ -147,8 +147,10 @@ func printMCPUsage(w io.Writer) {
 	fmt.Fprintln(w, "  }")
 	fmt.Fprintln(w, "}")
 	fmt.Fprintln(w)
-	fmt.Fprintln(w, "The full profile exposes the read-only canary_* tool registry. It has no resources,")
-	fmt.Fprintln(w, "streaming subscriptions, settings writes, order previews, or broker actions.")
+	fmt.Fprintln(w, "The full profile exposes the canary_* tool registry. It has no resources, streaming")
+	fmt.Fprintln(w, "subscriptions or settings writes, and no tool that sends, changes or cancels an order.")
+	fmt.Fprintln(w, "canary_staging_order can leave one order untransmitted in TWS for you to transmit there;")
+	fmt.Fprintln(w, "`canary staging off` stops that.")
 	fmt.Fprintln(w)
 	fmt.Fprintln(w, "The monitor profile exposes only canary_brief and canary_status for low-token checks.")
 }

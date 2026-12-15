@@ -45,8 +45,13 @@ func newOrderStagingTestServer(t *testing.T) (*Server, *[]*ibkrlib.RawOrder) {
 
 func stageReview(t *testing.T, srv *Server) *rpc.OrderPreviewResult {
 	t.Helper()
+	return stageReviewOf(t, srv, "SYNTHB")
+}
+
+func stageReviewOf(t *testing.T, srv *Server, symbol string) *rpc.OrderPreviewResult {
+	t.Helper()
 	res, err := srv.previewOrder(t.Context(), rpc.OrderPreviewParams{
-		Action: "buy", Contract: rpc.ContractParams{Symbol: "SYNTHB", SecType: "STK"}, Quantity: 1, LimitPrice: new(100.0), Stage: true,
+		Action: "buy", Contract: rpc.ContractParams{Symbol: symbol, SecType: "STK"}, Quantity: 1, LimitPrice: new(100.0), Stage: true,
 	})
 	if err != nil {
 		t.Fatalf("staging review: %v", err)
@@ -66,12 +71,15 @@ func TestStageOrderOnAFreshInstall(t *testing.T) {
 	if review.PreviewTokenScope != rpc.OrderTokenScopeStage || !review.SubmitEligible {
 		t.Fatalf("review scope = %q, eligible = %v; want a stage token", review.PreviewTokenScope, review.SubmitEligible)
 	}
-	if pin := srv.orderStaging.snapshot().PinAccount; pin != "DU1234567" {
-		t.Fatalf("staging tied to %q, want the connected account", pin)
+	if pin := srv.orderStaging.snapshot().PinAccount; pin != "" {
+		t.Fatalf("a review tied staging to %q; only staging an order may", pin)
 	}
 	res, err := srv.stageOrder(t.Context(), rpc.OrderStageParams{PreviewToken: review.PreviewToken, Origin: rpc.OrderOriginAgent})
 	if err != nil {
 		t.Fatalf("stage: %v", err)
+	}
+	if d := srv.orderStaging.snapshot(); d.PinAccount != "DU1234567" || d.PinnedBy != rpc.OrderOriginAgent {
+		t.Fatalf("staging tied to %q by %q, want the connected account by the staging origin", d.PinAccount, d.PinnedBy)
 	}
 	if len(*sent) != 1 || !res.Staged || res.Order.OrderID != (*sent)[0].OrderID || res.Order.State != rpc.StagedOrderWaiting || res.Waiting != 1 {
 		t.Fatalf("result = %+v with %d sent, want one waiting order", res, len(*sent))
@@ -133,8 +141,11 @@ func TestStageOrderRefusesAReplay(t *testing.T) {
 func TestStageOrderHoldsThePolicyCaps(t *testing.T) {
 	srv, sent := newOrderStagingTestServer(t)
 	setTestOrderLimits(srv, func(o *risk.ConstitutionOrderLimits) { o.MaxStagedWaiting, o.MaxStagedPerDay = new(2), new(3) })
+	n := 0
 	stage := func() error {
-		_, err := srv.stageOrder(t.Context(), rpc.OrderStageParams{PreviewToken: stageReview(t, srv).PreviewToken})
+		// One order per instrument may wait, so each takes its own.
+		n++
+		_, err := srv.stageOrder(t.Context(), rpc.OrderStageParams{PreviewToken: stageReviewOf(t, srv, "SYNTH"+string(rune('A'+n))).PreviewToken})
 		return err
 	}
 	for i := range 2 {
@@ -168,7 +179,7 @@ func TestStageOrderHoldsThePolicyCaps(t *testing.T) {
 	}
 	// Unwritten caps refuse staging.
 	setTestOrderLimits(srv, func(o *risk.ConstitutionOrderLimits) { o.MaxStagedWaiting = nil })
-	if _, err := srv.stageOrder(t.Context(), rpc.OrderStageParams{PreviewToken: stageReview(t, srv).PreviewToken}); err == nil || !strings.Contains(err.Error(), "max_staged_waiting") {
+	if _, err := srv.stageOrder(t.Context(), rpc.OrderStageParams{PreviewToken: stageReviewOf(t, srv, "SYNTHZ").PreviewToken}); err == nil || !strings.Contains(err.Error(), "max_staged_waiting") {
 		t.Fatalf("staging without a written cap: %v", err)
 	}
 }
@@ -195,11 +206,14 @@ func TestStagingSwitch(t *testing.T) {
 	if _, err := srv.previewOrder(t.Context(), rpc.OrderPreviewParams{Action: "buy", Contract: rpc.ContractParams{Symbol: "SYNTHB", SecType: "STK"}, Quantity: 1, LimitPrice: new(100.0), Stage: true}); err == nil || !strings.Contains(err.Error(), "switched off") {
 		t.Fatalf("review while off: %v", err)
 	}
-	if status := set(true); !status.Enabled || status.Refusal != "" || status.Account != "DU1234567" || status.MaxWaiting != 5 || status.MaxPerDay != 20 {
-		t.Fatalf("status after on = %+v", status)
+	if status := set(true); !status.Enabled || status.Refusal != "" || status.Account != "" || status.MaxWaiting != 5 || status.MaxPerDay != 20 {
+		t.Fatalf("status after on = %+v; an assistant's switch ties staging to no account", status)
 	}
 	if _, err := srv.stageOrder(t.Context(), rpc.OrderStageParams{PreviewToken: review.PreviewToken}); err != nil {
 		t.Fatalf("stage after on: %v", err)
+	}
+	if status := srv.stagingStatusView(); status.Account != "DU1234567" || status.AccountFrom != "staging" {
+		t.Fatalf("status after the first staged order = %+v", status)
 	}
 	if len(*sent) != 1 {
 		t.Fatalf("%d orders sent, want 1", len(*sent))
@@ -259,11 +273,16 @@ func TestStageOrderRecordFollowsTheSend(t *testing.T) {
 	srv.orderStageBroker = func(context.Context, *ibkrlib.Contract, *ibkrlib.RawOrder) error {
 		return ibkrlib.WithSendDisposition(errors.New("write interrupted"), ibkrlib.SendDispositionMayHaveWritten)
 	}
+	srv.orderStageBroker = func(_ context.Context, _ *ibkrlib.Contract, order *ibkrlib.RawOrder) error {
+		order.OrderID = 77
+		return ibkrlib.WithSendDisposition(errors.New("write interrupted"), ibkrlib.SendDispositionMayHaveWritten)
+	}
 	if _, err := srv.stageOrder(t.Context(), rpc.OrderStageParams{PreviewToken: stageReview(t, srv).PreviewToken}); err == nil || !strings.Contains(err.Error(), "may have reached TWS") {
 		t.Fatalf("an uncertain send: %v", err)
 	}
-	if n := len(srv.orderStaging.snapshot().Orders); n != 1 {
-		t.Fatalf("%d records after an uncertain send, want 1", n)
+	// The record keeps the claimed order ID, so a later broker report finds it.
+	if orders := srv.orderStaging.snapshot().Orders; len(orders) != 1 || orders[0].OrderID != 77 {
+		t.Fatalf("records after an uncertain send = %+v, want one with its order ID", orders)
 	}
 }
 
@@ -286,5 +305,162 @@ func TestStagedOrderCountsWithinTheWindow(t *testing.T) {
 	}}
 	if waiting, today := d.counts(now); waiting != 1 || today != 2 {
 		t.Fatalf("counts = %d waiting, %d today; want 1, 2", waiting, today)
+	}
+}
+
+// Staging is tied to one account at the first staged order. An assistant can
+// neither move the tie nor stage while TWS is logged into another account;
+// a person at a terminal moves it.
+func TestStagingAccountTieIsThePersons(t *testing.T) {
+	srv, sent := newOrderStagingTestServer(t)
+	if _, err := srv.stageOrder(t.Context(), rpc.OrderStageParams{PreviewToken: stageReview(t, srv).PreviewToken, Origin: rpc.OrderOriginAgent}); err != nil {
+		t.Fatalf("stage: %v", err)
+	}
+	// TWS is now logged into another account.
+	srv.gatewayAccountForTrading = func() string { return "U7654321" }
+	srv.endpoint.Account = "U7654321"
+	review := rpc.OrderPreviewParams{Action: "buy", Contract: rpc.ContractParams{Symbol: "SYNTHC", SecType: "STK"}, Quantity: 1, LimitPrice: new(100.0), Stage: true}
+	if _, err := srv.previewOrder(t.Context(), review); err == nil || !strings.Contains(err.Error(), "tied to another account") {
+		t.Fatalf("review on another account: %v, want the tie refusal", err)
+	}
+	if status, err := srv.setStaging(t.Context(), rpc.StagingSetParams{Enabled: true, Origin: rpc.OrderOriginAgent}); err != nil || status.Account != "DU1234567" || !strings.Contains(status.Refusal, "tied to another account") {
+		t.Fatalf("an assistant's switch-on: %+v, %v; the tie must stay", status, err)
+	}
+	if pin := srv.orderStaging.snapshot().PinAccount; pin != "DU1234567" {
+		t.Fatalf("tie after an assistant's switch-on = %q", pin)
+	}
+	if status, err := srv.setStaging(t.Context(), rpc.StagingSetParams{Enabled: true, Origin: rpc.OrderOriginHumanTTY}); err != nil || status.Account != "U7654321" || status.Refusal != "" {
+		t.Fatalf("a person's switch-on: %+v, %v; the tie must move", status, err)
+	}
+	if len(*sent) != 1 {
+		t.Fatalf("%d orders sent, want 1", len(*sent))
+	}
+}
+
+// One order per instrument may wait: a second is refused at review and at
+// staging until the first is transmitted or the person says it is deleted.
+func TestOneStagedOrderPerInstrumentWaits(t *testing.T) {
+	srv, sent := newOrderStagingTestServer(t)
+	first := stageReview(t, srv)
+	second := stageReview(t, srv) // reviewed while nothing waits
+	if _, err := srv.stageOrder(t.Context(), rpc.OrderStageParams{PreviewToken: first.PreviewToken}); err != nil {
+		t.Fatalf("stage: %v", err)
+	}
+	if _, err := srv.stageOrder(t.Context(), rpc.OrderStageParams{PreviewToken: second.PreviewToken}); err == nil || !strings.Contains(err.Error(), "already waits in TWS") {
+		t.Fatalf("second staged order in the instrument: %v", err)
+	}
+	again := rpc.OrderPreviewParams{Action: "sell", Contract: rpc.ContractParams{Symbol: "SYNTHB", SecType: "STK"}, Quantity: 1, LimitPrice: new(100.0), Stage: true}
+	if _, err := srv.previewOrder(t.Context(), again); err == nil || !strings.Contains(err.Error(), "already waits in TWS") {
+		t.Fatalf("review while one waits: %v", err)
+	}
+	// An assistant cannot clear the waiting orders; a person can.
+	if _, err := srv.clearStagedWaiting(t.Context(), rpc.StagingClearParams{Origin: rpc.OrderOriginAgent}); err == nil {
+		t.Fatal("an assistant cleared the waiting orders")
+	}
+	status, err := srv.clearStagedWaiting(t.Context(), rpc.StagingClearParams{Origin: rpc.OrderOriginHumanTTY})
+	if err != nil || status.Waiting != 0 || status.Today != 1 {
+		t.Fatalf("clear = %+v, %v; want none waiting and the day's count kept", status, err)
+	}
+	if _, err := srv.stageOrder(t.Context(), rpc.OrderStageParams{PreviewToken: stageReview(t, srv).PreviewToken}); err != nil {
+		t.Fatalf("stage after clear: %v", err)
+	}
+	if len(*sent) != 2 {
+		t.Fatalf("%d orders sent, want 2", len(*sent))
+	}
+}
+
+// The record follows only broker reports that name its order: by reference
+// and order ID, by order ID alone once identified, never across clients,
+// accounts or an order ID that has aged out. A broker refusal ends it.
+func TestStagedOrderRecordFollowsOnlyItsOwnReports(t *testing.T) {
+	srv, _ := newOrderStagingTestServer(t)
+	if _, err := srv.stageOrder(t.Context(), rpc.OrderStageParams{PreviewToken: stageReview(t, srv).PreviewToken}); err != nil {
+		t.Fatalf("stage: %v", err)
+	}
+	rec := srv.orderStaging.snapshot().Orders[0]
+	state := func() rpc.StagedOrder { return srv.orderStaging.snapshot().Orders[0] }
+	open := ibkrlib.OrderLifecycleEvent{Type: ibkrlib.OrderLifecycleEventOpenOrder, OrderID: rec.OrderID, ClientID: 15, ClientIDPresent: true, OrderRef: rec.OrderRef, Status: "Submitted"}
+	status := ibkrlib.OrderLifecycleEvent{Type: ibkrlib.OrderLifecycleEventStatus, OrderID: rec.OrderID, ClientID: 15, ClientIDPresent: true, Status: "Filled", Filled: 1}
+
+	for name, ev := range map[string]ibkrlib.OrderLifecycleEvent{
+		"a status before any openOrder":  status,
+		"another client's order":         func() ibkrlib.OrderLifecycleEvent { e := open; e.ClientID = 0; return e }(),
+		"another reference on the ID":    func() ibkrlib.OrderLifecycleEvent { e := open; e.OrderRef = "hand-order"; return e }(),
+		"another account":                func() ibkrlib.OrderLifecycleEvent { e := open; e.Account = "U7654321"; return e }(),
+		"a broker notice, not a refusal": {Type: ibkrlib.OrderLifecycleEventError, OrderID: rec.OrderID, ErrorCode: 2109},
+	} {
+		srv.noteStagedOrderLifecycle(ev, "DU1234567")
+		if got := state(); got.State != rpc.StagedOrderWaiting {
+			t.Fatalf("%s moved the record to %q", name, got.State)
+		}
+	}
+	srv.noteStagedOrderLifecycle(open, "DU1234567")
+	if got := state(); got.State != rpc.StagedOrderTransmitted {
+		t.Fatalf("after its openOrder = %+v", got)
+	}
+	srv.noteStagedOrderLifecycle(status, "DU1234567")
+	if got := state(); got.State != rpc.StagedOrderFilled || got.BrokerStatus != "Filled" {
+		t.Fatalf("after its fill = %+v", got)
+	}
+
+	// A refusal at transmit ends a waiting order and frees its slot.
+	if _, err := srv.stageOrder(t.Context(), rpc.OrderStageParams{PreviewToken: stageReviewOf(t, srv, "SYNTHC").PreviewToken}); err != nil {
+		t.Fatalf("stage: %v", err)
+	}
+	refused := srv.orderStaging.snapshot().Orders[1]
+	srv.noteStagedOrderLifecycle(ibkrlib.OrderLifecycleEvent{Type: ibkrlib.OrderLifecycleEventError, OrderID: refused.OrderID, ErrorCode: 201, Message: "broker prose"}, "DU1234567")
+	if got := srv.orderStaging.snapshot().Orders[1]; got.State != rpc.StagedOrderEnded || !strings.Contains(got.BrokerStatus, "code 201") || strings.Contains(got.BrokerStatus, "prose") {
+		t.Fatalf("after a refusal = %+v", got)
+	}
+
+	// An order ID reused after a TWS reset never reaches an aged-out record.
+	if _, err := srv.stageOrder(t.Context(), rpc.OrderStageParams{PreviewToken: stageReviewOf(t, srv, "SYNTHD").PreviewToken}); err != nil {
+		t.Fatalf("stage: %v", err)
+	}
+	old := srv.orderStaging.snapshot().Orders[2]
+	base := srv.now()
+	srv.now = func() time.Time { return base.Add(4 * 24 * time.Hour) }
+	srv.noteStagedOrderLifecycle(ibkrlib.OrderLifecycleEvent{Type: ibkrlib.OrderLifecycleEventOpenOrder, OrderID: old.OrderID, ClientID: 15, ClientIDPresent: true, OrderRef: old.OrderRef, Status: "Submitted"}, "DU1234567")
+	if got := srv.orderStaging.snapshot().Orders[2]; got.State != rpc.StagedOrderWaiting {
+		t.Fatalf("an aged-out record followed a report: %+v", got)
+	}
+}
+
+// The switch, the tie and the staged orders survive a restart.
+func TestStagingRecordSurvivesARestart(t *testing.T) {
+	srv, _ := newOrderStagingTestServer(t)
+	if err := srv.orderStaging.bindCore(t.Context(), srv.coreStore); err != nil {
+		t.Fatalf("bind: %v", err)
+	}
+	if _, err := srv.stageOrder(t.Context(), rpc.OrderStageParams{PreviewToken: stageReview(t, srv).PreviewToken}); err != nil {
+		t.Fatalf("stage: %v", err)
+	}
+	if _, err := srv.setStaging(t.Context(), rpc.StagingSetParams{Enabled: false, Origin: rpc.OrderOriginHumanTTY}); err != nil {
+		t.Fatalf("switch off: %v", err)
+	}
+	restarted := &orderStagingStore{}
+	if err := restarted.bindCore(t.Context(), srv.coreStore); err != nil {
+		t.Fatalf("bind after restart: %v", err)
+	}
+	d := restarted.snapshot()
+	if !d.Disabled || d.PinAccount != "DU1234567" || len(d.Orders) != 1 || d.Orders[0].State != rpc.StagedOrderWaiting || d.Orders[0].OrderID == 0 {
+		t.Fatalf("record after restart = %+v", d)
+	}
+}
+
+// TWS's Read-Only API setting rejects every order frame; staging says so and
+// names the setting instead of writing a frame TWS will refuse.
+func TestStagingRefusedWhileTWSIsReadOnly(t *testing.T) {
+	srv, sent := newOrderStagingTestServer(t)
+	review := stageReview(t, srv)
+	srv.gatewaySetup.set(srv.connectorEpoch, ibkrlib.APIConfigDiagnostic{State: "observed", Settings: &ibkrlib.APISettings{ReadOnly: new(true)}})
+	if _, err := srv.stageOrder(t.Context(), rpc.OrderStageParams{PreviewToken: review.PreviewToken}); err == nil || !strings.Contains(err.Error(), "Read-Only API") {
+		t.Fatalf("staging while TWS is read-only: %v", err)
+	}
+	if status := srv.stagingStatusView(); !strings.Contains(status.Refusal, "Read-Only API") {
+		t.Fatalf("status = %+v", status)
+	}
+	if len(*sent) != 0 {
+		t.Fatalf("%d orders sent to a read-only TWS", len(*sent))
 	}
 }

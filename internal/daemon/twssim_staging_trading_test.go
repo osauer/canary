@@ -49,7 +49,10 @@ func TestSimulatedTWSStagedOrderWaitsForAPersonsTransmit(t *testing.T) {
 	}
 
 	// Staged at a marketable limit: a transmitted order would fill at once.
-	staged, rerr := stage(review(50.10).PreviewToken)
+	// The second review is taken first: none passes while an order for the
+	// instrument waits.
+	first, second := review(50.10), review(50.10)
+	staged, rerr := stage(first.PreviewToken)
 	if rerr != nil || !staged.Staged || staged.Order.OrderID <= 0 {
 		t.Fatalf("order.stage: %+v %+v", rerr, staged)
 	}
@@ -76,8 +79,18 @@ func TestSimulatedTWSStagedOrderWaitsForAPersonsTransmit(t *testing.T) {
 	}
 
 	// A staging token places nothing.
-	if _, rerr := d.place(review(50.10).PreviewToken); rerr == nil || !strings.Contains(rerr.Message, "cannot be used for place") {
+	if _, rerr := d.place(second.PreviewToken); rerr == nil || !strings.Contains(rerr.Message, "cannot be used for place") {
 		t.Fatalf("placing with a staging token: %+v", rerr)
+	}
+	// One order per instrument waits: no second review, no second line.
+	limit := 50.10
+	if _, rerr := dispatchJSON[rpc.OrderPreviewResult](t, d.srv, rpc.MethodOrderPreview, rpc.OrderPreviewParams{Stage: true, Action: "SELL",
+		Contract: rpc.ContractParams{Symbol: "SYNA", SecType: "STK", Exchange: "SMART", Currency: "USD"}, Quantity: 10,
+		OrderType: "LMT", LimitPrice: &limit, Strategy: "explicit-limit", TIF: "DAY"}); rerr == nil || !strings.Contains(rerr.Message, "already waits in TWS") {
+		t.Fatalf("a review while an order for the instrument waits: %+v", rerr)
+	}
+	if _, rerr := stage(second.PreviewToken); rerr == nil || !strings.Contains(rerr.Message, "already waits in TWS") {
+		t.Fatalf("a second staged order in the instrument: %+v", rerr)
 	}
 	if n := len(d.realPlaces()); n != 1 {
 		t.Fatalf("%d order frames after a refused place, want 1", n)
@@ -97,6 +110,32 @@ func TestSimulatedTWSStagedOrderWaitsForAPersonsTransmit(t *testing.T) {
 			t.Fatalf("the staging record did not follow the transmitted order to its fill: %+v", st)
 		}
 		time.Sleep(100 * time.Millisecond)
+	}
+
+	// The review left a journal row, as every review does, so the journal
+	// follows the order once a person transmitted it: filled and closed,
+	// never open or uncertain. The review that staged nothing stays a review.
+	open, rerr = dispatchJSON[rpc.OrdersOpenResult](t, d.srv, rpc.MethodOrdersOpen, rpc.OrdersOpenParams{})
+	if rerr != nil || len(open.Orders) != 0 {
+		t.Fatalf("orders.open after the fill = %+v, %+v; want none", open.Orders, rerr)
+	}
+	history, rerr := dispatchJSON[rpc.OrdersHistoryResult](t, d.srv, rpc.MethodOrdersHistory, rpc.OrdersHistoryParams{})
+	if rerr != nil {
+		t.Fatalf("orders.history: %+v", rerr)
+	}
+	followed := false
+	for _, row := range history.Orders {
+		if row.Order.Open || row.Order.SendState == orderSendStateSendAttempted {
+			t.Fatalf("the journal holds an order as open or uncertain: %+v", row.Order)
+		}
+		if row.Order.OrderRef == staged.Order.OrderRef {
+			followed = row.Order.Status == "Filled"
+		} else if row.Order.Status != "" {
+			t.Fatalf("a review that staged nothing has a broker status: %+v", row.Order)
+		}
+	}
+	if !followed {
+		t.Fatalf("the journal did not follow the transmitted order to its fill: %+v", history.Orders)
 	}
 
 	// The freeze refuses staging.

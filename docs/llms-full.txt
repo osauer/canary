@@ -456,7 +456,7 @@ the MCP server remain read-only. Installation does not enable automatic
 submission or grant broker-write permission.
 
 Canary is a local risk desk for a brokerage account, built as a Go daemon, a
-shell CLI, a read-only stdio MCP server, a Claude Desktop MCPB, a Claude Code
+shell CLI, a stdio MCP server that cannot send an order, a Claude Desktop MCPB, a Claude Code
 plugin, a paired app, and a clean-room TWS protocol library. It works with
 Interactive Brokers today (IB Gateway or TWS); the broker layer is a separate
 Go package, `github.com/osauer/canary/v3/pkg/ibkr`, so other platforms can
@@ -568,7 +568,9 @@ cut from `release/2.x`; product v3 and later are cut from `main`.
 
 Run the server with `canary mcp`. It exposes these tools. All of them only read, except
 `canary_reporting_setup`, which opens the local statement setup page in the
-user's browser and takes no input:
+user's browser and takes no input, and the two staging tools, which stage an
+untransmitted order in TWS and switch that staging on or off. No tool sends,
+changes or cancels an order:
 
 - `canary_status`: daemon, gateway, storage, and source health.
 - `canary_data_health`: passive service-health report with source clocks, restrictions and retry state; paginate with its revision.
@@ -616,6 +618,8 @@ user's browser and takes no input:
 - `canary_scorecard`: past position changes per sleeve, scored some sessions later against the market and the sector.
 - `canary_reporting_costs`: the half-spread each fill paid against the quote kept at the fill.
 - `canary_feedback`: composes a redacted defect report and a prefilled bug-form link for a person to submit.
+- `canary_staging_order`: reviews one stock or ETF limit day order and stages it in TWS as an untransmitted line; nothing is sent until the user presses Transmit in TWS. TWS only, not IB Gateway. Use only when the user asked for that order.
+- `canary_staging`: whether staging is on, its caps and the staged orders with their last known state; switches staging on or off when the user asks.
 
 The generated reference lists every tool with its parameters:
 https://osauer.dev/canary/docs/reference/mcp-tools.html

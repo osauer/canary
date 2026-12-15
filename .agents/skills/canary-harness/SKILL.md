@@ -14,7 +14,10 @@ unavailable, a CLI-only policy/reconciliation diagnostic is required, or the
 project needs an exact reproducible CLI artifact.
 
 The MCP surface cannot place, modify, cancel, exercise, liquidate, or
-transmit. An explicit current-turn broker-write request uses only the
+transmit. Its `canary_staging_order` tool writes an untransmitted order to
+TWS and `canary_staging` switches staging: both are broker-facing, so use
+them only on the user's explicit instruction for that exact order or switch
+in the current turn. An explicit current-turn broker-write request uses only the
 agent-origin gated CLI; trading readiness, route/account/client pins, preview
 tokens, broker WhatIf/eligibility, freeze state, journaling, and daemon
 authorization remain binding. A minted preview token is not submit authority.

@@ -62,8 +62,14 @@ state surface. State: document version 6 (`platformSettingsDocVersion`,
   to write; the live account stays off until it exists
   ([tws-order-control.md](tws-order-control.md)).
 - `settings.get` and `settings.update` work without gateway connectivity. MCP
-  `canary_settings` is read-only; there is no MCP write tool. The SPA honours
-  `access` before enabling a control.
+  `canary_settings` is read-only; no MCP tool writes a platform setting. The
+  SPA honours `access` before enabling a control.
+- The order staging switch is not a platform setting. It lives in the
+  staging state document with the staged orders and the account staging is
+  tied to, is on by default, and is switched by `staging.set` from any
+  origin: `canary staging on|off` or the MCP tool `canary_staging` (owner
+  instruction 2026-12-15 09:39 CET; [order-staging.md](order-staging.md)).
+  It carries no limit: the staging caps are `[order_limits]` keys.
 
 ## Cash sweep ordering
 

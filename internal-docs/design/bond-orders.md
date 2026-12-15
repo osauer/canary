@@ -60,7 +60,8 @@ order quantity.
 - No RPC caller can author bond terms. `OrderPreviewParams.BondOrder`
   (`identifier`, `face`) is the only serialised bond input; the daemon builds
   conventions and evidence.
-- MCP stays read-only and the app has no bond order entry. A working bond
+- MCP has no bond tool, order staging refuses a bond, and the app has no
+  bond order entry. A working bond
   order cannot be modified (cancel and preview again). The caller sets no
   limit price.
 - Every order still needs the owner's transaction-specific instruction.

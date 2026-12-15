@@ -1,8 +1,10 @@
 // Copyright (c) 2026 Oliver Sauer
 // SPDX-License-Identifier: MIT
 
-// Package mcp adapts Canary's read-only desk tools to the Model Context
-// Protocol over stdio. It exposes no broker-write or streaming surface.
+// Package mcp adapts Canary's desk tools to the Model Context
+// Protocol over stdio. It exposes no streaming surface and no tool that
+// sends, changes or cancels an order; one tool stages an order untransmitted
+// in TWS for the person to transmit there.
 // Wire: newline-delimited JSON-RPC 2.0 over stdin/stdout, no framing headers.
 package mcp
 
@@ -363,7 +365,7 @@ func (s *Server) instructions() string {
 	if s.profile == ProfileMonitor {
 		return "Read-only Canary monitor profile. Read `canary_brief` first; use `canary_status` only for connectivity or degraded-input troubleshooting."
 	}
-	return "Read-only Canary desk tools. Start with `canary_brief`; use `canary_edge` only for retrospective decision review, and drill into regime, portfolio stress, account, positions, rules, named-symbol technical analysis, proposals, opportunities, or order history only when the brief points there."
+	return "Canary desk tools. They read; none sends, changes or cancels an order. `canary_staging_order` can leave one order untransmitted in TWS for the user to transmit there, and only when the user asks for it. Start with `canary_brief`; use `canary_edge` only for retrospective decision review, and drill into regime, portfolio stress, account, positions, rules, named-symbol technical analysis, proposals, opportunities, or order history only when the brief points there."
 }
 
 // toolDescriptor is the wire shape MCP expects in tools/list.

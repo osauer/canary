@@ -22,7 +22,7 @@ func runStaging(ctx context.Context, env *Env, args []string) int {
 	sub, rest := "status", args
 	for i, arg := range args {
 		switch arg {
-		case "status", "on", "off", "order":
+		case "status", "on", "off", "order", "clear":
 			sub = arg
 			rest = append(append([]string{}, args[:i]...), args[i+1:]...)
 		default:
@@ -35,6 +35,8 @@ func runStaging(ctx context.Context, env *Env, args []string) int {
 		return runStagingOrder(ctx, env, rest)
 	case "on", "off":
 		return runStagingSwitch(ctx, env, rest, sub == "on")
+	case "clear":
+		return runStagingClear(ctx, env, rest)
 	}
 	fs := flagSet(env, "staging status")
 	jsonOut := fs.Bool("json", false, "emit machine-readable JSON")
@@ -42,7 +44,7 @@ func runStaging(ctx context.Context, env *Env, args []string) int {
 		return parseExit(err)
 	}
 	if fs.NArg() > 0 {
-		return fail(env, "staging: unknown subcommand %q (status, on, off, order)", fs.Arg(0))
+		return fail(env, "staging: unknown subcommand %q (status, on, off, order, clear)", fs.Arg(0))
 	}
 	var res rpc.StagingStatus
 	if err := rpc.Call(ctx, env.Conn, api.StagingStatus, rpc.StagingStatusParams{}, &res); err != nil {
@@ -67,6 +69,28 @@ func runStagingSwitch(ctx context.Context, env *Env, args []string, on bool) int
 	var res rpc.StagingStatus
 	if err := rpc.Call(ctx, env.Conn, api.StagingSet, rpc.StagingSetParams{Enabled: on, Origin: env.Origin}, &res); err != nil {
 		return fail(env, "staging: %v", err)
+	}
+	if *jsonOut {
+		return printJSON(env, res)
+	}
+	renderStagingStatusText(env, &res)
+	return 0
+}
+
+// runStagingClear tells Canary the waiting lines were deleted in TWS, which
+// it cannot see. The daemon accepts it from a person at a terminal only.
+func runStagingClear(ctx context.Context, env *Env, args []string) int {
+	fs := flagSet(env, "staging clear")
+	jsonOut := fs.Bool("json", false, "emit machine-readable JSON")
+	if err := fs.Parse(args); err != nil {
+		return parseExit(err)
+	}
+	if fs.NArg() > 0 {
+		return fail(env, "staging: unexpected argument %q", fs.Arg(0))
+	}
+	var res rpc.StagingStatus
+	if err := rpc.Call(ctx, env.Conn, api.StagingClear, rpc.StagingClearParams{Origin: env.Origin}, &res); err != nil {
+		return fail(env, "staging clear: %v", err)
 	}
 	if *jsonOut {
 		return printJSON(env, res)
@@ -176,11 +200,12 @@ func renderStagingOrderText(env *Env, review *rpc.OrderPreviewResult, staged *rp
 		fmt.Fprintf(out, "The order waits in TWS as an untransmitted line on account %s.\n", staged.Order.Account)
 		fmt.Fprintln(out, "Nothing is sent to the market until you press Transmit on that line in TWS.")
 		fmt.Fprintln(out, "Delete the line there to drop it. Canary cannot see or withdraw it while it waits.")
+		fmt.Fprintln(out, "It is a day order: transmitted on a later day it works then, at this limit.")
 		fmt.Fprintf(out, "Counted now: %d waiting, %d staged in the last 24 hours.\n", staged.Waiting, staged.Today)
 	case reviewOnly:
 		fmt.Fprintln(out, "Nothing was staged. Run the command without --review to stage this order in TWS.")
 	default:
-		fmt.Fprintln(out, "Nothing was staged: the broker did not accept this order in its pre-check.")
+		fmt.Fprintln(out, "Nothing was staged: the broker's check did not accept this order. See the check and warnings above.")
 	}
 	fmt.Fprintln(out)
 }

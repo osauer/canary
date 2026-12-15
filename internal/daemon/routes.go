@@ -220,6 +220,7 @@ func (s *Server) routeTable() map[string]route {
 		api.OrderStage.Name:                           serve(api.OrderStage, "orders", s.handleOrderStage),
 		api.StagingStatus.Name:                        serve(api.StagingStatus, "orders", s.handleStagingStatus),
 		api.StagingSet.Name:                           serve(api.StagingSet, "orders", s.handleStagingSet),
+		api.StagingClear.Name:                         serve(api.StagingClear, "orders", s.handleStagingClear),
 		api.OrderModify.Name:                          serve(api.OrderModify, "orders", s.handleOrderModify),
 		api.OrderCancel.Name:                          serve(api.OrderCancel, "orders", s.handleOrderCancel),
 		api.OrderTWSCancel.Name:                       serve(api.OrderTWSCancel, "orders", s.handleOrderTWSCancel),

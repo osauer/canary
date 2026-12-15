@@ -1,9 +1,9 @@
 # Privacy
 
-Last reviewed: 2026-12-13
+Last reviewed: 2026-12-15
 
-`canary` is a local client for an Interactive Brokers account or, as an experimental option, a moomoo or Futu account. The default/read-only binary and
-the MCP surface cannot submit broker orders. A separately published
+`canary` is a local client for an Interactive Brokers account or, as an experimental option, a moomoo or Futu account. The default binary and
+the MCP surface cannot submit broker orders; they can stage one in TWS as an untransmitted line that only you can transmit there. A separately published
 trading-capable binary, local trading builds, and the paired PWA can expose
 gated place/modify/cancel or protection-action paths when the operator enables
 trading explicitly. The project does not collect telemetry. If you turn
@@ -25,7 +25,7 @@ Trading is disabled by default. In a trading-capable build, broker writes remain
 behind the mode and route pins, preview/WhatIf eligibility, runtime freeze,
 journal, and daemon authorization described in
 [SECURITY.md](./SECURITY.md#agent-origin-write-gating-trading-builds). The MCP
-surface remains read-oriented; agent writes use the gated CLI.
+surface reads, apart from the statement setup launcher and order staging; agent writes use the gated CLI.
 
 ## Where data goes
 

@@ -8,7 +8,7 @@ description: Canary 首次使用的七步導覽：閘道健康、帳戶、持倉
 
 # 首次使用 {#your-first-session}
 
-更新：2026-12-13 12:10 CET
+更新：2026-12-15 12:46 CET
 
 讀完本頁，你已把 Canary 的主要讀取指令各執行一次，並知道每個答案的意思。這裏每個指令都只會讀取。Canary 必須已安裝，而 IB Gateway 或 TWS 正在運行：[安裝與首次運行](install.md)。範例中的數值均為虛構。
 
@@ -105,7 +105,7 @@ canary technical SYNA
 
 ## 7. 透過 MCP 主機提問 {#7-ask-through-an-mcp-host}
 
-MCP 工具只會讀取，只有一個例外：`canary_reporting_setup` 會在你自己的瀏覽器開啟結單設定頁面，不接受任何輸入。直接提問即可，由主機選擇工具。
+MCP 工具只會讀取，只有三個例外：`canary_reporting_setup` 會在你自己的瀏覽器開啟結單設定頁面，不接受任何輸入；`canary_staging_order` 會在 TWS 預備一張訂單，在你於 TWS 按下 Transmit 之前不會有任何作用；`canary_staging` 則用來開啟或關閉這項預備功能。直接提問即可，由主機選擇工具。
 
 | 提問 | 通常使用的工具 |
 | --- | --- |

@@ -23,7 +23,11 @@ It does not prove that real TWS accepts a frame or answers as modelled:
 - Behaviours modelled from assumption are listed in
   `pkg/ibkr/twssim/doc.go`: fills at the touch, the WhatIf margin model, rests
   while closed, the combination execution shape, untransmitted parents held
-  silently, every scripted fault.
+  silently, every scripted fault. Observed on a paper account (server
+  version 203, 2026-12-15) and not assumed: an order sent with transmit off
+  is in no open-order read, and after a person transmits it in TWS it is
+  listed as Submitted under the client's ID. Still assumed: that TWS also
+  pushes those reports unasked.
 - What has no TWS source is seeded and named in
   `internal/daemon/simulation.go`: the regime's public series, a calm regime
   latch, and one reconcile event.
@@ -147,7 +151,10 @@ calendar:
 - a sell trailing stop ratchets and triggers only through `MovePrice`
   (`AddOutsideTrail` lists one entered in TWS). The ratcheted stop is reported
   as `trailStopPrice` in the next openOrder a client reads; no frame is pushed
-  when only the stop moves (assumed).
+  when only the stop moves (assumed);
+- a person pressing Transmit in TWS on a staged order is `TransmitHeld`, and
+  `HeldOrders` lists what waits untransmitted, which no client read reports
+  ([order staging](../design/order-staging.md)).
 
 ## Test tiers
 

@@ -1,8 +1,8 @@
 # Connect an MCP host
 
-Updated: 2026-12-13 10:10 CET
+Updated: 2026-12-15 12:46 CET
 
-After this page your AI assistant can call Canary's read-only tools.
+After this page your AI assistant can call Canary's tools.
 [Install Canary](install.md) first.
 
 `canary mcp` is a local server that the assistant's host program starts as a
@@ -11,9 +11,10 @@ Every host needs the same two things: the absolute path of the `canary` binary
 and the single argument `mcp`. A browser-based assistant cannot use it,
 because the host must run on the same machine as Canary.
 
-The MCP tools read. None of them previews or places an order, in any build.
-[Gated orders and the trading build](../operate/orders.md) describes the
-confirmed order path.
+The MCP tools read. None of them places an order, in any build. One stages
+an order in TWS for you to transmit there.
+[Gated orders and the trading build](../operate/orders.md) describes staging
+and the confirmed order path.
 
 [Interactive Brokers MCP server](../../interactive-brokers-mcp-server/index.html)
 explains what an assistant can and cannot do through these tools, and how

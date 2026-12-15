@@ -310,7 +310,7 @@ func (s *Server) previewOrder(ctx context.Context, p rpc.OrderPreviewParams) (*r
 		// A staging review runs on the staging gate: the account staging is
 		// tied to stands in where config.toml does not enable trading.
 		var err error
-		if status, err = s.stagingStatusForReview(ctx, ep, rpc.OrderOriginAgent); err != nil {
+		if status, err = s.stagingStatusForReview(ep); err != nil {
 			return nil, refusePreviewCode(orderStagingRefusedCode, err)
 		}
 	}
@@ -672,6 +672,14 @@ func (s *Server) previewOrder(ctx context.Context, p rpc.OrderPreviewParams) (*r
 	if scope == rpc.OrderTokenScopeStage {
 		if err := validateStageOrderDraft(draft); err != nil {
 			return nil, err
+		}
+		if draft.Add != nil && len(draft.Add.Plan.Warnings) > 0 {
+			// A placed Add needs its warnings acknowledged by the person; a
+			// staged one has nobody to ask before it is written.
+			return nil, refusePreviewCode(orderStagingRefusedCode, fmt.Errorf("%w: this buy adds to a position and its review carries warnings; place it yourself in TWS", ErrTradingDisabled))
+		}
+		if s.orderStaging.snapshot().waitingFor(draft.Contract.Symbol, draft.Contract.Currency, s.orderNow()) {
+			return nil, refusePreviewCode(orderStagingRefusedCode, errStagedSameInstrument(draft.Contract.Symbol))
 		}
 	}
 	if previewAuthority != nil && !s.orderPreviewBrokerAuthorityCurrent(previewAuthority) {

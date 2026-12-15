@@ -1,14 +1,16 @@
 # Gated orders and the trading build
 
-Updated: 2026-12-06 11:15 CET
+Updated: 2026-12-15 12:46 CET
 
 After this page you know what Canary can send to IBKR, what it refuses, and
 what each order needs from you before it leaves.
 
-The standard `canary` binary is read-only: it contains no code that writes to
-the broker. It can preview an order once `[trading].mode` is `paper` or `live`,
+The standard `canary` binary contains no code that sends an order to the
+market. It can preview an order once `[trading].mode` is `paper` or `live`,
 and it refuses every place, modify, cancel, exercise and submit with
-`trading_disabled` before anything is sent. Orders need the separate trading
+`trading_disabled` before anything is sent. The one thing it writes to the
+broker is a [staged order](#staged-orders): a line in TWS that does nothing
+until you press Transmit there. Orders need the separate trading
 binary, which the installer and updater never select on their own. Download
 `canary-trading-vX.Y.Z-<os>-<arch>.tar.gz` from the release, verify it as in
 [Verifying a download](../reference/releases.md#verifying-a-download), and put
@@ -27,8 +29,71 @@ Three rules hold in every build:
   ([Protection](protection.md#pre-authorised-buckets)). An alert, plan,
   proposal, preview, earlier instruction or "ready" status is never authority
   for a new order.
-- The MCP server is read-only. It has no tool that previews for submission,
-  places, modifies, cancels or exercises, and no configuration adds one.
+- The MCP server has no tool that previews for submission, places, modifies,
+  cancels or exercises, and no configuration adds one. Its one order tool
+  stages an order in TWS for you to transmit.
+
+## Staged orders
+
+Every build can stage an order: Canary reviews it, then writes it to TWS as
+an untransmitted line. Nothing reaches the market until you press Transmit on
+that line in TWS. You can also delete it there. Staging is on from the start;
+`canary staging off` and `canary staging on` switch it, and so does the
+`canary_staging` MCP tool.
+
+```sh
+canary staging order buy SAP 10 --limit 180 --market de --review   # the review only
+canary staging order buy SAP 10 --limit 180 --market de            # review, then stage
+canary staging                                                     # what is staged, and the caps
+canary staging clear                                               # you deleted the waiting lines in TWS
+```
+
+An assistant does the same with `canary_staging_order`.
+
+- **One shape.** A stock or ETF, at a limit price, for the day, in regular
+  trading hours, standing alone. No options, bonds, stops, brackets, changes
+  or cancels. Place anything else yourself in TWS.
+- **TWS only, with `Read-Only API` off.** IB Gateway has no order window to
+  transmit from, so Canary refuses to stage through it. It never stages
+  through OpenD. In TWS, untick Global Configuration → API → Settings →
+  `Read-Only API`; while it is ticked TWS accepts no order from the API, and
+  Canary refuses to stage and says so. Unticking it lets any program
+  connected to the TWS API send orders, not only Canary.
+- **The same review as a preview.** The order is checked against your account,
+  `[order_limits]` and your rules, and IBKR evaluates it (a WhatIf) for margin
+  and commission. A buy that adds to a position and whose review carries
+  warnings is refused; place that one yourself.
+- **Two caps.** `[order_limits]` in `risk-policy.toml` holds
+  `max_staged_waiting` (Canary writes 5) and `max_staged_per_day` (Canary
+  writes 20), each counted over 24 hours
+  ([Order limits](../understand/policy.md#order-limits)).
+- **One order per instrument.** While an order for an instrument waits in
+  TWS, Canary stages no second one for it. A waiting order is in none of
+  the broker's reports, so a second review could not count it: two sales of
+  one holding would each pass alone.
+- **One account.** The first staged order ties staging to the account TWS is
+  logged in to. A different account is refused until you run
+  `canary staging on` in a terminal yourself while logged in to it. An
+  assistant cannot move the tie.
+- **A day order, reviewed once.** If you transmit the line on a later day it
+  works then, at the staged limit, without a new review.
+- **The freeze applies.** A frozen book stages nothing.
+
+What Canary can and cannot see of a staged order:
+
+| State | Meaning |
+|---|---|
+| `waiting` | Written to TWS and not yet transmitted. TWS reports nothing about an untransmitted order, so one you deleted there still reads `waiting`, and counts against the cap, until 24 hours after it was staged or until you run `canary staging clear` in a terminal. |
+| `transmitted` | You pressed Transmit; the order is working at IBKR. |
+| `filled` | The order filled. |
+| `ended` | IBKR refused it when you transmitted it, it was cancelled or made inactive after that, or you cleared it. |
+
+No Canary order view shows a staged order while it waits; `canary staging`
+is where to look. Once you transmit it, `canary orders` shows it like any
+working order. Cancel or change it in TWS.
+
+If the connection drops while Canary is writing the order, it says the order
+may have reached TWS. Look for the line there before staging it again.
 
 ## What the trading build can send
 

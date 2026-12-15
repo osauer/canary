@@ -46,7 +46,7 @@
         "@type": "SoftwareApplication",
         "name": "Canary",
         "url": "https://osauer.dev/canary/",
-        "description": "Canary is a local risk system for Interactive Brokers, with read-only MCP tools for portfolio data and borrowing and short-interest research, a CLI, a Go TWS API and a paired app. Market data follows your entitlements, and risk controls are advisory.",
+        "description": "Canary is a local risk system for Interactive Brokers, with MCP tools for portfolio data and borrowing and short-interest research, a CLI, a Go TWS API and a paired app. Market data follows your entitlements, and risk controls are advisory.",
         "applicationCategory": "FinanceApplication",
         "applicationSubCategory": "Model Context Protocol server",
         "operatingSystem": "macOS, Linux, Unix",
@@ -84,7 +84,7 @@
             "name": "Does Canary expose trading or order-entry tools?",
             "acceptedAnswer": {
               "@type": "Answer",
-              "text": "Not in the standard downloads. The MCP bundle and the plain Canary tarballs are read-only builds, compiled without tools to place, modify or cancel orders. Each release also publishes a clearly marked canary-trading tarball for users who explicitly opt into order management. It ships with warnings and layered safeguards and is never installed by default."
+              "text": "Only to stage an order. An assistant can stage a stock or ETF limit order in TWS, where it waits until you press Transmit. The standard downloads cannot send, change or cancel an order. Each release also publishes a clearly marked canary-trading tarball for users who explicitly opt into order management. It ships with warnings and layered safeguards."
             }
           },
           {
@@ -92,7 +92,7 @@
             "name": "How does Canary differ from Interactive Brokers' official MCP connector?",
             "acceptedAnswer": {
               "@type": "Answer",
-              "text": "Interactive Brokers' official connector gives AI hosts cloud access to your account for direct queries and broker-assisted orders. Canary runs locally on your own machine against IB Gateway or TWS and adds a continuous risk and research engine: rulebook checks, a whole-book risk budget, market regime and S&P 500 breadth sensors, Flex statement reconciliation, FX contribution, Edge trade reviews, borrowing and FINRA short-interest screens, and grouped option strategies, all behind a read-only MCP boundary."
+              "text": "Interactive Brokers' official connector gives AI hosts cloud access to your account for direct queries and broker-assisted orders. Canary runs locally on your own machine against IB Gateway or TWS and adds a continuous risk and research engine: rulebook checks, a whole-book risk budget, market regime and S&P 500 breadth sensors, Flex statement reconciliation, FX contribution, Edge trade reviews, borrowing and FINRA short-interest screens, and grouped option strategies, all behind an MCP boundary with no tool that sends an order."
             }
           }
         ]
@@ -632,7 +632,7 @@
       <div>
         <p class="eyebrow">IBKR / Interactive Brokers MCP server</p>
         <h1 id="hero-title">A local Interactive Brokers MCP server for trading research</h1>
-        <p class="lead">Connect IB Gateway or TWS to Claude Desktop, Claude Code, Cursor, Zed and other MCP hosts. Read-only tools cover your account and positions, the daily brief, the rulebook, a check that your limits add up, the Action Queue, Edge, FX and lending reports, borrowing and short-interest research and the quality of each source.</p>
+        <p class="lead">Connect IB Gateway or TWS to Claude Desktop, Claude Code, Cursor, Zed and other MCP hosts. Its tools read your account and positions, the daily brief, the rulebook, a check that your limits add up, the Action Queue, Edge, FX and lending reports, borrowing and short-interest research and the quality of each source. One more stages a simple order in TWS for you to send.</p>
         <div class="actions" aria-label="Main actions">
           <a class="button primary" href="#install">Install</a>
           <a class="button" href="https://github.com/osauer/canary">View on GitHub</a>
@@ -671,11 +671,11 @@
           </div>
           <div class="strip-item">
             <strong>Workflow tools</strong>
-            <span>Read-only tools for health, account, positions, option strategies, technical evidence, broker reporting, FX and lending reports, borrowing and short-interest research, Edge, the brief, rules, a policy check, proposals, opportunities, settings, readiness and order history.</span>
+            <span>Tools that read health, account, positions, option strategies, technical evidence, broker reporting, FX and lending reports, borrowing and short-interest research, Edge, the brief, rules, a policy check, proposals, opportunities, settings, readiness and order history.</span>
           </div>
           <div class="strip-item">
             <strong>Controlled boundary</strong>
-            <span>The MCP server has no resources, settings writes, order previews or execution tools.</span>
+            <span>The MCP server has no resources, settings writes or tools that send an order. It can stage one in TWS for you to transmit.</span>
           </div>
         </div>
       </div>
@@ -740,15 +740,15 @@
       <div>
         <div class="section-head">
           <h2>What it does not expose.</h2>
-          <p>The MCP server has no resources, settings writes, previews or execution tools. Every tool reads, except one that opens the statement setup page in your own browser and takes no input. Each release also publishes a separate, clearly marked <code>canary-trading</code> binary for constrained, opt-in order management in the CLI and app. MCP has no order tools in either build. An assistant that tries to trade through <code>canary mcp</code> has reached outside the tool's capability boundary.</p>
-          <p>Having no order tools is a capability boundary, not a claim that market data is complete. Account and market inputs still depend on the connected account's entitlements, the market session and source freshness.</p>
+          <p>The MCP server has no resources, settings writes or tools that send, change or cancel an order. Every tool reads, with these exceptions: a tool that opens the statement setup page in your own browser, a tool that stages a stock or ETF limit order in TWS as an untransmitted line, and a switch that turns that staging on or off. A staged order does nothing until you press Transmit in TWS. Each release also publishes a separate, clearly marked <code>canary-trading</code> binary for constrained, opt-in order management in the CLI and app. MCP cannot send an order in either build. An assistant that tries to trade through <code>canary mcp</code> has reached outside the tool's capability boundary.</p>
+          <p>This is a capability boundary, not a claim that market data is complete. Account and market inputs still depend on the connected account's entitlements, the market session and source freshness.</p>
         </div>
       </div>
       <ul class="list negative">
-        <li>No MCP tool for placing orders.</li>
+        <li>No MCP tool sends an order to the market.</li>
         <li>No MCP tool for modifying orders.</li>
         <li>No MCP tool for cancelling orders.</li>
-        <li>No MCP tool for changing your limits, policy files or settings.</li>
+        <li>No MCP tool for changing your limits or policy files. Its only switch turns order staging on or off.</li>
         <li>No remote service between the assistant and IBKR.</li>
         <li>No hosted service with broker credentials.</li>
         <li>No Python bridge or IBKR jar dependency for the bundled binary.</li>
@@ -854,14 +854,14 @@ canary setup reporting   # optional: IBKR statements for performance, Edge and F
         <div class="section-head">
           <h2>Canary vs IBKR’s official MCP connector.</h2>
           <p>Interactive Brokers offers its own hosted MCP connector for direct account access and broker-assisted orders. Canary solves a different problem: it runs a local risk and research engine beside IB Gateway or TWS, and lets Claude, Cursor, scripts and your phone read the same computed evidence.</p>
-          <p>Use IBKR’s hosted connector when you want a cloud link without running local software. Use Canary, alone or alongside it, when you want broker data kept on your own machine, computed risk and statement checks behind a hard read-only MCP boundary, and one daemon shared across your CLI, Go code and AI host.</p>
+          <p>Use IBKR’s hosted connector when you want a cloud link without running local software. Use Canary, alone or alongside it, when you want broker data kept on your own machine, computed risk and statement checks behind an MCP boundary that cannot send an order, and one daemon shared across your CLI, Go code and AI host.</p>
         </div>
       </div>
       <ul class="list">
         <li>Runs locally against IB Gateway or TWS, with no hosted broker connector in the middle.</li>
         <li>Evaluates your risk rulebook, mandate risk budget, market regime, SPX dealer gamma and S&amp;P 500 breadth continuously.</li>
         <li>Reconciles Flex statements to separate FX contribution, stock-lending income and retrospective Edge outcomes.</li>
-        <li>Keeps orders out of the MCP server: no order entry, no limit edits, and no prompt can send a trade.</li>
+        <li>Keeps the sending with you: an assistant can stage an order in TWS, and no prompt can send a trade or edit a limit.</li>
         <li><a href="../canary-vs-ibkr-mcp-connector/">Compare the two side by side</a>.</li>
       </ul>
     </section>
@@ -870,7 +870,7 @@ canary setup reporting   # optional: IBKR statements for performance, Edge and F
       <div>
         <div class="section-head">
           <h2>Why local?</h2>
-          <p>Brokerage data is sensitive. <code>canary</code> keeps the broker connection on the machine that already runs IB Gateway or TWS, and gives the AI host a narrow, local, read-only interface.</p>
+          <p>Brokerage data is sensitive. <code>canary</code> keeps the broker connection on the machine that already runs IB Gateway or TWS, and gives the AI host a narrow, local interface that cannot send an order.</p>
         </div>
       </div>
       <ul class="list">
@@ -896,11 +896,11 @@ canary setup reporting   # optional: IBKR statements for performance, Edge and F
         </article>
         <article class="card">
           <h3>Does it expose trading tools?</h3>
-          <p>Not in the standard downloads. The MCP bundle and the plain <code>canary</code> tarballs are read-only builds, compiled without tools to place, modify or cancel orders. Each release also publishes a clearly marked <code>canary-trading</code> tarball for users who explicitly opt into order management. It ships with warnings and layered safeguards.</p>
+          <p>Only to stage an order. An assistant can stage a stock or ETF limit order in TWS, where it waits until you press Transmit. The standard downloads cannot send, change or cancel an order. Each release also publishes a clearly marked <code>canary-trading</code> tarball for users who explicitly opt into order management. It ships with warnings and layered safeguards.</p>
         </article>
         <article class="card">
           <h3>How does Canary differ from IBKR’s official MCP connector?</h3>
-          <p>IBKR’s official connector provides hosted cloud access to your account. Canary runs locally against IB Gateway or TWS and adds a continuous risk engine: rulebook checks, mandate risk budget, market regime and breadth sensors, Flex reconciliation, FX attribution, Edge reviews and grouped option strategies, all behind a read-only MCP boundary.</p>
+          <p>IBKR’s official connector provides hosted cloud access to your account. Canary runs locally against IB Gateway or TWS and adds a continuous risk engine: rulebook checks, mandate risk budget, market regime and breadth sensors, Flex reconciliation, FX attribution, Edge reviews and grouped option strategies, all behind an MCP boundary with no tool that sends an order.</p>
         </article>
       </div>
     </section>

@@ -1,6 +1,6 @@
 # Architecture
 
-Updated: 2026-12-06 11:15 CET
+Updated: 2026-12-15 12:46 CET
 
 `canary` runs on your machine and connects to one Interactive Brokers TWS or IB
 Gateway session. This page maps the processes, the packages, the data flows,
@@ -25,7 +25,7 @@ Every local mode ships in the one `canary` binary (`cmd/canary`).
 |---|---|---|
 | CLI | One command | Validates input, calls the daemon, renders text or JSON. |
 | `canary daemon` | Started on demand, or a foreground service | Owns the broker connections, `daemon.db`, in-memory views, schedulers, source ingestion, policy execution, proposals, opportunities and reconciliation. |
-| `canary mcp` | Child of each MCP host | Speaks MCP JSON-RPC 2.0 over stdio and turns its read-only tools into short daemon calls. It has no resources, previews or broker-write tools. |
+| `canary mcp` | Child of each MCP host | Speaks MCP JSON-RPC 2.0 over stdio and turns its tools into short daemon calls. It has no resources and no tool that sends, changes or cancels an order; one tool stages an order in TWS for a person to transmit. |
 | `canary app` | Its own HTTP process | Serves the embedded PWA; owns pairing, device auth and app state; keeps the live snapshot and quote streams; emits SSE; can connect to the remote relay and Web Push. |
 | Paired PWA | Browser or Home Screen app | Renders authenticated snapshots and keeps device-side credentials. |
 | TWS or IB Gateway | Outside this repository | Terminates the TWS API socket and holds the broker session. With `[broker] kind = "opend"`, Futu's OpenD gateway takes this place. |
@@ -55,11 +55,11 @@ Every local mode ships in the one `canary` binary (`cmd/canary`).
 | `internal/stress`, `internal/edge`, `internal/mandate`, `internal/core`, `internal/register`, `internal/strategy`, `internal/setups`, `internal/scorecard`, `internal/financing`, `internal/regimerows` | Pure cores: portfolio stress, Edge replay, the mandate's risk budget, strategy arithmetic and register, option-strategy grouping, entry setups, decision scoring, lending projections, regime row presentation. | Perform I/O. Only the daemon evaluates a verdict; every reader fetches it, and a test fails when a reader calls an evaluation function. |
 | `internal/flexstmt`, `internal/ibkrledger`, `internal/macrosource`, `internal/marketcal`, `internal/breadth/spx`, `internal/chainrec` | Inputs: Flex statement parsing, the optional Web API cash ledger, public macro sources, embedded exchange calendars, breadth compute, the daily option-chain record. | Decide policy. |
 | `internal/cli` | Commands, local workflows and rendering. | Hold broker policy or state. |
-| `internal/mcp` | Read-only MCP tools over daemon contracts. Tool descriptions are product surface. | Expose a write or a stream. |
+| `internal/mcp` | MCP tools over daemon contracts: reads, the statement setup launcher and order staging. Tool descriptions are product surface. | Expose a transmitting order, a limit or policy write, or a stream. |
 | `internal/app`, `web/app` | The HTTP host, device auth, app state, SSE, Web Push, the relay connector; the embedded no-build PWA. | Re-evaluate risk or reach the broker. |
 | `cloudflare/remote-relay` | A Worker and Durable Object that forward framed HTTP and SSE. | Hold device grants, sessions, daemon access or broker credentials. |
 | `internal/config`, `internal/dial`, `internal/discover`, `internal/update`, `internal/procinfo`, `internal/feedback`, `internal/redact`, `internal/publichttp`, `internal/loglevel`, `internal/logrotate`, `internal/logepisode`, `internal/xdgcache`, `internal/productidentity` | Support: operator TOML, the socket client and autostart, gateway discovery, self-update, process identity, the diagnostics report, the one text redactor, anonymous identity toward public sources, logging, file primitives, product naming. | Hold broker or runtime state. |
-| Module root `canary`, `canarytest` | The Go daemon client: the read-only tool catalogue plus the methods a desk console uses to act through the daemon. `canarytest` serves the wire types on a temporary socket. | Evaluate policy. The daemon checks every request against its own gates. |
+| Module root `canary`, `canarytest` | The Go daemon client: the tool catalogue plus the methods a desk console uses to act through the daemon. `canarytest` serves the wire types on a temporary socket. | Evaluate policy. The daemon checks every request against its own gates. |
 
 Three test tools sit beside the product binary and ship in no release:
 `cmd/canary-sim` (the real daemon against the TWS simulator in

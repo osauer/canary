@@ -28,6 +28,10 @@ const (
 	// untransmitted order, so Canary cannot tell a line that still waits from
 	// one the person deleted.
 	orderStagingWindow = 24 * time.Hour
+	// stagedOrderFollowFor is how long a staged order's broker reports are
+	// followed: a day order staged late and transmitted the next session
+	// ends within it.
+	stagedOrderFollowFor = 3 * orderStagingWindow
 	// orderStagingKeep bounds the record; the oldest orders leave first.
 	orderStagingKeep = 200
 )
@@ -68,6 +72,18 @@ func (d orderStagingData) counts(now time.Time) (waiting, today int) {
 		}
 	}
 	return waiting, today
+}
+
+// waitingFor reports whether an order for the instrument waits inside the
+// window.
+func (d orderStagingData) waitingFor(symbol, currency string, now time.Time) bool {
+	for _, o := range d.Orders {
+		if o.State == rpc.StagedOrderWaiting && !o.StagedAt.IsZero() && now.Sub(o.StagedAt) < orderStagingWindow &&
+			strings.EqualFold(o.Symbol, symbol) && strings.EqualFold(o.Currency, currency) {
+			return true
+		}
+	}
+	return false
 }
 
 // orderStagingStore owns the staging document. Without a bound store (unit
@@ -173,11 +189,15 @@ func (s *Server) noteStagedOrderLifecycle(ev ibkrlib.OrderLifecycleEvent, accoun
 	if s == nil || s.orderStaging == nil || ev.OrderID <= 0 {
 		return
 	}
-	if ev.Type != ibkrlib.OrderLifecycleEventOpenOrder && ev.Type != ibkrlib.OrderLifecycleEventStatus {
+	refusal := ev.Type == ibkrlib.OrderLifecycleEventError && stagedOrderErrorRefuses(ev.ErrorCode)
+	if ev.Type != ibkrlib.OrderLifecycleEventOpenOrder && ev.Type != ibkrlib.OrderLifecycleEventStatus && !refusal {
 		return
 	}
+	now := s.orderNow()
 	matches := func(o rpc.StagedOrder) bool {
-		if o.OrderID != ev.OrderID || ev.ClientIDPresent && o.ClientID != ev.ClientID {
+		// Order IDs repeat after a TWS ID reset: a record older than a day
+		// order can live is never matched again.
+		if o.OrderID != ev.OrderID || ev.ClientIDPresent && o.ClientID != ev.ClientID || now.Sub(o.StagedAt) > stagedOrderFollowFor {
 			return false
 		}
 		if a := strings.TrimSpace(nonEmptyString(ev.Account, account)); a != "" && !strings.EqualFold(a, o.Account) {
@@ -186,11 +206,18 @@ func (s *Server) noteStagedOrderLifecycle(ev ibkrlib.OrderLifecycleEvent, accoun
 		if ref := strings.TrimSpace(ev.OrderRef); ref != "" {
 			return ref == o.OrderRef
 		}
+		if refusal {
+			// An error names the order by ID alone; it is accepted for an
+			// order that has not ended.
+			return o.State == rpc.StagedOrderWaiting || o.State == rpc.StagedOrderTransmitted
+		}
 		return ev.Type == ibkrlib.OrderLifecycleEventStatus && o.State == rpc.StagedOrderTransmitted
 	}
 	next := func(o rpc.StagedOrder) string {
 		status := strings.ToLower(strings.TrimSpace(ev.Status))
 		switch {
+		case refusal:
+			return rpc.StagedOrderEnded
 		case status == "filled" || o.Quantity > 0 && ev.Filled >= float64(o.Quantity):
 			return rpc.StagedOrderFilled
 		case status == "cancelled" || status == "apicancelled" || status == "inactive":
@@ -200,7 +227,8 @@ func (s *Server) noteStagedOrderLifecycle(ev ibkrlib.OrderLifecycleEvent, accoun
 	}
 	found := false
 	for _, o := range s.orderStaging.snapshot().Orders {
-		if matches(o) && (o.State != next(o) || o.BrokerStatus != strings.TrimSpace(ev.Status)) {
+		if matches(o) && o.State != rpc.StagedOrderFilled && o.State != rpc.StagedOrderEnded &&
+			(refusal || o.State != next(o) || o.BrokerStatus != strings.TrimSpace(ev.Status)) {
 			found = true
 			break
 		}
@@ -208,7 +236,6 @@ func (s *Server) noteStagedOrderLifecycle(ev ibkrlib.OrderLifecycleEvent, accoun
 	if !found {
 		return
 	}
-	now := s.orderNow()
 	if _, err := s.orderStaging.update(context.Background(), func(d *orderStagingData) error {
 		for i, o := range d.Orders {
 			if !matches(o) || o.State == rpc.StagedOrderFilled || o.State == rpc.StagedOrderEnded {
@@ -218,10 +245,22 @@ func (s *Server) noteStagedOrderLifecycle(ev ibkrlib.OrderLifecycleEvent, accoun
 			if status := strings.TrimSpace(ev.Status); status != "" {
 				d.Orders[i].BrokerStatus = status
 			}
+			if refusal {
+				// The broker's own text is untrusted prose; the code says
+				// enough to look it up in TWS.
+				d.Orders[i].BrokerStatus = fmt.Sprintf("refused by the broker (code %d)", ev.ErrorCode)
+			}
 			d.Orders[i].SeenAt = now
 		}
 		return nil
 	}); err != nil {
 		s.warnf("staged order %d: record broker status: %v", ev.OrderID, err)
 	}
+}
+
+// stagedOrderErrorRefuses reports whether a broker error for an order means
+// the order is not working. Codes 2100 to 2199 are the broker's notices and
+// 399 is an order warning; neither ends an order.
+func stagedOrderErrorRefuses(code int) bool {
+	return code > 0 && code != 399 && (code < 2100 || code > 2199)
 }

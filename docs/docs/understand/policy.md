@@ -1,6 +1,6 @@
 # Trading policy
 
-Updated: 2026-12-06 11:15 CET
+Updated: 2026-12-15 12:46 CET
 
 Who decides each limit, which limits can refuse an order, and what never
 becomes permission to send one.
@@ -36,8 +36,10 @@ role permissions or second-person approval.
 | Analytical models | The installed binary | Calculate the Rulebook, Regime and Stress results. | A release |
 | Broker safety controls | Code | Account and route pins, freeze, preview token, the broker's WhatIf, journal health and origin gating. They can block a broker write and no policy or setting weakens them. | A release |
 
-The MCP server exposes read-only tools and no broker write. An agent may use
-the gated CLI only after your explicit instruction for that one transaction.
+The MCP server cannot send, change or cancel an order. It can stage one in
+TWS for you to transmit ([Staged orders](../operate/orders.md#staged-orders)).
+An agent may use the gated CLI only after your explicit instruction for that
+one transaction.
 
 ## How policy versions behave
 
@@ -154,6 +156,8 @@ decision.
 | `max_bond_maturity_years` | Longest maturity of a bond or bill buy, whole years from today | 30 |
 | `reduce_allowance_pct` | How far a stock percent-reduction limit may sit beyond the bid or ask | 1.0 |
 | `reduce_option_allowance_pct` | The same for options, at least one tick | 5.0 |
+| `max_staged_waiting` | Most [staged orders](../operate/orders.md#staged-orders) waiting untransmitted in TWS, counted over 24 hours | 5 |
+| `max_staged_per_day` | Most orders Canary stages in TWS within 24 hours | 20 |
 
 ```text
 cap in force = min(max_order_ceiling_base, max(max_order_floor_base, max_order_pct_nlv / 100 × NLV))
@@ -170,7 +174,9 @@ How the cap is applied:
 
 - **A missing common limit refuses every order preview** with
   `order_risk_limit` naming the key, until the next daemon start writes it.
-  The last three keys hold only their own paths.
+  The bond maturity limit, the two reduce allowances and the two staging
+  caps hold only their own paths: a missing staging cap refuses staging and
+  nothing else.
 - NLV is the last account read, at most 15 minutes old. A refusal names the
   cap and how it was bound.
 - To use a fixed cap, set the ceiling equal to the floor.

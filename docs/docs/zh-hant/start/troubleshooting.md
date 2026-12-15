@@ -16,7 +16,7 @@ description: Canary 以症狀為先的修復方法：閘道探測和握手錯誤
 
 每次連線後，Canary 會讀取一次 TWS 或 IB Gateway 的 API 設定，並就每項需要更改的設定印出一句，所用的名稱與應用程式的標籤相同。Canary 從不更改設定：請在應用程式中修正，然後執行 `canary status --details` 重新讀取。這些設定除另有註明外，都在 Global Configuration → API → Settings（IB Gateway：Configure → Settings → API → Settings）：
 
-- `Read-Only API`：`[trading].mode` 為 `paper` 或 `live` 時要關閉。
+- `Read-Only API`：`[trading].mode` 為 `paper` 或 `live` 時要關閉；Canary 要在 TWS [預備訂單](../operate/orders.md#staged-orders)之前，亦須先在 TWS 關閉。開啟期間，TWS 不接受任何經 API 送來的訂單，預備的訂單也不例外。
 - `Master API client ID`：設為 Canary 的客戶端 ID，否則 TWS 和其他應用程式的訂單及成交都看不到。
 - `Download open orders on connection`：開啟。
 - `Reject messages above maximum allowed message rate`：關閉。

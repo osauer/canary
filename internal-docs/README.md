@@ -35,6 +35,7 @@ built. Read the page before changing the code it names.
 | [desk-execution](design/desk-execution.md) | The request and receipt contract for Desk's controller |
 | [desk-automatic-authority](design/desk-automatic-authority.md) | The standing mandate for orders without a confirmation each |
 | [tws-order-control](design/tws-order-control.md) | Cancelling or changing an order entered by hand in TWS |
+| [order-staging](design/order-staging.md) | Writing an untransmitted order to TWS for a person to transmit there |
 | [bond-orders](design/bond-orders.md) | Buying and selling one bill or bond by ISIN or CUSIP |
 
 ## Mandate and strategies

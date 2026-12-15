@@ -1,6 +1,6 @@
 # Packaging and distribution
 
-Updated: 2026-12-06 10:14 CET
+Updated: 2026-12-15 12:46 CET
 
 Canary ships three ways: a separately installed binary, a Claude Code plugin,
 and a Claude Desktop `.mcpb` bundle. This page says what each package contains and what
@@ -12,8 +12,10 @@ release scripts or a package manifest.
 - IB Gateway 10.37 or newer, or TWS, runs on the same machine. The account is
   IBKR Pro; IBKR Lite has no TWS API access.
 - Binaries exist for macOS and Linux. There is no Windows binary.
-- The MCP server exposes read-only tools in every package: no resources, no
-  order previews, no settings writes, no broker actions.
+- The MCP server exposes the same tools in every package: no resources, no
+  settings writes and nothing that sends, changes or cancels an order. Its
+  tools read, apart from the statement setup launcher and order staging
+  ([Staged orders](../operate/orders.md#staged-orders)).
 - MCP tool results can contain balances, positions and P&L.
   [Privacy](../../../PRIVACY.md) covers where that data stays and
   [Security](../../../SECURITY.md) covers release integrity and reporting.

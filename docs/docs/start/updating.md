@@ -1,6 +1,6 @@
 # Updating
 
-Updated: 2026-12-06 09:53 CET
+Updated: 2026-12-15 13:05 CET
 
 After this page you can move Canary to a new release and make the running
 processes use it. A replaced binary does not change a process that is already
@@ -25,8 +25,8 @@ version, because state migrations only go forward.
 | Script, cron or any shell without a terminal | Pass `--restart` or `--no-restart`. Without one the command exits non-zero and installs nothing. |
 | Installed in a custom directory | Keep `CANARY_INSTALL_DIR` set to it when updating. |
 | Corrupt binary, or a development build | `canary update --force` reinstalls the latest release. Development builds are never replaced without it. |
-| Trading build | `canary update` refuses to install, because it serves only read-only binaries. Download and verify the matching `canary-trading-vX.Y.Z-<os>-<arch>.tar.gz` from the release, replace the binary, then run `canary restart`. |
-| Built from source | `make install GO_TAGS=""` builds the read-only binary; plain `make install` builds the trading build. Then `canary restart`. |
+| Trading build | `canary update` refuses to install, because it serves only standard binaries. Download and verify the matching `canary-trading-vX.Y.Z-<os>-<arch>.tar.gz` from the release, replace the binary, then run `canary restart`. |
+| Built from source | `make install GO_TAGS=""` builds the standard binary; plain `make install` builds the trading build. Then `canary restart`. |
 | Binary still named `ibkr` | Run the installer once instead of the old updater; see below. |
 
 `--restart` restarts only the app and daemon that were already running. Run

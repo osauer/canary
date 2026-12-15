@@ -16,6 +16,7 @@ Warnings:
 The order waits in TWS as an untransmitted line on account DU1234567.
 Nothing is sent to the market until you press Transmit on that line in TWS.
 Delete the line there to drop it. Canary cannot see or withdraw it while it waits.
+It is a day order: transmitted on a later day it works then, at this limit.
 Counted now: 1 waiting, 3 staged in the last 24 hours.
 
 # canary staging order buy SYNTHB 10 --limit 100 · COLUMNS=80 · colour on, ESC written as \x1b
@@ -36,5 +37,6 @@ Warnings:
 The order waits in TWS as an untransmitted line on account DU1234567.
 Nothing is sent to the market until you press Transmit on that line in TWS.
 Delete the line there to drop it. Canary cannot see or withdraw it while it waits.
+It is a day order: transmitted on a later day it works then, at this limit.
 Counted now: 1 waiting, 3 staged in the last 24 hours.
 

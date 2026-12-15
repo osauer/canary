@@ -73,9 +73,10 @@ full steps and the terminal fallback.
 
 ## Safety
 
-Canary comes in two builds. The standard binary reads. It has no compiled
-order path. The installer, the updater and the MCP Bundle never install the
-trading binary.
+Canary comes in two builds. The standard binary reads, and has no compiled
+path that sends an order to the market. It can stage a stock or ETF limit
+order in TWS, where the order waits until you press Transmit. The installer,
+the updater and the MCP Bundle never install the trading binary.
 
 The trading binary is a separate download. It sends an order you confirmed.
 It sends one without a confirmation each only under an authority you set up
@@ -91,8 +92,9 @@ sent, and passes the risk policy's order limits, the mandate gate and the
 freeze. The daemon checks every order at preview, at admission and at the
 final send.
 
-An agent trades only through the gated CLI. The MCP server has no order or
-preview tool in any build. [Gated orders](docs/docs/operate/orders.md) has
+An agent trades only through the gated CLI. The MCP server has no tool that
+sends, changes or cancels an order in any build; it can stage one in TWS for
+you to transmit there, within two caps in your risk policy. [Gated orders](docs/docs/operate/orders.md) has
 the detail, and [SECURITY.md](SECURITY.md) covers the threat model and signed
 releases.
 

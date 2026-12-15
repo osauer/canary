@@ -42,8 +42,10 @@ func TestStageOrderWritesAHeldFrame(t *testing.T) {
 	if summary.orderID != order.OrderID {
 		t.Fatalf("frame order ID = %d, want %d", summary.orderID, order.OrderID)
 	}
-	if !connector.PlacedOrderID(order.OrderID) {
-		t.Fatalf("staged order ID is not recorded as this process's own")
+	// A staged ID is not a placed one: the change paths trust placed IDs,
+	// and a change to a staged ID would transmit the held line.
+	if connector.PlacedOrderID(order.OrderID) {
+		t.Fatalf("staged order ID is recorded as placed by this process")
 	}
 }
 

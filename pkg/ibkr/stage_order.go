@@ -79,15 +79,11 @@ func (c *Connector) StageOrderForSessionGuarded(ctx context.Context, binding Con
 	defer conn.discardOrderIDReservation(id)
 
 	err = conn.stageOrderForEpochGuarded(ctx, ibkrOrder, claimEpoch, guard)
-	// The ID is this process's own after a successful or uncertain write, so
-	// the order a person later transmits is recognised as placed here.
+	// The caller learns the ID after a successful or uncertain write. The ID
+	// is deliberately not recorded as placed by this process: a placed ID
+	// may be changed without the broker's report of the order, and a second
+	// placeOrder on a staged ID is what would transmit the held line.
 	if err == nil || SendDispositionOf(err) != SendDispositionDefinitelyUnsent {
-		c.orderMu.Lock()
-		if c.placedOrderIDs == nil {
-			c.placedOrderIDs = make(map[int]struct{})
-		}
-		c.placedOrderIDs[id] = struct{}{}
-		c.orderMu.Unlock()
 		order.OrderID = ibkrOrder.OrderID
 		order.ClientID = ibkrOrder.ClientID
 	}

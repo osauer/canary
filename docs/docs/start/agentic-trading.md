@@ -1,6 +1,6 @@
 # Agentic trading on an Interactive Brokers account
 
-Updated: 2026-12-06 09:58 CET
+Updated: 2026-12-15 12:46 CET
 
 After this page you know what an AI agent can do with your Interactive Brokers account through Canary, and what has to be true before an order is sent. The agent can read your book and the market, keep watch if its host wakes it on a schedule, and suggest a trade. Each order stays your decision.
 
@@ -17,8 +17,9 @@ After this page you know what an AI agent can do with your Interactive Brokers a
 - Run scheduled checks with `canary mcp --profile monitor`, which offers only the brief and status.
 - Read the protection proposals Canary has drafted and explain them.
 - Work out a trade for you to review. That is a plan; no order exists until one is sent.
+- Stage a stock or ETF limit order in TWS with `canary_staging_order`. It waits there as an untransmitted line until you press Transmit or delete it. See [Staged orders](../operate/orders.md#staged-orders).
 
-None of this can send an order. The standard build contains no code that sends one, and the MCP server has no order tools in any build.
+None of this can send an order. The standard build contains no code that sends one, and no MCP tool sends one in any build.
 
 ## What it takes to send an order
 

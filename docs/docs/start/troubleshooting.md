@@ -1,6 +1,6 @@
 # Troubleshooting
 
-Updated: 2026-12-06 09:58 CET
+Updated: 2026-12-15 13:05 CET
 
 Find your symptom below; each section names the cause and the fix. Start with `canary status`: it prints `READY`, `STARTING`, `ATTENTION` or `OFFLINE`, and when Canary is offline its `Last attempt` row quotes one of the messages on this page. For a missing or stale input, run `canary data health`.
 
@@ -8,7 +8,7 @@ Find your symptom below; each section names the cause and the fix. Start with `c
 
 After each connect Canary reads the API settings of TWS or IB Gateway once and prints one sentence per setting it needs changed, naming the setting as the application labels it. Canary never changes a setting: fix it in the application, then run `canary status --details` to read them again. The settings, under Global Configuration → API → Settings (in IB Gateway: Configure → Settings → API → Settings) unless noted:
 
-- `Read-Only API`: off while `[trading].mode` is `paper` or `live`.
+- `Read-Only API`: off while `[trading].mode` is `paper` or `live`, and off in TWS before Canary can [stage an order](../operate/orders.md#staged-orders). While it is on, TWS accepts no order from the API, staged or not.
 - `Master API client ID`: Canary's client ID, or orders and fills from TWS and other apps stay unseen.
 - `Download open orders on connection`: on.
 - `Reject messages above maximum allowed message rate`: off.

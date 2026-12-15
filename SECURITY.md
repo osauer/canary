@@ -40,8 +40,8 @@ migration, rollback, and explicit-decision evidence documented in the
 
 ## Threat model
 
-`canary` standard builds cannot write to the broker. The order write path is
-compiled only into the separate trading build; in a standard build the daemon
+`canary` standard builds cannot send an order to the market. The order write
+path is compiled only into the separate trading build; in a standard build the daemon
 refuses every place, modify, cancel, exercise or submit request before anything
 is sent. The standard build does serve previews: `canary order preview`, once
 `[trading].mode` is paper or live, asks the gateway for a what-if evaluation,
@@ -49,7 +49,50 @@ which IBKR answers without creating an order, and journals the preview
 locally; it and the proposal and opportunity previews mint tokens that only a
 trading build can submit (preview kept in the standard build by owner
 decision, 2026-10-20 13:30 CEST). MCP has no preview or execution
-tools in either build (see [README, Safety](README.md#safety)). One non-read-only MCP launcher tool, `canary_reporting_setup` (owner decision, 2026-12-13 11:11 CET), takes zero parameters and opens Canary's ephemeral local browser setup window (`canary setup reporting --web`) so desktop users can connect IBKR Flex reporting without Terminal or pasting secrets into chat. That helper binds strictly to `127.0.0.1` on an ephemeral port, requires a 256-bit one-time launch nonce exchanged for an `HttpOnly; SameSite=Strict` session cookie, rejects non-matching `Host`, `Origin`, or missing `X-Canary-Setup` headers, writes no broker state, and shuts down automatically after activation or 30 minutes idle. The daemon listens only on a Unix-domain
+tools in either build (see [README, Safety](README.md#safety)).
+
+Every build can stage an order (owner decisions, 2026-12-15 08:24 and 09:39
+CET): the daemon writes one reviewed stock or ETF limit day order to TWS with
+the transmit flag off, where it waits as an untransmitted line until a person
+presses Transmit or deletes it in TWS. This is the only write to the broker a
+standard build makes. It is reachable from the CLI (`canary staging order`)
+and from two MCP tools, `canary_staging_order` and `canary_staging` (status,
+on, off), so an assistant misled by text it has read can stage orders and
+switch staging on or off. What bounds it:
+
+- The sender used for staging cannot encode a transmitting or what-if frame,
+  and a second check refuses any frame that carries either field before it is
+  written.
+- A staging review mints a token of its own scope. No placing path accepts
+  it, and a placing token cannot stage.
+- The review is the one an order preview runs: account and route pins, the
+  `[order_limits]` cap, the mandate gate, the broker's what-if evaluation.
+  The freeze refuses staging.
+- `[order_limits].max_staged_waiting` and `max_staged_per_day` in
+  `risk-policy.toml` cap how many orders wait untransmitted and how many are
+  staged, each within 24 hours. Canary writes 5 and 20. No MCP tool changes
+  them.
+- Staging is tied to one account, the one TWS was logged in to when the
+  first order was staged, and is refused through IB Gateway and OpenD. While
+  TWS is logged in to another account, staging is refused. Only a person at
+  a terminal moves the tie (`canary staging on`); the MCP switch cannot.
+- One order per instrument waits at a time. An order that waits is not yet
+  in the broker's reports, so a second review could not count it; a second
+  order in the same instrument is refused until the first is transmitted or
+  the person clears it (`canary staging clear`, terminal only).
+- Staging needs TWS's `Read-Only API` setting off, and Canary refuses to
+  stage while TWS reports it on. That setting is TWS's own block on every
+  API order; with it off, any local program that can reach the TWS API port
+  can send orders, whether or not Canary is installed.
+
+Limits: TWS does not report an untransmitted order to the API, so Canary
+cannot see one being deleted and cannot remove one itself. The person at TWS
+is the control: read each staged line before pressing Transmit. Canary's
+order views, journal and reconciliation do not cover staged orders; their
+record is separate. Staging has been driven on a paper account and in the
+simulator, not yet on a live account.
+
+One further non-read-only MCP tool is a launcher, `canary_reporting_setup` (owner decision, 2026-12-13 11:11 CET), takes zero parameters and opens Canary's ephemeral local browser setup window (`canary setup reporting --web`) so desktop users can connect IBKR Flex reporting without Terminal or pasting secrets into chat. That helper binds strictly to `127.0.0.1` on an ephemeral port, requires a 256-bit one-time launch nonce exchanged for an `HttpOnly; SameSite=Strict` session cookie, rejects non-matching `Host`, `Origin`, or missing `X-Canary-Setup` headers, writes no broker state, and shuts down automatically after activation or 30 minutes idle. The daemon listens only on a Unix-domain
 socket in the user's runtime directory, never on a TCP port. It speaks to a
 locally-running IB Gateway or TWS over loopback. `canary app`, the server the
 paired phone app talks to, is a separate process that runs only if you start it
@@ -69,7 +112,7 @@ symbols to Nasdaq, and optional remote access carries app traffic through the
 configured relay. [PRIVACY.md](PRIVACY.md#network-access) inventories the
 destinations, triggers, and disclosed data classes.
 
-Reports that demonstrate a deviation from those properties take priority: a successful place / modify / cancel / trade reaching the gateway, a daemon listener on a non-loopback or non-Unix socket, or undocumented or broader-than-documented data egress.
+Reports that demonstrate a deviation from those properties take priority: a successful place / modify / cancel / trade reaching the gateway from a standard build or an MCP tool, a staged order that transmits without a person pressing Transmit in TWS, a daemon listener on a non-loopback or non-Unix socket, or undocumented or broader-than-documented data egress.
 
 ### Agent-origin write gating (trading builds)
 

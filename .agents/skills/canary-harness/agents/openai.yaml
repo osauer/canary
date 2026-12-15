@@ -8,7 +8,7 @@ dependencies:
   tools:
     - type: "mcp"
       value: "canary"
-      description: "Local read-only Canary MCP server for Interactive Brokers, exposed by this repo's CLI."
+      description: "Local Canary MCP server for Interactive Brokers (reads, plus order staging in TWS), exposed by this repo's CLI."
 
 policy:
   allow_implicit_invocation: true

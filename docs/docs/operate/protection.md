@@ -6,8 +6,8 @@ After this page you can read Canary's proposals to close or reduce a position,
 place one, cut a holding or the whole book by a percentage, and decide whether
 the daemon may place a bounded set of protective orders itself.
 
-- Proposals are advice. The standard `canary` binary cannot place an order:
-  every submit is refused with `trading_disabled` before anything is
+- Proposals are advice. The standard `canary` binary cannot place an order
+  and stages none for a proposal: every submit is refused with `trading_disabled` before anything is
   sent. Placing needs the [trading build](orders.md).
 - In a trading build, an order goes out only for the exact proposal and
   revision you name, after its own fresh preview.

@@ -10,7 +10,7 @@ The clock only chooses when to send; the owner's signature is the authority
 (owner decisions #26–#31, 2026-09-28). If Canary or the Gateway is down,
 nothing sends. The surface is `canary proposals queue` with `prepare`,
 `arm`, `cancel`, `list` and `status` (RPC `trade.proposals.queue_*`). It has
-no MCP tool; agent tools stay read-only.
+no MCP tool.
 
 ## Authority
 

@@ -112,8 +112,10 @@ The per-order gates are risk limits and live in `[order_limits]`, not in
 - Keys: `max_order_floor_base`, `max_order_pct_nlv`, `max_order_ceiling_base`,
   `max_option_contracts`, `allow_stock_short`, `allow_option_sell_to_open`,
   `max_bond_maturity_years`, and the optional reduction pricing allowances
-  `reduce_allowance_pct` and `reduce_option_allowance_pct`
-  (`internal/risk/order_limits.go`).
+  `reduce_allowance_pct` and `reduce_option_allowance_pct`, and the staging
+  caps `max_staged_waiting` and `max_staged_per_day`, which judge order
+  staging only (owner decision 2026-12-15 09:43 CET;
+  [order-staging.md](order-staging.md)) (`internal/risk/order_limits.go`).
 - Cap in force = min(ceiling, max(floor, pct / 100 × NLV)).
 - The numbers are read from the file only. Compiled values exist to be written
   into the file by `canary policy ensure`; a written key is never changed. A

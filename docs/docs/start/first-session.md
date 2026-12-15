@@ -1,6 +1,6 @@
 # Your first session
 
-Updated: 2026-12-13 12:10 CET
+Updated: 2026-12-15 12:46 CET
 
 After this page you have run each of Canary's main reads once and know what its answer means. Every command here only reads. Canary must be installed with IB Gateway or TWS running: [Install and first run](install.md). The samples carry synthetic values.
 
@@ -97,7 +97,7 @@ This gives the trend, strength relative to SPY, the daily range and volume for e
 
 ## 7. Ask through an MCP host
 
-The MCP tools only read, with one exception: `canary_reporting_setup` opens the statement setup page in your own browser and takes no input. Ask the question; the host picks the tool.
+The MCP tools only read, with three exceptions: `canary_reporting_setup` opens the statement setup page in your own browser and takes no input, `canary_staging_order` stages an order in TWS that does nothing until you press Transmit there, and `canary_staging` switches that staging on or off. Ask the question; the host picks the tool.
 
 | Ask | Typical tool |
 | --- | --- |
