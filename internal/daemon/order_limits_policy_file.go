@@ -45,6 +45,11 @@ const (
 	// below the bid, options 5% below the bid (at least one tick)").
 	orderLimitsWriteReduceAllowancePct       = 1.0
 	orderLimitsWriteReduceOptionAllowancePct = 5.0
+	// orderLimitsWriteStagedWaiting and orderLimitsWriteStagedPerDay are the
+	// owner's caps on orders staged untransmitted in TWS (2026-12-15 09:43
+	// CET, "5 waiting, 20 a day").
+	orderLimitsWriteStagedWaiting = 5
+	orderLimitsWriteStagedPerDay  = 20
 )
 
 // orderLimitsWriteValue is one [order_limits] key with the value policy
@@ -66,6 +71,7 @@ func orderLimitsWriteValues(src config.Trading, srcRead bool) []orderLimitsWrite
 	pctDecided := decided + "; 10% since the owner decision 2026-10-07 08:30 CEST (the Balanced preset)"
 	bondDecided := "owner decision 2026-10-06 20:17 CEST"
 	reduceDecided := "owner decision 2026-10-22 15:26 CEST"
+	stagedDecided := "owner decision 2026-12-15 09:43 CET"
 
 	floor, floorFrom := orderLimitsWriteFloorBase, fmt.Sprintf(compiled, "max_notional")
 	if v := src.MaxNotional; v != nil && *v > 0 && !math.IsInf(*v, 0) && !math.IsNaN(*v) {
@@ -97,6 +103,8 @@ func orderLimitsWriteValues(src config.Trading, srcRead bool) []orderLimitsWrite
 		{risk.OrderLimitMaxBondMaturityYears, strconv.Itoa(orderLimitsWriteBondMaturityYears), bondDecided},
 		{risk.OrderLimitReduceAllowancePct, tomlFloat(orderLimitsWriteReduceAllowancePct), reduceDecided},
 		{risk.OrderLimitReduceOptionAllowance, tomlFloat(orderLimitsWriteReduceOptionAllowancePct), reduceDecided},
+		{risk.OrderLimitMaxStagedWaiting, strconv.Itoa(orderLimitsWriteStagedWaiting), stagedDecided},
+		{risk.OrderLimitMaxStagedPerDay, strconv.Itoa(orderLimitsWriteStagedPerDay), stagedDecided},
 	}
 }
 
@@ -114,6 +122,9 @@ var orderLimitsTableComment = []string{
 	"# longest maturity, in whole years from today, a bond or bill buy may have.",
 	"# reduce_allowance_pct and reduce_option_allowance_pct price a percent",
 	"# reduction as a worst price that far beyond the bid (a sale) or the ask.",
+	"# max_staged_waiting and max_staged_per_day cap the orders Canary stages",
+	"# in TWS for you to transmit there: those not yet transmitted, and all",
+	"# staged, within 24 hours.",
 }
 
 // orderLimitsTemplateBlock renders the [order_limits] table of a new
@@ -195,5 +206,6 @@ func orderLimitsPreserved(before, after *risk.ConstitutionOrderLimits) bool {
 		sameF(before.MaxOrderCeilingBase, after.MaxOrderCeilingBase) && sameI(before.MaxOptionContracts, after.MaxOptionContracts) &&
 		sameB(before.AllowStockShort, after.AllowStockShort) && sameB(before.AllowOptionSellToOpen, after.AllowOptionSellToOpen) &&
 		sameI(before.MaxBondMaturityYears, after.MaxBondMaturityYears) &&
-		sameF(before.ReduceAllowancePct, after.ReduceAllowancePct) && sameF(before.ReduceOptionAllowancePct, after.ReduceOptionAllowancePct)
+		sameF(before.ReduceAllowancePct, after.ReduceAllowancePct) && sameF(before.ReduceOptionAllowancePct, after.ReduceOptionAllowancePct) &&
+		sameI(before.MaxStagedWaiting, after.MaxStagedWaiting) && sameI(before.MaxStagedPerDay, after.MaxStagedPerDay)
 }

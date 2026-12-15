@@ -238,6 +238,14 @@ func artefactClass(c *Constitution, pick func(*Constitution) string) string {
 	return pick(c)
 }
 
+// stagedUnwritten says what an unwritten staging cap refuses: staging only.
+func stagedUnwritten(source string) string {
+	if source == "unapproved" {
+		return " Not written: no order is staged until it is."
+	}
+	return ""
+}
+
 // orderLimitRows renders [order_limits]. A key the file does not write reads
 // unapproved, and every order preview is refused until it is written.
 func orderLimitRows(c *Constitution, cur string, get func(key, value, source, meaning, enforcement string) ConstitutionLimit, str func(bool, func() string) (string, string)) []ConstitutionLimit {
@@ -260,6 +268,8 @@ func orderLimitRows(c *Constitution, cur string, get func(key, value, source, me
 	}
 	reduceVal, reduceSrc := pct(o.ReduceAllowancePct)
 	reduceOptVal, reduceOptSrc := pct(o.ReduceOptionAllowancePct)
+	stagedWaitVal, stagedWaitSrc := str(o.MaxStagedWaiting != nil, func() string { return strconv.Itoa(*o.MaxStagedWaiting) + " orders" })
+	stagedDayVal, stagedDaySrc := str(o.MaxStagedPerDay != nil, func() string { return strconv.Itoa(*o.MaxStagedPerDay) + " orders" })
 	row := func(key, value, source, meaning string) ConstitutionLimit {
 		if source == "unapproved" {
 			meaning += " Not written: every order preview is refused until it is."
@@ -285,5 +295,9 @@ func orderLimitRows(c *Constitution, cur string, get func(key, value, source, me
 			"How far beyond the touch a percent reduction of a stock or ETF may trade: a sale's limit sits this far below the bid, a purchase's this far above the ask. The limit is the worst price; the broker fills at the best price available."),
 		row(OrderLimitsTable+"."+OrderLimitReduceOptionAllowance, reduceOptVal, reduceOptSrc,
 			"The same for an option, and at least one tick beyond the touch."),
+		get(OrderLimitsTable+"."+OrderLimitMaxStagedWaiting, stagedWaitVal, stagedWaitSrc,
+			"Most orders staged in TWS within 24 hours that have not yet been transmitted there. A staged order does nothing until a person transmits it in TWS."+stagedUnwritten(stagedWaitSrc), EnforcementHard),
+		get(OrderLimitsTable+"."+OrderLimitMaxStagedPerDay, stagedDayVal, stagedDaySrc,
+			"Most orders Canary stages in TWS within 24 hours."+stagedUnwritten(stagedDaySrc), EnforcementHard),
 	}
 }

@@ -15,6 +15,7 @@ func ownerOrderLimits() *ConstitutionOrderLimits {
 		MaxOrderFloorBase: new(10000.0), MaxOrderPctNLV: new(5.0), MaxOrderCeilingBase: new(100000.0),
 		MaxOptionContracts: new(5), AllowStockShort: new(false), AllowOptionSellToOpen: new(false),
 		MaxBondMaturityYears: new(30), ReduceAllowancePct: new(1.0), ReduceOptionAllowancePct: new(5.0),
+		MaxStagedWaiting: new(5), MaxStagedPerDay: new(20),
 	}
 }
 
@@ -92,7 +93,7 @@ func TestEvaluateOrderLimitsMissingKeyFailsClosed(t *testing.T) {
 		t.Fatalf("limits = %+v, want incomplete naming max_order_pct_nlv", got)
 	}
 	none := EvaluateOrderLimits(nil, "EUR", OrderLimitsNLV{}, nil, "no risk policy is loaded")
-	if none.Complete || len(none.Missing) != len(OrderLimitKeys())-3 || !none.BondMaturityUnset || !strings.HasPrefix(none.Summary, "no risk policy is loaded; every order preview is refused") {
+	if none.Complete || len(none.Missing) != len(OrderLimitKeys())-5 || !none.BondMaturityUnset || !strings.HasPrefix(none.Summary, "no risk policy is loaded; every order preview is refused") {
 		t.Fatalf("no table = %+v", none)
 	}
 }
@@ -236,7 +237,11 @@ func TestOrderLimitRowsMarkMissingKeys(t *testing.T) {
 	}
 	missing := ConstitutionLimits(nil)
 	for _, r := range missing {
-		if strings.HasPrefix(r.Key, "order_limits.") && (r.Source != "unapproved" || !strings.Contains(r.Meaning, "every order preview is refused")) {
+		refused := "every order preview is refused"
+		if strings.Contains(r.Key, "max_staged_") {
+			refused = "no order is staged"
+		}
+		if strings.HasPrefix(r.Key, "order_limits.") && (r.Source != "unapproved" || !strings.Contains(r.Meaning, refused)) {
 			t.Fatalf("missing row = %+v", r)
 		}
 	}
@@ -247,5 +252,25 @@ func TestFormatOrderMoney(t *testing.T) {
 		if got := FormatOrderMoney(v, "EUR"); got != want {
 			t.Errorf("FormatOrderMoney(%v) = %q, want %q", v, got, want)
 		}
+	}
+}
+
+// The staging caps (owner decision 2026-12-15 09:43 CET) judge staging only:
+// a missing one never refuses another order, and staging names the key.
+func TestStagedOrderCapsJudgeStagingOnly(t *testing.T) {
+	table := ownerOrderLimits()
+	if waiting, perDay, err := table.StagedOrderCaps(); err != nil || waiting != 5 || perDay != 20 {
+		t.Fatalf("caps = %d, %d, %v; want 5, 20", waiting, perDay, err)
+	}
+	table.MaxStagedWaiting, table.MaxStagedPerDay = nil, nil
+	if got := EvaluateOrderLimits(table, "EUR", OrderLimitsNLV{Base: 240000, AsOf: time.Now()}, nil, ""); !got.Complete {
+		t.Fatalf("limits without the staging caps = %+v, want complete for every other order", got)
+	}
+	if _, _, err := table.StagedOrderCaps(); err == nil || !strings.Contains(err.Error(), "max_staged_waiting") {
+		t.Fatalf("unset caps: %v, want the key named", err)
+	}
+	table.MaxStagedWaiting = new(0)
+	if err := table.validate(); err == nil {
+		t.Fatal("a zero cap validated")
 	}
 }

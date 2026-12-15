@@ -32,6 +32,14 @@ import (
 // above the ask, so the order can fill at once in a fast market while the
 // broker still fills it at the best price available. A missing key refuses
 // percent reductions only.
+//
+// max_staged_waiting and max_staged_per_day (owner decision 2026-12-15 09:43
+// CET: "5 waiting, 20 a day") bound the orders Canary stages untransmitted in
+// TWS for a person to transmit there: at most that many not yet seen
+// transmitted, and at most that many staged, within 24 hours. TWS can
+// transmit every waiting line at once, so the caps bound what one mistaken
+// run of drafts can put in front of that click. A missing key refuses
+// staging only.
 
 // Order-limit keys as the constitution file spells them.
 const (
@@ -44,6 +52,8 @@ const (
 	OrderLimitMaxBondMaturityYears  = "max_bond_maturity_years"
 	OrderLimitReduceAllowancePct    = "reduce_allowance_pct"
 	OrderLimitReduceOptionAllowance = "reduce_option_allowance_pct"
+	OrderLimitMaxStagedWaiting      = "max_staged_waiting"
+	OrderLimitMaxStagedPerDay       = "max_staged_per_day"
 )
 
 // OrderLimitsTable is the constitution table the order limits live in.
@@ -96,13 +106,20 @@ type ConstitutionOrderLimits struct {
 	// ReduceOptionAllowancePct is the same for an option, which also moves
 	// at least one tick beyond the touch.
 	ReduceOptionAllowancePct *float64 `toml:"reduce_option_allowance_pct" json:"reduce_option_allowance_pct,omitempty"`
+	// MaxStagedWaiting is the most orders staged untransmitted in TWS within
+	// 24 hours that Canary has not yet seen transmitted. Omitted from JSON
+	// while unset, so an older file keeps its fingerprint until written.
+	MaxStagedWaiting *int `toml:"max_staged_waiting" json:"max_staged_waiting,omitempty"`
+	// MaxStagedPerDay is the most orders Canary stages within 24 hours.
+	MaxStagedPerDay *int `toml:"max_staged_per_day" json:"max_staged_per_day,omitempty"`
 }
 
 // OrderLimitKeys lists the table's keys in file order.
 func OrderLimitKeys() []string {
 	return []string{OrderLimitMaxOrderFloorBase, OrderLimitMaxOrderPctNLV, OrderLimitMaxOrderCeilingBase,
 		OrderLimitMaxOptionContracts, OrderLimitAllowStockShort, OrderLimitAllowOptionSellToOpen, OrderLimitMaxBondMaturityYears,
-		OrderLimitReduceAllowancePct, OrderLimitReduceOptionAllowance}
+		OrderLimitReduceAllowancePct, OrderLimitReduceOptionAllowance,
+		OrderLimitMaxStagedWaiting, OrderLimitMaxStagedPerDay}
 }
 
 // MissingKeys names, as order_limits.KEY, every key the table does not write;
@@ -122,6 +139,8 @@ func (o *ConstitutionOrderLimits) MissingKeys() []string {
 		OrderLimitMaxBondMaturityYears:  have.MaxBondMaturityYears != nil,
 		OrderLimitReduceAllowancePct:    have.ReduceAllowancePct != nil,
 		OrderLimitReduceOptionAllowance: have.ReduceOptionAllowancePct != nil,
+		OrderLimitMaxStagedWaiting:      have.MaxStagedWaiting != nil,
+		OrderLimitMaxStagedPerDay:       have.MaxStagedPerDay != nil,
 	}
 	var out []string
 	for _, k := range OrderLimitKeys() {
@@ -136,12 +155,14 @@ func (o *ConstitutionOrderLimits) MissingKeys() []string {
 // kind of order: the keys whose absence refuses every order preview. A
 // missing bond maturity limit refuses bond buys only (owner decision
 // 2026-10-07 08:27 CEST), a missing reduce allowance percent reductions
-// only, so neither ever blocks an exit, a stop or any other order.
+// only, a missing staging cap staging only, so none ever blocks an exit, a
+// stop or any other order.
 func (o *ConstitutionOrderLimits) MissingKeysForEveryOrder() []string {
 	var out []string
 	for _, k := range o.MissingKeys() {
 		switch strings.TrimPrefix(k, OrderLimitsTable+".") {
-		case OrderLimitMaxBondMaturityYears, OrderLimitReduceAllowancePct, OrderLimitReduceOptionAllowance:
+		case OrderLimitMaxBondMaturityYears, OrderLimitReduceAllowancePct, OrderLimitReduceOptionAllowance,
+			OrderLimitMaxStagedWaiting, OrderLimitMaxStagedPerDay:
 		default:
 			out = append(out, k)
 		}
@@ -166,6 +187,22 @@ func (o *ConstitutionOrderLimits) ReduceAllowancePctFor(secType string) (float64
 		return 0, fmt.Errorf("risk-policy.toml [%s] does not write %s, so a percent reduction cannot be priced; Canary writes it at its next start", OrderLimitsTable, key)
 	}
 	return *v, nil
+}
+
+// StagedOrderCaps is the most staged orders that may wait untransmitted and
+// the most that may be staged, each within 24 hours, or the key that is not
+// written.
+func (o *ConstitutionOrderLimits) StagedOrderCaps() (waiting, perDay int, err error) {
+	missing := func(key string) error {
+		return fmt.Errorf("risk-policy.toml [%s] does not write %s, so no order can be staged; Canary writes it at its next start", OrderLimitsTable, key)
+	}
+	if o == nil || o.MaxStagedWaiting == nil {
+		return 0, 0, missing(OrderLimitMaxStagedWaiting)
+	}
+	if o.MaxStagedPerDay == nil {
+		return 0, 0, missing(OrderLimitMaxStagedPerDay)
+	}
+	return *o.MaxStagedWaiting, *o.MaxStagedPerDay, nil
 }
 
 // validate rejects written values no cap can be built from; it never fills a
@@ -198,6 +235,12 @@ func (o *ConstitutionOrderLimits) validate() error {
 	}
 	if v := o.ReduceOptionAllowancePct; v != nil && (!finite(*v) || *v <= 0 || *v > 50) {
 		return fmt.Errorf("order_limits.reduce_option_allowance_pct must be in (0, 50]")
+	}
+	if v := o.MaxStagedWaiting; v != nil && (*v <= 0 || *v > 100) {
+		return fmt.Errorf("order_limits.max_staged_waiting must be in [1, 100]")
+	}
+	if v := o.MaxStagedPerDay; v != nil && (*v <= 0 || *v > 1000) {
+		return fmt.Errorf("order_limits.max_staged_per_day must be in [1, 1000]")
 	}
 	return nil
 }

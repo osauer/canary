@@ -96,4 +96,6 @@ allow_option_sell_to_open = false
 max_bond_maturity_years = 30
 reduce_allowance_pct = 1.0
 reduce_option_allowance_pct = 5.0
+max_staged_waiting = 5
+max_staged_per_day = 20
 `
