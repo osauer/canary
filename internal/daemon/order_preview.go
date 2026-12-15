@@ -651,7 +651,7 @@ func (s *Server) previewOrder(ctx context.Context, p rpc.OrderPreviewParams) (*r
 	if _, err := s.prepareMandatePremium(ctx, mandateDraft, position); err != nil {
 		return nil, refusePreview(errBadRequest("Mandate premium: "+err.Error()), rpc.TradingBlocker{Code: rpc.MandatePremiumBlockerCode, Message: "Mandate premium: " + err.Error(), Action: "Refresh orders and positions before adding option premium."})
 	}
-	brake, brakeWarnings := s.riskPolicyBrake(mandateDraft, position)
+	brake, brakeWarnings := s.riskPolicyBrakeFor(mandateDraft, position, scope == rpc.OrderTokenScopeStage)
 	if brake != nil {
 		return nil, refusePreview(errBadRequest(brake.Message), *brake)
 	}

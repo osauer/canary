@@ -523,6 +523,22 @@ const drawdownBrakeCode = "drawdown_brake"
 // refuse every order. Cheap by construction: in-memory policy plus persisted
 // equity, never an account fetch.
 func (s *Server) riskPolicyBrake(draft rpc.OrderDraft, position rpc.OrderPositionImpact) (*rpc.TradingBlocker, []rpc.DataWarning) {
+	return s.riskPolicyBrakeFor(draft, position, false)
+}
+
+// capitalNotDeclaredCode is the warning a staged risk-adding order carries
+// when the policy declares no risk capital.
+const capitalNotDeclaredCode = "capital_not_declared"
+
+// riskPolicyBrakeFor is the brake for a placed order (stage false) or for one
+// staged in TWS for a person's Transmit. They differ in one case only: a
+// policy that never declared risk capital warns a staged order instead of
+// refusing it (owner instruction 2026-12-15 17:00 CET, "Warn, don't refuse":
+// a new install could otherwise stage no purchase at all). With capital
+// declared, a latch, a breach and stale or missing evidence refuse a staged
+// order as they refuse a placed one, and a latch refuses whatever the policy
+// declares.
+func (s *Server) riskPolicyBrakeFor(draft rpc.OrderDraft, position rpc.OrderPositionImpact, stage bool) (*rpc.TradingBlocker, []rpc.DataWarning) {
 	if s.riskPolicies == nil || s.riskCapital == nil {
 		return nil, nil
 	}
@@ -551,6 +567,15 @@ func (s *Server) riskPolicyBrake(draft rpc.OrderDraft, position rpc.OrderPositio
 			Message: fmt.Sprintf("Drawdown brake on: %s of declared risk capital consumed from the adjusted peak; this order adds risk.", consumed) + open,
 			Action:  "Reduce or close instead, or wait for the brake to clear; `canary policy show --explain` has the capital state.",
 		}, nil
+	case stage && evaluation.policy.Capital.DeclaredRiskCapital == nil:
+		return nil, []rpc.DataWarning{{
+			Code:     capitalNotDeclaredCode,
+			Scope:    "risk_policy",
+			Severity: "watch",
+			Message:  "No risk capital is declared in the risk policy, so Canary's drawdown brake does not check this order; it adds risk.",
+			Impact:   "The order is staged without a check against a loss limit of yours. A placed order would be refused.",
+			Action:   "Declare your risk capital in `risk-policy.toml` to have purchases checked; `canary policy show --explain` names what is missing.",
+		}}
 	case v.EquityStale || v.ReconcileStale:
 		return &rpc.TradingBlocker{
 			Code:    drawdownBrakeCode,
@@ -582,7 +607,11 @@ func (s *Server) riskPolicyBrake(draft rpc.OrderDraft, position rpc.OrderPositio
 // riskPolicyBrakeError is the brake as the admission and wire-guard checks
 // report it: a trading-disabled error carrying the blocker's words.
 func (s *Server) riskPolicyBrakeError(draft rpc.OrderDraft, position rpc.OrderPositionImpact) error {
-	blocker, _ := s.riskPolicyBrake(draft, position)
+	return s.riskPolicyBrakeErrorFor(draft, position, false)
+}
+
+func (s *Server) riskPolicyBrakeErrorFor(draft rpc.OrderDraft, position rpc.OrderPositionImpact, stage bool) error {
+	blocker, _ := s.riskPolicyBrakeFor(draft, position, stage)
 	if blocker == nil {
 		return nil
 	}

@@ -63,13 +63,15 @@ An assistant does the same with `canary_staging_order`.
   `[order_limits]` and your rules, and IBKR evaluates it (a WhatIf) for margin
   and commission. A buy that adds to a position and whose review carries
   warnings is refused; place that one yourself.
-- **A buy needs your risk capital on file.** Canary refuses an order that
-  adds risk until it knows how much you have put at risk and can check it:
-  fill in `[capital]` and `[drawdown]` in `risk-policy.toml`
-  ([Risk policy](../understand/risk-policy.md)) and connect your broker
-  statements (`canary setup reporting`), so the figures are checked against
-  them. Until then the refusal names the missing input. A sale that reduces
-  a holding is not held back by this.
+- **A buy is checked against your risk capital, once you have declared it.**
+  With `[capital]` and `[drawdown]` filled in in `risk-policy.toml`
+  ([Risk policy](../understand/risk-policy.md)), Canary refuses to stage an
+  order that adds risk while your loss limit is reached, or while it cannot
+  check it: the figures are stale or not yet checked against your broker
+  statements (`canary setup reporting`). The refusal names the input. Until
+  you declare a risk capital, a staged buy is not checked against a loss
+  limit and its review says so in a warning. A sale that reduces a holding
+  is never held back by this.
 - **Two caps.** `[order_limits]` in `risk-policy.toml` holds
   `max_staged_waiting` (Canary writes 5) and `max_staged_per_day` (Canary
   writes 20), each counted over 24 hours

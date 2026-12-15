@@ -174,6 +174,19 @@ would trip both.
   sign-off. The daemon path to a held line on real TWS is therefore proven
   only in the simulator; the held frame itself was proven on paper by the
   earlier probe.
+- Owner instruction 2026-12-15 17:00 CET ("Warn, don't refuse"): a staged
+  risk-adding order on a policy that declares no risk capital carries the
+  warning `capital_not_declared` instead of the brake's refusal, at the
+  review, at admission and at the final send check
+  (`riskPolicyBrakeFor`). Nothing else about the brake changed: a placed
+  order is refused as before, and with capital declared a latch, a breach
+  and stale or missing evidence refuse a staged order too; a latch refuses
+  whatever the policy declares. What still bounds a staged buy without
+  declared capital: the order limits, the two staging caps, one waiting
+  order per instrument, the broker's WhatIf and the person's Transmit.
+  Paper, same isolated daemon, 17:03 CET: the review of a one-share buy
+  passed with that warning and the broker's WhatIf accepted; review only,
+  no line written.
 - Standard build as a process, 2026-12-15 13:16 CET: `canary-sim` built
   without the `trading` tag, the untagged `canary` CLI and `canary mcp`
   against it. The CLI and the MCP tool each staged an order through the real

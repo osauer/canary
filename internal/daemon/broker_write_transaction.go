@@ -514,7 +514,7 @@ func (s *Server) brokerWireGuard(binding brokerWriteTransactionBinding, status r
 					return err
 				}
 			}
-			if err := s.riskPolicyBrakeError(binding.riskDraft, current.Impact); err != nil {
+			if err := s.riskPolicyBrakeErrorFor(binding.riskDraft, current.Impact, binding.stage); err != nil {
 				return err
 			}
 			if err := s.mandateBudgetGateError(binding.riskDraft, current.Impact); err != nil {

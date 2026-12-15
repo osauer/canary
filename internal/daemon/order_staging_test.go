@@ -529,3 +529,40 @@ func TestStagedRefusalAndIDFloor(t *testing.T) {
 		t.Fatalf("a refused line still holds a slot: %+v", st)
 	}
 }
+
+// A buy stages on a policy that declares no risk capital, with the warning
+// in its review (owner, 2026-12-15 17:00 CET); once capital is declared and
+// unproven, the same review is refused by the drawdown brake.
+func TestStagedBuyWithoutDeclaredCapitalStagesWithAWarning(t *testing.T) {
+	srv, sent := newOrderStagingTestServer(t)
+	c := testConstitutionV3()
+	c.OrderLimits = testOrderLimitsTable(10000)
+	declared := c.Capital.DeclaredRiskCapital
+	c.Capital.DeclaredRiskCapital = nil
+	c.Capital.BaseCurrency = "USD"
+	m := newRiskPolicyManager("", time.Minute, nil)
+	m.active, m.status, m.source = c, rpc.RiskPolicyStatusActive, "file"
+	srv.riskPolicies = m
+	srv.riskCapital = newTestRiskCapitalStore(t)
+
+	review := stageReview(t, srv)
+	warned := false
+	for _, w := range review.Warnings {
+		warned = warned || w.Code == capitalNotDeclaredCode
+	}
+	if !warned || !review.SubmitEligible {
+		t.Fatalf("review: eligible %v, warnings %+v; want eligible with capital_not_declared", review.SubmitEligible, review.Warnings)
+	}
+	res, err := srv.stageOrder(t.Context(), rpc.OrderStageParams{PreviewToken: review.PreviewToken, Origin: rpc.OrderOriginAgent})
+	if err != nil || !res.Staged || len(*sent) != 1 {
+		t.Fatalf("stage without declared capital: %v, %+v, %d sent", err, res, len(*sent))
+	}
+
+	c.Capital.DeclaredRiskCapital = declared
+	_, err = srv.previewOrder(t.Context(), rpc.OrderPreviewParams{
+		Action: "buy", Contract: rpc.ContractParams{Symbol: "SYNTHC", SecType: "STK"}, Quantity: 1, LimitPrice: new(100.0), Stage: true,
+	})
+	if blockers := previewFailureBlockers(err); err == nil || len(blockers) != 1 || blockers[0].Code != drawdownBrakeCode {
+		t.Fatalf("a staged buy on declared, unproven capital: %v %+v, want drawdown_brake", err, blockers)
+	}
+}

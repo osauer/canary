@@ -931,7 +931,7 @@ func (s *Server) bindPreviewOrderRiskAuthority(ctx context.Context, binding *bro
 	if premiumFillBinding != nil {
 		binding.reduceFillEvidence = premiumFillBinding
 	}
-	if err := s.riskPolicyBrakeError(draft, current.Impact); err != nil {
+	if err := s.riskPolicyBrakeErrorFor(draft, current.Impact, payload.Scope == rpc.OrderTokenScopeStage); err != nil {
 		return err
 	}
 	if err := s.mandateBudgetGateError(draft, current.Impact); err != nil {
