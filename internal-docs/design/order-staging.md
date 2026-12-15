@@ -240,7 +240,12 @@ would trip both.
 
 On local main since de39f6cd; not installed, not pushed, not released.
 
-- First live order: proof pending.
+- First live order: proof pending. Installed on the live daemon on
+  2026-12-15 18:26 CET (trading build, `store-compat: OK` against v3.53.3);
+  the caps were written to the policy with a backup and staging read on.
+  A review of a one-share buy was refused by the engaged drawdown brake, as
+  specified for declared capital. The owner skipped a live staged line
+  (18:27 CET), so no line has been written to a live TWS.
 - Release notes must say: a rollback to v3.53.3 needs the risk-policy backup
   written at the first start restored, because that build rejects the two
   staging cap keys.
