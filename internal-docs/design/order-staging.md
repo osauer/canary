@@ -235,3 +235,26 @@ would trip both.
   staged line survives a TWS restart, whether TWS pushes the reports unasked
   after Transmit, and anything on a live account. `proof pending: first live
   order`.
+
+## Open at landing (2026-12-15 18:25 CET)
+
+On local main since de39f6cd; not installed, not pushed, not released.
+
+- First live order: proof pending.
+- Release notes must say: a rollback to v3.53.3 needs the risk-policy backup
+  written at the first start restored, because that build rejects the two
+  staging cap keys.
+- Before a push: rerun the account-data gate with the live daemon connected
+  (its money check was skipped while paper TWS held the session), and
+  re-translate the four zh-Hant pages and four landing strings that are
+  behind their English source.
+- Known and left (second defect review, rated P2): the order-ID floor is 0
+  when the staging record is unreadable, drops records older than 72 hours
+  and is read once when the connector is built, which matters only if TWS
+  does not count a held line in nextValidId; the status view reads "on"
+  while the record is unreadable, though staging refuses; a broker error
+  that arrives after a connector rebuild is not heard and the record waits
+  out its 24 hours; the account tie survives a send that staged nothing.
+- An assistant can switch staging back on after a person switched it off.
+- The simulated daemon cannot run without a `[trading]` table, so no
+  scenario covers the default configuration.
