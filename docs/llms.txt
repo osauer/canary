@@ -1,6 +1,6 @@
 # Canary — Interactive Brokers (IBKR) MCP Server, Risk-Desk CLI & Go TWS API
 
-Updated: 2026-12-13 19:15 CET. Current release: v3.53.1.
+Updated: 2026-12-15 17:15 CET. Current release: v3.53.3.
 
 ## 1. What it does
 
@@ -15,9 +15,10 @@ Local Go daemon, stdio MCP server (`canary mcp`), JSON CLI (`canary`), paired ap
 ## 2. How to install it
 
 - **Claude Desktop on macOS (one-click MCP Bundle):** download and open `https://github.com/osauer/canary/releases/latest/download/canary.mcpb`, then quit and relaunch Claude Desktop.
-- **CLI and stdio MCP binary (macOS & Linux, `arm64` / `amd64`, signed checksum verification):**
+- **CLI and stdio MCP binary (macOS & Linux, `arm64` / `amd64`, signed checksum verification, or Homebrew):**
   ```sh
   curl -fsSL https://raw.githubusercontent.com/osauer/canary/main/install.sh | sh
+  # or: brew install osauer/tap/canary
   canary status    # verify IB Gateway / TWS connection and API settings
   canary brief     # daily portfolio, market regime and risk summary
   ```
@@ -50,11 +51,11 @@ Local Go daemon, stdio MCP server (`canary mcp`), JSON CLI (`canary`), paired ap
 - **MCP tools reference (generated):** https://osauer.dev/canary/docs/reference/mcp-tools.html
 - **CLI command reference (generated):** https://osauer.dev/canary/docs/reference/cli.html
 - **Configuration reference (generated):** https://osauer.dev/canary/docs/reference/config.html
-- **Interactive Brokers MCP server guide & IBKR cloud MCP comparison:** https://osauer.dev/canary/interactive-brokers-mcp-server/
-- **Connect Claude to IBKR (Claude Desktop, Claude Code, other hosts):** https://osauer.dev/canary/connect-claude-to-ibkr/
+- **Interactive Brokers MCP server guide & IBKR cloud MCP comparison:** https://osauer.dev/canary/interactive-brokers-mcp-server/ (Markdown: https://osauer.dev/canary/interactive-brokers-mcp-server/guide.md)
+- **Connect Claude to IBKR (Claude Desktop, Claude Code, other hosts):** https://osauer.dev/canary/connect-claude-to-ibkr/ (Markdown: https://osauer.dev/canary/connect-claude-to-ibkr/guide.md)
 - **Canary vs IBKR's official hosted MCP connector (capabilities, security, setup; Markdown table):** https://osauer.dev/canary/canary-vs-ibkr-mcp-connector/comparison.md
 - **Claude Desktop `.mcpb` setup guide:** https://osauer.dev/canary/claude-desktop-interactive-brokers/
-- **Go TWS API library (`pkg/ibkr` & `twssim`) guide:** https://osauer.dev/canary/go-interactive-brokers-tws-api/
+- **Go TWS API library (`pkg/ibkr` & `twssim`) guide:** https://osauer.dev/canary/go-interactive-brokers-tws-api/ (Markdown: https://osauer.dev/canary/go-interactive-brokers-tws-api/guide.md)
 - **Go package docs (`pkg.go.dev`):** https://pkg.go.dev/github.com/osauer/canary/v3/pkg/ibkr
 - **Full context (complete tool list, CLI inventory & release history):** https://osauer.dev/canary/llms-full.txt
 - **Repository:** https://github.com/osauer/canary

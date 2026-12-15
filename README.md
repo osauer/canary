@@ -3,12 +3,14 @@
 [![ci](https://github.com/osauer/canary/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/osauer/canary/actions/workflows/ci.yml)
 [![release](https://img.shields.io/github/v/release/osauer/canary?display_name=tag&sort=semver)](https://github.com/osauer/canary/releases/latest)
 [![license](https://img.shields.io/github/license/osauer/canary)](LICENSE)
+[![Canary MCP server](https://glama.ai/mcp/servers/osauer/canary/badges/score.svg)](https://glama.ai/mcp/servers/osauer/canary)
 
 繁體中文：[網站及入門指南](https://osauer.dev/canary/zh-hant/) · 简体中文：[网站及入门指南](https://osauer.dev/canary/zh-hans/)
 
-**A risk desk for your Interactive Brokers account. It reads the account for
-you and your AI agent, checks it against your limits, and, in the trading
-build, places the trades you authorise.**
+**Local Interactive Brokers (IBKR) MCP server, risk-desk CLI, paired phone app
+and Go TWS API library. It reads your account for you and your AI agent, checks
+it against your limits, and, in the optional trading build, places the trades
+you authorise.**
 
 Canary is for someone who runs their own IBKR account and wants it read the
 same way every day. It runs on your machine beside IB Gateway or TWS, as a
@@ -19,7 +21,24 @@ your past trades, from your broker statements. The same readings come as text,
 as JSON, in a paired phone app, and as MCP tools for hosts such as Claude
 Desktop, Claude Code, Cursor or Zed.
 
-**[Handbook](https://osauer.dev/canary/docs/)** · [Install](docs/docs/start/install.md) · [Broker reporting](docs/docs/start/reporting.md) · [First session](docs/docs/start/first-session.md) · [MCP hosts](docs/docs/start/hosts.md) · [CLI reference](docs/docs/reference/cli.md) · [MCP tools](docs/docs/reference/mcp-tools.md) · [Interactive Brokers MCP server](https://osauer.dev/canary/interactive-brokers-mcp-server/) · [Go TWS API library](https://osauer.dev/canary/go-interactive-brokers-tws-api/) · [Troubleshooting](docs/docs/start/troubleshooting.md)
+**[Handbook](https://osauer.dev/canary/docs/)** · [Install](docs/docs/start/install.md) · [Broker reporting](docs/docs/start/reporting.md) · [First session](docs/docs/start/first-session.md) · [MCP hosts](docs/docs/start/hosts.md) · [CLI reference](docs/docs/reference/cli.md) · [MCP tools](docs/docs/reference/mcp-tools.md) · [Interactive Brokers MCP server](https://osauer.dev/canary/interactive-brokers-mcp-server/) · [Canary vs IBKR MCP](https://osauer.dev/canary/canary-vs-ibkr-mcp-connector/) · [Go TWS API library](https://osauer.dev/canary/go-interactive-brokers-tws-api/) · [`llms.txt`](https://osauer.dev/canary/llms.txt) · [Troubleshooting](docs/docs/start/troubleshooting.md)
+
+![Canary daily brief terminal output showing portfolio risk status, policy adherence, mandate budget, market regime, breadth, and dealer gamma](docs/screens/cli-brief.webp)
+
+## Canary vs IBKR's official MCP connector
+
+Both let an AI assistant read your Interactive Brokers account, and you can use
+both side by side.
+
+| | IBKR's official connector | Canary |
+|---|---|---|
+| Where it runs | Hosted on IBKR's servers (remote MCP) | Local daemon on your machine beside IB Gateway or TWS (stdio MCP) |
+| Order authority in MCP | Drafts orders for you to submit at IBKR | No MCP tool transmits, changes or cancels an order in any build |
+| Continuous risk checks | Not listed | Every position checked every minute against your limits |
+| Evidence & statements | Live balances, positions, quotes, orders | Adds source & age on every figure, Flex reconciliation, FX, lending fees, Edge, regime & breadth |
+| Surfaces | Browser, phone & remote MCP clients | Same local figures across MCP, `--json` CLI, paired phone app & Go client |
+
+Full comparison: [Canary vs IBKR's official MCP connector](https://osauer.dev/canary/canary-vs-ibkr-mcp-connector/) ([Markdown table for agents](https://osauer.dev/canary/canary-vs-ibkr-mcp-connector/comparison.md)).
 
 ## Install
 
@@ -27,10 +46,11 @@ You need IB Gateway 10.37 or newer, or TWS, with API socket access enabled;
 an IBKR Pro account; and macOS or Linux on arm64 or amd64. Paper and live
 accounts both work. There is no Windows build; use WSL.
 
-The installer puts one signed binary in `~/.local/bin`:
+The installer puts one signed binary in `~/.local/bin` (or install via Homebrew):
 
 ```sh
 curl -fsSL https://raw.githubusercontent.com/osauer/canary/main/install.sh | sh
+# or: brew install osauer/tap/canary
 canary status    # which Gateway and account Canary reached
 canary brief     # what changed and what needs attention
 ```
@@ -41,6 +61,16 @@ first and covers the other installation paths.
 **Claude Desktop.** Download
 [`canary.mcpb`](https://github.com/osauer/canary/releases/latest/download/canary.mcpb),
 open it with Claude Desktop, then quit and relaunch Claude.
+
+**Claude Code.** Install the binary above, then add the plugin:
+
+```sh
+claude plugin marketplace add osauer/canary
+claude plugin install canary@canary
+```
+
+Or register the MCP server directly without the plugin:
+`claude mcp add canary -- /ABSOLUTE/PATH/TO/canary mcp`.
 
 **Any other MCP host.** Install the binary, then point the host at its
 absolute path, which `which canary` prints:
