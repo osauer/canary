@@ -141,7 +141,7 @@ func TestSimulatedTWSStagedOrderWaitsForAPersonsTransmit(t *testing.T) {
 	// The freeze refuses staging.
 	token := review(50.10).PreviewToken
 	d.planFreeze(true)
-	if _, rerr := stage(token); rerr == nil || !strings.Contains(strings.ToLower(rerr.Message), "fr") {
+	if _, rerr := stage(token); rerr == nil || !strings.Contains(strings.ToLower(rerr.Message), "freeze") && !strings.Contains(strings.ToLower(rerr.Message), "frozen") {
 		t.Fatalf("staging while frozen: %+v", rerr)
 	}
 	if n := len(d.realPlaces()); n != 1 {

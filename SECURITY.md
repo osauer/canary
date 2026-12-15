@@ -48,11 +48,11 @@ is sent. The standard build does serve previews: `canary order preview`, once
 which IBKR answers without creating an order, and journals the preview
 locally; it and the proposal and opportunity previews mint tokens that only a
 trading build can submit (preview kept in the standard build by owner
-decision, 2026-10-20 13:30 CEST). MCP has no preview or execution
-tools in either build (see [README, Safety](README.md#safety)).
+decision, 2026-10-20 13:30 CEST). MCP has no tool that mints a token a
+trading build can submit, and no execution tool, in either build (see
+[README, Safety](README.md#safety)).
 
-Every build can stage an order (owner decisions, 2026-12-15 08:24 and 09:39
-CET): the daemon writes one reviewed stock or ETF limit day order to TWS with
+Every build can stage an order: the daemon writes one reviewed stock or ETF limit day order to TWS with
 the transmit flag off, where it waits as an untransmitted line until a person
 presses Transmit or deletes it in TWS. This is the only write to the broker a
 standard build makes. It is reachable from the CLI (`canary staging order`)
@@ -88,11 +88,11 @@ switch staging on or off. What bounds it:
 Limits: TWS does not report an untransmitted order to the API, so Canary
 cannot see one being deleted and cannot remove one itself. The person at TWS
 is the control: read each staged line before pressing Transmit. Canary's
-order views, journal and reconciliation do not cover staged orders; their
-record is separate. Staging has been driven on a paper account and in the
+order views do not show a staged order while it waits; `canary staging`
+does. Once a person transmits it, the order views follow it like any other. Staging has been driven on a paper account and in the
 simulator, not yet on a live account.
 
-One further non-read-only MCP tool is a launcher, `canary_reporting_setup` (owner decision, 2026-12-13 11:11 CET), takes zero parameters and opens Canary's ephemeral local browser setup window (`canary setup reporting --web`) so desktop users can connect IBKR Flex reporting without Terminal or pasting secrets into chat. That helper binds strictly to `127.0.0.1` on an ephemeral port, requires a 256-bit one-time launch nonce exchanged for an `HttpOnly; SameSite=Strict` session cookie, rejects non-matching `Host`, `Origin`, or missing `X-Canary-Setup` headers, writes no broker state, and shuts down automatically after activation or 30 minutes idle. The daemon listens only on a Unix-domain
+One further MCP tool that does not only read is a launcher, `canary_reporting_setup`. It takes no parameters and opens Canary's ephemeral local browser setup window (`canary setup reporting --web`) so desktop users can connect IBKR Flex reporting without Terminal or pasting secrets into chat. That helper binds strictly to `127.0.0.1` on an ephemeral port, requires a 256-bit one-time launch nonce exchanged for an `HttpOnly; SameSite=Strict` session cookie, rejects non-matching `Host`, `Origin`, or missing `X-Canary-Setup` headers, writes no broker state, and shuts down automatically after activation or 30 minutes idle. The daemon listens only on a Unix-domain
 socket in the user's runtime directory, never on a TCP port. It speaks to a
 locally-running IB Gateway or TWS over loopback. `canary app`, the server the
 paired phone app talks to, is a separate process that runs only if you start it

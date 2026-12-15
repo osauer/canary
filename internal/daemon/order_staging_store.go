@@ -207,9 +207,11 @@ func (s *Server) noteStagedOrderLifecycle(ev ibkrlib.OrderLifecycleEvent, accoun
 			return ref == o.OrderRef
 		}
 		if refusal {
-			// An error names the order by ID alone; it is accepted for an
-			// order that has not ended.
-			return o.State == rpc.StagedOrderWaiting || o.State == rpc.StagedOrderTransmitted
+			// An error names the order by ID alone, so it is accepted only
+			// for an order the broker has already reported by its reference.
+			// The connector delivers no order error before that report, and
+			// an ID alone could be another client's order.
+			return o.State == rpc.StagedOrderTransmitted
 		}
 		return ev.Type == ibkrlib.OrderLifecycleEventStatus && o.State == rpc.StagedOrderTransmitted
 	}

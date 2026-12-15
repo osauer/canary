@@ -39,6 +39,8 @@ Commands (against a running canary-sim in DIR):
   outside-order CONID BUY|SELL QTY LIMIT
                                   list a working limit order placed outside the client (a
                                   hand order in TWS); all-client open-order reads report it
+  transmit ORDERID                press Transmit on an order the client sent untransmitted (a
+                                  staged order's line in TWS); it then works or fills
   churn N                         re-send openOrder and orderStatus for every working order to
                                   every client N times (a burst of order frames)
   session MARKET open             open a market now (us_equity, us_options, de_xetra, uk_lse, hk_hkex)
@@ -168,6 +170,15 @@ func control(sim *twssim.Server, args []string, now time.Time) (any, error) {
 		}
 		id, err := sim.AddOutsideOrder(conID, strings.ToUpper(args[2]), qty, limit)
 		return map[string]int{"order_id": id}, err
+	case "transmit":
+		if err := need(2); err != nil {
+			return nil, err
+		}
+		id, err := strconv.Atoi(args[1])
+		if err != nil {
+			return nil, err
+		}
+		return map[string]int{"order_id": id}, sim.TransmitHeld(id)
 	case "churn":
 		if err := need(2); err != nil {
 			return nil, err

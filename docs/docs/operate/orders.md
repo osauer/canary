@@ -10,7 +10,7 @@ market. It can preview an order once `[trading].mode` is `paper` or `live`,
 and it refuses every place, modify, cancel, exercise and submit with
 `trading_disabled` before anything is sent. The one thing it writes to the
 broker is a [staged order](#staged-orders): a line in TWS that does nothing
-until you press Transmit there. Orders need the separate trading
+until you press Transmit there. Sending an order needs the separate trading
 binary, which the installer and updater never select on their own. Download
 `canary-trading-vX.Y.Z-<os>-<arch>.tar.gz` from the release, verify it as in
 [Verifying a download](../reference/releases.md#verifying-a-download), and put
@@ -30,8 +30,8 @@ Three rules hold in every build:
   proposal, preview, earlier instruction or "ready" status is never authority
   for a new order.
 - The MCP server has no tool that previews for submission, places, modifies,
-  cancels or exercises, and no configuration adds one. Its one order tool
-  stages an order in TWS for you to transmit.
+  cancels or exercises, and no configuration adds one. One tool stages an
+  order in TWS for you to transmit, and one switches staging on or off.
 
 ## Staged orders
 
@@ -63,12 +63,13 @@ An assistant does the same with `canary_staging_order`.
   `[order_limits]` and your rules, and IBKR evaluates it (a WhatIf) for margin
   and commission. A buy that adds to a position and whose review carries
   warnings is refused; place that one yourself.
-- **A buy needs your risk capital on file.** An order that adds risk passes
-  the drawdown brake only when `[capital]` and `[drawdown]` in
-  `risk-policy.toml` are filled in and checked against your broker
-  statements ([Risk policy](../understand/risk-policy.md)). Until then
-  Canary refuses it and names the missing input; it stages sales that
-  reduce what you hold.
+- **A buy needs your risk capital on file.** Canary refuses an order that
+  adds risk until it knows how much you have put at risk and can check it:
+  fill in `[capital]` and `[drawdown]` in `risk-policy.toml`
+  ([Risk policy](../understand/risk-policy.md)) and connect your broker
+  statements (`canary setup reporting`), so the figures are checked against
+  them. Until then the refusal names the missing input. A sale that reduces
+  a holding is not held back by this.
 - **Two caps.** `[order_limits]` in `risk-policy.toml` holds
   `max_staged_waiting` (Canary writes 5) and `max_staged_per_day` (Canary
   writes 20), each counted over 24 hours

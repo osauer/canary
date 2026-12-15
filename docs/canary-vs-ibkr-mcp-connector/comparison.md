@@ -48,9 +48,9 @@ Yes and No come from each product's own pages, listed under Sources. "Not listed
 | | IBKR's connector | Canary |
 |---|---|---|
 | Read the account | Yes | Yes |
-| Draft an order for you to approve | Yes. You review and submit it in the AI Instructions tab of an IBKR platform | Yes, a simple one. A stock or ETF limit order for the day, checked against your limits and staged in TWS, where you press Transmit. Needs TWS with its Read-Only API setting off; not with IB Gateway. No options, stops or changes to an order. The number waiting and the number per day are capped. An order that adds risk is staged only once your risk capital is written in Canary's risk policy and checked against your broker statements; until then Canary stages sales of what you hold. |
+| Draft an order for you to approve | Yes. You review and submit it in the AI Instructions tab of an IBKR platform | Yes, a simple one. A stock or ETF limit order for the day, checked against your limits and staged in TWS, where you press Transmit. Needs TWS with its Read-Only API setting off, which lets any program on your computer send orders to TWS. A purchase also needs your risk capital set in Canary and checked against your statements. |
 | Send an order without your approval | No. A draft never becomes an order by itself | No. A staged order does nothing until you press Transmit in TWS |
-| Change limits or settings | Not listed | No. It cannot change a limit. It can open the statement setup page on your machine and switch order staging on or off |
+| Change limits or settings | Not listed | No. It cannot change a limit or a rule. It can do two things: open the statement setup page on your machine, and switch order staging on or off |
 
 ## Where you can use it
 
@@ -72,7 +72,7 @@ Yes and No come from each product's own pages, listed under Sources. "Not listed
 | What is open to your local network | IBKR's pages do not say. The connector runs on IBKR's servers. | Nothing by default. If you start Canary's optional phone app, it is served over unencrypted HTTP on your local network, to paired devices only. Run it on a network you trust. |
 | What the AI provider receives | Whatever the assistant reads through a tool. | The same. |
 | Other parties that receive data | None named besides IBKR. Its privacy policy is linked from the connector listing. | Canary sends no telemetry or account data to its maintainer. To fetch earnings dates and bond details, it sends tickers and bond identifiers you hold to public sources such as Nasdaq and TreasuryDirect, without quantities or account details. If you turn on remote access for the phone app, its traffic passes through a relay the maintainer runs. If you turn on phone notifications, the browser's push service receives a redacted alert. |
-| If the assistant is misled by text it reads | It can draft an order. Nothing is submitted until you submit it yourself at IBKR. | It can stage orders in TWS, up to the cap, and switch staging on or off. A staged order does nothing until you press Transmit, so read every line in TWS before you do. No tool sends, changes or cancels an order or changes a limit. |
+| If the assistant is misled by text it reads | It can draft an order. Nothing is submitted until you submit it yourself at IBKR. | It can stage orders in TWS, five waiting at most, and switch staging on or off. A staged order does nothing until you press Transmit, so read every line in TWS before you do. No tool sends, changes or cancels an order or changes a limit. |
 | Account data stored on your machine | IBKR's pages do not say. The connector runs on IBKR's servers. | A local database and logs, protected only by your user account. |
 | Software you have to trust | IBKR's hosted service. | An open-source program. Each release has signed checksums, so you can check that a download is genuine. |
 | Who stands behind it | Interactive Brokers, with its customer support. | An independent maintainer. No support contract. Security problems can be reported privately on GitHub. |
@@ -103,7 +103,7 @@ Balances and quotes say what you hold. Knowing whether the portfolio is within y
 
 - **You do not want to keep IB Gateway or TWS open** Canary needs one of them running and logged in on the same machine.
 - **You use an assistant in a browser or on a phone** Canary's MCP server works only with assistants that run on the same machine.
-- **You want to approve orders outside TWS** Canary stages an order only in TWS, and only a stock or ETF limit order for the day. IBKR's connector shows its drafts in the AI Instructions tab of an IBKR platform.
+- **You want to approve orders outside TWS** Canary stages an order only in TWS, not through IB Gateway, and only a stock or ETF limit order for the day: no options, stops or changes to an order. IBKR's connector shows its drafts in the AI Instructions tab of an IBKR platform.
 - **You have an IBKR Lite account** Canary needs the TWS API, which IBKR Lite does not have.
 - **You want a product IBKR supports** Canary is an independent project with no IBKR support behind it.
 

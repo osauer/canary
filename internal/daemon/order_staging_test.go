@@ -409,11 +409,19 @@ func TestStagedOrderRecordFollowsOnlyItsOwnReports(t *testing.T) {
 		t.Fatalf("after its fill = %+v", got)
 	}
 
-	// A refusal at transmit ends a waiting order and frees its slot.
+	// A broker refusal ends an order the broker has reported, and no other:
+	// an error names an order by ID alone, which another client's order can
+	// share, so a waiting record does not move on it.
 	if _, err := srv.stageOrder(t.Context(), rpc.OrderStageParams{PreviewToken: stageReviewOf(t, srv, "SYNTHC").PreviewToken}); err != nil {
 		t.Fatalf("stage: %v", err)
 	}
 	refused := srv.orderStaging.snapshot().Orders[1]
+	refusal := ibkrlib.OrderLifecycleEvent{Type: ibkrlib.OrderLifecycleEventError, OrderID: refused.OrderID, ErrorCode: 201, Message: "broker prose"}
+	srv.noteStagedOrderLifecycle(refusal, "DU1234567")
+	if got := srv.orderStaging.snapshot().Orders[1]; got.State != rpc.StagedOrderWaiting {
+		t.Fatalf("an error by ID alone moved a waiting record: %+v", got)
+	}
+	srv.noteStagedOrderLifecycle(ibkrlib.OrderLifecycleEvent{Type: ibkrlib.OrderLifecycleEventOpenOrder, OrderID: refused.OrderID, ClientID: 15, ClientIDPresent: true, OrderRef: refused.OrderRef, Status: "PreSubmitted"}, "DU1234567")
 	srv.noteStagedOrderLifecycle(ibkrlib.OrderLifecycleEvent{Type: ibkrlib.OrderLifecycleEventError, OrderID: refused.OrderID, ErrorCode: 201, Message: "broker prose"}, "DU1234567")
 	if got := srv.orderStaging.snapshot().Orders[1]; got.State != rpc.StagedOrderEnded || !strings.Contains(got.BrokerStatus, "code 201") || strings.Contains(got.BrokerStatus, "prose") {
 		t.Fatalf("after a refusal = %+v", got)
