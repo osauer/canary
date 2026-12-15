@@ -30,7 +30,8 @@ Yes and No come from each product's own pages, listed under Sources. "Not listed
 | Open orders and past trades | Yes | Yes. From the broker and from Canary's own order journal |
 | Quotes and price history | Yes | Yes. Follows your IBKR market-data subscriptions |
 | Allocation and exposure | Yes. Portfolio allocation and risk exposures | Yes. By underlying, with an option strategy kept as one position |
-| Contract search and option chains | Yes | No. Only in Canary's command line |
+| Contract search | Yes | No |
+| Option chains | Yes | No. Recorded daily snapshots, in Canary's command line only |
 | Several linked accounts | Yes | No. Canary reads one account |
 | Which positions break your risk rules | Not listed | Yes. Checked every minute |
 | Risk budget against your own limits | Not listed | Yes. For the whole book, against limits you set |
@@ -68,7 +69,7 @@ Yes and No come from each product's own pages, listed under Sources. "Not listed
 | Where the broker connection runs | On IBKR's servers. | On your machine. Canary's background service takes local connections only, through a Unix socket, never a network port. |
 | What is open to your local network | IBKR's pages do not say. The connector runs on IBKR's servers. | Nothing by default. If you start Canary's optional phone app, it is served over unencrypted HTTP on your local network, to paired devices only. Run it on a network you trust. |
 | What the AI provider receives | Whatever the assistant reads through a tool. | The same. |
-| Other parties that receive data | None named besides IBKR. Its privacy policy is linked from the connector listing. | Canary sends no telemetry or account data to its maintainer. To fetch earnings dates and bond details, it sends tickers and bond identifiers you hold to public sources such as Nasdaq and TreasuryDirect, without quantities or account details. If you turn on remote access for the phone app, its traffic passes through a relay the maintainer runs. |
+| Other parties that receive data | None named besides IBKR. Its privacy policy is linked from the connector listing. | Canary sends no telemetry or account data to its maintainer. To fetch earnings dates and bond details, it sends tickers and bond identifiers you hold to public sources such as Nasdaq and TreasuryDirect, without quantities or account details. If you turn on remote access for the phone app, its traffic passes through a relay the maintainer runs. If you turn on phone notifications, the browser's push service receives a redacted alert. |
 | If the assistant is misled by text it reads | It can draft an order. Nothing is submitted until you submit it yourself at IBKR. | The worst it can do is read. No tool reaches an order or a limit. |
 | Account data stored on your machine | IBKR's pages do not say. The connector runs on IBKR's servers. | A local database and logs, protected only by your user account. |
 | Software you have to trust | IBKR's hosted service. | An open-source program. Each release has signed checksums, so you can check that a download is genuine. |
