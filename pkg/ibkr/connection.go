@@ -412,8 +412,9 @@ type Connection struct {
 	mktDataType   map[int]int
 	mktDataTypeMu sync.RWMutex
 
-	optionContractMu    sync.RWMutex
-	optionContractCache map[string]ContractDetailsLite
+	optionContractMu     sync.RWMutex
+	optionContractCache  map[string]ContractDetailsLite
+	optionChainPrewarmed map[string]struct{}
 
 	systemNoticeMu      sync.RWMutex
 	systemNoticeHandler func(note *systemNotification, alias reqAliasEntry, epoch uint64) func()
@@ -862,37 +863,38 @@ func NewConnection(config *ConnectionConfig) *Connection {
 	ctx, cancel := context.WithCancel(context.Background())
 
 	conn := &Connection{
-		config:              config,
-		status:              StatusDisconnected,
-		reconnectChan:       make(chan struct{}, 1),
-		failedWrites:        make(chan failedWriteReport, 1),
-		stopChan:            make(chan struct{}),
-		msgHandlers:         make(map[int][]handlerEntry),
-		mktDataType:         make(map[int]int),
-		positions:           make(map[string]*RawPosition),
-		accountSummary:      make(map[string]string),
-		summarySnapshots:    make(map[int]*summarySnapshot),
-		reqIDSeq:            1,
-		reservedOrderIDs:    make(map[int]struct{}),
-		reservedRequestIDs:  make(map[int]struct{}),
-		reportedOwnOrderIDs: make(map[int]ReportedOwnOrder),
-		openOrders:          make(map[int]*IBKROrder),
-		orderStatus:         make(map[int]string),
-		reqAlias:            make(map[int]reqAliasEntry),
-		logWireHex:          config.LogWireHex,
-		suspectFlags:        make(map[string]struct{}),
-		suspectSummaries:    make(map[string]string),
-		contractTimings:     make(map[string]time.Duration),
-		optionContractCache: make(map[string]ContractDetailsLite),
-		readStartCh:         make(chan struct{}),
-		ctx:                 ctx,
-		cancel:              cancel,
-		rateLimiter:         NewRateLimiter(ctx),
-		marketDataSlots:     make(map[int]marketDataSlot),
-		positionsEndChan:    make(chan struct{}, 1),
-		acctSummaryEndChan:  make(chan struct{}, 1),
-		serverVersion:       0,
-		useTLS:              config.UseTLS,
+		config:               config,
+		status:               StatusDisconnected,
+		reconnectChan:        make(chan struct{}, 1),
+		failedWrites:         make(chan failedWriteReport, 1),
+		stopChan:             make(chan struct{}),
+		msgHandlers:          make(map[int][]handlerEntry),
+		mktDataType:          make(map[int]int),
+		positions:            make(map[string]*RawPosition),
+		accountSummary:       make(map[string]string),
+		summarySnapshots:     make(map[int]*summarySnapshot),
+		reqIDSeq:             1,
+		reservedOrderIDs:     make(map[int]struct{}),
+		reservedRequestIDs:   make(map[int]struct{}),
+		reportedOwnOrderIDs:  make(map[int]ReportedOwnOrder),
+		openOrders:           make(map[int]*IBKROrder),
+		orderStatus:          make(map[int]string),
+		reqAlias:             make(map[int]reqAliasEntry),
+		logWireHex:           config.LogWireHex,
+		suspectFlags:         make(map[string]struct{}),
+		suspectSummaries:     make(map[string]string),
+		contractTimings:      make(map[string]time.Duration),
+		optionContractCache:  make(map[string]ContractDetailsLite),
+		optionChainPrewarmed: make(map[string]struct{}),
+		readStartCh:          make(chan struct{}),
+		ctx:                  ctx,
+		cancel:               cancel,
+		rateLimiter:          NewRateLimiter(ctx),
+		marketDataSlots:      make(map[int]marketDataSlot),
+		positionsEndChan:     make(chan struct{}, 1),
+		acctSummaryEndChan:   make(chan struct{}, 1),
+		serverVersion:        0,
+		useTLS:               config.UseTLS,
 	}
 
 	// Use shared wire interceptor if provided, otherwise create per-connection (legacy)
@@ -5817,6 +5819,7 @@ func (c *Connection) invalidateUnstampedObservationAuthority() {
 	c.aliasMu.Unlock()
 	c.optionContractMu.Lock()
 	clear(c.optionContractCache)
+	clear(c.optionChainPrewarmed)
 	c.optionContractMu.Unlock()
 	c.competingMu.Lock()
 	c.competingLiveSession = false
@@ -6438,6 +6441,12 @@ func optionContractKey(symbol, tradingClass, expiry string, strike float64, righ
 		strings.TrimSpace(expiry) + "|" +
 		strconv.FormatFloat(strike, 'f', 6, 64) + "|" +
 		strings.ToUpper(strings.TrimSpace(right))
+}
+
+func optionPrewarmKey(symbol, tradingClass, expiry string) string {
+	return strings.ToUpper(strings.TrimSpace(symbol)) + "|" +
+		strings.ToUpper(strings.TrimSpace(tradingClass)) + "|" +
+		strings.TrimSpace(expiry)
 }
 
 func applyContractDetailLite(detail ContractDetailsLite, contract *Contract) {
@@ -7105,6 +7114,14 @@ func (c *Connection) PrewarmOptionChain(
 
 			start := time.Now()
 			counts, err := c.prewarmOneExpiry(ctx, symbol, exp, tradingClass, timeout)
+			if err == nil && counts.dropped == 0 && counts.listed > 0 {
+				c.optionContractMu.Lock()
+				if c.optionChainPrewarmed == nil {
+					c.optionChainPrewarmed = make(map[string]struct{})
+				}
+				c.optionChainPrewarmed[optionPrewarmKey(symbol, tradingClass, exp)] = struct{}{}
+				c.optionContractMu.Unlock()
+			}
 			results[i] = PrewarmOptionChainResult{
 				Expiry:  exp,
 				Listed:  counts.listed,

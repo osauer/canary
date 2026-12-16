@@ -7,6 +7,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"slices"
 	"strings"
 	"sync/atomic"
@@ -472,7 +473,7 @@ func TestStagedOrderCountsWithinTheWindow(t *testing.T) {
 		{StagedAt: now.Add(-2 * time.Hour), State: rpc.StagedOrderWaiting},
 		{StagedAt: now.Add(-time.Hour), State: rpc.StagedOrderFilled},
 	}}
-	if waiting, today := d.counts(now); waiting != 1 || today != 2 {
+	if waiting, today := d.counts("", now); waiting != 1 || today != 2 {
 		t.Fatalf("counts = %d waiting, %d today; want 1, 2", waiting, today)
 	}
 }
@@ -1104,8 +1105,8 @@ func TestTransmittedStagedBuyCountsFromItsRecord(t *testing.T) {
 	rec := rpc.StagedOrder{OrderRef: "s1", OrderID: 5, ClientID: 15, Account: "DU1234567", Action: "BUY", Quantity: 60, Symbol: "SYNB", Currency: "USD",
 		ConID: 102, LimitPrice: 119.5, TIF: "DAY", FeeUpper: new(1.0), StagedAt: now.Add(-time.Hour), State: rpc.StagedOrderTransmitted}
 	working := ibkrlib.OrderLifecycleEvent{Type: ibkrlib.OrderLifecycleEventOpenOrder, OrderID: 5, ClientID: 15, ClientIDPresent: true, Account: "DU1234567",
-		OrderRef: "s1", Symbol: "SYNB", SecType: "STK", ConID: 102, Currency: "USD", Action: "BUY", OrderType: "LMT", LimitPrice: 119.5,
-		TotalQuantity: 60, Filled: 20, Remaining: 40, Status: "Submitted"}
+		OrderRef: "s1", Symbol: "SYNB", SecType: "STK", ConID: 102, Currency: "USD", Action: "BUY", OrderType: "LMT", LimitPrice: 119.5, TIF: "DAY",
+		AlgoKnown: true, TotalQuantity: 60, Filled: 20, Remaining: 40, Status: "Submitted"}
 	other := working
 	other.OrderID, other.OrderRef, other.Symbol, other.ConID = 9, "hand", "SYNC", 103
 	events := []orderJournalEvent{{OrderRef: "s1"}, {OrderRef: "hand"}}
@@ -1129,13 +1130,45 @@ func TestTransmittedStagedBuyCountsFromItsRecord(t *testing.T) {
 	waiting.State = rpc.StagedOrderWaiting
 	anotherClient := working
 	anotherClient.ClientID = 0
+	editedQty := working
+	editedQty.TotalQuantity = 100
+	editedLimit := working
+	editedLimit.LimitPrice = 120.5
+	editedOrderType := working
+	editedOrderType.OrderType = "MKT"
+	editedTIF := working
+	editedTIF.TIF = "GTC"
+	editedRTH := working
+	editedRTH.OutsideRth = true
+	editedAlgo := working
+	editedAlgo.AlgoStrategy = "Adaptive"
+	editedAdaptive := working
+	editedAdaptive.AdaptivePriority = "Normal"
+	editedConID := working
+	editedConID.ConID = 999
+	priorDay := rec
+	priorDay.StagedAt = now.Add(-25 * time.Hour)
+	optRec := rec
+	optRec.SecType, optRec.Expiry, optRec.Strike, optRec.Right, optRec.Multiplier = "OPT", "20300118", 100, "C", 100
+	optEditedMult := working
+	optEditedMult.SecType, optEditedMult.Multiplier = "OPT", 10
 	for name, tc := range map[string]struct {
 		r rpc.StagedOrder
 		o ibkrlib.OrderLifecycleEvent
 	}{
-		"no bound in the record":   {noFee, working},
-		"a record still waiting":   {waiting, working},
-		"another client on the ID": {rec, anotherClient},
+		"no bound in the record":     {noFee, working},
+		"a record still waiting":     {waiting, working},
+		"another client on the ID":   {rec, anotherClient},
+		"quantity edited in TWS":     {rec, editedQty},
+		"limit edited in TWS":        {rec, editedLimit},
+		"order type edited in TWS":   {rec, editedOrderType},
+		"TIF edited in TWS":          {rec, editedTIF},
+		"outside RTH enabled":        {rec, editedRTH},
+		"algo attached in TWS":       {rec, editedAlgo},
+		"adaptive priority attached": {rec, editedAdaptive},
+		"contract id mismatch":       {rec, editedConID},
+		"staged on a prior day":      {priorDay, working},
+		"option multiplier mismatch": {optRec, optEditedMult},
 	} {
 		if rest, matched, _ := split(tc.r, tc.o); len(matched) != 0 || len(rest) != 2 {
 			t.Errorf("%s: counted from the record (%+v)", name, matched)
@@ -1402,7 +1435,7 @@ func TestCashSweepCountsStagedBuys(t *testing.T) {
 	srv.orderStaging = &orderStagingStore{data: orderStagingData{Version: orderStagingDocVersion, Orders: []rpc.StagedOrder{stock}}}
 	inventory(ibkrlib.OrderLifecycleEvent{Type: ibkrlib.OrderLifecycleEventOpenOrder, OrderID: 5, ClientID: 15, ClientIDPresent: true, Account: scope.Account,
 		OrderRef: "s1", Symbol: "SYNTHB", SecType: "STK", ConID: 102, Currency: "USD", Action: "BUY", OrderType: "LMT", LimitPrice: 120, TIF: "DAY",
-		TotalQuantity: 60, Remaining: 60, Status: "Submitted"})
+		AlgoKnown: true, TotalQuantity: 60, Remaining: 60, Status: "Submitted"})
 	c = e.cashSweepCommitments(t.Context(), scope)
 	if !c.Known || len(c.Unknown) != 0 || c.ByCurrency["USD"] != 60*120+1 {
 		t.Fatalf("commitments beside a transmitted staged buy = %+v, want 7,201 USD once", c)
@@ -1442,5 +1475,156 @@ func TestReduceRefusedWhileAStagedOrderWaits(t *testing.T) {
 		if err != nil || res.Accepted || len(res.Blockers) == 0 || !strings.Contains(res.Blockers[0].Message, "already waits in TWS") {
 			t.Fatalf("%s: a reduce while a staged sale of the line waits: %+v %v, want refused", name, res, err)
 		}
+	}
+}
+
+// Currency leveling counts waiting staged stock and option buys (principal)
+// against funding-currency cash so conversions do not turn the funding
+// currency into a debit when the user transmits the waiting line; an
+// unreadable staging record leaves commitments unknown (2026-12-16).
+func TestCurrencyLevelingCountsStagedBuys(t *testing.T) {
+	srv, _ := newOrderStagingTestServer(t)
+	scope := srv.currentBrokerStateScope()
+	srv.openOrderInventoryForTest = func(context.Context, bool) (ibkrlib.OpenOrderSnapshot, brokerStateScope, error) {
+		return ibkrlib.OpenOrderSnapshot{Complete: true, AsOf: srv.orderNow()}, scope, nil
+	}
+	now := srv.orderNow()
+	eurStock := rpc.StagedOrder{OrderRef: "l1", OrderID: 5, ClientID: 15, Account: scope.Account, Action: "BUY", Quantity: 100, Symbol: "SYNTHE", Currency: "EUR",
+		ConID: 201, LimitPrice: 150, TIF: "DAY", StagedAt: now.Add(-time.Minute), State: rpc.StagedOrderWaiting}
+	eurOpt := rpc.StagedOrder{OrderRef: "l2", OrderID: 6, ClientID: 15, Account: scope.Account, Action: "BUY", Quantity: 2, Symbol: "SYNTHF", Currency: "EUR",
+		ConID: 202, SecType: "OPT", Expiry: "20300118", Strike: 50, Right: "C", Multiplier: 100, LimitPrice: 5, TIF: "DAY",
+		StagedAt: now.Add(-time.Minute), State: rpc.StagedOrderWaiting}
+	otherAccount := eurStock
+	otherAccount.OrderRef, otherAccount.Account = "l3", "U7654321"
+	srv.orderStaging = &orderStagingStore{data: orderStagingData{Version: orderStagingDocVersion, Orders: []rpc.StagedOrder{eurStock, eurOpt, otherAccount}}}
+	acct := &rpc.AccountResult{
+		AccountID:          scope.Account,
+		BaseCurrency:       "EUR",
+		CurrencyExposure:   []rpc.CurrencyExposure{{Currency: "USD", CashCcy: -20000, CashObserved: true, ExchangeRate: 0.92}},
+		BaseCurrencyLedger: &rpc.CurrencyExposure{Currency: "EUR", CashCcy: 60000, CashObserved: true, ExchangeRate: 1},
+		Authority: &rpc.AccountDataAuthority{
+			Scope: rpc.AccountDataScope{AccountID: scope.Account, AccountMode: scope.Mode}, Availability: rpc.AccountDataAvailable,
+			Freshness: rpc.AccountDataFreshnessCurrent, AsOf: now, Fields: &rpc.AccountFieldAvailability{BaseCurrency: true, CurrencyExposure: true},
+		},
+	}
+	e := &proposalEngine{server: srv, now: srv.orderNow}
+	in := e.currencyLevelingInput(t.Context(), acct, scope, now)
+	wantEUR := 100*150.0 + 2*5.0*100
+	if len(in.CommittedUnknown) != 0 || in.Committed["EUR"] != wantEUR {
+		t.Fatalf("leveling committed = %+v unknown = %+v, want EUR=%g", in.Committed, in.CommittedUnknown, wantEUR)
+	}
+	srv.orderStaging = &orderStagingStore{unreadable: errTestUnreadableStaging}
+	in = e.currencyLevelingInput(t.Context(), acct, scope, now)
+	if len(in.CommittedUnknown) == 0 {
+		t.Fatalf("leveling on an unreadable staging record left CommittedUnknown empty: %+v", in)
+	}
+}
+
+// Single reduce, portfolio/scoped reduce, and stock trailing-stop proposals
+// hold back shares needed to cover pending (working or waiting staged) sold
+// calls so reducing shares cannot leave a pending short call uncovered
+// (2026-12-16).
+func TestReduceAndTrailingStopRespectPendingSoldCalls(t *testing.T) {
+	srv, _ := newReducePreviewTestServer(t, reduceTestStockRow(100))
+	scope := srv.currentBrokerStateScope()
+	workingCall := ibkrlib.OrderLifecycleEvent{
+		Type: ibkrlib.OrderLifecycleEventOpenOrder, OrderID: 41, ClientID: 15, ClientIDPresent: true,
+		Account: scope.Account, OrderRef: "sc1", Symbol: "SYN", SecType: "OPT", ConID: 9901,
+		Right: "C", Expiry: "20301220", Multiplier: 100, Action: "SELL", OrderType: "LMT",
+		LimitPrice: 2.5, TotalQuantity: 1, Remaining: 1, Status: "Submitted",
+	}
+	srv.openOrderInventoryForTest = func(context.Context, bool) (ibkrlib.OpenOrderSnapshot, brokerStateScope, error) {
+		return ibkrlib.OpenOrderSnapshot{Complete: true, AsOf: srv.orderNow(), Orders: []ibkrlib.OrderLifecycleEvent{workingCall}}, scope, nil
+	}
+	// Single reduce of 100 shares under 1 working sold call: refused.
+	res, err := srv.tradeProposalReducePreview(t.Context(), rpc.TradeProposalReduceParams{ConID: reduceTestStockConID, Percent: 100})
+	if err != nil || res.Accepted || !hasBlocker(res.Blockers, previewUncoveredShortCode) {
+		t.Fatalf("single reduce under working sold call = %+v err=%v, want %s blocker", res, err, previewUncoveredShortCode)
+	}
+	// Portfolio net and scoped longs sweeps hold back SYN's 100 covered shares.
+	other := reduceTestStockRow(100)
+	other.ConID, other.Symbol = 7777, "SYNO"
+	pos := reduceTestPortfolio([]rpc.PositionView{reduceTestStockRow(100), other}, nil)
+	srv.reducePositionsForTest = func(context.Context) (*rpc.PositionsResult, error) { return pos, nil }
+	for _, mode := range []string{rpc.ReduceModeNet, rpc.ReduceModeLongs} {
+		pRes := &rpc.TradeProposalReducePortfolioResult{}
+		cands, blockers := srv.reducePortfolioSelect(t.Context(), rpc.TradeProposalReducePortfolioParams{Mode: mode, Percent: 50}, pos, pRes)
+		if len(blockers) != 0 {
+			t.Fatalf("%s sweep blockers = %+v", mode, blockers)
+		}
+		if _, found := reduceFindCandidate(cands, reduceTestStockConID); found {
+			t.Fatalf("%s sweep selected SYN shares that cover a working sold call: %+v", mode, cands)
+		}
+		if _, found := reduceFindCandidate(cands, other.ConID); !found {
+			t.Fatalf("%s sweep dropped uncovered SYNO: %+v", mode, cands)
+		}
+	}
+	// Trailing-stop sizing holds back shares covering both a working sold call
+	// and a waiting staged sold call.
+	coverPos, err := srv.positionsWithPendingSoldCalls(t.Context(), pos, scope, nil)
+	if err != nil {
+		t.Fatalf("positionsWithPendingSoldCalls: %v", err)
+	}
+	if covered := sharesCoveringShortOptions(coverPos, reduceTestStockRow(100)); covered != 100 {
+		t.Fatalf("covered shares under working sold call = %g, want 100", covered)
+	}
+	srv.openOrderInventoryForTest = func(context.Context, bool) (ibkrlib.OpenOrderSnapshot, brokerStateScope, error) {
+		return ibkrlib.OpenOrderSnapshot{Complete: true, AsOf: srv.orderNow()}, scope, nil
+	}
+	srv.orderStaging = &orderStagingStore{data: orderStagingData{Version: orderStagingDocVersion, Orders: []rpc.StagedOrder{{
+		OrderRef: "st1", OrderID: 42, ClientID: 15, Account: scope.Account, Action: "SELL", Quantity: 1,
+		Symbol: "SYN", Currency: "USD", SecType: "OPT", ConID: 9902, Expiry: "20301220", Strike: 30, Right: "C", Multiplier: 100,
+		LimitPrice: 2.5, StagedAt: srv.orderNow().Add(-time.Minute), State: rpc.StagedOrderWaiting,
+	}}}}
+	coverPos, err = srv.positionsWithPendingSoldCalls(t.Context(), pos, scope, nil)
+	if err != nil {
+		t.Fatalf("positionsWithPendingSoldCalls (staged): %v", err)
+	}
+	if covered := sharesCoveringShortOptions(coverPos, reduceTestStockRow(100)); covered != 100 {
+		t.Fatalf("covered shares under waiting staged sold call = %g, want 100", covered)
+	}
+	// Unreadable staging store fails closed.
+	srv.orderStaging = &orderStagingStore{unreadable: errTestUnreadableStaging}
+	if _, err := srv.positionsWithPendingSoldCalls(t.Context(), pos, scope, nil); err == nil {
+		t.Fatal("positionsWithPendingSoldCalls on unreadable staging record succeeded, want error")
+	}
+}
+
+// Staging caps, status view and clear are scoped to the active account so
+// prior paper-account test lines never exhaust a live account's waiting or
+// daily caps or get mixed into its status (2026-12-16).
+func TestStagingCountsStatusAndClearAreAccountScoped(t *testing.T) {
+	srv, _ := placingStagingServer(t)
+	now := srv.orderNow()
+	var paperOrders []rpc.StagedOrder
+	for i := range 5 {
+		paperOrders = append(paperOrders, rpc.StagedOrder{
+			OrderRef: fmt.Sprintf("other-%d", i), OrderID: 100 + i, Account: "U7654321",
+			Action: "BUY", Quantity: 1, Symbol: fmt.Sprintf("SYNP%d", i), Currency: "USD",
+			LimitPrice: 10, StagedAt: now.Add(-time.Minute), State: rpc.StagedOrderWaiting,
+		})
+	}
+	srv.orderStaging = &orderStagingStore{data: orderStagingData{Version: orderStagingDocVersion, Orders: paperOrders}}
+	view := srv.stagingStatusView()
+	if view.Waiting != 0 || view.Today != 0 || len(view.Orders) != 0 {
+		t.Fatalf("status view leaked another account's orders: waiting=%d today=%d orders=%d", view.Waiting, view.Today, len(view.Orders))
+	}
+	// Staging on DU1234567 succeeds despite 5 waiting lines on U7654321.
+	if _, err := srv.stageOrder(t.Context(), rpc.OrderStageParams{PreviewToken: stageReview(t, srv).PreviewToken}); err != nil {
+		t.Fatalf("staging on this account was blocked by another account's cap: %v", err)
+	}
+	view = srv.stagingStatusView()
+	if view.Waiting != 1 || view.Today != 1 || len(view.Orders) != 1 {
+		t.Fatalf("status view after staging = waiting=%d today=%d orders=%d, want 1/1/1", view.Waiting, view.Today, len(view.Orders))
+	}
+	// Clearing on DU1234567 clears only DU1234567 and leaves U7654321 intact.
+	if _, err := srv.clearStagedWaiting(t.Context(), rpc.StagingClearParams{Origin: rpc.OrderOriginHumanTTY}); err != nil {
+		t.Fatalf("clear: %v", err)
+	}
+	if w, _ := srv.orderStaging.snapshot().counts("DU1234567", now); w != 0 {
+		t.Fatalf("DU1234567 waiting after clear = %d, want 0", w)
+	}
+	if w, _ := srv.orderStaging.snapshot().counts("U7654321", now); w != 5 {
+		t.Fatalf("U7654321 waiting after DU1234567 clear = %d, want 5", w)
 	}
 }

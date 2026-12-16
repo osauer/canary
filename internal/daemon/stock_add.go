@@ -659,10 +659,13 @@ type stagedWorkingBuy struct {
 }
 
 // transmittedStagedBuys splits the working orders into those the staging
-// record identifies as a transmitted staged buy with a commission bound
-// (matched as the lifecycle follows it: order ID, client, account and
-// reference, within the follow window) and the rest, and drops the journal
-// events of the former so their open rows are not read as unreconciled.
+// record identifies as a transmitted staged buy with a commission bound whose
+// broker terms still match the reviewed staged order (identity, contract,
+// quantity, limit, order type, TIF, session, no algorithm/trail, and same-day
+// review, matching cashSweepWorkingAttempt) and the rest, and drops the journal
+// events of the former so their open rows are not read as unreconciled. Any
+// line edited in TWS or transmitted on a later day stays with others, where its
+// fee commitment reads unknown.
 func (s *Server) transmittedStagedBuys(orders []ibkrlib.OrderLifecycleEvent, events []orderJournalEvent, scope brokerStateScope, now time.Time) ([]ibkrlib.OrderLifecycleEvent, []stagedWorkingBuy, []orderJournalEvent) {
 	if s == nil || s.orderStaging == nil || s.orderStaging.unreadableRefusal() != nil {
 		return orders, nil, events
@@ -674,9 +677,7 @@ func (s *Server) transmittedStagedBuys(orders []ibkrlib.OrderLifecycleEvent, eve
 	for _, o := range orders {
 		ref := strings.TrimSpace(o.OrderRef)
 		i := slices.IndexFunc(records, func(r rpc.StagedOrder) bool {
-			return r.State == rpc.StagedOrderTransmitted && r.FeeUpper != nil && ref != "" && r.OrderRef == ref && r.OrderID == o.OrderID &&
-				o.ClientIDPresent && r.ClientID == o.ClientID && strings.EqualFold(r.Account, o.Account) && strings.EqualFold(r.Account, scope.Account) &&
-				now.Sub(r.StagedAt) <= stagedOrderFollowFor && strings.EqualFold(o.Action, rpc.OrderActionBuy) && normCcy(r.Currency) == normCcy(o.Currency)
+			return stagedWorkingOrderMatchesRecord(r, o, ref, scope, now)
 		})
 		if i < 0 || !brokerOrderWorking(o) {
 			others = append(others, o)
@@ -695,6 +696,41 @@ func (s *Server) transmittedStagedBuys(orders []ibkrlib.OrderLifecycleEvent, eve
 		}
 	}
 	return others, matched, kept
+}
+
+// stagedWorkingOrderMatchesRecord reports whether a working broker buy still
+// carries the exact contract and order terms whose WhatIf bounded r.FeeUpper.
+// A staged line sits editable in TWS before and after Transmit; any edit to
+// quantity, price, order type, TIF, session, algorithm or contract invalidates
+// the recorded commission bound.
+func stagedWorkingOrderMatchesRecord(r rpc.StagedOrder, o ibkrlib.OrderLifecycleEvent, ref string, scope brokerStateScope, now time.Time) bool {
+	if r.State != rpc.StagedOrderTransmitted || r.FeeUpper == nil || ref == "" || r.OrderRef != ref || r.OrderID != o.OrderID ||
+		!o.ClientIDPresent || r.ClientID != o.ClientID || !strings.EqualFold(r.Account, o.Account) || !strings.EqualFold(r.Account, scope.Account) {
+		return false
+	}
+	if r.StagedAt.IsZero() || r.StagedAt.After(now) || !cashSweepDay(r.StagedAt).Equal(cashSweepDay(now)) {
+		return false
+	}
+	wantSec := "STK"
+	if r.IsOption() {
+		wantSec = "OPT"
+		if r.Multiplier <= 0 || o.Multiplier != r.Multiplier {
+			return false
+		}
+	} else if o.Multiplier != 0 && o.Multiplier != 1 {
+		return false
+	}
+	return r.ConID > 0 && o.ConID == r.ConID &&
+		strings.EqualFold(strings.TrimSpace(o.SecType), wantSec) &&
+		strings.EqualFold(o.Action, rpc.OrderActionBuy) &&
+		normCcy(r.Currency) == normCcy(o.Currency) &&
+		o.TotalQuantity == float64(r.Quantity) &&
+		o.LimitPrice == r.LimitPrice &&
+		strings.EqualFold(strings.TrimSpace(o.OrderType), rpc.OrderTypeLMT) &&
+		strings.EqualFold(strings.TrimSpace(o.TIF), rpc.OrderTIFDay) &&
+		!o.OutsideRth &&
+		orderAlgorithmMatches("", o.AdaptivePriority, o.AlgoStrategy, o.AlgoKnown) &&
+		o.TriggerMethod == 0 && o.TrailingPercent == 0 && o.TrailStopPrice == 0
 }
 
 // transmittedStagedCommitments counts each matched working buy as a working

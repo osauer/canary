@@ -496,6 +496,22 @@ func (c *Connector) IsOptionContractCached(symbol, tradingClass, expiry string, 
 	return ok && entry.ConID != 0
 }
 
+// IsOptionChainPrewarmed reports whether the active connection has completed a
+// full bulk contract prewarm for the expiry in this session. It sends nothing.
+func (c *Connector) IsOptionChainPrewarmed(symbol, tradingClass, expiry string) bool {
+	c.mu.RLock()
+	conn := c.conn
+	c.mu.RUnlock()
+	if conn == nil {
+		return false
+	}
+	key := optionPrewarmKey(symbol, tradingClass, expiry)
+	conn.optionContractMu.RLock()
+	defer conn.optionContractMu.RUnlock()
+	_, ok := conn.optionChainPrewarmed[key]
+	return ok
+}
+
 // CachedOptionContractID returns the broker contract id of an option the
 // active connection has already resolved. It sends nothing; false means the
 // contract is not in the cache, not that it is unlisted.

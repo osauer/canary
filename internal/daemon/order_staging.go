@@ -370,7 +370,7 @@ func (s *Server) stageOrder(ctx context.Context, p rpc.OrderStageParams) (*rpc.O
 		if waiting, ok := d.waitingFor(record.Symbol, record.Currency, record.Account, now); ok {
 			return errStagedSameUnderlying(waiting)
 		}
-		waiting, today := d.counts(now)
+		waiting, today := d.counts(record.Account, now)
 		if waiting >= maxWaiting {
 			return fmt.Errorf("%w: %d staged orders already wait in TWS, the most risk-policy.toml allows (order_limits.max_staged_waiting); transmit or delete them in TWS first. A deleted one stops counting 24 hours after it was staged", errStagingRefused, waiting)
 		}
@@ -446,7 +446,7 @@ func (s *Server) stageOrder(ctx context.Context, p rpc.OrderStageParams) (*rpc.O
 		s.warnf("staged order %s: record broker order ID %d: %v", record.OrderRef, record.OrderID, err)
 		data = s.orderStaging.snapshot()
 	}
-	waiting, today := data.counts(now)
+	waiting, today := data.counts(record.Account, now)
 	s.infof("order staged untransmitted in TWS: %s %d %s limit %g, order %d, origin %s", record.Action, record.Quantity, record.ContractLabel(), record.LimitPrice, record.OrderID, record.Origin)
 	return &rpc.OrderStageResult{
 		Staged: true, Order: record, Waiting: waiting, Today: today, AsOf: now,
@@ -598,8 +598,6 @@ func (s *Server) stagingStatusView() *rpc.StagingStatus {
 	data := s.orderStaging.snapshot()
 	// An unreadable record reads as off: the stored switch is unknown.
 	out.Enabled = !data.Disabled && s.orderStaging.unreadableRefusal() == nil
-	out.Waiting, out.Today = data.counts(now)
-	out.Orders = data.Orders
 	out.Frozen = s.tradingFrozen()
 	if w, d, err := s.stagedOrderCaps(); err == nil {
 		out.MaxWaiting, out.MaxPerDay = w, d
@@ -616,6 +614,12 @@ func (s *Server) stagingStatusView() *rpc.StagingStatus {
 			out.AccountFrom = "config"
 		}
 	}
+	scopeAccount := out.Account
+	if scopeAccount == "" {
+		scopeAccount = status.Account
+	}
+	out.Waiting, out.Today = data.counts(scopeAccount, now)
+	out.Orders = data.ordersForAccount(scopeAccount)
 	plain := func(err error) string { return strings.TrimPrefix(err.Error(), errStagingRefused.Error()+": ") }
 	switch {
 	case data.Disabled:
@@ -737,11 +741,19 @@ func (s *Server) clearStagedWaiting(ctx context.Context, p rpc.StagingClearParam
 		return nil, fmt.Errorf("%w: only a person at a terminal can clear the waiting staged orders (`canary staging clear`)", errStagingRefused)
 	}
 	now := s.orderNow()
+	s.mu.Lock()
+	ep := s.endpoint
+	s.mu.Unlock()
+	scope := brokerStateScope{Account: strings.TrimSpace(s.stagingTradingStatus(ep).Account)}
 	if _, err := s.orderStaging.update(ctx, func(d *orderStagingData) error {
 		for i, o := range d.Orders {
-			if o.State == rpc.StagedOrderWaiting {
-				d.Orders[i].State, d.Orders[i].BrokerStatus, d.Orders[i].SeenAt = rpc.StagedOrderEnded, "cleared by you", now
+			if o.State != rpc.StagedOrderWaiting {
+				continue
 			}
+			if brokerScopeAccountConcrete(scope.Account) && !brokerScopedAccountMatches(o.Account, scope) {
+				continue
+			}
+			d.Orders[i].State, d.Orders[i].BrokerStatus, d.Orders[i].SeenAt = rpc.StagedOrderEnded, "cleared by you", now
 		}
 		return nil
 	}); err != nil {

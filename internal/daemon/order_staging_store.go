@@ -59,10 +59,16 @@ func (d orderStagingData) clone() orderStagingData {
 	return d
 }
 
-// counts reports the staged orders inside the window: those not yet seen
-// transmitted, and all of them.
-func (d orderStagingData) counts(now time.Time) (waiting, today int) {
+// counts reports the staged orders inside the window for account: those not
+// yet seen transmitted, and all of them. When account is concrete, orders
+// staged on another account (e.g. a prior paper session) are not counted
+// against this account's caps.
+func (d orderStagingData) counts(account string, now time.Time) (waiting, today int) {
+	scope := brokerStateScope{Account: strings.TrimSpace(account)}
 	for _, o := range d.Orders {
+		if brokerScopeAccountConcrete(scope.Account) && !brokerScopedAccountMatches(o.Account, scope) {
+			continue
+		}
 		if o.StagedAt.IsZero() || now.Sub(o.StagedAt) >= orderStagingWindow {
 			continue
 		}
@@ -72,6 +78,22 @@ func (d orderStagingData) counts(now time.Time) (waiting, today int) {
 		}
 	}
 	return waiting, today
+}
+
+// ordersForAccount returns the recorded staged orders belonging to account, or
+// every recorded order when account is not concrete.
+func (d orderStagingData) ordersForAccount(account string) []rpc.StagedOrder {
+	scope := brokerStateScope{Account: strings.TrimSpace(account)}
+	if !brokerScopeAccountConcrete(scope.Account) {
+		return d.Orders
+	}
+	var out []rpc.StagedOrder
+	for _, o := range d.Orders {
+		if brokerScopedAccountMatches(o.Account, scope) {
+			out = append(out, o)
+		}
+	}
+	return out
 }
 
 // waitingFor returns the order that waits inside the window on an

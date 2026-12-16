@@ -111,9 +111,13 @@ func reduceSweepMaterialityFloor(pos *rpc.PositionsResult) float64 {
 // contributing risk. An opposite-sign line is protection and never
 // selected, and a share that rounds below one unit is left alone, never
 // force-trimmed to hit the target.
-func reduceSweepCandidates(pos, exposure *rpc.PositionsResult, percent int) (cands []reduceSweepCandidate, netDelta float64, netComplete bool, targetDollarDelta float64, blockers []rpc.TradingBlocker) {
+func reduceSweepCandidates(pos, exposure *rpc.PositionsResult, percent int, coverOverride ...*rpc.PositionsResult) (cands []reduceSweepCandidate, netDelta float64, netComplete bool, targetDollarDelta float64, blockers []rpc.TradingBlocker) {
 	if pos == nil {
 		return nil, 0, false, 0, []rpc.TradingBlocker{{Code: "positions_unavailable", Message: "current positions are unavailable", Action: "Retry once the daemon has refreshed positions."}}
+	}
+	coverPos := pos
+	if len(coverOverride) > 0 && coverOverride[0] != nil {
+		coverPos = coverOverride[0]
 	}
 	netDelta, netComplete = netPortfolioDollarDelta(exposure)
 	if !netComplete {
@@ -158,7 +162,7 @@ func reduceSweepCandidates(pos, exposure *rpc.PositionsResult, percent int) (can
 			continue
 		}
 		if isStockLikeRiskSecType(row.SecType) {
-			if covered := sharesCoveringShortOptions(pos, row); covered > 0 {
+			if covered := sharesCoveringShortOptions(coverPos, row); covered > 0 {
 				free := max(0, math.Abs(row.Quantity)-covered)
 				if free < 1 {
 					continue
@@ -481,6 +485,14 @@ func (s *Server) reducePortfolioSelect(ctx context.Context, p rpc.TradeProposalR
 	if err != nil {
 		return nil, []rpc.TradingBlocker{{Code: "locks_unavailable", Message: "the locked holdings could not be read: " + err.Error(), Action: "Retry; nothing is reduced while the keep list is unknown."}}
 	}
+	coverPos, cerr := s.positionsWithPendingSoldCalls(ctx, pos, s.currentBrokerStateScope(), nil)
+	if cerr != nil {
+		return nil, []rpc.TradingBlocker{{
+			Code:    previewUncoveredShortCode,
+			Message: "Canary cannot tell whether this sweep takes the cover from a pending short call: " + cerr.Error() + "; preview again",
+			Action:  "Refresh open orders and preview the sweep again; nothing was sent.",
+		}}
+	}
 	book, kept := reduceUnlockedBook(pos, locks)
 	res.Mode = p.Mode
 	switch p.Mode {
@@ -489,14 +501,14 @@ func (s *Server) reducePortfolioSelect(ctx context.Context, p rpc.TradeProposalR
 		if len(p.Sectors) > 0 || p.MinBeta > 0 {
 			return nil, []rpc.TradingBlocker{{Code: "bad_request", Message: "sectors and min_beta narrow a longs or all sweep, not a net one", Action: "Choose mode longs or all."}}
 		}
-		cands, netDelta, netComplete, target, blockers := reduceSweepCandidates(book, reduceExposureBook(pos, locks), p.Percent)
+		cands, netDelta, netComplete, target, blockers := reduceSweepCandidates(book, reduceExposureBook(pos, locks), p.Percent, coverPos)
 		res.NetDollarDeltaBefore, res.NetDeltaIncomplete, res.TargetDollarDelta, res.Kept = netDelta, !netComplete, target, kept
 		return cands, blockers
 	case rpc.ReduceModeLongs, rpc.ReduceModeAll:
 		if p.MinBeta < 0 {
 			return nil, []rpc.TradingBlocker{{Code: "bad_request", Message: "min_beta cannot be negative", Action: "Choose a beta of zero or more."}}
 		}
-		cands, scoped := reduceScopedCandidates(book, p, s.reduceScopeFacts(ctx, book, p))
+		cands, scoped := reduceScopedCandidates(book, p, s.reduceScopeFacts(ctx, book, p), coverPos)
 		res.Kept = append(kept, scoped...)
 		return cands, nil
 	default:

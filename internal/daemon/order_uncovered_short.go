@@ -187,7 +187,7 @@ func sharesCoveringShortOptions(pos *rpc.PositionsResult, row rpc.PositionView) 
 // replaced the broker behind previews without a positions seam keeps the
 // rule out of its way, as previewSession does.
 func (s *Server) uncoveredShortRefusal(ctx context.Context, status rpc.TradingStatus, draft rpc.OrderDraft, position rpc.OrderPositionImpact, handPlaced bool, target orderPreviewReplaceTarget) error {
-	if s == nil || !handPlaced || draft.StrategyGroup != nil || draft.Contract.ConID <= 0 {
+	if s == nil || (!handPlaced && strings.TrimSpace(draft.Source) != reduceOrderSource) || draft.StrategyGroup != nil || draft.Contract.ConID <= 0 {
 		return nil
 	}
 	sells := strings.EqualFold(strings.TrimSpace(draft.Action), rpc.OrderActionSell)
@@ -227,16 +227,17 @@ func (s *Server) uncoveredShortRefusal(ctx context.Context, status rpc.TradingSt
 	return refusePreview(errBadRequest(b.Message), *b)
 }
 
-// withPendingSoldCalls returns the positions with every sold call on the
-// underlying that is working at the broker, or waiting staged, on a contract
-// not held long added as a short line: once it fills it needs the shares
-// (or a long call) as a held short call does. A working sale of a held long
-// call is workingCoverChanges'. Sold puts need no shares and are left out.
+// withPendingSoldCalls returns the positions with every sold call that is
+// working at the broker, or waiting staged, on a contract not held long added
+// as a short line: once it fills it needs the shares (or a long call) as a
+// held short call does. When symbol is non-empty only that underlying is
+// added; empty adds every underlying. A working sale of a held long call is
+// workingCoverChanges'. Sold puts need no shares and are left out.
 func withPendingSoldCalls(pos *rpc.PositionsResult, symbol string, scope brokerStateScope, orders []ibkrlib.OrderLifecycleEvent, staged []rpc.StagedOrder) *rpc.PositionsResult {
-	underlying := normSym(symbol)
-	if pos == nil || underlying == "" {
+	if pos == nil {
 		return pos
 	}
+	filter := normSym(symbol)
 	long := map[int]bool{}
 	for _, row := range pos.Options {
 		if row.Quantity > 0 {
@@ -244,22 +245,23 @@ func withPendingSoldCalls(pos *rpc.PositionsResult, symbol string, scope brokerS
 		}
 	}
 	var add []rpc.PositionView
-	pending := func(conID int, right, expiry string, multiplier int, quantity float64) {
-		if conID <= 0 || long[conID] || !strings.EqualFold(strings.TrimSpace(right), "C") || !(quantity > 0) {
+	pending := func(sym string, conID int, right, expiry string, multiplier int, quantity float64) {
+		u := normSym(sym)
+		if u == "" || (filter != "" && u != filter) || conID <= 0 || long[conID] || !strings.EqualFold(strings.TrimSpace(right), "C") || !(quantity > 0) {
 			return
 		}
-		add = append(add, rpc.PositionView{Symbol: underlying, SecType: rpc.SecTypeOption, ConID: conID, Right: "C", Expiry: expiry, Multiplier: multiplier, Quantity: -quantity})
+		add = append(add, rpc.PositionView{Symbol: u, SecType: rpc.SecTypeOption, ConID: conID, Right: "C", Expiry: expiry, Multiplier: multiplier, Quantity: -quantity})
 	}
 	for _, o := range orders {
-		if !brokerOrderWorking(o) || !strings.EqualFold(o.Account, scope.Account) || normSym(o.Symbol) != underlying ||
+		if !brokerOrderWorking(o) || !strings.EqualFold(o.Account, scope.Account) ||
 			!strings.EqualFold(o.SecType, "OPT") || !strings.EqualFold(o.Action, rpc.OrderActionSell) {
 			continue
 		}
-		pending(o.ConID, o.Right, o.Expiry, o.Multiplier, brokerOrderRemaining(o))
+		pending(o.Symbol, o.ConID, o.Right, o.Expiry, o.Multiplier, brokerOrderRemaining(o))
 	}
 	for _, o := range staged {
-		if o.IsOption() && normSym(o.Symbol) == underlying && strings.EqualFold(o.Action, rpc.OrderActionSell) {
-			pending(o.ConID, o.Right, o.Expiry, o.Multiplier, float64(o.Quantity))
+		if o.IsOption() && strings.EqualFold(o.Action, rpc.OrderActionSell) {
+			pending(o.Symbol, o.ConID, o.Right, o.Expiry, o.Multiplier, float64(o.Quantity))
 		}
 	}
 	if len(add) == 0 {
@@ -268,6 +270,55 @@ func withPendingSoldCalls(pos *rpc.PositionsResult, symbol string, scope brokerS
 	out := *pos
 	out.Options = append(slices.Clone(pos.Options), add...)
 	return &out
+}
+
+// positionsWithPendingSoldCalls returns pos enriched with every working or
+// waiting staged sold call on scope so sharesCoveringShortOptions holds back
+// their share cover too. Callers pass the result only to cover checks, never
+// as held positions for sizing or delta. When book is provided it reuses (or
+// populates) the shared open-order read. Fails closed when a connected broker
+// (or open-order test seam) cannot read open orders or when the staging record
+// cannot be read.
+func (s *Server) positionsWithPendingSoldCalls(ctx context.Context, pos *rpc.PositionsResult, scope brokerStateScope, book *protectiveExitBook) (*rpc.PositionsResult, error) {
+	if s == nil || pos == nil {
+		return pos, nil
+	}
+	if ctx == nil {
+		ctx = context.Background()
+	}
+	journal, _ := s.journalOrderViewsForInventory()
+	var orders []ibkrlib.OrderLifecycleEvent
+	hasBroker := s.openOrderInventoryForTest != nil || (s.opend == nil && s.brokerSession() != nil)
+	if book != nil {
+		if !book.read && hasBroker {
+			book.read = true
+			waitCtx, cancel := context.WithTimeout(ctx, ordersOpenInventoryWait)
+			snapshot, got, err := s.brokerOpenOrderInventory(waitCtx, false)
+			cancel()
+			if err == nil && sameBrokerScope(got, scope) {
+				book.ok, book.snapshot, book.scope = true, snapshot, got
+			}
+		}
+		if hasBroker {
+			if !book.ok {
+				return nil, fmt.Errorf("the broker's open orders cannot be read")
+			}
+			orders = book.snapshot.Orders
+		}
+	} else if hasBroker {
+		waitCtx, cancel := context.WithTimeout(ctx, ordersOpenInventoryWait)
+		snapshot, got, err := s.brokerOpenOrderInventory(waitCtx, false)
+		cancel()
+		if err != nil || !sameBrokerScope(got, scope) {
+			return nil, fmt.Errorf("the broker's open orders cannot be read")
+		}
+		orders = snapshot.Orders
+	}
+	staged, err := s.waitingStagedOrders(scope, "", stagedOrderListedRefs(orders, journal.views))
+	if err != nil {
+		return nil, err
+	}
+	return withPendingSoldCalls(pos, "", scope, orders, staged), nil
 }
 
 // coverPositions is the current positions read the cover rule judges on;

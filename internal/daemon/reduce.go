@@ -211,7 +211,15 @@ func (s *Server) prepareReduce(ctx context.Context, p rpc.TradeProposalReducePar
 	if err != nil {
 		return preparedReduce{}, nil, err
 	}
-	row, blockers := reduceTargetRow(posResult, p.ConID, p.Symbol)
+	coverPos, cerr := s.positionsWithPendingSoldCalls(ctx, posResult, s.currentBrokerStateScope(), nil)
+	if cerr != nil {
+		return preparedReduce{}, []rpc.TradingBlocker{{
+			Code:    previewUncoveredShortCode,
+			Message: "Canary cannot tell whether this reduction takes the cover from a pending short call: " + cerr.Error() + "; preview again",
+			Action:  "Refresh open orders and preview the reduction again; nothing was sent.",
+		}}, nil
+	}
+	row, blockers := reduceTargetRowWithCover(posResult, coverPos, p.ConID, p.Symbol)
 	if len(blockers) > 0 {
 		return preparedReduce{row: row}, blockers, nil
 	}
@@ -239,6 +247,10 @@ func (s *Server) prepareReduce(ctx context.Context, p rpc.TradeProposalReducePar
 // strategy, never alone (proposal_strategy_legs.go); contracts of it held
 // outside the strategy are a line of their own, which reduces alone.
 func reduceTargetRow(pos *rpc.PositionsResult, conID int, symbol string) (rpc.PositionView, []rpc.TradingBlocker) {
+	return reduceTargetRowWithCover(pos, pos, conID, symbol)
+}
+
+func reduceTargetRowWithCover(pos, coverPos *rpc.PositionsResult, conID int, symbol string) (rpc.PositionView, []rpc.TradingBlocker) {
 	row, blockers := findReducePosition(pos, conID, symbol)
 	if len(blockers) > 0 {
 		return rpc.PositionView{}, blockers
@@ -251,7 +263,10 @@ func reduceTargetRow(pos *rpc.PositionsResult, conID int, symbol string) (rpc.Po
 	}
 	row.Quantity = line
 	if isStockLikeRiskSecType(row.SecType) {
-		if covered := sharesCoveringShortOptions(pos, row); covered > 0 {
+		if coverPos == nil {
+			coverPos = pos
+		}
+		if covered := sharesCoveringShortOptions(coverPos, row); covered > 0 {
 			free := max(0, math.Abs(row.Quantity)-covered)
 			if free < 1 {
 				return row, []rpc.TradingBlocker{{

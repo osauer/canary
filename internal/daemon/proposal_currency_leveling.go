@@ -783,8 +783,14 @@ func (e *proposalEngine) currencyLevelingInput(ctx context.Context, acct *rpc.Ac
 	ep := e.server.endpoint
 	e.server.mu.Unlock()
 	endpoint := e.server.tradingStatus(ep).Endpoint
+	staged, serr := e.server.waitingStagedOrders(scope, "", stagedOrderListedRefs(snapshot.Orders, buildOrderViews(events)))
+	if serr != nil {
+		in.CommittedUnknown = map[string]string{"": "the record of orders Canary staged in TWS cannot be read, so committed cash is unknown"}
+		return in
+	}
 	in.Committed, in.CommittedUnknown = currencyLevelingCommitted(snapshot.Orders, e.queued.list(), scope,
 		cashSweepFeeEvidence{Events: events, Now: now, Endpoint: endpoint})
+	addStagedLevelingCommitments(in.Committed, in.CommittedUnknown, staged)
 	return in
 }
 
@@ -927,6 +933,33 @@ func currencyLevelingCommitted(orders []ibkrlib.OrderLifecycleEvent, queued []qu
 			float64(rec.Terms.MaxQuantity), rec.Terms.WorstPrice, rec.Terms.Contract.Multiplier, true)
 	}
 	return committed, unknown
+}
+
+// addStagedLevelingCommitments adds the principal of each waiting staged buy
+// (quantity x limit x multiplier) to committed, as currencyLevelingCommitted
+// does for working buys. Commissions are not counted. A buy missing its
+// currency, multiplier or positive limit leaves its currency unknown.
+func addStagedLevelingCommitments(committed map[string]float64, unknown map[string]string, staged []rpc.StagedOrder) {
+	for _, o := range staged {
+		if !strings.EqualFold(strings.TrimSpace(o.Action), rpc.OrderActionBuy) {
+			continue
+		}
+		ccy := normCcy(o.Currency)
+		secType := "STK"
+		if o.IsOption() {
+			secType = "OPT"
+		}
+		mult, ok := cashSweepMultiplier(secType, o.Multiplier, ccy)
+		amount := float64(o.Quantity) * o.LimitPrice * mult
+		switch {
+		case ccy == "":
+			unknown[""] = "a staged buy waiting in TWS carries no currency, so the cash it commits is unknown"
+		case !ok || !positiveFinite(amount):
+			unknown[ccy] = fmt.Sprintf("a staged buy waiting in TWS in %s has no price bound, so the cash it commits is unknown", ccy)
+		default:
+			committed[ccy] += amount
+		}
+	}
 }
 
 // currencyLevelingRow builds one conversion proposal on the pair's exact

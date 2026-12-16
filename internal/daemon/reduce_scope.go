@@ -108,9 +108,13 @@ func (s *Server) reduceScopeFacts(ctx context.Context, pos *rpc.PositionsResult,
 // reduceScopedCandidates selects and sizes a "longs" or "all" sweep: the
 // same share of every selected line, never more than the line, in whole
 // units. Unlike the net sweep it does not allocate a delta target.
-func reduceScopedCandidates(pos *rpc.PositionsResult, p rpc.TradeProposalReducePortfolioParams, facts reduceScopeFacts) (cands []reduceSweepCandidate, kept []rpc.TradeProposalReduceKept) {
+func reduceScopedCandidates(pos *rpc.PositionsResult, p rpc.TradeProposalReducePortfolioParams, facts reduceScopeFacts, coverOverride ...*rpc.PositionsResult) (cands []reduceSweepCandidate, kept []rpc.TradeProposalReduceKept) {
 	if pos == nil {
 		return nil, nil
+	}
+	coverPos := pos
+	if len(coverOverride) > 0 && coverOverride[0] != nil {
+		coverPos = coverOverride[0]
 	}
 	baseCcy := ""
 	if pos.Portfolio != nil {
@@ -139,7 +143,7 @@ func reduceScopedCandidates(pos *rpc.PositionsResult, p rpc.TradeProposalReduceP
 			continue
 		}
 		if isStockLikeRiskSecType(row.SecType) {
-			if covered := sharesCoveringShortOptions(pos, row); covered > 0 {
+			if covered := sharesCoveringShortOptions(coverPos, row); covered > 0 {
 				free := max(0, math.Abs(row.Quantity)-covered)
 				if free < 1 {
 					continue

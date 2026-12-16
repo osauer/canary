@@ -902,12 +902,26 @@ func (e *proposalEngine) generateBookWithStrategies(ctx context.Context, policy 
 		}
 		if policy.Buckets.TrailingStop.StockETF.Enabled {
 			var exitBook protectiveExitBook
+			coverPos, coverErr := pos, error(nil)
+			if e != nil && e.server != nil {
+				coverPos, coverErr = e.server.positionsWithPendingSoldCalls(ctx, pos, scope, &exitBook)
+				if coverPos == nil {
+					coverPos = pos
+				}
+			}
 			for _, row := range pos.Stocks {
 				trailSizing := e.stockTrailSizing(ctx, policy.Buckets.TrailingStop.StockETF, row, now)
-				if p, ok := trailingStopStockProposal(policy, status, row, sources, now, stockEnabled, e.resolveRowMinTick(row), sharesCoveringShortOptions(pos, row), trailSizing); ok {
+				if p, ok := trailingStopStockProposal(policy, status, row, sources, now, stockEnabled, e.resolveRowMinTick(row), sharesCoveringShortOptions(coverPos, row), trailSizing); ok {
 					enrichProtectiveStopProposal(&p, row, acct)
 					enrichProposalPositionContext(&p, row, acct)
 					applyMarketEventFlagsToProposal(&p, marketEvents)
+					if coverErr != nil {
+						proposalBlockWith(&p, []rpc.TradingBlocker{{
+							Code:    previewUncoveredShortCode,
+							Message: "Canary cannot tell whether these shares cover a pending short call: " + coverErr.Error(),
+							Action:  "Refresh open orders and check the staging record before placing a stock stop.",
+						}})
+					}
 					for _, b := range e.duplicateProtectiveBlockers(ctx, p, pos) {
 						proposalBlock(&p, b.Code, b.Message)
 					}

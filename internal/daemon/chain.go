@@ -807,6 +807,9 @@ func (s *Server) handleChainFetch(ctx context.Context, req *rpc.Request) (*rpc.C
 // contract is still not cached (the lookup failed or timed out) resolves its
 // own contract when it opens its line.
 func prewarmChainContracts(ctx context.Context, c *ibkrlib.Connector, symbol, tradingClass, expiryYMD string, rows []rpc.ChainStrike, wantCalls, wantPuts bool) bool {
+	if c.IsOptionChainPrewarmed(symbol, tradingClass, expiryYMD) {
+		return true
+	}
 	for _, row := range rows {
 		for _, right := range chainRights(wantCalls, wantPuts) {
 			if c.IsOptionContractCached(symbol, tradingClass, expiryYMD, row.Strike, right) {
