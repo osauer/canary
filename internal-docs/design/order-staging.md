@@ -308,8 +308,18 @@ would trip both.
   whole; MSFT read whole the first time. The bulk contract lookup for a
   large chain outran `chainPrewarmTimeout` on paper TWS (inferred from the
   timing, not traced). Open, P3: the first answer gives no hint to read
-  again. The person's part (Transmit, cancel, delete, clear):
-  `proof pending: the owner's Transmit in paper TWS`.
+  again. The person's part, 07:20 CET: the owner pressed Transmit on the
+  option line and the record read `transmitted (broker: Submitted)`, the
+  order in `canary orders open` as Submitted with its contract identity in
+  the JSON; the owner discarded the stock line in TWS and its record ended
+  at once on the broker's code 202, freeing its place without `canary
+  staging clear`. Two wordings seen, both open: the ended record reads
+  "refused by the broker (code 202)" for a line the person discarded, and
+  the terminal's open-orders row names an option order by its underlying
+  alone ("BUY 1 SPY LMT 0.0500 DAY"; the renderer is unchanged since
+  v3.54.1). Not exercised: the fill of a transmitted option and the cancel
+  of the working order. The placed-beside-staged refusal of e9b3aa9a is
+  not in this build: simulator-proven only.
 - Standard build as a process, merged tree at a8f22a1a, 2026-12-15 22:07
   CET: `canary-sim` and `canary` built without the `trading` tag, driven
   through `canary mcp` over stdio. `canary_add_search` returned the
