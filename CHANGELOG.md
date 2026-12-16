@@ -2,6 +2,20 @@
 
 All notable changes to this project are documented here. The project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html), and release entries follow [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) categories (Added / Changed / Deprecated / Removed / Fixed / Security).
 
+## v3.55.1 — 2026-12-16 14:48 CET
+
+### What's new
+
+- Five fixes for staged orders, share cover on pending sold calls, and live option-chain reads introduced in v3.55.0. Your limits and what an assistant can do did not change.
+
+### Fixed
+
+- Currency-leveling plans treated cash committed by staged purchases waiting in TWS as free; they now count it as committed and make no plan while the staged-order record cannot be read.
+- `canary reduce` and stock trailing-stop proposals could sell or stop out shares needed to cover a call being sold by a working or waiting staged order; they now reserve those shares.
+- A staged purchase whose quantity, price, order type, time in force, outside-RTH setting, or algorithm was edited in TWS—or transmitted on a later day—no longer reuses its original review's commission bound in `canary add` and `canary_add`.
+- `canary staging`, its daily and waiting caps, and `canary staging clear` now count and clear only the active account's lines instead of mixing paper and live sessions.
+- Repeated `canary_chains_live` reads on an expiry IBKR already listed no longer re-query the full expiry contract list when a requested strike is absent.
+
 ## v3.55.0 — 2026-12-16 06:52 CET
 
 ### What's new
