@@ -56,6 +56,18 @@ func TestSimulatedTWSStagedOrderWaitsForAPersonsTransmit(t *testing.T) {
 	// comes to it. The second review is taken first: none passes while an
 	// order for the instrument waits.
 	first, second := review(49.50), review(49.50)
+	// A hand-placed placing review taken while nothing waits, and a helper
+	// for one taken later (owner instruction 2026-12-16 06:51 CET).
+	placing := func() (rpc.OrderPreviewResult, *rpc.Error) {
+		limit := 49.40
+		return dispatchJSON[rpc.OrderPreviewResult](t, d.srv, rpc.MethodOrderPreview, rpc.OrderPreviewParams{Action: "BUY",
+			Contract: rpc.ContractParams{Symbol: "SYNA", SecType: "STK", Exchange: "SMART", Currency: "USD"}, Quantity: 5,
+			OrderType: "LMT", LimitPrice: &limit, Strategy: "explicit-limit", TIF: "DAY"})
+	}
+	early, rerr := placing()
+	if rerr != nil || !early.TokenMinted {
+		t.Fatalf("a placing review while nothing waits: %+v", rerr)
+	}
 	staged, rerr := stage(first.PreviewToken)
 	if rerr != nil || !staged.Staged || staged.Order.OrderID <= 0 {
 		t.Fatalf("order.stage: %+v %+v", rerr, staged)
@@ -85,6 +97,14 @@ func TestSimulatedTWSStagedOrderWaitsForAPersonsTransmit(t *testing.T) {
 	// A staging token places nothing.
 	if _, rerr := d.place(second.PreviewToken); rerr == nil || !strings.Contains(rerr.Message, "cannot be used for place") {
 		t.Fatalf("placing with a staging token: %+v", rerr)
+	}
+	// While the staged line waits, no hand-placed order on SYNA is reviewed,
+	// and one reviewed before it was staged is refused at the send.
+	if _, rerr := placing(); rerr == nil || !strings.Contains(rerr.Message, "already waits in TWS") {
+		t.Fatalf("a placing review while a staged order waits on the name: %+v", rerr)
+	}
+	if _, rerr := d.place(early.PreviewToken); rerr == nil || !strings.Contains(rerr.Message, "already waits in TWS") {
+		t.Fatalf("placing a review taken before the order was staged: %+v", rerr)
 	}
 	// One order per instrument waits: no second review, no second line.
 	limit := 50.10
@@ -158,6 +178,11 @@ func TestSimulatedTWSStagedOrderWaitsForAPersonsTransmit(t *testing.T) {
 	}
 	if !followed {
 		t.Fatalf("the journal did not follow the transmitted order to its fill: %+v", history.Orders)
+	}
+
+	// Filled, nothing waits: a hand-placed review on SYNA is admitted again.
+	if after, rerr := placing(); rerr != nil || !after.TokenMinted {
+		t.Fatalf("a placing review after the staged order filled: %+v", rerr)
 	}
 
 	// The freeze refuses staging.

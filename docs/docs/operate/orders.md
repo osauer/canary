@@ -1,6 +1,6 @@
 # Gated orders and the trading build
 
-Updated: 2026-12-15 21:59 CET
+Updated: 2026-12-16 07:01 CET
 
 After this page you know what Canary can send to IBKR, what it refuses, and
 what each order needs from you before it leaves.
@@ -97,7 +97,10 @@ An assistant does the same with `canary_staging_order`.
   not the stock. A waiting order is in none of the broker's reports, so a
   second review could not count it: two sales of one holding would each
   pass alone, and a call sold against shares that a waiting sale is about to
-  sell would look covered.
+  sell would look covered. The same holds for an order you place through
+  Canary: while a staged order waits on a name, Canary refuses to review a
+  new order on it. Transmit or delete the waiting line in TWS first, or run
+  `canary staging clear` if you already deleted it.
 - **Waiting option buys count against your premium limits.** With a
   `[mandate]` in `risk-policy.toml`
   ([Risk policy](../understand/risk-policy.md)), every option buy is checked against the

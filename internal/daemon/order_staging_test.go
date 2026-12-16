@@ -1148,3 +1148,141 @@ func TestTransmittedStagedBuyCountsFromItsRecord(t *testing.T) {
 		t.Fatalf("a transmitted record read as waiting: %+v, %v", w, err)
 	}
 }
+
+// placingStagingServer is the option staging server on a configuration that
+// enables placing too, so a hand-placed placing review and a staged order can
+// meet on one underlying.
+func placingStagingServer(t *testing.T) (*Server, *[]*ibkrlib.RawOrder) {
+	t.Helper()
+	srv, sent, _ := stagingOptionServer(t)
+	srv.cfg.Trading.Mode = config.TradingModePaper
+	srv.cfg.Gateway.Account, srv.cfg.Gateway.ClientID = "DU1234567", new(15)
+	return srv, sent
+}
+
+// Owner instruction 2026-12-16 06:51 CET: while a staged order waits on an
+// underlying, a hand-placed placing review on it is refused, naming the
+// waiting line. A waiting staged sale of a holding and a placed sale of the
+// same holding would each be judged a close and together open the short the
+// policy forbids (probe B, 2026-12-15). Stock and option alike; a review the
+// daemon makes for itself is not judged by this rule.
+func TestHandPlacedReviewRefusedWhileAStagedOrderWaits(t *testing.T) {
+	for _, tc := range []struct {
+		name     string
+		contract rpc.ContractParams
+		qty      int
+		limit    float64
+	}{
+		{"stock", rpc.ContractParams{Symbol: "SYNTHB", SecType: "STK"}, 100, 100},
+		{"option", rpc.ContractParams{Symbol: "SYNTHB", SecType: "OPT", Expiry: "20300118", Strike: 100, Right: "C"}, 1, 2.5},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			srv, _ := placingStagingServer(t)
+			q := float64(tc.qty)
+			srv.orderPreviewPositionImpact = fixedPreviewPosition(q, 0, rpc.OrderPositionEffectClose)
+			sale := func(stage, hand bool) (*rpc.OrderPreviewResult, error) {
+				limit := tc.limit
+				return srv.previewOrder(t.Context(), rpc.OrderPreviewParams{Action: "sell", Contract: tc.contract, Quantity: tc.qty, LimitPrice: &limit, Stage: stage, HandPlaced: hand})
+			}
+			staged, err := sale(true, true)
+			if err != nil {
+				t.Fatalf("staging review of the sale: %v", err)
+			}
+			if _, err := srv.stageOrder(t.Context(), rpc.OrderStageParams{PreviewToken: staged.PreviewToken, Origin: rpc.OrderOriginAgent}); err != nil {
+				t.Fatalf("stage the sale: %v", err)
+			}
+			_, err = sale(false, true)
+			if err == nil || !strings.Contains(err.Error(), "already waits in TWS") || !strings.Contains(err.Error(), "canary staging clear") {
+				t.Fatalf("a hand-placed sale of the holding while a staged sale of it waits: %v, want refused", err)
+			}
+			if _, err := sale(false, false); err != nil {
+				t.Fatalf("a review the daemon makes for itself: %v, want not judged by this rule", err)
+			}
+			// What waits cannot be read: the hand-placed review is refused.
+			srv.orderStaging.mu.Lock()
+			srv.orderStaging.unreadable = errTestUnreadableStaging
+			srv.orderStaging.mu.Unlock()
+			if _, err := sale(false, true); err == nil || !strings.Contains(err.Error(), "cannot be read") {
+				t.Fatalf("a hand-placed review on an unreadable staging record: %v, want refused", err)
+			}
+		})
+	}
+}
+
+// The rule's exemptions: a modification that does not raise the order's
+// quantity, and a staging review, are never refused by it; a placing or
+// protected-add review, and a modification that raises the quantity, are.
+func TestHandPlacedStagedRefusalScopes(t *testing.T) {
+	srv, _ := newOrderStagingTestServer(t)
+	srv.orderStaging = &orderStagingStore{data: orderStagingData{Version: orderStagingDocVersion, Orders: []rpc.StagedOrder{{OrderRef: "w", Account: "DU1234567",
+		Action: "SELL", Quantity: 100, Symbol: "SYNTHB", Currency: "USD", StagedAt: srv.orderNow().Add(-time.Minute), State: rpc.StagedOrderWaiting}}}}
+	draft := rpc.OrderDraft{Action: "SELL", Quantity: 50, Contract: rpc.ContractParams{Symbol: "SYNTHB", SecType: "STK", Currency: "USD"}}
+	for scope, want := range map[string]bool{rpc.OrderTokenScopePlace: true, rpc.OrderTokenScopeProtectedAdd: true, rpc.OrderTokenScopeStage: false} {
+		if err := srv.handPlacedStagedRefusal(draft, scope, 0); (err != nil) != want {
+			t.Errorf("scope %s: %v, want refused %v", scope, err, want)
+		}
+	}
+	if err := srv.handPlacedStagedRefusal(draft, rpc.OrderTokenScopeModify, 50); err != nil {
+		t.Errorf("a modification that keeps the quantity: %v", err)
+	}
+	if err := srv.handPlacedStagedRefusal(draft, rpc.OrderTokenScopeModify, 80); err != nil {
+		t.Errorf("a modification that shrinks the quantity: %v", err)
+	}
+	if err := srv.handPlacedStagedRefusal(draft, rpc.OrderTokenScopeModify, 20); err == nil {
+		t.Error("a modification that raises the quantity was not refused")
+	}
+	other := draft
+	other.Contract.Symbol = "SYNTHC"
+	if err := srv.handPlacedStagedRefusal(other, rpc.OrderTokenScopePlace, 0); err != nil {
+		t.Errorf("another underlying: %v", err)
+	}
+}
+
+// Owner instruction 2026-12-16 06:51 CET (probe A2): a sold call that is
+// working at the broker, or waiting staged, needs the shares as a held one
+// does, though its contract is not held yet. A hand-placed sale of those
+// shares is refused; with no pending sold call it is not.
+func TestShareSaleKeepsCoverForPendingSoldCalls(t *testing.T) {
+	srv := newOrderPreviewTestServer(t, config.Trading{Mode: config.TradingModePaper})
+	status := srv.tradingStatus(srv.endpoint)
+	srv.orderDeltaPositionsForTest = func(context.Context) (*rpc.PositionsResult, error) {
+		pos := deltaTestPositions()
+		pos.Stocks = []rpc.PositionView{{Symbol: "SYNB", SecType: rpc.SecTypeStock, ConID: deltaTestStock, Currency: "EUR", Quantity: 100, Multiplier: 1}}
+		pos.Options = nil
+		return pos, nil
+	}
+	inventory := func(orders ...ibkrlib.OrderLifecycleEvent) {
+		srv.openOrderInventoryForTest = func(context.Context, bool) (ibkrlib.OpenOrderSnapshot, brokerStateScope, error) {
+			return ibkrlib.OpenOrderSnapshot{Complete: true, AsOf: srv.orderNow(), Orders: orders}, deltaTestScope, nil
+		}
+	}
+	sale := deltaTestStockDraft(rpc.OrderActionSell, 100)
+	judge := func() error {
+		return srv.uncoveredShortRefusal(t.Context(), status, sale, rpc.OrderPositionImpact{Before: 100, After: 0, Effect: rpc.OrderPositionEffectClose}, true, orderPreviewReplaceTarget{})
+	}
+	inventory()
+	srv.orderStaging = &orderStagingStore{}
+	if err := judge(); err != nil {
+		t.Fatalf("a sale of shares no call needs: %v", err)
+	}
+	srv.orderStaging = &orderStagingStore{data: orderStagingData{Version: orderStagingDocVersion, Orders: []rpc.StagedOrder{{OrderRef: "w", OrderID: 9, Account: "DU1234567",
+		Action: "SELL", Quantity: 1, Symbol: "SYNB", Currency: "EUR", SecType: "OPT", ConID: deltaTestShortCalls, Expiry: "20301220", Strike: 75, Right: "C", Multiplier: 100,
+		LimitPrice: 2, StagedAt: srv.orderNow().Add(-time.Minute), State: rpc.StagedOrderWaiting}}}}
+	if err := judge(); err == nil || !strings.Contains(err.Error(), "short call") {
+		t.Fatalf("the shares under a waiting staged sold call: %v, want refused", err)
+	}
+	srv.orderStaging = &orderStagingStore{}
+	inventory(ibkrlib.OrderLifecycleEvent{Type: ibkrlib.OrderLifecycleEventOpenOrder, OrderID: 9, ClientIDPresent: true, Account: "DU1234567",
+		Symbol: "SYNB", SecType: "OPT", ConID: deltaTestShortCalls, Currency: "EUR", Right: "C", Strike: 75, Expiry: "20301220", Multiplier: 100,
+		Action: "SELL", OrderType: "LMT", LimitPrice: 2, TotalQuantity: 1, Remaining: 1, Status: "Submitted"})
+	if err := judge(); err == nil || !strings.Contains(err.Error(), "short call") {
+		t.Fatalf("the shares under a working sold call not yet held: %v, want refused", err)
+	}
+	// A sold put needs no shares: not this rule's.
+	inventory(ibkrlib.OrderLifecycleEvent{Type: ibkrlib.OrderLifecycleEventOpenOrder, OrderID: 9, ClientIDPresent: true, Account: "DU1234567",
+		Symbol: "SYNB", SecType: "OPT", ConID: deltaTestShortPuts, Currency: "EUR", Right: "P", Strike: 75, Expiry: "20301220", Multiplier: 100,
+		Action: "SELL", OrderType: "LMT", LimitPrice: 2, TotalQuantity: 1, Remaining: 1, Status: "Submitted"})
+	if err := judge(); err != nil {
+		t.Fatalf("the shares beside a working sold put: %v", err)
+	}
+}

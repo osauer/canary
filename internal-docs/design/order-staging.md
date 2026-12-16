@@ -281,12 +281,35 @@ would trip both.
   `proof pending: first live staged option`.
 - Tick size: an explicit limit is rounded to four decimals
   (`previewLimitPrice`) and never checked against the contract's price
-  increment, for a staged option as for a placed one. The simulator checks
-  none either: the scenario reviews a 0.053 limit unchanged. An
-  off-increment option limit therefore reaches the broker's WhatIf at
-  review and, if that accepts it, the held line. Whether
-  TWS refuses it then (code 110, which ends the record) or only at
-  Transmit, or re-prices it, is unproven. Open point, no rule invented.
+  increment, for a staged option as for a placed one; the simulator checks
+  none either. Paper TWS does, at review: the WhatIf of a 0.053 limit on a
+  call with a 0.01 increment came back rejected with code 110 ("The price
+  does not conform to the minimum price variation for this contract") and
+  nothing was staged (paper bullet below). An off-increment option limit
+  is therefore stopped by the broker's own check before a line is held; no
+  rule of Canary's is needed.
+- Paper, first staged option, 2026-12-16 07:02 to 07:04 CET: isolated
+  standard-build daemon at fba1475d (no `[trading]` table), paper TWS on
+  7497, client 71, driven through `canary mcp` over stdio, US options
+  closed. `canary_chains_expiries` and `canary_chains_live` gave the SPY
+  2027-01-15 strikes with contract ids from the prior close. `review_only`
+  of BUY 1 SPY 2027-01-15 693 C at 0.05 returned the resolved contract,
+  `position_effect` opens, a total premium of 5 USD and an accepted WhatIf,
+  and staged nothing; the same at 0.053 was rejected by the WhatIf (tick
+  bullet above). The order at 0.05 staged: one record, `waiting`, with the
+  contract identity. A SPY stock order was then refused naming the waiting
+  call; SELL 1 of an AAPL call the account does not hold was refused for
+  `allow_option_sell_to_open`; BUY 1 AAPL at 230 staged as a second line.
+  Staging off through `canary_staging` refused a review, on restored it,
+  and both lines stayed listed. The paper WhatIf reported a commission of
+  0 on the closed session, so neither record carries `fee_upper`. Seen on
+  the way: the first chain read of each of two SPY expiries returned every
+  leg `subscribe_error` without a contract id, and the repeat read was
+  whole; MSFT read whole the first time. The bulk contract lookup for a
+  large chain outran `chainPrewarmTimeout` on paper TWS (inferred from the
+  timing, not traced). Open, P3: the first answer gives no hint to read
+  again. The person's part (Transmit, cancel, delete, clear):
+  `proof pending: the owner's Transmit in paper TWS`.
 - Standard build as a process, merged tree at a8f22a1a, 2026-12-15 22:07
   CET: `canary-sim` and `canary` built without the `trading` tag, driven
   through `canary mcp` over stdio. `canary_add_search` returned the
@@ -304,32 +327,41 @@ would trip both.
   hand-off between the chain tools and option staging, which each side's
   own tests cover only in halves. The reviewed draft carries the contract's
   `min_tick`, so the tick check named above has its input; none is built.
-- Open, probed with throwaway tests at a8f22a1a, 2026-12-15 22:10 CET
-  (each outcome was "admitted"). A placed order on a name where a staged
-  order waits is judged against the waiting order by the premium limits,
-  stock-entry admission and the protective-put cover, and by nothing else.
-  - Position effect. A placed sale that closes a holding is admitted as a
-    close while a staged sale of the same quantity waits; position effect
-    reads the broker position alone (`order_preview.go` ~461). Both
-    together open the short `allow_stock_short` or
-    `allow_option_sell_to_open` forbids. For a stock this has existed since
-    v3.54.0; for an option since this change. A working placed sale does
-    not block a second one either (held-long exit decision, 2026-10-12).
-  - Cover. The cover rule never judges a sell-to-open
-    (`order_uncovered_short.go` ~193): a sold call is admitted on
-    `allow_option_sell_to_open` alone, shares or none, and a sale of the
-    covering shares is admitted beside a sold call that is staged or
-    working but not yet held. That gap is the cover rule's, not staging's;
-    staging adds one more order the rule does not see.
-  - Cash sweep. Its plan reads the broker snapshot and the queued buys
-    (`proposal_cash_sweep.go` ~1404) and treats the cash of a waiting
+- Probed with throwaway tests at a8f22a1a, 2026-12-15 22:10 CET (each
+  outcome was "admitted"); closed or kept on the owner's instruction of
+  2026-12-16 06:51 CET:
+  - Position effect, closed. A hand-placed placing review (every
+    `order.preview` that is not a stage review, and the owner queue's
+    hand-authored orders) on an underlying is refused while a staged order
+    waits on it (`handPlacedStagedRefusal`: in `previewOrder` and again in
+    `bindPreviewOrderRiskAuthority`, so an order staged between review and
+    send is caught; code `staged_order_waiting`). The refusal names the
+    waiting line and says to transmit or delete it in TWS, or run `canary
+    staging clear`. An unreadable record refuses. Not judged: the daemon's
+    own orders (protection, proposals, exit plans), a cancel, and a
+    modification that does not raise the order's quantity (the line it
+    changes was working before; refusing it could trap the person in an
+    order they want to shrink). Before, a placed sale that closes a holding
+    was admitted as a close beside a staged sale of it, together opening
+    the short the policy forbids. Tests:
+    `TestHandPlacedReviewRefusedWhileAStagedOrderWaits` (stock and option),
+    `TestHandPlacedStagedRefusalScopes`, and a step in
+    `TestSimulatedTWSStagedOrderWaitsForAPersonsTransmit`.
+  - Cover of a pending sold call, closed. A hand-placed sale of shares, or
+    of a long call, now counts every sold call on the underlying that works
+    at the broker or waits staged on a contract not held long as a short
+    call needing cover (`withPendingSoldCalls`), and is refused when it
+    would leave it uncovered; sold puts are left out. An unreadable record
+    refuses a sale the rule judges. Test:
+    `TestShareSaleKeepsCoverForPendingSoldCalls`.
+  - Cover of a sell-to-open call itself, kept as documented: the cover rule
+    does not judge what an order opens, and a single sold call is admitted
+    on `allow_option_sell_to_open` alone (`risk-policy.md`, "A hand-placed
+    order never uncovers a short option": "A sale that opens a short option
+    stays with `AllowOptionSellToOpen`"). Changing that is the owner's call.
+  - Cash sweep, open. Its plan reads the broker snapshot and the queued
+    buys (`proposal_cash_sweep.go` ~1404) and treats the cash of a waiting
     staged buy as free. Since v3.54.0.
-  - The smallest rule that closes the first and the staged half of the
-    second: refuse a hand-placed placing review on an underlying while a
-    staged order waits on it (the `waitingFor` check in `previewOrder`,
-    widened from the stage scope, repeated at the bind), daemon protection
-    orders exempt. It changes what a placed order does: the owner's
-    decision, not taken.
   The volatility gate (`mandateOrderBook`) counts no working order either,
   so a waiting order is no worse there. On the sold side, a policy that allows sell-to-open
   lets each waiting short option be judged alone (one per underlying, at

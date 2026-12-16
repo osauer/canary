@@ -676,6 +676,10 @@ func (s *Server) previewOrder(ctx context.Context, p rpc.OrderPreviewParams) (*r
 		if waiting, ok := s.orderStaging.snapshot().waitingFor(draft.Contract.Symbol, draft.Contract.Currency, s.orderNow()); ok {
 			return nil, refusePreviewCode(orderStagingRefusedCode, errStagedSameUnderlying(waiting))
 		}
+	} else if p.HandPlaced {
+		if err := s.handPlacedStagedRefusal(draft, scope, replaceView.Quantity); err != nil {
+			return nil, refusePreviewCode(stagedOrderWaitingCode, errBadRequest(err.Error()))
+		}
 	}
 	if previewAuthority != nil && !s.orderPreviewBrokerAuthorityCurrent(previewAuthority) {
 		return nil, refusePreviewCode(previewBrokerSessionChangedCode, fmt.Errorf("%w: broker session changed during permission preview", ErrTradingDisabled))

@@ -7,6 +7,7 @@ import (
 	"context"
 	"fmt"
 	"math"
+	"slices"
 	"strings"
 
 	"github.com/osauer/canary/v3/internal/rpc"
@@ -203,15 +204,70 @@ func (s *Server) uncoveredShortRefusal(ctx context.Context, status rpc.TradingSt
 	// The working orders are read fresh here, at preview and again at the
 	// send; the order being changed is left out of them.
 	var inv protectiveExitInventory
+	var orders []ibkrlib.OrderLifecycleEvent
 	journal, journaled := s.journalOrderViewsForInventory()
 	if snapshot, got, ierr := s.brokerOpenOrderInventory(ctx, !journaled); ierr == nil && sameBrokerScope(got, scope) {
 		inv = protectiveExitInventoryFromSnapshot(snapshot, journal, got, draft, target)
+		orders = snapshot.Orders
 	}
+	// Sold calls working at the broker or waiting staged on the underlying
+	// need the shares as held ones do (owner instruction 2026-12-16 06:51
+	// CET); what waits cannot be read, the order waits too.
+	staged, err := s.waitingStagedOrders(scope, draft.OrderRef, stagedOrderListedRefs(orders, journal.views))
+	if err != nil {
+		b := rpc.TradingBlocker{Code: previewUncoveredShortCode, Message: "Canary cannot tell whether this order takes the cover from a short option: " + err.Error() + "; preview again",
+			Action: "Preview the order again once the record of staged orders can be read."}
+		return refusePreview(errBadRequest(b.Message), b)
+	}
+	pos = withPendingSoldCalls(pos, draft.Contract.Symbol, scope, orders, staged)
 	b := uncoveredShortBlocker(pos, scope, draft, inv)
 	if b == nil {
 		return nil
 	}
 	return refusePreview(errBadRequest(b.Message), *b)
+}
+
+// withPendingSoldCalls returns the positions with every sold call on the
+// underlying that is working at the broker, or waiting staged, on a contract
+// not held long added as a short line: once it fills it needs the shares
+// (or a long call) as a held short call does. A working sale of a held long
+// call is workingCoverChanges'. Sold puts need no shares and are left out.
+func withPendingSoldCalls(pos *rpc.PositionsResult, symbol string, scope brokerStateScope, orders []ibkrlib.OrderLifecycleEvent, staged []rpc.StagedOrder) *rpc.PositionsResult {
+	underlying := normSym(symbol)
+	if pos == nil || underlying == "" {
+		return pos
+	}
+	long := map[int]bool{}
+	for _, row := range pos.Options {
+		if row.Quantity > 0 {
+			long[row.ConID] = true
+		}
+	}
+	var add []rpc.PositionView
+	pending := func(conID int, right, expiry string, multiplier int, quantity float64) {
+		if conID <= 0 || long[conID] || !strings.EqualFold(strings.TrimSpace(right), "C") || !(quantity > 0) {
+			return
+		}
+		add = append(add, rpc.PositionView{Symbol: underlying, SecType: rpc.SecTypeOption, ConID: conID, Right: "C", Expiry: expiry, Multiplier: max(multiplier, 1), Quantity: -quantity})
+	}
+	for _, o := range orders {
+		if !brokerOrderWorking(o) || !strings.EqualFold(o.Account, scope.Account) || normSym(o.Symbol) != underlying ||
+			!strings.EqualFold(o.SecType, "OPT") || !strings.EqualFold(o.Action, rpc.OrderActionSell) {
+			continue
+		}
+		pending(o.ConID, o.Right, o.Expiry, o.Multiplier, brokerOrderRemaining(o))
+	}
+	for _, o := range staged {
+		if o.IsOption() && normSym(o.Symbol) == underlying && strings.EqualFold(o.Action, rpc.OrderActionSell) {
+			pending(o.ConID, o.Right, o.Expiry, o.Multiplier, float64(o.Quantity))
+		}
+	}
+	if len(add) == 0 {
+		return pos
+	}
+	out := *pos
+	out.Options = append(slices.Clone(pos.Options), add...)
+	return &out
 }
 
 // coverPositions is the current positions read the cover rule judges on;

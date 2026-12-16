@@ -652,6 +652,39 @@ func errStagedSameUnderlying(waiting rpc.StagedOrder) error {
 	return fmt.Errorf("%w: an order for %s (%s %d) already waits in TWS; transmit or delete it there before staging another order on %s. If you deleted it, run `canary staging clear` in a terminal, or it stops counting 24 hours after it was staged", errStagingRefused, waiting.ContractLabel(), waiting.Action, waiting.Quantity, waiting.Symbol)
 }
 
+// stagedOrderWaitingCode marks a hand-placed review refused because a staged
+// order waits in TWS on its underlying.
+const stagedOrderWaitingCode = "staged_order_waiting"
+
+// handPlacedStagedRefusal refuses a hand-placed placing order on an
+// underlying while a staged order waits on it (owner instruction
+// 2026-12-16 06:51 CET). A waiting order is in neither the broker's reports
+// nor the journal, so the placed order's position effect, cover and WhatIf
+// would judge it alone: a staged and a placed sale of one holding would each
+// read as a close and together open a short. Not judged: a review the daemon
+// makes for itself (not hand-placed), a cancel (never reviewed), and a
+// modification that does not raise the order's quantity (replaceQty): the
+// line it changes was already working when the staged order was reviewed,
+// and refusing it could trap the person in a working order they want to
+// shrink. An unreadable record refuses: what waits is unknown.
+func (s *Server) handPlacedStagedRefusal(draft rpc.OrderDraft, scope string, replaceQty float64) error {
+	if s == nil || s.orderStaging == nil || scope == rpc.OrderTokenScopeStage {
+		return nil
+	}
+	if scope == rpc.OrderTokenScopeModify && float64(draft.Quantity) <= replaceQty+1e-9 {
+		return nil
+	}
+	symbol := draft.Contract.Symbol
+	if s.orderStaging.unreadableRefusal() != nil {
+		return fmt.Errorf("the record of staged orders cannot be read, so Canary cannot tell whether an order it staged waits in TWS on %s; place this order yourself in TWS, or repair the record first", symbol)
+	}
+	waiting, ok := s.orderStaging.snapshot().waitingFor(symbol, draft.Contract.Currency, s.orderNow())
+	if !ok {
+		return nil
+	}
+	return fmt.Errorf("an order Canary staged for %s (%s %d) already waits in TWS, and Canary cannot see it beside this one; transmit or delete that line in TWS first. If you deleted it, run `canary staging clear` in a terminal, or it stops counting 24 hours after it was staged", waiting.ContractLabel(), waiting.Action, waiting.Quantity)
+}
+
 func (s *Server) handleStagingClear(ctx context.Context, req *rpc.Request) (*rpc.StagingStatus, error) {
 	var p rpc.StagingClearParams
 	if err := decodeFor(api.StagingClear, req.Params, &p); err != nil {
