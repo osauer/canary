@@ -96,8 +96,8 @@ zh: 透過本機 MCP 工具讀取 IBKR 數據。
 en: Start with <a href="llms.txt">llms.txt</a>: what Canary is, what its tools return and where their limits are. Figures carry their source and age. What Canary cannot confirm is reported as missing, never as zero.
 zh: 先看 <a href="llms.txt">llms.txt</a>：Canary 是甚麼、其工具傳回甚麼、限制在哪裏。數字均附來源及時效。Canary 無法確認的內容會報告為缺失，絕不顯示為零。
 
-en: No MCP tool can preview or send an order, or change a limit. One opens the statement setup page in your browser; the rest only read. Install details are in the <a href="mcp-server.json">server manifest</a>.
-zh: 沒有任何 MCP 工具能預覽或發送訂單，也不能更改限額。其中一個會在你的瀏覽器開啟結單設定頁面，其餘都只讀取。安裝詳情見<a href="mcp-server.json">伺服器清單</a>。
+en: No MCP tool sends, changes or cancels an order, or changes a limit. One opens the statement setup page in your browser, one stages a simple order in TWS for you to transmit, and one switches staging on or off; the rest only read. Install details are in the <a href="mcp-server.json">server manifest</a>.
+zh: 沒有任何 MCP 工具能發送、修改或取消訂單，也不能更改限額。其中一個會在你的瀏覽器開啟結單設定頁面，一個在 TWS 預備簡單訂單供你按下 Transmit 發送，一個開關訂單預備功能；其餘都只讀取。安裝詳情見<a href="mcp-server.json">伺服器清單</a>。
 
 en: MCP tools
 zh: MCP 工具
@@ -126,104 +126,17 @@ zh: 受控於限額以內的訂單
 en: The opt-in trading build sends the orders you confirm or pre-authorise by rule, and shrinks or cancels its own stops when you hold fewer shares. Standard downloads cannot send an order.
 zh: 需自行選用的交易版本會發送你確認或按規則預先授權的訂單；當你持有的股數減少時，會縮減或取消自己設下的止蝕盤。標準下載版本不能發送訂單。
 
-en: Recent releases
-zh: 近期版本
+en: Releases
+zh: 版本發佈
 
-en: Changes from v3.34 to v3.52.
-zh: v3.34 至 v3.52 的變更。
+en: Signed releases
+zh: 已簽署版本
 
-en: Option strategies as one unit
-zh: 期權策略作為一個整體
+en: Shipped regularly on GitHub; Homebrew and <code>canary update</code> track the latest tag.
+zh: 於 GitHub 定期發佈；Homebrew 及 <code>canary update</code> 會跟隨最新標籤。
 
-en: Spreads, iron condors, covered calls and collars stay grouped under trader names. <code>canary strategies add</code> and <code>canary strategies open</code> build combination orders, and no reduction separates a long leg from a short one.
-zh: 價差、鐵鷹、備兌認購及領口等策略會以交易員名稱歸類。<code>canary strategies add</code> 及 <code>canary strategies open</code> 建立組合訂單，任何減倉都不會把長倉腿與短倉腿拆開。
-
-en: v3.44 to v3.46
-zh: v3.44 至 v3.46
-
-en: Covered short options stay covered
-zh: 備兌沽出期權保持覆蓋
-
-en: Shares covering a sold option stay out of reductions and proposed stops, working orders count toward cover, and Canary refuses night edits to outside-hours TWS orders.
-zh: 用作覆蓋沽出期權的股份不會被納入減倉及建議止蝕盤，生效中的訂單亦計入覆蓋範圍，Canary 亦會拒絕在夜間修改盤外時段的 TWS 訂單。
-
-en: v3.51 and v3.52
-zh: v3.51 及 v3.52
-
-en: Options and forward tests in Edge
-zh: Edge 納入期權及前瞻測試
-
-en: Edge scores closed option positions from broker records, tracks registered forward tests with <code>canary edge tests</code>, and replays level rules on five-minute bars with <code>canary edge levels</code>.
-zh: Edge 會按券商紀錄為已平倉的期權倉位評分，以 <code>canary edge tests</code> 追蹤已登記的前瞻測試，並以 <code>canary edge levels</code> 在五分鐘 K 線上回放價位規則。
-
-en: v3.40 to v3.48
-zh: v3.40 至 v3.48
-
-en: Answer-first status and Edge
-zh: 先答重點的狀態及 Edge
-
-en: <code>canary status</code> opens with whether you can trade and groups Broker, Trading and Canary. <code>canary edge</code> fits one screen with a bottom line; <code>--details</code> gives the full review.
-zh: <code>canary status</code> 開首即說明目前能否交易，並將資訊分為券商、交易及 Canary 三組。<code>canary edge</code> 一頁內呈現總結；加上 <code>--details</code> 可看完整檢討。
-
-en: Extended and overnight US sessions
-zh: 美股盤前、盤後與夜盤時段
-
-en: Calendars cover pre-market, regular, after-hours and overnight US stock windows. Held US options estimate value from off-hours stock prices, and Add lists neighbouring strikes around its pick.
-zh: 日曆涵蓋美股盤前、常規、盤後及夜盤時段。持有的美股期權會按盤外股價估算價值，Add 亦會列出所選行使價附近的相鄰行使價。
-
-en: v3.49 and v3.50
-zh: v3.49 及 v3.50
-
-en: Today’s market read and quieter regime
-zh: 今日大市解讀及更安靜的市況階段
-
-en: <code>canary market read</code> compares today’s US session against yesterday’s. Only four stress witnesses can start a regime warning, cutting false alerts on quiet days.
-zh: <code>canary market read</code> 對比今日與昨日的美股交易日。只有四項壓力指標能觸發市況警告，減少平靜交易日的誤報。
-
-en: v3.40, v3.46 and v3.47
-zh: v3.40、v3.46 及 v3.47
-
-en: Exit plans for long calls
-zh: 長倉認購期權的平倉計劃
-
-en: Trailing-line exit plans sell a held long call when its stock slips back, over one session, several sessions or until cancelled. <code>canary add search</code> finds stock listings by symbol or company name.
-zh: 追蹤線平倉計劃會在正股回落時沽出持有的長倉認購期權，可設為單日、多個交易日或直至取消。<code>canary add search</code> 可按代號或公司名稱搜尋股票上市資料。
-
-en: v3.45 and v3.46
-zh: v3.45 及 v3.46
-
-en: macOS launchd daemon
-zh: macOS launchd 守護程序
-
-en: On Mac, <code>canary</code> runs the daemon through a per-user launchd agent so quitting a terminal or host app does not kill it. The drawdown brake now aligns with the mandate high-water mark.
-zh: 在 Mac 上，<code>canary</code> 透過每用戶的 launchd 代理運行守護程序，關閉終端機或主機應用程式也不會中斷它。回撤制動現已與風險授權的高水位線對齊。
-
-en: Standing arming for automatic orders
-zh: 自動訂單的長期布防
-
-en: Pre-authorised protection rules and standing strategy mandates wait until you sign an arming on a paired device. Long hedge puts stay out of forced reductions.
-zh: 預先授權的保護規則及長期策略授權必須先在已配對裝置上簽署布防才會運作。長倉對沖認沽期權不會被納入強制減倉。
-
-en: Go module at v3
-zh: Go 模組升級至 v3
-
-en: The Go module moved to <code>github.com/osauer/canary/v3</code>, so every release tag is a direct <code>go get</code> version for the daemon client and <code>pkg/ibkr</code>.
-zh: Go 模組已移至 <code>github.com/osauer/canary/v3</code>，每個發行標籤都可直接以 <code>go get</code> 取得守護程序客戶端及 <code>pkg/ibkr</code>。
-
-en: Hong Kong, Singapore and OpenD
-zh: 香港、新加坡及 OpenD
-
-en: Orders for Hong Kong and Singapore route to their local exchanges, and experimental read-only OpenD support for Futu and moomoo adds regime, stress and market overview reads.
-zh: 香港及新加坡訂單會路由至當地交易所，而為富途及 moomoo 而設的實驗性唯讀 OpenD 支援，亦新增市況階段、壓力及市場概覽讀取。
-
-en: Leaner local store
-zh: 更輕巧的本機儲存
-
-en: Schema v11 and in-memory WAL indexing cut disk writes sharply, prevent stalls under bursts of order messages and hold drawdown peaks while US options are closed.
-zh: 結構描述 v11 及記憶體內 WAL 索引大幅減少磁碟寫入，防止大量訂單訊息湧入時停頓，並在美股期權休市期間保留回撤高位。
-
-en: v3.39 and v3.52
-zh: v3.39 及 v3.52
+en: Latest release notes
+zh: 最新發行說明
 
 en: Watch the film (MP4)
 zh: 觀看短片（MP4）
@@ -777,212 +690,137 @@ zh: 全部功能
 en: What’s inside.
 zh: 內容一覽。
 
-en: Market context
-zh: 市場環境
+en: Account and statements
+zh: 帳戶及結單
 
-en: Market regime
-zh: 市況階段
+en: Positions and option strategies
+zh: 持倉及期權策略
 
-en: Eight readings in six groups, read into one stage: VIX term structure and VVIX, breadth, credit spreads, funding, the yen and dealer gamma computed from SPX options. Four stress witnesses gate warnings.
-zh: 將六組共八項讀數歸納為一個階段：VIX 期限結構及 VVIX、市場廣度、信貸息差、資金、日圓，以及由 SPX 期權計算的莊家 Gamma。由四項壓力指標把關警告。
+en: Stocks, bonds and option spreads, collars and covered calls grouped under trader names, with off-hours US option estimates.
+zh: 股票、債券，以及以交易員名稱歸類的價差、領口及備兌認購等期權策略，附盤外美股期權估值。
 
-en: Market read
-zh: 大市解讀
+en: Statement reconciliation
+zh: 結單對帳
 
-en: Today’s US session against yesterday’s, with tags once a condition holds.
-zh: 對比今日與昨日的美股交易日，條件成立時標示標籤。
+en: Returns and holdings checked against IBKR Activity Flex statements, with missing days kept visible.
+zh: 回報及持倉與 IBKR Activity Flex 結單核對，缺失日期保持可見。
 
-en: Breadth
-zh: 市場廣度
+en: Local statement setup
+zh: 本機結單設定
 
-en: S&amp;P 500 names above their 50- and 200-day averages, computed from constituent prices.
-zh: 標普 500 成份股中高於 50 日及 200 日平均線的股票，由成份股價格計算。
+en: <code>canary setup reporting</code> opens a local browser page so your Flex token never enters chat.
+zh: <code>canary setup reporting</code> 會開啟本機瀏覽器頁面，讓你的 Flex token 絕不進入對話。
 
-en: Stress signal
-zh: 壓力訊號
+en: FX and stock lending
+zh: 外匯及股票借貸
 
-en: An early warning when the regime turns.
-zh: 市況轉變時的早期警示。
+en: Statement-backed currency effect on P&amp;L and dated net fees from lent shares, kept separate from broker P&amp;L.
+zh: 以結單為據的匯率盈虧影響，以及附日期的借出股份淨費用，與券商盈虧分開列示。
 
-en: Market events
-zh: 市場事件
+en: Stock and ETF trades compared with holding over 1, 5 and 20 sessions, closed option reviews and registered forward tests.
+zh: 股票及 ETF 交易與維持倉位 1、5 及 20 個交易日的比較、已平倉期權檢討及已登記的前瞻測試。
 
-en: Reg SHO threshold lists, Nasdaq halts, borrow availability and borrow fees.
-zh: Reg SHO 門檻名單、Nasdaq 停牌、可借貨量及借貨費用。
+en: Market and research
+zh: 市場及研究
 
-en: Dated borrowing fees with price and liquidity, a wider US screen and FINRA short interest.
-zh: 附日期的借貨費用連同價格及流動性、範圍更廣的美股篩選，以及 FINRA 沽空持倉。
+en: Market regime and gamma
+zh: 市況階段及 Gamma
 
-en: Calendars
-zh: 日曆
+en: Eight readings across VIX, breadth, credit, funding, the yen and SPX dealer gamma, gated by four stress witnesses.
+zh: 涵蓋 VIX、市場廣度、信貸、資金、日圓及 SPX 莊家 Gamma 的八項讀數，由四項壓力指標把關。
 
-en: US stocks (including pre-market, after-hours and overnight windows) and options, Xetra, London, Tokyo, Hong Kong, Singapore, ASX and mainland China, plus official economic releases.
-zh: 美國股票（包括盤前、盤後及夜盤時段）及期權、Xetra、倫敦、東京、香港、新加坡、澳交所及中國內地，另加官方經濟數據發布。
+en: Breadth and session read
+zh: 市場廣度及交易日解讀
 
-en: Your book
-zh: 你的投資組合
+en: S&amp;P 500 names above their 50- and 200-day averages, plus today’s US session compared with yesterday’s.
+zh: 標普 500 成份股高於 50 日及 200 日平均線的比例，並對比今日與昨日的美股交易日。
 
-en: Positions and exposure
-zh: 持倉及風險敞口
+en: Option chains and borrow screens
+zh: 期權鏈及借貨篩選
 
-en: Stocks, options, bonds and held option strategies grouped under trader names, with sector allocation and off-hours US option estimates. Bonds show yield, duration and rate risk.
-zh: 股票、期權、債券及以交易員名稱歸類的持有期權策略，附行業配置及盤外美股期權估值。債券顯示孳息率、存續期及利率風險。
+en: Option chain reads, dated borrowing fees with liquidity, and FINRA short-interest screens.
+zh: 期權鏈讀取、附日期及流動性的借貨費用，以及 FINRA 沽空持倉篩選。
 
-en: Up to 20 names, read bar by bar for volume turns, with a dated quote for the exact call you choose.
-zh: 最多 20 隻股票，逐根 K 線檢視成交量轉折，並提供你所選認購期權的附日期報價。
+en: Up to 20 US stocks watched on completed bars for volume turns, with entry markouts on fills Canary placed.
+zh: 追蹤最多 20 隻美股已完成的 K 線成交量轉折，並為 Canary 落單的成交記錄入場後價格追蹤。
 
-en: Entry markouts
-zh: 入場後價格追蹤（markout）
+en: Calendars and events
+zh: 日曆及市場事件
 
-en: Later quotes for fills Canary placed. Missed checkpoints stay missing; commissions and P&amp;L stay separate.
-zh: Canary 落單成交後的其後報價。缺失的檢查點保持缺失；佣金及盈虧分開計算。
+en: US extended and overnight windows, European and Asian exchanges, economic releases, halts and Reg SHO lists.
+zh: 美股盤外及夜盤時段、歐洲及亞洲交易所、經濟數據發布、停牌及 Reg SHO 名單。
 
-en: Performance
-zh: 表現
-
-en: A statement-based return series, net of cash flows.
-zh: 以結單為據的回報序列，已扣除現金流。
-
-en: Day, WTD, MTD and YTD currency contribution, reconciled to daily statements.
-zh: 當日、當週、當月及年初至今的貨幣貢獻，與每日結單對帳。
-
-en: Dated shares on loan and earned customer net fees, with bounded history and explicit coverage.
-zh: 附日期的借出股份及已賺取的客戶淨費用，紀錄設有上限，覆蓋範圍明確。
-
-en: What stock, ETF and option trades delivered compared with holding, plus registered forward tests and level replays.
-zh: 股票、ETF 及期權交易與維持倉位不變的比較，另加已登記的前瞻測試及價位回放。
-
-en: Decision scorecard
-zh: 決定評分表
-
-en: Every position change scored against the market and its sector fund, with the half-spread each fill paid where a quote was kept.
-zh: 每次持倉變動都與大市及其行業基金比較評分；若有保留報價，也列出每次成交所付的半個買賣差價。
-
-en: Option-exit replay
-zh: 期權平倉回放
-
-en: How an option exit would have played out, from history. Not a forecast.
-zh: 根據歷史回放期權平倉本來會如何發展。並非預測。
-
-en: Reconciliation
-zh: 對帳
-
-en: Figures checked against broker statements. Gaps stay visible.
-zh: 數字與券商結單核對。缺口保持可見。
-
-en: Rules and protection
-zh: 規則及保護
+en: Risk and orders
+zh: 風險及訂單
 
 en: Risk rulebook
 zh: 風險規則手冊
 
-en: Your limits, checked every minute.
-zh: 你的限額，每分鐘檢查一次。
+en: 20 rules checking concentration, margin, expiry, earnings and drawdown every minute.
+zh: 20 條規則，每分鐘檢查集中度、保證金、到期日、業績期及回撤。
 
-en: Risk budget
-zh: 風險預算
+en: Whole-book risk budget
+zh: 整體風險預算
 
-en: A loss budget for the whole book, measured by historical simulation. Orders that add risk wait while the book is over it.
-zh: 整個投資組合的虧損預算，以歷史模擬法量度。投資組合超出預算時，增加風險的訂單會暫緩。
+en: Loss room measured by historical simulation, with reduction plans when the book exceeds its budget.
+zh: 以歷史模擬法量度虧損空間，投資組合超出預算時提供減倉計劃。
 
-en: Reduction plans
-zh: 減倉計劃
+en: Every active limit printed with its source, and checked against your other limits and account size.
+zh: 列出每項生效限額及其來源，並與其他限額及帳戶規模互相核對。
 
-en: Each plan compares an index fall and rise, the loss room left and quoted trading costs.
-zh: 每份計劃都比較指數下跌及上升、尚餘虧損空間及按報價計算的交易成本。
+en: TWS order staging
+zh: TWS 訂單預備
 
-en: Option combinations
-zh: 期權組合
+en: Stage a limit day order for a stock, an ETF or a single option contract in TWS, checked against your limits; you press Transmit.
+zh: 在 TWS 預備股票、ETF 或單張期權合約的當日限價盤，先經你的限額檢查，再由你按下 Transmit 發送。
 
-en: Reduce, close, open or add to option strategies as one combination order, keeping shares that cover sold options out of reductions and stops.
-zh: 以單一組合訂單減倉、平倉、開倉或加倉期權策略，並確保覆蓋沽出期權的股份不被納入減倉及止蝕盤。
+en: Cash sweep plans
+zh: 現金調撥計劃
 
-en: Protective puts
-zh: 保護性認沽期權
+en: Short-dated government bills for surplus cash after reserves, off by default and paused while any currency is borrowed.
+zh: 扣除儲備後以短期政府票據安排剩餘現金，預設關閉，且在任何貨幣處於借款狀態時暫停。
 
-en: Puts for shares you hold, picked by your delta bands and sized within your uncovered shares.
-zh: 為你持有的股份而設的認沽期權，按你的 delta 區間挑選，並在尚未受保護的股數內計算數量。
+en: Opt-in trading build
+zh: 選用交易版本
 
-en: Index hedge
-zh: 指數對沖
+en: Separate binary for confirmed or device-armed execution, with automatic stop shrinking when held shares drop.
+zh: 獨立執行檔，用於經確認或裝置布防的訂單執行，並在持股減少時自動縮減止蝕盤。
 
-en: A Micro E-mini S&amp;P 500 hedge sized in whole contracts, placed and bought back only through the gated trading path.
-zh: 以整張合約計算的 Micro E-mini 標普 500 對沖，只經受檢查的交易路徑落單及買回。
+en: Surfaces and install
+zh: 介面及安裝
 
-en: Broker permissions
-zh: 券商權限
+en: MCP for AI assistants
+zh: 供 AI 助手使用的 MCP
 
-en: Opening orders in a product class IBKR does not allow for the account are refused before they reach the broker.
-zh: IBKR 不允許帳戶交易的產品類別，其開倉訂單會在到達券商前被拒絕。
+en: Local stdio server for Claude Desktop (<code>.mcpb</code> bundle), the Claude Code plugin, Cursor, Zed and Continue.
+zh: 本機 stdio 伺服器，支援 Claude Desktop（<code>.mcpb</code> 套裝）、Claude Code 外掛程式、Cursor、Zed 及 Continue。
 
-en: Every limit in force with its source and meaning, and a check that names each value that does not add up.
-zh: 所有生效中的限額及其來源和含義，並檢查及指出每個不合理的數值。
+en: Command line and Homebrew
+zh: 命令列及 Homebrew
 
-en: Protection proposals
-zh: 保護提案
+en: One signed binary for macOS and Linux via <code>install.sh</code> or Homebrew, with <code>--json</code> on every data command.
+zh: 適用於 macOS 及 Linux 的單一已簽署執行檔，可經 <code>install.sh</code> 或 Homebrew 安裝，每個數據指令均支援 <code>--json</code>。
 
-en: Stops, exits, trims and budget cuts, each with its reason, plus trailing-line exit plans for long calls.
-zh: 止蝕、平倉、減倉及削減預算，各附原因，另加長倉認購期權的追蹤線平倉計劃。
+en: Paired phone app
+zh: 配對手機應用程式
 
-en: Same-currency bills for surplus cash, with a reserve that follows the account, your currency order and a reason for every plan.
-zh: 以同一貨幣的票據安排剩餘現金，儲備跟隨帳戶，依你的貨幣次序，每份計劃都附原因。
-
-en: Sweep economics
-zh: 調撥經濟效益
-
-en: Order minimums and maximums, fee bounds and the net gain after spread, fees and forgone cash interest, before any purchase. No bill buys while any currency is borrowed.
-zh: 在任何買入之前列出最低及最高訂單額、費用範圍，以及扣除差價、費用及放棄的現金利息後的淨收益。只要有任何貨幣處於借款狀態，便不會買入票據。
-
-en: Settlement evidence
-zh: 交收證據
-
-en: Usable cash needs current per-currency evidence. An optional authenticated broker ledger can supplement TWS; gaps hold the sweep.
-zh: 可用現金需要每種貨幣的最新證據。可選用須登入驗證的券商帳目補充 TWS；有缺口時調撥會暫緩。
-
-en: Order limits
-zh: 訂單限額
-
-en: A cap on each order’s value that follows net liquidation value, between a floor and a ceiling you set.
-zh: 單一訂單價值的上限，跟隨淨清算價值變動，介乎你設定的最低值與最高值之間。
-
-en: Protective stops
-zh: 保護性止蝕盤
-
-en: In trading builds, Canary shrinks or cancels its own stops when you hold fewer shares than they would sell. Stops you placed by hand are never changed.
-zh: 在交易版本中，當你持有的股數少於 Canary 自己的止蝕盤將沽出的數量時，Canary 會縮減或取消這些止蝕盤。你手動設下的止蝕盤絕不會被更改。
-
-en: Opt-in order execution, with your confirmation or device-armed pre-authorised rules and Canary’s checks. Bills and bonds can be ordered by ISIN or CUSIP.
-zh: 需自行選用的訂單執行，由你確認或經裝置布防的預先授權規則，並經 Canary 檢查。票據及債券可按 ISIN 或 CUSIP 落單。
-
-en: Where you use it
-zh: 使用場景
-
-en: Command line
-zh: 命令列
-
-en: One binary for macOS and Linux. Every command can print JSON.
-zh: 單一執行檔，適用於 macOS 及 Linux。每個指令都可輸出 JSON。
-
-en: AI assistants
-zh: AI 助手
-
-en: MCP tools for Claude and other hosts.
-zh: 供 Claude 及其他主機使用的 MCP 工具。
-
-en: A paired app with live updates and opt-in notifications.
-zh: 已配對的應用程式，提供即時更新及需自行開啟的通知。
+en: Local web app with QR pairing, live portfolio updates, optional relay access and redacted push alerts.
+zh: 支援 QR 配對的本機網頁應用程式，提供即時投資組合更新、選用轉發存取及已隱去敏感資料的推送通知。
 
 en: Go library
 zh: Go 函式庫
 
-en: The TWS protocol implemented in Go, with no vendor SDK, under <code>github.com/osauer/canary/v3</code>.
-zh: 以 Go 實作的 TWS 協定，無需供應商 SDK，位於 <code>github.com/osauer/canary/v3</code>。
+en: Go TWS library
+zh: Go TWS 函式庫
 
-en: Other brokers
-zh: 其他券商
+en: Pure-Go TWS wire client (<code>pkg/ibkr</code>), loopback simulator (<code>twssim</code>) and daemon client under <code>github.com/osauer/canary/v3</code>.
+zh: 位於 <code>github.com/osauer/canary/v3</code> 的純 Go TWS 通訊協定客戶端（<code>pkg/ibkr</code>）、本機迴路模擬器（<code>twssim</code>）及守護程序客戶端。
 
-en: Experimental read-only support for Futu and moomoo through OpenD.
-zh: 透過 OpenD 為富途及 moomoo 提供實驗性唯讀支援。
+en: moomoo and Futu
+zh: moomoo 及富途
+
+en: Experimental read-only stock, ETF and market reads through local OpenD.
+zh: 透過本機 OpenD 提供股票、ETF 及市場數據的實驗性唯讀支援。
 
 en: moomoo and Futu (experimental)
 zh: moomoo 及富途（實驗性）
