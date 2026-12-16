@@ -1,6 +1,6 @@
 # Canary full context
 
-Updated: 2026-12-15 21:54 CET
+Updated: 2026-12-16 06:52 CET
 
 Version 3.55 lets an assistant work an option idea through to a staged
 order: `canary_add_search` finds a stock or ETF listing by symbol or company

@@ -1,6 +1,6 @@
 # Canary — Interactive Brokers (IBKR) MCP Server, Risk-Desk CLI & Go TWS API
 
-Updated: 2026-12-15 21:54 CET. Current release: v3.55.0.
+Updated: 2026-12-16 06:52 CET. Current release: v3.55.0.
 
 ## 1. What it does
 
