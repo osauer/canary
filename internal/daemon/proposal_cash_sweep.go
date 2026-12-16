@@ -1417,7 +1417,13 @@ func (e *proposalEngine) cashSweepCommitments(ctx context.Context, scope brokerS
 	ep := e.server.endpoint
 	e.server.mu.Unlock()
 	endpoint := e.server.tradingStatus(ep).Endpoint
-	return cashSweepCommitmentsFrom(snapshot.Orders, e.queued.list(), scope, cashSweepFeeEvidence{Events: events, Now: e.clock(), Endpoint: endpoint})
+	// Staged buys commit cash as working ones do (owner instruction
+	// 2026-12-16 07:52 CET; commitmentsWithStaged).
+	commitments, _, err := e.server.commitmentsWithStaged(snapshot.Orders, e.queued.list(), scope, events, e.clock(), endpoint, "")
+	if err != nil {
+		return cashSweepCommitments{Reason: "the record of orders Canary staged in TWS cannot be read, so committed cash is unknown"}
+	}
+	return commitments
 }
 
 // cashSweepCommitmentsFrom is the pure half of cashSweepCommitments. A working

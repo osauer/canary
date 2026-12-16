@@ -367,7 +367,7 @@ func (s *Server) stageOrder(ctx context.Context, p rpc.OrderStageParams) (*rpc.O
 				return fmt.Errorf("%w: this review was already staged; review the order again to stage another", errStagingRefused)
 			}
 		}
-		if waiting, ok := d.waitingFor(record.Symbol, record.Currency, now); ok {
+		if waiting, ok := d.waitingFor(record.Symbol, record.Currency, record.Account, now); ok {
 			return errStagedSameUnderlying(waiting)
 		}
 		waiting, today := d.counts(now)
@@ -652,13 +652,29 @@ func errStagedSameUnderlying(waiting rpc.StagedOrder) error {
 	return fmt.Errorf("%w: an order for %s (%s %d) already waits in TWS; transmit or delete it there before staging another order on %s. If you deleted it, run `canary staging clear` in a terminal, or it stops counting 24 hours after it was staged", errStagingRefused, waiting.ContractLabel(), waiting.Action, waiting.Quantity, waiting.Symbol)
 }
 
+// stagedRefusalApplies says whether handPlacedStagedRefusal judges an
+// order: one a person or an assistant started by a command. That is a
+// hand-placed review (order.preview, and the owner queue's hand-authored
+// orders), a strategy order (strategy.preview, reached only from the
+// `strategies` commands and the spread plan) and a manual reduce (the
+// `reduce` commands, single and portfolio). The daemon's own orders are not
+// judged: protection, the stop guard's shrinks, mandate cuts and the
+// mandate reduction, proposals, exit plans, the index hedge, and the stock
+// Add path, which stock-entry admission judges against waiting orders.
+func stagedRefusalApplies(handPlaced bool, scope, source string) bool {
+	return scope != rpc.OrderTokenScopeStage &&
+		(handPlaced || scope == rpc.OrderTokenScopeStrategy || strings.TrimSpace(source) == reduceOrderSource)
+}
+
 // stagedOrderWaitingCode marks a hand-placed review refused because a staged
 // order waits in TWS on its underlying.
 const stagedOrderWaitingCode = "staged_order_waiting"
 
-// handPlacedStagedRefusal refuses a hand-placed placing order on an
-// underlying while a staged order waits on it (owner instruction
-// 2026-12-16 06:51 CET). A waiting order is in neither the broker's reports
+// handPlacedStagedRefusal refuses an order a person or an assistant starts
+// by a command on an underlying while a staged order waits on it (owner
+// instructions 2026-12-16 06:51 CET for a hand-placed review, 07:52 CET for
+// `canary strategies` and `canary reduce`; stagedRefusalApplies). For a
+// strategy order every leg's underlying is checked. A waiting order is in neither the broker's reports
 // nor the journal, so the placed order's position effect, cover and WhatIf
 // would judge it alone: a staged and a placed sale of one holding would each
 // read as a close and together open a short. Not judged: a review the daemon
@@ -674,14 +690,30 @@ func (s *Server) handPlacedStagedRefusal(draft rpc.OrderDraft, scope string, rep
 	if scope == rpc.OrderTokenScopeModify && float64(draft.Quantity) <= replaceQty+1e-9 {
 		return nil
 	}
-	symbol := draft.Contract.Symbol
+	// Every leg's underlying: a strategy order names its legs' contracts.
+	underlyings := []rpc.ContractParams{draft.Contract}
+	if draft.StrategyGroup != nil {
+		for _, leg := range draft.StrategyGroup.Legs {
+			underlyings = append(underlyings, leg.Contract)
+		}
+	}
 	if s.orderStaging.unreadableRefusal() != nil {
-		return fmt.Errorf("the record of staged orders cannot be read, so Canary cannot tell whether an order it staged waits in TWS on %s; place this order yourself in TWS, or repair the record first", symbol)
+		return fmt.Errorf("the record of staged orders cannot be read, so Canary cannot tell whether an order it staged waits in TWS on %s; place this order yourself in TWS, or repair the record first", draft.Contract.Symbol)
 	}
-	waiting, ok := s.orderStaging.snapshot().waitingFor(symbol, draft.Contract.Currency, s.orderNow())
-	if !ok {
-		return nil
+	data, account, now := s.orderStaging.snapshot(), s.currentBrokerStateScope().Account, s.orderNow()
+	for _, c := range underlyings {
+		waiting, ok := data.waitingFor(c.Symbol, c.Currency, account, now)
+		if !ok {
+			continue
+		}
+		return stagedLineWaitsError(waiting)
 	}
+	return nil
+}
+
+// stagedLineWaitsError names the staged line that waits and what the person
+// does about it.
+func stagedLineWaitsError(waiting rpc.StagedOrder) error {
 	return fmt.Errorf("an order Canary staged for %s (%s %d) already waits in TWS, and Canary cannot see it beside this one; transmit or delete that line in TWS first. If you deleted it, run `canary staging clear` in a terminal, or it stops counting 24 hours after it was staged", waiting.ContractLabel(), waiting.Action, waiting.Quantity)
 }
 

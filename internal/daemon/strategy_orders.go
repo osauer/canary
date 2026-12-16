@@ -228,6 +228,11 @@ func (s *Server) previewStrategyOrder(ctx context.Context, p rpc.StrategyPreview
 	if _, generation := s.effectiveTradingControlSnapshot(); generation != tradingControlGeneration {
 		return nil, fmt.Errorf("%w: trading controls changed during preview; refresh and retry", ErrTradingDisabled)
 	}
+	// A strategy order is started by a command: refused while a staged order
+	// waits on a leg's underlying (owner instruction 2026-12-16 07:52 CET).
+	if err := s.handPlacedStagedRefusal(draft, rpc.OrderTokenScopeStrategy, 0); err != nil {
+		return nil, refusePreviewCode(stagedOrderWaitingCode, errBadRequest(err.Error()))
+	}
 	token, tokenID, expiresAt, err := s.orderTokens.mint(orderPreviewTokenPayload{
 		Scope: rpc.OrderTokenScopeStrategy, Mode: status.Mode, Account: status.Account, Endpoint: status.Endpoint, ClientID: status.ClientID,
 		Draft: draft, Quote: quote, Position: position,

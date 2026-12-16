@@ -75,11 +75,17 @@ func (d orderStagingData) counts(now time.Time) (waiting, today int) {
 }
 
 // waitingFor returns the order that waits inside the window on an
-// underlying: the stock, or an option's underlying, in a currency. A staged
+// underlying: the stock, or an option's underlying, in a currency, on the
+// account (an order staged on another account, the daemon since switched
+// between sessions, is not this account's; 2026-12-16 07:52 CET). A staged
 // option and a staged stock order on one name share the key
 // (errStagedSameUnderlying).
-func (d orderStagingData) waitingFor(symbol, currency string, now time.Time) (rpc.StagedOrder, bool) {
+func (d orderStagingData) waitingFor(symbol, currency, account string, now time.Time) (rpc.StagedOrder, bool) {
+	scope := brokerStateScope{Account: strings.TrimSpace(account)}
 	for _, o := range d.Orders {
+		if brokerScopeAccountConcrete(scope.Account) && !brokerScopedAccountMatches(o.Account, scope) {
+			continue
+		}
 		if o.State == rpc.StagedOrderWaiting && !o.StagedAt.IsZero() && now.Sub(o.StagedAt) < orderStagingWindow &&
 			strings.EqualFold(o.Symbol, symbol) && strings.EqualFold(o.Currency, currency) {
 			return o, true

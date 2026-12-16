@@ -798,7 +798,7 @@ func (s *Server) bindPreviewOrderRiskAuthority(ctx context.Context, binding *bro
 	if err := s.pendingExerciseOrderBlocker(ctx, status, draft); err != nil {
 		return err
 	}
-	if payload.HandPlaced {
+	if stagedRefusalApplies(payload.HandPlaced, payload.Scope, draft.Source) {
 		// An order staged on the underlying between this review and its
 		// send is caught here (handPlacedStagedRefusal).
 		if err := s.handPlacedStagedRefusal(draft, payload.Scope, payload.Replace.Quantity); err != nil {

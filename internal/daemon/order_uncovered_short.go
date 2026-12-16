@@ -248,7 +248,7 @@ func withPendingSoldCalls(pos *rpc.PositionsResult, symbol string, scope brokerS
 		if conID <= 0 || long[conID] || !strings.EqualFold(strings.TrimSpace(right), "C") || !(quantity > 0) {
 			return
 		}
-		add = append(add, rpc.PositionView{Symbol: underlying, SecType: rpc.SecTypeOption, ConID: conID, Right: "C", Expiry: expiry, Multiplier: max(multiplier, 1), Quantity: -quantity})
+		add = append(add, rpc.PositionView{Symbol: underlying, SecType: rpc.SecTypeOption, ConID: conID, Right: "C", Expiry: expiry, Multiplier: multiplier, Quantity: -quantity})
 	}
 	for _, o := range orders {
 		if !brokerOrderWorking(o) || !strings.EqualFold(o.Account, scope.Account) || normSym(o.Symbol) != underlying ||

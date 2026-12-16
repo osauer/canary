@@ -74,8 +74,17 @@ Code: `pkg/ibkr/stage_order.go`, `internal/daemon/order_staging.go`,
   and at staging while one waits: another option on the name and the stock
   alike, because open-or-close is read from the position and a call sold
   against shares a waiting sale will sell reads as covered. The refusal
-  names what waits ("AAA 2030-01-18 100 C (BUY 1)"). The key guards staged
-  against staged only: a placed order never reads the record.
+  names what waits ("AAA 2030-01-18 100 C (BUY 1)"). The key is this
+  account's: an order staged on another account (the daemon switched
+  between a paper and a live session on one state) blocks nothing here
+  (owner instruction 2026-12-16 07:52 CET; `waitingFor` filters by the
+  broker scope's account as `waitingStagedOrders` does). Symbol and
+  currency stay the key: two listings in different currencies are
+  different contracts, and the cover rule counts a pending sold call by its
+  symbol whatever the currency (`TestCoverRuleSeesAStagedCallInAnotherCurrency`).
+  The two caps still count every recorded order, whatever its account:
+  conservative, never fewer than wait. Orders a person or an assistant
+  places are judged against the key too (below, "Position effect").
 - **What a waiting staged order counts against.** One helper,
   `waitingStagedOrders` (`order_staging_store.go`), yields the staged orders
   that wait in TWS and no other reader sees: `waiting` inside the 24-hour
@@ -88,10 +97,13 @@ Code: `pkg/ibkr/stage_order.go`, `internal/daemon/order_staging.go`,
   in `max_stock_pct_nlv`, and a waiting sale or option holds the Add as a
   working one does (`stagedCommitments`, `stagedOrderEvents`); and the
   protective-put cover (`pendingPutCover`), where a waiting put buy uses
-  cover and a waiting share sale removes it. Every other reader of
-  commitments (`currentMandateCommitments`, the cash sweep's own plan, the
-  cover rule on a sold call, the exit inventories) does not read the
-  record; see "Open" below. Shown by
+  cover and a waiting share sale removes it. Stock-entry admission and the
+  cash sweep's own plan share `commitmentsWithStaged` (owner instruction
+  2026-12-16 07:52 CET for the sweep): waiting buys commit cost and
+  commission bound per currency, transmitted ones are valued once from the
+  record's bound, and an unreadable record leaves commitments unknown, so
+  the sweep holds with its reason. The cover rule counts pending sold calls
+  (below). The exit inventories do not read the record; see "Open" below. Shown by
   `TestSimulatedTWSStagedStockBuyCountsInStockEntryAdmission` (before the
   count: 175 SYNA beside 60 waiting SYNB, as if nothing waited; after: 32,
   7,171 USD committed) and `TestProtectivePutCountsWaitingStagedOrders`,
@@ -340,23 +352,28 @@ would trip both.
 - Probed with throwaway tests at a8f22a1a, 2026-12-15 22:10 CET (each
   outcome was "admitted"); closed or kept on the owner's instruction of
   2026-12-16 06:51 CET:
-  - Position effect, closed. A hand-placed placing review (every
-    `order.preview` that is not a stage review, and the owner queue's
-    hand-authored orders) on an underlying is refused while a staged order
-    waits on it (`handPlacedStagedRefusal`: in `previewOrder` and again in
+  - Position effect, closed. An order a person or an assistant starts by a
+    command (every `order.preview` that is not a stage review, the owner
+    queue's hand-authored orders, and since 2026-12-16 07:52 CET every
+    `strategies` order, judged on each leg's underlying, and every manual
+    `reduce`, single or portfolio, where only the leg on that underlying is
+    refused) on an underlying is refused while a staged order waits on it (`handPlacedStagedRefusal`: in `previewOrder` and again in
     `bindPreviewOrderRiskAuthority`, so an order staged between review and
     send is caught; code `staged_order_waiting`). The refusal names the
     waiting line and says to transmit or delete it in TWS, or run `canary
     staging clear`. An unreadable record refuses. Not judged: the daemon's
-    own orders (protection, proposals, exit plans), a cancel, and a
+    own orders (protection, the stop guard's shrinks, mandate cuts and the
+    mandate reduction, proposals, exit plans, the index-hedge reduce, the
+    stock Add path, which stock-entry admission judges), a cancel, and a
     modification that does not raise the order's quantity (the line it
     changes was working before; refusing it could trap the person in an
     order they want to shrink). Before, a placed sale that closes a holding
     was admitted as a close beside a staged sale of it, together opening
     the short the policy forbids. Tests:
     `TestHandPlacedReviewRefusedWhileAStagedOrderWaits` (stock and option),
-    `TestHandPlacedStagedRefusalScopes`, and a step in
-    `TestSimulatedTWSStagedOrderWaitsForAPersonsTransmit`.
+    `TestHandPlacedStagedRefusalScopes`, `TestReduceRefusedWhileAStagedOrderWaits`,
+    a step in `TestSimulatedTWSStagedOrderWaitsForAPersonsTransmit` and
+    `TestSimulatedTWSStagedLineHoldsStrategyAndReduce`.
   - Cover of a pending sold call, closed. A hand-placed sale of shares, or
     of a long call, now counts every sold call on the underlying that works
     at the broker or waits staged on a contract not held long as a short
@@ -369,9 +386,9 @@ would trip both.
     on `allow_option_sell_to_open` alone (`risk-policy.md`, "A hand-placed
     order never uncovers a short option": "A sale that opens a short option
     stays with `AllowOptionSellToOpen`"). Changing that is the owner's call.
-  - Cash sweep, open. Its plan reads the broker snapshot and the queued
-    buys (`proposal_cash_sweep.go` ~1404) and treats the cash of a waiting
-    staged buy as free. Since v3.54.0.
+  - Cash sweep, closed 2026-12-16 07:52 CET: its plan counts waiting and
+    transmitted staged buys through `commitmentsWithStaged`
+    (`TestCashSweepCountsStagedBuys`).
   The volatility gate (`mandateOrderBook`) counts no working order either,
   so a waiting order is no worse there. On the sold side, a policy that allows sell-to-open
   lets each waiting short option be judged alone (one per underlying, at

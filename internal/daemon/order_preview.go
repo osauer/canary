@@ -673,10 +673,10 @@ func (s *Server) previewOrder(ctx context.Context, p rpc.OrderPreviewParams) (*r
 		if err := validateStageOrderDraft(draft); err != nil {
 			return nil, err
 		}
-		if waiting, ok := s.orderStaging.snapshot().waitingFor(draft.Contract.Symbol, draft.Contract.Currency, s.orderNow()); ok {
+		if waiting, ok := s.orderStaging.snapshot().waitingFor(draft.Contract.Symbol, draft.Contract.Currency, status.Account, s.orderNow()); ok {
 			return nil, refusePreviewCode(orderStagingRefusedCode, errStagedSameUnderlying(waiting))
 		}
-	} else if p.HandPlaced {
+	} else if stagedRefusalApplies(p.HandPlaced, scope, draft.Source) {
 		if err := s.handPlacedStagedRefusal(draft, scope, replaceView.Quantity); err != nil {
 			return nil, refusePreviewCode(stagedOrderWaitingCode, errBadRequest(err.Error()))
 		}

@@ -534,3 +534,73 @@ func TestSimulatedTWSStagedStockBuyCountsInStockEntryAdmission(t *testing.T) {
 	}
 	t.Logf("SYNA --max after the SYNB fill: %d", filled.Quantity)
 }
+
+// Orders a person starts by a command other than order.preview are refused
+// while a staged line waits on their underlying (owner instruction
+// 2026-12-16 07:52 CET): a `strategies open` review, and its token taken
+// before the line was staged at the send; and a `reduce` of a held line.
+// Once the staged order fills, the strategy review is admitted again.
+func TestSimulatedTWSStagedLineHoldsStrategyAndReduce(t *testing.T) {
+	d, exps := spreadDesk(t, 900003, []float64{90, 95, 100, 105, 110})
+	long := d.listedOption(900003, "SYNC", exps[3], 100, "C")
+	ev := d.spreads("SYNC", long)
+	if ev.Default < 0 || len(ev.Candidates) == 0 || ev.Candidates[ev.Default].NetAsk == nil {
+		t.Fatalf("no default spread: %s", ev.DefaultReason)
+	}
+	short, limit := *ev.Candidates[ev.Default].Short.Contract, *ev.Candidates[ev.Default].NetAsk
+	early, rerr := d.openPreview(long, short, 1, &limit)
+	if rerr != nil || !early.SubmitEligible {
+		t.Fatalf("a strategy review while nothing waits: %+v", rerr)
+	}
+	stageOn := func(symbol string, price float64) rpc.OrderStageResult {
+		t.Helper()
+		l := price
+		review, rerr := dispatchJSON[rpc.OrderPreviewResult](t, d.srv, rpc.MethodOrderPreview, rpc.OrderPreviewParams{Stage: true, Action: "BUY",
+			Contract: rpc.ContractParams{Symbol: symbol, SecType: "STK", Exchange: "SMART", Currency: "USD"}, Quantity: 1,
+			OrderType: "LMT", LimitPrice: &l, Strategy: "explicit-limit", TIF: "DAY"})
+		if rerr != nil || !review.SubmitEligible {
+			t.Fatalf("staging review of %s: %+v", symbol, rerr)
+		}
+		staged, rerr := dispatchJSON[rpc.OrderStageResult](t, d.srv, rpc.MethodOrderStage, rpc.OrderStageParams{PreviewToken: review.PreviewToken, Origin: rpc.OrderOriginAgent})
+		if rerr != nil || !staged.Staged {
+			t.Fatalf("staging %s: %+v", symbol, rerr)
+		}
+		return staged
+	}
+	sync := stageOn("SYNC", 99)
+	if _, rerr := d.openPreview(long, short, 1, &limit); rerr == nil || !strings.Contains(rerr.Message, "already waits in TWS") {
+		t.Fatalf("a strategy review while a staged line waits on SYNC: %+v", rerr)
+	}
+	if _, rerr := d.place(early.PreviewToken); rerr == nil || !strings.Contains(rerr.Message, "already waits in TWS") {
+		t.Fatalf("a strategy token reviewed before the line was staged: %+v", rerr)
+	}
+	// A reduce of the held SYNA line while a staged line waits on SYNA.
+	stageOn("SYNA", 49)
+	res, rerr := dispatchJSON[rpc.TradeProposalReduceResult](t, d.srv, rpc.MethodTradeProposalsReducePreview, rpc.TradeProposalReduceParams{ConID: 900001, Percent: 25})
+	if rerr != nil || res.Accepted || len(res.Blockers) == 0 || !strings.Contains(res.Blockers[0].Message, "already waits in TWS") {
+		t.Fatalf("a reduce of SYNA while a staged line waits on it: %+v %+v", res, rerr)
+	}
+	if n := len(d.realPlaces()); n != 2 {
+		t.Fatalf("%d order frames, want the 2 staged lines", n)
+	}
+	// The SYNC line is transmitted and fills: the strategy review is admitted.
+	if err := d.sim.TransmitHeld(sync.Order.OrderID); err != nil {
+		t.Fatal(err)
+	}
+	d.waitFor("the SYNC line working", 10*time.Second, func() bool {
+		st, rerr := dispatchJSON[rpc.StagingStatus](t, d.srv, rpc.MethodStagingStatus, rpc.StagingStatusParams{})
+		for _, o := range st.Orders {
+			if rerr == nil && o.OrderRef == sync.Order.OrderRef && o.State == rpc.StagedOrderTransmitted {
+				return true
+			}
+		}
+		return false
+	})
+	if err := d.sim.Fill(sync.Order.OrderID, 0, 0); err != nil {
+		t.Fatal(err)
+	}
+	d.waitFor("a strategy review after the SYNC line filled", 10*time.Second, func() bool {
+		pv, rerr := d.openPreview(long, short, 1, &limit)
+		return rerr == nil && pv.SubmitEligible
+	})
+}

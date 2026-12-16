@@ -518,18 +518,11 @@ func (s *Server) stockAddEvidence(ctx context.Context, p rpc.AddParams) (stockAd
 	// Those buys are counted here from the record's bound, and the rest as
 	// before; a transmitted record without a bound stays with the rest and
 	// holds the Add, as a working buy of unknown fee does.
-	others, fromRecord, otherEvents := s.transmittedStagedBuys(inventory.Orders, events, scope, now)
-	commitments := cashSweepCommitmentsFrom(others, queued, scope, cashSweepFeeEvidence{Events: otherEvents, Now: now, Endpoint: s.currentTradingStatus().Endpoint})
-	transmittedStagedCommitments(&commitments, fromRecord)
-	// Staged orders that wait in TWS are pending like working ones: a person
-	// can transmit them at any moment, and neither the broker's open orders
-	// nor the journal list them (order-staging.md).
 	judged, _ := ctx.Value(stockAddJudgedRefKey{}).(string)
-	staged, err := s.waitingStagedOrders(scope, judged, stagedOrderListedRefs(inventory.Orders, buildOrderViews(events)))
+	commitments, staged, err := s.commitmentsWithStaged(inventory.Orders, queued, scope, events, now, s.currentTradingStatus().Endpoint, judged)
 	if err != nil {
 		return ev, fmt.Errorf("%v, so pending purchases are unknown", err)
 	}
-	stagedCommitments(&commitments, staged)
 	if !commitments.Known || len(commitments.Unknown) > 0 {
 		return ev, fmt.Errorf("all purchase commitments and their fee bounds must be known across currencies")
 	}
@@ -603,6 +596,29 @@ func (s *Server) stockAddEvidence(ctx context.Context, p rpc.AddParams) (stockAd
 // collected: the cash or margin it sized from, a buy or an order on its
 // contract, a structural position change, the session or a policy.
 var errStockAddEvidenceMoved = errors.New("account, orders or policy changed while collecting Add evidence")
+
+// commitmentsWithStaged is cashSweepCommitmentsFrom with what the staging
+// record knows: a staged buy a person transmitted works at the broker with no
+// journal send attempt to carry its commission bound, so it is valued from
+// its record (transmittedStagedBuys); one without a bound stays with the
+// rest and leaves its currency unknown. Staged orders that wait in TWS are
+// pending like working ones (stagedCommitments): a person can transmit them
+// at any moment, and neither the broker's open orders nor the journal list
+// them (order-staging.md). judged is the reference of an order under review,
+// never its own commitment. It returns the waiting staged orders for the
+// caller's own reading; an unreadable record is an error. Stock-entry
+// admission and the cash sweep's plan read commitments through it.
+func (s *Server) commitmentsWithStaged(orders []ibkrlib.OrderLifecycleEvent, queued []queuedAuthRecord, scope brokerStateScope, events []orderJournalEvent, now time.Time, endpoint, judged string) (cashSweepCommitments, []rpc.StagedOrder, error) {
+	others, fromRecord, otherEvents := s.transmittedStagedBuys(orders, events, scope, now)
+	commitments := cashSweepCommitmentsFrom(others, queued, scope, cashSweepFeeEvidence{Events: otherEvents, Now: now, Endpoint: endpoint})
+	transmittedStagedCommitments(&commitments, fromRecord)
+	staged, err := s.waitingStagedOrders(scope, judged, stagedOrderListedRefs(orders, buildOrderViews(events)))
+	if err != nil {
+		return cashSweepCommitments{}, nil, err
+	}
+	stagedCommitments(&commitments, staged)
+	return commitments, staged, nil
+}
 
 // stockAddJudgedRefKey carries the reference of the order an Add review
 // judges, so its own staged record never counts as its pending purchase.
