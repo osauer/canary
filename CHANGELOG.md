@@ -20,7 +20,7 @@ All notable changes to this project are documented here. The project adheres to 
 ### Changed
 
 - One staged order per underlying waits at a time: a stock order and an option on the same name exclude each other. Before, the rule read "per instrument" and only stocks could be staged. The refusal names the order that waits.
-- While a staged order waits in TWS, an order you place yourself or through an assistant on the same stock, or on an option on it, is refused until you transmit or delete the waiting line. Cancelling an order, or making a working order smaller, is never held back. Before, the two were checked separately, and two sales of one holding could together open a short position your policy forbids. Canary's own protective orders are not held back.
+- While a staged order waits in TWS, an order you place yourself or through an assistant on the same stock, or on an option on it, is refused until you transmit or delete the waiting line. Cancelling an order, or making a working order smaller, is never held back. Before, the two were checked separately, and two sales of one holding could together open a short position your policy forbids. `canary reduce` and `canary strategies` are held back the same way; Canary's own protective orders and budget cuts are not.
 - A staged option that would be sold to open is refused unless `allow_option_sell_to_open` in `[order_limits]` of `risk-policy.toml` allows it, the same rule as for an order placed in a trading build. Spreads, rolls, stops, bonds and changes to an order still cannot be staged.
 - A staged purchase that waits in TWS counts as committed: an option's premium against your premium limits, a stock purchase against free cash and the limit on stock as a share of the account. Your limits themselves did not change.
 - A staged purchase you have transmitted counts in `canary add` and `canary_add` with the commission bound from its review, so further additions can still be sized while it works.
@@ -30,6 +30,8 @@ All notable changes to this project are documented here. The project adheres to 
 
 - A put bought while a staged sale of the same shares waited in TWS could still count as protecting those shares, which exempted it from your premium limits. Orders that wait in TWS are now counted in that check.
 - A sale of shares was not refused when it took the cover from a sold call that was still working and not yet a position in the account.
+- Cash sweep plans treated the cash of a staged purchase waiting in TWS as free. They now count it as committed, and make no plan while the record of staged orders cannot be read.
+- A line staged on one account blocked staging the same stock on another account for up to 24 hours, for example after switching from a paper to a live session.
 - A staged stock purchase was refused at the last step with "Add modification needs a new review" when `risk-policy.toml` uses the stock-entry admission contract. It is staged now.
 - `canary add search` was missing from the command reference and from `canary add --help`'s usage line.
 
