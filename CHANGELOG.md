@@ -36,7 +36,7 @@ All notable changes to this project are documented here. The project adheres to 
 ### Engineering notes
 
 - Rollback to v3.54.1: that version starts on the staged-order record this one writes, but drops the option details at its first write. A waiting staged option then reads as a stock order on its underlying and its premium is no longer counted. Transmit or delete waiting staged options before rolling back.
-- Not yet proven on a live account: a staged option on real TWS, and how TWS treats a limit that is not on the contract's price increment. The speed of the chain read is measured on the next regular US session.
+- Proven on a paper account on 2026-12-16: a staged option reviewed, staged, transmitted in TWS and followed to Submitted, and a staged line discarded in TWS. IBKR rejects a limit that is not on the contract's price increment at the review, so no such line is staged. Not yet proven: a staged option on a live account. The refusal of a placed order beside a waiting staged one is proven against the simulated TWS only. The speed of the chain read is measured on the next regular US session.
 
 ## v3.54.1 — 2026-12-15 19:30 CET
 
