@@ -2,7 +2,7 @@ diff --git a/internal/daemon/reduce_portfolio.go b/internal/daemon/reduce_portfo
 index 815b9c96..6d4c879c 100644
 --- a/internal/daemon/reduce_portfolio.go
 +++ b/internal/daemon/reduce_portfolio.go
-@@ -37,10 +37,9 @@
+@@ -41,10 +41,9 @@
  	beta   *float64
  }
  
@@ -15,7 +15,7 @@ index 815b9c96..6d4c879c 100644
  		return 0, false
  	}
  	baseCcy := ""
-@@ -53,7 +52,6 @@
+@@ -57,7 +56,6 @@
  			return // no market and no value: no exposure to measure
  		}
  		if row.Stale {
@@ -23,7 +23,7 @@ index 815b9c96..6d4c879c 100644
  			return
  		}
  		dd, ok := positionDollarDelta(row, isOption)
-@@ -66,12 +64,7 @@
+@@ -70,12 +68,7 @@
  			complete = false
  			return
  		}
@@ -37,8 +37,8 @@ index 815b9c96..6d4c879c 100644
  	}
  	for _, o := range pos.Options {
  		add(o, true)
-@@ -107,9 +100,6 @@
- 		return nil, 0, false, 0, []rpc.TradingBlocker{{Code: "positions_unavailable", Message: "current positions are unavailable", Action: "Retry once the daemon has refreshed positions."}}
+@@ -119,9 +112,6 @@
+ 		coverPos = coverOverride[0]
  	}
  	netDelta, netComplete = netPortfolioDollarDelta(exposure)
 -	if !netComplete {
