@@ -1,6 +1,6 @@
 ---
 translation-of: docs/docs/start/first-session.md
-source-revision: ae56665615e1b5b061769136fd266501cc206897
+source-revision: 33e84b0c5ea3d331f8eaf8ecdfae9d8a8f7070f2
 nav-title: 首次使用
 summary: 有指引的半小時：讀取帳戶、執行簡報、查看規則手冊，並解讀回傳的內容。
 description: Canary 首次使用的七步導覽：閘道健康、帳戶、持倉、每日簡報、規則手冊與政策讀取、指定代號的技術分析，以及透過代理進行相同的讀取。
@@ -119,6 +119,29 @@ MCP 工具只會讀取，只有三個例外：`canary_reporting_setup` 會在你
 | 「為甚麼某張訂單仍未完成？」 | `canary_orders_open`，然後 `canary_order_status` |
 
 [MCP 工具參考](../reference/mcp-tools.md)列出每個工具，[與代理協作](../operate/agents.md)說明代理應如何使用它們。
+
+## 免 TWS 試用（合成示範） {#try-without-tws-synthetic-demo}
+
+如果你尚未安裝 IB Gateway 或 TWS，可以在佔位帳戶 `U1234567` 上執行隔離的 TWS 模擬器。它會在 `/tmp/canary-demo-*` 啟動，絕不會讀取 `~/.config/ibkr` 或 `~/.local/state/ibkr`，並在結束時移除暫存目錄：
+
+```sh
+go run ./cmd/canary-sim demo          # 導覽 brief、positions、rules、proposals、regime、edge、recon
+go run ./cmd/canary-sim exec brief    # 對示範持倉執行單一 CLI 指令
+go run ./cmd/canary-sim exec rules --json
+```
+
+要在不登入經紀商的情況下，於 MCP 主機（Claude Desktop、Claude Code、Cursor 或 MCP Inspector）透過 stdio 評估 Canary：
+
+```json
+{
+  "mcpServers": {
+    "canary-demo": {
+      "command": "go",
+      "args": ["run", "github.com/osauer/canary/v3/cmd/canary-sim@latest", "mcp"]
+    }
+  }
+}
+```
 
 ## 下一步去哪裏 {#where-to-go-next}
 
