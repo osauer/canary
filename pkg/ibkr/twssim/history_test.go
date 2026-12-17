@@ -4,6 +4,9 @@
 package twssim
 
 import (
+	"encoding/binary"
+	"strconv"
+	"strings"
 	"testing"
 	"time"
 
@@ -69,5 +72,53 @@ func TestDailyBarsAreNeverOlderThanTheCompletedSession(t *testing.T) {
 		if last < completed || last > today {
 			t.Fatalf("at %s the last bar is %s, outside the completed session %s and today %s", now.Format(time.RFC3339), last, completed, today)
 		}
+	}
+}
+
+// Generic tick 165 (Misc Stats) answers with the range of the daily bars
+// history serves, as TWS sends the 52-week high: a regime read waits for it
+// and, without it, ran into its timeout on every refresh (2026-12-17: 8 s
+// before every simulator scenario could start). Without 165 none is sent.
+func TestMiscStatsSpanTheHistoryBars(t *testing.T) {
+	s := Start(t, Options{})
+	cl := dialClient(t, s, 7)
+	cl.until(msgManagedAccounts)
+	read := func(reqID int, generic string) map[string]string {
+		t.Helper()
+		id := strconv.Itoa(reqID)
+		cl.send(textMessage(reqMktData, "11", id, "900001", "SYNA", "STK", "", "", "", "", "SMART", "", "USD", "", "", "0", generic, "1", "0", ""))
+		got := map[string]string{}
+		for {
+			body := cl.read()
+			wire := int(binary.BigEndian.Uint32(body[:4]))
+			f := strings.Split(string(body[4:]), "\x00")
+			switch {
+			case wire == msgTickPrice && f[1] == id:
+				got[f[2]] = f[3]
+			case wire == msgTickSnapshotEnd && f[1] == id:
+				return got
+			}
+		}
+	}
+
+	in := s.Book().lookup(900001, "", "", "")[0]
+	high, low := in.Price, in.Price
+	for _, b := range dailyBars(in, s.now(), 364) {
+		high, low = max(high, b.high), min(low, b.low)
+	}
+	got := read(1, "100,101,104,165")
+	if want := num(high); got["20"] != want {
+		t.Fatalf("52-week high %q, want %q (ticks %v)", got["20"], want, got)
+	}
+	if want := num(low); got["19"] != want {
+		t.Fatalf("52-week low %q, want %q (ticks %v)", got["19"], want, got)
+	}
+	for _, tick := range []string{"15", "16", "17", "18"} {
+		if got[tick] == "" {
+			t.Fatalf("no tick %s (ticks %v)", tick, got)
+		}
+	}
+	if got := read(2, "100,101,104"); got["20"] != "" {
+		t.Fatalf("a request without 165 got the 52-week high %q", got["20"])
 	}
 }

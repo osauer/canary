@@ -413,7 +413,7 @@ func (ss *session) dispatch(f Frame) {
 	case reqContractDetails:
 		ss.contractDetails(atoi(field(fs, 1)), contractQueryOf(fs, 2))
 	case reqMktData:
-		ss.marketData(atoi(field(fs, 1)), contractQueryOf(fs, 2), field(fs, 16) == "1")
+		ss.marketData(atoi(field(fs, 1)), contractQueryOf(fs, 2), field(fs, 15), field(fs, 16) == "1")
 	case reqHistoricalData:
 		ss.history(fs)
 	case reqHeadTimestamp:
@@ -688,9 +688,18 @@ const (
 	tickModelOptionComp = 13
 	tickOptionCallOI    = 27
 	tickOptionPutOI     = 28
+	// Misc Stats (generic tick 165): the 13-, 26- and 52-week lows and
+	// highs, and the average volume.
+	tickLow13Week  = 15
+	tickHigh13Week = 16
+	tickLow26Week  = 17
+	tickHigh26Week = 18
+	tickLow52Week  = 19
+	tickHigh52Week = 20
+	tickAvgVolume  = 21
 )
 
-func (ss *session) marketData(reqID int, cq contractQuery, snapshot bool) {
+func (ss *session) marketData(reqID int, cq contractQuery, genericTicks string, snapshot bool) {
 	found := ss.srv.book.lookupContract(cq)
 	if len(found) != 1 {
 		ss.fail(reqID, 200, noSecurityDefinition)
@@ -740,15 +749,33 @@ func (ss *session) marketData(reqID int, cq contractQuery, snapshot bool) {
 				num(roundTo(m.gamma, 0.0001)), num(roundTo(m.vega, 0.0001)), num(roundTo(m.theta, 0.0001)), num(spot)))
 		}
 	}
+	// Misc Stats, as TWS answers generic tick 165: the range of the daily
+	// bars history serves. Without it a read waiting on the 52-week high
+	// (the regime's) ran into its timeout on every refresh.
+	if slices.Contains(strings.Split(genericTicks, ","), "165") {
+		for _, w := range []struct {
+			days      int
+			low, high int
+		}{{91, tickLow13Week, tickHigh13Week}, {182, tickLow26Week, tickHigh26Week}, {364, tickLow52Week, tickHigh52Week}} {
+			low, high := q.last, q.last
+			for _, b := range dailyBars(found[0], ss.srv.now(), w.days) {
+				if low <= 0 {
+					low, high = b.low, b.high
+				}
+				low, high = min(low, b.low), max(high, b.high)
+			}
+			price(w.low, low)
+			price(w.high, high)
+		}
+		size(tickAvgVolume, 1_000_000)
+	}
 	if snapshot {
 		out = append(out, textMessage(msgTickSnapshotEnd, "1", id))
 	}
 	ss.send(out...)
 }
 
-// history answers reqHistoricalData with daily bars (dailyBarDates): a
-// deterministic path that drifts up gently, or by the contract's Drift, and
-// settles on the contract's price. Until 2026-11-27 the bars ended on the day
+// history answers reqHistoricalData with daily bars (dailyBars). Until 2026-11-27 the bars ended on the day
 // before the clock's UTC date, so from the close until 19:00 New York time
 // the series lacked the session a daemon had just completed and read stale.
 func (ss *session) history(fs []string) {
@@ -766,8 +793,28 @@ func (ss *session) history(fs []string) {
 			break
 		}
 	}
-	days := durationDays(duration)
-	now := ss.srv.now()
+	bars := dailyBars(in, ss.srv.now(), durationDays(duration))
+	fields := []string{itoa(reqID), itoa(len(bars))}
+	for _, b := range bars {
+		fields = append(fields, b.date.Format("20060102"), num(b.open), num(b.high), num(b.low), num(b.close), "1000000", num(b.close), "1000")
+	}
+	first, last := "", ""
+	if len(bars) > 0 {
+		first, last = bars[0].date.Format("20060102"), bars[len(bars)-1].date.Format("20060102")
+	}
+	ss.send(textMessage(msgHistoricalData, fields...), textMessage(msgHistoricalDataEnd, itoa(reqID), first, last))
+}
+
+// dailyBar is one simulated daily bar.
+type dailyBar struct {
+	date                   time.Time
+	open, high, low, close float64
+}
+
+// dailyBars is the deterministic daily path history serves for days calendar
+// days at now: it drifts up gently, or by the instrument's Drift, and settles
+// on its price.
+func dailyBars(in Instrument, now time.Time, days int) []dailyBar {
 	dates := dailyBarDates(now, days)
 	// With a prior close the settled bars end on it, and the bar of a
 	// session under way (today's, before the 16:00 New York close) ends on
@@ -778,13 +825,13 @@ func (ss *session) history(fs []string) {
 		ny := now.In(newYork)
 		forming = dates[len(dates)-1].Format("20060102") == ny.Format("20060102") && ny.Hour() < 16
 	}
-	fields := []string{itoa(reqID), itoa(len(dates))}
+	drift := in.Drift
+	if drift == 0 {
+		drift = 0.0003
+	}
+	bars := make([]dailyBar, 0, len(dates))
 	for i, d := range dates {
 		k := float64(len(dates) - 1 - i) // trading days before the last bar
-		drift := in.Drift
-		if drift == 0 {
-			drift = 0.0003
-		}
 		var closeP float64
 		switch {
 		case forming && k == 0:
@@ -795,15 +842,13 @@ func (ss *session) history(fs []string) {
 			closeP = roundTo(anchor/(1+drift*k)*(1+0.004*math.Sin(k/5)), in.MinTick)
 		}
 		openP := roundTo(closeP*(1-0.001*math.Cos(k/3)), in.MinTick)
-		high := roundTo(max(openP, closeP)*1.004, in.MinTick)
-		low := roundTo(min(openP, closeP)*0.996, in.MinTick)
-		fields = append(fields, d.Format("20060102"), num(openP), num(high), num(low), num(closeP), "1000000", num(closeP), "1000")
+		bars = append(bars, dailyBar{
+			date: d, open: openP, close: closeP,
+			high: roundTo(max(openP, closeP)*1.004, in.MinTick),
+			low:  roundTo(min(openP, closeP)*0.996, in.MinTick),
+		})
 	}
-	first, last := "", ""
-	if len(dates) > 0 {
-		first, last = dates[0].Format("20060102"), dates[len(dates)-1].Format("20060102")
-	}
-	ss.send(textMessage(msgHistoricalData, fields...), textMessage(msgHistoricalDataEnd, itoa(reqID), first, last))
+	return bars
 }
 
 // newYork is the exchange clock the simulated daily bars settle on.
