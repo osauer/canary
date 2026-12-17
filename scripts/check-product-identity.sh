@@ -76,6 +76,11 @@ scan_line() {
 	while [[ "$remainder" =~ (ibkr_[a-z][a-z0-9_]*) ]]; do
 		token="${BASH_REMATCH[1]}"
 		if ! is_pinned_identifier "$token"; then
+			# Go external test packages for pkg/ibkr must declare `package ibkr_test`.
+			if [ "$token" = "ibkr_test" ] && [[ "$path" == *_test.go ]] && [[ "$text" =~ ^[[:space:]]*package[[:space:]]+ibkr_test([[:space:]]|//|$) ]]; then
+				remainder="${remainder#*"$token"}"
+				continue
+			fi
 			record old-mcp-tool "$path" "$line_number" "$text"
 			break
 		fi

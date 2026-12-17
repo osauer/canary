@@ -54,6 +54,12 @@ assert_rejected old-cli-command 'run `ibkr status --json`'
 assert_rejected old-cli-argv 'exec.Command("ibkr", "status")'
 assert_rejected old-product-name '"name": "ibkr"'
 assert_rejected old-mcp-tool 'tool = "ibkr_status"'
+mkdir -p "$test_root/pkg/ibkr"
+printf 'package ibkr_test\n' > "$test_root/pkg/ibkr/example_test.go"
+git -C "$test_root" add pkg/ibkr/example_test.go
+"$checker" "$test_root" >/dev/null
+assert_rejected old-mcp-tool 'package ibkr_test
+const tool = "ibkr_test"' pkg/ibkr/example_test.go
 assert_rejected retired-public-surface 'run `canary gamma --json`' README.md
 printf '%s\n' 'Use `canary regime --json`, `canary stress --json`, `canary calendar --json`, `canary_regime`, `canary_stress`, and `canary_calendar`.' > "$test_root/README.md"
 git -C "$test_root" add README.md
