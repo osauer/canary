@@ -228,8 +228,9 @@ remote-relay-check: ## Cloudflare remote-relay unit tests (node --test, no npm n
 	@command -v node >/dev/null 2>&1 || { echo "remote-relay-check: node not found — this gate is binding, install Node.js" >&2; exit 1; }
 	cd cloudflare/remote-relay && node --test test/*.test.js
 
-npm-mcp-check: ## npx @osauer/canary-mcp launcher unit tests (node --test, no npm needed)
+npm-mcp-check: ## npx @osauer/canary-mcp launcher unit tests and version lockstep (node --test, no npm needed)
 	@command -v node >/dev/null 2>&1 || { echo "npm-mcp-check: node not found — this gate is binding, install Node.js" >&2; exit 1; }
+	@node --input-type=module -e 'import fs from "node:fs"; const npmVer = JSON.parse(fs.readFileSync("npm/canary-mcp/package.json","utf8")).version; const plgVer = JSON.parse(fs.readFileSync(".claude-plugin/plugin.json","utf8")).version; if (!npmVer || !plgVer || npmVer !== plgVer) { console.error(`npm-mcp-check: npm/canary-mcp/package.json version (${npmVer}) != .claude-plugin/plugin.json version (${plgVer}); keep them in lockstep`); process.exit(1); }'
 	cd npm/canary-mcp && node --test test/*.test.js
 
 release-packaging-check: ## Verify tag-isolated assembly, archive contents, release-pinned links, and release-gate fixtures

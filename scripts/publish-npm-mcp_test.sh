@@ -126,6 +126,7 @@ cat >"$stub_bin/npm" <<EOF
 set -eu
 echo "\$*" >>"$tmpdir/npm.calls"
 case "\${1:-}" in
+  --version) echo "\${STUB_NPM_VERSION:-11.6.0}"; exit 0 ;;
   whoami) echo "testuser"; exit 0 ;;
   publish) : >"$state_file"; exit 0 ;;
   pack) exit 0 ;;
@@ -154,5 +155,33 @@ PATH="$stub_bin:$PATH" "$script" \
   --public-key "$tmpdir/pub.pem" \
   v3.55.1 >/dev/null
 [ ! -s "$tmpdir/npm.calls" ]
+
+# 5. --oidc rejects npm < 11.5.1, skips whoami, and passes --provenance --access public.
+rm -f "$state_file"
+: >"$tmpdir/npm.calls"
+if STUB_NPM_VERSION=10.9.0 PATH="$stub_bin:$PATH" "$script" --oidc \
+  --package-dir "$pkg_copy" \
+  --registry-url "$registry" \
+  --sums-file "$tmpdir/SHA256SUMS" \
+  --sig-file "$tmpdir/SHA256SUMS.ed25519" \
+  --public-key "$tmpdir/pub.pem" \
+  v3.55.1 >/dev/null 2>&1; then
+  echo "FAIL: --oidc accepted npm < 11.5.1" >&2
+  exit 1
+fi
+
+: >"$tmpdir/npm.calls"
+STUB_NPM_VERSION=11.5.1 PATH="$stub_bin:$PATH" "$script" --oidc \
+  --package-dir "$pkg_copy" \
+  --registry-url "$registry" \
+  --sums-file "$tmpdir/SHA256SUMS" \
+  --sig-file "$tmpdir/SHA256SUMS.ed25519" \
+  --public-key "$tmpdir/pub.pem" \
+  v3.55.1 >/dev/null
+grep -Fq 'publish --provenance --access public --registry' "$tmpdir/npm.calls"
+if grep -Fq 'whoami' "$tmpdir/npm.calls"; then
+  echo "FAIL: --oidc unexpectedly called npm whoami" >&2
+  exit 1
+fi
 
 echo "publish-npm-mcp_test: OK"

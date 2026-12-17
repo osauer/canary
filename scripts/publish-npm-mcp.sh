@@ -7,17 +7,18 @@
 # canary-trading). Idempotent when the target version is already published.
 #
 # Usage:
-#   ./scripts/publish-npm-mcp.sh [--dry-run] [--skip-if-published] [--package-dir DIR] [--registry-url URL] [--sums-file PATH] [--sig-file PATH] [--public-key PATH] vX.Y.Z
+#   ./scripts/publish-npm-mcp.sh [--dry-run] [--oidc] [--skip-if-published] [--package-dir DIR] [--registry-url URL] [--sums-file PATH] [--sig-file PATH] [--public-key PATH] vX.Y.Z
 set -eu
 
 usage() {
-  echo "usage: $0 [--dry-run] [--skip-if-published] [--package-dir DIR] [--registry-url URL] [--sums-file PATH] [--sig-file PATH] [--public-key PATH] vX.Y.Z" >&2
+  echo "usage: $0 [--dry-run] [--oidc] [--skip-if-published] [--package-dir DIR] [--registry-url URL] [--sums-file PATH] [--sig-file PATH] [--public-key PATH] vX.Y.Z" >&2
 }
 
 script_dir=$(cd "$(dirname "$0")" && pwd)
 repo_root=$(cd "$script_dir/.." && pwd)
 
 dry_run=0
+oidc=0
 skip_if_published=0
 package_dir="$repo_root/npm/canary-mcp"
 registry_url="https://registry.npmjs.org"
@@ -31,6 +32,10 @@ while [ $# -gt 0 ]; do
   case "$1" in
     --dry-run)
       dry_run=1
+      shift
+      ;;
+    --oidc)
+      oidc=1
       shift
       ;;
     --skip-if-published)
@@ -202,6 +207,25 @@ fi
 if [ "$dry_run" -eq 1 ]; then
   (cd "$package_dir" && npm pack --dry-run)
   echo "publish-npm-mcp: dry-run OK for @osauer/canary-mcp@${version}"
+  exit 0
+fi
+
+if [ "$oidc" -eq 1 ]; then
+  npm_ver=$(npm --version 2>/dev/null || printf '0.0.0')
+  semver_ok=$(awk -v cur="$npm_ver" 'BEGIN {
+    sub(/-.*/, "", cur);
+    n = split(cur, v, ".");
+    if (n < 3) { print 0; exit }
+    maj = v[1] + 0; min = v[2] + 0; pat = v[3] + 0;
+    if (maj > 11 || (maj == 11 && min > 5) || (maj == 11 && min == 5 && pat >= 1)) print 1;
+    else print 0;
+  }')
+  if [ "$semver_ok" -ne 1 ]; then
+    echo "publish-npm-mcp: --oidc requires npm >= 11.5.1 for Trusted Publishing (got ${npm_ver})" >&2
+    exit 1
+  fi
+  (cd "$package_dir" && npm publish --provenance --access public --registry "$registry_url")
+  echo "publish-npm-mcp: published @osauer/canary-mcp@${version} via OIDC to ${registry_url}"
   exit 0
 fi
 
