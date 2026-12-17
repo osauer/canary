@@ -76,3 +76,33 @@ func TestSessionPhaseControls(t *testing.T) {
 		t.Fatal("a night phase for the options market was accepted")
 	}
 }
+
+// The executor clock: read, advanced by seconds or to an instant, never
+// moved backward.
+func TestClockControl(t *testing.T) {
+	t.Cleanup(marketcal.ClearSimulatedSessions)
+	sim := twssim.Start(t, twssim.Options{})
+	read := func(args ...string) clockReading {
+		t.Helper()
+		out, err := control(sim, append([]string{"clock"}, args...), time.Now())
+		if err != nil {
+			t.Fatalf("clock %v: %v", args, err)
+		}
+		return out.(clockReading)
+	}
+	if r := read(); r.AheadSeconds != 0 {
+		t.Fatalf("a fresh clock runs ahead: %+v", r)
+	}
+	if r := read("advance", "300"); r.AheadSeconds < 299 || r.AheadSeconds > 301 {
+		t.Fatalf("advance 300: %+v", r)
+	}
+	target := marketcal.SimulatedNow().Add(90 * time.Second).Truncate(time.Second)
+	if r := read("to", target.Format(time.RFC3339)); r.Now.Sub(target).Abs() > 100*time.Millisecond || r.AheadSeconds < 389 {
+		t.Fatalf("to %s: %+v", target, r)
+	}
+	for _, args := range [][]string{{"clock", "advance", "-5"}, {"clock", "advance", "0"}, {"clock", "to", "2020-01-02T15:04:05Z"}, {"clock", "advance"}, {"clock", "back", "5"}, {"clock", "to", "noon"}} {
+		if _, err := control(sim, args, time.Now()); err == nil {
+			t.Fatalf("%v accepted", args)
+		}
+	}
+}

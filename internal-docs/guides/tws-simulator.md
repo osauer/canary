@@ -72,6 +72,8 @@ lists the commands:
 - `options SYM [STRIKES]`
 - `frames [SINCE]`, `orders`
 - `drop`, `account CODE`
+- `clock`, `clock advance SECS`, `clock to TIME` read and move the
+  executor's simulated clock (below).
 
 Synthetic instruments worth knowing:
 
@@ -167,6 +169,28 @@ calendar:
 - a person pressing Transmit in TWS on a staged order is `TransmitHeld`, and
   `HeldOrders` lists what waits untransmitted, which no client read reports
   ([order staging](../design/order-staging.md)).
+
+## The simulated clock
+
+A simulated daemon's executor (queued sends, exit-plan trails and cut
+plans, mandate cut steps: everything `proposalEngine.clock()` decides) reads
+`marketcal.SimulatedNow`: the wall clock plus every advance. `canary-sim ctl
+clock advance SECS` (in-process: `d.advance`, `d.advanceTo`) moves it
+forward and wakes the executor, so a five-minute close, an opening wait, a
+30-second re-price or a window's end comes at once. The minutes the product
+times are unchanged; only its reading of now moves. The installed daemon
+never reads this clock (`Options.Simulator` alone wires it, and tests in
+`internal/daemon` and `cmd/canary` hold both rules).
+
+Only the executor moves. Sessions set with `ctl session`, quote times and
+the preview's own session gates stay on the wall clock, so:
+
+- keep the executor inside an open session: an advance past a window's
+  close stops the executor there while the preview still sees it open;
+- a view that ages a quote against the executor's clock (the plan watch)
+  calls it as old as the advance;
+- the clock never moves backward; `ClearSimulatedSessions` returns it to
+  the wall clock between tests.
 
 ## Test tiers
 

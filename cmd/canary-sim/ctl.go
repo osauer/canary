@@ -65,7 +65,13 @@ Commands (against a running canary-sim in DIR):
   position SYM|CONID QTY [AVGCOST] set a holding (QTY 0 removes it; an option by its con id)
   options SYM [STRIKE...]         list a stock's option chain (Fridays near 5-120 days; default
                                   strikes 80-120% of the price in 5% steps, distinct, on a
-                                  0.5/1/5 grid; a held contract is not listed twice)`
+                                  0.5/1/5 grid; a held contract is not listed twice)
+  clock                           the daemon executor's simulated now (JSON: now, ahead_seconds)
+  clock advance SECS              move the executor's clock forward SECS seconds and wake it:
+                                  a period close, an opening wait or a re-price comes at once
+  clock to TIME                   move it forward to TIME (RFC 3339); never backward. Sessions,
+                                  quotes and the preview gates stay on the wall clock, so keep
+                                  an advance inside an open session`
 
 type ctlRequest struct {
 	Args []string `json:"args"`
@@ -295,6 +301,8 @@ func control(sim *twssim.Server, args []string, now time.Time) (any, error) {
 			strikes = twssim.DefaultStrikes(in.Price)
 		}
 		return nil, sim.Book().ListOptions(conID, twssim.OptionExpiries(now), strikes)
+	case "clock":
+		return simulatedClock(args[1:])
 	case "account":
 		if err := need(2); err != nil {
 			return nil, err
@@ -304,6 +312,47 @@ func control(sim *twssim.Server, args []string, now time.Time) (any, error) {
 		return nil, nil
 	}
 	return nil, fmt.Errorf("unknown command %q\n%s", args[0], ctlUsage)
+}
+
+// clockReading is what `ctl clock` answers.
+type clockReading struct {
+	Now          time.Time `json:"now"`
+	AheadSeconds float64   `json:"ahead_seconds"`
+}
+
+// simulatedClock reads or advances the simulated executor's clock.
+func simulatedClock(spec []string) (any, error) {
+	read := func(now time.Time) clockReading {
+		return clockReading{Now: now.UTC(), AheadSeconds: time.Until(now).Round(time.Millisecond).Seconds()}
+	}
+	if len(spec) == 0 {
+		return read(marketcal.SimulatedNow()), nil
+	}
+	if len(spec) < 2 {
+		return nil, fmt.Errorf("clock %s needs a value\n%s", spec[0], ctlUsage)
+	}
+	var by time.Duration
+	switch spec[0] {
+	case "advance":
+		secs, err := strconv.ParseFloat(spec[1], 64)
+		if err != nil {
+			return nil, fmt.Errorf("seconds %q", spec[1])
+		}
+		by = time.Duration(secs * float64(time.Second))
+	case "to":
+		at, err := time.Parse(time.RFC3339Nano, spec[1])
+		if err != nil {
+			return nil, fmt.Errorf("time %q is not RFC 3339", spec[1])
+		}
+		by = at.Sub(marketcal.SimulatedNow())
+	default:
+		return nil, fmt.Errorf("clock %q: advance SECS or to TIME", spec[0])
+	}
+	now, err := marketcal.AdvanceSimulatedClock(by)
+	if err != nil {
+		return nil, err
+	}
+	return read(now), nil
 }
 
 var ctlMarkets = map[string]marketcal.Market{

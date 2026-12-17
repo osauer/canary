@@ -15,6 +15,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/osauer/canary/v3/internal/marketcal"
@@ -99,6 +100,9 @@ type proposalEngine struct {
 	// kick wakes Run for an immediate refresh (gateway reconnect). Lazily
 	// need no extra setup. Buffered: senders never block.
 	kick chan struct{}
+	// queuedCycles counts the executor's completed passes, so a simulated
+	// scenario that advanced the clock can wait for a pass that read it.
+	queuedCycles atomic.Uint64
 	// automatic holds the pre-authorised submission records (see
 	// proposal_automatic.go); startedAt lets restart recovery tell a
 	// submitting record of this process from one a previous process left.
@@ -212,6 +216,11 @@ func (s *Server) installProposalEngine() {
 		cadence:   s.cfg.AutoTrade.WithDefaults().ProposalCadenceDuration(),
 		now:       s.now,
 		ignored:   map[string]struct{}{},
+	}
+	if s.simulator {
+		// A simulated daemon's executor runs on the simulator's clock, which
+		// a scenario advances instead of waiting real minutes (simulation.go).
+		e.now = marketcal.SimulatedNow
 	}
 	e.startedAt = e.clock()
 	s.tradeProposals = e

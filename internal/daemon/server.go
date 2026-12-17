@@ -1891,6 +1891,12 @@ func (s *Server) Start(ctx context.Context) error {
 	if s.tradeProposals != nil {
 		s.proposalsStarted.Do(func() {
 			go s.tradeProposals.Run(serverCtx)
+			if s.simulator {
+				// An advance of the simulated clock ends the executor's
+				// wall-clock wait at once (simulation.go).
+				stop := marketcal.OnSimulatedClockAdvance(s.tradeProposals.Kick)
+				context.AfterFunc(serverCtx, stop)
+			}
 		})
 	}
 	if s.opportunities != nil {

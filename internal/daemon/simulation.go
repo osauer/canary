@@ -50,6 +50,11 @@ import (
 //     are off (a simulated daemon forces Options.DisableMacroSources), and
 //     the config is refused with the Flex fetch on or a cash-ledger web
 //     service off loopback.
+//   - the proposal engine's executor reads the simulator's clock
+//     (marketcal.SimulatedNow), which `canary-sim ctl clock` advances so a
+//     scenario need not wait real minutes; an advance kicks the executor.
+//     Every product timing stays as it is; the server's own clock, quotes
+//     and sessions stay on the wall clock.
 //
 // Nothing else is seeded or bypassed: Desk's production place call (an
 // agent-origin `canary order place --json --preview-token T

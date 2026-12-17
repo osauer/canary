@@ -4,6 +4,7 @@
 package marketcal
 
 import (
+	"fmt"
 	"slices"
 	"sync"
 	"time"
@@ -60,12 +61,77 @@ func SimulateSessions(market Market, ws ...Window) {
 	simulatedSessions.windows[market] = slices.Clone(ws)
 }
 
-// ClearSimulatedSessions restores the official calendar for every market.
+// ClearSimulatedSessions restores the official calendar for every market and
+// puts the simulated clock back on the wall clock.
 func ClearSimulatedSessions() {
 	simulatedSessions.Lock()
-	defer simulatedSessions.Unlock()
 	simulatedSessions.windows = nil
 	simulatedSessions.phase = ""
+	simulatedSessions.Unlock()
+	simulatedClock.Lock()
+	simulatedClock.offset = 0
+	simulatedClock.Unlock()
+}
+
+// simulatedClock is how far a simulated daemon's executor runs ahead of the
+// wall clock; zero in every daemon but a simulated one, which alone reads it.
+var simulatedClock struct {
+	sync.Mutex
+	offset time.Duration
+	wakes  map[int]func()
+	next   int
+}
+
+// SimulatedNow is the simulated executor's now: the wall clock plus every
+// advance so far. Only a daemon running against the TWS simulator reads it
+// (daemon.Options.Simulator); the installed daemon's clock is the wall clock.
+func SimulatedNow() time.Time {
+	simulatedClock.Lock()
+	defer simulatedClock.Unlock()
+	return time.Now().Add(simulatedClock.offset)
+}
+
+// AdvanceSimulatedClock moves the simulated executor's clock forward by d,
+// so a scenario need not wait real minutes for a period close, an opening
+// wait or a re-price, and wakes every registered executor to act on the new
+// time at once. The clock never runs backward: d must be positive. Timers
+// keep their wall-clock pace; only the reading of now moves. Like
+// SimulateSession, only the simulator path calls it.
+func AdvanceSimulatedClock(d time.Duration) (time.Time, error) {
+	if d <= 0 {
+		return time.Time{}, fmt.Errorf("the simulated clock only moves forward; %s is not a positive advance", d)
+	}
+	simulatedClock.Lock()
+	simulatedClock.offset += d
+	now := time.Now().Add(simulatedClock.offset)
+	wakes := make([]func(), 0, len(simulatedClock.wakes))
+	for _, wake := range simulatedClock.wakes {
+		wakes = append(wakes, wake)
+	}
+	simulatedClock.Unlock()
+	for _, wake := range wakes {
+		wake()
+	}
+	return now, nil
+}
+
+// OnSimulatedClockAdvance registers wake to run after every advance, until
+// the returned stop is called. A simulated daemon registers its executor's
+// kick, so the wait it timed on the wall clock ends at once.
+func OnSimulatedClockAdvance(wake func()) (stop func()) {
+	simulatedClock.Lock()
+	defer simulatedClock.Unlock()
+	if simulatedClock.wakes == nil {
+		simulatedClock.wakes = map[int]func(){}
+	}
+	id := simulatedClock.next
+	simulatedClock.next++
+	simulatedClock.wakes[id] = wake
+	return func() {
+		simulatedClock.Lock()
+		defer simulatedClock.Unlock()
+		delete(simulatedClock.wakes, id)
+	}
 }
 
 // simulatedSession is the synthetic session of a market at an instant, if

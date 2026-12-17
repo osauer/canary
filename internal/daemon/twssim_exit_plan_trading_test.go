@@ -1303,7 +1303,15 @@ func TestSimulatedTWSExitPlanRetriesARejectedSale(t *testing.T) {
 func TestSimulatedTWSExitPlanUnclearSaleIsNotRetried(t *testing.T) {
 	d, opt, trail := planFiredDesk(t, twssim.Fault{Kind: twssim.FaultDrop})
 	d.planWaitRecord("the attempt", trail, 90*time.Second, func(r queuedAuthRecord) bool { return r.Watch.SaleAttempts == 1 && r.State != rpc.QueuedAuthSending })
-	time.Sleep(100 * time.Second)
+	// The session is back, and four re-price intervals pass on the
+	// executor's clock: none sends the attempt again.
+	d.waitFor("the broker session to return", 60*time.Second, func() bool {
+		c := d.srv.gatewayConnectorForTest()
+		return c != nil && c.IsReady()
+	})
+	for range 4 {
+		d.advance(queuedTrailRepriceAfter)
+	}
 	rec := d.queuedRecord(trail)
 	if n := len(d.planSells(opt.ConID)); n != 1 || rec.Watch.SaleAttempts != 1 {
 		t.Fatalf("an attempt lost on the wire was sent %d times (%d attempts, %s %s)", n, rec.Watch.SaleAttempts, rec.State, rec.HoldCode)
@@ -1327,9 +1335,16 @@ func TestSimulatedTWSExitPlanRepricingStopsAtTheClose(t *testing.T) {
 	}
 	d.planStock(48)
 	end := d.queuedRecord(trail).Terms.NotAfter
-	d.waitFor("the window to end", 150*time.Second, func() bool { return time.Now().After(end.Add(2 * time.Second)) })
+	// The executor's clock walks to the close one re-price interval at a
+	// time, so the resting sale is cancelled and sent again on the way.
+	d.waitFor("the first attempt", 60*time.Second, func() bool { return len(d.planSells(opt.ConID)) >= 1 })
+	for marketcal.SimulatedNow().Before(end.Add(-queuedTrailRepriceAfter)) {
+		d.advance(queuedTrailRepriceAfter + time.Second)
+	}
+	d.advanceTo(end.Add(2 * time.Second))
 	atClose := len(d.planSells(opt.ConID))
-	time.Sleep(40 * time.Second)
+	d.advance(40 * time.Second)
+	d.executorPasses(d.srv.tradeProposals.queuedCycles.Load(), 3)
 	if n := len(d.planSells(opt.ConID)); n != atClose || n < 2 {
 		t.Fatalf("%d attempts at the close, %d after", atClose, n)
 	}
