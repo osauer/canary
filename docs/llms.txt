@@ -1,6 +1,6 @@
 # Canary — Interactive Brokers (IBKR) MCP Server, Risk-Desk CLI & Go TWS API
 
-Updated: 2026-12-17 09:00 CET. Current release: v3.55.2.
+Updated: 2026-12-17 09:16 CET. Current release: v3.56.0.
 
 ## 1. What it does
 
@@ -87,6 +87,17 @@ Local Go daemon, stdio MCP server (`canary mcp`), JSON CLI (`canary`), paired ap
 - File reproducible bugs at https://github.com/osauer/canary/issues/new/choose, private gateway/account reports at https://osauer.dev/canary/feedback/#private, and security disclosures per https://github.com/osauer/canary/blob/main/SECURITY.md.
 
 ## Recent releases
+
+Version 3.56 adds two ways to start. `npx -y @osauer/canary-mcp` runs
+Canary's MCP server in any stdio MCP host with Node 20 or newer: the
+launcher downloads the standard binary of its own release, checks the
+release signature and the archive checksum, caches it and runs
+`canary mcp`; it never installs the trading binary. From a clone of the
+repository, with the Go toolchain, `go run ./cmd/canary-sim demo` runs the
+CLI, and `go run ./cmd/canary-sim mcp` an MCP server, against a simulated
+broker whose figures are all invented, with no broker login. In the trading
+build, Canary no longer changes its own stop on a holding before the sale
+beside it is ready to send.
 
 Version 3.55 lets an assistant work an option idea through to a staged
 order: `canary_add_search` finds a stock or ETF listing by symbol or company

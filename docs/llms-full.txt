@@ -1,6 +1,17 @@
 # Canary full context
 
-Updated: 2026-12-16 06:52 CET
+Updated: 2026-12-17 09:16 CET
+
+Version 3.56 adds two ways to start. `npx -y @osauer/canary-mcp` runs
+Canary's MCP server in any stdio MCP host with Node 20 or newer: the
+launcher downloads the standard binary of its own release, checks the
+release signature and the archive checksum, caches it and runs
+`canary mcp`; it never installs the trading binary. From a clone of the
+repository, with the Go toolchain, `go run ./cmd/canary-sim demo` runs the
+CLI, and `go run ./cmd/canary-sim mcp` an MCP server, against a simulated
+broker whose figures are all invented, with no broker login. In the trading
+build, Canary no longer changes its own stop on a holding before the sale
+beside it is ready to send.
 
 Version 3.55 lets an assistant work an option idea through to a staged
 order: `canary_add_search` finds a stock or ETF listing by symbol or company

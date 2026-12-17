@@ -2,6 +2,25 @@
 
 All notable changes to this project are documented here. The project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html), and release entries follow [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) categories (Added / Changed / Deprecated / Removed / Fixed / Security).
 
+## v3.56.0 — 2026-12-17 17:46 CET
+
+### What's new
+
+- Any MCP host with Node 20 or newer can now start Canary's MCP server from one configuration entry, `npx -y @osauer/canary-mcp`, with no separate install. It fetches the standard binary of its own release, checks the release signature and checksum, and never installs the trading binary.
+- You can try Canary without a broker login. With the Go toolchain and a clone of the repository, `go run ./cmd/canary-sim demo` tours the CLI against a simulated broker; every figure it shows is invented.
+- In the trading build, Canary no longer changes its own stop on a holding before the sale beside it is ready to send, and it now refuses such a sale when the broker's open orders cannot be read.
+- Your limits and what an assistant can do did not change.
+
+### Added
+
+- `@osauer/canary-mcp` on npm, for macOS, Linux and WSL. It runs only Canary's MCP server; add `--profile monitor` for the entry that offers just `canary_brief` and `canary_status`.
+- `go run ./cmd/canary-sim demo`, `... exec <command>` and `... mcp` run the CLI or an MCP server against a simulated broker with an invented account, without touching your configuration or state. The simulator needs the Go toolchain and is not part of the installed binary.
+- Runnable examples for the Go `pkg/ibkr` connector and its simulator, shown on pkg.go.dev.
+
+### Fixed
+
+- In the trading build, selling shares that Canary protects with its own stop could shrink or cancel that stop before the sale was ready to send, so a sale that then failed left the holding with a smaller stop or none. Canary now leaves the stop alone until the sale has its broker order ID, refuses the sale when open orders cannot be read, and names the changed stop if a sale still fails afterwards; nothing you relied on changed for a sale that goes through.
+
 ## v3.55.2 — 2026-12-17 07:41 CET
 
 ### What's new
