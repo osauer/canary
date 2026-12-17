@@ -75,12 +75,18 @@ func ClearSimulatedSessions() {
 
 // simulatedClock is how far a simulated daemon's executor runs ahead of the
 // wall clock; zero in every daemon but a simulated one, which alone reads it.
+// passes counts the executor's completed passes, which a simulated daemon
+// reports, so an advance returns once a pass has read the new time.
 var simulatedClock struct {
 	sync.Mutex
 	offset time.Duration
+	passes uint64
 	wakes  map[int]func()
 	next   int
 }
+
+// simulatedSettleWithin bounds how long an advance waits for the executor.
+var simulatedSettleWithin = time.Minute
 
 // SimulatedNow is the simulated executor's now: the wall clock plus every
 // advance so far. Only a daemon running against the TWS simulator reads it
@@ -91,12 +97,22 @@ func SimulatedNow() time.Time {
 	return time.Now().Add(simulatedClock.offset)
 }
 
+// NoteSimulatedExecutorPass records that a simulated daemon's executor
+// finished a pass.
+func NoteSimulatedExecutorPass() {
+	simulatedClock.Lock()
+	defer simulatedClock.Unlock()
+	simulatedClock.passes++
+}
+
 // AdvanceSimulatedClock moves the simulated executor's clock forward by d,
 // so a scenario need not wait real minutes for a period close, an opening
-// wait or a re-price, and wakes every registered executor to act on the new
-// time at once. The clock never runs backward: d must be positive. Timers
-// keep their wall-clock pace; only the reading of now moves. Like
-// SimulateSession, only the simulator path calls it.
+// wait or a re-price. When a simulated daemon is registered it is woken, and
+// the advance returns once the executor has finished a pass that read the
+// new time: a pass under way at the advance may have read the old one, the
+// pass after it cannot have. The clock never runs backward: d must be
+// positive. Timers keep their wall-clock pace; only the reading of now
+// moves. Like SimulateSession, only the simulator path calls it.
 func AdvanceSimulatedClock(d time.Duration) (time.Time, error) {
 	if d <= 0 {
 		return time.Time{}, fmt.Errorf("the simulated clock only moves forward; %s is not a positive advance", d)
@@ -104,20 +120,34 @@ func AdvanceSimulatedClock(d time.Duration) (time.Time, error) {
 	simulatedClock.Lock()
 	simulatedClock.offset += d
 	now := time.Now().Add(simulatedClock.offset)
-	wakes := make([]func(), 0, len(simulatedClock.wakes))
-	for _, wake := range simulatedClock.wakes {
-		wakes = append(wakes, wake)
-	}
+	from := simulatedClock.passes
 	simulatedClock.Unlock()
-	for _, wake := range wakes {
-		wake()
+	deadline := time.Now().Add(simulatedSettleWithin)
+	for {
+		simulatedClock.Lock()
+		passes := simulatedClock.passes
+		wakes := make([]func(), 0, len(simulatedClock.wakes))
+		for _, wake := range simulatedClock.wakes {
+			wakes = append(wakes, wake)
+		}
+		simulatedClock.Unlock()
+		if len(wakes) == 0 || passes >= from+2 {
+			return now, nil
+		}
+		if time.Now().After(deadline) {
+			return now, fmt.Errorf("the clock moved to %s, but the executor finished no pass on it within %s", now.UTC().Format(time.RFC3339), simulatedSettleWithin)
+		}
+		for _, wake := range wakes {
+			wake()
+		}
+		time.Sleep(50 * time.Millisecond)
 	}
-	return now, nil
 }
 
-// OnSimulatedClockAdvance registers wake to run after every advance, until
-// the returned stop is called. A simulated daemon registers its executor's
-// kick, so the wait it timed on the wall clock ends at once.
+// OnSimulatedClockAdvance registers wake to run while an advance waits for
+// the executor, until the returned stop is called. A simulated daemon
+// registers its executor's kick, so the wait it timed on the wall clock ends
+// at once.
 func OnSimulatedClockAdvance(wake func()) (stop func()) {
 	simulatedClock.Lock()
 	defer simulatedClock.Unlock()

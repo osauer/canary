@@ -62,16 +62,19 @@ func TestSimulatedSessionsFollowOneAnother(t *testing.T) {
 	}
 }
 
-// Only the simulator path installs a simulated session: cmd/canary-sim and
-// tests. The installed daemon and CLI never call it.
+// Only the simulator path installs a simulated session or moves the
+// simulated clock: cmd/canary-sim and tests. The installed daemon and CLI
+// never call either.
 func TestOnlyTheSimulatorInstallsSessions(t *testing.T) {
 	root := strings.TrimSpace(run(t, "git", "rev-parse", "--show-toplevel"))
-	out, _ := exec.Command("git", "-C", root, "grep", "-l", "marketcal.SimulateSession", "--", "*.go").Output()
-	for file := range strings.FieldsSeq(string(out)) {
-		if strings.HasSuffix(file, "_test.go") || strings.HasPrefix(file, "cmd/canary-sim/") {
-			continue
+	for _, call := range []string{"marketcal.SimulateSession", "marketcal.AdvanceSimulatedClock"} {
+		out, _ := exec.Command("git", "-C", root, "grep", "-l", call, "--", "*.go").Output()
+		for file := range strings.FieldsSeq(string(out)) {
+			if strings.HasSuffix(file, "_test.go") || strings.HasPrefix(file, "cmd/canary-sim/") {
+				continue
+			}
+			t.Errorf("%s calls %s outside the simulator path", file, call)
 		}
-		t.Errorf("%s installs a simulated session outside the simulator path", file)
 	}
 }
 
@@ -111,18 +114,18 @@ func TestASimulatedSessionLeavesEarlierDaysToTheCalendar(t *testing.T) {
 	}
 }
 
-// The simulated clock moves forward only, wakes what registered until it
-// stops, and returns to the wall clock when the simulation is cleared.
-func TestSimulatedClockAdvancesAndWakes(t *testing.T) {
+// The simulated clock moves forward only, waits for the registered
+// executor to finish a pass on the new time, and returns to the wall clock
+// when the simulation is cleared.
+func TestSimulatedClockAdvancesAndWaitsForTheExecutor(t *testing.T) {
 	t.Cleanup(ClearSimulatedSessions)
 	if ahead := time.Until(SimulatedNow()); ahead.Abs() > time.Second {
 		t.Fatalf("a fresh simulated clock is %s off the wall clock", ahead)
 	}
-	woken := 0
-	stop := OnSimulatedClockAdvance(func() { woken++ })
+	// No executor registered: the advance returns at once.
 	now, err := AdvanceSimulatedClock(5 * time.Minute)
-	if err != nil || time.Until(now) < 299*time.Second || woken != 1 {
-		t.Fatalf("advance: %s ahead, %v, woken %d", time.Until(now), err, woken)
+	if err != nil || time.Until(now) < 299*time.Second {
+		t.Fatalf("advance: %s ahead, %v", time.Until(now), err)
 	}
 	if ahead := time.Until(SimulatedNow()); ahead < 299*time.Second || ahead > 301*time.Second {
 		t.Fatalf("after five minutes it is %s ahead", ahead)
@@ -132,13 +135,22 @@ func TestSimulatedClockAdvancesAndWakes(t *testing.T) {
 			t.Fatalf("an advance of %s was accepted", d)
 		}
 	}
-	if woken != 1 {
-		t.Fatalf("a refused advance woke the executor")
+	// An executor that passes when woken: the advance returns after the
+	// second pass since it moved the clock.
+	woken := 0
+	stop := OnSimulatedClockAdvance(func() { woken++; NoteSimulatedExecutorPass() })
+	if _, err := AdvanceSimulatedClock(time.Second); err != nil || woken != 2 {
+		t.Fatalf("advance with an executor: %v, woken %d", err, woken)
 	}
 	stop()
-	if _, err := AdvanceSimulatedClock(time.Second); err != nil || woken != 1 {
-		t.Fatalf("a stopped wake still ran: %d", woken)
+	// An executor that never passes: the advance moves the clock and says so.
+	simulatedSettleWithin = 200 * time.Millisecond
+	t.Cleanup(func() { simulatedSettleWithin = time.Minute })
+	stop = OnSimulatedClockAdvance(func() {})
+	if _, err := AdvanceSimulatedClock(time.Second); err == nil {
+		t.Fatal("an executor that never passed was reported settled")
 	}
+	stop()
 	ClearSimulatedSessions()
 	if ahead := time.Until(SimulatedNow()); ahead.Abs() > time.Second {
 		t.Fatalf("cleared, the clock is still %s ahead", ahead)

@@ -5,7 +5,7 @@ port that speaks the TWS API at server version 203. The real daemon, its IBKR
 connector and its wire codec run against it. `cmd/canary-sim` runs that daemon
 as a process, so the real `canary` CLI and Desk can drive it. Read before
 writing a scenario or changing the order path. State: built; updated
-2026-11-23 06:54 CET.
+2026-12-17 17:27 CET (the simulated clock).
 
 ## What it proves, and what it cannot
 
@@ -176,8 +176,9 @@ A simulated daemon's executor (queued sends, exit-plan trails and cut
 plans, mandate cut steps: everything `proposalEngine.clock()` decides) reads
 `marketcal.SimulatedNow`: the wall clock plus every advance. `canary-sim ctl
 clock advance SECS` (in-process: `d.advance`, `d.advanceTo`) moves it
-forward and wakes the executor, so a five-minute close, an opening wait, a
-30-second re-price or a window's end comes at once. The minutes the product
+forward, wakes the executor and returns once the executor has finished a
+pass that read the new time, so a five-minute close, an opening wait, a
+30-second re-price or a window's end has already been acted on. The minutes the product
 times are unchanged; only its reading of now moves. The installed daemon
 never reads this clock (`Options.Simulator` alone wires it, and tests in
 `internal/daemon` and `cmd/canary` hold both rules).
@@ -185,8 +186,14 @@ never reads this clock (`Options.Simulator` alone wires it, and tests in
 Only the executor moves. Sessions set with `ctl session`, quote times and
 the preview's own session gates stay on the wall clock, so:
 
+- an open is not advanced: open the session on the wall clock (`opens-in`
+  waits it out), then advance through the opening wait inside it;
 - keep the executor inside an open session: an advance past a window's
   close stops the executor there while the preview still sees it open;
+- evidence the server stamps (quotes, the account) ages by the advance on
+  the executor's clock; scenarios have sold with the executor about eleven
+  minutes ahead, so keep the total advance within that unless a scenario
+  proves more;
 - a view that ages a quote against the executor's clock (the plan watch)
   calls it as old as the advance;
 - the clock never moves backward; `ClearSimulatedSessions` returns it to

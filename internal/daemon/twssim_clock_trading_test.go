@@ -6,9 +6,11 @@
 package daemon
 
 import (
+	"testing"
 	"time"
 
 	"github.com/osauer/canary/v3/internal/marketcal"
+	"github.com/osauer/canary/v3/internal/rpc"
 )
 
 // The simulated clock in a scenario: the executor reads the simulator's
@@ -22,11 +24,9 @@ import (
 func (d *simDesk) advance(by time.Duration) {
 	d.t.Helper()
 	d.t.Cleanup(marketcal.ClearSimulatedSessions)
-	from := d.srv.tradeProposals.queuedCycles.Load()
 	if _, err := marketcal.AdvanceSimulatedClock(by); err != nil {
-		d.t.Fatal(err)
+		d.t.Fatalf("%v\nlog tail:\n%s", err, tail(d.log.String(), 4000))
 	}
-	d.executorPasses(from, 2)
 }
 
 // advanceTo moves the executor's clock forward to at.
@@ -35,18 +35,30 @@ func (d *simDesk) advanceTo(at time.Time) {
 	d.advance(at.Sub(marketcal.SimulatedNow()))
 }
 
-// executorPasses waits until n executor passes have completed after the
-// count from. A pass under way at an advance may have read the earlier
-// time; the one after it cannot have. The executor is kicked meanwhile, so
-// no pass waits out its wall-clock tick.
-func (d *simDesk) executorPasses(from, n uint64) {
-	d.t.Helper()
-	d.waitFor("the executor to act on the advanced clock", time.Minute, func() bool {
-		if d.srv.tradeProposals.queuedCycles.Load() >= from+n {
-			return true
-		}
-		d.srv.tradeProposals.Kick()
-		time.Sleep(100 * time.Millisecond)
-		return false
-	})
+// X14b. The opening wait on the simulated clock: a plan armed ten minutes
+// before its watch starts reads nothing and sends nothing until the
+// executor's clock reaches the start; from there it watches the stock and
+// sells the line when the stock falls through it.
+func TestSimulatedTWSExitPlanOpeningWaitOnTheSimulatedClock(t *testing.T) {
+	d, opt := planDesk(t, 50, 20)
+	start := planStartIn(t, 10*time.Minute, 0)
+	trail := d.queuePlan(rpc.QueuedExitPlanParams{Contract: opt, WaitMinutes: planWait, Trail: planTrail(48.50)})[0]
+	if rec := d.queuedRecord(trail); rec.Terms.NotBefore.Sub(start).Abs() > time.Second {
+		t.Fatalf("the plan starts at %s, not %s", rec.Terms.NotBefore, start)
+	}
+	d.advanceTo(start.Add(-30 * time.Second))
+	if _, seen := d.srv.tradeProposals.trailLiveFor(trail); seen || len(d.planSells(opt.ConID)) != 0 {
+		t.Fatal("the trail read the stock or sold inside its opening wait")
+	}
+	d.advanceTo(start.Add(time.Second))
+	d.planWaitRecord("the high to seed", trail, 30*time.Second, func(r queuedAuthRecord) bool { return r.Watch.HighWater == 50 })
+	d.planStock(48)
+	d.advance(queuedTrailConfirmAfter)
+	d.advance(time.Second)
+	rec := d.planWaitRecord("the trail to sell", trail, 60*time.Second, func(r queuedAuthRecord) bool { return trailSold(r) })
+	sells := d.planSells(opt.ConID)
+	if len(sells) != 1 || rec.QuantitySent != 20 || rec.Watch.TriggeredAt.Before(start) {
+		t.Fatalf("%d sells, sent %d, fired %s (start %s)", len(sells), rec.QuantitySent, rec.Watch.TriggeredAt, start)
+	}
+	requirePlainLimitSell(t, sells[0], opt.ConID, 20)
 }

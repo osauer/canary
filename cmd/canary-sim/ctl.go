@@ -67,11 +67,12 @@ Commands (against a running canary-sim in DIR):
                                   strikes 80-120% of the price in 5% steps, distinct, on a
                                   0.5/1/5 grid; a held contract is not listed twice)
   clock                           the daemon executor's simulated now (JSON: now, ahead_seconds)
-  clock advance SECS              move the executor's clock forward SECS seconds and wake it:
-                                  a period close, an opening wait or a re-price comes at once
+  clock advance SECS              move the executor's clock forward SECS seconds; returns once
+                                  the executor has finished a pass on the new time, so a period
+                                  close, an opening wait or a re-price has already been acted on
   clock to TIME                   move it forward to TIME (RFC 3339); never backward. Sessions,
-                                  quotes and the preview gates stay on the wall clock, so keep
-                                  an advance inside an open session`
+                                  quotes and the preview gates stay on the wall clock: open a
+                                  session on the wall clock, then advance inside it`
 
 type ctlRequest struct {
 	Args []string `json:"args"`

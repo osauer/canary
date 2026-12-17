@@ -123,7 +123,9 @@ func (e *proposalEngine) runQueuedCycleFor(ctx context.Context, only func(queued
 	if e == nil || !e.queued.attached() || ctx == nil || ctx.Err() != nil {
 		return
 	}
-	defer e.queuedCycles.Add(1)
+	if e.passDone != nil {
+		defer e.passDone()
+	}
 	e.endUnreadableQueued(ctx)
 	e.recoverQueuedAfterRestart(ctx)
 	e.endFlatProtectionQueues(ctx)

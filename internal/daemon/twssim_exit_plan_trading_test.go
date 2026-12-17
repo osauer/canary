@@ -1338,13 +1338,16 @@ func TestSimulatedTWSExitPlanRepricingStopsAtTheClose(t *testing.T) {
 	// The executor's clock walks to the close one re-price interval at a
 	// time, so the resting sale is cancelled and sent again on the way.
 	d.waitFor("the first attempt", 60*time.Second, func() bool { return len(d.planSells(opt.ConID)) >= 1 })
-	for marketcal.SimulatedNow().Before(end.Add(-queuedTrailRepriceAfter)) {
+	for marketcal.SimulatedNow().Before(end.Add(-queuedTrailRepriceAfter - 5*time.Second)) {
+		sent := len(d.planSells(opt.ConID))
 		d.advance(queuedTrailRepriceAfter + time.Second)
+		d.waitFor("the re-priced attempt", 60*time.Second, func() bool { return len(d.planSells(opt.ConID)) > sent })
 	}
 	d.advanceTo(end.Add(2 * time.Second))
 	atClose := len(d.planSells(opt.ConID))
-	d.advance(40 * time.Second)
-	d.executorPasses(d.srv.tradeProposals.queuedCycles.Load(), 3)
+	for range 3 {
+		d.advance(15 * time.Second)
+	}
 	if n := len(d.planSells(opt.ConID)); n != atClose || n < 2 {
 		t.Fatalf("%d attempts at the close, %d after", atClose, n)
 	}
