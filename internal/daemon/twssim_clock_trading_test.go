@@ -62,3 +62,47 @@ func TestSimulatedTWSExitPlanOpeningWaitOnTheSimulatedClock(t *testing.T) {
 	}
 	requirePlainLimitSell(t, sells[0], opt.ConID, 20)
 }
+
+// planDriveStep is how far planDrive moves the executor's clock between
+// checks: the trail's confirmation interval, a divisor of its tick and of
+// every re-price interval, so a timed step is never overshot by more.
+const planDriveStep = queuedTrailConfirmAfter
+
+// planDrive waits for id's record to satisfy ok while time passes for the
+// executor: after each second of wall-clock waiting it moves the
+// executor's clock planDriveStep forward. It serves a wait the product
+// times (a plan's start, the confirmation, a re-price, a window's end);
+// a wait on the broker or the account is planWaitRecord's. budget is wall
+// time.
+func (d *simDesk) planDrive(what, id string, budget time.Duration, ok func(queuedAuthRecord) bool) queuedAuthRecord {
+	d.t.Helper()
+	deadline := time.Now().Add(budget)
+	for {
+		if rec := d.queuedRecord(id); ok(rec) {
+			return rec
+		}
+		if time.Now().After(deadline) {
+			return d.planWaitRecord(what, id, 0, ok)
+		}
+		settle := time.Now().Add(time.Second)
+		for time.Now().Before(settle) {
+			if rec := d.queuedRecord(id); ok(rec) {
+				return rec
+			}
+			time.Sleep(20 * time.Millisecond)
+		}
+		d.advance(planDriveStep)
+	}
+}
+
+// pass lets dur pass for the executor, at most one tick at a time, each
+// step returning once the executor has finished a pass on it: the
+// "nothing more happens" stretch of a scenario, without waiting it out.
+func (d *simDesk) pass(dur time.Duration) {
+	d.t.Helper()
+	for dur > 0 {
+		step := min(dur, queuedTrailCheckEvery)
+		d.advance(step)
+		dur -= step
+	}
+}

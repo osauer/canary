@@ -178,13 +178,22 @@ func (d *simDesk) planStock(price float64) {
 	d.srv.tradeProposals.Kick()
 }
 
+// planWaitRecord waits on the wall clock for id's record to satisfy ok,
+// kicking the executor about once a second so the wait is for the
+// executor's work, not its ten-second tick. The executor's clock does not
+// move (planDrive moves it).
 func (d *simDesk) planWaitRecord(what string, id string, budget time.Duration, ok func(queuedAuthRecord) bool) queuedAuthRecord {
 	d.t.Helper()
 	deadline := time.Now().Add(budget)
+	kicked := time.Now()
 	for {
 		rec := d.queuedRecord(id)
 		if ok(rec) {
 			return rec
+		}
+		if time.Since(kicked) >= time.Second {
+			d.srv.tradeProposals.Kick()
+			kicked = time.Now()
 		}
 		if time.Now().After(deadline) {
 			var lines []string
@@ -258,9 +267,9 @@ func rallyThenGiveBack(t *testing.T, d *simDesk, opt rpc.ContractParams) {
 	if w := d.planWatchView(trail); w.State != rpc.QueuedWatchWaiting || w.StopPrice != 48.50 {
 		t.Fatalf("before the start: %+v", w)
 	}
-	d.planWaitRecord("the first sale to be sent", first, 60*time.Second, func(r queuedAuthRecord) bool { return trailSold(r) })
-	if time.Now().Before(start) {
-		t.Fatal("sent before the wait ended")
+	sent := d.planDrive("the first sale to be sent", first, 60*time.Second, func(r queuedAuthRecord) bool { return trailSold(r) })
+	if sent.SentAt.Before(start) {
+		t.Fatalf("sent at %s, before the wait ended at %s", sent.SentAt, start)
 	}
 	sells := d.planSells(opt.ConID)
 	if len(sells) != 1 {
@@ -283,7 +292,7 @@ func rallyThenGiveBack(t *testing.T, d *simDesk, opt rpc.ContractParams) {
 		t.Fatalf("the rally sold: %d sells, %s", n, rec.State)
 	}
 	d.planStock(51.40)
-	rec = d.planWaitRecord("the trail to sell", trail, 60*time.Second, func(r queuedAuthRecord) bool { return trailSold(r) })
+	rec = d.planDrive("the trail to sell", trail, 60*time.Second, func(r queuedAuthRecord) bool { return trailSold(r) })
 	sells = d.planSells(opt.ConID)
 	if len(sells) != 2 {
 		t.Fatalf("give-back: %d sells", len(sells))
@@ -295,7 +304,7 @@ func rallyThenGiveBack(t *testing.T, d *simDesk, opt rpc.ContractParams) {
 	if w := d.planWatchView(trail); w.State != rpc.QueuedWatchTriggered || w.TriggerPrice != 51.40 {
 		t.Fatalf("triggered view: %+v", w)
 	}
-	time.Sleep(12 * time.Second)
+	d.pass(12 * time.Second)
 	if n := len(d.planSells(opt.ConID)); n != 2 {
 		t.Fatalf("the trail sold %d times", n-1)
 	}
@@ -309,7 +318,7 @@ func redOpen(t *testing.T, d *simDesk, opt rpc.ContractParams) {
 	planStartIn(t, 6*time.Second, 0)
 	ids := d.queuePlan(rpc.QueuedExitPlanParams{Contract: opt, WaitMinutes: planWait, FirstSale: &rpc.QueuedPlanFirstSale{Quantity: 10, MinPrice: 0.05}, Trail: planTrail(50.50)})
 	first, trail := ids[0], ids[1]
-	rec := d.planWaitRecord("the trail to sell", trail, 60*time.Second, func(r queuedAuthRecord) bool { return trailSold(r) })
+	rec := d.planDrive("the trail to sell", trail, 60*time.Second, func(r queuedAuthRecord) bool { return trailSold(r) })
 	if f := d.queuedRecord(first); f.State != rpc.QueuedAuthCancelled || f.ReasonCode != queuedReasonPlanStopTriggered || f.PreviewTokenID != "" {
 		t.Fatalf("first sale: %s %s", f.State, f.ReasonCode)
 	}
@@ -331,12 +340,12 @@ func TestSimulatedTWSExitPlanSteadyRiseToTheClose(t *testing.T) {
 	planStartIn(t, 6*time.Second, 40*time.Second)
 	ids := d.queuePlan(rpc.QueuedExitPlanParams{Contract: opt, WaitMinutes: planWait, FirstSale: &rpc.QueuedPlanFirstSale{Quantity: 10, MinPrice: 0.05}, Trail: planTrail(48.50)})
 	first, trail := ids[0], ids[1]
-	d.planWaitRecord("the first sale to be sent", first, 60*time.Second, func(r queuedAuthRecord) bool { return trailSold(r) })
+	d.planDrive("the first sale to be sent", first, 60*time.Second, func(r queuedAuthRecord) bool { return trailSold(r) })
 	for _, p := range []float64{50.5, 51, 51.5} {
 		d.planStock(p)
 		d.planWaitRecord("the high to follow", trail, 30*time.Second, func(r queuedAuthRecord) bool { return r.Watch.HighWater == p })
 	}
-	rec := d.planWaitRecord("the trail to expire at the close", trail, 90*time.Second, func(r queuedAuthRecord) bool { return r.final() })
+	rec := d.planDrive("the trail to expire at the close", trail, 90*time.Second, func(r queuedAuthRecord) bool { return r.final() })
 	// A today-only plan ends at the close, and says it simply was not crossed.
 	if rec.State != rpc.QueuedAuthExpired || rec.ReasonCode != queuedReasonPlanValidityEnded || rec.Watch.HighWater != 51.5 || !rec.Watch.TriggeredAt.IsZero() ||
 		!strings.HasPrefix(rec.Reason, "the plan's validity ended and the exit line was not crossed; nothing was sold") || rec.Terms.Version != queuedPlanTermsVersion {
@@ -359,10 +368,10 @@ func TestSimulatedTWSExitPlanCancelsTheRestingFirstSale(t *testing.T) {
 	ids := d.queuePlan(rpc.QueuedExitPlanParams{Contract: opt, WaitMinutes: planWait, FirstSale: &rpc.QueuedPlanFirstSale{Quantity: 10, MinPrice: 0.05}, Trail: planTrail(48.50)})
 	first, trail := ids[0], ids[1]
 	d.sim.ArmFault(twssim.Fault{Kind: twssim.FaultHold}) // the first sale rests
-	d.planWaitRecord("the first sale to be sent", first, 60*time.Second, func(r queuedAuthRecord) bool { return r.State == rpc.QueuedAuthSent })
+	d.planDrive("the first sale to be sent", first, 60*time.Second, func(r queuedAuthRecord) bool { return r.State == rpc.QueuedAuthSent })
 	resting := d.planBrokerOrder(opt.ConID, 10)
 	d.planStock(48)
-	d.planWaitRecord("the trail to hold for the cancel", trail, 60*time.Second, func(r queuedAuthRecord) bool {
+	d.planDrive("the trail to hold for the cancel", trail, 60*time.Second, func(r queuedAuthRecord) bool {
 		return !r.Watch.TriggeredAt.IsZero() && (r.HoldCode == queuedHoldFirstSaleCancelling || r.State == rpc.QueuedAuthSent)
 	})
 	rec := d.planWaitRecord("the trail to sell", trail, 90*time.Second, func(r queuedAuthRecord) bool { return trailSold(r) })
@@ -396,9 +405,10 @@ func TestSimulatedTWSExitPlanFirstSaleMinimumNeverMet(t *testing.T) {
 	high := roundPrice(d.optionPrice(opt.ConID) * 3)
 	ids := d.queuePlan(rpc.QueuedExitPlanParams{Contract: opt, WaitMinutes: planWait, FirstSale: &rpc.QueuedPlanFirstSale{Quantity: 10, MinPrice: high}, Trail: planTrail(48.50)})
 	first, trail := ids[0], ids[1]
-	d.planWaitRecord("the first sale to wait for its minimum", first, 60*time.Second, func(r queuedAuthRecord) bool { return r.HoldCode == queuedHoldWorstPrice })
-	// Its signed window ends early in the fixture, as at its hour's end.
-	end := time.Now().Add(3 * time.Second)
+	d.planDrive("the first sale to wait for its minimum", first, 60*time.Second, func(r queuedAuthRecord) bool { return r.HoldCode == queuedHoldWorstPrice })
+	// Its signed window ends early in the fixture, as at its hour's end, by
+	// the executor's clock.
+	end := marketcal.SimulatedNow().Add(3 * time.Second)
 	if err := d.srv.tradeProposals.queued.update(t.Context(), time.Now(), func(records map[string]*queuedAuthRecord) []queuedAuthEvent {
 		r := records[first]
 		r.Terms.NotAfter = end.UTC()
@@ -407,12 +417,12 @@ func TestSimulatedTWSExitPlanFirstSaleMinimumNeverMet(t *testing.T) {
 	}); err != nil {
 		t.Fatal(err)
 	}
-	d.planWaitRecord("the first sale to expire unsent", first, 40*time.Second, func(r queuedAuthRecord) bool { return r.State == rpc.QueuedAuthExpired })
+	d.planDrive("the first sale to expire unsent", first, 40*time.Second, func(r queuedAuthRecord) bool { return r.State == rpc.QueuedAuthExpired })
 	if n := len(d.planSells(opt.ConID)); n != 0 {
 		t.Fatalf("%d sells before the trail", n)
 	}
 	d.planStock(48)
-	rec := d.planWaitRecord("the trail to sell", trail, 60*time.Second, func(r queuedAuthRecord) bool { return trailSold(r) })
+	rec := d.planDrive("the trail to sell", trail, 60*time.Second, func(r queuedAuthRecord) bool { return trailSold(r) })
 	sells := d.planSells(opt.ConID)
 	if len(sells) != 1 || rec.QuantitySent != 20 {
 		t.Fatalf("%d sells, sent %d", len(sells), rec.QuantitySent)
@@ -442,7 +452,7 @@ func TestSimulatedTWSExitPlanUnusableStockQuote(t *testing.T) {
 		}
 		d.srv.tradeProposals.Kick()
 		rec := d.planWaitRecord("the trail held unwatched ("+feed+")", trail, 40*time.Second, func(r queuedAuthRecord) bool { return r.HoldCode == queuedHoldStockQuote })
-		time.Sleep(12 * time.Second)
+		d.pass(12 * time.Second)
 		rec = d.queuedRecord(trail)
 		if w := d.planWatchView(trail); w.State != rpc.QueuedWatchUnwatched || w.ReasonCode != queuedHoldStockQuote || rec.State != rpc.QueuedAuthHeld || !rec.Watch.TriggeredAt.IsZero() {
 			t.Fatalf("%s: %+v %s", feed, w, rec.State)
@@ -457,7 +467,7 @@ func TestSimulatedTWSExitPlanUnusableStockQuote(t *testing.T) {
 		t.Fatal(err)
 	}
 	d.srv.tradeProposals.Kick()
-	rec := d.planWaitRecord("the trail to resume and sell", trail, 60*time.Second, func(r queuedAuthRecord) bool { return trailSold(r) })
+	rec := d.planDrive("the trail to resume and sell", trail, 60*time.Second, func(r queuedAuthRecord) bool { return trailSold(r) })
 	if rec.Watch.TriggerPrice != 47 || len(d.planSells(opt.ConID)) != 1 {
 		t.Fatalf("resumed: %+v, %d sells", rec.Watch, len(d.planSells(opt.ConID)))
 	}
@@ -476,7 +486,7 @@ func TestSimulatedTWSExitPlanOneBadPrint(t *testing.T) {
 		return ok && !live.breachAt.IsZero()
 	})
 	d.sim.Book().SetPrice(planSYNA, 50)
-	time.Sleep(15 * time.Second)
+	d.pass(15 * time.Second)
 	rec := d.queuedRecord(trail)
 	live, _ := d.srv.tradeProposals.trailLiveFor(trail)
 	if n := len(d.planSells(opt.ConID)); n != 0 || !rec.Watch.TriggeredAt.IsZero() || !live.breachAt.IsZero() || rec.State != rpc.QueuedAuthArmed {
@@ -607,7 +617,7 @@ func TestSimulatedTWSExitPlanSurvivesARestart(t *testing.T) {
 		t.Fatalf("after a lower read: %+v", rec.Watch)
 	}
 	d.planStock(51)
-	d.planWaitRecord("the trail to sell", trail, 60*time.Second, func(r queuedAuthRecord) bool { return trailSold(r) })
+	d.planDrive("the trail to sell", trail, 60*time.Second, func(r queuedAuthRecord) bool { return trailSold(r) })
 	d, _ = restartExitPlanDesk(t, d, stop, db)
 	time.Sleep(15 * time.Second)
 	if n := len(d.planSells(opt.ConID)); n != 1 {
@@ -664,7 +674,7 @@ func TestSimulatedTWSExitPlanWideSpreadNarrows(t *testing.T) {
 		t.Fatal(err)
 	}
 	d.planStock(48)
-	d.planWaitRecord("the steps to reach the floor", trail, 90*time.Second, func(r queuedAuthRecord) bool {
+	d.planDrive("the steps to reach the floor", trail, 90*time.Second, func(r queuedAuthRecord) bool {
 		return r.Watch.SaleStep >= 2 && r.State == rpc.QueuedAuthSent
 	})
 	if rec := d.queuedRecord(trail); rec.final() {
@@ -683,7 +693,7 @@ func TestSimulatedTWSExitPlanWideSpreadNarrows(t *testing.T) {
 		t.Fatal(err)
 	}
 	d.srv.tradeProposals.Kick()
-	rec := d.planWaitRecord("the line to sell at the bid", trail, 90*time.Second, func(r queuedAuthRecord) bool { return r.final() })
+	rec := d.planDrive("the line to sell at the bid", trail, 90*time.Second, func(r queuedAuthRecord) bool { return r.final() })
 	if rec.State != rpc.QueuedAuthFilled || d.planBrokerSold(opt.ConID) != 20 {
 		t.Fatalf("%s %q, sold %g", rec.State, rec.Reason, d.planBrokerSold(opt.ConID))
 	}
@@ -715,7 +725,7 @@ func TestSimulatedTWSExitPlanOwnerCancels(t *testing.T) {
 	if res, err := e.QueueCancel(t.Context(), rpc.TradeProposalQueueCancelParams{QueueID: trail, Origin: rpc.OrderOriginAgent}); err != nil || !res.Accepted {
 		t.Fatalf("cancel trail: %+v %v", res, err)
 	}
-	time.Sleep(25 * time.Second)
+	d.pass(25 * time.Second)
 	if n := len(d.realPlaces()); n != 0 {
 		t.Fatalf("sent %d after the owner cancelled", n)
 	}
@@ -743,7 +753,7 @@ func TestSimulatedTWSExitPlanHandOrderHolds(t *testing.T) {
 	d.waitStatus(placed.OrderRef, func(v rpc.OrderView) bool { return v.LifecycleStatus == rpc.OrderLifecycleSubmitted })
 	trail := d.queuePlan(rpc.QueuedExitPlanParams{Contract: opt, WaitMinutes: planWait, Trail: planTrail(48.50)})[0]
 	d.planStock(48)
-	d.planWaitRecord("the trail to hold behind the hand order", trail, 60*time.Second, func(r queuedAuthRecord) bool {
+	d.planDrive("the trail to hold behind the hand order", trail, 60*time.Second, func(r queuedAuthRecord) bool {
 		return !r.Watch.TriggeredAt.IsZero() && r.HoldCode == queuedHoldHandOrder
 	})
 	if n := len(d.planSells(opt.ConID)); n != 1 {
@@ -779,11 +789,11 @@ func TestSimulatedTWSExitPlanLargeLine(t *testing.T) {
 	d.sim.Book().SetPosition(planSYNA, -12000, 48)
 	d.sim.PushAccount()
 	d.planStock(48)
-	rec := d.planWaitRecord("the trail to hold under the cap", trail, 60*time.Second, func(r queuedAuthRecord) bool {
+	rec := d.planDrive("the trail to hold under the cap", trail, 60*time.Second, func(r queuedAuthRecord) bool {
 		return !r.Watch.TriggeredAt.IsZero() && r.HoldCode == "order_risk_limit"
 	})
 	t.Logf("held: %s", rec.HoldReason)
-	time.Sleep(15 * time.Second)
+	d.pass(15 * time.Second)
 	if rec = d.queuedRecord(trail); !rec.waiting() || len(d.planSells(opt.ConID)) != 0 {
 		t.Fatalf("under the cap: %s %s, %d sells", rec.State, rec.ReasonCode, len(d.planSells(opt.ConID)))
 	}
@@ -809,7 +819,7 @@ func TestSimulatedTWSExitPlanPositionChangedByHand(t *testing.T) {
 		d.sim.PushAccount()
 		time.Sleep(2 * time.Second)
 		d.planStock(48)
-		rec := d.planWaitRecord("the trail to sell", trail, 60*time.Second, func(r queuedAuthRecord) bool { return trailSold(r) || r.final() })
+		rec := d.planDrive("the trail to sell", trail, 60*time.Second, func(r queuedAuthRecord) bool { return trailSold(r) || r.final() })
 		sells := d.planSells(opt.ConID)
 		if !trailSold(rec) || len(sells) != 1 || rec.QuantitySent != 12 {
 			t.Fatalf("%s %s: %d sells, sent %d", rec.State, rec.ReasonCode, len(sells), rec.QuantitySent)
@@ -823,7 +833,7 @@ func TestSimulatedTWSExitPlanPositionChangedByHand(t *testing.T) {
 		d.sim.Book().ClosePosition(opt.ConID)
 		d.sim.PushAccount()
 		for _, id := range ids {
-			rec := d.planWaitRecord("the plan to end", id, 90*time.Second, func(r queuedAuthRecord) bool { return r.final() })
+			rec := d.planDrive("the plan to end", id, 90*time.Second, func(r queuedAuthRecord) bool { return r.final() })
 			if rec.State != rpc.QueuedAuthCancelled || rec.ReasonCode != queuedReasonPositionChanged {
 				t.Fatalf("%s: %s %s", id, rec.State, rec.ReasonCode)
 			}
@@ -919,7 +929,7 @@ func TestSimulatedTWSExitPlanLatchSurvivesARestart(t *testing.T) {
 		t.Fatal(err)
 	}
 	d.planStock(48)
-	d.planWaitRecord("the trail to hold on the one-sided quote", trail, 60*time.Second, func(r queuedAuthRecord) bool {
+	d.planDrive("the trail to hold on the one-sided quote", trail, 60*time.Second, func(r queuedAuthRecord) bool {
 		return !r.Watch.TriggeredAt.IsZero() && r.HoldCode == rpc.ReadinessQuoteUnusable
 	})
 	if w := d.planWatchView(trail); w.ReasonCode != rpc.ReadinessQuoteUnusable || len(d.planSells(opt.ConID)) != 0 {
@@ -994,7 +1004,7 @@ func TestSimulatedTWSExitPlanHoldsUnderFreezePauseAndPolicyChange(t *testing.T) 
 	d.planStock(52)
 	d.planWaitRecord("the watch to raise the stop under the freeze", trail, 30*time.Second, func(r queuedAuthRecord) bool { return r.Watch.StopPrice == 50.44 })
 	d.planStock(50)
-	d.planWaitRecord("the trail to fire and hold frozen", trail, 60*time.Second, func(r queuedAuthRecord) bool {
+	d.planDrive("the trail to fire and hold frozen", trail, 60*time.Second, func(r queuedAuthRecord) bool {
 		return !r.Watch.TriggeredAt.IsZero() && r.HoldCode == rpc.ReadinessTradingFrozen
 	})
 	if w := d.planWatchView(trail); w.State != rpc.QueuedWatchTriggered || w.ReasonCode != rpc.ReadinessTradingFrozen || w.Reason == "" {
@@ -1042,7 +1052,7 @@ func TestSimulatedTWSExitPlanPolicyChangeHoldsAnUnfiredTrail(t *testing.T) {
 	planChangePolicy(t, d, trail)
 	d.planStock(47)
 	d.planWaitRecord("the trail to hold on the policy change", trail, 60*time.Second, func(r queuedAuthRecord) bool { return r.HoldCode == "queue_policy_changed" })
-	time.Sleep(15 * time.Second)
+	d.pass(15 * time.Second)
 	rec := d.queuedRecord(trail)
 	if n := len(d.planSells(opt.ConID)); n != 0 || !rec.Watch.TriggeredAt.IsZero() || !rec.waiting() {
 		t.Fatalf("an unfired trail under a changed policy: %+v %s, %d sells", rec.Watch, rec.State, n)
@@ -1059,7 +1069,7 @@ func TestSimulatedTWSExitPlanBrokerLinkDrops(t *testing.T) {
 	d.planWaitRecord("the high to seed", trail, 30*time.Second, func(r queuedAuthRecord) bool { return r.Watch.HighWater == 50 })
 	d.sim.Book().SetPrice(planSYNA, 47)
 	d.sim.DropSessions()
-	rec := d.planWaitRecord("the trail to sell after the link returned", trail, 120*time.Second, func(r queuedAuthRecord) bool { return trailSold(r) })
+	rec := d.planDrive("the trail to sell after the link returned", trail, 120*time.Second, func(r queuedAuthRecord) bool { return trailSold(r) })
 	if sells := d.planSells(opt.ConID); len(sells) != 1 || rec.QuantitySent != 20 || rec.Watch.TriggerPrice != 47 {
 		t.Fatalf("%d sells, sent %d, %+v", len(sells), rec.QuantitySent, rec.Watch)
 	}
@@ -1118,7 +1128,7 @@ func TestSimulatedTWSExitPlanStockRestsUnderTheLine(t *testing.T) {
 		first = live.breachAt
 		return ok && !first.IsZero()
 	})
-	rec := d.planWaitRecord("the trail to fire on the unchanged quote", trail, 60*time.Second, func(r queuedAuthRecord) bool { return !r.Watch.TriggeredAt.IsZero() })
+	rec := d.planDrive("the trail to fire on the unchanged quote", trail, 60*time.Second, func(r queuedAuthRecord) bool { return !r.Watch.TriggeredAt.IsZero() })
 	if gap := rec.Watch.TriggeredAt.Sub(first); gap < queuedTrailConfirmAfter || rec.Watch.TriggerPrice != 48 {
 		t.Fatalf("fired %s after the first read, at %g", gap, rec.Watch.TriggerPrice)
 	}
@@ -1164,7 +1174,7 @@ func (d *simDesk) planBrokerSold(conID int) float64 {
 // bid rests, the bid fills; one order at a time, the line sold once.
 func TestSimulatedTWSExitPlanStepsDownToTheBid(t *testing.T) {
 	d, opt, trail := planFiredDeskMid(t, false)
-	rec := d.planWaitRecord("the sale to fill at the bid", trail, 120*time.Second, func(r queuedAuthRecord) bool { return r.final() })
+	rec := d.planDrive("the sale to fill at the bid", trail, 120*time.Second, func(r queuedAuthRecord) bool { return r.final() })
 	sells := d.planSells(opt.ConID)
 	if rec.State != rpc.QueuedAuthFilled || len(sells) != 3 || d.cancels() != 2 || rec.Watch.SaleFilled != 20 || d.planBrokerSold(opt.ConID) != 20 {
 		t.Fatalf("%s %s: %d sells, %d cancels, %+v", rec.State, rec.Reason, len(sells), d.cancels(), rec.Watch)
@@ -1210,7 +1220,7 @@ func TestSimulatedTWSExitPlanWideOptionFillsAtTheMid(t *testing.T) {
 	if err := d.sim.SetSpread(opt.ConID, 20); err != nil {
 		t.Fatal(err)
 	}
-	rec := d.planWaitRecord("the sale to fill", trail, 90*time.Second, func(r queuedAuthRecord) bool { return r.final() })
+	rec := d.planDrive("the sale to fill", trail, 90*time.Second, func(r queuedAuthRecord) bool { return r.final() })
 	sells := d.planSells(opt.ConID)
 	if rec.State != rpc.QueuedAuthFilled || len(sells) != 1 || d.cancels() != 0 || d.planBrokerSold(opt.ConID) != 20 {
 		t.Fatalf("%s: %d sells, %d cancels", rec.State, len(sells), d.cancels())
@@ -1223,7 +1233,7 @@ func TestSimulatedTWSExitPlanWideOptionFillsAtTheMid(t *testing.T) {
 // X19c. The mid rests; halfway to the bid fills.
 func TestSimulatedTWSExitPlanHalfwayFills(t *testing.T) {
 	d, opt, trail := planFiredDeskMid(t, true, twssim.Fault{Kind: twssim.FaultHold})
-	rec := d.planWaitRecord("the sale to fill", trail, 90*time.Second, func(r queuedAuthRecord) bool { return r.final() })
+	rec := d.planDrive("the sale to fill", trail, 90*time.Second, func(r queuedAuthRecord) bool { return r.final() })
 	sells := d.planSells(opt.ConID)
 	if rec.State != rpc.QueuedAuthFilled || len(sells) != 2 || d.cancels() != 1 || d.planBrokerSold(opt.ConID) != 20 || sells[1].LimitPrice >= sells[0].LimitPrice {
 		t.Fatalf("%s: %d sells %+v, %d cancels", rec.State, len(sells), sells, d.cancels())
@@ -1245,7 +1255,7 @@ func TestSimulatedTWSExitPlanOneTickGoesToTheBid(t *testing.T) {
 		t.Fatal(err)
 	}
 	d.planStock(48)
-	rec := d.planWaitRecord("the sale to fill", trail, 90*time.Second, func(r queuedAuthRecord) bool { return r.final() })
+	rec := d.planDrive("the sale to fill", trail, 90*time.Second, func(r queuedAuthRecord) bool { return r.final() })
 	sells := d.planSells(opt.ConID)
 	if rec.State != rpc.QueuedAuthFilled || len(sells) != 2 || sells[1].LimitPrice != 1.60 || d.planBrokerSold(opt.ConID) != 20 {
 		t.Fatalf("%s: %d sells %+v", rec.State, len(sells), sells)
@@ -1263,8 +1273,8 @@ func TestSimulatedTWSExitPlanOneTickGoesToTheBid(t *testing.T) {
 // remainder is sent.
 func TestSimulatedTWSExitPlanRepriceSellsTheRemainder(t *testing.T) {
 	d, opt, trail := planFiredDeskMid(t, true, twssim.Fault{Kind: twssim.FaultPartial, Quantity: 8})
-	d.planWaitRecord("the partial fill", trail, 60*time.Second, func(r queuedAuthRecord) bool { return r.FilledQuantity == 8 || r.Watch.SaleFilled == 8 })
-	rec := d.planWaitRecord("the remainder to sell", trail, 120*time.Second, func(r queuedAuthRecord) bool { return r.final() })
+	d.planDrive("the partial fill", trail, 60*time.Second, func(r queuedAuthRecord) bool { return r.FilledQuantity == 8 || r.Watch.SaleFilled == 8 })
+	rec := d.planDrive("the remainder to sell", trail, 120*time.Second, func(r queuedAuthRecord) bool { return r.final() })
 	sells := d.planSells(opt.ConID)
 	if rec.State != rpc.QueuedAuthFilled || len(sells) != 2 || sells[1].Quantity != 12 || rec.Watch.SaleFilled != 20 || d.planBrokerSold(opt.ConID) != 20 {
 		t.Fatalf("%s: %d sells (%+v), %+v, broker sold %g", rec.State, len(sells), sells, rec.Watch, d.planBrokerSold(opt.ConID))
@@ -1278,7 +1288,7 @@ func TestSimulatedTWSExitPlanRepriceSellsTheRemainder(t *testing.T) {
 // the broker's words, and the second attempt sends and fills.
 func TestSimulatedTWSExitPlanRetriesARejectedSale(t *testing.T) {
 	d, opt, trail := planFiredDesk(t, twssim.Fault{Kind: twssim.FaultReject, Message: "Order rejected - reason:synthetic venue refusal"})
-	rec := d.planWaitRecord("the trail to sell after the reject", trail, 90*time.Second, func(r queuedAuthRecord) bool { return r.final() })
+	rec := d.planDrive("the trail to sell after the reject", trail, 90*time.Second, func(r queuedAuthRecord) bool { return r.final() })
 	sells := d.planSells(opt.ConID)
 	if rec.State != rpc.QueuedAuthFilled || len(sells) != 2 || rec.Watch.SaleAttempts != 2 || d.planBrokerSold(opt.ConID) != 20 {
 		t.Fatalf("%s %s: %d sells, %+v", rec.State, rec.Reason, len(sells), rec.Watch)
@@ -1367,7 +1377,7 @@ func TestSimulatedTWSExitPlanRestartBetweenCancelAndResend(t *testing.T) {
 	d.planWaitRecord("the high to seed", trail, 30*time.Second, func(r queuedAuthRecord) bool { return r.Watch.HighWater == 50 })
 	d.sim.ArmFault(twssim.Fault{Kind: twssim.FaultHold})
 	d.planStock(48)
-	d.planWaitRecord("the resting sale to be cancelled", trail, 90*time.Second, func(r queuedAuthRecord) bool { return !r.Watch.SaleCancelAt.IsZero() })
+	d.planDrive("the resting sale to be cancelled", trail, 90*time.Second, func(r queuedAuthRecord) bool { return !r.Watch.SaleCancelAt.IsZero() })
 	d, _ = restartExitPlanDesk(t, d, stop, db)
 	rec := d.planWaitRecord("the sale to complete after the restart", trail, 120*time.Second, func(r queuedAuthRecord) bool { return r.final() })
 	time.Sleep(15 * time.Second)
@@ -1398,7 +1408,7 @@ func TestSimulatedTWSExitPlanFirstSaleWithoutMinimum(t *testing.T) {
 		t.Fatalf("arm: %+v", res.Blockers)
 	}
 	first, trail := q.Plan.Queues[0].Terms.QueueID, q.Plan.Queues[1].Terms.QueueID
-	rec := d.planWaitRecord("the first sale to fill", first, 60*time.Second, func(r queuedAuthRecord) bool { return r.State == rpc.QueuedAuthFilled })
+	rec := d.planDrive("the first sale to fill", first, 60*time.Second, func(r queuedAuthRecord) bool { return r.State == rpc.QueuedAuthFilled })
 	sells := d.planSells(opt.ConID)
 	if len(sells) != 1 || rec.QuantitySent != 10 {
 		t.Fatalf("first sale: %d sells, sent %d", len(sells), rec.QuantitySent)
@@ -1408,7 +1418,7 @@ func TestSimulatedTWSExitPlanFirstSaleWithoutMinimum(t *testing.T) {
 		t.Fatalf("first sale at %g, not at the mid of %+v", sells[0].LimitPrice, rec.SendQuote)
 	}
 	d.planStock(48)
-	tr := d.planWaitRecord("the trail to sell the rest", trail, 90*time.Second, func(r queuedAuthRecord) bool { return r.final() })
+	tr := d.planDrive("the trail to sell the rest", trail, 90*time.Second, func(r queuedAuthRecord) bool { return r.final() })
 	sells = d.planSells(opt.ConID)
 	if tr.State != rpc.QueuedAuthFilled || len(sells) != 2 || sells[1].Quantity != 10 || d.planBrokerSold(opt.ConID) != 20 {
 		t.Fatalf("trail %s: %d sells %+v, broker sold %g", tr.State, len(sells), sells, d.planBrokerSold(opt.ConID))
@@ -1429,7 +1439,7 @@ func TestSimulatedTWSExitPlanAddedBeforeTheFirstSale(t *testing.T) {
 	planStartIn(t, 10*time.Second, 0)
 	ids := d.queuePlan(rpc.QueuedExitPlanParams{Contract: opt, WaitMinutes: planWait, FirstSale: &rpc.QueuedPlanFirstSale{Quantity: 10}, Trail: planTrail(48.50)})
 	d.planSetLine(opt.ConID, 30)
-	rec := d.planWaitRecord("the first sale", ids[0], 60*time.Second, func(r queuedAuthRecord) bool { return r.final() })
+	rec := d.planDrive("the first sale", ids[0], 60*time.Second, func(r queuedAuthRecord) bool { return r.final() })
 	if rec.State != rpc.QueuedAuthFilled || rec.QuantitySent != 10 {
 		t.Fatalf("first sale after an addition: %s %s %q, sent %d", rec.State, rec.ReasonCode, rec.Reason, rec.QuantitySent)
 	}
@@ -1446,7 +1456,7 @@ func TestSimulatedTWSExitPlanSellsTheIncreasedLine(t *testing.T) {
 	}
 	d.planSetLine(opt.ConID, 30)
 	d.planStock(48)
-	rec := d.planWaitRecord("the whole line to sell", trail, 90*time.Second, func(r queuedAuthRecord) bool { return r.final() })
+	rec := d.planDrive("the whole line to sell", trail, 90*time.Second, func(r queuedAuthRecord) bool { return r.final() })
 	if rec.State != rpc.QueuedAuthFilled || rec.Watch.LineAtTrigger != 30 || rec.Watch.SaleFilled != 30 || d.planBrokerSold(opt.ConID) != 30 {
 		t.Fatalf("%s %s: %+v, broker sold %g", rec.State, rec.Reason, rec.Watch, d.planBrokerSold(opt.ConID))
 	}
@@ -1459,12 +1469,12 @@ func TestSimulatedTWSExitPlanFirstSaleWithdrawnWhenLessIsHeld(t *testing.T) {
 	planStartIn(t, 10*time.Second, 0)
 	ids := d.queuePlan(rpc.QueuedExitPlanParams{Contract: opt, WaitMinutes: planWait, FirstSale: &rpc.QueuedPlanFirstSale{Quantity: 10}, Trail: planTrail(48.50)})
 	d.planSetLine(opt.ConID, 6)
-	rec := d.planWaitRecord("the first sale to be withdrawn", ids[0], 60*time.Second, func(r queuedAuthRecord) bool { return r.final() })
+	rec := d.planDrive("the first sale to be withdrawn", ids[0], 60*time.Second, func(r queuedAuthRecord) bool { return r.final() })
 	if rec.State != rpc.QueuedAuthCancelled || rec.ReasonCode != queuedReasonPositionChanged || !strings.Contains(rec.Reason, "less is held") || len(d.planSells(opt.ConID)) != 0 {
 		t.Fatalf("first sale: %s %s %q", rec.State, rec.ReasonCode, rec.Reason)
 	}
 	d.planStock(48)
-	tr := d.planWaitRecord("the trail to sell what is held", ids[1], 90*time.Second, func(r queuedAuthRecord) bool { return r.final() })
+	tr := d.planDrive("the trail to sell what is held", ids[1], 90*time.Second, func(r queuedAuthRecord) bool { return r.final() })
 	if tr.State != rpc.QueuedAuthFilled || d.planBrokerSold(opt.ConID) != 6 {
 		t.Fatalf("trail %s, broker sold %g", tr.State, d.planBrokerSold(opt.ConID))
 	}
@@ -1490,7 +1500,7 @@ func TestSimulatedTWSExitPlanCappedTrailKeepsItsCap(t *testing.T) {
 	}
 	d.planSetLine(opt.ConID, 30)
 	d.planStock(48)
-	rec := d.planWaitRecord("the capped sale", trail, 90*time.Second, func(r queuedAuthRecord) bool { return r.final() })
+	rec := d.planDrive("the capped sale", trail, 90*time.Second, func(r queuedAuthRecord) bool { return r.final() })
 	if rec.State != rpc.QueuedAuthFilled || d.planBrokerSold(opt.ConID) != 20 {
 		t.Fatalf("%s %s, broker sold %g", rec.State, rec.Reason, d.planBrokerSold(opt.ConID))
 	}
@@ -1536,7 +1546,7 @@ func TestSimulatedTWSExitPlanSignedInSessionStartsLater(t *testing.T) {
 			t.Fatalf("%s starts %s after signing", r.Terms.OwnerOrder.Plan.Role, at)
 		}
 	}
-	time.Sleep(15 * time.Second)
+	d.pass(15 * time.Second)
 	if n := len(d.realPlaces()); n != 0 {
 		t.Fatalf("%d sent before the start", n)
 	}
