@@ -5,7 +5,7 @@ port that speaks the TWS API at server version 203. The real daemon, its IBKR
 connector and its wire codec run against it. `cmd/canary-sim` runs that daemon
 as a process, so the real `canary` CLI and Desk can drive it. Read before
 writing a scenario or changing the order path. State: built; updated
-2026-12-17 17:27 CET (the simulated clock).
+2026-12-17 21:30 CET (side-by-side scenario runs).
 
 ## What it proves, and what it cannot
 
@@ -204,5 +204,10 @@ the preview's own session gates stay on the wall clock, so:
 - The normal gate (`make check`, daemon trading leg) runs only the scenarios
   listed in `simSmoke`.
 - `make test-sim` runs every scenario (`CANARY_TEST_SIM=1`). It takes minutes;
-  run it before a change to the order path lands.
+  run it before a change to the order path lands. `scripts/test-sim.sh`
+  runs `TEST_SIM_JOBS` copies of one test binary (8 by default) side by
+  side, and each scenario runs in the first copy that claims it
+  (`requireSimTier`). A scenario must keep its state to itself (its own
+  daemon, simulator and temporary directories); the simulated calendar and
+  clock are per process.
 - `pkg/ibkr/twssim` has its own engine tests on a bare TCP client.

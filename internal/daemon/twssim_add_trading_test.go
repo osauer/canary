@@ -8,9 +8,12 @@ package daemon
 import (
 	"context"
 	"encoding/json"
+	"errors"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -31,13 +34,49 @@ var simSmoke = map[string]bool{
 
 // requireSimTier skips a simulator scenario outside `make test-sim` unless it
 // is one of the smoke scenarios. Scenarios still compile in every build.
+// Under scripts/test-sim.sh it also claims the scenario for this process.
 func requireSimTier(t *testing.T) {
 	t.Helper()
 	root, _, _ := strings.Cut(t.Name(), "/")
-	if simSmoke[root] || os.Getenv("CANARY_TEST_SIM") == "1" {
-		return
+	if !simSmoke[root] && os.Getenv("CANARY_TEST_SIM") != "1" {
+		t.Skip("simulator scenario: run it with make test-sim")
 	}
-	t.Skip("simulator scenario: run it with make test-sim")
+	if !claimSimScenario(t, root) {
+		t.Skip("simulator scenario: another copy runs it")
+	}
+}
+
+// simClaimsEnv names a directory shared by the copies of the test binary
+// scripts/test-sim.sh runs side by side: each scenario runs in the first
+// copy that reaches it, which leaves a file of its name there. Every
+// scenario has its own daemon, simulator, XDG roots and simulated calendar,
+// and the calendar and clock are per process, so copies cannot disturb
+// each other.
+const simClaimsEnv = "CANARY_TEST_SIM_CLAIMS"
+
+// simClaimed are the scenarios this process claimed: a scenario that starts
+// a second daemon (a restart), or has subtests, passes here again.
+var simClaimed sync.Map
+
+func claimSimScenario(t *testing.T, root string) bool {
+	t.Helper()
+	dir := os.Getenv(simClaimsEnv)
+	if dir == "" {
+		return true
+	}
+	if _, ok := simClaimed.Load(root); ok {
+		return true
+	}
+	f, err := os.OpenFile(filepath.Join(dir, root), os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0o600)
+	if errors.Is(err, fs.ErrExist) {
+		return false
+	}
+	if err != nil {
+		t.Fatalf("claim %s: %v", root, err)
+	}
+	_ = f.Close()
+	simClaimed.Store(root, true)
+	return true
 }
 
 // simDateEnv names a day (YYYY-MM-DD) to price the simulator's options as

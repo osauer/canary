@@ -1,0 +1,71 @@
+#!/usr/bin/env bash
+# Copyright (c) 2026 Oliver Sauer
+# SPDX-License-Identifier: MIT
+
+# Run the TWS simulator scenarios (make test-sim) as side-by-side copies of
+# one test binary.
+#
+#   scripts/test-sim.sh [RUN_REGEX]
+#
+# The binary is built once; TEST_SIM_JOBS copies of it walk the scenarios,
+# and each scenario runs in the first copy that reaches it (the claim in
+# requireSimTier, CANARY_TEST_SIM_CLAIMS). A scenario mostly waits on its
+# daemon, so copies overlap waits rather than compete for cores; they run
+# under nice, beside the live daemon. A failing copy's log is printed whole;
+# on success the slowest scenarios are listed. Every copy's verbose log is
+# kept in the work directory the last line names. The run fails when a copy
+# fails or when a listed scenario ran in no copy.
+
+set -euo pipefail
+cd "$(dirname "$0")/.."
+run=${1:-^TestSimulatedTWS}
+jobs=${TEST_SIM_JOBS:-8}
+cpus=${TEST_SIM_CPUS:-2}
+
+work=$(mktemp -d "${TMPDIR:-/tmp}/canary-test-sim.XXXXXX")
+pids=
+trap 'kill $pids 2>/dev/null || true; rm -f "$work/daemon.test"' EXIT
+trap 'exit 130' INT TERM
+started=$(date +%s)
+
+mkdir "$work/claims"
+go test -c -tags trading -o "$work/daemon.test" ./internal/daemon
+listed=$(cd internal/daemon && "$work/daemon.test" -test.list "$run" | grep -c '^Test' || true)
+
+for i in $(seq 1 "$jobs"); do
+	(
+		rc=0
+		cd internal/daemon
+		CANARY_TEST_SIM=1 CANARY_TEST_SIM_CLAIMS="$work/claims" GOMAXPROCS=$cpus \
+			nice "$work/daemon.test" -test.run "$run" -test.count 1 -test.timeout 60m -test.v \
+			>"$work/log.$i" 2>&1 || rc=$?
+		echo "$rc" >"$work/rc.$i"
+	) &
+	pids="$pids $!"
+done
+wait
+
+failed=0
+for i in $(seq 1 "$jobs"); do
+	if [ "$(cat "$work/rc.$i" 2>/dev/null || echo 1)" != 0 ]; then
+		echo "=== copy $i of $jobs failed"
+		cat "$work/log.$i"
+		failed=$((failed + 1))
+	fi
+done
+
+ran=$(find "$work/claims" -type f | wc -l | tr -d ' ')
+if [ "$ran" -eq 0 ] || [ "$ran" -ne "$listed" ]; then
+	echo "test-sim: $ran of $listed listed scenarios ran"
+	failed=$((failed + 1))
+fi
+echo "slowest scenarios:"
+cat "$work"/log.* | grep -E '^--- (PASS|FAIL): ' | awk '{gsub(/[()s]/, "", $4); print $4, $2, $3}' | sort -rn | head -10 |
+	awk '{printf "  %7.1fs %s %s\n", $1, $2, $3}'
+elapsed=$(($(date +%s) - started))
+if [ "$failed" -gt 0 ]; then
+	cat "$work"/log.* | grep -E '^ *--- FAIL' || true
+	echo "test-sim: FAIL · $ran scenarios · $jobs at a time · ${elapsed}s · logs $work"
+	exit 1
+fi
+echo "test-sim: PASS · $ran scenarios · $jobs at a time · ${elapsed}s · logs $work"
