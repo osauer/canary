@@ -8,6 +8,8 @@ import (
 	"encoding/binary"
 	"net"
 	"slices"
+	"strconv"
+	"strings"
 	"testing"
 	"time"
 )
@@ -166,5 +168,55 @@ func TestListenRefusesLiveAddresses(t *testing.T) {
 		if _, err := Listen(Options{Listen: addr}); err == nil {
 			t.Errorf("listened on %s", addr)
 		}
+	}
+}
+
+// reqPositionsMulti answers with a row per held line, the option's contract
+// whole, and an end, as IBKR's EDecoder reads them; another account gets the
+// end only. Unanswered, every preview reading positions this way waited out
+// its timeout (2026-12-17: 5 s each).
+func TestServerAnswersPositionsMulti(t *testing.T) {
+	s := Start(t, Options{Book: OptionsBook(time.Now())})
+	cl := dialClient(t, s, 7)
+	cl.until(msgManagedAccounts)
+	read := func(reqID int, account string) [][]string {
+		t.Helper()
+		id := strconv.Itoa(reqID)
+		cl.send(textMessage(reqPositionsMulti, "1", id, account, ""))
+		var rows [][]string
+		for {
+			body := cl.read()
+			wire := int(binary.BigEndian.Uint32(body[:4]))
+			f := strings.Split(string(body[4:]), "\x00")
+			switch {
+			case wire == msgPositionMulti && f[1] == id:
+				rows = append(rows, f)
+			case wire == msgPositionMultiEnd && f[0] == "1" && f[1] == id:
+				return rows
+			}
+		}
+	}
+	rows := read(1, DefaultAccount)
+	b := s.Book()
+	b.mu.Lock()
+	held := len(b.portfolioLocked())
+	b.mu.Unlock()
+	if len(rows) == 0 || len(rows) != held {
+		t.Fatalf("%d rows for %d held lines", len(rows), held)
+	}
+	var option []string
+	for _, f := range rows {
+		if len(f) < 17 || f[0] != "1" || f[2] != DefaultAccount {
+			t.Fatalf("row %q", f)
+		}
+		if f[5] == "OPT" {
+			option = f
+		}
+	}
+	if option == nil || option[6] == "" || option[7] == "0" || option[8] == "" || option[9] != "100" {
+		t.Fatalf("an option row without its contract: %q", option)
+	}
+	if got := read(2, "DU1234567"); len(got) != 0 {
+		t.Fatalf("another account got %d rows", len(got))
 	}
 }

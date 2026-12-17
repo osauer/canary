@@ -45,6 +45,8 @@ const (
 	cancelAccountSumm   = 63
 	cancelPositions     = 64
 	startAPI            = 71
+	reqPositionsMulti   = 74
+	cancelPositionsMul  = 75
 	reqSecDefOptParams  = 78
 	reqMatchingSymbols  = 81
 	reqHeadTimestamp    = 87
@@ -86,6 +88,8 @@ const (
 	msgCommissionReport      = 59
 	msgPosition              = 61
 	msgPositionEnd           = 62
+	msgPositionMulti         = 71
+	msgPositionMultiEnd      = 72
 	msgAccountSummary        = 63
 	msgAccountSummaryEnd     = 64
 	msgSecDefOpt             = 75

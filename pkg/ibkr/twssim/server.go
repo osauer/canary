@@ -410,6 +410,9 @@ func (ss *session) dispatch(f Frame) {
 	case cancelWSHMetaData, cancelWSHEventData, cancelPnLSingle:
 	case reqPositions:
 		ss.positions()
+	case reqPositionsMulti:
+		ss.positionsMulti(atoi(field(fs, 1)), field(fs, 2), field(fs, 3))
+	case cancelPositionsMul:
 	case reqContractDetails:
 		ss.contractDetails(atoi(field(fs, 1)), contractQueryOf(fs, 2))
 	case reqMktData:
@@ -581,6 +584,34 @@ func (ss *session) positions() {
 		out = append(out, textMessage(msgPosition, "3", b.Account(), itoa(r.in.ConID), r.in.Symbol, r.in.SecType, "", "0", "", "", r.in.Exchange, r.in.Currency, r.in.LocalSymbol, r.in.TradingClass, num(r.pos.Quantity), num(r.pos.AvgCost)))
 	}
 	out = append(out, textMessage(msgPositionEnd, "1"))
+	ss.send(out...)
+}
+
+// positionsMulti answers reqPositionsMulti for one account and model, as
+// IBKR's EDecoder reads it: a positionMulti row per held line (version 1,
+// the request id, the account, the contract, the position, the average cost,
+// the model code), then positionMultiEnd. Another account gets the end only.
+// Before 2026-12-17 the simulator did not answer it, so every preview that
+// read the account's positions this way waited out its 5 s timeout.
+func (ss *session) positionsMulti(reqID int, account, model string) {
+	b := ss.srv.book
+	b.mu.Lock()
+	rows := b.portfolioLocked()
+	b.mu.Unlock()
+	id := itoa(reqID)
+	var out [][]byte
+	if strings.EqualFold(account, b.Account()) && model == "" {
+		for _, r := range rows {
+			in := r.in
+			strike, multiplier := "0", ""
+			if in.SecType == "OPT" {
+				strike, multiplier = num(in.Strike), num(max(in.Multiplier, 1))
+			}
+			out = append(out, textMessage(msgPositionMulti, "1", id, b.Account(), itoa(in.ConID), in.Symbol, in.SecType, in.Expiry, strike, in.Right, multiplier,
+				in.Exchange, in.Currency, in.LocalSymbol, in.TradingClass, num(r.pos.Quantity), num(r.pos.AvgCost), ""))
+		}
+	}
+	out = append(out, textMessage(msgPositionMultiEnd, "1", id))
 	ss.send(out...)
 }
 
