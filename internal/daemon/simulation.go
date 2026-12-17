@@ -7,6 +7,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"math"
 	"net"
 	"os"
 	"path/filepath"
@@ -273,5 +274,44 @@ func simulatedRegimeSources() regimeSources {
 		},
 		vvix:  func(context.Context) ([]regimeSeriesPoint, error) { return series(88), nil },
 		vix3m: func(context.Context) ([]regimeSeriesPoint, error) { return series(19.4), nil },
+	}
+}
+
+// simulatedShowcaseRegimeSources produces realistic non-flat synthetic daily
+// curves (credit OAS, CP vs T-bill funding spread, VVIX, and VIX3M contango)
+// for the turnkey demo mode so Regime readings show real slopes, percentiles,
+// and spreads instead of constant numbers while keeping network calls disabled.
+func simulatedShowcaseRegimeSources() regimeSources {
+	wave := func(latest, drift, amp float64) []regimeSeriesPoint {
+		var points []regimeSeriesPoint
+		day := time.Now().UTC().Truncate(24*time.Hour).AddDate(0, 0, -1)
+		for len(points) < 400 {
+			if wd := day.Weekday(); wd != time.Saturday && wd != time.Sunday {
+				k := float64(len(points))
+				v := latest + drift*(k/400.0) + amp*math.Sin(k/14.0)
+				v = math.Round(v*100) / 100
+				points = append(points, regimeSeriesPoint{Date: day, Value: v})
+			}
+			day = day.AddDate(0, 0, -1)
+		}
+		slices.Reverse(points)
+		return points
+	}
+	specs := map[string]struct{ latest, drift, amp float64 }{
+		fredSeriesHYOAS:   {3.18, 0.25, 0.35},
+		fredSeriesIGOAS:   {0.96, 0.08, 0.11},
+		fredSeriesCP3M:    {4.44, -0.06, 0.08},
+		fredSeriesTBill3M: {4.21, -0.04, 0.05},
+	}
+	return regimeSources{
+		official: func(_ context.Context, id string) ([]regimeSeriesPoint, error) {
+			spec, ok := specs[id]
+			if !ok {
+				return nil, errors.New("simulated showcase regime sources: no series " + id)
+			}
+			return wave(spec.latest, spec.drift, spec.amp), nil
+		},
+		vvix:  func(context.Context) ([]regimeSeriesPoint, error) { return wave(91.4, -2.5, 7.5), nil },
+		vix3m: func(context.Context) ([]regimeSeriesPoint, error) { return wave(20.1, -0.6, 1.4), nil },
 	}
 }

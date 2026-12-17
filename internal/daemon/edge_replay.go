@@ -45,7 +45,7 @@ func (s *Server) handleEdgeReplay(ctx context.Context, req *rpc.Request) (*rpc.E
 			Runs: []rpc.EdgeReplayRun{}, Scope: rpc.EdgeReplayScope{Underlyings: []string{}, ExcludedOther: map[string]int{}},
 			Reconciliation: rpc.EdgeReplayReconciliation{ReconciliationNotes: []string{}, NotCompared: []rpc.EdgeReplayReconContract{}, ResidualContracts: []rpc.EdgeReplayReconContract{}}}
 	}
-	if s.cfg == nil || !s.cfg.Flex.Enabled || strings.TrimSpace(s.cfg.Flex.QueryID) == "" {
+	if !s.flexQueryConfigured() && !s.simulatorLocalStatementsLoaded(ctx) {
 		return stateOnly(rpc.EdgeStateActionRequired, "flex_configuration_required"), nil
 	}
 	if s.coreStore == nil {

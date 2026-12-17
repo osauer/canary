@@ -175,15 +175,42 @@ func (s *Server) kickEdgeRebuild() {
 	}
 }
 
+func (s *Server) flexQueryConfigured() bool {
+	return s != nil && s.cfg != nil && s.cfg.Flex.Enabled && strings.TrimSpace(s.cfg.Flex.QueryID) != ""
+}
+
+func (s *Server) simulatorLocalStatementsLoaded(ctx context.Context) bool {
+	if s == nil || !s.simulator || s.coreStore == nil {
+		return false
+	}
+	scope := s.currentBrokerStateScope()
+	if !brokerScopeConcrete(scope) {
+		return false
+	}
+	loadCtx, cancel := context.WithTimeout(ctx, edgeStatementLoadTimeout)
+	defer cancel()
+	projected, err := s.loadEdgeProjectionEvidence(loadCtx, scope, edgeScopeFingerprint(scope))
+	return err == nil && len(projected.Statements) > 0
+}
+
 func (s *Server) rebuildEdgePublication(ctx context.Context) error {
 	if s == nil || s.coreStore == nil {
 		return fmt.Errorf("edge SQLite authority is unavailable")
 	}
-	configured := s.cfg != nil && s.cfg.Flex.Enabled && strings.TrimSpace(s.cfg.Flex.QueryID) != ""
-	if !configured {
+	configured := s.flexQueryConfigured()
+	scope := s.currentBrokerStateScope()
+	var simulatorProjected *edgeProjectionEvidence
+	if !configured && s.simulator && brokerScopeConcrete(scope) {
+		loadCtx, cancel := context.WithTimeout(ctx, edgeStatementLoadTimeout)
+		projected, err := s.loadEdgeProjectionEvidence(loadCtx, scope, edgeScopeFingerprint(scope))
+		cancel()
+		if err == nil && len(projected.Statements) > 0 {
+			simulatorProjected = &projected
+		}
+	}
+	if !configured && simulatorProjected == nil {
 		return s.saveEdgePublication(ctx, edgePublication{Version: edgePublicationVersion, State: rpc.EdgeStateActionRequired, Reason: "flex_configuration_required", UpdatedAt: s.edgeNow()})
 	}
-	scope := s.currentBrokerStateScope()
 	if !brokerScopeConcrete(scope) {
 		return s.saveEdgePublication(ctx, edgePublication{Version: edgePublicationVersion, State: rpc.EdgeStateUnavailable, Reason: "account_scope_unavailable", UpdatedAt: s.edgeNow()})
 	}
@@ -195,33 +222,44 @@ func (s *Server) rebuildEdgePublication(ctx context.Context) error {
 	if err := s.registerEdgeForwardTests(ctx, scopeFingerprint); err != nil {
 		s.warnf("Canary Edge: forward-test registration failed: %v", err)
 	}
-	acquisition, err := s.advanceEdgeFlexAcquisition(ctx, scopeFingerprint)
-	if err != nil {
-		return err
-	}
-	if acquisition.Pending {
-		publication := edgePublication{Version: edgePublicationVersion, ScopeFingerprint: scopeFingerprint}
-		if previous, ok, readErr := s.loadEdgePublication(ctx); readErr == nil && ok && previous.ScopeFingerprint == scopeFingerprint {
-			publication = previous
+	var (
+		lastFullRevalidation time.Time
+		projected            edgeProjectionEvidence
+	)
+	if simulatorProjected != nil {
+		lastFullRevalidation = s.edgeNow()
+		projected = *simulatorProjected
+	} else {
+		acquisition, err := s.advanceEdgeFlexAcquisition(ctx, scopeFingerprint)
+		if err != nil {
+			return err
 		}
-		publication.State = acquisition.State
-		publication.Reason = acquisition.Reason
-		publication.LastFullRevalidation = acquisition.LastFullRevalidation
-		publication.UpdatedAt = s.edgeNow()
-		return s.saveEdgePublication(ctx, publication)
-	}
-	loadCtx, cancel := context.WithTimeout(ctx, edgeStatementLoadTimeout)
-	projected, err := s.loadEdgeProjectionEvidence(loadCtx, scope, scopeFingerprint)
-	cancel()
-	if err != nil {
-		return err
+		if acquisition.Pending {
+			publication := edgePublication{Version: edgePublicationVersion, ScopeFingerprint: scopeFingerprint}
+			if previous, ok, readErr := s.loadEdgePublication(ctx); readErr == nil && ok && previous.ScopeFingerprint == scopeFingerprint {
+				publication = previous
+			}
+			publication.State = acquisition.State
+			publication.Reason = acquisition.Reason
+			publication.LastFullRevalidation = acquisition.LastFullRevalidation
+			publication.UpdatedAt = s.edgeNow()
+			return s.saveEdgePublication(ctx, publication)
+		}
+		lastFullRevalidation = acquisition.LastFullRevalidation
+		loadCtx, cancel := context.WithTimeout(ctx, edgeStatementLoadTimeout)
+		loaded, err := s.loadEdgeProjectionEvidence(loadCtx, scope, scopeFingerprint)
+		cancel()
+		if err != nil {
+			return err
+		}
+		projected = loaded
 	}
 	statements, evidenceFingerprint := projected.Statements, projected.Fingerprint
 	if len(statements) == 0 {
-		return s.saveEdgePublication(ctx, edgePublication{Version: edgePublicationVersion, ScopeFingerprint: scopeFingerprint, State: rpc.EdgeStateBackfilling, Reason: "statement_account_pending", EvidenceFingerprint: evidenceFingerprint, LastFullRevalidation: acquisition.LastFullRevalidation, UpdatedAt: s.edgeNow()})
+		return s.saveEdgePublication(ctx, edgePublication{Version: edgePublicationVersion, ScopeFingerprint: scopeFingerprint, State: rpc.EdgeStateBackfilling, Reason: "statement_account_pending", EvidenceFingerprint: evidenceFingerprint, LastFullRevalidation: lastFullRevalidation, UpdatedAt: s.edgeNow()})
 	}
 	if missing := missingEdgeManifestSections(statements); len(missing) > 0 {
-		return s.saveEdgePublication(ctx, edgePublication{Version: edgePublicationVersion, ScopeFingerprint: scopeFingerprint, State: rpc.EdgeStateActionRequired, Reason: "flex_query_incomplete", MissingRequirements: append([]string(nil), missing...), EvidenceFingerprint: evidenceFingerprint, LastFullRevalidation: acquisition.LastFullRevalidation, UpdatedAt: s.edgeNow()})
+		return s.saveEdgePublication(ctx, edgePublication{Version: edgePublicationVersion, ScopeFingerprint: scopeFingerprint, State: rpc.EdgeStateActionRequired, Reason: "flex_query_incomplete", MissingRequirements: append([]string(nil), missing...), EvidenceFingerprint: evidenceFingerprint, LastFullRevalidation: lastFullRevalidation, UpdatedAt: s.edgeNow()})
 	}
 
 	// Mark the prior result degraded before any HMDS work starts. A caller can
@@ -409,7 +447,7 @@ func (s *Server) rebuildEdgePublication(ctx context.Context) error {
 	if !sameBrokerScope(scope, s.currentBrokerStateScope()) {
 		return nil
 	}
-	lastFull := oldestEdgeRevalidation(acquisition.LastFullRevalidation, cache.LastFullRevalidation)
+	lastFull := oldestEdgeRevalidation(lastFullRevalidation, cache.LastFullRevalidation)
 	return s.saveEdgePublication(ctx, edgePublication{Version: edgePublicationVersion, ScopeFingerprint: scopeFingerprint, State: state, Reason: reason, EvidenceFingerprint: evidenceFingerprint, Windows: windows, LocalContextFingerprint: localFingerprint, LocalContextAsOf: now, LastFullRevalidation: lastFull, UpdatedAt: s.edgeNow()})
 }
 
@@ -1072,7 +1110,7 @@ func (s *Server) edgeSubsystemHealth() rpc.SubsystemHealth {
 		sub.Status, sub.Message = "unavailable", "snapshot authority unavailable"
 		return sub
 	}
-	if s.cfg == nil || !s.cfg.Flex.Enabled || strings.TrimSpace(s.cfg.Flex.QueryID) == "" {
+	if !s.flexQueryConfigured() && !s.simulatorLocalStatementsLoaded(context.Background()) {
 		sub.Status, sub.Message = "action_required", "Flex setup required"
 		return sub
 	}
@@ -1198,7 +1236,7 @@ func (s *Server) edgeSnapshotResult(ctx context.Context, req *rpc.Request) (*rpc
 		return nil, nil, errBadRequest(err.Error())
 	}
 	window, horizon, limit := params.Window, params.HorizonSessions, params.Limit
-	if s.cfg == nil || !s.cfg.Flex.Enabled || strings.TrimSpace(s.cfg.Flex.QueryID) == "" {
+	if !s.flexQueryConfigured() && !s.simulatorLocalStatementsLoaded(ctx) {
 		return edgeStateOnlyResult(rpc.EdgeStateActionRequired, "flex_configuration_required", window, horizon, params.AutomaticHorizon), nil, nil
 	}
 	if s.coreStore == nil {

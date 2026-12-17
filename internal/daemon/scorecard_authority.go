@@ -10,7 +10,6 @@ import (
 	"fmt"
 	"sort"
 	"strconv"
-	"strings"
 	"time"
 
 	"github.com/osauer/canary/v3/internal/core"
@@ -158,7 +157,7 @@ func (s *Server) rebuildScorecard(ctx context.Context) error {
 	if s == nil || s.coreStore == nil {
 		return fmt.Errorf("scorecard SQLite authority is unavailable")
 	}
-	if s.cfg == nil || !s.cfg.Flex.Enabled || strings.TrimSpace(s.cfg.Flex.QueryID) == "" {
+	if !s.flexQueryConfigured() && !s.simulatorLocalStatementsLoaded(ctx) {
 		return s.publishScorecardState(ctx, rpc.ScorecardStateUnavailable, "flex_configuration_required")
 	}
 	scope := s.currentBrokerStateScope()

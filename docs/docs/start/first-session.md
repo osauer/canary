@@ -112,6 +112,29 @@ The MCP tools only read, with three exceptions: `canary_reporting_setup` opens t
 
 The [MCP tools reference](../reference/mcp-tools.md) lists every tool, and [Working with agents](../operate/agents.md) covers how an agent should use them.
 
+## Try without TWS (synthetic demo)
+
+If IB Gateway or TWS is not installed yet, run the isolated TWS simulator on placeholder account `U1234567`. It boots in `/tmp/canary-demo-*`, never reads `~/.config/ibkr` or `~/.local/state/ibkr`, and removes its temporary directory on exit:
+
+```sh
+go run ./cmd/canary-sim demo          # tour brief, positions, rules, proposals, regime, edge, recon
+go run ./cmd/canary-sim exec brief    # run a single CLI command against the showcase book
+go run ./cmd/canary-sim exec rules --json
+```
+
+To evaluate Canary over stdio in an MCP host (Claude Desktop, Claude Code, Cursor, or MCP Inspector) without a broker login:
+
+```json
+{
+  "mcpServers": {
+    "canary-demo": {
+      "command": "go",
+      "args": ["run", "github.com/osauer/canary/v3/cmd/canary-sim@latest", "mcp"]
+    }
+  }
+}
+```
+
 ## Where to go next
 
 - [The daily desk](../operate/daily-desk.md) for the recurring workflow.

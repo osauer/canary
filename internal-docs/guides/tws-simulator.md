@@ -124,6 +124,18 @@ from a live read belongs in an untracked temp file, never in Git.
 Example: `pkg/ibkr/twssim/testdata/owner-mix-book.json` (SYN* tickers,
 invented figures).
 
+## Turnkey showcase demo
+
+`canary-sim` also exposes turnkey ephemeral modes backed by `twssim.ShowcaseBook`, `SimulatorShowcase` non-flat regime curves, open `us_equity` and `us_options` sessions, and a seeded synthetic Flex statement in `$XDG_STATE_HOME/ibkr/statements/flex-showcase.xml`:
+
+```sh
+go run ./cmd/canary-sim demo [--json]       # run a showcase CLI tour and clean up
+go run ./cmd/canary-sim exec <args...>      # run one canary command (brief, rules, edge, recon)
+go run ./cmd/canary-sim mcp [--profile ...] # bridge stdio to `canary mcp` with quiet daemon logs
+```
+
+Every turnkey subcommand creates a temporary stack under `/tmp/canary-demo-*`, waits until the first simulator session, rulebook evaluation, regime snapshot, Edge publication, and proposals are ready, runs the real `canary` CLI (`CANARY_BIN`, sibling/repo `bin/canary`, `PATH`, or `./cmd/canary`), and removes the temporary directory on exit. `canary-sim -preset showcase` starts the long-lived server with the same showcase book and evidence.
+
 ## Writing a scenario
 
 Scenarios are trading-tagged tests in

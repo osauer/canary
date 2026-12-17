@@ -12,25 +12,17 @@
 package main
 
 import (
-	"context"
 	"errors"
 	"flag"
 	"fmt"
 	"io"
-	"net"
 	"os"
-	"os/signal"
 	"path/filepath"
 	"runtime/debug"
 	"slices"
 	"strings"
-	"syscall"
-	"time"
 
-	"github.com/osauer/canary/v3/internal/config"
-	"github.com/osauer/canary/v3/internal/daemon"
 	"github.com/osauer/canary/v3/internal/discover"
-	"github.com/osauer/canary/v3/internal/marketcal"
 	"github.com/osauer/canary/v3/pkg/ibkr/twssim"
 )
 
@@ -131,149 +123,69 @@ func tradingBuild() bool {
 }
 
 func run(args []string, stdout, stderr io.Writer) int {
-	if len(args) > 0 && args[0] == "ctl" {
-		return runCtl(args[1:], stdout, stderr)
+	if len(args) > 0 {
+		switch args[0] {
+		case "ctl":
+			return runCtl(args[1:], stdout, stderr)
+		case "demo":
+			return runDemo(args[1:], stdout, stderr)
+		case "exec":
+			return runExec(args[1:], os.Stdin, stdout, stderr)
+		case "mcp":
+			return runMCP(args[1:], os.Stdin, stdout, stderr)
+		}
 	}
 	flags := flag.NewFlagSet("canary-sim", flag.ContinueOnError)
 	flags.SetOutput(stderr)
 	flags.Usage = func() {
-		fmt.Fprintln(stderr, "canary-sim [-dir DIR] [-listen 127.0.0.1:0] [-session \"MARKET HOURS\"]: run the real daemon (live mode, placeholder account U1234567) against the TWS simulator in DIR")
+		fmt.Fprintln(stderr, "canary-sim [-dir DIR] [-listen 127.0.0.1:0] [-book FILE] [-preset default|showcase] [-session \"MARKET HOURS\"]: run the real daemon (live mode, placeholder account U1234567) against the TWS simulator in DIR")
 		flags.PrintDefaults()
+		fmt.Fprintln(stderr, "\n"+subcommandUsage)
 		fmt.Fprintln(stderr, "\nThe exchange sessions start as the official calendar has them now, but for -session; the control channel changes them.")
 		fmt.Fprintln(stderr, ctlUsage)
 	}
 	dirFlag := flags.String("dir", "", "the stack's directory (created; default a new one under /tmp); keep it short, a Unix socket path is limited to about 100 bytes")
 	listen := flags.String("listen", "127.0.0.1:0", "the simulator's loopback address; port 0 picks a free one")
-	bookPath := flags.String("book", "", "a book file (JSON, see internal-docs/guides/tws-simulator.md); empty is the default synthetic book")
+	bookPath := flags.String("book", "", "a book file (JSON, see internal-docs/guides/tws-simulator.md); empty is the preset's synthetic book")
+	preset := flags.String("preset", "default", "synthetic book and regime preset: default or showcase")
 	session := flags.String("session", "", "a session the stack starts with, as the control channel's session command takes it (\"us_equity open\"); set before the daemon starts, so a daemon restarted on its own store reads the calendar it wrote under")
 	if err := flags.Parse(args); err != nil {
+		if errors.Is(err, flag.ErrHelp) {
+			return 0
+		}
 		return 2
 	}
-	operator := operatorSockets(os.Getenv)
-	dir := *dirFlag
-	var err error
-	if dir == "" {
-		dir, err = os.MkdirTemp("/tmp", "canary-sim-")
-	} else {
-		dir, err = filepath.Abs(dir)
-		if err == nil {
-			err = os.MkdirAll(dir, 0o700)
-		}
-	}
+	m, err := startManagedStack(stackOptions{
+		dir:      *dirFlag,
+		tempPref: "canary-sim-",
+		listen:   *listen,
+		bookPath: *bookPath,
+		preset:   *preset,
+		session:  *session,
+	})
 	if err != nil {
 		fmt.Fprintln(stderr, "canary-sim:", err)
-		return 1
+		return 2
 	}
-	s := newStack(dir)
+	defer m.close()
 
-	frames, err := os.OpenFile(filepath.Join(dir, "twssim-frames.jsonl"), os.O_CREATE|os.O_WRONLY|os.O_APPEND, 0o600)
-	if err != nil {
-		fmt.Fprintln(stderr, "canary-sim:", err)
-		return 1
-	}
-	defer frames.Close()
-	book := twssim.Default()
-	if *bookPath != "" {
-		if book, err = twssim.LoadBook(*bookPath); err != nil {
-			fmt.Fprintln(stderr, "canary-sim:", err)
-			return 2
-		}
-	}
-	sim, err := twssim.Listen(twssim.Options{Listen: *listen, Book: book, Recorder: &twssim.Recorder{Sink: frames}})
-	if err != nil {
-		fmt.Fprintln(stderr, "canary-sim:", err)
-		return 2
-	}
-	defer sim.Close()
-	if err := checkIsolation(s, operator, "127.0.0.1", sim.Port()); err != nil {
-		fmt.Fprintln(stderr, err)
-		return 2
-	}
-	// The simulated exchange opens and closes as the official calendar has it
-	// now, until the control channel says otherwise.
-	for name, cal := range ctlMarkets {
-		session, err := marketcal.New().SessionAt(cal, time.Now())
-		sim.SetSession(name, err == nil && session.IsOpen)
-	}
-	if spec := strings.Fields(*session); len(spec) > 0 {
-		if len(spec) < 2 {
-			fmt.Fprintln(stderr, "canary-sim: -session needs a market and its hours, as in \"us_equity open\"")
-			return 2
-		}
-		if err := setSession(sim, spec[0], spec[1:], time.Now()); err != nil {
-			fmt.Fprintln(stderr, "canary-sim: -session:", err)
-			return 2
-		}
-	}
-	ctl, err := net.Listen("unix", filepath.Join(dir, "ctl.sock"))
-	if err != nil {
-		fmt.Fprintln(stderr, "canary-sim:", err)
-		return 1
-	}
-	defer ctl.Close()
-	go serveControl(ctl, sim)
-	for _, entry := range s.env {
-		key, value, _ := strings.Cut(entry, "=")
-		if err := os.Setenv(key, value); err != nil {
-			fmt.Fprintln(stderr, "canary-sim:", err)
-			return 1
-		}
-		if strings.HasPrefix(key, "XDG_") || key == "HOME" {
-			if err := os.MkdirAll(value, 0o700); err != nil {
-				fmt.Fprintln(stderr, "canary-sim:", err)
-				return 1
-			}
-		}
-	}
-	cfgText := fmt.Sprintf("# canary-sim: the simulated broker. A CLI that autospawns a daemon from this\n# file reaches only this port.\n[gateway]\nhost = \"127.0.0.1\"\nport = %d\nclient_id = 15\naccount = %q\ntls = false\n\n[trading]\nmode = \"live\"\n\n[cash_ledger]\nurl = \"http://127.0.0.1:1/v1/api\"\n", sim.Port(), book.Account())
-	if err := os.WriteFile(s.config, []byte(cfgText), 0o600); err != nil {
-		fmt.Fprintln(stderr, "canary-sim:", err)
-		return 1
-	}
-	if err := daemon.WriteSimulatorPolicies(config.PolicyDir(), book.Base()); err != nil {
-		fmt.Fprintln(stderr, "canary-sim:", err)
-		return 1
-	}
-	cfg, issues, err := config.LoadForDaemon(s.config)
-	if err != nil {
-		fmt.Fprintln(stderr, "canary-sim:", err)
-		return 1
-	}
-	resolved, err := cfg.Resolve()
-	if err != nil {
-		fmt.Fprintln(stderr, "canary-sim:", err)
-		return 1
-	}
-	resolved.Daemon.SetIdleTimeout(0)
-	logFile, err := os.OpenFile(s.log, os.O_CREATE|os.O_WRONLY|os.O_APPEND, 0o600)
-	if err != nil {
-		fmt.Fprintln(stderr, "canary-sim:", err)
-		return 1
-	}
-	defer logFile.Close()
-
-	fmt.Fprintf(stdout, "canary-sim: TWS simulator on %s, account %s (live mode, placeholder account), daemon socket %s\n", sim.Addr(), book.Account(), s.socket)
+	fmt.Fprintf(stdout, "canary-sim: TWS simulator on %s, account %s (live mode, placeholder account), daemon socket %s\n", m.sim.Addr(), m.book.Account(), m.stack.socket)
 	if !tradingBuild() {
 		fmt.Fprintln(stdout, "canary-sim: this build previews but cannot place orders; build it with: go build -tags trading ./cmd/canary-sim")
 	}
-	fmt.Fprintf(stdout, "canary-sim: broker frames in %s, daemon log in %s\n", frames.Name(), s.log)
-	fmt.Fprintf(stdout, "canary-sim: control: canary-sim ctl -dir %s COMMAND (canary-sim -h lists them)\n", dir)
+	fmt.Fprintf(stdout, "canary-sim: broker frames in %s, daemon log in %s\n", m.frames.Name(), m.stack.log)
+	fmt.Fprintf(stdout, "canary-sim: control: canary-sim ctl -dir %s COMMAND (canary-sim -h lists them)\n", m.stack.dir)
 	fmt.Fprintln(stdout, "# set these before running canary against the simulator:")
-	for _, entry := range s.env {
+	for _, entry := range m.stack.env {
 		key, value, _ := strings.Cut(entry, "=")
 		fmt.Fprintf(stdout, "export %s=%q\n", key, value)
 	}
 
-	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
-	defer stop()
-	srv := daemon.New(daemon.Options{
-		Config: resolved, SocketPath: s.socket, Version: buildVersion(), Logger: daemon.NewLogger(logFile, resolved.Daemon.LogLevel),
-		DisableMacroSources: true, ConfigIssues: issues, Simulator: true,
-	})
-	defer srv.Stop()
-	if err := srv.Start(ctx); err != nil {
+	if err := <-m.srvDone; err != nil {
+		m.srvDone = nil
 		fmt.Fprintln(stderr, "canary-sim:", err)
 		return 1
 	}
+	m.srvDone = nil
 	return 0
 }
