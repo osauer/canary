@@ -2,6 +2,18 @@
 
 All notable changes to this project are documented here. The project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html), and release entries follow [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) categories (Added / Changed / Deprecated / Removed / Fixed / Security).
 
+## v3.55.2 — 2026-12-17 07:41 CET
+
+### What's new
+
+- Two fixes: an unreadable Rulebook policy file no longer lets option buys through on built-in limits, and a slow contract answer from the broker is filed under the symbol you asked for. What an assistant can do did not change.
+
+### Fixed
+
+- When the Rulebook policy file could not be read at daemon start, option buys were judged against Canary's built-in premium limits while the status said the previous policy stayed in force. Option buys are now refused until the file reads, and the policy status names the built-in limits as the ones in force.
+- A contract answer that IBKR returned after Canary's wait had ended was cached under IBKR's own symbol, which for a currency pair is its base currency. It is now cached under the symbol requested, so it cannot answer a later lookup of a share with that ticker.
+- Registry publication after a release retries a network call that never reached the server; a single timeout failed the v3.55.1 publication until it was re-run.
+
 ## v3.55.1 — 2026-12-16 14:48 CET
 
 ### What's new

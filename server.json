@@ -3,7 +3,7 @@
   "name": "io.github.osauer/canary",
   "title": "Canary MCP",
   "description": "Local Interactive Brokers (IBKR) MCP: positions, risk checks, briefs, and order staging in TWS.",
-  "version": "3.55.1",
+  "version": "3.55.2",
   "websiteUrl": "https://osauer.dev/canary/",
   "repository": {
     "url": "https://github.com/osauer/canary",
