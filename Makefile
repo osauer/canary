@@ -1766,6 +1766,9 @@ _release-run:
 	@# locally here. Plugin validation remains local because hosted CI
 	@# intentionally has no Claude CLI.
 	$(MAKE) plugin-check
+	@# The npm launcher downloads the release its own version names; hosted
+	@# CI refuses a package version that differs from the plugin stamp.
+	$(MAKE) npm-mcp-check
 	@# Hosted CI mutates this commit with every spine patch; one that no
 	@# longer applies fails there, so it is refused here first.
 	$(MAKE) regression-spine-contract-check

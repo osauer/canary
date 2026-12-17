@@ -66,7 +66,10 @@ const server = http.createServer((req, res) => {
 server.listen(0, '127.0.0.1', () => {
   fs.writeFileSync(portFile, String(server.address().port));
 });
-setTimeout(() => process.exit(0), 15000).unref();
+// The EXIT trap stops this server. The timer is only a backstop for a test
+// that was killed hard, so it must outlast the slowest run: at 15 s it ended
+// the server mid-test on a loaded hosted runner (2026-12-17, three red runs).
+setTimeout(() => process.exit(0), 600000).unref();
 NODE
 server_pid=$!
 trap 'kill "$server_pid" 2>/dev/null || true; rm -rf "$tmpdir"' EXIT HUP INT TERM

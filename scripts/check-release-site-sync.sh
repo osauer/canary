@@ -102,16 +102,11 @@ if [ -n "$(git status --porcelain)" ]; then
   exit 1
 fi
 
-head=$(git rev-parse HEAD)
-main=$(git rev-parse origin/main 2>/dev/null) || {
-  echo "release-site-check: origin/main is missing locally; run git fetch origin main" >&2
-  exit 1
-}
-if [ "$head" != "$main" ]; then
-  echo "release-site-check: HEAD ($head) does not match origin/main ($main)" >&2
-  echo "                    push the docs/ website update before non-patch releases" >&2
-  exit 1
-fi
+# This check does not ask that HEAD already be on origin/main. It runs before
+# the pipeline's candidate push (the push moved below the local checks on
+# 2026-12-17), so it judges the site in the release commit itself; the push
+# that follows deploys that site, the release waits for the deploy, and
+# release-main-candidate-check proves origin carries the commit before the tag.
 
 if ! grep -q "\"softwareVersion\": \"$plain\"" docs/index.html; then
   echo "release-site-check: docs/index.html softwareVersion is not $plain" >&2

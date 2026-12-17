@@ -470,6 +470,7 @@ run_registry_line=0
 run_plugin_check_count=0
 run_plugin_check_line=0
 run_spine_contract_line=0
+run_npm_mcp_line=0
 run_release_smoke_line=0
 run_release_smoke_count=0
 run_release_smoke_pinned_count=0
@@ -776,6 +777,9 @@ while IFS= read -r line; do
 		fi
 		if [ "$code" = '$(MAKE) regression-spine-contract-check' ]; then
 			run_spine_contract_line="$line_number"
+		fi
+		if [ "$code" = '$(MAKE) npm-mcp-check' ]; then
+			run_npm_mcp_line="$line_number"
 		fi
 		if [[ "$code" =~ $re_local_full_gate ]]; then
 			run_local_full_gate_count=$((run_local_full_gate_count + 1))
@@ -1360,8 +1364,9 @@ if [ "$run_target_seen" -eq 1 ]; then
 	# hosted CI drops, and the spine contract hosted CI fails on.
 	if [ "$run_main_push_count" -eq 1 ] \
 		&& { [ "$run_plugin_check_line" -eq 0 ] || [ "$run_plugin_check_line" -ge "$run_main_push_line" ] \
-			|| [ "$run_spine_contract_line" -eq 0 ] || [ "$run_spine_contract_line" -ge "$run_main_push_line" ]; }; then
-		printf 'check-release-boundary: _release-run must run plugin-check and regression-spine-contract-check before the candidate push\n' >&2
+			|| [ "$run_spine_contract_line" -eq 0 ] || [ "$run_spine_contract_line" -ge "$run_main_push_line" ] \
+			|| [ "$run_npm_mcp_line" -eq 0 ] || [ "$run_npm_mcp_line" -ge "$run_main_push_line" ]; }; then
+		printf 'check-release-boundary: _release-run must run plugin-check, npm-mcp-check and regression-spine-contract-check before the candidate push\n' >&2
 		failure=1
 	fi
 	if [ "$run_ci_wait_count" -ne 2 ]; then

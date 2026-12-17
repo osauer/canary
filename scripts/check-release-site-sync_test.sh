@@ -128,12 +128,13 @@ seed_site() {
 	git -C "$root" add -A
 	git -C "$root" -c user.name=test -c user.email=test@example.invalid \
 		-c core.hooksPath=/dev/null -c commit.gpgsign=false commit -q -m site
-	git -C "$root" update-ref refs/remotes/origin/main HEAD
 }
+# The site is judged in the release commit; origin need not carry it yet,
+# because the pipeline pushes the candidate after this check.
 site="$test_root/site"
 seed_site "$site" 2.4
 (cd "$site" && "$script" v2.4.0 >/dev/null) \
-	|| fail "a minor release whose pushed site describes it should pass"
+	|| fail "a minor release whose committed site describes it should pass before the candidate is pushed"
 stale_llms="$test_root/stale-llms"
 seed_site "$stale_llms" 2.3
 if (cd "$stale_llms" && "$script" v2.4.0 >/dev/null 2>"$test_root/hint-llms"); then

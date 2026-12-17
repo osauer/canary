@@ -863,10 +863,15 @@ type Options struct {
 	// non-IBKR port, a DU account and paper mode; simulation.go says what it
 	// changes.
 	Simulator bool
-	// SimulatorShowcase enables non-flat synthetic regime curves alongside
-	// Simulator for turnkey demo mode (`cmd/canary-sim`).
-	SimulatorShowcase bool
 }
+
+// envSimPreset names the simulator preset cmd/canary-sim runs. The daemon
+// reads it only under Options.Simulator, where "showcase" enables non-flat
+// synthetic regime curves for the demo. It is an environment value and not an
+// Options field because canary-sim must also compile against the previous
+// release's daemon: the store-compatibility gate lays this tree's canary-sim
+// over that release, and a field it lacks stops the build (2026-12-17).
+const envSimPreset = "CANARY_SIM_PRESET"
 
 // New constructs a Server with the supplied options.
 func New(opts Options) *Server {
@@ -880,7 +885,7 @@ func New(opts Options) *Server {
 		shutdownStarted:     opts.ShutdownStarted,
 		disableMacroSources: opts.DisableMacroSources || opts.Simulator,
 		simulator:           opts.Simulator,
-		simulatorShowcase:   opts.Simulator && opts.SimulatorShowcase,
+		simulatorShowcase:   opts.Simulator && strings.TrimSpace(os.Getenv(envSimPreset)) == "showcase",
 		cfg:                 disableIBKRHosts(opts.Config),
 		opend:               newOpenDBroker(opts.Config, opts.Version),
 		socketPath:          opts.SocketPath,

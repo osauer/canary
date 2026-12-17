@@ -172,6 +172,13 @@ func startManagedStack(opts stackOptions) (*managedStack, error) {
 	m.ctl = ctl
 	go serveControl(ctl, sim)
 
+	// The in-process daemon takes the preset from the environment (see
+	// envSimPreset in internal/daemon); set here so a -preset flag reaches it.
+	prevPreset, hadPreset := os.LookupEnv("CANARY_SIM_PRESET")
+	m.savedEnv = append(m.savedEnv, savedEnvVar{key: "CANARY_SIM_PRESET", val: prevPreset, had: hadPreset})
+	if err := os.Setenv("CANARY_SIM_PRESET", opts.preset); err != nil {
+		return failCleanup(m, err)
+	}
 	for _, entry := range s.env {
 		key, value, _ := strings.Cut(entry, "=")
 		prev, had := os.LookupEnv(key)
@@ -226,7 +233,6 @@ func startManagedStack(opts stackOptions) (*managedStack, error) {
 		Config: resolved, SocketPath: s.socket, Version: buildVersion(),
 		Logger:              daemon.NewLogger(logFile, resolved.Daemon.LogLevel),
 		DisableMacroSources: true, ConfigIssues: issues, Simulator: true,
-		SimulatorShowcase: opts.preset == "showcase",
 	})
 	m.srvDone = make(chan error, 1)
 	go func() { m.srvDone <- m.srv.Start(ctx) }()
@@ -467,7 +473,10 @@ func (m *managedStack) childEnv() []string {
 	env := make([]string, 0, len(os.Environ())+len(m.stack.env))
 	for _, entry := range os.Environ() {
 		k, _, _ := strings.Cut(entry, "=")
-		if _, skip := override[k]; skip || k == "CANARY_DAEMON_LOG" || k == "IBKR_SOCKET" {
+		// Nothing of the caller's Canary environment reaches the child: an
+		// exported app address or app state directory would point a command
+		// run here at the real installation's port or pairing state.
+		if _, skip := override[k]; skip || strings.HasPrefix(k, "CANARY_") || strings.HasPrefix(k, "IBKR_") {
 			continue
 		}
 		env = append(env, entry)
@@ -604,7 +613,7 @@ func runExec(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 		}
 		return 0
 	}
-	// docgen:env CANARY_SIM_PRESET | Override the simulator preset (`showcase` or `default`) used by `canary-sim exec`.
+	// docgen:env CANARY_SIM_PRESET | Simulator preset (`showcase` or `default`) for `canary-sim exec`; canary-sim also sets it for the simulated daemon it starts, which reads it only in simulator mode.
 	preset := strings.TrimSpace(os.Getenv("CANARY_SIM_PRESET"))
 	if preset == "" {
 		preset = "showcase"
@@ -635,6 +644,9 @@ func runExec(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 		fmt.Fprintln(stderr, "canary-sim exec:", err)
 		return 1
 	}
+	// On stderr, so --json output stays parseable: figures shown without the
+	// tour's banner would otherwise carry nothing that says they are invented.
+	fmt.Fprintln(stderr, demoBanner)
 	cmd := runner.command(ctx, m, args...)
 	cmd.Stdin, cmd.Stdout, cmd.Stderr = stdin, stdout, stderr
 	if err := cmd.Run(); err != nil {
@@ -693,6 +705,7 @@ func runMCP(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 		mcpArgs = append(mcpArgs, "--profile", *profile)
 	}
 	mcpArgs = append(mcpArgs, flags.Args()...)
+	fmt.Fprintln(stderr, demoBanner)
 	cmd := runner.command(ctx, m, mcpArgs...)
 	// Keep stdout dedicated strictly to JSON-RPC frames from `canary mcp`.
 	cmd.Stdin, cmd.Stdout, cmd.Stderr = stdin, stdout, stderr

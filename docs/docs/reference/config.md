@@ -287,7 +287,7 @@ Read at process startup. Override TOML config where applicable; see the per-var 
 | `CANARY_INSTALL_DIR` | Override the install directory for `canary update`. Defaults to `$HOME/.local/bin` only when the running binary is installed there; custom installations require an explicit override. The release pipeline uses this to sandbox dog-food installs to a temporary directory. |
 | `CANARY_LOG` | Override the daemon log file path. Defaults to `$XDG_STATE_HOME/ibkr/ibkr-daemon.log` or `$HOME/.local/state/ibkr/ibkr-daemon.log`. |
 | `CANARY_SIM_BOOK` | Override the JSON simulator book file path used by `canary-sim exec`. |
-| `CANARY_SIM_PRESET` | Override the simulator preset (`showcase` or `default`) used by `canary-sim exec`. |
+| `CANARY_SIM_PRESET` | Simulator preset (`showcase` or `default`) for `canary-sim exec`; canary-sim also sets it for the simulated daemon it starts, which reads it only in simulator mode. |
 | `CANARY_SIM_REGIME_FRESH_FOR` | Override regime snapshot cache freshness in canary-sim (simulator only; ignored by production daemons) |
 | `CANARY_SOCKET` | Override the daemon IPC socket path. Defaults to `$XDG_RUNTIME_DIR/ibkr/ibkr.sock` or `$HOME/.cache/ibkr/ibkr.sock`. |
 | `CANARY_SPX_MEMBERS_AUTO_REFRESH` | Symmetric override of `[spx] members_auto_refresh`. `1` force-enables, `0` force-disables, unset / other defers to TOML. |
