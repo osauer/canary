@@ -111,6 +111,9 @@ func (s *Server) mandatePremiumGate(draft rpc.OrderDraft, result *rpc.MandateRis
 	// Holdings belong to the measured exposure, but owner limits and the
 	// regime set are mutable authority. Re-read them at every gate, including
 	// the final wire guard, without changing the cached exposure.
+	if s.rulebookPolicies.ownerFileUnreadable() {
+		return refuse("the Rulebook policy file cannot be read, so the premium limits in force are not yours.", "Fix the file `canary rules policy` names; option buys resume at the next reload.")
+	}
 	policy := s.rulebookPolicy()
 	stage, carried := s.rulebookRegimeStage(policy, s.nowUTC())
 	nameCapPct := policy.OptionNameActPct

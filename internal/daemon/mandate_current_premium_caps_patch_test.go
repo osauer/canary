@@ -152,3 +152,34 @@ func TestCurrentPremiumCapRetainsAcceptedLimitOnBadReload(t *testing.T) {
 		t.Fatalf("zero cap bypassed: %+v", blocker)
 	}
 }
+
+// A policy file that cannot be read on the first load after a start leaves
+// only the compiled baseline, which is not the owner's limit: an option buy
+// is refused until the file reads, and the status says what is in force.
+func TestUnreadableRulebookAtStartRefusesOptionBuys(t *testing.T) {
+	s, _ := mandateTestOverLossServer(t)
+	manager, path, _ := rulebookTestManager(t)
+	writeRulebookTestFile(t, path, "policy_version = \n")
+	manager.reload()
+	s.rulebookPolicies = manager
+	s.orderPreviewPositionImpact = fixedPreviewPosition(0, 5, rpc.OrderPositionEffectOpen)
+	s.orderPreviewQuote = fixedPreviewQuote(7.9, 8.1)
+	s.orderPreviewWhatIf = func(context.Context, rpc.OrderDraft) (rpc.OrderWhatIfResult, error) {
+		return rpc.OrderWhatIfResult{Status: rpc.OrderWhatIfStatusAccepted, Available: true}, nil
+	}
+	p := rpc.OrderPreviewParams{Action: "BUY", Quantity: 5, LimitPrice: new(8.0), Contract: rpc.ContractParams{ConID: 9009, Symbol: "SYNA", SecType: "OPT", Currency: "EUR", Right: "C", Strike: 100, Expiry: "20270115", Multiplier: 100}}
+
+	_, status := manager.Active()
+	if status.Status != rpc.RulebookPolicyStatusError || strings.Contains(status.Message, "previous policy") {
+		t.Fatalf("status %q message %q: no policy was in force before this one", status.Status, status.Message)
+	}
+	if preview, err := s.previewOrder(t.Context(), p); err == nil {
+		t.Fatalf("an option buy was admitted under the compiled baseline: token=%v", preview.PreviewToken != "")
+	}
+
+	writeRulebookTestFile(t, path, "policy_version = 4\n")
+	manager.reload()
+	if _, err := s.previewOrder(t.Context(), p); err != nil {
+		t.Fatalf("a readable file did not restore option buys: %v", err)
+	}
+}

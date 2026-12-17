@@ -4271,10 +4271,12 @@ func (c *Connector) deferContractDetailsCleanup(symbol string, reqID int, detail
 				if detail.Symbol != "" {
 					d := detail // copy
 					cachedDetail = &d
-					key := strings.ToUpper(detail.Symbol)
+					// Under the symbol asked for, as the answer in time is:
+					// the broker's symbol for an FX pair is its base
+					// currency, which is also a listed ticker.
 					c.contractMu.Lock()
-					if existing, ok := c.contractCache[key]; !ok || existing.ConID == 0 {
-						c.contractCache[key] = detail
+					if existing, ok := c.contractCache[symbol]; !ok || existing.ConID == 0 {
+						c.contractCache[symbol] = detail
 					}
 					c.contractMu.Unlock()
 				}

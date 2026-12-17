@@ -116,6 +116,18 @@ func (m *rulebookPolicyManager) Run(ctx context.Context, logf func(string, ...an
 	}
 }
 
+// ownerFileUnreadable reports a policy file that cannot be read while no file
+// of the owner's was ever adopted: the limits in force are the compiled
+// baseline, not the owner's, and a gate that spends against them refuses.
+func (m *rulebookPolicyManager) ownerFileUnreadable() bool {
+	if m == nil {
+		return false
+	}
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	return m.status.Status == rpc.RulebookPolicyStatusError && m.status.Source == rulebookPolicySourceDefault
+}
+
 // Active returns the policy in force and its status. Both are copies.
 func (m *rulebookPolicyManager) Active() (risk.RulebookPolicy, rpc.RulebookPolicyStatus) {
 	if m == nil {
@@ -153,9 +165,12 @@ func (m *rulebookPolicyManager) reload() {
 			prev = rpc.RulebookPolicyStatus{}
 		}
 		m.status = rulebookPolicyStatusFor(m.active, rpc.RulebookPolicyStatusError, m.status.Source, m.path, m.status.Overrides, now)
-		m.status.Message = err.Error() + "; the previous policy stays in force"
 		if m.status.Source == "" {
 			m.status.Source = rulebookPolicySourceDefault
+		}
+		m.status.Message = err.Error() + "; the previous policy stays in force"
+		if m.status.Source == rulebookPolicySourceDefault {
+			m.status.Message = err.Error() + "; only the compiled baseline is in force, so option buys are refused until the file reads"
 		}
 	case !m.loaded:
 		m.adopt(read, now)
