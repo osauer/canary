@@ -83,6 +83,15 @@ var simulatedClock struct {
 	passes uint64
 	wakes  map[int]func()
 	next   int
+	moved  chan struct{} // closed at each advance; SimulatedAfter waits on it
+}
+
+// movedLocked is the channel the next advance closes.
+func movedLocked() chan struct{} {
+	if simulatedClock.moved == nil {
+		simulatedClock.moved = make(chan struct{})
+	}
+	return simulatedClock.moved
 }
 
 // simulatedSettleWithin bounds how long an advance waits for the executor.
@@ -121,6 +130,8 @@ func AdvanceSimulatedClock(d time.Duration) (time.Time, error) {
 	simulatedClock.offset += d
 	now := time.Now().Add(simulatedClock.offset)
 	from := simulatedClock.passes
+	close(movedLocked())
+	simulatedClock.moved = nil
 	simulatedClock.Unlock()
 	deadline := time.Now().Add(simulatedSettleWithin)
 	for {
@@ -162,6 +173,42 @@ func OnSimulatedClockAdvance(wake func()) (stop func()) {
 		defer simulatedClock.Unlock()
 		delete(simulatedClock.wakes, id)
 	}
+}
+
+// SimulatedAfter is time.After on the simulator's clock: the channel
+// receives once the clock has passed d from now, by the wall clock running
+// or by an advance.
+func SimulatedAfter(d time.Duration) <-chan time.Time {
+	out := make(chan time.Time, 1)
+	deadline := SimulatedNow().Add(d)
+	go func() {
+		for {
+			simulatedClock.Lock()
+			now := time.Now().Add(simulatedClock.offset)
+			moved := movedLocked()
+			simulatedClock.Unlock()
+			if !now.Before(deadline) {
+				out <- now
+				return
+			}
+			timer := time.NewTimer(deadline.Sub(now))
+			select {
+			case <-timer.C:
+			case <-moved:
+				timer.Stop()
+			}
+		}
+	}()
+	return out
+}
+
+// SimulatedClockFollowed reports whether a simulated daemon's executor
+// follows the clock: an advance before one does (a daemon still starting,
+// or restarting) waits for no executor and proves nothing.
+func SimulatedClockFollowed() bool {
+	simulatedClock.Lock()
+	defer simulatedClock.Unlock()
+	return len(simulatedClock.wakes) > 0
 }
 
 // simulatedSession is the synthetic session of a market at an instant, if

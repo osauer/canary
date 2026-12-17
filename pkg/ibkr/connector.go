@@ -6455,6 +6455,15 @@ const (
 	portfolioHeldWarnEvery = 5 * time.Minute
 )
 
+// SetAccountUpdatesClock sets the clock the account-updates repair is paced
+// on (acctUpdatesResubscribeThrottle) and its held episode is stamped with;
+// nil, the default, is the wall clock. Set it before the connector starts.
+// Canary's simulated daemon sets the simulator's clock, so a scenario lets
+// the repair's 30 seconds pass instead of waiting them out.
+func (c *Connector) SetAccountUpdatesClock(now func() time.Time) {
+	c.acctUpdatesNow = now
+}
+
 func (c *Connector) acctUpdatesClock() time.Time {
 	if c.acctUpdatesNow != nil {
 		return c.acctUpdatesNow()

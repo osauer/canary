@@ -14,7 +14,8 @@ import (
 
 // Only a simulated daemon's executor follows the simulator's clock: with the
 // clock advanced an hour, an installed daemon's executor still reads the
-// wall clock, and so does a simulated daemon's server.
+// wall clock, and so does a simulated daemon's server; only a simulated
+// daemon's timed waits (after) end on the simulator's clock.
 func TestOnlyASimulatedExecutorFollowsTheSimulatedClock(t *testing.T) {
 	t.Cleanup(marketcal.ClearSimulatedSessions)
 	if _, err := marketcal.AdvanceSimulatedClock(time.Hour); err != nil {
@@ -32,7 +33,29 @@ func TestOnlyASimulatedExecutorFollowsTheSimulatedClock(t *testing.T) {
 	if ahead := time.Until(sim.tradeProposals.clock()); ahead < 59*time.Minute {
 		t.Fatalf("a simulated executor is only %s ahead after an hour's advance", ahead)
 	}
+	if ahead := time.Until(server(false).timedNow()); ahead.Abs() > time.Minute {
+		t.Fatalf("an installed daemon's receipts age %s off the wall clock", ahead)
+	}
+	if ahead := time.Until(sim.timedNow()); ahead < 59*time.Minute {
+		t.Fatalf("a simulated daemon's receipts age only %s ahead after an hour's advance", ahead)
+	}
 	if ahead := time.Until(sim.orderNow()); ahead.Abs() > time.Minute {
 		t.Fatalf("a simulated daemon's server clock moved %s: only the executor follows the simulator", ahead)
+	}
+	// The post-connect order sweep's delay: an installed daemon waits it out
+	// on the wall clock; a simulated one ends it when the clock passes it.
+	installed, simulated := server(false).after(time.Minute), sim.after(time.Minute)
+	if _, err := marketcal.AdvanceSimulatedClock(2 * time.Minute); err != nil {
+		t.Fatal(err)
+	}
+	select {
+	case <-simulated:
+	case <-time.After(5 * time.Second):
+		t.Fatal("a simulated daemon's delay did not end when the clock passed it")
+	}
+	select {
+	case <-installed:
+		t.Fatal("an installed daemon's delay ended on the simulator's clock")
+	case <-time.After(200 * time.Millisecond):
 	}
 }

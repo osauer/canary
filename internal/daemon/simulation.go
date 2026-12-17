@@ -17,6 +17,7 @@ import (
 
 	"github.com/osauer/canary/v3/internal/config"
 	"github.com/osauer/canary/v3/internal/discover"
+	"github.com/osauer/canary/v3/internal/marketcal"
 	"github.com/osauer/canary/v3/internal/risk"
 	"github.com/osauer/canary/v3/internal/rpc"
 )
@@ -209,6 +210,27 @@ func withPolicyKeys(template string, sections [][]string) string {
 // simulatorRegimeStageEvery is how often a simulated daemon renews its calm
 // regime latch; well inside the Rulebook's 240-minute default maximum age.
 const simulatorRegimeStageEvery = time.Hour
+
+// after is time.After, except in a simulated daemon, where it ends once the
+// simulator's clock has passed d: the order journal's post-connect sweep
+// (orderReconcileConnectDelay) follows the clock as the executor does.
+func (s *Server) after(d time.Duration) <-chan time.Time {
+	if s.simulator {
+		return marketcal.SimulatedAfter(d)
+	}
+	return time.After(d)
+}
+
+// timedNow is the clock a reused receipt ages on (the protection producer's
+// open-order receipt, protectionOrderSnapshotRefreshEvery): the server's,
+// except in a simulated daemon, where it is the simulator's. Only the age
+// moves; evidence stays judged on the server's clock.
+func (s *Server) timedNow() time.Time {
+	if s != nil && s.simulator {
+		return marketcal.SimulatedNow()
+	}
+	return s.orderNow()
+}
 
 // latchSimulatedRegimeStage latches the calm stage when the Rulebook has no
 // current one, and keeps it current while the daemon runs. A latch the real

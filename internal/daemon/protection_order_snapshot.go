@@ -56,6 +56,17 @@ type protectionOrderSnapshotCache struct {
 	binding     protectionOrderSnapshotBinding
 	snapshot    ibkrlib.OpenOrderSnapshot
 	succeededAt time.Time
+	// timedAt is when it succeeded on timedNow: the simulator's clock in a
+	// simulated daemon, so a scenario's advance ages the receipt too.
+	timedAt time.Time
+}
+
+// fresh reports whether the cached receipt may still be reused at now.
+func (c protectionOrderSnapshotCache) fresh(s *Server, now time.Time) bool {
+	if c.succeededAt.IsZero() || c.succeededAt.After(now) || now.Sub(c.succeededAt.UTC()) > protectionOrderSnapshotRefreshEvery {
+		return false
+	}
+	return !s.simulator || s.timedNow().Sub(c.timedAt) <= protectionOrderSnapshotRefreshEvery
 }
 
 type protectionOrderSnapshotFlight struct {
@@ -118,8 +129,7 @@ func (s *Server) cachedProtectionOrderSnapshot(binding protectionOrderSnapshotBi
 	cache := s.protectionOrderSnapshotCache
 	s.protectionOrderSnapshotMu.Unlock()
 	now = now.UTC()
-	if cache.succeededAt.IsZero() || cache.succeededAt.After(now) || now.Sub(cache.succeededAt.UTC()) > protectionOrderSnapshotRefreshEvery ||
-		!sameProtectionOrderSnapshotBinding(cache.binding, binding) || !protectionOrderSnapshotUsable(cache.snapshot, now) {
+	if !cache.fresh(s, now) || !sameProtectionOrderSnapshotBinding(cache.binding, binding) || !protectionOrderSnapshotUsable(cache.snapshot, now) {
 		return ibkrlib.OpenOrderSnapshot{}, false
 	}
 	return cloneProtectionOrderSnapshot(cache.snapshot), true
@@ -150,8 +160,7 @@ func (s *Server) protectionSnapshotOpenOrders(ctx context.Context, binding prote
 	// Recheck after taking the single-flight lock so a concurrently completed
 	// flight is reused without launching a duplicate wire request.
 	cache := s.protectionOrderSnapshotCache
-	if !cache.succeededAt.IsZero() && !cache.succeededAt.After(now) && now.Sub(cache.succeededAt.UTC()) <= protectionOrderSnapshotRefreshEvery &&
-		sameProtectionOrderSnapshotBinding(cache.binding, binding) && protectionOrderSnapshotUsable(cache.snapshot, now) {
+	if cache.fresh(s, now) && sameProtectionOrderSnapshotBinding(cache.binding, binding) && protectionOrderSnapshotUsable(cache.snapshot, now) {
 		snapshot := cloneProtectionOrderSnapshot(cache.snapshot)
 		s.protectionOrderSnapshotMu.Unlock()
 		return snapshot, nil
@@ -201,7 +210,7 @@ func (s *Server) runProtectionOrderSnapshotFlight(flight *protectionOrderSnapsho
 	s.protectionOrderSnapshotMu.Lock()
 	if err == nil {
 		s.protectionOrderSnapshotCache = protectionOrderSnapshotCache{
-			binding: completionBinding, snapshot: cloneProtectionOrderSnapshot(snapshot), succeededAt: now.UTC(),
+			binding: completionBinding, snapshot: cloneProtectionOrderSnapshot(snapshot), succeededAt: now.UTC(), timedAt: s.timedNow(),
 		}
 	}
 	flight.snapshot = cloneProtectionOrderSnapshot(snapshot)

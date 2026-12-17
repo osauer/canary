@@ -2080,6 +2080,10 @@ func (s *Server) newConnector(ep discover.Endpoint) (*ibkrlib.Connector, error) 
 	connector.SetBackendMaintenanceWindows(s.maintenanceWindows)
 	connector.SetFarmTransitionLog(&s.farmTransitions)
 	connector.SetBackendSessionOpen(func(at time.Time) bool { return s.gatewaySchedule.view.Load().required(at, at) })
+	if s.simulator {
+		// The portfolio repair's pacing follows the simulator's clock.
+		connector.SetAccountUpdatesClock(marketcal.SimulatedNow)
+	}
 	if s.cfg != nil && s.cfg.Daemon.LogCalendarMode == "scheduled" {
 		connector.SetBackendLogRequired(s.gatewayLogRequired)
 	}
@@ -2597,7 +2601,7 @@ func (s *Server) postConnectSetup(a connectAttempter, ep discover.Endpoint) {
 		go func(ctx context.Context) {
 			select {
 			case <-ctx.Done():
-			case <-time.After(orderReconcileConnectDelay):
+			case <-s.after(orderReconcileConnectDelay):
 				s.reconcileOrderJournalWithBroker(ctx)
 			}
 		}(s.serverCtx)
