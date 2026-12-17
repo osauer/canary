@@ -92,7 +92,7 @@ EXPECTED_CI_RUN_STEPS = {
         "fetch protoc at the manifest's checksum": {
             "run": """set -euo pipefail
 read -r _ _ sum url < <(grep '^archive linux-x86_64 ' pkg/futu/internal/pb/MANIFEST)
-curl -fsSL -o "$RUNNER_TEMP/protoc.zip" "$url"
+curl -fsSL --retry 3 --retry-all-errors --connect-timeout 10 --max-time 120 -o "$RUNNER_TEMP/protoc.zip" "$url"
 echo "$sum  $RUNNER_TEMP/protoc.zip" | sha256sum -c -
 unzip -q "$RUNNER_TEMP/protoc.zip" -d "$RUNNER_TEMP/protoc"
 echo "$RUNNER_TEMP/protoc/bin" >> "$GITHUB_PATH\"""",
@@ -234,10 +234,11 @@ EXPECTED_REGISTRY_COMMANDS = {
         "set -euo pipefail "
         'archive="${RUNNER_TEMP}/mcp-publisher_linux_amd64.tar.gz" '
         "mkdir -p bin "
+        "./scripts/retry-transport.sh "
         'gh release download "$MCP_PUBLISHER_VERSION" '
         "--repo github.com/modelcontextprotocol/registry "
         "--pattern 'mcp-publisher_linux_amd64.tar.gz' "
-        '--dir "$RUNNER_TEMP" '
+        '--dir "$RUNNER_TEMP" --clobber '
         "printf '%s %s\\n' "
         '"$MCP_PUBLISHER_LINUX_AMD64_SHA256" "$archive" '
         "| sha256sum --check --strict - "
@@ -251,6 +252,7 @@ EXPECTED_REGISTRY_COMMANDS = {
     ),
     "Publish via OIDC": (
         "set -euo pipefail "
+        "./scripts/retry-transport.sh "
         "bin/mcp-publisher login github-oidc "
         "MCP_REGISTRY_AUTO_LOGIN=0 "
         "./scripts/registry-publish-with-login.sh "

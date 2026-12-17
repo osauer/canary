@@ -7,8 +7,22 @@
 # 08:11 CEST):
 #   ln -s ../../scripts/pre-commit "$(git rev-parse --git-common-dir)/hooks/pre-commit"
 # Fix the lines it names; never bypass it with --no-verify.
-gate="$(git rev-parse --show-toplevel)/scripts/check-no-account-data.sh"
-[ -x "$gate" ] || exit 0
-"$gate" >/dev/null && exit 0
-echo "pre-commit: the account-data gate blocked this commit; fix the lines named above" >&2
-exit 1
+#
+# It also runs the regression-spine contract, which reads the index too: a
+# commit that moves code under a mutation patch is refused until the patch is
+# regenerated. `make check` has carried that contract since November, yet four
+# pushes between 2026-11-03 and 2026-12-16 reached hosted CI with a patch that
+# no longer applied, because nothing ran the gate on the commit itself (added
+# 2026-12-17 07:29 CET).
+root="$(git rev-parse --show-toplevel)"
+gate="$root/scripts/check-no-account-data.sh"
+if [ -x "$gate" ] && ! "$gate" >/dev/null; then
+	echo "pre-commit: the account-data gate blocked this commit; fix the lines named above" >&2
+	exit 1
+fi
+spine="$root/scripts/test-regression-spine.sh"
+if [ -x "$spine" ] && ! "$spine" --contract-only >/dev/null; then
+	echo "pre-commit: the regression-spine contract blocked this commit; regenerate the patch named above against the staged code" >&2
+	exit 1
+fi
+exit 0

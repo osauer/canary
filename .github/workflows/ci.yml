@@ -9,14 +9,18 @@ on:
 permissions:
   contents: read
 
+# A newer push to a pull request replaces the run in flight. On a release
+# branch every pushed commit keeps its own verdict: cancelled runs left twelve
+# main commits with none between 2026-11-01 and 2026-12-16.
 concurrency:
-  group: ci-${{ github.workflow }}-${{ github.ref }}
+  group: ci-${{ github.workflow }}-${{ github.ref }}-${{ github.event_name == 'pull_request' && 'pr' || github.sha }}
   cancel-in-progress: true
 
 jobs:
   check:
     name: make check (lint + vet + vulncheck + parity)
     runs-on: ubuntu-latest
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
@@ -43,6 +47,7 @@ jobs:
   test-pkg:
     name: make test-pkg (-race; broker protocol)
     runs-on: ubuntu-latest
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
 
@@ -58,6 +63,7 @@ jobs:
   test-support:
     name: make test-support (-race; command and release helpers)
     runs-on: ubuntu-latest
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
 
@@ -73,6 +79,7 @@ jobs:
   test-internal:
     name: make test-internal (-race; internal contracts)
     runs-on: ubuntu-latest
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
@@ -94,6 +101,7 @@ jobs:
   test-daemon-default:
     name: make test-daemon-default (-race)
     runs-on: ubuntu-latest
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
 
@@ -109,6 +117,7 @@ jobs:
   test-daemon-trading:
     name: make test-daemon-trading (-race)
     runs-on: ubuntu-latest
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
 
@@ -124,6 +133,7 @@ jobs:
   app-render:
     name: isolated Canary app render
     runs-on: ubuntu-latest
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
 
@@ -152,6 +162,7 @@ jobs:
   futu-proto:
     name: OpenD protobuf regeneration
     runs-on: ubuntu-latest
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
 
@@ -165,7 +176,7 @@ jobs:
         run: |
           set -euo pipefail
           read -r _ _ sum url < <(grep '^archive linux-x86_64 ' pkg/futu/internal/pb/MANIFEST)
-          curl -fsSL -o "$RUNNER_TEMP/protoc.zip" "$url"
+          curl -fsSL --retry 3 --retry-all-errors --connect-timeout 10 --max-time 120 -o "$RUNNER_TEMP/protoc.zip" "$url"
           echo "$sum  $RUNNER_TEMP/protoc.zip" | sha256sum -c -
           unzip -q "$RUNNER_TEMP/protoc.zip" -d "$RUNNER_TEMP/protoc"
           echo "$RUNNER_TEMP/protoc/bin" >> "$GITHUB_PATH"
@@ -179,6 +190,7 @@ jobs:
   cross-compile:
     name: cross-compile release matrix
     runs-on: ubuntu-latest
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
 

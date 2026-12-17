@@ -1042,7 +1042,7 @@ while IFS= read -r line; do
 			registry_server_payload_count=$((registry_server_payload_count + 1))
 			registry_server_payload_line="$line_number"
 		fi
-		if [ "$code" = '$(MCP_PUBLISHER) validate "$(DIST_DIR)/server.json"' ]; then
+		if [ "$code" = './scripts/retry-transport.sh $(MCP_PUBLISHER) validate "$(DIST_DIR)/server.json"' ]; then
 			registry_server_validate_count=$((registry_server_validate_count + 1))
 			registry_server_validate_line="$line_number"
 		fi

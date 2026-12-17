@@ -234,6 +234,7 @@ release-packaging-check: ## Verify tag-isolated assembly, archive contents, rele
 	@# and reads the real tree), so its fixture runs here to stay inside `check`.
 	@./scripts/check-release-site-sync_test.sh
 	@./scripts/canary-mcp_test.sh
+	@./scripts/retry-transport_test.sh
 
 # Static drift gate for the production asset boundary. Every root JavaScript
 # file must be embedded, and every embedded module other than the standalone
@@ -1124,7 +1125,7 @@ release-registry-server: ## Generate and validate dist/server.json for MCP Regis
 		"$(RELEASE_VERSION)" server.json "$$template"; \
 	go run ./scripts/release-registry-server "$(RELEASE_VERSION)" "$$template" \
 		"$(DIST_DIR)/canary-$(RELEASE_VERSION).mcpb" "$(DIST_DIR)/server.json"; \
-	$(MCP_PUBLISHER) validate "$(DIST_DIR)/server.json"
+	./scripts/retry-transport.sh $(MCP_PUBLISHER) validate "$(DIST_DIR)/server.json"
 
 registry-login: ## Refresh MCP Registry auth token (default: GitHub device flow)
 	$(MCP_PUBLISHER) login $(MCP_REGISTRY_LOGIN_METHOD)

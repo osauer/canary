@@ -30,15 +30,19 @@ const (
 	realAccount uint64 = 1000002
 )
 
-func connect(t *testing.T, srv *futusim.Server, account uint64) *futu.Connector {
-	t.Helper()
-	c := futu.NewConnector(futu.Config{
+func newConnector(srv *futusim.Server, account uint64) *futu.Connector {
+	return futu.NewConnector(futu.Config{
 		Addr:          srv.Addr(),
 		Account:       account,
 		ClientID:      "canary-test",
 		ClientVersion: 333,
 		RedialDelay:   20 * time.Millisecond,
 	})
+}
+
+func connect(t *testing.T, srv *futusim.Server, account uint64) *futu.Connector {
+	t.Helper()
+	c := newConnector(srv, account)
 	c.Start(context.Background())
 	t.Cleanup(c.Stop)
 	return c
@@ -69,10 +73,14 @@ func TestConnectorReachesReadyAgainstTheSimulator(t *testing.T) {
 	if took := time.Since(start); took > time.Second {
 		t.Fatalf("the simulator took %s to start", took)
 	}
-	c := connect(t, srv, simAccount)
+	// Asked before the dial starts: once it has, the loopback handshake can
+	// finish before the next line runs, and did on a hosted runner.
+	c := newConnector(srv, simAccount)
 	if _, ok := c.CaptureSession(); ok {
 		t.Fatal("a binding before the session is ready")
 	}
+	c.Start(context.Background())
+	t.Cleanup(c.Stop)
 	waitReady(t, c)
 
 	binding, ok := c.CaptureSession()
