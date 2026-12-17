@@ -108,21 +108,23 @@ func (s *Server) placeOrder(ctx context.Context, p rpc.OrderPlaceParams) (*rpc.O
 	// A sale beside Canary's own stop on the contract is linked to it, or
 	// the stop is shrunk first (protective_oca.go); the membership is
 	// stamped on the order sent and journaled, never on the signed draft.
+	// The order ID and the attempt ID come first: either can fail, and a
+	// stop changed for a sale that then cannot be sent protects nothing.
+	reservedOrderID, err := s.reserveBoundBrokerOrderID(ctx, binding)
+	if err != nil {
+		return nil, err
+	}
+	attemptID, err := randomTokenID()
+	if err != nil {
+		return nil, fmt.Errorf("prepare broker place attempt: %w", err)
+	}
 	link, err := s.protectiveOCABeforePlace(ctx, status, binding.riskPosition.Before, payload.Draft)
 	if err != nil {
 		return nil, err
 	}
 	draft := payload.Draft
 	draft.OCAGroup, draft.OCAType = link.Group, link.Type
-	reservedOrderID, err := s.reserveBoundBrokerOrderID(ctx, binding)
-	if err != nil {
-		return nil, err
-	}
 	now := s.orderNow()
-	attemptID, err := randomTokenID()
-	if err != nil {
-		return nil, fmt.Errorf("prepare broker place attempt: %w", err)
-	}
 	confirm := previewTokenConfirmedEvent(payload, reservedOrderID, now, fmt.Sprintf("preview token confirmed for %s broker transmit", auth.Route))
 	confirm.AddWarningsAccepted = p.AcceptAddWarnings && draft.Add != nil && len(draft.Add.Plan.Warnings) > 0
 	attempt := orderJournalEventForDraft(draft, orderJournalEventSendAttempted, status, payload.TokenID, reservedOrderID, now)
@@ -134,10 +136,10 @@ func (s *Server) placeOrder(ctx context.Context, p rpc.OrderPlaceParams) (*rpc.O
 	attempt.Origin = normalizedWriteOrigin(p.Origin)
 	attempt.Message = fmt.Sprintf("%s broker placeOrder transmit attempted", auth.Route)
 	if err := s.requireBrokerWriteTransactionCurrent(binding); err != nil {
-		return nil, err
+		return nil, s.protectiveOCAStranded(status, link, draft, err)
 	}
 	if err := s.orderJournal.StagePreTransmit(payload.TokenID, payload.AuthorityEpoch, payload.SignerGeneration, reservedOrderID, corestore.ActionPlace, coreOrderOrigin(p.Origin), []orderJournalEvent{confirm, attempt}); err != nil {
-		return nil, fmt.Errorf("%w: %w", ErrTradingDisabled, err)
+		return nil, s.protectiveOCAStranded(status, link, draft, fmt.Errorf("%w: %w", ErrTradingDisabled, err))
 	}
 	s.rememberStrategyLineage(draft.StrategyGroup)
 
@@ -150,7 +152,7 @@ func (s *Server) placeOrder(ctx context.Context, p rpc.OrderPlaceParams) (*rpc.O
 		if journalErr := s.appendOrderSendError(draft, status, payload.TokenID, reservedOrderID, attemptID, corestore.ActionPlace, err); journalErr != nil {
 			err = errors.Join(err, journalErr)
 		}
-		return nil, &orderTransmitError{err: fmt.Errorf("%s order transmit: %w", auth.Route, err)}
+		return nil, &orderTransmitError{err: s.protectiveOCAStranded(status, link, draft, fmt.Errorf("%s order transmit: %w", auth.Route, err))}
 	}
 	if err := s.appendOrderSendCompleted(draft, status, payload.TokenID, reservedOrderID, attemptID, corestore.ActionPlace); err != nil {
 		return nil, &orderTransmitError{err: fmt.Errorf("%s order transmit outcome: %w", auth.Route, ibkrlib.WithSendDisposition(err, ibkrlib.SendDispositionMayHaveWritten))}

@@ -677,3 +677,62 @@ func TestProtectiveStopGuardKeepsAnOptionTrailToThePosition(t *testing.T) {
 		}
 	})
 }
+
+// The stop is the holding's protection: it is changed only once nothing that
+// can still refuse the sale is left to run before it, and a sale that fails
+// after its stop was changed says what the holding is left with.
+func TestStopIsNotChangedForASaleThatCannotBeSent(t *testing.T) {
+	t.Parallel()
+	t.Run("no order ID for the sale leaves the stop alone", func(t *testing.T) {
+		t.Parallel()
+		r := newCloseLinkRig(t, false, "")
+		token := r.previewSell(t, 70)
+		r.srv.orderReserveBrokerID = func(context.Context) (int, error) { return 0, errors.New("the gateway gave no order ID") }
+		if _, err := r.place(t, token); err == nil {
+			t.Fatal("place succeeded without an order ID")
+		}
+		if got := r.sent(); len(got) != 0 {
+			t.Fatalf("sends = %v, want none: the sale could not be sent, so its stop stays", got)
+		}
+		if view := r.stopView(t); !view.Open || view.Quantity != 70 {
+			t.Fatalf("stop view = %+v, want it working at 70", view)
+		}
+	})
+	t.Run("unreadable open orders refuse the sale before the stop is changed", func(t *testing.T) {
+		t.Parallel()
+		r := newCloseLinkRig(t, false, "canary-oca-ord-prot")
+		token := r.previewSell(t, 70)
+		r.srv.openOrderInventoryForTest = func(context.Context, bool) (ibkrlib.OpenOrderSnapshot, brokerStateScope, error) {
+			return ibkrlib.OpenOrderSnapshot{}, brokerStateScope{}, errors.New("open orders timed out")
+		}
+		_, err := r.place(t, token)
+		if err == nil || !errors.Is(err, ErrTradingDisabled) || !strings.Contains(err.Error(), "open orders") {
+			t.Fatalf("place err = %v, want a refusal naming the unreadable open orders", err)
+		}
+		if got := r.sent(); len(got) != 0 {
+			t.Fatalf("sends = %v, want none: this stop has a group the sale could have joined", got)
+		}
+		if view := r.stopView(t); !view.Open || view.Quantity != 70 {
+			t.Fatalf("stop view = %+v, want it working at 70", view)
+		}
+	})
+	t.Run("a sale refused at the wire after its stop was cancelled says so", func(t *testing.T) {
+		t.Parallel()
+		r := newCloseLinkRig(t, false, "")
+		token := r.previewSell(t, 70)
+		place := r.srv.orderPlaceBroker
+		r.srv.orderPlaceBroker = func(ctx context.Context, contract *ibkrlib.Contract, order *ibkrlib.RawOrder) error {
+			if order.OrderID != 1002 {
+				return ibkrlib.WithSendDisposition(errors.New("gateway refused the frame"), ibkrlib.SendDispositionDefinitelyUnsent)
+			}
+			return place(ctx, contract, order)
+		}
+		_, err := r.place(t, token)
+		if err == nil || !strings.Contains(err.Error(), "ord-prot") || !strings.Contains(err.Error(), "cancelled") {
+			t.Fatalf("place err = %v, want it to say the stop ord-prot was cancelled and the sale was not sent", err)
+		}
+		if stranded := decisionEvents(t, r.srv, "protective_oca.stranded"); len(stranded) != 1 || stranded[0].Outcome != decisionFailed {
+			t.Fatalf("stranded decisions = %+v, want one record of a stop changed for a sale that was not sent", stranded)
+		}
+	})
+}

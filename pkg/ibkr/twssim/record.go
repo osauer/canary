@@ -53,10 +53,13 @@ type PlaceOrder struct {
 	Account           string
 	OrderRef          string
 	OcaGroup          string
-	OpenClose         string
-	AlgoStrategy      string
-	AlgoParams        map[string]string
-	OutsideRTH        bool
+	// OcaType is Order.proto ocaType (30): how the group's other members
+	// are treated on a fill.
+	OcaType      int
+	OpenClose    string
+	AlgoStrategy string
+	AlgoParams   map[string]string
+	OutsideRTH   bool
 	// AttachedOrders says the request carried PlaceOrderRequest.4.
 	AttachedOrders bool
 	WhatIf         bool
@@ -175,6 +178,7 @@ func DecodePlaceOrder(body []byte) (PlaceOrder, error) {
 	o.OrderType, o.LimitPrice, o.AuxPrice = x.str("orderType"), x.float("lmtPrice"), x.float("auxPrice")
 	o.TrailingPercent, o.TrailStopPrice, o.TriggerMethod = x.float("trailingPercent"), x.float("trailStopPrice"), x.integer("triggerMethod")
 	o.TIF, o.Account, o.OrderRef, o.OcaGroup = x.str("tif"), x.str("account"), x.str("orderRef"), x.str("ocaGroup")
+	o.OcaType = x.integer("ocaType")
 	if oc := x.str("openClose"); oc != "" {
 		o.OpenClose = oc[:1]
 	}
