@@ -1418,16 +1418,17 @@ version: ## Print the version string the next build would embed
 # - origin/<MAIN_BRANCH> contains commits HEAD lacks (release would omit
 #   already-landed work)
 # - tag already exists locally or on origin
-# Sequence: candidate push (starts the exact full Actions matrix) → cheap
-# local/plugin gates → read-only paper preview → stamped build → live/paper
+# Sequence: cheap local/plugin gates → candidate push (starts the exact full
+# Actions matrix) → read-only paper preview → stamped build → live/paper
 # smoke → exact-SHA Actions wait → recoverable local tag/artifact assembly →
 # final Actions/main recheck → atomic tag publish. The early preview exercises
 # the account-currency, FX, and broker WhatIf path before the expensive local
 # smoke; the transmitting smoke and CI authority both stay before tagging.
 # The pipeline body (_release-run) executes in a detached worktree checked out
 # at the operator's committed HEAD, so this checkout stays free for concurrent
-# work and local edits can never leak into release artifacts. Its first step
-# fast-forward-pushes that candidate to origin/MAIN_BRANCH.
+# work and local edits can never leak into release artifacts. It
+# fast-forward-pushes that candidate to origin/MAIN_BRANCH once its local
+# checks have passed.
 release: ## Cut a release from an isolated worktree of committed HEAD: make release RELEASE_VERSION=vX.Y.Z [MESSAGE="..."]
 	$(if $(filter default,$(origin MAKE)),,$(error release: MAKE must not be overridden))
 	$(if $(filter file,$(origin MAKEFLAGS)),,$(error release: MAKEFLAGS must not be overridden))
@@ -1473,13 +1474,11 @@ release: ## Cut a release from an isolated worktree of committed HEAD: make rele
 		echo "release: tag $(RELEASE_VERSION) already exists on origin" >&2; \
 		exit 1; \
 	fi
-	@# Land the candidate BEFORE worktree prep: the push starts hosted CI,
-	@# which is the pre-tag critical path, and worktree creation costs ~1
-	@# min that the exact-SHA CI wait would otherwise absorb at the end.
-	@# Plain push refuses non-fast-forward, and _release-run re-asserts the
-	@# same ref from the worktree (a no-op here), so ordering loses nothing.
-	$(MAKE) account-data-check
-	git push --no-follow-tags origin HEAD:$(MAIN_BRANCH)
+	@# Nothing is pushed from this checkout. _release-run pushes the candidate
+	@# from the worktree, after the local checks that need no network have
+	@# passed on exactly that commit. Until 2026-12-17 the push came first,
+	@# to start hosted CI a minute sooner; a failed stamp, changelog or
+	@# spine check then left an unproven commit on the public branch.
 	@wt="$(RELEASE_WORKTREE_ROOT)/canary-release-$(RELEASE_VERSION)"; \
 	sha=$$(git rev-parse HEAD); \
 	if [ -e "$$wt" ]; then \
@@ -1723,12 +1722,10 @@ _release-run:
 		git status --short >&2; \
 		exit 1; \
 	fi
-	@# Land the release commit before anything expensive: the release ships
-	@# exactly this commit, and origin/$(MAIN_BRANCH) must carry it. Plain
-	@# push refuses non-fast-forward, so origin moving since fire aborts here.
+	@# Every check from here to the push reads this worktree, whose index is
+	@# the release commit, and none changes anything outside this machine.
 	$(MAKE) release-origin-check
 	$(MAKE) account-data-check
-	git push --no-follow-tags origin HEAD:$(MAIN_BRANCH)
 	@# Auth preflight before any expensive step: gh auth goes stale
 	@# between releases and used to surface only at the LAST pipeline
 	@# legs (v2.0.0 stranded twice on registry-publish). Actions OIDC is
@@ -1763,6 +1760,14 @@ _release-run:
 	@# locally here. Plugin validation remains local because hosted CI
 	@# intentionally has no Claude CLI.
 	$(MAKE) plugin-check
+	@# Hosted CI mutates this commit with every spine patch; one that no
+	@# longer applies fails there, so it is refused here first.
+	$(MAKE) regression-spine-contract-check
+	@# Land the release commit before anything expensive: the release ships
+	@# exactly this commit, and origin/$(MAIN_BRANCH) must carry it. The push
+	@# starts hosted CI, which runs while the store check and build do. Plain
+	@# push refuses non-fast-forward, so origin moving since fire aborts here.
+	git push --no-follow-tags origin HEAD:$(MAIN_BRANCH)
 	@# Hosted CI runs no daemon against a store another build wrote. Prove
 	@# here, before the tag, that this commit starts on the previous
 	@# release's store and that release on this commit's (hermetic, the TWS

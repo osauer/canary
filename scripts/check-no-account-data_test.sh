@@ -436,8 +436,8 @@ repo="$index_repo"
 
 [ ! -e "$test_root/sqlite-calls" ] || { cat "$test_root/sqlite-calls" >"$out"; fail "the gate ran sqlite3 against the daemon store"; }
 
-# The canonical release and its internal entry must both run the privacy
-# gate before their first push; later CI is already past disclosure.
+# The release front door pushes nothing; its internal entry must run the
+# privacy gate before its first push. Later CI is already past disclosure.
 python3 - "$repo_root/Makefile" <<'PY_RELEASE_ORDER'
 from pathlib import Path
 import sys
@@ -456,7 +456,9 @@ for target in ("release:", "_release-run:"):
             if not gated:
                 raise SystemExit(f"{target} first push precedes the account-data gate")
             break
-    if not found_push:
+    if target == "release:" and found_push:
+        raise SystemExit("release: the front door may not push; _release-run does, after its checks")
+    if target == "_release-run:" and not found_push:
         raise SystemExit(f"{target} publication boundary missing")
 PY_RELEASE_ORDER
 
