@@ -55,7 +55,7 @@ func TestSimulatedTWSRestartFirstAnswersAnEmptyPortfolio(t *testing.T) {
 	d.sim.SetPortfolioLoaded(false, false)
 	d.sim.DropSessions()
 	var held rpc.SubsystemHealth
-	d.waitFor("the held book in status", 90*time.Second, func() bool {
+	d.driveUntil("the held book in status", 90*time.Second, func() bool {
 		var ok bool
 		held, ok = d.portfolioSubsystem()
 		return ok
@@ -67,7 +67,7 @@ func TestSimulatedTWSRestartFirstAnswersAnEmptyPortfolio(t *testing.T) {
 
 	d.sim.SetPortfolioLoaded(true, false)
 	loaded := time.Now()
-	d.waitFor("the book current again without a restart", 75*time.Second, func() bool { return bookCurrent(d.positionsRead()) })
+	d.driveUntil("the book current again without a restart", 75*time.Second, func() bool { return bookCurrent(d.positionsRead()) })
 	t.Logf("book current %s after TWS had it", time.Since(loaded).Round(time.Second))
 	if _, ok := d.portfolioSubsystem(); ok {
 		t.Fatal("status still names a held book")

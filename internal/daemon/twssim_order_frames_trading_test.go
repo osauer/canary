@@ -79,10 +79,15 @@ func TestSimulatedTWSOrderFramesStayFastOnALargeJournal(t *testing.T) {
 	}
 	c := d.srv.gatewayConnectorForTest()
 	// A burst of order frames: the reader pairs each with its journal row.
+	// The reader's counts cover the connection's last one to two minutes, so
+	// the burst is read once the count has grown by its frames: counting
+	// from zero passed on the setup's frames alone, before the burst was
+	// read, and timed only the setup's first frames (2026-12-17).
+	before := c.ReaderLoad().Frames
 	frames := d.sim.Churn(20)
 	d.waitFor("the burst to be read", 120*time.Second, func() bool {
 		load := c.ReaderLoad()
-		return load.Running == 0 && load.Frames >= frames
+		return load.Running == 0 && load.Frames >= before+frames
 	})
 	load := c.ReaderLoad()
 	for _, m := range load.Top {
@@ -121,7 +126,7 @@ func TestSimulatedTWSOrderFramesStayFastOnALargeJournal(t *testing.T) {
 	trail := d.queuePlan(rpc.QueuedExitPlanParams{Contract: opt, WaitMinutes: planWait, Trail: planTrail(48.50)})[0]
 	d.planWaitRecord("the high to seed", trail, 30*time.Second, func(r queuedAuthRecord) bool { return r.Watch.HighWater == 50 })
 	d.planStock(48)
-	rec := d.planWaitRecord("the trail's ladder to sell", trail, 180*time.Second, func(r queuedAuthRecord) bool { return r.final() })
+	rec := d.planDrive("the trail's ladder to sell", trail, 180*time.Second, func(r queuedAuthRecord) bool { return r.final() })
 	if rec.State != rpc.QueuedAuthFilled || d.planBrokerSold(opt.ConID) != 20 || rec.Watch.SaleAttempts != 3 {
 		t.Fatalf("%s %s: sold %g in %d attempts", rec.State, rec.Reason, d.planBrokerSold(opt.ConID), rec.Watch.SaleAttempts)
 	}

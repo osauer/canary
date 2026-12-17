@@ -18,9 +18,8 @@ import (
 // saleOptionsOpenIn installs a US options session whose send time (the open
 // plus the options opening offset) is in from now, beside a US equity session
 // that is open: the options session opened just under fifteen minutes ago, so
-// a queue is still offered and its window starts soon. There is no clock seam
-// in the simulated daemon; this is the wall-clock workaround the queued buy
-// scenario uses, for the options market.
+// a queue is still offered and its window starts soon. As for the queued
+// buy, scenarios advance the executor's clock through the wait.
 func saleOptionsOpenIn(t *testing.T, in time.Duration) time.Time {
 	t.Helper()
 	t.Cleanup(marketcal.ClearSimulatedSessions)
@@ -138,12 +137,7 @@ func saleWaiting(rec queuedAuthRecord) bool {
 // or held on anything else) and returns it.
 func (d *simDesk) saleSettled(id string, budget time.Duration) queuedAuthRecord {
 	d.t.Helper()
-	var rec queuedAuthRecord
-	d.waitFor("the queued sale to leave the opening wait", budget, func() bool {
-		rec = d.queuedRecord(id)
-		return !saleWaiting(rec)
-	})
-	return rec
+	return d.queuedDrive("the queued sale to leave the opening wait", id, budget, func(rec queuedAuthRecord) bool { return !saleWaiting(rec) })
 }
 
 // saleFrame checks one transmitted sale frame against the signed terms: a
@@ -166,7 +160,8 @@ func (d *simDesk) saleFrame(o twssim.PlaceOrder, c rpc.ContractParams, qty int, 
 	}
 }
 
-// saleSentOnce asserts the sale went out exactly once, and still once 2 s on.
+// saleSentOnce asserts the sale went out exactly once, and still once after
+// another executor cycle.
 func (d *simDesk) saleSentOnce(rec queuedAuthRecord, open time.Time) twssim.PlaceOrder {
 	d.t.Helper()
 	sent := d.realPlaces()
@@ -179,7 +174,7 @@ func (d *simDesk) saleSentOnce(rec queuedAuthRecord, open time.Time) twssim.Plac
 	if rec.SentAt.Before(rec.Terms.NotBefore) {
 		d.t.Fatalf("sent at %s, before the window %s", rec.SentAt, rec.Terms.NotBefore)
 	}
-	time.Sleep(2 * time.Second)
+	d.advance(queuedTrailCheckEvery)
 	if n := len(d.realPlaces()); n != 1 {
 		d.t.Fatalf("queued sale sent %d times", n)
 	}
@@ -274,8 +269,7 @@ func TestSimulatedTWSQueuedOptionSaleFloorAboveMarket(t *testing.T) {
 	// The option's own price moves; the underlying stays, so nothing
 	// reprices it back.
 	d.sim.Book().SetPrice(c.ConID, math.Round(floor*1.15*100)/100)
-	d.waitFor("the held sale to send", 75*time.Second, func() bool {
-		rec = d.queuedRecord(id)
+	rec = d.planDrive("the held sale to send", id, 75*time.Second, func(rec queuedAuthRecord) bool {
 		return rec.State != rpc.QueuedAuthArmed && rec.State != rpc.QueuedAuthSending && (rec.State != rpc.QueuedAuthHeld || rec.HoldCode != queuedHoldWorstPrice)
 	})
 	d.saleFrame(d.saleSentOnce(rec, open), c, 20, floor)
@@ -313,8 +307,7 @@ func TestSimulatedTWSQueuedOptionSaleDeltaUnknown(t *testing.T) {
 	// cycle sends the sale.
 	d.sim.Book().AddInstrument(saleNoDelta(900001))
 	held := rec.HoldCode
-	d.waitFor("the held sale to send once the delta reads", 75*time.Second, func() bool {
-		rec = d.queuedRecord(id)
+	rec = d.planDrive("the held sale to send once the delta reads", id, 75*time.Second, func(rec queuedAuthRecord) bool {
 		return rec.State != rpc.QueuedAuthArmed && rec.State != rpc.QueuedAuthSending && (rec.State != rpc.QueuedAuthHeld || rec.HoldCode != held)
 	})
 	d.saleFrame(d.saleSentOnce(rec, open), c, 20, floor)

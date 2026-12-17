@@ -6,7 +6,9 @@
 package daemon
 
 import (
+	"slices"
 	"testing"
+	"time"
 
 	"github.com/osauer/canary/v3/internal/rpc"
 )
@@ -49,8 +51,20 @@ func TestSimulatedTWSPreparationKeepsTheBooksCashRows(t *testing.T) {
 		return n
 	}
 
+	// cashAsOfFor is when the cash rows a snapshot serves were computed.
+	cashAsOfFor := func(snap rpc.TradeProposalSnapshot) time.Time {
+		e.mu.Lock()
+		defer e.mu.Unlock()
+		return e.cashAsOf[snap.AsOf.UnixNano()]
+	}
+
 	// The daemon's own cycle rebuilds in full and drops the planted row; an
-	// attempt it lands in proves nothing and is run again.
+	// attempt it lands in proves nothing and is run again. A rebuild notes its
+	// cash rows before it installs its snapshot, so one can install after the
+	// count was read, and a preparation then carries its rows instead of the
+	// planted ones: an attempt counts only when every snapshot served carries
+	// the planted snapshot's cash rows (2026-12-17: by the count alone it
+	// failed about one run in twelve).
 	kept := false
 	for range 6 {
 		stop, ok := d.synaStop()
@@ -64,6 +78,7 @@ func TestSimulatedTWSPreparationKeepsTheBooksCashRows(t *testing.T) {
 		planted.Proposals = append(planted.Proposals, rpc.TradeProposal{Key: "cash-sweep:planted", Bucket: rpc.TradeProposalBucketCashSweep, State: rpc.TradeProposalStateGenerated, Shadow: true, Details: []string{"planted"}})
 		planted.CashSweep = &rpc.TradeProposalCashSweepStatus{Rows: 1, Reason: "planted"}
 		e.replaceSnapshot(planted)
+		plantedCash := cashAsOfFor(planted)
 
 		var snaps []rpc.TradeProposalSnapshot
 		for range 2 {
@@ -75,7 +90,7 @@ func TestSimulatedTWSPreparationKeepsTheBooksCashRows(t *testing.T) {
 			}
 			snaps = append(snaps, e.Snapshot(false))
 		}
-		if fullRebuilds() != before {
+		if fullRebuilds() != before || plantedCash.IsZero() || slices.ContainsFunc(snaps, func(snap rpc.TradeProposalSnapshot) bool { return !cashAsOfFor(snap).Equal(plantedCash) }) {
 			continue
 		}
 		for round, snap := range snaps {

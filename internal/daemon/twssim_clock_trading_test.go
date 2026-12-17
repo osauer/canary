@@ -24,15 +24,19 @@ import (
 func (d *simDesk) advance(by time.Duration) {
 	d.t.Helper()
 	d.t.Cleanup(marketcal.ClearSimulatedSessions)
+	d.waitFor("a daemon's executor to follow the simulated clock", 30*time.Second, marketcal.SimulatedClockFollowed)
 	if _, err := marketcal.AdvanceSimulatedClock(by); err != nil {
 		d.t.Fatalf("%v\nlog tail:\n%s", err, tail(d.log.String(), 4000))
 	}
 }
 
-// advanceTo moves the executor's clock forward to at.
+// advanceTo moves the executor's clock forward to at; a clock already
+// there (the wall clock moves it too) stays where it is.
 func (d *simDesk) advanceTo(at time.Time) {
 	d.t.Helper()
-	d.advance(at.Sub(marketcal.SimulatedNow()))
+	if by := at.Sub(marketcal.SimulatedNow()); by > 0 {
+		d.advance(by)
+	}
 }
 
 // X14b. The opening wait on the simulated clock: a plan armed ten minutes
@@ -76,18 +80,38 @@ const planDriveStep = queuedTrailConfirmAfter
 // time.
 func (d *simDesk) planDrive(what, id string, budget time.Duration, ok func(queuedAuthRecord) bool) queuedAuthRecord {
 	d.t.Helper()
+	var rec queuedAuthRecord
+	if d.drive(budget, func() bool { rec = d.queuedRecord(id); return ok(rec) }) {
+		return rec
+	}
+	return d.planWaitRecord(what, id, 0, ok)
+}
+
+// driveUntil is planDrive for any condition: it fails the scenario when ok
+// still does not hold after budget of wall time.
+func (d *simDesk) driveUntil(what string, budget time.Duration, ok func() bool) {
+	d.t.Helper()
+	if !d.drive(budget, ok) {
+		d.t.Fatalf("no %s within %s\nlog tail:\n%s", what, budget, tail(d.log.String(), 4000))
+	}
+}
+
+// drive checks ok for a second of wall time, then moves the clock on by
+// planDriveStep, until ok holds or budget of wall time has passed.
+func (d *simDesk) drive(budget time.Duration, ok func() bool) bool {
+	d.t.Helper()
 	deadline := time.Now().Add(budget)
 	for {
-		if rec := d.queuedRecord(id); ok(rec) {
-			return rec
+		if ok() {
+			return true
 		}
 		if time.Now().After(deadline) {
-			return d.planWaitRecord(what, id, 0, ok)
+			return false
 		}
 		settle := time.Now().Add(time.Second)
 		for time.Now().Before(settle) {
-			if rec := d.queuedRecord(id); ok(rec) {
-				return rec
+			if ok() {
+				return true
 			}
 			time.Sleep(20 * time.Millisecond)
 		}
@@ -105,4 +129,22 @@ func (d *simDesk) pass(dur time.Duration) {
 		d.advance(step)
 		dur -= step
 	}
+}
+
+// queuedDrive is planDrive for a queued order still in its opening wait: the
+// clock first moves to five seconds before the window, where nothing may have
+// reached the wire, then a second into it, and planDrive takes over. (An
+// advance returns after the executor's passes, a second or two of wall time
+// that the clock also moves by.)
+func (d *simDesk) queuedDrive(what, id string, budget time.Duration, ok func(queuedAuthRecord) bool) queuedAuthRecord {
+	d.t.Helper()
+	if nb := d.queuedRecord(id).Terms.NotBefore; marketcal.SimulatedNow().Before(nb) {
+		before := len(d.realPlaces())
+		d.advanceTo(nb.Add(-5 * time.Second))
+		if n := len(d.realPlaces()); n != before {
+			d.t.Fatalf("%d orders reached the wire before the window at %s", n-before, nb)
+		}
+		d.advanceTo(nb.Add(time.Second))
+	}
+	return d.planDrive(what, id, budget, ok)
 }

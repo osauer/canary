@@ -183,11 +183,25 @@ times are unchanged; only its reading of now moves. The installed daemon
 never reads this clock (`Options.Simulator` alone wires it, and tests in
 `internal/daemon` and `cmd/canary` hold both rules).
 
-Only the executor moves. Sessions set with `ctl session`, quote times and
+Three daemon timers follow the clock too, in a simulated daemon only:
+- the order journal's sweep 45 s after a connect (`Server.after`);
+- the 45 s reuse of the protection producer's open-order receipt
+  (`timedNow`);
+- the connector's 30 s account-updates repair
+  (`Connector.SetAccountUpdatesClock`).
+
+An advance does not count until an executor follows the clock: `d.advance`
+waits for one (`marketcal.SimulatedClockFollowed`), so an advance just
+after a restart is not empty.
+
+Only these move. Sessions set with `ctl session`, quote times and
 the preview's own session gates stay on the wall clock, so:
 
 - an open is not advanced: open the session on the wall clock (`opens-in`
   waits it out), then advance through the opening wait inside it;
+- to cross a close, re-install the session to have closed just now
+  (`planClosed`), and open the next one relative to the clock
+  (`planOpenIn`), as the carry-over scenarios do;
 - keep the executor inside an open session: an advance past a window's
   close stops the executor there while the preview still sees it open;
 - evidence the server stamps (quotes, the account) ages by the advance on
@@ -205,9 +219,10 @@ the preview's own session gates stay on the wall clock, so:
   listed in `simSmoke`.
 - `make test-sim` runs every scenario (`CANARY_TEST_SIM=1`). It takes minutes;
   run it before a change to the order path lands. `scripts/test-sim.sh`
-  runs `TEST_SIM_JOBS` copies of one test binary (8 by default) side by
-  side, and each scenario runs in the first copy that claims it
-  (`requireSimTier`). A scenario must keep its state to itself (its own
-  daemon, simulator and temporary directories); the simulated calendar and
-  clock are per process.
+  runs `TEST_SIM_JOBS` copies of one test binary (32 by default) side by
+  side, and each scenario, or each subtest that starts its own daemon, runs
+  in the first copy that claims it (`requireSimTier`). A scenario must keep
+  its state to itself (its own daemon, simulator and temporary
+  directories); the simulated calendar and clock are per process. The tier
+  took 50 s on 2026-12-17; its floor is the slowest scenario.
 - `pkg/ibkr/twssim` has its own engine tests on a bare TCP client.

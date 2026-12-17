@@ -51,21 +51,36 @@ func (c *planClock) to(target time.Time) { c.skew.Store(int64(time.Until(target)
 // by the engine's clock.
 func (c *planClock) read(trail string, price float64, from time.Time) {
 	c.d.t.Helper()
-	c.d.srv.tradeProposals.Kick()
-	// Long enough for a plan held unwatched to take up a restored feed.
+	// Long enough for a plan held unwatched to take up a restored feed; the
+	// executor is kicked every second while it waits, as planWaitRecord does.
+	kicked := time.Time{}
 	c.d.waitFor("a read of the stock", 2*time.Minute, func() bool {
+		if time.Since(kicked) >= time.Second {
+			c.d.srv.tradeProposals.Kick()
+			kicked = time.Now()
+		}
 		live, ok := c.d.srv.tradeProposals.trailLiveFor(trail)
 		return ok && live.code == "" && live.cutLast == price && !live.cutLastAt.Before(from)
 	})
 }
 
-// closeAt ends the current five-minute period with the stock at price: a
-// read twenty seconds before its end, then the first read of the next
-// period, which is the read that counts the close.
+// periodEndAfter is the first five-minute period end more than lead after
+// now: a scenario that moves the clock to lead before it never moves it back.
+// Taking the next end whatever the hour put the target behind the plan's
+// start in a period's last minutes, and the trail then went unread until the
+// wall clock caught up (2026-12-17: 100 s, and a period end crossed unread).
+func (c *planClock) periodEndAfter(lead time.Duration) time.Time {
+	const period = queuedCutPeriodMinutes * time.Minute
+	return c.now().Add(lead).Truncate(period).Add(period)
+}
+
+// closeAt ends a five-minute period with the stock at price: a read twenty
+// seconds before its end, then the first read of the next period, which is
+// the read that counts the close.
 func (c *planClock) closeAt(trail string, price float64) {
 	c.d.t.Helper()
 	c.d.sim.Book().SetPrice(planSYNA, price)
-	end := c.now().Truncate(queuedCutPeriodMinutes * time.Minute).Add(queuedCutPeriodMinutes * time.Minute)
+	end := c.periodEndAfter(20 * time.Second)
 	c.to(end.Add(-20 * time.Second))
 	c.read(trail, price, end.Add(-20*time.Second))
 	c.to(end.Add(time.Second))
@@ -213,7 +228,7 @@ func TestSimulatedTWSCutPlanStraightFallSellsAtTheStopLevel(t *testing.T) {
 func TestSimulatedTWSCutPlanAnUnreadPeriodEndIsNoClose(t *testing.T) {
 	d, opt, c, trail := planCutDesk(t)
 	d.sim.Book().SetPrice(planSYNA, 48.60)
-	end := c.now().Truncate(5 * time.Minute).Add(5 * time.Minute)
+	end := c.periodEndAfter(2 * time.Minute)
 	c.to(end.Add(-2 * time.Minute))
 	c.read(trail, 48.60, end.Add(-2*time.Minute))
 	if err := d.sim.SetFeed(planSYNA, twssim.FeedNone); err != nil {

@@ -19,7 +19,7 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 run=${1:-^TestSimulatedTWS}
-jobs=${TEST_SIM_JOBS:-8}
+jobs=${TEST_SIM_JOBS:-32}
 cpus=${TEST_SIM_CPUS:-2}
 
 work=$(mktemp -d "${TMPDIR:-/tmp}/canary-test-sim.XXXXXX")
@@ -30,7 +30,7 @@ started=$(date +%s)
 
 mkdir "$work/claims"
 go test -c -tags trading -o "$work/daemon.test" ./internal/daemon
-listed=$(cd internal/daemon && "$work/daemon.test" -test.list "$run" | grep -c '^Test' || true)
+listed=$(cd internal/daemon && "$work/daemon.test" -test.list "$run" | grep '^Test' || true)
 
 for i in $(seq 1 "$jobs"); do
 	(
@@ -54,11 +54,17 @@ for i in $(seq 1 "$jobs"); do
 	fi
 done
 
-ran=$(find "$work/claims" -type f | wc -l | tr -d ' ')
-if [ "$ran" -eq 0 ] || [ "$ran" -ne "$listed" ]; then
-	echo "test-sim: $ran of $listed listed scenarios ran"
-	failed=$((failed + 1))
-fi
+# A scenario is claimed whole, or subtest by subtest ("/" as "__").
+ran=0
+for name in $listed; do
+	if [ -e "$work/claims/$name" ] || compgen -G "$work/claims/${name}__*" >/dev/null; then
+		ran=$((ran + 1))
+	else
+		echo "test-sim: $name ran in no copy"
+		failed=$((failed + 1))
+	fi
+done
+[ "$ran" -gt 0 ] || { echo "test-sim: no scenario ran"; failed=$((failed + 1)); }
 echo "slowest scenarios:"
 cat "$work"/log.* | grep -E '^--- (PASS|FAIL): ' | awk '{gsub(/[()s]/, "", $4); print $4, $2, $3}' | sort -rn | head -10 |
 	awk '{printf "  %7.1fs %s %s\n", $1, $2, $3}'

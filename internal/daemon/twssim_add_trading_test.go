@@ -41,41 +41,50 @@ func requireSimTier(t *testing.T) {
 	if !simSmoke[root] && os.Getenv("CANARY_TEST_SIM") != "1" {
 		t.Skip("simulator scenario: run it with make test-sim")
 	}
-	if !claimSimScenario(t, root) {
+	if !claimSimScenario(t, t.Name()) {
 		t.Skip("simulator scenario: another copy runs it")
 	}
 }
 
 // simClaimsEnv names a directory shared by the copies of the test binary
-// scripts/test-sim.sh runs side by side: each scenario runs in the first
-// copy that reaches it, which leaves a file of its name there. Every
+// scripts/test-sim.sh runs side by side: each scenario, or each subtest that
+// starts its own daemon, runs in the first copy that reaches it, which
+// leaves a file of its name there ("/" written as "__"). Every
 // scenario has its own daemon, simulator, XDG roots and simulated calendar,
 // and the calendar and clock are per process, so copies cannot disturb
 // each other.
 const simClaimsEnv = "CANARY_TEST_SIM_CLAIMS"
 
-// simClaimed are the scenarios this process claimed: a scenario that starts
-// a second daemon (a restart), or has subtests, passes here again.
+// simClaimed are the names this process claimed. A scenario that starts a
+// second daemon (a restart) passes here again, and so does a subtest of a
+// scenario this process claimed whole.
 var simClaimed sync.Map
 
-func claimSimScenario(t *testing.T, root string) bool {
+func claimSimScenario(t *testing.T, name string) bool {
 	t.Helper()
 	dir := os.Getenv(simClaimsEnv)
 	if dir == "" {
 		return true
 	}
-	if _, ok := simClaimed.Load(root); ok {
-		return true
+	for n := name; ; {
+		if _, ok := simClaimed.Load(n); ok {
+			return true
+		}
+		i := strings.LastIndex(n, "/")
+		if i < 0 {
+			break
+		}
+		n = n[:i]
 	}
-	f, err := os.OpenFile(filepath.Join(dir, root), os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0o600)
+	f, err := os.OpenFile(filepath.Join(dir, strings.ReplaceAll(name, "/", "__")), os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0o600)
 	if errors.Is(err, fs.ErrExist) {
 		return false
 	}
 	if err != nil {
-		t.Fatalf("claim %s: %v", root, err)
+		t.Fatalf("claim %s: %v", name, err)
 	}
 	_ = f.Close()
-	simClaimed.Store(root, true)
+	simClaimed.Store(name, true)
 	return true
 }
 

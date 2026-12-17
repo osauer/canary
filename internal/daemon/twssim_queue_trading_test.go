@@ -19,8 +19,8 @@ import (
 // queueOpenIn installs a US equity session whose send time (the open plus
 // the stock opening offset) is in from now: the session opened just under
 // five minutes ago, so a queue is still offered and its window starts soon.
-// There is no clock seam in the simulated daemon; this is the wall-clock
-// workaround.
+// The session is open on the wall clock; scenarios advance the executor's
+// clock through the wait (queuedDrive).
 func queueOpenIn(t *testing.T, in time.Duration) {
 	t.Helper()
 	t.Cleanup(marketcal.ClearSimulatedSessions)
@@ -107,9 +107,7 @@ func TestSimulatedTWSQueuedBuyWithAStandingWarning(t *testing.T) {
 				}
 			}
 			id := q.Queue.Terms.QueueID
-			var rec queuedAuthRecord
-			d.waitFor("the queued buy to leave armed", 60*time.Second, func() bool {
-				rec = d.queuedRecord(id)
+			rec := d.queuedDrive("the queued buy to leave armed", id, 60*time.Second, func(rec queuedAuthRecord) bool {
 				return rec.State != rpc.QueuedAuthArmed && rec.State != rpc.QueuedAuthSending && rec.State != rpc.QueuedAuthHeld ||
 					rec.State == rpc.QueuedAuthHeld && rec.HoldCode != rpc.ReadinessMarketClosed && rec.HoldCode != rpc.ReadinessOpeningWindow
 			})
@@ -128,7 +126,7 @@ func TestSimulatedTWSQueuedBuyWithAStandingWarning(t *testing.T) {
 			if o.Action != "BUY" || o.Quantity != 10 || o.OrderType != "LMT" || o.LimitPrice > 50.10 || o.TIF != "DAY" || o.ConID != plan.Contract.ConID {
 				t.Fatalf("sent %+v", o)
 			}
-			time.Sleep(2 * time.Second)
+			d.advance(queuedTrailCheckEvery)
 			if n := len(d.realPlaces()); n != 1 {
 				t.Fatalf("queued buy sent %d times", n)
 			}
