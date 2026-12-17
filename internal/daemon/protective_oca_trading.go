@@ -10,6 +10,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"strings"
 	"time"
 
 	"github.com/osauer/canary/v3/internal/daemon/corestore"
@@ -17,14 +18,18 @@ import (
 	ibkrlib "github.com/osauer/canary/v3/pkg/ibkr"
 )
 
-// protectiveOCALink is the one-cancels-all membership a sale is sent with.
+// protectiveOCALink is the one-cancels-all membership a sale is sent with,
+// and what was done to Canary's own stops to admit it.
 type protectiveOCALink struct {
 	Group string
 	Type  int
+	// Changed names each of Canary's own stops that was shrunk or cancelled
+	// for the sale, in plain words. Empty when none was touched.
+	Changed []string
 }
 
-// protectiveOCABeforePlace runs between the admission of a sale and the
-// reservation of its broker order ID, under brokerWriteMu: it reads
+// protectiveOCABeforePlace runs after the sale's broker order ID is reserved
+// and before it is journaled and sent, under brokerWriteMu: it reads
 // Canary's own stops on the contract, links the sale to the one stop whose
 // group the broker echoes, or shrinks or cancels the stops that cannot be
 // joined and waits for the broker's answer. Any failure refuses the sale
@@ -45,19 +50,30 @@ func (s *Server) protectiveOCABeforePlace(ctx context.Context, status rpc.Tradin
 	}
 	cancel()
 	plan := planProtectiveOCA(draft, held, canaryWorkingSellStops(views, snapshot, scope, draft))
+	if plan.Refusal == "" && snapshot == nil && len(plan.Steps) > 0 {
+		// Without the broker's open orders no stop shows a group, so a stop
+		// the sale could have joined would be shrunk or cancelled instead.
+		plan.Refusal = fmt.Sprintf("the broker's open orders cannot be read, so Canary cannot tell whether its own stop %s can be linked to the sale %s; the stop is unchanged, retry once open orders read",
+			plan.Steps[0].View.OrderRef, draft.OrderRef)
+	}
 	if plan.Refusal != "" {
 		s.recordProtectiveOCADecision("refuse", decisionRefused, status, draft.OrderRef, plan.Refusal)
 		return protectiveOCALink{}, fmt.Errorf("%w: %s", ErrTradingDisabled, plan.Refusal)
 	}
+	link := protectiveOCALink{Group: plan.Group, Type: plan.Type}
 	for _, step := range plan.Steps {
 		if err := s.protectiveOCAStep(ctx, status, step, draft); err != nil {
 			reason := fmt.Sprintf("Canary's own stop %s %v; the sale %s was not sent", step.View.OrderRef, err, draft.OrderRef)
 			s.warnf("protective OCA: %s", reason)
 			s.recordProtectiveOCADecision("refuse", decisionRefused, status, draft.OrderRef, reason)
-			return protectiveOCALink{}, fmt.Errorf("%w: %s", ErrTradingDisabled, reason)
+			return protectiveOCALink{}, s.protectiveOCAStranded(status, link, draft, fmt.Errorf("%w: %s", ErrTradingDisabled, reason))
 		}
+		change := fmt.Sprintf("%s was cancelled", step.View.OrderRef)
+		if step.Kind == protectiveStopGuardShrink {
+			change = fmt.Sprintf("%s was shrunk from %.4g to %d", step.View.OrderRef, step.Remaining, step.Target)
+		}
+		link.Changed = append(link.Changed, change)
 	}
-	link := protectiveOCALink{Group: plan.Group, Type: plan.Type}
 	if link.Group != "" {
 		reason := fmt.Sprintf("%s is born in its own one-cancels-all group %s", draft.OrderRef, link.Group)
 		if len(plan.Stops) == 1 && plan.Stops[0].Group == link.Group {
@@ -67,6 +83,27 @@ func (s *Server) protectiveOCABeforePlace(ctx context.Context, status rpc.Tradin
 		s.recordProtectiveOCADecision("link", decisionSent, status, draft.OrderRef, reason)
 	}
 	return link, nil
+}
+
+// protectiveOCAStranded marks a sale that failed after Canary's own stop was
+// shrunk or cancelled for it: the holding is left with less protection than
+// before and no sale. The stop is not put back, which would be a broker
+// write nobody reviewed; the failure says what the holding is left with, in
+// the error, the log and the decision log. With no stop changed it returns
+// err as it is.
+func (s *Server) protectiveOCAStranded(status rpc.TradingStatus, link protectiveOCALink, draft rpc.OrderDraft, err error) error {
+	if err == nil || len(link.Changed) == 0 {
+		return err
+	}
+	sale := "was not sent"
+	if ibkrlib.SendDispositionOf(err) == ibkrlib.SendDispositionMayHaveWritten {
+		sale = "may not have reached the broker"
+	}
+	reason := fmt.Sprintf("Canary's own stop %s for the sale %s, which %s; the holding now has less protection than before, so check it and place the stop again",
+		strings.Join(link.Changed, " and "), draft.OrderRef, sale)
+	s.warnf("protective OCA: %s (%v)", reason, err)
+	s.recordProtectiveOCADecision("stranded", decisionFailed, status, draft.OrderRef, reason)
+	return fmt.Errorf("%w; %s", err, reason)
 }
 
 // protectiveOCAStep shrinks or cancels one of Canary's own stops for the

@@ -903,6 +903,10 @@ func openOrderFrame(o Order, in Instrument, account string, w *whatIf) []byte {
 		order = order.double(23, o.TrailStopPrice)
 	}
 	order = order.str(11, o.TIF).str(12, account).boolean(19, o.OutsideRTH).str(27, o.OcaGroup).str(28, o.OrderRef).str(61, o.AlgoStrategy)
+	if o.OcaType != 0 {
+		// TWS echoes the group's type with its name (Order.proto ocaType = 30).
+		order = order.varint(30, int64(o.OcaType))
+	}
 	for _, k := range slices.Sorted(maps.Keys(o.AlgoParams)) {
 		var entry protoWriter
 		order = order.bytes(62, entry.str(1, k).str(2, o.AlgoParams[k]))
