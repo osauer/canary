@@ -1,0 +1,44 @@
+{
+  "name": "@osauer/canary-mcp",
+  "version": "3.55.2",
+  "description": "Zero-dependency, Ed25519-verified stdio MCP launcher for Canary (Interactive Brokers / IBKR)",
+  "license": "MIT",
+  "type": "module",
+  "bin": {
+    "canary-mcp": "./bin/canary-mcp.js"
+  },
+  "files": [
+    "LICENSE",
+    "README.md",
+    "bin/",
+    "lib/"
+  ],
+  "engines": {
+    "node": ">=20"
+  },
+  "dependencies": {},
+  "scripts": {
+    "test": "node --test test/*.test.js"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/osauer/canary.git",
+    "directory": "npm/canary-mcp"
+  },
+  "homepage": "https://osauer.dev/canary/",
+  "bugs": {
+    "url": "https://github.com/osauer/canary/issues"
+  },
+  "keywords": [
+    "mcp",
+    "model-context-protocol",
+    "ibkr",
+    "interactive-brokers",
+    "canary",
+    "tws",
+    "ib-gateway"
+  ],
+  "publishConfig": {
+    "access": "public"
+  }
+}
