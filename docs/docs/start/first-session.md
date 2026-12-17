@@ -1,6 +1,6 @@
 # Your first session
 
-Updated: 2026-12-15 12:46 CET
+Updated: 2026-12-17 09:23 CET
 
 After this page you have run each of Canary's main reads once and know what its answer means. Every command here only reads. Canary must be installed with IB Gateway or TWS running: [Install and first run](install.md). The samples carry synthetic values.
 
@@ -114,11 +114,11 @@ The [MCP tools reference](../reference/mcp-tools.md) lists every tool, and [Work
 
 ## Try without TWS (synthetic demo)
 
-If IB Gateway or TWS is not installed yet, run the isolated TWS simulator on placeholder account `U1234567`. It boots in `/tmp/canary-demo-*`, never reads `~/.config/ibkr` or `~/.local/state/ibkr`, and removes its temporary directory on exit:
+If IB Gateway or TWS is not installed yet, run Canary against a simulated broker with the invented account `U1234567`. It boots in `/tmp/canary-demo-*`, never reads `~/.config/ibkr` or `~/.local/state/ibkr`, and removes its temporary directory on exit. The commands below need the Go toolchain, and the first three a clone of the [repository](https://github.com/osauer/canary); the simulator is not part of the installed binary. Every figure it shows is invented, including the prices on real tickers such as SPY and the VIX:
 
 ```sh
 go run ./cmd/canary-sim demo          # tour brief, positions, rules, proposals, regime, edge, recon
-go run ./cmd/canary-sim exec brief    # run a single CLI command against the showcase book
+go run ./cmd/canary-sim exec brief    # run a single CLI command against the simulated account
 go run ./cmd/canary-sim exec rules --json
 ```
 

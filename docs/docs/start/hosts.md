@@ -1,14 +1,15 @@
 # Connect an MCP host
 
-Updated: 2026-12-15 12:46 CET
+Updated: 2026-12-17 09:23 CET
 
 After this page your AI assistant can call Canary's tools.
 [Install Canary](install.md) first.
 
 `canary mcp` is a local server that the assistant's host program starts as a
 child process and talks to over stdin and stdout. It opens no network port.
-Every host needs the same two things: the absolute path of the `canary` binary
-and the single argument `mcp`. A browser-based assistant cannot use it,
+A host entry names the installed `canary` binary by its absolute path with
+the single argument `mcp`, or the `npx` launcher shown below, which needs no
+install. A browser-based assistant cannot use it,
 because the host must run on the same machine as Canary.
 
 The MCP tools read. None of them places an order, in any build. One stages
@@ -62,9 +63,11 @@ claude mcp add canary -- /ABSOLUTE/PATH/TO/canary mcp
 ## Cursor, Zed and any other stdio host
 
 Put this in the host's MCP configuration; its own documentation says where
-that file lives. With Node 20 or newer, `@osauer/canary-mcp` downloads,
-Ed25519-verifies and caches the standard binary automatically (macOS, Linux
-and WSL; never `canary-trading`):
+that file lives. With Node 20 or newer, `@osauer/canary-mcp` downloads the
+standard binary, checks its release signature and keeps it for next time
+(macOS, Linux and WSL; never `canary-trading`). If the host cannot find
+`npx`, give its absolute path (`which npx` prints it). The launcher does not
+put `canary` on your `PATH`; for the command line, [install Canary](install.md).
 
 ```json
 {

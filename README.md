@@ -72,9 +72,9 @@ claude plugin install canary@canary
 Or register the MCP server directly without the plugin:
 `claude mcp add canary -- /ABSOLUTE/PATH/TO/canary mcp`.
 
-**Any other MCP host.** With Node 20 or newer, run the Ed25519-verified
-`npx` launcher (downloads and caches the standard binary on macOS, Linux and
-WSL):
+**Any other MCP host.** With Node 20 or newer, the `npx` launcher downloads the
+standard binary, checks its release signature and keeps it for next time
+(macOS, Linux and WSL):
 
 ```json
 {
@@ -125,7 +125,7 @@ you press Transmit. The installer, the updater, the `npx` launcher and the
 MCP Bundle never install the trading binary.
 
 The trading binary is a separate download. It sends an order you confirmed.
-It sends one without a confirmation each only under an authority you set up
+It sends an order without a per-order confirmation only under an authority you set up
 yourself: a category you listed in your policy file, or an order you signed
 in advance, and in both cases only after you confirmed that authority on a
 paired device. The policy lists ship empty and nothing ships armed. It also

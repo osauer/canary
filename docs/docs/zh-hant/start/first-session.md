@@ -122,7 +122,7 @@ MCP 工具只會讀取，只有三個例外：`canary_reporting_setup` 會在你
 
 ## 免 TWS 試用（合成示範） {#try-without-tws-synthetic-demo}
 
-如果你尚未安裝 IB Gateway 或 TWS，可以在佔位帳戶 `U1234567` 上執行隔離的 TWS 模擬器。它會在 `/tmp/canary-demo-*` 啟動，絕不會讀取 `~/.config/ibkr` 或 `~/.local/state/ibkr`，並在結束時移除暫存目錄：
+如果你尚未安裝 IB Gateway 或 TWS，可以在佔位帳戶 `U1234567` 上執行隔離的 TWS 模擬器。它會在 `/tmp/canary-demo-*` 啟動，絕不會讀取 `~/.config/ibkr` 或 `~/.local/state/ibkr`，並在結束時移除暫存目錄。以下指令需要 Go 工具鏈，其中前三項還需在[程式庫](https://github.com/osauer/canary)的本機複本中執行；模擬器不包含在已安裝的執行檔中。它顯示的所有數字皆為虛構，包括 SPY、VIX 等真實代號的價格：
 
 ```sh
 go run ./cmd/canary-sim demo          # 導覽 brief、positions、rules、proposals、regime、edge、recon
