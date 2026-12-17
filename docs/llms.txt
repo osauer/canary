@@ -1,6 +1,6 @@
 # Canary — Interactive Brokers (IBKR) MCP Server, Risk-Desk CLI & Go TWS API
 
-Updated: 2026-12-16 06:52 CET. Current release: v3.55.0.
+Updated: 2026-12-17 09:00 CET. Current release: v3.55.2.
 
 ## 1. What it does
 
@@ -22,17 +22,18 @@ Local Go daemon, stdio MCP server (`canary mcp`), JSON CLI (`canary`), paired ap
   canary status    # verify IB Gateway / TWS connection and API settings
   canary brief     # daily portfolio, market regime and risk summary
   ```
-- **Stdio MCP host config (Cursor, Claude Code, Zed, Continue):**
+- **Stdio MCP host config via `npx` (Cursor, Claude Code, Zed, Continue; Node 20+, Ed25519-verified standard binary on macOS, Linux and WSL):**
   ```json
   {
     "mcpServers": {
       "canary": {
-        "command": "/ABSOLUTE/PATH/TO/canary",
-        "args": ["mcp"]
+        "command": "npx",
+        "args": ["-y", "@osauer/canary-mcp"]
       }
     }
   }
   ```
+  Or point `command` at the installed binary path (`/ABSOLUTE/PATH/TO/canary`) with `"args": ["mcp"]`.
 - **IBKR Activity Flex statements (for reconciliation, Edge, FX and lending fees):** run `canary setup reporting` (or call `canary_reporting_setup` from Claude) to open a local `127.0.0.1` setup page so tokens never pass through chat.
 - **Go module (`v3.38.0+` tags match daemon versions; `/v2` ended at `v2.8.5`):**
   ```sh
@@ -41,7 +42,7 @@ Local Go daemon, stdio MCP server (`canary mcp`), JSON CLI (`canary`), paired ap
 
 ## 3. What it can and cannot do
 
-- **Default build and MCP boundary:** standard downloads (`install.sh`, plain release tarballs and `canary.mcpb`) have **no compiled path that sends an order to the market**. In every build, `canary mcp` exposes **no tools to place, modify, cancel or exercise broker orders**. `canary_staging_order` stages one limit day order for a stock, an ETF or a single option contract (a call or a put) in TWS as an untransmitted line that does nothing until the user presses Transmit there (TWS only, not IB Gateway; capped in the risk policy); `canary_staging` reports staging and switches it on or off; `canary_reporting_setup` only opens the local `127.0.0.1` Flex setup page. Every other MCP tool is read-only.
+- **Default build and MCP boundary:** standard downloads (`install.sh`, Homebrew, `@osauer/canary-mcp`, plain release tarballs and `canary.mcpb`) have **no compiled path that sends an order to the market**. In every build, `canary mcp` exposes **no tools to place, modify, cancel or exercise broker orders**. `canary_staging_order` stages one limit day order for a stock, an ETF or a single option contract (a call or a put) in TWS as an untransmitted line that does nothing until the user presses Transmit there (TWS only, not IB Gateway; capped in the risk policy); `canary_staging` reports staging and switches it on or off; `canary_reporting_setup` only opens the local `127.0.0.1` Flex setup page. Every other MCP tool is read-only.
 - **Opt-in gated trading build (`canary-trading`):** order execution requires downloading the separate `canary-trading` binary and acts only through the gated CLI or paired app. Every order is pinned to one account, client ID and mode, consumes a draft-specific preview token, is journaled with its origin before send, and passes the risk policy's order limits, mandate gate and freeze. Pre-authorised policy lists ship empty and unarmed; shrinking or cancelling Canary's own protective stop when held shares drop below the stop is the only automatic broker write.
 - **Evidence honesty:** requires an IBKR Pro account with TWS API socket access (IBKR Lite has no TWS API) and follows the account's market-data subscriptions. Every figure carries its source and age; stale, delayed or missing values are labelled explicitly and never filled in with zero.
 

@@ -7,7 +7,6 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
-	"strings"
 
 	"github.com/osauer/canary/v3/internal/rpc"
 	"github.com/osauer/canary/v3/internal/rpc/api"
@@ -133,7 +132,7 @@ func (s *Server) handleScorecardRead(ctx context.Context, req *rpc.Request) (*rp
 	if err != nil {
 		return nil, errBadRequest(err.Error())
 	}
-	if s.cfg == nil || !s.cfg.Flex.Enabled || strings.TrimSpace(s.cfg.Flex.QueryID) == "" {
+	if !s.flexQueryConfigured() && !s.simulatorLocalStatementsLoaded(ctx) {
 		out := scorecardStateOnlyResult(rpc.ScorecardStateUnavailable, "flex_configuration_required")
 		return &out, nil
 	}

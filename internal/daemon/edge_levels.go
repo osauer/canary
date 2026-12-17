@@ -154,7 +154,7 @@ func (s *Server) handleEdgeLevels(ctx context.Context, req *rpc.Request) (*rpc.E
 		result.State, result.Reason = state, reason
 		return result
 	}
-	if s.cfg == nil || !s.cfg.Flex.Enabled || strings.TrimSpace(s.cfg.Flex.QueryID) == "" {
+	if !s.flexQueryConfigured() && !s.simulatorLocalStatementsLoaded(ctx) {
 		return stateOnly(rpc.EdgeStateActionRequired, "flex_configuration_required"), nil
 	}
 	if s.coreStore == nil {

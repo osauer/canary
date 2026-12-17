@@ -1,6 +1,6 @@
 # Install and first run
 
-Updated: 2026-12-06 09:58 CET
+Updated: 2026-12-17 09:00 CET
 
 After this page Canary is installed, connected to your own IB Gateway or TWS session, and you can read `canary status`. `canary` is one binary: the terminal CLI, a local MCP server for AI assistants, and the background daemon that holds the broker connection. Nothing is hosted.
 
@@ -19,6 +19,7 @@ After this page Canary is installed, connected to your own IB Gateway or TWS ses
 | Claude Desktop bundle | Open [`canary.mcpb`](https://github.com/osauer/canary/releases/latest/download/canary.mcpb) with Claude Desktop | Claude Desktop is your only host. The bundle carries its own binary; the [Claude Desktop install page](../../claude-desktop-interactive-brokers/index.html) has each step. |
 | Shell installer | `curl -fsSL https://raw.githubusercontent.com/osauer/canary/main/install.sh \| sh` | You want one GPG-verified binary in `~/.local/bin` for the terminal and every MCP host. |
 | Homebrew | `brew install osauer/tap/canary` | You manage macOS or Linux CLI binaries with Homebrew. Installs the standard binary (never `canary-trading`), verified by SHA-256. |
+| npx (MCP hosts) | `npx -y @osauer/canary-mcp` | You configure a stdio MCP host directly with Node 20 or newer. Downloads, Ed25519-verifies and caches the standard binary (never `canary-trading`) on macOS, Linux and WSL. |
 | Release tarball | Download `canary-vX.Y.Z-<os>-<arch>.tar.gz` from the [latest release](https://github.com/osauer/canary/releases/latest) and verify it against `SHA256SUMS` | You verify downloads by hand. |
 | Go source build | `go install github.com/osauer/canary/v3/cmd/canary@latest` | You want the CLI built from source. It is unsigned and cannot send orders. |
 

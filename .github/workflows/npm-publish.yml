@@ -1,0 +1,96 @@
+# Publish @osauer/canary-mcp to npm via GitHub Actions OIDC Trusted Publishing —
+# no long-lived NPM_TOKEN, no interactive 2FA prompt. Runs on every published
+# stable v3+ GitHub Release and is idempotent when the version is already on
+# registry.npmjs.org.
+#
+# One-time setup on npmjs.com (after publishing the initial version once):
+#   Package Settings -> Publishing access -> Trusted Publisher -> GitHub Actions
+#   Owner: osauer | Repository: canary | Workflow: npm-publish.yml
+#
+# Manual heal for a release tag: Actions -> npm-publish -> Run workflow.
+name: npm-publish
+
+on:
+  release:
+    types: [published]
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Stable v3+ release tag to publish to npm (e.g. v3.55.3)"
+        required: true
+
+permissions:
+  contents: read
+  id-token: write
+
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Resolve tag
+        id: tag
+        env:
+          RELEASE_TAG: ${{ github.event.release.tag_name || inputs.tag }}
+          RELEASE_EVENT: ${{ github.event_name }}
+        run: |
+          set -euo pipefail
+          tag="$RELEASE_TAG"
+          if ! [[ "$tag" =~ ^v[0-9]+\.[0-9]+\.[0-9]+(-[A-Za-z0-9.-]+)?$ ]]; then
+            echo "unexpected tag '$tag'" >&2
+            exit 1
+          fi
+          skip=false
+          if [[ "$tag" == *-* ]]; then
+            if [ "$RELEASE_EVENT" = "release" ]; then
+              echo "npm-publish: skipping prerelease $tag"
+              skip=true
+            else
+              echo "npm-publish: stable release tag vX.Y.Z required (got '$tag')" >&2
+              exit 1
+            fi
+          elif [[ "$tag" == v2.* ]]; then
+            echo "npm-publish: skipping v2 maintenance release $tag"
+            skip=true
+          fi
+          printf 'tag=%s\n' "$tag" >> "$GITHUB_OUTPUT"
+          printf 'skip=%s\n' "$skip" >> "$GITHUB_OUTPUT"
+
+      - name: Checkout release source
+        if: steps.tag.outputs.skip != 'true'
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          repository: osauer/canary
+          ref: ${{ github.event_name == 'release' && github.workflow_sha || steps.tag.outputs.tag }}
+
+      - name: Set up Node
+        if: steps.tag.outputs.skip != 'true'
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: "24"
+
+      - name: Ensure npm supports OIDC Trusted Publishing
+        if: steps.tag.outputs.skip != 'true'
+        run: |
+          set -euo pipefail
+          npm_ver="$(npm --version)"
+          ok="$(awk -v cur="$npm_ver" 'BEGIN {
+            sub(/-.*/, "", cur);
+            n = split(cur, v, ".");
+            if (n < 3) { print 0; exit }
+            maj = v[1] + 0; min = v[2] + 0; pat = v[3] + 0;
+            if (maj > 11 || (maj == 11 && min > 5) || (maj == 11 && min == 5 && pat >= 1)) print 1;
+            else print 0;
+          }')"
+          if [ "$ok" -ne 1 ]; then
+            npm install -g npm@11
+          fi
+          npm --version
+
+      - name: Verify signed release assets and publish via OIDC
+        if: steps.tag.outputs.skip != 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASE_TAG: ${{ steps.tag.outputs.tag }}
+        run: |
+          set -euo pipefail
+          ./scripts/publish-npm-mcp.sh --oidc --skip-if-published "$RELEASE_TAG"

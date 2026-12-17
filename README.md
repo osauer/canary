@@ -72,8 +72,23 @@ claude plugin install canary@canary
 Or register the MCP server directly without the plugin:
 `claude mcp add canary -- /ABSOLUTE/PATH/TO/canary mcp`.
 
-**Any other MCP host.** Install the binary, then point the host at its
-absolute path, which `which canary` prints:
+**Any other MCP host.** With Node 20 or newer, run the Ed25519-verified
+`npx` launcher (downloads and caches the standard binary on macOS, Linux and
+WSL):
+
+```json
+{
+  "mcpServers": {
+    "canary": {
+      "command": "npx",
+      "args": ["-y", "@osauer/canary-mcp"]
+    }
+  }
+}
+```
+
+Or install the binary above and point the host at its absolute path, which
+`which canary` prints:
 
 ```json
 {
@@ -106,8 +121,8 @@ full steps and the terminal fallback.
 Canary comes in two builds. The standard binary reads, and has no compiled
 path that sends an order to the market. It can stage a limit order for a
 stock, an ETF or a single option contract in TWS, where the order waits until
-you press Transmit. The installer, the updater and the MCP Bundle never
-install the trading binary.
+you press Transmit. The installer, the updater, the `npx` launcher and the
+MCP Bundle never install the trading binary.
 
 The trading binary is a separate download. It sends an order you confirmed.
 It sends one without a confirmation each only under an authority you set up

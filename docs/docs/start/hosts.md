@@ -62,7 +62,23 @@ claude mcp add canary -- /ABSOLUTE/PATH/TO/canary mcp
 ## Cursor, Zed and any other stdio host
 
 Put this in the host's MCP configuration; its own documentation says where
-that file lives.
+that file lives. With Node 20 or newer, `@osauer/canary-mcp` downloads,
+Ed25519-verifies and caches the standard binary automatically (macOS, Linux
+and WSL; never `canary-trading`):
+
+```json
+{
+  "mcpServers": {
+    "canary": {
+      "command": "npx",
+      "args": ["-y", "@osauer/canary-mcp"]
+    }
+  }
+}
+```
+
+If you installed `canary` via `install.sh` or Homebrew and prefer not to use
+Node, point the host at its absolute path instead:
 
 ```json
 {
@@ -78,8 +94,9 @@ that file lives.
 `which canary` prints the path. It must be absolute: hosts do not expand `~`
 or search `PATH`.
 
-For scheduled checks that should use few tokens, add
-`"args": ["mcp", "--profile", "monitor"]` as a second entry. That profile
+For scheduled checks that should use few tokens, add `--profile monitor`
+(`"args": ["-y", "@osauer/canary-mcp", "--profile", "monitor"]` or
+`"args": ["mcp", "--profile", "monitor"]`) as a second entry. That profile
 offers only `canary_brief` and `canary_status`.
 
 ## Confirm it connected

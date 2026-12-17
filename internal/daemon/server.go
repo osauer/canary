@@ -476,6 +476,7 @@ type Server struct {
 	// simulator marks a daemon started for the TWS simulator (Options);
 	// simulatorReconcile records its one reconcile event.
 	simulator          bool
+	simulatorShowcase  bool
 	simulatorReconcile sync.Once
 	// protectiveOCAConfirmWaitForTest shortens how long a sale waits for the
 	// broker to confirm the change to Canary's own stop; zero keeps
@@ -862,6 +863,9 @@ type Options struct {
 	// non-IBKR port, a DU account and paper mode; simulation.go says what it
 	// changes.
 	Simulator bool
+	// SimulatorShowcase enables non-flat synthetic regime curves alongside
+	// Simulator for turnkey demo mode (`cmd/canary-sim`).
+	SimulatorShowcase bool
 }
 
 // New constructs a Server with the supplied options.
@@ -876,6 +880,7 @@ func New(opts Options) *Server {
 		shutdownStarted:     opts.ShutdownStarted,
 		disableMacroSources: opts.DisableMacroSources || opts.Simulator,
 		simulator:           opts.Simulator,
+		simulatorShowcase:   opts.Simulator && opts.SimulatorShowcase,
 		cfg:                 disableIBKRHosts(opts.Config),
 		opend:               newOpenDBroker(opts.Config, opts.Version),
 		socketPath:          opts.SocketPath,
@@ -1699,7 +1704,11 @@ func (s *Server) Start(ctx context.Context) error {
 			return err
 		}
 		if s.regimeSourcesForTest == nil {
-			s.regimeSourcesForTest = new(simulatedRegimeSources())
+			if s.simulatorShowcase {
+				s.regimeSourcesForTest = new(simulatedShowcaseRegimeSources())
+			} else {
+				s.regimeSourcesForTest = new(simulatedRegimeSources())
+			}
 		}
 	}
 	// Resolve [gateway] maintenance_windows before anything else starts: a
