@@ -355,7 +355,7 @@ func TestSimulatedTWSOptionRefusals(t *testing.T) {
 //
 //	canary-sim ctl -dir D position SYNA 600 48
 //	canary-sim ctl -dir D options SYNX 520 540 560
-//	canary-sim ctl -dir D position 910603 1 700   (the SYNX 540 put, 57-63 days out)
+//	canary-sim ctl -dir D position 910603 1 700   (the SYNX 540 put, 64-70 days out)
 //
 // 600 SYNA is 30,000 USD of gross long, 20 percent of the account (rule 1
 // watches at 30); one put on SYNX (the synthetic index fund at 600, a hedge

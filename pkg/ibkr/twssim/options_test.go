@@ -22,7 +22,7 @@ func TestOptionExpiriesHoldTheirHorizonsOnEveryDay(t *testing.T) {
 		}
 		return !d.After(now.Add(7 * 24 * time.Hour))
 	}
-	bands := [][2]int{{1, 7}, {15, 21}, {29, 35}, {57, 63}, {113, 119}}
+	bands := [][2]int{{1, 7}, {15, 21}, {29, 35}, {64, 70}, {113, 119}}
 	for _, start := range []time.Time{
 		time.Date(2026, 11, 23, 0, 0, 0, 0, time.UTC), // a Monday
 		time.Date(2026, 11, 26, 0, 0, 0, 0, time.UTC), // Thanksgiving week

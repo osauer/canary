@@ -226,9 +226,13 @@ func (b *Book) optionChain(underConID int, symbol string) (tradingClass string, 
 // first Friday strictly after it (one to seven days out, so always inside
 // the seven days an option entry refuses: add_call_plan.go reads the expiry
 // as midnight UTC and refuses it unless it is after now plus seven days),
-// then that Friday plus 2, 4, 8 and 16 weeks (15-21, 29-35, 57-63 and
+// then that Friday plus 2, 4, 9 and 16 weeks (15-21, 29-35, 64-70 and
 // 113-119 days out), one in each horizon `add market` offers. No weekday,
 // month end or exchange holiday moves which horizon an expiry falls in.
+// The third is nine weeks and not eight: at 57 and 58 days the 55 call on a
+// 50 underlying has a delta under 0.25, below the 60-day call band, so from
+// Tuesday to Thursday the simulated market offered no 60-day call and
+// four order scenarios failed (seen 2026-12-17, a Thursday).
 func OptionExpiries(now time.Time) []string {
 	day := now.UTC().Truncate(24 * time.Hour)
 	short := day.AddDate(0, 0, 1)
@@ -236,7 +240,7 @@ func OptionExpiries(now time.Time) []string {
 		short = short.AddDate(0, 0, 1)
 	}
 	out := []string{short.Format("20060102")}
-	for _, weeks := range []int{2, 4, 8, 16} {
+	for _, weeks := range []int{2, 4, 9, 16} {
 		out = append(out, short.AddDate(0, 0, 7*weeks).Format("20060102"))
 	}
 	return out
