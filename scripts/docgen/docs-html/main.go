@@ -136,7 +136,7 @@ var pages = []pageSpec{
 		Section:     "start",
 		NavTitle:    "Connect an MCP host",
 		Summary:     "Wiring Claude Desktop, Claude Code, Cursor, and Zed to the local server, and checking the connection.",
-		Description: "How to point Claude Desktop, Claude Code, Cursor, Zed, or any stdio MCP host at the local Canary server, confirm the connection, and see what the agent gets.",
+		Description: "Connect Interactive Brokers (IBKR) via IB Gateway or TWS to Claude Desktop, Claude Code, Cursor, Zed, or any stdio MCP host with Canary or npx @osauer/canary-mcp.",
 		Status:      statusPublished,
 	},
 	{
