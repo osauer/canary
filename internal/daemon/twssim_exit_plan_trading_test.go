@@ -1630,8 +1630,15 @@ func (d *simDesk) queuePlanFor(plan rpc.QueuedExitPlanParams) rpc.QueuedAuthTerm
 	return q.Plan.Queues[len(q.Plan.Queues)-1].Terms
 }
 
-func simDate(w marketcal.Window, k int) string {
-	return w.Open.UTC().AddDate(0, 0, k).Format(time.DateOnly)
+// simDate is the date of the k-th simulated session after w: k days after
+// w's close in New York, as marketcal dates it.
+func simDate(t *testing.T, w marketcal.Window, k int) string {
+	t.Helper()
+	ny, err := time.LoadLocation("America/New_York")
+	if err != nil {
+		t.Fatal(err)
+	}
+	return w.Close.In(ny).AddDate(0, 0, k).Format(time.DateOnly)
 }
 
 // X30 (carry-over a). A three-session plan not crossed on day one survives
@@ -1647,7 +1654,7 @@ func TestSimulatedTWSExitPlanCarriesOverTheNight(t *testing.T) {
 	planSessions(t, day1, day2, day3)
 	terms := d.queuePlanFor(rpc.QueuedExitPlanParams{Contract: opt, WaitMinutes: planWait, Trail: planTrail(48.50), Validity: "3d"})
 	plan := terms.OwnerOrder.Plan
-	if terms.Version != queuedPlanSessionsTermsVersion || !terms.NotAfter.Equal(day3.Close) || plan.Validity != "3d" || plan.ValidUntil != simDate(day1, 2) ||
+	if terms.Version != queuedPlanSessionsTermsVersion || !terms.NotAfter.Equal(day3.Close) || plan.Validity != "3d" || plan.ValidUntil != simDate(t, day1, 2) ||
 		plan.ResumeWaitMinutes != planWait || terms.TIF != rpc.OrderTIFDay {
 		t.Fatalf("carry-over terms: v%d %s %+v", terms.Version, terms.NotAfter, plan)
 	}

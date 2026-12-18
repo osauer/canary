@@ -50,8 +50,9 @@ func SimulateSession(market Market, w Window) {
 
 // SimulateSessions is SimulateSession with consecutive synthetic sessions,
 // in order: between two of them the market is closed and names the next
-// open, and the k-th is dated k days after the first's open, so a plan can
-// be carried over simulated nights within minutes of wall-clock time.
+// open, and the k-th is dated k days after the first's close (in the
+// market's zone), so a plan can be carried over simulated nights within
+// minutes of wall-clock time.
 func SimulateSessions(market Market, ws ...Window) {
 	simulatedSessions.Lock()
 	defer simulatedSessions.Unlock()
@@ -237,9 +238,18 @@ func simulatedSession(spec calendarSpec, at time.Time) (Session, bool) {
 		}
 	}
 	w := ws[k]
-	date := at.In(time.UTC).Format("2006-01-02")
-	if len(ws) > 1 {
-		date = ws[0].Open.In(time.UTC).AddDate(0, 0, k).Format("2006-01-02")
+	// Dated in the market's zone, as the official calendar dates a session,
+	// and by the window, never by the instant asked about: a session closes
+	// on its date. A window opened in the market's evening closes after its
+	// midnight and takes the close's date (the k-th, k days after the
+	// first's), so a plan's last date still holds its close.
+	loc, err := calendarLocation(spec.timezone)
+	if err != nil {
+		return Session{}, false
+	}
+	date := at.In(loc).Format(time.DateOnly)
+	if !ws[0].Open.IsZero() {
+		date = ws[0].Close.In(loc).AddDate(0, 0, k).Format(time.DateOnly)
 	}
 	s := Session{
 		Market: spec.market, Label: spec.label, Date: date, Timezone: spec.timezone,

@@ -62,6 +62,45 @@ func TestSimulatedSessionsFollowOneAnother(t *testing.T) {
 	}
 }
 
+// A simulated session is dated as the official calendar dates a real one:
+// in its market's zone, one date at every instant, and the close falls on
+// that date. A window opened late in New York's evening closes after New
+// York midnight; dated by the UTC instant asked about, or by its open, the
+// close fell a day after the session's date, and Desk refused every exit
+// plan whose trail ran to that close (2026-12-17 23:55 CET, "trail
+// not_after"). The instants are pinned; the defect showed only between
+// about 23:50 and 01:00 Berlin time.
+func TestASimulatedSessionClosesOnItsDate(t *testing.T) {
+	t.Cleanup(ClearSimulatedSessions)
+	ny, err := time.LoadLocation("America/New_York")
+	if err != nil {
+		t.Fatal(err)
+	}
+	day := 6*time.Hour + 30*time.Minute // canary-sim's session length
+	for _, c := range []struct {
+		name string
+		open time.Time
+	}{
+		{"before UTC midnight, closing after New York midnight", time.Date(2026, 12, 17, 22, 35, 0, 0, time.UTC)},
+		{"opened at 18:30 New York", time.Date(2026, 12, 17, 18, 30, 0, 0, ny)},
+		{"after UTC midnight, before New York midnight", time.Date(2026, 12, 18, 0, 40, 0, 0, time.UTC)},
+		{"a New York afternoon", time.Date(2026, 12, 17, 14, 0, 0, 0, ny)},
+	} {
+		w := Window{Open: c.open, Close: c.open.Add(day)}
+		SimulateSession(MarketUSOptions, w)
+		want := w.Close.In(ny).Format(time.DateOnly)
+		for _, at := range []time.Time{w.Open, w.Open.Add(20 * time.Minute), w.Open.Add(3 * time.Hour), w.Close} {
+			s, err := New().SessionAt(MarketUSOptions, at)
+			if err != nil || s.Source != "twssim" {
+				t.Fatalf("%s: at %s: %+v %v", c.name, at.UTC(), s, err)
+			}
+			if s.Date != want {
+				t.Errorf("%s: at %s the session is dated %s; it closes %s in New York", c.name, at.UTC().Format(time.RFC3339), s.Date, w.Close.In(ny).Format(time.DateTime))
+			}
+		}
+	}
+}
+
 // Only the simulator path installs a simulated session or moves the
 // simulated clock: cmd/canary-sim and tests. The installed daemon and CLI
 // never call either.
