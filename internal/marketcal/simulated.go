@@ -117,15 +117,25 @@ func NoteSimulatedExecutorPass() {
 
 // AdvanceSimulatedClock moves the simulated executor's clock forward by d,
 // so a scenario need not wait real minutes for a period close, an opening
-// wait or a re-price. When a simulated daemon is registered it is woken, and
-// the advance returns once the executor has finished a pass that read the
-// new time: a pass under way at the advance may have read the old one, the
-// pass after it cannot have. The clock never runs backward: d must be
-// positive. Timers keep their wall-clock pace; only the reading of now
-// moves. Like SimulateSession, only the simulator path calls it.
+// wait or a re-price. It first waits for a simulated daemon's executor to
+// follow the clock (one still starting or restarting registers within
+// seconds) and fails, the clock unmoved, when none does: an advance nothing
+// acts on proves nothing. The executor is then woken, and the advance returns
+// once it has finished a pass that read the new time: a pass under way at
+// the advance may have read the old one, the pass after it cannot have. The
+// clock never runs backward: d must be positive. Timers keep their
+// wall-clock pace; only the reading of now moves. Like SimulateSession, only
+// the simulator path calls it.
 func AdvanceSimulatedClock(d time.Duration) (time.Time, error) {
 	if d <= 0 {
 		return time.Time{}, fmt.Errorf("the simulated clock only moves forward; %s is not a positive advance", d)
+	}
+	deadline := time.Now().Add(simulatedSettleWithin)
+	for !SimulatedClockFollowed() {
+		if time.Now().After(deadline) {
+			return time.Time{}, fmt.Errorf("no simulated daemon's executor followed the clock within %s; the clock was not moved", simulatedSettleWithin)
+		}
+		time.Sleep(20 * time.Millisecond)
 	}
 	simulatedClock.Lock()
 	simulatedClock.offset += d
@@ -134,7 +144,7 @@ func AdvanceSimulatedClock(d time.Duration) (time.Time, error) {
 	close(movedLocked())
 	simulatedClock.moved = nil
 	simulatedClock.Unlock()
-	deadline := time.Now().Add(simulatedSettleWithin)
+	deadline = time.Now().Add(simulatedSettleWithin)
 	for {
 		simulatedClock.Lock()
 		passes := simulatedClock.passes
@@ -143,8 +153,11 @@ func AdvanceSimulatedClock(d time.Duration) (time.Time, error) {
 			wakes = append(wakes, wake)
 		}
 		simulatedClock.Unlock()
-		if len(wakes) == 0 || passes >= from+2 {
+		if passes >= from+2 {
 			return now, nil
+		}
+		if len(wakes) == 0 {
+			return now, fmt.Errorf("the clock moved to %s, but the executor stopped following it before it finished a pass", now.UTC().Format(time.RFC3339))
 		}
 		if time.Now().After(deadline) {
 			return now, fmt.Errorf("the clock moved to %s, but the executor finished no pass on it within %s", now.UTC().Format(time.RFC3339), simulatedSettleWithin)
@@ -204,8 +217,7 @@ func SimulatedAfter(d time.Duration) <-chan time.Time {
 }
 
 // SimulatedClockFollowed reports whether a simulated daemon's executor
-// follows the clock: an advance before one does (a daemon still starting,
-// or restarting) waits for no executor and proves nothing.
+// follows the clock; AdvanceSimulatedClock waits for one.
 func SimulatedClockFollowed() bool {
 	simulatedClock.Lock()
 	defer simulatedClock.Unlock()

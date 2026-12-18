@@ -25,7 +25,7 @@ import (
 // TWS, the staging record follows it to its fill. A second staging review's
 // token cannot place, and the freeze refuses staging.
 func TestSimulatedTWSStagedOrderWaitsForAPersonsTransmit(t *testing.T) {
-	t.Cleanup(marketcal.ClearSimulatedSessions)
+	clearSimulationAtEnd(t)
 	now := time.Now()
 	marketcal.SimulateSession(marketcal.MarketUSEquity, marketcal.Window{Open: now.Add(-time.Hour), Close: now.Add(6 * time.Hour)})
 	d := startSimDesk(t, twssim.Options{}, true)
@@ -425,8 +425,8 @@ func TestSimulatedTWSStagedOptionWaitsForAPersonsTransmit(t *testing.T) {
 }
 
 // stockEntryDesk is a simulated desk under stock-entry admission
-// (position_add.admission_contract = stock-entry-v1): long 600 SYNA with one
-// SYNX index put, so the Rulebook's protection rule passes and the book-wide
+// (position_add.admission_contract = stock-entry-v1): twssim.IndexProtectedBook
+// (long SYNA with one SYNX index put), so the Rulebook's protection rule passes and the book-wide
 // risk budget sizes every Add.
 func stockEntryDesk(t *testing.T) *simDesk {
 	t.Helper()

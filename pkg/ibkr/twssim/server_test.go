@@ -220,3 +220,22 @@ func TestServerAnswersPositionsMulti(t *testing.T) {
 		t.Fatalf("another account got %d rows", len(got))
 	}
 }
+
+// A request the simulator does not model is answered with an error at once
+// and counted, so a scenario can fail on what it silently went without.
+func TestServerCountsUnsimulatedRequests(t *testing.T) {
+	s := Start(t, Options{})
+	cl := dialClient(t, s, 7)
+	cl.until(msgManagedAccounts)
+	const unmodelled = 52 // reqFundamentalData
+	cl.send(textMessage(unmodelled, "1", "42"))
+	for {
+		_, body := cl.until(msgError + protoOffset)
+		if strings.Contains(string(body), "not simulated") {
+			break
+		}
+	}
+	if got := s.Recorder().Unsimulated(); got["msg52"] != 1 || len(got) != 1 {
+		t.Fatalf("unsimulated %v", got)
+	}
+}

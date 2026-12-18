@@ -18,6 +18,8 @@ import (
 // daemon's timed waits (after) end on the simulator's clock.
 func TestOnlyASimulatedExecutorFollowsTheSimulatedClock(t *testing.T) {
 	t.Cleanup(marketcal.ClearSimulatedSessions)
+	// An executor that follows the clock, as a simulated daemon's does.
+	t.Cleanup(marketcal.OnSimulatedClockAdvance(marketcal.NoteSimulatedExecutorPass))
 	if _, err := marketcal.AdvanceSimulatedClock(time.Hour); err != nil {
 		t.Fatal(err)
 	}

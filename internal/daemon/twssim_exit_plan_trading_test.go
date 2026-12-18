@@ -42,7 +42,7 @@ const (
 // after the open).
 func planStartIn(t *testing.T, in, close time.Duration) time.Time {
 	t.Helper()
-	t.Cleanup(marketcal.ClearSimulatedSessions)
+	clearSimulationAtEnd(t)
 	now := time.Now()
 	open := now.Add(in - planWait*time.Minute)
 	end := open.Add(6*time.Hour + 30*time.Minute)
@@ -1604,7 +1604,7 @@ func TestSimulatedTWSExitPlanSignedNearTheClose(t *testing.T) {
 // markets alike.
 func planSessions(t *testing.T, ws ...marketcal.Window) {
 	t.Helper()
-	t.Cleanup(marketcal.ClearSimulatedSessions)
+	clearSimulationAtEnd(t)
 	marketcal.SimulateSessions(marketcal.MarketUSEquity, ws...)
 	marketcal.SimulateSessions(marketcal.MarketUSOptions, ws...)
 }

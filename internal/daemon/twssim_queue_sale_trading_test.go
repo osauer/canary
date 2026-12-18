@@ -22,7 +22,7 @@ import (
 // buy, scenarios advance the executor's clock through the wait.
 func saleOptionsOpenIn(t *testing.T, in time.Duration) time.Time {
 	t.Helper()
-	t.Cleanup(marketcal.ClearSimulatedSessions)
+	clearSimulationAtEnd(t)
 	now := time.Now()
 	open := now.Add(in - readinessOptionsOpeningOffset)
 	marketcal.SimulateSession(marketcal.MarketUSEquity, marketcal.Window{Open: now.Add(-time.Hour), Close: now.Add(6 * time.Hour)})

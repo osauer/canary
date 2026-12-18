@@ -23,7 +23,7 @@ import (
 // placed once the night session has begun; in the pre-market it is sent as a
 // DAY limit carrying the mark, and stays the owner's to cancel.
 func TestSimulatedTWSOutsideHoursOrderNeverWorksAtNight(t *testing.T) {
-	t.Cleanup(marketcal.ClearSimulatedSessions)
+	clearSimulationAtEnd(t)
 	now := time.Now()
 	marketcal.SimulateSession(marketcal.MarketUSEquity, marketcal.Window{Open: now.Add(-time.Hour), Close: now.Add(6 * time.Hour)})
 	d := startSimDesk(t, twssim.Options{}, true)
@@ -88,7 +88,7 @@ func TestSimulatedTWSOutsideHoursOrderNeverWorksAtNight(t *testing.T) {
 // carrying the outside-hours blocker, and no frame is sent; the same change
 // is no longer refused for the hours once the pre-market has begun.
 func TestSimulatedTWSHandOrderChangeNeverWorksAtNight(t *testing.T) {
-	t.Cleanup(marketcal.ClearSimulatedSessions)
+	clearSimulationAtEnd(t)
 	now := time.Now()
 	marketcal.SimulateSession(marketcal.MarketUSEquity, marketcal.Window{Open: now.Add(-time.Hour), Close: now.Add(6 * time.Hour)})
 	d := startSimDesk(t, twssim.Options{}, true)

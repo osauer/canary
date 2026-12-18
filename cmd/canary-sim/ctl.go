@@ -150,7 +150,7 @@ func control(sim *twssim.Server, args []string, now time.Time) (any, error) {
 		if err := need(3); err != nil {
 			return nil, err
 		}
-		return nil, setSession(sim, args[1], args[2:], now)
+		return nil, sim.SimulateSession(args[1], now, args[2:]...)
 	case "feed", "spread":
 		if err := need(3); err != nil {
 			return nil, err
@@ -380,73 +380,6 @@ func simulatedClock(spec []string) (any, error) {
 		return nil, err
 	}
 	return read(now), nil
-}
-
-var ctlMarkets = map[string]marketcal.Market{
-	twssim.MarketUSEquity: marketcal.MarketUSEquity, twssim.MarketUSOptions: marketcal.MarketUSOptions,
-	twssim.MarketDEXetra: marketcal.MarketDEXetra, twssim.MarketUKLSE: marketcal.MarketUKLSE,
-	twssim.MarketHKHKEX: marketcal.MarketHKHKEX,
-}
-
-// setSession sets a market's synthetic hours in both the simulated exchange
-// and the simulated daemon's calendar, at wall-clock time.
-func setSession(sim *twssim.Server, market string, spec []string, now time.Time) error {
-	cal, ok := ctlMarkets[market]
-	if !ok {
-		return fmt.Errorf("unknown market %q", market)
-	}
-	const day = 6*time.Hour + 30*time.Minute
-	// Any session command resets the trade-day phase; the three phase
-	// commands below set it again.
-	if cal == marketcal.MarketUSEquity {
-		marketcal.SimulateSessionPhase("")
-	}
-	if phase, ok := map[string]string{"night": "overnight", "pre-market": "pre_market", "after-hours": "post_market"}[spec[0]]; ok {
-		if cal != marketcal.MarketUSEquity {
-			return fmt.Errorf("session %s: only us_equity has a %s phase", market, spec[0])
-		}
-		// The regular session is shut in the calendar and at the exchange;
-		// the phase says stocks trade outside it.
-		marketcal.SimulateSession(cal, marketcal.Window{})
-		marketcal.SimulateSessionPhase(phase)
-		sim.SetSession(market, false)
-		return nil
-	}
-	switch spec[0] {
-	case "open":
-		marketcal.SimulateSession(cal, marketcal.Window{Open: now.Add(-time.Hour), Close: now.Add(day)})
-		sim.SetSession(market, true)
-	case "closed":
-		marketcal.SimulateSession(cal, marketcal.Window{})
-		sim.SetSession(market, false)
-	case "opens-in", "closes-in", "opened-ago":
-		if len(spec) < 2 {
-			return fmt.Errorf("%s needs seconds", spec[0])
-		}
-		secs, err := strconv.Atoi(spec[1])
-		if err != nil || secs < 0 {
-			return fmt.Errorf("seconds %q", spec[1])
-		}
-		at := now.Add(time.Duration(secs) * time.Second)
-		if spec[0] == "opened-ago" {
-			opened := now.Add(-time.Duration(secs) * time.Second)
-			marketcal.SimulateSession(cal, marketcal.Window{Open: opened, Close: opened.Add(day)})
-			sim.SetSession(market, true)
-			return nil
-		}
-		if spec[0] == "opens-in" {
-			marketcal.SimulateSession(cal, marketcal.Window{Open: at, Close: at.Add(day)})
-			sim.SetSession(market, false)
-			time.AfterFunc(time.Until(at), func() { sim.SetSession(market, true) })
-			return nil
-		}
-		marketcal.SimulateSession(cal, marketcal.Window{Open: now.Add(-time.Hour), Close: at})
-		sim.SetSession(market, true)
-		time.AfterFunc(time.Until(at), func() { sim.SetSession(market, false) })
-	default:
-		return fmt.Errorf("session %q: open, closed, night, pre-market, after-hours, opens-in SECS, opened-ago SECS or closes-in SECS", spec[0])
-	}
-	return nil
 }
 
 // runCtl is `canary-sim ctl`: it sends one command to a running canary-sim

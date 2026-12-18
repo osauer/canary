@@ -27,7 +27,7 @@ var synhAdd = rpc.AddParams{Contract: rpc.ContractParams{Symbol: "SYNH", Currenc
 // simulator's starts open unless an Options lists it closed.
 func hkOpen(t *testing.T, open bool) {
 	t.Helper()
-	t.Cleanup(marketcal.ClearSimulatedSessions)
+	clearSimulationAtEnd(t)
 	w := marketcal.Window{}
 	if open {
 		now := time.Now()
@@ -156,8 +156,7 @@ func TestSimulatedTWSHongKongAddWhileClosedRests(t *testing.T) {
 		t.Fatalf("place while closed: %+v", rerr)
 	}
 	d.waitStatus(placed.OrderRef, func(v rpc.OrderView) bool { return v.Status == "PreSubmitted" })
-	hkOpen(t, true)
-	d.sim.SetSession(twssim.MarketHKHKEX, true)
+	d.session(twssim.MarketHKHKEX, "open")
 	v := d.waitStatus(placed.OrderRef, func(v rpc.OrderView) bool { return v.Status == "Filled" })
 	if v.Filled != 100 || len(d.realPlaces()) != 1 || math.Abs(d.sim.Book().Cash("HKD")) < 8000 {
 		t.Fatalf("after the open: %s, %d frames, HKD %v", orderLine(v), len(d.realPlaces()), d.sim.Book().Cash("HKD"))

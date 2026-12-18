@@ -18,6 +18,7 @@ import (
 	"time"
 
 	"github.com/osauer/canary/v3/internal/config"
+	"github.com/osauer/canary/v3/internal/marketcal"
 	"github.com/osauer/canary/v3/internal/rpc"
 	"github.com/osauer/canary/v3/pkg/ibkr/twssim"
 )
@@ -124,14 +125,74 @@ func simOptionsBook(t testing.TB) *twssim.Book {
 }
 
 // startSim starts a simulator whose book, on a day named by simDateEnv,
-// stays priced as of that day.
+// stays priced as of that day. Its cleanups run after those of any daemon
+// started on it: the simulated calendar and clock are cleared once that
+// daemon has stopped, and the scenario fails if the daemon sent the broker
+// anything the simulator could not judge (requireJudgedTraffic).
 func startSim(t testing.TB, opts twssim.Options) *twssim.Server {
 	t.Helper()
+	clearSimulationAtEnd(t)
 	if opts.Book != nil && os.Getenv(simDateEnv) != "" {
 		shift := time.Until(simNow(t))
 		opts.Book.SetClock(func() time.Time { return time.Now().Add(shift) })
 	}
-	return twssim.Start(t, opts)
+	sim := twssim.Start(t, opts)
+	t.Cleanup(func() { requireJudgedTraffic(t, sim.Recorder()) })
+	return sim
+}
+
+// requireJudgedTraffic fails a scenario whose daemon sent a field the
+// broker's own parser drops (IgnoredByBroker) or a request the simulator
+// does not model (answered "not simulated" at once). Either passes
+// silently otherwise: the dropped field never reaches a real order, and the
+// unmodelled request leaves the daemon waiting out a timeout or going on
+// without the answer. Tick 165 and reqPositionsMulti were found this way on
+// 2026-12-17, each a silent 5 to 8 s wait. The fix is in the daemon's frame
+// or in the simulator's model, never here.
+func requireJudgedTraffic(t testing.TB, rec *twssim.Recorder) {
+	t.Helper()
+	dropped := map[string]int{}
+	for _, f := range rec.Frames() {
+		if len(f.IgnoredByBroker) > 0 {
+			dropped[f.Name+" "+strings.Join(f.IgnoredByBroker, ",")]++
+		}
+	}
+	for what, n := range dropped {
+		t.Errorf("the daemon sent %d× %s: fields the broker's parser drops", n, what)
+	}
+	for name, n := range rec.Unsimulated() {
+		t.Errorf("the daemon sent %d× %s, which the simulator does not model and answered with an error at once", n, name)
+	}
+}
+
+// simClears holds the tests that already clear the simulated calendar and
+// clock at their end.
+var simClears sync.Map
+
+// clearSimulationAtEnd clears the simulated calendar and clock when t ends,
+// registered once per test. startSim registers it before any daemon starts,
+// so it runs after that daemon has stopped: a clear registered later (a
+// session helper called mid-scenario) would run first, and move the clock
+// back and the calendar to the official one under a daemon still running.
+func clearSimulationAtEnd(t testing.TB) {
+	if _, done := simClears.LoadOrStore(t, true); done {
+		return
+	}
+	t.Cleanup(func() {
+		marketcal.ClearSimulatedSessions()
+		simClears.Delete(t)
+	})
+}
+
+// session sets a market's synthetic hours in the daemon's calendar and at
+// the simulated exchange together, as `canary-sim ctl session` does: spec is
+// open, closed, night, pre-market, after-hours, or opens-in, opened-ago or
+// closes-in followed by seconds (twssim.Server.SimulateSession).
+func (d *simDesk) session(market string, spec ...string) {
+	d.t.Helper()
+	if err := d.sim.SimulateSession(market, time.Now(), spec...); err != nil {
+		d.t.Fatal(err)
+	}
 }
 
 // simDesk is the real daemon in simulator mode (live, the placeholder

@@ -144,15 +144,15 @@ func startManagedStack(opts stackOptions) (*managedStack, error) {
 		return failCleanup(m, err)
 	}
 
-	for name, cal := range ctlMarkets {
+	for name, cal := range twssim.CalendarMarkets() {
 		session, serr := marketcal.New().SessionAt(cal, now)
 		sim.SetSession(name, serr == nil && session.IsOpen)
 	}
 	if opts.preset == "showcase" {
-		if err := setSession(sim, "us_equity", []string{"open"}, now); err != nil {
+		if err := sim.SimulateSession("us_equity", now, "open"); err != nil {
 			return failCleanup(m, err)
 		}
-		if err := setSession(sim, "us_options", []string{"open"}, now); err != nil {
+		if err := sim.SimulateSession("us_options", now, "open"); err != nil {
 			return failCleanup(m, err)
 		}
 	}
@@ -160,7 +160,7 @@ func startManagedStack(opts stackOptions) (*managedStack, error) {
 		if len(spec) < 2 {
 			return failCleanup(m, errors.New(`-session needs a market and its hours, as in "us_equity open"`))
 		}
-		if err := setSession(sim, spec[0], spec[1:], now); err != nil {
+		if err := sim.SimulateSession(spec[0], now, spec[1:]...); err != nil {
 			return failCleanup(m, fmt.Errorf("-session: %w", err))
 		}
 	}

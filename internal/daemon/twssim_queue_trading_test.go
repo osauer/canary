@@ -23,7 +23,7 @@ import (
 // clock through the wait (queuedDrive).
 func queueOpenIn(t *testing.T, in time.Duration) {
 	t.Helper()
-	t.Cleanup(marketcal.ClearSimulatedSessions)
+	clearSimulationAtEnd(t)
 	now := time.Now()
 	marketcal.SimulateSession(marketcal.MarketUSEquity, marketcal.Window{Open: now.Add(in - readinessStockOpeningOffset), Close: now.Add(6 * time.Hour)})
 }

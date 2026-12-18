@@ -232,7 +232,7 @@ func TestSimulatedTWSSizingAndAccountChanges(t *testing.T) {
 // E4. An add placed while the exchange is closed rests PreSubmitted at the
 // broker and in the daemon's record, and fills when the session opens.
 func TestSimulatedTWSAddWhileClosedFillsAtTheOpen(t *testing.T) {
-	t.Cleanup(marketcal.ClearSimulatedSessions)
+	clearSimulationAtEnd(t)
 	marketcal.SimulateSession(marketcal.MarketUSEquity, marketcal.Window{})
 	d := startSimDesk(t, twssim.Options{ClosedMarkets: []string{twssim.MarketUSEquity}}, true)
 	preview, rerr := d.preview(synaAdd)
@@ -244,9 +244,7 @@ func TestSimulatedTWSAddWhileClosedFillsAtTheOpen(t *testing.T) {
 		t.Fatalf("place while closed: %+v", rerr)
 	}
 	d.waitStatus(placed.OrderRef, func(v rpc.OrderView) bool { return v.Status == "PreSubmitted" })
-	now := time.Now()
-	marketcal.SimulateSession(marketcal.MarketUSEquity, marketcal.Window{Open: now.Add(time.Second), Close: now.Add(6 * time.Hour)})
-	time.AfterFunc(time.Second, func() { d.sim.SetSession(twssim.MarketUSEquity, true) })
+	d.session(twssim.MarketUSEquity, "opens-in", "1")
 	v := d.waitStatus(placed.OrderRef, func(v rpc.OrderView) bool { return v.Status == "Filled" })
 	if v.Filled != 10 || len(d.realPlaces()) != 1 {
 		t.Fatalf("after the open: %s, %d frames", orderLine(v), len(d.realPlaces()))

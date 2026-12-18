@@ -20,11 +20,11 @@ import (
 // advances inside an open session.
 
 // advance moves the executor's clock forward by by and returns once the
-// executor has finished a pass that read the new time.
+// executor has finished a pass that read the new time; it waits for an
+// executor to follow the clock, as one restarting does. startSim clears the
+// clock once the daemon has stopped.
 func (d *simDesk) advance(by time.Duration) {
 	d.t.Helper()
-	d.t.Cleanup(marketcal.ClearSimulatedSessions)
-	d.waitFor("a daemon's executor to follow the simulated clock", 30*time.Second, marketcal.SimulatedClockFollowed)
 	if _, err := marketcal.AdvanceSimulatedClock(by); err != nil {
 		d.t.Fatalf("%v\nlog tail:\n%s", err, tail(d.log.String(), 4000))
 	}

@@ -20,7 +20,7 @@ import (
 // daemon's calendar (the simulated exchange follows the twssim options).
 func setSessions(t *testing.T, optionsOpen bool) {
 	t.Helper()
-	t.Cleanup(marketcal.ClearSimulatedSessions)
+	clearSimulationAtEnd(t)
 	now := time.Now()
 	open := marketcal.Window{Open: now.Add(-time.Hour), Close: now.Add(6 * time.Hour)}
 	marketcal.SimulateSession(marketcal.MarketUSEquity, open)

@@ -78,9 +78,11 @@ func TestSessionPhaseControls(t *testing.T) {
 }
 
 // The executor clock: read, advanced by seconds or to an instant, never
-// moved backward.
+// moved backward. canary-sim's daemon is stood in for by an executor that
+// follows the clock.
 func TestClockControl(t *testing.T) {
 	t.Cleanup(marketcal.ClearSimulatedSessions)
+	t.Cleanup(marketcal.OnSimulatedClockAdvance(marketcal.NoteSimulatedExecutorPass))
 	sim := twssim.Start(t, twssim.Options{})
 	read := func(args ...string) clockReading {
 		t.Helper()

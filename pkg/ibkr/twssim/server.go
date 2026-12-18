@@ -389,6 +389,7 @@ func (ss *session) dispatch(f Frame) {
 				ss.cancel(id)
 			}
 		default:
+			s.rec.noteUnsimulated(f.Name)
 			ss.fail(-1, 503, "The TWS is out of date and must be upgraded: "+f.Name)
 		}
 		return
@@ -457,6 +458,7 @@ func (ss *session) dispatch(f Frame) {
 				reqID = v
 			}
 		}
+		s.rec.noteUnsimulated(f.Name)
 		ss.fail(reqID, 10000+f.MsgID, "twssim: request "+f.Name+" is not simulated")
 	}
 }

@@ -8,6 +8,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"maps"
 	"slices"
 	"strconv"
 	"strings"
@@ -231,6 +232,27 @@ type Recorder struct {
 
 	mu     sync.Mutex
 	frames []Frame
+	// unsimulated counts the requests answered "not simulated", by name.
+	unsimulated map[string]int
+}
+
+func (r *Recorder) noteUnsimulated(name string) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if r.unsimulated == nil {
+		r.unsimulated = map[string]int{}
+	}
+	r.unsimulated[name]++
+}
+
+// Unsimulated returns how many of each request the simulator does not model
+// the client sent, by name. Each was answered with an error at once, so a
+// client that needed the answer went on without it: a scenario that saw one
+// proved less than it claims.
+func (r *Recorder) Unsimulated() map[string]int {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return maps.Clone(r.unsimulated)
 }
 
 func (r *Recorder) add(f Frame) {
@@ -310,6 +332,7 @@ var requestNames = map[int]string{
 	reqMarketRule: "reqMarketRule", reqPnL: "reqPnL", cancelPnL: "cancelPnL", reqCompletedOrders: "reqCompletedOrders",
 	reqPnLSingle: "reqPnLSingle", cancelPnLSingle: "cancelPnLSingle", reqWSHMetaData: "reqWSHMetaData", cancelWSHMetaData: "cancelWSHMetaData",
 	reqWSHEventData: "reqWSHEventData", cancelWSHEventData: "cancelWSHEventData",
+	reqPositionsMulti: "reqPositionsMulti", cancelPositionsMul: "cancelPositionsMulti",
 }
 
 func requestName(id int) string {
