@@ -196,6 +196,7 @@ func (d *simDesk) planWaitRecord(what string, id string, budget time.Duration, o
 	for {
 		rec := d.queuedRecord(id)
 		if ok(rec) {
+			d.settleOnTheWire(rec.OrderRef)
 			return rec
 		}
 		if time.Since(kicked) >= time.Second {

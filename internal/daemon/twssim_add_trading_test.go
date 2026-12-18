@@ -327,7 +327,11 @@ func (d *simDesk) preview(p rpc.AddParams) (rpc.OrderPreviewResult, *rpc.Error) 
 // preview token and the reviewed Add warnings accepted.
 func (d *simDesk) place(token string) (rpc.OrderPlaceResult, *rpc.Error) {
 	d.t.Helper()
-	return dispatchJSON[rpc.OrderPlaceResult](d.t, d.srv, rpc.MethodOrderPlace, rpc.OrderPlaceParams{PreviewToken: token, AcceptAddWarnings: true, Origin: rpc.OrderOriginAgent})
+	res, rerr := dispatchJSON[rpc.OrderPlaceResult](d.t, d.srv, rpc.MethodOrderPlace, rpc.OrderPlaceParams{PreviewToken: token, AcceptAddWarnings: true, Origin: rpc.OrderOriginAgent})
+	if rerr == nil && res.Accepted {
+		d.settleOnTheWire(res.OrderRef)
+	}
+	return res, rerr
 }
 
 func (d *simDesk) status(ref string) rpc.OrderStatusResult {
