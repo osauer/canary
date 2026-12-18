@@ -5,7 +5,7 @@ port that speaks the TWS API at server version 203. The real daemon, its IBKR
 connector and its wire codec run against it. `cmd/canary-sim` runs that daemon
 as a process, so the real `canary` CLI and Desk can drive it. Read before
 writing a scenario or changing the order path. State: built; updated
-2026-12-18 08:35 CET (the broker checks orders, answers cancels with
+2026-12-18 08:11 CET (the broker checks orders, answers cancels with
 faults, works stops and one-cancels-all groups, and breaks its link; the
 tier runs in the gates, with harness assertions and clock and session
 helpers).
@@ -289,4 +289,8 @@ state. An order pending a cancel still works and can fill.
   directories); the simulated calendar and clock are per process. The tier
   took 62 s for 142 scenarios on 2026-12-18; its floor is the slowest
   scenario.
+- Full gates wait for each other: `make check`, `make test` and `make
+  test-sim`, from any worktree, take one machine-wide lock
+  (`scripts/with-gate-lock.sh`); a second gate names the holder and waits,
+  since two side by side failed timed scenarios (2026-12-18).
 - `pkg/ibkr/twssim` has its own engine tests on a bare TCP client.
