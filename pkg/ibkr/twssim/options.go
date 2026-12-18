@@ -246,6 +246,29 @@ func OptionExpiries(now time.Time) []string {
 	return out
 }
 
+// IndexProtectedBook is [Default] with the simulator guide's index
+// protection: 600 SYNA (30,000 USD of gross long) and one SYNX 535 put on
+// the fourth expiry, con id 910603, as these control commands make it:
+//
+//	canary-sim ctl -dir D position SYNA 600 48
+//	canary-sim ctl -dir D options SYNX 520 535 560
+//	canary-sim ctl -dir D position 910603 1 700
+//
+// The put is 64 to 70 days out by weekday, so its delta moves with the day:
+// its short delta is 30 to 32 percent of the gross long, inside Rulebook rule
+// 12's calm band (25 to 35) on every day of the week. The 540 put this
+// recipe held before read 33.8 to 35.7 percent once that expiry moved from
+// eight to nine weeks, and held every Add on Fridays and weekends.
+func IndexProtectedBook(now time.Time) *Book {
+	b := Default()
+	b.SetPosition(900001, 600, 48)
+	b.now = func() time.Time { return now }
+	_ = b.ListOptions(900601, OptionExpiries(now), []float64{520, 535, 560})
+	b.now = nil
+	b.SetPosition(910603, 1, 700)
+	return b
+}
+
 // OptionsBook is [Default] with option chains on SYNA and SYNB and an
 // owner-like option book beside the 100 SYNA shares: three long SYNA calls
 // over two expiries, a long SYNA put the shares cover, and a bear put spread

@@ -350,36 +350,19 @@ func TestSimulatedTWSOptionRefusals(t *testing.T) {
 }
 
 // Rule 12 passes with index protection inside its band, and then --max
-// sizes a positive addition. The book is the one these control commands
-// make of the default book (the Desk harness's recipe):
-//
-//	canary-sim ctl -dir D position SYNA 600 48
-//	canary-sim ctl -dir D options SYNX 520 540 560
-//	canary-sim ctl -dir D position 910603 1 700   (the SYNX 540 put, 64-70 days out)
-//
-// 600 SYNA is 30,000 USD of gross long, 20 percent of the account (rule 1
-// watches at 30); one put on SYNX (the synthetic index fund at 600, a hedge
-// symbol in the simulator's Rulebook) at 540 is about 0.17 delta, about 10,000 USD of
-// index short: 33 percent, inside the calm band of 25-35 percent, so rule 12
-// passes and --max sizes up to the band's bottom.
+// sizes a positive addition. The book is twssim.IndexProtectedBook, the one
+// the simulator guide's control commands make of the default book (the Desk
+// harness's recipe): 600 SYNA is 30,000 USD of gross long, 20 percent of the
+// account (rule 1 watches at 30); one SYNX 535 put (the synthetic index fund
+// at 600, a hedge symbol in the simulator's Rulebook) is 30 to 32 percent of
+// it by weekday, inside the calm band of 25-35 percent, so rule 12 passes and
+// --max sizes up to the band's bottom.
 func TestSimulatedTWSMaxSizesWithIndexProtection(t *testing.T) {
-	now := time.Now()
-	book := twssim.Default()
-	book.SetPosition(900001, 600, 48)
-	exps := twssim.OptionExpiries(now)
-	if err := book.ListOptions(900601, exps, []float64{520, 540, 560}); err != nil {
-		t.Fatal(err)
-	}
-	put, ok := book.OptionConIDFor(900601, exps[3], 540, "P")
-	if !ok || put != 910603 {
-		t.Fatalf("SYNX 540 put: %d", put)
-	}
-	book.SetPosition(put, 1, 700)
 	setSessions(t, true)
-	d := startSimDesk(t, twssim.Options{Book: book}, true)
+	d := startSimDesk(t, twssim.Options{Book: twssim.IndexProtectedBook(time.Now())}, true)
 	plan := d.plan(rpc.AddParams{Contract: rpc.ContractParams{Symbol: "SYNA", Currency: "USD"}, LimitPrice: 50.10, Max: true})
 	if len(plan.Blockers) > 0 || plan.Quantity <= 0 {
 		t.Fatalf("max plan with index protection: %d, %+v", plan.Quantity, plan.Blockers)
 	}
-	t.Logf("--max sizes %d SYNA (put con id %d)", plan.Quantity, put)
+	t.Logf("--max sizes %d SYNA", plan.Quantity)
 }

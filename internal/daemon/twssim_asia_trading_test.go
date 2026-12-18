@@ -168,20 +168,10 @@ func TestSimulatedTWSHongKongAddWhileClosedRests(t *testing.T) {
 // listings (the NYSE ADR on SMART in USD, the SEHK line on SEHK in HKD);
 // add.market reports the lot; one share is held on the lot; a maximum
 // rounds down to a whole lot. The book carries the guide's index
-// protection (600 SYNA, one SYNX 540 put) so the Rulebook lets a maximum
+// protection (600 SYNA, one SYNX 535 put) so the Rulebook lets a maximum
 // size, and HKD cash, since a maximum never borrows.
 func TestSimulatedTWSHongKongSearchAndLot(t *testing.T) {
-	book := twssim.Default()
-	book.SetPosition(900001, 600, 48)
-	exps := twssim.OptionExpiries(time.Now())
-	if err := book.ListOptions(900601, exps, []float64{520, 540, 560}); err != nil {
-		t.Fatal(err)
-	}
-	put, ok := book.OptionConIDFor(900601, exps[3], 540, "P")
-	if !ok {
-		t.Fatal("no SYNX 540 put")
-	}
-	book.SetPosition(put, 1, 700)
+	book := twssim.IndexProtectedBook(time.Now())
 	book.SetCash("HKD", 50_000)
 	setSessions(t, true)
 	hkOpen(t, true)

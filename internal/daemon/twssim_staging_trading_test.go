@@ -425,20 +425,8 @@ func TestSimulatedTWSStagedOptionWaitsForAPersonsTransmit(t *testing.T) {
 // risk budget sizes every Add.
 func stockEntryDesk(t *testing.T) *simDesk {
 	t.Helper()
-	now := time.Now()
-	book := twssim.Default()
-	book.SetPosition(900001, 600, 48)
-	exps := twssim.OptionExpiries(now)
-	if err := book.ListOptions(900601, exps, []float64{520, 540, 560}); err != nil {
-		t.Fatal(err)
-	}
-	put, ok := book.OptionConIDFor(900601, exps[3], 540, "P")
-	if !ok {
-		t.Fatal("no SYNX 540 put listed")
-	}
-	book.SetPosition(put, 1, 700)
 	setSessions(t, true)
-	return startSimDeskPolicies(t, twssim.Options{Book: book}, true, func(dir string) {
+	return startSimDeskPolicies(t, twssim.Options{Book: twssim.IndexProtectedBook(time.Now())}, true, func(dir string) {
 		path := filepath.Join(dir, "risk-policy.toml")
 		body, err := os.ReadFile(path)
 		if err != nil {

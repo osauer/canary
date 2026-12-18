@@ -89,13 +89,15 @@ Synthetic instruments worth knowing:
   company name starts with the pattern, at most 16.
 - `SYNX` is a synthetic index fund at 600, listed as a hedge symbol in the
   simulator's Rulebook. On the default book these commands make Rulebook rule
-  12 pass, and `add plan SYNA --currency USD --limit 50.10 --max` sizes 182
-  shares:
+  12 pass on every day of the week (the put's expiry, and so its delta, moves
+  with the weekday: 30 to 32 percent of the gross long), and `add plan SYNA
+  --currency USD --limit 50.10 --max` sizes a positive maximum (168 shares on a
+  Friday, when the put is longest):
 
 ```
 canary-sim ctl -dir D position SYNA 600 48
-canary-sim ctl -dir D options SYNX 520 540 560
-canary-sim ctl -dir D position 910603 1 700   # the SYNX 540 put, 64-70 days out
+canary-sim ctl -dir D options SYNX 520 535 560
+canary-sim ctl -dir D position 910603 1 700   # the SYNX 535 put, 64-70 days out
 ```
 
 ## A book file
