@@ -7,8 +7,12 @@ import (
 	"bufio"
 	"bytes"
 	"encoding/json"
+	"errors"
+	"io/fs"
+	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -52,21 +56,69 @@ func isolatedTestEnv(t *testing.T, canaryBin string) []string {
 	}
 }
 
-func demoDirsSnapshot() map[string]bool {
-	matches, _ := filepath.Glob("/tmp/canary-demo-*")
-	out := make(map[string]bool, len(matches))
-	for _, m := range matches {
-		out[m] = true
+// stackRecorder stands in for the canary binary a canary-sim child runs: a
+// script that notes the stack directory of each run (its CANARY_SOCKET's
+// directory) and runs the real binary. A leak check reads its own stacks
+// from it, never a glob of /tmp, where another session's demo may be
+// running (the check failed on one on 2026-12-17).
+type stackRecorder struct {
+	bin, notes string
+}
+
+func newStackRecorder(t *testing.T, canaryBin string) *stackRecorder {
+	t.Helper()
+	dir := t.TempDir()
+	r := &stackRecorder{bin: filepath.Join(dir, "canary"), notes: filepath.Join(dir, "stacks")}
+	script := "#!/bin/sh\ndirname \"$CANARY_SOCKET\" >>" + shellQuote(r.notes) + "\nexec " + shellQuote(canaryBin) + " \"$@\"\n"
+	if err := os.WriteFile(r.bin, []byte(script), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	return r
+}
+
+func shellQuote(s string) string { return "'" + strings.ReplaceAll(s, "'", `'\''`) + "'" }
+
+// stacks are the stack directories recorded so far, in order, once each.
+func (r *stackRecorder) stacks(t *testing.T) []string {
+	t.Helper()
+	raw, err := os.ReadFile(r.notes)
+	if err != nil && !errors.Is(err, fs.ErrNotExist) {
+		t.Fatal(err)
+	}
+	var out []string
+	for line := range strings.SplitSeq(strings.TrimSpace(string(raw)), "\n") {
+		if line != "" && !slices.Contains(out, line) {
+			out = append(out, line)
+		}
 	}
 	return out
 }
 
+// requireRemoved fails unless the runs since from (a count of stacks()) ran
+// in at least one stack and every one of those directories is gone.
+func (r *stackRecorder) requireRemoved(t *testing.T, from int, after string) {
+	t.Helper()
+	stacks := r.stacks(t)
+	if len(stacks) <= from {
+		t.Fatalf("no canary run recorded its stack during %s", after)
+	}
+	for _, dir := range stacks[from:] {
+		if !strings.HasPrefix(filepath.Base(dir), "canary-demo-") {
+			t.Fatalf("a run during %s used the stack %s, not a demo directory", after, dir)
+		}
+		if _, err := os.Stat(dir); !errors.Is(err, fs.ErrNotExist) {
+			t.Fatalf("ephemeral demo dir leaked after %s: %s (%v)", after, dir, err)
+		}
+	}
+}
+
 func TestCanarySimTurnkeyDemoExecAndMCP(t *testing.T) {
 	canaryBin, simBin := buildTestCanaryBinaries(t)
-	env := isolatedTestEnv(t, canaryBin)
+	rec := newStackRecorder(t, canaryBin)
+	env := isolatedTestEnv(t, rec.bin)
 
 	t.Run("exec_surfaces_and_cleanup", func(t *testing.T) {
-		before := demoDirsSnapshot()
+		from := len(rec.stacks(t))
 
 		for _, tc := range []struct {
 			name   string
@@ -137,16 +189,11 @@ func TestCanarySimTurnkeyDemoExecAndMCP(t *testing.T) {
 			})
 		}
 
-		after := demoDirsSnapshot()
-		for dir := range after {
-			if !before[dir] {
-				t.Fatalf("ephemeral demo dir leaked after exec: %s", dir)
-			}
-		}
+		rec.requireRemoved(t, from, "exec")
 	})
 
 	t.Run("demo_json_tour", func(t *testing.T) {
-		before := demoDirsSnapshot()
+		from := len(rec.stacks(t))
 
 		cmd := exec.Command(simBin, "demo", "--json")
 		cmd.Env = env
@@ -179,16 +226,11 @@ func TestCanarySimTurnkeyDemoExecAndMCP(t *testing.T) {
 			t.Fatalf("expected SYNH in positions tour, got: %s", doc.Tour["positions"])
 		}
 
-		after := demoDirsSnapshot()
-		for dir := range after {
-			if !before[dir] {
-				t.Fatalf("ephemeral demo dir leaked after demo: %s", dir)
-			}
-		}
+		rec.requireRemoved(t, from, "demo")
 	})
 
 	t.Run("mcp_stdio_clean_and_staging", func(t *testing.T) {
-		before := demoDirsSnapshot()
+		from := len(rec.stacks(t))
 
 		cmd := exec.Command(simBin, "mcp")
 		cmd.Env = env
@@ -336,11 +378,6 @@ func TestCanarySimTurnkeyDemoExecAndMCP(t *testing.T) {
 			t.Fatal("canary-sim mcp did not exit cleanly on stdin close")
 		}
 
-		after := demoDirsSnapshot()
-		for dir := range after {
-			if !before[dir] {
-				t.Fatalf("ephemeral demo dir leaked after mcp: %s", dir)
-			}
-		}
+		rec.requireRemoved(t, from, "mcp")
 	})
 }
