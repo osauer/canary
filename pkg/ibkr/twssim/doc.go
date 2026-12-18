@@ -73,10 +73,10 @@
 //	                                                          the simulator's
 //	an empty time in force is DAY                            assumed (the API's
 //	                                                          default)
-//	a placeOrder on an ended order's id: 104 "Can't modify a assumed (IBKR's
-//	  filled order.", 103 "Duplicate order id" for one         published message
-//	  cancelled or rejected; on a working order's id it        list, not the API
-//	  modifies the order and keeps its perm id                 sources)
+//	a placeOrder on an ended order's id: 104 "Can't modify a assumed
+//	  filled order.", 103 "Duplicate order id" for one
+//	  cancelled or rejected; on a working order's id it
+//	  modifies the order and keeps its perm id
 //	cancel of an unknown id 10147, of an ended one 10148     assumed
 //	  "... cannot be cancelled, state: S."; else Cancelled
 //	  and 202

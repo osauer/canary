@@ -65,6 +65,17 @@ func planDesk(t *testing.T, strike float64, qty float64) (*simDesk, rpc.Contract
 // planDeskOn is planDesk on the call of the expiry'th listed expiry.
 func planDeskOn(t *testing.T, expiry int, strike float64, qty float64) (*simDesk, rpc.ContractParams) {
 	t.Helper()
+	book, opt := planBook(t, expiry, strike, qty)
+	d := startSimDesk(t, twssim.Options{Book: book}, true)
+	// The option's market has buyers inside the spread: a sale at the mid
+	// fills (a scenario turns it off, or scripts a resting answer).
+	d.sim.SetMidFill(opt.ConID, true)
+	return d, opt
+}
+
+// planBook is planDeskOn's book and the option's broker contract.
+func planBook(t *testing.T, expiry int, strike float64, qty float64) (*twssim.Book, rpc.ContractParams) {
+	t.Helper()
 	now := time.Now()
 	setSessions(t, true)
 	book := simOptionsBook(t)
@@ -79,11 +90,7 @@ func planDeskOn(t *testing.T, expiry int, strike float64, qty float64) (*simDesk
 	// stock's and the book's delta, so the exit passes the option cap as a
 	// delta-reducing exit.
 	book.SetPosition(planSYNA, 2000, 48)
-	d := startSimDesk(t, twssim.Options{Book: book}, true)
-	// The option's market has buyers inside the spread: a sale at the mid
-	// fills (a scenario turns it off, or scripts a resting answer).
-	d.sim.SetMidFill(id, true)
-	return d, rpc.ContractParams{ConID: id, Symbol: "SYNA", SecType: "OPT", Exchange: "SMART", Currency: "USD", Expiry: exps[expiry], Strike: strike, Right: "C", Multiplier: 100, TradingClass: "SYNA"}
+	return book, rpc.ContractParams{ConID: id, Symbol: "SYNA", SecType: "OPT", Exchange: "SMART", Currency: "USD", Expiry: exps[expiry], Strike: strike, Right: "C", Multiplier: 100, TradingClass: "SYNA"}
 }
 
 // planEURDesk is a desk on a EUR-base book holding the same USD line: 20

@@ -12,8 +12,9 @@ import (
 
 // The broker's order checks, its cancel answers, its stops and one-cancels-
 // all groups, and a break of the link between TWS and IBKR. Each answer's
-// provenance is listed in doc.go; error codes and texts the API sources do
-// not define are assumed from IBKR's published message list.
+// provenance is listed in doc.go; every error code and text here is
+// assumed (the API sources define none of them), except 110 at a WhatIf,
+// which paper TWS answered.
 
 // ibkrOrderTypes are the order types IBKR's API names (OrderType.java).
 var ibkrOrderTypes = []string{
@@ -34,8 +35,8 @@ var ibkrTIFs = []string{"DAY", "GTC", "OPG", "IOC", "GTD", "GTT", "AUC", "FOK", 
 // ends at EndDay, a GTC order stays.
 var modelledTIFs = []string{"", "DAY", "GTC"}
 
-// Broker answers to an order the checks refuse (assumed codes and texts,
-// from IBKR's published message list; the API sources define none).
+// Broker answers to an order the checks refuse and to cancels (assumed
+// codes and texts; the API sources define none).
 const (
 	codeDuplicateOrderID  = 103
 	codeModifyFilled      = 104

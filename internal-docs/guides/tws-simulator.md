@@ -255,5 +255,6 @@ state. An order pending a cancel still works and can fill.
   in the first copy that claims it (`requireSimTier`). A scenario must keep
   its state to itself (its own daemon, simulator and temporary
   directories); the simulated calendar and clock are per process. The tier
-  took 50 s on 2026-12-17; its floor is the slowest scenario.
+  took 62 s for 142 scenarios on 2026-12-18; its floor is the slowest
+  scenario.
 - `pkg/ibkr/twssim` has its own engine tests on a bare TCP client.

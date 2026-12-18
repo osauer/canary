@@ -112,26 +112,60 @@ func TestSimulatedTWSExitPlanRepriceCancelMeetsAFill(t *testing.T) {
 	requireSoldOnce(t, d, opt.ConID, 20)
 }
 
-// R3. The broker cancels the resting sale and never says so. Whatever the
-// trail does next, it never sells more than the line, and no second sale
-// works beside the first.
+// planDeskReconcilable is planDesk on a daemon whose order journal's clock
+// a scenario can step past the reconcile grace (sweepPastGrace).
+func planDeskReconcilable(t *testing.T) (*simDesk, rpc.ContractParams, *atomic.Int64) {
+	t.Helper()
+	book, opt := planBook(t, 3, 50, 20)
+	d, skew := startSimDeskSkewed(t, twssim.Options{Book: book})
+	d.sim.SetMidFill(opt.ConID, true)
+	return d, opt, skew
+}
+
+// R3. The broker cancels the resting sale and never says so. The trail
+// waits on the cancel and sends nothing again; the journal's sweep (past
+// its ten-minute grace) closes the order as gone with its end unknown, and
+// the trail then holds for the owner to reconcile: it never sends again on
+// an order whose fills it cannot know, so the line stays unsold.
 func TestSimulatedTWSExitPlanRepriceCancelUnreported(t *testing.T) {
-	d, opt, trail, sale := trailCancelDesk(t, twssim.Fault{Kind: twssim.FaultCancelSilent})
+	d, opt, skew := planDeskReconcilable(t)
+	planStartIn(t, -10*time.Minute, 0)
+	trail := d.queuePlan(rpc.QueuedExitPlanParams{Contract: opt, WaitMinutes: planWait, Trail: planTrail(48.50)})[0]
+	d.planWaitRecord("the high to seed", trail, 30*time.Second, func(r queuedAuthRecord) bool { return r.Watch.HighWater == 50 })
+	d.sim.ArmFault(twssim.Fault{Kind: twssim.FaultHold})
+	d.planStock(48)
+	d.planWaitRecord("the sale to rest at the mid", trail, 60*time.Second, func(r queuedAuthRecord) bool { return r.State == rpc.QueuedAuthSent })
+	sale := d.planBrokerOrder(opt.ConID, 20)
+	d.sim.ArmFault(twssim.Fault{Kind: twssim.FaultCancelSilent})
+	d.advance(queuedTrailRepriceAfter + time.Second)
+	d.waitFor("the re-price cancel", 30*time.Second, func() bool { return d.cancels() >= 1 })
 	if o := brokerOrder(t, d.sim, sale.OrderID); o.Status != "Cancelled" {
 		t.Fatalf("the unreported cancel: %+v", o)
 	}
-	ended := d.drive(120*time.Second, func() bool {
-		if n := d.workingSells(opt.ConID); n > 1 {
-			t.Fatalf("%d sells work together", n)
+	for range 3 {
+		d.advance(queuedTrailRepriceAfter + time.Second)
+		if n := len(d.planSells(opt.ConID)); n != 1 {
+			t.Fatalf("a sale was sent while the cancel was unanswered: %d sells", n)
 		}
-		return d.queuedRecord(trail).final()
-	})
-	rec := d.queuedRecord(trail)
-	if sold := d.planBrokerSold(opt.ConID); sold > 20 {
-		t.Fatalf("the broker sold %g of a line of 20", sold)
 	}
-	t.Logf("after an unreported cancel: ended %t, %s hold %s %q; %d sells, broker sold %g, view %+v",
-		ended, rec.State, rec.HoldCode, rec.HoldReason, len(d.planSells(opt.ConID)), d.planBrokerSold(opt.ConID), d.planWatchView(trail))
+	if rec := d.queuedRecord(trail); rec.State != rpc.QueuedAuthSent || rec.OrderRef != sale.OrderRef {
+		t.Fatalf("before the sweep: %s %s", rec.State, rec.HoldCode)
+	}
+	d.sweepPastGrace(skew)
+	d.waitStatus(sale.OrderRef, func(v rpc.OrderView) bool { return v.LifecycleStatus == rpc.OrderLifecycleClosedReconciled })
+	rec := d.planDrive("the trail to hold the sale whose end is unknown", trail, 60*time.Second, func(r queuedAuthRecord) bool {
+		return r.HoldCode == queuedHoldTrailSaleUnconfirmed
+	})
+	for range 2 {
+		d.advance(queuedTrailRepriceAfter + time.Second)
+	}
+	if n, sold := len(d.planSells(opt.ConID)), d.planBrokerSold(opt.ConID); n != 1 || sold != 0 {
+		t.Fatalf("after the sweep: %d sells, broker sold %g", n, sold)
+	}
+	if r := d.queuedRecord(trail); r.HoldCode != queuedHoldTrailSaleUnconfirmed || r.final() {
+		t.Fatalf("after the sweep: %s %s", r.State, r.HoldCode)
+	}
+	t.Logf("held: %s", rec.HoldReason)
 }
 
 // R4. The link between TWS and IBKR breaks while the sale rests, and the
@@ -194,6 +228,13 @@ func TestSimulatedTWSExitPlanRepriceAcrossALinkBreak(t *testing.T) {
 func cutFirstSaleCancelDesk(t *testing.T, cancel twssim.Fault, before func(d *simDesk, resting twssim.Order)) (*simDesk, rpc.ContractParams, *planClock, string, twssim.Order) {
 	t.Helper()
 	d, opt := planDesk(t, 50, 20)
+	c, trail, resting := cutFirstSaleCancelOn(t, d, opt, cancel, before)
+	return d, opt, c, trail, resting
+}
+
+// cutFirstSaleCancelOn is cutFirstSaleCancelDesk on a desk already started.
+func cutFirstSaleCancelOn(t *testing.T, d *simDesk, opt rpc.ContractParams, cancel twssim.Fault, before func(d *simDesk, resting twssim.Order)) (*planClock, string, twssim.Order) {
+	t.Helper()
 	planStartIn(t, 6*time.Second, 0)
 	c := planCutClock(d, &atomic.Int64{})
 	ids := d.queuePlan(rpc.QueuedExitPlanParams{Contract: opt, WaitMinutes: planWait, FirstSale: &rpc.QueuedPlanFirstSale{Quantity: 10, MinPrice: 0.05}, Trail: planCutTrail()})
@@ -210,7 +251,7 @@ func cutFirstSaleCancelDesk(t *testing.T, cancel twssim.Fault, before func(d *si
 	c.closeAt(trail, 48.60)
 	c.closeAt(trail, 48.40)
 	d.waitFor("the cancel of the first sale", 60*time.Second, func() bool { return d.cancels() >= 1 })
-	return d, opt, c, trail, resting
+	return c, trail, resting
 }
 
 // retryCancel moves the plan clock past the first-sale cancel's retry and
@@ -262,15 +303,29 @@ func TestSimulatedTWSCutPlanFirstSaleFillsAsItIsCancelled(t *testing.T) {
 	requireSoldOnce(t, d, opt.ConID, 20)
 }
 
-// C11. The broker cancels the resting first sale and never says so: the cut
-// never sells more than is held and never works two sells together.
+// C11. The broker cancels the resting first sale and never says so. The
+// cut sells nothing while the first sale may still work; once the
+// journal's sweep closes that order as gone, what the cut does next is
+// logged, and it never sells more than is held.
 func TestSimulatedTWSCutPlanFirstSaleCancelUnreported(t *testing.T) {
-	d, opt, c, trail, resting := cutFirstSaleCancelDesk(t, twssim.Fault{Kind: twssim.FaultCancelSilent}, nil)
+	d, opt, skew := planDeskReconcilable(t)
+	c, trail, resting := cutFirstSaleCancelOn(t, d, opt, twssim.Fault{Kind: twssim.FaultCancelSilent}, nil)
 	if o := brokerOrder(t, d.sim, resting.OrderID); o.Status != "Cancelled" {
 		t.Fatalf("the unreported cancel: %+v", o)
 	}
-	deadline := time.Now().Add(60 * time.Second)
-	for !d.queuedRecord(trail).final() && time.Now().Before(deadline) {
+	for range 2 {
+		c.retryCancel()
+		if n := len(d.planSells(opt.ConID)); n != 1 {
+			t.Fatalf("the cut sold while the first sale's cancel was unanswered: %d sells", n)
+		}
+	}
+	if rec := d.queuedRecord(trail); rec.HoldCode != queuedHoldFirstSaleCancelling {
+		t.Fatalf("before the sweep: %s %s", rec.State, rec.HoldCode)
+	}
+	d.sweepPastGrace(skew)
+	d.waitStatus(resting.OrderRef, func(v rpc.OrderView) bool { return v.LifecycleStatus == rpc.OrderLifecycleClosedReconciled })
+	skew.Store(0) // the sweep has run; evidence read from here on is fresh again
+	for range 2 {
 		c.retryCancel()
 		if n := d.workingSells(opt.ConID); n > 1 {
 			t.Fatalf("%d sells work together", n)
@@ -280,7 +335,7 @@ func TestSimulatedTWSCutPlanFirstSaleCancelUnreported(t *testing.T) {
 	if sold := d.planBrokerSold(opt.ConID); sold > 20 {
 		t.Fatalf("the broker sold %g of a line of 20", sold)
 	}
-	t.Logf("after an unreported cancel: %s hold %s %q; %d sells, broker sold %g", rec.State, rec.HoldCode, rec.HoldReason, len(d.planSells(opt.ConID)), d.planBrokerSold(opt.ConID))
+	t.Logf("after the sweep: %s hold %s %q; %d sells, broker sold %g", rec.State, rec.HoldCode, rec.HoldReason, len(d.planSells(opt.ConID)), d.planBrokerSold(opt.ConID))
 }
 
 // C12. The link breaks while the first sale rests, and the exchange fills
