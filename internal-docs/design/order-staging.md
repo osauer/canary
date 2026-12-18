@@ -293,11 +293,12 @@ would trip both.
   `proof pending: first live staged option`.
 - Tick size: an explicit limit is rounded to four decimals
   (`previewLimitPrice`) and never checked against the contract's price
-  increment, for a staged option as for a placed one; the simulator checks
-  none either. Paper TWS does, at review: the WhatIf of a 0.053 limit on a
-  call with a 0.01 increment came back rejected with code 110 ("The price
-  does not conform to the minimum price variation for this contract") and
-  nothing was staged (paper bullet below). An off-increment option limit
+  increment, for a staged option as for a placed one. Paper TWS checks it
+  at review: the WhatIf of a 0.053 limit on a call with a 0.01 increment
+  came back rejected with code 110 ("The price does not conform to the
+  minimum price variation for this contract") and nothing was staged
+  (paper bullet below). The simulator refuses the same way, on WhatIf and
+  on place. An off-increment option limit
   is therefore stopped by the broker's own check before a line is held; no
   rule of Canary's is needed.
 - Paper, first staged option, 2026-12-16 07:02 to 07:04 CET: isolated

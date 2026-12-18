@@ -48,11 +48,14 @@ type PlaceOrder struct {
 	AuxPrice          float64
 	TrailingPercent   float64
 	TrailStopPrice    float64
-	TriggerMethod     int
-	TIF               string
-	Account           string
-	OrderRef          string
-	OcaGroup          string
+	// LmtPriceOffset is a TRAIL LIMIT's limit offset from its stop
+	// (Order.proto lmtPriceOffset = 99).
+	LmtPriceOffset float64
+	TriggerMethod  int
+	TIF            string
+	Account        string
+	OrderRef       string
+	OcaGroup       string
 	// OcaType is Order.proto ocaType (30): how the group's other members
 	// are treated on a fill.
 	OcaType      int
@@ -177,6 +180,7 @@ func DecodePlaceOrder(body []byte) (PlaceOrder, error) {
 	o.Quantity, _ = strconv.ParseFloat(strings.TrimSpace(x.str("totalQuantity")), 64)
 	o.OrderType, o.LimitPrice, o.AuxPrice = x.str("orderType"), x.float("lmtPrice"), x.float("auxPrice")
 	o.TrailingPercent, o.TrailStopPrice, o.TriggerMethod = x.float("trailingPercent"), x.float("trailStopPrice"), x.integer("triggerMethod")
+	o.LmtPriceOffset = x.float("lmtPriceOffset")
 	o.TIF, o.Account, o.OrderRef, o.OcaGroup = x.str("tif"), x.str("account"), x.str("orderRef"), x.str("ocaGroup")
 	o.OcaType = x.integer("ocaType")
 	if oc := x.str("openClose"); oc != "" {

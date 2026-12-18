@@ -5,7 +5,8 @@ port that speaks the TWS API at server version 203. The real daemon, its IBKR
 connector and its wire codec run against it. `cmd/canary-sim` runs that daemon
 as a process, so the real `canary` CLI and Desk can drive it. Read before
 writing a scenario or changing the order path. State: built; updated
-2026-12-17 21:30 CET (side-by-side scenario runs).
+2026-12-18 07:40 CET (the broker checks orders, answers cancels with
+faults, works stops and one-cancels-all groups, and breaks its link).
 
 ## What it proves, and what it cannot
 
@@ -23,7 +24,8 @@ It does not prove that real TWS accepts a frame or answers as modelled:
 - Behaviours modelled from assumption are listed in
   `pkg/ibkr/twssim/doc.go`: fills at the touch, the WhatIf margin model, rests
   while closed, the combination execution shape, untransmitted parents held
-  silently, every scripted fault. Observed on a paper account (server
+  silently, every scripted fault, the error codes of its order checks, stop
+  elections and one-cancels-all. Observed on a paper account (server
   version 203, 2026-12-15) and not assumed: an order sent with transmit off
   is in no open-order read, and after a person transmits it in TWS it is
   listed as Submitted under the client's ID. Still assumed: that TWS also
@@ -65,7 +67,11 @@ lists the commands:
   exchange and the daemon's calendar together. Markets: `us_equity`,
   `us_options`, `de_xetra`, `uk_lse`, `hk_hkex`. Sessions start as the
   official calendar has them now.
-- `fault KIND` scripts the next order or WhatIf.
+- `fault KIND` scripts the next order or WhatIf, or with `cancel-pending`,
+  `cancel-fill` or `cancel-silent` the next cancel; `cancel-confirm ID`
+  ends a cancel held pending.
+- `link break`, `link maintained|lost` break the link between TWS and
+  IBKR (1100) and restore it (1102 or 1101).
 - `fill`, `endday`
 - `cash`, `tick`
 - `position SYM|CONID QTY [AVG]`
@@ -151,7 +157,8 @@ owner's reviewed policies.
 - Drive the daemon through its RPCs (`d.plan`, `d.preview`, `d.place`,
   `d.status`).
 - Script the broker with `d.sim.ArmFault`, `d.sim.ClearFaults`,
-  `d.sim.SetSession`, `d.sim.Fill` and `d.sim.EndDay`.
+  `d.sim.SetSession`, `d.sim.Fill`, `d.sim.EndDay`, `d.sim.ConfirmCancel`
+  and `d.sim.BreakLink` / `d.sim.RestoreLink`.
 - Assert the broker's book and `d.realPlaces()` (the transmitted frames).
 - A scenario blocked by a known product defect skips and names the branch
   that fixes it.
@@ -164,10 +171,16 @@ calendar:
   `marketcal.SimulateSessions` installs consecutive sessions so a carry-over
   plan crosses simulated nights in minutes;
 - a DAY order ends only when the scenario calls `EndDay`;
-- a sell trailing stop ratchets and triggers only through `MovePrice`
-  (`AddOutsideTrail` lists one entered in TWS). The ratcheted stop is reported
-  as `trailStopPrice` in the next openOrder a client reads; no frame is pushed
-  when only the stop moves (assumed);
+- a stop elects on any price change (`Book.SetPrice`, `SetQuote`,
+  `MovePrice`, `SetTouch`, `SetSpread`) while its market is open: STP and
+  TRAIL sell or buy at the touch, STP LMT and TRAIL LIMIT then work as a
+  limit. A trail ratchets with the last price (`AddOutsideTrail` lists one
+  entered in TWS); the ratcheted stop is reported as `trailStopPrice` in the
+  next openOrder a client reads, and no frame is pushed when only the stop
+  moves (assumed). A price move that crosses a working stop sells, so set
+  prices with that in mind;
+- a fill of a member of a one-cancels-all group cancels (type 1) or
+  reduces (types 2 and 3) the group's other working members;
 - a person pressing Transmit in TWS on a staged order is `TransmitHeld`, and
   `HeldOrders` lists what waits untransmitted, which no client read reports
   ([order staging](../design/order-staging.md)).
@@ -214,6 +227,22 @@ the preview's own session gates stay on the wall clock, so:
   calls it as old as the advance;
 - the clock never moves backward; `ClearSimulatedSessions` returns it to
   the wall clock between tests.
+
+## What the broker refuses
+
+Every order, WhatIf or placed, is checked as a broker does; a scenario that
+sends something the broker would refuse is told so, not filled:
+
+- an order type or time in force IBKR's API does not name (387, 201), and
+  one it names that the simulator does not work;
+- a price off the contract's grid: the limit, the stop, a trail's starting
+  stop, on the minimum tick in the order's currency or the HKEX spread table
+  (110; paper TWS refused an option limit so at review on 2026-12-16);
+- a placeOrder on the id of an order that has ended (104 filled, 103
+  cancelled or rejected); on a working order's id it is a modify.
+
+A cancel of an unknown id is answered 10147, of an ended one 10148 with its
+state. An order pending a cancel still works and can fill.
 
 ## Test tiers
 

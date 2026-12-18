@@ -41,15 +41,16 @@ func (s *Server) SetTouch(conID int, bid, ask float64) error {
 		return fmt.Errorf("twssim: contract %d is not listed", conID)
 	}
 	s.feeds.mu.Lock()
-	defer s.feeds.mu.Unlock()
 	if s.feeds.touch == nil {
 		s.feeds.touch = map[int][2]float64{}
 	}
 	if bid == 0 && ask == 0 {
 		delete(s.feeds.touch, conID)
-		return nil
+	} else {
+		s.feeds.touch[conID] = [2]float64{bid, ask}
 	}
-	s.feeds.touch[conID] = [2]float64{bid, ask}
+	s.feeds.mu.Unlock()
+	s.workStops()
 	return nil
 }
 
@@ -105,15 +106,16 @@ func (s *Server) SetSpread(conID int, pct float64) error {
 		return fmt.Errorf("twssim: contract %d is not listed", conID)
 	}
 	s.feeds.mu.Lock()
-	defer s.feeds.mu.Unlock()
 	if s.feeds.spread == nil {
 		s.feeds.spread = map[int]float64{}
 	}
 	if pct == 0 {
 		delete(s.feeds.spread, conID)
-		return nil
+	} else {
+		s.feeds.spread[conID] = pct
 	}
-	s.feeds.spread[conID] = pct
+	s.feeds.mu.Unlock()
+	s.workStops()
 	return nil
 }
 

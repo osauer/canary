@@ -111,7 +111,7 @@ func (s *Server) takeFault(o PlaceOrder) (Fault, bool) {
 	defer s.mu.Unlock()
 	whatIf := func(kind string) bool { return kind == FaultWhatIfReject || kind == FaultWhatIfNoFee }
 	for i, f := range s.faults {
-		if whatIf(f.Kind) != o.WhatIf || (!o.WhatIf && (f.Kind == FaultRejectChild) != (o.ParentID > 0)) {
+		if cancelFault(f.Kind) || whatIf(f.Kind) != o.WhatIf || (!o.WhatIf && (f.Kind == FaultRejectChild) != (o.ParentID > 0)) {
 			continue
 		}
 		s.faults = slices.Delete(s.faults, i, i+1)
@@ -158,6 +158,9 @@ func (s *Server) tell(clientID int, frames ...[]byte) {
 
 func (ss *session) place(o PlaceOrder) {
 	s, b := ss.srv, ss.srv.book
+	if s.deferWhileDown(func() { ss.place(o) }) {
+		return
+	}
 	in, ok := b.instrument(o.ConID)
 	if o.SecType == "BAG" {
 		b.mu.Lock()
@@ -197,6 +200,14 @@ func (ss *session) place(o PlaceOrder) {
 	// for a Hong Kong odd lot are not captured).
 	if lot := in.lot(); in.SecType == "STK" && lot > 1 && math.Mod(o.Quantity, lot) != 0 {
 		ss.fail(o.OrderID, 201, fmt.Sprintf("Order rejected - reason:The order size %g is not a multiple of the board lot of %g shares for %s.", o.Quantity, lot, in.Symbol))
+		return
+	}
+	if r, ok := checkOrder(o, in); !ok {
+		ss.fail(o.OrderID, r.code, r.message)
+		return
+	}
+	if r, reused := s.refuseReuse(o.OrderID); reused && !o.WhatIf {
+		ss.fail(o.OrderID, r.code, r.message)
 		return
 	}
 	if o.WhatIf {
@@ -362,6 +373,7 @@ func (s *Server) transmit(o PlaceOrder, fault Fault, faulted bool) bool {
 	}
 	if status == "Submitted" {
 		s.fillIfMarketable(o.OrderID)
+		s.workStops()
 	}
 	return true
 }
@@ -376,14 +388,28 @@ func (s *Server) setStatus(id int, status string) {
 }
 
 // fillIfMarketable fills a working limit whole at the touch when it crosses:
-// a buy at or above the ask, a sell at or below the bid. Stops never fill.
+// a buy at or above the ask, a sell at or below the bid. A market order
+// fills at the touch; a stop fills only once elected (workStops), and a
+// stop limit then works as its limit.
 func (s *Server) fillIfMarketable(id int) {
 	o, ok := s.order(id)
-	if !ok || o.Status != "Submitted" || o.OrderType != "LMT" {
+	if !ok || o.Status != "Submitted" {
 		return
 	}
 	in := s.instrumentOf(o.PlaceOrder)
 	q, _ := s.feedFor(in, quoteOf(in))
+	switch {
+	case o.OrderType == "MKT":
+		price := q.ask
+		if o.Action == "SELL" {
+			price = q.bid
+		}
+		s.fill(id, 0, price)
+		return
+	case o.OrderType == "LMT", o.elected && limitOnElection(o.OrderType):
+	default:
+		return
+	}
 	if s.midFills(in.ConID) && q.bid > 0 && q.ask > q.bid {
 		// A contract set to fill inside the spread fills a limit at or
 		// through the midpoint at its limit.
@@ -408,10 +434,15 @@ func (s *Server) fillIfMarketable(id int) {
 // Fill fills shares of a working order (all that remains when shares is
 // zero) at price (the touch when zero), as the exchange would, and reports
 // the execution to the client that placed it.
+//
+// While the link is down (BreakLink) the fill is made at the restore.
 func (s *Server) Fill(orderID int, shares, price float64) error {
 	o, ok := s.order(orderID)
 	if !ok || !o.Working() {
 		return fmt.Errorf("twssim: order %d is not working", orderID)
+	}
+	if s.deferWhileDown(func() { s.fill(orderID, shares, price) }) {
+		return nil
 	}
 	s.fill(orderID, shares, price)
 	return nil
@@ -439,6 +470,10 @@ func (s *Server) fill(id int, shares, price float64) {
 		s.pushAccount()
 		return
 	}
+	if !order.Working() {
+		b.mu.Unlock()
+		return
+	}
 	in := *b.instr[order.ConID]
 	if price <= 0 {
 		q := quoteOf(in)
@@ -455,6 +490,7 @@ func (s *Server) fill(id int, shares, price float64) {
 	}
 	ex := b.fillLocked(order, in, shares, price, s.now())
 	filled := *order
+	oca := b.ocaAfterFillLocked(order, ex.Shares)
 	var released []Order
 	if filled.Status == "Filled" {
 		for _, child := range b.orders {
@@ -466,21 +502,15 @@ func (s *Server) fill(id int, shares, price float64) {
 	}
 	b.mu.Unlock()
 	s.tell(filled.ClientID, execFrame(-1, *ex), openOrderFrame(filled, in, b.Account(), nil), orderStatusFrame(filled, ex.Price), commissionFrame(*ex))
+	s.reportOCA(oca)
 	for _, child := range released {
 		cin := s.instrumentOf(child.PlaceOrder)
 		s.tell(child.ClientID, openOrderFrame(child, cin, b.Account(), nil), orderStatusFrame(child, 0))
 	}
 	s.pushAccount()
-}
-
-func (ss *session) cancel(orderID int) {
-	o, ok := ss.srv.endOrder(orderID, "Cancelled")
-	if !ok {
-		ss.fail(orderID, 10147, fmt.Sprintf("OrderId %d that needs to be cancelled is not found.", orderID))
-		return
+	if len(released) > 0 {
+		s.workStops()
 	}
-	ss.send(orderStatusFrame(o, 0))
-	ss.fail(orderID, 202, "Order Canceled - reason:")
 }
 
 // endOrder ends a working or untransmitted order with a final status.
@@ -509,7 +539,12 @@ const (
 // parent that filled in part is cancelled with it or activated for the
 // filled quantity, by the server's ChildOnPartialExpiry option (assumed;
 // IBKR does not document which).
+//
+// While the link is down (BreakLink) the day ends at the restore.
 func (s *Server) EndDay() {
+	if s.deferWhileDown(s.EndDay) {
+		return
+	}
 	b := s.book
 	for _, o := range b.Orders() {
 		if o.TIF != "DAY" || !o.Working() {
@@ -544,7 +579,11 @@ func (s *Server) EndDay() {
 // releaseResting moves a market's PreSubmitted orders (not children waiting
 // on a parent) to Submitted and fills the marketable ones.
 func (s *Server) releaseResting(market string) {
+	if s.deferWhileDown(func() { s.releaseResting(market) }) {
+		return
+	}
 	b := s.book
+	defer s.workStops()
 	for _, o := range b.Orders() {
 		in := s.instrumentOf(o.PlaceOrder)
 		if o.Status != "PreSubmitted" || marketOf(in) != market {

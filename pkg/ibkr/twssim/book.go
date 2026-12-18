@@ -92,19 +92,23 @@ type Position struct {
 type Order struct {
 	PlaceOrder
 	PermID   int
-	Status   string // PreSubmitted, Submitted, Filled, Cancelled, Inactive
+	Status   string // PreSubmitted, Submitted, PendingCancel, Filled, Cancelled, Inactive
 	Filled   float64
 	AvgPrice float64
 	Placed   time.Time
+	// elected marks a stop the market has reached (workStops); routed, one
+	// at the exchange in the pass that elected it.
+	elected, routed bool
 }
 
 // Remaining is the quantity not yet filled.
 func (o Order) Remaining() float64 { return max(0, o.Quantity-o.Filled) }
 
 // Working reports whether the order is live at the exchange (an
-// untransmitted order is held at the broker and is not).
+// untransmitted order is held at the broker and is not). An order pending
+// a cancel still works and can fill, as IBKR's OrderStatus.isActive has it.
 func (o Order) Working() bool {
-	return o.Status == "PreSubmitted" || o.Status == "Submitted"
+	return o.Status == "PreSubmitted" || o.Status == "Submitted" || o.Status == "PendingCancel"
 }
 
 // Execution is one fill.
@@ -151,6 +155,9 @@ type Book struct {
 	// feePerShare and feeMin price the commission (IBKR fixed-style tiers are
 	// not modelled).
 	feePerShare, feeMin float64
+	// onPrice runs after a price changes (SetPrice, SetQuote), outside the
+	// lock: a server works its stops there.
+	onPrice func()
 }
 
 // NewBook returns an empty book for a paper account in the base currency.
@@ -341,10 +348,14 @@ func (b *Book) SetPosition(conID int, quantity, avgCost float64) {
 // SetPrice moves a contract's last price.
 func (b *Book) SetPrice(conID int, price float64) {
 	b.mu.Lock()
-	defer b.mu.Unlock()
 	if in := b.instr[conID]; in != nil {
 		in.Price = price
 		b.repriceLocked(conID)
+	}
+	hook := b.onPrice
+	b.mu.Unlock()
+	if hook != nil {
+		hook()
 	}
 }
 
@@ -352,7 +363,7 @@ func (b *Book) SetPrice(conID int, price float64) {
 // (zero keeps the spread around last).
 func (b *Book) SetQuote(symbol string, bid, ask, last float64) error {
 	b.mu.Lock()
-	defer b.mu.Unlock()
+	hook := b.onPrice
 	for _, in := range b.instr {
 		if strings.EqualFold(in.Symbol, symbol) && in.SecType == "STK" {
 			if last > 0 {
@@ -360,9 +371,14 @@ func (b *Book) SetQuote(symbol string, bid, ask, last float64) error {
 			}
 			in.Bid, in.Ask = bid, ask
 			b.repriceLocked(in.ConID)
+			b.mu.Unlock()
+			if hook != nil {
+				hook()
+			}
 			return nil
 		}
 	}
+	b.mu.Unlock()
 	return fmt.Errorf("twssim: %s is not listed", symbol)
 }
 

@@ -400,12 +400,17 @@ func TestSimulatedTWSStagedOptionWaitsForAPersonsTransmit(t *testing.T) {
 		t.Fatalf("broker position after the fill: %+v", p)
 	}
 
-	// A limit off every option price increment (0.053) is reviewed as given:
-	// Canary checks no increment for an explicit limit, and the simulated
-	// broker's WhatIf checks none either. What real TWS does with such a
-	// held line is unproven (order-staging.md, Proof).
-	if off := mustReview("BUY", named("SYNA", 50, "C"), 0.053); off.Draft.LimitPrice != 0.053 {
-		t.Fatalf("an off-increment limit was changed to %g", off.Draft.LimitPrice)
+	// A limit off every option price increment (0.053) is sent as given:
+	// Canary checks no increment for an explicit limit, and the broker's
+	// WhatIf refuses it with 110, as paper TWS did on 2026-12-16
+	// (order-staging.md), so nothing is eligible to stage.
+	heldBefore := len(d.sim.HeldOrders())
+	off, rerr := review("BUY", named("SYNA", 50, "C"), 0.053)
+	if rerr == nil && off.SubmitEligible || off.Draft.LimitPrice != 0 && off.Draft.LimitPrice != 0.053 {
+		t.Fatalf("an off-increment limit: eligible %t at %g (%+v)", off.SubmitEligible, off.Draft.LimitPrice, rerr)
+	}
+	if n := len(d.sim.HeldOrders()); n != heldBefore {
+		t.Fatalf("an off-increment limit was staged: %d held, %d before", n, heldBefore)
 	}
 
 	// The freeze refuses staging.

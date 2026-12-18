@@ -53,7 +53,15 @@ Commands (against a running canary-sim in DIR):
   session MARKET closes-in SECS   open now, closes SECS seconds from now
   fault KIND [CODE] [QTY] [MSG]   script the broker's answer to the next order:
                                   reject, reject-child, reject-after-ack, presubmitted,
-                                  hold, partial (QTY), silent, drop, error (CODE)
+                                  hold, partial (QTY), silent, drop, error (CODE);
+                                  or to the next cancel: cancel-pending (held in
+                                  PendingCancel until cancel-confirm), cancel-fill (the
+                                  order fills as the cancel arrives), cancel-silent
+                                  (cancelled, and nothing said)
+  cancel-confirm ORDERID          confirm a cancel held in PendingCancel
+  link break                      break the link between TWS and IBKR (1100): the broker
+                                  acts on nothing until it is restored
+  link maintained|lost            restore it with 1102 or 1101 and act on what waited
   fill ORDERID [QTY] [PRICE]      fill a working order (all, at the touch, by default)
   endday                          end every working DAY order, as the close does
   cash CCY AMOUNT                 set native cash and stream the account
@@ -209,6 +217,24 @@ func control(sim *twssim.Server, args []string, now time.Time) (any, error) {
 		}
 		sim.ArmFault(f)
 		return f, nil
+	case "cancel-confirm":
+		if err := need(2); err != nil {
+			return nil, err
+		}
+		id, err := strconv.Atoi(args[1])
+		if err != nil {
+			return nil, err
+		}
+		return nil, sim.ConfirmCancel(id)
+	case "link":
+		if err := need(2); err != nil {
+			return nil, err
+		}
+		if args[1] == "break" {
+			sim.BreakLink()
+			return nil, nil
+		}
+		return nil, sim.RestoreLink(args[1])
 	case "fill":
 		if err := need(2); err != nil {
 			return nil, err

@@ -96,42 +96,11 @@ func (s *Server) AddOutsideTrail(conID int, quantity, amount, stop float64) (int
 	return id, nil
 }
 
-// MovePrice moves a contract's last price, as SetPrice on the book does, and
-// works its sell trailing stops as the exchange does: each stop rises to
-// the price less its trailing amount (or percent) and never falls, and a
-// price at or below the stop triggers it, filling whole at the bid. The
-// broker reports the ratcheted stop as trailStopPrice in the next openOrder
-// a client reads (reqOpenOrders, reqAllOpenOrders); it pushes no frame when
-// only the stop moves (assumed: IBKR documents neither way).
+// MovePrice moves a contract's last price, as SetPrice on the book does;
+// either way the broker works its stops at the new price (workStops): a
+// trail ratchets, and a stop the price has reached is elected and fills.
 func (s *Server) MovePrice(conID int, price float64) {
-	b := s.book
-	b.SetPrice(conID, price)
-	var triggered []int
-	b.mu.Lock()
-	for id, o := range b.orders {
-		if o.ConID != conID || o.Action != "SELL" || o.OrderType != "TRAIL" || o.Status != "Submitted" {
-			continue
-		}
-		offset := o.AuxPrice
-		if o.TrailingPercent > 0 {
-			offset = price * o.TrailingPercent / 100
-		}
-		if stop := price - offset; stop > o.TrailStopPrice {
-			o.TrailStopPrice = stop
-		}
-		if price <= o.TrailStopPrice {
-			triggered = append(triggered, id)
-		}
-	}
-	b.mu.Unlock()
-	for _, id := range triggered {
-		o, ok := s.order(id)
-		if !ok {
-			continue
-		}
-		q, _ := s.feedFor(s.instrumentOf(o.PlaceOrder), quoteOf(s.instrumentOf(o.PlaceOrder)))
-		s.fill(id, 0, q.bid)
-	}
+	s.book.SetPrice(conID, price)
 }
 
 // TransmitHeld is a person pressing Transmit in TWS on an order the client

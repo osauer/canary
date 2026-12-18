@@ -96,6 +96,10 @@ type Server struct {
 	portfolioSocketBound bool
 	// startupHold delays the startup burst (see HoldStartup).
 	startupHold time.Duration
+	// linkDown is set between BreakLink and RestoreLink; waiting holds what
+	// the broker acts on at the restore.
+	linkDown bool
+	waiting  []func()
 }
 
 // Listen starts a simulator on a loopback address. It refuses any other
@@ -125,6 +129,9 @@ func Listen(opts Options) (*Server, error) {
 	if s.book.now == nil {
 		s.book.now = s.now
 	}
+	s.book.mu.Lock()
+	s.book.onPrice = s.workStops
+	s.book.mu.Unlock()
 	for _, m := range opts.ClosedMarkets {
 		s.closed[m] = true
 	}
@@ -378,7 +385,9 @@ func (ss *session) dispatch(f Frame) {
 			ss.place(*f.Order)
 		case cancelOrder:
 			id, _ := cancelOrderID(f.Raw[4:])
-			ss.cancel(id)
+			if !s.deferWhileDown(func() { ss.cancel(id) }) {
+				ss.cancel(id)
+			}
 		default:
 			ss.fail(-1, 503, "The TWS is out of date and must be upgraded: "+f.Name)
 		}
@@ -435,7 +444,9 @@ func (ss *session) dispatch(f Frame) {
 		ss.executions(atoi(field(fs, 1)))
 	case reqGlobalCancel:
 		for _, o := range s.book.Orders() {
-			ss.cancel(o.OrderID)
+			if o.Working() || o.Status == "Untransmitted" {
+				ss.cancel(o.OrderID)
+			}
 		}
 	default:
 		// An unmodelled request is answered, never left hanging, so a reader
@@ -974,9 +985,12 @@ func openOrderFrame(o Order, in Instrument, account string, w *whatIf) []byte {
 	if o.AuxPrice != 0 {
 		order = order.double(10, o.AuxPrice)
 	}
-	if o.OrderType == "TRAIL" && o.TrailStopPrice != 0 {
-		// The stop where the trail stands now (MovePrice ratchets it).
+	if trailType(o.OrderType) && o.TrailStopPrice != 0 {
+		// The stop where the trail stands now (workStops ratchets it).
 		order = order.double(23, o.TrailStopPrice)
+	}
+	if o.OrderType == "TRAIL LIMIT" && o.LmtPriceOffset != 0 {
+		order = order.double(99, o.LmtPriceOffset)
 	}
 	order = order.str(11, o.TIF).str(12, account).boolean(19, o.OutsideRTH).str(27, o.OcaGroup).str(28, o.OrderRef).str(61, o.AlgoStrategy)
 	if o.OcaType != 0 {
@@ -1093,10 +1107,9 @@ func marketRuleFields(rule int) []string {
 	if rule != MarketRuleHK {
 		return []string{"1", "0", "0.01"}
 	}
-	bands := [][2]string{{"0", "0.001"}, {"0.25", "0.005"}, {"0.5", "0.01"}, {"10", "0.02"}, {"20", "0.05"}, {"100", "0.1"}, {"200", "0.2"}, {"500", "0.5"}, {"1000", "1"}, {"2000", "2"}, {"5000", "5"}}
-	out := []string{itoa(len(bands))}
-	for _, b := range bands {
-		out = append(out, b[0], b[1])
+	out := []string{itoa(len(hkSpreadTable))}
+	for _, b := range hkSpreadTable {
+		out = append(out, num(b[0]), num(b[1]))
 	}
 	return out
 }
