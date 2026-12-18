@@ -93,7 +93,7 @@ MCP_REGISTRY_AUTO_LOGIN ?= 1
 MCP_REGISTRY_LOGIN_METHOD ?= github
 STORE_COMPAT_PREVIOUS ?=
 
-.PHONY: help test-sim store-compat-check ci-gate-scope-check broker-reach-check opend-sim futu-proto-check futu-proto-regen reduction-metrics reduction-metrics-check regression-spine-check regression-spine-contract-check build install _install-built restart-daemon uninstall test test-pkg test-support test-internal test-daemon test-daemon-default test-daemon-trading test-integration test-integration-live trading-package-scope-check clean install-plugin install-plugin-refresh install-skill uninstall-skill all check check-fast commit-check product-identity-check go-dependencies-check go-doc-check gofmt-check vet-check staticcheck-check govulncheck-check fmt app-check app-log-contract-check scheduled-monitor-check app-contract-check app-syntax-check app-browser-helper-check app-auth-check app-behavior-check app-service-worker-check app-render-check remote-relay-check npm-mcp-check release-packaging-check app-refresh app-refresh-smoke app-smoke app-smoke-read-only release _release-run _release-publish release-resume _release-resume-run release-binaries release-mcpb release-checksums release-payload-inventory-check release-registry-server registry-login homebrew-tap-update release-auth-preflight release-origin-check release-ci-wait _release-ci-wait-historical release-main-candidate-check release-source-candidate-check release-controller-source-check release-source-mode-check release-tag-candidate-check release-plugin-tag-candidate-check release-github-candidate-check release-github-assets registry-publish registry-publish-verify-first release-verify release-smoke release-site-check smoke smoke-build smoke-contract-check smoke-only smoke-fast version plugin-check parity-check modernize modernize-check refresh-spx-members refresh-fund-sectors hook-version-check registry-version-check changelog-check changelog-lint changelog-lint-historical docs-html-check pages-build pages-coverage account-data-check hook-behavior-check agent-config-check docs-translations-check
+.PHONY: help test-sim test-sim-scoped test-sim-scope-check store-compat-check ci-gate-scope-check broker-reach-check opend-sim futu-proto-check futu-proto-regen reduction-metrics reduction-metrics-check regression-spine-check regression-spine-contract-check build install _install-built restart-daemon uninstall test test-pkg test-support test-internal test-daemon test-daemon-default test-daemon-trading test-integration test-integration-live trading-package-scope-check clean install-plugin install-plugin-refresh install-skill uninstall-skill all check check-fast commit-check product-identity-check go-dependencies-check go-doc-check gofmt-check vet-check staticcheck-check govulncheck-check fmt app-check app-log-contract-check scheduled-monitor-check app-contract-check app-syntax-check app-browser-helper-check app-auth-check app-behavior-check app-service-worker-check app-render-check remote-relay-check npm-mcp-check release-packaging-check app-refresh app-refresh-smoke app-smoke app-smoke-read-only release _release-run _release-publish release-resume _release-resume-run release-binaries release-mcpb release-checksums release-payload-inventory-check release-registry-server registry-login homebrew-tap-update release-auth-preflight release-origin-check release-ci-wait _release-ci-wait-historical release-main-candidate-check release-source-candidate-check release-controller-source-check release-source-mode-check release-tag-candidate-check release-plugin-tag-candidate-check release-github-candidate-check release-github-assets registry-publish registry-publish-verify-first release-verify release-smoke release-site-check smoke smoke-build smoke-contract-check smoke-only smoke-fast version plugin-check parity-check modernize modernize-check refresh-spx-members refresh-fund-sectors hook-version-check registry-version-check changelog-check changelog-lint changelog-lint-historical docs-html-check pages-build pages-coverage account-data-check hook-behavior-check agent-config-check docs-translations-check
 
 help: ## List available targets
 	@awk 'BEGIN {FS = ":.*##"; print "Available targets (default: help):\n"} \
@@ -315,7 +315,8 @@ build check test test-pkg test-support test-internal test-daemon test-daemon-def
 test: ## Full gate: check + render + pkg, support, and daemon/integration tests (-race), overlapped
 	@start=$$(date +%s); timing=$$(mktemp "$${TMPDIR:-/tmp}/canary-gate-timing.XXXXXX") || exit 1; \
 	GATE_TIMING_FILE="$$timing" $(MAKE) $(TEST_MAKEFLAGS) test-daemon check app-render-check test-pkg test-support store-compat-check \
-		CHECK_DEPS='$(filter-out $(CHECK_TEST_LEGS),$(CHECK_DEPS))'; \
+		CHECK_DEPS='$(filter-out $(CHECK_TEST_LEGS),$(CHECK_DEPS))' CHECK_SIM=0 && \
+	GATE_TIMING_FILE="$$timing" $(MAKE) test-sim-scoped; \
 	status=$$?; $(LEG) --summary "$$timing" "$$start"; rm -f "$$timing"; exit $$status
 	$(call gate-stamp,test)
 
@@ -382,10 +383,15 @@ CI_ONLY_TARGETS = app-render-check regression-spine-check futu-proto-regen
 CHECK_DEPS ?= plugin-check parity-check $(CHECK_TEST_LEGS)
 CHECK_JOBS ?= 8
 CHECK_TARGETS = $(CHECK_DEPS) ci-gate-scope-check agent-config-check reduction-metrics-check regression-spine-contract-check go-dependencies-check broker-reach-check futu-proto-check modernize-check docs-check docs-html-check changelog-check account-data-check product-identity-check license-headers-check release-packaging-check smoke-contract-check app-log-contract-check scheduled-monitor-check app-contract-check app-syntax-check app-browser-helper-check app-auth-check app-behavior-check app-service-worker-check remote-relay-check npm-mcp-check go-doc-check gofmt-check vet-check staticcheck-check govulncheck-check
-CHECK_TARGETS += build-space-contract-check timed-leg-contract-check
+CHECK_TARGETS += build-space-contract-check timed-leg-contract-check test-sim-scope-check
 CHECK_MAKEFLAGS = $(if $(filter 0,$(MAKELEVEL)),-j$(CHECK_JOBS),)
-check: ## agent config/hooks + Go docs/format/vet/staticcheck/vulns + modernize/plugin/parity/docs/changelog/account/app checks + CI's Go test legs (binding pre-commit gate)
+check: ## agent config/hooks + Go docs/format/vet/staticcheck/vulns + modernize/plugin/parity/docs/changelog/account/app checks + CI's Go test legs, then the simulator tier when the order path changed (binding pre-commit gate)
 	$(LEG) check $(MAKE) $(CHECK_MAKEFLAGS) $(CHECK_TARGETS)
+	@# After the parallel legs, not among them: the tier's 32 daemons would
+	@# share the cores with the race legs and the scenarios' waits are timed.
+	@# `make test` runs check beside its own legs, so it sets CHECK_SIM=0
+	@# and runs the tier itself once they are done.
+	$(if $(filter 0,$(CHECK_SIM)),,$(MAKE) test-sim-scoped)
 	$(call gate-stamp,check)
 
 check-fast: ## Fast inner-loop Go gate: gofmt + vet + staticcheck + cached non-daemon tests (use make check before commit)
@@ -851,12 +857,28 @@ test-support: ## Run command, Go client and CI/release support tests under -race
 	$(LEG) support-scripts go test -race -timeout=60s ./scripts/release-registry-server ./scripts/release-ci-wait ./scripts/release-sign-ed25519 ./scripts/refresh-fund-sectors
 
 # The TWS simulator's scenarios: the real daemon against pkg/ibkr/twssim
-# (internal-docs/guides/tws-simulator.md). The normal gate runs only their
-# smoke; the rest take minutes, so they run here, on demand.
-test-sim: ## Run every TWS simulator scenario (real daemon against pkg/ibkr/twssim; minutes)
+# (internal-docs/guides/tws-simulator.md). The daemon's trading leg runs
+# only their smoke. The whole tier (about a minute) runs in `make check`
+# when the change touches the order path (test-sim-scoped,
+# scripts/test-sim-scope.sh) and in the release body before every tag
+# (since 2026-12-18; until then it ran only on demand). Hosted CI does not
+# run it: a shallow clone has no local main to compare with.
+test-sim: ## Run every TWS simulator scenario (real daemon against pkg/ibkr/twssim; about a minute)
 	@# One process took 3492.8 s on 2026-11-24; scripts/test-sim.sh runs
 	@# TEST_SIM_JOBS copies side by side, each scenario in one of them.
 	$(LEG) sim ./scripts/test-sim.sh
+
+test-sim-scoped: ## Run the simulator tier when the change since local main touches the order path; say so either way
+	@if paths=$$(./scripts/test-sim-scope.sh changed); then \
+		echo "test-sim-scoped: the order path changed; running make test-sim:"; \
+		printf '  %s\n' $$paths; \
+		$(MAKE) test-sim; \
+	else \
+		echo "test-sim-scoped: no order-path file changed since local main; the simulator tier did not run"; \
+	fi
+
+test-sim-scope-check: ## Every file that sends the broker an order, cancel, staging or WhatIf is in the simulator tier's scope
+	@./scripts/test-sim-scope.sh check
 
 test-integration: ## Run hermetic CLI/daemon lifecycle integration tests; never probes a live Gateway
 	INTEGRATION_TEST_MODE=hermetic $(LEG) integration go test -race -count=1 -timeout=420s -run '^TestLifecycle_' ./test/integration/...
@@ -1773,6 +1795,10 @@ _release-run:
 	@# Hosted CI mutates this commit with every spine patch; one that no
 	@# longer applies fails there, so it is refused here first.
 	$(MAKE) regression-spine-contract-check
+	@# The simulator tier drives the real daemon's order path against a
+	@# simulated TWS on loopback (no broker, no network); hosted CI does not
+	@# run it, so a tag never ships an order path it has not driven.
+	$(MAKE) test-sim
 	@# Land the release commit before anything expensive: the release ships
 	@# exactly this commit, and origin/$(MAIN_BRANCH) must carry it. The push
 	@# starts hosted CI, which runs while the store check and build do. Plain

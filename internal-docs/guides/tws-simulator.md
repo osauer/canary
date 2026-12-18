@@ -5,8 +5,10 @@ port that speaks the TWS API at server version 203. The real daemon, its IBKR
 connector and its wire codec run against it. `cmd/canary-sim` runs that daemon
 as a process, so the real `canary` CLI and Desk can drive it. Read before
 writing a scenario or changing the order path. State: built; updated
-2026-12-18 07:40 CET (the broker checks orders, answers cancels with
-faults, works stops and one-cancels-all groups, and breaks its link).
+2026-12-18 08:35 CET (the broker checks orders, answers cancels with
+faults, works stops and one-cancels-all groups, and breaks its link; the
+tier runs in the gates, with harness assertions and clock and session
+helpers).
 
 ## What it proves, and what it cannot
 
@@ -46,7 +48,14 @@ A simulated daemon (`daemon.Options.Simulator`) refuses to start unless:
 
 It asks no public site. `canary-sim` writes only under `-dir`, refuses any
 root outside it and refuses the operator's daemon socket. The installed
-`canary` binary never sets `Simulator`; tests hold both rules.
+`canary` binary never sets `Simulator`, installs a simulated session or
+moves the simulated clock: `TestInstalledBinaryNeverSimulates`
+(`cmd/canary`) parses every package `go build ./cmd/canary` links, in both
+build modes, and fails if one is the simulator, sets a `Simulator` field or
+names a setter (`marketcal.SimulateSession`, `SimulateSessions`,
+`SimulateSessionPhase`, `AdvanceSimulatedClock`). The daemon links the
+calendar's and clock's readers; with no setter linked they read the official
+calendar and the wall clock.
 
 ## Running it
 
@@ -106,6 +115,11 @@ canary-sim ctl -dir D options SYNX 520 535 560
 canary-sim ctl -dir D position 910603 1 700   # the SYNX 535 put, 64-70 days out
 ```
 
+  The put's delta grows with its days to expiry, so the protection is 31.7
+  to 33.4 percent of gross long over the week (`indexProtectedBook` in
+  `internal/daemon` says how). With 600 SYNA it passed 35 percent on a
+  Friday.
+
 ## A book file
 
 `-book FILE` starts from a JSON book instead of the default synthetic one. The
@@ -157,9 +171,17 @@ owner's reviewed policies.
 - Drive the daemon through its RPCs (`d.plan`, `d.preview`, `d.place`,
   `d.status`).
 - Script the broker with `d.sim.ArmFault`, `d.sim.ClearFaults`,
-  `d.sim.SetSession`, `d.sim.Fill`, `d.sim.EndDay`, `d.sim.ConfirmCancel`
-  and `d.sim.BreakLink` / `d.sim.RestoreLink`.
+  `d.sim.Fill`, `d.sim.EndDay`, `d.sim.ConfirmCancel` and
+  `d.sim.BreakLink` / `d.sim.RestoreLink`, and a market's hours with
+  `d.session(market, spec...)`: the daemon's calendar and the exchange
+  together, as `ctl session` does (`twssim.Server.SimulateSession`).
+  `d.sim.SetSession` alone moves only the exchange.
 - Assert the broker's book and `d.realPlaces()` (the transmitted frames).
+- Every scenario also fails, once its daemon has stopped, when the daemon
+  sent a field the broker's parser drops (`IgnoredByBroker`) or a request
+  the simulator answers "not simulated" (`Recorder.Unsimulated`), each of
+  which otherwise passes silently, the second as a timeout the daemon waits
+  out. Fix the daemon's frame or model the request; never exempt it.
 - A scenario blocked by a known product defect skips and names the branch
   that fixes it.
 
@@ -167,9 +189,13 @@ Nothing in a scenario may depend on the weekday, the date or the real exchange
 calendar:
 
 - option expiries come from `twssim.OptionExpiries`;
-- sessions are set with `marketcal.SimulateSession` and `SetSession`;
+- sessions are set with `d.session`, or before the daemon starts with
+  `marketcal.SimulateSession` beside `twssim.Options.ClosedMarkets`;
   `marketcal.SimulateSessions` installs consecutive sessions so a carry-over
   plan crosses simulated nights in minutes;
+- a figure that follows an option's days to expiry (a delta, a premium)
+  holds across the whole week: an expiry from `OptionExpiries` is a range
+  of seven days out, not a day;
 - a DAY order ends only when the scenario calls `EndDay`;
 - a stop elects on any price change (`Book.SetPrice`, `SetQuote`,
   `MovePrice`, `SetTouch`, `SetSpread`) while its market is open: STP and
@@ -190,10 +216,14 @@ calendar:
 A simulated daemon's executor (queued sends, exit-plan trails and cut
 plans, mandate cut steps: everything `proposalEngine.clock()` decides) reads
 `marketcal.SimulatedNow`: the wall clock plus every advance. `canary-sim ctl
-clock advance SECS` (in-process: `d.advance`, `d.advanceTo`) moves it
-forward, wakes the executor and returns once the executor has finished a
-pass that read the new time, so a five-minute close, an opening wait, a
-30-second re-price or a window's end has already been acted on. The minutes the product
+clock advance SECS` (in-process: `d.advance`, `d.advanceTo`) waits for a
+daemon's executor to follow the clock, moves it forward, wakes the executor
+and returns once the executor has finished a pass that read the new time,
+so a five-minute close, an opening wait, a 30-second re-price or a window's
+end has already been acted on. An executor still starting or restarting
+registers within seconds; when none follows within a minute the advance
+fails and the clock does not move, since an advance nothing acts on proves
+nothing. The minutes the product
 times are unchanged; only its reading of now moves. The installed daemon
 never reads this clock (`Options.Simulator` alone wires it, and tests in
 `internal/daemon` and `cmd/canary` hold both rules).
@@ -204,10 +234,6 @@ Three daemon timers follow the clock too, in a simulated daemon only:
   (`timedNow`);
 - the connector's 30 s account-updates repair
   (`Connector.SetAccountUpdatesClock`).
-
-An advance does not count until an executor follows the clock: `d.advance`
-waits for one (`marketcal.SimulatedClockFollowed`), so an advance just
-after a restart is not empty.
 
 Only these move. Sessions set with `ctl session`, quote times and
 the preview's own session gates stay on the wall clock, so:
@@ -225,8 +251,11 @@ the preview's own session gates stay on the wall clock, so:
   proves more;
 - a view that ages a quote against the executor's clock (the plan watch)
   calls it as old as the advance;
-- the clock never moves backward; `ClearSimulatedSessions` returns it to
-  the wall clock between tests.
+- the clock never moves backward; `ClearSimulatedSessions` returns it and
+  the calendar to the wall clock and the official hours. The harness clears
+  them once per scenario, after the scenario's daemon has stopped
+  (`clearSimulationAtEnd`, registered by `startSim`); a clear registered
+  after the daemon started would run before it stops.
 
 ## What the broker refuses
 
@@ -246,10 +275,13 @@ state. An order pending a cancel still works and can fill.
 
 ## Test tiers
 
-- The normal gate (`make check`, daemon trading leg) runs only the scenarios
-  listed in `simSmoke`.
-- `make test-sim` runs every scenario (`CANARY_TEST_SIM=1`). It takes minutes;
-  run it before a change to the order path lands. `scripts/test-sim.sh`
+- The daemon's trading leg runs only the scenarios listed in `simSmoke`.
+- `make test-sim` runs every scenario (`CANARY_TEST_SIM=1`). `make check`
+  runs it after its other legs when the change since local main touches the
+  order path, and the release body runs it before every tag. The order path
+  is listed once, in `scripts/test-sim-scope.sh`; `make check` also fails
+  when a file that sends the broker an order, a cancel, a staging or a
+  WhatIf lies outside it. Hosted CI does not run the tier. `scripts/test-sim.sh`
   runs `TEST_SIM_JOBS` copies of one test binary (32 by default) side by
   side, and each scenario, or each subtest that starts its own daemon, runs
   in the first copy that claims it (`requireSimTier`). A scenario must keep
