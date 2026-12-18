@@ -89,7 +89,9 @@ func TestSimulatedTWSCanarysStopShrinksAfterASaleFills(t *testing.T) {
 	if o := brokerOrder(t, d.sim, stop.ReservedOrderID); o.Quantity != 60 || !o.Working() {
 		t.Fatalf("the stop at the broker after the sale filled: %+v", o)
 	}
-	view := d.waitStatus(stop.OrderRef, func(v rpc.OrderView) bool { return v.Quantity == 60 })
+	// The broker reports the reduction in two frames, openOrder (the
+	// quantity) and then orderStatus (the remainder); wait for both.
+	view := d.waitStatus(stop.OrderRef, func(v rpc.OrderView) bool { return v.Quantity == 60 && v.Remaining == 60 })
 	if !view.Open || view.Remaining != 60 {
 		t.Fatalf("the stop's record after the broker reduced it: %s", orderLine(view))
 	}
