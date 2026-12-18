@@ -2,7 +2,17 @@
 
 All notable changes to this project are documented here. The project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html), and release entries follow [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) categories (Added / Changed / Deprecated / Removed / Fixed / Security).
 
-## v3.56.0 — 2026-12-17 17:46 CET
+## v3.56.1 — 2026-12-18 19:30 CET
+
+### What's new
+
+- Canary's entry in the MCP Registry now names Interactive Brokers in its title, so directories that list servers from the registry show it to people searching for IBKR. The installed binary behaves as in v3.56.0; your limits and what an assistant can do did not change.
+
+### Changed
+
+- The MCP Registry title is now "Canary IBKR MCP", and its description lists the readings Canary offers beyond account access. It replaces "Canary MCP", which named no broker.
+- The `pkg/ibkr/twssim` simulator for Go library users now runs on a clock a test can advance, checks the orders it receives, works stop orders and can answer a cancel badly on cue. Before, a test had to wait real minutes and every order and cancel was simply accepted.
+
 
 ### What's new
 
