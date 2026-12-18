@@ -39,7 +39,7 @@ both side by side.
 | Evidence & statements | Live balances, positions, quotes, orders | Adds source & age on every figure, Flex reconciliation, FX, lending fees, Edge, regime & breadth |
 | Surfaces | Browser, phone & remote MCP clients | Same local figures across MCP, `--json` CLI, paired phone app & Go client |
 
-Full comparison: [Canary vs IBKR's official MCP connector](https://osauer.dev/canary/canary-vs-ibkr-mcp-connector/) ([Markdown table for agents](https://osauer.dev/canary/canary-vs-ibkr-mcp-connector/comparison.md)).
+Full comparison: [Canary vs IBKR's official MCP connector and community wrappers](https://osauer.dev/canary/canary-vs-ibkr-mcp-connector/) ([Markdown table for agents](https://osauer.dev/canary/canary-vs-ibkr-mcp-connector/comparison.md)).
 
 ## Install
 
@@ -107,6 +107,8 @@ is missing or stale?" In a terminal, every data command takes `--json`;
 `canary status` explains connection problems and `canary data health` names
 missing or stale data. For the phone app, run `canary app`, then
 `canary app pair`, and scan the QR code.
+
+If Canary is useful on your desk, starring [osauer/canary](https://github.com/osauer/canary) helps other IBKR developers find it.
 
 **Broker statements.** Live positions, balances and rules read IB Gateway
 directly. Reconciliation, statement performance, Canary Edge, FX attribution

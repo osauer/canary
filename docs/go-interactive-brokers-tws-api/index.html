@@ -29,7 +29,7 @@
         "headline": "Go Interactive Brokers TWS API library and loopback simulator",
         "description": "How to use github.com/osauer/canary/v3 in Go: direct TWS and IB Gateway wire-protocol access with pkg/ibkr, deterministic broker testing with pkg/ibkr/twssim, and typed daemon queries with package canary.",
         "url": "https://osauer.dev/canary/go-interactive-brokers-tws-api/",
-        "dateModified": "2026-12-13",
+        "dateModified": "2026-12-18",
         "author": {
           "@type": "Person",
           "name": "Oliver Sauer",
@@ -95,6 +95,14 @@
               "@type": "Answer",
               "text": "Import github.com/osauer/canary/v3/pkg/ibkr/twssim. twssim.Start spins up an in-process loopback TCP server speaking TWS API server version 203 with a deterministic account book, quotes, option chains, daily bars, WhatIf previews, order fills and scripted error faults."
             }
+          },
+          {
+            "@type": "Question",
+            "name": "How does pkg/ibkr differ from other Go Interactive Brokers libraries such as ibapi or ibkr-go?",
+            "acceptedAnswer": {
+              "@type": "Answer",
+              "text": "Ports of IBKR's C++ and Python SDK (such as scmhub/ibapi and hadrianl/ibapi) mirror the EClient and EWrapper callback surface across legacy TWS opcodes, while wrappers such as ThomasMarcelis/ibkr-go expose context and channel calls. Canary's module adds an in-process loopback TWS v203 test server with IB Gateway 10.50 protocol-buffer placeOrder schema validation (pkg/ibkr/twssim), a compile-time order-write gate (ibkr.ErrTradingDisabled in default builds without -tags trading), and a Unix-socket daemon client (package canary with canarytest) so multiple local Go tools can share one broker session."
+            }
           }
         ]
       },
@@ -141,6 +149,11 @@
     .pkg-table th {
       font-weight: 650;
     }
+    .pkg-table tbody th {
+      background: transparent;
+      font-weight: 600;
+      width: 19%;
+    }
   </style>
 </head>
 <body>
@@ -151,12 +164,12 @@
       <a href="../#install">Install</a>
       <a href="https://pkg.go.dev/github.com/osauer/canary/v3/pkg/ibkr">pkg.go.dev</a>
       <a href="../docs/internals/architecture.html">Architecture</a>
-      <a href="https://github.com/osauer/canary">GitHub</a>
+      <a class="gh-star-pill" href="https://github.com/osauer/canary"><svg class="star-ic" viewBox="0 0 16 16" width="13" height="13" fill="currentColor" aria-hidden="true"><path d="M8 .25a.75.75 0 0 1 .673.418l1.882 3.815 4.21.612a.75.75 0 0 1 .416 1.279l-3.046 2.97.719 4.192a.751.751 0 0 1-1.088.791L8 12.347l-3.766 1.98a.75.75 0 0 1-1.088-.79l.72-4.194L.818 6.374a.75.75 0 0 1 .416-1.28l4.21-.611L7.327.668A.75.75 0 0 1 8 .25Z"/></svg>Star on GitHub</a>
     </nav>
   </header>
   <main class="wrap doc">
     <h1 id="go-interactive-brokers-tws-api-library">Go Interactive Brokers TWS API library</h1>
-    <p>Updated: 2026-12-13 CET</p>
+    <p>Updated: 2026-12-18 CET</p>
     <p>The Go module <code>github.com/osauer/canary/v3</code> exposes two ways to integrate an Interactive Brokers (IBKR) session from Go: a clean-room TWS wire-protocol client (<code>pkg/ibkr</code>) that dials IB Gateway or Trader Workstation directly over TCP, and a typed Unix-socket client (<code>package canary</code>) that reads a running local Canary daemon.</p>
     <p>Both ship with in-process test servers—<code>pkg/ibkr/twssim</code> for the TWS socket protocol and <code>canarytest</code> for the Canary daemon protocol—so CI suites run under <code>go test -race</code> without a live broker session, credentials or network access.</p>
 
@@ -273,6 +286,59 @@ fmt.Printf("%s\n", raw)</code></pre>
       <p><strong>Order-write boundary in <code>pkg/ibkr</code>:</strong> <code>pkg/ibkr</code> is a wire transport, not an authority boundary. In default builds (without <code>-tags trading</code>), unrestricted order-entry methods (<code>Connector.SubmitOrder</code>, <code>Connection.PlaceOrder</code>, <code>CancelOrder</code> and <code>ExerciseOptions</code>) return <code>ibkr.ErrTradingDisabled</code> before writing a frame. Building with <code>-tags trading</code> enables those raw transport methods; WhatIf previews and <code>PaperOrderGate</code>-checked paper methods compile in both modes. Direct library callers must supply their own confirmation, risk-limit, freeze and journaling controls, or route execution through the <a href="../docs/operate/orders.html">gated Canary daemon</a>.</p>
     </div>
 
+    <h2 id="comparison">How <code>pkg/ibkr</code> compares with other Go IBKR libraries</h2>
+    <p>Go callers generally choose between three patterns when connecting to Trader Workstation or IB Gateway: direct ports of IBKR&#39;s C++/Python <code>EClient</code>/<code>EWrapper</code> classes, standalone channel-based Go wrappers, and Canary&#39;s transport-plus-simulator module.</p>
+    <div class="tblwrap" tabindex="0" role="region" aria-labelledby="comparison">
+      <table class="pkg-table">
+        <thead>
+          <tr>
+            <th scope="col">Aspect</th>
+            <th scope="col"><code>EClient</code> / <code>EWrapper</code> ports<br><small><code>scmhub/ibapi</code>, <code>hadrianl/ibapi</code></small></th>
+            <th scope="col">Channel &amp; context wrappers<br><small><code>ThomasMarcelis/ibkr-go</code></small></th>
+            <th scope="col">Canary Go packages<br><small><code>pkg/ibkr</code>, <code>twssim</code>, <code>package canary</code></small></th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr>
+            <th scope="row">API &amp; concurrency model</th>
+            <td>Callback methods on an <code>EWrapper</code> interface; caller correlates request IDs and end markers across goroutines.</td>
+            <td><code>context.Context</code> calls and Go channels hiding request ID bookkeeping.</td>
+            <td><code>Connector</code> request/stream helpers with lifecycle and reconnects over a low-level framed <code>Connection</code>.</td>
+          </tr>
+          <tr>
+            <th scope="row">In-process broker testing</th>
+            <td>None built in; tests mock your own wrapper or require a live paper Gateway.</td>
+            <td>None built in; tests mock at the application boundary or dial a live Gateway.</td>
+            <td><code>pkg/ibkr/twssim</code> runs a loopback TWS v203 server in <code>go test -race</code>, validates <code>placeOrder</code> against the IB Gateway 10.50 protobuf schema, records wire frames and injects scripted faults.</td>
+          </tr>
+          <tr>
+            <th scope="row">Order-write boundary in default <code>go build</code></th>
+            <td>Unrestricted <code>PlaceOrder</code> and <code>CancelOrder</code> compiled into every binary.</td>
+            <td>Unrestricted order-placement methods compiled into every binary.</td>
+            <td>Default builds return <code>ibkr.ErrTradingDisabled</code> on raw writes unless built with <code>-tags trading</code>; WhatIf previews and <code>PaperOrderGate</code>-checked paper calls work in both modes.</td>
+          </tr>
+          <tr>
+            <th scope="row">Wire framing &amp; domain surface</th>
+            <td>Broad 1:1 coverage of legacy TWS opcodes, including market scanners and financial-advisor messages.</td>
+            <td>Core account, contract, quote and order subset for standalone bots.</td>
+            <td>Server v203 protobuf order framing, built-in request pacing limiter, multi-currency cash and settlement probes, bonds, multi-leg <code>BAG</code> combos, WSH event frames and silent-by-default <code>log/slog</code>.</td>
+          </tr>
+          <tr>
+            <th scope="row">Sharing one broker session across tools</th>
+            <td>One TCP socket and TWS client ID per Go process.</td>
+            <td>One TCP socket and TWS client ID per Go process.</td>
+            <td>Direct TCP via <code>pkg/ibkr</code>, or shared local Unix-socket reads via <code>package canary</code> (tested against <code>canarytest.Serve(t)</code>) without burning a second TWS client ID.</td>
+          </tr>
+          <tr>
+            <th scope="row">When it fits best</th>
+            <td>Translating existing Python or C++ <code>EWrapper</code> code 1:1, or calling legacy TWS opcodes that Canary does not model.</td>
+            <td>Small single-process Go programs wanting a lightweight context/channel client with unrestricted order calls.</td>
+            <td>Go risk, market-data and execution tooling that needs deterministic wire-level CI tests, a compile-time write gate or shared access to a local Canary daemon.</td>
+          </tr>
+        </tbody>
+      </table>
+    </div>
+
     <h2 id="faq">Common questions</h2>
     <h3>Does <code>pkg/ibkr</code> need CGo, Java or an official IBKR library?</h3>
     <p>No. It is pure Go with standard TCP sockets and protocol-buffer framing, cross-compiles cleanly for macOS and Linux (<code>arm64</code> and <code>amd64</code>), and has no CGo dependency.</p>
@@ -282,6 +348,9 @@ fmt.Printf("%s\n", raw)</code></pre>
 
     <h3>Can I use <code>pkg/ibkr</code> standalone without running the Canary daemon?</h3>
     <p>Yes. <code>pkg/ibkr</code> and <code>pkg/ibkr/twssim</code> have no dependency on the Canary daemon, CLI or MCP server.</p>
+
+    <h3>How does <code>pkg/ibkr</code> differ from <code>ibapi</code> or <code>ibkr-go</code>?</h3>
+    <p>Ports of IBKR&#39;s C++ and Python SDK (<code>scmhub/ibapi</code>, <code>hadrianl/ibapi</code>) mirror the <code>EClient</code>/<code>EWrapper</code> callback loop across legacy opcodes, and channel wrappers (<code>ThomasMarcelis/ibkr-go</code>) wrap direct socket calls in <code>context.Context</code> helpers. Canary&#39;s module adds an in-process TWS v203 loopback simulator with IB Gateway 10.50 protobuf schema checks (<code>pkg/ibkr/twssim</code>), a compile-time order-write boundary (<code>ibkr.ErrTradingDisabled</code> without <code>-tags trading</code>), and an optional Unix-socket daemon client (<code>package canary</code> + <code>canarytest</code>).</p>
 
     <h2 id="references">References</h2>
     <ul>

@@ -54,7 +54,7 @@ Local Go daemon, stdio MCP server (`canary mcp`), JSON CLI (`canary`), paired ap
 - **Configuration reference (generated):** https://osauer.dev/canary/docs/reference/config.html
 - **Interactive Brokers MCP server guide & IBKR cloud MCP comparison:** https://osauer.dev/canary/interactive-brokers-mcp-server/ (Markdown: https://osauer.dev/canary/interactive-brokers-mcp-server/guide.md)
 - **Connect Claude to IBKR (Claude Desktop, Claude Code, other hosts):** https://osauer.dev/canary/connect-claude-to-ibkr/ (Markdown: https://osauer.dev/canary/connect-claude-to-ibkr/guide.md)
-- **Canary vs IBKR's official hosted MCP connector (capabilities, security, setup; Markdown table):** https://osauer.dev/canary/canary-vs-ibkr-mcp-connector/comparison.md
+- **Canary vs IBKR's official hosted MCP connector and community TWS/REST wrappers (capabilities, order authority, security, setup; Markdown table):** https://osauer.dev/canary/canary-vs-ibkr-mcp-connector/comparison.md
 - **Claude Desktop `.mcpb` setup guide:** https://osauer.dev/canary/claude-desktop-interactive-brokers/
 - **Go TWS API library (`pkg/ibkr` & `twssim`) guide:** https://osauer.dev/canary/go-interactive-brokers-tws-api/ (Markdown: https://osauer.dev/canary/go-interactive-brokers-tws-api/guide.md)
 - **Go package docs (`pkg.go.dev`):** https://pkg.go.dev/github.com/osauer/canary/v3/pkg/ibkr

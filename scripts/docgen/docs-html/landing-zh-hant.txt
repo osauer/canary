@@ -15,6 +15,9 @@ zh: 作品
 en: About
 zh: 關於
 
+en: Star on GitHub
+zh: 在 GitHub 加星
+
 en: Open source · Go
 zh: 開源 · Go
 

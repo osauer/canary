@@ -164,6 +164,9 @@
     .release-bar .text-link { margin-top: 0; }
     .site-header { flex-wrap: wrap; }
     .site-header .site-nav a { white-space: nowrap; }
+    .site-header .site-nav a.gh-star-pill { gap: 6px; min-height: 32px; align-self: center; padding: 4px 11px; border: 1px solid var(--line); border-radius: 999px; background: color-mix(in srgb, var(--ink) 3%, var(--paper)); font-weight: 500; text-decoration: none; }
+    .site-header .site-nav a.gh-star-pill:hover { border-color: var(--moss); color: var(--moss); text-decoration: none; }
+    .site-header .site-nav a.gh-star-pill .star-ic { color: var(--moss); flex: none; }
     .site-header .lang-links { display: flex; align-items: center; gap: 2px; margin-left: 20px; font-size: 13px; }
     .site-header .lang-links a { padding: 3px 9px; border: 1px solid transparent; border-radius: 999px; color: var(--muted); text-decoration: none; white-space: nowrap; transition: color .18s ease, border-color .18s ease, background-color .18s ease; }
     .site-header .lang-links a[aria-current="true"] { border-color: var(--line); color: var(--ink); background: color-mix(in srgb, var(--ink) 4%, var(--paper)); }
@@ -186,6 +189,7 @@
       <a href="/desk/">Canary Desk</a>
       <a href="/canary/" aria-current="page">Canary</a>
       <a href="/#about">About</a>
+      <a class="gh-star-pill" href="https://github.com/osauer/canary"><svg class="star-ic" viewBox="0 0 16 16" width="13" height="13" fill="currentColor" aria-hidden="true"><path d="M8 .25a.75.75 0 0 1 .673.418l1.882 3.815 4.21.612a.75.75 0 0 1 .416 1.279l-3.046 2.97.719 4.192a.751.751 0 0 1-1.088.791L8 12.347l-3.766 1.98a.75.75 0 0 1-1.088-.79l.72-4.194L.818 6.374a.75.75 0 0 1 .416-1.28l4.21-.611L7.327.668A.75.75 0 0 1 8 .25Z"/></svg>Star on GitHub</a>
       <a class="li-link nav-social external" href="https://www.linkedin.com/in/osauer/"><svg class="li" viewBox="0 0 24 24" width="16" height="16" fill="currentColor" aria-hidden="true"><path d="M20.45 20.45h-3.55v-5.57c0-1.33-.03-3.04-1.85-3.04-1.85 0-2.14 1.45-2.14 2.94v5.67H9.36V9h3.41v1.56h.05c.47-.9 1.63-1.85 3.36-1.85 3.6 0 4.27 2.37 4.27 5.45v6.29zM5.34 7.43a2.06 2.06 0 1 1 0-4.12 2.06 2.06 0 0 1 0 4.12zM7.12 20.45H3.56V9h3.56v11.45zM22.22 0H1.77C.79 0 0 .77 0 1.73v20.54C0 23.23.79 24 1.77 24h20.45c.98 0 1.78-.77 1.78-1.73V1.73C24 .77 23.2 0 22.22 0z"/></svg>LinkedIn</a>
     </nav>
   </header>

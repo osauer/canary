@@ -612,6 +612,9 @@
     pre { padding-top: 46px; }
     .copy-code-btn { position: absolute; top: 10px; right: 10px; z-index: 2; display: inline-flex; align-items: center; min-height: 30px; padding: 4px 10px; border: 1px solid rgba(255,255,255,.22); border-radius: 5px; background: rgba(14,22,38,.85); color: #eef3ff; font: 600 12px/1 inherit; cursor: pointer; }
     .copy-code-btn:hover, .copy-code-btn[data-copied="true"] { background: var(--green); border-color: var(--green); color: var(--btn-ink); }
+    .nav-links a.gh-star-pill { display: inline-flex; align-items: center; gap: 6px; padding: 4px 11px; border: 1px solid var(--line); border-radius: 999px; background: var(--paper-strong); color: var(--ink); font-size: 13.5px; font-weight: 650; text-decoration: none; }
+    .nav-links a.gh-star-pill:hover { border-color: var(--green); color: var(--green-dark); }
+    .nav-links a.gh-star-pill .star-ic { color: var(--green); flex: none; }
     @media (prefers-reduced-motion: no-preference) { @view-transition { navigation: auto; } }
   </style>
 </head>
@@ -624,7 +627,7 @@
       <a href="#install">Install</a>
       <a href="#config">MCP config</a>
       <a href="../docs/reference/mcp-tools.html">Tools</a>
-      <a href="https://github.com/osauer/canary">GitHub</a>
+      <a class="gh-star-pill" href="https://github.com/osauer/canary"><svg class="star-ic" viewBox="0 0 16 16" width="13" height="13" fill="currentColor" aria-hidden="true"><path d="M8 .25a.75.75 0 0 1 .673.418l1.882 3.815 4.21.612a.75.75 0 0 1 .416 1.279l-3.046 2.97.719 4.192a.751.751 0 0 1-1.088.791L8 12.347l-3.766 1.98a.75.75 0 0 1-1.088-.79l.72-4.194L.818 6.374a.75.75 0 0 1 .416-1.28l4.21-.611L7.327.668A.75.75 0 0 1 8 .25Z"/></svg>Star on GitHub</a>
     </nav>
   </header>
 

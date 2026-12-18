@@ -1,6 +1,6 @@
 # Go Interactive Brokers TWS API library (`pkg/ibkr` & `twssim`)
 
-Updated: 2026-12-15. HTML version: https://osauer.dev/canary/go-interactive-brokers-tws-api/
+Updated: 2026-12-18. HTML version: https://osauer.dev/canary/go-interactive-brokers-tws-api/
 
 The Go module `github.com/osauer/canary/v3` provides two ways to integrate an Interactive Brokers (IBKR) session from Go:
 
@@ -113,11 +113,25 @@ fmt.Printf("%s\n", raw)
 
 In default builds (without `-tags trading`), unrestricted order-entry methods (`Connector.SubmitOrder`, `Connection.PlaceOrder`, `CancelOrder`, `ExerciseOptions`) return `ibkr.ErrTradingDisabled` before writing a frame. Building with `-tags trading` enables those raw transport methods; WhatIf previews and `PaperOrderGate`-checked paper methods compile in both modes. Direct library callers must implement their own confirmation, risk limits, freeze and journaling controls, or route through the gated Canary daemon (https://osauer.dev/canary/docs/operate/orders.html).
 
+## How `pkg/ibkr` compares with other Go IBKR libraries
+
+Go callers generally choose between three patterns when connecting to Trader Workstation or IB Gateway: direct ports of IBKR's C++/Python `EClient`/`EWrapper` classes, standalone channel-based Go wrappers, and Canary's transport-plus-simulator module.
+
+| Aspect | `EClient` / `EWrapper` ports (`scmhub/ibapi`, `hadrianl/ibapi`) | Channel & context wrappers (`ThomasMarcelis/ibkr-go`) | Canary Go packages (`pkg/ibkr`, `twssim`, `package canary`) |
+|---|---|---|---|
+| API & concurrency model | Callback methods on an `EWrapper` interface; caller correlates request IDs and end markers across goroutines. | `context.Context` calls and Go channels hiding request ID bookkeeping. | `Connector` request/stream helpers with lifecycle and reconnects over a low-level framed `Connection`. |
+| In-process broker testing | None built in; tests mock your own wrapper or require a live paper Gateway. | None built in; tests mock at the application boundary or dial a live Gateway. | `pkg/ibkr/twssim` runs a loopback TWS v203 server in `go test -race`, validates `placeOrder` against the IB Gateway 10.50 protobuf schema, records wire frames and injects scripted faults. |
+| Order-write boundary in default `go build` | Unrestricted `PlaceOrder` and `CancelOrder` compiled into every binary. | Unrestricted order-placement methods compiled into every binary. | Default builds return `ibkr.ErrTradingDisabled` on raw writes unless built with `-tags trading`; WhatIf previews and `PaperOrderGate`-checked paper calls work in both modes. |
+| Wire framing & domain surface | Broad 1:1 coverage of legacy TWS opcodes, including market scanners and financial-advisor messages. | Core account, contract, quote and order subset for standalone bots. | Server v203 protobuf order framing, built-in request pacing limiter, multi-currency cash and settlement probes, bonds, multi-leg `BAG` combos, WSH event frames and silent-by-default `log/slog`. |
+| Sharing one broker session across tools | One TCP socket and TWS client ID per Go process. | One TCP socket and TWS client ID per Go process. | Direct TCP via `pkg/ibkr`, or shared local Unix-socket reads via `package canary` (tested against `canarytest.Serve(t)`) without burning a second TWS client ID. |
+| When it fits best | Translating existing Python or C++ `EWrapper` code 1:1, or calling legacy TWS opcodes that Canary does not model. | Small single-process Go programs wanting a lightweight context/channel client with unrestricted order calls. | Go risk, market-data and execution tooling that needs deterministic wire-level CI tests, a compile-time write gate or shared access to a local Canary daemon. |
+
 ## Common questions
 
 - **Does `pkg/ibkr` need CGo, Java or an official IBKR library?** No. Pure Go with standard TCP sockets and protocol-buffer framing, cross-compiling cleanly for macOS and Linux (`arm64` and `amd64`).
 - **Which IB Gateway or TWS version is required?** IB Gateway 10.37 or newer, or TWS with socket API access enabled on an IBKR Pro account (TWS server version 203+ for protocol-buffer order frames).
 - **Can `pkg/ibkr` be used standalone without running the Canary daemon?** Yes. `pkg/ibkr` and `pkg/ibkr/twssim` have no dependency on the daemon, CLI or MCP server.
+- **How does `pkg/ibkr` differ from `ibapi` or `ibkr-go`?** Ports of IBKR's C++ and Python SDK (`scmhub/ibapi`, `hadrianl/ibapi`) mirror the `EClient`/`EWrapper` callback loop across legacy opcodes, and channel wrappers (`ThomasMarcelis/ibkr-go`) wrap direct socket calls in `context.Context` helpers. Canary's module adds an in-process TWS v203 loopback simulator with IB Gateway 10.50 protobuf schema checks (`pkg/ibkr/twssim`), a compile-time order-write boundary (`ibkr.ErrTradingDisabled` without `-tags trading`), and an optional Unix-socket daemon client (`package canary` + `canarytest`).
 
 ## References
 

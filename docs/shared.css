@@ -80,6 +80,9 @@ a { color: var(--green-dark); text-underline-offset: 0.18em; }
 .brand img { width: 34px; height: 34px; border-radius: 8px; box-shadow: 0 8px 18px rgba(16, 24, 39, 0.12); }
 .nav-links { display: flex; align-items: center; gap: 22px; color: var(--muted); font-size: 15px; font-weight: 650; }
 .nav-links a { color: var(--muted); text-decoration: none; }
+.nav-links a.gh-star-pill { display: inline-flex; align-items: center; gap: 6px; padding: 4px 11px; border: 1px solid var(--line); border-radius: 999px; background: var(--paper-strong); color: var(--ink); font-size: 13.5px; font-weight: 650; }
+.nav-links a.gh-star-pill:hover { border-color: var(--green); color: var(--green-dark); }
+.nav-links a.gh-star-pill .star-ic { color: var(--green); flex: none; }
 /* The language selector sits after the site links. Each language is named in
    itself, so a reader who cannot read the page can still find their own. */
 .lang-links { display: flex; align-items: center; gap: 4px; margin-left: auto; font-size: 13px; font-weight: 650; }
