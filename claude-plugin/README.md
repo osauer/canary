@@ -1,47 +1,69 @@
 # Canary for Claude Code
 
-Canary is an open-source, local risk desk for an Interactive Brokers account.
-This plugin connects Claude Code to it. Claude can read a daily brief, the
-market regime, portfolio stress, the account, positions, option chains, the
-user's own trading rules and order history. When the user asks, Claude can
-also stage one order in Trader Workstation (TWS) as an untransmitted line.
-Nothing reaches the market until the user presses Transmit in TWS. The
-plugin cannot send, change or cancel an order.
+Canary is an open-source program that runs on your own computer and watches
+the risk in an Interactive Brokers account. This plugin connects Claude Code
+to it. Claude can read a daily brief, whether markets are calm or stressed,
+how the portfolio would fare in a sell-off, the account, positions, option
+chains, the user's own trading rules and order history.
+
+When the user asks, Claude can stage an order in Trader Workstation (TWS): it
+waits there unsent until the user presses Transmit. The plugin's tools cannot
+send, change or cancel an order, and neither can the standard `canary`
+program. A separately published trading build can; the plugin's hook blocks
+those commands unless the user has turned trading on in that build.
 
 ## Requirements
 
 - The `canary` program, installed separately from the project's GitHub
   releases. The install guide is at https://osauer.dev/canary/docs/start/install.html.
-- IB Gateway or TWS running on the same computer, for account data. Without
-  them, `canary_status` and `canary_feedback` still answer.
+- IB Gateway or TWS, normally on the same computer, for account data.
+  Without them, Claude can still draft a Canary bug report
+  (`canary_feedback`).
 
 ## What the plugin runs
 
 - An MCP server: `scripts/canary-mcp.sh` finds the installed `canary`
-  program (`CANARY_BIN`, then `PATH`, then the usual install folders) and
-  starts `canary mcp`. It downloads nothing; if `canary` is missing it prints
-  the install command and stops.
-- A SessionStart hook, `hooks/session-start.sh`, that warns when `canary` is
-  not installed or its version differs from the plugin's.
+  program (`CANARY_BIN`, then `PATH`, then `~/.local/bin`,
+  `/opt/homebrew/bin` and `/usr/local/bin`) and starts `canary mcp`. Its
+  tools start the local Canary daemon if it is not running; on macOS a
+  launchd agent keeps the daemon running. The plugin downloads nothing; if `canary`
+  is missing it prints the install command and stops.
+- One tool, `canary_reporting_setup`, opens a temporary page on 127.0.0.1
+  where the user connects IBKR statements. The statement token is typed into
+  that page, never into the chat.
+- A SessionStart hook, `hooks/session-start.sh`, that runs `canary version`
+  and warns when `canary` is missing or its version differs from the plugin's.
 - A PreToolUse hook on shell commands, `hooks/canary-pre-tool-use.sh`. It
-  reads the command Claude is about to run and blocks broker-changing
-  `canary` commands unless the user has enabled trading, and blocks edits to
-  the user's limits and settings. For a broker-changing command it asks the
+  reads the command Claude is about to run, blocks broker-changing `canary`
+  commands unless trading is turned on, and blocks shell commands that change
+  Canary's risk limits or settings. For a broker-changing command it asks the
   local `canary` program for its trading status.
 - A skill, `skills/canary`, that tells Claude which tool to read first.
 
 ## What it sends and where
 
-Canary has no account with its maintainer and sends no telemetry. Tool
-results go to Claude Code. The local `canary` daemon talks to IB Gateway or
-TWS on this computer and fetches public data: earnings dates from Nasdaq by
-ticker, bond details from TreasuryDirect or OpenFIGI by identifier, and
-public market, rates and macro files. Those requests carry no account
-number, quantity or balance. The optional remote relay for the phone app is
-off unless the user turns it on.
+Canary needs no account with its maintainer and sends no telemetry. Tool
+results, including balances, positions and orders, go to Claude Code and so
+to Anthropic as part of the conversation.
 
-The full data map is in the privacy notice:
-https://osauer.dev/canary/privacy/
+The local daemon talks to IB Gateway or TWS and fetches public data: earnings
+dates from Nasdaq by ticker, bond details from TreasuryDirect or OpenFIGI by
+identifier, German bill factsheets by ISIN, and public files from Nasdaq,
+FINRA, FRED, CBOE, the Federal Reserve, the US Treasury, BLS, BEA, the New
+York Fed, the ECB, Wikipedia and GitHub Releases. These requests carry no
+account number, quantity or balance, but a ticker or bond identifier can let
+the service infer that the name is held or being considered.
+
+If the user configures them, statement reconciliation and the cash ledger
+contact IBKR's own services with the user's credential. Two phone-app
+features are off unless the user turns them on: the remote relay passes the
+app's traffic, account fields included, through a server the maintainer runs
+at its default address, and Web Push sends redacted alerts through the
+browser's push service.
+
+Canary keeps logs and a local database of account state under
+`~/.local/state/ibkr/`. The privacy notice lists every connection and how to
+delete local data: https://osauer.dev/canary/privacy/
 
 ## Licence and support
 
