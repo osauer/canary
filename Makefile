@@ -93,7 +93,7 @@ MCP_REGISTRY_AUTO_LOGIN ?= 1
 MCP_REGISTRY_LOGIN_METHOD ?= github
 STORE_COMPAT_PREVIOUS ?=
 
-.PHONY: help test-sim test-sim-scoped test-sim-scope-check gate-lock-contract-check store-compat-check ci-gate-scope-check broker-reach-check opend-sim futu-proto-check futu-proto-regen reduction-metrics reduction-metrics-check regression-spine-check regression-spine-contract-check build install _install-built restart-daemon uninstall test test-pkg test-support test-internal test-daemon test-daemon-default test-daemon-trading test-integration test-integration-live trading-package-scope-check clean install-plugin install-plugin-refresh install-skill uninstall-skill all check check-fast commit-check product-identity-check go-dependencies-check go-doc-check gofmt-check vet-check staticcheck-check govulncheck-check fmt app-check app-log-contract-check scheduled-monitor-check app-contract-check app-syntax-check app-browser-helper-check app-auth-check app-behavior-check app-service-worker-check app-render-check remote-relay-check npm-mcp-check release-packaging-check app-refresh app-refresh-smoke app-smoke app-smoke-read-only release _release-run _release-publish release-resume _release-resume-run release-binaries release-mcpb release-checksums release-payload-inventory-check release-registry-server registry-login homebrew-tap-update release-auth-preflight release-origin-check release-ci-wait _release-ci-wait-historical release-main-candidate-check release-source-candidate-check release-controller-source-check release-source-mode-check release-tag-candidate-check release-plugin-tag-candidate-check release-github-candidate-check release-github-assets registry-publish registry-publish-verify-first release-verify release-smoke release-site-check smoke smoke-build smoke-contract-check smoke-only smoke-fast version plugin-check parity-check modernize modernize-check refresh-spx-members refresh-fund-sectors hook-version-check registry-version-check changelog-check changelog-lint changelog-lint-historical docs-html-check pages-build pages-coverage account-data-check hook-behavior-check agent-config-check docs-translations-check
+.PHONY: help test-sim test-sim-scoped test-sim-scope-check gate-lock-contract-check store-compat-check ci-gate-scope-check broker-reach-check opend-sim futu-proto-check futu-proto-regen reduction-metrics reduction-metrics-check regression-spine-check regression-spine-contract-check build install _install-built restart-daemon uninstall test test-pkg test-support test-internal test-daemon test-daemon-default test-daemon-trading test-integration test-integration-live trading-package-scope-check clean install-plugin install-plugin-refresh install-skill uninstall-skill all check check-fast commit-check product-identity-check go-dependencies-check go-doc-check gofmt-check vet-check staticcheck-check govulncheck-check fmt app-check app-log-contract-check scheduled-monitor-check app-contract-check app-syntax-check app-browser-helper-check app-auth-check app-behavior-check app-service-worker-check app-render-check remote-relay-check npm-mcp-check release-packaging-check app-refresh app-refresh-smoke app-smoke app-smoke-read-only release _release-run _release-publish release-resume _release-resume-run release-binaries release-mcpb release-checksums release-payload-inventory-check release-registry-server registry-login homebrew-tap-update release-auth-preflight release-origin-check release-ci-wait _release-ci-wait-historical release-main-candidate-check release-source-candidate-check release-controller-source-check release-source-mode-check release-tag-candidate-check release-plugin-tag-candidate-check release-github-candidate-check release-github-assets registry-publish registry-publish-verify-first release-verify release-smoke release-site-check smoke smoke-build smoke-contract-check smoke-only smoke-fast version plugin-check plugin-bundle plugin-listing-check parity-check modernize modernize-check refresh-spx-members refresh-fund-sectors hook-version-check registry-version-check changelog-check changelog-lint changelog-lint-historical docs-html-check pages-build pages-coverage account-data-check hook-behavior-check agent-config-check docs-translations-check
 
 help: ## List available targets
 	@awk 'BEGIN {FS = ":.*##"; print "Available targets (default: help):\n"} \
@@ -390,7 +390,7 @@ CI_ONLY_TARGETS = app-render-check regression-spine-check futu-proto-regen
 CHECK_DEPS ?= plugin-check parity-check $(CHECK_TEST_LEGS)
 CHECK_JOBS ?= 8
 CHECK_TARGETS = $(CHECK_DEPS) ci-gate-scope-check agent-config-check reduction-metrics-check regression-spine-contract-check go-dependencies-check broker-reach-check futu-proto-check modernize-check docs-check docs-html-check changelog-check account-data-check product-identity-check license-headers-check release-packaging-check smoke-contract-check app-log-contract-check scheduled-monitor-check app-contract-check app-syntax-check app-browser-helper-check app-auth-check app-behavior-check app-service-worker-check remote-relay-check npm-mcp-check go-doc-check gofmt-check vet-check staticcheck-check govulncheck-check
-CHECK_TARGETS += build-space-contract-check timed-leg-contract-check test-sim-scope-check gate-lock-contract-check
+CHECK_TARGETS += plugin-listing-check build-space-contract-check timed-leg-contract-check test-sim-scope-check gate-lock-contract-check
 CHECK_MAKEFLAGS = $(if $(filter 0,$(MAKELEVEL)),-j$(CHECK_JOBS),)
 check: ## agent config/hooks + Go docs/format/vet/staticcheck/vulns + modernize/plugin/parity/docs/changelog/account/app checks + CI's Go test legs, then the simulator tier when the order path changed (binding pre-commit gate)
 	./scripts/with-gate-lock.sh check $(LEG) check $(MAKE) $(CHECK_MAKEFLAGS) $(CHECK_TARGETS)
@@ -519,11 +519,22 @@ govulncheck-check: ## Scan both product builds, developer tools and docs generat
 # `claude plugin validate` tool. The TestSkill* gates in internal/cli (run
 # via parity-check) catch the prose-drift class `claude plugin validate`
 # doesn't see (it checks the JSON, not SKILL.md).
-plugin-check: ## Validate plugin/marketplace manifests with `claude plugin validate`
+plugin-check: ## Validate plugin/marketplace manifests with `claude plugin validate --strict`
 	@command -v claude >/dev/null 2>&1 || { echo "claude CLI not on PATH; install Claude Code or skip with: make check plugin-check= "; exit 1; }
-	claude plugin validate .
+	claude plugin validate --strict .
+	claude plugin validate --strict claude-plugin
 	@$(MAKE) --no-print-directory hook-version-check
 	@$(MAKE) --no-print-directory registry-version-check
+
+# claude-plugin/ is what Anthropic's directory lists. It holds regular-file
+# copies of the plugin's root sources because the directory does not follow
+# symlinks; plugin-bundle writes them, plugin-listing-check proves the folder
+# against the directory's checklist rules and the copies against the sources.
+plugin-bundle: ## Copy the plugin's root sources into claude-plugin/ (after editing hooks, skills, the launcher or plugin.json)
+	@./scripts/plugin-bundle.sh
+
+plugin-listing-check: ## Prove claude-plugin/ meets the Claude directory's listing rules and matches its sources
+	@./scripts/plugin-listing_test.sh
 
 # Root server.json is the MCP Registry template: release-registry-server
 # reads its name/description and stamps version/packages from

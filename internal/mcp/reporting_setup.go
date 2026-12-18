@@ -30,13 +30,16 @@ import (
 // state, and writes no configuration itself; only the human's direct
 // submission in the loopback browser validates and updates local Flex config.
 var reportingSetupTool = Tool{
-	Name:           "canary_reporting_setup",
-	Title:          "Open Canary IBKR Statement Setup",
-	ReadOnlyHint:   new(false),
-	DaemonOptional: true,
-	RPCMethods:     []string{rpc.MethodReportingStatus},
-	Description:    "Open Canary's private local browser setup window (127.0.0.1) so the user can connect or renew their IBKR Activity Flex statement in three guided steps without touching Terminal. Use when the user asks to set up, connect, fix, or renew IBKR reporting/statements, or after canary_reporting, canary_edge, canary_reporting_performance, canary_reporting_fx, or canary_recon_status reports `mcp_setup` needing setup and the user wants to proceed. Do NOT call just to check status (use canary_reporting instead), do NOT call silently without user intent, and NEVER ask the user to paste a Flex token, Query ID, or account ID into chat. Accepts no parameters and writes no config or broker state itself. When the user submits in the browser, Canary saves the credentials locally and restarts its daemon, so reads may fail briefly until it is back; no Claude Desktop restart is needed.",
-	JSONSchema:     schemaObject(nil, nil),
+	Name:         "canary_reporting_setup",
+	Title:        "Open Canary IBKR Statement Setup",
+	ReadOnlyHint: new(false),
+	// Owner instruction 2026-12-18 19:54 CET: every non-read-only tool states
+	// destructiveHint false. This one opens a local page and writes nothing.
+	DestructiveHint: new(false),
+	DaemonOptional:  true,
+	RPCMethods:      []string{rpc.MethodReportingStatus},
+	Description:     "Open Canary's private local browser setup window (127.0.0.1) so the user can connect or renew their IBKR Activity Flex statement in three guided steps without touching Terminal. Use when the user asks to set up, connect, fix, or renew IBKR reporting/statements, or after canary_reporting, canary_edge, canary_reporting_performance, canary_reporting_fx, or canary_recon_status reports `mcp_setup` needing setup and the user wants to proceed. Do NOT call just to check status (use canary_reporting instead), do NOT call silently without user intent, and NEVER ask the user to paste a Flex token, Query ID, or account ID into chat. Accepts no parameters and writes no config or broker state itself. When the user submits in the browser, Canary saves the credentials locally and restarts its daemon, so reads may fail briefly until it is back; no Claude Desktop restart is needed.",
+	JSONSchema:      schemaObject(nil, nil),
 	Handler: func(ctx context.Context, _ *dial.Conn, args json.RawMessage) (json.RawMessage, error) {
 		var empty struct{}
 		if err := unmarshalArgs(args, &empty); err != nil {

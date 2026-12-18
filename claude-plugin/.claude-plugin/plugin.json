@@ -1,1 +1,33 @@
-../../.claude-plugin/plugin.json
+{
+  "name": "canary",
+  "version": "3.56.1",
+  "description": "Canary for Claude Code and MCP clients: an Interactive Brokers daily brief, detailed regime and portfolio stress, account and position data, broker-reporting status, retrospective Edge review, rulebook checks, protection proposals, and option-exercise opportunities through the local canary CLI. The MCP tools can stage an order in TWS but cannot send, change or cancel one; constrained CLI broker writes remain gated by local trading status, fresh confirmation or preflight, and daemon policy.",
+  "author": {
+    "name": "osauer",
+    "url": "https://github.com/osauer"
+  },
+  "homepage": "https://github.com/osauer/canary",
+  "repository": "https://github.com/osauer/canary.git",
+  "license": "MIT",
+  "keywords": [
+    "canary",
+    "ibkr",
+    "mcp",
+    "mcp-server",
+    "interactive-brokers",
+    "ib-gateway",
+    "tws-api",
+    "claude-desktop",
+    "claude-code",
+    "trading",
+    "finance",
+    "options",
+    "portfolio-analysis",
+    "portfolio-review",
+    "agentic-trading",
+    "trading-research",
+    "risk-regime",
+    "gamma",
+    "breadth"
+  ]
+}

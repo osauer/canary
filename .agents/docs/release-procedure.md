@@ -102,6 +102,7 @@ Version stamps that must equal the target:
 | Stamp | How it is set | Gate |
 |---|---|---|
 | `.claude-plugin/plugin.json` | by hand | `make release` |
+| `claude-plugin/.claude-plugin/plugin.json` | `make plugin-bundle` | `plugin-listing-check` (in `make check` and CI) |
 | root `server.json` | by hand | `registry-version-check` (in `plugin-check`) |
 | `npm/canary-mcp/package.json` | by hand | `npm-mcp-check` (in `make check` and CI) |
 | `docs/mcp-server.json` | by hand, then `make docs-regen` | `release-site-check` |

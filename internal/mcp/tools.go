@@ -31,6 +31,9 @@ type Tool struct {
 	MonitorDescription string
 	JSONSchema         json.RawMessage
 	ReadOnlyHint       *bool
+	// DestructiveHint is required when ReadOnlyHint is false: MCP hosts
+	// read an absent destructiveHint as true.
+	DestructiveHint *bool
 	// RPCMethods declares every daemon method this handler may invoke. Timing
 	// and parity tests use it to keep adapter deadlines above daemon deadlines.
 	RPCMethods []string

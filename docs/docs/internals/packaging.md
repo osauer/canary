@@ -1,6 +1,6 @@
 # Packaging and distribution
 
-Updated: 2026-12-15 12:46 CET
+Updated: 2026-12-18 20:05 CET
 
 Canary ships three ways: a separately installed binary, a Claude Code plugin,
 and a Claude Desktop `.mcpb` bundle. This page says what each package contains and what
@@ -23,15 +23,24 @@ release scripts or a package manifest.
 ## Claude Code plugin
 
 The plugin does not contain the binary; `canary` is installed separately.
-The marketplace source is `claude-plugin/`.
+The marketplace source, and the folder submitted to Anthropic's plugin
+directory, is `claude-plugin/`.
 
 - `.claude-plugin/marketplace.json` lists the plugin for the self-hosted
   marketplace, and `claude-plugin/.claude-plugin/plugin.json` describes it.
-- `claude-plugin/.mcp.json` declares the MCP server, `canary mcp`.
+- `claude-plugin/.mcp.json` starts `scripts/canary-mcp.sh` directly, which
+  finds the installed `canary` and runs `canary mcp`. It downloads nothing.
 - `skills/canary/SKILL.md` teaches the assistant the read-first workflow.
 - `hooks/hooks.json` runs a check before each shell command and a version
   check at session start. The check lets a broker-write command through only
   when `canary trading status` reports the session ready to write.
+- `claude-plugin/README.md` is the directory listing's description.
+- The directory does not follow symlinks, so `claude-plugin/` holds copies of
+  the root `.claude-plugin/plugin.json`, `hooks/`, `skills/canary/` and
+  `scripts/canary-mcp.sh`. The root files stay the sources; after editing one,
+  or stamping a release version, run `make plugin-bundle`.
+  `make plugin-listing-check` (in `make check`) fails on a copy that differs
+  and on a breach of the directory's listing rules.
 - `settings/canary.settings.json` is an optional allow and deny template.
 
 ## Claude Desktop bundle

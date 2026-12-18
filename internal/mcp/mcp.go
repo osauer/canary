@@ -380,6 +380,9 @@ type toolDescriptor struct {
 type toolAnnotations struct {
 	Title        string `json:"title,omitempty"`
 	ReadOnlyHint bool   `json:"readOnlyHint"`
+	// DestructiveHint is meaningful only when ReadOnlyHint is false, and is
+	// sent only then.
+	DestructiveHint *bool `json:"destructiveHint,omitempty"`
 }
 
 func (s *Server) handleToolsList(id json.RawMessage) {
@@ -394,14 +397,19 @@ func (s *Server) handleToolsList(id json.RawMessage) {
 		if t.ReadOnlyHint != nil {
 			readOnly = *t.ReadOnlyHint
 		}
+		var destructive *bool
+		if !readOnly {
+			destructive = t.DestructiveHint
+		}
 		descs = append(descs, toolDescriptor{
 			Name:        t.Name,
 			Title:       t.Title,
 			Description: desc,
 			InputSchema: t.JSONSchema,
 			Annotations: toolAnnotations{
-				Title:        t.Title,
-				ReadOnlyHint: readOnly,
+				Title:           t.Title,
+				ReadOnlyHint:    readOnly,
+				DestructiveHint: destructive,
 			},
 		})
 	}
