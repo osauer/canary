@@ -190,7 +190,7 @@ function isLiveRef(ref) {
 }
 
 // A translated page that links a page with no translation is sent to the
-// English page by the site builder (scripts/docgen/docs-html), so such a
+// English page by the site builder (tools/docs-html), so such a
 // link resolves when the English page exists.
 const TRANSLATED = /^docs\/docs\/([a-z]{2}(?:-[a-z]+)?)\/(.+)$/;
 

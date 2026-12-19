@@ -5,7 +5,7 @@
 set -euo pipefail
 
 repo_root="$(cd "$(dirname "$0")/.." && pwd)"
-launcher="$repo_root/scripts/canary-mcp.sh"
+launcher="$repo_root/claude-plugin/scripts/canary-mcp.sh"
 test_root="$(mktemp -d "${TMPDIR:-/tmp}/canary-mcp-launcher-test.XXXXXX")"
 cleanup() {
 	rm -rf "$test_root"

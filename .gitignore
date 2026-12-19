@@ -16,7 +16,7 @@ cloudflare/remote-relay/.wrangler/
 cloudflare/remote-relay/.dev.vars
 
 # Embedded Canary app test dependencies
-web/app/node_modules/
+internal/app/web/node_modules/
 
 # Release-only MCP Bundle tooling
 tools/mcpb/node_modules/
@@ -25,6 +25,9 @@ tools/mcpb/node_modules/
 **/.DS_Store
 .idea/
 .vscode/
+
+# Local scratch: Go's package walk skips _tmp/.
+/_tmp/
 
 # Local test outputs
 /test/integration/run-*/

@@ -1,14 +1,14 @@
 # Canary SPA development
 
 How to change the app served by `canary app` and verify what the browser
-really shows. Read with [web/app/AGENTS.md](../../web/app/AGENTS.md) and the
+really shows. Read with [internal/app/web/AGENTS.md](../../internal/app/web/AGENTS.md) and the
 [authority matrix](../../.agents/docs/spa-authority-matrix.md), which owns the
 P/L wording rules.
 
 ## The app is embedded
 
 The SPA is compiled into the `canary` binary and served by the long-running
-`canary app` process. After an edit under `web/app`, install a new binary and
+`canary app` process. After an edit under `internal/app/web`, install a new binary and
 restart the app host before trusting the browser:
 
 ```sh

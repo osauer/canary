@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // Public-copy lint over rendered HTML (the built site, not the sources).
 //
-//   node tools/copy-lint.mjs [--rebaseline] [--skip <path-part>]...
+//   node scripts/copy-lint.mjs [--rebaseline] [--skip <path-part>]...
 //        [--claims-only <path-part>]... <dir|file>...
 //
 // --claims-only limits the claim check to pages whose path contains the part
@@ -15,6 +15,7 @@
 //            labels, years, versions, times, index names) that no line
 //            in claims.txt vouches for — fails unless already in the baseline
 //   phrase   a line from copy-lint.txt: [fail] entries fail, [warn] entries warn
+// scripts/copy-lint/ holds claims.txt, copy-lint.txt and copy-lint.baseline;
 // copy-lint.baseline records today's known hits (a hash per rule+sentence);
 // a hit in the baseline is reported as backlog and does not fail. New hits
 // fail. --rebaseline rewrites the baseline from the current hits.
@@ -40,14 +41,14 @@ if (targets.length === 0) { console.error("usage: copy-lint.mjs [--rebaseline] [
 
 const lines = (p) => existsSync(p) ? readFileSync(p, "utf8").split("\n").map((l) => l.trim()).filter((l) => l && !l.startsWith("#")) : [];
 const privatePhrases = lines(join(homedir(), ".config", "copy-lint", "private.txt"));
-const claims = lines(join(root, "claims.txt")).map((l) => l.split(" — ")[0].toLowerCase());
+const claims = lines(join(root, "scripts", "copy-lint", "claims.txt")).map((l) => l.split(" — ")[0].toLowerCase());
 const phraseRules = { fail: [], warn: [] };
 let section = "warn";
-for (const l of lines(join(root, "copy-lint.txt"))) {
+for (const l of lines(join(root, "scripts", "copy-lint", "copy-lint.txt"))) {
   if (l === "[fail]" || l === "[warn]") { section = l.slice(1, -1); continue; }
   phraseRules[section].push(l.toLowerCase());
 }
-const baselinePath = join(root, "copy-lint.baseline");
+const baselinePath = join(root, "scripts", "copy-lint", "copy-lint.baseline");
 const baseline = new Set(lines(baselinePath).map((l) => l.split(" ")[0]));
 
 const htmlFiles = [];

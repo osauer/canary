@@ -47,9 +47,6 @@ while IFS= read -r junk; do
 done < <(find "$bundle" \( -name .DS_Store -o -name Thumbs.db -o -name desktop.ini -o -name __MACOSX \))
 
 # Copies match their root sources, byte for byte and in mode.
-if ! "$repo_root/scripts/plugin-bundle.sh" --check; then
-	fail "claude-plugin/ differs from its sources; run make plugin-bundle"
-fi
 
 hooks="$bundle/hooks/hooks.json"
 
@@ -170,7 +167,7 @@ while IFS= read -r script; do
 		fail "$rel reads like an environment dump: $hit"
 	done < <(grep -nE '^[^#]*((^|[[:space:]|;&(])(printenv|env|set)[[:space:]]*([|;)]|$)|[|][[:space:]]*(printenv|env|set)([[:space:]]|$)|export[[:space:]]+-p)' "$script" | grep -vE '^[0-9]+:[[:space:]]*#' || true)
 	case "$rel" in
-	hooks/*)
+	claude-plugin/hooks/*)
 		head -1 "$script" | grep -q 'env' && fail "$rel starts with an env shebang; hooks.json runs it with bash"
 		;;
 	esac
@@ -246,7 +243,7 @@ if jq -e '.hooks | type == "object"' "$hooks" >/dev/null 2>&1; then
 		check_command "hooks.json" "$command"
 	done < <(jq -r '.hooks[][].hooks[].command' "$hooks")
 else
-	fail "hooks/hooks.json lacks a top-level hooks object"
+	fail "claude-plugin/hooks/hooks.json lacks a top-level hooks object"
 fi
 
 # No script in the folder reaches above it.

@@ -4,7 +4,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 
-const manifestPath = resolve("web/app/manifest.webmanifest");
+const manifestPath = resolve("internal/app/web/manifest.webmanifest");
 const manifest = JSON.parse(readFileSync(manifestPath, "utf8"));
 
 const requiredPNGDimensions = new Map([
@@ -16,7 +16,7 @@ const requiredPNGDimensions = new Map([
 ]);
 
 for (const [name, expected] of requiredPNGDimensions) {
-  const actual = pngDimensions(readFileSync(resolve("web/app", name)));
+  const actual = pngDimensions(readFileSync(resolve("internal/app/web", name)));
   assert.deepEqual(actual, expected, `${name}: intrinsic PNG size must be ${expected.join("x")}`);
 }
 
@@ -25,7 +25,7 @@ for (const icon of manifest.icons || []) {
   const match = /^(\d+)x(\d+)$/.exec(icon.sizes || "");
   assert.ok(match, `${icon.src}: manifest PNG size must be WIDTHxHEIGHT`);
   const expected = [Number(match[1]), Number(match[2])];
-  const actual = pngDimensions(readFileSync(resolve("web/app", icon.src.replace(/^\//, ""))));
+  const actual = pngDimensions(readFileSync(resolve("internal/app/web", icon.src.replace(/^\//, ""))));
   assert.deepEqual(actual, expected, `${icon.src}: intrinsic PNG size must match manifest`);
 }
 

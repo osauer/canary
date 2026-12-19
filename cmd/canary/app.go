@@ -23,8 +23,8 @@ import (
 
 	mobileapp "github.com/osauer/canary/v3/internal/app"
 	appalerts "github.com/osauer/canary/v3/internal/app/alerts"
+	apphttp "github.com/osauer/canary/v3/internal/app/apphttp"
 	"github.com/osauer/canary/v3/internal/app/auth"
-	apphttp "github.com/osauer/canary/v3/internal/app/http"
 	"github.com/osauer/canary/v3/internal/cli"
 	"github.com/osauer/canary/v3/internal/loglevel"
 	"github.com/osauer/canary/v3/internal/logrotate"

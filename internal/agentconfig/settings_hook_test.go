@@ -21,7 +21,7 @@ import (
 // registry does not class as collection would pass the hook and be refused
 // by the daemon.
 func TestHookCollectionKeysMatchRegistry(t *testing.T) {
-	raw, err := os.ReadFile(repoPath("hooks", "canary-pre-tool-use.sh"))
+	raw, err := os.ReadFile(repoPath("claude-plugin", "hooks", "canary-pre-tool-use.sh"))
 	if err != nil {
 		t.Fatal(err)
 	}

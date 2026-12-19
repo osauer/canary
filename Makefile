@@ -55,7 +55,7 @@ CLAUDE_PLUGIN_MARKETPLACE ?= $(CURDIR)
 LEGACY_CLAUDE_SKILL_DIR := $(CLAUDE_DIR)/skills/canary
 CODEX_DIR  ?= $(HOME)/.codex
 CODEX_SKILL_DIR ?= $(CODEX_DIR)/skills/canary
-SKILL_SRC  ?= skills/canary
+SKILL_SRC  ?= claude-plugin/skills/canary
 
 # v2 remains the maintained N-1 line while v3 develops and stabilizes. Every
 # other major releases from main; callers cannot retarget this pinned variable.
@@ -93,7 +93,7 @@ MCP_REGISTRY_AUTO_LOGIN ?= 1
 MCP_REGISTRY_LOGIN_METHOD ?= github
 STORE_COMPAT_PREVIOUS ?=
 
-.PHONY: help test-sim test-sim-scoped test-sim-scope-check gate-lock-contract-check store-compat-check ci-gate-scope-check broker-reach-check opend-sim futu-proto-check futu-proto-regen regression-spine-check regression-spine-contract-check build install _install-built restart-daemon uninstall test test-pkg test-support test-internal test-daemon test-daemon-default test-daemon-trading test-integration test-integration-live trading-package-scope-check clean install-plugin install-plugin-refresh install-skill uninstall-skill all check check-fast commit-check product-identity-check go-dependencies-check go-doc-check layout-guard-check layout-check go-doc-shape-check go-doc-complete-check go-doc-surface-check consumer-build-check listing-image-check gofmt-check vet-check staticcheck-check govulncheck-check fmt app-check app-log-contract-check scheduled-monitor-check app-contract-check app-syntax-check app-browser-helper-check app-auth-check app-behavior-check app-service-worker-check app-render-check remote-relay-check npm-mcp-check release-packaging-check app-refresh app-refresh-smoke app-smoke app-smoke-read-only release _release-run _release-publish release-resume _release-resume-run release-binaries release-mcpb release-checksums release-payload-inventory-check release-registry-server registry-login homebrew-tap-update release-auth-preflight release-origin-check release-ci-wait _release-ci-wait-historical release-main-candidate-check release-source-candidate-check release-controller-source-check release-source-mode-check release-tag-candidate-check release-plugin-tag-candidate-check release-github-candidate-check release-github-assets registry-publish registry-publish-verify-first release-verify release-smoke release-site-check smoke smoke-build smoke-contract-check smoke-only smoke-fast version plugin-check plugin-bundle plugin-icon plugin-listing-check parity-check modernize modernize-check refresh-spx-members refresh-fund-sectors hook-version-check registry-version-check changelog-check changelog-lint changelog-lint-historical docs-html-check pages-build pages-coverage account-data-check hook-behavior-check agent-config-check docs-translations-check
+.PHONY: help test-sim test-sim-scoped test-sim-scope-check gate-lock-contract-check store-compat-check ci-gate-scope-check broker-reach-check opend-sim futu-proto-check futu-proto-regen regression-spine-check regression-spine-contract-check build install _install-built restart-daemon uninstall test test-pkg test-support test-internal test-daemon test-daemon-default test-daemon-trading test-integration test-integration-live trading-package-scope-check clean install-plugin install-plugin-refresh install-skill uninstall-skill all check check-fast commit-check product-identity-check go-dependencies-check go-doc-check layout-guard-check layout-check go-doc-shape-check go-doc-complete-check go-doc-surface-check consumer-build-check listing-image-check gofmt-check vet-check staticcheck-check govulncheck-check fmt app-check app-log-contract-check scheduled-monitor-check app-contract-check app-syntax-check app-browser-helper-check app-auth-check app-behavior-check app-service-worker-check app-render-check remote-relay-check npm-mcp-check release-packaging-check app-refresh app-refresh-smoke app-smoke app-smoke-read-only release _release-run _release-publish release-resume _release-resume-run release-binaries release-mcpb release-checksums release-payload-inventory-check release-registry-server registry-login homebrew-tap-update release-auth-preflight release-origin-check release-ci-wait _release-ci-wait-historical release-main-candidate-check release-source-candidate-check release-controller-source-check release-source-mode-check release-tag-candidate-check release-plugin-tag-candidate-check release-github-candidate-check release-github-assets registry-publish registry-publish-verify-first release-verify release-smoke release-site-check smoke smoke-build smoke-contract-check smoke-only smoke-fast version plugin-check plugin-icon plugin-listing-check parity-check modernize modernize-check refresh-spx-members refresh-fund-sectors hook-version-check registry-version-check changelog-check changelog-lint changelog-lint-historical docs-html-check pages-build pages-coverage account-data-check hook-behavior-check agent-config-check docs-translations-check
 
 help: ## List available targets
 	@awk 'BEGIN {FS = ":.*##"; print "Available targets (default: help):\n"} \
@@ -174,11 +174,11 @@ APP_SMOKE_REQUIRE_READY ?= false
 app-check: app-log-contract-check app-contract-check app-syntax-check app-browser-helper-check app-auth-check app-behavior-check app-service-worker-check ## Fast app gate: production logging + SPA contracts
 
 app-log-contract-check: ## Reject production app log emitters without an explicit severity
-	go run ./scripts/app-log-audit -root .
-	go test ./scripts/app-log-audit
+	go run ./internal/cmd/app-log-audit -root .
+	go test ./internal/cmd/app-log-audit
 
 scheduled-monitor-check: ## Verify bounded, redacted scheduled log classification
-	go test ./scripts/log-monitor
+	go test ./internal/cmd/log-monitor
 
 # Go embedding accepts arbitrary bytes: a syntax error in app.js or
 # service-worker.js still compiles, passes the substring-based contract
@@ -186,15 +186,15 @@ scheduled-monitor-check: ## Verify bounded, redacted scheduled log classificatio
 # non-Go binding dependency in `make check` — deliberate: a gate that
 # self-skips when node is missing is not a gate. GitHub-hosted runners
 # ship node, and local browser smokes already require it.
-app-syntax-check: ## Embedded PWA assets parse: all web/app/*.js (node --check) + manifest JSON
+app-syntax-check: ## Embedded PWA assets parse: all internal/app/web/*.js (node --check) + manifest JSON
 	@command -v node >/dev/null 2>&1 || { echo "app-syntax-check: node not found — this gate is binding, install Node.js" >&2; exit 1; }
-	@found=0; for file in web/app/*.js; do \
+	@found=0; for file in internal/app/web/*.js; do \
 		[ -f "$$file" ] || continue; \
 		found=1; \
 		node --check "$$file" || exit; \
 	done; \
-	[ "$$found" -eq 1 ] || { echo "app-syntax-check: no web/app/*.js files found" >&2; exit 1; }
-	@node -e 'JSON.parse(require("fs").readFileSync("web/app/manifest.webmanifest","utf8"))'
+	[ "$$found" -eq 1 ] || { echo "app-syntax-check: no internal/app/web/*.js files found" >&2; exit 1; }
+	@node -e 'JSON.parse(require("fs").readFileSync("internal/app/web/manifest.webmanifest","utf8"))'
 	@node scripts/check-app-icons.mjs
 
 app-browser-helper-check: ## Browser launcher fails safely inside the macOS Codex sandbox
@@ -203,15 +203,15 @@ app-browser-helper-check: ## Browser launcher fails safely inside the macOS Code
 
 app-auth-check: ## Execute browser credential-storage and crypto-less pairing contracts
 	@command -v node >/dev/null 2>&1 || { echo "app-auth-check: node not found — this gate is binding, install Node.js" >&2; exit 1; }
-	node --test web/app/test/auth-credential.test.mjs
+	node --test internal/app/web/test/auth-credential.test.mjs
 
 app-behavior-check: ## Execute production SPA modules for typed state, privacy, currency, protection, governance, and brief behavior
 	@command -v node >/dev/null 2>&1 || { echo "app-behavior-check: node not found — this gate is binding, install Node.js" >&2; exit 1; }
-	node --test web/app/test/production-behavior.test.mjs
+	node --test internal/app/web/test/production-behavior.test.mjs
 
 app-service-worker-check: ## Execute service-worker payload and fixed-navigation contracts in a Node VM
 	@command -v node >/dev/null 2>&1 || { echo "app-service-worker-check: node not found — this gate is binding, install Node.js" >&2; exit 1; }
-	node --test web/app/test/service-worker.test.mjs
+	node --test internal/app/web/test/service-worker.test.mjs
 
 # The hosted transport relay is a production component (architecture.md)
 # whose test suite was previously invoked by no gate — repo-wide green
@@ -224,7 +224,7 @@ remote-relay-check: ## Cloudflare remote-relay unit tests (node --test, no npm n
 
 npm-mcp-check: ## npx @osauer/canary-mcp launcher unit tests and version lockstep (node --test, no npm needed)
 	@command -v node >/dev/null 2>&1 || { echo "npm-mcp-check: node not found — this gate is binding, install Node.js" >&2; exit 1; }
-	@node --input-type=module -e 'import fs from "node:fs"; const npmVer = JSON.parse(fs.readFileSync("npm/canary-mcp/package.json","utf8")).version; const plgVer = JSON.parse(fs.readFileSync(".claude-plugin/plugin.json","utf8")).version; if (!npmVer || !plgVer || npmVer !== plgVer) { console.error(`npm-mcp-check: npm/canary-mcp/package.json version (${npmVer}) != .claude-plugin/plugin.json version (${plgVer}); keep them in lockstep`); process.exit(1); }'
+	@node --input-type=module -e 'import fs from "node:fs"; const npmVer = JSON.parse(fs.readFileSync("npm/canary-mcp/package.json","utf8")).version; const plgVer = JSON.parse(fs.readFileSync("claude-plugin/.claude-plugin/plugin.json","utf8")).version; if (!npmVer || !plgVer || npmVer !== plgVer) { console.error(`npm-mcp-check: npm/canary-mcp/package.json version (${npmVer}) != claude-plugin/.claude-plugin/plugin.json version (${plgVer}); keep them in lockstep`); process.exit(1); }'
 	cd npm/canary-mcp && node --test test/*.test.js
 
 release-packaging-check: ## Verify tag-isolated assembly, archive contents, release-pinned links, and release-gate fixtures
@@ -242,7 +242,7 @@ release-packaging-check: ## Verify tag-isolated assembly, archive contents, rele
 # a Node-only filesystem/source check: no browser, running app, or network.
 app-contract-check: ## Embedded JavaScript set and app.js static-import graph stay in lockstep
 	@command -v node >/dev/null 2>&1 || { echo "app-contract-check: node not found — this gate is binding, install Node.js" >&2; exit 1; }
-	node --test --test-name-pattern='embedded app asset graph' web/app/test/production-behavior.test.mjs
+	node --test --test-name-pattern='embedded app asset graph' internal/app/web/test/production-behavior.test.mjs
 
 app-refresh: install ## Install, restart the shared app host, and print a local pairing URL
 	"$(PREFIX)/bin/canary" restart --app --timeout $(RESTART_TIMEOUT)
@@ -346,7 +346,7 @@ test: ## Full gate: check + render + pkg, support, and daemon/integration tests 
 # STORE_COMPAT_PREVIOUS=<commit>. The release body sets it empty: its
 # baseline is the previous release.
 store-compat-check: ## Candidate starts on the previous build's store and the previous build on the candidate's (canary-sim, hermetic; STORE_COMPAT_PREVIOUS=<rev>, default the previous release)
-	$(LEG) store-compat go run ./scripts/store-compat $(if $(STORE_COMPAT_PREVIOUS),-previous $(STORE_COMPAT_PREVIOUS))
+	$(LEG) store-compat go run ./internal/cmd/store-compat $(if $(STORE_COMPAT_PREVIOUS),-previous $(STORE_COMPAT_PREVIOUS))
 
 # A gate that passes ends with one line naming the tree it proved, for the
 # completion report to quote verbatim: `gate check at <HEAD>[-dirty] exit 0`.
@@ -377,7 +377,7 @@ commit-check: check ## Compatibility alias for the canonical repository gate
 # CHECK_TEST_LEGS are CI's Go test jobs, so a tree that passes check cannot
 # turn CI red on a test. They joined one at a time after each miss: the
 # trading daemon suite on 2026-10-23 (a cash-sweep test asserting a superseded
-# decision), the rest on 2026-10-27 (an Edge route test in internal/app/http
+# decision), the rest on 2026-10-27 (an Edge route test in internal/app/apphttp
 # broken by 19d91c1a kept CI red from 2026-10-24 to 2026-10-26).
 # ci-gate-scope-check now fails when ci.yml runs a make target that is neither
 # here nor in CI_ONLY_TARGETS. `make test` drops these legs from its check
@@ -394,7 +394,7 @@ CI_ONLY_TARGETS = app-render-check regression-spine-check futu-proto-regen listi
 CHECK_DEPS ?= plugin-check parity-check $(CHECK_TEST_LEGS)
 CHECK_JOBS ?= 8
 CHECK_TARGETS = $(CHECK_DEPS) ci-gate-scope-check agent-config-check regression-spine-contract-check go-dependencies-check broker-reach-check futu-proto-check modernize-check docs-check docs-html-check changelog-check account-data-check product-identity-check license-headers-check release-packaging-check smoke-contract-check app-log-contract-check scheduled-monitor-check app-contract-check app-syntax-check app-browser-helper-check app-auth-check app-behavior-check app-service-worker-check remote-relay-check npm-mcp-check go-doc-check gofmt-check vet-check staticcheck-check govulncheck-check
-CHECK_TARGETS += prune-branches-contract-check plugin-listing-check build-space-contract-check timed-leg-contract-check test-sim-scope-check gate-lock-contract-check layout-guard-check go-doc-shape-check go-doc-complete-check
+CHECK_TARGETS += prune-branches-contract-check plugin-listing-check build-space-contract-check timed-leg-contract-check test-sim-scope-check gate-lock-contract-check layout-guard-check layout-check go-doc-shape-check go-doc-complete-check
 CHECK_MAKEFLAGS = $(if $(filter 0,$(MAKELEVEL)),-j$(CHECK_JOBS),)
 check: ## agent config/hooks + Go docs/format/vet/staticcheck/vulns + modernize/plugin/parity/docs/changelog/account/app checks + CI's Go test legs, then the simulator tier when the order path changed (binding pre-commit gate)
 	./scripts/with-gate-lock.sh check $(LEG) check $(MAKE) $(CHECK_MAKEFLAGS) $(CHECK_TARGETS)
@@ -453,8 +453,8 @@ broker-reach-check: ## Hold the routes that read IBKR outside the broker seam to
 	@GOWORK=off go -C tools run ./brokerreach
 
 go-doc-check: ## Verify package and exported API documentation across all tracked Go build variants
-	@go test -count=1 ./scripts/go-doc-audit ./scripts/go-doc-restore
-	go run ./scripts/go-doc-audit -check
+	@go test -count=1 ./internal/cmd/go-doc-audit ./internal/cmd/go-doc-restore
+	go run ./internal/cmd/go-doc-audit -check
 
 # The repository's layout and Go documentation contract. Each target below
 # is in CHECK_TARGETS except two: listing-image-check needs a container
@@ -471,17 +471,17 @@ layout-guard-check: ## Pinned paths, repository paths named in docs, agent hook 
 	@./scripts/listing-image_test.sh
 	@./scripts/listing-binary_test.sh
 
-layout-check: ## Target layout: the root, the public packages and commands, and no Go under scripts/ (fails until work packages 3 and 6)
+layout-check: ## The layout: the root, the public packages and commands, and no Go under scripts/
 	@./scripts/check-layout.sh layout
 
 go-doc-shape-check: ## The package comment as go doc renders it: from one file, in doc.go, starting with the package or program name
-	go run ./scripts/go-doc-audit -check -rules shape
+	go run ./internal/cmd/go-doc-audit -check -rules shape
 
 go-doc-complete-check: ## Every rendered comment ends a sentence or a code block and holds no backtick
-	go run ./scripts/go-doc-audit -check -rules complete
+	go run ./internal/cmd/go-doc-audit -check -rules complete
 
 go-doc-surface-check: ## Target docs: public packages expose no internal type and carry an example (fails until work package 5)
-	go run ./scripts/go-doc-audit -check -rules surface
+	go run ./internal/cmd/go-doc-audit -check -rules surface
 
 consumer-build-check: ## Target module: a consumer of the seven public packages at /v4 builds from a git archive of HEAD
 	@./scripts/consumer-build.sh
@@ -550,7 +550,7 @@ govulncheck-check: ## Scan both product builds, developer tools and docs generat
 		"$$tool" $$pkgs_default & pid1=$$!; \
 		"$$tool" -tags trading $$pkgs_trading & pid2=$$!; \
 		"$$tool" -C tools -tags=tools -scan=module & pid3=$$!; \
-		(cd scripts/docgen/docs-html && "$$tool" ./...) & pid4=$$!; \
+		(cd tools/docs-html && "$$tool" ./...) & pid4=$$!; \
 		st=0; wait $$pid1 || st=1; wait $$pid2 || st=1; wait $$pid3 || st=1; wait $$pid4 || st=1; exit $$st
 
 # Validate the Claude Code plugin + marketplace manifests with the official
@@ -564,15 +564,12 @@ plugin-check: ## Validate plugin/marketplace manifests with `claude plugin valid
 	@$(MAKE) --no-print-directory hook-version-check
 	@$(MAKE) --no-print-directory registry-version-check
 
-# claude-plugin/ is what Anthropic's directory lists. It holds regular-file
-# copies of the plugin's root sources because the directory does not follow
-# symlinks; plugin-bundle writes them, plugin-listing-check proves the folder
-# against the directory's checklist rules and the copies against the sources.
-plugin-bundle: ## Copy the plugin's root sources into claude-plugin/ (after editing hooks, skills, the launcher or plugin.json)
-	@./scripts/plugin-bundle.sh
+# claude-plugin/ is what Anthropic's directory lists and the only copy of the
+# plugin's files: its hooks, skill, launcher and plugin.json are edited there.
+# plugin-listing-check proves the folder against the directory's checklist.
 
 plugin-icon: ## Write the plugin's listing icon from the app icon, with no readable bytes (see scripts/plugin-icon.py)
-	@python3 scripts/plugin-icon.py web/app/icon-512.png claude-plugin/.claude-plugin/icon.png
+	@python3 scripts/plugin-icon.py internal/app/web/icon-512.png claude-plugin/.claude-plugin/icon.png
 
 plugin-listing-check: ## Prove claude-plugin/ meets the Claude directory's listing rules and matches its sources
 	@./scripts/plugin-listing_test.sh
@@ -586,9 +583,9 @@ plugin-listing-check: ## Prove claude-plugin/ meets the Claude directory's listi
 registry-version-check: ## Ensure server.json tracks plugin.json and stays registry-publishable
 	@command -v jq >/dev/null 2>&1 || { echo "jq missing on PATH; install jq or skip"; exit 1; }
 	@reg=$$(jq -r '.version // empty' server.json); \
-	plg=$$(jq -r '.version // empty' .claude-plugin/plugin.json); \
+	plg=$$(jq -r '.version // empty' claude-plugin/.claude-plugin/plugin.json); \
 	if [ -z "$$reg" ] || [ -z "$$plg" ] || [ "$$reg" != "$$plg" ]; then \
-		echo "registry-version-check: server.json version ($$reg) != .claude-plugin/plugin.json version ($$plg); keep them in lockstep" >&2; \
+		echo "registry-version-check: server.json version ($$reg) != claude-plugin/.claude-plugin/plugin.json version ($$plg); keep them in lockstep" >&2; \
 		exit 1; \
 	fi
 	@# The MCP Registry caps the description at 100 characters. That limit used
@@ -616,11 +613,11 @@ registry-version-check: ## Ensure server.json tracks plugin.json and stays regis
 # a human. Table-driven behavior cases keep both failure directions gated:
 # false-allow (agent reaches a write) and false-block (read paths break).
 hook-behavior-check: ## Run table-driven allow/block cases against the broker hooks
-	@bash hooks/canary-pre-tool-use_test.sh
-	@HOOK_UNDER_TEST=.codex/hooks/canary-pre-tool-use.sh bash hooks/canary-pre-tool-use_test.sh
+	@bash scripts/canary-pre-tool-use_test.sh
+	@HOOK_UNDER_TEST=.codex/hooks/canary-pre-tool-use.sh bash scripts/canary-pre-tool-use_test.sh
 
 agent-config-check: hook-behavior-check ## Validate project agent config, hooks, and read-only reviewer roles
-	@bash -n hooks/canary-pre-tool-use.sh .codex/hooks/canary-pre-tool-use.sh
+	@bash -n claude-plugin/hooks/canary-pre-tool-use.sh .codex/hooks/canary-pre-tool-use.sh
 	@jq -e . .codex/hooks.json >/dev/null
 	@go test ./internal/agentconfig/
 	@if command -v codex >/dev/null 2>&1; then \
@@ -651,16 +648,16 @@ agent-config-check: hook-behavior-check ## Validate project agent config, hooks,
 # "bump it manually at release time" convention drifted (constant 1.0.3
 # vs plugin 1.8.0), hence a gate. Fails closed if the assignment line is
 # missing or duplicated, so restructuring the hook can't silently skip it.
-hook-version-check: ## Ensure session-start.sh fallback version tracks .claude-plugin/plugin.json (major.minor)
+hook-version-check: ## Ensure session-start.sh fallback version tracks claude-plugin/.claude-plugin/plugin.json (major.minor)
 	@command -v jq >/dev/null 2>&1 || { echo "jq missing on PATH; install jq or skip"; exit 1; }
-	@fallback=$$(sed -n 's/^plugin_semver="\([0-9][0-9.]*\)".*/\1/p' hooks/session-start.sh); \
+	@fallback=$$(sed -n 's/^plugin_semver="\([0-9][0-9.]*\)".*/\1/p' claude-plugin/hooks/session-start.sh); \
 	count=$$(printf '%s\n' "$$fallback" | grep -c .); \
 	if [ "$$count" -ne 1 ]; then \
-		echo "hook-version-check: expected exactly one fallback plugin_semver=\"X.Y.Z\" assignment in hooks/session-start.sh, found $$count" >&2; \
+		echo "hook-version-check: expected exactly one fallback plugin_semver=\"X.Y.Z\" assignment in claude-plugin/hooks/session-start.sh, found $$count" >&2; \
 		echo "update the extraction pattern in this target if the hook was restructured" >&2; \
 		exit 1; \
 	fi; \
-	plugin=$$(jq -r '.version // empty' .claude-plugin/plugin.json); \
+	plugin=$$(jq -r '.version // empty' claude-plugin/.claude-plugin/plugin.json); \
 	fb_mm=$$(printf '%s' "$$fallback" | awk -F. 'NF>=2 {print $$1 "." $$2}'); \
 	plg_mm=$$(printf '%s' "$$plugin" | awk -F. 'NF>=2 {print $$1 "." $$2}'); \
 	if [ -z "$$fb_mm" ] || [ -z "$$plg_mm" ]; then \
@@ -668,10 +665,10 @@ hook-version-check: ## Ensure session-start.sh fallback version tracks .claude-p
 		exit 1; \
 	fi; \
 	if [ "$$fb_mm" != "$$plg_mm" ]; then \
-		echo "hooks/session-start.sh fallback plugin_semver and .claude-plugin/plugin.json disagree on major.minor:" >&2; \
+		echo "claude-plugin/hooks/session-start.sh fallback plugin_semver and claude-plugin/.claude-plugin/plugin.json disagree on major.minor:" >&2; \
 		echo "  fallback: $$fallback (major.minor $$fb_mm)" >&2; \
 		echo "  plugin:   $$plugin (major.minor $$plg_mm)" >&2; \
-		echo "bump the constant in hooks/session-start.sh to match plugin.json" >&2; \
+		echo "bump the constant in claude-plugin/hooks/session-start.sh to match plugin.json" >&2; \
 		exit 1; \
 	fi
 
@@ -737,7 +734,7 @@ modernize: ## Apply go fix + modernize rewrites in place
 		tool=$$(go -C tools tool -n modernize) && "$$tool" -fix $$pkgs
 
 # Regenerate the docs/reference/*.md pages from their generators. The
-# generators live under scripts/docgen/; each emits one markdown file
+# generators live under internal/cmd/docgen/; each emits one markdown file
 # from the canonical source (Go struct tags + `// docgen:env` comments
 # for config-ref; the internal/mcp.Tools registry for mcp-tools; the
 # internal/cli command registry for cli-ref; the canonical Flex query manifest
@@ -749,13 +746,13 @@ modernize: ## Apply go fix + modernize rewrites in place
 # commit the diff alongside the source change. `make docs-check` enforces
 # no drift.
 docs-regen: ## Regenerate checked-in documentation sources
-	go run ./scripts/docgen/config-ref
-	go run ./scripts/docgen/config-ref -policy-help
-	go run ./scripts/docgen/mcp-tools
-	go run ./scripts/docgen/cli-ref
-	go run ./scripts/docgen/edge-flex
-	go run ./scripts/docgen/broker-coverage
-	go run ./scripts/check-mcp-server-card -write
+	go run ./internal/cmd/docgen/config-ref
+	go run ./internal/cmd/docgen/config-ref -policy-help
+	go run ./internal/cmd/docgen/mcp-tools
+	go run ./internal/cmd/docgen/cli-ref
+	go run ./internal/cmd/docgen/edge-flex
+	go run ./internal/cmd/docgen/broker-coverage
+	go run ./internal/cmd/check-mcp-server-card -write
 	cp docs/mcp-server.json docs/.well-known/mcp/server.json
 
 # docs-check is the CI gate: regenerate to a tempfile, diff against the
@@ -764,8 +761,8 @@ docs-regen: ## Regenerate checked-in documentation sources
 # be skipped. Uses POSIX tempfiles (not bash process substitution) so
 # the recipe runs under /bin/sh on every host.
 docs-check: ## Verify checked-in docs/reference/*.md match what the generators emit
-	@go test ./scripts/docgen/config-ref ./scripts/docgen/cli-ref ./scripts/docgen/edge-flex ./scripts/docgen/broker-coverage
-	@go run ./scripts/check-mcp-server-card
+	@go test ./internal/cmd/docgen/config-ref ./internal/cmd/docgen/cli-ref ./internal/cmd/docgen/edge-flex ./internal/cmd/docgen/broker-coverage
+	@go run ./internal/cmd/check-mcp-server-card
 	@cmp -s docs/mcp-server.json docs/.well-known/mcp/server.json || { \
 		echo "docs-check: docs/.well-known/mcp/server.json differs from canonical docs/mcp-server.json" >&2; \
 		echo "            run \`make docs-regen\` to refresh the public discovery copy" >&2; \
@@ -781,14 +778,14 @@ docs-check: ## Verify checked-in docs/reference/*.md match what the generators e
 			edge-flex) ref=docs/docs/reference/edge-flex.md ;; \
 			broker-coverage) ref=internal-docs/design/broker-coverage.md ;; \
 		esac; \
-		go run ./scripts/docgen/$$gen -o "$$tmp/$$gen.md" || exit 1; \
+		go run ./internal/cmd/docgen/$$gen -o "$$tmp/$$gen.md" || exit 1; \
 		if ! diff -u "$$ref" "$$tmp/$$gen.md" > /dev/null 2>&1; then \
 			echo "docs-check: $$ref out of date; run \`make docs-regen\`"; \
 			diff -u "$$ref" "$$tmp/$$gen.md" || true; \
 			fail=1; \
 		fi; \
 	done; \
-	go run ./scripts/docgen/config-ref -policy-help -o "$$tmp/policy-help.go" || exit 1; \
+	go run ./internal/cmd/docgen/config-ref -policy-help -o "$$tmp/policy-help.go" || exit 1; \
 	if ! diff -u internal/daemon/policy_help_generated.go "$$tmp/policy-help.go"; then fail=1; fi; \
 	exit $$fail
 
@@ -796,7 +793,7 @@ docs-check: ## Verify checked-in docs/reference/*.md match what the generators e
 # Pages artifact is built from tracked sources; generated HTML never returns to
 # the Git tree. Structural and link checks inspect the exact artifact deployed.
 docs-html-check: ## Build and verify the complete Pages artifact
-	@go -C scripts/docgen/docs-html test ./...
+	@go -C tools/docs-html test ./...
 	@$(MAKE) docs-translations-check
 	@node --test scripts/copy-lint_test.mjs
 	@node scripts/render-architecture.mjs --check
@@ -811,13 +808,13 @@ docs-html-check: ## Build and verify the complete Pages artifact
 # Malformed provenance (a missing source, a bad revision) fails the build.
 docs-translations-check: ## List documentation translations and which are behind their English source
 	@./scripts/check-translation-revisions.sh
-	@go -C scripts/docgen/docs-html run . -root ../../.. -translations
+	@go -C tools/docs-html run . -root ../.. -translations
 
 pages-build: ## Build the deployable Pages artifact from tracked sources
 	@rm -rf dist/pages
 	@mkdir -p dist/pages
 	@cp -R docs/. dist/pages/
-	@go -C scripts/docgen/docs-html run . -root ../../.. -output-root ../../../dist/pages
+	@go -C tools/docs-html run . -root ../.. -output-root ../../dist/pages
 	@node scripts/check-docs-html-structure.mjs dist/pages
 	@node scripts/check-pages-links.mjs dist/pages
 
@@ -829,7 +826,7 @@ pages-build: ## Build the deployable Pages artifact from tracked sources
 # The synthetic OpenD for witnesses of the OpenD path. Not a release binary and not
 # a gate: it prints its address and serves until stopped.
 opend-sim: ## Run the synthetic OpenD on a free loopback port and print its address
-	@go run ./cmd/opend-sim -clock now
+	@go run ./internal/cmd/opend-sim -clock now
 
 pages-coverage: ## Write pkg/ibkr's and pkg/futu's coverage reports and badge JSON into dist/pages/coverage
 	@mkdir -p dist/pages/coverage
@@ -851,12 +848,12 @@ pages-coverage: ## Write pkg/ibkr's and pkg/futu's coverage reports and badge JS
 # so the tag and binary stay coherent (see the refresh-spx-members
 # block inside `release:` for the dirty-tree guard).
 refresh-spx-members: ## Refresh internal/breadth/spx/members_data.go from Wikipedia
-	go run ./scripts/refresh-spx-members
+	go run ./internal/cmd/refresh-spx-members
 
 # SPY's GICS sector split for the portfolio look-through (#45). Not part of
 # `make release`; QQQ and IWM stay hand-maintained in portfolio_sector.go.
 refresh-fund-sectors: ## Refresh internal/daemon/fund_sectors_data.go (SPY sector weights) from State Street
-	go run ./scripts/refresh-fund-sectors
+	go run ./internal/cmd/refresh-fund-sectors
 
 fmt: ## Apply gofmt -w to every tracked / non-gitignored .go file
 	@# Same scope as `make check` so `make fmt && make check` is idempotent.
@@ -912,8 +909,8 @@ test-pkg: trading-package-scope-check ## Run pkg/ibkr/... (both build modes) and
 # elsewhere in the matrix.
 test-support: ## Run command, Go client and CI/release support tests under -race
 	$(LEG) support-cmd go test -race -timeout=180s ./cmd/...
-	$(LEG) support-client go test -race -timeout=60s . ./canarytest
-	$(LEG) support-scripts go test -race -timeout=60s ./scripts/release-registry-server ./scripts/release-ci-wait ./scripts/release-sign-ed25519 ./scripts/refresh-fund-sectors
+	$(LEG) support-client go test -race -timeout=60s ./pkg/canary ./pkg/canarytest/...
+	$(LEG) support-scripts go test -race -timeout=60s ./internal/cmd/release-registry-server ./internal/cmd/release-ci-wait ./internal/cmd/release-sign-ed25519 ./internal/cmd/refresh-fund-sectors
 
 # The TWS simulator's scenarios: the real daemon against pkg/ibkr/twssim
 # (internal-docs/guides/tws-simulator.md). The daemon's trading leg runs
@@ -1036,7 +1033,7 @@ install-skill: build ## Install SKILL.md to the global Codex skill dir and refre
 	@echo "  /plugin marketplace add osauer/canary"
 	@echo "  /plugin install canary"
 	@echo
-	@echo "For a global Bash(canary ...) allowlist, copy settings/canary.settings.json"
+	@echo "For a global Bash(canary ...) allowlist, copy examples/canary.settings.json"
 	@echo "into your ~/.claude/settings.json by hand (the SKILL frontmatter already"
 	@echo "grants the read patterns when the skill is active)."
 	@if command -v claude >/dev/null 2>&1; then \
@@ -1101,7 +1098,7 @@ release-site-check: ## Require osauer.dev/canary static site sync for non-patch 
 
 smoke-build: ## Compile the bin/wire-assert helper used by `make smoke`
 	@mkdir -p bin
-	go build -o bin/wire-assert ./cmd/wire-assert
+	go build -o bin/wire-assert ./internal/cmd/wire-assert
 
 smoke-contract-check: ## Keep wire smoke on internal read-only probes after public CLI subtraction
 	bash -n scripts/wire-smoke.sh
@@ -1211,7 +1208,7 @@ release-registry-server: ## Generate and validate dist/server.json for MCP Regis
 	trap 'rm -f "$$template"' EXIT HUP INT TERM; \
 	python3 ./scripts/materialize-release-tag-file.py \
 		"$(RELEASE_VERSION)" server.json "$$template"; \
-	go run ./scripts/release-registry-server "$(RELEASE_VERSION)" "$$template" \
+	go run ./internal/cmd/release-registry-server "$(RELEASE_VERSION)" "$$template" \
 		"$(DIST_DIR)/canary-$(RELEASE_VERSION).mcpb" "$(DIST_DIR)/server.json"; \
 	./scripts/retry-transport.sh $(MCP_PUBLISHER) validate "$(DIST_DIR)/server.json"
 
@@ -1226,7 +1223,7 @@ homebrew-tap-update: ## Update osauer/homebrew-tap Formula/canary.rb from a publ
 	./scripts/update-homebrew-tap.sh "$(RELEASE_VERSION)"
 
 release-auth-preflight: ## Fail-fast signing key + gh auth + registry fallback preconditions
-	@go run ./scripts/release-sign-ed25519 \
+	@go run ./internal/cmd/release-sign-ed25519 \
 		-public internal/update/release-signing-key.ed25519.pem -check-key
 	MCP_REGISTRY_AUTO_LOGIN=$(MCP_REGISTRY_AUTO_LOGIN) \
 		./scripts/release-auth-preflight.sh "$(MCP_PUBLISHER)" "$(MCP_REGISTRY_LOGIN_METHOD)"
@@ -1237,7 +1234,7 @@ release-origin-check:
 release-ci-wait: ## Require exact-HEAD success from every source-controlled push-to-main workflow
 	$(MAKE) release-origin-check
 	@command -v gh >/dev/null 2>&1 || { echo "release-ci-wait: gh CLI not on PATH" >&2; exit 1; }
-	@GOFLAGS= go run ./scripts/release-ci-wait \
+	@GOFLAGS= go run ./internal/cmd/release-ci-wait \
 		-contract scripts/release-ci-contract.json \
 		-sha "$$(git rev-parse HEAD)" -branch "$(MAIN_BRANCH)" -event push \
 		-poll "$(RELEASE_CI_POLL)" -timeout "$(RELEASE_CI_TIMEOUT)"
@@ -1265,7 +1262,7 @@ _release-ci-wait-historical:
 	trap 'rm -f "$$contract"' EXIT HUP INT TERM; \
 	python3 ./scripts/materialize-release-ci-contract.py \
 		"$(RELEASE_VERSION)" "$$contract"; \
-	GOFLAGS= go run ./scripts/release-ci-wait \
+	GOFLAGS= go run ./internal/cmd/release-ci-wait \
 		-contract "$$contract" -historical \
 		-sha "$$release_sha" -branch "$(MAIN_BRANCH)" -event push \
 		-poll "$(RELEASE_CI_POLL)" -timeout "$(RELEASE_CI_TIMEOUT)"
@@ -1457,7 +1454,7 @@ changelog-check: ## Verify CHANGELOG.md has no template or maintainer-process le
 # and binary blobs, and on current holdings and the live book's net
 # liquidation value and cash balances named in tracked text (the money
 # check born of the 2026-10-05 leaks); those denylists are read from the
-# running daemon (scripts/account-data), never from daemon.db itself, so CI
+# running daemon (internal/cmd/account-data), never from daemon.db itself, so CI
 # and contributor machines skip them.
 account-data-check: ## No IBKR account data, holdings, money figures, or scratch pages in tracked files
 	@./scripts/check-no-account-data.sh
@@ -1800,9 +1797,9 @@ _release-run:
 		exit 1; \
 	fi
 	@expected=$$(echo "$(RELEASE_VERSION)" | sed 's/^v//'); \
-	if ! grep -q "\"version\": \"$$expected\"" .claude-plugin/plugin.json; then \
-		echo "_release-run: .claude-plugin/plugin.json version != $$expected in the release commit — commit the stamp first" >&2; \
-		grep '"version"' .claude-plugin/plugin.json >&2; \
+	if ! grep -q "\"version\": \"$$expected\"" claude-plugin/.claude-plugin/plugin.json; then \
+		echo "_release-run: claude-plugin/.claude-plugin/plugin.json version != $$expected in the release commit — commit the stamp first" >&2; \
+		grep '"version"' claude-plugin/.claude-plugin/plugin.json >&2; \
 		exit 1; \
 	fi
 	@if [ -n "$$(git status --porcelain)" ]; then \
@@ -1958,5 +1955,5 @@ _release-run:
 	@echo "  bin/canary version"
 	@echo "  test ! -e bin/ibkr && test ! -L bin/ibkr"
 	@echo "  gh release view $(RELEASE_VERSION) --repo github.com/osauer/canary --json assets -q '.assets[].name'"
-	@plugin_name=$$(sed -n 's/^[[:space:]]*\"name\":[[:space:]]*\"\\([^\"]*\\)\".*/\\1/p' .claude-plugin/plugin.json | head -n1); \
+	@plugin_name=$$(sed -n 's/^[[:space:]]*\"name\":[[:space:]]*\"\\([^\"]*\\)\".*/\\1/p' claude-plugin/.claude-plugin/plugin.json | head -n1); \
 	echo "  gh api repos/osauer/canary/git/refs/tags/$$plugin_name--$(RELEASE_VERSION) --jq '.object.sha'"

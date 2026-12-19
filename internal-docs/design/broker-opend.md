@@ -327,11 +327,11 @@ Awaiting the owner:
 ## What is built
 
 All of it is on main and in v3.49.1; `git log -- internal/broker pkg/futu
-cmd/opend-sim` is the history.
+internal/cmd/opend-sim` is the history.
 
 - The read seam and both adapters. The regime's reads, the market overview and
   the session helpers have moved behind it since.
-- `pkg/futu`, the simulator `pkg/futu/futusim`, `cmd/opend-sim`, the vendored
+- `pkg/futu`, the simulator `pkg/futu/futusim`, `internal/cmd/opend-sim`, the vendored
   definitions and both proto targets.
 - The daemon on OpenD: account, positions, quotes, status rows, data health,
   the brief, the instrument identity and the write refusal.
@@ -437,8 +437,8 @@ start unless every path is inside its scratch directory, and it fails if the
 operator's socket, stop marker or policy directory changed during the run.
 
 ```sh
-make opend-sim                      # go run ./cmd/opend-sim -clock now
-go run ./cmd/opend-sim -listen 127.0.0.1:0 -book <file> -clock fixed|now \
+make opend-sim                      # go run ./internal/cmd/opend-sim -clock now
+go run ./internal/cmd/opend-sim -listen 127.0.0.1:0 -book <file> -clock fixed|now \
     -tier <n> -record <fixture> -lock-real
 make build && scripts/opend-witness.sh <outdir>
 ```

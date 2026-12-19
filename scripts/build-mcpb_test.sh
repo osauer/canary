@@ -19,10 +19,10 @@ dist="$test_root/dist"
 fake_bin="$test_root/fake-bin"
 packed_stage="$test_root/packed-stage"
 targets="darwin-arm64 darwin-amd64 linux-amd64 linux-arm64"
-mkdir -p "$fixture/scripts" "$fixture/web/app" "$fixture/tools/mcpb" "$dist" "$fake_bin"
+mkdir -p "$fixture/scripts" "$fixture/internal/app/web" "$fixture/tools/mcpb" "$dist" "$fake_bin"
 cp "$repo_root/scripts/build-mcpb.sh" "$fixture/scripts/"
 cp "$repo_root/LICENSE" "$fixture/LICENSE"
-cp "$repo_root/web/app/icon-512.png" "$fixture/web/app/icon-512.png"
+cp "$repo_root/internal/app/web/icon-512.png" "$fixture/internal/app/web/icon-512.png"
 cp "$repo_root/tools/mcpb/"package*.json "$fixture/tools/mcpb/"
 
 for target in $targets; do

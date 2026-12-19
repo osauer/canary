@@ -37,7 +37,7 @@ if [ "$mode" = "plugin" ] || [ "$mode" = "plugin-local" ] || [ "$mode" = "plugin
 		echo "check-release-tag: python3 is required to resolve the plugin name" >&2
 		exit 1
 	fi
-	plugin_manifest="$(git show "refs/tags/${version}:.claude-plugin/plugin.json")" || {
+	plugin_manifest="$(git show "refs/tags/${version}:claude-plugin/.claude-plugin/plugin.json")" || {
 		echo "check-release-tag: cannot read plugin manifest from $version" >&2
 		exit 1
 	}

@@ -162,7 +162,7 @@ func TestOpenerAfterTheLockIsLostLatchesAndIsNamed(t *testing.T) {
 }
 
 // TestDaemonWritesNoAccountDataOutsideItsStore: the account-data gate asks the
-// running daemon (scripts/account-data); the daemon never copies holdings or
+// running daemon (internal/cmd/account-data); the daemon never copies holdings or
 // money figures to other files on the user's disk.
 func TestDaemonWritesNoAccountDataOutsideItsStore(t *testing.T) {
 	cacheHome := t.TempDir()

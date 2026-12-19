@@ -182,7 +182,7 @@ One thing changed what an order does, and it needs no Canary change to take
 effect:
 
 - `--outside-rth` on the explicit order path (CLI `internal/cli/order.go:76`,
-  SPA `internal/app/http/orders.go:173`) is passed to the broker unchanged
+  SPA `internal/app/apphttp/orders.go:173`) is passed to the broker unchanged
   (`internal/daemon/order_preview.go:757` only adds an info warning). The same
   flag now reaches the night session. An explicit limit needs no open session
   to preview (`previewNeedsOpenSession`,
@@ -232,7 +232,7 @@ marks it not cancellable while the broker still holds it.
   `tradeStatementDay` date a fill by the New York calendar date, so a fill
   between 20:00 and midnight is dated a day early. Statements carry the
   broker's own date and are read first, so only the fallback is wrong.
-- **SPA session chip** (`web/app/shell.js:239`): "Outside regular cash
+- **SPA session chip** (`internal/app/web/shell.js:239`): "Outside regular cash
   session" and "Weekend closure" during a live night session.
 
 ### Blind

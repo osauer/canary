@@ -31,7 +31,7 @@ CET. The public statement is [SECURITY.md](../../SECURITY.md).
 - The MCP surface has no tool that places, changes or cancels an order and
   returns no preview token; agents write through the gated CLI. Its one
   broker write is staging an untransmitted order in TWS, which carries the
-  agent origin and its own token scope ([order-staging.md](order-staging.md)). `hooks/canary-pre-tool-use.sh` is a
+  agent origin and its own token scope ([order-staging.md](order-staging.md)). `claude-plugin/hooks/canary-pre-tool-use.sh` is a
   client-side second check on write verbs.
 - The journal records the origin of every write, and the order reads serve
   it; a hand order in TWS has none, never a guessed one. The pre-authorised

@@ -36,7 +36,7 @@ case "$dir/" in
 esac
 mkdir -p "$out" "$dir/home"
 
-go -C "$repo" build -o "$dir/opend-sim" ./cmd/opend-sim || exit 1
+go -C "$repo" build -o "$dir/opend-sim" ./internal/cmd/opend-sim || exit 1
 "$dir/opend-sim" -clock now >"$dir/sim.addr" 2>"$dir/sim.err" &
 sim=$!
 daemon=

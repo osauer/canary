@@ -1,0 +1,210 @@
+diff --git a/README.md b/README.md
+index 45b2640d..fde9721d 100644
+--- a/README.md
++++ b/README.md
+@@ -164,8 +164,8 @@ account. This support has been tested only against a stand-in for OpenD, so
+ check what Canary shows against your broker.
+ [Canary with moomoo and Futu](docs/docs/start/moomoo-opend.md) has the details.
+ 
+-**Go.** The module `github.com/osauer/canary/v4` holds the daemon's Go client
+-and `pkg/ibkr`, a clean-room library for the TWS wire protocol that carries no
++**Go.** The module `github.com/osauer/canary/v4` holds the daemon's Go client,
++`pkg/canary`, and `pkg/ibkr`, a clean-room library for the TWS wire protocol that carries no
+ policy, authorisation or journal (plus `pkg/ibkr/twssim`, a loopback TWS
+ simulator for tests). Use the module version that matches your daemon (v3.38.0
+ or later): a newer client can send fields an older daemon refuses. See the
+diff --git a/docs/docs/internals/protocol.md b/docs/docs/internals/protocol.md
+index dd18b9b2..94fe15de 100644
+--- a/docs/docs/internals/protocol.md
++++ b/docs/docs/internals/protocol.md
+@@ -42,12 +42,13 @@ Import `github.com/osauer/canary/v4/pkg/ibkr`, build a `Connector` with
+ client ID that neither Canary nor another TWS client owns. A connection
+ rejects gateway server versions below 124 and negotiates up to protocol 203.
+ 
+-To read a running Canary instead, import the module root
+-`github.com/osauer/canary/v4`. It runs the read-only tool catalogue over the
+-daemon socket, and `canarytest` serves the same wire types on a temporary
+-socket for tests. Get the module at the release the daemon runs
++To read a running Canary instead, import
++`github.com/osauer/canary/v4/pkg/canary`. It runs the read-only tool catalogue
++over the daemon socket, and `pkg/canarytest` serves the same wire types on a
++temporary socket for tests. Get the module at the release the daemon runs
+ (`go get github.com/osauer/canary/v4@vX.Y.Z`), because a daemon can refuse a
+-newer client. Release tags from v3.38.0 on are Go module versions.
++newer client. Release tags from v3.38.0 on are Go module versions (`/v4` from
++v4.0.0).
+ 
+ ## Capability coverage
+ 
+diff --git a/docs/docs/reference/releases.md b/docs/docs/reference/releases.md
+index f9e0440b..0fbd5966 100644
+--- a/docs/docs/reference/releases.md
++++ b/docs/docs/reference/releases.md
+@@ -122,7 +122,8 @@ Releases follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
+ 
+ One number versions the signed binaries, the MCP Bundle, the plugin, the app,
+ the CLI and the MCP surface. From v3.38.0 it is also the version of the Go
+-module `github.com/osauer/canary/v4`. The `/v2` module path ends at v2.8.5.
++module: `github.com/osauer/canary/v3` until v3.57, `github.com/osauer/canary/v4`
++from v4.0.0. The `/v2` module path ends at v2.8.5.
+ 
+ `canary version` prints the version, commit, build date and runtime, and a
+ `Trust` row saying whether the binary is a stamped release build or compiled
+diff --git a/docs/go-interactive-brokers-tws-api/guide.md b/docs/go-interactive-brokers-tws-api/guide.md
+index c797fa3c..9edfbade 100644
+--- a/docs/go-interactive-brokers-tws-api/guide.md
++++ b/docs/go-interactive-brokers-tws-api/guide.md
+@@ -7,7 +7,7 @@ The Go module `github.com/osauer/canary/v4` provides two ways to integrate an In
+ 1. **`pkg/ibkr`** — a clean-room Go client for the TWS and IB Gateway TCP wire protocol (pure Go, MIT licensed, no CGo, no vendor SDK, no redistributed IBKR code).
+ 2. **`package canary`** — a typed local Unix-socket client that reads a running Canary daemon.
+ 
+-Both ship with in-process test servers (`pkg/ibkr/twssim` and `canarytest`) so `go test -race` suites run without a live broker session, credentials or network access.
++Both ship with in-process test servers (`pkg/ibkr/twssim` and `pkg/canarytest`) so `go test -race` suites run without a live broker session, credentials or network access.
+ 
+ ## Packages in `github.com/osauer/canary/v4`
+ 
+@@ -15,18 +15,18 @@ Both ship with in-process test servers (`pkg/ibkr/twssim` and `canarytest`) so `
+ |---|---|
+ | `github.com/osauer/canary/v4/pkg/ibkr` | Clean-room Go TWS/IB Gateway wire-protocol client (`Connector` and low-level `Connection`). Wire transport only — no policy, authorisation or order journal. |
+ | `github.com/osauer/canary/v4/pkg/ibkr/twssim` | Loopback TCP TWS simulator speaking server version 203. Answers handshakes, account streams, positions, contract lookups, quotes, option chains, daily bars, WhatIf previews, single-leg and `BAG` orders, and scripted broker faults. |
+-| `github.com/osauer/canary/v4` | Go client (`package canary`) for a running local Canary daemon over Unix socket, exposing the read catalogue without an MCP subprocess. |
++| `github.com/osauer/canary/v4/pkg/canary` | Go client (`package canary`) for a running local Canary daemon over Unix socket, exposing the read catalogue without an MCP subprocess. |
+ | `github.com/osauer/canary/v4/pkg/canarytest` | Fake Canary daemon on a temporary Unix socket (`canarytest.Serve(t)`) for unit tests of Go applications built on `package canary`. |
+ 
+ ## Install
+ 
+-Since `v3.38.0`, every Canary release tag is a direct Go module version on `/v3` (`/v2` ended at `v2.8.5`):
++Every Canary release tag is a direct Go module version: on `/v4` from `v4.0.0`, on `/v3` from `v3.38.0` to `v3.57`, and `/v2` ended at `v2.8.5`:
+ 
+ ```sh
+ go get github.com/osauer/canary/v4@latest
+ ```
+ 
+-When using the root `canary` daemon client, match the module version to `canary version` on the host.
++When using the `pkg/canary` daemon client, match the module version to `canary version` on the host.
+ 
+ ## 1. Connect directly to IB Gateway or TWS (`pkg/ibkr`)
+ 
+diff --git a/docs/go-interactive-brokers-tws-api/index.html b/docs/go-interactive-brokers-tws-api/index.html
+index 6d37ba8a..007cb11a 100644
+--- a/docs/go-interactive-brokers-tws-api/index.html
++++ b/docs/go-interactive-brokers-tws-api/index.html
+@@ -74,10 +74,10 @@
+           },
+           {
+             "@type": "Question",
+-            "name": "When should I import pkg/ibkr versus the root canary package?",
++            "name": "When should I import pkg/ibkr versus pkg/canary?",
+             "acceptedAnswer": {
+               "@type": "Answer",
+-              "text": "Import github.com/osauer/canary/v4/pkg/ibkr when your Go program wants to own a raw TWS or IB Gateway socket connection directly without policy, risk or journaling layers. Import github.com/osauer/canary/v4 when a Canary daemon is already running on the machine and you want its reconciled positions, risk rulebook verdicts, market regime, FX attribution and Edge readings over a local Unix socket."
++              "text": "Import github.com/osauer/canary/v4/pkg/ibkr when your Go program wants to own a raw TWS or IB Gateway socket connection directly without policy, risk or journaling layers. Import github.com/osauer/canary/v4/pkg/canary when a Canary daemon is already running on the machine and you want its reconciled positions, risk rulebook verdicts, market regime, FX attribution and Edge readings over a local Unix socket."
+             }
+           },
+           {
+@@ -171,7 +171,7 @@
+     <h1 id="go-interactive-brokers-tws-api-library">Go Interactive Brokers TWS API library</h1>
+     <p>Updated: 2026-12-18 CET</p>
+     <p>The Go module <code>github.com/osauer/canary/v4</code> exposes two ways to integrate an Interactive Brokers (IBKR) session from Go: a clean-room TWS wire-protocol client (<code>pkg/ibkr</code>) that dials IB Gateway or Trader Workstation directly over TCP, and a typed Unix-socket client (<code>package canary</code>) that reads a running local Canary daemon.</p>
+-    <p>Both ship with in-process test servers—<code>pkg/ibkr/twssim</code> for the TWS socket protocol and <code>canarytest</code> for the Canary daemon protocol—so CI suites run under <code>go test -race</code> without a live broker session, credentials or network access.</p>
++    <p>Both ship with in-process test servers—<code>pkg/ibkr/twssim</code> for the TWS socket protocol and <code>pkg/canarytest</code> for the Canary daemon protocol—so CI suites run under <code>go test -race</code> without a live broker session, credentials or network access.</p>
+ 
+     <h2 id="packages">Packages in <code>github.com/osauer/canary/v4</code></h2>
+     <table class="pkg-table">
+@@ -191,7 +191,7 @@
+           <td>Loopback TCP TWS simulator speaking server version 203. Answers handshakes, account streams, positions, contract lookups, quotes, option chains, daily bars, WhatIf order previews, combination (<code>BAG</code>) and single-leg orders, and scripted broker faults.</td>
+         </tr>
+         <tr>
+-          <td><a href="https://pkg.go.dev/github.com/osauer/canary/v4"><code>github.com/osauer/canary/v4</code></a></td>
++          <td><a href="https://pkg.go.dev/github.com/osauer/canary/v4/pkg/canary"><code>github.com/osauer/canary/v4/pkg/canary</code></a></td>
+           <td>Go client (<code>package canary</code>) for a running Canary daemon. Executes the read catalogue that <code>canary mcp</code> serves over the local Unix socket, without an MCP subprocess in between.</td>
+         </tr>
+         <tr>
+@@ -204,7 +204,7 @@
+     <h2 id="install">Install and module versioning</h2>
+     <p>Since v3.38.0, every Canary release tag is a valid Go module version on the <code>/v3</code> path (the older <code>/v2</code> module path ended at v2.8.5):</p>
+     <pre><code>go get github.com/osauer/canary/v4@latest</code></pre>
+-    <p>If your program uses the root <code>canary</code> client to talk to a running Canary daemon, pin the module version to match the installed daemon binary (<code>canary version</code>) so request arguments and typed fields stay aligned.</p>
++    <p>If your program uses the <code>pkg/canary</code> client to talk to a running Canary daemon, pin the module version to match the installed daemon binary (<code>canary version</code>) so request arguments and typed fields stay aligned.</p>
+ 
+     <h2 id="direct-tws-connection">1. Connect directly to IB Gateway or TWS (<code>pkg/ibkr</code>)</h2>
+     <p><code>ibkr.Connection</code> owns one framed socket session, handshake and request ID sequence; <code>ibkr.Connector</code> builds on it with lifecycle management, reconnects, subscriptions and request/response helpers. Most callers construct a <code>Connector</code>:</p>
+diff --git a/docs/llms-full.txt b/docs/llms-full.txt
+index a74a7dc6..dd19da4a 100644
+--- a/docs/llms-full.txt
++++ b/docs/llms-full.txt
+@@ -294,9 +294,9 @@ budget governor and the hedge trim ask to sell the same contracts of one
+ put, `canary proposals` lists one row with both reasons. A session's daily
+ bar is kept only from a read taken after its close has settled.
+ 
+-Version 3.38 moves the Go module to `github.com/osauer/canary/v4`. Every
++Version 3.38 moves the Go module to `github.com/osauer/canary/v3`. Every
+ release tag is now a Go module version, so `go get
+-github.com/osauer/canary/v4@latest` and pkg.go.dev give the current daemon
++github.com/osauer/canary/v3@latest` and pkg.go.dev gave the v3 daemon
+ client and `pkg/ibkr`. The `/v2` path ends at v2.8.5; a program on it
+ changes its import paths to `/v3`, and some `pkg/ibkr` scanner calls were
+ removed after v2.8.5. The `canary` program behaves as in v3.37.
+@@ -595,9 +595,9 @@ curl -fsSL https://raw.githubusercontent.com/osauer/canary/main/install.sh | sh
+ canary setup claude-desktop
+ ```
+ 
+-The public Go module is `github.com/osauer/canary/v4` from v3.38.0: its root
+-package is the daemon client, `canarytest` its test double, and `pkg/ibkr` the
+-TWS wire protocol. Every release tag is a Go module version, so a Go program
++The public Go module is `github.com/osauer/canary/v4` from v4.0.0 (`/v3` from
++v3.38.0): `pkg/canary` is the daemon client, `pkg/canarytest` its test double,
++and `pkg/ibkr` the TWS wire protocol. Every release tag is a Go module version, so a Go program
+ gets the client at the release its daemon runs,
+ `go get github.com/osauer/canary/v4@vX.Y.Z`, and `@latest` is the newest
+ release. The `/v2` path ends at v2.8.5. Use the installer or signed release
+diff --git a/scripts/check-release-packaging.sh b/scripts/check-release-packaging.sh
+index 344941ce..f9a26718 100755
+--- a/scripts/check-release-packaging.sh
++++ b/scripts/check-release-packaging.sh
+@@ -97,7 +97,12 @@ mkdir -p "$notes_test_root"
+ ./scripts/render-release-notes.sh v2.8.4 CHANGELOG.md .github/release-notes-template.md "$notes_test_root/v2.md"
+ ./scripts/render-release-notes.sh v3.0.0 CHANGELOG.md .github/release-notes-template.md "$notes_test_root/v3.md"
+ ./scripts/render-release-notes.sh v3.38.0 CHANGELOG.md .github/release-notes-template.md "$notes_test_root/v3-module.md"
+-grep -Fq 'go get github.com/osauer/canary/v4@v3.38.0' "$notes_test_root/v3-module.md" || { echo "check-release-packaging: a /v3 release does not name its Go module version" >&2; exit 1; }
++grep -Fq 'go get github.com/osauer/canary/v3@v3.38.0' "$notes_test_root/v3-module.md" || { echo "check-release-packaging: a /v3 release does not name its Go module version" >&2; exit 1; }
++# A v4 release names the /v4 module; its notes come from a changelog whose
++# newest entry is renamed v4.0.0, so no real entry is needed.
++sed '0,/^## v[0-9.]* /s//## v4.0.0 /' CHANGELOG.md >"$notes_test_root/CHANGELOG-v4.md"
++./scripts/render-release-notes.sh v4.0.0 "$notes_test_root/CHANGELOG-v4.md" .github/release-notes-template.md "$notes_test_root/v4.md"
++grep -Fq 'go get github.com/osauer/canary/v4@v4.0.0' "$notes_test_root/v4.md" || { echo "check-release-packaging: a /v4 release does not name its Go module version" >&2; exit 1; }
+ grep -Fq 'github.com/osauer/canary/v2/cmd/canary@v2.8.4' "$notes_test_root/v2.md" || { echo "check-release-packaging: v2 Go install is not release-pinned" >&2; exit 1; }
+ grep -Fq 'public Go module remains on its maintained v2 line' "$notes_test_root/v3.md" || { echo "check-release-packaging: v3 does not explain the v2 Go module" >&2; exit 1; }
+ ! grep -Fq 'github.com/osauer/canary/v2/cmd/canary@v3.' "$notes_test_root/v3.md" || { echo "check-release-packaging: invalid cross-major Go install" >&2; exit 1; }
+diff --git a/scripts/check-repo-paths.mjs b/scripts/check-repo-paths.mjs
+index f045a91d..d5d777b5 100644
+--- a/scripts/check-repo-paths.mjs
++++ b/scripts/check-repo-paths.mjs
+@@ -40,6 +40,8 @@ export const EXEMPT_REFS = [
+   ["internal-docs/design/broker-opend.md", "docs/canary-opend-buildout-handoff-20261111.md", "a file in Desk's repository, not this one"],
+   ["internal-docs/design/localisation.md", "docs/docs/zh-hans", "the generated Simplified tree, which must never be tracked"],
+   ["internal-docs/design/localisation.md", "internal/i18n", "a proposed package; product translation is not built"],
++  ["docs/docs/reference/releases.md", "module major v3, but go.mod declares v4", "the release history names the /v3 module of v3.38.0 to v3.57"],
++  ["docs/llms-full.txt", "module major v3, but go.mod declares v4", "the v3.38 release note and the module history name the /v3 path"],
+ ];
+ 
+ // Root directories retired by the v4 layout. A code span that names a path
+diff --git a/scripts/render-release-notes.sh b/scripts/render-release-notes.sh
+index 478e5d8d..8d63035d 100755
+--- a/scripts/render-release-notes.sh
++++ b/scripts/render-release-notes.sh
+@@ -70,10 +70,12 @@ awk -v ver="$version" -v major="$major" -v hf="$highlights" '
+ 	}
+ 	/__GO_INSTALL__/ {
+ 		# The module moved to /v3 at v3.38.0 (owner instruction 2026-11-15
+-		# 20:03 CET); from then a release tag is also its Go module version.
++		# 20:03 CET) and to /v4 at v4.0.0 (owner decision 2026-12-19 07:36
++		# CET); from v3.38.0 a release tag is also its Go module version.
+ 		split(substr(ver, 2), part, ".")
+ 		if (major == 2) print "- **`go install` (maintained v2 line)**: `go install github.com/osauer/canary/v2/cmd/canary@" ver "` (or `@latest`)."
+-		else if (major > 3 || part[2] + 0 >= 38) print "- **Go module**: `go get github.com/osauer/canary/v4@" ver "` for the daemon client and `pkg/ibkr`. Install the binary with the signed installer or the release assets above."
++		else if (major >= 4) print "- **Go module**: `go get github.com/osauer/canary/v" major "@" ver "` for the daemon client (`pkg/canary`) and `pkg/ibkr`. Install the binary with the signed installer or the release assets above."
++		else if (part[2] + 0 >= 38) print "- **Go module**: `go get github.com/osauer/canary/v3@" ver "` for the daemon client and `pkg/ibkr`. Install the binary with the signed installer or the release assets above."
+ 		else print "- **Go module and source-built CLI**: product v3 and later ship through the signed installer and release assets above. The public Go module remains on its maintained v2 line; `go install github.com/osauer/canary/v2/cmd/canary@latest` installs the newest v2 release, not this product release."
+ 		next
+ 	}

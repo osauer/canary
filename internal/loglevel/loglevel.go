@@ -34,7 +34,7 @@ func Parse(s string) slog.Level {
 }
 
 // lifecyclePrefixes are the process-lifecycle markers that must reach the log
-// at any configured level. scripts/log-monitor keys restart-loop detection on
+// at any configured level. internal/cmd/log-monitor keys restart-loop detection on
 // these exact strings; a level change must never blind it.
 var lifecyclePrefixes = []string{
 	"canary daemon serving",   // daemon: process start, with its build

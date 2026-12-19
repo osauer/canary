@@ -70,7 +70,7 @@ func TestCanaryExecPolicyAndRetiredIBKRBoundaries(t *testing.T) {
 	if _, err := exec.LookPath("jq"); err != nil {
 		t.Skip("jq unavailable")
 	}
-	cmd := exec.Command("/bin/bash", repoPath("hooks", "exec-policy-parity_test.sh"))
+	cmd := exec.Command("/bin/bash", repoPath("scripts", "exec-policy-parity_test.sh"))
 	out, err := cmd.CombinedOutput()
 	if err != nil {
 		t.Fatalf("execpolicy parity: %v\n%s", err, out)
@@ -78,7 +78,7 @@ func TestCanaryExecPolicyAndRetiredIBKRBoundaries(t *testing.T) {
 }
 
 func TestRepoCanaryHarnessSkillIdentity(t *testing.T) {
-	canonical, err := os.ReadFile(repoPath("skills", "canary", "SKILL.md"))
+	canonical, err := os.ReadFile(repoPath("claude-plugin", "skills", "canary", "SKILL.md"))
 	if err != nil {
 		t.Fatal(err)
 	}

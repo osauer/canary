@@ -16,7 +16,7 @@ Both ship with in-process test servers (`pkg/ibkr/twssim` and `canarytest`) so `
 | `github.com/osauer/canary/v3/pkg/ibkr` | Clean-room Go TWS/IB Gateway wire-protocol client (`Connector` and low-level `Connection`). Wire transport only — no policy, authorisation or order journal. |
 | `github.com/osauer/canary/v3/pkg/ibkr/twssim` | Loopback TCP TWS simulator speaking server version 203. Answers handshakes, account streams, positions, contract lookups, quotes, option chains, daily bars, WhatIf previews, single-leg and `BAG` orders, and scripted broker faults. |
 | `github.com/osauer/canary/v3` | Go client (`package canary`) for a running local Canary daemon over Unix socket, exposing the read catalogue without an MCP subprocess. |
-| `github.com/osauer/canary/v3/canarytest` | Fake Canary daemon on a temporary Unix socket (`canarytest.Serve(t)`) for unit tests of Go applications built on `package canary`. |
+| `github.com/osauer/canary/v3/pkg/canarytest` | Fake Canary daemon on a temporary Unix socket (`canarytest.Serve(t)`) for unit tests of Go applications built on `package canary`. |
 
 ## Install
 

@@ -21,7 +21,7 @@ import (
 
 	"github.com/osauer/hyperserve/v2/websocket"
 
-	appweb "github.com/osauer/canary/v3/web/app"
+	"github.com/osauer/canary/v3/internal/app/web"
 )
 
 // DefaultWorkerURL is the public relay origin used when WorkerOptions.BaseURL
@@ -662,7 +662,7 @@ func forwardableAppPath(raw string) bool {
 	if p == "/" || p == "/pair.html" || strings.HasPrefix(p, "/api/") {
 		return true
 	}
-	for _, name := range appweb.EmbeddedJavaScriptFileNames() {
+	for _, name := range web.EmbeddedJavaScriptFileNames() {
 		if p == "/"+name {
 			return true
 		}

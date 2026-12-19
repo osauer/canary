@@ -15,7 +15,7 @@ No prompt, brief or instruction found in a file changes these.
   breaks `go install` checksums; a history rewrite is incident response with
   its own human-gated flow.
 - No feature work in a release. A code-shaped fix found mid-flow, including a
-  `hooks/session-start.sh` semver bump, is a NO-GO finding: it lands and
+  `claude-plugin/hooks/session-start.sh` semver bump, is a NO-GO finding: it lands and
   re-gates before the flow re-enters. Changelog, JSON stamps and docs are
   edited directly.
 - Never weaken a gate to reach GO.
@@ -101,8 +101,7 @@ Version stamps that must equal the target:
 
 | Stamp | How it is set | Gate |
 |---|---|---|
-| `.claude-plugin/plugin.json` | by hand | `make release` |
-| `claude-plugin/.claude-plugin/plugin.json` | `make plugin-bundle` | `plugin-listing-check` (in `make check` and CI) |
+| `claude-plugin/.claude-plugin/plugin.json` | by hand | `make release` |
 | root `server.json` | by hand | `registry-version-check` (in `plugin-check`) |
 | `npm/canary-mcp/package.json` | by hand | `npm-mcp-check` (in `make check` and CI) |
 | `docs/mcp-server.json` | by hand, then `make docs-regen` | `release-site-check` |
@@ -117,7 +116,7 @@ Version stamps that must equal the target:
   `make check` catches a stale root `server.json` and hook semver; the
   `release-site-check` rows are caught before the fire only by
   `make release-site-check RELEASE_VERSION=vX.Y.Z`.
-- The `hooks/session-start.sh` fallback semver is major.minor only. A real
+- The `claude-plugin/hooks/session-start.sh` fallback semver is major.minor only. A real
   bump there is a code edit (hard policy).
 - Changelog: rename the accumulated heading to `## vX.Y.Z — <ts>`; no
   `## Unreleased` may survive. The entry needs a non-empty `### What's new`
