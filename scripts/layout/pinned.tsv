@@ -1,0 +1,37 @@
+# Paths held by parties outside this repository. They never move;
+# scripts/check-layout.sh pinned fails when one is gone. A path#anchor entry
+# also pins a heading of that Markdown page, by the id the site gives it.
+# path	held by
+install.sh	fetched by raw URL from the README, the site, the server card and release notes
+PRIVACY.md	linked by path from the site, the plugin listing and released archives
+SECURITY.md	linked by path from the site, the plugin listing and released archives
+CLA.md	linked by path from the site, the plugin listing and released archives
+LICENSE	linked by path from the site, the plugin listing and released archives
+CHANGELOG.md	linked by path from the site, the plugin listing and released archives
+internal/update/release-signing-key.asc	install.sh fetches it at every tagged release's path
+internal/update/release-signing-key.ed25519.pem	beside the key above; the npm launcher's test reads it
+claude-plugin	the Claude plugin directory submission
+.claude-plugin/marketplace.json	the Claude plugin marketplace
+glama.json	the Glama listing
+server.json	the MCP Registry
+npm/canary-mcp	the published npm package's repository.directory
+cmd/canary	the go install path in the docs; Desk's simulated-broker gate builds it
+cmd/canary-sim	the go run path in the first-session guide; Desk's simulated-broker gate builds it
+examples/config.toml.trading	linked by GitHub URL from the site
+examples/canary_portfolio_analysis_prompt.md	linked by GitHub URL from the site
+examples/canary_portfolio_stress_prompt.md	linked by GitHub URL from the site
+docs/docs/start/install.md	linked by GitHub URL from Desk and from outside this repository
+docs/docs/start/updating.md#moving-to-a-new-major-version	the newer-major notice in every v3 binary and app footer links this heading for good (27a0cbaa); keep the page and the heading
+docs/docs/operate/agents.md	linked from outside this repository
+docs/docs/operate/alerts.md	linked from outside this repository
+docs/docs/operate/app.md	linked from outside this repository
+docs/docs/operate/cash-ledger.md	linked from outside this repository
+docs/docs/operate/cash.md	linked from outside this repository
+docs/docs/operate/daily-desk.md	linked from outside this repository
+docs/docs/operate/orders.md	linked from outside this repository
+docs/docs/operate/protection.md	linked from outside this repository
+docs/docs/operate/reconciliation.md	linked from outside this repository
+internal-docs/guides/tws-simulator.md	the shared engineering standard and Desk
+internal-docs/design/long-option-exits.md	Desk's design pages
+internal-docs/design/index-hedge.md	Desk's design pages
+internal-docs/fx-contribution.md	Desk's design pages, by GitHub URL

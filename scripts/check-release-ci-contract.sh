@@ -117,6 +117,11 @@ for target in darwin-arm64 darwin-amd64 linux-amd64 linux-arm64; do
 done""",
         },
     },
+    "listing-image": {
+        "make listing-image-check": {
+            "run": "make listing-image-check",
+        },
+    },
 }
 EXPECTED_LEGACY_SHA = "3b548f6d63286448ac132ca4ade66484952612f5"
 CHECKOUT_ACTION = "actions/checkout@11d5960a326750d5838078e36cf38b85af677262"
@@ -135,6 +140,7 @@ EXPECTED_WORKFLOWS = {
             "isolated Canary app render",
             "OpenD protobuf regeneration",
             "cross-compile release matrix",
+            "MCP listing image",
         ),
     },
     "pages-check.yml": {
@@ -1000,8 +1006,6 @@ def validate_ci_commands(path):
             actual_run_steps[step_name] = (step["number"], direct)
 
         full_history_reasons = []
-        if job_name == "check":
-            full_history_reasons.append("reduction-metrics-check")
         if any(
             direct.get("run") == "make regression-spine-check"
             for _number, direct in actual_run_steps.values()

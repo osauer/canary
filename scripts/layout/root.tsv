@@ -1,0 +1,38 @@
+# The tracked entries the repository root may hold, one reason each.
+# scripts/check-layout.sh layout fails when the root holds anything else or
+# lacks an entry listed here.
+# entry	reason
+.agents	agent contract and skills, found here by Codex and Claude Code
+.claude	Claude Code project settings and hooks, found here by Claude Code
+.claude-plugin	marketplace.json, the plugin marketplace reads it at the root
+.codex	Codex hooks and exec rules, found here by Codex
+.github	workflows and repository metadata, found here by GitHub
+.gitignore	ignore rules, read by Git at the root
+AGENTS.md	agent instructions, read at the root by Codex and Claude Code
+CHANGELOG.md	release notes, linked by path from the site, the plugin listing and released archives
+CLA.md	contributor agreement, linked by path from contributions
+CONTRIBUTING.md	contribution guide, shown by GitHub from the root
+Dockerfile	listing image for the MCP directory, built from the root
+LICENSE	licence, detected by GitHub and pkg.go.dev at the root
+Makefile	the build and gate entry point
+PRIVACY.md	privacy statement, linked by path from the site and plugin listing
+README.md	repository front page, shown by GitHub and pkg.go.dev
+REVIEW.md	review instructions, read at the root by Claude Code Review
+SECURITY.md	security policy, shown by GitHub from the root
+claude-plugin	the Claude Code plugin, at the path the plugin directory submission fixes
+cloudflare	remote relay worker
+cmd	what a user runs: canary and canary-sim
+docs	public site and user documentation
+examples	configuration, prompt and settings templates
+glama.json	Glama listing metadata, read at the root
+go.mod	the module definition
+go.sum	the module checksums
+install.sh	installer, fetched by raw URL from the root
+internal	everything that is not importable
+internal-docs	design notes and guides
+npm	the @osauer/canary-mcp launcher, published with this repository.directory
+pkg	every importable package
+scripts	shell, Node and Python tooling for the gates and releases
+server.json	MCP Registry entry, read at the root
+test	integration tests
+tools	separate modules: pinned analysers, site and bundle builders
