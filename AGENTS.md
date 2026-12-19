@@ -69,8 +69,8 @@ broker, risk or order state.
 - Live smoke is for a change to the IBKR integration, not for docs or UI
   work. It proves nothing about OpenD: an OpenD change takes `make test` and
   `scripts/opend-witness.sh` against the simulator (`make opend-sim`).
-- After a daemon or CLI change in the primary tree: `make restart-daemon`,
-  then verify redacted status and the changed command.
+- Before calling a daemon, CLI, MCP, RPC, order-path or app change done:
+  the [canary-verify](.agents/skills/canary-verify/SKILL.md) skill.
 - Before installing a build that changes what the daemon stores or how it
   reads it: `make store-compat-check STORE_COMPAT_PREVIOUS=<the running
   build's commit>`. A build that cannot start on the running store, or that
