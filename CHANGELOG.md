@@ -2,6 +2,27 @@
 
 All notable changes to this project are documented here. The project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html), and release entries follow [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) categories (Added / Changed / Deprecated / Removed / Fixed / Security).
 
+## v3.57.0 — 2026-12-19 09:47 CET
+
+### What's new
+
+- Canary now shows when earnings dates stop refreshing. `canary data health` lists earnings dates as a source, and `canary status` reads ATTENTION once Nasdaq, the source of these dates, has not answered for more than a day. Nasdaq has refused Canary's requests since 17 December 2026, so expect that status after updating, until Nasdaq answers again; the dates Canary already holds stay in use (#149).
+- `canary update` and the app's footer now say when a newer major version exists and link to the guide for moving to it. An update still stays on the installed major version.
+- Your limits and what an assistant can do did not change.
+
+### Added
+
+- An "Earnings dates" row in `canary data health`: current while the last answer is under a day old, flagged as a source concern once it is older (#149).
+- "Moving to a new major version" on the Updating page, which the new update notices link to.
+- A self-contained copy of the Claude Code plugin in the repository's `claude-plugin/` folder, with a README that lists every network connection the plugin makes.
+
+### Changed
+
+- Canary doubles its wait after each refused earnings-date request, from 15 minutes to a 4-hour cap, and returns to the daily refresh on the first answer. Before, it asked every 15 minutes for as long as the source refused (#149).
+- When the installed major version no longer appears among GitHub's newest releases, `canary update` says so and names the newer major version. It replaces "could not reach GitHub releases API", which was wrong.
+- The MCP tools that are not read-only (`canary_staging_order`, `canary_staging`, `canary_reporting_setup`) now state that they are not destructive. Before, they stated nothing, which the MCP specification has a host read as destructive.
+- The plugin's messages for a missing or older binary link to the Install and Updating pages. They replace a command that piped the install script into a shell.
+
 ## v3.56.1 — 2026-12-18 19:30 CET
 
 ### What's new
@@ -13,6 +34,7 @@ All notable changes to this project are documented here. The project adheres to 
 - The MCP Registry title is now "Canary IBKR MCP", and its description lists the readings Canary offers beyond account access. It replaces "Canary MCP", which named no broker.
 - The `pkg/ibkr/twssim` simulator for Go library users now runs on a clock a test can advance, checks the orders it receives, works stop orders and can answer a cancel badly on cue. Before, a test had to wait real minutes and every order and cancel was simply accepted.
 
+## v3.56.0 — 2026-12-17 17:46 CET
 
 ### What's new
 
