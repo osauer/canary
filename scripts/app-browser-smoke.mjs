@@ -379,6 +379,9 @@ async function runRound4SyntheticSmoke() {
     isMobile: true,
     hasTouch: true,
     serviceWorkers: "block",
+    // The render asserts US-formatted amounts. Chromium defaults to en-US;
+    // WebKit takes the machine's locale and writes "US$" under a non-US one.
+    locale: "en-US",
   });
   await context.addInitScript(() => {
     globalThis.__canarySmoke = { applySnapshotPatch: null };

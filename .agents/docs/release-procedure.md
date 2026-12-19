@@ -270,6 +270,13 @@ verification.
   `https://registry.npmjs.org/@osauer%2Fcanary-mcp/X.Y.Z`; manual heal via
   Actions (`npm-publish` → Run workflow) or
   `./scripts/publish-npm-mcp.sh vX.Y.Z`.
+- Glama listing: no release step and nothing in the repository to bump.
+  Glama syncs the GitHub repository and its releases by itself, and its API
+  offers no release or build call. A "Glama release" is a container Glama
+  builds from the owner's settings on its admin page; with a build that runs
+  `install.sh` (which resolves the latest release) no version is typed
+  there, and one is made only when the tool list changes materially
+  (checked 2026-12-19 10:00 CET).
 - If Dependabot files alerts after the tag, run a fresh `govulncheck ./...`
   before reacting.
 
