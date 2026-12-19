@@ -180,7 +180,10 @@ go mod tidy
 <!-- importer-map:end -->
 
 The command needs git, perl and a POSIX shell (on Windows, Git Bash or WSL),
-and rewrites only the Go files Git tracks, so add new files first. Change any
+and rewrites only the Go files Git tracks, so add new files first. Afterwards
+`git grep -n 'osauer/canary/v3'` should list only the strings you mean to
+keep; an import it still lists was written in a form the command does not
+know, and Go would otherwise build the program against both versions. Change any
 other v3 path by hand: a `go install` line in a Makefile, a CI job, a
 Dockerfile or a script, a `replace` in `go.mod`, and a string in Go code that
 names the module itself, such as an argument to `go list -m` or a pattern
