@@ -391,6 +391,13 @@ stage sized.md "$sized
 and 605,700 below"
 ! gate || fail "a rounded figure on an added line was accepted"
 expect "sized.md names a money figure of the live book on line(s) 6"
+# The reader's own diff settings change nothing about which lines are added.
+for setting in diff.mnemonicPrefix diff.noprefix; do
+	git -C "$repo" config "$setting" true
+	! gate || fail "a rounded figure on an added line was accepted under $setting"
+	expect "sized.md names a money figure of the live book on line(s) 6"
+	git -C "$repo" config --unset "$setting"
+done
 stage sized.md "$(printf '%s\n' "$sized" | sed 's|630,300|630,300 again|')"
 ! gate || fail "a rounded figure on a rewritten line was accepted"
 expect "sized.md names a money figure of the live book on line(s) 4"

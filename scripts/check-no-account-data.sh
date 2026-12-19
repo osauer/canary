@@ -281,12 +281,13 @@ if [ -e "$state" ]; then
 				}
 			}')
 		# Added lines as path:line, read from the hunk headers; -M follows a
-		# moved file and -b a re-aligned line. Paths are spelled as git grep
-		# spells them, quoted ones included.
+		# moved file and -b a re-aligned line. The prefixes are pinned so the
+		# reader's diff settings cannot hide a path. Paths are spelled as git
+		# grep spells them, quoted ones included.
 		added=$(mktemp "${TMPDIR:-/tmp}/money-added.XXXXXX")
 		all=1
 		if base=$(git merge-base HEAD origin/main 2>/dev/null); then
-			if git diff --cached -M -l0 -b -U0 --no-color --no-ext-diff "$base" -- >"$added.diff"; then
+			if git diff --cached -M -l0 -b -U0 --no-color --no-ext-diff --no-textconv --src-prefix=a/ --dst-prefix=b/ "$base" -- >"$added.diff"; then
 				all=0
 				awk '
 					skip > 0 && /^[-+]/ { skip--; next }
