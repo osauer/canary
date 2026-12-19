@@ -1275,18 +1275,19 @@ func (c *Connection) connectAttempt(ctx context.Context, useTLS bool, outboundEp
 	}
 
 	// The context bounds the handshake, not the session it opens: a cancel
-	// closes the socket only until this attempt returns, and stop guarantees
-	// it never fires after. Callers cancel the context the moment Connect
-	// returns. Until 2026-12-19 a watcher goroutine that had not yet reached
-	// its select by then saw both its stop signal and the cancel ready, and
-	// half the time closed the new session's socket.
+	// closes the socket only until the session has started, where stop takes
+	// the socket from it for good. Callers cancel the context the moment
+	// Connect returns. Until 2026-12-19 a watcher goroutine that had not yet
+	// reached its select by then saw both its stop signal and the cancel
+	// ready, and half the time closed the new session's socket.
 	var cancelOnce sync.Once
+	stop := func() bool { return true }
 	if ctx != nil {
 		if cerr := ctx.Err(); cerr != nil {
 			_ = netConn.Close()
 			return cerr
 		}
-		stop := context.AfterFunc(ctx, func() { cancelOnce.Do(func() { _ = netConn.Close() }) })
+		stop = context.AfterFunc(ctx, func() { cancelOnce.Do(func() { _ = netConn.Close() }) })
 		defer stop()
 	}
 
@@ -1329,6 +1330,13 @@ func (c *Connection) connectAttempt(ctx context.Context, useTLS bool, outboundEp
 	}
 	connectLogger.Infof("Client %d: API started successfully", c.config.ClientID)
 	c.resetStartAPIFailure()
+	// The session has started, and the context lets go of the socket before
+	// the session is published. A cancel that has already fired closed the
+	// socket, so the attempt fails with it rather than return a dead session.
+	if !stop() {
+		c.setStatus(StatusDisconnected)
+		return ctx.Err()
+	}
 	c.lastHeartbeatNano.Store(time.Now().UnixNano())
 	c.statusMu.Lock()
 	c.status = StatusConnected

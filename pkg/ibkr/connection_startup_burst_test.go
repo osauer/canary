@@ -365,3 +365,58 @@ func TestALateCancelOfTheConnectContextKeepsTheSession(t *testing.T) {
 		}
 	}
 }
+
+// Connect returns nil only for a session that stays: a context that ends in
+// Connect's last steps, once the session has started and before the call
+// returns, is the same late cancel and closes nothing. Until 2026-12-19 it
+// closed the socket behind a Connect that still returned nil.
+func TestACancelInConnectsLastStepsKeepsTheSession(t *testing.T) {
+	ln := serveStartup(t, startupBurst(0, true))
+	for i := range 3 {
+		conn := startupTestConnection(ln, 1)
+		conn.config.AutoReconnect = false
+		ctx, cancel := context.WithCancel(t.Context())
+		conn.onConnect = cancel
+		err := conn.Connect(ctx)
+		cancel()
+		if err != nil {
+			t.Fatalf("connect %d: %v", i, err)
+		}
+		time.Sleep(80 * time.Millisecond)
+		connected := conn.IsConnected()
+		_ = conn.Disconnect()
+		if !connected {
+			t.Fatalf("connect %d: Connect returned nil and the session was gone", i)
+		}
+	}
+}
+
+// A context that ends while the session is starting either fails Connect or
+// leaves the session standing; it never does both halves. The Gateway here
+// cancels as it sends the last message startup waits for, so the cancel
+// lands on either side of the moment the context lets go of the socket.
+func TestACancelAsTheSessionStartsNeverReturnsADeadSession(t *testing.T) {
+	var cancelNow atomic.Pointer[context.CancelFunc]
+	ln := serveStartup(t, func(s *twsGatewaySession) {
+		s.write(twsGatewayFrame(msgManagedAccts, "1", "DU1234567"))
+		s.write(twsGatewayFrame(msgNextValidID, "1", "100"))
+		(*cancelNow.Load())()
+	})
+	for i := range 40 {
+		conn := startupTestConnection(ln, 1)
+		conn.config.AutoReconnect = false
+		ctx, cancel := context.WithCancel(t.Context())
+		cancelNow.Store(&cancel)
+		err := conn.Connect(ctx)
+		cancel()
+		time.Sleep(80 * time.Millisecond)
+		connected := conn.IsConnected()
+		_ = conn.Disconnect()
+		if err == nil && !connected {
+			t.Fatalf("connect %d: Connect returned nil and the session was gone", i)
+		}
+		if err != nil && !errors.Is(err, context.Canceled) {
+			t.Fatalf("connect %d: %v, want the context's error", i, err)
+		}
+	}
+}
