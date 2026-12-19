@@ -3,9 +3,6 @@
     "deny": [
       "Bash(canary rules policy set *)",
       "Bash(canary rules policy reset *)",
-      "Bash(canary settings set *)",
-      "Bash(canary settings --json set *)",
-      "Bash(canary settings -json set *)",
       "Bash(canary daemon purge *)",
       "Bash(canary daemon reset *)",
       "Bash(canary daemon wipe *)",

@@ -116,6 +116,10 @@ func codexRules(t *testing.T) []codexRule {
 // commands outside any such sandbox and needs no prompt for them. Prefixes
 // with the retired ibkr spelling are left to the broker hook, which refuses
 // every ibkr invocation, so the settings file carries the current name only.
+// Settings writes are left to the hook too: it lets an agent set the
+// registry's collection keys and refuses every other key
+// (TestHookCollectionKeysMatchRegistry), which a prefix rule cannot express.
+// Owner, 2026-12-19 06:00 CET: agents may set the recorder symbols again.
 func TestClaudeRefusesWhatCodexRefuses(t *testing.T) {
 	s := loadClaudeSettings(t)
 	for _, r := range codexRules(t) {
@@ -132,7 +136,7 @@ func TestClaudeRefusesWhatCodexRefuses(t *testing.T) {
 			continue
 		}
 		for _, p := range r.prefixes {
-			if strings.HasPrefix(p, "ibkr ") {
+			if strings.HasPrefix(p, "ibkr ") || strings.HasPrefix(p, "canary settings ") {
 				continue
 			}
 			if want := "Bash(" + p + " *)"; !slices.Contains(have, want) {
