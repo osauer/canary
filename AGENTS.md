@@ -100,8 +100,11 @@ alone (owner, 2026-10-22 12:09 CEST; 79 landed worktrees had piled up).
 
 Since 2026-12-19 12:51 CET local main holds the v4 layout and the module path
 `github.com/osauer/canary/v4`; `scripts/check-layout.sh` and
-`scripts/layout/` hold the layout contract. v3 is frozen at
-v3.57.0, and `make release` refuses a v3 version here.
+`scripts/layout/` hold the layout contract. v3 gets no features after
+v3.57.0, only safety, security, data-loss and broker-compatibility fixes, as
+the releases page promises (owner, 2026-12-19 17:34 CET). `make release`
+refuses a v3 version here: the first such fix needs a `release/3.x` branch
+cut at v3.57.0, as v2 has `release/2.x`, and none exists yet.
 
 - A branch or worktree cut before that merges local main before it lands.
   Files it adds import `/v4`, the client is `pkg/canary`, and
