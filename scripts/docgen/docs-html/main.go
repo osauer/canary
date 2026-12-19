@@ -1,14 +1,6 @@
 // Copyright (c) 2026 Oliver Sauer
 // SPDX-License-Identifier: MIT
 
-// Command docs-html renders the public documentation site from its Markdown
-// sources into a build directory. Markdown is the only prose authority;
-// generated HTML is never tracked.
-//
-// Markdown sits beside the HTML it produces, so a source path is the published
-// URL and there is nothing to keep in step. The manifest below adds only what
-// the file system cannot say: which section a page belongs to, how it is
-// described on the handbook index, and which retired URLs still redirect to it.
 package main
 
 import (
@@ -95,6 +87,11 @@ type pageSpec struct {
 	Draft string
 	Page  string
 	// Section keys into sections; NavTitle and Summary drive the handbook index
+	// and the navigation tree. NavTitle normally equals the page's H1. The
+	// Reference section is the deliberate exception: its nav labels drop the
+	// word "reference" because the section heading right above them already
+	// says it, while each H1 keeps it because a page title has to stand alone
+	// in a browser tab and a search result.
 	Section  string
 	NavTitle string
 	Summary  string
@@ -446,7 +443,8 @@ var pages = []pageSpec{
 	},
 }
 
-// navItems is the one definition of the site navigation. The generated pages
+// navItems is the one definition of the generated site navigation. The
+// generated pages render it directly.
 var navItems = []struct{ Label, Href string }{
 	{"Documentation", hubHref},
 	{"MCP tools", "docs/reference/mcp-tools.html"},
@@ -518,6 +516,7 @@ var documentTemplate = template.Must(template.New("document").Parse(`<!doctype h
 `))
 
 // The notice is passed as data rather than written inline: html/template
+// strips comments that appear in the template text itself.
 var redirectTemplate = template.Must(template.New("redirect").Parse(`<!doctype html>
 {{.Notice}}
 <html lang="en">
@@ -566,14 +565,7 @@ func newSiteRenderer(root string, tracked map[string]bool) (*siteRenderer, error
 		generated: generated,
 		tracked:   tracked,
 		english:   english,
-		markdown: goldmark.New(
-			goldmark.WithExtensions(extension.GFM),
-			// Attributes let a translated heading keep the English anchor
-			// (`## 開始之前 {#before-you-start}`): the automatic id of a
-			// Chinese heading is the bare word "heading", which no cross-page
-			// link can reach.
-			goldmark.WithParserOptions(parser.WithAutoHeadingID(), parser.WithAttribute()),
-		),
+		markdown:  newMarkdown(),
 	}
 	translations, err := discoverTranslations(tracked, english, r.read)
 	if err != nil {
@@ -584,6 +576,47 @@ func newSiteRenderer(root string, tracked map[string]bool) (*siteRenderer, error
 		return nil, err
 	}
 	return r, nil
+}
+
+// newMarkdown is the one Markdown configuration of the site: pages render
+// with it, and -anchors lists the heading ids it assigns.
+func newMarkdown() goldmark.Markdown {
+	return goldmark.New(
+		goldmark.WithExtensions(extension.GFM),
+		// Attributes let a translated heading keep the English anchor
+		// (`## 開始之前 {#before-you-start}`): the automatic id of a
+		// Chinese heading is the bare word "heading", which no cross-page
+		// link can reach.
+		goldmark.WithParserOptions(parser.WithAutoHeadingID(), parser.WithAttribute()),
+	)
+}
+
+// pageHeadingIDs returns the id of every heading of a Markdown page, in order,
+// as the site renders them. A translation renders its body after the front
+// matter block, as loadTranslation reads it.
+func pageHeadingIDs(source []byte) ([]string, error) {
+	if bytes.HasPrefix(source, []byte("---\n")) {
+		fm, err := parseFrontMatter(source)
+		if err != nil {
+			return nil, err
+		}
+		source = fm.body
+	}
+	doc := newMarkdown().Parser().Parse(text.NewReader(source))
+	var ids []string
+	err := ast.Walk(doc, func(node ast.Node, entering bool) (ast.WalkStatus, error) {
+		heading, ok := node.(*ast.Heading)
+		if !entering || !ok {
+			return ast.WalkContinue, nil
+		}
+		if id, ok := heading.AttributeString("id"); ok {
+			if id, ok := id.([]byte); ok {
+				ids = append(ids, string(id))
+			}
+		}
+		return ast.WalkContinue, nil
+	})
+	return ids, err
 }
 
 func (r *siteRenderer) read(repoPath string) ([]byte, error) {
@@ -1241,6 +1274,9 @@ func (r *siteRenderer) rewriteDestination(page pageSpec, lang *langSpec, output 
 		return []byte(github.String())
 	}
 	// A relative link that resolves to nothing tracked is dead on the site.
+	// Passing it through silently is how moving docs/design/ out of the web
+	// root shipped 22 broken links: the page still rendered, and the link
+	// still looked like a link.
 	r.unresolved = append(r.unresolved, fmt.Sprintf("%s -> %s", page.Source, raw))
 	return destination
 }
@@ -1307,6 +1343,7 @@ func trackedFiles(root string) (map[string]bool, error) {
 }
 
 // validateManifest checks that every source is tracked and every generated
+// output is not. Publication consumes the build artifact, so a checked-in HTML
 // twin is duplicate authority rather than evidence that a page will ship.
 func validateManifest(tracked map[string]bool) error {
 	known := map[string]bool{}
@@ -1525,7 +1562,22 @@ func main() {
 	root := flag.String("root", ".", "repository root")
 	outputRoot := flag.String("output-root", "", "site build directory (required unless -translations)")
 	translations := flag.Bool("translations", false, "list every translation and whether it is behind its English source, then exit")
+	anchors := flag.String("anchors", "", "print the heading ids the site gives a Markdown file, one per line, then exit")
 	flag.Parse()
+	if *anchors != "" {
+		source, err := os.ReadFile(*anchors)
+		if err != nil {
+			fatal(err)
+		}
+		ids, err := pageHeadingIDs(source)
+		if err != nil {
+			fatal(err)
+		}
+		for _, id := range ids {
+			fmt.Println(id)
+		}
+		return
+	}
 	absRoot, err := filepath.Abs(*root)
 	if err != nil {
 		fatal(err)

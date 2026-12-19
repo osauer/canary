@@ -539,3 +539,39 @@ func TestRebaseLandingLinks(t *testing.T) {
 		}
 	}
 }
+
+// The layout guard (scripts/check-layout.sh pinned) reads a pinned heading's
+// id from -anchors, so the ids it lists must be the ids the built page
+// carries, automatic and attribute-set alike.
+func TestAnchorsMatchRenderedHeadings(t *testing.T) {
+	site := renderSite(t)
+	root, err := filepath.Abs("../../..")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for source, output := range map[string]string{
+		"docs/docs/start/updating.md":        "docs/start/updating.html",
+		"docs/docs/zh-hant/start/install.md": "docs/zh-hant/start/install.html",
+	} {
+		data, err := os.ReadFile(filepath.Join(root, filepath.FromSlash(source)))
+		if err != nil {
+			t.Fatal(err)
+		}
+		ids, err := pageHeadingIDs(data)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if len(ids) == 0 {
+			t.Fatalf("%s: -anchors listed no headings", source)
+		}
+		rendered := map[string]bool{}
+		for _, match := range headingIDs.FindAllStringSubmatch(readSite(t, site, output), -1) {
+			rendered[match[1]] = true
+		}
+		for _, id := range ids {
+			if !rendered[id] {
+				t.Errorf("%s: -anchors lists %q, which %s does not carry", source, id, output)
+			}
+		}
+	}
+}

@@ -93,7 +93,7 @@ MCP_REGISTRY_AUTO_LOGIN ?= 1
 MCP_REGISTRY_LOGIN_METHOD ?= github
 STORE_COMPAT_PREVIOUS ?=
 
-.PHONY: help test-sim test-sim-scoped test-sim-scope-check gate-lock-contract-check store-compat-check ci-gate-scope-check broker-reach-check opend-sim futu-proto-check futu-proto-regen reduction-metrics reduction-metrics-check regression-spine-check regression-spine-contract-check build install _install-built restart-daemon uninstall test test-pkg test-support test-internal test-daemon test-daemon-default test-daemon-trading test-integration test-integration-live trading-package-scope-check clean install-plugin install-plugin-refresh install-skill uninstall-skill all check check-fast commit-check product-identity-check go-dependencies-check go-doc-check gofmt-check vet-check staticcheck-check govulncheck-check fmt app-check app-log-contract-check scheduled-monitor-check app-contract-check app-syntax-check app-browser-helper-check app-auth-check app-behavior-check app-service-worker-check app-render-check remote-relay-check npm-mcp-check release-packaging-check app-refresh app-refresh-smoke app-smoke app-smoke-read-only release _release-run _release-publish release-resume _release-resume-run release-binaries release-mcpb release-checksums release-payload-inventory-check release-registry-server registry-login homebrew-tap-update release-auth-preflight release-origin-check release-ci-wait _release-ci-wait-historical release-main-candidate-check release-source-candidate-check release-controller-source-check release-source-mode-check release-tag-candidate-check release-plugin-tag-candidate-check release-github-candidate-check release-github-assets registry-publish registry-publish-verify-first release-verify release-smoke release-site-check smoke smoke-build smoke-contract-check smoke-only smoke-fast version plugin-check plugin-bundle plugin-icon plugin-listing-check parity-check modernize modernize-check refresh-spx-members refresh-fund-sectors hook-version-check registry-version-check changelog-check changelog-lint changelog-lint-historical docs-html-check pages-build pages-coverage account-data-check hook-behavior-check agent-config-check docs-translations-check
+.PHONY: help test-sim test-sim-scoped test-sim-scope-check gate-lock-contract-check store-compat-check ci-gate-scope-check broker-reach-check opend-sim futu-proto-check futu-proto-regen regression-spine-check regression-spine-contract-check build install _install-built restart-daemon uninstall test test-pkg test-support test-internal test-daemon test-daemon-default test-daemon-trading test-integration test-integration-live trading-package-scope-check clean install-plugin install-plugin-refresh install-skill uninstall-skill all check check-fast commit-check product-identity-check go-dependencies-check go-doc-check layout-guard-check layout-check go-doc-shape-check go-doc-complete-check go-doc-surface-check consumer-build-check listing-image-check gofmt-check vet-check staticcheck-check govulncheck-check fmt app-check app-log-contract-check scheduled-monitor-check app-contract-check app-syntax-check app-browser-helper-check app-auth-check app-behavior-check app-service-worker-check app-render-check remote-relay-check npm-mcp-check release-packaging-check app-refresh app-refresh-smoke app-smoke app-smoke-read-only release _release-run _release-publish release-resume _release-resume-run release-binaries release-mcpb release-checksums release-payload-inventory-check release-registry-server registry-login homebrew-tap-update release-auth-preflight release-origin-check release-ci-wait _release-ci-wait-historical release-main-candidate-check release-source-candidate-check release-controller-source-check release-source-mode-check release-tag-candidate-check release-plugin-tag-candidate-check release-github-candidate-check release-github-assets registry-publish registry-publish-verify-first release-verify release-smoke release-site-check smoke smoke-build smoke-contract-check smoke-only smoke-fast version plugin-check plugin-bundle plugin-icon plugin-listing-check parity-check modernize modernize-check refresh-spx-members refresh-fund-sectors hook-version-check registry-version-check changelog-check changelog-lint changelog-lint-historical docs-html-check pages-build pages-coverage account-data-check hook-behavior-check agent-config-check docs-translations-check
 
 help: ## List available targets
 	@awk 'BEGIN {FS = ":.*##"; print "Available targets (default: help):\n"} \
@@ -104,12 +104,6 @@ help: ## List available targets
 	@echo "Daemon flow:  make restart-daemon   (builds, installs, and activates; FORCE=1 adds canary restart --force)"
 	@echo "Release flow: make release RELEASE_VERSION=vX.Y.Z   (clean committed HEAD; origin/$(MAIN_BRANCH) not ahead)"
 	@echo "              tags + pushes + cross-compiles + creates GitHub Release with binaries attached"
-
-reduction-metrics: ## Measure committed files and maintained LOC against the v3 baseline
-	@./scripts/reduction-metrics.sh
-
-reduction-metrics-check: ## Verify the locked v3 reduction baseline remains reproducible
-	@./scripts/reduction-metrics.sh --verify-baseline c3ec1d81c8537c8b982791e6fdc78f3da4e2c28e >/dev/null
 
 regression-spine-check: ## Reintroduce selected historical bugs and prove the compact current tests kill them
 	@$(LEG) regression-spine ./scripts/test-regression-spine.sh
@@ -394,12 +388,13 @@ CHECK_TEST_LEGS = test-daemon-trading test-daemon-default test-internal test-pkg
 # committed HEAD, so before a commit it would prove the previous commit (see
 # the note above `test`); futu-proto-regen needs protoc, which only a
 # developer machine and its own CI job carry (futu-proto-check needs none and
-# is in check).
-CI_ONLY_TARGETS = app-render-check regression-spine-check futu-proto-regen
+# is in check); listing-image-check needs a container runtime, which CI's
+# runners carry (listing-binary_test.sh in check proves the binary without one).
+CI_ONLY_TARGETS = app-render-check regression-spine-check futu-proto-regen listing-image-check
 CHECK_DEPS ?= plugin-check parity-check $(CHECK_TEST_LEGS)
 CHECK_JOBS ?= 8
-CHECK_TARGETS = $(CHECK_DEPS) ci-gate-scope-check agent-config-check reduction-metrics-check regression-spine-contract-check go-dependencies-check broker-reach-check futu-proto-check modernize-check docs-check docs-html-check changelog-check account-data-check product-identity-check license-headers-check release-packaging-check smoke-contract-check app-log-contract-check scheduled-monitor-check app-contract-check app-syntax-check app-browser-helper-check app-auth-check app-behavior-check app-service-worker-check remote-relay-check npm-mcp-check go-doc-check gofmt-check vet-check staticcheck-check govulncheck-check
-CHECK_TARGETS += prune-branches-contract-check plugin-listing-check build-space-contract-check timed-leg-contract-check test-sim-scope-check gate-lock-contract-check
+CHECK_TARGETS = $(CHECK_DEPS) ci-gate-scope-check agent-config-check regression-spine-contract-check go-dependencies-check broker-reach-check futu-proto-check modernize-check docs-check docs-html-check changelog-check account-data-check product-identity-check license-headers-check release-packaging-check smoke-contract-check app-log-contract-check scheduled-monitor-check app-contract-check app-syntax-check app-browser-helper-check app-auth-check app-behavior-check app-service-worker-check remote-relay-check npm-mcp-check go-doc-check gofmt-check vet-check staticcheck-check govulncheck-check
+CHECK_TARGETS += prune-branches-contract-check plugin-listing-check build-space-contract-check timed-leg-contract-check test-sim-scope-check gate-lock-contract-check layout-guard-check go-doc-shape-check go-doc-complete-check
 CHECK_MAKEFLAGS = $(if $(filter 0,$(MAKELEVEL)),-j$(CHECK_JOBS),)
 check: ## agent config/hooks + Go docs/format/vet/staticcheck/vulns + modernize/plugin/parity/docs/changelog/account/app checks + CI's Go test legs, then the simulator tier when the order path changed (binding pre-commit gate)
 	./scripts/with-gate-lock.sh check $(LEG) check $(MAKE) $(CHECK_MAKEFLAGS) $(CHECK_TARGETS)
@@ -458,7 +453,41 @@ broker-reach-check: ## Hold the routes that read IBKR outside the broker seam to
 	@GOWORK=off go -C tools run ./brokerreach
 
 go-doc-check: ## Verify package and exported API documentation across all tracked Go build variants
+	@go test -count=1 ./scripts/go-doc-audit ./scripts/go-doc-restore
 	go run ./scripts/go-doc-audit -check
+
+# The repository's layout and Go documentation contract. Each target below
+# is in CHECK_TARGETS except two: listing-image-check needs a container
+# runtime and runs in CI, and consumer-build-check builds from a git archive
+# of HEAD, so it proves a commit, not the working tree, and is run by hand.
+layout-guard-check: ## Pinned paths, repository paths named in docs, agent hook paths, and the layout scripts' fixture tests
+	@./scripts/check-layout_test.sh
+	@./scripts/check-layout.sh pinned
+	@node --test scripts/check-repo-paths_test.mjs >/dev/null
+	@node scripts/check-repo-paths.mjs
+	@./scripts/check-agent-hooks_test.sh
+	@./scripts/check-agent-hooks.sh
+	@./scripts/consumer-build_test.sh
+	@./scripts/listing-image_test.sh
+	@./scripts/listing-binary_test.sh
+
+layout-check: ## Target layout: the root, the public packages and commands, and no Go under scripts/ (fails until work packages 3 and 6)
+	@./scripts/check-layout.sh layout
+
+go-doc-shape-check: ## The package comment as go doc renders it: from one file, in doc.go, starting with the package or program name
+	go run ./scripts/go-doc-audit -check -rules shape
+
+go-doc-complete-check: ## Every rendered comment ends a sentence or a code block and holds no backtick
+	go run ./scripts/go-doc-audit -check -rules complete
+
+go-doc-surface-check: ## Target docs: public packages expose no internal type and carry an example (fails until work package 5)
+	go run ./scripts/go-doc-audit -check -rules surface
+
+consumer-build-check: ## Target module: a consumer of the seven public packages at /v4 builds from a git archive of HEAD
+	@./scripts/consumer-build.sh
+
+listing-image-check: ## The MCP listing image: build the root Dockerfile from HEAD and probe it offline (needs a container runtime; CI runs it)
+	@./scripts/listing-image.sh
 
 gofmt-check: ## Verify tracked / non-gitignored Go files are gofmt'd
 	@# `gofmt -l .` walks every subdirectory and trips on gitignored paths

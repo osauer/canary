@@ -40,9 +40,10 @@ func (f finding) String() string {
 }
 
 type parsedFile struct {
-	path string
-	fset *token.FileSet
-	file *ast.File
+	path      string
+	fset      *token.FileSet
+	file      *ast.File
+	generated bool
 }
 
 type packageKey struct {
@@ -78,10 +79,22 @@ func gitGoFiles(root string) ([]string, error) {
 	return paths, nil
 }
 
-func audit(paths []string) ([]finding, error) {
+func audit(paths []string, rules ruleSet) ([]finding, error) {
 	files := make([]parsedFile, 0, len(paths))
+	var rendered []parsedFile
+	var tests []parsedFile
 	for _, path := range paths {
-		if !strings.HasSuffix(path, ".go") || strings.HasSuffix(path, "_test.go") {
+		if !strings.HasSuffix(path, ".go") {
+			continue
+		}
+		if strings.HasSuffix(path, "_test.go") {
+			if rules.surface {
+				test, err := parseTestFile(path)
+				if err != nil {
+					return nil, err
+				}
+				tests = append(tests, test)
+			}
 			continue
 		}
 		info, err := os.Stat(path)
@@ -97,10 +110,12 @@ func audit(paths []string) ([]finding, error) {
 		if err != nil {
 			return nil, fmt.Errorf("parse %s: %w", path, err)
 		}
-		if ast.IsGenerated(file) {
+		parsed := parsedFile{path: displayPath(path), fset: fset, file: file, generated: ast.IsGenerated(file)}
+		rendered = append(rendered, parsed)
+		if parsed.generated {
 			continue
 		}
-		files = append(files, parsedFile{path: displayPath(path), fset: fset, file: file})
+		files = append(files, parsed)
 	}
 
 	groups := make(map[packageKey][]parsedFile)
@@ -129,6 +144,11 @@ func audit(paths []string) ([]finding, error) {
 			findings = append(findings, auditExports(file)...)
 		}
 	}
+	extra, err := auditTarget(rendered, tests, rules)
+	if err != nil {
+		return nil, err
+	}
+	findings = append(findings, extra...)
 	sort.Slice(findings, func(i, j int) bool {
 		a, b := findings[i], findings[j]
 		if a.path != b.path {
@@ -171,10 +191,9 @@ func auditPackage(key packageKey, files []parsedFile) []finding {
 			findings = append(findings, newFinding(item.file, item.doc.Pos(), ruleDuplicatePackage, symbol, "package has multiple documentation comments"))
 		}
 	}
-	want := "Package " + key.name
-	if key.name == "main" {
-		want = "Command " + commandName(key.dir)
-	}
+	// A command's comment starts with the program's name, capitalised, as
+	// go.dev/doc/comment describes ("Gofmt formats Go programs").
+	want := wantPackageStart(key)
 	for _, item := range docs {
 		if !startsWithIdentifier(item.doc.Text(), want) {
 			findings = append(findings, newFinding(item.file, item.doc.Pos(), ruleMalformedPackage, symbol, fmt.Sprintf("documentation comment must start with %q", want)))

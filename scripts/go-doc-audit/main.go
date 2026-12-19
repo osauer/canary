@@ -1,8 +1,6 @@
 // Copyright (c) 2026 Oliver Sauer
 // SPDX-License-Identifier: MIT
 
-// Command go-doc-audit reports missing, duplicated, and malformed Go
-// documentation comments without evaluating build constraints.
 package main
 
 import (
@@ -22,8 +20,9 @@ func run(args []string, stdout, stderr io.Writer) int {
 	check := flags.Bool("check", false, "exit nonzero when documentation findings are present")
 	strict := flags.Bool("strict", false, "alias for -check")
 	reportOnly := flags.Bool("report-only", false, "print findings and exit successfully")
+	ruleNames := flags.String("rules", "", "comma-separated target rule sets to add to the base rules: shape, complete, surface")
 	flags.Usage = func() {
-		fmt.Fprintln(stderr, "usage: go-doc-audit [-check|-strict|-report-only] [file.go ...]")
+		fmt.Fprintln(stderr, "usage: go-doc-audit [-check|-strict|-report-only] [-rules shape,complete,surface] [file.go ...]")
 		flags.PrintDefaults()
 	}
 	if err := flags.Parse(args); err != nil {
@@ -34,9 +33,14 @@ func run(args []string, stdout, stderr io.Writer) int {
 		return 2
 	}
 
+	rules, err := parseRuleSet(*ruleNames)
+	if err != nil {
+		fmt.Fprintf(stderr, "go-doc-audit: %v\n", err)
+		return 2
+	}
+
 	paths := flags.Args()
 	if len(paths) == 0 {
-		var err error
 		paths, err = gitGoFiles(".")
 		if err != nil {
 			fmt.Fprintf(stderr, "go-doc-audit: %v\n", err)
@@ -44,7 +48,7 @@ func run(args []string, stdout, stderr io.Writer) int {
 		}
 	}
 
-	findings, err := audit(paths)
+	findings, err := audit(paths, rules)
 	if err != nil {
 		fmt.Fprintf(stderr, "go-doc-audit: %v\n", err)
 		return 2

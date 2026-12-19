@@ -211,3 +211,17 @@ jobs:
             echo "==> $os/$arch (trading)"
             GOOS=$os GOARCH=$arch go build -tags trading -trimpath -buildvcs=false -o /tmp/canary-trading-$target ./cmd/canary
           done
+
+  # The image MCP directories build from the root Dockerfile, built from the
+  # committed tree and probed with no network and no credentials. A runner has
+  # Docker; scripts/listing-binary_test.sh in make check proves the binary
+  # without one.
+  listing-image:
+    name: MCP listing image
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+
+      - name: make listing-image-check
+        run: make listing-image-check
