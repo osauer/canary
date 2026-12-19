@@ -80,6 +80,20 @@ if ! awk -v ver="$ver" '
   exit 1
 fi
 
+# 2b) A section heading appears once in an entry. A repeat means the previous
+# release's heading was renamed instead of a new entry being added above it,
+# which files that release's sections under this one (v3.56.1 published
+# v3.56.0's Added and Fixed sections that way). Historical sources are
+# immutable, so the check covers the release being cut only.
+if [ "$historical" = 0 ]; then
+  repeated=$(printf '%s\n' "$top_entry" | grep '^### ' | sort | uniq -d | head -n 1)
+  if [ -n "$repeated" ]; then
+    echo "check-changelog-entry: $ver has '$repeated' more than once" >&2
+    echo "                       add the new entry above the previous release's heading; do not rename that heading" >&2
+    exit 1
+  fi
+fi
+
 # 3) Matching entry must have at least one Keep-a-Changelog subsection.
 has_kac=$(awk -v ver="$ver" '
   /^## v[0-9]/ { if (in_ver) exit; in_ver = ($0 ~ "^## "ver" "); next }

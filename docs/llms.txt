@@ -1,6 +1,6 @@
 # Canary — Interactive Brokers (IBKR) MCP Server, Risk-Desk CLI & Go TWS API
 
-Updated: 2026-12-17 09:16 CET. Current release: v3.56.0.
+Updated: 2026-12-19 09:47 CET. Current release: v3.57.0.
 
 ## 1. What it does
 
@@ -87,6 +87,17 @@ Local Go daemon, stdio MCP server (`canary mcp`), JSON CLI (`canary`), paired ap
 - File reproducible bugs at https://github.com/osauer/canary/issues/new/choose, private gateway/account reports at https://osauer.dev/canary/feedback/#private, and security disclosures per https://github.com/osauer/canary/blob/main/SECURITY.md.
 
 ## Recent releases
+
+Version 3.57 shows when earnings dates stop refreshing and when a newer
+major version exists. `canary data health` lists earnings dates as a source,
+and `canary status` reads ATTENTION once Nasdaq, the source of these dates,
+has not answered for more than a day; Nasdaq has refused Canary's requests
+since 17 December 2026, so that status is expected until Nasdaq answers
+again, and the dates already held stay in use. `canary update` and the
+app's footer name a newer major version when one exists and link to the guide for moving to it; an update still stays
+on the installed major version. MCP tools that are not read-only now state
+that they are not destructive, and the Claude Code plugin is also packaged
+as a self-contained `claude-plugin/` folder.
 
 Version 3.56 adds two ways to start. `npx -y @osauer/canary-mcp` runs
 Canary's MCP server in any stdio MCP host with Node 20 or newer: the
