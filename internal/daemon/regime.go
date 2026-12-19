@@ -1396,7 +1396,7 @@ const creditSpreadsNotes = "Cash credit spreads from official ICE BofA OAS serie
 func fetchRegimeCreditSpreads(ctx context.Context, deps *regimeDeps) rpc.RegimeCreditSpreads {
 	out := rpc.RegimeCreditSpreads{
 		Notes:  creditSpreadsNotes,
-		Source: "FRED/St. Louis Fed official ICE BofA OAS CSV",
+		Source: "FRED/St. Louis Fed official ICE BofA OAS series",
 	}
 	if deps == nil || deps.officialSeries == nil {
 		out.Status = rpc.RegimeStatusUnavailable
