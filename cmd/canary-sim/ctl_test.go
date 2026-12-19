@@ -99,7 +99,10 @@ func TestClockControl(t *testing.T) {
 		t.Fatalf("advance 300: %+v", r)
 	}
 	target := marketcal.SimulatedNow().Add(90 * time.Second).Truncate(time.Second)
-	if r := read("to", target.Format(time.RFC3339)); r.Now.Sub(target).Abs() > 100*time.Millisecond || r.AheadSeconds < 389 {
+	// Truncating the target drops up to a second of the 390 ahead, and the
+	// wall clock moves on before the read: late in a second the clock is
+	// just under 389 ahead (388.925 on 2026-12-19).
+	if r := read("to", target.Format(time.RFC3339)); r.Now.Sub(target).Abs() > 100*time.Millisecond || r.AheadSeconds < 388 || r.AheadSeconds > 390 {
 		t.Fatalf("to %s: %+v", target, r)
 	}
 	for _, args := range [][]string{{"clock", "advance", "-5"}, {"clock", "advance", "0"}, {"clock", "to", "2020-01-02T15:04:05Z"}, {"clock", "advance"}, {"clock", "back", "5"}, {"clock", "to", "noon"}} {

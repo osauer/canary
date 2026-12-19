@@ -146,6 +146,10 @@ func TestSimulatedTWSCutPlanTermsAndRefusals(t *testing.T) {
 // nothing, and a rally never moves the stop level.
 func TestSimulatedTWSCutPlanADipDoesNotSell(t *testing.T) {
 	d, opt, c, trail := planCutDesk(t)
+	// The dip sits a minute inside a period. On the bare wall clock it could
+	// fall in a period's last seconds and be that period's close, which
+	// counts (2026-12-19 10:05:00 CET: one close counted, a release stopped).
+	c.to(c.periodEndAfter(time.Minute).Add(-time.Minute))
 	d.sim.Book().SetPrice(planSYNA, 48.60)
 	c.read(trail, 48.60, c.now().Add(-time.Second))
 	c.closeAt(trail, 50)
