@@ -840,8 +840,8 @@ zh: 以 Go 實作的<br>TWS 協定。
 en: <code>pkg/ibkr</code> speaks the TWS wire protocol itself. It needs no vendor SDK and redistributes no Interactive Brokers code.
 zh: <code>pkg/ibkr</code> 自行處理 TWS 通訊協定，無需供應商 SDK，也不會再分發任何 Interactive Brokers 程式碼。
 
-en: To read a running Canary from your own program, import the module root. <code>canarytest</code> serves it on a temporary socket for your tests.
-zh: 要從你自己的程式讀取運行中的 Canary，請匯入模組根目錄。<code>canarytest</code> 在臨時 socket 上提供服務，供你測試使用。
+en: To read a running Canary from your own program, import <code>pkg/canary</code>. <code>canarytest</code> serves it on a temporary socket for your tests.
+zh: 要從你自己的程式讀取運行中的 Canary，請匯入 <code>pkg/canary</code>。<code>canarytest</code> 在臨時 socket 上提供服務，供你測試使用。
 
 en: Go TWS API library
 zh: Go TWS API 函式庫

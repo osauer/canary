@@ -202,7 +202,7 @@
     </table>
 
     <h2 id="install">Install and module versioning</h2>
-    <p>Since v3.38.0, every Canary release tag is a valid Go module version on the <code>/v3</code> path (the older <code>/v2</code> module path ended at v2.8.5):</p>
+    <p>Every Canary release tag is a valid Go module version: on the <code>/v4</code> path from v4.0.0, on <code>/v3</code> from v3.38.0 to v3.57.0, and the older <code>/v2</code> module path ended at v2.8.5:</p>
     <pre><code>go get github.com/osauer/canary/v4@latest</code></pre>
     <p>If your program uses the <code>pkg/canary</code> client to talk to a running Canary daemon, pin the module version to match the installed daemon binary (<code>canary version</code>) so request arguments and typed fields stay aligned.</p>
 

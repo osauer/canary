@@ -135,6 +135,15 @@ v4.0.0 moves the Go module to `github.com/osauer/canary/v4` and the daemon
 client from the module root to `pkg/canary`. It needs Go 1.27.5 or later. A
 program that imports Canary changes its import paths; its code keeps
 compiling, because every exported name stays in the package it was in.
+Four declarations in the two simulators used types from packages a program
+could not import, and now use types of their own: `twssim.CalendarMarkets`
+returns `map[string]string`, the field `futusim.Options.ProgramStatus` and
+`futusim.Server.SetProgramStatus` take a `futusim.ProgramStatus`, and
+`futusim.Server.PushGatewayEvent` takes a `futusim.GatewayEvent`. The values
+are the same, so code that passes a number, or converts a `CalendarMarkets`
+value with `string`, compiles unchanged; code that calls a method of the old
+type, such as `String`, does not, and `%v` prints the number where v3 printed
+the name.
 
 The client talks to the daemon on the same machine, and a daemon can refuse
 a newer client, so move the installed binary first, as
@@ -157,13 +166,13 @@ move the program:
 | `github.com/osauer/canary/v3/pkg/ibkr/twssim` | `github.com/osauer/canary/v4/pkg/ibkr/twssim` |
 
 These packages of the v3 module moved under `internal/` and have no v4
-import path (each below `github.com/osauer/canary/v3/`): `cmd/opend-sim`, `cmd/wire-assert`, `scripts/account-data`, `scripts/app-log-audit`, `scripts/check-mcp-server-card`, `scripts/docgen/broker-coverage`, `scripts/docgen/cli-ref`, `scripts/docgen/config-ref`, `scripts/docgen/edge-flex`, `scripts/docgen/mcp-tools`, `scripts/go-doc-audit`, `scripts/go-doc-restore`, `scripts/log-monitor`, `scripts/refresh-fund-sectors`, `scripts/refresh-spx-members`, `scripts/release-ci-wait`, `scripts/release-registry-server`, `scripts/release-sign-ed25519`, `scripts/store-compat`, `web/app`.
+import path (each below `github.com/osauer/canary/v3/`): `cmd/opend-sim`, `cmd/wire-assert`, `scripts/account-data`, `scripts/app-log-audit`, `scripts/check-mcp-server-card`, `scripts/docgen/broker-coverage`, `scripts/docgen/cli-ref`, `scripts/docgen/config-ref`, `scripts/docgen/edge-flex`, `scripts/docgen/mcp-tools`, `scripts/go-doc-audit`, `scripts/log-monitor`, `scripts/refresh-fund-sectors`, `scripts/refresh-spx-members`, `scripts/release-ci-wait`, `scripts/release-registry-server`, `scripts/release-sign-ed25519`, `scripts/store-compat`, `web/app`.
 
 To rewrite a program's imports, run this from its module root, then build
 it and run its tests:
 
 ```sh
-perl -pi -e 's{github\.com/osauer/canary/v3/canarytest/policyfile\b}{github.com/osauer/canary/v4/pkg/canarytest/policyfile}g; s{github\.com/osauer/canary/v3/canarytest\b}{github.com/osauer/canary/v4/pkg/canarytest}g; s{"github\.com/osauer/canary/v3"}{"github.com/osauer/canary/v4/pkg/canary"}g; s{github\.com/osauer/canary/v3/}{github.com/osauer/canary/v4/}g' $(git ls-files '*.go')
+perl -pi -e 's{github\.com/osauer/canary/v3/canarytest/policyfile\b}{github.com/osauer/canary/v4/pkg/canarytest/policyfile}g; s{github\.com/osauer/canary/v3/canarytest\b}{github.com/osauer/canary/v4/pkg/canarytest}g; $i = 1 if /^import\s*\(/; $i = 0 if /^\)/; s{^(\s*(?:import\s+)?(?:[\w.]+\s+)?)"github\.com/osauer/canary/v3"(?=\s*(?://.*)?$)}{$1"github.com/osauer/canary/v4/pkg/canary"} if $i || /^\s*import\s/; s{github\.com/osauer/canary/v3/}{github.com/osauer/canary/v4/}g' $(git ls-files '*.go')
 go get github.com/osauer/canary/v4@v4.0.0
 go mod tidy
 ```
@@ -172,20 +181,26 @@ go mod tidy
 
 The command needs git, perl and a POSIX shell (on Windows, Git Bash or WSL),
 and rewrites only the Go files Git tracks, so add new files first. Change any
-other v3 path by hand: a `go install` line in a Makefile, a CI job or a
-Dockerfile, and a `replace` in `go.mod`. A program that imported one of the
-packages that moved under `internal/` no longer builds: they were this
-repository's own tools, and v4 has no package in their place.
+other v3 path by hand: a `go install` line in a Makefile, a CI job, a
+Dockerfile or a script, a `replace` in `go.mod`, and a string in Go code that
+names the module itself, such as an argument to `go list -m` or a pattern
+that matches the `go.mod` line, which the command leaves as it is. A program
+or script that built or imported one of the packages that moved under
+`internal/` no longer does: they were this repository's own tools, and v4 has
+no package in their place.
 
 To build the binary from source:
 `go install github.com/osauer/canary/v4/cmd/canary@v4.0.0`.
 
-One difference shows at run time. The client's request and result types are
-declared in `github.com/osauer/canary/v4/pkg/canaryrpc`, and `pkg/canary`
-declares each of them as a type alias, so code that writes
+One difference shows at run time. The client's request and result types, and
+the types they are built from, are declared in
+`github.com/osauer/canary/v4/pkg/canaryrpc`. `pkg/canary` declares a type
+alias for each of them that the v3 root package named, so code that writes
 `canary.CashPolicySnapshot` compiles unchanged while `%T` and reflection
 print `canaryrpc.CashPolicySnapshot` where v3 printed
-`rpc.CashPolicySnapshot`.
+`rpc.CashPolicySnapshot`. The other types in `pkg/canaryrpc`, such as
+`canaryrpc.OrderDraft`, were internal in v3; a program can now name them
+there.
 
 Nothing else needs moving: a program need not import `pkg/canaryrpc` or
 rename an identifier. For the installed binary, the `canary` commands and
@@ -218,9 +233,11 @@ the account afterwards.
 
 ## Which versions are supported
 
-v3 is the current line. v2 receives safety, security, data-loss and
+v4 is the current line. v3 and v2 receive safety, security, data-loss and
 broker-compatibility fixes. `canary update` selects the newest stable release
-on the installed major version and never moves a v2 install to v3.
+on the installed major version and never moves an install to a newer major
+version; [Updating](../start/updating.md#moving-to-a-new-major-version)
+describes that move.
 
 ## Reporting a security problem
 
