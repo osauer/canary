@@ -16,7 +16,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/osauer/canary/v3/internal/rpc"
+	"github.com/osauer/canary/v4/internal/rpc"
 )
 
 // Alert-delivery constants version the app-local ledger and classify durable

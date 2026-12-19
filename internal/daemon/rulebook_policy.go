@@ -16,9 +16,9 @@ import (
 
 	"github.com/BurntSushi/toml"
 
-	"github.com/osauer/canary/v3/internal/config"
-	"github.com/osauer/canary/v3/internal/risk"
-	"github.com/osauer/canary/v3/internal/rpc"
+	"github.com/osauer/canary/v4/internal/config"
+	"github.com/osauer/canary/v4/internal/risk"
+	"github.com/osauer/canary/v4/internal/rpc"
 )
 
 // Rulebook policy sources: the compiled baseline, or the owner's file.

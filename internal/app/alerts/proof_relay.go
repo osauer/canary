@@ -9,8 +9,8 @@ import (
 	"sync"
 	"time"
 
-	"github.com/osauer/canary/v3/internal/app/state"
-	"github.com/osauer/canary/v3/internal/rpc"
+	"github.com/osauer/canary/v4/internal/app/state"
+	"github.com/osauer/canary/v4/internal/rpc"
 )
 
 // ProofReporter delivers one push delivery proof to the daemon.

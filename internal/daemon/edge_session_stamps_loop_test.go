@@ -12,8 +12,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/osauer/canary/v3/internal/daemon/corestore"
-	"github.com/osauer/canary/v3/internal/rpc"
+	"github.com/osauer/canary/v4/internal/daemon/corestore"
+	"github.com/osauer/canary/v4/internal/rpc"
 )
 
 // stampLoopSnapshot is a complete Regime snapshot computed at the given UTC

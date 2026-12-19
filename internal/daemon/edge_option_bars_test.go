@@ -10,10 +10,10 @@ import (
 	"testing"
 	"time"
 
-	edgecore "github.com/osauer/canary/v3/internal/edge"
-	"github.com/osauer/canary/v3/internal/flexstmt"
-	"github.com/osauer/canary/v3/internal/rpc"
-	ibkrlib "github.com/osauer/canary/v3/pkg/ibkr"
+	edgecore "github.com/osauer/canary/v4/internal/edge"
+	"github.com/osauer/canary/v4/internal/flexstmt"
+	"github.com/osauer/canary/v4/internal/rpc"
+	ibkrlib "github.com/osauer/canary/v4/pkg/ibkr"
 )
 
 // The broker keeps an option's daily closes only while the contract is

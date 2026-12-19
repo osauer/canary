@@ -8,7 +8,7 @@ import (
 	"testing"
 	"time"
 
-	ibkrlib "github.com/osauer/canary/v3/pkg/ibkr"
+	ibkrlib "github.com/osauer/canary/v4/pkg/ibkr"
 )
 
 func TestHistoricalDataFarmReadinessRequiresExplicitFailure(t *testing.T) {

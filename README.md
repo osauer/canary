@@ -164,15 +164,15 @@ account. This support has been tested only against a stand-in for OpenD, so
 check what Canary shows against your broker.
 [Canary with moomoo and Futu](docs/docs/start/moomoo-opend.md) has the details.
 
-**Go.** The module `github.com/osauer/canary/v3` holds the daemon's Go client
-and `pkg/ibkr`, a clean-room library for the TWS wire protocol that carries no
+**Go.** The module `github.com/osauer/canary/v4` holds the daemon's Go client,
+`pkg/canary`, and `pkg/ibkr`, a clean-room library for the TWS wire protocol that carries no
 policy, authorisation or journal (plus `pkg/ibkr/twssim`, a loopback TWS
 simulator for tests). Use the module version that matches your daemon (v3.38.0
 or later): a newer client can send fields an older daemon refuses. See the
 [Go TWS API guide](https://osauer.dev/canary/go-interactive-brokers-tws-api/)
-and [`pkg.go.dev`](https://pkg.go.dev/github.com/osauer/canary/v3/pkg/ibkr).
+and [`pkg.go.dev`](https://pkg.go.dev/github.com/osauer/canary/v4/pkg/ibkr).
 The API reference is on
-[pkg.go.dev](https://pkg.go.dev/github.com/osauer/canary/v3/pkg/ibkr).
+[pkg.go.dev](https://pkg.go.dev/github.com/osauer/canary/v4/pkg/ibkr).
 
 ## Project and legal
 

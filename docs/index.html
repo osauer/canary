@@ -54,8 +54,8 @@
         "softwareHelp": "https://osauer.dev/canary/interactive-brokers-mcp-server/",
         "sameAs": [
           "https://github.com/osauer/canary",
-          "https://pkg.go.dev/github.com/osauer/canary/v3",
-          "https://pkg.go.dev/github.com/osauer/canary/v3/pkg/ibkr",
+          "https://pkg.go.dev/github.com/osauer/canary/v4",
+          "https://pkg.go.dev/github.com/osauer/canary/v4/pkg/ibkr",
           "https://glama.ai/mcp/servers/osauer/canary"
         ],
         "isAccessibleForFree": true
@@ -626,7 +626,7 @@ canary setup reporting
       <div class="feature-group"><h3>Account and statements</h3><ul><li><b>Positions and option strategies</b>Stocks, bonds and option spreads, collars and covered calls grouped under trader names, with off-hours US option estimates.</li><li><b>Statement reconciliation</b>Returns and holdings checked against IBKR Activity Flex statements, with missing days kept visible.</li><li><b>Local statement setup</b><code>canary setup reporting</code> opens a local browser page so your Flex token never enters chat.</li><li><b>FX and stock lending</b>Statement-backed currency effect on P&amp;L and dated net fees from lent shares, kept separate from broker P&amp;L.</li><li><b>Canary Edge</b>Stock and ETF trades compared with holding over 1, 5 and 20 sessions, closed option reviews and registered forward tests.</li></ul></div>
       <div class="feature-group"><h3>Market and research</h3><ul><li><b>Market regime and gamma</b>Eight readings across VIX, breadth, credit, funding, the yen and SPX dealer gamma, gated by four stress witnesses.</li><li><b>Breadth and session read</b>S&amp;P 500 names above their 50- and 200-day averages, plus today’s US session compared with yesterday’s.</li><li><b>Option chains and borrow screens</b>Option chain reads, dated borrowing fees with liquidity, and FINRA short-interest screens.</li><li><b>Watchlist and setups</b>Up to 20 US stocks watched on completed bars for volume turns, with entry markouts on fills Canary placed.</li><li><b>Calendars and events</b>US extended and overnight windows, European and Asian exchanges, economic releases, halts and Reg SHO lists.</li></ul></div>
       <div class="feature-group"><h3>Risk and orders</h3><ul><li><b>Risk rulebook</b>20 rules checking concentration, margin, expiry, earnings and drawdown every minute.</li><li><b>Whole-book risk budget</b>Loss room measured by historical simulation, with reduction plans when the book exceeds its budget.</li><li><b>Policy check</b>Every active limit printed with its source, and checked against your other limits and account size.</li><li><b>TWS order staging</b>Stage a limit day order for a stock, an ETF or a single option contract in TWS, checked against your limits; you press Transmit.</li><li><b>Cash sweep plans</b>Short-dated government bills for surplus cash after reserves, off by default and paused while any currency is borrowed.</li><li><b>Opt-in trading build</b>Separate binary for confirmed or device-armed execution, with automatic stop shrinking when held shares drop.</li></ul></div>
-      <div class="feature-group"><h3>Surfaces and install</h3><ul><li><b>MCP for AI assistants</b>Local stdio server for Claude Desktop (<code>.mcpb</code> bundle), the Claude Code plugin, Cursor, Zed and Continue.</li><li><b>Command line and Homebrew</b>One signed binary for macOS and Linux via <code>install.sh</code> or Homebrew, with <code>--json</code> on every data command.</li><li><b>Paired phone app</b>Local web app with QR pairing, live portfolio updates, optional relay access and redacted push alerts.</li><li><b>Go TWS library</b>Pure-Go TWS wire client (<code>pkg/ibkr</code>), loopback simulator (<code>twssim</code>) and daemon client under <code>github.com/osauer/canary/v3</code>.</li><li><b>moomoo and Futu</b>Experimental read-only stock, ETF and market reads through local OpenD.</li></ul></div>
+      <div class="feature-group"><h3>Surfaces and install</h3><ul><li><b>MCP for AI assistants</b>Local stdio server for Claude Desktop (<code>.mcpb</code> bundle), the Claude Code plugin, Cursor, Zed and Continue.</li><li><b>Command line and Homebrew</b>One signed binary for macOS and Linux via <code>install.sh</code> or Homebrew, with <code>--json</code> on every data command.</li><li><b>Paired phone app</b>Local web app with QR pairing, live portfolio updates, optional relay access and redacted push alerts.</li><li><b>Go TWS library</b>Pure-Go TWS wire client (<code>pkg/ibkr</code>), loopback simulator (<code>twssim</code>) and daemon client under <code>github.com/osauer/canary/v4</code>.</li><li><b>moomoo and Futu</b>Experimental read-only stock, ETF and market reads through local OpenD.</li></ul></div>
       </div>
     </section>
     </details>
@@ -639,7 +639,7 @@ canary setup reporting
         <h2 id="go-title">The TWS protocol <br>in Go.</h2>
         <p><code>pkg/ibkr</code> speaks the TWS wire protocol itself. It needs no vendor SDK and redistributes no Interactive Brokers code.</p>
         <p>To read a running Canary from your own program, import the module root. <code>canarytest</code> serves it on a temporary socket for your tests.</p>
-        <a class="text-link" href="https://pkg.go.dev/github.com/osauer/canary/v3/pkg/ibkr">Go API reference<span class="arrow" aria-hidden="true">↗</span></a>
+        <a class="text-link" href="https://pkg.go.dev/github.com/osauer/canary/v4/pkg/ibkr">Go API reference<span class="arrow" aria-hidden="true">↗</span></a>
       </div>
       <div class="terminal">
         <span class="terminal-label">An account summary over the TWS protocol</span>
@@ -688,7 +688,7 @@ fmt.Println(summary.AccountID)</code></pre>
         <a href="docs/reference/mcp-tools.html">MCP tool reference</a>
         <a href="docs/reference/cli.html">CLI reference</a>
         <a href="go-interactive-brokers-tws-api/">Go TWS API library</a>
-        <a href="https://pkg.go.dev/github.com/osauer/canary/v3/pkg/ibkr">Go API reference</a>
+        <a href="https://pkg.go.dev/github.com/osauer/canary/v4/pkg/ibkr">Go API reference</a>
         <a href="docs/internals/architecture.html">Architecture</a>
         <a href="docs/understand/policy.html">Trading policy</a>
         <a href="docs/internals/storage.html">Storage</a>

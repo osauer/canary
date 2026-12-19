@@ -11,12 +11,12 @@ import (
 	"strings"
 	"time"
 
-	"github.com/osauer/canary/v3/internal/core"
-	"github.com/osauer/canary/v3/internal/marketcal"
-	"github.com/osauer/canary/v3/internal/register"
-	"github.com/osauer/canary/v3/internal/risk"
-	"github.com/osauer/canary/v3/internal/rpc"
-	"github.com/osauer/canary/v3/internal/rpc/api"
+	"github.com/osauer/canary/v4/internal/core"
+	"github.com/osauer/canary/v4/internal/marketcal"
+	"github.com/osauer/canary/v4/internal/register"
+	"github.com/osauer/canary/v4/internal/risk"
+	"github.com/osauer/canary/v4/internal/rpc"
+	"github.com/osauer/canary/v4/internal/rpc/api"
 )
 
 // The strategy replay (strategy-evaluator.md §9): the rule run over the

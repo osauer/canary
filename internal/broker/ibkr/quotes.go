@@ -7,8 +7,8 @@ import (
 	"context"
 	"errors"
 
-	"github.com/osauer/canary/v3/internal/broker"
-	ibkrlib "github.com/osauer/canary/v3/pkg/ibkr"
+	"github.com/osauer/canary/v4/internal/broker"
+	ibkrlib "github.com/osauer/canary/v4/pkg/ibkr"
 )
 
 // errSessionChanged is the adapter's refusal for a binding that no longer

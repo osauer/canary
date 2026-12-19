@@ -10,9 +10,9 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/osauer/canary/v3/internal/core"
-	"github.com/osauer/canary/v3/internal/risk"
-	"github.com/osauer/canary/v3/internal/rpc"
+	"github.com/osauer/canary/v4/internal/core"
+	"github.com/osauer/canary/v4/internal/risk"
+	"github.com/osauer/canary/v4/internal/rpc"
 )
 
 // The shadow record (internal-docs/design/strategy-register.md, section 3),

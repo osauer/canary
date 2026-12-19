@@ -11,9 +11,9 @@ import (
 	"log/slog"
 	"sync/atomic"
 
-	"github.com/osauer/canary/v3/internal/daemon/corestore"
-	"github.com/osauer/canary/v3/internal/loglevel"
-	ibkrlib "github.com/osauer/canary/v3/pkg/ibkr"
+	"github.com/osauer/canary/v4/internal/daemon/corestore"
+	"github.com/osauer/canary/v4/internal/loglevel"
+	ibkrlib "github.com/osauer/canary/v4/pkg/ibkr"
 )
 
 // Logger is a tiny slog-backed front for the daemon. It also configures the

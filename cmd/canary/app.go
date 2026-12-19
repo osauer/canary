@@ -21,15 +21,15 @@ import (
 
 	"github.com/skip2/go-qrcode"
 
-	mobileapp "github.com/osauer/canary/v3/internal/app"
-	appalerts "github.com/osauer/canary/v3/internal/app/alerts"
-	apphttp "github.com/osauer/canary/v3/internal/app/apphttp"
-	"github.com/osauer/canary/v3/internal/app/auth"
-	"github.com/osauer/canary/v3/internal/cli"
-	"github.com/osauer/canary/v3/internal/loglevel"
-	"github.com/osauer/canary/v3/internal/logrotate"
-	"github.com/osauer/canary/v3/internal/productidentity"
-	"github.com/osauer/canary/v3/internal/rpc"
+	mobileapp "github.com/osauer/canary/v4/internal/app"
+	appalerts "github.com/osauer/canary/v4/internal/app/alerts"
+	apphttp "github.com/osauer/canary/v4/internal/app/apphttp"
+	"github.com/osauer/canary/v4/internal/app/auth"
+	"github.com/osauer/canary/v4/internal/cli"
+	"github.com/osauer/canary/v4/internal/loglevel"
+	"github.com/osauer/canary/v4/internal/logrotate"
+	"github.com/osauer/canary/v4/internal/productidentity"
+	"github.com/osauer/canary/v4/internal/rpc"
 )
 
 func runApp(args []string) int {

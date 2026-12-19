@@ -8,8 +8,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/osauer/canary/v3/internal/marketcal"
-	"github.com/osauer/canary/v3/pkg/ibkr/twssim"
+	"github.com/osauer/canary/v4/internal/marketcal"
+	"github.com/osauer/canary/v4/pkg/ibkr/twssim"
 )
 
 // The controls an exit plan's end-to-end tests use: a session opened a few

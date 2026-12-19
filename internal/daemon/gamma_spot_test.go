@@ -6,7 +6,7 @@ package daemon
 import (
 	"testing"
 
-	ibkrlib "github.com/osauer/canary/v3/pkg/ibkr"
+	ibkrlib "github.com/osauer/canary/v4/pkg/ibkr"
 )
 
 // The broker's close tick is the previous regular session's close. Just after

@@ -7,8 +7,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/osauer/canary/v3/internal/breadth/spx"
-	"github.com/osauer/canary/v3/internal/marketcal"
+	"github.com/osauer/canary/v4/internal/breadth/spx"
+	"github.com/osauer/canary/v4/internal/marketcal"
 )
 
 // While the simulator holds a session open, the last completed session is

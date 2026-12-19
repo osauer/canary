@@ -14,8 +14,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/osauer/canary/v3/internal/dial"
-	"github.com/osauer/canary/v3/internal/rpc"
+	"github.com/osauer/canary/v4/internal/dial"
+	"github.com/osauer/canary/v4/internal/rpc"
 )
 
 func activationSettingsConn(t *testing.T, build rpc.SettingsBool) *dial.Conn {

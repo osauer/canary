@@ -14,10 +14,10 @@ import (
 	"strings"
 	"time"
 
-	"github.com/osauer/canary/v3/internal/marketcal"
-	"github.com/osauer/canary/v3/internal/risk"
-	"github.com/osauer/canary/v3/internal/rpc"
-	ibkr "github.com/osauer/canary/v3/pkg/ibkr"
+	"github.com/osauer/canary/v4/internal/marketcal"
+	"github.com/osauer/canary/v4/internal/risk"
+	"github.com/osauer/canary/v4/internal/rpc"
+	ibkr "github.com/osauer/canary/v4/pkg/ibkr"
 )
 
 // This is an evidence collection deadline, not a risk-policy threshold. All

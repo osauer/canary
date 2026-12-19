@@ -11,9 +11,9 @@ import (
 	"testing"
 	"time"
 
-	"github.com/osauer/canary/v3/internal/rpc"
-	ibkrlib "github.com/osauer/canary/v3/pkg/ibkr"
-	"github.com/osauer/canary/v3/pkg/ibkr/twssim"
+	"github.com/osauer/canary/v4/internal/rpc"
+	ibkrlib "github.com/osauer/canary/v4/pkg/ibkr"
+	"github.com/osauer/canary/v4/pkg/ibkr/twssim"
 )
 
 // A large order journal must not slow the broker reader: an order frame

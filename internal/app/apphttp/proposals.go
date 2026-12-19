@@ -7,7 +7,7 @@ import (
 	"errors"
 	nethttp "net/http"
 
-	"github.com/osauer/canary/v3/internal/rpc"
+	"github.com/osauer/canary/v4/internal/rpc"
 )
 
 func (h *handler) handleProposalsSnapshot(w nethttp.ResponseWriter, r *nethttp.Request) {

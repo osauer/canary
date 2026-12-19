@@ -11,8 +11,8 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/osauer/canary/v3/internal/rpc"
-	"github.com/osauer/canary/v3/pkg/canarytest"
+	"github.com/osauer/canary/v4/internal/rpc"
+	"github.com/osauer/canary/v4/pkg/canarytest"
 )
 
 func answer(raw string) canarytest.Handler {

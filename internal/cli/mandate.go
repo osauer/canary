@@ -11,9 +11,9 @@ import (
 	"strings"
 	"time"
 
-	"github.com/osauer/canary/v3/internal/core"
-	"github.com/osauer/canary/v3/internal/mandate"
-	"github.com/osauer/canary/v3/internal/rpc"
+	"github.com/osauer/canary/v4/internal/core"
+	"github.com/osauer/canary/v4/internal/mandate"
+	"github.com/osauer/canary/v4/internal/rpc"
 )
 
 // runMandate reads the daemon's mandate risk verdict

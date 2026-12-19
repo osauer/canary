@@ -11,9 +11,9 @@ import (
 	"reflect"
 	"testing"
 
-	"github.com/osauer/canary/v3/internal/rpc"
-	"github.com/osauer/canary/v3/internal/rpc/api"
-	"github.com/osauer/canary/v3/pkg/ibkr/twssim"
+	"github.com/osauer/canary/v4/internal/rpc"
+	"github.com/osauer/canary/v4/internal/rpc/api"
+	"github.com/osauer/canary/v4/pkg/ibkr/twssim"
 )
 
 // A read tool passes on the daemon's bytes instead of this build's encoding

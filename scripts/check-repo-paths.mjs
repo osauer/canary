@@ -37,6 +37,8 @@ export const EXEMPT_REFS = [
   ["internal-docs/design/broker-opend.md", "docs/canary-opend-buildout-handoff-20261111.md", "a file in Desk's repository, not this one"],
   ["internal-docs/design/localisation.md", "docs/docs/zh-hans", "the generated Simplified tree, which must never be tracked"],
   ["internal-docs/design/localisation.md", "internal/i18n", "a proposed package; product translation is not built"],
+  ["docs/docs/reference/releases.md", "module major v3, but go.mod declares v4", "the release history names the /v3 module of v3.38.0 to v3.57"],
+  ["docs/llms-full.txt", "module major v3, but go.mod declares v4", "the v3.38 release note and the module history name the /v3 path"],
 ];
 
 // Root directories retired by the v4 layout. A code span that names a path

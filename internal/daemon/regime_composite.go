@@ -10,7 +10,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/osauer/canary/v3/internal/rpc"
+	"github.com/osauer/canary/v4/internal/rpc"
 )
 
 // composite-building logic. Mirrors the CLI's tallyComposite +

@@ -8,7 +8,7 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/osauer/canary/v3/internal/rpc"
+	"github.com/osauer/canary/v4/internal/rpc"
 )
 
 // Derive from the full durable event sequence, including terminal parents.

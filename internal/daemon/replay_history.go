@@ -17,10 +17,10 @@ import (
 	"sync"
 	"time"
 
-	"github.com/osauer/canary/v3/internal/daemon/corestore"
-	edgecore "github.com/osauer/canary/v3/internal/edge"
-	"github.com/osauer/canary/v3/internal/rpc"
-	ibkrlib "github.com/osauer/canary/v3/pkg/ibkr"
+	"github.com/osauer/canary/v4/internal/daemon/corestore"
+	edgecore "github.com/osauer/canary/v4/internal/edge"
+	"github.com/osauer/canary/v4/internal/rpc"
+	ibkrlib "github.com/osauer/canary/v4/pkg/ibkr"
 )
 
 // The exit replay's daily history (internal-docs/design/long-option-exits.md,

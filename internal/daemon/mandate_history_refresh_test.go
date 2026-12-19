@@ -6,8 +6,8 @@ package daemon
 import (
 	"context"
 	"errors"
-	"github.com/osauer/canary/v3/internal/marketcal"
-	"github.com/osauer/canary/v3/internal/rpc"
+	"github.com/osauer/canary/v4/internal/marketcal"
+	"github.com/osauer/canary/v4/internal/rpc"
 	"testing"
 	"time"
 )

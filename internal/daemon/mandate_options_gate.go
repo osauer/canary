@@ -12,9 +12,9 @@ import (
 	"strings"
 	"time"
 
-	"github.com/osauer/canary/v3/internal/mandate"
-	"github.com/osauer/canary/v3/internal/risk"
-	"github.com/osauer/canary/v3/internal/rpc"
+	"github.com/osauer/canary/v4/internal/mandate"
+	"github.com/osauer/canary/v4/internal/risk"
+	"github.com/osauer/canary/v4/internal/rpc"
 )
 
 // Options at the additions gate (owner decision 2026-10-23 18:22 CEST):

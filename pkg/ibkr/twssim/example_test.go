@@ -6,7 +6,7 @@ package twssim_test
 import (
 	"fmt"
 
-	"github.com/osauer/canary/v3/pkg/ibkr/twssim"
+	"github.com/osauer/canary/v4/pkg/ibkr/twssim"
 )
 
 func ExampleListen() {

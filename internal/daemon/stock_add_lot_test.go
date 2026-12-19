@@ -7,7 +7,7 @@ import (
 	"context"
 	"testing"
 
-	"github.com/osauer/canary/v3/internal/rpc"
+	"github.com/osauer/canary/v4/internal/rpc"
 )
 
 // stockAddLotServer is the stock add rig on a line the broker trades in lots.

@@ -11,8 +11,8 @@ import (
 	"strings"
 	"testing"
 
-	appalerts "github.com/osauer/canary/v3/internal/app/alerts"
-	apphttp "github.com/osauer/canary/v3/internal/app/apphttp"
+	appalerts "github.com/osauer/canary/v4/internal/app/alerts"
+	apphttp "github.com/osauer/canary/v4/internal/app/apphttp"
 )
 
 func TestAppPushTestPostsTheLocalDiagnosticAndExplainsTheWitness(t *testing.T) {

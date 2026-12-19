@@ -9,7 +9,7 @@ import (
 	"reflect"
 	"testing"
 
-	"github.com/osauer/canary/v3/internal/rpc"
+	"github.com/osauer/canary/v4/internal/rpc"
 )
 
 // regime.monitor answers what a reader built from regime.snapshot until now:

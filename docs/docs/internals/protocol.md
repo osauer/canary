@@ -36,18 +36,19 @@ daemon builds on it.
 
 ## Using the package
 
-Import `github.com/osauer/canary/v3/pkg/ibkr`, build a `Connector` with
+Import `github.com/osauer/canary/v4/pkg/ibkr`, build a `Connector` with
 `NewConnector`, `Start` it, and call a method from the table below; the
 [package documentation](../../../pkg/ibkr/doc.go) describes the types. Use a
 client ID that neither Canary nor another TWS client owns. A connection
 rejects gateway server versions below 124 and negotiates up to protocol 203.
 
-To read a running Canary instead, import the module root
-`github.com/osauer/canary/v3`. It runs the read-only tool catalogue over the
-daemon socket, and `canarytest` serves the same wire types on a temporary
-socket for tests. Get the module at the release the daemon runs
-(`go get github.com/osauer/canary/v3@vX.Y.Z`), because a daemon can refuse a
-newer client. Release tags from v3.38.0 on are Go module versions.
+To read a running Canary instead, import
+`github.com/osauer/canary/v4/pkg/canary`. It runs the read-only tool catalogue
+over the daemon socket, and `pkg/canarytest` serves the same wire types on a
+temporary socket for tests. Get the module at the release the daemon runs
+(`go get github.com/osauer/canary/v4@vX.Y.Z`), because a daemon can refuse a
+newer client. Release tags from v3.38.0 on are Go module versions (`/v4` from
+v4.0.0).
 
 ## Capability coverage
 

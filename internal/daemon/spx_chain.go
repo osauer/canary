@@ -9,7 +9,7 @@ import (
 	"strings"
 	"time"
 
-	ibkrlib "github.com/osauer/canary/v3/pkg/ibkr"
+	ibkrlib "github.com/osauer/canary/v4/pkg/ibkr"
 )
 
 // pickedExpiration carries one (date, trading-class, strikes) tuple

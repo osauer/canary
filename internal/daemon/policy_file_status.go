@@ -9,8 +9,8 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/osauer/canary/v3/internal/risk"
-	"github.com/osauer/canary/v3/internal/rpc"
+	"github.com/osauer/canary/v4/internal/risk"
+	"github.com/osauer/canary/v4/internal/rpc"
 )
 
 // policyFileStatuses reports every policy file for `canary policy show`:

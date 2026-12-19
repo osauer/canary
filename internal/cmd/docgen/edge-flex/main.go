@@ -14,7 +14,7 @@ import (
 	"os"
 	"strings"
 
-	"github.com/osauer/canary/v3/internal/flexstmt"
+	"github.com/osauer/canary/v4/internal/flexstmt"
 )
 
 const defaultOutput = "docs/docs/reference/edge-flex.md"

@@ -9,7 +9,7 @@ Local Go daemon, stdio MCP server (`canary mcp`), JSON CLI (`canary`), paired ap
 - **MCP server for Interactive Brokers (`canary mcp`):** connects local IB Gateway (10.37+) or TWS on macOS, Linux or WSL to Claude Desktop, Claude Code, Cursor, Zed and Continue.
 - **Portfolio, market and statement reads:** positions, underlying exposure, 20-rule risk checks, whole-book risk budget, eight-row market regime, S&P 500 breadth, Activity Flex reconciliation, FX attribution, stock-lending fees, borrowing/FINRA short-interest screens, stock and ETF listing search, live option chains and Edge markout reviews.
 - **JSON CLI and paired app (`canary`, `canary app`):** one local daemon reads the broker session once and serves identical figures to terminal views, `--json` scripts and a paired phone/desktop PWA.
-- **Go client for the TWS API (`github.com/osauer/canary/v3/pkg/ibkr`):** clean-room Go TWS wire-protocol library with no vendor SDK, paired with `pkg/ibkr/twssim` (loopback TWS simulator for `go test`), `package canary` (daemon client) and `canarytest` (fake daemon).
+- **Go client for the TWS API (`github.com/osauer/canary/v4/pkg/ibkr`):** clean-room Go TWS wire-protocol library with no vendor SDK, paired with `pkg/ibkr/twssim` (loopback TWS simulator for `go test`), `package canary` (daemon client) and `canarytest` (fake daemon).
 - **Experimental OpenD reader:** optional read-only stock and ETF support for moomoo and Futu accounts via local OpenD (`kind = "opend"`).
 
 ## 2. How to install it
@@ -37,7 +37,7 @@ Local Go daemon, stdio MCP server (`canary mcp`), JSON CLI (`canary`), paired ap
 - **IBKR Activity Flex statements (for reconciliation, Edge, FX and lending fees):** run `canary setup reporting` (or call `canary_reporting_setup` from Claude) to open a local `127.0.0.1` setup page so tokens never pass through chat.
 - **Go module (`v3.38.0+` tags match daemon versions; `/v2` ended at `v2.8.5`):**
   ```sh
-  go get github.com/osauer/canary/v3@latest
+  go get github.com/osauer/canary/v4@latest
   ```
 
 ## 3. What it can and cannot do
@@ -57,7 +57,7 @@ Local Go daemon, stdio MCP server (`canary mcp`), JSON CLI (`canary`), paired ap
 - **Canary vs IBKR's official hosted MCP connector and community TWS/REST wrappers (capabilities, order authority, security, setup; Markdown table):** https://osauer.dev/canary/canary-vs-ibkr-mcp-connector/comparison.md
 - **Claude Desktop `.mcpb` setup guide:** https://osauer.dev/canary/claude-desktop-interactive-brokers/
 - **Go TWS API library (`pkg/ibkr` & `twssim`) guide:** https://osauer.dev/canary/go-interactive-brokers-tws-api/ (Markdown: https://osauer.dev/canary/go-interactive-brokers-tws-api/guide.md)
-- **Go package docs (`pkg.go.dev`):** https://pkg.go.dev/github.com/osauer/canary/v3/pkg/ibkr
+- **Go package docs (`pkg.go.dev`):** https://pkg.go.dev/github.com/osauer/canary/v4/pkg/ibkr
 - **Full context (complete tool list, CLI inventory & release history):** https://osauer.dev/canary/llms-full.txt
 - **Repository:** https://github.com/osauer/canary
 

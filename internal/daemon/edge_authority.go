@@ -19,13 +19,13 @@ import (
 	"sync"
 	"time"
 
-	"github.com/osauer/canary/v3/internal/daemon/corestore"
-	edgecore "github.com/osauer/canary/v3/internal/edge"
-	"github.com/osauer/canary/v3/internal/financing"
-	"github.com/osauer/canary/v3/internal/flexstmt"
-	"github.com/osauer/canary/v3/internal/rpc"
-	"github.com/osauer/canary/v3/internal/rpc/api"
-	ibkrlib "github.com/osauer/canary/v3/pkg/ibkr"
+	"github.com/osauer/canary/v4/internal/daemon/corestore"
+	edgecore "github.com/osauer/canary/v4/internal/edge"
+	"github.com/osauer/canary/v4/internal/financing"
+	"github.com/osauer/canary/v4/internal/flexstmt"
+	"github.com/osauer/canary/v4/internal/rpc"
+	"github.com/osauer/canary/v4/internal/rpc/api"
+	ibkrlib "github.com/osauer/canary/v4/pkg/ibkr"
 )
 
 const (

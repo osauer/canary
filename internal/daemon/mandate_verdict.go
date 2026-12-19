@@ -15,11 +15,11 @@ import (
 	"sync"
 	"time"
 
-	"github.com/osauer/canary/v3/internal/mandate"
-	"github.com/osauer/canary/v3/internal/risk"
-	"github.com/osauer/canary/v3/internal/rpc"
-	"github.com/osauer/canary/v3/internal/rpc/api"
-	ibkrlib "github.com/osauer/canary/v3/pkg/ibkr"
+	"github.com/osauer/canary/v4/internal/mandate"
+	"github.com/osauer/canary/v4/internal/risk"
+	"github.com/osauer/canary/v4/internal/rpc"
+	"github.com/osauer/canary/v4/internal/rpc/api"
+	ibkrlib "github.com/osauer/canary/v4/pkg/ibkr"
 )
 
 // The mandate verdict (internal-docs/design/mandate-risk-budget.md): the

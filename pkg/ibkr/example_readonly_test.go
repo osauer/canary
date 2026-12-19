@@ -9,7 +9,7 @@ import (
 	"errors"
 	"fmt"
 
-	"github.com/osauer/canary/v3/pkg/ibkr"
+	"github.com/osauer/canary/v4/pkg/ibkr"
 )
 
 func ExampleErrTradingDisabled() {

@@ -11,8 +11,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/osauer/canary/v3/internal/flexstmt"
-	"github.com/osauer/canary/v3/internal/rpc"
+	"github.com/osauer/canary/v4/internal/flexstmt"
+	"github.com/osauer/canary/v4/internal/rpc"
 )
 
 func date(v string) time.Time { d, _ := time.Parse(time.DateOnly, v); return d }

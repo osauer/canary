@@ -16,14 +16,14 @@ import (
 	"sync"
 	"time"
 
-	"github.com/osauer/canary/v3/internal/broker"
-	brokerIBKR "github.com/osauer/canary/v3/internal/broker/ibkr"
-	"github.com/osauer/canary/v3/internal/daemon/corestore"
-	edgecore "github.com/osauer/canary/v3/internal/edge"
-	"github.com/osauer/canary/v3/internal/marketcal"
-	"github.com/osauer/canary/v3/internal/rpc"
-	"github.com/osauer/canary/v3/internal/rpc/api"
-	ibkrlib "github.com/osauer/canary/v3/pkg/ibkr"
+	"github.com/osauer/canary/v4/internal/broker"
+	brokerIBKR "github.com/osauer/canary/v4/internal/broker/ibkr"
+	"github.com/osauer/canary/v4/internal/daemon/corestore"
+	edgecore "github.com/osauer/canary/v4/internal/edge"
+	"github.com/osauer/canary/v4/internal/marketcal"
+	"github.com/osauer/canary/v4/internal/rpc"
+	"github.com/osauer/canary/v4/internal/rpc/api"
+	ibkrlib "github.com/osauer/canary/v4/pkg/ibkr"
 )
 
 // The level replay (edge.levels) replays the owner's level rule on the

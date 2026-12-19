@@ -11,9 +11,9 @@ import (
 	"testing"
 	"time"
 
-	"github.com/osauer/canary/v3/internal/mandate"
-	"github.com/osauer/canary/v3/internal/rpc"
-	ibkr "github.com/osauer/canary/v3/pkg/ibkr"
+	"github.com/osauer/canary/v4/internal/mandate"
+	"github.com/osauer/canary/v4/internal/rpc"
+	ibkr "github.com/osauer/canary/v4/pkg/ibkr"
 )
 
 // An unchanged positions read cannot make room for successive live buys.

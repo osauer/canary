@@ -11,13 +11,13 @@ import (
 	"strings"
 	"time"
 
-	"github.com/osauer/canary/v3/internal/broker"
-	brokerOpenD "github.com/osauer/canary/v3/internal/broker/opend"
-	"github.com/osauer/canary/v3/internal/config"
-	"github.com/osauer/canary/v3/internal/discover"
-	"github.com/osauer/canary/v3/internal/rpc"
-	"github.com/osauer/canary/v3/pkg/futu"
-	ibkrlib "github.com/osauer/canary/v3/pkg/ibkr"
+	"github.com/osauer/canary/v4/internal/broker"
+	brokerOpenD "github.com/osauer/canary/v4/internal/broker/opend"
+	"github.com/osauer/canary/v4/internal/config"
+	"github.com/osauer/canary/v4/internal/discover"
+	"github.com/osauer/canary/v4/internal/rpc"
+	"github.com/osauer/canary/v4/pkg/futu"
+	ibkrlib "github.com/osauer/canary/v4/pkg/ibkr"
 )
 
 // opendStatusPoll is how often the daemon re-reads OpenD's state and account

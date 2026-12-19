@@ -8,7 +8,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/osauer/canary/v3/internal/risk"
+	"github.com/osauer/canary/v4/internal/risk"
 )
 
 // Daemon method names are stable wire identifiers shared by every adapter.

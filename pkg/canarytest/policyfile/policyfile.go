@@ -14,9 +14,9 @@ import (
 	"path/filepath"
 	"testing"
 
-	"github.com/osauer/canary/v3/internal/daemon"
-	"github.com/osauer/canary/v3/internal/rpc"
-	"github.com/osauer/canary/v3/pkg/canarytest"
+	"github.com/osauer/canary/v4/internal/daemon"
+	"github.com/osauer/canary/v4/internal/rpc"
+	"github.com/osauer/canary/v4/pkg/canarytest"
 )
 
 // Serve answers policy.cash.get, policy.cash.check and policy.cash.apply on

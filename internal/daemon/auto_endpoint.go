@@ -6,8 +6,8 @@ package daemon
 import (
 	"time"
 
-	"github.com/osauer/canary/v3/internal/discover"
-	ibkrlib "github.com/osauer/canary/v3/pkg/ibkr"
+	"github.com/osauer/canary/v4/internal/discover"
+	ibkrlib "github.com/osauer/canary/v4/pkg/ibkr"
 )
 
 // Brief broker resets should recover on their existing socket. An Auto

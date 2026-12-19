@@ -11,9 +11,9 @@ import (
 	"sync"
 	"time"
 
-	"github.com/osauer/canary/v3/internal/broker"
-	"github.com/osauer/canary/v3/internal/marketcal"
-	ibkrlib "github.com/osauer/canary/v3/pkg/ibkr"
+	"github.com/osauer/canary/v4/internal/broker"
+	"github.com/osauer/canary/v4/internal/marketcal"
+	ibkrlib "github.com/osauer/canary/v4/pkg/ibkr"
 )
 
 // accountSnapshotFreshFor lets the daemon's closely spaced Rulebook, Stress,

@@ -4,7 +4,7 @@
 package rpc
 
 import (
-	"github.com/osauer/canary/v3/internal/risk"
+	"github.com/osauer/canary/v4/internal/risk"
 	"time"
 )
 

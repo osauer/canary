@@ -18,9 +18,9 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/osauer/canary/v3/internal/cli"
-	"github.com/osauer/canary/v3/internal/daemon"
-	"github.com/osauer/canary/v3/internal/rpc"
+	"github.com/osauer/canary/v4/internal/cli"
+	"github.com/osauer/canary/v4/internal/daemon"
+	"github.com/osauer/canary/v4/internal/rpc"
 )
 
 // updateBundleContract rewrites the Desk contract goldens:

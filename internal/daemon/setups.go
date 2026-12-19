@@ -11,13 +11,13 @@ import (
 	"sort"
 	"time"
 
-	"github.com/osauer/canary/v3/internal/broker"
-	brokerIBKR "github.com/osauer/canary/v3/internal/broker/ibkr"
-	"github.com/osauer/canary/v3/internal/marketcal"
-	"github.com/osauer/canary/v3/internal/rpc"
-	"github.com/osauer/canary/v3/internal/rpc/api"
-	"github.com/osauer/canary/v3/internal/setups"
-	ibkrlib "github.com/osauer/canary/v3/pkg/ibkr"
+	"github.com/osauer/canary/v4/internal/broker"
+	brokerIBKR "github.com/osauer/canary/v4/internal/broker/ibkr"
+	"github.com/osauer/canary/v4/internal/marketcal"
+	"github.com/osauer/canary/v4/internal/rpc"
+	"github.com/osauer/canary/v4/internal/rpc/api"
+	"github.com/osauer/canary/v4/internal/setups"
+	ibkrlib "github.com/osauer/canary/v4/pkg/ibkr"
 )
 
 // setupBarSource is the broker surface a setup evaluation reads: the seam's

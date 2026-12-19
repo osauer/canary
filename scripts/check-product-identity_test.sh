@@ -15,7 +15,7 @@ trap cleanup EXIT HUP INT TERM
 mkdir -p "$test_root/scripts" "$test_root/internal/update"
 cp "$repo_root/scripts/product-identity-allowlist.tsv" "$test_root/scripts/product-identity-allowlist.tsv"
 cat > "$test_root/go.mod" <<'EOF'
-module github.com/osauer/canary/v3
+module github.com/osauer/canary/v4
 EOF
 cat > "$test_root/pins.go" <<'EOF'
 package fixture

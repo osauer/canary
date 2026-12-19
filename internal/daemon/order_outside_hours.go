@@ -7,8 +7,8 @@ import (
 	"fmt"
 	"time"
 
-	"github.com/osauer/canary/v3/internal/marketcal"
-	"github.com/osauer/canary/v3/internal/rpc"
+	"github.com/osauer/canary/v4/internal/marketcal"
+	"github.com/osauer/canary/v4/internal/rpc"
 )
 
 // previewOutsideHoursCode marks an order refused for its outside-regular-hours

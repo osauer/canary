@@ -10,10 +10,10 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/osauer/canary/v3/internal/broker"
-	"github.com/osauer/canary/v3/internal/config"
-	"github.com/osauer/canary/v3/internal/discover"
-	"github.com/osauer/canary/v3/internal/rpc"
+	"github.com/osauer/canary/v4/internal/broker"
+	"github.com/osauer/canary/v4/internal/config"
+	"github.com/osauer/canary/v4/internal/discover"
+	"github.com/osauer/canary/v4/internal/rpc"
 )
 
 func (s *Server) handleTradingStatus() *rpc.TradingStatus {

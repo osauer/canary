@@ -9,8 +9,8 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/osauer/canary/v3/internal/rpc"
-	ibkrlib "github.com/osauer/canary/v3/pkg/ibkr"
+	"github.com/osauer/canary/v4/internal/rpc"
+	ibkrlib "github.com/osauer/canary/v4/pkg/ibkr"
 )
 
 // cashSweepInstrumentConvention is how the broker counts and prices one

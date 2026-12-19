@@ -10,7 +10,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/osauer/canary/v3/internal/rpc"
+	"github.com/osauer/canary/v4/internal/rpc"
 )
 
 func calendarReadForTest(t *testing.T, s *Server, p rpc.MarketCalendarParams) (*rpc.MarketCalendarResult, *rpc.MarketCalendarResult) {

@@ -7,8 +7,8 @@ import (
 	"context"
 	"fmt"
 
-	"github.com/osauer/canary/v3/internal/rpc"
-	"github.com/osauer/canary/v3/internal/rpc/api"
+	"github.com/osauer/canary/v4/internal/rpc"
+	"github.com/osauer/canary/v4/internal/rpc/api"
 )
 
 // runMarketRead prints the session read as JSON; it has no text view.

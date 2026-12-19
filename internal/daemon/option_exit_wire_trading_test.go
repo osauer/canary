@@ -11,8 +11,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/osauer/canary/v3/internal/config"
-	ibkr "github.com/osauer/canary/v3/pkg/ibkr"
+	"github.com/osauer/canary/v4/internal/config"
+	ibkr "github.com/osauer/canary/v4/pkg/ibkr"
 )
 
 func TestOptionExitWireGuardRejectsExpiredEconomicEvidence(t *testing.T) {

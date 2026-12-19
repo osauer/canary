@@ -7,8 +7,8 @@ import (
 	"context"
 	"time"
 
-	"github.com/osauer/canary/v3/internal/rpc"
-	"github.com/osauer/canary/v3/internal/rpc/api"
+	"github.com/osauer/canary/v4/internal/rpc"
+	"github.com/osauer/canary/v4/internal/rpc/api"
 )
 
 // SetupOptionsParams chooses a listing stage or an exact standard call tuple.

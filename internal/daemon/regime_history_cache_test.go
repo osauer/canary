@@ -8,7 +8,7 @@ import (
 	"testing"
 	"time"
 
-	ibkrlib "github.com/osauer/canary/v3/pkg/ibkr"
+	ibkrlib "github.com/osauer/canary/v4/pkg/ibkr"
 )
 
 // One root can run either broker. A series the IBKR daemon saved must not

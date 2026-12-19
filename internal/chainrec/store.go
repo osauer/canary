@@ -17,7 +17,7 @@ import (
 	"sync"
 	"time"
 
-	"github.com/osauer/canary/v3/internal/rpc"
+	"github.com/osauer/canary/v4/internal/rpc"
 	_ "modernc.org/sqlite" // registers the "sqlite" driver
 )
 

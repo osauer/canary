@@ -15,8 +15,8 @@ import (
 	"strings"
 	"time"
 
-	"github.com/osauer/canary/v3/internal/config"
-	"github.com/osauer/canary/v3/internal/daemon/corestore"
+	"github.com/osauer/canary/v4/internal/config"
+	"github.com/osauer/canary/v4/internal/daemon/corestore"
 )
 
 // legacyPolicyDir is where the four policy files lived through v3.34.1,

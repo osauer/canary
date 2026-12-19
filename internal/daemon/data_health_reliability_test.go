@@ -10,10 +10,10 @@ import (
 	"testing"
 	"time"
 
-	"github.com/osauer/canary/v3/internal/broker"
-	brokerIBKR "github.com/osauer/canary/v3/internal/broker/ibkr"
-	"github.com/osauer/canary/v3/internal/rpc"
-	ibkr "github.com/osauer/canary/v3/pkg/ibkr"
+	"github.com/osauer/canary/v4/internal/broker"
+	brokerIBKR "github.com/osauer/canary/v4/internal/broker/ibkr"
+	"github.com/osauer/canary/v4/internal/rpc"
+	ibkr "github.com/osauer/canary/v4/pkg/ibkr"
 )
 
 func TestDataHealthFrozenModeIsNotSourceFailure(t *testing.T) {

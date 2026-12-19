@@ -9,7 +9,7 @@ import (
 	"sync"
 	"time"
 
-	ibkr "github.com/osauer/canary/v3/pkg/ibkr"
+	ibkr "github.com/osauer/canary/v4/pkg/ibkr"
 )
 
 // addContractCache keeps the broker's answers to the lookups option

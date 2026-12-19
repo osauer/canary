@@ -8,9 +8,9 @@ import (
 	"encoding/json"
 	"fmt"
 
-	"github.com/osauer/canary/v3/internal/rpc"
-	"github.com/osauer/canary/v3/internal/rpc/api"
-	"github.com/osauer/canary/v3/internal/stress"
+	"github.com/osauer/canary/v4/internal/rpc"
+	"github.com/osauer/canary/v4/internal/rpc/api"
+	"github.com/osauer/canary/v4/internal/stress"
 )
 
 // handleStressSnapshot serves the portfolio Stress assessment composed in the
