@@ -5,8 +5,9 @@
 # Refuse a release whose version is on another major than this tree's Go
 # module. Release tags are Go module versions, so a v3.x.y tag on a tree
 # whose go.mod says /v4 would publish a module version nobody can fetch and
-# a v4 binary under a v3 number. v3 is frozen at v3.57.0 (owner,
-# 2026-12-19 07:36 CET); main releases v4 versions only.
+# a v4 binary under a v3 number. v3 gets fixes only, released from a v3
+# tree (owner, 2026-12-19 07:36 and 17:34 CET); main releases v4 versions
+# only.
 #
 # Usage: check-release-major.sh vX.Y.Z [go.mod]
 

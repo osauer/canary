@@ -102,9 +102,11 @@ Since 2026-12-19 12:51 CET local main holds the v4 layout and the module path
 `github.com/osauer/canary/v4`; `scripts/check-layout.sh` and
 `scripts/layout/` hold the layout contract. v3 gets no features after
 v3.57.0, only safety, security, data-loss and broker-compatibility fixes, as
-the releases page promises (owner, 2026-12-19 17:34 CET). `make release`
-refuses a v3 version here: the first such fix needs a `release/3.x` branch
-cut at v3.57.0, as v2 has `release/2.x`, and none exists yet.
+the releases page promises (owner, 2026-12-19 17:34 CET). v3.57.1 was the
+first, released the same day from GitHub's main while that still held the v3
+line, and merged here. `make release` refuses a v3 version here: once v4.0.0
+is pushed, a v3 fix needs a `release/3.x` branch cut at the last v3 tag, as
+v2 has `release/2.x`, and none exists yet.
 
 - A branch or worktree cut before that merges local main before it lands.
   Files it adds import `/v4`, the client is `pkg/canary`, and

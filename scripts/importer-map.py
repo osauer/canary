@@ -25,9 +25,9 @@ END = "<!-- importer-map:end -->"
 
 # Moved directories that no v3 release held: they were added on the way to
 # v4 under their v3 place, so the page must not list them as v3 packages.
-# The v3.57.0 tag (the last v3 release) is the evidence, checked by
-# scripts/importer-map_test.sh where the tag is present; the generator reads
-# no Git history, so a shallow checkout gives the same page.
+# The v3.57.0 tag (the release the v4 layout was cut from) is the evidence,
+# checked by scripts/importer-map_test.sh where the tag is present; the
+# generator reads no Git history, so a shallow checkout gives the same page.
 UNRELEASED = {
     "scripts/go-doc-restore",  # added after v3.57.0
 }
