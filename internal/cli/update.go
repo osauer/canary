@@ -109,9 +109,20 @@ func runUpdateCore(ctx context.Context, opts *updateOptions, fetch fetchFunc, do
 	installed := normalizeVersion(opts.installedVersion)
 	rel, err := fetch(ctx, installed)
 	if err != nil {
+		// A line that is no longer released drops off GitHub's list of the
+		// newest releases. That is not a network failure, and it is the case
+		// where the user most needs to hear about the newer line.
+		if lineErr, ok := errors.AsType[*update.NoReleaseOnMajorError](err); ok {
+			fmt.Fprintf(opts.err, "%s update: no %s release is listed among the newest releases, so this command has nothing to install\n", productidentity.Executable, lineErr.Major)
+			renderNewerMajor(opts.out, lineErr.NewerMajor)
+			return 1
+		}
 		fmt.Fprintf(opts.err, "%s update: could not reach GitHub releases API: %v\n", productidentity.Executable, err)
 		return 1
 	}
+
+	// Printed last on every outcome, a failed install included.
+	defer renderNewerMajor(opts.out, rel.NewerMajor)
 
 	latest := normalizeVersion(rel.TagName)
 
@@ -224,6 +235,21 @@ func renderNoInstall(w io.Writer, availability update.Availability) {
 	default:
 		fmt.Fprintf(w, "%s update: already on %s (latest is %s)\n", productidentity.Executable, availability.InstalledVersion, availability.LatestVersion)
 	}
+}
+
+// installGuideURL is where renderNewerMajor sends a user who wants the newer
+// major line: the page lists every install channel, and installing again
+// replaces the binary and keeps configuration and state.
+const installGuideURL = "https://osauer.dev/canary/docs/start/install.html"
+
+// renderNewerMajor names a stable release on a later major line. This command
+// stays on the installed major, so without this line a user on an older line
+// is told they are current and never learns that a newer line exists.
+func renderNewerMajor(w io.Writer, newerMajor string) {
+	if newerMajor == "" {
+		return
+	}
+	fmt.Fprintf(w, "%s update: %s is available as a new major version. This command stays on the installed major version; to move, install Canary again: %s\n", productidentity.Executable, newerMajor, installGuideURL)
 }
 
 // normalizeVersion canonicalises a version string so semver.Compare

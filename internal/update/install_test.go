@@ -101,6 +101,42 @@ func TestLatestReleaseForInstalledMajor(t *testing.T) {
 	}
 }
 
+// An update stays on the installed major, so the release it returns is the
+// only place a caller can learn that a later major line has a stable release.
+func TestLatestReleaseNamesNewerMajor(t *testing.T) {
+	list := func() []Release {
+		return []Release{{TagName: "v5.0.0", Prerelease: true}, {TagName: "v4.2.0", Draft: true}, {TagName: "v4.0.0"}, {TagName: "v4.1.0"}, {TagName: "v3.0.1"}, {TagName: "v2.8.5"}}
+	}
+	for installed, want := range map[string]string{"v3.0.0": "v4.1.0", "v2.8.4": "v4.1.0", "v4.0.0": "", "dev": ""} {
+		t.Run(installed, func(t *testing.T) {
+			got, err := latestReleaseForInstalledMajor(list(), installed)
+			if err != nil || got.NewerMajor != want {
+				t.Fatalf("release = %+v, err = %v; want NewerMajor %q", got, err, want)
+			}
+		})
+	}
+	got, err := latestReleaseForInstalledMajor([]Release{{TagName: "v10.0.0"}, {TagName: "v9.3.0"}, {TagName: "v3.0.1"}}, "v3.0.0")
+	if err != nil || got.NewerMajor != "v10.0.0" {
+		t.Fatalf("release = %+v, err = %v; want NewerMajor v10.0.0 (majors compare as numbers)", got, err)
+	}
+}
+
+// GitHub lists only the newest releases. Once a later major line has filled
+// that list, an older line finds no release of its own; the error must still
+// name the newer line, or its users are never told.
+func TestLatestReleaseOffListMajorNamesNewerMajor(t *testing.T) {
+	_, err := latestReleaseForInstalledMajor([]Release{{TagName: "v3.56.1"}, {TagName: "v3.56.0"}, {TagName: "v4.0.0", Prerelease: true}}, "v2.8.4")
+	lineErr, ok := errors.AsType[*NoReleaseOnMajorError](err)
+	if !ok || lineErr.Major != "v2" || lineErr.NewerMajor != "v3.56.1" {
+		t.Fatalf("err = %#v, want NoReleaseOnMajorError{v2, v3.56.1}", err)
+	}
+	_, err = latestReleaseForInstalledMajor([]Release{{TagName: "v3.56.1"}}, "v4.0.0")
+	lineErr, ok = errors.AsType[*NoReleaseOnMajorError](err)
+	if !ok || lineErr.Major != "v4" || lineErr.NewerMajor != "" {
+		t.Fatalf("err = %#v, want NoReleaseOnMajorError{v4, \"\"}", err)
+	}
+}
+
 func TestEvaluateAvailabilityFailsClosedForDevelopmentBuildsAndDowngrades(t *testing.T) {
 	t.Parallel()
 	for _, tc := range []struct {

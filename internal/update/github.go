@@ -36,6 +36,13 @@ type Release struct {
 	Draft      bool    `json:"draft"`
 	Prerelease bool    `json:"prerelease"`
 	Assets     []Asset `json:"assets"`
+
+	// NewerMajor is the tag of the newest stable release on a later major
+	// line than the installed build, or empty when there is none. It is
+	// worked out from the release list, not read from GitHub. An update
+	// stays on the installed major, so this field is the only way a user on
+	// an older line learns that a newer one exists.
+	NewerMajor string `json:"-"`
 }
 
 // Asset is one published binary artefact attached to a release.
@@ -77,6 +84,20 @@ func FetchLatestRelease(ctx context.Context, installedVersion string) (*Release,
 	return latestReleaseForInstalledMajor(releases, installedVersion)
 }
 
+// NoReleaseOnMajorError reports that the release list holds no stable release
+// on the installed major line. GitHub lists only the newest releases, so a
+// line that is no longer released drops off the list. NewerMajor is the tag of
+// the newest stable release on a later line, or empty when there is none.
+type NoReleaseOnMajorError struct {
+	Major      string
+	NewerMajor string
+}
+
+// Error names the major line that has no stable release in the list.
+func (e *NoReleaseOnMajorError) Error() string {
+	return fmt.Sprintf("no stable Canary release found for maintained %s line", e.Major)
+}
+
 func latestReleaseForInstalledMajor(releases []Release, installedVersion string) (*Release, error) {
 	installed := strings.TrimSpace(installedVersion)
 	if installed != "" && installed != "dev" && !strings.HasPrefix(installed, "v") {
@@ -87,10 +108,17 @@ func latestReleaseForInstalledMajor(releases []Release, installedVersion string)
 		major = semver.Major(installed)
 	}
 	var best *Release
+	newerMajor := ""
 	for i := range releases {
 		rel := &releases[i]
 		tag := strings.TrimSpace(rel.TagName)
-		if rel.Draft || rel.Prerelease || !semver.IsValid(tag) || major != "" && semver.Major(tag) != major {
+		if rel.Draft || rel.Prerelease || !semver.IsValid(tag) {
+			continue
+		}
+		if major != "" && semver.Major(tag) != major {
+			if semver.Compare(semver.Major(tag), major) > 0 && (newerMajor == "" || semver.Compare(tag, newerMajor) > 0) {
+				newerMajor = tag
+			}
 			continue
 		}
 		if best == nil || semver.Compare(tag, best.TagName) > 0 {
@@ -99,10 +127,11 @@ func latestReleaseForInstalledMajor(releases []Release, installedVersion string)
 	}
 	if best == nil {
 		if major != "" {
-			return nil, fmt.Errorf("no stable Canary release found for maintained %s line", major)
+			return nil, &NoReleaseOnMajorError{Major: major, NewerMajor: newerMajor}
 		}
 		return nil, errors.New("release metadata contains no stable semantic version")
 	}
+	best.NewerMajor = newerMajor
 	return best, nil
 }
 
