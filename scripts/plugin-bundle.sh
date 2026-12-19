@@ -9,7 +9,8 @@
 # .claude-plugin/plugin.json, the Codex hook and the hook tests run hooks/,
 # and install-skill reads skills/canary. claude-plugin/ holds regular files
 # because Anthropic's directory and `claude plugin validate` do not follow
-# symlinks. claude-plugin/.mcp.json, README.md and LICENSE are its own.
+# symlinks. claude-plugin/.mcp.json, README.md, LICENSE and .claude-plugin/icon.png (the
+# paired app's icon, re-encoded without metadata) are its own.
 
 set -euo pipefail
 
@@ -27,10 +28,6 @@ files=(
 	skills/canary/LICENSE
 )
 
-# The listing icon; its source is the paired app's icon.
-icon_src=web/app/icon-512.png
-icon_dst=.claude-plugin/icon.png
-
 mode() {
 	if [ -x "$1" ]; then echo 0755; else echo 0644; fi
 }
@@ -43,7 +40,6 @@ pairs=()
 for rel in "${files[@]}"; do
 	pairs+=("$rel|$rel")
 done
-pairs+=("$icon_src|$icon_dst")
 for pair in "${pairs[@]}"; do
 	src="$repo_root/${pair%%|*}"
 	rel="${pair#*|}"
