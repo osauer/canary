@@ -127,7 +127,7 @@ fi
 # 5) No current holdings. The denylist never enters the repo, not even
 #    hashed: the ticker space is small enough to brute-force. It is the
 #    running daemon's positions, option roots and underlyings included, read
-#    through scripts/account-data, which asks the daemon over its socket and
+#    through internal/cmd/account-data, which asks the daemon over its socket and
 #    never starts one. Nothing here opens daemon.db: the daemon holds it
 #    exclusively and an outside SQLite opener is refused. A private copy cached outside
 #    the repo stands in when no daemon or broker data is reachable. With
@@ -143,8 +143,8 @@ held= asof= source= why= unreadable= rows= reached= flat=
 if [ ! -e "$state" ]; then
 	why="no daemon store at $(tilde "$state")"
 elif ! command -v go >/dev/null 2>&1; then
-	why="no go to run scripts/account-data"
-elif rows=$(cd "$(git rev-parse --show-toplevel)" && go run ./scripts/account-data 2>/dev/null); then
+	why="no go to run internal/cmd/account-data"
+elif rows=$(cd "$(git rev-parse --show-toplevel)" && go run ./internal/cmd/account-data 2>/dev/null); then
 	reached=1
 else
 	why="no daemon reachable"
@@ -254,7 +254,7 @@ if [ -e "$state" ]; then
 	elif ! printf '%s\n' "$mout" | grep -q '^nlv|'; then
 		echo "check-no-account-data: money check SKIPPED — the running daemon reports no live net liquidation value" >&2
 	elif printf '%s\n' "$mout" | grep -q '^nlv|missing|'; then
-		echo "check-no-account-data: the live account has no net liquidation value; fix scripts/account-data" >&2
+		echo "check-no-account-data: the live account has no net liquidation value; fix internal/cmd/account-data" >&2
 		echo "                       rather than skip the check" >&2
 		status=1
 	else

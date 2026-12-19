@@ -399,7 +399,7 @@ func briefProseWidth(w io.Writer) int {
 }
 
 // briefNarrativeView is a served narrative: runs and paragraphs that survived
-// filtering. It mirrors servedNarrative in web/app/brief.js exactly — empty
+// filtering. It mirrors servedNarrative in internal/app/web/brief.js exactly — empty
 // runs drop, empty paragraphs drop, and a narrative counts as served only when
 // the lead or one of the movements survives. A coda-only narrative is absent,
 // so the two surfaces can never disagree about what "served" means.

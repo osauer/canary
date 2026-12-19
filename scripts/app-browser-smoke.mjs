@@ -1,8 +1,8 @@
 #!/usr/bin/env node
-import { withRegimeInsights } from "../web/app/test/regime-insight-fixture.mjs";
-import { withEdgeLearning } from "../web/app/test/edge-learning-fixture.mjs";
-import { marketTapeFixture } from "../web/app/test/market-tape-fixture.mjs";
-import { lendingFixture, lendingPositionFixture } from "../web/app/test/lending-fixture.mjs";
+import { withRegimeInsights } from "../internal/app/web/test/regime-insight-fixture.mjs";
+import { withEdgeLearning } from "../internal/app/web/test/edge-learning-fixture.mjs";
+import { marketTapeFixture } from "../internal/app/web/test/market-tape-fixture.mjs";
+import { lendingFixture, lendingPositionFixture } from "../internal/app/web/test/lending-fixture.mjs";
 
 import { readFile } from "node:fs/promises";
 import { extname, resolve } from "node:path";
@@ -121,7 +121,7 @@ async function runRound4SyntheticSmoke() {
   // synthetic auth exercise matches Canary's actual HTTP cookie context.
   const syntheticOrigin = "http://127.0.0.1:19876";
   const syntheticURL = `${syntheticOrigin}/?pair=expired-synthetic&nonce=synthetic-nonce&remote=synthetic-route`;
-  const staticRoot = resolve(fileURLToPath(new URL("../web/app/", import.meta.url)));
+  const staticRoot = resolve(fileURLToPath(new URL("../internal/app/web/", import.meta.url)));
   const staticTypes = { ".css": "text/css", ".html": "text/html", ".js": "text/javascript", ".json": "application/json", ".webmanifest": "application/manifest+json" };
   const launchedSynthetic = await launchBrowser(playwright[browserName], browserName, { headless: true, ...(channel ? { channel } : {}) });
   const browser = launchedSynthetic.browser;

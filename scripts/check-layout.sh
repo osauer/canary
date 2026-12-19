@@ -62,10 +62,10 @@ if [ "$mode" = pinned ]; then
 		echo "layout pinned: $missing of $count pinned paths are not tracked; outside parties name them, so they never move" >&2
 		exit 1
 	fi
-	# A pinned heading: ask the site generator (scripts/docgen/docs-html)
+	# A pinned heading: ask the site generator (tools/docs-html)
 	# for the ids it gives the page, so this check and the built page
 	# cannot disagree about a heading's anchor.
-	generator="$(cd "$(dirname "$0")" && pwd)/docgen/docs-html"
+	generator="$(cd "$(dirname "$0")/.." && pwd)/tools/docs-html"
 	anchors=0
 	bad=0
 	while IFS= read -r entry; do

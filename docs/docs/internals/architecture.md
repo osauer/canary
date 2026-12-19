@@ -56,14 +56,14 @@ Every local mode ships in the one `canary` binary (`cmd/canary`).
 | `internal/flexstmt`, `internal/ibkrledger`, `internal/macrosource`, `internal/marketcal`, `internal/breadth/spx`, `internal/chainrec` | Inputs: Flex statement parsing, the optional Web API cash ledger, public macro sources, embedded exchange calendars, breadth compute, the daily option-chain record. | Decide policy. |
 | `internal/cli` | Commands, local workflows and rendering. | Hold broker policy or state. |
 | `internal/mcp` | MCP tools over daemon contracts: reads, the statement setup launcher and order staging. Tool descriptions are product surface. | Expose a transmitting order, a limit or policy write, or a stream. |
-| `internal/app`, `web/app` | The HTTP host, device auth, app state, SSE, Web Push, the relay connector; the embedded no-build PWA. | Re-evaluate risk or reach the broker. |
+| `internal/app`, `internal/app/web` | The HTTP host, device auth, app state, SSE, Web Push, the relay connector; the embedded no-build PWA. | Re-evaluate risk or reach the broker. |
 | `cloudflare/remote-relay` | A Worker and Durable Object that forward framed HTTP and SSE. | Hold device grants, sessions, daemon access or broker credentials. |
 | `internal/config`, `internal/dial`, `internal/discover`, `internal/update`, `internal/procinfo`, `internal/feedback`, `internal/redact`, `internal/publichttp`, `internal/loglevel`, `internal/logrotate`, `internal/logepisode`, `internal/xdgcache`, `internal/productidentity` | Support: operator TOML, the socket client and autostart, gateway discovery, self-update, process identity, the diagnostics report, the one text redactor, anonymous identity toward public sources, logging, file primitives, product naming. | Hold broker or runtime state. |
 | Module root `canary`, `canarytest` | The Go daemon client: the tool catalogue plus the methods a desk console uses to act through the daemon. `canarytest` serves the wire types on a temporary socket. | Evaluate policy. The daemon checks every request against its own gates. |
 
 Three test tools sit beside the product binary and ship in no release:
 `cmd/canary-sim` (the real daemon against the TWS simulator in
-`pkg/ibkr/twssim`), `cmd/opend-sim` (a synthetic OpenD) and `cmd/wire-assert`
+`pkg/ibkr/twssim`), `internal/cmd/opend-sim` (a synthetic OpenD) and `internal/cmd/wire-assert`
 (wire-log checks for smoke tests).
 
 ## Broker-write path
@@ -201,7 +201,7 @@ persistence.
 The app is the only HTTP process; the daemon listens on the Unix socket and
 MCP speaks stdio. It serves through HyperServe
 (`github.com/osauer/hyperserve/v2`), with routes registered in
-`internal/app/http/routes.go`: static assets, pairing and auth, the
+`internal/app/apphttp/routes.go`: static assets, pairing and auth, the
 authenticated API, and the `/api/events` stream. Handlers read app stores, the
 live snapshot or typed daemon calls and decide no policy. With remote access
 on, pairing, auth, session validation and the forwarding allowlist stay on the

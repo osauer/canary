@@ -131,7 +131,7 @@ write's origin and denies by default.
 | `owner` | the protection control, the collection off switches, every preference | a human terminal or the owner's paired device |
 | `collection` | `chains.recorder.symbols` | any origin; market-data reads only |
 
-The hook (`hooks/canary-pre-tool-use.sh`) carries a copy of the collection
+The hook (`claude-plugin/hooks/canary-pre-tool-use.sh`) carries a copy of the collection
 list, and Claude Code leaves settings writes to it; `.codex/rules/canary.rules`
 refuses every settings write. The daemon is the guard either way. Data
 purchases are not settings and stay the owner's.

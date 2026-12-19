@@ -286,7 +286,7 @@ type PlatformBuildSettings struct {
 
 // This file is the single registry of writable runtime platform settings.
 // The daemon's patch validation, the CLI's `settings set` key list, and the
-// generated configuration reference (scripts/docgen/config-ref) all consume
+// generated configuration reference (internal/cmd/docgen/config-ref) all consume
 // it, so a key added here is automatically accepted, advertised, and
 // documented — and a key missing here is rejected everywhere. Read-only
 // observed fields (mode, endpoint, market-data quality, ...) are not

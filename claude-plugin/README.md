@@ -22,7 +22,7 @@ those commands unless the user has turned trading on in that build.
 
 ## What the plugin runs
 
-- An MCP server: `scripts/canary-mcp.sh` finds the installed `canary`
+- An MCP server: `claude-plugin/scripts/canary-mcp.sh` finds the installed `canary`
   program (`CANARY_BIN`, then `PATH`, then `~/.local/bin`,
   `/opt/homebrew/bin` and `/usr/local/bin`) and starts `canary mcp`. Its
   tools start the local Canary daemon if it is not running; on macOS a
@@ -31,16 +31,16 @@ those commands unless the user has turned trading on in that build.
 - One tool, `canary_reporting_setup`, opens a temporary page on 127.0.0.1
   where the user connects IBKR statements. The statement token is typed into
   that page, never into the chat.
-- A SessionStart hook, `hooks/session-start.sh`, that runs `canary version`
+- A SessionStart hook, `claude-plugin/hooks/session-start.sh`, that runs `canary version`
   and warns when `canary` is missing or its version differs from the plugin's.
-- A PreToolUse hook on shell commands, `hooks/pre-tool-use.sh`, which runs
-  the check in `hooks/canary-pre-tool-use.sh` with all its output on standard
+- A PreToolUse hook on shell commands, `claude-plugin/hooks/pre-tool-use.sh`, which runs
+  the check in `claude-plugin/hooks/canary-pre-tool-use.sh` with all its output on standard
   error, so it can only block, never answer for the user. It reads the
   command Claude is about to run, blocks broker-changing `canary`
   commands unless trading is turned on, and blocks shell commands that change
   Canary's risk limits or settings. For a broker-changing command it asks the
   local `canary` program for its trading status.
-- A skill, `skills/canary`, that tells Claude which tool to read first.
+- A skill, `claude-plugin/skills/canary`, that tells Claude which tool to read first.
 
 ## What it sends and where
 

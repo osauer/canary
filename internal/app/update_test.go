@@ -9,7 +9,7 @@ import (
 	"testing"
 	"time"
 
-	apphttp "github.com/osauer/canary/v3/internal/app/http"
+	apphttp "github.com/osauer/canary/v3/internal/app/apphttp"
 	selfupdate "github.com/osauer/canary/v3/internal/update"
 )
 

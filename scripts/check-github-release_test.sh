@@ -32,12 +32,12 @@ cleanup() {
 }
 trap cleanup EXIT HUP INT TERM
 
-mkdir -p "$repo/scripts" "$repo/internal/update" "$repo/.github" \
+mkdir -p "$repo/scripts" "$repo/internal/update" "$repo/internal/cmd" "$repo/.github" \
 	"$dist" "$remote" "$bin" "$real_bin"
 cp "$source_root/scripts/check-github-release.sh" "$repo/scripts/"
 cp "$source_root/scripts/materialize-release-tag-file.py" "$repo/scripts/"
 cp "$source_root/scripts/render-release-notes.sh" "$repo/scripts/"
-cp -R "$source_root/scripts/release-sign-ed25519" "$repo/scripts/"
+cp -R "$source_root/internal/cmd/release-sign-ed25519" "$repo/internal/cmd/"
 cp "$source_root/internal/update/release-signing-key.asc" "$repo/internal/update/"
 cp "$source_root/internal/update/release-signing-key.fingerprint" "$repo/internal/update/"
 cp "$source_root/internal/update/release-signing-key.ed25519.pem" "$repo/internal/update/"

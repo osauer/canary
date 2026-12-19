@@ -150,10 +150,10 @@ if grep -Eq '^[[:space:]]*tool[[:space:]]*\(' go.mod; then
 fi
 [ -f tools/go.mod ] || fail 'tools/go.mod is missing'
 [ -f tools/dependencies.go ] || fail 'tools/dependencies.go is missing; module-mode vulnerability scans need a package root'
-[ -f scripts/docgen/docs-html/go.mod ] || fail 'docs-html module is missing'
+[ -f tools/docs-html/go.mod ] || fail 'docs-html module is missing'
 
 GOWORK=off go mod tidy -diff
 GOWORK=off go -C tools mod tidy -diff
-GOWORK=off go -C scripts/docgen/docs-html mod tidy -diff
+GOWORK=off go -C tools/docs-html mod tidy -diff
 
 printf 'go-dependencies: OK (8 direct product modules; %s; OpenPGP verifier retired)\n' "$hyperserve_authority"

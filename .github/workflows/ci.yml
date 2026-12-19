@@ -142,14 +142,14 @@ jobs:
         with:
           node-version: "24"
           cache: npm
-          cache-dependency-path: web/app/package-lock.json
+          cache-dependency-path: internal/app/web/package-lock.json
 
       - name: npm ci
-        working-directory: web/app
+        working-directory: internal/app/web
         run: npm ci
 
       - name: install Chromium
-        working-directory: web/app
+        working-directory: internal/app/web
         run: npx playwright install --with-deps chromium
 
       - name: make app-render-check

@@ -1,0 +1,344 @@
+diff --git a/.agents/docs/release-procedure.md b/.agents/docs/release-procedure.md
+index 56d11e56..ddadb113 100644
+--- a/.agents/docs/release-procedure.md
++++ b/.agents/docs/release-procedure.md
+@@ -102,7 +102,6 @@ Version stamps that must equal the target:
+ | Stamp | How it is set | Gate |
+ |---|---|---|
+ | `claude-plugin/.claude-plugin/plugin.json` | by hand | `make release` |
+-| `claude-plugin/.claude-plugin/plugin.json` | `make plugin-bundle` | `plugin-listing-check` (in `make check` and CI) |
+ | root `server.json` | by hand | `registry-version-check` (in `plugin-check`) |
+ | `npm/canary-mcp/package.json` | by hand | `npm-mcp-check` (in `make check` and CI) |
+ | `docs/mcp-server.json` | by hand, then `make docs-regen` | `release-site-check` |
+diff --git a/.gitignore b/.gitignore
+index 146459cf..2fb6f47a 100644
+--- a/.gitignore
++++ b/.gitignore
+@@ -26,6 +26,9 @@ tools/mcpb/node_modules/
+ .idea/
+ .vscode/
+ 
++# Local scratch: Go's package walk skips _tmp/.
++/_tmp/
++
+ # Local test outputs
+ /test/integration/run-*/
+ 
+diff --git a/Makefile b/Makefile
+index 8846e70e..d8fc70d2 100644
+--- a/Makefile
++++ b/Makefile
+@@ -93,7 +93,7 @@ MCP_REGISTRY_AUTO_LOGIN ?= 1
+ MCP_REGISTRY_LOGIN_METHOD ?= github
+ STORE_COMPAT_PREVIOUS ?=
+ 
+-.PHONY: help test-sim test-sim-scoped test-sim-scope-check gate-lock-contract-check store-compat-check ci-gate-scope-check broker-reach-check opend-sim futu-proto-check futu-proto-regen regression-spine-check regression-spine-contract-check build install _install-built restart-daemon uninstall test test-pkg test-support test-internal test-daemon test-daemon-default test-daemon-trading test-integration test-integration-live trading-package-scope-check clean install-plugin install-plugin-refresh install-skill uninstall-skill all check check-fast commit-check product-identity-check go-dependencies-check go-doc-check layout-guard-check layout-check go-doc-shape-check go-doc-complete-check go-doc-surface-check consumer-build-check listing-image-check gofmt-check vet-check staticcheck-check govulncheck-check fmt app-check app-log-contract-check scheduled-monitor-check app-contract-check app-syntax-check app-browser-helper-check app-auth-check app-behavior-check app-service-worker-check app-render-check remote-relay-check npm-mcp-check release-packaging-check app-refresh app-refresh-smoke app-smoke app-smoke-read-only release _release-run _release-publish release-resume _release-resume-run release-binaries release-mcpb release-checksums release-payload-inventory-check release-registry-server registry-login homebrew-tap-update release-auth-preflight release-origin-check release-ci-wait _release-ci-wait-historical release-main-candidate-check release-source-candidate-check release-controller-source-check release-source-mode-check release-tag-candidate-check release-plugin-tag-candidate-check release-github-candidate-check release-github-assets registry-publish registry-publish-verify-first release-verify release-smoke release-site-check smoke smoke-build smoke-contract-check smoke-only smoke-fast version plugin-check plugin-bundle plugin-icon plugin-listing-check parity-check modernize modernize-check refresh-spx-members refresh-fund-sectors hook-version-check registry-version-check changelog-check changelog-lint changelog-lint-historical docs-html-check pages-build pages-coverage account-data-check hook-behavior-check agent-config-check docs-translations-check
++.PHONY: help test-sim test-sim-scoped test-sim-scope-check gate-lock-contract-check store-compat-check ci-gate-scope-check broker-reach-check opend-sim futu-proto-check futu-proto-regen regression-spine-check regression-spine-contract-check build install _install-built restart-daemon uninstall test test-pkg test-support test-internal test-daemon test-daemon-default test-daemon-trading test-integration test-integration-live trading-package-scope-check clean install-plugin install-plugin-refresh install-skill uninstall-skill all check check-fast commit-check product-identity-check go-dependencies-check go-doc-check layout-guard-check layout-check go-doc-shape-check go-doc-complete-check go-doc-surface-check consumer-build-check listing-image-check gofmt-check vet-check staticcheck-check govulncheck-check fmt app-check app-log-contract-check scheduled-monitor-check app-contract-check app-syntax-check app-browser-helper-check app-auth-check app-behavior-check app-service-worker-check app-render-check remote-relay-check npm-mcp-check release-packaging-check app-refresh app-refresh-smoke app-smoke app-smoke-read-only release _release-run _release-publish release-resume _release-resume-run release-binaries release-mcpb release-checksums release-payload-inventory-check release-registry-server registry-login homebrew-tap-update release-auth-preflight release-origin-check release-ci-wait _release-ci-wait-historical release-main-candidate-check release-source-candidate-check release-controller-source-check release-source-mode-check release-tag-candidate-check release-plugin-tag-candidate-check release-github-candidate-check release-github-assets registry-publish registry-publish-verify-first release-verify release-smoke release-site-check smoke smoke-build smoke-contract-check smoke-only smoke-fast version plugin-check plugin-icon plugin-listing-check parity-check modernize modernize-check refresh-spx-members refresh-fund-sectors hook-version-check registry-version-check changelog-check changelog-lint changelog-lint-historical docs-html-check pages-build pages-coverage account-data-check hook-behavior-check agent-config-check docs-translations-check
+ 
+ help: ## List available targets
+ 	@awk 'BEGIN {FS = ":.*##"; print "Available targets (default: help):\n"} \
+@@ -565,12 +565,9 @@ plugin-check: ## Validate plugin/marketplace manifests with `claude plugin valid
+ 	@$(MAKE) --no-print-directory hook-version-check
+ 	@$(MAKE) --no-print-directory registry-version-check
+ 
+-# claude-plugin/ is what Anthropic's directory lists. It holds regular-file
+-# copies of the plugin's root sources because the directory does not follow
+-# symlinks; plugin-bundle writes them, plugin-listing-check proves the folder
+-# against the directory's checklist rules and the copies against the sources.
+-plugin-bundle: ## Copy the plugin's root sources into claude-plugin/ (after editing hooks, skills, the launcher or plugin.json)
+-	@./scripts/plugin-bundle.sh
++# claude-plugin/ is what Anthropic's directory lists and the only copy of the
++# plugin's files: its hooks, skill, launcher and plugin.json are edited there.
++# plugin-listing-check proves the folder against the directory's checklist.
+ 
+ plugin-icon: ## Write the plugin's listing icon from the app icon, with no readable bytes (see scripts/plugin-icon.py)
+ 	@python3 scripts/plugin-icon.py internal/app/web/icon-512.png claude-plugin/.claude-plugin/icon.png
+@@ -812,13 +809,13 @@ docs-html-check: ## Build and verify the complete Pages artifact
+ # Malformed provenance (a missing source, a bad revision) fails the build.
+ docs-translations-check: ## List documentation translations and which are behind their English source
+ 	@./scripts/check-translation-revisions.sh
+-	@go -C tools/docs-html run . -root ../../.. -translations
++	@go -C tools/docs-html run . -root ../.. -translations
+ 
+ pages-build: ## Build the deployable Pages artifact from tracked sources
+ 	@rm -rf dist/pages
+ 	@mkdir -p dist/pages
+ 	@cp -R docs/. dist/pages/
+-	@go -C tools/docs-html run . -root ../../.. -output-root ../../../dist/pages
++	@go -C tools/docs-html run . -root ../.. -output-root ../../dist/pages
+ 	@node scripts/check-docs-html-structure.mjs dist/pages
+ 	@node scripts/check-pages-links.mjs dist/pages
+ 
+@@ -913,7 +910,7 @@ test-pkg: trading-package-scope-check ## Run pkg/ibkr/... (both build modes) and
+ # elsewhere in the matrix.
+ test-support: ## Run command, Go client and CI/release support tests under -race
+ 	$(LEG) support-cmd go test -race -timeout=180s ./cmd/...
+-	$(LEG) support-client go test -race -timeout=60s . ./pkg/canarytest
++	$(LEG) support-client go test -race -timeout=60s ./pkg/canary ./pkg/canarytest/...
+ 	$(LEG) support-scripts go test -race -timeout=60s ./internal/cmd/release-registry-server ./internal/cmd/release-ci-wait ./internal/cmd/release-sign-ed25519 ./internal/cmd/refresh-fund-sectors
+ 
+ # The TWS simulator's scenarios: the real daemon against pkg/ibkr/twssim
+diff --git a/docs/docs/internals/packaging.md b/docs/docs/internals/packaging.md
+index 3a880479..50258e9f 100644
+--- a/docs/docs/internals/packaging.md
++++ b/docs/docs/internals/packaging.md
+@@ -35,12 +35,10 @@ directory, is `claude-plugin/`.
+   check at session start. The check lets a broker-write command through only
+   when `canary trading status` reports the session ready to write.
+ - `claude-plugin/README.md` is the directory listing's description.
+-- The directory does not follow symlinks, so `claude-plugin/` holds copies of
+-  the root `claude-plugin/.claude-plugin/plugin.json`, `claude-plugin/hooks/`, `claude-plugin/skills/canary/` and
+-  `claude-plugin/scripts/canary-mcp.sh`. The root files stay the sources; after editing one,
+-  or stamping a release version, run `make plugin-bundle`.
+-  `make plugin-listing-check` (in `make check`) fails on a copy that differs
+-  and on a breach of the directory's listing rules.
++- `claude-plugin/` is the only copy of the plugin's files, edited in place:
++  the directory does not follow symlinks, so nothing outside it may be one.
++  `make plugin-listing-check` (in `make check`) fails on a symlink and on a
++  breach of the directory's listing rules.
+ - `examples/canary.settings.json` is an optional allow and deny template.
+ 
+ ## Claude Desktop bundle
+diff --git a/internal/agentconfig/config_test.go b/internal/agentconfig/config_test.go
+index ec0b23e2..9ef9d462 100644
+--- a/internal/agentconfig/config_test.go
++++ b/internal/agentconfig/config_test.go
+@@ -70,7 +70,7 @@ func TestCanaryExecPolicyAndRetiredIBKRBoundaries(t *testing.T) {
+ 	if _, err := exec.LookPath("jq"); err != nil {
+ 		t.Skip("jq unavailable")
+ 	}
+-	cmd := exec.Command("/bin/bash", repoPath("hooks", "exec-policy-parity_test.sh"))
++	cmd := exec.Command("/bin/bash", repoPath("scripts", "exec-policy-parity_test.sh"))
+ 	out, err := cmd.CombinedOutput()
+ 	if err != nil {
+ 		t.Fatalf("execpolicy parity: %v\n%s", err, out)
+@@ -78,7 +78,7 @@ func TestCanaryExecPolicyAndRetiredIBKRBoundaries(t *testing.T) {
+ }
+ 
+ func TestRepoCanaryHarnessSkillIdentity(t *testing.T) {
+-	canonical, err := os.ReadFile(repoPath("skills", "canary", "SKILL.md"))
++	canonical, err := os.ReadFile(repoPath("claude-plugin", "skills", "canary", "SKILL.md"))
+ 	if err != nil {
+ 		t.Fatal(err)
+ 	}
+diff --git a/internal/agentconfig/settings_hook_test.go b/internal/agentconfig/settings_hook_test.go
+index f3ceefb7..1469beee 100644
+--- a/internal/agentconfig/settings_hook_test.go
++++ b/internal/agentconfig/settings_hook_test.go
+@@ -21,7 +21,7 @@ import (
+ // registry does not class as collection would pass the hook and be refused
+ // by the daemon.
+ func TestHookCollectionKeysMatchRegistry(t *testing.T) {
+-	raw, err := os.ReadFile(repoPath("hooks", "canary-pre-tool-use.sh"))
++	raw, err := os.ReadFile(repoPath("claude-plugin", "hooks", "canary-pre-tool-use.sh"))
+ 	if err != nil {
+ 		t.Fatal(err)
+ 	}
+diff --git a/internal/app/web/test/production-behavior.test.mjs b/internal/app/web/test/production-behavior.test.mjs
+index 11918ef8..67ca2f6d 100644
+--- a/internal/app/web/test/production-behavior.test.mjs
++++ b/internal/app/web/test/production-behavior.test.mjs
+@@ -2385,7 +2385,7 @@ test("order result strings name the process of the daemon's broker", () => {
+   }
+ });
+ 
+-const docsLanguageSource = await readFile(new URL("../../../docs/lang.js", import.meta.url), "utf8");
++const docsLanguageSource = await readFile(new URL("../../../../docs/lang.js", import.meta.url), "utf8");
+ 
+ // Runs the docs site's language script on a page at `hash` and returns where
+ // it sent the reader, or null when it stayed.
+diff --git a/internal/cmd/docgen/config-ref/main.go b/internal/cmd/docgen/config-ref/main.go
+index 123f6b9f..8fcacd35 100644
+--- a/internal/cmd/docgen/config-ref/main.go
++++ b/internal/cmd/docgen/config-ref/main.go
+@@ -370,7 +370,7 @@ func skipScanDir(root, path string) bool {
+ 		return false
+ 	}
+ 	base := filepath.Base(path)
+-	if base == "vendor" || base == "node_modules" || base == "tmp" || base == "__pycache__" || strings.HasPrefix(base, ".") {
++	if base == "vendor" || base == "node_modules" || base == "tmp" || base == "__pycache__" || strings.HasPrefix(base, ".") || strings.HasPrefix(base, "_") {
+ 		return true
+ 	}
+ 	rel, err := filepath.Rel(root, path)
+diff --git a/internal/cmd/docgen/config-ref/main_test.go b/internal/cmd/docgen/config-ref/main_test.go
+index 31ad1a53..94b3556c 100644
+--- a/internal/cmd/docgen/config-ref/main_test.go
++++ b/internal/cmd/docgen/config-ref/main_test.go
+@@ -54,7 +54,7 @@ func TestScanSkipsGitignoredBuildOutput(t *testing.T) {
+ // Every directory .gitignore excludes is outside the scan, so a new build
+ // output added there cannot reintroduce the race unnoticed.
+ func TestScanSkipsEveryGitignoredDirectory(t *testing.T) {
+-	f, err := os.Open(filepath.Join("..", "..", "..", ".gitignore"))
++	f, err := os.Open(filepath.Join("..", "..", "..", "..", ".gitignore"))
+ 	if err != nil {
+ 		t.Fatal(err)
+ 	}
+diff --git a/scripts/build-mcpb_test.sh b/scripts/build-mcpb_test.sh
+index 47bb0775..896c160c 100755
+--- a/scripts/build-mcpb_test.sh
++++ b/scripts/build-mcpb_test.sh
+@@ -19,10 +19,10 @@ dist="$test_root/dist"
+ fake_bin="$test_root/fake-bin"
+ packed_stage="$test_root/packed-stage"
+ targets="darwin-arm64 darwin-amd64 linux-amd64 linux-arm64"
+-mkdir -p "$fixture/scripts" "$fixture/web/app" "$fixture/tools/mcpb" "$dist" "$fake_bin"
++mkdir -p "$fixture/scripts" "$fixture/internal/app/web" "$fixture/tools/mcpb" "$dist" "$fake_bin"
+ cp "$repo_root/scripts/build-mcpb.sh" "$fixture/scripts/"
+ cp "$repo_root/LICENSE" "$fixture/LICENSE"
+-cp "$repo_root/internal/app/web/icon-512.png" "$fixture/web/app/icon-512.png"
++cp "$repo_root/internal/app/web/icon-512.png" "$fixture/internal/app/web/icon-512.png"
+ cp "$repo_root/tools/mcpb/"package*.json "$fixture/tools/mcpb/"
+ 
+ for target in $targets; do
+diff --git a/scripts/canary-pre-tool-use_test.sh b/scripts/canary-pre-tool-use_test.sh
+index 4dcd25f0..39eb9f54 100755
+--- a/scripts/canary-pre-tool-use_test.sh
++++ b/scripts/canary-pre-tool-use_test.sh
+@@ -9,7 +9,7 @@
+ # `canary trading status --json` executable on PATH; read-only rows must decide
+ set -u
+ 
+-hook_dir="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
++hook_dir="$(cd "$(dirname "${BASH_SOURCE[0]}")/../claude-plugin/hooks" && pwd)"
+ hook="${HOOK_UNDER_TEST:-$hook_dir/canary-pre-tool-use.sh}"
+ 
+ work="$(mktemp -d)"
+diff --git a/scripts/check-github-release_test.sh b/scripts/check-github-release_test.sh
+index a962468b..37988288 100755
+--- a/scripts/check-github-release_test.sh
++++ b/scripts/check-github-release_test.sh
+@@ -32,12 +32,12 @@ cleanup() {
+ }
+ trap cleanup EXIT HUP INT TERM
+ 
+-mkdir -p "$repo/scripts" "$repo/internal/update" "$repo/.github" \
++mkdir -p "$repo/scripts" "$repo/internal/update" "$repo/internal/cmd" "$repo/.github" \
+ 	"$dist" "$remote" "$bin" "$real_bin"
+ cp "$source_root/scripts/check-github-release.sh" "$repo/scripts/"
+ cp "$source_root/scripts/materialize-release-tag-file.py" "$repo/scripts/"
+ cp "$source_root/scripts/render-release-notes.sh" "$repo/scripts/"
+-cp -R "$source_root/scripts/release-sign-ed25519" "$repo/scripts/"
++cp -R "$source_root/internal/cmd/release-sign-ed25519" "$repo/internal/cmd/"
+ cp "$source_root/internal/update/release-signing-key.asc" "$repo/internal/update/"
+ cp "$source_root/internal/update/release-signing-key.fingerprint" "$repo/internal/update/"
+ cp "$source_root/internal/update/release-signing-key.ed25519.pem" "$repo/internal/update/"
+diff --git a/scripts/check-go-analysis_test.sh b/scripts/check-go-analysis_test.sh
+index d8c22a1b..9e66d2e7 100755
+--- a/scripts/check-go-analysis_test.sh
++++ b/scripts/check-go-analysis_test.sh
+@@ -9,7 +9,7 @@ root=$(cd "$(dirname "$0")/.." && pwd)
+ fixture=$(mktemp -d "${TMPDIR:-/tmp}/canary-analysis-test.XXXXXX")
+ trap 'rm -rf "$fixture"' EXIT HUP INT TERM
+ cp "$root/Makefile" "$fixture/Makefile"
+-mkdir -p "$fixture/bin" "$fixture/scripts/docgen/docs-html" "$fixture/tools"
++mkdir -p "$fixture/bin" "$fixture/scripts" "$fixture/tools/docs-html"
+ export ANALYSIS_FIXTURE="$fixture"
+ export PATH="$fixture/bin:$PATH"
+ export MAKEFLAGS= MFLAGS=
+diff --git a/scripts/check-layout.sh b/scripts/check-layout.sh
+index f18c7b23..74c4e38b 100755
+--- a/scripts/check-layout.sh
++++ b/scripts/check-layout.sh
+@@ -65,7 +65,7 @@ if [ "$mode" = pinned ]; then
+ 	# A pinned heading: ask the site generator (tools/docs-html)
+ 	# for the ids it gives the page, so this check and the built page
+ 	# cannot disagree about a heading's anchor.
+-	generator="$(cd "$(dirname "$0")" && pwd)/docgen/docs-html"
++	generator="$(cd "$(dirname "$0")/.." && pwd)/tools/docs-html"
+ 	anchors=0
+ 	bad=0
+ 	while IFS= read -r entry; do
+diff --git a/scripts/copy-lint.mjs b/scripts/copy-lint.mjs
+index b13cd8b7..be12e5a7 100644
+--- a/scripts/copy-lint.mjs
++++ b/scripts/copy-lint.mjs
+@@ -1,7 +1,7 @@
+ #!/usr/bin/env node
+ // Public-copy lint over rendered HTML (the built site, not the sources).
+ //
+-//   node tools/copy-lint.mjs [--rebaseline] [--skip <path-part>]...
++//   node scripts/copy-lint.mjs [--rebaseline] [--skip <path-part>]...
+ //        [--claims-only <path-part>]... <dir|file>...
+ //
+ // --claims-only limits the claim check to pages whose path contains the part
+@@ -15,6 +15,7 @@
+ //            labels, years, versions, times, index names) that no line
+ //            in claims.txt vouches for — fails unless already in the baseline
+ //   phrase   a line from copy-lint.txt: [fail] entries fail, [warn] entries warn
++// scripts/copy-lint/ holds claims.txt, copy-lint.txt and copy-lint.baseline;
+ // copy-lint.baseline records today's known hits (a hash per rule+sentence);
+ // a hit in the baseline is reported as backlog and does not fail. New hits
+ // fail. --rebaseline rewrites the baseline from the current hits.
+@@ -40,14 +41,14 @@ if (targets.length === 0) { console.error("usage: copy-lint.mjs [--rebaseline] [
+ 
+ const lines = (p) => existsSync(p) ? readFileSync(p, "utf8").split("\n").map((l) => l.trim()).filter((l) => l && !l.startsWith("#")) : [];
+ const privatePhrases = lines(join(homedir(), ".config", "copy-lint", "private.txt"));
+-const claims = lines(join(root, "claims.txt")).map((l) => l.split(" — ")[0].toLowerCase());
++const claims = lines(join(root, "scripts", "copy-lint", "claims.txt")).map((l) => l.split(" — ")[0].toLowerCase());
+ const phraseRules = { fail: [], warn: [] };
+ let section = "warn";
+-for (const l of lines(join(root, "copy-lint.txt"))) {
++for (const l of lines(join(root, "scripts", "copy-lint", "copy-lint.txt"))) {
+   if (l === "[fail]" || l === "[warn]") { section = l.slice(1, -1); continue; }
+   phraseRules[section].push(l.toLowerCase());
+ }
+-const baselinePath = join(root, "copy-lint.baseline");
++const baselinePath = join(root, "scripts", "copy-lint", "copy-lint.baseline");
+ const baseline = new Set(lines(baselinePath).map((l) => l.split(" ")[0]));
+ 
+ const htmlFiles = [];
+diff --git a/scripts/copy-lint/copy-lint.txt b/scripts/copy-lint/copy-lint.txt
+index 5aede41d..cfe78e84 100644
+--- a/scripts/copy-lint/copy-lint.txt
++++ b/scripts/copy-lint/copy-lint.txt
+@@ -1,4 +1,4 @@
+-# Public-copy phrases, checked by tools/copy-lint.mjs on the rendered site.
++# Public-copy phrases, checked by scripts/copy-lint.mjs on the rendered site.
+ # [fail] entries fail the build; [warn] entries are reported only.
+ # Lower-case substrings; one per line. Added 2026-10-05 20:30 CEST.
+ 
+diff --git a/scripts/plugin-listing_test.sh b/scripts/plugin-listing_test.sh
+index bf4a1761..3aa6e619 100755
+--- a/scripts/plugin-listing_test.sh
++++ b/scripts/plugin-listing_test.sh
+@@ -47,9 +47,6 @@ while IFS= read -r junk; do
+ done < <(find "$bundle" \( -name .DS_Store -o -name Thumbs.db -o -name desktop.ini -o -name __MACOSX \))
+ 
+ # Copies match their root sources, byte for byte and in mode.
+-if ! "$repo_root/scripts/plugin-bundle.sh" --check; then
+-	fail "claude-plugin/ differs from its sources; run make plugin-bundle"
+-fi
+ 
+ hooks="$bundle/hooks/hooks.json"
+ 
+diff --git a/tools/docs-html/translations_test.go b/tools/docs-html/translations_test.go
+index bc2fae61..f57b8684 100644
+--- a/tools/docs-html/translations_test.go
++++ b/tools/docs-html/translations_test.go
+@@ -111,7 +111,7 @@ func TestDiscoverTranslationsRejectsUnknownLanguage(t *testing.T) {
+ // the real tree, so a test here fails the same way the Pages build would.
+ func renderSite(t *testing.T) string {
+ 	t.Helper()
+-	root, err := filepath.Abs("../../..")
++	root, err := filepath.Abs("../..")
+ 	if err != nil {
+ 		t.Fatal(err)
+ 	}
+@@ -508,7 +508,7 @@ func TestLandingPagesRender(t *testing.T) {
+ // A relative link moves one directory down. A page that exists in the language
+ // is preferred; a page that exists in English only says so.
+ func TestRebaseLandingLinks(t *testing.T) {
+-	root, err := filepath.Abs("../../..")
++	root, err := filepath.Abs("../..")
+ 	if err != nil {
+ 		t.Fatal(err)
+ 	}
+@@ -545,7 +545,7 @@ func TestRebaseLandingLinks(t *testing.T) {
+ // carries, automatic and attribute-set alike.
+ func TestAnchorsMatchRenderedHeadings(t *testing.T) {
+ 	site := renderSite(t)
+-	root, err := filepath.Abs("../../..")
++	root, err := filepath.Abs("../..")
+ 	if err != nil {
+ 		t.Fatal(err)
+ 	}

@@ -29,7 +29,7 @@ done
 script_dir="$(CDPATH= cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
 repo_root="$(CDPATH= cd -- "$script_dir/.." && pwd)"
 compact_key="$repo_root/internal/update/release-signing-key.ed25519.pem"
-compact_verifier="$repo_root/scripts/release-sign-ed25519"
+compact_verifier="$repo_root/internal/cmd/release-sign-ed25519"
 if [ ! -f "$compact_key" ] || [ -L "$compact_key" ] \
 	|| [ ! -f "$compact_verifier/main.go" ] || [ -L "$compact_verifier/main.go" ]; then
 	echo "check-public-self-update: compact release verifier is missing or unsafe" >&2

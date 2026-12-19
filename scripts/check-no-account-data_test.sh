@@ -209,7 +209,7 @@ repo="$index_repo"
 # The gate never opens daemon.db: only the daemon may, because an outside
 # SQLite opener resets a live daemon's shared memory if the daemon's lock on
 # it is lost. It asks the running daemon through `go run
-# ./scripts/account-data`, which never starts one. A go first on PATH stands
+# ./internal/cmd/account-data`, which never starts one. A go first on PATH stands
 # in for that reader: it prints $reader_rows and exits $reader_code. A
 # sqlite3 beside it records any call.
 db="$XDG_STATE_HOME/ibkr/daemon.db"
@@ -217,7 +217,7 @@ cache="$XDG_CACHE_HOME/ibkr/holdings-denylist"
 mkdir -p "${db%/*}" "$test_root/fake-bin"
 printf 'not a database\n' >"$db"
 printf '#!/bin/sh\necho "$*" >>"%s"\nexit 1\n' "$test_root/sqlite-calls" >"$test_root/fake-bin/sqlite3"
-printf '#!/bin/sh\n[ "$*" = "run ./scripts/account-data" ] || exit 99\ncat "%s"\nexit "$(cat "%s")"\n' \
+printf '#!/bin/sh\n[ "$*" = "run ./internal/cmd/account-data" ] || exit 99\ncat "%s"\nexit "$(cat "%s")"\n' \
 	"$test_root/reader-rows" "$test_root/reader-code" >"$test_root/fake-bin/go"
 chmod +x "$test_root/fake-bin/sqlite3" "$test_root/fake-bin/go"
 export PATH="$test_root/fake-bin:$PATH"

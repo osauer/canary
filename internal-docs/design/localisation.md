@@ -13,7 +13,7 @@ translated and none of that design is built.
   `make docs-translations-check`. It does not fail `make check`.
 - Traditional Chinese in Hong Kong usage is authored (止蝕, 孖展, 風險敞口).
   Simplified is generated from it at build
-  (`scripts/docgen/docs-html/simplified.go`), because Traditional to
+  (`tools/docs-html/simplified.go`), because Traditional to
   Simplified is almost one-to-one and the reverse is not. A tracked file
   under `docs/docs/zh-hans/` fails the build.
 - The landing page is translated by string pairs in `landing-zh-hant.txt`.

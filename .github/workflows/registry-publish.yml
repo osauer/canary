@@ -98,7 +98,7 @@ jobs:
           ./scripts/check-release-origin.sh
           ./scripts/check-release-ci-contract.sh
           python3 ./scripts/materialize-release-ci-contract.py "$tag" "$contract"
-          GOFLAGS= go run ./scripts/release-ci-wait \
+          GOFLAGS= go run ./internal/cmd/release-ci-wait \
             -contract "$contract" -historical \
             -sha "$release_sha" -branch "$RELEASE_BRANCH" -event push \
             -poll 15s -timeout 30m

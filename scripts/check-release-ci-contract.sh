@@ -77,11 +77,11 @@ EXPECTED_CI_RUN_STEPS = {
     },
     "app-render": {
         "npm ci": {
-            "working-directory": "web/app",
+            "working-directory": "internal/app/web",
             "run": "npm ci",
         },
         "install Chromium": {
-            "working-directory": "web/app",
+            "working-directory": "internal/app/web",
             "run": "npx playwright install --with-deps chromium",
         },
         "make app-render-check": {
@@ -228,7 +228,7 @@ EXPECTED_REGISTRY_COMMANDS = {
         "./scripts/check-release-origin.sh "
         "./scripts/check-release-ci-contract.sh "
         'python3 ./scripts/materialize-release-ci-contract.py "$tag" "$contract" '
-        "GOFLAGS= go run ./scripts/release-ci-wait "
+        "GOFLAGS= go run ./internal/cmd/release-ci-wait "
         '-contract "$contract" -historical '
         '-sha "$release_sha" -branch "$RELEASE_BRANCH" -event push '
         "-poll 15s -timeout 30m "
@@ -1528,7 +1528,7 @@ def validate_registry_workflow(root):
         path, steps["Verify exact release authority"], authority
     )
     waiter = (
-        "GOFLAGS= go run ./scripts/release-ci-wait "
+        "GOFLAGS= go run ./internal/cmd/release-ci-wait "
         '-contract "$contract" -historical '
         '-sha "$release_sha" -branch "$RELEASE_BRANCH" -event push '
         "-poll 15s -timeout 30m"
@@ -1676,7 +1676,7 @@ def make_target_body(makefile, target):
 
 def validate_make_target_invocation(root, target, require_historical):
     makefile = root / "Makefile"
-    helper = ["go", "run", "./scripts/release-ci-wait"]
+    helper = ["go", "run", "./internal/cmd/release-ci-wait"]
     expected = ["GOFLAGS="] + helper + ["-contract", CONTRACT_PATH]
     if require_historical:
         expected[-1] = "$$contract"
@@ -1708,7 +1708,7 @@ def validate_make_target_invocation(root, target, require_historical):
         "trap 'rm -f \"$$contract\"' EXIT HUP INT TERM; "
         "python3 ./scripts/materialize-release-ci-contract.py "
         '"$(RELEASE_VERSION)" "$$contract"; '
-        "GOFLAGS= go run ./scripts/release-ci-wait "
+        "GOFLAGS= go run ./internal/cmd/release-ci-wait "
         '-contract "$$contract" -historical '
         '-sha "$$release_sha" -branch "$(MAIN_BRANCH)" -event push '
         '-poll "$(RELEASE_CI_POLL)" -timeout "$(RELEASE_CI_TIMEOUT)"'

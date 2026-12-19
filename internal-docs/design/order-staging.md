@@ -260,7 +260,7 @@ would trip both.
   closes) and the total premium and `canary_staging` (status, on, off). With
   `canary_reporting_setup` these are the three MCP tools that do not only
   read.
-- The app has no staging screen (`web/app` carries no staging call).
+- The app has no staging screen (`internal/app/web` carries no staging call).
 
 ## Proof
 

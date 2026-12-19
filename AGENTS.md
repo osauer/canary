@@ -46,7 +46,7 @@ broker, risk or order state.
 | Trading or risk harness | [Development guide](internal-docs/guides/trading-harness-development.md), [risk checklist](.agents/docs/risk-policy-contract.md) |
 | Account or trading investigation | [Canary harness skill](.agents/skills/canary-harness/SKILL.md); start with read-only CLI evidence |
 | Rulebook | [Rulebook](internal-docs/design/trading-rulebook.md) |
-| App (SPA) | [SPA rules](web/app/AGENTS.md), [authority matrix](.agents/docs/spa-authority-matrix.md) |
+| App (SPA) | [SPA rules](internal/app/web/AGENTS.md), [authority matrix](.agents/docs/spa-authority-matrix.md) |
 | MCP descriptions | [Description guide](.agents/docs/mcp-tool-descriptions.md) |
 | Environment variables | [Docgen contract](.agents/docs/env-var-docgen.md), then `make docs-regen` |
 | Handoffs, background work, long gates | [Session hygiene](.agents/docs/agent-session-hygiene.md) |
@@ -79,7 +79,7 @@ broker, risk or order state.
   (2026-11-24: eleven minutes of refused starts and no way back).
   A schema bump is one-way (the previous build refuses the newer store) and
   passes only when its version is in `oneWaySchemaUpgrades` in
-  `scripts/store-compat/main.go`; adding one is the owner's decision.
+  `internal/cmd/store-compat/main.go`; adding one is the owner's decision.
 
 ## Dependencies
 

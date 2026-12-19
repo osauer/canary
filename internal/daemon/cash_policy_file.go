@@ -17,7 +17,7 @@ import (
 // apply) for one protection policy file without a broker, through the
 // daemon's own handlers: the read, the loader's validation, the write with
 // its backup and provenance, the reload and the receipt are the daemon's.
-// canarytest/policyfile serves it so a client's tests drive the real methods
+// pkg/canarytest/policyfile serves it so a client's tests drive the real methods
 // over a temporary file. Facts that need the broker say it is not connected.
 type CashPolicyFile struct {
 	s    *Server

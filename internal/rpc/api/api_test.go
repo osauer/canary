@@ -25,7 +25,7 @@ var senders = map[string]bool{"Call": true, "call": true, "callPrivate": true, "
 // canarytest stands in for the daemon in other packages' tests.
 func TestClientsSendThroughDeclarations(t *testing.T) {
 	root := filepath.Join("..", "..", "..")
-	skip := []string{"internal/daemon/", "internal/rpc/", "internal/dial/", "canarytest/", ".claude/", "dist/", "node_modules/"}
+	skip := []string{"internal/daemon/", "internal/rpc/", "internal/dial/", "pkg/canarytest/", ".claude/", "dist/", "node_modules/"}
 	fset := token.NewFileSet()
 	err := filepath.WalkDir(root, func(path string, d fs.DirEntry, err error) error {
 		if err != nil {

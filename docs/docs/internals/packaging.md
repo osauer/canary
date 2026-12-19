@@ -28,20 +28,18 @@ directory, is `claude-plugin/`.
 
 - `.claude-plugin/marketplace.json` lists the plugin for the self-hosted
   marketplace, and `claude-plugin/.claude-plugin/plugin.json` describes it.
-- `claude-plugin/.mcp.json` starts `scripts/canary-mcp.sh` directly, which
+- `claude-plugin/.mcp.json` starts `claude-plugin/scripts/canary-mcp.sh` directly, which
   finds the installed `canary` and runs `canary mcp`. It downloads nothing.
-- `skills/canary/SKILL.md` teaches the assistant the read-first workflow.
-- `hooks/hooks.json` runs a check before each shell command and a version
+- `claude-plugin/skills/canary/SKILL.md` teaches the assistant the read-first workflow.
+- `claude-plugin/hooks/hooks.json` runs a check before each shell command and a version
   check at session start. The check lets a broker-write command through only
   when `canary trading status` reports the session ready to write.
 - `claude-plugin/README.md` is the directory listing's description.
-- The directory does not follow symlinks, so `claude-plugin/` holds copies of
-  the root `.claude-plugin/plugin.json`, `hooks/`, `skills/canary/` and
-  `scripts/canary-mcp.sh`. The root files stay the sources; after editing one,
-  or stamping a release version, run `make plugin-bundle`.
-  `make plugin-listing-check` (in `make check`) fails on a copy that differs
-  and on a breach of the directory's listing rules.
-- `settings/canary.settings.json` is an optional allow and deny template.
+- `claude-plugin/` is the only copy of the plugin's files, edited in place:
+  the directory does not follow symlinks, so nothing outside it may be one.
+  `make plugin-listing-check` (in `make check`) fails on a symlink and on a
+  breach of the directory's listing rules.
+- `examples/canary.settings.json` is an optional allow and deny template.
 
 ## Claude Desktop bundle
 

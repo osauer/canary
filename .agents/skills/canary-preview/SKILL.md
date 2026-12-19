@@ -27,7 +27,7 @@ The `--preview-read-grant` flag exposes only read routes to an unpaired
 loopback browser. Never submit broker writes from a browser.
 
 The preview serves the installed binary, not loose source. After editing
-`web/app`, run `make install`, stop only this skill's long-running preview
+`internal/app/web`, run `make install`, stop only this skill's long-running preview
 session, and launch it again. A blank page with no console errors usually means
 the isolated server is no longer running; restart this preview session before
 debugging the SPA.

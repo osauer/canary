@@ -159,11 +159,11 @@ build_checksums() {
 		echo "build-release-artifacts: the tag's compact release-signing public key is missing or unsafe" >&2
 		exit 1
 	fi
-	go run ./scripts/release-sign-ed25519 \
+	go run ./internal/cmd/release-sign-ed25519 \
 		-public "$compact_public_key" \
 		-input "$artifact_dir/SHA256SUMS" \
 		-output "$artifact_dir/SHA256SUMS.ed25519"
-	go run ./scripts/release-sign-ed25519 \
+	go run ./internal/cmd/release-sign-ed25519 \
 		-public "$compact_public_key" \
 		-input "$artifact_dir/SHA256SUMS" \
 		-verify "$artifact_dir/SHA256SUMS.ed25519"

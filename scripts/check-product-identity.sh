@@ -46,7 +46,7 @@ retired_public_re='(^|[^A-Za-z0-9_])(canary[[:space:]]+(quote|chain|history|scan
 
 scan_line() {
 	local path="$1" line_number="$2" text="$3" token remainder
-	case "$path" in README.md|PRIVACY.md|SECURITY.md|Makefile|.github/*.md|.claude-plugin/*.json|hooks/*.sh|cmd/*/*.go|internal/daemon/*.go|internal/cli/*.go|scripts/*.sh|docs/llms*.txt|docs/docs/*|docs/*/index.html|examples/*.md|web/app/*.md)
+	case "$path" in README.md|PRIVACY.md|SECURITY.md|Makefile|.github/*.md|.claude-plugin/*.json|claude-plugin/hooks/*.sh|cmd/*/*.go|internal/daemon/*.go|internal/cli/*.go|scripts/*.sh|docs/llms*.txt|docs/docs/*|docs/*/index.html|examples/*.md|internal/app/web/*.md)
 		[[ "$text" =~ $retired_public_re ]] && record retired-public-surface "$path" "$line_number" "$text"
 		;; esac
 

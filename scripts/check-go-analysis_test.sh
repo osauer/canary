@@ -9,7 +9,7 @@ root=$(cd "$(dirname "$0")/.." && pwd)
 fixture=$(mktemp -d "${TMPDIR:-/tmp}/canary-analysis-test.XXXXXX")
 trap 'rm -rf "$fixture"' EXIT HUP INT TERM
 cp "$root/Makefile" "$fixture/Makefile"
-mkdir -p "$fixture/bin" "$fixture/scripts/docgen/docs-html" "$fixture/tools"
+mkdir -p "$fixture/bin" "$fixture/scripts" "$fixture/tools/docs-html"
 export ANALYSIS_FIXTURE="$fixture"
 export PATH="$fixture/bin:$PATH"
 export MAKEFLAGS= MFLAGS=

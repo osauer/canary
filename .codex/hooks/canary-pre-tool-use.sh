@@ -5,4 +5,4 @@
 set -euo pipefail
 
 repo_root="$(git rev-parse --show-toplevel)"
-exec /usr/bin/env bash "$repo_root/hooks/canary-pre-tool-use.sh"
+exec /usr/bin/env bash "$repo_root/claude-plugin/hooks/canary-pre-tool-use.sh"

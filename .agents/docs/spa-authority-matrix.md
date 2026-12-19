@@ -3,7 +3,7 @@
 Fill this in before changing Canary SPA screens, labels, fixtures, live
 snapshots, SSE data, app routes or browser-visible trading or risk posture.
 
-Read first: root `AGENTS.md`, `web/app/AGENTS.md`,
+Read first: root `AGENTS.md`, `internal/app/web/AGENTS.md`,
 `internal-docs/guides/canary-spa-dev.md` (the refresh workflow and gates), and
 `internal-docs/design/platform-settings.md` when settings, config or state
 surfaces are involved.
@@ -30,7 +30,7 @@ surfaces are involved.
 
 ## Workflow
 
-Edits under `web/app` are invisible in the browser until the embedded binary
+Edits under `internal/app/web` are invisible in the browser until the embedded binary
 and app host are refreshed:
 
 ```sh

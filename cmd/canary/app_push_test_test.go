@@ -12,7 +12,7 @@ import (
 	"testing"
 
 	appalerts "github.com/osauer/canary/v3/internal/app/alerts"
-	apphttp "github.com/osauer/canary/v3/internal/app/http"
+	apphttp "github.com/osauer/canary/v3/internal/app/apphttp"
 )
 
 func TestAppPushTestPostsTheLocalDiagnosticAndExplainsTheWitness(t *testing.T) {

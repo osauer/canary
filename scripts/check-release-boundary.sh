@@ -1042,7 +1042,7 @@ while IFS= read -r line; do
 			registry_server_template_count=$((registry_server_template_count + 1))
 			registry_server_template_line="$line_number"
 		fi
-		if [ "$code" = 'go run ./scripts/release-registry-server "$(RELEASE_VERSION)" "$$template" \' ]; then
+		if [ "$code" = 'go run ./internal/cmd/release-registry-server "$(RELEASE_VERSION)" "$$template" \' ]; then
 			registry_server_generator_count=$((registry_server_generator_count + 1))
 			registry_server_generator_line="$line_number"
 		fi

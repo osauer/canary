@@ -36,7 +36,7 @@ lifecycle evidence, not an IBKR statement or complete broker audit.
 This is only the repo-development safety overlay. Detailed command selection,
 schemas, and domain authority stay in:
 
-- [command catalog](../../../skills/canary/SKILL.md)
+- [command catalog](../../../claude-plugin/skills/canary/SKILL.md)
 - [Rulebook design and authority](../../../internal-docs/design/trading-rulebook.md)
 
 ## Project Workflow

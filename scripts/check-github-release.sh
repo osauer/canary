@@ -35,7 +35,7 @@ repo_root="$(CDPATH= cd -- "$script_dir/.." && pwd)"
 release_key="$repo_root/internal/update/release-signing-key.asc"
 release_fingerprint="$repo_root/internal/update/release-signing-key.fingerprint"
 compact_release_key="$repo_root/internal/update/release-signing-key.ed25519.pem"
-compact_verifier="$repo_root/scripts/release-sign-ed25519"
+compact_verifier="$repo_root/internal/cmd/release-sign-ed25519"
 expected_signing_fingerprint="D98426D48FED85EFA33904694D922A4F922B7D7D"
 if [ ! -f "$release_key" ] || [ -L "$release_key" ]; then
 	echo "check-github-release: canonical release-signing key is missing or unsafe" >&2

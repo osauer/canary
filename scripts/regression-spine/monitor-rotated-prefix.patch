@@ -1,6 +1,6 @@
-diff --git a/scripts/log-monitor/cursor.go b/scripts/log-monitor/cursor.go
---- a/scripts/log-monitor/cursor.go
-+++ b/scripts/log-monitor/cursor.go
+diff --git a/internal/cmd/log-monitor/cursor.go b/internal/cmd/log-monitor/cursor.go
+--- a/internal/cmd/log-monitor/cursor.go
++++ b/internal/cmd/log-monitor/cursor.go
 @@ -128,7 +128,7 @@
  	next := logCursor{Version: 2, Path: path, Identity: identity, Lines: len(all), Prefix: lineHash(all[:min(len(all), 32)]), Boundary: lineHash(all[max(0, len(all)-1):]), Days: previous.Days, Starts: previous.Starts}
  	scanned := scannedLog{state: "unchanged", path: path, modified: info.ModTime(), total: len(all), cursor: next, firstRead: previous.Version == 0}

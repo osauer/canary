@@ -53,12 +53,12 @@ func TestClaudeLoadsTheBrokerHook(t *testing.T) {
 			continue
 		}
 		for _, h := range entry.Hooks {
-			if h.Type == "command" && strings.Contains(h.Command, "$CLAUDE_PROJECT_DIR/hooks/canary-pre-tool-use.sh") {
+			if h.Type == "command" && strings.Contains(h.Command, "$CLAUDE_PROJECT_DIR/claude-plugin/hooks/canary-pre-tool-use.sh") {
 				return
 			}
 		}
 	}
-	t.Fatal(".claude/settings.json has no PreToolUse Bash hook running $CLAUDE_PROJECT_DIR/hooks/canary-pre-tool-use.sh")
+	t.Fatal(".claude/settings.json has no PreToolUse Bash hook running $CLAUDE_PROJECT_DIR/claude-plugin/hooks/canary-pre-tool-use.sh")
 }
 
 // Several sessions share this checkout, so a command that throws away

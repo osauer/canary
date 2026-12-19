@@ -41,7 +41,7 @@ mcpb() {
 
 rm -rf "$stage" "$bundle" "$stable_bundle"
 mkdir -p "$stage/server/bin"
-install -m 0644 "$repo_root/web/app/icon-512.png" "$stage/icon.png"
+install -m 0644 "$repo_root/internal/app/web/icon-512.png" "$stage/icon.png"
 install -m 0644 "$repo_root/LICENSE" "$stage/LICENSE"
 
 for target in $targets; do
