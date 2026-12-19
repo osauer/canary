@@ -308,6 +308,12 @@ prune-branches: ## Delete local branches whose work is on local main, that no wo
 prune-branches-contract-check: ## Prove the branch pruner keeps unmerged, checked-out and recently touched branches
 	@./scripts/prune-branches_test.sh
 
+# Release tags are Go module versions: after the v4 layout landed, a v3.x.y
+# release cut from main would tag a /v4 tree with a v3 number.
+.PHONY: release-major-contract-check
+release-major-contract-check: ## Prove a release is refused when its major differs from the module path in go.mod
+	@./scripts/check-release-major_test.sh
+
 # Keep the guard ahead of every major entrypoint, including independently run
 # race legs. No cache is removed and no service is changed by this prerequisite.
 build check test test-pkg test-support test-internal test-daemon test-daemon-default test-daemon-trading test-integration test-integration-live regression-spine-check trading-package-scope-check: build-space-check
@@ -394,7 +400,7 @@ CI_ONLY_TARGETS = app-render-check regression-spine-check futu-proto-regen listi
 CHECK_DEPS ?= plugin-check parity-check $(CHECK_TEST_LEGS)
 CHECK_JOBS ?= 8
 CHECK_TARGETS = $(CHECK_DEPS) ci-gate-scope-check agent-config-check regression-spine-contract-check go-dependencies-check broker-reach-check futu-proto-check modernize-check docs-check docs-html-check changelog-check account-data-check product-identity-check license-headers-check release-packaging-check smoke-contract-check app-log-contract-check scheduled-monitor-check app-contract-check app-syntax-check app-browser-helper-check app-auth-check app-behavior-check app-service-worker-check remote-relay-check npm-mcp-check go-doc-check gofmt-check vet-check staticcheck-check govulncheck-check
-CHECK_TARGETS += prune-branches-contract-check plugin-listing-check build-space-contract-check timed-leg-contract-check test-sim-scope-check gate-lock-contract-check layout-guard-check layout-check go-doc-shape-check go-doc-complete-check go-doc-surface-check
+CHECK_TARGETS += prune-branches-contract-check release-major-contract-check plugin-listing-check build-space-contract-check timed-leg-contract-check test-sim-scope-check gate-lock-contract-check layout-guard-check layout-check go-doc-shape-check go-doc-complete-check go-doc-surface-check
 CHECK_MAKEFLAGS = $(if $(filter 0,$(MAKELEVEL)),-j$(CHECK_JOBS),)
 check: ## agent config/hooks + Go docs/format/vet/staticcheck/vulns + modernize/plugin/parity/docs/changelog/account/app checks + CI's Go test legs, then the simulator tier when the order path changed (binding pre-commit gate)
 	./scripts/with-gate-lock.sh check $(LEG) check $(MAKE) $(CHECK_MAKEFLAGS) $(CHECK_TARGETS)
@@ -1532,6 +1538,7 @@ release: ## Cut a release from an isolated worktree of committed HEAD: make rele
 		echo "release: RELEASE_VERSION must look like vX.Y.Z (got $(RELEASE_VERSION))" >&2; \
 		exit 1; \
 	fi
+	@./scripts/check-release-major.sh "$(RELEASE_VERSION)"
 	@branch=$$(git symbolic-ref --quiet --short HEAD) || { echo "release: checkout must be on $(MAIN_BRANCH)" >&2; exit 1; }; \
 	if [ "$$branch" != "$(MAIN_BRANCH)" ]; then \
 		echo "release: $(RELEASE_VERSION) belongs to $(MAIN_BRANCH), not $$branch" >&2; \
@@ -1612,6 +1619,7 @@ release-resume: ## Resume a release interrupted after its tag was pushed: make r
 		echo "release-resume: RELEASE_VERSION must look like vX.Y.Z (got $(RELEASE_VERSION))" >&2; \
 		exit 1; \
 	fi
+	@./scripts/check-release-major.sh "$(RELEASE_VERSION)"
 	@branch=$$(git symbolic-ref --quiet --short HEAD) || { echo "release-resume: checkout must be on $(MAIN_BRANCH)" >&2; exit 1; }; \
 	if [ "$$branch" != "$(MAIN_BRANCH)" ]; then \
 		echo "release-resume: $(RELEASE_VERSION) belongs to $(MAIN_BRANCH), not $$branch" >&2; \
