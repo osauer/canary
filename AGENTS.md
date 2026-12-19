@@ -96,6 +96,21 @@ branch is on local main or its install is verified: `git worktree remove
 cherry main <branch>` shows the work on main. Leave other sessions' worktrees
 alone (owner, 2026-10-22 12:09 CEST; 79 landed worktrees had piled up).
 
+## Main is the v4 line
+
+Since 2026-12-19 12:51 CET local main holds the v4 layout and the module path
+`github.com/osauer/canary/v4`; `scripts/check-layout.sh` and
+`scripts/layout/` hold the layout contract. v3 is frozen at
+v3.57.0, and `make release` refuses a v3 version here.
+
+- A branch or worktree cut before that merges local main before it lands.
+  Files it adds import `/v4`, the client is `pkg/canary`, and
+  `scripts/layout/moves.tsv` maps every path that moved. Local scratch is
+  `_tmp/`.
+- Until v4.0.0 is released, main is pushed for nothing else: a push
+  publishes a README and a site that tell readers to install a v4 that does
+  not exist yet. Delete this line with the release.
+
 ## Releases and publication
 
 - Release only with `make release RELEASE_VERSION=vX.Y.Z` or `make
