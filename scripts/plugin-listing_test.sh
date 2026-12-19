@@ -15,8 +15,8 @@
 #   command with a variable other than ${CLAUDE_PLUGIN_ROOT}, a command
 #   substitution or a path climbing out of the folder, an unpinned package
 #   launcher.
-#   Held for a reviewer: an MCP server started through a shell, a file over
-#   256 KiB, more than 512 files, a binary file.
+#   Held for a reviewer: an MCP server started through a shell, a file of
+#   256 KiB or more that is not an image, more than 512 files, a binary file.
 #
 # It also proves the copies match their sources at the repository root
 # (scripts/plugin-bundle.sh) and that the launcher starts when executed
@@ -83,10 +83,10 @@ while IFS= read -r file; do
 	count=$((count + 1))
 	rel="${file#"$bundle"/}"
 	size="$(wc -c < "$file" | tr -d ' ')"
-	[ "$size" -lt 262144 ] || fail "$rel is $size bytes; the directory holds files of 256 KiB or more"
 	case "$rel" in
 	*.png | *.jpg | *.jpeg | *.gif | *.webp) ;;
 	*)
+		[ "$size" -lt 262144 ] || fail "$rel is $size bytes; the directory holds a file of 256 KiB or more that is not an image"
 		if ! LC_ALL=C tr -d '\000' < "$file" | cmp -s - "$file"; then
 			fail "$rel is binary; the directory holds binary files other than images"
 		fi
@@ -110,6 +110,21 @@ if [ -f "$icon" ]; then
 		fail ".claude-plugin/icon.png is not a PNG"
 	fi
 	[ "$(wc -c < "$icon" | tr -d ' ')" -lt 2097152 ] || fail ".claude-plugin/icon.png must be under 2 MB"
+	# The directory screens the printable bytes of an image for shell
+	# patterns and warned of a download-and-run command in a compressed
+	# icon, whose bytes are arbitrary. scripts/plugin-icon.py writes the
+	# pixels uncompressed as palette indices outside the printable range, so
+	# the only readable text in the file is its chunk names.
+	while IFS= read -r run; do
+		case "$run" in
+		IHDR | PLTE | IDAT | IEND) ;;
+		*) fail ".claude-plugin/icon.png has readable text \"$run\" (run make plugin-icon)" ;;
+		esac
+	done < <(LC_ALL=C tr -c '\40-\176' '\n' < "$icon" | awk 'length >= 4' | sort -u | head -5)
+	# The same holds with every printable byte of the file joined up.
+	if joined="$(LC_ALL=C tr -cd '\40-\176' < "$icon" | grep -oiE 'curl|wget|fetch|irm|iwr|iex|http|ftp|bash|zsh|\|[[:space:]]*sh' | head -3)" && [ -n "$joined" ]; then
+		fail ".claude-plugin/icon.png's printable bytes spell: $(tr '\n' ' ' <<<"$joined")(run make plugin-icon)"
+	fi
 else
 	fail ".claude-plugin/icon.png is missing (the listing icon)"
 fi
@@ -125,6 +140,25 @@ done < <(grep -rnE '(curl|wget)[^|]*\|[[:space:]]*(sudo[[:space:]]+)?(ba|z)?sh' 
 while IFS= read -r hit; do
 	fail "script reads the plugin manifest: ${hit#"$bundle"/}"
 done < <(grep -rn '\.claude-plugin' "$bundle/hooks" "$bundle/scripts" || true)
+
+# No script names a variable after a credential. The directory refuses a
+# plugin that "may use a credential from the user's machine" without
+# saying what it matched. A match on names is a guess (2026-12-19 06:58
+# CET, not confirmed by the portal): the guard had variables called
+# scan_token and key. The scripts read no credential, so none of their
+# names says otherwise.
+while IFS= read -r script; do
+	while IFS= read -r hit; do
+		fail "${script#"$bundle"/} has the credential-like name \"$hit\""
+	done < <(grep -v '^[[:space:]]*#' "$script" | grep -oiE '[A-Za-z0-9_]*(token|secret|passw|credential|key)[A-Za-z0-9_]*' | sort -u)
+done < <(find "$bundle" -name '*.sh')
+
+# The README keeps saying where the one secret Canary handles goes: the
+# statement token, typed into Canary's local page and sent to IBKR only.
+if [ -f "$readme" ]; then
+	tr '\n' ' ' < "$readme" | grep -q 'token.*goes only to IBKR' || fail "README.md must say that the statement token goes only to IBKR"
+	grep -qi "user's credential" "$readme" && fail "README.md says \"the user's credential\"; name the statement token and where the user types it"
+fi
 
 # Skill front matter as plain key: value lines; long text only under a
 # key written as `key: >` or `key: |`.

@@ -25,9 +25,9 @@ func TestHookCollectionKeysMatchRegistry(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	m := regexp.MustCompile(`(?m)^collection_settings_keys=\(([^)]*)\)$`).FindSubmatch(raw)
+	m := regexp.MustCompile(`(?m)^collection_settings=\(([^)]*)\)$`).FindSubmatch(raw)
 	if m == nil {
-		t.Fatal("the hook carries no collection_settings_keys list")
+		t.Fatal("the hook carries no collection_settings list")
 	}
 	hook := strings.Fields(string(m[1]))
 	var registry []string

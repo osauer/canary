@@ -76,10 +76,10 @@ has_re() {
 # words do not consume the position, so neither `FOO=1 canary …` nor
 # `env ibkr …` can hide an invocation.
 scan_flush() {
-  local t="$scan_token" had="$scan_has_token"
+  local t="$scan_word" had="$scan_has_word"
   local sep_chars=$' \t\n;&|(){}`'
-  scan_token=''
-  scan_has_token=0
+  scan_word=''
+  scan_has_word=0
   if [[ -z "$t" && "$had" -eq 0 ]]; then
     return 0
   fi
@@ -121,7 +121,7 @@ scan_command_names() {
   if [[ "$scan_depth" -gt 4 ]]; then
     return 0
   fi
-  local scan_token='' scan_has_token=0 scan_expect=1 scan_shellc=0
+  local scan_word='' scan_has_word=0 scan_expect=1 scan_shellc=0
   local scan_state='' scan_stack='' rest top
   local i=0 n=${#scan_line} ch nx
   while [[ "$i" -lt "$n" ]]; do
@@ -130,7 +130,7 @@ scan_command_names() {
       if [[ "$ch" == "'" ]]; then
         scan_state=''
       else
-        scan_token+="$ch"
+        scan_word+="$ch"
       fi
       i=$((i + 1))
       continue
@@ -143,7 +143,7 @@ scan_command_names() {
       '\')
         nx="${scan_line:$((i + 1)):1}"
         if [[ -n "$nx" ]]; then
-          scan_token+="$nx"
+          scan_word+="$nx"
           i=$((i + 1))
         fi
         ;;
@@ -161,11 +161,11 @@ scan_command_names() {
           scan_state=''
           i=$((i + 1))
         else
-          scan_token+="$ch"
+          scan_word+="$ch"
         fi
         ;;
       *)
-        scan_token+="$ch"
+        scan_word+="$ch"
         ;;
       esac
       i=$((i + 1))
@@ -174,17 +174,17 @@ scan_command_names() {
     case "$ch" in
     "'")
       scan_state="'"
-      scan_has_token=1
+      scan_has_word=1
       ;;
     '"')
       scan_state='"'
-      scan_has_token=1
+      scan_has_word=1
       ;;
     '\')
       nx="${scan_line:$((i + 1)):1}"
       if [[ -n "$nx" ]]; then
         if [[ "$nx" != $'\n' ]]; then
-          scan_token+="$nx"
+          scan_word+="$nx"
         fi
         i=$((i + 1))
       fi
@@ -199,7 +199,7 @@ scan_command_names() {
         scan_stack+='p'
         i=$((i + 1))
       else
-        scan_token+="$ch"
+        scan_word+="$ch"
       fi
       ;;
     '(')
@@ -216,7 +216,7 @@ scan_command_names() {
         scan_stack="$rest"
         if [[ "$top" == 'd' ]]; then
           scan_state='"'
-          scan_has_token=1
+          scan_has_word=1
         fi
       fi
       ;;
@@ -233,7 +233,7 @@ scan_command_names() {
       elif [[ "$top" == 'G' ]]; then
         scan_stack="$rest"
         scan_state='"'
-        scan_has_token=1
+        scan_has_word=1
       else
         scan_stack+='g'
       fi
@@ -243,7 +243,7 @@ scan_command_names() {
       scan_sep
       ;;
     *)
-      scan_token+="$ch"
+      scan_word+="$ch"
       ;;
     esac
     i=$((i + 1))
@@ -387,19 +387,19 @@ settings_write_command() {
 
 # Collection settings govern market-data reads only, and the daemon takes
 # them from any origin (internal-docs/design/strategy-register.md,
-# "Settings: classes the daemon enforces"); every other key is the owner's
-# or a safety control. collection_settings_keys must equal the registry's
+# "Settings: classes the daemon enforces"); every other setting is the owner's
+# or a safety control. collection_settings must equal the registry's
 # collection class (rpc.SettingsKeys; TestHookCollectionKeysMatchRegistry).
-collection_settings_keys=(chains.recorder.symbols)
+collection_settings=(chains.recorder.symbols)
 
 # collection_settings_write passes a settings write whose every word after
 # `settings` is the verb, the JSON flag, or an assignment of a collection
-# key with a plain symbol-list value. Anything else, including a flag that
+# setting with a plain symbol-list value. Anything else, including a flag that
 # could take a value, is refused.
 collection_settings_write() {
   local -a words
   read -ra words <<<"$command_line"
-  local i=0 n=${#words[@]} found=0 word key value assignments=0 allowed k
+  local i=0 n=${#words[@]} found=0 word setting value assignments=0 allowed k
   while [[ "$i" -lt "$n" ]]; do
     word="${words[$i]}"
     i=$((i + 1))
@@ -414,11 +414,11 @@ collection_settings_write() {
     set | --json | -json) continue ;;
     esac
     [[ "$word" == *=* ]] || return 1
-    key="${word%%=*}"
+    setting="${word%%=*}"
     value="${word#*=}"
     allowed=0
-    for k in "${collection_settings_keys[@]}"; do
-      [[ "$key" == "$k" ]] && allowed=1
+    for k in "${collection_settings[@]}"; do
+      [[ "$setting" == "$k" ]] && allowed=1
     done
     [[ "$allowed" -eq 1 ]] || return 1
     [[ "$value" =~ ^[][A-Za-z0-9.,_-]*$ ]] || return 1

@@ -9,8 +9,9 @@
 # .claude-plugin/plugin.json, the Codex hook and the hook tests run hooks/,
 # and install-skill reads skills/canary. claude-plugin/ holds regular files
 # because Anthropic's directory and `claude plugin validate` do not follow
-# symlinks. claude-plugin/.mcp.json, README.md, LICENSE and .claude-plugin/icon.png (the
-# paired app's icon, re-encoded without metadata) are its own.
+# symlinks. claude-plugin/.mcp.json, README.md, LICENSE and
+# .claude-plugin/icon.png (the paired app's icon, written by make
+# plugin-icon) are its own.
 
 set -euo pipefail
 

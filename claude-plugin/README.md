@@ -56,8 +56,13 @@ York Fed, the ECB, Wikipedia and GitHub Releases. These requests carry no
 account number, quantity or balance, but a ticker or bond identifier can let
 the service infer that the name is held or being considered.
 
-If the user configures them, statement reconciliation and the cash ledger
-contact IBKR's own services with the user's credential. Two phone-app
+If the user sets them up, two features contact IBKR's own services.
+Statement reconciliation fetches the user's statements from IBKR's Flex
+service; the statement token the user typed into Canary's setup page stays
+on the user's computer and goes only to IBKR. The cash ledger reads the
+account's currency balances over the user's own IBKR Web API session,
+through a local Client Portal Gateway or `api.ibkr.com`, and the sign-in the
+user set up for it goes nowhere else. Two phone-app
 features are off unless the user turns them on: the remote relay passes the
 app's traffic, account fields included, through a server the maintainer runs
 at its default address, and Web Push sends redacted alerts through the
