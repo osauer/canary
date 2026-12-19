@@ -125,3 +125,10 @@ test("after a major bump every import path at the old major fails", (t) => {
     assert.match(problem, /README\.md: major example\.test\/m\/v4 -> module major v4, but go\.mod declares v5/);
   }
 });
+
+test("the generated v3 to v4 import map is skipped, and only it", (t) => {
+  const root = fixture(t);
+  writeFileSync(join(root, "docs/docs/start/install.md"), "# Install\n\n<!-- importer-map:begin (generated) -->\n`web/app/gone.js` and `example.test/m/v3/old`\n<!-- importer-map:end -->\n\nAfter the block: `internal/update/missing.asc`.\n");
+  const named = check(root).problems.map((p) => p.replace(/ -> .*/, ""));
+  assert.deepEqual(named, ["docs/docs/start/install.md: code internal/update/missing.asc"]);
+});

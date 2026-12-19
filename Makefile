@@ -470,6 +470,7 @@ layout-guard-check: ## Pinned paths, repository paths named in docs, agent hook 
 	@./scripts/consumer-build_test.sh
 	@./scripts/listing-image_test.sh
 	@./scripts/listing-binary_test.sh
+	@./scripts/importer-map_test.sh
 
 layout-check: ## The layout: the root, the public packages and commands, and no Go under scripts/
 	@./scripts/check-layout.sh layout

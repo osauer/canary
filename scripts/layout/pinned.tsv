@@ -35,3 +35,4 @@ internal-docs/guides/tws-simulator.md	the shared engineering standard and Desk
 internal-docs/design/long-option-exits.md	Desk's design pages
 internal-docs/design/index-hedge.md	Desk's design pages
 internal-docs/fx-contribution.md	Desk's design pages, by GitHub URL
+docs/docs/reference/releases.md#moving-a-go-program-from-v3-to-v4	pkg/canary's go doc and the Updating page link this heading for v3 importers

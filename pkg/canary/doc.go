@@ -22,4 +22,13 @@
 // A Client opens one connection per call because the daemon answers one
 // request at a time per connection. Concurrent calls never queue behind each
 // other, and a Client holds nothing between calls.
+//
+// Before v4.0.0 this package was the module root, imported as
+// github.com/osauer/canary/v3; from v4.0.0 it is
+// github.com/osauer/canary/v4/pkg/canary, with the same names, and its
+// request and result types are declared in pkg/canaryrpc. The handbook's
+// releases page,
+// https://osauer.dev/canary/docs/reference/releases.html#moving-a-go-program-from-v3-to-v4,
+// lists every v3 import path with its v4 one and the command that rewrites a
+// program's imports.
 package canary

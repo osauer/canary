@@ -76,6 +76,9 @@ they are. With Homebrew, run `brew upgrade canary` instead. For the other ways
 to install, see [Install and first run](install.md#pick-an-install-path).
 Afterwards `canary version` shows the installed build.
 
+A Go program that imports Canary changes its import paths at v4: see
+[Moving a Go program from v3 to v4](../reference/releases.md#moving-a-go-program-from-v3-to-v4).
+
 ## Restarting local processes: `canary restart`
 
 Run it after a manual binary replacement, after editing configuration the
