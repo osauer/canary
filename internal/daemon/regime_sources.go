@@ -34,6 +34,15 @@ var regimeHTTPClient = &http.Client{Timeout: 10 * time.Second}
 // the caller's deadline and the overall Regime refresh deadline still apply.
 var regimeTreasuryHTTPClient = &http.Client{Timeout: 25 * time.Second}
 
+// publicSourceStatusError is a publisher's HTTP refusal.
+type publicSourceStatusError struct {
+	endpoint, status string
+}
+
+func (e *publicSourceStatusError) Error() string {
+	return "GET " + e.endpoint + ": HTTP " + e.status
+}
+
 func fetchFREDSeries(ctx context.Context, seriesID string) ([]regimeSeriesPoint, error) {
 	u := "https://fred.stlouisfed.org/graph/fredgraph.csv?id=" + url.QueryEscape(seriesID)
 	return fetchCSVSeries(ctx, u, seriesID, "2006-01-02")
@@ -86,7 +95,7 @@ func fetchFedDDPSeries(ctx context.Context, endpoint, valueColumn string) ([]reg
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
-		return nil, fmt.Errorf("GET %s: HTTP %s", endpoint, resp.Status)
+		return nil, &publicSourceStatusError{endpoint: endpoint, status: resp.Status}
 	}
 	points, err := parseFedDDPSeriesCSV(resp.Body, valueColumn)
 	if err != nil {
@@ -229,7 +238,7 @@ func fetchTreasury13WeekBillMonth(ctx context.Context, month string) ([]regimeSe
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
-		return nil, fmt.Errorf("GET %s: HTTP %s", endpoint, resp.Status)
+		return nil, &publicSourceStatusError{endpoint: endpoint, status: resp.Status}
 	}
 	points, err := parseTreasury13WeekBillXML(resp.Body)
 	if err != nil {
@@ -300,7 +309,7 @@ func fetchCSVSeries(ctx context.Context, endpoint, valueColumn, dateLayout strin
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
-		return nil, fmt.Errorf("GET %s: HTTP %s", endpoint, resp.Status)
+		return nil, &publicSourceStatusError{endpoint: endpoint, status: resp.Status}
 	}
 
 	reader := csv.NewReader(resp.Body)
