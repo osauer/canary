@@ -150,6 +150,16 @@ prefix_rule(
 )
 
 prefix_rule(
+    pattern = ["canary", "staging", ["on", "off", "clear", "order"]],
+    decision = "prompt",
+    justification = "Staging writes an untransmitted line to TWS or switches staging; it needs the owner's instruction in the current turn (AGENTS.md, Authority).",
+    match = [
+        "canary staging off --json",
+        "canary staging order buy SYNTH 10 --limit 100",
+    ],
+)
+
+prefix_rule(
     pattern = ["canary", "restart"],
     decision = "allow",
     justification = "The repo requires a CLI restart after installing daemon/CLI changes.",

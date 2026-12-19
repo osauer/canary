@@ -1,4 +1,50 @@
 {
+  "permissions": {
+    "deny": [
+      "Bash(canary rules policy set *)",
+      "Bash(canary rules policy reset *)",
+      "Bash(canary settings set *)",
+      "Bash(canary settings --json set *)",
+      "Bash(canary settings -json set *)",
+      "Bash(canary daemon purge *)",
+      "Bash(canary daemon reset *)",
+      "Bash(canary daemon wipe *)",
+      "Bash(git reset --hard *)",
+      "Bash(git clean *)",
+      "Bash(git checkout -- *)",
+      "Bash(git stash drop *)",
+      "Bash(git stash clear *)",
+      "Bash(git worktree remove --force *)"
+    ],
+    "ask": [
+      "Bash(canary proposals submit *)",
+      "Bash(canary proposals submit-bundle *)",
+      "Bash(canary proposals reduce *)",
+      "Bash(canary proposals ignore *)",
+      "Bash(canary proposals request-stop *)",
+      "Bash(canary order place *)",
+      "Bash(canary order modify *)",
+      "Bash(canary order cancel *)",
+      "Bash(canary strategies open *)",
+      "Bash(canary strategies close *)",
+      "Bash(canary strategies reduce *)",
+      "Bash(canary strategies add *)",
+      "Bash(canary opportunities exercise *)",
+      "Bash(canary opportunities ignore *)",
+      "Bash(canary staging on *)",
+      "Bash(canary staging off *)",
+      "Bash(canary staging clear *)",
+      "Bash(canary staging order *)",
+      "Bash(make smoke *)",
+      "Bash(make smoke-fast *)",
+      "Bash(make release *)",
+      "Bash(pkill -f *)",
+      "Bash(git push *)",
+      "Edit(/.claude/settings.json)",
+      "Edit(/hooks/**)",
+      "Edit(/.codex/rules/**)"
+    ]
+  },
   "hooks": {
     "SessionStart": [
       {
@@ -7,6 +53,18 @@
             "type": "command",
             "command": "bash \"$CLAUDE_PROJECT_DIR/scripts/ci-status.sh\"",
             "timeout": 20
+          }
+        ]
+      }
+    ],
+    "PreToolUse": [
+      {
+        "matcher": "Bash",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "bash \"$CLAUDE_PROJECT_DIR/hooks/canary-pre-tool-use.sh\"",
+            "timeout": 10
           }
         ]
       }
