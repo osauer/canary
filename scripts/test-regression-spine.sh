@@ -62,7 +62,9 @@ while IFS=$'\t' read -r id fix mutation_patch package test_name expected_failure
 		echo "regression-spine: $id mutation no longer applies to the code; regenerate $mutation_patch" >&2
 		exit 1
 	fi
-	if ! grep -Rqs --include='*_test.go' "func $test_name(" "$repo_root/${package#./}"; then
+	# The test must sit in the named package itself: a recursive search let a
+	# parent directory answer for a package that had moved (2026-12-19).
+	if ! grep -qs "func $test_name(" "$repo_root/${package#./}"/*_test.go; then
 		echo "regression-spine: current suite is missing $test_name" >&2
 		exit 1
 	fi
