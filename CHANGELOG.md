@@ -2,6 +2,18 @@
 
 All notable changes to this project are documented here. The project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html), and release entries follow [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) categories (Added / Changed / Deprecated / Removed / Fixed / Security).
 
+## v3.57.1 — 2026-12-19 17:50 CET
+
+### What's new
+
+- Canary now says so when a public source behind the market regime stops answering, and asks that source less often while it refuses. Since 19 December 2026 FRED has refused the download Canary reads credit spreads from, and `canary data health` went on showing the row as current. Your limits and what an assistant can do did not change.
+
+### Fixed
+
+- A public source that refuses one of the regime's official daily series (credit spreads from FRED, funding rates from the Federal Reserve and the U.S. Treasury, VVIX from Cboe) is asked again after 15 minutes, then at doubling intervals up to four hours; its first answer restores the normal schedule, and a daemon restart keeps the wait. Before, every regime refresh asked again, about 14 times an hour for each series.
+- `canary data health` names the refusal on the credit, funding and VVIX rows and gives the time of the last answer. After a day without an answer the row counts as a source concern in `canary status`. Before, the row was judged by the age of its values alone and read current while every read failed.
+- A connection to TWS or IB Gateway whose connect deadline ended during the last steps of the handshake could hand back a session that was already closed; the next read then reconnected. The attempt now either fails with the deadline's error or keeps the session.
+
 ## v3.57.0 — 2026-12-19 09:47 CET
 
 ### What's new
