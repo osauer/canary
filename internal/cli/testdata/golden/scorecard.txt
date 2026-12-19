@@ -13,15 +13,15 @@ Sleeve owner · entries  ACCRUING
   Evidence · e-value 1.0 of 20 · P(score > 0) 0.59 · P(score > 0.05) 0.38 ·
     P(score > 0.10) 0.21 · futility e-value 0.9 of 20
   Distance · at this score the e-value gate needs about 99 effective
-    name-weeks, about 94 weeks at this pace; the sample gate needs 60 over 26
-    weeks
+    name-weeks in all, about 87 more weeks at this pace; the sample gate needs
+    60 over 26 weeks
   Consistency · halves +0.45 / +0.20 · up markets +0.54 (5) / down +0.02 (4) ·
     placebo: 0 of 200 sign-shuffles reach the bar (at most 5% allowed), shuffled
     spread 0.41 of the noise the scores assume (at most 1.2)
   Slippage · half-spread paid € 41.30 over 3 quoted of 14 · mean 6.2 bp of the
     mid · without: execution not observed 1, no fill quote 10
-  Options · wrapper mean -€ 412.50 (95% -€ 1,280.00 to € 310.00) over 5 ·
-    realised/implied median 0.84 over 5
+  Options · wrapper mean -€ 412.50 (95% -€ 1,280.00 to € 310.00) over 5 in 4
+    runs · realised/implied median 0.84 over 5 (no-skill 0.41 to 0.97)
   Unknown · history unavailable 1, immature 2
 
 Sleeve owner · exits  REPORTED, NOT GATED
@@ -54,16 +54,16 @@ Sleeve owner · index entries  REPORTED, NOT GATED
     spread 0.58 of the noise the scores assume (at most 1.2)
   Slippage · half-spread paid € 4.30 over 1 quoted of 4 · mean 41.2 bp of the
     mid · without: no fill quote 3
-  Options · wrapper mean -€ 220.00 (95% -€ 610.00 to € 140.00) over 3 ·
-    realised/implied median 0.71 over 3 · bought puts realised/implied median
-    0.63 over 2
+  Options · wrapper mean -€ 220.00 (no interval from fewer than two runs) over
+    3 in 1 run · realised/implied median 0.71 over 3 (no-skill 0.33 to 1.08) ·
+    bought puts realised/implied median 0.63 over 2 (no-skill 0.29 to 1.17)
   Unknown · immature 1
 
 Latest decisions · 5 of 28
   DATE       NAME     ACT   SIDE      QTY      z  NOTE
-  2026-08-27 SPY P    open  buy         2  -0.48  index, wrapper -€ 310.40, moved 0.5x implied, paid 41.2 bp
+  2026-08-27 SPY P    open  buy         2  -0.48  index, wrapper -€ 310.40, moved 0.5x implied (no-skill 0.6x), paid 41.2 bp
   2026-08-26 SYND     exit  sell       25  +0.90  rule trailing stop, counts for no one
-  2026-08-24 SYNA C   open  buy         3  +1.12  wrapper -€ 96.30, moved 0.6x implied
+  2026-08-24 SYNA C   open  buy         3  +1.12  wrapper -€ 96.30, moved 0.6x implied (no-skill 0.6x)
   2026-08-21 SYNB     trim  sell       40  -0.62
   2026-08-14 SYNC     open  buy        15      —  history unavailable
 
@@ -94,6 +94,18 @@ Reading · z is the underlying's move from the close of the fill's session, net
   information in the decisions (20 is the bar); the posterior gives the chance
   the true score exceeds 0, 0.05 and 0.10; the futility e-value weighs no
   information against a score of 0.05, the smallest worth a risk allocation.
+Options: the wrapper is the option's P&L less that of the same stock exposure,
+  close to close from the entry session's close, so neither the move between the
+  fill and that close nor the spread paid is in it. Its interval redraws whole
+  runs, the name-weeks of one name whose horizons overlap. For bought options
+  trust its low end only: the mean rests on rare large gains that most samples
+  lack, so about one no-skill book in ten reads wholly below zero.
+  Realised/implied is the underlying's move in units of the
+  one-standard-deviation move the option's price implied at the entry close;
+  fairly priced options read well under 1 at the median (about 0.67 for normal
+  moves), so hold it against the no-skill band beside it: where the median falls
+  when each option is priced at its name's own volatility and the entry day
+  carries no information.
 A sleeve is established only when every gate on its entries passes, the
   sign-shuffle placebo included; until then nothing here says whether the
   decisions carry information. Slippage is the half-spread paid against the
@@ -115,15 +127,15 @@ Horizon · 10 sessions after entry · primary 10 · others 5, 21
   Evidence · e-value 1.0 of 20 · P(score > 0) 0.59 · P(score > 0.05) 0.38 ·
     P(score > 0.10) 0.21 · futility e-value 0.9 of 20
   Distance · at this score the e-value gate needs about 99 effective
-    name-weeks, about 94 weeks at this pace; the sample gate needs 60 over 26
-    weeks
+    name-weeks in all, about 87 more weeks at this pace; the sample gate needs
+    60 over 26 weeks
   Consistency · halves +0.45 / +0.20 · up markets +0.54 (5) / down +0.02 (4) ·
     placebo: 0 of 200 sign-shuffles reach the bar (at most 5% allowed), shuffled
     spread 0.41 of the noise the scores assume (at most 1.2)
   Slippage · half-spread paid € 41.30 over 3 quoted of 14 · mean 6.2 bp of the
     mid · without: execution not observed 1, no fill quote 10
-  Options · wrapper mean -€ 412.50 (95% -€ 1,280.00 to € 310.00) over 5 ·
-    realised/implied median 0.84 over 5
+  Options · wrapper mean -€ 412.50 (95% -€ 1,280.00 to € 310.00) over 5 in 4
+    runs · realised/implied median 0.84 over 5 (no-skill 0.41 to 0.97)
   Unknown · history unavailable 1, immature 2
 
 \x1b[1mSleeve owner · exits\x1b[0m  \x1b[2m\x1b[1mREPORTED, NOT GATED\x1b[0m\x1b[0m
@@ -156,16 +168,16 @@ Horizon · 10 sessions after entry · primary 10 · others 5, 21
     spread 0.58 of the noise the scores assume (at most 1.2)
   Slippage · half-spread paid € 4.30 over 1 quoted of 4 · mean 41.2 bp of the
     mid · without: no fill quote 3
-  Options · wrapper mean -€ 220.00 (95% -€ 610.00 to € 140.00) over 3 ·
-    realised/implied median 0.71 over 3 · bought puts realised/implied median
-    0.63 over 2
+  Options · wrapper mean -€ 220.00 (no interval from fewer than two runs) over
+    3 in 1 run · realised/implied median 0.71 over 3 (no-skill 0.33 to 1.08) ·
+    bought puts realised/implied median 0.63 over 2 (no-skill 0.29 to 1.17)
   Unknown · immature 1
 
 \x1b[1mLatest decisions · 5 of 28\x1b[0m
   DATE       NAME     ACT   SIDE      QTY      z  NOTE
-  2026-08-27 SPY P    open  buy         2  -0.48  \x1b[2mindex, wrapper -€ 310.40, moved 0.5x implied, paid 41.2 bp\x1b[0m
+  2026-08-27 SPY P    open  buy         2  -0.48  \x1b[2mindex, wrapper -€ 310.40, moved 0.5x implied (no-skill 0.6x), paid 41.2 bp\x1b[0m
   2026-08-26 SYND     exit  sell       25  +0.90  \x1b[2mrule trailing stop, counts for no one\x1b[0m
-  2026-08-24 SYNA C   open  buy         3  +1.12  \x1b[2mwrapper -€ 96.30, moved 0.6x implied\x1b[0m
+  2026-08-24 SYNA C   open  buy         3  +1.12  \x1b[2mwrapper -€ 96.30, moved 0.6x implied (no-skill 0.6x)\x1b[0m
   2026-08-21 SYNB     trim  sell       40  -0.62
   2026-08-14 SYNC     open  buy        15      —  \x1b[2mhistory unavailable\x1b[0m
 
@@ -196,6 +208,18 @@ Reading · z is the underlying's move from the close of the fill's session, net
   information in the decisions (20 is the bar); the posterior gives the chance
   the true score exceeds 0, 0.05 and 0.10; the futility e-value weighs no
   information against a score of 0.05, the smallest worth a risk allocation.
+Options: the wrapper is the option's P&L less that of the same stock exposure,
+  close to close from the entry session's close, so neither the move between the
+  fill and that close nor the spread paid is in it. Its interval redraws whole
+  runs, the name-weeks of one name whose horizons overlap. For bought options
+  trust its low end only: the mean rests on rare large gains that most samples
+  lack, so about one no-skill book in ten reads wholly below zero.
+  Realised/implied is the underlying's move in units of the
+  one-standard-deviation move the option's price implied at the entry close;
+  fairly priced options read well under 1 at the median (about 0.67 for normal
+  moves), so hold it against the no-skill band beside it: where the median falls
+  when each option is priced at its name's own volatility and the entry day
+  carries no information.
 A sleeve is established only when every gate on its entries passes, the
   sign-shuffle placebo included; until then nothing here says whether the
   decisions carry information. Slippage is the half-spread paid against the

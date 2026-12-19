@@ -31,10 +31,12 @@ const (
 	scorecardBarsStateKind        = "scorecard_bars"
 	scorecardPublicationStateKind = "scorecard_publication"
 	scorecardBarsVersion          = 1
-	// scorecardPublicationVersion 3 carries the name-week gate, the sector
-	// adjustment and the fill-quote slippage; an older publication read the
-	// week-cluster gate and is not served.
-	scorecardPublicationVersion = 3
+	// scorecardPublicationVersion 4 reads an option close to close from its
+	// statement mark on the entry day, with the wrapper interval over runs
+	// and the no-skill band beside realised-vs-implied; an older publication
+	// read the option from its fill, or the week-cluster gate before that,
+	// and is not served.
+	scorecardPublicationVersion = 4
 
 	// scorecardMaxFetchesPerPass bounds the IBKR history requests one pass
 	// books on the background lane (60 per 10 minutes shared with every

@@ -156,10 +156,16 @@ type ScorecardSleeve struct {
 	Gate           string         `json:"gate,omitempty"`
 	Gates          ScorecardGates `json:"gates"`
 	// UnitsToEstablish projects, at the current score per unit, how many
-	// effective units the e-value gate needs; WeeksToEstablish converts
-	// that at the sleeve's own pace of effective units per entry week.
-	// ClustersToEstablish repeats UnitsToEstablish (deprecated, still served). All nil when the score is not positive.
+	// effective units the e-value gate needs in all, the ones already
+	// counted included. WeeksRemaining is how many more entry weeks that
+	// takes at the sleeve's own pace of effective units per entry week: the
+	// units still short of the projection over that pace, 0 once the
+	// projection is reached. WeeksToEstablish is the whole span from the
+	// first unit, not what is left (deprecated: it reads like a remainder;
+	// read WeeksRemaining). ClustersToEstablish repeats UnitsToEstablish
+	// (deprecated, still served). All nil when the score is not positive.
 	UnitsToEstablish    *int                        `json:"units_to_establish,omitempty"`
+	WeeksRemaining      *int                        `json:"weeks_remaining,omitempty"`
 	WeeksToEstablish    *int                        `json:"weeks_to_establish,omitempty"`
 	ClustersToEstablish *int                        `json:"clusters_to_establish,omitempty"`
 	Placebo             *ScorecardPlacebo           `json:"placebo,omitempty"`
@@ -246,20 +252,35 @@ type ScorecardSlippage struct {
 	GapMS          *int64   `json:"gap_ms,omitempty"`
 }
 
-// ScorecardWrapperSummary is the mean option wrapper P&L with a bootstrap
-// interval, in base currency.
+// ScorecardWrapperSummary is the mean option wrapper P&L per decision, in
+// base currency, with a 95% bootstrap interval that redraws whole runs: the
+// name-weeks of one name whose horizons overlap share its returns and are
+// one run. Runs is how many the interval rests on; with fewer than two
+// there is no interval and CILow and CIHigh repeat the mean. For bought
+// options only the low end holds its stated rate: the mean rests on rare
+// large gains that most samples lack.
 type ScorecardWrapperSummary struct {
 	Count    int     `json:"count"`
+	Runs     int     `json:"runs"`
 	MeanBase float64 `json:"mean_base"`
 	CILow    float64 `json:"ci_low"`
 	CIHigh   float64 `json:"ci_high"`
 }
 
-// ScorecardRealisedVsImplied is the median realised move relative to the
-// implied move at entry.
+// ScorecardRealisedVsImplied is the median realised move in units of the
+// one-standard-deviation move the option's price implied at the entry
+// close. The median is not 1 when options are fairly priced, so it is read
+// against its no-skill band: NoSkillLow to NoSkillHigh is where the median
+// of the same decisions falls in 95 of 100 cases when each option is priced
+// at the name's own volatility before entry and the entry day carries no
+// information, NoSkillMedian the middle. Nil when no decision has the
+// history for it.
 type ScorecardRealisedVsImplied struct {
-	Count  int     `json:"count"`
-	Median float64 `json:"median"`
+	Count         int      `json:"count"`
+	Median        float64  `json:"median"`
+	NoSkillLow    *float64 `json:"no_skill_low,omitempty"`
+	NoSkillMedian *float64 `json:"no_skill_median,omitempty"`
+	NoSkillHigh   *float64 `json:"no_skill_high,omitempty"`
 }
 
 // ScorecardDecision is one ledger decision with its entry facts and scores.
@@ -308,8 +329,8 @@ type ScorecardOptionContract struct {
 // ScorecardEntry carries the entry facts derived from history: the
 // underlying close of the execution session, the fit of the pre-entry
 // regression on the market proxy, the index classification and, for
-// options, the implied volatility inverted from the fill and the delta at
-// entry.
+// options, the statement's mark of the option that day with the implied
+// volatility inverted from it and the delta, both at that close.
 type ScorecardEntry struct {
 	SessionDay      *time.Time `json:"session_day,omitempty"`
 	UnderlyingClose *float64   `json:"underlying_close,omitempty"`
@@ -322,13 +343,18 @@ type ScorecardEntry struct {
 	// MarketAdjustment is spy_sector when the single-name z is net of the
 	// market and the name's sector fund (Sector, SectorFund), spy when only
 	// the market could be removed (SectorReason says why).
-	MarketAdjustment string   `json:"market_adjustment,omitempty"`
-	Sector           string   `json:"sector,omitempty"`
-	SectorFund       string   `json:"sector_fund,omitempty"`
-	SectorReason     string   `json:"sector_reason,omitempty"`
-	ImpliedVol       *float64 `json:"implied_vol,omitempty"`
-	Delta            *float64 `json:"delta,omitempty"`
-	Reason           string   `json:"reason,omitempty"`
+	MarketAdjustment string `json:"market_adjustment,omitempty"`
+	Sector           string `json:"sector,omitempty"`
+	SectorFund       string `json:"sector_fund,omitempty"`
+	SectorReason     string `json:"sector_reason,omitempty"`
+	// OptionMark is the statement's mark of the option on SessionDay, per
+	// share: the option's value at the close UnderlyingClose is taken at.
+	// ImpliedVol is inverted from it against that close and Delta taken
+	// there; the wrapper's option leg starts from it.
+	OptionMark *float64 `json:"option_mark,omitempty"`
+	ImpliedVol *float64 `json:"implied_vol,omitempty"`
+	Delta      *float64 `json:"delta,omitempty"`
+	Reason     string   `json:"reason,omitempty"`
 }
 
 // ScorecardHorizonScore is one decision's score at one horizon, or the
@@ -349,9 +375,14 @@ type ScorecardHorizonScore struct {
 	TotalVolDaily     *float64   `json:"total_vol_daily,omitempty"`
 	Z                 *float64   `json:"z,omitempty"`
 	RealisedVsImplied *float64   `json:"realised_vs_implied,omitempty"`
-	RVIReason         string     `json:"realised_vs_implied_reason,omitempty"`
-	WrapperBase       *float64   `json:"wrapper_base,omitempty"`
-	WrapperReason     string     `json:"wrapper_reason,omitempty"`
+	// RealisedVsImpliedNoSkill is the middle of what this decision's ratio
+	// reads when the option is priced at the name's own volatility before
+	// entry and the entry day carries no information: the reference to hold
+	// RealisedVsImplied against, never 1.
+	RealisedVsImpliedNoSkill *float64 `json:"realised_vs_implied_no_skill,omitempty"`
+	RVIReason                string   `json:"realised_vs_implied_reason,omitempty"`
+	WrapperBase              *float64 `json:"wrapper_base,omitempty"`
+	WrapperReason            string   `json:"wrapper_reason,omitempty"`
 	// SlippageBp and SlippageReason repeat the decision's Slippage at each
 	// horizon (deprecated, still served): the half-spread does not depend on
 	// the horizon.

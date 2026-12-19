@@ -70,13 +70,14 @@ func renderScorecard(env *Env, res rpc.ScorecardResult, horizon int) {
 	}
 	riskReadLine(env, "Horizon", fmt.Sprintf("%d sessions after entry", horizon), fmt.Sprintf("primary %d", res.PrimaryHorizon), "others "+scorecardOtherHorizons(res, horizon))
 
-	shown := 0
+	shown, options := 0, false
 	for _, sleeve := range res.Sleeves {
 		// An index stream appears once the sleeve has an index decision.
 		if sleeve.Horizon != horizon || (scorecardIndexStream(sleeve.Stream) && sleeve.Decisions == 0) {
 			continue
 		}
 		shown++
+		options = options || sleeve.Wrapper != nil || sleeve.RealisedVsImplied != nil
 		fmt.Fprintln(out)
 		renderScorecardSleeve(env, sleeve, res.BaseCurrency)
 	}
@@ -103,6 +104,11 @@ func renderScorecard(env *Env, res rpc.ScorecardResult, horizon int) {
 	renderScorecardHistoryFailures(env, res.History.Failures)
 	fmt.Fprintln(out)
 	riskReadLine(env, "Reading", "z is the underlying's move from the close of the fill's session, net of its exposure to the market and, where the name has one, to its sector fund, in units of its own daily noise; positive means the move went the decision's way. On an index (SPY, SPX, QQQ and the like, or a name that moves with SPY at R² 0.90 or more) z is the index's whole move in units of its whole daily noise. Entries (opens and adds) carry the gates; exits (trims and exits) and the index streams are reported, never gated. One name in one entry week is one unit of evidence; units whose horizons overlap count less, so the effective sample is smaller than the unit count. The directional score is the mean z per unit; it is not a correlation. The e-value is the weight of evidence for information in the decisions (20 is the bar); the posterior gives the chance the true score exceeds 0, 0.05 and 0.10; the futility e-value weighs no information against a score of 0.05, the smallest worth a risk allocation.")
+	if options {
+		// The option readings each have a zero that is not the obvious one;
+		// the reader is told where it is, beside the figures and here.
+		riskReadLine(env, "", "Options: the wrapper is the option's P&L less that of the same stock exposure, close to close from the entry session's close, so neither the move between the fill and that close nor the spread paid is in it. Its interval redraws whole runs, the name-weeks of one name whose horizons overlap. For bought options trust its low end only: the mean rests on rare large gains that most samples lack, so about one no-skill book in ten reads wholly below zero. Realised/implied is the underlying's move in units of the one-standard-deviation move the option's price implied at the entry close; fairly priced options read well under 1 at the median (about 0.67 for normal moves), so hold it against the no-skill band beside it: where the median falls when each option is priced at its name's own volatility and the entry day carries no information.")
+	}
 	riskReadLine(env, "", "A sleeve is established only when every gate on its entries passes, the sign-shuffle placebo included; until then nothing here says whether the decisions carry information. Slippage is the half-spread paid against the quote retained at the fill; fills before 18 Oct 2026 have none. Fills made by Canary's rules or the broker's lifecycle are the rule sleeve and count for no one. Read-only review of past fills; it places no orders.")
 }
 
@@ -193,11 +199,13 @@ func renderScorecardSleeve(env *Env, s rpc.ScorecardSleeve, base string) {
 	}
 	riskReadLine(env, "  Evidence", "e-value "+eValue, "P(score > 0) "+scorecardProb(s.PScoreAbove0), "P(score > 0.05) "+scorecardProb(s.PScoreAbove005), "P(score > 0.10) "+scorecardProb(s.PScoreAbove010), fmt.Sprintf("futility e-value %.1f of %.0f", s.FutilityEValue, scorecard.FutileEValue))
 	if s.Gated && s.UnitsToEstablish != nil {
+		// What is left, never the whole span: the weeks behind the sleeve
+		// are already in its sample.
 		pace := ""
-		if s.WeeksToEstablish != nil {
-			pace = fmt.Sprintf(", about %d weeks at this pace", *s.WeeksToEstablish)
+		if s.WeeksRemaining != nil {
+			pace = fmt.Sprintf(", about %d more %s at this pace", *s.WeeksRemaining, pluralWord(*s.WeeksRemaining, "week", "weeks"))
 		}
-		riskReadLine(env, "  Distance", fmt.Sprintf("at this score the e-value gate needs about %d effective name-weeks%s; the sample gate needs %.0f over %d weeks", *s.UnitsToEstablish, pace, scorecard.EstablishedUnits, scorecard.EstablishedWeeks))
+		riskReadLine(env, "  Distance", fmt.Sprintf("at this score the e-value gate needs about %d effective name-weeks in all%s; the sample gate needs %.0f over %d weeks", *s.UnitsToEstablish, pace, scorecard.EstablishedUnits, scorecard.EstablishedWeeks))
 	}
 	halves := "halves " + scorecardSigned(s.Gates.FirstHalfMeanZ, 2) + " / " + scorecardSigned(s.Gates.SecondHalfMeanZ, 2)
 	markets := fmt.Sprintf("up markets %s (%d) / down %s (%d)", scorecardSigned(s.Gates.UpMarketMeanZ, 2), s.Gates.UpUnits, scorecardSigned(s.Gates.DownMarketMeanZ, 2), s.Gates.DownUnits)
@@ -210,13 +218,18 @@ func renderScorecardSleeve(env *Env, s rpc.ScorecardSleeve, base string) {
 	if s.Wrapper != nil || s.RealisedVsImplied != nil || s.LongPutRealisedVsImplied != nil {
 		values := []string{}
 		if w := s.Wrapper; w != nil {
-			values = append(values, fmt.Sprintf("wrapper mean %s (95%% %s to %s) over %d", formatMoneyCcyForPnL(w.MeanBase, base), formatMoneyCcyForPnL(w.CILow, base), formatMoneyCcyForPnL(w.CIHigh, base), w.Count))
+			// An interval needs runs to redraw; one run has none to give.
+			interval := "no interval from fewer than two runs"
+			if w.Runs >= 2 {
+				interval = fmt.Sprintf("95%% %s to %s", formatMoneyCcyForPnL(w.CILow, base), formatMoneyCcyForPnL(w.CIHigh, base))
+			}
+			values = append(values, fmt.Sprintf("wrapper mean %s (%s) over %d in %d %s", formatMoneyCcyForPnL(w.MeanBase, base), interval, w.Count, w.Runs, pluralWord(w.Runs, "run", "runs")))
 		}
 		if r := s.RealisedVsImplied; r != nil {
-			values = append(values, fmt.Sprintf("realised/implied median %.2f over %d", r.Median, r.Count))
+			values = append(values, fmt.Sprintf("realised/implied median %.2f over %d%s", r.Median, r.Count, scorecardNoSkillBand(r)))
 		}
 		if r := s.LongPutRealisedVsImplied; r != nil {
-			values = append(values, fmt.Sprintf("bought puts realised/implied median %.2f over %d", r.Median, r.Count))
+			values = append(values, fmt.Sprintf("bought puts realised/implied median %.2f over %d%s", r.Median, r.Count, scorecardNoSkillBand(r)))
 		}
 		riskReadLine(env, "  Options", values...)
 	}
@@ -226,6 +239,16 @@ func renderScorecardSleeve(env *Env, s rpc.ScorecardSleeve, base string) {
 	if unknown := scorecardCounts("", s.Unknown); unknown != "" {
 		riskReadLine(env, "  Unknown", unknown)
 	}
+}
+
+// scorecardNoSkillBand is the reference a realised-vs-implied median is read
+// against, never 1: where the median falls when nothing is known about the
+// move to come. Empty when the daemon served none.
+func scorecardNoSkillBand(r *rpc.ScorecardRealisedVsImplied) string {
+	if r.NoSkillLow == nil || r.NoSkillHigh == nil {
+		return ""
+	}
+	return fmt.Sprintf(" (no-skill %.2f to %.2f)", *r.NoSkillLow, *r.NoSkillHigh)
 }
 
 // renderScorecardSlippage sums the half-spread the stream's decisions paid
@@ -356,7 +379,11 @@ func scorecardDecisionNote(d rpc.ScorecardDecision, score *rpc.ScorecardHorizonS
 			parts = append(parts, "wrapper "+strings.ReplaceAll(score.WrapperReason, "_", " "))
 		}
 		if score.RealisedVsImplied != nil {
-			parts = append(parts, fmt.Sprintf("moved %.1fx implied", *score.RealisedVsImplied))
+			moved := fmt.Sprintf("moved %.1fx implied", *score.RealisedVsImplied)
+			if score.RealisedVsImpliedNoSkill != nil {
+				moved += fmt.Sprintf(" (no-skill %.1fx)", *score.RealisedVsImpliedNoSkill)
+			}
+			parts = append(parts, moved)
 		}
 	}
 	if sl := d.Slippage; sl != nil && sl.Status == "measured" {

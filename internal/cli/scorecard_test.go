@@ -27,8 +27,8 @@ func goldenScorecard() rpc.ScorecardResult {
 		return goldenStream(rpc.ScorecardSleeve{
 			Sleeve: "owner", Stream: rpc.ScorecardStreamEntries, Horizon: h, Gated: true, Decisions: 14, Scored: 11, SectorAdjusted: 8, Weeks: 7,
 			Slippage:          &rpc.ScorecardSlippageSummary{Decisions: 14, Quoted: 3, HalfSpreadBase: 41.3, MeanBp: new(6.2), Unquoted: map[string]int{"no_fill_quote": 10, "execution_not_observed": 1}},
-			Wrapper:           &rpc.ScorecardWrapperSummary{Count: 5, MeanBase: -412.5, CILow: -1280.0, CIHigh: 310.0},
-			RealisedVsImplied: &rpc.ScorecardRealisedVsImplied{Count: 5, Median: 0.84},
+			Wrapper:           &rpc.ScorecardWrapperSummary{Count: 5, Runs: 4, MeanBase: -412.5, CILow: -1280.0, CIHigh: 310.0},
+			RealisedVsImplied: &rpc.ScorecardRealisedVsImplied{Count: 5, Median: 0.84, NoSkillLow: new(0.41), NoSkillMedian: new(0.66), NoSkillHigh: new(0.97)},
 			Unknown:           map[string]int{"immature": 2, "history_unavailable": 1},
 		}, 7.4, []goldenUnit{{0.9, true}, {0.3, false}, {0.5, true}, {0.1, false}, {0.6, true}, {-0.2, false}, {0.3, true}, {0.4, true}, {-0.11, false}})
 	}
@@ -42,10 +42,12 @@ func goldenScorecard() rpc.ScorecardResult {
 	indexEntries := func(h int) rpc.ScorecardSleeve {
 		return goldenStream(rpc.ScorecardSleeve{
 			Sleeve: "owner", Stream: rpc.ScorecardStreamIndexEntries, Horizon: h, Decisions: 4, Scored: 3, Weeks: 3,
-			Slippage:                 &rpc.ScorecardSlippageSummary{Decisions: 4, Quoted: 1, HalfSpreadBase: 4.3, MeanBp: new(41.2), Unquoted: map[string]int{"no_fill_quote": 3}},
-			Wrapper:                  &rpc.ScorecardWrapperSummary{Count: 3, MeanBase: -220.0, CILow: -610.0, CIHigh: 140.0},
-			RealisedVsImplied:        &rpc.ScorecardRealisedVsImplied{Count: 3, Median: 0.71},
-			LongPutRealisedVsImplied: &rpc.ScorecardRealisedVsImplied{Count: 2, Median: 0.63},
+			Slippage: &rpc.ScorecardSlippageSummary{Decisions: 4, Quoted: 1, HalfSpreadBase: 4.3, MeanBp: new(41.2), Unquoted: map[string]int{"no_fill_quote": 3}},
+			// Three index name-weeks inside two spans of each other are one
+			// run: every one is the market, and one run leaves no interval.
+			Wrapper:                  &rpc.ScorecardWrapperSummary{Count: 3, Runs: 1, MeanBase: -220.0, CILow: -220.0, CIHigh: -220.0},
+			RealisedVsImplied:        &rpc.ScorecardRealisedVsImplied{Count: 3, Median: 0.71, NoSkillLow: new(0.33), NoSkillMedian: new(0.64), NoSkillHigh: new(1.08)},
+			LongPutRealisedVsImplied: &rpc.ScorecardRealisedVsImplied{Count: 2, Median: 0.63, NoSkillLow: new(0.29), NoSkillMedian: new(0.64), NoSkillHigh: new(1.17)},
 			Unknown:                  map[string]int{"immature": 1},
 		}, 2.1, []goldenUnit{{0.90, true}, {-0.35, true}, {0.71, false}})
 	}
@@ -59,8 +61,8 @@ func goldenScorecard() rpc.ScorecardResult {
 		Decisions: []rpc.ScorecardDecision{
 			{ID: "decision_4e5f607182930a1b", Sleeve: "owner", Stream: rpc.ScorecardStreamIndexEntries, Underlying: "SPY", Symbol: "SPY 260930P00600000", Instrument: "option", Option: &rpc.ScorecardOptionContract{Expiry: "2026-09-30", Strike: 600, Right: "put", Multiplier: 100},
 				Action: "open", Side: "buy", Sign: -1, Quantity: 2, FillPrice: new(6.10), Currency: "USD", NotionalBase: new(1098.0), ExecutedAt: entryDay.Add(3*24*time.Hour + 15*time.Hour), ClusterKey: "owner:2026-W35", UnitKey: "owner:2026-W35:756733",
-				Entry:  rpc.ScorecardEntry{SessionDay: new(entryDay.AddDate(0, 0, 3)), UnderlyingClose: new(641.2), MarketRSquared: new(1.0), IndexBasis: "list", ImpliedVol: new(0.17), Delta: new(-0.21)},
-				Scores: []rpc.ScorecardHorizonScore{{Sessions: 5, Matured: true, Z: new(-0.35), TotalVolDaily: new(0.009), SlippageBp: new(41.2)}, {Sessions: 10, Matured: true, Z: new(-0.48), TotalVolDaily: new(0.009), RealisedVsImplied: new(0.52), WrapperBase: new(-310.4), SlippageBp: new(41.2)}, {Sessions: 21, Reason: "immature", SlippageBp: new(41.2)}},
+				Entry:  rpc.ScorecardEntry{SessionDay: new(entryDay.AddDate(0, 0, 3)), UnderlyingClose: new(641.2), MarketRSquared: new(1.0), IndexBasis: "list", OptionMark: new(6.05), ImpliedVol: new(0.17), Delta: new(-0.21)},
+				Scores: []rpc.ScorecardHorizonScore{{Sessions: 5, Matured: true, Z: new(-0.35), TotalVolDaily: new(0.009), SlippageBp: new(41.2)}, {Sessions: 10, Matured: true, Z: new(-0.48), TotalVolDaily: new(0.009), RealisedVsImplied: new(0.52), RealisedVsImpliedNoSkill: new(0.64), WrapperBase: new(-310.4), SlippageBp: new(41.2)}, {Sessions: 21, Reason: "immature", SlippageBp: new(41.2)}},
 				// Two contracts at 6.10 against a mid of 6.075: 0.025 × 2 × 100 = 5 USD,
 				// 41.2 bp of the mid, 4.30 EUR at 0.86.
 				Slippage: &rpc.ScorecardSlippage{Status: "measured", Match: "exec_id", Fills: 1, Quoted: 1, HalfSpread: new(5.0), Currency: "USD", HalfSpreadBase: new(4.3), Bp: new(41.2), GapMS: new(int64(2600))}},
@@ -71,8 +73,8 @@ func goldenScorecard() rpc.ScorecardResult {
 				Slippage: &rpc.ScorecardSlippage{Status: "unknown", Reason: "no_fill_quote"}},
 			{ID: "decision_0a1b2c3d4e5f6071", Sleeve: "owner", Stream: rpc.ScorecardStreamEntries, Underlying: "SYNA", Symbol: "SYNA 260918C00120000", Instrument: "option", Option: &rpc.ScorecardOptionContract{Expiry: "2026-09-18", Strike: 120, Right: "call", Multiplier: 100},
 				Action: "open", Side: "buy", Sign: 1, Quantity: 3, FillPrice: new(4.20), Currency: "USD", NotionalBase: new(1134.0), ExecutedAt: entryDay.Add(15 * time.Hour), ClusterKey: "owner:2026-W35", UnitKey: "owner:2026-W35:1",
-				Entry:    rpc.ScorecardEntry{SessionDay: &entryDay, UnderlyingClose: new(118.4), MarketAdjustment: "spy_sector", Sector: "Information Technology", SectorFund: "XLK", ImpliedVol: new(0.42), Delta: new(0.47)},
-				Scores:   []rpc.ScorecardHorizonScore{{Sessions: 5, Matured: true, Z: new(0.8), SectorBeta: new(1.2), SlippageReason: "execution_not_observed"}, {Sessions: 10, Matured: true, HorizonDay: &horizonDay, HorizonClose: new(124.1), Z: new(1.12), SectorBeta: new(1.2), SectorReturn: new(0.021), RealisedVsImplied: new(0.56), WrapperBase: new(-96.3), SlippageReason: "execution_not_observed"}, {Sessions: 21, Reason: "immature", SlippageReason: "execution_not_observed"}},
+				Entry:    rpc.ScorecardEntry{SessionDay: &entryDay, UnderlyingClose: new(118.4), MarketAdjustment: "spy_sector", Sector: "Information Technology", SectorFund: "XLK", OptionMark: new(4.35), ImpliedVol: new(0.42), Delta: new(0.47)},
+				Scores:   []rpc.ScorecardHorizonScore{{Sessions: 5, Matured: true, Z: new(0.8), SectorBeta: new(1.2), SlippageReason: "execution_not_observed"}, {Sessions: 10, Matured: true, HorizonDay: &horizonDay, HorizonClose: new(124.1), Z: new(1.12), SectorBeta: new(1.2), SectorReturn: new(0.021), RealisedVsImplied: new(0.56), RealisedVsImpliedNoSkill: new(0.61), WrapperBase: new(-96.3), SlippageReason: "execution_not_observed"}, {Sessions: 21, Reason: "immature", SlippageReason: "execution_not_observed"}},
 				Slippage: &rpc.ScorecardSlippage{Status: "unknown", Reason: "execution_not_observed"}},
 			{ID: "decision_1b2c3d4e5f607182", Sleeve: "owner", Stream: rpc.ScorecardStreamExits, Underlying: "SYNB", Symbol: "SYNB", Instrument: "stock",
 				Action: "trim", Side: "sell", Sign: -1, Quantity: 40, FillPrice: new(52.10), Currency: "USD", NotionalBase: new(1875.6), ExecutedAt: entryDay.Add(-3 * 24 * time.Hour), ClusterKey: "owner:2026-W34", UnitKey: "owner:2026-W34:2",
@@ -157,6 +159,8 @@ func goldenStream(s rpc.ScorecardSleeve, effective float64, units []goldenUnit) 
 		if pace := effective / float64(s.Weeks); pace > 0 {
 			weeks := int(math.Ceil(float64(projected) / pace))
 			s.WeeksToEstablish = &weeks
+			remaining := max(0, int(math.Ceil((float64(projected)-effective)/pace)))
+			s.WeeksRemaining = &remaining
 		}
 	}
 	gates := rpc.ScorecardGates{EValue: s.EValue >= scorecard.EstablishedEValue, Units: effective >= scorecard.EstablishedUnits, Weeks: s.Weeks >= scorecard.EstablishedWeeks, Posterior: p0 >= scorecard.EstablishedPosterior, UpUnits: len(up), DownUnits: len(down)}

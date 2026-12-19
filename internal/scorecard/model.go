@@ -94,6 +94,17 @@ const (
 
 	BootstrapResamples = 1000
 
+	// NoSkillMoveReplicates is how many redraws the no-skill band of a
+	// realised-vs-implied median rests on; NoSkillMoveBandShare the central
+	// share of them the band spans. The redraws all come from the same
+	// finite year of each name's history, so they cluster around that
+	// year's own middle more tightly than a fresh year would: the central
+	// 95% of them held a fairly priced synthetic book's median in only 90%
+	// to 93% of books. The central 98% holds it in at least the 95% the
+	// band is read as (witness_readings_test.go, 2026-12-19).
+	NoSkillMoveReplicates = 1000
+	NoSkillMoveBandShare  = 0.98
+
 	// EntrySessionSlack is how many calendar days after the execution day
 	// the first available bar may fall and still count as the execution
 	// session.
@@ -123,7 +134,15 @@ const (
 	ReasonInstrumentMetadata       = "instrument_metadata"
 	ReasonImpliedVolUnknown        = "implied_vol_unknown"
 	ReasonMarkUnavailable          = "mark_unavailable"
-	ReasonFXUnknown                = "fx_unknown"
+	// ReasonEntryMarkUnavailable: the statements hold no mark of the option
+	// on the execution day (the position was closed again that day, or no
+	// statement covers the day), so nothing values the option at the close
+	// the underlying's history gives. ReasonClosedBeforeNextClose: the
+	// position was closed before a second close, so no close-to-close span
+	// exists to compare option and stock over.
+	ReasonEntryMarkUnavailable  = "entry_mark_unavailable"
+	ReasonClosedBeforeNextClose = "closed_before_next_close"
+	ReasonFXUnknown             = "fx_unknown"
 	// ReasonFXUnavailable marks a decision whose half-spread was measured in
 	// the contract currency but has no base-currency sum: a fill without an
 	// FX rate at the quote.

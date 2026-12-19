@@ -6,6 +6,7 @@ package scorecard
 import (
 	"math"
 	"math/rand/v2"
+	"slices"
 	"sort"
 )
 
@@ -136,31 +137,108 @@ func median(values []float64) float64 {
 	return sorted[middle]
 }
 
-// bootstrapMeanCI returns the 95% percentile bootstrap interval of the mean
-// from a seeded generator, so the same evidence yields the same interval.
-func bootstrapMeanCI(values []float64, resamples int) (low, high float64) {
+// medianInPlace is median without the copy and the full sort, for the
+// redraws that take a thousand medians of one buffer: it reorders values.
+func medianInPlace(values []float64) float64 {
 	n := len(values)
 	if n == 0 {
+		return 0
+	}
+	upper := selectNth(values, n/2)
+	if n%2 == 1 {
+		return upper
+	}
+	// The lower middle is the largest of what selection left below.
+	return (slices.Max(values[:n/2]) + upper) / 2
+}
+
+// selectNth moves the k-th smallest value to index k, everything smaller
+// before it, and returns it (Hoare's selection on a median-of-three pivot).
+func selectNth(values []float64, k int) float64 {
+	lo, hi := 0, len(values)-1
+	for lo < hi {
+		mid := lo + (hi-lo)/2
+		if values[mid] < values[lo] {
+			values[mid], values[lo] = values[lo], values[mid]
+		}
+		if values[hi] < values[lo] {
+			values[hi], values[lo] = values[lo], values[hi]
+		}
+		if values[hi] < values[mid] {
+			values[hi], values[mid] = values[mid], values[hi]
+		}
+		pivot := values[mid]
+		i, j := lo, hi
+		for i <= j {
+			for values[i] < pivot {
+				i++
+			}
+			for values[j] > pivot {
+				j--
+			}
+			if i <= j {
+				values[i], values[j] = values[j], values[i]
+				i++
+				j--
+			}
+		}
+		switch {
+		case k <= j:
+			hi = j
+		case k >= i:
+			lo = i
+		default:
+			return values[k]
+		}
+	}
+	return values[k]
+}
+
+// bootstrapClusterMeanCI returns the 95% percentile bootstrap interval of a
+// mean over decisions that are not independent: whole clusters are redrawn
+// with replacement, each carrying the sum and the count of its decisions,
+// and the mean of a redraw is the drawn sums over the drawn counts. A
+// cluster holds decisions that share returns, so redrawing decisions one by
+// one would count that shared noise as many independent readings and state
+// an interval too narrow. The generator is seeded, so the same evidence
+// yields the same interval. Fewer than two clusters leave nothing to redraw:
+// both ends are the mean itself and the caller reports no interval.
+func bootstrapClusterMeanCI(sums, counts []float64, resamples int) (low, high float64) {
+	n := len(sums)
+	if n == 0 || len(counts) != n {
 		return 0, 0
 	}
-	if n == 1 {
-		return values[0], values[0]
+	var total, decisions float64
+	for i := range n {
+		total += sums[i]
+		decisions += counts[i]
+	}
+	if n == 1 || decisions <= 0 {
+		return total / max(decisions, 1), total / max(decisions, 1)
 	}
 	rng := rand.New(rand.NewPCG(0x5ca1ab1e, uint64(n)))
 	means := make([]float64, 0, resamples)
 	for range resamples {
-		total := 0.0
+		var sum, count float64
 		for range n {
-			total += values[rng.IntN(n)]
+			i := rng.IntN(n)
+			sum += sums[i]
+			count += counts[i]
 		}
-		means = append(means, total/float64(n))
+		means = append(means, sum/count)
 	}
 	sort.Float64s(means)
-	at := func(p float64) float64 {
-		i := int(math.Round(p * float64(len(means)-1)))
-		return means[max(0, min(len(means)-1, i))]
+	return quantileSorted(means, 0.025), quantileSorted(means, 0.975)
+}
+
+// quantileSorted reads the p-quantile of ascending values at the nearest
+// rank.
+func quantileSorted(sorted []float64, p float64) float64 {
+	if len(sorted) == 0 {
+		return 0
 	}
-	return at(0.025), at(0.975)
+	i := int(math.Round(p * float64(len(sorted)-1)))
+	return sorted[max(0, min(len(sorted)-1, i))]
 }
 
 // The sequential statistics take the effective sample: nEff independent

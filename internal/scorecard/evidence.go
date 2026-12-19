@@ -84,6 +84,7 @@ func Evaluate(in Input) rpc.ScorecardResult {
 		entry    rpc.ScorecardEntry
 		scores   []rpc.ScorecardHorizonScore
 		slippage *rpc.ScorecardSlippage
+		move     moveReference
 	}
 	rows := make([]scored, 0, len(in.Decisions))
 	for _, d := range in.Decisions {
@@ -102,7 +103,7 @@ func Evaluate(in Input) rpc.ScorecardResult {
 		underlying := seriesFor(d.UnderlyingConID)
 		sectorFund := in.History.SectorFunds[d.UnderlyingConID]
 		sector := sectorFor(sectorFund)
-		entry, entryIdx, entryOK := entryFacts(d, underlying)
+		entry, entryIdx, entryOK := entryFacts(d, underlying, in.Marks[d.ConID])
 		var exp exposure
 		expReason, estimated := "", false
 		if entryOK {
@@ -147,6 +148,9 @@ func Evaluate(in Input) rpc.ScorecardResult {
 		}
 		c := scoreContext{decision: d, entry: entry, entryIdx: entryIdx, entryOK: entryOK, underlying: underlying, market: market, sector: sector,
 			exposure: exp, exposureReason: expReason, index: entry.IndexBasis != "", marks: in.Marks[d.ConID], events: in.Events[d.ConID], exits: exits[d.ConID], costReason: slippage.Reason}
+		if estimated {
+			c.move = moveReference{bars: underlying.bars, entryIdx: entryIdx, vol: exp.totalVol, week: moveWeek(d.ExecutedAt)}
+		}
 		if cost, ok := in.Costs[d.ID]; ok && slippage.Status == "measured" {
 			c.cost = &cost
 		}
@@ -160,7 +164,7 @@ func Evaluate(in Input) rpc.ScorecardResult {
 			}
 			scores = append(scores, score)
 		}
-		rows = append(rows, scored{decision: d, entry: entry, scores: scores, slippage: &slippage})
+		rows = append(rows, scored{decision: d, entry: entry, scores: scores, slippage: &slippage, move: c.move})
 	}
 
 	// Rule-originated fills are ledger rows, never evidence for a sleeve:
@@ -182,16 +186,26 @@ func Evaluate(in Input) rpc.ScorecardResult {
 				var decisions []Decision
 				var scores []rpc.ScorecardHorizonScore
 				var slippages []*rpc.ScorecardSlippage
+				var moves, putMoves []moveReference
 				for _, row := range rows {
 					if row.decision.Sleeve != name || row.decision.Stream != stream {
 						continue
 					}
+					score := row.scores[horizonIndex(h)]
 					decisions = append(decisions, row.decision)
-					scores = append(scores, row.scores[horizonIndex(h)])
+					scores = append(scores, score)
 					slippages = append(slippages, row.slippage)
+					if score.Z != nil && score.RealisedVsImplied != nil {
+						moves = append(moves, row.move)
+						if stream == rpc.ScorecardStreamIndexEntries && longPut(row.decision) {
+							putMoves = append(putMoves, row.move)
+						}
+					}
 				}
 				sleeve := sleeveEvidence(name, stream, h, decisions, scores)
 				sleeve.Slippage = slippageSummary(slippages)
+				applyNoSkillMove(sleeve.RealisedVsImplied, moves, h)
+				applyNoSkillMove(sleeve.LongPutRealisedVsImplied, putMoves, h)
 				out.Sleeves = append(out.Sleeves, sleeve)
 			}
 		}
@@ -384,6 +398,7 @@ func sleeveEvidence(name, stream string, h int, decisions []Decision, scores []r
 	}
 	byKey := map[string]*unit{}
 	var wrappers, rvis, longPutRVIs []float64
+	var wrapperUnits []string
 	for i, score := range scores {
 		if score.Z == nil {
 			if score.Reason != "" {
@@ -414,6 +429,7 @@ func sleeveEvidence(name, stream string, h int, decisions []Decision, scores []r
 		}
 		if score.WrapperBase != nil {
 			wrappers = append(wrappers, *score.WrapperBase)
+			wrapperUnits = append(wrapperUnits, d.UnitKey)
 		}
 		if score.RealisedVsImplied != nil {
 			rvis = append(rvis, *score.RealisedVsImplied)
@@ -449,8 +465,24 @@ func sleeveEvidence(name, stream string, h int, decisions []Decision, scores []r
 	n := len(units)
 	out.Units, out.Clusters, out.Weeks = n, n, len(weeks)
 	if len(wrappers) > 0 {
-		low, high := bootstrapMeanCI(wrappers, BootstrapResamples)
-		out.Wrapper = &rpc.ScorecardWrapperSummary{Count: len(wrappers), MeanBase: mean(wrappers), CILow: low, CIHigh: high}
+		// The wrappers of one run share the name's returns over overlapping
+		// horizons, so the interval redraws whole runs, never decisions.
+		runOf, runs := overlapRuns(units, h)
+		sums, counts := make([]float64, runs), make([]float64, runs)
+		for i, w := range wrappers {
+			run := runOf[wrapperUnits[i]]
+			sums[run] += w
+			counts[run]++
+		}
+		held := 0
+		for run := range runs {
+			if counts[run] > 0 {
+				sums[held], counts[held] = sums[run], counts[run]
+				held++
+			}
+		}
+		low, high := bootstrapClusterMeanCI(sums[:held], counts[:held], BootstrapResamples)
+		out.Wrapper = &rpc.ScorecardWrapperSummary{Count: len(wrappers), Runs: held, MeanBase: mean(wrappers), CILow: low, CIHigh: high}
 	}
 	if len(rvis) > 0 {
 		out.RealisedVsImplied = &rpc.ScorecardRealisedVsImplied{Count: len(rvis), Median: median(rvis)}
@@ -478,6 +510,10 @@ func sleeveEvidence(name, stream string, h int, decisions []Decision, scores []r
 		if pace := sample.NEff / float64(len(weeks)); pace > 0 {
 			weeksNeeded := int(math.Ceil(float64(projected) / pace))
 			out.WeeksToEstablish = &weeksNeeded
+			// What is still to come: the units short of the projection, at
+			// the same pace.
+			remaining := max(0, int(math.Ceil((float64(projected)-sample.NEff)/pace)))
+			out.WeeksRemaining = &remaining
 		}
 	}
 	gates := rpc.ScorecardGates{EValue: out.EValue >= EstablishedEValue, Units: sample.NEff >= EstablishedUnits, Weeks: len(weeks) >= EstablishedWeeks, Posterior: p0 >= EstablishedPosterior, UpUnits: len(up), DownUnits: len(down)}
@@ -508,6 +544,58 @@ func sleeveEvidence(name, stream string, h int, decisions []Decision, scores []r
 		out.Gate = rpc.ScorecardGateAccruing
 	}
 	return out
+}
+
+// overlapRuns groups the chronological units into runs. The name-weeks of
+// one name, each starting within the horizon's span of the one before it,
+// share that name's returns and form one run; every index-stream unit is the
+// market, one name. The span is EffectiveSample's, 7h/5 calendar days. A
+// name entered week after week would chain into one run without end and
+// leave nothing to redraw, so a run also ends two spans after it began:
+// units that far apart share no returns, and only the two either side of a
+// cut still do. It returns each unit's run by unit key, and the number of
+// runs.
+func overlapRuns(units []unit, h int) (map[string]int, int) {
+	type name struct {
+		conid  int64
+		market bool
+	}
+	type tail struct {
+		start, day time.Time
+		run        int
+	}
+	span := float64(h) * 7 / 5
+	days := func(from, to time.Time) float64 { return to.Sub(from).Hours() / 24 }
+	last := map[name]tail{}
+	runOf := make(map[string]int, len(units))
+	runs := 0
+	for _, u := range units {
+		key := name{conid: u.conid}
+		if u.market {
+			key = name{market: true}
+		}
+		t, seen := last[key]
+		if !seen || days(t.day, u.day) >= span || days(t.start, u.day) >= 2*span {
+			t.run, t.start = runs, u.day
+			runs++
+		}
+		t.day = u.day
+		last[key] = t
+		runOf[u.key] = t.run
+	}
+	return runOf, runs
+}
+
+// applyNoSkillMove puts the no-skill band beside a realised-vs-implied
+// median: where the median of the same decisions falls when nothing is
+// known about the move to come (noSkillMoveBand).
+func applyNoSkillMove(reading *rpc.ScorecardRealisedVsImplied, moves []moveReference, h int) {
+	if reading == nil {
+		return
+	}
+	if low, middle, high, ok := noSkillMoveBand(moves, h); ok {
+		reading.NoSkillLow, reading.NoSkillMedian, reading.NoSkillHigh = &low, &middle, &high
+	}
 }
 
 // placeboTest redraws every unit's sign at random PlaceboReplicates times
@@ -613,8 +701,8 @@ func defaultMethod() rpc.ScorecardMethod {
 		Futility:            "Futility e-value exp(−0.05·S_eff + 0.05²·n_eff/2): the likelihood of no information against a score of 0.05, the smallest worth a risk allocation. It grows while the decisions carry none and calls a sleeve with a score of 0.05 or more futile with probability at most 1/20.",
 		Placebo:             "The units' signs are redrawn at random 200 times (seeded) and the statistical bar re-read on the same effective sample; the share of shuffles reaching it must not exceed 5%, and the shuffled sums' standard deviation against the null covariance must not exceed 1.2 (about 1 when the unit noise is calibrated), else the evidence comes from the magnitudes, not the directions.",
 		Gates:               "established: E ≥ 20, n_eff ≥ 60 effective units over ≥ 26 entry weeks, P(score > 0) ≥ 0.975, the placebo within 5% and calibrated within 1.2, and the same sign of mean z in both chronological halves and in up- and down-market units; futile: n_eff ≥ 60 and futility e-value ≥ 20; otherwise accruing. Holm correction across sleeves when more than one is live. These thresholds are proposed; the owner decides them.",
-		Wrapper:             "Option P&L to the horizon, or to the exit or lifecycle event when earlier, minus the P&L of a static delta-equivalent stock position (delta at entry × multiplier × signed quantity), in base currency at execution FX; the option value is a statement mark on the horizon day, the closing fill, zero at expiration or intrinsic at exercise/assignment, never interpolated.",
-		RealisedVsImplied:   "|r_u| / (IV·√(h/252)), IV inverted from the fill by Black-Scholes at the execution-session close.",
+		Wrapper:             "Option P&L minus the P&L of a static delta-equivalent stock position (delta at the entry close × multiplier × signed quantity) over the same sessions, in base currency at execution FX. Both legs run close to close: from the close of the execution session, the option at its statement mark that day, to the close of the horizon session (a statement mark), of a lifecycle event (zero at expiration, intrinsic at exercise or assignment) or the last close before the fill that closed the position (a statement mark); never interpolated. The fill is not in it: the move between a fill and that session's close belongs to neither leg, and the spread paid is the slippage. Unknown without a statement mark of the option on the execution day (entry_mark_unavailable) or when the position was closed before a second close (closed_before_next_close). The 95% interval of the mean redraws whole runs with replacement, a run being the name-weeks of one name whose horizons overlap, cut at two horizons' length (seeded, 1,000 redraws); it has none from fewer than two runs. For bought options only its low end holds its stated rate: the mean rests on rare large gains that most samples lack, so the interval sits wholly below zero for about one no-skill book in ten.",
+		RealisedVsImplied:   "|r_u| / (IV·√(h/252)): the underlying's move over the horizon in units of the one-standard-deviation move the option's price implied, IV inverted by Black-Scholes from the option's statement mark on the execution day against the underlying's close that day. The median of this ratio is not 1 when options are fairly priced (about 0.67 for normal moves, lower with fat tails), so it is read against its no-skill band. A redraw moves every decision's horizon back into the name's own closes before entry, by a shift of h to 252 sessions drawn once per block of entry weeks (a block is as many weeks as the horizon spans, so decisions that share a week or whose horizons overlap move together), and takes each move against the name's own daily volatility of the 252 sessions before entry, σ_total·√h. The band is the central 98% of the median over 1,000 seeded redraws, the width at which it held a no-skill book's median in about 95 of 100 synthetic books; no_skill_median is the middle of the redraws. It says where the median falls when each option is priced at the name's own volatility and the entry day carries no information; a reading under it moved less than that, one over it more. Each decision carries the middle of its own shifted ratios.",
 		Slippage:            "Half-spread paid, (fill − mid) × side × quantity × multiplier, from the quote the daemon retained at the fill: by execution id, else the retained fill on the same contract nearest in time within 5 minutes; summed per sleeve and stream in base currency. A fill before 2026-10-18 has no quote (no_fill_quote); a later fill without one was not observed by the daemon (execution_not_observed) or its quote was unavailable (the record's reason).",
 		RiskFreeRate:        RiskFreeRate,
 		DividendYield:       DividendYield,

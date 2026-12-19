@@ -418,7 +418,9 @@ func TestOptionWrapperAndRealisedVsImplied(t *testing.T) {
 	mark := 9.0
 	res := Evaluate(Input{AsOf: day("2026-06-01"), BaseCurrency: "EUR", Decisions: []Decision{d},
 		History: History{Market: market, Underlying: map[int64][]edge.DailyBar{123: underlying}},
-		Marks:   map[int64][]edge.ContractMark{456: {{Day: horizonDay, Price: mark}}}})
+		// The statement marks the option at the entry close at what was
+		// paid: this fill was priced at the close.
+		Marks: map[int64][]edge.ContractMark{456: {{Day: entryDay, Price: fill}, {Day: horizonDay, Price: mark}}}})
 	entry := res.Decisions[0].Entry
 	if entry.ImpliedVol == nil || math.Abs(*entry.ImpliedVol-0.35) > 1e-5 || entry.Delta == nil || *entry.Delta <= 0 || *entry.Delta >= 1 {
 		t.Fatalf("entry = %+v", entry)
@@ -444,9 +446,10 @@ func TestOptionWrapperAndRealisedVsImplied(t *testing.T) {
 	}
 	// Without a mark on the horizon day the wrapper is unknown, the
 	// direction score stands.
-	bare := Evaluate(Input{AsOf: day("2026-06-01"), BaseCurrency: "EUR", Decisions: []Decision{d}, History: History{Market: market, Underlying: map[int64][]edge.DailyBar{123: underlying}}})
+	bare := Evaluate(Input{AsOf: day("2026-06-01"), BaseCurrency: "EUR", Decisions: []Decision{d}, History: History{Market: market, Underlying: map[int64][]edge.DailyBar{123: underlying}},
+		Marks: map[int64][]edge.ContractMark{456: {{Day: entryDay, Price: fill}}}})
 	for _, s := range bare.Decisions[0].Scores {
-		if s.Sessions == PrimaryHorizon && (s.Z == nil || s.WrapperBase != nil || s.WrapperReason != ReasonMarkUnavailable) {
+		if s.Sessions == PrimaryHorizon && (s.Z == nil || s.RealisedVsImplied == nil || s.WrapperBase != nil || s.WrapperReason != ReasonMarkUnavailable) {
 			t.Fatalf("bare score = %+v", s)
 		}
 	}
@@ -706,7 +709,8 @@ func TestIndexOptionIsScoredOnTotalVol(t *testing.T) {
 	d := Decision{ID: "spy-put", Sleeve: SleeveOwner, Stream: rpc.ScorecardStreamEntries, Underlying: "SPY", UnderlyingConID: 9001, ConID: 9002, Symbol: "SPY PUT", Instrument: InstrumentOption,
 		Option: &OptionContract{Expiry: expiry.Format(time.DateOnly), Strike: strike, Right: RightPut, Multiplier: 100}, Action: "open", Side: SideBuy, Sign: -1, Quantity: 2,
 		FillPrice: &fill, Multiplier: new(100.0), Currency: "USD", ExecutedAt: entryDay.Add(15 * time.Hour), ClusterKey: "owner:2026-W01"}
-	res := Evaluate(Input{AsOf: day("2026-06-01"), Decisions: []Decision{d}, History: History{Market: market, Underlying: map[int64][]edge.DailyBar{9001: spy}}})
+	res := Evaluate(Input{AsOf: day("2026-06-01"), Decisions: []Decision{d}, History: History{Market: market, Underlying: map[int64][]edge.DailyBar{9001: spy}},
+		Marks: map[int64][]edge.ContractMark{9002: {{Day: entryDay, Price: fill}}}})
 
 	got := res.Decisions[0]
 	if got.Stream != rpc.ScorecardStreamIndexEntries || got.Entry.IndexBasis != rpc.ScorecardIndexBasisList || got.Entry.MarketRSquared == nil || *got.Entry.MarketRSquared != 1 {

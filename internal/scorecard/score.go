@@ -4,7 +4,10 @@
 package scorecard
 
 import (
+	"maps"
 	"math"
+	"math/rand/v2"
+	"slices"
 	"sort"
 	"time"
 
@@ -79,8 +82,13 @@ func (s series) entryIndex(executedAt time.Time) (int, bool) {
 	return i, true
 }
 
-// entryFacts derives the entry facts of one decision from history.
-func entryFacts(d Decision, underlying series) (rpc.ScorecardEntry, int, bool) {
+// entryFacts derives the entry facts of one decision from history. An
+// option's implied volatility and delta are read at the close of the
+// execution session, from the statement's mark of the option that day
+// against the underlying's close: two prices of one instant. The fill is an
+// intraday price, and inverting it against the close would count the
+// underlying's move between the two as volatility.
+func entryFacts(d Decision, underlying series, marks []edge.ContractMark) (rpc.ScorecardEntry, int, bool) {
 	var out rpc.ScorecardEntry
 	switch {
 	case d.UnderlyingConID == 0:
@@ -101,27 +109,41 @@ func entryFacts(d Decision, underlying series) (rpc.ScorecardEntry, int, bool) {
 	if d.Instrument != InstrumentOption {
 		return out, idx, true
 	}
-	switch {
-	case d.Option == nil:
+	if d.Option == nil {
 		out.Reason = ReasonInstrumentMetadata
-	case d.FillPrice == nil:
-		out.Reason = ReasonFillUnknown
-	default:
-		t := yearsToExpiry(d.Option.Expiry, day)
-		if t <= 0 {
-			out.Reason = ReasonImpliedVolUnknown
-			break
-		}
-		call := d.Option.Right == RightCall
-		iv := ImpliedVol(*d.FillPrice, close, d.Option.Strike, t, RiskFreeRate, DividendYield, call)
-		if iv <= 0 {
-			out.Reason = ReasonImpliedVolUnknown
-			break
-		}
-		delta := Delta(close, d.Option.Strike, t, iv, RiskFreeRate, DividendYield, call)
-		out.ImpliedVol, out.Delta = &iv, &delta
+		return out, idx, true
 	}
+	mark, ok := markOn(marks, day)
+	if !ok {
+		out.Reason = ReasonEntryMarkUnavailable
+		return out, idx, true
+	}
+	out.OptionMark = &mark
+	t := yearsToExpiry(d.Option.Expiry, day)
+	if t <= 0 {
+		out.Reason = ReasonImpliedVolUnknown
+		return out, idx, true
+	}
+	call := d.Option.Right == RightCall
+	iv := ImpliedVol(mark, close, d.Option.Strike, t, RiskFreeRate, DividendYield, call)
+	if iv <= 0 {
+		out.Reason = ReasonImpliedVolUnknown
+		return out, idx, true
+	}
+	delta := Delta(close, d.Option.Strike, t, iv, RiskFreeRate, DividendYield, call)
+	out.ImpliedVol, out.Delta = &iv, &delta
 	return out, idx, true
+}
+
+// markOn is the statement's mark of a contract on one day.
+func markOn(marks []edge.ContractMark, day time.Time) (float64, bool) {
+	key := dayKey(day)
+	for _, mark := range marks {
+		if dayKey(mark.Day) == key && mark.Price > 0 {
+			return mark.Price, true
+		}
+	}
+	return 0, false
 }
 
 func yearsToExpiry(expiry string, day time.Time) float64 {
@@ -227,6 +249,134 @@ type scoreContext struct {
 	exits          []exitFill
 	cost           *FillCost
 	costReason     string
+	// move is what the no-skill reference of the realised-vs-implied
+	// reading needs; zero when the exposure could not be estimated.
+	move moveReference
+}
+
+// moveReference is what the no-skill reference of a realised-vs-implied
+// reading needs of one decision: its underlying's closes, the execution
+// session, the underlying's own daily volatility over the sessions before
+// it (the market-only fit's σ_total) and the entry week, counted from a
+// fixed Monday.
+type moveReference struct {
+	bars     []edge.DailyBar
+	entryIdx int
+	vol      float64
+	week     int
+}
+
+// moveWeek counts the weeks from a fixed Monday to the execution day.
+func moveWeek(executedAt time.Time) int {
+	return int(math.Floor(dayStart(executedAt).Sub(time.Date(1970, 1, 5, 0, 0, 0, 0, time.UTC)).Hours() / (24 * 7)))
+}
+
+// shifted is the reading the decision would have shown had its horizon
+// begun shift sessions before the execution session and its option been
+// priced at the underlying's own volatility: the move over h sessions
+// against vol·√h. With shift at least h the whole window lies at or before
+// the execution session's close, so nothing after entry enters. A name whose
+// history is shorter than the shift wraps the shift into what it has.
+func (m moveReference) shifted(shift, h int) (float64, bool) {
+	available := min(m.entryIdx, LookbackSessions)
+	if m.vol <= 0 || available < h || shift < h || m.entryIdx >= len(m.bars) {
+		return 0, false
+	}
+	if shift > available {
+		shift = h + (shift-h)%(available-h+1)
+	}
+	from, to := m.bars[m.entryIdx-shift].Close, m.bars[m.entryIdx-shift+h].Close
+	return math.Abs(math.Log(to/from)) / (m.vol * math.Sqrt(float64(h))), true
+}
+
+// shiftedAll is the decision's shifted reading at every shift from h to
+// LookbackSessions sessions, in that order; nil when it has none.
+func (m moveReference) shiftedAll(h int) []float64 {
+	if _, ok := m.shifted(h, h); !ok {
+		return nil
+	}
+	out := make([]float64, 0, LookbackSessions-h+1)
+	for shift := h; shift <= LookbackSessions; shift++ {
+		ratio, _ := m.shifted(shift, h)
+		out = append(out, ratio)
+	}
+	return out
+}
+
+// noSkillMove is the middle of one decision's shifted readings: what its
+// realised-vs-implied ratio reads when the option is priced at the name's
+// own volatility and the entry day carries no information.
+func noSkillMove(m moveReference, h int) (float64, bool) {
+	ratios := m.shiftedAll(h)
+	if ratios == nil {
+		return 0, false
+	}
+	return median(ratios), true
+}
+
+// noSkillMoveBand is the no-skill reference of a realised-vs-implied median
+// over the decisions behind it: the central NoSkillMoveBandShare of the
+// median over NoSkillMoveReplicates redraws, and the middle of those
+// medians. A redraw moves every decision's horizon back into its name's own
+// closes before entry, by a shift of h to LookbackSessions sessions drawn
+// once per block of entry weeks, and takes each move against the name's own
+// volatility. The decisions of one block move together, so those that share
+// a name or a week keep sharing their returns, as they do in the reading
+// itself. A block is as many weeks as a horizon spans (one at 5 sessions,
+// two at 10, five at 21): entries a week apart overlap at the longer
+// horizons and would otherwise count as independent. The generator is
+// seeded, so the same evidence yields the same band.
+func noSkillMoveBand(moves []moveReference, h int) (low, middle, high float64, ok bool) {
+	span := (h + 4) / 5
+	var tables [][]float64
+	var blockOf []int
+	blockIndex := map[int]int{}
+	for _, m := range moves {
+		table := m.shiftedAll(h)
+		if table == nil {
+			continue
+		}
+		tables = append(tables, table)
+		blockOf = append(blockOf, floorDiv(m.week, span))
+		blockIndex[floorDiv(m.week, span)] = 0
+	}
+	if len(tables) == 0 {
+		return 0, 0, 0, false
+	}
+	// Blocks take their draws in calendar order, so the band does not depend
+	// on the order the decisions arrive in.
+	for i, block := range slices.Sorted(maps.Keys(blockIndex)) {
+		blockIndex[block] = i
+	}
+	for i, block := range blockOf {
+		blockOf[i] = blockIndex[block]
+	}
+	rng := rand.New(rand.NewPCG(0x0ddba11, uint64(len(tables))<<8|uint64(h)))
+	shifts := make([]int, len(blockIndex))
+	ratios := make([]float64, len(tables))
+	medians := make([]float64, 0, NoSkillMoveReplicates)
+	for range NoSkillMoveReplicates {
+		for i := range shifts {
+			shifts[i] = rng.IntN(LookbackSessions - h + 1)
+		}
+		for i, table := range tables {
+			ratios[i] = table[shifts[blockOf[i]]]
+		}
+		medians = append(medians, medianInPlace(ratios))
+	}
+	sort.Float64s(medians)
+	tail := (1 - NoSkillMoveBandShare) / 2
+	return quantileSorted(medians, tail), quantileSorted(medians, 0.5), quantileSorted(medians, 1-tail), true
+}
+
+// floorDiv divides rounding down, so weeks before the epoch Monday block
+// like those after it.
+func floorDiv(a, b int) int {
+	q := a / b
+	if a%b != 0 && (a < 0) != (b < 0) {
+		q--
+	}
+	return q
 }
 
 // exitFill is a later fill on the same contract that left it flat.
@@ -324,17 +474,25 @@ func scoreHorizon(c scoreContext, h int) rpc.ScorecardHorizonScore {
 	}
 	rvi := math.Abs(ru) / (*c.entry.ImpliedVol * math.Sqrt(float64(h)/252))
 	out.RealisedVsImplied = &rvi
+	if middle, ok := noSkillMove(c.move, h); ok {
+		out.RealisedVsImpliedNoSkill = &middle
+	}
 	out.WrapperBase, out.WrapperReason = wrapper(c, entryBar, horizonBar)
 	return out
 }
 
-// wrapper is the option's P&L to the horizon (or to its exit or lifecycle
-// event when earlier) minus the P&L of the delta-equivalent stock position,
-// in base currency at execution FX.
+// wrapper is the option's P&L minus the P&L of the delta-equivalent stock
+// position over the same sessions, in base currency at execution FX. Both
+// legs start at the close of the execution session (the option at its
+// statement mark that day) and end at one close: the horizon's, a lifecycle
+// event's, or the last one before the fill that closed the position. A fill
+// is an intraday price and the underlying's history holds closes only, so a
+// leg that started or ended at a fill would count the underlying's move
+// between that fill and the session's close for one leg and not the other.
 func wrapper(c scoreContext, entryBar, horizonBar edge.DailyBar) (*float64, string) {
 	d := c.decision
-	if d.FillPrice == nil || d.Multiplier == nil || c.entry.Delta == nil {
-		return nil, ReasonFillUnknown
+	if d.Multiplier == nil || c.entry.Delta == nil || c.entry.OptionMark == nil {
+		return nil, firstNonEmpty(c.entry.Reason, ReasonEntryMarkUnavailable)
 	}
 	fx := 1.0
 	if d.ExecutionFX != nil {
@@ -345,9 +503,9 @@ func wrapper(c scoreContext, entryBar, horizonBar edge.DailyBar) (*float64, stri
 		// scores' base.
 		return nil, ReasonFXUnknown
 	}
-	valueDay, value, ok := optionValueBy(c, entryBar.Day, horizonBar.Day)
-	if !ok {
-		return nil, ReasonMarkUnavailable
+	valueDay, value, reason := optionValueBy(c, entryBar.Day, horizonBar.Day)
+	if reason != "" {
+		return nil, reason
 	}
 	sIdx, sOK := c.underlying.at(valueDay)
 	if !sOK {
@@ -357,25 +515,44 @@ func wrapper(c scoreContext, entryBar, horizonBar edge.DailyBar) (*float64, stri
 	if d.Side == SideSell {
 		signedQty = -signedQty
 	}
-	optionPnL := signedQty * *d.Multiplier * (value - *d.FillPrice) * fx
+	optionPnL := signedQty * *d.Multiplier * (value - *c.entry.OptionMark) * fx
 	stockPnL := *c.entry.Delta * *d.Multiplier * signedQty * (c.underlying.bars[sIdx].Close - entryBar.Close) * fx
 	out := optionPnL - stockPnL
 	return &out, ""
 }
 
-// optionValueBy returns the option's value on the earliest of: a fill that
-// left the contract flat, a lifecycle event, or the statement mark on the
-// horizon day. Nothing is interpolated.
-func optionValueBy(c scoreContext, entryDay, horizonDay time.Time) (time.Time, float64, bool) {
-	best, bestDay, found := 0.0, time.Time{}, false
-	consider := func(day time.Time, value float64) {
+// optionValueBy returns the option's value at the close that ends the
+// wrapper, the earliest of: the last close before a fill that left the
+// contract flat (the statement's mark that day), a lifecycle event, or the
+// horizon day (the statement's mark). Nothing is interpolated; the reason
+// says why no close values it.
+func optionValueBy(c scoreContext, entryDay, horizonDay time.Time) (time.Time, float64, string) {
+	best, bestDay, bestReason, found := 0.0, time.Time{}, "", false
+	consider := func(day time.Time, value float64, reason string) {
 		if !found || day.Before(bestDay) {
-			best, bestDay, found = value, day, true
+			best, bestDay, bestReason, found = value, day, reason, true
 		}
 	}
 	for _, exit := range c.exits {
-		if exit.day.After(entryDay) && !exit.day.After(horizonDay) {
-			consider(exit.day, exit.price)
+		if !exit.day.After(entryDay) || exit.day.After(horizonDay) {
+			continue
+		}
+		// The position was held through the close before the exit and no
+		// further: that close ends both legs.
+		idx, ok := c.underlying.firstOnOrAfter(exit.day)
+		if !ok || idx == 0 {
+			consider(exit.day, 0, ReasonHistoryUnavailable)
+			continue
+		}
+		last := c.underlying.bars[idx-1].Day
+		if !last.After(entryDay) {
+			consider(exit.day, 0, ReasonClosedBeforeNextClose)
+			continue
+		}
+		if mark, ok := markOn(c.marks, last); ok {
+			consider(last, mark, "")
+		} else {
+			consider(last, 0, ReasonMarkUnavailable)
 		}
 	}
 	for _, event := range c.events {
@@ -384,10 +561,10 @@ func optionValueBy(c scoreContext, entryDay, horizonDay time.Time) (time.Time, f
 		}
 		switch event.EventType {
 		case "expiration":
-			consider(event.Day, 0)
+			consider(event.Day, 0, "")
 		case "exercise", "assignment":
 			if event.Price != nil && *event.Price > 0 {
-				consider(event.Day, *event.Price)
+				consider(event.Day, *event.Price, "")
 				continue
 			}
 			if c.decision.Option == nil {
@@ -399,19 +576,17 @@ func optionValueBy(c scoreContext, entryDay, horizonDay time.Time) (time.Time, f
 				if c.decision.Option.Right == RightPut {
 					intrinsic = math.Max(0, c.decision.Option.Strike-spot)
 				}
-				consider(event.Day, intrinsic)
+				consider(event.Day, intrinsic, "")
 			}
 		}
 	}
 	if found {
-		return bestDay, best, true
+		return bestDay, best, bestReason
 	}
-	for _, mark := range c.marks {
-		if dayKey(mark.Day) == dayKey(horizonDay) && mark.Price > 0 {
-			return mark.Day, mark.Price, true
-		}
+	if mark, ok := markOn(c.marks, horizonDay); ok {
+		return dayStart(horizonDay), mark, ""
 	}
-	return time.Time{}, 0, false
+	return time.Time{}, 0, ReasonMarkUnavailable
 }
 
 func dayKey(v time.Time) string { return v.UTC().Format(time.DateOnly) }

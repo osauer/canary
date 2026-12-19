@@ -93,8 +93,22 @@ primary horizon.
   daily noise. β and σ come from the 252 sessions before the decision, at
   least 60 of them; nothing after entry enters them. Entry is the close of
   the execution session, not the fill.
-- **Realised against implied** and **wrapper** (options): unknown where no
-  mark, closing fill or option event values the option.
+- **Realised against implied** and **wrapper** (options). Both read the option
+  close to close, from the execution session's close, as the direction score
+  does.
+  - The implied volatility and the delta come from the option's statement mark
+    on the execution day against the underlying's close that day, never from
+    the fill. A fill is an intraday price and the daemon keeps no price of the
+    underlying at the fill. A fill set against a close mixes two moments: the
+    move between them lands in the implied volatility and in the wrapper's
+    option leg.
+  - The wrapper ends at the horizon's close, at an option event or at the last
+    close the position was held. Each is a statement mark or the event's value.
+  - The reading is unknown without a statement mark on the execution day
+    (`entry_mark_unavailable`; a decision older than the first retained daily
+    statement has none), when the position was closed before a second close
+    (`closed_before_next_close`), or where nothing values the end
+    (`mark_unavailable`).
 - **Slippage.** The half-spread paid, taken from the quote retained at the fill
   (`internal/daemon/fill_quotes.go`). The quote is matched by execution id,
   then by contract and time within five minutes. One record never counts for
@@ -131,6 +145,70 @@ no correlation is estimated.
   at once, applies once more than one sleeve has units in its entries stream
   at the primary horizon (`applyHolm`). The rule sleeve never
   counts as one of those sleeves; the `core` and register sleeves do.
+
+### Option readings
+
+- The wrapper's mean carries a 95% interval that redraws whole runs
+  (`overlapRuns`): the name-weeks of one name whose horizons overlap, cut at
+  two horizons' length. The decisions of one name-week share one underlying
+  move and neighbouring weeks share most of it, so an interval that redraws
+  decisions one by one is too narrow. Fewer than two runs give no interval.
+- For bought options only the interval's low end holds its stated rate. The
+  mean rests on rare large gains that most samples lack, so the interval sits
+  wholly below zero for about one no-skill book in ten. No redraw of the same
+  sample repairs that: redraws by name-week, by name, by week and
+  studentized were measured and none did.
+- The realised-against-implied median is served with a no-skill band
+  (`noSkillMoveBand`) and is never read against 1: fairly priced options read
+  about 0.67 at the median for normal moves. The band prices each option at
+  its name's own volatility before entry and moves each horizon back into the
+  name's closes before entry, one shift per block of entry weeks. Its width
+  (`NoSkillMoveBandShare`, the central 98% of 1,000 redraws) is the one at
+  which it held a no-skill book's median in about 95 of 100 synthetic books;
+  one year of closes per name is a finite reference, and the central 95% held
+  it in about 91.
+- The wrapper's stock leg pays no financing, so at a positive rate a fairly
+  priced bought call reads a little below zero. Not corrected; no owner
+  decision yet.
+
+### Witness
+
+Synthetic books with a planted truth run through `Evaluate`
+(`internal/scorecard/witness_readings_test.go`): normal returns, options
+priced by Black-Scholes on the volatility to come, fills drawn inside the
+session. `SCORECARD_WITNESS_BOOKS` sets the number of books; the gate runs
+120 where the table says 600.
+
+| Planted | Reading | 5 sessions | 10 | 21 |
+|---|---|---|---|---|
+| No skill, fair prices, rate 0 | wrapper mean | -1.0 ± 1.4 | +1.1 ± 3.1 | +6.4 ± 7.3 |
+| | interval wholly above zero (2.5% stated) | 2.3% | 1.7% | 2.0% |
+| | interval wholly below zero (2.5% stated) | 10.2% | 9.2% | 7.2% |
+| No skill, fair prices, the scorecard's rate | realised/implied median | 0.678 | 0.678 | 0.678 |
+| | inside its no-skill band (95% stated) | 97.5% | 95.2% | 94.5% |
+| | band on average | 0.55 to 0.82 | 0.54 to 0.84 | 0.51 to 0.88 |
+| Options priced at 75% of the volatility to come | realised/implied over the band's middle (planted 1.333) | 1.340 ± 0.005 | 1.342 ± 0.006 | 1.339 ± 0.007 |
+| | books read over the band | 86% | 75% | 60% |
+| | wrapper interval wholly above zero | 91% | 77% | 60% |
+| Fills timed one daily standard deviation ahead of the close | wrapper mean | -1.6 ± 1.3 | -3.0 ± 2.9 | -5.0 ± 7.4 |
+| | interval wholly above zero (2.5% stated) | 2.0% | 1.5% | 2.0% |
+
+A planted directional score of 0.30 is read as 0.304 ± 0.005 at the primary
+horizon. 600 books a row; ± is one standard error
+across books. The last planted truth is intraday timing with no option
+advantage: read from the fill it would count as wrapper, read close to close
+it does not.
+
+Tolerances are fixed in the test before it runs: a rate may exceed its stated
+value by three binomial standard errors, a mean may differ from its planted
+value by three standard errors.
+
+### Distance
+
+`units_to_establish` is the whole effective sample the e-value gate needs at
+the current score. `weeks_remaining` is what is left of it at the current
+pace, and is what a surface prints. `weeks_to_establish` is the whole span
+counted from zero, kept for readers of the older key.
 
 ### Gates
 
@@ -177,10 +255,16 @@ The first gate's keys are still served beside the new ones: `clusters`,
 per-horizon `slippage_bp`. They are deprecated and still served. Removing
 them changes the served output and needs the owner's ack.
 
+`weeks_to_establish` is served beside `weeks_remaining`: it is the
+whole span from zero, which read as the wait still ahead.
+
 ## Surfaces
 
 `scorecard.read` serves the publication the worker saved. Readers never compute
-a score. Without an IBKR Flex query configured (the statement report Edge
+a score. A build that changes what a served figure means raises
+`scorecardPublicationVersion`. The previous build's publication is then not
+served, and the read is `backfilling` (`snapshot_pending`) until the first pass
+has run. Without an IBKR Flex query configured (the statement report Edge
 reads; [reporting setup](../../docs/docs/start/reporting.md)), the read is
 `unavailable` (`flex_configuration_required`). The worker runs after start,
 every two hours, and after every Edge rebuild pass (`kickScorecardRebuild`).
