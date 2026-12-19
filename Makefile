@@ -305,6 +305,15 @@ timed-leg-contract-check: ## Prove the gate timer passes leg exit status through
 gate-lock-contract-check: ## Prove the gate lock serializes gates, lets a nested gate through and frees a dead or interrupted holder's lock
 	@./scripts/with-gate-lock_test.sh
 
+# Sessions leave their branch behind once the work is on local main; 150 had
+# piled up by 2026-12-19. Run on demand, never from a gate: it deletes refs.
+.PHONY: prune-branches prune-branches-contract-check
+prune-branches: ## Delete local branches whose work is on local main, that no worktree uses and nobody touched for three days (DRY_RUN=1 only lists them)
+	@./scripts/prune-branches.sh $(if $(DRY_RUN),--dry-run)
+
+prune-branches-contract-check: ## Prove the branch pruner keeps unmerged, checked-out and recently touched branches
+	@./scripts/prune-branches_test.sh
+
 # Keep the guard ahead of every major entrypoint, including independently run
 # race legs. No cache is removed and no service is changed by this prerequisite.
 build check test test-pkg test-support test-internal test-daemon test-daemon-default test-daemon-trading test-integration test-integration-live regression-spine-check trading-package-scope-check: build-space-check
@@ -390,7 +399,7 @@ CI_ONLY_TARGETS = app-render-check regression-spine-check futu-proto-regen
 CHECK_DEPS ?= plugin-check parity-check $(CHECK_TEST_LEGS)
 CHECK_JOBS ?= 8
 CHECK_TARGETS = $(CHECK_DEPS) ci-gate-scope-check agent-config-check reduction-metrics-check regression-spine-contract-check go-dependencies-check broker-reach-check futu-proto-check modernize-check docs-check docs-html-check changelog-check account-data-check product-identity-check license-headers-check release-packaging-check smoke-contract-check app-log-contract-check scheduled-monitor-check app-contract-check app-syntax-check app-browser-helper-check app-auth-check app-behavior-check app-service-worker-check remote-relay-check npm-mcp-check go-doc-check gofmt-check vet-check staticcheck-check govulncheck-check
-CHECK_TARGETS += plugin-listing-check build-space-contract-check timed-leg-contract-check test-sim-scope-check gate-lock-contract-check
+CHECK_TARGETS += prune-branches-contract-check plugin-listing-check build-space-contract-check timed-leg-contract-check test-sim-scope-check gate-lock-contract-check
 CHECK_MAKEFLAGS = $(if $(filter 0,$(MAKELEVEL)),-j$(CHECK_JOBS),)
 check: ## agent config/hooks + Go docs/format/vet/staticcheck/vulns + modernize/plugin/parity/docs/changelog/account/app checks + CI's Go test legs, then the simulator tier when the order path changed (binding pre-commit gate)
 	./scripts/with-gate-lock.sh check $(LEG) check $(MAKE) $(CHECK_MAKEFLAGS) $(CHECK_TARGETS)
