@@ -9,14 +9,15 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"github.com/osauer/canary/v4/internal/marketcal"
-	"github.com/osauer/canary/v4/internal/risk"
 	"io"
 	"math"
 	"slices"
 	"strconv"
 	"strings"
 	"time"
+
+	"github.com/osauer/canary/v4/internal/marketcal"
+	"github.com/osauer/canary/v4/internal/risk"
 )
 
 // MethodRulesHistory serves the rulebook transition timeline from the same

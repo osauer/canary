@@ -5,15 +5,17 @@ package canary
 
 import (
 	"context"
+
 	"github.com/osauer/canary/v4/internal/rpc"
 	"github.com/osauer/canary/v4/internal/rpc/api"
+	"github.com/osauer/canary/v4/pkg/canaryrpc"
 )
 
 // CashSweepPreferences is the daemon's runtime ordering preference and receipt.
-type CashSweepPreferences = rpc.CashSweepPreferences
+type CashSweepPreferences = canaryrpc.CashSweepPreferences
 
 // SetCashSweepPriorityRequest names one immutable ordering-preference edit.
-type SetCashSweepPriorityRequest = rpc.SetCashSweepPriorityRequest
+type SetCashSweepPriorityRequest = canaryrpc.SetCashSweepPriorityRequest
 
 // CodeSettingsConflict reports a stale expected settings revision.
 const CodeSettingsConflict = rpc.CodeSettingsConflict

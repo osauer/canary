@@ -19,8 +19,6 @@ import (
 
 	"github.com/osauer/canary/v4/pkg/futu"
 	"github.com/osauer/canary/v4/pkg/futu/futusim"
-	"github.com/osauer/canary/v4/pkg/futu/internal/pb/common"
-	"github.com/osauer/canary/v4/pkg/futu/internal/pb/notify"
 )
 
 var record = flag.Bool("record", false, "re-record pkg/futu/testdata/frames from the simulator")
@@ -224,14 +222,14 @@ func TestSilentOpenDLosesTheSessionAfterTwoIntervals(t *testing.T) {
 // reason; an event that leaves it open is recorded for the surface.
 func TestGatewayEventsEndTheSessionTyped(t *testing.T) {
 	for _, tc := range []struct {
-		event notify.GtwEventType
+		event futusim.GatewayEvent
 		want  futu.SessionEnd
 	}{
-		{notify.GtwEventType_GtwEventType_KickedOut, futu.EndKickedOut},
-		{notify.GtwEventType_GtwEventType_LoginPwdChanged, futu.EndPasswordChanged},
-		{notify.GtwEventType_GtwEventType_BanLogin, futu.EndLoginBanned},
-		{notify.GtwEventType_GtwEventType_EnableDeviceLock, futu.EndDeviceLock},
-		{notify.GtwEventType_GtwEventType_ForceUpdate, futu.EndForceUpdate},
+		{futusim.GatewayEventKickedOut, futu.EndKickedOut},
+		{futusim.GatewayEventLoginPwdChanged, futu.EndPasswordChanged},
+		{futusim.GatewayEventBanLogin, futu.EndLoginBanned},
+		{futusim.GatewayEventEnableDeviceLock, futu.EndDeviceLock},
+		{futusim.GatewayEventForceUpdate, futu.EndForceUpdate},
 	} {
 		srv := futusim.Start(t, futusim.Options{})
 		// A long redial keeps the reason readable before the next session.
@@ -260,7 +258,7 @@ func TestGatewayEventsEndTheSessionTyped(t *testing.T) {
 	c := connect(t, srv, simAccount)
 	waitReady(t, c)
 	binding, _ := c.CaptureSession()
-	srv.PushGatewayEvent(notify.GtwEventType_GtwEventType_TradePwdChanged, "synthetic trade password changed")
+	srv.PushGatewayEvent(futusim.GatewayEventTradePwdChanged, "synthetic trade password changed")
 	waitFor(t, "the recorded event", func() bool { return c.Health().LastGatewayEvent == "synthetic trade password changed" })
 	if !c.Current(binding) {
 		t.Fatal("an event that leaves the session open closed it")
@@ -270,7 +268,7 @@ func TestGatewayEventsEndTheSessionTyped(t *testing.T) {
 // OpenD's program status and logins hold the session out of ready, and a push
 // brings it back without waiting for a poll.
 func TestProgramStatusAndLoginsHoldTheSessionOutOfReady(t *testing.T) {
-	srv := futusim.Start(t, futusim.Options{ProgramStatus: common.ProgramStatusType_ProgramStatusType_UnAgreeDisclaimer})
+	srv := futusim.Start(t, futusim.Options{ProgramStatus: futusim.ProgramStatusUnAgreeDisclaimer})
 	c := connect(t, srv, simAccount)
 	waitFor(t, "the disclaimer state", func() bool {
 		return c.Health().Phase == futu.PhaseProgramStatus && c.Health().State.ProgramStatus == "UnAgreeDisclaimer"
@@ -278,7 +276,7 @@ func TestProgramStatusAndLoginsHoldTheSessionOutOfReady(t *testing.T) {
 	if c.IsReady() {
 		t.Fatal("ready before the disclaimer")
 	}
-	srv.SetProgramStatus(common.ProgramStatusType_ProgramStatusType_Ready)
+	srv.SetProgramStatus(futusim.ProgramStatusReady)
 	waitReady(t, c)
 
 	srv.SetLoggedIn(false, true)
@@ -293,7 +291,7 @@ func TestProgramStatusAndLoginsHoldTheSessionOutOfReady(t *testing.T) {
 // A ForceUpdate program status ends the session as "OpenD requires a newer
 // client", not as a state to wait out.
 func TestForceUpdateStatusEndsTheSession(t *testing.T) {
-	srv := futusim.Start(t, futusim.Options{ProgramStatus: common.ProgramStatusType_ProgramStatusType_ForceUpdate})
+	srv := futusim.Start(t, futusim.Options{ProgramStatus: futusim.ProgramStatusForceUpdate})
 	c := connect(t, srv, simAccount)
 	var end *futu.SessionEndError
 	waitFor(t, "the force-update end", func() bool { return errors.As(c.Health().LastError, &end) })
@@ -357,11 +355,11 @@ func TestQuoteRightsAreReadWithoutAPush(t *testing.T) {
 // A push that lands while a refresh is running is not lost to the next keep-alive:
 // the refresh had already read the state the push replaced.
 func TestAPushDuringARefreshIsRead(t *testing.T) {
-	srv := futusim.Start(t, futusim.Options{ProgramStatus: common.ProgramStatusType_ProgramStatusType_UnAgreeDisclaimer})
+	srv := futusim.Start(t, futusim.Options{ProgramStatus: futusim.ProgramStatusUnAgreeDisclaimer})
 	srv.SetUserInfoDelay(500 * time.Millisecond)
 	c := connect(t, srv, simAccount)
 	waitFor(t, "the disclaimer state", func() bool { return c.Health().State.ProgramStatus == "UnAgreeDisclaimer" })
-	srv.SetProgramStatus(common.ProgramStatusType_ProgramStatusType_Ready)
+	srv.SetProgramStatus(futusim.ProgramStatusReady)
 	waitReady(t, c)
 }
 
@@ -452,7 +450,7 @@ type fixtureScenario struct {
 }
 
 func fixtureScenarios() []fixtureScenario {
-	disclaimer := common.ProgramStatusType_ProgramStatusType_UnAgreeDisclaimer
+	disclaimer := futusim.ProgramStatusUnAgreeDisclaimer
 	return []fixtureScenario{
 		{name: "init_connect_ok", requests: []string{"init_connect"}},
 		{name: "init_connect_rsa_required", options: futusim.Options{RequireRSA: true}, requests: []string{"init_connect"}},

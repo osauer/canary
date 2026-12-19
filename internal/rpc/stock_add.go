@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/osauer/canary/v4/internal/risk"
+	"github.com/osauer/canary/v4/pkg/canaryrpc"
 )
 
 // Stock-add methods share the existing exact-order execution path. Planning
@@ -59,17 +60,8 @@ func NormalizeAddParams(p AddParams) (AddParams, error) {
 	return p, nil
 }
 
-// AddReview is immutable sizing evidence carried by the signed order draft.
-// No field is submission authority; Canary recomputes capacity at admission.
-type AddReview struct {
-	RegimeStage           string            `json:"regime_stage,omitempty"`
-	RegimeAsOf            time.Time         `json:"regime_as_of,omitzero"`
-	PolicyFingerprint     string            `json:"policy_fingerprint"`
-	RulebookFingerprint   string            `json:"rulebook_fingerprint"`
-	CashPolicyFingerprint string            `json:"cash_policy_fingerprint"`
-	AsOf                  time.Time         `json:"as_of"`
-	Plan                  risk.StockAddPlan `json:"plan"`
-}
+// AddReview is [canaryrpc.AddReview].
+type AddReview = canaryrpc.AddReview
 
 // AddPlanResult exposes daemon-owned planning evidence without a preview token.
 type AddPlanResult struct {
@@ -109,17 +101,8 @@ func CloneAddReview(in *AddReview) *AddReview {
 	return &out
 }
 
-// AttachedStockStop is signed with its entry, never an independent instruction.
-// Scope is added shares only, SELL STP GTC, regular session, LAST trigger.
-type AttachedStockStop struct {
-	Price float64 `json:"price"`
-}
+// AttachedStockStop is [canaryrpc.AttachedStockStop].
+type AttachedStockStop = canaryrpc.AttachedStockStop
 
-// StockEntryLink preserves the exact pair identity through replay. ParentFill
-// and activation are derived from broker events, never this local intent.
-type StockEntryLink struct {
-	PairRef       string `json:"pair_ref"`
-	ParentRef     string `json:"parent_ref"`
-	ParentID      int    `json:"parent_id"`
-	EntryQuantity int    `json:"entry_quantity"`
-}
+// StockEntryLink is [canaryrpc.StockEntryLink].
+type StockEntryLink = canaryrpc.StockEntryLink

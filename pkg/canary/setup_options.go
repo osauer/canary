@@ -9,23 +9,24 @@ import (
 
 	"github.com/osauer/canary/v4/internal/rpc"
 	"github.com/osauer/canary/v4/internal/rpc/api"
+	"github.com/osauer/canary/v4/pkg/canaryrpc"
 )
 
 // SetupOptionsParams chooses a listing stage or an exact standard call tuple.
-type SetupOptionsParams = rpc.SetupOptionsParams
+type SetupOptionsParams = canaryrpc.SetupOptionsParams
 
 // SetupOptionsResult is bounded option discovery without execution authority.
-type SetupOptionsResult = rpc.SetupOptionsResult
+type SetupOptionsResult = canaryrpc.SetupOptionsResult
 
 // SetupOptionExpiry is one observed standard-class expiry.
-type SetupOptionExpiry = rpc.SetupOptionExpiry
+type SetupOptionExpiry = canaryrpc.SetupOptionExpiry
 
 // SetupOptionCall is one strike with optional indicative quote evidence.
-type SetupOptionCall = rpc.SetupOptionCall
+type SetupOptionCall = canaryrpc.SetupOptionCall
 
 // SetupOptionQuote is the one dated quote for the exact selected call; its
 // bid and ask are present only when its status is quoted.
-type SetupOptionQuote = rpc.SetupOptionQuote
+type SetupOptionQuote = canaryrpc.SetupOptionQuote
 
 // DiscoverSetupOptions lists or resolves standard calls without preparing an order.
 func (c *Client) DiscoverSetupOptions(ctx context.Context, in SetupOptionsParams) (*SetupOptionsResult, error) {

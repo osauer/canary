@@ -6,13 +6,14 @@ package rpc
 import (
 	"bytes"
 	"encoding/json"
-	"github.com/osauer/canary/v4/internal/risk"
 	"math"
 	"reflect"
 	"slices"
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/osauer/canary/v4/internal/risk"
 )
 
 func TestCompactPositionsRiskOptionHealthAndHedge(t *testing.T) {

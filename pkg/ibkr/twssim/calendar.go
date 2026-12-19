@@ -5,7 +5,6 @@ package twssim
 
 import (
 	"fmt"
-	"maps"
 	"strconv"
 	"time"
 
@@ -19,9 +18,15 @@ var calendarMarkets = map[string]marketcal.Market{
 	MarketHKHKEX: marketcal.MarketHKHKEX,
 }
 
-// CalendarMarkets maps each market a [Server] knows to the daemon
+// CalendarMarkets maps each market a [Server] knows to the name of the daemon
 // calendar's market of the same hours.
-func CalendarMarkets() map[string]marketcal.Market { return maps.Clone(calendarMarkets) }
+func CalendarMarkets() map[string]string {
+	out := make(map[string]string, len(calendarMarkets))
+	for name, cal := range calendarMarkets {
+		out[name] = string(cal)
+	}
+	return out
+}
 
 // SimulateSession sets a market's synthetic hours in the simulated exchange
 // and in a simulated daemon's calendar together, relative to now on the wall

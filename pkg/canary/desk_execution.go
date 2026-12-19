@@ -8,6 +8,7 @@ import (
 
 	"github.com/osauer/canary/v4/internal/rpc"
 	"github.com/osauer/canary/v4/internal/rpc/api"
+	"github.com/osauer/canary/v4/pkg/canaryrpc"
 )
 
 // Desk execution contract (rpc.MethodDeskExecution*): one daemon path for a
@@ -20,13 +21,13 @@ const DeskExecutionContractVersion = rpc.DeskExecutionContractVersion
 
 // Desk execution item classes and outcomes.
 const (
-	DeskClassProtect    = rpc.DeskClassProtect
-	DeskClassReduce     = rpc.DeskClassReduce
-	DeskClassAdd        = rpc.DeskClassAdd
-	DeskOutcomeAccepted = rpc.DeskOutcomeAccepted
-	DeskOutcomeRefused  = rpc.DeskOutcomeRefused
-	DeskOutcomeUnknown  = rpc.DeskOutcomeUnknown
-	DeskOutcomeAbsent   = rpc.DeskOutcomeAbsent
+	DeskClassProtect    = canaryrpc.DeskClassProtect
+	DeskClassReduce     = canaryrpc.DeskClassReduce
+	DeskClassAdd        = canaryrpc.DeskClassAdd
+	DeskOutcomeAccepted = canaryrpc.DeskOutcomeAccepted
+	DeskOutcomeRefused  = canaryrpc.DeskOutcomeRefused
+	DeskOutcomeUnknown  = canaryrpc.DeskOutcomeUnknown
+	DeskOutcomeAbsent   = canaryrpc.DeskOutcomeAbsent
 )
 
 // Desk execution blocker codes.
@@ -41,52 +42,52 @@ const (
 )
 
 // DeskExecutionCapabilitiesResult lists the served desk.execution methods.
-type DeskExecutionCapabilitiesResult = rpc.DeskExecutionCapabilitiesResult
+type DeskExecutionCapabilitiesResult = canaryrpc.DeskExecutionCapabilitiesResult
 
 // DeskExecutionIntent is one order's exact intent.
-type DeskExecutionIntent = rpc.DeskExecutionIntent
+type DeskExecutionIntent = canaryrpc.DeskExecutionIntent
 
 // DeskExecutionProposal names one served proposal revision.
-type DeskExecutionProposal = rpc.DeskExecutionProposal
+type DeskExecutionProposal = canaryrpc.DeskExecutionProposal
 
 // DeskExecutionAdd is an automatic stock entry.
-type DeskExecutionAdd = rpc.DeskExecutionAdd
+type DeskExecutionAdd = canaryrpc.DeskExecutionAdd
 
 // DeskExecutionItem is one order request with its stable identities.
-type DeskExecutionItem = rpc.DeskExecutionItem
+type DeskExecutionItem = canaryrpc.DeskExecutionItem
 
 // DeskExecutionPrepareBatchParams names a manual batch's proposals.
-type DeskExecutionPrepareBatchParams = rpc.DeskExecutionPrepareBatchParams
+type DeskExecutionPrepareBatchParams = canaryrpc.DeskExecutionPrepareBatchParams
 
 // DeskExecutionBatchTerms are a manual batch's confirmed terms.
-type DeskExecutionBatchTerms = rpc.DeskExecutionBatchTerms
+type DeskExecutionBatchTerms = canaryrpc.DeskExecutionBatchTerms
 
 // DeskExecutionBatchItem is one confirmed batch item.
-type DeskExecutionBatchItem = rpc.DeskExecutionBatchItem
+type DeskExecutionBatchItem = canaryrpc.DeskExecutionBatchItem
 
 // DeskExecutionPrepareBatchResult carries batch terms and the private reference.
-type DeskExecutionPrepareBatchResult = rpc.DeskExecutionPrepareBatchResult
+type DeskExecutionPrepareBatchResult = canaryrpc.DeskExecutionPrepareBatchResult
 
 // DeskBatchAuthorization is the one-use manual authorisation.
-type DeskBatchAuthorization = rpc.DeskBatchAuthorization
+type DeskBatchAuthorization = canaryrpc.DeskBatchAuthorization
 
 // DeskAutomaticAuthorization is the standing mandate as the controller holds it.
-type DeskAutomaticAuthorization = rpc.DeskAutomaticAuthorization
+type DeskAutomaticAuthorization = canaryrpc.DeskAutomaticAuthorization
 
 // DeskExecutionSubmitParams sends items under exactly one authorisation.
-type DeskExecutionSubmitParams = rpc.DeskExecutionSubmitParams
+type DeskExecutionSubmitParams = canaryrpc.DeskExecutionSubmitParams
 
 // DeskExecutionReceipt is one item's result.
-type DeskExecutionReceipt = rpc.DeskExecutionReceipt
+type DeskExecutionReceipt = canaryrpc.DeskExecutionReceipt
 
 // DeskExecutionSubmitResult reports every item in send order.
-type DeskExecutionSubmitResult = rpc.DeskExecutionSubmitResult
+type DeskExecutionSubmitResult = canaryrpc.DeskExecutionSubmitResult
 
 // DeskExecutionLookupParams names requests by ID.
-type DeskExecutionLookupParams = rpc.DeskExecutionLookupParams
+type DeskExecutionLookupParams = canaryrpc.DeskExecutionLookupParams
 
 // DeskExecutionLookupResult answers every named request.
-type DeskExecutionLookupResult = rpc.DeskExecutionLookupResult
+type DeskExecutionLookupResult = canaryrpc.DeskExecutionLookupResult
 
 // DeskExecutionCapabilities reports the served contract version, methods and
 // authorisations. A daemon without it is unavailable to Desk.

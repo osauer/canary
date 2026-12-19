@@ -145,7 +145,7 @@ func startManagedStack(opts stackOptions) (*managedStack, error) {
 	}
 
 	for name, cal := range twssim.CalendarMarkets() {
-		session, serr := marketcal.New().SessionAt(cal, now)
+		session, serr := marketcal.New().SessionAt(marketcal.Market(cal), now)
 		sim.SetSession(name, serr == nil && session.IsOpen)
 	}
 	if opts.preset == "showcase" {

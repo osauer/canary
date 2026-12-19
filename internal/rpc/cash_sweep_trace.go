@@ -4,8 +4,9 @@
 package rpc
 
 import (
-	"github.com/osauer/canary/v4/internal/risk"
 	"time"
+
+	"github.com/osauer/canary/v4/internal/risk"
 )
 
 // CashSweepDecisionTrace is a planning transition, not an execution receipt.

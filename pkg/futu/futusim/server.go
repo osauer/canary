@@ -61,7 +61,7 @@ type Options struct {
 	// until the first real capture replaces it.
 	RequireRSA bool
 	// ProgramStatus is the status GetGlobalState reports; zero is Ready.
-	ProgramStatus common.ProgramStatusType
+	ProgramStatus ProgramStatus
 	// Record, when set, receives every frame in both directions.
 	Record *Recorder
 	// OnForbidden is told about a frame the simulator must never receive.
@@ -130,8 +130,8 @@ func Listen(opts Options) (*Server, error) {
 	if opts.KeepAliveSeconds == 0 {
 		opts.KeepAliveSeconds = defaultKeepAlive
 	}
-	if opts.ProgramStatus == common.ProgramStatusType_ProgramStatusType_None {
-		opts.ProgramStatus = common.ProgramStatusType_ProgramStatusType_Ready
+	if opts.ProgramStatus == ProgramStatusNone {
+		opts.ProgramStatus = ProgramStatusReady
 	}
 	if opts.Listen == "" {
 		opts.Listen = "127.0.0.1:0"
@@ -148,7 +148,7 @@ func Listen(opts Options) (*Server, error) {
 		accountPacers: make(map[uint64]*futu.Pacer),
 		conns:         make(map[*simConn]struct{}),
 		nextConnID:    firstConnID,
-		programStatus: opts.ProgramStatus,
+		programStatus: common.ProgramStatusType(opts.ProgramStatus),
 		quoteLoggedIn: true,
 		tradeLoggedIn: true,
 		hiddenAccount: make(map[uint64]bool),
@@ -213,7 +213,8 @@ func (s *Server) SetSilent(silent bool) {
 }
 
 // SetProgramStatus changes the status GetGlobalState reports and pushes it.
-func (s *Server) SetProgramStatus(status common.ProgramStatusType) {
+func (s *Server) SetProgramStatus(next ProgramStatus) {
+	status := common.ProgramStatusType(next)
 	s.mu.Lock()
 	s.programStatus = status
 	s.mu.Unlock()
@@ -249,11 +250,12 @@ func (s *Server) SetAccountListed(id uint64, listed bool) {
 
 // KickOut pushes OpenD's kicked-out gateway event to every connection.
 func (s *Server) KickOut() {
-	s.PushGatewayEvent(notify.GtwEventType_GtwEventType_KickedOut, "synthetic: account logged in elsewhere")
+	s.PushGatewayEvent(GatewayEventKickedOut, "synthetic: account logged in elsewhere")
 }
 
 // PushGatewayEvent pushes one gateway event to every connection.
-func (s *Server) PushGatewayEvent(event notify.GtwEventType, desc string) {
+func (s *Server) PushGatewayEvent(next GatewayEvent, desc string) {
+	event := notify.GtwEventType(next)
 	s.Push(futu.ProtoNotify, &notify.Response{
 		RetType: new(int32(0)),
 		S2C: &notify.S2C{

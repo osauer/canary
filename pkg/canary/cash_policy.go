@@ -8,60 +8,61 @@ import (
 
 	"github.com/osauer/canary/v4/internal/rpc"
 	"github.com/osauer/canary/v4/internal/rpc/api"
+	"github.com/osauer/canary/v4/pkg/canaryrpc"
 )
 
 // CashPolicySnapshot is the cash management settings as the daemon reads
 // them from the protection policy file, with their facts.
-type CashPolicySnapshot = rpc.CashPolicySnapshot
+type CashPolicySnapshot = canaryrpc.CashPolicySnapshot
 
 // CashPolicySetting is one setting in a CashPolicySnapshot.
-type CashPolicySetting = rpc.CashPolicySetting
+type CashPolicySetting = canaryrpc.CashPolicySetting
 
 // CashPolicyCheckRequest names a draft of cash management settings.
-type CashPolicyCheckRequest = rpc.CashPolicyCheckRequest
+type CashPolicyCheckRequest = canaryrpc.CashPolicyCheckRequest
 
 // CashPolicyCheckResult is the daemon's verdict on a draft; it writes nothing.
-type CashPolicyCheckResult = rpc.CashPolicyCheckResult
+type CashPolicyCheckResult = canaryrpc.CashPolicyCheckResult
 
 // CashPolicyChange is one changed setting in a CashPolicyCheckResult.
-type CashPolicyChange = rpc.CashPolicyChange
+type CashPolicyChange = canaryrpc.CashPolicyChange
 
 // CashPolicyApplyRequest saves the terms a check returned, with the owner's
 // device confirmation.
-type CashPolicyApplyRequest = rpc.CashPolicyApplyRequest
+type CashPolicyApplyRequest = canaryrpc.CashPolicyApplyRequest
 
 // CashPolicyConfirmation is the owner's device confirmation of one save.
-type CashPolicyConfirmation = rpc.CashPolicyConfirmation
+type CashPolicyConfirmation = canaryrpc.CashPolicyConfirmation
 
 // CashPolicyApplyResult is the snapshot after a save, with its receipt.
-type CashPolicyApplyResult = rpc.CashPolicyApplyResult
+type CashPolicyApplyResult = canaryrpc.CashPolicyApplyResult
 
 // CashPolicyFile is one policy file's state in a CashPolicySnapshot: the
 // protection file's fields on the snapshot itself, the risk constitution's
 // under Constitution.
-type CashPolicyFile = rpc.CashPolicyFile
+type CashPolicyFile = canaryrpc.CashPolicyFile
 
 // CashPolicyPreset is the stance the files' values derive to.
-type CashPolicyPreset = rpc.CashPolicyPreset
+type CashPolicyPreset = canaryrpc.CashPolicyPreset
 
 // CashPolicyPresetOption is one preset the owner may apply, with its values
 // and what they come to at today's NLV.
-type CashPolicyPresetOption = rpc.CashPolicyPresetOption
+type CashPolicyPresetOption = canaryrpc.CashPolicyPresetOption
 
 // CashPolicyPresetFacts is what a preset comes to at today's NLV.
-type CashPolicyPresetFacts = rpc.CashPolicyPresetFacts
+type CashPolicyPresetFacts = canaryrpc.CashPolicyPresetFacts
 
 // CashPolicyRestore offers the owner's own values back after a preset
 // replaced them.
-type CashPolicyRestore = rpc.CashPolicyRestore
+type CashPolicyRestore = canaryrpc.CashPolicyRestore
 
 // CashPolicyDevice says which of the owner's credentials Canary verifies
 // itself.
-type CashPolicyDevice = rpc.CashPolicyDevice
+type CashPolicyDevice = canaryrpc.CashPolicyDevice
 
 // CashPolicyPartial reports a two-file save that stopped after its first
 // file.
-type CashPolicyPartial = rpc.CashPolicyPartial
+type CashPolicyPartial = canaryrpc.CashPolicyPartial
 
 // Preset ids a CashPolicyPreset carries.
 const (

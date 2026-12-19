@@ -6,9 +6,10 @@ package canary_test
 import (
 	"context"
 	"encoding/json"
+	"testing"
+
 	"github.com/osauer/canary/v4/pkg/canary"
 	"github.com/osauer/canary/v4/pkg/canarytest"
-	"testing"
 )
 
 func TestSetupClientPreservesIdentityWithoutPolicyAuthority(t *testing.T) {
