@@ -1274,27 +1274,21 @@ func (c *Connection) connectAttempt(ctx context.Context, useTLS bool, outboundEp
 		return err
 	}
 
+	// The context bounds the handshake, not the session it opens: a cancel
+	// closes the socket only until this attempt returns, and stop guarantees
+	// it never fires after. Callers cancel the context the moment Connect
+	// returns. Until 2026-12-19 a watcher goroutine that had not yet reached
+	// its select by then saw both its stop signal and the cancel ready, and
+	// half the time closed the new session's socket.
 	var cancelOnce sync.Once
-	var cancelWatcherDone chan struct{}
 	if ctx != nil {
 		if cerr := ctx.Err(); cerr != nil {
 			_ = netConn.Close()
 			return cerr
 		}
-		cancelWatcherDone = make(chan struct{})
-		go func(conn net.Conn, done <-chan struct{}, watchCtx context.Context) {
-			select {
-			case <-watchCtx.Done():
-				cancelOnce.Do(func() { _ = conn.Close() })
-			case <-done:
-			}
-		}(netConn, cancelWatcherDone, ctx)
+		stop := context.AfterFunc(ctx, func() { cancelOnce.Do(func() { _ = netConn.Close() }) })
+		defer stop()
 	}
-	defer func() {
-		if cancelWatcherDone != nil {
-			close(cancelWatcherDone)
-		}
-	}()
 
 	c.attachSocket(netConn)
 
