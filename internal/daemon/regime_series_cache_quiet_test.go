@@ -12,8 +12,8 @@ import (
 	"time"
 )
 
-// A fetch failure that repeats on every regime read is one incident: the
-// first attempt warns, repeats stay quiet, a changed failure warns again, and
+// A fetch failure that repeats on every attempt is one incident: the first
+// attempt warns, repeats stay quiet, a changed failure warns again, and
 // the recovery bookends with the attempt count. (DTB3 logged the same
 // month-start failure 146 times on 2026-10-01.)
 func TestRegimeSeriesCacheRepeatedFailureWarnsOnce(t *testing.T) {
@@ -21,8 +21,15 @@ func TestRegimeSeriesCacheRepeatedFailureWarnsOnce(t *testing.T) {
 	cache := newRegimeSeriesCache(t.TempDir(), func(format string, args ...any) {
 		warned = append(warned, fmt.Sprintf(format, args...))
 	})
-	recent := []regimeSeriesPoint{{Date: time.Now().Add(-24 * time.Hour), Value: 4.0}}
-	cache.put("DTB3", recent, time.Now().Add(-13*time.Hour)) // outside fresh window, inside fallback age
+	// Each read below happens after the refusal backoff has lapsed, so every
+	// one of them asks the publisher.
+	clock := time.Now()
+	cache.now = func() time.Time {
+		clock = clock.Add(sourceRefusalRetryMax + time.Minute)
+		return clock
+	}
+	recent := []regimeSeriesPoint{{Date: clock.Add(-24 * time.Hour), Value: 4.0}}
+	cache.put("DTB3", recent, clock.Add(-13*time.Hour)) // outside fresh window, inside fallback age
 
 	empty := errors.New("month 202610: treasury XML contained no usable 13-week bill observations")
 	failing := func(context.Context, string) ([]regimeSeriesPoint, error) { return nil, empty }
@@ -51,18 +58,20 @@ func TestRegimeSeriesCacheRepeatedFailureWarnsOnce(t *testing.T) {
 		t.Fatalf("repeat of the changed failure warned: %v", warned)
 	}
 
-	// Recovery bookends with the attempt count of the open incident.
-	fresh := []regimeSeriesPoint{{Date: time.Now().Add(-2 * time.Hour), Value: 4.1}}
+	// Recovery bookends with every attempt since the publisher last
+	// answered: a failure whose text changes (FRED alternated a timeout and
+	// a 403 on 2026-12-19) is still one outage.
+	fresh := []regimeSeriesPoint{{Date: clock.Add(-2 * time.Hour), Value: 4.1}}
 	got, err := cache.fetch(context.Background(), "DTB3", func(context.Context, string) ([]regimeSeriesPoint, error) { return fresh, nil })
 	if err != nil || len(got) != 1 {
 		t.Fatalf("recovered fetch: len %d err %v", len(got), err)
 	}
-	if len(warned) != 3 || !strings.Contains(warned[2], "recovered after 4 failed attempts") {
+	if len(warned) != 3 || !strings.Contains(warned[2], "recovered after 9 failed attempts") {
 		t.Fatalf("recovery bookend missing or wrong: %v", warned)
 	}
 
 	// A one-off failure followed by success needs no bookend.
-	cache.put("DTB3", fresh, time.Now().Add(-13*time.Hour))
+	cache.put("DTB3", fresh, clock.Add(-13*time.Hour))
 	_, _ = cache.fetch(context.Background(), "DTB3", failing)
 	_, _ = cache.fetch(context.Background(), "DTB3", func(context.Context, string) ([]regimeSeriesPoint, error) { return fresh, nil })
 	if len(warned) != 4 || !strings.Contains(warned[3], "serving cached series") {

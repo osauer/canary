@@ -445,6 +445,16 @@ func (s *Server) regimeDataHealth(now time.Time) []rpc.DataSourceHealth {
 				row.Action = p.Publisher + " has not published " + p.Series + " for longer than Canary serves it; check the publisher's file and Canary's access to it"
 			}
 		}
+		// The official daily series behind a row are read through one cache;
+		// a publisher that refuses them shows here, not only in the log.
+		switch spec.id {
+		case "vvix":
+			s.regimeSeries.applyRefusal(&row, now, "CBOE_VVIX")
+		case "credit":
+			s.regimeSeries.applyRefusal(&row, now, fredSeriesHYOAS, fredSeriesIGOAS)
+		case "funding":
+			s.regimeSeries.applyRefusal(&row, now, fredSeriesCP3M, fredSeriesTBill3M)
+		}
 		rows = append(rows, row)
 	}
 	return rows

@@ -122,7 +122,7 @@ func TestEarningsBackoffReadsStoredAttempt(t *testing.T) {
 	}{
 		{"no previous attempt", earningsProviderAttempt{}, earningsFailureRetry},
 		{"after one refusal", refused(rpc.SourceFailureStageNasdaqRequest, true, earningsFailureRetry), 2 * earningsFailureRetry},
-		{"at the cap", refused(rpc.SourceFailureStageNasdaqRequest, true, earningsFailureRetryMax), earningsFailureRetryMax},
+		{"at the cap", refused(rpc.SourceFailureStageNasdaqRequest, true, sourceRefusalRetryMax), sourceRefusalRetryMax},
 		{"after a non-retryable failure", refused(rpc.SourceFailureStageNasdaqRequest, false, earningsNonRetryableFailureRetry), earningsFailureRetry},
 		{"after a contract-resolution retry", refused(rpc.SourceFailureStageWSHContractResolve, true, earningsContractResolutionRetry), earningsFailureRetry},
 	} {
