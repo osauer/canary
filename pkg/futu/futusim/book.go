@@ -40,7 +40,7 @@ type Clock struct {
 func NewClock(at time.Time) *Clock { return &Clock{at: at.UTC()} }
 
 // RunningClock starts a clock at the instant that then follows the wall
-// clock from now on; the simulator process uses it for `-clock now`.
+// clock from now on; the simulator process uses it for -clock=now.
 func RunningClock(at time.Time) *Clock {
 	return &Clock{at: at.UTC(), run: true, base: time.Now()}
 }

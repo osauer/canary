@@ -30,12 +30,21 @@ const (
 
 // AlertSource names the daemon authority that produced a candidate. These are
 // product subsystem names, never broker, account, symbol, order, or device
+// identifiers.
 type AlertSource string
 
 // AlertSourceStress and the related constants identify candidate-producing
+// subsystems without carrying private subject identity.
+//
 // AlertSourceStress keeps the wire value "canary" for the same reason
+// stressEpisodeIdentity keeps "portfolio_canary": BuildAlertEpisodeKey hashes
+// the source into the episode key, so changing this string produces a different
+// key for the same condition with no mapping from the old one. The identity
 // parts are raw account/mode values that no stored document carries, so no
 // registry or ledger migration can recompute the new key from the old — every
+// open portfolio-stress episode would be abandoned mid-flight and reopen as a
+// fresh occurrence, re-paging the operator for an alert they already hold.
+// The Go identifier is the name; this literal is a persisted identity.
 const (
 	AlertSourceStress         AlertSource = "canary"
 	AlertSourceRegime         AlertSource = "regime"
@@ -50,9 +59,11 @@ const (
 )
 
 // AlertKind is the redacted semantic class of an operator condition. Source
+// and kind remain independent so adapters do not recreate producer policy.
 type AlertKind string
 
 // AlertKindMarketState and the related constants classify the root operator
+// condition independently of its producer.
 const (
 	AlertKindMarketState   AlertKind = "market_state"
 	AlertKindPortfolioRisk AlertKind = "portfolio_risk"
@@ -75,10 +86,12 @@ const (
 // AlertEpisodeState is the daemon producer's lifecycle state. The daemon owns
 // dwell, escalation, recovery, and re-arm; the app only persists delivery and
 // receipt state for the producer-authored occurrence. A new opening/reopen or
+// daemon-qualified page-worthy escalation starts a new occurrence; evidence-
 // only revisions and recovery do not.
 type AlertEpisodeState string
 
 // AlertEpisodeOpen and the related constants describe a producer-owned episode
+// transition.
 const (
 	AlertEpisodeOpen      AlertEpisodeState = "open"
 	AlertEpisodeEscalated AlertEpisodeState = "escalated"
@@ -86,6 +99,7 @@ const (
 )
 
 // AlertSeverity expresses the producer-classified urgency of an alert
+// candidate. The zero value is invalid.
 type AlertSeverity string
 
 // AlertSeverityObserve and the related constants rank candidate urgency.
@@ -186,9 +200,11 @@ const (
 )
 
 // AlertEvidenceHealth describes whether a candidate's supporting observation
+// is usable and current. The zero value is invalid.
 type AlertEvidenceHealth string
 
 // AlertEvidenceCurrent and the related constants classify the supporting
+// evidence's usability.
 const (
 	AlertEvidenceCurrent     AlertEvidenceHealth = "current"
 	AlertEvidencePartial     AlertEvidenceHealth = "partial"
@@ -198,9 +214,11 @@ const (
 )
 
 // AlertDestination names a redacted product surface, not a device or target.
+// Per-target delivery identity belongs to the app delivery ledger.
 type AlertDestination string
 
 // AlertDestinationMonitor and the related constants name redacted product
+// surfaces rather than delivery targets.
 const (
 	AlertDestinationMonitor AlertDestination = "monitor"
 	AlertDestinationAlerts  AlertDestination = "alerts"
@@ -212,6 +230,7 @@ const (
 type AlertCoverageState string
 
 // AlertCoverageComplete and the related constants classify expected-source
+// coverage.
 const (
 	AlertCoverageComplete    AlertCoverageState = "complete"
 	AlertCoveragePartial     AlertCoverageState = "partial"
@@ -285,6 +304,7 @@ type AlertSourceCoverage struct {
 
 // AlertCoverage makes the universe behind an empty candidate list explicit.
 // CoveredSources must be a subset of ExpectedSources. Complete means the two
+// sets are equal; unavailable means CoveredSources is empty.
 type AlertCoverage struct {
 	State           AlertCoverageState     `json:"state"`
 	Freshness       AlertCoverageFreshness `json:"freshness"`
@@ -294,6 +314,7 @@ type AlertCoverage struct {
 }
 
 // AlertCandidateSnapshot is the versioned daemon-side measurement contract.
+// CurrentState is validated from candidates and coverage: an empty result is
 // Clear only with complete, current coverage; otherwise it is Unknown.
 type AlertCandidateSnapshot struct {
 	SchemaVersion  string                `json:"schema_version"`
@@ -307,6 +328,7 @@ type AlertCandidateSnapshot struct {
 
 // BuildAlertAuthorityScope binds private alert state to one normalized broker
 // account/mode context without exposing either raw value. The canonicalization
+// is intentionally part of the builder so case or surrounding whitespace
 // cannot split one authority. Callers must still reject aggregate or unknown
 // broker scopes before invoking it.
 func BuildAlertAuthorityScope(account, mode string) (string, error) {
@@ -385,8 +407,12 @@ func BuildAlertEpisodeKey(source AlertSource, kind AlertKind, identityParts ...s
 }
 
 // BuildAlertOccurrenceKey hashes a daemon-authored occurrence identity for one
+// EpisodeKey. The daemon decides when opening, re-arm, or a page-worthy
 // escalation starts a new occurrence; this helper only makes that decision
 // opaque and stable across transport. The identity parts must not be persisted
+// or logged outside the owning runtime. Because both keys are opaque digests,
+// candidate validation cannot reconstruct this relationship; producers must
+// use this helper and persist the result.
 func BuildAlertOccurrenceKey(episodeKey string, identityParts ...string) (string, error) {
 	if !validOpaqueSHA256(episodeKey, alertEpisodeKeyPrefix) {
 		return "", errors.New("invalid alert occurrence episode_key")
@@ -467,6 +493,8 @@ func (candidate AlertCandidate) Validate() error {
 }
 
 // Validate checks one source row without interpreting producer-specific status
+// or reason codes. Those codes remain bounded lowercase identifiers and cannot
+// carry free text or private identity.
 func (source AlertSourceCoverage) Validate(snapshotAsOf time.Time) error {
 	if !validAlertSource(source.Source) {
 		return errors.New("invalid alert source coverage source")
@@ -674,6 +702,7 @@ func (candidate AlertCandidate) MarshalJSON() ([]byte, error) {
 }
 
 // UnmarshalJSON rejects unknown or missing fields and validates the decoded
+// candidate before assigning it to the receiver.
 func (candidate *AlertCandidate) UnmarshalJSON(data []byte) error {
 	type wire AlertCandidate
 	var decoded wire
@@ -712,6 +741,7 @@ func (source AlertSourceCoverage) MarshalJSON() ([]byte, error) {
 }
 
 // UnmarshalJSON rejects unknown or missing fields. Snapshot validation applies
+// the final timestamp and aggregate-coverage coherence checks.
 func (source *AlertSourceCoverage) UnmarshalJSON(data []byte) error {
 	type wire AlertSourceCoverage
 	var decoded wire
@@ -745,6 +775,7 @@ func (coverage AlertCoverage) MarshalJSON() ([]byte, error) {
 }
 
 // UnmarshalJSON rejects unknown or missing fields and validates the decoded
+// coverage before assigning it to the receiver.
 func (coverage *AlertCoverage) UnmarshalJSON(data []byte) error {
 	type wire AlertCoverage
 	var decoded wire
@@ -771,6 +802,7 @@ func (snapshot AlertCandidateSnapshot) MarshalJSON() ([]byte, error) {
 }
 
 // UnmarshalJSON rejects unknown or missing fields and validates the decoded
+// snapshot before assigning it to the receiver.
 func (snapshot *AlertCandidateSnapshot) UnmarshalJSON(data []byte) error {
 	type wire AlertCandidateSnapshot
 	var decoded wire

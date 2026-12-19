@@ -1,8 +1,8 @@
 // Copyright (c) 2026 Oliver Sauer
 // SPDX-License-Identifier: MIT
 
-// Package feedback composes the redacted diagnostic report behind `canary
-// feedback` and the `canary_feedback` MCP tool, and the GitHub new-issue URL
+// Package feedback composes the redacted diagnostic report behind
+// "canary feedback" and the canary_feedback MCP tool, and the GitHub new-issue URL
 // that opens the bug report form prefilled with it. It reads the daemon when
 // one is reachable and never writes: no file, no network call, no GitHub
 // API, no daemon start. The human opens the URL and files the issue.
@@ -97,7 +97,7 @@ type Report struct {
 	Notes []string `json:"notes,omitempty"`
 }
 
-// Daemon is the connectivity picture as `canary status` reports it, without
+// Daemon is the connectivity picture as "canary status" reports it, without
 // the account, host, port or client id.
 type Daemon struct {
 	Reachable bool   `json:"reachable"`
@@ -115,7 +115,7 @@ type Daemon struct {
 	LastError string `json:"last_error,omitempty"`
 }
 
-// Data is the `canary data health` summary as source coverage: counts of
+// Data is the "canary data health" summary as source coverage: counts of
 // services and data products, never instruments or figures.
 type Data struct {
 	Available   bool     `json:"available"`
@@ -390,8 +390,8 @@ func nonEmpty(v, fallback string) string {
 	return v
 }
 
-// Result is the machine-readable answer of `canary feedback --json` and the
-// `canary_feedback` MCP tool.
+// Result is the machine-readable answer of "canary feedback --json" and the
+// canary_feedback MCP tool.
 type Result struct {
 	URL      string `json:"url"`
 	Report   string `json:"report"`

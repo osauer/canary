@@ -307,9 +307,18 @@ const (
 	// generation verb: the result flows into the ordinary preview/submit gates.
 	MethodTradeProposalsRequestStop = "trade_proposals.request_stop"
 	// MethodTradeProposalsReducePreview starts a discretionary, user-initiated
+	// partial close of an existing
+	// holding by a chosen percentage. Unlike the daemon-generated proposals
+	// above (keyed by key+revision), it acts directly on a live position, so
+	// it carries no proposal key. It reuses the gated order preview/place
+	// path and is always close/reduce-only.
 	MethodTradeProposalsReducePreview = "trade_proposals.reduce_preview"
 	MethodTradeProposalsReduceSubmit  = "trade_proposals.reduce_submit"
 	// MethodTradeProposalsReducePortfolioPreview starts the one-tap risk-off
+	// sweep: a proportional trim of the
+	// whole book by a chosen percentage. It enumerates every eligible position
+	// and drives each leg through the same gated order path as the single-position
+	// reduce, best-effort. Protective hedges are excluded unless opted in.
 	MethodTradeProposalsReducePortfolioPreview = "trade_proposals.reduce_portfolio_preview"
 	MethodTradeProposalsReducePortfolioSubmit  = "trade_proposals.reduce_portfolio_submit"
 
@@ -534,6 +543,7 @@ type TradeProposalSourceFingerprints struct {
 }
 
 // TradeProposalSnapshot is one daemon-authored, account-and-mode-scoped
+// revision. LoadedFromState does not imply that the snapshot is fresh.
 type TradeProposalSnapshot struct {
 	// Broker is the broker kind of the account below, absent for IBKR so a record
 	// written before the second broker keeps its bytes.
@@ -1047,6 +1057,7 @@ type OptionHedge struct {
 }
 
 // TradeProposalCounts summarizes proposals and their currency-qualified money
+// values for the enclosing snapshot.
 type TradeProposalCounts struct {
 	Total      int `json:"total"`
 	Actionable int `json:"actionable"`
@@ -1083,9 +1094,11 @@ type TradeProposalCounts struct {
 	RiskReductionExcessNotional float64 `json:"risk_reduction_excess_notional,omitempty"`
 	RiskReductionExcessCurrency string  `json:"risk_reduction_excess_currency,omitempty"`
 	// ThetaPerDayCurrency labels the ThetaPerDay sum. Omitted when the
+	// contributing proposals span more than one contract currency — the raw
 	// sum is kept for legacy renderers, but a currency label would lie.
 	ThetaPerDayCurrency string `json:"theta_per_day_currency,omitempty"`
 	// Base-currency twins of the money aggregates, converted per proposal
+	// at build time. Nil means unavailable (some contributor lacked an FX
 	// rate), never zero. BaseCurrency labels both.
 	ThetaPerDayBase                 *float64 `json:"theta_per_day_base,omitempty"`
 	RiskReductionExcessNotionalBase *float64 `json:"risk_reduction_excess_notional_base,omitempty"`
@@ -1138,6 +1151,7 @@ type TradeProposal struct {
 	RiskExcessNotional float64                          `json:"risk_excess_notional,omitempty"`
 	RiskExcessCurrency string                           `json:"risk_excess_currency,omitempty"`
 	// Base-currency twins of ThetaPerDay / RiskExcessNotional, converted
+	// from the position row's FX rate at build time. Nil means the FX rate
 	// was unavailable, never zero.
 	ThetaPerDayBase        *float64 `json:"theta_per_day_base,omitempty"`
 	RiskExcessNotionalBase *float64 `json:"risk_excess_notional_base,omitempty"`
@@ -1151,6 +1165,10 @@ type TradeProposal struct {
 	IssuerLossAfterPctNLV *float64 `json:"issuer_loss_after_pct_nlv,omitempty"`
 	IssuerTargetPctNLV    *float64 `json:"issuer_target_pct_nlv,omitempty"`
 	// Holding-level decision context: the full exposure being acted on, not
+	// the order size. PositionMarketValue is in Contract.Currency;
+	// MarketValuePctNLV is its share of net liquidation. PositionDayChange* is
+	// today's P&L move on the held position (money in PositionDayChangeCurrency,
+	// plus a percent) so a human can see whether the name is up or down today.
 	PositionMarketValue       float64                         `json:"position_market_value,omitempty"`
 	PositionDayChangeMoney    *float64                        `json:"position_day_change_money,omitempty"`
 	PositionDayChangeCurrency string                          `json:"position_day_change_currency,omitempty"`
@@ -1410,6 +1428,7 @@ type OptionExitEconomicEvidence struct {
 }
 
 // TradeProposalTrailSizing is the daemon-owned explanation for a protective
+// trail. Percent fields use human units (10.0 means 10%), matching the
 // protection policy TOML and OrderTrailSpec's broker percent convention.
 type TradeProposalTrailSizing struct {
 	Method            string    `json:"method,omitempty"`
@@ -1441,6 +1460,7 @@ type TradeProposalTrailSizing struct {
 
 // TradeProposalExecutionSemantics explains how a protective stop is expected
 // to behave at the broker. It is disclosure only; broker WhatIf/order status
+// remains authoritative for placement and lifecycle state.
 type TradeProposalExecutionSemantics struct {
 	ReferenceSide      string    `json:"reference_side,omitempty"`
 	ReferencePrice     *float64  `json:"reference_price,omitempty"`
@@ -1472,6 +1492,7 @@ type TradeProposalStopRisk struct {
 }
 
 // TradeProposalStopRiskGap describes one modeled gap scenario. Pointer values
+// remain nil when the estimate is unavailable rather than meaning zero loss.
 type TradeProposalStopRiskGap struct {
 	Label                 string   `json:"label,omitempty"`
 	GapPct                float64  `json:"gap_pct,omitempty"`
@@ -1531,6 +1552,7 @@ type TradeProposalPreviewResult struct {
 }
 
 // TradeProposalOrderPreview is the sanitized broker WhatIf and order preview.
+// SubmitEligible is informative until the daemon revalidates at submission.
 type TradeProposalOrderPreview struct {
 	CashSweepEconomics    *CashSweepEconomics              `json:"cash_sweep_economics,omitempty"`
 	PreviewTokenID        string                           `json:"preview_token_id,omitempty"`
@@ -1646,7 +1668,16 @@ type TradeProposalRequestStopResult struct {
 }
 
 // TradeProposalReduceParams is a discretionary partial reduce of an existing
+// holding by a chosen percentage (the daemon accepts 1 to 100). The holding is
+// identified by ConID; Symbol is a convenience for a unique stock when ConID is
+// unknown. SELL reduces a long; BUY-to-cover reduces a short. The percentage is
+// resolved to an integer quantity server-side and is always clamped to the held
 // size, so the order is close/reduce-only and can never flip or open exposure.
+//
+// IncludeHedges defaults false: a holding that carries short (bearish) delta —
+// a long put, short call, or short stock used as a protective hedge — is
+// excluded from the reduce workflow so the user cannot accidentally trim a
+// hedge. Set IncludeHedges true to act on such a holding deliberately.
 type TradeProposalReduceParams struct {
 	ConID         int    `json:"con_id,omitempty"`
 	Symbol        string `json:"symbol,omitempty"`
@@ -1746,8 +1777,18 @@ type TradeProposalReduceResult struct {
 	AsOf                  time.Time                  `json:"as_of"`
 }
 
-// TradeProposalReducePortfolioParams is the one-tap portfolio risk-off sweep:
-// never selected: trimming them would increase net risk, not reduce it, so
+// TradeProposalReducePortfolioParams is the one-tap portfolio risk-off sweep.
+// In the default net mode it trims positions by Percent, where Percent is the
+// share of NET portfolio delta-adjusted risk to remove (not a flat
+// per-position quantity cut). The daemon computes net portfolio dollar-delta,
+// derives a target dollar amount from Percent, then sizes each contributing
+// position proportionally to its own share of that risk. Positions whose
+// delta is opposite-signed to net exposure (protective hedges — long puts,
+// short calls, short stock) are never selected in net mode: trimming them
+// would increase net risk, not reduce it, so the sign-matched ranking
+// structurally excludes them. Mode chooses the other sweeps and plans.
+// RequestRef is a client-generated idempotency key: a repeat submit with the
+// same ref places nothing and replays the prior result.
 type TradeProposalReducePortfolioParams struct {
 	Percent int `json:"percent"`
 	// AdaptivePriority applies to every leg as in TradeProposalReduceParams.
@@ -1814,7 +1855,14 @@ type TradeProposalReduceKept struct {
 }
 
 // TradeProposalReduceLeg is one position's slice of a portfolio sweep. On
+// preview it carries the sized order + per-leg eligibility; on submit it adds
+// Place/OrderRef/Placed. DollarDelta is this leg's signed delta-adjusted
+// exposure before the trim; RiskContributionCut is the (always positive)
+// dollar-delta this leg's ReduceQuantity removes. A leg submitted from a
+// preview token leaves both zero. PositionUnrealizedPnL(Base)
 // is basis context only — annotation, never an input to sizing or selection.
+// Notional is in the contract currency; NotionalBase is nil when no FX rate
+// was available.
 type TradeProposalReduceLeg struct {
 	ConID            int     `json:"con_id,omitempty"`
 	Symbol           string  `json:"symbol,omitempty"`
@@ -1867,8 +1915,8 @@ type TradeProposalReduceUntouchedPosition struct {
 // a gain. The before and after figures are nil, with the unknown field
 // saying why, when the mandate cannot measure the book or price the
 // orders. The same shape serves the portfolio reduce plan (its top-level
-// fields), each proposal (`index_loss`) and the proposal snapshot
-// (`index_loss`, every actionable proposal filled together), so a reader
+// fields), each proposal (index_loss) and the proposal snapshot
+// (index_loss, every actionable proposal filled together), so a reader
 // prices Canary's own proposals exactly as a planned sweep.
 type IndexLoss struct {
 	IndexShockPct           float64  `json:"index_shock_pct,omitempty"`
@@ -1897,6 +1945,22 @@ type PlanLossMeasure struct {
 }
 
 // TradeProposalReducePortfolioResult is the basket preview/submit envelope.
+// Accepted means at least one leg is submit-eligible (preview) or placed
+// (submit) and no leg is blocked. NetDollarDeltaBefore is the signed net
+// portfolio dollar-delta the target was derived from; NetDeltaIncomplete is
+// true when a stale holding, or one with no computable delta or FX rate, left
+// that sum unmeasured, and the net sweep then blocks with
+// net_delta_incomplete. TargetDollarDelta is
+// abs(NetDollarDeltaBefore)*Percent/100; AchievedDollarDelta is the sum of
+// RiskContributionCut over legs that are eligible (preview) or placed
+// (submit) — it can be less than TargetDollarDelta when the eligible
+// same-sign book can't fully supply the target (disclosed via
+// AchievedPctOfTarget, not an error). TotalNotional is the base-currency sum
+// over eligible legs; FXIncomplete flags any eligible leg whose notional
+// could not be converted (never fabricated). Replayed marks a dedupe hit.
+// Basket-level Blockers (write-gate, positions_unavailable, too_many_legs,
+// net_delta_incomplete, net_delta_immaterial and the like) mean zero legs
+// were touched.
 type TradeProposalReducePortfolioResult struct {
 	Accepted             bool                     `json:"accepted"`
 	Percent              int                      `json:"percent"`

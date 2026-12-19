@@ -23,6 +23,9 @@ import (
 )
 
 // defaultExpiryIVCap is how many expiries get IV by default — the front
+// weeklies, the next few monthlies, plus the next quarterly. Anything
+// further out is rarely on the decision path and would burn slot budget
+// on every chain refresh. Callers can override via params.AllExpiries.
 const defaultExpiryIVCap = 12
 
 // chainExpiryIVWindow is how long one expiry's ATM line waits for its model
@@ -30,7 +33,12 @@ const defaultExpiryIVCap = 12
 const chainExpiryIVWindow = 2 * time.Second
 
 // handleChainExpiries returns the sorted, deduped option expiries for the
-// with IVStatus="timeout"|"unavailable" — never fail the whole call.
+// underlying. WithIV (default-on in the MCP chain tool) fetches per-expiry
+// ATM implied volatility on lines from the shared live-chain line gate, with
+// daemon-side caching so the second invocation within the TTL is instant.
+// AllExpiries lifts the default 12-expiry cap. On any per-strike error the
+// row keeps IV=nil with IVStatus="timeout"|"unavailable"|"line_busy" — never
+// fail the whole call.
 func (s *Server) handleChainExpiries(ctx context.Context, req *rpc.Request) (*rpc.ChainExpiriesResult, error) {
 	var p rpc.ChainExpiriesParams
 	if err := decodeFor(api.ChainExpiries, req.Params, &p); err != nil {
@@ -52,6 +60,9 @@ func (s *Server) handleChainExpiries(ctx context.Context, req *rpc.Request) (*rp
 	}
 
 	// Per-stage budget visibility. Captured at INFO so an off-hours
+	// timeout shows immediately where the 50 s budget went — "spent 8 s
+	// in expiries+strikes, 0 ms in IV fan-out" tells investigators the
+	// SECDEF farm is sick, not the IV path.
 	start := time.Now()
 	var spotMs, expiriesMs, fanoutMs int64
 	defer func() {
@@ -82,6 +93,9 @@ func (s *Server) handleChainExpiries(ctx context.Context, req *rpc.Request) (*rp
 	}
 
 	// Cap the expiry list before IV fetch so the slow path stays bounded.
+	// expiries is already sorted ascending by fetchExpiriesAndStrikes, so
+	// slicing from the front picks the nearest expiries which is what
+	// users actually evaluate.
 	work := expiries
 	if !p.AllExpiries && len(work) > defaultExpiryIVCap {
 		work = work[:defaultExpiryIVCap]
@@ -108,6 +122,7 @@ func (s *Server) handleChainExpiries(ctx context.Context, req *rpc.Request) (*rp
 	}
 
 	// Spot is required to pick the ATM strike. A single brief subscribe
+	// shared across all expiries — pre-fix this ran once before the loop
 	// already; only the loop changed shape (parallel + cached).
 	tSpot := time.Now()
 	spot := s.chainSpotForATM(ctx, c, sym, 5*time.Second)
@@ -205,6 +220,9 @@ func (s *Server) handleChainExpiries(ctx context.Context, req *rpc.Request) (*rp
 	}
 
 	// Decorate each row with the 1-σ implied move now that IV is settled.
+	// Pure derivation from spot + IV + DTE — no extra round trips. Skips
+	// rows missing any of the three so the field stays nil rather than
+	// silently absorbing a zero.
 	for i := range rows {
 		if mv, mvPct, ok := computeImpliedMove(spot.Price, rows[i].IV, rows[i].DTE); ok {
 			rows[i].ImpliedMove = &mv
@@ -301,7 +319,9 @@ func todayLocal() time.Time {
 }
 
 // dteFromDate returns the calendar day count from today's local date to
+// the YYYY-MM-DD expiry. Same-day returns 0; one calendar day out returns
 // 1. Returns 0 on parse failure or expired dates — callers treat 0 as
+// "intraday" and downstream math (sqrt(DTE/365)) safely yields 0 too.
 func dteFromDate(today time.Time, expiry string) int {
 	t, err := time.ParseInLocation("2006-01-02", expiry, today.Location())
 	if err != nil {
@@ -331,6 +351,10 @@ func computeImpliedMove(spot float64, iv *float64, dte int) (float64, float64, b
 }
 
 // fetchExpiriesAndStrikes is a small seam for tests — the connector's
+// FetchOptionExpiries and FetchOptionExpiryStrikes share an internal fetcher,
+// but the daemon needs both halves and the connector public surface returns
+// them via separate calls. We do one round trip via the strikes path (which
+// is a superset) and derive the sorted-expiry list from the map keys.
 var fetchExpiriesAndStrikes = func(connector chainExpiriesConnector, symbol string, timeout time.Duration) ([]string, map[string][]float64, error) {
 	strikes, err := connector.FetchOptionExpiryStrikes(symbol, timeout)
 	if err != nil {
@@ -346,12 +370,19 @@ var fetchExpiriesAndStrikes = func(connector chainExpiriesConnector, symbol stri
 
 // chainExpiriesConnector is the narrow connector surface handleChainExpiries
 // uses. Defined here (not in pkg/ibkr) so tests can stub the daemon side
+// without lifting the dependency back into the library.
 type chainExpiriesConnector interface {
 	FetchOptionExpiryStrikes(symbol string, timeout time.Duration) (map[string][]float64, error)
 }
 
 // wrapChainExpiriesErr turns the low-level pkg/ibkr errors that surface from
+// the chain-expiries fetch into something a user can act on. The big one:
 // ErrContractDetailsTimeout, which happens when the IBKR security-definition
+// data farm is degraded (often pre-market or just after gateway start). The
+// underlying quote subscription typically works in this state — the chain
+// path is a separate gateway request that depends on contract resolution.
+// Surfacing a generic "internal: timeout" leaves the user guessing whether
+// it's a bug, a bad symbol, or a transient gateway condition.
 func wrapChainExpiriesErr(symbol string, err error) error {
 	if err == nil {
 		return nil
@@ -363,6 +394,9 @@ func wrapChainExpiriesErr(symbol string, err error) error {
 }
 
 // chainContractTimeoutError carries the gateway-side "no security definitions"
+// case. classifyError maps it to rpc.CodeTimeout so the CLI can recognise it
+// distinctly from CodeInternal. The Error() text is the user-facing message —
+// keep it short, name the symbol, and point at a concrete next step.
 type chainContractTimeoutError struct {
 	symbol string
 	cause  error
@@ -375,6 +409,7 @@ func (e *chainContractTimeoutError) Error() string {
 func (e *chainContractTimeoutError) Unwrap() error { return e.cause }
 
 // closestStrike picks the strike closest to spot. For ties (which only happens
+// when strikes straddle spot equidistantly) the lower strike wins for
 // determinism — IBKR's IV surface is symmetric enough that this rarely matters.
 func closestStrike(strikes []float64, spot float64) float64 {
 	best := strikes[0]
@@ -714,6 +749,8 @@ func (s *Server) handleChainFetch(ctx context.Context, req *rpc.Request) (*rpc.C
 	dte := daysUntil(expiryYMD)
 
 	// Per-stage budget visibility (same rationale as handleChainExpiries).
+	// "snapshot=4s, legs=21s" tells investigators where the 50 s budget
+	// went without re-running with debug logging.
 	start := time.Now()
 	sym := strings.ToUpper(p.Symbol)
 	var snapshotMs, surfaceMs, prewarmMs, legsMs int64

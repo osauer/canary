@@ -54,7 +54,9 @@ type StressPortfolioSummary = rpc.StressPortfolioSummary
 type StressMarketSummary = rpc.StressMarketSummary
 
 // ComputeStress evaluates one typed snapshot. A zero input clock uses the
+// current time. Missing, stale, or incomplete sources remain explicit and do
 // not become healthy zero values. The result is advisory and performs no broker
+// writes.
 func ComputeStress(in StressInput) StressResult {
 	now := in.Now
 	if now.IsZero() {
@@ -178,7 +180,11 @@ func stressAccountScope(account rpc.AccountResult, positions rpc.PositionsResult
 }
 
 // stressRelevantMarketEventsFingerprint applies the same exposure boundary as
+// stressMarketEventSourceIssues before market-event health enters alert
+// identity. The diagnostic snapshot remains portfolio-neutral, while a borrow
+// outage on an all-long book cannot churn Stress or established delivery
 // fingerprints. Active flags are retained: only irrelevant borrow source
+// health is removed.
 func stressRelevantMarketEventsFingerprint(pos rpc.PositionsResult, events rpc.MarketEventsResult) rpc.Fingerprint {
 	if !stressHasMarketEventsInput(events) {
 		return rpc.Fingerprint{}
@@ -195,7 +201,10 @@ func stressRelevantMarketEventsFingerprint(pos rpc.PositionsResult, events rpc.M
 }
 
 // stressEstablishedMarketEventsFingerprint keeps the exact pre-v2
+// MarketEvents source projection used by established delivery. New typed
 // failure details are stripped, but every v1 source-health bucket remains;
+// changing that projection under the same v1 label would break dedupe and
+// recovery continuity.
 func stressEstablishedMarketEventsFingerprint(events rpc.MarketEventsResult) rpc.Fingerprint {
 	if !stressHasMarketEventsInput(events) {
 		return rpc.Fingerprint{}
@@ -278,7 +287,9 @@ func stressEstablishedAlertProjection(result StressResult) rpc.EstablishedAlertP
 }
 
 // stressEstablishedAlertFingerprint retains the exact semantic projection
+// hashed before the sensor rename. The current Stress result remains wholly
 // Stress-labelled; only this compatibility copy restores the two renamed
+// values that participate in the frozen key.
 func stressEstablishedAlertFingerprint(result StressResult) rpc.Fingerprint {
 	compatibility := result
 	compatibility.PolicyFingerprint.Version = stressEstablishedPolicyFingerprintVersion
@@ -364,6 +375,8 @@ func summarizeStressPortfolio(acct rpc.AccountResult, pos rpc.PositionsResult, m
 			out.OptionGreeks = fmt.Sprintf("%d/%d legs", pos.Portfolio.GreeksCoverage, pos.Portfolio.GreeksTotal)
 		}
 		// Names the aggregator could not value in base at all carry no row here;
+		// the daemon names them separately, and they belong in the same gap as
+		// the delta-less rows skipped below.
 		unmeasured := slices.Clone(pos.Portfolio.ExposureUnmeasured)
 		for _, e := range pos.Portfolio.ExposureBase {
 			if e.MarketValuePctNLV != nil {
@@ -398,6 +411,8 @@ func summarizeStressPortfolio(acct rpc.AccountResult, pos rpc.PositionsResult, m
 }
 
 // stressUpperSorted normalizes a disclosure name list: upper-cased, sorted, and
+// free of blanks and duplicates. Nil for an empty list, so a fully measured book
+// carries no field at all.
 func stressUpperSorted(names []string) []string {
 	var out []string
 	for _, n := range names {
@@ -840,6 +855,10 @@ func summarizeStressMarket(r rpc.RegimeSnapshotResult, now time.Time) StressMark
 		!rpc.RegimeCurrencyMayConfirm(rpc.RegimeSPYTapeCurrency(r))
 	contextClusters := stressMarketContextClusters(r, now)
 	// Shared rpc combination: raw worst-of bands, eligibility-keyed
+	// isolated-red downgrades, and the eligible/provisional split. Stress
+	// previously recomputed this from raw bands (a third policy copy) and
+	// confirmed "market stress" on two marginal reds — the 2026-06-12
+	// false-positive surface the user actually watches.
 	cb := rpc.BuildRegimeClusterBands(&r)
 	clusterBands := map[string]string{}
 	for i, name := range rpc.RegimeClusterNames {
@@ -1031,6 +1050,8 @@ func stressBandTrip(b regimerows.Band, t *rpc.RegimeThresholds, trip string) str
 }
 
 // stressIndicatorTrip passes the row's served compact trip through untouched.
+// A row whose producer serves no thresholds carries no trip, and the face it
+// feeds stays reading-only.
 func stressIndicatorTrip(t *rpc.RegimeThresholds) string {
 	if t == nil {
 		return ""
@@ -1039,6 +1060,8 @@ func stressIndicatorTrip(t *rpc.RegimeThresholds) string {
 }
 
 // stressGammaTrip prefers the measured γ-zero/spot pair, because dealer
+// gamma's red band is a crossing rather than a fixed number. Without a usable
+// crossing it falls back to the row's worded trip.
 func stressGammaTrip(g rpc.RegimeGammaZero) string {
 	if anchor := regimerows.GammaTripAnchor(g); anchor != "" {
 		return anchor
@@ -1342,6 +1365,7 @@ func stressMarketRow(m StressMarketSummary) StressRow {
 	default:
 		if cause := stressProvisionalCause(m); cause != "" {
 			// The overall summary calls this warning out; the check still
+			// passes, and saying why here keeps the two from contradicting.
 			return stressRow("Market stress", "", risk.SeverityObserve, "An early warning is flashing ("+cause+", not confirmed); below the de-risking trigger.", evidence)
 		}
 		return stressRow("Market stress", "", risk.SeverityObserve, "No market-regime de-risking trigger.", evidence)
@@ -1418,6 +1442,7 @@ func stressExposureRow(p StressPortfolioSummary, m StressMarketSummary) StressRo
 		evidence += fmt.Sprintf("; gross without bonds %.0f%% NLV", *p.GrossExcludingBondsPctNLV)
 	}
 	// Disclosure is unconditional; only the pass verdict below is conditional.
+	// A breach earned by the measured names is still a breach.
 	gap := stressUnmeasuredNames(p.ExposureUnmeasured)
 	if gap != "" {
 		evidence += "; " + gap
@@ -1714,8 +1739,15 @@ func stressMarketConfirmation(m StressMarketSummary) string {
 }
 
 // stressGovernedSeverityAllows reports whether cluster-count evidence may
+// carry want-grade weight given the regime lifecycle's governed severity.
 // The lifecycle is the authority on heuristic cluster severity: its governor
+// holds confirmed_stress at watch (and panic at act) while confirming
+// thresholds are pending backtest with no tape co-sign, or while confirming
+// clusters are quality-impaired. Consuming that governed grade here keeps the
+// desk from re-deriving act/urgent off raw eligible counts — the last policy
+// copy left after 2026-06-12 moved cluster bands onto the shared rpc
 // combination. Tape-driven arms never route through this gate: the tape is
+// its own co-signature, mirroring the governor's own exemption. Snapshots
 // without a ranked stress lifecycle stage fail open to the raw counts.
 func stressGovernedSeverityAllows(m StressMarketSummary, want risk.SignalSeverity) bool {
 	switch m.RegimePosture.Stage {
@@ -1874,6 +1906,7 @@ func stressPortfolioFit(p StressPortfolioSummary, signals []risk.Signal) string 
 		if len(sig.BlockedBy) > 0 || sig.Direction == risk.DirectionDataQuality {
 			// A skipped exposure-family signal means the classifier is blind
 			// on that axis. "Low" must remain a measurement; when the
+			// measuring signals themselves are blocked or data-quality, the
 			// honest default is unknown, never low.
 			switch sig.ID {
 			case risk.SignalGrossExposureHigh,
@@ -2671,6 +2704,7 @@ func stressSourceIssues(in StressInput, now time.Time) []stressSourceIssue {
 	switch {
 	case in.Positions.AsOf.IsZero() && in.Account.NetLiquidation > 0:
 		// A never-fetched positions snapshot against a real account is a
+		// positions source problem, not a clean empty book: exposure built
 		// from it is blind, so dependent signals must block and portfolio
 		// fit must derive unknown instead of defaulting to low.
 		issues = append(issues, stressSourceIssue{Source: "positions", Status: rpc.RegimeStatusUnavailable, Reason: "positions snapshot never fetched"})
@@ -2686,6 +2720,9 @@ func stressSourceIssues(in StressInput, now time.Time) []stressSourceIssue {
 
 // stressEstablishedSourceIssues is the exact ad5b77b source-decision
 // boundary. In particular, a missing account timestamp, Regime authority
+// health, and MarketEvents required-source health were not delivery inputs.
+// Keep this frozen unless the operator explicitly approves a new established
+// Stress paging policy.
 func stressEstablishedSourceIssues(in StressInput, now time.Time) []stressSourceIssue {
 	issues := []stressSourceIssue{}
 	if stressSourceStale(in.Account.AsOf, now) {
@@ -2723,6 +2760,7 @@ func stressRegimeAuthorityIssue(regime rpc.RegimeSnapshotResult) (stressSourceIs
 
 func stressMarketEventSourceIssues(pos rpc.PositionsResult, events rpc.MarketEventsResult, now time.Time) []stressSourceIssue {
 	// The daemon requests market-event context only for held underlyings. A
+	// clean empty book therefore needs no market-event source, but a held book
 	// must never turn a missing snapshot into an implicit "no flags" answer.
 	if symbols, _ := rpc.MarketEventScope(&pos); len(symbols) == 0 {
 		return nil
@@ -2853,6 +2891,7 @@ func stressPositionIsStock(position rpc.PositionView) bool {
 	secType := strings.ToUpper(strings.TrimSpace(position.SecType))
 	// Empty is retained as a compatibility-safe legacy stock projection. Live
 	// rows carry STOCK; explicit FUT, IND, or OPTION rows never make stock-borrow
+	// evidence decision-relevant.
 	return secType == "" || secType == rpc.SecTypeStock || secType == "STK" || secType == "ETF"
 }
 
@@ -2924,8 +2963,11 @@ func stressSourceStale(asOf, now time.Time) bool {
 
 // stressMarketEventHealthStale honors the producer-authored per-source age
 // contract. Daily official files must not be re-staled by Stress's generic
+// 10/90-minute polling budget, while a due source at or beyond its own limit
 // fails closed. AgeSeconds is authoritative because some fallbacks age the
+// fetch attempt rather than the observation date. A typed not_due cadence
 // takes precedence over wall-clock age, but never over an explicit non-OK
+// status or a future timestamp.
 func stressMarketEventHealthStale(health rpc.SourceHealth, now time.Time) bool {
 	if health.AsOf.IsZero() || now.IsZero() {
 		return false
@@ -3608,6 +3650,8 @@ func stressTapeEvidence(m StressMarketSummary) string {
 }
 
 // stressTapeSession delegates to the shared rpc.TapeSessionFor policy copy —
+// the regime lifecycle keys its closed-date tape gating on the same
+// classification, and two hand-maintained calendars would drift.
 func stressTapeSession(now time.Time) (state, reason string, nextOpen *time.Time) {
 	return rpc.TapeSessionFor(now)
 }
@@ -3633,6 +3677,7 @@ func stressTapeDemotedGuidance(m StressMarketSummary) string {
 func confirmedTapeStress(m StressMarketSummary) bool {
 	if !stressTapeConfirmable(m) {
 		// Frozen prints cannot confirm; only the cluster-side carry-unwind
+		// arm (fx red + breadth) may still fire.
 		return stressFastCarryUnwind(m)
 	}
 	spyDrop := pctAtMost(stressSPYMove(m), stressPolicy.SPYDropPct)
@@ -3741,6 +3786,7 @@ func formatProtectionCoverageEvidence(c *rpc.ProtectionCoverageSummary) string {
 }
 
 // FormatProtectionCoverageEvidence formats the current protection coverage
+// for the CLI without exporting Stress's internal evaluation machinery.
 func FormatProtectionCoverageEvidence(c *rpc.ProtectionCoverageSummary) string {
 	return formatProtectionCoverageEvidence(c)
 }
@@ -3770,7 +3816,12 @@ func largestUnprotectedPhrase(c *rpc.ProtectionCoverageSummary) string {
 }
 
 // stressClusterStaleNotDue reports whether every stale row in a cluster
+// declares typed freshness class not_due: the source's publication window is
+// closed, so no newer observation can exist and the staleness is a schedule
+// gap, not broken market data. The row status itself stays stale and remains
+// confirmation-ineligible (the 2026-06-12 prior-evening-gamma protection);
 // this only keeps a closed publication window from paging the desk as a data
+// issue. A stale row without the typed class keeps the cluster stale.
 func stressClusterStaleNotDue(statuses []string, meta []rpc.RegimeIndicatorMeta) bool {
 	if len(statuses) != len(meta) {
 		return false

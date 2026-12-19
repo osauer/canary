@@ -18,6 +18,28 @@ import (
 )
 
 // combineGammaResults builds the SPY+SPX result envelope from the two
+// single-underlying GammaZeroComputed payloads.
+//
+// What it DOES surface:
+//
+//   - PerIndex: the two single-underlying GammaZeroComputed payloads,
+//     each fully formed with their own ZeroGamma / GapPct / Profile.
+//     This is the load-bearing decision surface for the user.
+//   - RegimeAgreement: classifies whether SPY and SPX agree on the
+//     gamma regime (long-γ / short-γ / transition) or disagree
+//     (one stabilising, one amplifying).
+//   - GammaTotalAbs: the sum across both indices, framed as "total
+//     dealer-book size" — a diagnostic, not a regime headline.
+//   - TopStrikes: merged + sorted + top-K. With the 100× per-contract
+//     scaling SPX rows will dominate; the renderer's INDEX column
+//     makes the imbalance visible rather than hidden.
+//   - Expirations, LegCount, PricedLegCount, IV-source counters, and
+//     LegDiagnostics: unioned / summed for the diagnostic footer.
+//   - Warnings: unioned across spy + spx then deduped. They hydrate into
+//     WarningDetails before the result leaves the cache.
+//
+// What it DOES NOT surface: a top-level spot, gamma sign, or zero-gamma
+// price. SPY and SPX live on different price scales, so those fields are
 // per-index only in combined scope.
 func combineGammaResults(spy, spx *rpc.GammaZeroComputed) *rpc.GammaZeroComputed {
 	if spy == nil && spx == nil {
@@ -35,6 +57,8 @@ func combineGammaResults(spy, spx *rpc.GammaZeroComputed) *rpc.GammaZeroComputed
 	}
 
 	// Top strikes: merge, sort by AbsGEX descending, take top-K. SPX
+	// rows will dominate per the spot² scaling; the renderer surfaces
+	// the INDEX column so the imbalance is visible.
 	allTop := append(append([]rpc.StrikeConcentration{}, spy.TopStrikes...), spx.TopStrikes...)
 	sort.SliceStable(allTop, func(i, j int) bool {
 		return allTop[i].AbsGEX > allTop[j].AbsGEX
@@ -105,6 +129,9 @@ func combineGammaResults(spy, spx *rpc.GammaZeroComputed) *rpc.GammaZeroComputed
 }
 
 // gammaInputAsOf returns the oldest spot observation the model was built on.
+// SPY and SPX compute serially, so the result is published minutes after its
+// inputs were sampled; ageing the freshness badge from completion time hides
+// that gap and understates how stale the published level really is.
 func gammaInputAsOf(c *rpc.GammaZeroComputed) time.Time {
 	if c == nil {
 		return time.Time{}
@@ -246,13 +273,37 @@ func dedupeStrings(in []string) []string {
 }
 
 // runGammaUnderlyingPhase is a package seam over runUnderlyingPhase so
+// computeGammaCombined's abort-vs-degrade decision is testable without a
 // live connector (same pattern as fetchIBKRBorrowFees).
 var runGammaUnderlyingPhase = runUnderlyingPhase
 
 // computeGammaCombined runs SPY then SPX serially under separate
+// underlying-holds and combines the two halves into one envelope.
+//
+// Underlying-hold transition (per design §7.1 audit checklist item 6):
+// each half's Hold is scoped to its own function call so a panic or
+// error in the SPX half cannot leak the SPY hold. The two halves'
+// holds DO NOT overlap — SPY releases at SPY-phase end before SPX
+// acquires. This bounds market-data subscription footprint to one
+// underlying at a time.
+//
 // Availability-graceful degradation (per design §8.2): if one side
 // fails because the gateway could not produce a usable OI/IV/GEX slice
-// warning rather than failing the whole default/regime gamma row.
+// (354 entitlement, 200 contract, no-data, zero magnitude, etc.) but
+// the other side succeeds, return the successful side with a structured
+// warning rather than failing the whole default/regime gamma row. The
+// survivor is used only when its quality is rankable or context-only
+// (gammaOneSidedFallbackUsableForCombined), and a SPY-phase backend-link
+// loss fails the job without trying SPX.
+//
+// Degradation is a data-availability verdict, so it is forbidden when
+// the combined job's own context is dead: then the phase error is our
+// cancellation (daemon shutdown or a force() supersede), and degrading
+// would hand spawnJob a half-fetched "success" that gets promoted and
+// persisted as the session-final result. Observed 2026-06-10: the
+// post-release daemon shutdown cancelled the SPX phase mid-fetch, the
+// SPY-only context_only result was persisted at 21:56:23, and every
+// daemon start the next day reloaded it as 5/6-ranked regime evidence.
 func computeGammaCombined(
 	bgCtx context.Context,
 	s *Server,
@@ -376,6 +427,7 @@ func summarizeGammaPhaseFailure(err error) string {
 }
 
 // canonicalGammaWarningUnion protects the wire warning surface from raw or
+// persisted free text. Known warning codes retain their decision semantics;
 // every unrecognised value collapses to one fail-visible stable token.
 func canonicalGammaWarningUnion(groups ...[]string) []string {
 	var out []string
@@ -462,6 +514,10 @@ func gammaDigitsWithSuffix(value string, suffix byte, minDigits, maxDigits int) 
 const gammaDelayedFallbackSubscribeBudget = 30 * time.Second
 
 // runUnderlyingPhase wraps a (Hold underlying → computeGammaZeroFor →
+// release underlying) cycle and, after a typed RTH 354 only, one delayed
+// retry of that full cycle. Progress baseline is the starting %
+// (0 for SPY phase, 50 for SPX phase) so the existing 0-100 atomic
+// reports cleanly across both halves.
 func runUnderlyingPhase(
 	bgCtx context.Context,
 	s *Server,
@@ -480,6 +536,10 @@ func runUnderlyingPhase(
 		return nil, errGammaBackendLinkDown
 	}
 	// Every gamma compute — startup prewarm, scheduler refresh, and
+	// RPC-kicked — funnels its per-underlying fan-out through here, and
+	// that fan-out is hundreds of contract-detail and subscription sends.
+	// Ride the connector's background pacing lane so an interactive read
+	// arriving mid-fan-out is not queued behind it.
 	bgCtx = ibkrlib.WithRequestPriority(bgCtx, ibkrlib.PriorityBackground)
 	result, err := runUnderlyingPhaseOnce(bgCtx, s, c, underlying, params, prog, progressBase)
 	if err == nil || !shouldRetryGammaWithDelayed(err, time.Now()) {
@@ -490,6 +550,9 @@ func runUnderlyingPhase(
 	}
 
 	// IBKR 354 kills the original reqID and the connector remembers that
+	// terminal verdict. The lease deliberately rearms only this symbol,
+	// requests delayed mode, and force-refreshes the underlying before one
+	// bounded retry. Option legs remain clock-aligned because the
 	// production fetcher accepts only delayed model tick 83 beside a delayed
 	// spot. No other cause and no off-hours failure takes this path.
 	// Mitigation, not the cause fix: the subscribe behind this call holds the
@@ -622,6 +685,8 @@ func (s *Server) lastOptionsSessionSpot(underlying string, now time.Time) float6
 }
 
 // gammaScopeForRequest maps the requested scope onto the actual
+// scope the daemon will compute. Empty defaults to combined.
+// Unknown scopes surface as an error to the caller.
 func gammaScopeForRequest(scope string) (string, error) {
 	switch strings.ToLower(strings.TrimSpace(scope)) {
 	case "":

@@ -10,15 +10,15 @@ Config file is loaded from `$CANARY_CONFIG`, else `$XDG_CONFIG_HOME/ibkr/config.
 |---------|-------|------|-------------|
 | `[auto_trade]` | `fast_path_enabled` | `*bool` | FastPathEnabled allows manual proposal preview/submit to use the immediate revalidation path; default true so paper protection stops remain usable. |
 | `[auto_trade]` | `hot_reload` | `*bool` | HotReload controls whether policy changes are reloaded while the daemon runs; default true. |
-| `[auto_trade]` | `policy_file` | `string` | PolicyFile points to the local protection-policy TOML; default $1.toml in the policies directory under the XDG config root (~/.config/ibkr/policies). |
+| `[auto_trade]` | `policy_file` | `string` | PolicyFile points to the local protection-policy TOML; default protection-policy.toml in the policies directory under the XDG config root (~/.config/ibkr/policies). |
 | `[auto_trade]` | `proposal_cadence` | `duration` | ProposalCadence controls how often the daemon refreshes protection proposals; default 30s. |
-| `[auto_trade]` | `proposals_enabled` | `*bool` | ProposalsEnabled controls whether the daemon may produce advisory protection proposals; default true, and proposals are not broker orders unless separately submitted by an explicitly enabled trading path — the `[auto_trade]` section name is historical: nothing auto-trades, and the policy's auto_submit stays false. |
+| `[auto_trade]` | `proposals_enabled` | `*bool` | ProposalsEnabled controls whether the daemon may produce advisory protection proposals; default true, and proposals are not broker orders unless separately submitted by an explicitly enabled trading path — the "auto_trade" section name is historical: nothing auto-trades, and the policy's auto_submit stays false. |
 | `[auto_trade]` | `reload_interval` | `duration` | ReloadInterval controls how often the daemon checks policy-file changes; default 30s. |
 | `[broker]` | `kind` | `string` | Kind is the broker: "ibkr" (the default) or "opend". |
 | `[cash_ledger]` | `bearer_token_file` | `string` | BearerTokenFile optionally names a private file containing a final SSO bearer token for an already authenticated supported session. |
 | `[cash_ledger]` | `ca_cert_file` | `string` | CACertFile optionally trusts the operator's local Gateway certificate; hostname and certificate validation remain enabled. |
 | `[cash_ledger]` | `url` | `string` | URL is the existing authenticated Web API root ending /v1/api. |
-| `[daemon]` | `idle_timeout` | `duration` | IdleTimeout is how long the auto-spawned daemon stays alive between CLI calls (default 15m, accepts any Go duration string like "1h" or "0s"); set "0s" to disable idle-shutdown when running long cold-start jobs such as the first breadth fan-out under `canary daemon --foreground`. |
+| `[daemon]` | `idle_timeout` | `duration` | IdleTimeout is how long the auto-spawned daemon stays alive between CLI calls (default 15m, accepts any Go duration string like "1h" or "0s"); set "0s" to disable idle-shutdown when running long cold-start jobs such as the first breadth fan-out under "canary daemon --foreground". |
 | `[daemon]` | `log_after_close_minutes` | `*int` | LogAfterCloseMinutes includes post-close and extended-hours work after each closing (default 240, range 0..720). |
 | `[daemon]` | `log_before_open_minutes` | `*int` | LogBeforeOpenMinutes includes preparation and extended-hours work before each opening (default 360, range 0..720). |
 | `[daemon]` | `log_calendar_mode` | `string` | LogCalendarMode controls gateway diagnostic quieting: "conservative" (default) retains warnings because cached positions/API orders cannot prove all manual or overnight duties. |
@@ -30,25 +30,25 @@ Config file is loaded from `$CANARY_CONFIG`, else `$XDG_CONFIG_HOME/ibkr/config.
 | `[gateway]` | `account` | `string` | Account pins the IBKR account ID like "U1234567"; empty (default) defers to the gateway's managedAccounts list — fine for single-account logins, required disambiguator when the login carries multiple accounts. |
 | `[gateway]` | `breadth_client_id` | `*int` | BreadthClientID is the IBKR clientID used by the dedicated historical-bar connector that backs the SPX breadth refresh. |
 | `[gateway]` | `client_id` | `*int` | ClientID pins the IBKR API clientID for the primary connection (default 15); collisions are treated as a stale-client/operator issue and are not auto-walked to neighboring reserved IDs. |
-| `[gateway]` | `host` | `string` | Host pins the IB Gateway / TWS host; empty (the default) defers to auto-discovery on loopback (127.0.0.1), any non-empty value skips probing. |
+| `[gateway]` | `host` | `string` | Host pins the IB Gateway / TWS host; empty (the default) defers to auto-discovery on loopback (127.0.0.1), another host moves port discovery to that host; only a pinned port skips probing. |
 | `[gateway]` | `maintenance_windows` | `[]string` | MaintenanceWindows lists the broker's scheduled reset windows as "DAY[-DAY] HH:MM-HH:MM TZ" specs, e.g. |
 | `[gateway]` | `port` | `*int` | Port pins the IB Gateway / TWS API port (typically 4001/4002 for IB Gateway live/paper, 7496/7497 for TWS live/paper); absent (nil) defers to port-probing during discovery. |
 | `[gateway]` | `restart_grace` | `string` | RestartGrace bounds the expected local restart observation window, as a Go duration (default 5m, maximum 1h). |
 | `[gateway]` | `restart_time` | `string` | RestartTime declares the owner-configured daily Gateway restart in 24-hour HH:MM. |
 | `[gateway]` | `restart_timezone` | `string` | RestartTimezone is the owner-confirmed Gateway IANA timezone (for example America/New_York). |
-| `[gateway]` | `tls` | `*bool` | TLS pins TLS mode for the API socket: absent (nil) auto-tries plain first then TLS, `true` forces TLS-only with no plain fallback, `false` forces plain — setting the field disables fallback in either direction. |
+| `[gateway]` | `tls` | `*bool` | TLS pins TLS mode for the API socket: absent (nil) auto-tries plain first then TLS, true forces TLS-only with no plain fallback, false forces plain — setting the field disables fallback in either direction. |
 | `[opend]` | `account` | `string` | Account is the id of the Futu or moomoo account this daemon reads, as OpenD shows it; leave it out to use the login's only real account, and set it when there are several or none. |
 | `[opend]` | `client_id` | `string` | ClientID is the clientID string sent in InitConnect; default "canary". |
 | `[opend]` | `host` | `string` | Host is the OpenD host; empty is loopback. |
 | `[opend]` | `port` | `*int` | Port is OpenD's api_port; absent is 11111. |
 | `[opportunities]` | `enabled` | `*bool` | Enabled controls whether the daemon may produce advisory opportunities; default true, and opportunities are not broker writes unless separately submitted by an explicitly enabled trading path. |
 | `[opportunities]` | `hot_reload` | `*bool` | HotReload controls whether opportunity policy changes are reloaded while the daemon runs; default true. |
-| `[opportunities]` | `policy_file` | `string` | PolicyFile points to the local opportunity-policy TOML; default $1.toml in the policies directory under the XDG config root (~/.config/ibkr/policies). |
+| `[opportunities]` | `policy_file` | `string` | PolicyFile points to the local opportunity-policy TOML; default opportunity-policy.toml in the policies directory under the XDG config root (~/.config/ibkr/policies). |
 | `[opportunities]` | `refresh_cadence` | `duration` | RefreshCadence controls how often the daemon refreshes opportunities; default 2m. |
 | `[opportunities]` | `reload_interval` | `duration` | ReloadInterval controls how often the daemon checks the opportunity policy file for changes; default 30s. |
-| `[rulebook]` | `policy_file` | `string` | PolicyFile points to the owner's Rulebook policy TOML (thresholds and rule modes); default $1.toml in the policies directory under the XDG config root (~/.config/ibkr/policies). |
+| `[rulebook]` | `policy_file` | `string` | PolicyFile points to the owner's Rulebook policy TOML (thresholds and rule modes); default rulebook-policy.toml in the policies directory under the XDG config root (~/.config/ibkr/policies). |
 | `[rulebook]` | `terminal_evidence_file` | `string` | TerminalEvidenceFile points to an optional JSON document of reviewed, exact-contract terminal/non-reporting issuer evidence for rules 6-8 and 20. |
-| `[spx]` | `members_auto_refresh` | `*bool` | MembersAutoRefresh controls whether the daemon refreshes the S&P 500 constituent list from Wikipedia daily at 02:30 ET (default true; set false to pin the embedded baseline) — overridden symmetrically by the `CANARY_SPX_MEMBERS_AUTO_REFRESH` env var (`1` force-on, `0` force-off). |
+| `[spx]` | `members_auto_refresh` | `*bool` | MembersAutoRefresh controls whether the daemon refreshes the S&P 500 constituent list from Wikipedia daily at 02:30 ET (default true; set false to pin the embedded baseline) — overridden symmetrically by the CANARY_SPX_MEMBERS_AUTO_REFRESH env var ("1" force-on, "0" force-off). |
 | `[trading]` | `allow_option_sell_to_open` | `*bool` | AllowOptionSellToOpen is retired (owner decision 2026-10-05 19:56 CEST): risk-policy.toml [order_limits].allow_option_sell_to_open decides. |
 | `[trading]` | `allow_stock_short` | `*bool` | AllowStockShort is retired (owner decision 2026-10-05 19:56 CEST): risk-policy.toml [order_limits].allow_stock_short decides. |
 | `[trading]` | `max_notional` | `*float64` | MaxNotional is retired (owner decision 2026-10-05 19:56 CEST): the per-order notional cap lives in risk-policy.toml [order_limits] as max_order_floor_base, max_order_pct_nlv and max_order_ceiling_base. |

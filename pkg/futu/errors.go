@@ -102,6 +102,7 @@ func (e *PacedError) Unwrap() error { return ErrPaced }
 // prints the pair.
 var ErrServerVersion = errors.New("opend server version below the client's minimum")
 
-// ErrTradingDisabled is returned by every order-writing method in the
-// default build, before any frame is written.
+// ErrTradingDisabled is the refusal an order-writing method returns in the
+// default build, before any frame is written. This package has no
+// order-writing method yet.
 var ErrTradingDisabled = errors.New("trading disabled: build with -tags trading to enable order placement")

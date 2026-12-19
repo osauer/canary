@@ -48,13 +48,23 @@ const (
 	marketEventsBorrowExtremeShares = 1_000
 
 	// marketEventsBorrowPollWorkers bounds the concurrent shortable-tick
+	// polls. Each worker is a passive tick-wait on one held market-data
+	// subscription, so 8 in flight is negligible against the gateway's
+	// slot pool; runBounded caps workers at len(symbols) for small books.
+	// Sequential polling made every Stress run pay symbols ×
 	// marketEventsBorrowPollBudget for books whose names never deliver
+	// tick 236 (observed: 3 EUR names → +7.5 s per run, and the proposal
+	// engine's 8 s market-events context expiring mid-snapshot).
 	marketEventsBorrowPollWorkers = 8
 
 	// marketEvents*RetryAfter gate re-fetch attempts after a source
 	// failure. Without failure memory a blocked endpoint re-burns its
+	// full timeout on EVERY market-events snapshot — observed with
 	// ftp3.interactivebrokers.com:21 filtered by the local network: a
+	// 10 s dial hang per Stress run, forever. Halts retries sooner than
+	// the others because it is the active-halt/LULD detector — a
 	// transient failure shouldn't blind it for long — and one timeout
+	// per minute is an acceptable cap.
 	marketEventsHaltsRetryAfter     = time.Minute
 	marketEventsRegSHORetryAfter    = 15 * time.Minute
 	marketEventsBorrowFeeRetryAfter = 15 * time.Minute
@@ -72,7 +82,12 @@ const (
 	marketEventsBorrowApplicabilityRetain = 15 * time.Minute
 
 	// marketEventsShortableAbsentRetry bounds how long a "tick 236 never
+	// arrived" observation suppresses re-polling that symbol. Pre-market
+	// and off-hours probes legitimately see no shortable tick, so the
 	// absence must be re-tested once the tape can plausibly have changed;
+	// 30 minutes keeps the dead-symbol protection (a never-ticking EUR
+	// name costs one extra 2.5 s parallel probe per half hour) while
+	// letting borrow inventory heal intra-session.
 	marketEventsShortableAbsentRetry = 30 * time.Minute
 
 	// marketEventsFTPDialTimeout bounds each borrow-fee FTP connect, so a
@@ -156,11 +171,21 @@ type marketEventCache struct {
 	now                       func() time.Time
 
 	// shortableAbsent remembers symbols whose shortable tick (236) did
+	// not arrive within a full poll budget. Non-US listings never
+	// deliver the tick, so without this memory every market-events
+	// snapshot re-burns marketEventsBorrowPollBudget per dead symbol.
+	// The memory expires after marketEventsShortableAbsentRetry: the
+	// original whole-NY-session scope turned a legitimately quiet
+	// pre-market probe into "Borrow Unknown" for the entire trading day
+	// (observed 2026-06-11 — all six held US names stayed unknown
+	// through RTH). A gateway/farm reconnect still clears the map
+	// early via clearShortableAbsence from postConnectSetup.
 	shortableAbsent   map[string]time.Time // symbol → when observed absent
 	shortableBinding  ibkrlib.ConnectorSessionBinding
 	shortableReceipts map[string]marketEventBorrowInventoryRecord
 
 	// *FailedAt remember the last failed fetch per external source so
+	// the marketEvents*RetryAfter windows can suppress immediate
 	// re-fetches. Zero value = no recent failure. Cleared on success.
 	regSHOFailedAt time.Time
 	haltsFailedAt  time.Time
@@ -237,6 +262,9 @@ func (c *marketEventCache) shortableAbsentRecently(sym string, now time.Time) bo
 }
 
 // rememberShortableAbsent records that sym ran a full poll budget at now
+// without the shortable tick arriving. It records nothing when binding is no
+// longer the connector session the memory belongs to, or when the memory
+// already holds marketEventsInventoryCacheLimit symbols.
 func (c *marketEventCache) rememberShortableAbsent(sym string, now time.Time, binding ibkrlib.ConnectorSessionBinding) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
@@ -253,6 +281,8 @@ func (c *marketEventCache) rememberShortableAbsent(sym string, now time.Time, bi
 }
 
 // clearShortableAbsence drops all absence records. Called on gateway
+// (re)connect: a fresh handshake is the event after which a previously
+// silent shortable feed can plausibly start delivering.
 func (c *marketEventCache) clearShortableAbsence() {
 	c.mu.Lock()
 	defer c.mu.Unlock()
@@ -489,6 +519,9 @@ func (c *marketEventCache) snapshot(ctx context.Context, symbols []string, subs 
 		res.BySymbol = nil
 	}
 	// Snapshot authority is the completion boundary, not request start. Broker
+	// fallbacks can spend seconds in bounded reads and stamp attempts on
+	// completion; keeping the earlier start time would make source evidence
+	// appear to come from the future and produce negative ages.
 	res.AsOf = c.now().UTC()
 	res.Fingerprint = rpc.BuildMarketEventsFingerprint(&res)
 	return res
@@ -535,9 +568,14 @@ func (c *marketEventCache) loadRegSHO(ctx context.Context, now time.Time) (marke
 }
 
 // errMarketEventRetrySuppressed marks the "recent failure, retry window
+// still open" path: the source served stale-or-unknown WITHOUT paying
+// another fetch timeout. The message lands in source-health notes and
+// warning details so the suppression is visible, not silent.
 var errMarketEventRetrySuppressed = errors.New("recent fetch failure; retry suppressed")
 
 // regSHOFallback serves the stale cached list when one exists, the
+// unknown-health envelope otherwise. Shared by the fetch-error and
+// retry-suppressed paths so both degrade identically.
 func regSHOFallback(cached marketEventRegSHOEntry, now time.Time, cause error) (marketEventRegSHOEntry, rpc.SourceHealth, error) {
 	if len(cached.Symbols) > 0 {
 		health := marketEventSourceHealth("reg_sho_threshold", rpc.SourceStatusStale, cached.AsOf, now, marketEventsRegSHOMaxAge, "medium-low", []string{"using stale cached Nasdaq Reg SHO threshold list: " + cause.Error()})
@@ -600,6 +638,11 @@ func (c *marketEventCache) loadHalts(ctx context.Context, now time.Time) (market
 }
 
 // haltsOKHealth ages the successful row by the fetch, not the feed's own
+// pubDate: MaxAgeSeconds describes the fetch cadence, and the RSS channel
+// stamp routinely lags it by a minute or more on a quiet tape, which read as
+// a stale flap downstream. AsOf keeps the feed stamp for display; AgeSeconds
+// is the authoritative scale consumers compare against MaxAgeSeconds, the
+// same convention the fallback paths already use.
 func haltsOKHealth(entry marketEventHaltsEntry, now time.Time, freshFor time.Duration) rpc.SourceHealth {
 	health := marketEventSourceHealth("trading_halts", rpc.SourceStatusOK, entry.AsOf, now, freshFor, "high", nil)
 	if !entry.FetchedAt.IsZero() {
@@ -822,6 +865,7 @@ func borrowFeesNotDue(cached marketEventBorrowFeeEntry, lastAttempt *marketEvent
 }
 
 // borrowFeesFallback mirrors regSHOFallback for the IBKR short-stock
+// availability file.
 func borrowFeesFallback(cached marketEventBorrowFeeEntry, now time.Time, failure *rpc.SourceFailure) (marketEventBorrowFeeEntry, rpc.SourceHealth, error) {
 	cause := borrowFeeFailureError(failure)
 	if len(cached.Symbols) > 0 {

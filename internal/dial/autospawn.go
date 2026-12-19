@@ -17,11 +17,19 @@ import (
 )
 
 // startupBudgetBase covers the daemon's fixed boot cost: process start,
+// endpoint discovery, and socket publication. Discovery and the gateway
+// handshake run in the background, so the socket appears as soon as the daemon
+// reaches its accept loop — sub-second on a healthy machine, and this margin
+// absorbs a loaded desk. It is deliberately unchanged from the flat budget
 // that preceded StartupBudget: a desk with no authority to verify still
+// detects a wedged daemon just as fast as it used to.
 const startupBudgetBase = 5 * time.Second
 
 // startupBudgetFloorBytesPerSec is the effective throughput the startup budget
 // assumes for one full-authority unit of work. Measured end to end on a warm
+// NVMe desk, ordinary validation (SQLite quick_check plus the payload re-hash)
+// is roughly 110 MiB/s; budgeting 40 MiB/s leaves room for a busy or slower
+// machine.
 const startupBudgetFloorBytesPerSec = 40 << 20
 
 // startupBudgetAuthorityPasses is a conservative source-size work-amplification
@@ -74,6 +82,8 @@ func StartupBudget() time.Duration {
 }
 
 // startupBudgetForAuthorityBytes applies the size model without overflowing
+// either the source-size multiplication or time.Duration. It rounds each
+// source-size work unit up to a whole second and saturates before multiplying.
 func startupBudgetForAuthorityBytes(authorityBytes int64) time.Duration {
 	if authorityBytes <= 0 {
 		return startupBudgetBase
@@ -151,7 +161,7 @@ func saturatingAuthorityBytes(total, additional int64) int64 {
 	return total + additional
 }
 
-// AutospawnAndConnect spawns this binary's `daemon` mode (located via
+// AutospawnAndConnect spawns this binary's "daemon" mode (located via
 // os.Executable), waits for the Unix socket to appear at socketPath, and
 // returns a live connection. On wait failure the returned error is annotated
 // with whatever the lock file tells us plus the last daemon log line.
@@ -163,7 +173,7 @@ func saturatingAuthorityBytes(total, additional int64) int64 {
 // already running — either still booting (socket not yet up) or stuck.
 // Spawning another daemon there is wasted work because the flock would
 // reject it; worse, when the lock file has been deleted out from under a
-// live daemon (manual `rm`, aggressive cleanup script), a fresh spawn
+// live daemon (manual rm, aggressive cleanup script), a fresh spawn
 // can co-exist with the old one and both hold a gateway connection.
 //
 // Shutdown race: the daemon's Stop sequence removes the socket BEFORE it
@@ -215,6 +225,8 @@ func AutospawnAndConnectContextFromExecutable(ctx context.Context, socketPath, e
 			return nil, err
 		}
 		// Either the PID died during the wait (graceful shutdown finished
+		// — fall through to spawn) or the budget ran out with the PID
+		// still alive (stuck daemon — surface the error).
 		if IsProcessAlive(pid) {
 			msg := fmt.Sprintf("daemon PID %d is running but never opened the socket %s within %s\n  if it's stuck, run: kill %d",
 				pid, socketPath, budget, pid)
@@ -238,6 +250,7 @@ func AutospawnAndConnectContextFromExecutable(ctx context.Context, socketPath, e
 	}
 	// Watching the spawned PID matters more the longer the budget runs: a
 	// daemon that dies on a corrupt authority must report in milliseconds
+	// rather than burning the whole verification budget first.
 	if conn, ok := waitForSocketOrPIDDeath(ctx, socketPath, spawnedPID, budget); ok {
 		return conn, nil
 	}
@@ -332,6 +345,10 @@ func AutospawnAndConnectContextFromExecutableWithTimeout(ctx context.Context, so
 }
 
 // waitForSocketOrPIDDeath polls for two outcomes in parallel: the socket
+// becoming available (return conn, true) or the watched PID dying
+// (return nil, false). On budget exhaustion returns (nil, false) too —
+// callers distinguish stuck-but-alive from genuinely-dead by probing
+// IsProcessAlive again after the call.
 func waitForSocketOrPIDDeath(ctx context.Context, socketPath string, pid int, timeout time.Duration) (*Conn, bool) {
 	deadline := time.Now().Add(timeout)
 	for time.Now().Before(deadline) {

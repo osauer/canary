@@ -25,9 +25,9 @@ func CalendarMarkets() map[string]marketcal.Market { return maps.Clone(calendarM
 
 // SimulateSession sets a market's synthetic hours in the simulated exchange
 // and in a simulated daemon's calendar together, relative to now on the wall
-// clock: `canary-sim ctl session` and the scenarios' d.session. spec is
-// open, closed, night, pre-market, after-hours (us_equity only), or
-// opens-in, opened-ago or closes-in followed by seconds. Setting only one
+// clock, as canary-sim's ctl session command and the scenarios' d.session
+// do. spec is open, closed, night, pre-market, after-hours (us_equity only),
+// or opens-in, opened-ago or closes-in followed by seconds. Setting only one
 // side leaves the daemon and the broker disagreeing about the session.
 func (s *Server) SimulateSession(market string, now time.Time, spec ...string) error {
 	if len(spec) == 0 {

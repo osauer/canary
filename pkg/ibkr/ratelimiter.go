@@ -56,10 +56,13 @@ type RateLimiter struct {
 	cancel context.CancelFunc
 	wg     sync.WaitGroup
 	// submitTimeoutFn is an internal test seam for proving that a request
+	// canceled by the limiter's own completion deadline cannot run later.
+	// Production leaves it nil and uses submitTimeout.
 	submitTimeoutFn func(RequestType) time.Duration
 }
 
-// RateLimiterMetrics tracks rate limiting statistics
+// RateLimiterMetrics is a snapshot of the limiter's counters and rates, as
+// returned by [RateLimiter.GetMetrics].
 type RateLimiterMetrics struct {
 	TotalRequests        uint64
 	ThrottledRequests    uint64
@@ -84,7 +87,7 @@ type RateLimitedRequest struct {
 	MaxRetries int
 }
 
-// RequestType categorizes different IBKR request types for proper rate limiting
+// RequestType categorizes IBKR requests so each is paced by the right bucket.
 type RequestType int
 
 // Request types select the limiter bucket and pacing policy used for a call.
@@ -100,10 +103,16 @@ const (
 )
 
 // RequestPriority selects the pacing lane for a submitted request. The
+// default (PriorityInteractive) is right for caller-facing work; bulk
+// prewarm/fan-out traffic opts into PriorityBackground via
+// WithRequestPriority so a cold-boot fan-out cannot starve an interactive
+// read that arrives mid-flight.
 type RequestPriority int
 
 const (
 	// PriorityInteractive requests reserve pacing tokens immediately, in
+	// arrival order. This is the default for any context without an
+	// explicit priority.
 	PriorityInteractive RequestPriority = iota
 	// PriorityBackground requests must hold one of a small pool of
 	// in-flight slots before reserving pacing tokens. The pool bounds how
@@ -117,6 +126,10 @@ const (
 )
 
 // Background-lane pool sizes. A background request's token debt is capped
+// at the pool size, so the worst-case interactive wait becomes
+// (pool+1)/refill — ~225 ms on the 40/s message bucket and ~30 s on the
+// 0.1/s historical bucket — instead of the fan-out's full drain time.
+// The pools are sized to keep each bucket's refill rate saturated by
 // background work alone (slots turn over as fast as tokens refill).
 const (
 	backgroundMessageSlots    = 8
@@ -158,7 +171,8 @@ func effectivePriority(ctx context.Context, reqType RequestType) RequestPriority
 	return requestPriorityFrom(ctx)
 }
 
-// TokenBucket implements token bucket algorithm for rate limiting
+// TokenBucket implements the token-bucket algorithm for rate limiting. It is
+// safe for concurrent use.
 type TokenBucket struct {
 	capacity   int     // Max tokens
 	tokens     float64 // Current tokens (float for fractional refill)
@@ -167,7 +181,8 @@ type TokenBucket struct {
 	mu         sync.Mutex
 }
 
-// NewTokenBucket creates a new token bucket
+// NewTokenBucket creates a full token bucket holding at most capacity tokens
+// and refilling at refillRate tokens per second.
 func NewTokenBucket(capacity int, refillRate float64) *TokenBucket {
 	return &TokenBucket{
 		capacity:   capacity,
@@ -177,7 +192,7 @@ func NewTokenBucket(capacity int, refillRate float64) *TokenBucket {
 	}
 }
 
-// TryAcquire attempts to acquire n tokens, returns true if successful
+// TryAcquire takes n tokens without blocking and reports whether it did.
 func (tb *TokenBucket) TryAcquire(n int) bool {
 	if n <= 0 {
 		return true
@@ -194,7 +209,8 @@ func (tb *TokenBucket) TryAcquire(n int) bool {
 	return true
 }
 
-// WaitForTokens blocks until n tokens are available
+// WaitForTokens blocks until n tokens are available or ctx is done. It
+// returns an error at once when n exceeds the bucket's capacity.
 func (tb *TokenBucket) WaitForTokens(ctx context.Context, n int) error {
 	if n <= 0 {
 		return nil
@@ -267,19 +283,19 @@ func (tb *TokenBucket) cancelReservation(n int, now time.Time) {
 	tb.tokens = min(float64(tb.capacity), tb.tokens+float64(n))
 }
 
-// Semaphore limits concurrent operations
+// Semaphore limits concurrent operations.
 type Semaphore struct {
 	ch chan struct{}
 }
 
-// NewSemaphore creates a semaphore with given capacity
+// NewSemaphore creates a semaphore with the given capacity.
 func NewSemaphore(capacity int) *Semaphore {
 	return &Semaphore{
 		ch: make(chan struct{}, capacity),
 	}
 }
 
-// Acquire blocks until a slot is available
+// Acquire blocks until a slot is available or ctx is done.
 func (s *Semaphore) Acquire(ctx context.Context) error {
 	select {
 	case s.ch <- struct{}{}:
@@ -307,7 +323,7 @@ func (s *Semaphore) acquireUntil(ctx context.Context, ended <-chan struct{}) err
 	}
 }
 
-// TryAcquire attempts to acquire without blocking
+// TryAcquire takes a slot without blocking and reports whether it did.
 func (s *Semaphore) TryAcquire() bool {
 	select {
 	case s.ch <- struct{}{}:
@@ -318,6 +334,8 @@ func (s *Semaphore) TryAcquire() bool {
 }
 
 // Release frees a slot. Panics if the semaphore is empty — an over-release
+// is always a bookkeeping bug at the caller (mismatched Acquire/Release pair),
+// and silently absorbing it would mask the root cause.
 func (s *Semaphore) Release() {
 	select {
 	case <-s.ch:
@@ -326,12 +344,15 @@ func (s *Semaphore) Release() {
 	}
 }
 
-// Count returns current number of acquired slots
+// Count returns the current number of acquired slots.
 func (s *Semaphore) Count() int {
 	return len(s.ch)
 }
 
-// NewRateLimiter creates a rate limiter with IBKR-compliant limits
+// NewRateLimiter creates a rate limiter paced inside IBKR's limits (40
+// messages per second, 60 historical requests per 10 minutes, 50 concurrent
+// historical requests, 100 market-data lines) and starts its dispatcher and
+// metrics goroutines. Cancelling ctx or calling [RateLimiter.Stop] ends them.
 func NewRateLimiter(ctx context.Context) *RateLimiter {
 	ctx, cancel := context.WithCancel(ctx)
 
@@ -382,19 +403,34 @@ func (rl *RateLimiter) Stop() {
 
 // Submit submits a request for rate-limited execution with the default
 // retry count (3). For one-shot requests where any failure should bubble
+// straight back to the caller (heartbeat path, test fixtures), use
+// SubmitWithRetries(reqType, sendFunc, 0).
 func (rl *RateLimiter) Submit(reqType RequestType, sendFunc func() error) error {
 	return rl.SubmitWithRetries(reqType, sendFunc, 3)
 }
 
 // SubmitContext submits a request for rate-limited execution and cancels the
 // queue/token wait when ctx is done. The send function should also check ctx
+// if it may block after the limiter admits it.
 func (rl *RateLimiter) SubmitContext(ctx context.Context, reqType RequestType, sendFunc func() error) error {
 	return rl.SubmitWithRetriesContext(ctx, reqType, sendFunc, 3)
 }
 
 // submitTimeout caps how long Submit waits for a queued request to
+// complete before giving up. The cap is type-aware: RequestTypeHistorical
 // must accommodate the slow historicalRate bucket (60 tokens, refills at
 // 0.1/sec — IBKR's 60-per-10-min pacing window). When a fan-out empties
+// the bucket — common during the breadth-spx 500-name cold-start — the
+// next refill arrives 10 s later, and with multiple workers competing
+// the back-of-queue wait can approach the bucket's full drain time
+// (~10 min). 12 min gives one minute of headroom past that worst case.
+//
+// The previous unconditional 30 s cap silently rejected most historical
+// requests in any large fan-out: the engine at internal/breadth/spx/engine.go
+// documented a ~60 min cold-start expectation that the 30 s cap made
+// unachievable. General and market-data requests retain the original 30 s
+// budget — those buckets refill fast enough that a longer wait would
+// hide a genuine stall.
 func submitTimeout(reqType RequestType) time.Duration {
 	switch reqType {
 	case RequestTypeHistorical:
@@ -450,6 +486,7 @@ func (rl *RateLimiter) SubmitWithRetriesContextFunc(ctx context.Context, reqType
 	}
 
 	// Try to queue the request. Check ctx first so a shutdown in progress
+	// returns immediately instead of racing the send.
 	select {
 	case <-rl.ctx.Done():
 		return fmt.Errorf("rate limiter stopped")
@@ -471,6 +508,7 @@ func (rl *RateLimiter) SubmitWithRetriesContextFunc(ctx context.Context, reqType
 			return err
 		case <-timer.C:
 			// Revoke the queued dispatch synchronously before returning. This
+			// closes the scheduler gap where the caller could observe a timeout
 			// and the request could still acquire a token and reach SendFunc.
 			cancelRequest()
 			rl.incrementRejected()
@@ -494,9 +532,20 @@ func (rl *RateLimiter) SubmitWithRetriesContextFunc(ctx context.Context, reqType
 }
 
 // processRequests dispatches each queued request to its own goroutine.
+// Per-request goroutines remove head-of-line blocking: a slow request
 // stuck in WaitForTokens (e.g. a historical-data request waiting on the
+// 0.1/sec refill of historicalRate) no longer blocks unrelated requests
+// behind it in the FIFO. Before this dispatcher change, a 500-name
+// breadth-spx fan-out would jam the queue so badly that contract-detail
+// requests (RequestTypeGeneral, expected to clear in milliseconds) sat
 // behind historical waits and failed their 5 s caller timeouts —
+// surfacing as "contract details unresolved" in the daemon log.
+//
+// Per-request concurrency is bounded by the rate-limit primitives
 // themselves: messageRate (40 tokens/sec) for every type, historicalRate
+// (0.1/sec) and historicalConcurrent (50 slots) for historical, and the
+// queue's own 1000-deep buffer for the dispatcher itself. All three are
+// thread-safe, so spawning is the simplest correct change here.
 func (rl *RateLimiter) processRequests() {
 	defer rl.wg.Done()
 
@@ -569,6 +618,9 @@ func (rl *RateLimiter) executeRequest(req *RateLimitedRequest) error {
 
 	// Background-lane admission: hold a pool slot before booking any
 	// tokens, so a fan-out's pending reservations can never queue more
+	// than the pool ahead of an interactive arrival. Held through the
+	// send (the send is a socket write, not the response wait), released
+	// between retry attempts.
 	if req.Priority == PriorityBackground {
 		pool := rl.backgroundMessage
 		if req.Type == RequestTypeHistorical {
@@ -648,17 +700,18 @@ func isContextDone(err error) bool {
 	return errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded)
 }
 
-// AcquireMarketDataSlot acquires a market data subscription slot
+// AcquireMarketDataSlot blocks until a market-data subscription slot is free
+// or ctx is done.
 func (rl *RateLimiter) AcquireMarketDataSlot(ctx context.Context) error {
 	return rl.marketDataSubs.Acquire(ctx)
 }
 
-// ReleaseMarketDataSlot releases a market data subscription slot
+// ReleaseMarketDataSlot releases a market-data subscription slot.
 func (rl *RateLimiter) ReleaseMarketDataSlot() {
 	rl.marketDataSubs.Release()
 }
 
-// GetMetrics returns current rate limiter metrics
+// GetMetrics returns a copy of the current rate limiter metrics.
 func (rl *RateLimiter) GetMetrics() RateLimiterMetrics {
 	rl.metricsMu.RLock()
 	defer rl.metricsMu.RUnlock()

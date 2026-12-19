@@ -85,8 +85,8 @@ type PolicyFileSet struct {
 	OrderGateSourceRead bool
 	// WriteMandateDefaults lets the constitution's migration write the
 	// mandate defaults. Only the daemon sets it, while its record says the
-	// file has not had them; every other caller (`canary policy ensure`,
-	// `policy show`) has no record to read, so a table the owner deleted is
+	// file has not had them; every other caller (canary policy ensure,
+	// policy show) has no record to read, so a table the owner deleted is
 	// never proposed again.
 	WriteMandateDefaults bool
 	// MandateDefaultsDone names the default batches the daemon's record says
@@ -150,7 +150,7 @@ type EnsureOptions struct {
 	// LegacyDirDecided is set by the daemon, which has already adopted the
 	// old directory's files where its record showed they were its own
 	// (adoptLegacyPolicyFilesOnStart). Unset, the ensure step runs without
-	// that record, as the installer's `canary policy ensure` does, and
+	// that record, as the installer's canary policy ensure does, and
 	// writes no default where the old directory still holds a file.
 	LegacyDirDecided bool
 }

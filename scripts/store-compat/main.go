@@ -1,7 +1,7 @@
 // Copyright (c) 2026 Oliver Sauer
 // SPDX-License-Identifier: MIT
 
-// Command store-compat is the store-compatibility gate: a daemon must start on
+// Store-compat is the store-compatibility gate: a daemon must start on
 // the store the previous build wrote, and the previous build must start on
 // the store the candidate wrote, or an install cannot be rolled back.
 //
@@ -39,7 +39,9 @@
 // What it does not prove: the store is the simulator fixture's, not the
 // operator's. A document only the live daemon writes is outside it.
 //
-// Usage: go run ./scripts/store-compat [-previous REV] [-candidate REV] [-keep]
+// Usage:
+//
+//	go run ./scripts/store-compat [-previous REV] [-candidate REV] [-keep]
 package main
 
 import (

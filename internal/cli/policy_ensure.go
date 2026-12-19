@@ -20,7 +20,7 @@ import (
 // RunPolicyLocal runs the policy subcommands that need no daemon: default
 // (print a template), ensure (write missing files, review/apply conversions)
 // and check --offline (the file-only plausibility read).
-// The install path runs `canary policy ensure` before any daemon exists.
+// The install path runs "canary policy ensure" before any daemon exists.
 func RunPolicyLocal(ctx context.Context, env *Env, args []string) int {
 	sub := ""
 	if idx := firstPositionalIndex(args); idx >= 0 {

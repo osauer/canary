@@ -18,6 +18,8 @@ import (
 )
 
 // Store persists the engine's current snapshot, constituent windows, and
+// rolling history. UseCoreStore binds normal daemon operation to typed
+// daemon.db state and observations. The directory supplied to NewStore remains
 // for explicit legacy import and isolated codec use.
 type Store struct {
 	dir       string // sealed legacy cache; never used after UseCoreStore
@@ -36,7 +38,10 @@ const (
 )
 
 // NewStore returns a Store rooted at dir. The directory is created on
+// first write (lazy mkdir keeps tests that pass an unwritable dir
 // from failing at construction time). dir must be an absolute path
+// or relative to the daemon's working directory; the store does not
+// resolve XDG paths itself — that's the caller's job (see DefaultDir).
 func NewStore(dir string) *Store {
 	return &Store{dir: dir}
 }
@@ -69,6 +74,7 @@ func (s *Store) LoadSnapshot() (*Snapshot, error) {
 	}
 	if snap.Method != methodConstituentFanout {
 		// Methodology mismatch: treat as no-cache. The next refresh tick
+		// rebuilds from scratch with the current methodology.
 		return nil, nil
 	}
 	return &snap, nil
@@ -97,6 +103,9 @@ func (s *Store) SaveSnapshot(snap Snapshot) error {
 }
 
 // LoadWindows returns the persisted constituent windows, or (nil, nil)
+// when no file exists or the on-disk schema version doesn't match. The
+// version-mismatch case is intentionally non-fatal: a future format
+// bump triggers a cold-rebuild rather than a daemon error.
 func (s *Store) LoadWindows() (map[string]ConstituentWindow, error) {
 	data, ok, err := s.load("windows.json", breadthWindowsStateKind)
 	if err != nil || !ok {
@@ -140,6 +149,9 @@ func (s *Store) SaveWindows(windows map[string]ConstituentWindow, asOf time.Time
 }
 
 // checkpointWindows replaces the resumable window projection without
+// appending a full-map immutable observation. The finalise path calls
+// SaveWindows once per completed pass to retain the canonical observation;
+// interim batches are crash-recovery coordination, not separate market
 // evidence. Legacy standalone mode keeps the same atomic-file behavior.
 func (s *Store) checkpointWindows(windows map[string]ConstituentWindow, asOf time.Time) error {
 	set := WindowSet{
@@ -277,6 +289,7 @@ func (s *Store) saveAuthorityPayload(ctx context.Context, stateKind, observation
 
 // UseCoreStore attaches daemon.db and loads the engine projection from it.
 // Production constructs the engine with Options.DeferStoreLoad so no legacy
+// cache is read before the daemon acquires its persistence lock.
 func (e *Engine) UseCoreStore(store *corestore.Store) error {
 	if e == nil || e.store == nil {
 		return errors.New("breadth engine: nil store")
@@ -310,6 +323,8 @@ func (e *Engine) UseCoreStore(store *corestore.Store) error {
 }
 
 // writeAtomic encodes v as JSON and replaces dir/name with the result
+// in a single atomic os.Rename. Pretty-printed (indent=2) so a human
+// debugging the cache can `cat` the file and read it.
 func (s *Store) writeAtomic(name string, v any) error {
 	if err := os.MkdirAll(s.dir, 0o755); err != nil {
 		return fmt.Errorf("mkdir %s: %w", s.dir, err)
@@ -346,8 +361,12 @@ func (s *Store) writeAtomic(name string, v any) error {
 // DefaultDir returns the on-disk cache root the daemon uses by
 // default: $XDG_CACHE_HOME/ibkr/breadth-spx/, falling back to
 // $HOME/.cache/ibkr/breadth-spx/ when XDG_CACHE_HOME is unset (the
+// XDG spec's documented default).
+//
 // Returns an error only if neither XDG_CACHE_HOME nor HOME is set,
 // which on a real OS user account doesn't happen. Tests that need
+// a deterministic path should construct NewStore directly with
+// t.TempDir() rather than relying on this function.
 func DefaultDir() (string, error) {
 	if v := os.Getenv("XDG_CACHE_HOME"); v != "" {
 		return filepath.Join(v, "ibkr", "breadth-spx"), nil

@@ -1,7 +1,7 @@
 // Copyright (c) 2026 Oliver Sauer
 // SPDX-License-Identifier: MIT
 
-// Command broker-coverage emits the broker coverage page from the daemon's
+// Broker-coverage emits the broker coverage page from the daemon's
 // coverage table (internal/daemon/coverage.go): what each broker supplies,
 // how each Canary capability runs on it, and why one is not served on OpenD.
 // The same table decides what the daemon refuses under OpenD, so the page

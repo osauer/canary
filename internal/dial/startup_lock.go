@@ -63,7 +63,7 @@ func WithStartupLock(ctx context.Context, socketPath string) (context.Context, f
 }
 
 // LockDaemonStartup joins the startup reservation at the daemon boundary, so
-// even an older client invoking `canary daemon` cannot steal a restart's gap.
+// even an older client invoking "canary daemon" cannot steal a restart's gap.
 // The selected child inherits its parent's reservation as descriptor 3 via
 // exec.Cmd.ExtraFiles. Accept it only if it names this scope's lock inode and
 // can hold its flock; unrelated inherited descriptors are left untouched.

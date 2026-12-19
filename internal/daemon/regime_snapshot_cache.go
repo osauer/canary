@@ -32,6 +32,7 @@ var (
 )
 
 // regimeSnapshotStateStore is deliberately the narrow corestore surface the
+// cache needs. Production passes daemon.db's *corestore.Store; tests can use a
 // faulting adapter without introducing a second persistence authority.
 type regimeSnapshotStateStore interface {
 	GetStateDocument(context.Context, string, string) (corestore.StateDocument, bool, error)
@@ -39,7 +40,9 @@ type regimeSnapshotStateStore interface {
 }
 
 // regimeSnapshotAfterPublishFunc commits volatile daemon-side state that was
+// staged while composing a candidate (for example streak state, status
 // quality, the rule-stage latch, and decision journals). It runs exactly once,
+// after SQLite and the in-memory last-good have both accepted the candidate,
 // and before cold joiners are released. It never runs on an incomplete or
 // failed refresh.
 type regimeSnapshotPublication struct {
@@ -51,6 +54,8 @@ type regimeSnapshotPublication struct {
 type regimeSnapshotAfterPublishFunc func(context.Context, regimeSnapshotPublication) error
 
 // regimeSnapshotRefreshFunc acquires and fully composes one candidate regime
+// snapshot. Complete reports orchestration completeness, not whether every
+// upstream row is healthy: a completed fan-out may truthfully contain typed
 // error or unavailable rows. The cache never publishes when Complete is false.
 // The optional afterPublish closure is the only safe place to commit staged
 // daemon-side evidence that must not get ahead of daemon.db authority.
@@ -62,7 +67,9 @@ type regimeSnapshotCacheOptions struct {
 	// regime scheduler/cadence policy at the integration site.
 	FreshFor time.Duration
 	// RefreshTimeout is the upper bound for acquisition plus the authoritative
-	// never from an observing RPC request.
+	// SQLite compare-and-swap. The refresh context is derived from the daemon
+	// context loadRegimeSnapshotCache receives, never from an observing RPC
+	// request.
 	RefreshTimeout time.Duration
 	// FailureRetryAfter is the minimum quiet period after a failed attempt.
 	// It is explicit so a high-frequency observer cannot turn a fast upstream
@@ -74,7 +81,9 @@ type regimeSnapshotCacheOptions struct {
 }
 
 // regimeSnapshotCacheView is an immutable serve projection. Snapshot is a
+// fresh deep copy on every call and carries the same Health value in its
 // AuthorityHealth field. Revision and Fingerprint are useful to daemon-local
+// diagnostics and tests; adapters should expose the typed health contract.
 type regimeSnapshotCacheView struct {
 	Snapshot    *rpc.RegimeSnapshotResult
 	Health      rpc.RegimeAuthorityHealth
@@ -106,6 +115,8 @@ type regimeSnapshotRefresh struct {
 }
 
 // regimeSnapshotCache owns the sole in-process current-regime authority. Raw
+// canonical JSON, not a shared pointer graph, is the stored representation:
+// ingress cannot retain caller aliases and every egress is a deep copy.
 type regimeSnapshotCache struct {
 	mu sync.Mutex
 
@@ -124,7 +135,9 @@ type regimeSnapshotCache struct {
 	failureCode   rpc.RegimeAuthorityFailureCode
 	lastAttemptAt time.Time
 	// dependencyRefreshPending records a successful publication by a direct
+	// Regime dependency, currently canonical combined gamma. It invalidates
 	// only the refresh schedule: the prior immutable Regime publication stays
+	// authoritative until a complete replacement commits.
 	dependencyRefreshPending bool
 
 	// projectionPending means the snapshot CAS committed but at least one
@@ -135,7 +148,9 @@ type regimeSnapshotCache struct {
 }
 
 // loadRegimeSnapshotCache constructs the cache and strictly hydrates the one
+// versioned daemon.db state document. Missing state is a valid cold start.
 // Malformed state is a startup error; this function never consults a legacy
+// file, history table, observation, or alternate state-document kind.
 func loadRegimeSnapshotCache(
 	startupContext context.Context,
 	daemonContext context.Context,
@@ -203,6 +218,7 @@ func loadRegimeSnapshotCache(
 }
 
 // serve returns fresh last-good state immediately, serves stale last-good
+// immediately while starting/joining one daemon-owned refresh, and bounded-
 // joins that same refresh when the authority is cold. Cancellation of a warm
 // caller never cancels the refresh.
 func (cache *regimeSnapshotCache) serve(
@@ -312,6 +328,7 @@ func (cache *regimeSnapshotCache) held() (revision int64, projectionPending bool
 }
 
 // refreshing is the allocation-free status hook used by backgroundTasks. It
+// intentionally does not decode the (potentially large) regime document.
 func (cache *regimeSnapshotCache) refreshing() bool {
 	cache.mu.Lock()
 	defer cache.mu.Unlock()
@@ -348,6 +365,8 @@ func (cache *regimeSnapshotCache) allowRefreshNow() {
 
 // invalidateForDependencyPublication makes the next scheduler kick due now
 // without clearing last-good bytes, health, failure detail, or revision. A
+// boolean is sufficient because each refresh reads the latest immutable
+// dependency; repeated publications coalesce while work is in flight.
 func (cache *regimeSnapshotCache) invalidateForDependencyPublication() bool {
 	if cache == nil {
 		return false
@@ -362,8 +381,12 @@ func (cache *regimeSnapshotCache) invalidateForDependencyPublication() bool {
 }
 
 // startRefreshAhead starts one daemon-owned refresh before last-good reaches
+// its hard freshness ceiling, or immediately after a direct dependency
 // publication invalidates the schedule. It never changes health or freshness
+// itself: the retained publication remains fresh until the original deadline
+// and becomes stale at that deadline if this refresh cannot finish. Cold or
 // already-stale authority is due immediately. Single-flight, clock, and
+// projection gates remain binding; a new successful dependency may bypass an
 // older failed-attempt quiet period because it is fresh recovery evidence.
 func (cache *regimeSnapshotCache) startRefreshAhead(refresh regimeSnapshotRefreshFunc, ahead time.Duration) bool {
 	if cache == nil || refresh == nil || ahead <= 0 {
@@ -480,7 +503,11 @@ func (cache *regimeSnapshotCache) runRefresh(job *regimeSnapshotRefresh, refresh
 	}
 
 	// The callback runs after authoritative CAS but before in-memory promotion,
+	// so a warm observer cannot see a snapshot whose staged streak/latch/journal
+	// commit has not run. If it panics or overruns the refresh context, promote
+	// the already-committed SQLite bytes anyway to keep the in-process CAS
 	// revision aligned, but retain publish_failed health and release cold joiners
+	// with a typed unavailable error.
 	var projectionErr error
 	if committed && afterPublish != nil {
 		projectionErr = invokeRegimeSnapshotAfterPublish(refreshContext, regimeSnapshotPublication{
@@ -499,6 +526,9 @@ func (cache *regimeSnapshotCache) runRefresh(job *regimeSnapshotRefresh, refresh
 		cache.raw = bytes.Clone(saved.JSON)
 		cache.revision = saved.Revision
 		// In production Now and corestore's commit clock are the same wall
+		// clock. Using the injected clock here makes the cache's age semantics
+		// deterministic in tests while hydration still trusts daemon.db's
+		// persisted UpdatedAt after a restart.
 		cache.lastSuccessAt = saved.UpdatedAt.UTC()
 		cache.fingerprint = fingerprint
 		if runErr == nil {
@@ -515,9 +545,11 @@ func (cache *regimeSnapshotCache) runRefresh(job *regimeSnapshotRefresh, refresh
 }
 
 // resolveSnapshotCommit distinguishes the two error-bearing outcomes allowed
+// by corestore's mutation boundary: a transaction can prepare a StateDocument
 // and roll back before commit, or it can commit durably and then fail while
 // recording the external authority-head watermark. The returned error remains
 // visible in both cases, but only exact SQLite readback may authorize in-memory
+// promotion and derived-projection repair.
 func (cache *regimeSnapshotCache) resolveSnapshotCommit(
 	expectedRevision int64,
 	raw []byte,
@@ -642,6 +674,7 @@ func (cache *regimeSnapshotCache) healthLocked(now time.Time) rpc.RegimeAuthorit
 		failureCode = rpc.RegimeAuthorityFailureClockInvalid
 	} else if failureCode == rpc.RegimeAuthorityFailureClockInvalid {
 		// A rollback classification is self-healing once wall time again reaches
+		// the retained commit. Non-triggering brief/status readers should not
 		// keep reporting a historical clock fault while the authority is valid.
 		failureCode = rpc.RegimeAuthorityFailureNone
 	}
@@ -698,6 +731,8 @@ func encodeRegimeSnapshotDocument(snapshot *rpc.RegimeSnapshotResult) ([]byte, r
 		return nil, rpc.Fingerprint{}, errors.New("regime snapshot is nil")
 	}
 	// Strip response-only cache metadata on a shallow value copy, then
+	// marshal/unmarshal so the cache cannot retain aliases into the acquisition
+	// result's nested slices, maps, or pointers.
 	withoutResponseMetadata := *snapshot
 	withoutResponseMetadata.AuthorityHealth = nil
 	withoutResponseMetadata.RowStandings = nil

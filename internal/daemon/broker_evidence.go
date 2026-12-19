@@ -660,10 +660,12 @@ func acquireInstanceLock(socketPath string) (*instanceLock, error) {
 }
 
 // TryInstanceLock takes the daemon's instance lock for a tool that writes
-// the policy files out of process (`canary policy ensure --apply-plan`), so
-// such a write never races a running daemon's reread of a file or a save
-// from Desk (design 2026-10-07 §7.2); release gives it back.
-// ErrAlreadyRunning says a daemon holds it.
+// the policy files out of process, so such a write never races a running
+// daemon's reread of a file or a save from Desk (design 2026-10-07 §7.2);
+// release gives it back. ErrAlreadyRunning says a daemon holds it. The tool
+// is:
+//
+//	canary policy ensure --apply-plan
 func TryInstanceLock(socketPath string) (release func(), err error) {
 	l, err := acquireInstanceLock(socketPath)
 	if err != nil {

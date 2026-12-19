@@ -34,6 +34,8 @@ const (
 )
 
 // These are the closed, policy-owned reasons that can make one canonical
+// Rulebook row not applicable. Alert recovery accepts no free-form or future
+// reason without an explicit policy change.
 const (
 	EarningsReasonTerminalNonReporting = "terminal_non_reporting"
 	EarningsReasonBrokerNonIssuer      = "broker_nonissuer"
@@ -70,6 +72,7 @@ const (
 )
 
 // RuleSingleNameExposure and the related constants identify rules in stable
+// display order.
 const (
 	RuleSingleNameExposure = "single_name_exposure"
 	RuleOptionLinePremium  = "option_line_premium"
@@ -129,6 +132,7 @@ func WatchOnlyRule(id string) bool {
 }
 
 // UnderlyingSourceGreeksTick and UnderlyingSourceStockLegMark identify how a
+// LegInput obtained its underlying price. The empty value has greeks-tick
 // semantics for compatibility.
 const (
 	UnderlyingSourceGreeksTick   = "greeks_tick"
@@ -136,9 +140,13 @@ const (
 )
 
 // MarketValueBaseSourceSubstituted marks a leg whose MarketValueBase is the
+// raw contract-currency figure rather than a converted one, because no FX rate
 // was available. The number is only meaningful when the leg's currency IS the
+// base currency; otherwise it is wrong by the exchange rate, in whichever
+// direction the pair happens to run. Every threshold that reads MarketValueBase
 // must therefore treat such a leg as unmeasured rather than compare it, because
 // an understating pair silences the comparison instead of failing it. The empty
+// value means the figure was converted and may be compared.
 const MarketValueBaseSourceSubstituted = "substituted_unconverted"
 
 // RuleOffender is one name or leg contributing to a breach, worst first.
@@ -244,8 +252,10 @@ type EarningsInput struct {
 	Known bool
 	// NotApplicable marks fresh exact broker identity proving that this held
 	// contract is a nonissuer security. It is independent from reviewed
+	// terminal/non-reporting issuer evidence.
 	NotApplicable bool
 	// NonIssuerSecurity marks a holding whose security type has no issuer
+	// earnings at all — an index, future, fund, or cash instrument. It rests on
 	// the position's own security type rather than an exact broker proof, so it
 	// is a weaker authority than NotApplicable and stays a separate field: a
 	// reader must never mistake a typed classification for a proven contract.
@@ -264,6 +274,8 @@ type EarningsInput struct {
 	// false: a past print never stands in for the next date.
 	ReportedOn time.Time
 	// SessionsUntil is the number of US equity sessions from today (ET) to
+	// the earnings date inclusive, computed by the daemon via marketcal.
+	// nil when unknown.
 	SessionsUntil *int
 	// Source is the daemon's closed provenance vocabulary. verified_terminal
 	// means exact-contract authority was present; TerminalNonReporting is true
@@ -300,10 +312,16 @@ type LegInput struct {
 	// nil when uncomputable (missing underlying or mark) — never zero it.
 	ExtrinsicBase *float64
 	// CostBasisBase is the base-currency premium paid for the leg (avg cost
+	// is multiplier-inclusive on options — do not re-multiply); nil when the
+	// gateway didn't deliver it.
 	CostBasisBase *float64
 	// FXToBase converts the leg's quote currency into base; nil when the FX
+	// path is unknown (rule 1's lower bound then treats the leg as
+	// unbounded).
 	FXToBase *float64
 	// UnderlyingSource discloses where Underlying came from: empty or
+	// UnderlyingSourceGreeksTick for the per-leg model tick,
+	// UnderlyingSourceStockLegMark for the same-name stock-leg join. Derived
 	// spots support OTM-ness and extrinsic; they never classify hedge legs.
 	UnderlyingSource string
 	// HedgeListed marks the underlying as being on the policy hedge list.
@@ -327,13 +345,20 @@ type NameInput struct {
 	StockConID   int
 	StockSecType string
 	// UnderlyingSecType is the canonical security type of the held non-option
+	// row for this name ("STOCK", "INDEX", "FUTURE", "FUND", ...). Unlike
+	// StockSecType it is not narrowed to equities, because its job is to
+	// recognize the types that have no issuer earnings. Empty for option-only
+	// groups, which carry no such row and therefore no typed classification.
 	UnderlyingSecType string
 	// ExposureBase = stock + Σ delta×contracts×multiplier×spot, base ccy.
 	ExposureBase float64
 	// ExposureBaseComplete reports whether ExposureBase covers every leg the
+	// aggregator saw (false when any priced leg was excluded: delta without
+	// spot, markless stock, missing FX). Rule 1's lower bound refuses to
 	// build on a partial sum — "proven ≥" must never overstate.
 	ExposureBaseComplete bool
 	// GreeksGapNotionalBase is |notional| of option legs missing delta —
+	// exposure understatement risk.
 	GreeksGapNotionalBase float64
 	MarketValueBase       float64
 	HasStockLeg           bool
@@ -398,6 +423,9 @@ type RuleInputs struct {
 	Earnings map[string]EarningsInput
 
 	// RegimeStage is the bucketed regime lifecycle stage (RegimeBucket*);
+	// empty when no stage has ever been observed. RegimeStageCarried marks a
+	// stage older than the policy max age or restored from the persisted
+	// store — carried stages evaluate worse-of(carried set, calm set).
 	RegimeStage        string
 	RegimeStageAsOf    time.Time
 	RegimeStageCarried bool
@@ -453,11 +481,15 @@ type ruleContext struct {
 }
 
 // EvaluateRulebook computes all 20 rules. It never returns fewer than 20
+// rows; degraded inputs degrade statuses, not row presence, and a rule
+// turned off in the policy keeps its row, marked not evaluated.
 func EvaluateRulebook(in RuleInputs, pol RulebookPolicy) Evaluation {
 	ctx := newRuleContext(in, pol)
 	pol = ctx.pol
 
 	// Rule 12 runs first: its over-hedged verdict feeds rule 5's exemption
+	// suppression. Rule 11 runs last: it reads the other rows' statuses
+	// (including rules 13 and 14, already present in the slice).
 	r12 := ctx.hedgeIntegrity()
 	rows := []RuleRow{
 		ctx.singleNameExposure(),
@@ -768,6 +800,9 @@ func (c *ruleContext) optionLinePremium() RuleRow {
 			p := pct(atRisk, c.nlv)
 			// Hedge-classified legs measure against their own premium tier:
 			// rule 12 owns the hedge's sizing; this tier only bounds how much
+			// premium one hedge line puts at vol-crush risk. Unclassifiable
+			// legs (no delta yet) stay on the normal tier — no relief without
+			// classification.
 			if rule12HedgeLeg(l) {
 				hedgeWorst = math.Max(hedgeWorst, p)
 				if p >= hWatch {
@@ -804,8 +839,15 @@ func (c *ruleContext) optionLinePremium() RuleRow {
 	}
 	// No input condition may produce a pass by absence of data. A leg whose
 	// premium could not be converted was never compared against either tier, so
+	// a pass here would be asserted over a line nobody measured. Watch and act
+	// stand: those were earned by legs that were measured, and a real breach
 	// must not be downgraded to unknown by an unrelated leg's missing rate.
 	// Disclosure is unconditional; only the status is conditional. Appending
+	// these inside the pass branch would drop them on watch or act, so a row
+	// naming a measured breach would silently omit a leg nobody could measure —
+	// the same suppression as the floor above, reached through a conditional
+	// instead of a threshold. They carry no ImpactBase, so the impact sum below
+	// is unchanged and an unmeasurable leg claims no weight it cannot prove.
 	row.Offenders = append(offenders, unmeasured...)
 	if len(unmeasured) > 0 && status == RuleStatusPass {
 		status = RuleStatusUnknown
@@ -813,10 +855,13 @@ func (c *ruleContext) optionLinePremium() RuleRow {
 	}
 	row.Status = status
 	// The headline names the offender of the tier that produced the status,
+	// with that tier's cap — an impact-sorted offenders[0] could caption the
+	// hedge line with the speculative 5% cap, misdirecting the operator to
 	// cut the hedge (the exact confusion the tier split exists to end).
 	switch {
 	case status == RuleStatusUnknown:
 		// Must precede the tier cases: with every leg unconvertible both
+		// offender slices are empty, and they are what those cases index.
 		row.Evidence = fmt.Sprintf("Canary could not measure premium for %d option position(s) because an FX rate is missing.", len(unmeasured))
 	case status == RuleStatusPass:
 		row.Evidence = fmt.Sprintf("The largest option position puts %.1f%% of NLV at risk, below %s%%.", round1(worst), limitText(watch))
@@ -1117,6 +1162,7 @@ func (c *ruleContext) terminalEarningsFor(sym string) (EarningsInput, bool) {
 // nonIssuerSecurityEarningsFor recognizes a holding whose security type has no
 // issuer earnings concept. The daemon classifies the type; this only accepts
 // its closed vocabulary. Unlike the broker-identity path it needs no exact
+// contract, because an index or a fund has no issuer to report at any conID.
 func (c *ruleContext) nonIssuerSecurityEarningsFor(sym string) (EarningsInput, bool) {
 	e, found := c.in.Earnings[sym]
 	if !found || !e.NonIssuerSecurity || e.Stale || e.Source != "security_type" {
@@ -1137,7 +1183,10 @@ func (c *ruleContext) brokerNonIssuerEarningsFor(name NameInput) (EarningsInput,
 }
 
 // unresolvedTerminalEarningsFor identifies exact-contract terminal authority
+// that was present but could not grant the exemption (expired, stale, identity
+// conflict, or date-source conflict). The daemon's Source vocabulary is the
 // typed boundary; these states must fail closed before option-side or size
+// relevance can turn absence into a pass.
 func (c *ruleContext) unresolvedTerminalEarningsFor(sym string) (EarningsInput, bool) {
 	e, found := c.in.Earnings[sym]
 	if !found || e.Source != "verified_terminal" {
@@ -1237,6 +1286,8 @@ func (c *ruleContext) catalystCoverage() RuleRow {
 		}
 		if e, ok := c.earningsFor(n.Symbol); !ok {
 			// Unknown ordinary issuers are unresolved before option relevance.
+			// Absence of a long option is not evidence that earnings do not
+			// apply to the held name.
 			earningsDrove = true
 			unknowns = append(unknowns, unresolvedIssuerEarningsOffender(n.Symbol, e))
 			continue
@@ -1260,6 +1311,8 @@ func (c *ruleContext) catalystCoverage() RuleRow {
 			}
 			if l.Underlying == nil {
 				// OTM-ness unassessable — a named unknown, never a silent
+				// skip: skipping here once produced a false pass on a leg
+				// that expired before its earnings date.
 				unassessable++
 				continue
 			}
@@ -1354,6 +1407,7 @@ func (c *ruleContext) overwriteEarnings() RuleRow {
 		}
 		if e, ok := c.earningsFor(n.Symbol); !ok {
 			// Resolve ordinary issuer applicability before short-option
+			// relevance so a stock-only name cannot pass by omission.
 			unknowns = append(unknowns, unresolvedIssuerEarningsOffender(n.Symbol, e))
 			continue
 		}
@@ -1399,7 +1453,10 @@ func (c *ruleContext) overwriteEarnings() RuleRow {
 				ImpactBase: math.Abs(l.MarketValueBase), Note: note})
 		}
 		// Short puts spanning the print: watch by default, act when the
+		// assignment notional would move the book (a gap through the strike
+		// is a forced size-up on earnings day). FX unknown ⇒ the notional
 		// tier is unassessable — stay at watch, disclosed, never quietly
+		// escalate or drop.
 		var namePutOffenders []RuleOffender
 		namePutPct, nameTierKnown := 0.0, true
 		for _, l := range shortPuts {
@@ -1504,6 +1561,7 @@ func (c *ruleContext) earningsSizeFreeze() RuleRow {
 		}
 		if e, ok := c.earningsFor(n.Symbol); !ok {
 			// Resolve ordinary issuer applicability before the size threshold.
+			// A small holding is not proof that issuer earnings do not apply.
 			unknowns = append(unknowns, unresolvedIssuerEarningsOffender(n.Symbol, e))
 			continue
 		}
@@ -1765,6 +1823,8 @@ func (c *ruleContext) winnerTrim() RuleRow {
 		}
 		// The name is up past the trigger, so the size floor decides. A name
 		// whose exposure was never fully measured (missing FX or price, no
+		// greeks gap to catch it) degrades to a sum under the floor by
+		// construction — comparing it silently skips a winner the rule may
 		// exist to trim. Disclosed unknown, never exposure 0.
 		if !n.ExposureBaseComplete && !c.greeksGapMaterial(n) {
 			unmeasured = append(unmeasured, RuleOffender{Symbol: n.Symbol, Observed: round1(*n.StockDayChangePct),
@@ -1828,12 +1888,21 @@ func (c *ruleContext) greenDayAction(rows []RuleRow) RuleRow {
 }
 
 // rule12HedgeLeg reports whether rule 12 sizes this leg as a hedge: a long
+// put on a hedge-listed underlying with delta and underlying present that the
+// index-put role pass classified as protection. Rules 2, 3, 4, 13 and 16 use
+// the same predicate for their hedge tiers and exemptions, so nothing is
+// treated as a hedge that rule 12 cannot size. A derived underlying
+// (stock-leg join) never classifies a hedge: pairing a greeks-tick delta
+// with a different-source spot is the apples-and-oranges sizing the join
+// exists to avoid.
 func rule12HedgeLeg(l LegInput) bool {
 	return RulebookHedgeLeg(l)
 }
 
-// RulebookHedgeLeg exposes the policy-owned hedge classification to daemon
+// RulebookHedgeLeg exposes the policy-owned hedge classification outside
+// the package without duplicating rule 12's predicate. Callers map their
 // typed position row into LegInput and receive the exact classification used
+// by rules 2, 3, 4, 12, 13 and 16.
 func RulebookHedgeLeg(l LegInput) bool {
 	return indexPutRoleEligible(l) && l.IndexPutRole == IndexPutRoleProtection
 }
@@ -1941,6 +2010,8 @@ func (c *ruleContext) hedgeIntegrity() RuleRow {
 		if ratio > maxB {
 			edge = maxB
 			// Set for every applicable threshold set: rule 5's hedge
+			// exemption stays suppressed if the book is over-band under ANY
+			// set the worse-of evaluation consulted.
 			c.overHedged = true
 		}
 		r.setBands(edge, actB)
@@ -2201,6 +2272,10 @@ func (c *ruleContext) offSessionGreeksNote(row *RuleRow) {
 }
 
 // expiresBeforeCatalyst: rule 6 — an OTM long that dies before its name's
+// earnings gap. AMC on expiry day: the option expires at the close, the gap
+// happens after → dies before the catalyst → true. BMO on expiry day: the
+// gap happened pre-open → option lived through it → false. Unknown time of
+// day on expiry day is conservative (true, disclosed by caller).
 func expiresBeforeCatalyst(expiry time.Time, e EarningsInput) bool {
 	ed, xd := dateOnly(e.Date), dateOnly(expiry)
 	if xd.Before(ed) {
@@ -2218,6 +2293,7 @@ func expiresBeforeCatalyst(expiry time.Time, e EarningsInput) bool {
 }
 
 // spansEarningsGap: rule 7 — a short call alive through the earnings gap.
+// ambiguous=true when the verdict hinged on an unknown time-of-day.
 func spansEarningsGap(now, expiry time.Time, e EarningsInput) (spans, ambiguous bool) {
 	ed, xd, today := dateOnly(e.Date), dateOnly(expiry), dateOnly(now)
 	if ed.Before(today) || xd.Before(ed) {
@@ -2237,6 +2313,7 @@ func spansEarningsGap(now, expiry time.Time, e EarningsInput) (spans, ambiguous 
 }
 
 // statusWeight orders rule statuses by severity for ranking and worse-of
+// comparisons (regime worse-of, rule 2's two tiers).
 func statusWeight(s string) int {
 	switch s {
 	case RuleStatusAct:

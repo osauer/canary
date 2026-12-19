@@ -11,6 +11,11 @@ import (
 )
 
 // refreshHourET and refreshMinuteET name the regular-session fallback
+// wakeup time (16:35 America/New_York). Calendar-backed scheduling
+// uses session close + refreshSettleDelay, so known early closes wake
+// earlier. The 35-minute pad gives the gateway time to settle late
+// prints and busted trades before we sample the daily-bar feed. S&P
+// DJI publishes S5FI post-close as well, so an earlier wake would
 // either miss today's data or race the gateway.
 const (
 	refreshHourET   = 16
@@ -20,6 +25,9 @@ const (
 const (
 	refreshSettleDelay = 35 * time.Minute
 	// publicationWindowDuration covers one normal full-universe HMDS pass.
+	// The shared historical-data limiter permits an initial 60 requests and
+	// then refills at 0.1 request/second, so the remaining 443 names take about
+	// 74 minutes. Ninety minutes leaves a bounded margin for request latency
 	// without hiding a stuck or failed refresh for the rest of the evening.
 	publicationWindowDuration = 90 * time.Minute
 	calendarLookbackSessions  = 10
@@ -103,7 +111,10 @@ func fallbackNextRefreshAt(now time.Time) time.Time {
 }
 
 // CompletedSessionKey returns the latest US-equity session whose close
+// plus the breadth settlement pad has passed at now. During weekends,
+// holidays, and pre-close trading hours this stays on the previous
 // completed session, which is the only daily-bar set the breadth cache
+// can publish without racing partial data.
 func CompletedSessionKey(now time.Time) string {
 	if key, ok := completedSessionKeyFromCalendar(now); ok {
 		return key
@@ -163,6 +174,9 @@ func sessionRefreshAt(sessionKey string) (time.Time, bool) {
 }
 
 // PublicationDeadline returns the bounded deadline for publishing one
+// session's breadth snapshot. The start follows the official session close
+// (including known early closes) plus the normal settlement delay; the end is
+// sized for one normally paced full-universe HMDS pass.
 func PublicationDeadline(sessionKey string) (time.Time, bool) {
 	refreshAt, ok := sessionRefreshAt(sessionKey)
 	if !ok {
@@ -172,7 +186,10 @@ func PublicationDeadline(sessionKey string) (time.Time, bool) {
 }
 
 // PublicationPending reports whether lastGoodSessionKey is the immediately
+// prior session and an active refresh is still inside the current session's
+// bounded publication window. Callers may keep that prior last-good as typed
 // not-due context only while this returns true; once the deadline passes (or
+// the engine is no longer active), the older session is overdue.
 func PublicationPending(lastGoodSessionKey string, refreshActive bool, now time.Time) bool {
 	if lastGoodSessionKey == "" || !refreshActive {
 		return false
@@ -225,8 +242,26 @@ func shouldRefreshOnStartup(snap *Snapshot, now time.Time) bool {
 }
 
 // Run starts the engine's scheduler. Returns when ctx is cancelled.
+// Designed to be called once from the daemon's startup sequence inside
+// a goroutine; multiple concurrent Run loops on the same Engine would
+// compete on the refresh mutex without crashing, but the caller
+// shouldn't do that.
 //
-//	retry — letting accumulated windows + IBKR's refilled
+// Lifecycle:
+//   - On entry, check shouldRefreshOnStartup. If true, call Refresh
+//     immediately so handleBreadthSPX has data ASAP.
+//   - After each refresh, check coverage. If it converged (≥ threshold),
+//     sleep until nextRefreshAt (daily cadence). If it didn't, sleep
+//     belowThresholdRetryDelay and retry — letting accumulated windows +
+//     IBKR's refilled reqContractDetails bucket push coverage higher on
+//     the next pass.
+//   - On ctx.Done at any point: return cleanly. An in-flight Refresh
+//     is cancelled via its context.
+//
+// Errors from Refresh are logged when the cause changes (an outage
+// another owner reports is left to it) but do not stop the loop — the
+// engine retries after transportRetryDelay, or at once on a Kick. A transient gateway disconnect shouldn't take the
+// daily cadence offline.
 func (e *Engine) Run(ctx context.Context) {
 	defer e.setRetryPending(false)
 
@@ -304,9 +339,12 @@ func (e *Engine) Run(ctx context.Context) {
 	}
 }
 
-// nextWait returns how long Run should sleep before the next refresh.
-// IBKR's per-account contract-details bucket has time to refill.
-// gateway hiccup must not consume the coverage retry cadence.
+// nextWait returns how long Run should sleep before the next refresh:
+// transportRetryDelay after a refresh error, belowThresholdRetryDelay
+// while coverage has not converged so IBKR's per-account contract-details
+// bucket has time to refill, and otherwise until the next daily tick. An
+// error takes the transport delay, so a gateway hiccup is paced apart
+// from the coverage retry cadence.
 func (e *Engine) nextWait(retrying, lastErrored bool) time.Duration {
 	if lastErrored {
 		return transportRetryDelay

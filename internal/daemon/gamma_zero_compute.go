@@ -45,18 +45,48 @@ const (
 	maxGammaStrikesPerExpiry = 80
 
 	// Horizon bucket boundaries in fractional years.
+	//
+	// v3 split (M4): three buckets instead of v2's two —
+	//
+	//   0DTE      DTE == 0 in trading-class settlement years  ≈ 0
+	//   1-7 DTE   0 < DTE ≤ 7 days
+	//   term      DTE > 7 days
+	//
+	// Cboe 2025 data shows 0DTE = ~59% of SPX volume, so isolating it
+	// from the 1-7 weekly flow is the regime-meaningful split — lumping
+	// them together (v2's "near" bucket) muddied the signal.
+	//
+	// Hardcoded rather than parameterised on GammaZeroParams — these
+	// are regime-meaningful boundaries, not tunable knobs.
 	zeroDTECutoffYears = 1.0 / 365.0 // strictly-less-than: anything inside one calendar day is "0DTE"
 	nearDTECutoffYears = 7.0 / 365.0 // upper bound on the 1-7 bucket; >7 falls in term
 
 	// sweepPoints is the number of (spot, GEX) samples in the profile.
+	// 601 points across [0.85, 1.15] × spot ≈ 0.05 % per point;
+	// gammaSweep adds nodes at spot, at in-range strikes and around
+	// near-expiry strikes on top of that even grid.
 	sweepPoints = 601
 
 	// topStrikesK is the number of concentration rows on the result —
+	// enough for a renderer to draw the "call wall / put wall" view
+	// without flooding the JSON payload.
 	topStrikesK = 10
 
 	// Throttle-signal abort. The option-chain fan-out makes hundreds
+	// of reqContractDetails calls in close succession; the gateway can
+	// rate-limit by returning empty contractDataEnd responses ("no
 	// security definition") instead of real details. Continuing the
+	// fan-out under that condition just deepens the rate-limit hole.
+	//
+	// Rule: after at least throttleSampleSize completions, if the
 	// observed contract-resolve failure ratio exceeds throttleAbortPct,
+	// stop launching new fetches and surface a "throttled" warning on
+	// whatever we managed to collect.
+	//
+	// 50 / 5 % numbers are conservative — 50 is a meaningful sample
+	// floor without delaying the abort, and 5 % is well above the
+	// expected baseline of zero (every strike we enqueue came from the
+	// gateway's own list, so a healthy session should hit ~0 % resolve
 	// failures).
 	throttleSampleSize = 50
 	throttleAbortPct   = 0.05
@@ -72,22 +102,66 @@ const (
 	computeETA = 240
 
 	// earlyAbortAfter is how long the fan-out runs before checking
+	// whether any leg has landed in the aggregator. Healthy runs see
+	// their first usable leg within seconds; 30 s of total silence
+	// means the gateway is not delivering the OPTION_COMPUTATION / OI
 	// ticks the compute needs, and the right thing is to fail fast
+	// with an actionable error instead of grinding for minutes.
 	earlyAbortAfter = 30 * time.Second
 
 	// optionOpenInterestGrace is the short post-IV wait before a gamma
+	// worker unsubscribes an option leg. IV/model ticks can arrive before
+	// the one-shot OI tick (27/28); reading OI immediately after IV lands
+	// turns a healthy subscription into a zero-OI leg. Keep this non-
+	// gating and bounded so missing OI remains a data-quality warning,
+	// not a new fan-out bottleneck.
 	optionOpenInterestGrace = 750 * time.Millisecond
 
 	// gammaMethodToken is the stable wire token consumers (renderers,
+	// cache method-mismatch gate) compare against to confirm the
+	// methodology. v3 carries two breaking changes from v2: horizon
+	// split is now 0DTE / 1-7 / >7 (was ≤7 / >7), and the per-leg
+	// snapshot gamma is BS-recomputed from captured IV rather than
 	// read from the gateway's optional Greeks tick (fixes a v2 race
+	// where IV-but-no-Greeks legs contributed 0 to GammaTotalAbs). v4
+	// reports the zero crossing nearest spot, fits skew per trading
+	// class and expiry, and moves each leg's observed IV along its
+	// curve instead of replacing it with the fitted value.
 	gammaMethodToken = "bs-gamma-profile-v4-local-sign-class-skew"
 
 	// MinLegCoverageFraction is the persist-or-not threshold: a
+	// compute whose successful-leg fraction falls below this is
+	// surfaced as an error (not a warning-flagged result), so the
+	// existing gammaErrorRetryTTL machinery in gamma_zero_cache
+	// re-attempts on the next call within the same NY trading
+	// session. Mirrors breadth's MinCoverageFraction = 0.80 pattern
+	// at internal/breadth/spx/types.go: "did not converge" runs are
+	// not stored as session truth.
+	//
+	// Why 0.2 (vs breadth's 0.8): the OI-weighted gamma compute
+	// concentrates near ATM, so missing far-OTM legs has small
+	// impact on the zero-gamma estimate. ATM strikes are the most
+	// liquid and resolve first; 20% coverage typically captures the
+	// ATM ±5% band that dominates the gamma profile. Below 20% the
+	// signal is too thin to band reliably.
+	//
+	// Lowered from 0.5 (v0.28.x) to 0.2 (v0.29.0): empirically the
 	// IBKR gateway's OPT model-tick delivery is bursty during RTH —
+	// landing 20-40% of legs within the per-leg budget is typical,
+	// not a degraded run. The previous 0.5 threshold was discarding
+	// usable results and forcing a 60s retry cooldown that left the
+	// dashboard "computing" for 5-10 minutes. 0.2 is more honest
+	// about what the gateway will deliver while still gating on
+	// enough signal to compute a meaningful γ-zero.
 	MinLegCoverageFraction = 0.2
 )
 
 // gammaMethodologyCitations is the short bibliography the compute
+// stamps on every result envelope. Surfaced via
+// GammaZeroComputed.MethodologyCitations so renderers can show the
+// citations alongside the headline numbers without consulting
+// out-of-band documentation. Order is significant: most relevant to
+// the headline first.
 var gammaMethodologyCitations = []string{
 	"Perfiliev (2022) — BS-sweep baseline",
 	"Derman / Daglish-Hull-Suo — sticky-moneyness skew dynamics",
@@ -96,9 +170,23 @@ var gammaMethodologyCitations = []string{
 }
 
 // checkLegCoverage returns nil if the fan-out's leg-landing fraction
+// passes MinLegCoverageFraction; otherwise an error describing the
+// shortfall. Throttle-attribution is folded into the message when the
+// gateway visibly throttled the fan-out, so the diagnostic names the
+// likely cause without the caller having to combine two signals.
+//
+// Extracted so the persistence gate has a unit-testable surface
+// independent of the full compute fixture (which requires a live
+// connector). Pattern mirror of breadth's MinCoverageFraction at
+// internal/breadth/spx/types.go: do not persist runs that did not
+// converge.
 func checkLegCoverage(landed, total int, throttled bool) error {
 	if total == 0 {
 		// Defensive zero-divide guard. The only way to reach here
+		// with total==0 is a misconfigured request (no expirations
+		// × strikes), which normalizeGammaParams already prevents —
+		// but treating "no jobs" as an error rather than letting
+		// coverage = NaN through is the right posture.
 		return fmt.Errorf("low leg coverage: empty jobs list — no chain to compute over")
 	}
 	coverage := float64(landed) / float64(total)
@@ -150,8 +238,29 @@ type gammaLegSpec struct {
 }
 
 // legResult is the per-leg payload returned by a legFetcher. Bundled as
+// a struct because adding the BS-IV-derived flag pushed the original
+// 5-tuple into "what do these positional booleans mean" territory.
+//
+// OK reports whether IV landed (from the gateway's model tick or the
 // BS-IV fallback) within budget — the aggregator only counts a leg when
+// OK is true. OI is opportunistic (may be 0 for inactive strikes off-
+// hours) and does not gate OK; a leg with γ but no OI contributes 0 to
+// dealer GEX and still enriches the IV surface for skew fitting.
+//
 // Throttle reports a contract-resolve failure on a strike that came
+// from the gateway's own enumeration. The aggregator counts these in
+// the noContract tally that drives the throttle abort. Soft drops
+// (subscribed but data didn't land) leave Throttle false: they're
+// skip-this-leg without raising the throttle alarm.
+//
+// IVDerived is true when the IV was back-solved from an observed
+// option price (Black-Scholes Newton-Raphson) rather than pushed by
+// the gateway as a model-computation tick. Pre-market the model
+// engine doesn't fire because there's no live option flow; the
+// fallback path lets the compute still produce a number, at the cost
+// of using yesterday's close as the price anchor. Surfaced to the
+// caller so the result envelope can disclose how many legs used the
+// fallback.
 type legResult struct {
 	OI         int64
 	OIObserved bool
@@ -301,7 +410,22 @@ func (g gammaServerLog) gammaRecovered(key string) {
 }
 
 // legFetcher abstracts the per-leg subscribe-collect-unsubscribe so
+// tests can drive computeGammaZeroFor with a fake. The fetcher is
+// expected to block for at most the budget the caller passes via ctx.
+//
+// snapshotSpot + snapshotAt are passed so the fetcher can compute a BS
+// back-solve when the gateway doesn't deliver a model tick (the typical
+// pre-market state). Both are captured by computeGammaZeroFor before
+// the fan-out begins; the fetcher does NOT take its own spot snapshot.
+// snapshotDataType binds the per-leg option-model observation to the spot
 // clock. A delayed spot may consume only IBKR's delayed model tick 83.
+//
+// tradingClass is the option's listed class — load-bearing for SPX
+// because the SPX-class AM-settled and SPXW-class PM-settled contracts
+// share (expiry, strike, right) on third-Fridays. The fetcher passes it
+// through to SubscribeOption so the cache lookup hits the right
+// pre-warmed entry. For SPY-class single-class underlyings the field is
+// just the symbol; empty falls back to underlying.
 type legFetcher func(
 	ctx context.Context,
 	c *ibkrlib.Connector,
@@ -360,7 +484,22 @@ func productionLegFetcher(
 	}
 	key, releaseOption, err := c.HoldOption(ctx, underlying, tradingClass, expiryYMD, strike, right)
 	if err != nil {
-		// SubscribeOption's error path has two distinct shapes:
+		// HoldOption's error path has two distinct shapes:
+		//
+		//   - "contract details unavailable for option …": the gateway
+		//     responded definitively that no listed contract matches
+		//     this (expiry, strike, right) triple. Common on
+		//     multi-class chains where the secDefOptParams strike
+		//     superset includes candidates that don't exist on every
+		//     expiry. These aren't throttle signals.
+		//
+		//   - ErrContractDetailsTimeout / "timeout waiting for option
+		//     contract details": the gateway didn't respond within the
+		//     5 s budget. This IS the canonical throttle signal —
+		//     reqContractDetails is queueing.
+		//
+		// An entitlement refusal is not a throttle signal either; every
+		// other classified failure (pacing, farm, rejection) counts as one.
 		failure := classifyGammaLegFailure(err)
 		throttle := failure != gammaLegFailureContractMissing && failure != gammaLegFailureEntitlement
 		return legResult{Throttle: throttle, Failure: failure}
@@ -385,6 +524,7 @@ func productionLegFetcher(
 		return legResult{Failure: gammaLegFailureTimeout}
 	}
 	// Stage 2: BS-IV fallback when model tick never arrived.
+	// Back-solve σ from the option's bid/ask mid or prior-session close.
 	bid, ask, hasQuote := c.OptionQuoteBidAsk(key)
 	var price float64
 	var ivSource string
@@ -473,8 +613,23 @@ func optionOpenInterest(c *ibkrlib.Connector, key string) (int64, bool) {
 }
 
 // bsIVFallback assembles a leg result from Black-Scholes back-solving when
+// the gateway didn't deliver a model-computation tick. Inputs: pre-fetched
+// OI and the best-available option price (bid/ask mid OR prior-session
+// close — the caller selects). Returns an empty legResult on any refusal
+// (degenerate DTE, dead price, solver bounds violation).
+//
+// Extracted from productionLegFetcher so the BS-solve composition can be
+// tested without a live gateway — productionLegFetcher's SubscribeOption +
+// poll path requires a real connection, but bsIVFallback is pure
 // composition: optionPriceForBSIV is the only connector read it depends
+// on, and that's done by the caller. Tests drive bsIVFallback directly
+// with canned (spot, strike, dte, oi, price) tuples.
+//
+// tradingClass plumbs through so the BS-IV fallback uses the same
+// settlement instant as the live-tick path — an SPX-class AM-monthly
 // solving from yesterday's close at 14:00 ET on expiry day must use
+// the 09:30 ET instant (already past) and yield dte=0, not over-state
+// gamma against a 16:00 instant that doesn't apply to this class.
 func bsIVFallback(snapshotSpot float64, snapshotAt time.Time, expiryYMD, tradingClass string, strike float64, right string, oi int64, oiObserved bool, price float64, ivSource string) legResult {
 	dte := dteYears(expiryYMD, tradingClass, snapshotAt)
 	if dte <= 0 || price <= 0 {
@@ -679,8 +834,18 @@ func computeGammaZeroFor(
 	progress.Store(10)
 
 	// 4. Build the per-expiry strike grids, ordered ATM-outward.
+	//
+	// Iteration order matters: secDefOptParams returns a dedupe SUPERSET
+	// of strikes across exchanges, so the strike list contains
+	// candidates that don't exist as listed contracts on every expiry
 	// (especially far-OTM strikes that exist only for select events).
+	// Far-OTM legs also rarely have IV ticks flowing pre-market — the
 	// model-computation engine only fires for actively-quoted strikes.
+	// Processing strikes nearest-ATM first means the compute hits
+	// liquid, listed strikes quickly and accumulates legs while the
+	// worker pool drains the long tail of dead candidates in the
+	// background. With the empirical 5 % throttle threshold, this also
+	// avoids a worst-case where the first 50 attempts are all far-OTM
 	// failures and the compute aborts before ever reaching ATM.
 	var jobs []gammaLegSpec
 	collection := newGammaCollectionDiagnostics(sym, picked)
@@ -707,6 +872,8 @@ func computeGammaZeroFor(
 	log.Infof("gamma.jobs total=%d picked=%d spot=%.2f", len(jobs), len(picked), spot)
 
 	// 4b. Bulk-prewarm contracts and drop jobs the gateway does not list —
+	// the load-bearing round-trip and throttle optimisation (rationale on
+	// prewarmGammaContracts).
 	jobs, err = prewarmGammaContracts(ctx, c, sym, picked, jobs, collection, log, now)
 	if err != nil {
 		return nil, err
@@ -716,9 +883,23 @@ func computeGammaZeroFor(
 	}
 
 	// Keep the connection's current market-data mode. The ordinary path is
+	// type 2 (frozen-aware); the single retry after a typed RTH 354 holds a
+	// type-3 lease around this whole fan-out.
+	// Verified 2026-05-21: the live chain read for SPY (chain.fetch) works
+	// off-hours via the same handleOptionComputation routing the gamma
+	// fan-out depends on — both run under type=2 and the chain read reliably
+	// gets model ticks per leg.
+	//
+	// The prior v0.28 switch to type=1 was meant to chase OI ticks
+	// (27/28) which type=2 doesn't push, but empirically type=1 also
 	// fails to deliver OI off-hours (10/1260 in the last failed run) AND
+	// suppresses the model ticks the IV path depends on. The legFetcher
+	// now treats OI as opportunistic — see the productionLegFetcher
+	// comment — so this trade-off goes away.
 
 	// 5. Fan-out over the worker pool. The abort machinery and per-leg
+	// aggregation live on gammaLegFanout; everything it learns comes back
+	// through its stats so the assembly stages below stay lock-free.
 	fan := &gammaLegFanout{
 		c:          c,
 		sym:        sym,
@@ -742,12 +923,43 @@ func computeGammaZeroFor(
 	progress.Store(85)
 
 	// 6-7. Sweep + aggregate.
+	//
+	// Build the per-class, per-expiry skew curves first — the sweep
+	// moves each leg's observed IV along its curve to the scenario
+	// spot's moneyness rather than holding the snapshot IV fixed.
+	// Curves are fitted on calls AND puts pooled (put-call parity makes
+	// them lie on the same surface). A curve marked !ok (< 3 IV points,
+	// or degenerate solve) or one that turns non-positive inside its
+	// range falls back to sticky-IV for that class and expiry alone —
+	// surfaced as a "skew_fallback:CLASS:YYYYMMDD" warning.
 	skewByExpiry, skewFitQuality, skewFallbacks := buildSkewCurves(legs, spot)
 	// Partition legs into the v3 three-bucket horizon split:
+	//   0DTE   — DTE strictly inside one calendar day (the 09:30/16:00
+	//            settlement instant has not yet passed;
+	//            buildPickedExpirations already filters past-settlement
+	//            same-day listings).
+	//   1to7   — 0 < DTE ≤ 7 days (overnight through end-of-week).
+	//   term   — DTE > 7 days (monthly OPEX and quarterly horizons).
+	//
+	// Each bucket runs its own sweep; the regime row uses bucket
+	// agreement/divergence to surface horizon signal.
 	var zeroDTELegs, oneToSevenLegs, termLegs []legData
 	// At-spot aggregate: Σ |Γ_i| × OI_i × multiplier × spot² over all
+	// legs, sign-agnostic by construction. v3 fix (B1): derive the
+	// per-leg gamma via Black-Scholes from the captured IV at snapshot
+	// spot rather than reading the gateway's optional Greeks tick. The
+	// v2 code path read r.Gamma which the productionLegFetcher only
+	// populated when OptionGreeks returned a non-empty row — but
+	// the IV-poll loop exits as soon as IV > 0, so an IV-arrived-but-
 	// Greeks-haven't race left gammaAtSnapshot = 0 and every such leg
+	// contributed 0 to the magnitude. Off-hours, where the model-tick
+	// engine is bursty, this cancelled out most legs and the sum
+	// landed at $0. Recomputing via bsGamma matches the sweep's recipe
+	// at the snapshot point (internally consistent) and is non-zero
 	// whenever IV > 0 — which is the OK-leg invariant.
+	// Carry the snapshot-recomputed gamma onto each leg so
+	// rankTopStrikesByAbsGEX picks up the same value; otherwise the
+	// top-strikes table and the magnitude row would diverge for the
 	// same race-affected legs.
 	legDiagnostics := buildGammaLegDiagnostics(sym, legs, spot)
 	gexLegs, gammaTotalAbs := prepareGEXLegs(legs, spot)
@@ -807,6 +1019,11 @@ func computeGammaZeroFor(
 	topStrikes := rankTopStrikesByAbsGEX(gexLegs, spot, topStrikesK, sym)
 
 	// Coverage gate. A compute whose successful-leg fraction falls
+	// below MinLegCoverageFraction is surfaced as an error so the
+	// existing gammaErrorRetryTTL retry machinery applies — without
+	// this, a single throttled fan-out at NY-session start poisons
+	// the cache for the rest of the day (same shape as the v0.27.0
+	// breadth poison-cache bug, mitigated for breadth at v0.27.3).
 	if err := checkLegCoverage(len(legs), len(jobs), stats.throttled); err != nil {
 		log.failuref(gammaAbortKey(sym), "gamma.abort reason=low_coverage landed=%d/%d elapsed=%s err=%v",
 			len(legs), len(jobs), time.Since(startWall).Round(time.Millisecond), err)
@@ -814,6 +1031,7 @@ func computeGammaZeroFor(
 	}
 
 	// Warnings. Ordered "throttled" first because it explains why
+	// coverage is low, not the other way around.
 	var warnings []string
 	if stats.throttled {
 		warnings = append(warnings, "throttled")
@@ -827,6 +1045,8 @@ func computeGammaZeroFor(
 	if gridFallback != nil {
 		// Provenance disclosure: legs were enumerated from a cached
 		// expiry grid because the live secdef fetch failed. The legs
+		// themselves still priced live — quality gates decide how much
+		// the grid's age matters (gamma_quality.go, expiries_stale).
 		warnings = append(warnings, fmt.Sprintf("expiries_stale:%dd", gridFallback.staleDays(spotAt)))
 	}
 	if zg == nil {
@@ -842,7 +1062,10 @@ func computeGammaZeroFor(
 		warnings = append(warnings, "term_no_legs")
 	}
 	// Surface per-expiry skew-fit fallbacks so a renderer can show
+	// "skew curve fell back to sticky-IV for 20260620" rather than
 	// silently using the legacy recipe for that expiry. Each fallback
+	// class and expiry contributes one warning of the form
+	// "skew_fallback:CLASS:YYYYMMDD".
 	for _, expYMD := range skewFallbacks {
 		warnings = append(warnings, "skew_fallback:"+expYMD)
 	}
@@ -856,6 +1079,10 @@ func computeGammaZeroFor(
 	}
 
 	// Empty-bucket sign normalisation. findZeroCrossing returns
+	// "no_data" on empty/single-point profiles; surface that as
+	// the explicit "no_data" sign on the row so the consumer can
+	// distinguish "no crossing but the sweep had legs" (positive /
+	// negative) from "no legs to sweep" (no_data).
 	if len(zeroDTELegs) == 0 {
 		sign0DTE = "no_data"
 	}
@@ -872,6 +1099,7 @@ func computeGammaZeroFor(
 	}
 
 	// Concentration ratio: share of the sign-agnostic |Γ|·OI sum parked
+	// at the single largest strike. Zero-guard for the empty-table case
 	// (every leg failed) and for a degenerate sum-of-zeros.
 	var topConcentrationPct float64
 	if len(topStrikes) > 0 && gammaTotalAbs > 0 {
@@ -1046,7 +1274,21 @@ func prewarmGammaContracts(
 		prewarmTotal, time.Since(prewarmStart).Round(time.Millisecond))
 
 	// Filter jobs to only those whose (symbol, expiry, strike, right)
+	// is cached. secDefOptParams returns a SUPERSET of strikes across
+	// exchanges, so the original enumeration includes strikes that
+	// don't exist as listed contracts on every expiry. Those cache
+	// misses would force the per-leg fetcher to call
+	// resolveOptionContract → fetchOptionContractDetail, which under
+	// burst load times out at 5s × 4-exchange-attempts and counts as
 	// Throttle=true. Even 5% of such failures trip the throttle-abort
+	// detector and kill the fan-out before legitimate legs complete.
+	//
+	// A complete prewarm response IS the gateway's authoritative list of
+	// listed contracts; if a strike isn't in the cache after it, no
+	// contract exists for it on this expiry. Skip those jobs. After an
+	// incomplete prewarm an uncached job is kept for the per-leg resolver
+	// unless the prewarm failure class blocks that fallback
+	// (keepGammaJobAfterPrewarm).
 	beforeFilter := len(jobs)
 	filteredJobs := jobs[:0]
 	incompletePrewarmKept := 0
@@ -1089,7 +1331,9 @@ func gammaBackendLinkDown(c *ibkrlib.Connector) bool {
 }
 
 // gammaFanoutStats carries the fan-out's aggregate counters into the result
+// assembly: the throttle verdict feeds the coverage gate and warnings, the
 // IV-source counts feed the result's provenance fields and the failure
+// diagnostics.
 type gammaFanoutStats struct {
 	throttled       bool
 	derivedIVs      int
@@ -1099,6 +1343,10 @@ type gammaFanoutStats struct {
 }
 
 // gammaLegFanout is stage 5 of computeGammaZeroFor: fan the filtered jobs
+// out over the worker pool and aggregate priced legs. It owns the fan-out's
+// abort machinery (early-abort watchdog, throttle detector) and the
+// shared-slice mutex; everything it learns leaves through run's return
+// values so the caller's assembly stages stay lock-free.
 type gammaLegFanout struct {
 	c          *ibkrlib.Connector
 	sym        string
@@ -1126,6 +1374,8 @@ type gammaLegFanout struct {
 
 func (f *gammaLegFanout) run(ctx context.Context, jobs []gammaLegSpec) ([]legData, map[string]gammaOIRecord, gammaFanoutStats, error) {
 	// Mutex around the shared aggregation slice and live-OI map; the
+	// contention is bounded at one append per completed leg (cheap
+	// relative to the per-leg roundtrip).
 	var (
 		legs            []legData
 		mu              sync.Mutex
@@ -1143,6 +1393,14 @@ func (f *gammaLegFanout) run(ctx context.Context, jobs []gammaLegSpec) ([]legDat
 	liveOIUpdates := map[string]gammaOIRecord{}
 
 	// Early-abort watchdog. After earlyAbortAfter elapses, if zero legs
+	// have landed in the aggregator, the gateway is not delivering the
+	// ticks we need (entitlement gap, model-computation queue idle,
+	// session-boundary feed pause, …). Aborting fast surfaces a precise
+	// error rather than running the full fan-out against a feed that
+	// won't produce. With the per-leg collection budget of
+	// gammaOptionInputBudget (2.25 s) and 4 workers, healthy runs see
+	// their first usable leg in <2 s; 30 s of silence is the right
+	// threshold.
 	abortTimer := time.AfterFunc(earlyAbortAfter, func() {
 		mu.Lock()
 		landed := len(legs)
@@ -1163,6 +1421,8 @@ func (f *gammaLegFanout) run(ctx context.Context, jobs []gammaLegSpec) ([]legDat
 		}
 		r := f.fetch(ctx, f.c, f.sym, j.tradingClass, j.expiryYMD, j.strike, j.right, f.spot, f.spotAt, f.dataType)
 		// Always increment the progress counter — failed legs still
+		// represent work attempted. 10 % is consumed by spot+expiries
+		// stages above; the fan-out scales linearly from 10 → 85.
 		d := done.Add(1)
 		if r.Throttle {
 			nc := noContract.Add(1)
@@ -1180,6 +1440,8 @@ func (f *gammaLegFanout) run(ctx context.Context, jobs []gammaLegSpec) ([]legDat
 		dte := dteYears(j.expiryYMD, j.tradingClass, f.spotAt)
 		if dte <= 0 || r.IV <= 0 {
 			// Belt-and-suspenders: skip legs whose DTE/IV degenerate
+			// after fetch (in flight expiry rollover, or a partial OI
+			// tick that snuck past the fetcher's gate).
 			f.collection.noteFailure(j, gammaLegFailureTimeout)
 			return
 		}
@@ -1253,6 +1515,11 @@ func (f *gammaLegFanout) run(ctx context.Context, jobs []gammaLegSpec) ([]legDat
 			f.log.failuref(gammaAbortKey(f.sym), "gamma.abort reason=early_abort landed=%d/%d elapsed=%s no_contract=%d",
 				len(legs), len(jobs), fanoutElapsed, noContract.Load())
 			// Both the model-tick path AND the BS-IV fallback failed
+			// to produce a single usable leg in 30 s. With the v0.26.0
+			// BS-IV fallback the pre-market case is supposed to
+			// recover; if we land here it usually means the gateway
+			// dropped model/price ticks entirely (entitlement gap,
+			// feed-farm outage, or session-boundary pause).
 			return nil, nil, stats, fmt.Errorf("zero-gamma: no option data landed in first %ds (neither model ticks nor prior-session prices for BS-IV fallback). Check gateway entitlement and farm-connection notices in the daemon log",
 				int(earlyAbortAfter.Seconds()))
 		case throttledAbort.Load():
@@ -1322,10 +1589,17 @@ func gammaSourceFailureDiagnostic(
 	return hydrateGammaComputed(out)
 }
 
-// buildSkewCurves groups legs by expiry, fits a quadratic
+// buildSkewCurves groups legs by trading class and expiry
+// (gammaSkewKey, "CLASS:YYYYMMDD"), fits a quadratic log-moneyness curve
+// per group, and returns the three things the caller needs:
 //
-//	  range) for the result envelope — only fitted expiries appear here
-//	- skewFallbacks: list of expiryYMDs that failed to fit and fell back
+//   - skewByExpiry: per-key curve, including unfit ones (the sweep
+//     checks gammaSkewCurvePositive before using a curve)
+//   - skewFitQuality: per-key diagnostics (points, R², fitted range)
+//     for the result envelope — only fitted keys appear here
+//   - skewFallbacks: list of keys whose curve failed to fit or turned
+//     non-positive and fell back to sticky-IV; surfaced as warnings on
+//     the result
 func buildSkewCurves(legs []legData, snapshotSpot float64) (map[string]SkewCurve, map[string]rpc.SkewFitInfo, []string) {
 	byExpiry := map[string][]legData{}
 	for _, l := range legs {
@@ -1362,7 +1636,8 @@ func buildSkewCurves(legs []legData, snapshotSpot float64) (map[string]SkewCurve
 }
 
 // normalizeGammaParams fills in defaults for unset fields. Mirrors the
-// defaults — keeps the wire-shape contract liberal.
+// pattern handleChainFetch uses for its own param defaults — keeps the
+// wire-shape contract liberal.
 func normalizeGammaParams(p rpc.GammaZeroParams) rpc.GammaZeroParams {
 	if p.ExpiryCount <= 0 {
 		p.ExpiryCount = defaultExpiryCount
@@ -1380,10 +1655,23 @@ func normalizeGammaParams(p rpc.GammaZeroParams) rpc.GammaZeroParams {
 }
 
 // snapshotUnderlyingForGamma polls the connector's market-data cache for
+// the underlying spot. Spot picks last → mid → bid → ask → mark
+// (gammaSpotFromQuote). Mark (tick 37) covers most off-hours frozen states;
+// the close tick is never a spot, so a quote with no current price returns
+// zero and the caller refuses the phase.
+//
 // Caller MUST hold an active market-data subscription for sym for the
+// duration of this call AND for the lifetime of the option fan-out that
 // follows. IBKR requires the underlying to be subscribed for the model
+// engine to push OPTION_COMPUTATION (msg 21) ticks on the OPT
+// subscriptions — without a held underlying the gateway suppresses the
+// IV/Greeks tick stream and the leg fan-out lands ~0% useful data.
+// Acquire via subManager.Hold at the call site so refcounting is honest
 // and the briefSnapshotFull subscribe/unsubscribe race that previously
+// tore the line down mid-fan-out is structurally excluded.
+//
 // pollErr is the poll's own reason for stopping and is only meaningful
+// when spot is 0 — a close-only tick satisfies the caller while the
 // predicate never fires, so a usable spot can accompany a deadline error.
 func snapshotUnderlyingForGamma(ctx context.Context, c *ibkrlib.Connector, sym string, timeout time.Duration) (spot float64, dataType string, pollErr error) {
 	if c == nil {
@@ -1494,6 +1782,12 @@ func gammaSpotUnavailableError(sym string, pollErr error) error {
 
 // throttleDetected reports whether the fan-out's observed
 // contract-resolve failure ratio is high enough to abort. Pure helper
+// so the threshold and sample-size policy can be unit-tested without
+// driving the full compute pipeline.
+//
+// Returns false until we have at least throttleSampleSize completions
+// — the ratio is meaningless on tiny samples and would cause spurious
+// aborts on routine startup variance.
 func throttleDetected(done, noContract int32) bool {
 	if done < throttleSampleSize {
 		return false
@@ -1534,7 +1828,18 @@ func isAcceptableDataType(dt string) bool {
 }
 
 // classSettlementInstant returns the NY-time settlement instant for an
+// option of the given trading class on the supplied chain date. SPX-class
+// standard monthlies are AM-settled at 09:30 ET against the SET special
 // opening quotation, but IBKR/TWS keys those contracts by their Thursday
+// last-trade date; when the supplied date is that Thursday key, settlement
+// rolls to Friday 09:30. SPXW weeklies and everything else are PM-settled
+// at 16:00 ET. Empty class is treated as the PM default for back-compat
+// with single-class callers (SPY, equities).
+//
+// Used by dteYears to compute time-to-expiry under the correct
+// settlement convention, and by selectExpirationCandidates (with
+// classSettlementBuffer) to decide whether a same-day listing is already
+// past its cash-settlement window.
 func classSettlementInstant(tradingClass string, year int, month time.Month, day int, loc *time.Location) time.Time {
 	if strings.EqualFold(strings.TrimSpace(tradingClass), "SPX") {
 		sessionDate := time.Date(year, month, day, 0, 0, 0, 0, loc)
@@ -1576,7 +1881,11 @@ func selectExpirationCandidates(strikes map[string][]float64, tradingClass strin
 }
 
 // pickExpirationSlots applies the front-week, EOW, monthly, quarterly, then
+// nearest-unused policy to an already-filtered ascending candidate list.
+//
 // candidates: sorted ascending, must already be non-expired.
+// nyNow:      NY-localised wall-clock; used by the EOW anchor.
+// count:      maximum slots to fill (typical 6).
 func pickExpirationSlots(candidates []string, nyNow time.Time, count int) []string {
 	if count <= 0 || len(candidates) == 0 {
 		return nil
@@ -1610,6 +1919,8 @@ func pickExpirationSlots(candidates []string, nyNow time.Time, count int) []stri
 	attempt(always)
 
 	// Slot 3: EOW — this calendar week's Friday from nyNow (>= today).
+	// Falls through silently when that Friday isn't in candidates or
+	// has already been picked as a front-week slot.
 	thisFri := thisWeekFriday(nyNow)
 	attempt(func(d string) bool { return d == thisFri })
 
@@ -1617,6 +1928,9 @@ func pickExpirationSlots(candidates []string, nyNow time.Time, count int) []stri
 	attempt(isThirdFridayDate)
 
 	// Slot 5: next-quarterly — next 3rd-Friday of Mar/Jun/Sep/Dec.
+	// Always runs even if the monthly slot already picked the quarter's
+	// 3rd-Friday; the predicate skips used candidates so the quarterly
+	// slot lands on the NEXT quarter, not the same one.
 	attempt(isQuarterlyThirdFridayDate)
 
 	// Fill: nearest unused until count is reached.
@@ -1636,6 +1950,13 @@ func pickExpirationSlots(candidates []string, nyNow time.Time, count int) []stri
 }
 
 // thisWeekFriday returns the YYYY-MM-DD of the calendar Friday >= nyNow's
+// date. When nyNow falls on a Friday the date returned is nyNow's own
+// date; on Saturday/Sunday it rolls forward to the upcoming Friday.
+//
+// Used by the EOW anchor in pickExpirationSlots. Pure helper, no
+// dependency on the strike map — that way the slot rule's "end of
+// this week" semantics are independent of which specific Fridays the
+// chain happens to list.
 func thisWeekFriday(nyNow time.Time) string {
 	daysToFri := (int(time.Friday) - int(nyNow.Weekday()) + 7) % 7
 	fri := time.Date(nyNow.Year(), nyNow.Month(), nyNow.Day()+daysToFri, 0, 0, 0, 0, nyNow.Location())
@@ -1643,6 +1964,8 @@ func thisWeekFriday(nyNow time.Time) string {
 }
 
 // isThirdFridayDate reports whether a YYYY-MM-DD string is the 3rd
+// Friday of its month. 3rd Fridays fall on days 15-21 — the only
+// Friday in that span each month. Used by the monthly anchor.
 func isThirdFridayDate(yyyyMMdd string) bool {
 	t, err := time.Parse("2006-01-02", yyyyMMdd)
 	if err != nil {
@@ -1676,6 +1999,8 @@ func isSPXAMQuarterlyLastTradeDate(yyyyMMdd string) bool {
 }
 
 // isQuarterlyThirdFridayDate reports whether a YYYY-MM-DD is the 3rd
+// Friday of a quarterly month (Mar / Jun / Sep / Dec). Used by the
+// quarterly anchor.
 func isQuarterlyThirdFridayDate(yyyyMMdd string) bool {
 	if !isThirdFridayDate(yyyyMMdd) {
 		return false
@@ -1689,7 +2014,14 @@ func isQuarterlyThirdFridayDate(yyyyMMdd string) bool {
 }
 
 // sortStrikesATMOutward returns the input strike list reordered by
+// absolute distance from spot, nearest first. Used by the gamma
+// compute's leg-job builder so the worker pool hits liquid near-ATM
+// strikes before the long tail of far-OTM candidates, most of which
+// don't have IV ticks flowing pre-market and (for SPY/SPX) include
+// chain-dedupe ghost strikes that aren't actually listed on every
+// expiry. Stable for ties (strikes equidistant from spot keep their
 // pre-sort order); strikes are float64 so exact ties on $0.50/$1
+// grids are vanishingly rare in practice.
 func sortStrikesATMOutward(strikes []float64, spot float64) []float64 {
 	if len(strikes) <= 1 {
 		return strikes
@@ -1710,6 +2042,9 @@ func capStrikesATMOutward(strikes []float64, maxCount int) ([]float64, bool) {
 }
 
 // filterStrikesAroundSpot returns the subset of listed strikes within
+// ±widthPct of spot, sorted ascending. The input slice may not be
+// sorted — sort defensively because FetchOptionExpiryStrikes only
+// dedupes, it doesn't promise order.
 func filterStrikesAroundSpot(strikes []float64, spot, widthPct float64) []float64 {
 	if spot <= 0 || widthPct <= 0 || len(strikes) == 0 {
 		return nil
@@ -1727,6 +2062,8 @@ func filterStrikesAroundSpot(strikes []float64, spot, widthPct float64) []float6
 }
 
 // compactExpiry converts YYYY-MM-DD to YYYYMMDD — the format
+// SubscribeOption (via resolveOptionContract) and the rest of the
+// option-subscription path expect.
 func compactExpiry(date string) string {
 	if len(date) == 10 && date[4] == '-' && date[7] == '-' {
 		return date[:4] + date[5:7] + date[8:10]
@@ -1739,9 +2076,13 @@ func gammaPrewarmKey(tradingClass, expiryYMD string) string {
 }
 
 // keepGammaJobAfterPrewarm reports whether a leg job survives the
+// post-prewarm cache filter. A cached contract always survives. An uncached
 // job survives only while the per-leg resolver fallback is still an option:
 // its expiry's prewarm must be incomplete (a complete prewarm IS the
+// gateway's authoritative listing — absence means no such contract) and the
 // prewarm failure class must not block fallback (zero-detail and timeout
+// classes would just re-pay the timeout per leg and trip the throttle
+// detector).
 func keepGammaJobAfterPrewarm(prewarmComplete, cached, fallbackBlocked bool) bool {
 	if prewarmComplete || fallbackBlocked {
 		return cached
@@ -2097,6 +2438,14 @@ func sweepProfile(legs []legData, snapshotSpot, sweepRangePct float64, skewByExp
 }
 
 // rankTopStrikesByAbsGEX returns the top-k legs ranked by sign-agnostic
+// dollar gamma at the snapshot spot. Used by the renderer as the
+// methodology-robust positioning view (independent of the Perfiliev
+// sign assumption). The slice is sorted by AbsGEX descending.
+//
+// underlying is stamped onto each row's StrikeConcentration so the
+// combined-scope merge (step 7) can keep SPY vs SPX rows
+// distinguishable in the merged top-K table without re-deriving the
+// information from the leg's tradingClass.
 func rankTopStrikesByAbsGEX(legs []legData, spot float64, k int, underlying string) []rpc.StrikeConcentration {
 	if k <= 0 || len(legs) == 0 {
 		return nil
@@ -2110,6 +2459,8 @@ func rankTopStrikesByAbsGEX(legs []legData, spot float64, k int, underlying stri
 		v := absGEX(l.gammaAtSnapshot, float64(l.oi), 100, spot)
 		if v == 0 {
 			// Skip legs where the gateway didn't deliver a gamma tick;
+			// the BS-recomputed gamma in the sweep doesn't help here
+			// because the concentration view is anchored on snapshot spot.
 			continue
 		}
 		rows = append(rows, ranked{

@@ -1,10 +1,6 @@
 // Copyright (c) 2026 Oliver Sauer
 // SPDX-License-Identifier: MIT
 
-// Package daemonclient adapts the app host to the daemon's typed RPC surface.
-// It can carry read, preview, and paired-device action requests, but capability
-// to call a method is not authority: the daemon retains policy, preview-token,
-// account, mode, freeze, and broker-write enforcement.
 package daemonclient
 
 import (
@@ -20,6 +16,7 @@ import (
 )
 
 // Client is the app host's typed daemon capability surface. Implementations
+// transport requests only; callers and the daemon retain their respective
 // authentication, confirmation, policy, and broker-write gates.
 type Client interface {
 	Status(context.Context) (*rpc.HealthResult, error)
@@ -138,6 +135,7 @@ type Real struct {
 const appQuoteSnapshotTimeout = 2500 * time.Millisecond
 
 // Result-validation errors identify daemon responses rejected at the app RPC
+// boundary without including private payload data.
 var (
 	ErrInvalidAlertCandidateSnapshot = errors.New("invalid alert candidate snapshot")
 )
@@ -198,6 +196,7 @@ func (c Real) Quote(ctx context.Context, contract rpc.ContractParams) (*rpc.Quot
 }
 
 // StreamQuote forwards decoded quote frames until ctx, the daemon stream, or
+// onFrame terminates. A nil onFrame consumes frames without a callback.
 func (c Real) StreamQuote(ctx context.Context, contract rpc.ContractParams, onFrame func(rpc.Frame) error) error {
 	conn, err := c.connect(ctx)
 	if err != nil {
@@ -256,6 +255,7 @@ func (c Real) StressWithRegime(ctx context.Context) (*rpc.StressResult, *rpc.Reg
 }
 
 // AlertCandidates is an optional capability rather than part of Client so
+// app adapters compiled against older daemon surfaces continue to work. The
 // live service discovers it explicitly and keeps failures fail-closed.
 func (c Real) AlertCandidates(ctx context.Context) (*rpc.AlertCandidateSnapshot, error) {
 	return alertCandidates(ctx, c.call)
@@ -314,6 +314,7 @@ func (c Real) NudgesSnapshot(ctx context.Context) (*rpc.NudgesSnapshotResult, er
 }
 
 // ReconcileStatus returns and validates the daemon's reconciliation automation
+// status.
 func (c Real) ReconcileStatus(ctx context.Context) (*rpc.ReconStatusResult, error) {
 	var out rpc.ReconStatusResult
 	if err := rpc.Call(ctx, rpc.CallerFunc(c.call), api.ReconStatus, rpc.ReconStatusParams{}, &out); err != nil {
@@ -449,6 +450,7 @@ func (c Real) TradeProposalsSubmit(ctx context.Context, params rpc.TradeProposal
 }
 
 // TradeProposalsReducePreview requests the daemon's guarded single-proposal
+// reduction preview.
 func (c Real) TradeProposalsReducePreview(ctx context.Context, params rpc.TradeProposalReduceParams) (*rpc.TradeProposalReduceResult, error) {
 	var out rpc.TradeProposalReduceResult
 	if err := rpc.Call(ctx, rpc.CallerFunc(c.call), api.TradeProposalsReducePreview, params, &out); err != nil {
@@ -468,6 +470,7 @@ func (c Real) TradeProposalsReduceSubmit(ctx context.Context, params rpc.TradePr
 }
 
 // TradeProposalsReducePortfolioPreview requests the daemon's guarded portfolio
+// reduction preview.
 func (c Real) TradeProposalsReducePortfolioPreview(ctx context.Context, params rpc.TradeProposalReducePortfolioParams) (*rpc.TradeProposalReducePortfolioResult, error) {
 	var out rpc.TradeProposalReducePortfolioResult
 	if err := rpc.Call(ctx, rpc.CallerFunc(c.call), api.TradeProposalsReducePortfolioPreview, params, &out); err != nil {
@@ -527,6 +530,7 @@ func (c Real) Settings(ctx context.Context) (*rpc.PlatformSettings, error) {
 }
 
 // UpdateSettings transports an opaque JSON merge patch to the daemon's typed
+// settings handler; this adapter does not reinterpret or authorize fields.
 func (c Real) UpdateSettings(ctx context.Context, patch json.RawMessage) (*rpc.PlatformSettings, error) {
 	var out rpc.PlatformSettings
 	if err := rpc.Call(ctx, rpc.CallerFunc(c.call), api.SettingsUpdate, patch, &out); err != nil {

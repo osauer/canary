@@ -1,7 +1,7 @@
 // Copyright (c) 2026 Oliver Sauer
 // SPDX-License-Identifier: MIT
 
-// Command app-log-audit rejects production Canary app log emitters that can
+// App-log-audit rejects production Canary app log emitters that can
 // write physical lines without an explicit severity field.
 package main
 

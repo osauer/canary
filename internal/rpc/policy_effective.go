@@ -3,12 +3,15 @@
 
 package rpc
 
-// PolicyEffectiveView is everything that governs Canary's behaviour, as
-// `canary policy show --explain` prints it: the risk constitution, the
-// Rulebook, protection and opportunity policy files, the [trading] gates of
-// config.toml and the runtime settings, each key with its value in force,
-// where that value comes from and what it means. It is read-only; none of
-// its rows is authority to place an order.
+// PolicyEffectiveView is everything that governs Canary's behaviour: the
+// risk constitution, the Rulebook, protection and opportunity policy files,
+// the [trading] gates of config.toml and the runtime settings, each key with
+// its value in force, where that value comes from and what it means, as this
+// command prints it:
+//
+//	canary policy show --explain
+//
+// It is read-only; none of its rows is authority to place an order.
 //
 // Stable JSON field names (documented in docs/docs/understand/policy.md):
 // sections[].id is one of PolicySection*; groups[].id is the dotted TOML or
@@ -51,7 +54,7 @@ const (
 	PolicySourceRetired = "retired"
 	// PolicySourceUnapproved: a constitution key the owner has not chosen.
 	PolicySourceUnapproved = "unapproved"
-	// PolicySourceRuntime: a runtime override from `canary settings set`.
+	// PolicySourceRuntime: a runtime override from canary settings set.
 	PolicySourceRuntime = "runtime"
 	// PolicySourceInForce: a value Canary computes from the file's keys and
 	// the live book, such as the order cap in force of [order_limits].

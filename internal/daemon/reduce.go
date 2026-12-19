@@ -19,6 +19,7 @@ import (
 )
 
 // reduceOrderSource tags the order journal so a discretionary percentage trim
+// is distinguishable from a daemon-generated protection proposal in audit.
 const reduceOrderSource = "manual_reduce"
 
 // A percent reduction is priced as a worst price (owner decision 2026-10-22
@@ -49,9 +50,16 @@ type reduceDedupeEntry struct {
 }
 
 // isProtectiveShort reports whether a holding carries short (bearish) delta
+// and is therefore treated as a protective hedge: long puts, short calls, or
 // short stock. Used only by the single-position reduce path (IncludeHedges
+// opts a specific holding in deliberately); the portfolio sweep instead
+// excludes opposite-sign-to-net positions structurally via dollar-delta
 // sign-matching, with no separate hedge flag. When the broker delta is known
+// we trust its sign; otherwise we fall back to the option right and position
+// sign, which is deterministic and always present (Greeks can be nil
+// off-hours). A nil delta on an option still classifies as a hedge so the
 // exclusion fails safe toward protecting the position rather than silently
+// exposing it to a trim.
 func isProtectiveShort(row rpc.PositionView) bool {
 	if row.Quantity == 0 {
 		return false
@@ -70,6 +78,8 @@ func isProtectiveShort(row rpc.PositionView) bool {
 }
 
 // reduceEligible scopes the discretionary trim to stocks/ETFs (long or short)
+// and long options, matching the agreed feature scope. Short options are out of
+// scope; daemon-generated theta/trailing proposals cover them.
 func reduceEligible(row rpc.PositionView) bool {
 	switch strings.ToUpper(strings.TrimSpace(row.SecType)) {
 	case rpc.SecTypeOption, "OPT":
@@ -83,6 +93,7 @@ func reduceEligible(row rpc.PositionView) bool {
 
 // findReducePosition resolves the holding the trim acts on. ConID is the
 // unambiguous key; a bare Symbol is accepted only when it matches exactly one
+// stock position (options always require ConID because a symbol spans legs).
 func findReducePosition(pos *rpc.PositionsResult, conID int, symbol string) (rpc.PositionView, []rpc.TradingBlocker) {
 	if pos == nil {
 		return rpc.PositionView{}, []rpc.TradingBlocker{{Code: "positions_unavailable", Message: "current positions are unavailable", Action: "Retry once the daemon has refreshed positions."}}
@@ -206,6 +217,7 @@ type preparedReduce struct {
 // prepareReduce resolves the holding for a single-position trim and delegates to
 // prepareReduceForRow. Any returned blockers are terminal (no token minted) and
 // carry remediation. It performs no broker write — the caller routes the result
+// through previewOrder/placeOrder.
 func (s *Server) prepareReduce(ctx context.Context, p rpc.TradeProposalReduceParams) (preparedReduce, []rpc.TradingBlocker, error) {
 	posResult, err := s.reducePositions(ctx)
 	if err != nil {
@@ -403,7 +415,12 @@ func buildPreparedReduce(row rpc.PositionView, qty int, timeoutMs int, adaptive 
 }
 
 // preparedReduceWithQty is the portfolio sweep's entry point: qty is already
-// caller should never offer an out-of-scope row or a zero qty) before
+// sized by the caller's dollar-delta pro-rata allocation, so this only
+// re-checks eligibility and a positive quantity (defense-in-depth — the
+// caller should never offer an out-of-scope row or a zero qty) and reads the
+// policy's allowance for the security type, refusing when it is not written,
+// before building the same gated order shape prepareReduceForRow produces
+// from a percent.
 func preparedReduceWithQty(row rpc.PositionView, qty int, timeoutMs int, adaptive string, limits *risk.ConstitutionOrderLimits) (preparedReduce, []rpc.TradingBlocker) {
 	if !reduceEligible(row) {
 		return preparedReduce{row: row}, []rpc.TradingBlocker{{Code: "not_reducible", Message: fmt.Sprintf("%s %s is not eligible for a portfolio trim", row.Symbol, positionWireSecType(row.SecType)), Action: "The sweep covers stocks/ETFs and long options."}}
@@ -494,6 +511,9 @@ func reduceFreeQuantity(held float64, committed float64, symbol string) (float64
 }
 
 // reduceResultBase seeds the result with the resolved disclosure fields shared
+// by preview and submit. It derives the holding identity from the resolved row
+// so blocker-only results (hedge_excluded, percent_too_small) still disclose
+// what was being acted on.
 func reduceResultBase(prep preparedReduce, percent int, now time.Time) rpc.TradeProposalReduceResult {
 	secType := prep.secType
 	if secType == "" && prep.row.SecType != "" {

@@ -21,9 +21,32 @@ import (
 )
 
 // handleGammaZeroSPX returns the current dealer zero-gamma estimate for
+// SPX (the dealer-gamma row of the risk-regime dashboard). The compute is
+// heavy (multi-minute fan-out across hundreds of option legs) and runs on a
+// daemon-internal goroutine. The RPC always returns within budget: it
+// serves the last known-good snapshot when one exists, starts or joins
+// a background refresh when a better same-session result is expected,
 // and reports Status="computing" only when no serveable result exists.
 //
-//	only on success; otherwise force supersedes the in-flight/error state.
+// Concurrency contract:
+//
+//   - The first caller of an NY trading session kicks the compute. If
+//     a prior known-good snapshot exists, the caller gets that ready
+//     context while the refresh runs; otherwise they get
+//     Status="computing" + an EtaSeconds hint.
+//   - Concurrent callers within the same session share the in-flight
+//     job (singleflight) — no duplicate fan-outs against the same
+//     gateway slot pool.
+//   - Callers after the compute finishes get Status="ready" with the
+//     cached payload; future calls refresh behind it when the option
+//     data session or soft TTL says a better result is likely.
+//   - Force=true starts a fresh diagnostic compute. If a good cached value
+//     already exists, the cache keeps serving it and promotes the forced run
+//     only on success; otherwise force supersedes the in-flight/error state.
+//
+// Methodology lives in docs/docs/internals/regime-dashboard.md. The result
+// envelope's Method field carries gammaMethodToken; renderers can deep-link
+// to the disclosure.
 func (s *Server) handleGammaZeroSPX(ctx context.Context, req *rpc.Request) (*rpc.GammaZeroSPXResult, error) {
 	var p rpc.GammaZeroSPXParams
 	if err := decodeFor(api.GammaZeroSPX, req.Params, &p); err != nil {
@@ -36,6 +59,11 @@ func (s *Server) handleGammaZeroSPX(ctx context.Context, req *rpc.Request) (*rpc
 	}
 
 	// Scope: which underlying(s) to compute. Empty defaults to combined
+	// (the canonical headline post-step-7). Single-underlying paths
+	// (scope spy or spx) first reuse the combined cache's
+	// matching per-index slice when available so drill-down matches the
+	// default gamma/regime view. Force=true bypasses that canonical
+	// slice for the diagnostic run, but an existing good served cache is
 	// promoted over only if the forced run succeeds.
 	scope, scopeErr := gammaScopeForRequest(p.Scope)
 	if scopeErr != nil {
@@ -120,6 +148,7 @@ func (s *Server) handleGammaZeroSPX(ctx context.Context, req *rpc.Request) (*rpc
 			// compute finished — fall through to snapshot
 		case <-waitCtx.Done():
 			// either WaitMs elapsed or the RPC deadline fired —
+			// either way, return current state
 		}
 	}
 
@@ -499,7 +528,29 @@ func lastCompletedMarketSessionWindow(now time.Time, market marketcal.Market) (m
 }
 
 // SkewCurve is a quadratic fit of implied volatility against
+// log-moneyness for one option expiry: σ(m) = A + B·m + C·m², with
+// m = ln(K / S). The sweep uses it to reprice each leg's IV at every
+// scenario spot's moneyness rather than holding the captured snapshot
+// IV fixed — the sticky-moneyness convention.
+//
 // Why bother: the legacy sticky-IV recipe biases zero-gamma upward
+// because real SPX skew is steep (OTM puts trade richer than ATM, OTM
+// calls cheaper). When the sweep walks spot down 5 %, the dealer-short
+// puts that used to be 5 % OTM are now ATM and their true IV is lower,
+// not the captured-at-snapshot value. Sticky-moneyness recomputes σ at
+// each scenario spot's strike/spot ratio so the leg's gamma reflects
+// the IV the leg WOULD have at that scenario spot. Empirically this
+// shifts zero-gamma by ~30-80 SPX points and tracks SpotGamma's posted
+// numbers materially better.
+//
+// mLo / mHi are the moneyness range we fitted over. Evaluating outside
+// the range extrapolates a parabola — wild. The IVAtMoneyness method
+// clamps to [mLo, mHi] before evaluating; the curve outside that
+// window flattens to the boundary value rather than projecting.
+//
+// nPoints is the number of (m, σ) samples in the fit; ok=false when
+// fewer than 3 points were available (degenerate; the caller falls
+// back to sticky-IV for that expiry).
 type SkewCurve struct {
 	A, B, C  float64
 	nPoints  int
@@ -508,6 +559,15 @@ type SkewCurve struct {
 }
 
 // IVAtMoneyness evaluates the curve at moneyness m = ln(K / S). Clamps
+// m to the fitted range before evaluating so the parabolic
+// extrapolation outside the fit window doesn't return runaway IVs at
+// the sweep's outer edges. Returns 0 when the curve is unfit (ok=false)
+// — the caller maps that to sticky-IV fallback for the affected expiry.
+//
+// The boundary clamp is the right honest call: outside the fitted
+// range we have no information about how skew curves, so freezing the
+// IV to the closest boundary value reads as "best guess from observed
+// data" rather than "parabolic projection beyond the data."
 func (s *SkewCurve) IVAtMoneyness(m float64) float64 {
 	if !s.ok {
 		return 0
@@ -521,7 +581,20 @@ func (s *SkewCurve) IVAtMoneyness(m float64) float64 {
 }
 
 // fitSkewCurve runs a least-squares fit of σ against (m, m²) over the
+// legs of one expiry. snapshotSpot is the SPY spot used to convert
+// strikes into moneyness. Minimum 3 points to fit a quadratic; below
+// that the curve is marked !ok and the caller falls back to sticky-IV
+// for that expiry.
+//
+// The normal equations solve a 3×3 system on the moments of (m, σ).
+// For 50-100 legs per expiry this is microseconds — the call site
+// runs it once per expiry after the fan-out completes, well before
+// the sweep itself.
+//
+// Calls and puts are both included on the same expiry curve: at a
 // given strike call IV and put IV must match (put-call parity), so
+// the two rights' data points fall on the same skew surface and
+// pooling them doubles the fit's effective sample size.
 func fitSkewCurve(legs []legData, snapshotSpot float64) SkewCurve {
 	if snapshotSpot <= 0 {
 		return SkewCurve{}
@@ -548,6 +621,15 @@ func fitSkewCurve(legs []legData, snapshotSpot float64) SkewCurve {
 		return SkewCurve{nPoints: len(ms)}
 	}
 	// Normal-equation solve for σ = A + B·m + C·m². The design matrix
+	// has columns (1, m, m²); X^T·X is a 3×3 with the standard
+	// moment-of-m structure:
+	//
+	//   [ n     Σm    Σm²  ] [A]   [Σσ      ]
+	//   [ Σm    Σm²   Σm³  ] [B] = [Σ(m·σ)  ]
+	//   [ Σm²   Σm³   Σm⁴  ] [C]   [Σ(m²·σ) ]
+	//
+	// Solved analytically below (Cramer's rule on a 3×3 — cheap and
+	// avoids pulling in a matrix library for one solve).
 	n := float64(len(ms))
 	var s1, s2, s3, s4 float64
 	var t0, t1, t2 float64
@@ -626,6 +708,8 @@ func skewFitStats(curve SkewCurve, legs []legData, snapshotSpot float64) (r2, re
 	r2 = 1.0 - residSqSum/totSqSum
 	if r2 < 0 {
 		// A negative R² means the fit is worse than the mean — keep
+		// the renderer's expectation that R² is in [0, 1] by clamping
+		// rather than confusing readers with a negative.
 		r2 = 0
 	}
 	return r2, residualRMS

@@ -1,14 +1,6 @@
 // Copyright (c) 2026 Oliver Sauer
 // SPDX-License-Identifier: MIT
 
-// Package discover finds an IB Gateway or TWS endpoint on the local host
-// when the user hasn't pinned one in config. The probe is TCP-only with a
-// short timeout — we do not exchange the IBKR handshake here. It does tell a
-// port nobody listens on from one whose listener accepts the connection and
-// ends it before reading a byte, because the two need different fixes. The
-// actual handshake runs against the winner through the daemon's broker
-// connector, whose bounded connect path reports non-responsive listeners
-// explicitly.
 package discover
 
 import (
@@ -25,8 +17,13 @@ import (
 
 // StandardPorts is the IBKR-default probe order.
 //
+//	4001  IB Gateway live
+//	4002  IB Gateway paper
 //	7496  TWS live
 //	7497  TWS paper
+//
+// First-hit-wins. The user can override entirely by pinning a port in
+// config; discovery then short-circuits.
 var StandardPorts = []int{4001, 4002, 7496, 7497}
 
 // DefaultProbeTimeout is the per-port budget when PartialGateway.ProbeTimeout
@@ -89,13 +86,14 @@ type Endpoint struct {
 
 	// EnableTLSFallback flips the SDK's tlsAttempts to retry the alternate
 	// TLS mode on failure. We set this true only when the user left TLS
+	// unpinned (auto). Pinned tls (true or false) → strict, no fallback.
 	EnableTLSFallback bool
 
 	ClientID int
 	Account  string
 
 	// Alternates lists other ports that responded during the probe but
-	// lost the first-hit race. Surface them in `canary status` so the user
+	// lost the first-hit race. Surface them in "canary status" so the user
 	// knows e.g. "I'm on Gateway live but TWS is also up." Empty when the
 	// port was pinned (discovery skipped) or no other ports responded.
 	Alternates []int
@@ -155,6 +153,8 @@ func dialTCP(ctx context.Context, host string, port int, timeout time.Duration) 
 }
 
 // PartialGateway is the minimal subset of config.Gateway this package needs.
+// Defined here (not imported) so internal/config doesn't get a dependency
+// on internal/discover and so tests can construct one trivially.
 type PartialGateway struct {
 	Host         string
 	Port         *int
@@ -188,6 +188,7 @@ func Resolve(ctx context.Context, g PartialGateway) (Endpoint, error) {
 	}
 
 	// TLS dimension: pinned → strict, no fallback. Auto → start with plain
+	// (Gateway 10.37+ default), let SDK fall back to TLS on handshake-no-data.
 	if g.TLS != nil {
 		ep.TLS = *g.TLS
 		ep.TLSOrigin = OriginPinned

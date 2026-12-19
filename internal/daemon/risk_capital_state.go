@@ -37,6 +37,7 @@ const (
 	riskCapitalStateVer      = 1
 	riskCapitalSQLiteDocVer  = 2
 	// riskCapitalDailySampleKeep bounds the per-day equity sample cache
+	// feeding the same-day recon equity check and the backtest replay.
 	riskCapitalDailySampleKeep = 45 * 24 * time.Hour
 	// riskCapitalPersistEvery throttles equity-cache persistence; latch,
 	// peak, and event writes always persist immediately.
@@ -55,7 +56,9 @@ type riskCapitalStateFileV1 struct {
 	Seeded    bool      `json:"seeded"`
 	// AccountID/AccountMode bind this capital document to one broker identity.
 	// SQLite gives every account/mode its own document; the legacy file helper
+	// adopts the first accepted live scope and then refuses every other one.
 	// A non-live observation can never write a live peak
+	// (2026-07-19 incident: a paper-pinned rehearsal daemon sharing this
 	// state dir ratcheted the live peak with the paper account's equity).
 	AccountID        string    `json:"account_id,omitempty"`
 	AccountMode      string    `json:"account_mode,omitempty"`
@@ -127,6 +130,8 @@ type capitalEventReplay struct {
 }
 
 // riskCapitalSQLiteDocument is the complete authoritative capital state.
+// Capital declarations and governance evidence live with the current facts
+// so a state transition and the evidence explaining it commit under one CAS.
 // The old JSONL files are read only by the explicit cutover importer.
 type riskCapitalSQLiteDocument struct {
 	Version     int                    `json:"version"`
@@ -404,6 +409,7 @@ func (st *riskCapitalStore) installSQLiteDocumentLocked(doc riskCapitalSQLiteDoc
 }
 
 // selectScopeLocked installs the current document for one explicit account
+// and mode. The mutex makes a scope switch one serialized generation: pending
 // writes from the old account are committed before the new account can load.
 func (st *riskCapitalStore) selectScopeLocked(scope brokerStateScope) error {
 	if st.core == nil {
@@ -560,6 +566,7 @@ func (st *riskCapitalStore) loadLocked() {
 	st.state.Version = riskCapitalStateVer
 	if st.state.BlockLatched && st.state.LatchEpisodeSeq == 0 {
 		// Backward-compatible replay for a latch created before the opaque
+		// episode counter existed. Snapshot reads do not persist this upgrade.
 		st.state.LatchEpisodeSeq = 1
 	}
 	// Journal replay owns flows and reconciliation recency.
@@ -672,6 +679,7 @@ func (st *riskCapitalStore) persistLocked(force bool) error {
 			}
 		}
 		// The mutex keeps the uncommitted state private; restore the last
+		// committed generation before any caller can observe it.
 		st.installSQLiteDocumentLocked(cloneRiskCapitalDocument(st.committed))
 		st.capitalEvents = append([]capitalEventV1(nil), st.committedCapitalEvents...)
 		replayed := replayCapitalEventSlice(st.capitalEvents)
@@ -853,6 +861,7 @@ func (st *riskCapitalStore) observeWithValuationAndSession(equityBase float64, p
 	}
 	if st.state.AccountID == "" {
 		// The binding must hit disk immediately: until it persists, a
+		// mis-pinned daemon sharing this state dir could adopt instead.
 		st.state.AccountID = scope.Account
 		st.state.AccountMode = scope.Mode
 		st.state.Broker = scope.brokerField()
@@ -907,7 +916,9 @@ func (st *riskCapitalStore) observeWithValuationAndSession(equityBase float64, p
 	// succeeds so the 24/7 drawdown brake has a baseline on a brand-new store.
 	if !st.state.Seeded || (optionsOpen && adjusted > st.state.AdjustedPeakBase) {
 		// Every peak ratchet is journaled: the peak is monotonic runtime
+		// state that a single bad equity observation (e.g. a reconnect-window
 		// glitch) can poison, and an unexplained jump must be diagnosable
+		// after the fact from the journal alone.
 		st.appendRiskPolicyJournal(map[string]any{
 			"version": 1, "at": now.UTC(), "kind": "adjusted_peak_advanced",
 			"from_base": st.state.AdjustedPeakBase, "to_base": adjusted,
@@ -1035,7 +1046,10 @@ func (st *riskCapitalStore) journalScopeRejectionLocked(scope brokerStateScope, 
 }
 
 // CorrectPeak lowers a corrupted adjusted peak to an evidence-anchored value.
+// Human-only (caller-verified); reason mandatory. It deliberately never
+// touches the latch: the latch records a real engagement, and clearing it
 // stays ResetDrawdown's job. Corrections may only lower the peak — higher
+// peaks come exclusively from scoped observations.
 func (st *riskCapitalStore) CorrectPeak(peakBase float64, peakAsOf time.Time, source, reason string, c *risk.Constitution) (float64, error) {
 	return st.CorrectPeakForScope(peakBase, peakAsOf, source, reason, c, brokerStateScope{})
 }
@@ -1083,7 +1097,11 @@ func (st *riskCapitalStore) CorrectPeakForScope(peakBase float64, peakAsOf time.
 }
 
 // ApplyCapitalEvent journals a declared capital fact and folds it into the
+// derived aggregates. A deposit whose effective time precedes the recorded
+// peak corrects the peak downward: the peak was observed with the deposit
+// already in equity, and an inflated peak would overstate drawdown against
 // money that was never earned (never-inflate discipline; the symmetric
+// withdrawal case cannot inflate the peak, so no correction is needed).
 func (st *riskCapitalStore) ApplyCapitalEvent(p rpc.CapitalEventParams, origin string, refs ...*capitalReconRef) (capitalEventV1, error) {
 	return st.ApplyCapitalEventForPolicy(p, origin, nil, refs...)
 }
@@ -1273,6 +1291,7 @@ func (st *riskCapitalStore) IncorporateStatementSnapshotForScope(snap statementC
 	persisted := persistErr == nil
 	st.mu.Unlock()
 	// The nudge store has its own lock and persistence boundary. Observe only
+	// after capital state is installed so neither store is held while writing
 	// the other, and never let advisory nudge persistence alter capital truth.
 	if persisted && st.observeConfirmedFlows != nil {
 		st.observeConfirmedFlows(snap.NudgeConfirmedFlows)
@@ -1421,6 +1440,8 @@ func (st *riskCapitalStore) ActivateStatementAuthorityWithoutStatementsForScope(
 }
 
 // GrantOverride records a one-shot, expiring exception against one named
+// control. The caller has already verified a human origin; this layer
+// enforces the policy's lifetime cap and journals the grant.
 func (st *riskCapitalStore) GrantOverride(p rpc.OverrideParams, c *risk.Constitution) (rpc.OverrideRecord, error) {
 	return st.GrantOverrideForScope(p, c, brokerStateScope{})
 }
@@ -1608,6 +1629,8 @@ func (st *riskCapitalStore) ResetDrawdownForScope(reason string, c *risk.Constit
 }
 
 // Report evaluates the current state under the active constitution for the
+// snapshot surface. obs may be nil (no fresh reading): the persisted last
+// equity serves with its own timestamp so staleness is honest. scope is the
 // caller's connected broker identity, the same one Observe takes: a session
 // whose account or mode differs from the document's adopted binding is served
 // Tier unknown with the binding disclosed, never a drawdown computed from one
@@ -1660,6 +1683,8 @@ type riskCapitalNudgeSnapshot struct {
 }
 
 // NudgeSnapshot captures the policy-derived capital report and latch episode
+// from one state generation. Snapshot composition cannot pair an old capital
+// magnitude with a reset or rearmed latch.
 func (st *riskCapitalStore) NudgeSnapshot(c *risk.Constitution, obs *risk.CapitalObservation) riskCapitalNudgeSnapshot {
 	return st.NudgeSnapshotForScope(c, obs, brokerStateScope{})
 }
@@ -1693,7 +1718,11 @@ func (st *riskCapitalStore) reportLocked(c *risk.Constitution, obs *risk.Capital
 
 	if reason := st.reportScopeMismatchLocked(scope); reason != "" {
 		// No drawdown across accounts: computing this document's peak against
+		// a mismatched session's equity fabricates a tier in either direction
+		// (a smaller sibling equity manufactures a block, a larger one
+		// collapses it to ok). The document facts stay visible and attributed
 		// — a latched block must not vanish from view behind a repin — but
+		// the computed magnitudes do not cross the binding.
 		rep := rpc.CapitalStateReport{
 			Tier:             risk.CapitalTierUnknown,
 			Enforcement:      constitutionEnforcement(c),
@@ -1762,6 +1791,8 @@ func (st *riskCapitalStore) reportLocked(c *risk.Constitution, obs *risk.Capital
 		// The peak the drawdown above was measured from (brakePeakLocked).
 		peak, peakAsOf, _ := st.brakePeakLocked(c)
 		// Preserve the existing wire field's declared-ledger meaning. The
+		// evaluator receives effectiveFlows; the additive dual-compute fields
+		// disclose both inputs and FlowSource identifies the selected one.
 		flows := declared
 		rep.AdjustedPeakBase = &peak
 		rep.PeakAsOf = peakAsOf
@@ -1771,7 +1802,10 @@ func (st *riskCapitalStore) reportLocked(c *risk.Constitution, obs *risk.Capital
 }
 
 // reportScopeMismatchLocked names why the calling session may not read this
+// capital document as its own, or "" when it may. Unlike observation
+// rejection, an unresolved scope serves: with no session identity the report
 // pairs the bound account's persisted equity with its own peak, which is
+// self-consistent. The hazard this guards is a resolved session handing a
 // different account's fresh equity to this document's peak (audit A1).
 func (st *riskCapitalStore) reportScopeMismatchLocked(scope brokerStateScope) string {
 	if st.state.AccountID == "" || !brokerScopeConcrete(scope) {
@@ -1798,6 +1832,7 @@ func latchConsumedPct(state riskCapitalStateFileV1) *float64 {
 }
 
 // ActiveOverrides prunes expired overrides and returns the full record list
+// (active first ordering is the caller's concern; expiry is journaled once).
 func (st *riskCapitalStore) ActiveOverrides() []rpc.OverrideRecord {
 	return st.ActiveOverridesForScope(brokerStateScope{})
 }
@@ -1853,6 +1888,7 @@ func (st *riskCapitalStore) OverridesSnapshotForScope(scope brokerStateScope) []
 }
 
 // UnreconciledClock returns the evaluator's exact deadline projection without
+// mutating runtime state.
 func (st *riskCapitalStore) UnreconciledClock(c *risk.Constitution, now time.Time) risk.UnreconciledClock {
 	return st.UnreconciledClockForScope(c, now, brokerStateScope{})
 }
@@ -1960,7 +1996,8 @@ func (st *riskCapitalStore) DailySampleForScope(day string, scope brokerStateSco
 	return equity, ok
 }
 
-// capitalReplayContext is the read-only snapshot the backtest replay
+// capitalReplayContext is the read-only snapshot the backtest replay and
+// the statement reconciliation (recon_engine.go) consume.
 type capitalReplayContext struct {
 	GenesisAt        time.Time
 	Seeded           bool
@@ -2134,6 +2171,7 @@ func appendCapitalEvent(ev capitalEventV1) error {
 }
 
 // appendRiskPolicyJournal is the legacy file-backed test/import seam. Runtime
+// governance events use the riskCapitalStore method and daemon.db. The payload
 // always carries the policy fingerprint so replay can prove which exact policy
 // produced a transition. Best-effort: journaling never fails the caller.
 func appendRiskPolicyJournal(entry map[string]any) {
@@ -2174,6 +2212,7 @@ func (st *riskCapitalStore) RecordGovernanceEventForScope(entry map[string]any, 
 
 // RecordDeskGovernanceEvent keeps accountless policy-manager lifecycle facts
 // in the daemon scope. Account-derived tiers, dismissals, overrides, and
+// capital events use RecordGovernanceEventForScope instead.
 func (st *riskCapitalStore) RecordDeskGovernanceEvent(entry map[string]any) error {
 	if st == nil {
 		return fmt.Errorf("risk capital persistence is unavailable")
@@ -2217,6 +2256,7 @@ func (st *riskCapitalStore) RecordDeskGovernanceEvent(entry map[string]any) erro
 }
 
 // journalRiskPolicyTransition records manager status transitions
+// (active/absent/drift/error) with full policy identity.
 func (s *Server) journalRiskPolicyTransition(prev, next string, c *risk.Constitution) {
 	entry := map[string]any{
 		"version": 1, "at": time.Now().UTC(), "kind": "policy_status", "from": prev, "to": next,

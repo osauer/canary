@@ -17,7 +17,7 @@ import (
 // a process killed between creating it and renaming it over state.json.
 const interruptedSaveAge = time.Hour
 
-// RemoveInterruptedSaves deletes the `.state-*.tmp` files under dir that are
+// RemoveInterruptedSaves deletes the .state-*.tmp files under dir that are
 // older than an hour and reports how many went. The caller holds the app lock
 // for dir, so no other Canary app process is saving there; the age guard
 // covers a save by this process that is still in flight.

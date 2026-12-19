@@ -327,6 +327,9 @@ func joinHuman(parts []string) string {
 }
 
 // regimeClusterScheduled reports a cluster whose non-fresh currency is its own
+// publication schedule — window closed, or refresh in flight inside its bounded
+// window. Neither is a source warning: the row's freshness class and the
+// source's refresh state already carry the state.
 func regimeClusterScheduled(r rpc.RegimeSnapshotResult, cluster string) bool {
 	_, ok := rpc.RegimeClusterScheduledContext(r, cluster)
 	return ok
@@ -551,7 +554,9 @@ func plural(n int, one, many string) string {
 	return many
 }
 
-// bandForVIX classifies the VIX/VIX3M row. Mirrors the CLI's
+// bandForVIX classifies the VIX/VIX3M row. Mirrors the rowVIXTerm path
+// (internal/regimerows): unranked when status is anything other than ok/stale
+// or when the ratio is missing.
 func bandForVIX(r rpc.RegimeVIXTerm) string {
 	if r.Status != rpc.RegimeStatusOK && r.Status != rpc.RegimeStatusStale {
 		return ""
@@ -566,7 +571,10 @@ func bandForVolOfVol(r rpc.RegimeVolOfVol) string {
 	return classifyVolOfVolBand(r.Last, r.Change5D)
 }
 
-// bandForHYGSPY classifies the HYG vs SPY row. HYG below its 50dma
+// bandForHYGSPY classifies the HYG vs SPY row on settled closes
+// (rpc.HYGSPYCloseBand). HYG's close below its 50dma while SPY's close of
+// the same session remains near its 52-week high is a credit/equity
+// divergence; the streak field carries the persistence context separately.
 func bandForHYGSPY(r rpc.RegimeHYGSPYDivergence) string {
 	if r.Status != rpc.RegimeStatusOK && r.Status != rpc.RegimeStatusStale {
 		return ""

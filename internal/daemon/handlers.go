@@ -29,12 +29,12 @@ import (
 	positionstrategy "github.com/osauer/canary/v3/internal/strategy"
 )
 
-// handleAccountSummary issues a one-shot reqAccountSummary and converts the
-// result into the wire shape exposed to the CLI.
 // dailyPnLStaleGrace is how old the account daily-P&L frame may be before
 // handleAccountSummary asks the connector to self-heal the reqPnL stream.
 const dailyPnLStaleGrace = 90 * time.Second
 
+// handleAccountSummary issues a one-shot reqAccountSummary and converts the
+// result into the wire shape exposed to the CLI.
 func (s *Server) handleAccountSummary(ctx context.Context) (*rpc.AccountResult, error) {
 	return s.buildAccountSummary(ctx, true)
 }
@@ -648,6 +648,10 @@ func (s *Server) handlePositionsListCapturedForScope(ctx context.Context, req *r
 	fillFXRates(res.Options, ledger, baseCcy)
 
 	// Daily P&L: kick off reqPnLSingle subscriptions (idempotent — the
+	// connector cache shorts repeated calls) and fill view.DailyPnL from
+	// whatever the connector has cached so far. First call after daemon
+	// startup pre-warms; subsequent calls within a few seconds read fresh
+	// values. Nil pointer means "no frame yet" / "no entitlement" /
 	// "DBL_MAX sentinel" — never zero-substituted.
 	s.fillDailyPnL(c, res.Stocks, conIDByPositionKey, expectedScope.Account, baseCcy)
 	s.fillDailyPnL(c, res.Options, conIDByPositionKey, expectedScope.Account, baseCcy)
@@ -781,6 +785,9 @@ func positionsAccountDataReason(arm string) rpc.AccountDataReason {
 }
 
 // positionsResultAuthorityAsOf stamps only a complete, current, account-scoped
+// portfolio projection. Cached rows remain useful context when the stream is
+// unprimed or stale, but a zero timestamp makes that uncertainty explicit to
+// Stress and every other consumer instead of laundering the handler time into
 // a fresh empty-book receipt.
 func positionsResultAuthorityAsOf(scope brokerStateScope, health ibkrlib.PortfolioStreamHealth, completedAt time.Time) time.Time {
 	if classifyPortfolioStreamHealth(scope, health, completedAt.UTC()) != orderIntegrityHealthCurrent {
@@ -790,9 +797,16 @@ func positionsResultAuthorityAsOf(scope brokerStateScope, health ibkrlib.Portfol
 }
 
 // positionStockQuoteBudget is the per-symbol wait for enriching held stock
+// positions with the same quote summary fields watchlist/quote render.
+// Short by design: positions already have portfolio marks, so this path is
+// opportunistic context, not the source of truth for holdings.
 const positionStockQuoteBudget = 1500 * time.Millisecond
 
 // prewarmStockQuoteSummaries dispatches brief refcounted market-data holds
+// for held stock rows and copies quote-context fields onto the position
+// views. It also writes the latest completed regular-session close into the
+// existing cache so fillDailyChange and option-underlying context reuse the
+// same value.
 func (s *Server) prewarmStockQuoteSummaries(ctx context.Context, c *ibkrlib.Connector, stocks []rpc.PositionView) {
 	if c == nil || len(stocks) == 0 {
 		return
@@ -805,7 +819,11 @@ func (s *Server) prewarmStockQuoteSummaries(ctx context.Context, c *ibkrlib.Conn
 	seen := map[string]bool{}
 	for i := range stocks {
 		// The non-option slice carries every secType that is not OPT — bonds,
+		// bills, funds, futures, cash. They share the slice, not the
+		// semantics: probing one as STK on its bare symbol returns the
+		// same-ticker equity, and a treasury symbolled "T" would be decorated
 		// with, and day-changed against, AT&T. Those rows keep the broker's
+		// own mark and no quote context.
 		if !positionQuotesAsStock(stocks[i]) || !rpc.ExpectsMarketData(stocks[i]) {
 			continue
 		}
@@ -816,6 +834,8 @@ func (s *Server) prewarmStockQuoteSummaries(ctx context.Context, c *ibkrlib.Conn
 		}
 		// Zero-value rows are probed too: the probe is the evidence that
 		// either disproves inactivity (live quote) or reaches the broker's
+		// terminal verdict; the connector's inactive marks keep repeat
+		// probes of genuinely dead names cheap.
 		seen[key] = true
 		jobs = append(jobs, job{
 			index: i,
@@ -996,8 +1016,6 @@ func (s *Server) snapshotHeldStockQuote(ctx context.Context, c *ibkrlib.Connecto
 	return q, true, false
 }
 
-// positionSecType maps IBKR's raw SecType codes ("STK", "OPT", "FUT", "IND")
-// to the canonical wire values carried on PositionView.SecType.
 // positionViewMultiplier normalises a raw wire multiplier to the per-row
 // semantics PositionView reports. Stocks may carry 100 on the wire where the
 // wire-shape contract is per-share, so that one case is coerced to 1. The
@@ -1014,6 +1032,8 @@ func positionViewMultiplier(secType string, raw int) int {
 	return multiplier
 }
 
+// positionSecType maps IBKR's raw SecType codes ("STK", "OPT", "FUT", "IND")
+// to the canonical wire values carried on PositionView.SecType.
 func positionSecType(raw string) string {
 	switch raw {
 	case "STK":
@@ -1090,6 +1110,8 @@ func nativePositionPnL(amount *float64, basePerCurrency float64) *float64 {
 }
 
 // activeDailyPnLCount is a thin probe of how many per-conId PnL
+// subscriptions the connector currently holds. Exposed via the
+// connector's cache; the daemon uses it to honor maxDailyPnLSubscriptions
 // without reaching into pkg/ibkr internals.
 func (s *Server) activeDailyPnLCount(c *ibkrlib.Connector) int {
 	return c.ActiveDailyPnLSubscriptions()
@@ -1232,6 +1254,8 @@ func missingPositionFXCurrencies(stocks, options []rpc.PositionView, ledger map[
 }
 
 // fillFXRates copies the per-currency ExchangeRate into each non-base
+// position's FXRate field. Same-currency rows keep it nil because the
+// conversion is implicitly 1.0.
 func fillFXRates(rows []rpc.PositionView, ledger map[string]broker.CurrencyLedger, baseCcy string) {
 	for i := range rows {
 		p := &rows[i]
@@ -1335,8 +1359,11 @@ func flagOptionMarkOutsideBidAsk(options []rpc.PositionView) {
 // delta-reducing exit measurement (deltaLegBase).
 const zeroValueStockPositionCode = "zero_value_stock_position"
 
-// flagZeroValueStockPositions marks rows whose quote probe left them with
-// authority and retains them until broker evidence resolves the zero value.
+// flagZeroValueStockPositions marks stock rows whose quote probe left them
+// with zero marks and no quote fields as stale, adding one
+// zero_value_stock_position data-quality warning. Numeric zeros are a
+// data-quality flag, not authority: the row stays visible as unresolved
+// exposure until a live quote or broker terminal evidence resolves it.
 func flagZeroValueStockPositions(stocks []rpc.PositionView) {
 	for i := range stocks {
 		p := &stocks[i]
@@ -1383,6 +1410,8 @@ func optionWarningScope(p rpc.PositionView) string {
 }
 
 // addFXSensitivity computes the portfolio-wide 1%-FX-move sensitivity
+// in base currency: Σ (non-base NetLiquidation × ExchangeRate × 0.01).
+// Skips when the ledger is empty (single-currency book or pre-handshake)
 // — never fabricates a zero when the answer is "unknown".
 func addFXSensitivity(p *rpc.PositionsPortfolio, ledger map[string]broker.CurrencyLedger, baseCcy string) {
 	if p == nil || len(ledger) == 0 {
@@ -1447,8 +1476,11 @@ func (s *Server) fillDailyChange(stocks []rpc.PositionView) {
 	}
 }
 
-// fillOptionDayChangeMoney computes the position-level dollar move on
-// standard option day move and defaults a missing multiplier to 100.
+// fillOptionDayChangeMoney computes the position-level money move on each
+// option leg from the contract's own previous close (OptionPrevClose), not
+// the underlying's: quantity × multiplier × (Mark − OptionPrevClose). Legs
+// missing either price keep a nil DayChangeMoney; a missing multiplier
+// defaults to 100, the standard equity-option contract size.
 func fillOptionDayChangeMoney(options []rpc.PositionView) {
 	for i := range options {
 		p := &options[i]
@@ -1614,6 +1646,10 @@ func (s *Server) prewarmOptionGreeks(ctx context.Context, c *ibkrlib.Connector, 
 }
 
 // captureOptionGreeks runs one option subscribe → poll → unsubscribe
+// cycle and returns a cache entry. The entry is negative (ok=false)
+// when no valid model-computation tick arrived before the deadline.
+// Honors ctx cancellation so a daemon-shutdown mid-prewarm tears the
+// subscription down promptly.
 func captureOptionGreeks(ctx context.Context, c *ibkrlib.Connector, under, expiryYMD string, strike float64, right string, budget time.Duration) greeksEntry {
 	out := greeksEntry{}
 	if under == "" || expiryYMD == "" || strike <= 0 || right == "" {
@@ -1643,7 +1679,10 @@ func captureOptionGreeks(ctx context.Context, c *ibkrlib.Connector, under, expir
 }
 
 // fillOptionGreeks copies cached Greeks onto each option leg's
-// never zero-substituted.
+// Delta/Gamma/Theta/Vega fields, with the model's underlying price, plus the
+// option-contract-level IV and prev_close pulled from the connector's tick
+// maps (populated by the prewarm subscription). Legs whose data is absent
+// keep nil pointers — never zero-substituted.
 func (s *Server) fillOptionGreeks(c *ibkrlib.Connector, options []rpc.PositionView) {
 	if s.greeks == nil {
 		return
@@ -1658,6 +1697,8 @@ func (s *Server) fillOptionGreeks(c *ibkrlib.Connector, options []rpc.PositionVi
 		e, ok := s.greeks.get(key, now)
 		if ok && e.ok {
 			// e.ok is the cache's "captured tick" gate; per the wire
+			// contract on PositionView.Delta etc. ("never zero-substituted"),
+			// a genuine zero from the model — deep-ITM theta ≈ 0, ATM-
 			// straddle delta ≈ 0 — must surface as a non-nil pointer.
 			g := e.value
 			p.Delta = &g.Delta
@@ -1706,8 +1747,21 @@ func optionGreeksKey(p rpc.PositionView) string {
 }
 
 // buildPortfolioAggregates rolls per-leg Greeks and currency exposure
+// into one PositionsPortfolio block.
+//
+// Sign convention: Quantity carries the position sign (long calls +qty,
+// short puts -qty). EffectiveDelta sums per-leg delta × qty × multiplier
+// plus stock qty. DollarDelta uses the model-computation underlying
 // price IBKR sent alongside the Greeks (kept in lockstep so the dollar
+// figure is consistent with the delta it was computed against).
+//
+// Currency mixing is honest: we report DollarDeltaCurrency as the
 // single contract currency only when every contributing option leg
+// agrees. A truly mixed-currency option book gets "MIX" so the
+// caller knows not to compare to a single FX rate.
+//
+// Always returns a non-nil result (the renderer relies on this), but
+// individual pointer fields stay nil when their inputs were absent.
 func buildPortfolioAggregatesWithBase(stocks, options []rpc.PositionView, baseCcy string) *rpc.PositionsPortfolio {
 	acc := newPortfolioAggregateAccumulator(baseCcy)
 	for _, o := range options {
@@ -1785,6 +1839,8 @@ func (a *portfolioAggregateAccumulator) addStock(st rpc.PositionView) {
 		return
 	}
 	// Stock legs add raw share-equivalent exposure to effective + dollar
+	// delta (delta=1 for stock by definition). positionDollarDelta rejects
+	// mark=0 zombie rows so this aggregate stays stable across calls.
 	a.effectiveDelta += st.Quantity
 	a.haveEffectiveDelta = true
 	a.addDollarDelta(localDollarDelta, st)
@@ -1859,10 +1915,12 @@ func trackAggregateCurrency(current *string, mixed *bool, ccy string) {
 	}
 }
 
-// optionMultiplier returns the contract multiplier used to scale a per-
-// is populated from the wire (msgPortfolioValue → pos.Asset.Multiplier),
-// options (sometimes 50 or 1000). Falls back to 100 only when the wire
-// Without the fallback a missing multiplier would erase option exposure.
+// optionMultiplier returns the contract multiplier used to scale a
+// per-option Greek into a share-equivalent quantity. PositionView.Multiplier
+// comes from the broker's portfolio row and covers standard equity options
+// (100), minis (10) and index options (sometimes 50 or 1000). It falls back
+// to 100 only when the row carried no positive value. Without the fallback a
+// missing multiplier would erase option exposure.
 func optionMultiplier(p rpc.PositionView) int {
 	if p.Multiplier > 0 {
 		return p.Multiplier
@@ -1883,6 +1941,11 @@ func groupByUnderlying(stocks, options []rpc.PositionView, baseCcy string, netLi
 		return g
 	}
 	// A symbol can arrive as more than one equity row — a dual-listed share
+	// held in two currencies is the reachable case. PositionGroup.Stock holds
+	// one of them for display, so the group's own rows are tracked here and
+	// handed to finalizePositionGroup whole: deriving the base-currency totals
+	// from Stock alone counted one row while the raw totals below counted every
+	// one, and the undercounted side is what feeds the concentration rule.
 	stockRows := map[string][]rpc.PositionView{}
 	for i := range stocks {
 		s := stocks[i]
@@ -1950,7 +2013,8 @@ func (s convertedSum) ptr() *float64 {
 }
 
 // finalizePositionGroup derives the group's base-currency totals and delta.
-// aggregates all exact rows even though the display retains one representative.
+// stockRows is every equity row the group represents, not g.Stock: it
+// aggregates all of them even though the display retains one representative.
 func finalizePositionGroup(g *rpc.PositionGroup, stockRows []rpc.PositionView, baseCcy string, netLiquidationBase *float64) {
 	if g == nil {
 		return
@@ -2099,7 +2163,10 @@ func buildUnderlyingExposureBase(groups []rpc.PositionGroup, baseCcy string) ([]
 }
 
 // handleQuoteSnapshot resolves a contract, briefly subscribes to streaming
+// market data, harvests whatever ticks arrive within the timeout window, and
 // returns a snapshot. We avoid IBKR's true snapshot mode (snapshot=true)
+// because it does not reliably emit tickSnapshotEnd for frozen/closed-market
+// requests, leaving snapshot calls hanging until the deadline.
 func (s *Server) handleQuoteSnapshot(ctx context.Context, req *rpc.Request) (result *rpc.Quote, resultErr error) {
 	var p rpc.QuoteSnapshotParams
 	if err := decodeFor(api.QuoteSnapshot, req.Params, &p); err != nil {
@@ -2144,8 +2211,12 @@ func (s *Server) handleQuoteSnapshot(ctx context.Context, req *rpc.Request) (res
 		IVStatus: "unavailable",
 		AsOf:     time.Now(),
 	}
-	// FX pairs (USD.JPY / USD/JPY) route through CASH/IDEALPRO regardless
-	// IBKR subscription is driven by pkg/ibkr.classifySymbol(sym) inside
+	// FX pairs (USD.JPY / USD/JPY) are echoed as CASH/IDEALPRO regardless
+	// of what the caller stamped on the request. Override the echoed
+	// Contract so JSON consumers see the canonical routing. For a bare
+	// symbol the actual IBKR subscription is driven by
+	// pkg/ibkr.classifySymbol(sym) inside the connector; a request that
+	// stamps routing fields subscribes the contract it names (HoldContract).
 	if _, quote, ok := ibkrlib.FxPair(sym); ok {
 		q.Contract.SecType = "CASH"
 		q.Contract.Exchange = "IDEALPRO"
@@ -2250,6 +2321,13 @@ func (s *Server) handleQuoteSnapshot(ctx context.Context, req *rpc.Request) (res
 }
 
 // absentQuoteShell converts a MarketDataAbsenceError from a subscribe
+// path into the honest shell quote callers received before the absence
+// memory existed (then: after burning the full poll budget): symbol and
+// contract echo, no prices, stale with the stored gateway rejection as
+// the reason. Returns nil when err is not an absence error, letting the
+// caller propagate normally. A hard RPC error would be dishonest in the
+// other direction: the app folds any per-symbol quote error into a red
+// market_quotes source-health state for the whole snapshot.
 func (s *Server) absentQuoteShell(q *rpc.Quote, err error, market marketcal.Market, hasSessionMarket bool) *rpc.Quote {
 	var absent *ibkrlib.MarketDataAbsenceError
 	if !errors.As(err, &absent) {
@@ -2372,6 +2450,8 @@ func (s *Server) handleOptionQuoteSnapshot(ctx context.Context, c *ibkrlib.Conne
 	sym := contract.Symbol
 
 	// Hold the underlying while the option line is open. IBKR's model-
+	// computation ticks are more reliable when the underlier is also
+	// subscribed, and the hold shares any concurrent stock quote/watch line.
 	releaseUnder := func() {}
 	if release, err := s.subs.Hold(ctx, sym); err == nil {
 		releaseUnder = release
@@ -2419,6 +2499,8 @@ func (s *Server) handleOptionQuoteSnapshot(ctx context.Context, c *ibkrlib.Conne
 		return q.Bid != nil || q.Ask != nil || q.Last != nil || q.PrevClose != nil || q.IV != nil
 	}); err != nil && err != context.DeadlineExceeded {
 		// A terminal gateway rejection degrades to the same decorated
+		// shell a quiet timeout produces (no fabricated values, stale
+		// reason carries the rejection) — mirrors the stock path.
 		if !IsSubscriptionRejected(err) {
 			return nil, err
 		}
@@ -2589,6 +2671,9 @@ func (s *Server) handleQuoteSubscribe(ctx context.Context, req *rpc.Request, enc
 	}()
 
 	// EOF watcher: streaming clients are silent after the initial subscribe
+	// request, so any read result on r means either a stray byte (rare) or
+	// connection close (the common case). Either way cancel the stream so
+	// release() runs and the refcount drops.
 	go func() {
 		_, _ = r.ReadByte()
 		cancel()
@@ -2602,6 +2687,8 @@ func (s *Server) handleQuoteSubscribe(ctx context.Context, req *rpc.Request, enc
 		case frame, ok := <-frames:
 			if !ok {
 				// Manager torn the tap down (daemon_shutdown, gateway_lost, etc).
+				// The terminal error frame, if any, was the last frame delivered
+				// before close. Signal stream end to the client envelope.
 				_ = enc.Encode(rpc.Response{ID: req.ID, Ok: true, Stream: true, End: true})
 				return
 			}
@@ -2622,6 +2709,7 @@ func (s *Server) handleQuoteSubscribe(ctx context.Context, req *rpc.Request, enc
 
 // fillQuoteMarketData projects the connector's current tick cache onto the
 // Quote wire shape. Pointer fields preserve the nil-vs-zero contract: absent
+// ticks stay nil, genuine positive gateway values are surfaced.
 func fillQuoteMarketData(q *rpc.Quote, d *ibkrlib.MarketData) {
 	if q == nil || d == nil {
 		return
@@ -3671,6 +3759,10 @@ func formatQuoteAge(d time.Duration) string {
 }
 
 // computeQuoteChange returns (change, change_pct) pointers given a current
+// price and prevClose. Both stay nil unless price and prevClose are present
+// and prevClose is strictly positive — no fabrication, no divide-by-zero.
+// Centralised here so quote, watchlist, scan, and position callers share
+// one formula.
 func computeQuoteChange(price, prevClose *float64) (*float64, *float64) {
 	if price == nil || prevClose == nil || *prevClose <= 0 {
 		return nil, nil
@@ -3721,14 +3813,27 @@ func quoteDataTypeName(notice int, hasCurrentPrice, hasFallbackPrice bool) strin
 // handleStatusHealth describes daemon + gateway state for status command.
 // Takes connector + endpoint snapshots under mu so all IBKR-side fields
 // describe the same point in time even if reconnectFlow races with this
+// call (reconnect rewrites s.endpoint and s.connector).
+//
+// PortOrigin / TLSOrigin / Alternates come from the discovery layer and
+// let `canary status` show whether the endpoint was pinned in config or
+// found by probe — the user-visible contract for the AUTO-by-default
+// design.
+//
+// When the daemon is currently degraded, kick off a background
+// rediscover+reconnect (triggerReconnect throttles itself via the
+// in-flight gate). Clearing lastConnectError as part of that turns this
+// status response into "handshake in flight," which prompts the CLI's
 // 25s status wait loop to keep polling — so a user who just moved IBKR
 // from Gateway (4001) to TWS (7496) gets recovery in a single `ibkr
+// status` invocation instead of having to restart the daemon.
 func (s *Server) handleStatusHealth() *rpc.HealthResult {
 	s.triggerReconnect()
 	return s.statusHealthSnapshot()
 }
 
 // statusHealthSnapshot composes only daemon-owned cached state. Alert
+// heartbeats use it so observation cannot trigger discovery, reconnect, or any
 // broker request. User-invoked status retains self-heal in handleStatusHealth.
 func (s *Server) statusHealthSnapshot() *rpc.HealthResult {
 	s.mu.Lock()
@@ -3774,9 +3879,24 @@ func (s *Server) statusHealthSnapshot() *rpc.HealthResult {
 		}
 		// Report IsReady, not IsConnected: the gateway being TCP-reachable
 		// is not enough — handlers must be armed (post-handshake) for any
+		// data verb to succeed. Reporting IsConnected here while every
+		// other verb gates on IsReady made `status` lie when the connector
 		// got stuck in the {ready=false, conn=true} state (overnight TWS
+		// hiccups, market-data farm reconnects). User-invoked status triggers
+		// recovery before entering this pure projection; heartbeats do not.
+		//
+		// AND gated on postConnectSetupDone: c.ready is flipped by the
 		// connection read-loop goroutine in pkg/ibkr independently of
+		// postConnectSetup's synchronous prewarm sentinel-setting. A
+		// status RPC landing in the brief window between c.ready=true
+		// and postConnectSetup's tail would otherwise see Connected=true
+		// with an empty BackgroundTasks list — the symptom the user
+		// reported on 2026-05-21 (gamma + regime missing on the first
+		// status, present on the second). The latch is one-way: once
 		// postConnectSetup completes once, the daemon never re-enters
+		// "starting up" state from the user's point of view, even
+		// across reconnects (the prewarm Once guards mean reconnect
+		// doesn't re-fire them anyway).
 		res.Connected = c.IsReady() && setupComplete
 		res.ServerVersion = c.ServerVersion()
 		res.NegotiatedTLS = c.UsingTLS()
@@ -3846,6 +3966,11 @@ func (s *Server) statusHealthSnapshot() *rpc.HealthResult {
 	}
 
 	// BackgroundTasks lists daemon-internal long-running computes
+	// running at the moment. Presence-as-state: a task appears here iff
+	// its accessor returns busy; idle/ready/cold tasks are omitted.
+	// Always emitted as a (possibly empty) slice so consumers can
+	// rely on `len() == 0` to mean idle. Read from s.backgroundTasks
+	// — the same source isBusy() and the regime partial-envelope
 	// contention message ride, so the three surfaces never diverge.
 	res.BackgroundTasks = s.backgroundTasks()
 	res.AnswerPath = s.answerPaths(s.orderNow())
@@ -3872,6 +3997,10 @@ func (s *Server) statusHealthSnapshot() *rpc.HealthResult {
 	// advertises the comma-joined managedAccounts list, which is a session
 	// inventory rather than an account code, and every consumer that reads this
 	// field wants the account the session is scoped to: the CLI already
+	// guarded their rendering, but the SPA and the MCP status tool served the
+	// list through unchanged. Guarding those two instead would have left the
+	// same key carrying different values in `canary status --json` and in
+	// canary_status, from one daemon. The pin is served instead, and scope
 	// resolution above keeps the raw value. A single-account login is
 	// byte-identical; an unpinned multi-account login serves nothing, which is
 	// honest — there is no account to name. Naming the inventory as well needs a
@@ -4013,6 +4142,13 @@ func (s *Server) terminalEvidenceSubsystemHealth() (rpc.SubsystemHealth, bool) {
 }
 
 // breadthSubsystemHealth reports the breadth lane against the connection
+// breadth actually uses. The gateway-derived status this row used to carry
+// came from the PRIMARY connector, and breadth's ~503-name fan-out rides a
+// second one (see Server.breadthConnector): on 2026-08-03 the bulk socket
+// died, the primary recovered 26 s later, and this row read "ready" for the
+// seven hours breadth published nothing. gatewayStatus still wins when the
+// primary is down — a dead primary is the larger fact and the bulk lane
+// cannot outlive it.
 func (s *Server) breadthSubsystemHealth(gatewayStatus string) rpc.SubsystemHealth {
 	sub := rpc.SubsystemHealth{Name: "breadth", Status: gatewayStatus}
 	if gatewayStatus == "ready" {
@@ -4025,6 +4161,9 @@ func (s *Server) breadthSubsystemHealth(gatewayStatus string) rpc.SubsystemHealt
 			sub.LastError = "breadth_bulk_connector_down"
 			// The dial attempt, never the next-retry time: a LastErrorAt
 			// ahead of the health snapshot's as_of fails the whole
+			// data-health alert source closed (alertShadowDataHealthFacts
+			// checks every row before it filters down to its four subsystem
+			// roots).
 			sub.LastErrorAt = lastAttempt
 			return sub
 		}
@@ -4065,7 +4204,11 @@ func (s *Server) breadthSubsystemHealth(gatewayStatus string) rpc.SubsystemHealt
 }
 
 // proposalSubsystemHealth reports the protection-proposal engine's refresh
+// health. The engine preserves the last-good snapshot through transient
 // refresh failures (err == nil, served as_of frozen), so the gateway can
+// look healthy while the protection panel serves stale data — this row
+// makes that state diagnosable from `canary status` alone. It stays "ready"
+// below proposalRefreshWarnStreak because the first refreshes after a
 // daemon start race the gateway connect by design.
 func (s *Server) proposalSubsystemHealth() (rpc.SubsystemHealth, bool) {
 	if s.tradeProposals == nil {
@@ -4352,6 +4495,7 @@ func classifyBreadthState(snapshotExists, active, coverageShort bool) rpc.Breadt
 }
 
 // barDate returns the bar's date as YYYY-MM-DD. IBKR's daily bar dates arrive
+// as YYYYMMDD strings; the parsed Time field is best-effort.
 func barDate(b ibkrlib.HistoricalBar) string {
 	if !b.Time.IsZero() {
 		return b.Time.Format("2006-01-02")
@@ -4363,6 +4507,7 @@ func barDate(b ibkrlib.HistoricalBar) string {
 }
 
 // errBadRequest tags a typed error so dispatch can map it to CodeBadRequest
+// instead of falling through to the catch-all internal classification.
 type badRequestError struct{ msg string }
 
 func (e *badRequestError) Error() string { return e.msg }

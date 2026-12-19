@@ -38,8 +38,8 @@ type DaemonProcess struct {
 //
 // Commands that send signals must not trust a stale or forged pidfile. A live
 // pidfile holder is
-// accepted only when its command line uses the canonical `canary daemon` or a
-// pre-upgrade `ibkr daemon` process that must be quiesced. A responding
+// accepted only when its command line uses the canonical "canary daemon" or a
+// pre-upgrade "ibkr daemon" process that must be quiesced. A responding
 // socket without a verifiable pidfile is treated as unverified rather than
 // killed.
 func FindDaemonProcess(ctx context.Context, socketPath string) (DaemonProcess, error) {
@@ -88,7 +88,7 @@ func looksLikeProductDaemon(cmdline string) bool {
 	return ok
 }
 
-// SplitManagedCommand splits a command line printed by `ps -o args=` (or read
+// SplitManagedCommand splits a command line printed by "ps -o args=" (or read
 // from procfs in the same shape, see package procinfo) into a
 // managed Canary executable and its arguments, which start with subcommand.
 // ok is false unless subcommand directly follows an executable whose base

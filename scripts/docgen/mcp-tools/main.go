@@ -1,12 +1,12 @@
 // Copyright (c) 2026 Oliver Sauer
 // SPDX-License-Identifier: MIT
 
-// Command mcp-tools emits docs/docs/reference/mcp-tools.md from the
+// Mcp-tools emits docs/docs/reference/mcp-tools.md from the
 // canonical tool registry at internal/mcp.Tools. Source of truth is
 // the Go code; this script is the bridge that surfaces it as a
 // human-readable reference.
 //
-// Invoked by `make docs-regen` (writes the file) and `make docs-check`
+// Invoked by the Make targets docs-regen (writes the file) and docs-check
 // (writes to a tempfile, diffs against the checked-in copy, fails CI
 // if they drift). The convention is: change the tool registry,
 // regenerate, commit both in the same patch.

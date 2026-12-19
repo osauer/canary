@@ -25,15 +25,21 @@ import (
 )
 
 // DefaultWorkerURL is the public relay origin used when WorkerOptions.BaseURL
+// is empty.
 const DefaultWorkerURL = "https://remote.osauer.dev"
 
 // defaultRouteTTL mirrors ROUTE_TTL_MS in the Cloudflare relay worker. The
+// relay slides the route's expiry window on every authenticated connector
+// connection, so reconnecting at half the TTL keeps an idle-but-connected
+// route alive indefinitely without minting a new route_id.
 const defaultRouteTTL = 7 * 24 * time.Hour
 
 // minCycleEvery floors the forced reconnect interval so a misbehaving relay
+// (tiny or clock-skewed expires_at) cannot make the connector hot-cycle.
 const minCycleEvery = time.Minute
 
 // errRouteExpired marks a connect or resume attempt rejected with HTTP 410:
+// the relay reaped the route (e.g. the Mac was offline past the TTL).
 var errRouteExpired = errors.New("remote relay route expired")
 
 // errRouteRejected marks a connect or resume attempt the relay refused as
@@ -42,7 +48,9 @@ var errRouteExpired = errors.New("remote relay route expired")
 var errRouteRejected = errors.New("remote relay route rejected")
 
 // WorkerOptions configures one outbound relay connector. OriginURL is the local
+// app-host origin to which allowlisted requests are forwarded. ResumeRouteID
 // and ResumeConnectorToken must be supplied together; the token is a bearer
+// secret. OnRoute receives new or extended route credentials for durable
 // app-local storage and must protect ConnectorToken.
 type WorkerOptions struct {
 	BaseURL              string
@@ -67,6 +75,8 @@ type RouteRegistration struct {
 
 // Worker maintains one outbound relay registration and WebSocket connection to
 // the local app host. It forwards only package-allowlisted paths and delegates
+// authentication and authorization to the local HTTP server. Status, PairingURL,
+// and PublicURL may be called concurrently with Run; Run itself should be
 // started only once.
 type Worker struct {
 	baseURL    string
@@ -76,6 +86,7 @@ type Worker struct {
 	onRoute    func(RouteRegistration) error
 
 	// mu guards the route fields too: register() runs again after a 410
+	// while HTTP handlers concurrently read PairingURL/PublicURL/Status.
 	mu           sync.RWMutex
 	routeID      string
 	publicURL    string
@@ -160,7 +171,9 @@ func (s *requestCancelSet) cancel(id string) {
 }
 
 // NewWorker validates opts and constructs a stopped Worker without performing
+// network I/O. An empty BaseURL uses [DefaultWorkerURL], OriginURL is required,
 // and resume route ID and connector token must be either both present or both
+// absent. A nil HTTPClient uses the package's dual-stack client.
 func NewWorker(opts WorkerOptions) (*Worker, error) {
 	baseURL := strings.TrimRight(strings.TrimSpace(opts.BaseURL), "/")
 	if baseURL == "" {
@@ -186,6 +199,7 @@ func NewWorker(opts WorkerOptions) (*Worker, error) {
 		httpClient: httpClient,
 		onRoute:    opts.OnRoute,
 		// The worker serves phones from its own origin, so the public URL
+		// is known before the first registration succeeds.
 		publicURL:  baseURL,
 		routeTTL:   defaultRouteTTL,
 		cycleEvery: defaultRouteTTL / 2,
@@ -306,7 +320,9 @@ func (w *Worker) register(ctx context.Context, rrq registerRequest) error {
 }
 
 // Run registers or resumes the relay route and maintains its outbound
+// WebSocket until ctx is cancelled. Transient registration and connection
 // failures are retried with bounded backoff and reported through
+// [Worker.Status]. Definitive route rejection triggers fresh registration.
 // Run returns no error and must not be invoked concurrently on one Worker.
 func (w *Worker) Run(ctx context.Context) {
 	backoff := time.Second
@@ -329,7 +345,9 @@ func (w *Worker) Run(ctx context.Context) {
 			backoff = time.Second
 		}
 		// Force the connection to cycle at half the route TTL: the relay
+		// slides the route's expiry window on every authenticated connector
 		// connection, so a long-lived quiet connection must reconnect
+		// periodically or the route ages into the 410 reaper.
 		attemptCtx, cancelAttempt := context.WithCancel(ctx)
 		cycleTimer := time.AfterFunc(w.cycleDuration(), cancelAttempt)
 		err := w.connectOnce(attemptCtx)
@@ -457,6 +475,9 @@ func (w *Worker) connectOnce(ctx context.Context) error {
 						return err
 					}
 					// A per-request cancellation must not become the write
+					// context for the shared relay socket. Some WebSocket
+					// clients close the connection after any canceled write,
+					// which would take unrelated requests down with it.
 					return send(connCtx, response)
 				}
 				_ = w.serveRequest(requestCtx, requestFrame, requestSend)
@@ -533,6 +554,7 @@ func (w *Worker) serveRequest(ctx context.Context, reqFrame frame, send frameSen
 }
 
 // Status returns a detached, concurrency-safe snapshot of the relay connection.
+// Connected describes the WebSocket transport only; it does not establish
 // device authentication, daemon availability, or broker readiness.
 func (w *Worker) Status() Status {
 	w.mu.RLock()
@@ -546,6 +568,7 @@ func (w *Worker) Status() Status {
 }
 
 // PairingURL adds the current non-authorizing route ID as the remote query
+// parameter unless raw already supplies one. It returns raw unchanged for a nil
 // Worker, an unavailable route, or an invalid URL, and never includes the
 // connector token.
 func (w *Worker) PairingURL(raw string) string {

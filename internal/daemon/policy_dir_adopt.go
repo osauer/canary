@@ -36,7 +36,7 @@ const (
 	// PolicyFileWouldAdopt is its dry run.
 	PolicyFileWouldAdopt = "would_adopt"
 	// PolicyFileLeftToDaemon: the ensure step ran without the daemon's
-	// record (the installer's `canary policy ensure`) and found a file in
+	// record (the installer's canary policy ensure) and found a file in
 	// the old directory, so it wrote no default: the daemon decides at start.
 	PolicyFileLeftToDaemon = "left_to_daemon"
 )

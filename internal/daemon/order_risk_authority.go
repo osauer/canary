@@ -35,6 +35,7 @@ const (
 // orderFXBasePriority is the conventional major-FX base-currency ordering
 // accepted by IBKR's CASH/IDEALPRO contracts. The lower-ranked currency is
 // the wire symbol and the higher-ranked currency is the wire quote currency.
+// Keep this deliberately limited to the same G10-major set accepted by
 // pkg/ibkr.FxPair; an unknown pair fails closed instead of guessing a route.
 var orderFXBasePriority = map[string]int{
 	"EUR": 0,
@@ -48,6 +49,8 @@ var orderFXBasePriority = map[string]int{
 }
 
 // orderNotionalAuthority is the typed measurement used by the account-base
+// max_notional gate. QuoteNotional remains in the contract currency for user
+// disclosure; BaseNotional is the value actually compared with the configured
 // account-currency cap. Cross-currency evidence must come from an exact-session
 // TWS CASH/IDEALPRO quote, never a streaming ledger inference or stale FX cache.
 type orderNotionalAuthority struct {
@@ -335,8 +338,9 @@ func (s *Server) captureBoundStrategyPositionAuthority(ctx context.Context, conn
 // evidence. Base currency is the session-invariant value captured again at
 // preview-token redemption; the first-byte guard deliberately reuses that
 // binding instead of issuing a broker request or reparsing unstamped cache.
-// The real transport calls this while WithBoundBrokerSession owns
-// evidenceBarrier.W. It must never issue a broker request or recursively take
+// The real transport calls this from its wire guard while the protected
+// Connection send holds publicationBarrier.R and evidenceBarrier.W. It must
+// never issue a broker request or recursively take either barrier.
 func (s *Server) captureWireOrderPositionAuthority(binding brokerWriteTransactionBinding, status rpc.TradingStatus, draft rpc.OrderDraft) (orderPositionAuthority, error) {
 	if binding.testOnly && s.orderRiskAuthorityForTest == nil && s.orderPreviewPositionImpact == nil {
 		return orderPositionAuthority{
@@ -411,8 +415,11 @@ func verifyStrategyPositionProjection(positions []*ibkrlib.RawPosition, draft rp
 
 // exactRiskPositionQuantity deliberately has no symbol/fallback matching.
 // A broker-positive ConID is required to classify current effect truthfully,
-// but position evidence alone never grants a close/reduce exemption. Same-
-// zero IDs, duplicate rows, or conflicting secType/currency evidence fail
+// but position evidence alone never grants a close/reduce exemption. Rows of
+// same-symbol instruments or a reused ticker under another ConID are never
+// counted; a same-symbol row with a malformed zero ID, duplicate rows, or
+// conflicting secType/currency/symbol evidence fail closed instead of being
+// aggregated into another contract's position.
 func exactRiskPositionQuantity(positions []*ibkrlib.RawPosition, contract rpc.ContractParams) (float64, error) {
 	evidence, err := exactRiskPositionEvidenceForContract(positions, contract)
 	return evidence.Quantity, err
@@ -483,6 +490,7 @@ func riskSecTypeConsistent(want, got string) bool {
 		return true
 	}
 	// TWS reports exchange-traded funds as STK contracts even when the public
+	// order surface preserves ETF as the trader-facing classification.
 	return (want == "ETF" && got == "STK") || (want == "STK" && got == "ETF")
 }
 
@@ -609,6 +617,9 @@ func validOrderFXDataType(dataType string) bool {
 }
 
 // conservativeOrderFXRate converts one unit of contract currency into account
+// base currency without understating the absolute order cap. A direct
+// ContractCurrency/BaseCurrency quote uses the ask. An inverse
+// BaseCurrency/ContractCurrency quote uses 1/bid.
 func conservativeOrderFXRate(quote rpc.OrderQuoteSnapshot, inverted bool) float64 {
 	if inverted {
 		if quote.Bid == nil || !positiveFinite(*quote.Bid) {

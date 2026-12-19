@@ -17,7 +17,7 @@ import (
 const pushReportStaleAfter = 15 * time.Minute
 
 // PushDeliveryLine renders the one-line phone push verdict shared by
-// `canary status` and `canary app status`: how long alert pushes have been
+// "canary status" and "canary app status": how long alert pushes have been
 // silent, whether a device ever witnessed a push, and what blocks delivery.
 // ok is true only when a paired device has reported a push displayed or
 // opened and nothing currently blocks delivery. Push-service acceptance is

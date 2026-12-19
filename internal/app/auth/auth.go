@@ -34,6 +34,8 @@ import (
 const SessionTTL = 12 * time.Hour
 
 // Manager coordinates process-local pairing sessions, challenges, and bearer
+// sessions with durable device grants in the app state store. Its in-memory
+// credential maps are mutex-protected for concurrent HTTP handlers.
 type Manager struct {
 	store        *state.Store
 	deviceWriter DeviceWriter
@@ -63,6 +65,7 @@ type PairingSession struct {
 }
 
 // Challenge is a two-minute, one-use proof challenge for a previously paired
+// device. Challenge is sensitive until it has been consumed or expired.
 type Challenge struct {
 	DeviceID  string    `json:"device_id"`
 	Challenge string    `json:"challenge"`
@@ -118,6 +121,9 @@ func NewManager(store *state.Store, deviceWriter DeviceWriter, pairingTTL time.D
 }
 
 // StartPairing creates a one-use pairing ID and nonce using cryptographic
+// randomness. The returned URL appends both values to publicURL and expires
+// after the Manager's pairing TTL. publicURL is trimmed but otherwise trusted
+// as supplied by the caller.
 func (m *Manager) StartPairing(publicURL string) (PairingSession, error) {
 	id, err := randomToken(18)
 	if err != nil {
@@ -142,6 +148,8 @@ func (m *Manager) StartPairing(publicURL string) (PairingSession, error) {
 }
 
 // CompletePairing consumes the referenced pairing session, validates its
+// expiry, nonce, and device proof, persists a new device grant, and returns a
+// [SessionTTL] bearer session. Any completion attempt consumes a known pairing
 // ID even when later validation fails, so the invitation cannot be retried.
 func (m *Manager) CompletePairing(req CompletePairingRequest) (CompletePairingResult, error) {
 	now := m.now().UTC()
@@ -198,6 +206,7 @@ func (m *Manager) CompletePairing(req CompletePairingRequest) (CompletePairingRe
 }
 
 // StartChallenge creates a two-minute, one-use challenge for a device that is
+// present in the durable grant store. The challenge uses cryptographic
 // randomness and is held only in memory.
 func (m *Manager) StartChallenge(deviceID string) (Challenge, error) {
 	if _, ok := m.store.Device(deviceID); !ok {
@@ -215,7 +224,10 @@ func (m *Manager) StartChallenge(deviceID string) (Challenge, error) {
 }
 
 // CompleteChallenge consumes challenge and verifies the paired device against
+// its stored P-256 public key. A successful proof returns a new [SessionTTL]
+// bearer session. A known challenge is consumed even when device, expiry, or
 // proof validation fails. A cookie-only grant holds no key and is rejected
+// here; its continuity path is the device cookie, not this challenge.
 func (m *Manager) CompleteChallenge(deviceID, challenge, signature string) (Session, error) {
 	now := m.now().UTC()
 	m.mu.Lock()
@@ -266,6 +278,8 @@ func (m *Manager) IssueDeviceCookie(deviceID string) (string, error) {
 }
 
 // AuthenticateDeviceCookie verifies a deviceID.secret continuity credential
+// against the hashes on the durable grant and returns a new [SessionTTL]
+// session. It updates the device's last-seen time on a best-effort basis. The
 // input and returned token are bearer secrets and must not be logged.
 func (m *Manager) AuthenticateDeviceCookie(value string) (Session, error) {
 	deviceID, secret, ok := strings.Cut(strings.TrimSpace(value), ".")
@@ -400,6 +414,8 @@ type jwkP256 struct {
 
 // VerifyJWKSignature verifies a SHA-256 ECDSA signature over message using an
 // EC P-256 public JWK. sigB64 must use unpadded base64url and may contain either
+// a 64-byte raw r||s signature or an ASN.1 DER signature. Invalid JSON, key
+// coordinates, encoding, curve, or signature returns an error.
 func VerifyJWKSignature(raw json.RawMessage, message []byte, sigB64 string) error {
 	var jwk jwkP256
 	if err := json.Unmarshal(raw, &jwk); err != nil {

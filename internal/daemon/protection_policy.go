@@ -243,6 +243,10 @@ type protectionThetaPolicy struct {
 	// of whether time decay is a meaningful fraction of the position.
 	MinAbsThetaPerDay float64 `toml:"min_abs_theta_per_day" json:"min_abs_theta_per_day"`
 	// MinExtrinsicPctOfMark is the materiality gate: below this percent of mark the option is intrinsic-dominated and a theta-saving close is suppressed (default 40). Theta only erodes
+	// extrinsic (time) value; intrinsic value is directional and theta-immune
+	// while the option stays in the money, so closing an intrinsic-dominated
+	// option to "save" theta would forfeit intrinsic value and delta exposure
+	// for a decay that mostly is not at risk.
 	MinExtrinsicPctOfMark float64 `toml:"min_extrinsic_pct_of_mark" json:"min_extrinsic_pct_of_mark"`
 	// MaxSpreadPctOfMid skips quotes whose bid/ask spread exceeds this percent of mid — too wide to act on (default 25).
 	MaxSpreadPctOfMid float64 `toml:"max_spread_pct_of_mid" json:"max_spread_pct_of_mid"`
@@ -841,6 +845,9 @@ func validateProtectionPolicy(p protectionPolicy) error {
 		}
 	}
 	// Checked even when the bucket is disabled: tif is a closed two-value
+	// enum, the zero value is always valid, and rejecting a typo at
+	// file-write time beats rejecting it later when the bucket is
+	// switched on.
 	if tif := strings.TrimSpace(p.Buckets.TrailingStop.TIF); tif != "" &&
 		!strings.EqualFold(tif, rpc.OrderTIFDay) && !strings.EqualFold(tif, rpc.OrderTIFGTC) {
 		return fmt.Errorf("trailing_stop.tif %q is invalid; use DAY or GTC", p.Buckets.TrailingStop.TIF)

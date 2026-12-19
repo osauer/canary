@@ -15,10 +15,16 @@ import (
 )
 
 // maxBasketLegs bounds how many real orders one portfolio sweep can fan out
+// to. A book whose sweep would touch more eligible positions than this
+// returns a basket-level blocker and places nothing — a sanity backstop
+// against a runaway one-tap action. Disclosure-only rows (delta_unavailable)
 // never count toward this cap.
 const maxBasketLegs = 25
 
 // minNetDeltaForSweepFraction is the materiality floor for net portfolio
+// dollar-delta, expressed as a fraction of net liquidation value: below this,
+// longs and shorts are considered to roughly offset and there is no dominant
+// direction to trim. A fixed dollar figure would be material for a small
 // account and noise for a large one, so this scales with NLV when available.
 const minNetDeltaForSweepFraction = 0.001 // 0.1% of NLV
 
@@ -27,8 +33,11 @@ const minNetDeltaForSweepFraction = 0.001 // 0.1% of NLV
 const minNetDeltaForSweepFloor = 100.0
 
 // reduceSweepCandidate is one position the sweep will act on. dollarDelta is
+// its signed, base-currency delta-adjusted exposure (same sign as net
 // portfolio delta, since opposite-sign rows never become candidates); qty is
+// the already-sized reduce quantity; allocatedDollars is the (positive)
 // dollar-delta this qty is expected to remove. blockers is set only for a
+// disclosure-only row (e.g. delta_unavailable) that carries no qty and will
 // never be placed.
 type reduceSweepCandidate struct {
 	row              rpc.PositionView
@@ -97,6 +106,8 @@ func defunctHolding(row rpc.PositionView) bool {
 }
 
 // reduceSweepMaterialityFloor scales the net-delta materiality floor off net
+// liquidation value when available, falling back to a small fixed-dollar
+// floor.
 func reduceSweepMaterialityFloor(pos *rpc.PositionsResult) float64 {
 	if pos != nil && pos.Portfolio != nil && pos.Portfolio.NetLiquidationBase != nil && *pos.Portfolio.NetLiquidationBase > 0 {
 		return *pos.Portfolio.NetLiquidationBase * minNetDeltaForSweepFraction
@@ -222,6 +233,8 @@ func reduceSweepCandidates(pos, exposure *rpc.PositionsResult, percent int, cove
 }
 
 // reduceLegBase seeds a leg's disclosure fields from a sweep candidate,
+// including basis-blind position context: DollarDelta/RiskContributionCut
+// describe the risk being cut, PositionUnrealizedPnL(Base) is annotation only
 // and is never read by reduceSweepCandidates' selection or sizing.
 func reduceLegBase(c reduceSweepCandidate) rpc.TradeProposalReduceLeg {
 	row := c.row
@@ -260,7 +273,10 @@ func legContext(parent context.Context, timeoutMs int) (context.Context, context
 }
 
 // reduceLegPrepare sizes and previews one candidate through the gated order
+// path. It returns the leg (with disclosure + per-leg blockers) and, when the
 // leg is submit-eligible, the raw preview so the caller can redeem its token.
+// A nil preview means the leg is terminal (blocked/not eligible) — never
+// placed.
 func (s *Server) reduceLegPrepare(ctx context.Context, c reduceSweepCandidate, timeoutMs int, adaptive string) (rpc.TradeProposalReduceLeg, *rpc.OrderPreviewResult) {
 	leg := reduceLegBase(c)
 	if len(c.blockers) > 0 {
@@ -348,6 +364,8 @@ func (s *Server) reduceLegSubmit(ctx context.Context, c reduceSweepCandidate, ti
 }
 
 // aggregateBasket fills the counts, base-currency total, achieved risk
+// removal, and Accepted verdict. submit=true counts placed legs as eligible;
+// preview counts submit-eligible legs.
 func aggregateBasket(res *rpc.TradeProposalReducePortfolioResult, submit bool) {
 	res.LegCount = len(res.Legs)
 	eligible, blocked := 0, 0
@@ -656,6 +674,7 @@ func reduceLegFromTokenOutcome(out reduceTokenOutcome) rpc.TradeProposalReduceLe
 
 // reduceSweepActionableCount counts candidates that will become a real
 // broker order (qty > 0); disclosure-only delta_unavailable rows never count
+// toward the basket leg cap.
 func reduceSweepActionableCount(cands []reduceSweepCandidate) int {
 	n := 0
 	for _, c := range cands {
@@ -679,7 +698,10 @@ func (s *Server) handleTradeProposalsReducePortfolioSubmit(ctx context.Context, 
 	if err := decodeFor(api.TradeProposalsReducePortfolioSubmit, req.Params, &p); err != nil {
 		return nil, err
 	}
-	// Serialize the whole basket against every other broker writer (R1): one
+	// Serialize the whole basket against every other broker writer that
+	// takes brokerWriteMu (R1): one lock around all legs, matching
+	// handleTradeProposalsSubmit's discipline. handleOrderCancel stays
+	// outside it.
 	s.brokerWriteMu.Lock()
 	defer s.brokerWriteMu.Unlock()
 	return s.reducePortfolioSubmit(ctx, p)

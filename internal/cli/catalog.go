@@ -40,7 +40,7 @@ type HelpGroupSpec struct {
 }
 
 // HelpGroups returns the listing groups in render order. Commands keep
-// registry order inside their group, so `status` stays the first line of
+// registry order inside their group, so "status" stays the first line of
 // the first group.
 func HelpGroups() []HelpGroupSpec {
 	return []HelpGroupSpec{
@@ -75,7 +75,7 @@ type CommandSpec struct {
 	Name    string
 	Summary string
 	// Brief is the listing line for commands whose Summary is too long for
-	// a terminal row. `canary <command> --help` and the generated CLI
+	// a terminal row. "canary <command> --help" and the generated CLI
 	// reference always render Summary, so the detail is moved, not lost.
 	Brief       string
 	Usage       string

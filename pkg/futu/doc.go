@@ -6,15 +6,16 @@
 // reached. It connects to a local OpenD and does not depend on Futu's client
 // libraries.
 //
-// The package is built in the shape of the TWS client in pkg/ibkr: a
-// low-level connection owns one socket, the handshake, serial numbers,
-// framing and message dispatch, and a connector on top owns lifecycle,
-// subscriptions, request helpers and in-memory observations. This first
-// layer holds what every later layer builds on: the 44-byte frame
-// ([EncodeFrame], [ReadFrame]), the typed errors ([Error], [ErrFrame],
-// [ErrPaced], [ErrServerVersion], [ErrTradingDisabled]) and the pacing
-// table ([Limits], [Pacer]) that keeps the client inside OpenD's documented
-// per-interface frequency limits before OpenD would refuse a request.
+// The package is built in the shape of the TWS client in pkg/ibkr. At the
+// bottom are the 44-byte frame ([EncodeFrame], [ReadFrame]), the typed errors
+// ([Error], [ErrFrame], [ErrPaced], [ErrServerVersion]) and the pacing table
+// ([Limits], [Pacer]) that keeps the client inside OpenD's documented
+// per-interface frequency limits before OpenD would refuse a request. A
+// connection owns one socket, the handshake, serial numbers, framing and
+// message dispatch. The [Connector] on top owns its lifecycle and the
+// session binding, and reads accounts, funds, positions, orders and fills,
+// instruments, maximum quantities, quotes and their subscriptions, and
+// recent and historical bars.
 //
 // Canary speaks protobuf only; a frame whose body format byte names JSON is
 // refused. Encryption is not implemented: the client asks OpenD for no
@@ -26,10 +27,11 @@
 //
 // # Order writes
 //
-// This package transports broker requests; it does not grant trading
-// authority. In the default build every order-writing method returns
-// [ErrTradingDisabled] before a frame is written. There is no method for
-// OpenD's trade unlock (protocol 2005) in any build: the daemon that uses
-// this client never unlocks an account, and a test fails on any encoder for
-// that protocol.
+// This package reads: it has no method that writes an order, in any build,
+// and it grants no trading authority. [ErrTradingDisabled] is the refusal an
+// order-writing method returns in the default build; no such method exists
+// yet. There is no method for OpenD's trade unlock (protocol 2005): the
+// daemon that uses this client never unlocks an account, and a test fails on
+// any non-test file of this package that names that protocol or an unlock
+// call.
 package futu

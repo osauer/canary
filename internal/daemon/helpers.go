@@ -16,10 +16,15 @@ import (
 
 // pollCadence is the shared 75 ms cadence at which short-lived snapshot
 // polls re-read the IBKR market-data / option cache. Previously inlined
+// at seven call sites; now changing the cadence is a one-line edit.
 const pollCadence = 75 * time.Millisecond
 
 // SubscriptionRejectedError is returned by pollMarketData (and helpers
 // that thread the subscription's reject channel) when the IBKR gateway
+// pushed a terminal subscription error (codes 200/320/321/322/354/10197)
+// for the reqID being polled. Callers use errors.As to inspect the
+// rejection code so they can distinguish "no such contract" from a
+// budget timeout without waiting out the full deadline.
 type SubscriptionRejectedError struct {
 	Key       string
 	Rejection ibkrlib.SubscriptionRejection
@@ -31,6 +36,7 @@ func (e *SubscriptionRejectedError) Error() string {
 }
 
 // IsSubscriptionRejected reports whether err is a SubscriptionRejectedError.
+// Convenience for the common "gateway said no" branch in fan-out callers.
 func IsSubscriptionRejected(err error) bool {
 	var rej *SubscriptionRejectedError
 	return errors.As(err, &rej)
@@ -82,8 +88,14 @@ func pollUntilWithReject(ctx context.Context, deadline time.Time, rejectCh <-cha
 }
 
 // pollMarketData is the common case of pollUntil: poll
+// c.MarketDataSnapshot()[key] until predicate returns true. Predicate is invoked
 // only when the cache has an entry for key.
+//
+// Automatically threads the subscription's reject channel
 // ([ibkrlib.Connector.SubscriptionRejectCh]) so a terminal gateway error
+// for this reqID aborts the poll within milliseconds with a
+// [SubscriptionRejectedError]. Callers that need to distinguish "gateway
+// rejected" from "budget timeout" can use [IsSubscriptionRejected].
 func pollMarketData(ctx context.Context, c *ibkrlib.Connector, key string, deadline time.Time, predicate func(*ibkrlib.MarketData) bool) error {
 	return pollUntilWithReject(ctx, deadline, c.SubscriptionRejectCh(key), key, func() bool {
 		data, ok := c.MarketDataSnapshot()[key]
@@ -95,6 +107,9 @@ func pollMarketData(ctx context.Context, c *ibkrlib.Connector, key string, deadl
 }
 
 // ptrIfPos returns &v when v > 0 (using ordered comparison) and nil
+// otherwise. Replaces ~80 instances of `if x > 0 { v := x; row.X = &v }`
+// across handlers.go and subs.go. The fresh-local pattern is preserved so
+// callers don't share storage across rows.
 func ptrIfPos[T int | int64 | float64](v T) *T {
 	if v > 0 {
 		x := v
@@ -113,6 +128,10 @@ func normCcy(s string) string { return strings.ToUpper(strings.TrimSpace(s)) }
 func normSym(s string) string { return strings.ToUpper(strings.TrimSpace(s)) }
 
 // runBounded runs fn(jobs[i]) concurrently with at most workers in flight.
+// Replaces hand-rolled buffered-channel + WaitGroup blocks across
+// handlers.go (stock quote prewarm, prewarmOptionGreeks, chain expiry IV
+// fetch, chain strike fetch, scan-row enrichment). The fn closure is
+// responsible for ctx-cancellation observation if it does any blocking
 // work; this helper only bounds parallelism.
 func runBounded[T any](jobs []T, workers int, fn func(T)) {
 	if len(jobs) == 0 {

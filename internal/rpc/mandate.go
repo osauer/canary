@@ -337,8 +337,8 @@ func FetchMandateRisk(ctx context.Context, conn interface {
 
 // MandateRealisedView is the mandate's capital state and the realised
 // figures of the risk base as the daemon's capital store measures them,
-// carried on policy.snapshot for the realised checks of `canary policy
-// check`, which reads the policy files itself and asks the daemon for what
+// carried on policy.snapshot for the realised checks of canary policy
+// check, which reads the policy files itself and asks the daemon for what
 // only it measures. Known is false, with Reason, while the capital cannot
 // be measured; DrawdownPct and Room are the drawdown from the high-water
 // mark in percent and the share of the loss budget still open; Vol20Pct

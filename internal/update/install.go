@@ -26,13 +26,21 @@ import (
 	"github.com/osauer/canary/v3/internal/xdgcache"
 )
 
-// ErrInstallInProgress signals that another `canary update` already holds
+// ErrInstallInProgress signals that another "canary update" already holds
+// the install-time flock. Re-exported as a typed sentinel so the CLI
+// command can detect it without string-matching the error message.
 var ErrInstallInProgress = errors.New("another Canary update is already running")
 
 // defaultInstallSubdir is the user-default install root when no explicit
+// override is provided. It matches `make install` and install.sh.
 const defaultInstallSubdir = ".local/bin"
 
-// ResolveInstallDir returns the directory where the updated `canary`
+// ResolveInstallDir returns the directory where the updated canary
+// binary should land. CANARY_INSTALL_DIR overrides — used by the
+// release pipeline to sandbox dog-food installs into a tmp dir, and by
+// tests to avoid touching the host's real ~/.local/bin. Otherwise it
+// returns $HOME/.local/bin only when the running binary is installed there,
+// and an error naming the override for any other installation.
 func ResolveInstallDir() (string, error) {
 	// docgen:env CANARY_INSTALL_DIR | Override the install directory for `canary update`. Defaults to `$HOME/.local/bin` only when the running binary is installed there; custom installations require an explicit override. The release pipeline uses this to sandbox dog-food installs to a temporary directory.
 	if _, retired := os.LookupEnv("IBKR_INSTALL_DIR"); retired {
@@ -79,7 +87,13 @@ func CacheDir() (string, error) {
 }
 
 // AcquireLock takes the install-time flock at <cacheDir>/update.lock.
+// Returns ErrInstallInProgress on contention so the CLI can print the
+// friendly message without unwrapping a wrapped syscall error.
+//
+// The lock covers the full flow (download + verify + extract + rename +
+// transaction staging cleanup). Two parallel "canary update" invocations
 // queue rather than race on publication — the loser exits immediately with the friendly
+// "another update is running" message.
 func AcquireLock(cacheDir string) (*xdgcache.Lock, error) {
 	lock, err := xdgcache.OpenLock(filepath.Join(cacheDir, "update.lock"))
 	if err != nil {
@@ -106,7 +120,7 @@ func VerifyCompactSignature(sumsPath, sumsSigPath string) error {
 	return VerifyEd25519Signature(signed, sig)
 }
 
-// VerifyChecksum reads SHA256SUMS (one `<sha>  <filename>` line per
+// VerifyChecksum reads SHA256SUMS (one "<sha>  <filename>" line per
 // asset), looks up assetName, and compares against the SHA256 of the
 // file at tarballPath. Returns nil on match.
 //
@@ -137,6 +151,8 @@ func VerifyChecksum(tarballPath, sumsPath, assetName string) error {
 }
 
 // lookupChecksum scans the SHA256SUMS file for assetName and returns
+// the hex SHA. Tolerates the optional binary-mode "*" prefix that GNU
+// sha256sum may emit before the filename.
 func lookupChecksum(sumsPath, assetName string) (string, error) {
 	f, err := os.Open(sumsPath)
 	if err != nil {
@@ -182,6 +198,7 @@ var magicNumbers = [][]byte{
 
 // hasExecutableMagic reports whether the first bytes of the file at
 // path match a known ELF or Mach-O magic. False on read failure too —
+// caller treats that as "not executable; reject" rather than crashing.
 func hasExecutableMagic(path string) bool {
 	f, err := os.Open(path)
 	if err != nil {
@@ -202,8 +219,21 @@ func hasExecutableMagic(path string) bool {
 }
 
 // ExtractTarball untars+ungzips tarballPath into destDir, expecting a single
+// regular canary binary either at the archive root (older fixtures) or
+// directly under archiveRoot (the current release layout). It returns the
+// absolute path of the extracted binary on success, or an error if the archive
+// is malformed, the binary entry is missing, or the magic-byte smoke check
+// rejects the extracted file as non-executable.
 //
-//	even after SHA verification because verification only proves
+// Hardening:
+//   - Reject any entry whose resolved path escapes destDir
+//     (path-traversal defence — the tarball isn't fully trusted
+//     even after SHA verification because verification only proves
+//     the bytes match what we asked for, not that they're benign).
+//   - Cap per-entry read at 200MiB so a malformed tar header
+//     (size: math.MaxInt64) can't OOM the CLI.
+//   - File mode is forced to 0o755 — the archive's stored mode is
+//     taken as informational only.
 func ExtractTarball(tarballPath, destDir, archiveRoot string) (string, error) {
 	executable := productidentity.Executable
 	archiveRoot = archivepath.Clean(strings.TrimSpace(archiveRoot))
@@ -245,6 +275,7 @@ func ExtractTarball(tarballPath, destDir, archiveRoot string) (string, error) {
 		}
 		if hdr.Typeflag != tar.TypeReg {
 			// Skip safe directories, symlinks, etc. — only the expected
+			// regular executable entry is extracted.
 			continue
 		}
 		rootEntry := executable
@@ -282,6 +313,7 @@ func ExtractTarball(tarballPath, destDir, archiveRoot string) (string, error) {
 		}
 		binPath = out
 		// Do not break: scanning the rest lets us reject a duplicate entry
+		// instead of silently selecting whichever payload appeared last.
 	}
 	if binPath == "" {
 		return "", fmt.Errorf("tarball did not contain a %q binary entry", executable)
@@ -293,9 +325,17 @@ func ExtractTarball(tarballPath, destDir, archiveRoot string) (string, error) {
 }
 
 // StripQuarantine removes the com.apple.quarantine extended attribute
+// from path on macOS. On other platforms the call is a no-op.
+//
 // Critically this MUST run on the staging binary BEFORE the os.Rename
+// into place — strip-after-rename leaves a quarantined live binary
 // with no rollback signal if the strip fails. Strip-before-rename
 // gives us a single point of failure with the prior binary intact.
+//
+// The xattr command exits non-zero with "No such xattr" when the
+// attribute isn't present (e.g. binary was built locally and never
+// downloaded through Gatekeeper). That's the steady state we expect
+// in tests and on Linux — tolerated.
 func StripQuarantine(path string) error {
 	if runtime.GOOS != "darwin" {
 		return nil
@@ -306,6 +346,12 @@ func StripQuarantine(path string) error {
 		return nil
 	}
 	// xattr's stderr language is "No such xattr" on macOS 10.13+ —
+	// matched case-insensitively across the combined output. If the
+	// xattr binary itself is missing (stripped macOS) exec.Command
+	// returns an *exec.Error; treat that as a non-fatal warning so
+	// the install can still proceed (the binary wasn't downloaded
+	// through Gatekeeper if there's no xattr tool, so there's no
+	// quarantine attr to remove either).
 	combined := strings.ToLower(string(out))
 	if strings.Contains(combined, "no such xattr") {
 		return nil
@@ -436,6 +482,7 @@ func CleanupOnSignal(paths ...string) (cancel func()) {
 				_ = os.Remove(p)
 			}
 			// Exit non-zero so callers wrapping `canary update` see
+			// the interruption. 130 == 128 + SIGINT by convention.
 			os.Exit(130)
 		case <-done:
 			return
@@ -451,6 +498,8 @@ func CleanupOnSignal(paths ...string) (cancel func()) {
 }
 
 // Plan is the full sequence of artefacts an install touches. Exposed
+// so tests can construct partial state and exercise per-step branches
+// without re-running the network layer.
 type Plan struct {
 	CacheDir        string // ~/.cache/ibkr/update/ (durable namespace compatibility pin)
 	TarballPath     string // CacheDir/<asset>.tar.gz
@@ -460,6 +509,7 @@ type Plan struct {
 	InstallDir      string // $CANARY_INSTALL_DIR or ~/.local/bin
 	DestPath        string // InstallDir/canary
 	// ArchiveRoot is the exact top-level directory derived from AssetName
+	// (for example canary-vX-darwin-arm64).
 	ArchiveRoot    string
 	AssetName      string // <asset>.tar.gz (used for SHA lookup)
 	AssetURL       string // GitHub asset URL
@@ -468,6 +518,15 @@ type Plan struct {
 }
 
 // PlanFor builds a Plan for the given release on the current host. The
+// caller has normally confirmed the release has an asset for this host;
+// PlanFor checks again. It downloads nothing: beyond the release metadata it
+// only resolves the cache and install directories.
+//
+// SHA256SUMS.ed25519 is required: a release without its compact Ed25519
+// signature is refused, full stop. The trust model is "every shipped binary verifies
+// the next release via the embedded maintainer key" — relaxing this to
+// "skip when missing" would silently downgrade trust on every install
+// that happened to land between a signing breakage and its fix.
 func PlanFor(rel *Release) (*Plan, error) {
 	assetName, assetURL, ok := rel.AssetForHost()
 	if !ok {
@@ -523,6 +582,8 @@ func RunInstall(ctx context.Context, plan *Plan) error {
 	defer lock.Release()
 
 	// Signal-handler cleanup. Tempfiles get removed on Ctrl-C, on
+	// SIGTERM (e.g. systemd timer killing the process), and on the
+	// happy-path defer below.
 	cleanup := CleanupOnSignal(plan.TarballPath, plan.SumsPath, plan.SumsEd25519Path, plan.ExtractDir)
 	defer cleanup()
 
@@ -545,6 +606,8 @@ func RunInstall(ctx context.Context, plan *Plan) error {
 		return err
 	}
 	// Fresh extract dir per install — prior runs may have left
+	// artefacts. The signal-handler cleanup also removes the dir
+	// on exit.
 	if err := os.RemoveAll(plan.ExtractDir); err != nil {
 		return fmt.Errorf("clear extract dir: %w", err)
 	}
@@ -553,6 +616,7 @@ func RunInstall(ctx context.Context, plan *Plan) error {
 		return err
 	}
 	// MUST strip quarantine BEFORE rename: strip-after-rename leaves
+	// a quarantined live binary with no rollback signal if the strip
 	// fails. See StripQuarantine doc.
 	if err := StripQuarantine(binPath); err != nil {
 		return err

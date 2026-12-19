@@ -1,10 +1,6 @@
 // Copyright (c) 2026 Oliver Sauer
 // SPDX-License-Identifier: MIT
 
-// Command canary provides terminal, MCP, app-host, and daemon entry points for
-// the local trading harness. Broker-connected commands adapt typed requests to
-// workflows may run locally. The daemon subcommand owns broker connectivity and
-// runtime state; the MCP subcommand exposes no broker-write tools.
 package main
 
 import (
@@ -60,6 +56,10 @@ func main() {
 	}
 
 	// `canary daemon` is the long-lived background mode. Special-cased
+	// before the autospawn path so that running it manually does the
+	// right thing (start the daemon) instead of trying to dial its own
+	// socket. The autospawn path also calls back into this entrypoint
+	// with the same arg, via os.Executable() — single-binary discovery.
 	if cmd == "daemon" {
 		runDaemon(rest)
 		return
@@ -75,16 +75,26 @@ func main() {
 	}
 
 	// `canary app` runs the mobile/PWA application layer. It owns its own
+	// HyperServe HTTP lifecycle and dials the daemon internally, so it must
+	// not go through the one-shot CLI autospawn path.
 	if cmd == "app" {
 		os.Exit(runApp(rest))
 	}
 
 	// `canary setup [client]` writes the MCP server entry into local AI
+	// client config files (e.g. claude_desktop_config.json). Purely local
+	// — no daemon involvement, special-cased here so we skip the dial.
 	if cmd == "setup" {
 		os.Exit(runSetup(rest))
 	}
 
 	// `canary update` self-updates the binary from GitHub releases.
+	// Purely local — no daemon dial (the daemon may itself be the
+	// binary we are about to replace; dialing into it before the
+	// install would either spawn an idle one or skew the version
+	// check). At the end of the install the CLI may restart the app
+	// and then the daemon, on --restart or when the user agrees at the
+	// prompt.
 	if cmd == "update" {
 		ctx, cancel := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
 		defer cancel()
@@ -93,6 +103,7 @@ func main() {
 
 	// `canary restart` is local process management for the background daemon.
 	// It must run before the normal autospawn path; otherwise a missing
+	// daemon would be spawned first and then immediately restarted.
 	if cmd == "restart" {
 		ctx, cancel := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
 		defer cancel()
@@ -126,6 +137,7 @@ func main() {
 
 	// Reject unknown subcommands before autospawn — sparing a dormant
 	// install a 100ms+ daemon startup just to fail with the same
+	// "unknown subcommand" message cli.Run would produce.
 	if !cli.IsKnown(cmd) {
 		env := &cli.Env{Stdout: os.Stdout, Stderr: os.Stderr, Color: color}
 		os.Exit(cli.Run(context.Background(), env, cmd, rest))
@@ -163,8 +175,8 @@ func main() {
 
 	// Apply a default per-invocation deadline so a non-responsive daemon
 	// (deadlocked, SIGSTOP'd, kernel-stuck) cannot hang the CLI forever.
-	// Streaming commands (`quote --watch`, `account --watch`, `positions
-	// --watch`) bypass — a long-lived watch must outlive any unary budget.
+	// Streaming commands (account, positions and market with --watch)
+	// bypass — a long-lived watch must outlive any unary budget.
 	if !isStreamingInvocation(cmd, rest) {
 		budget := unaryInvocationBudget(cmd, rest)
 		var dlCancel context.CancelFunc
@@ -205,6 +217,7 @@ func retiredProductEnvError(lookup func(string) (string, bool)) error {
 func unaryInvocationBudget(cmd string, rest []string) time.Duration {
 	// Integration builds deliberately override these strings with tiny values
 	// to exercise cancellation paths. Preserve that test seam exactly; normal
+	// production defaults derive from the shared RPC timing catalog below.
 	longClass := cmd == "technical" || cmd == "brief" || cmd == "stress"
 	if cliUnaryTimeout != "60s" || cliLongUnaryTimeout != "90s" {
 		if longClass {
@@ -218,6 +231,9 @@ func unaryInvocationBudget(cmd string, rest []string) time.Duration {
 }
 
 // cliInvocationTiming declares the RPC methods a one-shot command may call
+// and the extra time its adapter needs for composed reads and rendering. The
+// daemon budget itself stays in internal/rpc. A command may list more than one
+// method when it composes several daemon reads under one invocation context.
 func cliInvocationTiming(cmd string, rest []string) ([]string, time.Duration, time.Duration) {
 	const ordinaryFloor = 60 * time.Second
 	const longFloor = 90 * time.Second

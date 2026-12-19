@@ -318,8 +318,9 @@ type CashPolicyCurrency struct {
 	Buys                  string   `json:"buys"`
 }
 
-// CashPolicyFinding is one `canary policy check` finding that names a cash
-// key: Severity is error, warn or info; Keys are the dotted keys it names.
+// CashPolicyFinding is one finding of the policy check (canary policy
+// check) that names a cash key: Severity is error, warn or info; Keys are
+// the dotted keys it names.
 type CashPolicyFinding struct {
 	Rule     string   `json:"rule"`
 	Severity string   `json:"severity"`

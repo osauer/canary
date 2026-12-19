@@ -1,7 +1,7 @@
 // Copyright (c) 2026 Oliver Sauer
 // SPDX-License-Identifier: MIT
 
-// Command account-data prints the owner's current holdings and live money
+// Account-data prints the owner's current holdings and live money
 // figures for the account-data gate (scripts/check-no-account-data.sh). It
 // asks the running daemon over its socket and never starts one: a commit hook
 // must not open a broker session. Nor does it open daemon.db, which only the

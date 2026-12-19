@@ -121,7 +121,7 @@ type CoreRowTerms struct {
 }
 
 // CoreRowView is the core's pending proposal row: its key and revision
-// for `canary proposals`, the order, the session it is for, and whether
+// for canary proposals, the order, the session it is for, and whether
 // it stands open or blocked, with the blockers and readiness as served.
 type CoreRowView struct {
 	Key      string `json:"key"`
@@ -471,7 +471,7 @@ func FetchCoreResolve(ctx context.Context, conn interface {
 // MethodStrategyReplay serves a registered strategy's replay
 // (internal-docs/design/strategy-evaluator.md §9): the rule run over the
 // month-ends of the entry's instrument on the daemon's own daily history,
-// in the lab's table shape, so `lab replay-compare` can hold the daemon's
+// in the lab's table shape, so lab replay-compare can hold the daemon's
 // decisions against the lab's backtest. Read-only: nothing is frozen,
 // recorded or sent.
 const MethodStrategyReplay = "strategy.replay"

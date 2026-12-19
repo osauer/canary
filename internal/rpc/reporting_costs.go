@@ -200,7 +200,7 @@ type ExecutionObservation struct {
 	Action   string    `json:"action,omitempty"`
 }
 
-// ExecutionVisibilityHealth is the `canary status` row for which of the
+// ExecutionVisibilityHealth is the canary status row for which of the
 // account's executions reach this daemon. Visibility is proven, never
 // assumed: ExecutionVisibilityAllClients once an execution from another API
 // client or TWS has been seen in this account, broker mode and client scope

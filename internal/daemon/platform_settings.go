@@ -35,6 +35,14 @@ type platformSettingsStore struct {
 }
 
 // Persisted shape versions of the platform-settings state document. Version 1
+// spelled the portfolio-stress journal preference "canary"; version 2 spells it
+// "stress"; versions 3 to 6 each add a block (display, cash sweep, the TWS
+// order control, the option-chain recorder). Runtime preferences live in
+// daemon.db and change without a restart, so an installed daemon.db may still
+// hold an older document: every decode goes through
+// platformSettingsDocument.upgrade, which carries the stored values into the
+// current shape, and the next settings write persists it at the current
+// version.
 const (
 	platformSettingsDocVersion          = 6
 	platformSettingsDocVersionTWS       = 5
@@ -72,14 +80,19 @@ type platformChainRecorderSettingsData struct {
 }
 
 // platformSettingsDocument is the decode shape of a persisted settings
+// document: the current fields plus version 1's "canary" spelling of Stress.
 // The legacy field lives here rather than on platformSettingsData so the stored
 // shape never carries a transitional field — and so the strict cutover decoder
+// still accepts a pre-rename file instead of rejecting "canary" as unknown.
 type platformSettingsDocument struct {
 	platformSettingsData
 	LegacyCanary *platformStressSettingsData `json:"canary,omitempty"`
 }
 
 // platformSettingsDocumentV1 is the complete persisted version-1 shape.
+// Keeping it separate from platformSettingsData is what makes the spelling
+// boundary enforceable: a v1 document cannot smuggle in "stress", and a v2
+// document cannot retain "canary".
 type platformSettingsDocumentV1 struct {
 	Version                  int                           `json:"version,omitempty"`
 	TradingControlGeneration uint64                        `json:"trading_control_generation"`
@@ -147,8 +160,10 @@ type platformCashSweepSettingsData struct {
 	CurrencyPriority *string `json:"currency_priority,omitempty"`
 }
 
-// UnmarshalJSON keeps legacy-file cutover on the same version-specific decode
-// strictly decode only against the transitional union above, which would still
+// UnmarshalJSON decodes through the version-specific shapes
+// (decodePlatformSettingsDocument), for the legacy file and daemon.db reads
+// alike. A plain strict decode against the transitional union above would
+// still accept both spellings in one document.
 func (d *platformSettingsDocument) UnmarshalJSON(raw []byte) error {
 	doc, err := decodePlatformSettingsDocument(raw)
 	if err != nil {
@@ -160,6 +175,10 @@ func (d *platformSettingsDocument) UnmarshalJSON(raw []byte) error {
 
 // upgrade returns the runtime value for a decoded document. A document with no
 // version at all predates versioning and is read as version 1, whose authority
+// for the portfolio-stress journal preference is its "canary" object: that
+// value is carried over verbatim, so an operator who disabled the journal
+// before the rename stays disabled after it. An unknown version is refused
+// rather than guessed.
 func (d platformSettingsDocument) upgrade() (platformSettingsData, error) {
 	data := d.platformSettingsData
 	if data.Version == 0 {
@@ -294,6 +313,7 @@ func decodeStrictPlatformSettingsJSON(raw []byte, dst any) error {
 }
 
 // decodePlatformSettings decodes one persisted settings document and upgrades
+// it to the current version.
 func decodePlatformSettings(raw []byte) (platformSettingsData, error) {
 	var doc platformSettingsDocument
 	if err := doc.UnmarshalJSON(raw); err != nil {
@@ -349,6 +369,8 @@ type platformFeatureSettingsData struct {
 }
 
 // UnmarshalJSON accepts the retired purge_restore preference so v2 settings
+// documents remain upgradeable. The field is deliberately discarded and is
+// therefore absent from every subsequent write.
 func (d *platformFeatureSettingsData) UnmarshalJSON(raw []byte) error {
 	var stored struct {
 		StockProtection platformStockProtectionSettingsData `json:"stock_protection"`
@@ -366,6 +388,7 @@ func (d *platformFeatureSettingsData) UnmarshalJSON(raw []byte) error {
 type platformRulebookSettingsData struct {
 	Enabled *bool `json:"enabled,omitempty"`
 	// EarningsOverrides maps SYMBOL → "YYYY-MM-DD" or "YYYY-MM-DDTamc"/
+	// "Tbmo"; overrides are authoritative over fetched dates (rules 6-8).
 	EarningsOverrides map[string]string `json:"earnings_overrides,omitempty"`
 }
 
@@ -383,8 +406,11 @@ type platformTradingSettingsData struct {
 	AllowStockShort       *bool    `json:"allow_stock_short,omitempty"`
 	AllowOptionSellToOpen *bool    `json:"allow_option_sell_to_open,omitempty"`
 	// Freeze is the runtime trading brake: true blocks every new broker
+	// write (place/modify/proposals) via
 	// brokerWriteAuthorization while cancels stay allowed. Unlike the
-	// must engage even when order entry is otherwise misconfigured.
+	// retired limits above it is live: tradingFrozen reads it alone and
+	// brokerAuthorization adds its blocker whatever the trading mode — a
+	// brake must engage even when order entry is otherwise misconfigured.
 	Freeze *bool `json:"freeze,omitempty"`
 	// TWSOrderControl is the v5 switch for reaching orders placed by hand in
 	// TWS over a separate client-0 connection, and the paper proof the daemon
@@ -429,6 +455,7 @@ func newPlatformSettingsStore(path string) (*platformSettingsStore, error) {
 }
 
 // bindCore switches the live store to SQLite authority. The legacy path is
+// deliberately ignored after binding; cutover imports happen before this
 // method and runtime never falls back to the old file.
 func (s *platformSettingsStore) bindCore(ctx context.Context, core *corestore.Store) error {
 	if s == nil || core == nil {
@@ -484,9 +511,11 @@ func (s *platformSettingsStore) snapshot() platformSettingsData {
 }
 
 // tradingControlGeneration returns the durable generation of the runtime
-// control that can change whether a broker write is permitted: freeze (the
-// four limit overrides it once also covered are retired). It is a
-// store property rather than an RPC revision so wire guards can compare one
+// controls that can change whether a broker write is permitted: freeze and
+// the TWS order control (its switch and its paper proof); the four limit
+// overrides it once also covered are retired. It is a store property rather
+// than an RPC revision so wire guards can compare one monotonic value without
+// depending on publication timing at another surface.
 func (s *platformSettingsStore) tradingControlGeneration() uint64 {
 	if s == nil {
 		return 0
@@ -809,6 +838,8 @@ func settingsSpecsByKey() map[string]rpc.SettingsKeySpec {
 }
 
 // flattenSettingsPatch walks the nested patch object and returns raw values
+// keyed by dotted registry key. Descent stops at registry keys (the
+// earnings-overrides map value is a terminal object), so registry keys are
 // the only writable paths and everything else fails with a targeted error.
 func flattenSettingsPatch(patch map[string]json.RawMessage) (map[string]json.RawMessage, error) {
 	specs := settingsSpecsByKey()
@@ -870,7 +901,8 @@ func flattenSettingsPatch(patch map[string]json.RawMessage) (map[string]json.Raw
 }
 
 // applySettingsKey writes one flattened registry key into the store data.
-// Every key in the rpc settings registry must have a case here; the
+// Every key in the rpc settings registry must have a case here; a key
+// without one is refused as an unknown settings field.
 func applySettingsKey(next *platformSettingsData, key string, raw json.RawMessage) error {
 	boolField := func(dst **bool) error {
 		v, err := nullableBool(raw)
@@ -929,7 +961,10 @@ func applySettingsKey(next *platformSettingsData, key string, raw json.RawMessag
 }
 
 // mergeEarningsOverrides applies a SYMBOL → date patch onto the current
+// overrides: null clears all overrides, a null value clears that one symbol,
+// and mentioned symbols upsert — unmentioned symbols survive, so a per-symbol
 // `settings set` cannot silently drop the rest of the map. Dates must be
+// "YYYY-MM-DD" optionally suffixed with "Tamc"/"Tbmo" — a bad override must
 // fail loudly here, not silently skew rules 6-8 later. cur is cloned, never
 // mutated, so a failed patch leaves the store snapshot intact.
 func mergeEarningsOverrides(cur map[string]string, raw json.RawMessage) (map[string]string, error) {
@@ -1112,6 +1147,9 @@ func displayDateFormatFrom(data platformSettingsData) string {
 }
 
 // regimeJournalEnabledFrom is the single default for forward regime-decision
+// collection: the reported setting and the writer's own gate both resolve
+// through here, so the settings surface cannot describe a daemon that is
+// journaling as disabled.
 func regimeJournalEnabledFrom(data platformSettingsData) bool {
 	if data.Regime.Journal.Enabled == nil {
 		return true

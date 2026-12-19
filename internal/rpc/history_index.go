@@ -486,6 +486,8 @@ func decodeExactRegimeAuthorityJSONObject(data []byte, destination any) error {
 // roll-up, never the primitive: judging currency per cluster and consuming it as
 
 // Currency grades separate what a defect does to the read: a fatal-grade unit
+// is a data-quality defect, a degrade-grade unit degrades readiness and caps
+// confidence, and the scheduled classes cost nothing.
 const (
 	RegimeCurrencyGradeNone    = "none"
 	RegimeCurrencyGradeDegrade = "degrade"
@@ -493,12 +495,16 @@ const (
 )
 
 // RegimeCurrencyMayConfirm reports whether evidence at this currency may
+// CONFIRM stress or take the day-one fast path. Deliberately an allowlist on
+// fresh rather than a denylist of known-bad classes: a class added later must
 // fail closed until its authority is decided, not inherit confirmation.
 func RegimeCurrencyMayConfirm(class string) bool {
 	return regimeCurrencyClass(class) == RegimeFreshnessFresh
 }
 
 // RegimeCurrencyScheduled reports the two classes that explain an absent newer
+// observation by the source's own schedule rather than by a defect: the window
+// is closed, or its refresh is in flight inside a bounded window. They carry
 // identical authority and callers must treat them alike.
 func RegimeCurrencyScheduled(class string) bool {
 	switch regimeCurrencyClass(class) {
@@ -550,6 +556,8 @@ func worseRegimeCurrency(a, b string) string {
 }
 
 // RegimeRowCurrency is one row's currency: its served cadence class, reconciled
+// with the row status. A class that claims more than the status supports is
+// demoted rather than trusted, and a row with no typed freshness is overdue.
 func RegimeRowCurrency(status string, freshness *RegimeFreshness) string {
 	if freshness == nil {
 		return RegimeFreshnessOverdue
@@ -580,6 +588,12 @@ func RegimeRowCurrency(status string, freshness *RegimeFreshness) string {
 }
 
 // RegimeClusterCurrency rolls a cluster's rows up to their worst currency. A
+// cluster with no known rows is overdue.
+//
+// The scheduled classes carry a bound: not_due and pending both claim that no
+// newer observation exists yet, which stops being credible once the served
+// max age for the cluster has passed. Without this a dead subscription still
+// serving its last value off-hours reads healthy indefinitely.
 func RegimeClusterCurrency(r RegimeSnapshotResult, name string) string {
 	rows := regimeLifecycleClusterRows(r, name)
 	if len(rows) == 0 {
@@ -696,6 +710,7 @@ func gammaQualityBlockedOnSessionCadence(q *GammaSignalQuality) bool {
 }
 
 // RegimeVIXTapeCurrency is the currency of the VIX day-change leg on its own.
+// The tape arms read that leg; the VIX3M leg they do not read is the thin index
 // that times out, and losing it must not demote a live VIX print. A live tick
 // is the only current state for a leg that publishes continuously on weekdays.
 func RegimeVIXTapeCurrency(r RegimeSnapshotResult) string {
@@ -744,6 +759,7 @@ func regimeNewYorkDate(t time.Time) string {
 // This file is the single copy of regime confirmation policy: eligibility
 
 // Indicator keys, shared with the daemon streak store and the eligibility
+// gates table. Stable strings — they key persisted state.
 const (
 	RegimeIndicatorVIXTerm   = "vix_term"
 	RegimeIndicatorVolOfVol  = "vol_of_vol"
@@ -784,6 +800,15 @@ const RegimeVerdictFloor = 3
 const RegimeCurrencyPolicyVersion = "regime-currency-v1"
 
 // RegimeGate is one indicator's confirmation-eligibility policy. Depth units
+// are per-indicator (documented at each table entry). A zero MinDepth means
+// the red band threshold itself is the depth gate (already-deep bands).
+// FastDepth, when non-zero, makes a red eligible on day one regardless of
+// streak — the crash-day escape hatch that keeps persistence gates safe.
+//
+// These values are heuristic noise floors, pending_backtest like the band
+// thresholds themselves. They stay code constants (not settings) until the
+// decisions journal provides promotion evidence — user-tunable gates would
+// fork the journal's comparability.
 type RegimeGate struct {
 	MinSessions int
 	MinDepth    float64
@@ -791,7 +816,25 @@ type RegimeGate struct {
 }
 
 // regimeGates is the per-indicator eligibility policy table from
+// internal-docs/design/regime-calibration.md Part 1.
+//
+// Re-calibrating FastDepth. It is the saturation point — where an indicator
+// stops getting meaningfully worse — and it is derived, not chosen:
+//
+//	FastDepth = red boundary + 0.6 × (yellow band width)
+//
+// The rule reproduces the three anchors that predate it: vix_term
+// 1.00+0.6(0.08)=1.048 vs 1.05, vol_of_vol 110+0.6(20)=122 vs 120, breadth
+// 40−0.6(15)=31 vs 30. Derive any new indicator the same way and record
+// deviations at the row, as usdjpy does.
+//
+// None of these are fitted values, and the decisions journal cannot make them
+// so: it samples a calm tape in which credit, funding, gamma and breadth have
 // never left green. Move them only against a corpus that actually contains
+// stress. A change to the band boundaries alone is not a reason to move them,
+// because the rule already tracks the bands.
+//
+// MinDepth and MinSessions are separate questions the rule does not speak to.
 var regimeGates = map[string]RegimeGate{
 	// depth = VIX/VIX3M ratio. Inversion is already discrete; fast path on a
 	// deep day-one inversion.
@@ -821,6 +864,11 @@ var regimeGates = map[string]RegimeGate{
 }
 
 // GammaIndexWeight is the weight one index carries in the combined SPY+SPX
+// row: its gross gamma exposure, or a scale-ratio stand-in when a leg
+// reports none. Single copy, because the band vote and the eligibility depth
+// have to weigh the two indexes the same way — weighing them differently
+// lets a red banded on the dominant index be refused for depth the other
+// index diluted (internal-docs/design/regime-calibration.md, gamma path (c)).
 func GammaIndexWeight(key string, c *GammaZeroComputed) float64 {
 	if c != nil && c.GammaTotalAbs > 0 {
 		return c.GammaTotalAbs
@@ -856,6 +904,9 @@ func GammaCombinedGapPct(c *GammaZeroComputed) *float64 {
 }
 
 // RegimeGammaDepth extracts gamma's eligibility depth in percent below
+// gamma-zero (−gap). Combined scope weighs the per-index depths the way the
+// band vote weighed the per-index bands, so the index that sets the colour is
+// the index that decides whether the red is deep enough to confirm.
 func RegimeGammaDepth(c *GammaZeroComputed) *float64 {
 	if c == nil {
 		return nil
@@ -895,6 +946,13 @@ func gammaIndexDepth(c *GammaZeroComputed) *float64 {
 }
 
 // gammaCombinedDepth is the |GEX|-weighted mean of the per-index depths. It
+// cannot be expressed through GammaCombinedGapPct: that function reports a
+// measured distance, so it has nothing to say about a leg with no crossing,
+// while depth does.
+//
+// A leg with no depth at all — long or unsigned, no crossing — is left out
+// rather than counted calm. The scale defines an extreme for the amplifying
+// side only.
 func gammaCombinedDepth(c *GammaZeroComputed) *float64 {
 	var sum, weight float64
 	for _, key := range []string{"SPY", "SPX"} {
@@ -949,7 +1007,10 @@ type RegimeEligibilityInput struct {
 }
 
 // EvaluateRegimeEligibility applies the depth/persistence/freshness gates to
-// streak once earned, but never overrides freshness: overdue data drops
+// one red row. Returns nil for non-red bands — eligibility is a property of
+// red evidence only. The latch holds eligibility for the life of the red
+// streak once earned, and through the row's own not-due window, but overdue,
+// stale or pending data drops eligibility mid-streak.
 func EvaluateRegimeEligibility(in RegimeEligibilityInput) *RegimeEligibility {
 	if strings.ToLower(strings.TrimSpace(in.Band)) != "red" {
 		return nil
@@ -962,6 +1023,7 @@ func EvaluateRegimeEligibility(in RegimeEligibilityInput) *RegimeEligibility {
 	out := &RegimeEligibility{}
 	// Currency is an allowlist on fresh, never a denylist of known-bad classes:
 	// a class added later must fail closed until its authority is decided
+	// (internal-docs/design/regime-input-currency.md).
 	if !in.Fresh || !RegimeCurrencyMayConfirm(in.FreshnessClass) {
 		// A row that earned eligibility in its window keeps it through its
 		// own not-due window: no newer observation can exist, so the close
@@ -1026,7 +1088,10 @@ func streakReason(sessions, want int) string {
 }
 
 // RegimeClusterBands is the shared cluster combination: Raw worst-of row
-// gates. Eligible[i] is only meaningful where Raw[i] == "red".
+// bands per cluster, Confirmed after a red with no red witness in its cluster
+// reads yellow while no witness stands, and Eligible flagging clusters whose
+// red evidence passed the confirmation gates. Eligible[i] is only meaningful
+// where Raw[i] == "red".
 type RegimeClusterBands struct {
 	Raw       []string
 	Confirmed []string
@@ -1438,11 +1503,17 @@ func redEligible(meta RegimeIndicatorMeta) bool {
 }
 
 // gammaRedEligible additionally requires the rankability gate the gamma vote
+// has always had — context_only/blocked/unavailable gamma is awareness
+// evidence, not confirmation, regardless of its band.
 func gammaRedEligible(g RegimeGammaZero) bool {
 	return rankableLifecycleGammaBand(g) == "red" && g.Eligibility != nil && g.Eligibility.Eligible
 }
 
 // ApplyRegimeClusterTallies fills the cluster-level counts on a composite
+// from the shared combination — the daemon and tests
+// all populate composites through this one function. Row-level counts
+// (GreenCount etc.) remain the caller's concern; Verdict is set afterwards
+// via RegimeHeadline once the lifecycle stage is known.
 func ApplyRegimeClusterTallies(c *RegimeComposite, cb RegimeClusterBands) {
 	if c == nil {
 		return
@@ -1469,6 +1540,8 @@ func ApplyRegimeClusterTallies(c *RegimeComposite, cb RegimeClusterBands) {
 }
 
 // RegimeHeadline is the single wording table for the regime headline. Both
+// composite.verdict and posture.label render this string; the CLI, MCP, and
+// SPA all show the served value. First match wins.
 func RegimeHeadline(c RegimeComposite, stage string) string {
 	switch {
 	case strings.EqualFold(strings.TrimSpace(stage), LifecycleDataQuality):
@@ -1531,6 +1604,7 @@ const GammaTransitionGapPct = 2.0
 
 // GammaRegimeFromGap maps the signed spot-vs-zero-gamma gap (percent of the
 // zero-gamma level, positive = spot above) to its wire regime label. A nil
+// gap — no measurable crossing — is transitional: without a gap the
 // classifier must not claim direction.
 func GammaRegimeFromGap(gapPct *float64) string {
 	if gapPct == nil {
@@ -1547,6 +1621,9 @@ func GammaRegimeFromGap(gapPct *float64) string {
 }
 
 // GammaBucketRegime classifies one horizon bucket (0DTE / 1-7 / term) from
+// its zero-gamma level and profile sign. With a usable crossing the gap
+// classifies through GammaRegimeFromGap; without one the swept profile's
+// sign decides, and an unknown sign yields "" (bucket unavailable).
 func GammaBucketRegime(spot float64, zero *float64, sign string) string {
 	if zero != nil && *zero > 0 {
 		gap := (spot - *zero) / *zero * 100
@@ -1562,6 +1639,11 @@ func GammaBucketRegime(spot float64, zero *float64, sign string) string {
 }
 
 // HeuristicThresholds builds the heuristic/pending-backtest threshold
+// metadata shared by daemon regime rows and historical verification. The
+// Heuristic and PendingBacktest bits are policy: they mark bands whose
+// values have not yet earned promotion through the decisions journal. Trip is
+// the compact display form of red and is authored here beside it, so a gauge
+// face can print a trigger without any renderer parsing the worded band.
 func HeuristicThresholds(label, green, yellow, red, trip string) *RegimeThresholds {
 	return &RegimeThresholds{
 		Label:           label,
@@ -1582,7 +1664,18 @@ func HeuristicThresholds(label, green, yellow, red, trip string) *RegimeThreshol
 type regimeThresholdText struct{ label, green, yellow, red, trip string }
 
 // regimeThresholdTexts is the single source for published band prose.
+//
+// It was two hand-maintained copies, and they drifted: the retired replay builder
+// published four boundaries as strict (>1.00, >110, >75 bp, >2%) where the
 // classifiers are inclusive, so a reading exactly on the line was documented
+// as the band below the one it actually lands in. It also passed a display
+// string as the label, which left replayed rows unpartitionable by
+// threshold-set version.
+//
+// Prose is prose and cannot be proven against the code by the compiler. When a
+// classifier boundary moves, this table moves with it — regimelab's boundary
+// probe bisects each classifier and compares the parsed claims here against
+// what the code does, which is what caught the drift.
 var regimeThresholdTexts = map[string]regimeThresholdText{
 	RegimeIndicatorVIXTerm:   {"vix_term_structure_v1", "VIX/VIX3M < 0.92", "0.92 <= VIX/VIX3M < 1.00", "VIX/VIX3M >= 1.00", "trips >=1.00"},
 	RegimeIndicatorVolOfVol:  {"vvix_daily_v3", "VVIX < 90, or at level but not rising", "VVIX >= 90 and +3% over 5 sessions", "VVIX >= 120", "trips >=120"},
@@ -1595,6 +1688,7 @@ var regimeThresholdTexts = map[string]regimeThresholdText{
 }
 
 // RegimeThresholdsFor returns the published band prose for an indicator, or
+// nil when the indicator is unknown. Each call builds a fresh value: the
 // result is embedded per-snapshot and must not be shared across them.
 func RegimeThresholdsFor(indicator string) *RegimeThresholds {
 	t, ok := regimeThresholdTexts[indicator]
@@ -1611,8 +1705,11 @@ func RegimeGateFor(indicator string) (RegimeGate, bool) {
 	return gate, ok
 }
 
-// StressInput is the pure state input shared by the CLI and MCP tool. It
-// risk-data path: account margin, portfolio exposure, and market regime stay
+// StressInput is the pure state input to the daemon's Stress evaluation
+// (stress.ComputeStress); readers fetch the result. It deliberately
+// consumes existing daemon snapshots instead of adding a second risk-data
+// path: account margin, portfolio exposure, and market regime stay
+// single-source-of-truth.
 type StressInput struct {
 	Account      AccountResult
 	Positions    PositionsResult
@@ -1854,8 +1951,12 @@ type StressResult struct {
 	MarketConfirmation string                   `json:"market_confirmation,omitempty"`
 	PortfolioFit       string                   `json:"portfolio_fit,omitempty"`
 	// PortfolioAlertRelevant is the producer-stamped verdict for "does this
+	// snapshot concern the live portfolio enough to alert on". The policy has
 	// exactly one copy, in internal/stress; the app alert gate and the SPA
+	// preview gate read this field instead of re-deriving fit/exposure edge
 	// cases. Nil means the producer predates the stamp — consumers fail open
+	// to relevant, so version skew can add market-weather noise but never
+	// suppress alert delivery.
 	PortfolioAlertRelevant *bool                   `json:"portfolio_alert_relevant,omitempty"`
 	InputHealth            string                  `json:"input_health,omitempty"`
 	Direction              risk.SignalDirection    `json:"direction,omitempty"`
@@ -1872,15 +1973,25 @@ type StressResult struct {
 	Warnings               []string                `json:"warnings,omitempty"`
 	NotExecution           string                  `json:"not_execution"`
 	// EstablishedAlertProjection is the producer-authored compatibility
+	// contract for the Canary delivery behavior that existed at ad5b77b. It
+	// does not grant any new delivery or pageability: consumers may use it only
+	// to preserve that established occurrence and mode eligibility while the
+	// main result truthfully adopts newer advisory health semantics.
+	//
+	// Nil means the producer predates this projection. A present projection is
 	// strict and self-validating so consumers can fail closed on malformed
+	// new-daemon data without treating version skew as corruption.
 	EstablishedAlertProjection *EstablishedAlertProjection `json:"established_alert_projection,omitempty"`
 }
 
 // EstablishedAlertProjectionSchemaVersion identifies the strict compatibility
+// projection schema consumed by the established Stress monitor.
 const EstablishedAlertProjectionSchemaVersion = "stress-established-alert-v1"
 
 // EstablishedStressFingerprintVersion identifies the Stress-labelled wrapper
 // carried by EstablishedAlertProjection. Its key retains the exact pre-rename
+// semantic projection even when the current Stress result and its public
+// labels advance.
 const EstablishedStressFingerprintVersion = "stress-fp-v1"
 
 // EstablishedAlertProjection atomically carries every producer-owned field
@@ -2040,6 +2151,7 @@ func (projection *EstablishedAlertProjection) UnmarshalJSON(data []byte) error {
 }
 
 // StressSourceAsOf records each source snapshot's observation time. Zero times
+// mean the source timestamp is unavailable, not current.
 type StressSourceAsOf struct {
 	Account      time.Time `json:"account,omitzero"`
 	Positions    time.Time `json:"positions,omitzero"`
@@ -2048,6 +2160,7 @@ type StressSourceAsOf struct {
 }
 
 // StressSourceFingerprints carries optional semantic source identities. Nil
+// means the source did not provide an identity.
 type StressSourceFingerprints struct {
 	Account      *Fingerprint `json:"account,omitempty"`
 	Positions    *Fingerprint `json:"positions,omitempty"`
@@ -2080,6 +2193,7 @@ type StressMarketIndicator struct {
 }
 
 // StressPortfolioSummary is a redacted portfolio-risk projection. Pointer
+// metrics distinguish unavailable observations from measured zero values.
 type StressPortfolioSummary struct {
 	BaseCurrency   string  `json:"base_currency,omitempty"`
 	NetLiquidation float64 `json:"net_liquidation,omitempty"`
@@ -2131,12 +2245,16 @@ type StressPortfolioSummary struct {
 	GrossExcludingBondsPctNLV *float64 `json:"gross_excluding_bonds_pct_nlv,omitempty"`
 
 	// ExposureUnmeasured names the held underlyings that contributed nothing to
+	// the exposure and concentration readings above: either the aggregator could
+	// not value the group in the base currency at all, or it carried no
+	// base-currency delta. Every figure beside it is a subtotal over the rest of
 	// the book, so a threshold comparison against them can only prove a breach,
 	// never a clean pass. Empty on a fully measured book.
 	ExposureUnmeasured []string `json:"exposure_unmeasured,omitempty"`
 }
 
 // HeldStress is a bounded, positions-only explanation of stress inside
+// material held underlyings. It deliberately avoids option-chain fan-out; all
 // fields come from the existing positions/account snapshot.
 type HeldStress struct {
 	Underlying            string            `json:"underlying"`
@@ -2221,6 +2339,10 @@ type StressMarketSummary struct {
 	VIX                 *float64 `json:"vix,omitempty"`
 	VIXChangePct        *float64 `json:"vix_change_pct,omitempty"`
 	// TapeSessionState classifies the official US cash-equity calendar date
+	// the stress read ran on. On a closed date (weekend/holiday) the direct
+	// SPY/VIX day-change prints are frozen last-session values — the anchors
+	// can even reset independently while closed — so they carry evidence but
+	// cannot confirm severity. Empty means outside embedded calendar
 	// coverage: severity behaves as before (fail-open).
 	TapeSessionState  string     `json:"tape_session_state,omitempty"`
 	TapeSessionReason string     `json:"tape_session_reason,omitempty"`
@@ -2241,7 +2363,13 @@ const (
 )
 
 // TapeSessionFor classifies the official US cash-equity calendar date at now
+// for direct-tape severity — the single policy copy behind both the Stress
+// tape row and the regime lifecycle tape terms. Trading dates (regular and
+// early-close) keep full severity at any hour: pre/post/overnight prints are
+// live (VIX prints overnight on weekdays). Closed dates (weekend/holiday)
 // freeze the SPY/VIX day-change anchors at last-session values — which can
+// even reset independently while closed — so frozen shocks carry evidence but
+// confirm nothing until the next open. Outside embedded calendar coverage the
 // state stays empty and consumers fail open to full severity.
 func TapeSessionFor(now time.Time) (state, reason string, nextOpen *time.Time) {
 	sess, err := marketcal.New().SessionAt(marketcal.MarketUSEquity, now)

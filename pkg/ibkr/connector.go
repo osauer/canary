@@ -277,9 +277,9 @@ type Connector struct {
 	optUnderlyingPx map[string]float64 // model-computation underlying price per option key
 
 	// In-flight reqContractDetails requests keyed by reqID let terminal notices
-	// fail the pending wait instead of burning the caller's whole budget and
-	// reported a timeout, disguising the broker's definitive answer as a
-	// transient) and never reached inactive marking.
+	// fail the pending wait. Without them a code 200 answering one burned the
+	// caller's whole budget and reported a timeout (disguising the broker's
+	// definitive answer as a transient) and never reached inactive marking.
 	contractDetailsMu   sync.Mutex
 	contractDetailsReqs map[int]*contractDetailsRequest
 
@@ -308,6 +308,8 @@ type Connector struct {
 }
 
 // DataFarmStatus describes the latest notice observed for one IBKR data farm.
+// Type identifies the farm category, Status is one of "ok", "inactive",
+// "disconnected", or "broken", and AsOf is the local observation time.
 type DataFarmStatus struct {
 	Name    string
 	Type    string
@@ -350,6 +352,8 @@ func (c *Connector) DataFarmStatuses() []DataFarmStatus {
 }
 
 // ConnectorConfig configures the single [Connection] owned by a [Connector].
+// A nil BaseConfig uses [DefaultConfig]. PreferredClientID falls back first to
+// BaseConfig.ClientID and then to 1. [NewConnector] copies both config values.
 type ConnectorConfig struct {
 	// Deprecated: ServiceName is retained for v2 source compatibility and has no effect.
 	ServiceName       string
@@ -386,7 +390,11 @@ type Subscription struct {
 	VolumeAt       time.Time
 	AvgVolume      int64
 	// OpenInt is the option open interest at this contract: tick 27
+	// (callOpenInterest) for CALL legs, tick 28 (putOpenInterest) for
+	// PUT legs. The gateway also emits a zero-valued companion tick for
 	// the opposite right, so only the tick matching Right is committed.
+	// OpenIntObserved distinguishes "gateway sent zero OI for this right"
+	// from "gateway has not delivered the matching OI tick yet".
 	OpenInt         int64
 	OpenIntObserved bool
 	// ShortableShares is wire tick 89 (a tickSize), delivered for the
@@ -411,11 +419,14 @@ type Subscription struct {
 	// LastTickAt is when this process last received a tick message from the
 	// gateway on this subscription. Unlike LastTime it is never seeded at
 	// subscribe time and never advanced by subscription bookkeeping, so a
-	// live receipt from subscription bookkeeping.
+	// zero value means no tick has arrived, and it tells a live receipt apart
+	// from subscription bookkeeping.
 	LastTickAt time.Time
 	// LastPriceTickAt is when this process last accepted a positive price tick
 	// from the gateway on this subscription. It is never seeded at subscribe
+	// time and does not advance for blank or rejected price payloads, size,
 	// volume, IV, or last-trade-time ticks. RTVolume advances it only when that
+	// payload carries a positive last price. It is an arrival instant, not when the
 	// broker value was struck; frozen data can arrive now with an older trade time.
 	LastPriceTickAt time.Time
 	// IV is the option implied volatility tick (generic tick 106), present
@@ -428,6 +439,7 @@ type Subscription struct {
 	LastTime time.Time
 	Observed bool // true once we receive any tick for this reqID
 	// RejectCh receives a [SubscriptionRejection] when the gateway returns
+	// a terminal error for this reqID (codes 200, 320, 321, 322, 354,
 	// 10197) — "the subscription will never produce ticks" semantics.
 	// Buffered one; the receipt producer never blocks on a full channel.
 	RejectCh chan SubscriptionRejection
@@ -457,8 +469,11 @@ type Subscription struct {
 	previousQuote      *Subscription
 	previousDataType   int
 	// rejectedReqID records the reqID the gateway reported dead via a
+	// terminal subscription error such as 200, 354, or 10197: the server
 	// tears the ticker down itself, so a wire CancelMarketData for that
 	// exact reqID only draws error 300 "Can't find EId". Stored as the
+	// reqID (not a bool) so a refresh or recovery that re-issues the
+	// subscription under a new reqID naturally re-arms the cancel. See
 	// wireCancelNeeded.
 	rejectedReqID int
 	// fallbackRefusal is the 354 that moved this line to the delayed feed.
@@ -471,6 +486,7 @@ type Subscription struct {
 // wireCancelNeeded reports whether sub still names a gateway-side
 // subscription that needs a wire CancelMarketData on teardown. False when
 // the gateway already killed this exact reqID via a terminal rejection —
+// the rate-limiter slot is released separately (idempotently) in that
 // case, never skipped (2026-05-21 slot-leak lesson).
 func wireCancelNeeded(sub *Subscription) bool {
 	return sub != nil && sub.ReqID != 0 && sub.ReqID != sub.rejectedReqID
@@ -485,7 +501,17 @@ type SubscriptionRejection struct {
 
 // terminalSubscriptionErrorCodes is the set of IBKR error codes that
 // guarantee the subscription will never produce ticks. The error handler
+// pushes a [SubscriptionRejection] on these codes so in-flight pollers
+// can abort within milliseconds.
+//
 //   - 200   "No security definition has been found for the request"
+//   - 320   "Server error when reading request" (bad ticker/exchange)
+//   - 321   "Server error when validating request"
+//   - 322   "Error processing request" (duplicate ticker ID)
+//   - 354   "Requested market data is not subscribed" (entitlement gap)
+//   - 10197 "Competing live session blocks live data" — handler also
+//     forces delayed mode and replays a shared subscription because the
+//     original reqID is dead.
 func isTerminalSubscriptionError(code int) bool {
 	switch code {
 	case 200, 320, 321, 322, 354, 10197:
@@ -541,8 +567,14 @@ func entitlementGapInstrumentKey(alias reqAliasEntry) string {
 }
 
 // inactiveMarkTTL bounds an inactive mark the same way marketDataAbsenceRetry
+// bounds an entitlement rejection: suppression is a cache, not a verdict.
 // Marks are in-memory only — a false mark formed while the gateway answered
 // "no security definition" for everything (nightly-reset wedge, observed
+// 2026-07-08 marking several held symbols and VIX) heals at min(TTL, reconnect
+// rebuild) instead of persisting until a human edits state by hand. A
+// genuinely dead name (delisting, ~one per weeks) pays two confirmation
+// errors per TTL window per Connector — the same trade the absence memory
+// accepted in writing.
 const inactiveMarkTTL = 12 * time.Hour
 
 type marketDataAbsence struct {
@@ -554,6 +586,7 @@ type marketDataAbsence struct {
 }
 
 // MarketDataAbsenceError reports that a recent terminal entitlement rejection
+// is suppressing another request for the same route key. ObservedAt and RetryAt
 // are local times; Message is untrusted broker text.
 type MarketDataAbsenceError struct {
 	Key                string
@@ -986,6 +1019,12 @@ func (c *Connector) clearContractResolutionMiss(symbol string) {
 
 // farmRecoverySettleWindow keeps the impairment verdict standing after a
 // farm reports OK. TWS flushes answers to requests queued during an outage
+// as a burst around the status transition, and those answers carry
+// outage-era verdicts: on 2026-07-29 the per-farm break notices for the
+// 16:24 outage arrived 4s AFTER the queued code=200 burst they explain, and
+// the 16:22 flap healed every farm within seconds of breaking it. A window
+// after the last impaired->ok transition absorbs both edges; a genuinely
+// dead symbol just confirms one settle window later.
 const farmRecoverySettleWindow = time.Minute
 
 // BackendRestoreSettle is how long after a backend-link restore the answers
@@ -1017,6 +1056,14 @@ func (c *Connector) HistoricalBarFarmOutageAnnounced() bool {
 }
 
 // marketDataFarmImpaired reports whether any market-data (or TWS-server
+// connectivity) farm is currently disconnected/broken, or recovered less
+// than farmRecoverySettleWindow ago. Absence recording is gated on this: a
+// 354 raised while a farm is bouncing says nothing about entitlement, and
+// remembering it would blind an entitled name (the SPY/zero-gamma worst
+// case) for a full retry window — a farm bounce does not rebuild the
+// Connector, so the reconnect-clears-memory path would not save it.
+// "inactive" farms stay eligible: that status is the normal off-hours idle
+// state, not an outage.
 func (c *Connector) marketDataFarmImpaired() bool {
 	c.dataFarmMu.RLock()
 	defer c.dataFarmMu.RUnlock()
@@ -1041,6 +1088,7 @@ const (
 )
 
 // HistoricalBar represents one OHLC bar returned by IBKR historical market
+// data. Prices and Average use the contract's price units; Volume is the
 // broker-reported volume. Time is parsed best-effort and is zero when parsing
 // fails, while Date always retains the original broker value.
 type HistoricalBar struct {
@@ -1099,6 +1147,8 @@ const (
 )
 
 // ConnectorSessionBinding is an opaque, process-local identity for the
+// Connector's current Connection object and socket generation. Callers may
+// retain it and ask the originating Connector whether it is still current,
 // but cannot manufacture broker authority from its contents.
 type ConnectorSessionBinding struct {
 	connector  *Connector
@@ -1112,6 +1162,7 @@ type HistoricalSessionBinding = ConnectorSessionBinding
 
 // Historical failure categories are connector-authored classifications. They
 // intentionally contain no broker prose and let daemon callers map failures
+// onto their typed cross-surface contract without stringifying an error.
 const (
 	HistoricalFailureNotEntitled         = "not_entitled"
 	HistoricalFailureNoData              = "no_data"
@@ -1123,6 +1174,7 @@ const (
 )
 
 // HistoricalRequestError reports a broker error from a historical-data
+// request. RetryAfter is zero when the connector has no retry delay to suggest,
 // and Message is untrusted broker text.
 type HistoricalRequestError struct {
 	Code       int
@@ -1196,6 +1248,8 @@ func NewConnector(config *ConnectorConfig) *Connector {
 
 	// Honour IBKR_PACKET_LOG_TEMPLATE if set and BaseConfig didn't already pin
 	// a packet log path. Template tokens: trailing path-separator means
+	// "treat as directory"; otherwise the "%d" placeholder gets the client ID,
+	// and a template without one gets "_%d.log" appended.
 	// docgen:env IBKR_PACKET_LOG_TEMPLATE | Template path for raw IBKR wire-packet logs. Trailing `/` treats as directory; `%d` placeholder gets the gateway client ID. Unset disables wire logging.
 	if template := strings.TrimSpace(os.Getenv("IBKR_PACKET_LOG_TEMPLATE")); template != "" && config.BaseConfig.PacketLogPath == "" {
 		if strings.HasSuffix(template, string(os.PathSeparator)) {
@@ -1342,7 +1396,12 @@ func (c *Connector) clearInactiveCandidate(symbol string) {
 
 // inactiveConfirmations and inactiveCandidateWindow gate the in-memory
 // inactive mark: a definition error must repeat within the window before a
+// key is suppressed. A single code-200/162 is routinely transient (gateway
 // hiccup, contract-cache race) — observed 2026-06-11 on the currency-ledger
+// FX repair path, where one transient 200 suppressed an IDEALPRO route for
+// the connector's lifetime. Inactive means delisted/unknown contract
+// (docs/docs/internals/architecture.md), and steady pollers re-request every cycle, so a
+// genuinely dead name confirms within a couple of poll intervals.
 const (
 	inactiveConfirmations   = 2
 	inactiveCandidateWindow = 10 * time.Minute
@@ -1364,6 +1423,7 @@ func joinPostActions(first, second func()) func() {
 
 // registerInactiveCandidatePostAction performs only local state mutation and
 // returns any broker-side subscription cleanup to its caller. Socket readers
+// run the action after releasing inbound/publication/evidence leases.
 func (c *Connector) registerInactiveCandidatePostAction(symbol, reason string) (bool, func()) {
 	if symbol == "" {
 		return false, nil
@@ -1381,6 +1441,8 @@ func (c *Connector) registerInactiveCandidatePostAction(symbol, reason string) (
 	upperReason := strings.ToUpper(reason)
 	definitionDead := strings.Contains(upperReason, "NO SECURITY DEFINITION") || strings.Contains(upperReason, "NO DATA")
 	// An actively cached contract vetoes non-definition reasons outright.
+	// Definition-grade errors still count toward the confirmation
+	// threshold below — they no longer mark on first sight.
 	if c.hasActiveContract(symbol) && !definitionDead {
 		c.clearInactiveCandidate(symbol)
 		return false, nil
@@ -1471,6 +1533,7 @@ func (c *Connector) processSystemNoticeFrom(origin ConnectorSessionBinding, alia
 		// Backend-connectivity notices (1100/1101/1102) are session-global
 		// and must be tracked on every current-session path, including the
 		// historical-collision early returns below: during an outage TWS
+		// also answers pending requests with per-reqID code-1100 notices.
 		defer func() {
 			if post := c.handleBackendConnectivityNotice(origin, note); post != nil {
 				postBarrier = joinPostActions(postBarrier, post)
@@ -1478,6 +1541,7 @@ func (c *Connector) processSystemNoticeFrom(origin ConnectorSessionBinding, alia
 		}()
 		// Legacy sessions and already-consumed IDs may still surface delayed broker
 		// errors, so active exact-historical ownership wins before any durable order
+		// lifecycle callback. New allocations use one monotonic disjoint namespace.
 		if note.tickerID > 0 && c.failPendingExactHistoricalRoute(int(note.tickerID), note.code, note.message) {
 			c.recordDataFarmNotice(note.code, note.message, note.timestamp)
 			return
@@ -1492,14 +1556,21 @@ func (c *Connector) processSystemNoticeFrom(origin ConnectorSessionBinding, alia
 		}
 		c.recordDataFarmNotice(note.code, note.message, note.timestamp)
 		// msg-204 delivers order errors and request errors through the same id
+		// field. When the id names an order this connector owns,
+		// notifyOrderErrorLifecycle above owns the notice:
 		// request-scoped recovery and inactive-candidate marking must not act
+		// on an innocent historical request or live subscription that happens
+		// to share the integer.
 		if note.tickerID > 0 && c.isKnownBrokerOrderID(int(note.tickerID)) {
 			return
 		}
 		// Request-scoped recovery must run before the alias-based inactive
 		// logic below: historical reqIDs never register an alias, so the
+		// key lookup's early return would skip them entirely. This is the only
 		// live error path on current gateways — TWS API server ≥203 delivers
-		// frames, so handleIBKRError/handleErrorMessage never see them
+		// request errors as system notifications (msg 204), not msgErrMsg
+		// frames, so handleIBKRErrorFrom/handleErrorMessage never see them
+		// (observed 2026-06-11: 779 system notices, zero msgErrMsg errors).
 		postBarrier = c.recoverFromSystemNotice(origin, alias, note)
 
 		upperMsg := strings.ToUpper(note.message)
@@ -1517,6 +1588,8 @@ func (c *Connector) processSystemNoticeFrom(origin ConnectorSessionBinding, alia
 		}
 		// Record the inactive candidate under the connector's own subscription
 		// or contract-details key — exactly what the subscribe and resolve
+		// paths check before re-requesting. The former alias-derived route key
+		// embedded gateway-hydrated localSymbol/tradingClass/primaryExch fields
 		// that no check-time key contains, so marks never suppressed anything.
 		key := c.resolutionKeyForNotice(int(note.tickerID), alias)
 		if key == "" {
@@ -1530,6 +1603,9 @@ func (c *Connector) processSystemNoticeFrom(origin ConnectorSessionBinding, alia
 }
 
 // historicalNoticeOwnsIDCollision is a closed code allowlist, never a broker
+// prose classifier. Explicit order-lifecycle codes remain order-owned; these
+// codes describe historical/market-data request rejection or validation and
+// therefore belong to an already-open historical request on numeric overlap.
 func historicalNoticeOwnsIDCollision(code int) bool {
 	switch code {
 	case 162, 200, 321, 354, 366,
@@ -1655,6 +1731,7 @@ func (c *Connector) recoverFromSystemNotice(origin ConnectorSessionBinding, alia
 			}
 			// Option/exact-session subscriptions cannot be transparently replayed;
 			// their bounded owners retain the retry decision. A failed mode switch
+			// takes the same honest unavailable path.
 			c.markSubscriptionRejected(reqID)
 			if origin.connection != nil {
 				origin.connection.releaseMarketDataSlotAtEpoch(reqID, origin.epoch)
@@ -1713,6 +1790,8 @@ func (c *Connector) armContractDetailsRequest(reqID int, req *contractDetailsReq
 }
 
 // pendingContractDetailsKey returns the inactive-mark key a definition
+// rejection for reqID should count against, or "" when reqID is not a live
+// contract-details request or is a derivative probe.
 func (c *Connector) pendingContractDetailsKey(reqID int) string {
 	c.contractDetailsMu.Lock()
 	req, ok := c.contractDetailsReqs[reqID]
@@ -1787,7 +1866,9 @@ func (c *Connector) failPendingHistorical(reqID, code int, message string) bool 
 }
 
 // markSubscriptionRejected records that the gateway terminally killed
+// reqID's subscription server-side. Guarded on sub.ReqID == reqID so a
 // notice for a stale reqID can never poison a live replacement
+// subscription that reused the key.
 func (c *Connector) markSubscriptionRejected(reqID int) {
 	c.subMu.Lock()
 	defer c.subMu.Unlock()
@@ -1871,8 +1952,13 @@ func (c *Connector) subscriptionMissKeyForNotice(reqID int, alias reqAliasEntry)
 }
 
 // resolutionKeyForNotice returns the inactive-mark key a definition rejection
+// for reqID should count against: the subscription key when the connector owns
+// a live subscription, otherwise the key of a live contract-details request.
 // Contract-details rejections are the only evidence a name that can no longer
 // be resolved ever produces — it never reaches a market-data subscription — so
+// excluding them left such a name re-probing forever. Both branches keep the
+// farm-impaired guard: while any tracked farm is impaired the gateway's
+// definition errors are a session verdict, not a contract verdict.
 func (c *Connector) resolutionKeyForNotice(reqID int, alias reqAliasEntry) string {
 	if key := c.subscriptionKeyForNotice(reqID, alias); key != "" {
 		return key
@@ -2084,6 +2170,7 @@ func dataFarmStatusFromNotice(code int, message string, asOf time.Time) (DataFar
 	}
 	name := dataFarmNameFromMessage(message)
 	// Connectivity notices name the TWS<->IBKR link, never a farm. 1102's
+	// trailing "All data farms are connected: a; b; ..." would otherwise
 	// become the name and mint a key that 1100's broken mark never matches.
 	if farmType == "connectivity" {
 		name = "tws-server"
@@ -2120,7 +2207,10 @@ func dataFarmTypeForCode(code int, message string) (string, bool) {
 		// 1100/1101/1102 word the link as "between IBKR and Trader
 		// Workstation", so the "connectivity between tws" fallback below
 		// (2110's wording) never matches them; they must be code-mapped.
+		// Observed 2026-07-29 16:24:17: an untracked 1100 arrived 1ms
 		// before TWS flushed queued code=200 answers for pending
+		// resubscriptions, and IWM/TLT/QQQ were marked inactive with the
+		// per-farm break notices still 4s away.
 		return "connectivity", true
 	}
 	msg := strings.ToLower(message)
@@ -2167,6 +2257,8 @@ func dataFarmKey(farmType, name string) string {
 }
 
 // mdReplaySpec captures the exact wire-request shape of a shared market-data
+// subscription. symbol=="" selects the routed-contract form; a non-empty
+// primaryExch selects the primary-exchange form of the bare-symbol request.
 type mdReplaySpec struct {
 	contract     Contract
 	genericTicks string
@@ -2414,6 +2506,7 @@ func (c *Connector) replayMarketDataSubscriptions(origin ConnectorSessionBinding
 		}
 		if sub.rejectedReqID == sub.ReqID {
 			// The gateway already tore this ticker down terminally; the
+			// demand paths own any retry decision.
 			continue
 		}
 		entries = append(entries, mdReplayEntry{key: key, sub: sub, oldReqID: sub.ReqID, spec: *sub.replaySpec})
@@ -2423,6 +2516,7 @@ func (c *Connector) replayMarketDataSubscriptions(origin ConnectorSessionBinding
 	for _, e := range entries {
 		if origin.connection == nil || !c.SessionCurrent(origin) {
 			// Socket bounced mid-replay; the successor session rebuilds
+			// everything from scratch via invalidateUnstampedConnectorObservations.
 			return replayed, dropped
 		}
 		// The backend has already dropped this ticker. Reuse the common replay
@@ -2457,6 +2551,11 @@ func (c *Connector) replayMarketDataSubscriptions(origin ConnectorSessionBinding
 // triggered IBKR's competing-session transition. Error 10197 kills the
 // original reqID, while reqMarketDataType(3) applies only to later requests;
 // without this replay the first symbol stays empty and only subsequent symbols
+// receive delayed ticks. The existing RejectCh stays attached so an in-flight
+// quote or gamma poll continues across the new reqID instead of fast-aborting.
+//
+// The boolean reports ownership of a replayable shared subscription. Once true,
+// this method always completes the old request's lifecycle: success adopts the
 // replacement, while failure signals the original poller with typed 10197.
 func (c *Connector) recoverSharedMarketDataAfter10197(origin ConnectorSessionBinding, reqID int, message string) bool {
 	entry, ok := c.sharedMarketDataReplayEntry(reqID)
@@ -2465,6 +2564,7 @@ func (c *Connector) recoverSharedMarketDataAfter10197(origin ConnectorSessionBin
 	}
 
 	// The gateway has already killed oldReqID. Release its slot before
+	// acquiring the replacement, and stamp it server-dead so a concurrent
 	// teardown never sends the futile cancel that would draw error 300.
 	c.markSubscriptionRejected(entry.oldReqID)
 	if origin.connection != nil {
@@ -2604,7 +2704,11 @@ func (c *Connector) detachSubscription(symbol string) func() {
 	}
 	upper := strings.ToUpper(symbol)
 
-	// Lift the cancel target under the lock, then release before calling
+	// Lift the cancel target under the lock and return the cancel as a post
+	// action that runs after release — that path goes through the rate
+	// limiter (up to 30 s) and the connection's transport lock, neither of
+	// which should run while subMu is held: every other subscription reader
+	// (the tick handlers, MarketDataSnapshot) blocks on subMu.
 	c.subMu.Lock()
 	var cancelReqID, releaseReqID int
 	var subscriptionEpoch uint64
@@ -2612,6 +2716,7 @@ func (c *Connector) detachSubscription(symbol string) func() {
 		subscriptionEpoch = sub.SessionEpoch
 		// Same wire-cancel exception as UnsubscribeMarketData: a reqID
 		// the gateway already reported dead only draws error 300 on
+		// cancel — release its slot instead (idempotent).
 		if wireCancelNeeded(sub) {
 			cancelReqID = sub.ReqID
 		} else {
@@ -2658,6 +2763,8 @@ func (c *Connector) detachSubscription(symbol string) func() {
 }
 
 // SetMarketDataType requests the market-data mode for subsequent requests:
+// 1=live, 2=frozen, 3=delayed, and 4=delayed-frozen. A live request is reduced
+// to delayed mode when the connection has detected a competing live session.
 // It returns an error when no broker connection is active or the write fails.
 func (c *Connector) SetMarketDataType(dataType int) error {
 	if c == nil {
@@ -2686,8 +2793,13 @@ func (c *Connector) setMarketDataType(dataType int) error {
 // requests to IBKR delayed mode and force-refreshes symbol's rejected shared
 // subscription. It is intentionally narrow: callers must have already
 // observed a typed entitlement rejection and must release the returned lease
+// after the bounded retry. Entitlement observations remain in-memory only.
+//
 // IBKR returns live data even when type 3 was requested if the account is
+// entitled to it. Otherwise it returns delayed ticks and names them through
+// the per-request marketDataType notice. The lease restores the daemon's
 // frozen-aware type-2 default unless this exact connection has since reported
+// a competing live session, in which case delayed mode remains binding.
 func (c *Connector) BeginDelayedMarketDataFallback(ctx context.Context, symbol string) (func(), error) {
 	if c == nil {
 		return nil, fmt.Errorf("IBKR connector not available")
@@ -2707,6 +2819,7 @@ func (c *Connector) BeginDelayedMarketDataFallback(ctx context.Context, symbol s
 
 	// Code 354 is a verdict on the rejected request, not on the delayed
 	// request we are about to make. Rearm only that typed absence; every other
+	// remembered symbol and every non-354 cause stays untouched.
 	var rearmedAbsence *marketDataAbsence
 	c.absenceMu.Lock()
 	if absent, ok := c.mktDataAbsent[symbol]; ok && absent.code == 354 {
@@ -2820,6 +2933,7 @@ func (c *Connector) lockMarketDataMode(ctx context.Context) error {
 // broker connection. It returns an error when already started. An initial
 // connection failure leaves the Connector running but not ready and is exposed
 // through [Connector.LastError], so that failure does not make Start fail.
+// Context cancellation bounds the connection attempt.
 func (c *Connector) Start(ctx context.Context) error {
 	c.mu.Lock()
 	if c.running {
@@ -2829,7 +2943,12 @@ func (c *Connector) Start(ctx context.Context) error {
 	c.mu.Unlock()
 
 	// Connector start/stop narration and the degraded-connect lines log at
+	// Debug: the daemon rebuilds the connector on every reconnect cycle while
 	// the gateway is down, so at INFO/WARN this floods ibkr-daemon.log
+	// (~4k×/night off-hours). A *successful* start still logs "started
+	// successfully" at INFO below. The degraded-connect WARN is demoted too:
+	// it fires 1:1 with the daemon's gateway-unreachable verdict (which is
+	// deduped to one WARN per outage), and programmatic callers read the
 	// failure via LastError() rather than this log line.
 	c.logDebug("Starting IBKR connector (client_id: %d)", c.config.PreferredClientID)
 
@@ -2899,6 +3018,8 @@ func (c *Connector) attachConnectionHooks(conn *Connection) {
 	})
 
 	// If the connection is already established (e.g., reused after a hot
+	// reconfigure), publish it ready immediately. The handlers were installed
+	// above before this publication.
 	if conn.IsConnected() {
 		c.onConnectionEstablished(conn)
 	}
@@ -2931,6 +3052,11 @@ func (c *Connector) onConnectionLost(conn *Connection) {
 	c.endSessionHistory(conn)
 	// Keep every epoch-aware inbound hook on the retired Connection. Stop has
 	// a bounded drain, so a decoded late frame must still reach exact-session
+	// rejection (and order-lifecycle uncertainty) instead of being dropped.
+	// Forget the PnL reqIDs — they belong to a now-dead Connection. The
+	// daemon's post-connect setup callback re-subscribes once the next
+	// handshake completes; per-position subscriptions resume lazily on
+	// the next positions call.
 	if c.pnl != nil {
 		c.pnl.mu.Lock()
 		c.pnl.accountReqID = 0
@@ -2945,7 +3071,9 @@ func (c *Connector) onConnectionLost(conn *Connection) {
 }
 
 // invalidateUnstampedConnectorObservations drops in-memory broker facts whose
+// public identity does not carry a socket epoch. It intentionally retains the
 // order lifecycle/journal correlation maps so late retired-session receipts
+// can still latch uncertainty; market, contract, farm, entitlement, and
 // account-derived caches must be repopulated by the successor session.
 func (c *Connector) invalidateUnstampedConnectorObservations(conn *Connection) {
 	if c == nil || conn == nil {
@@ -3058,6 +3186,7 @@ func (c *Connector) subscriptionDataType(sub *Subscription) int {
 
 // ContractDetailsLite contains the routing, identity, schedule, and price-tick
 // fields decoded from a broker contract-details response. Option-specific
+// fields such as Expiry, Strike, and Right are empty for non-option contracts.
 type ContractDetailsLite struct {
 	ValidExchanges string
 	MarketRuleIDs  string
@@ -3083,6 +3212,7 @@ type ContractDetailsLite struct {
 	TradingHours   string
 	LiquidHours    string
 	// MinTick is the venue's minimum price increment for the contract.
+	// Zero means the gateway did not report one.
 	MinTick float64
 	// MinSize and SizeIncrement are the broker's order size rules, 0 when
 	// the frame carries none.
@@ -3141,6 +3271,7 @@ func (r ResolvedOrderContract) SessionWindows() ([]TradingWindow, bool) {
 
 // ResolveOrderContractForSession resolves a symbol/option description to one
 // exact positive-ConID identity. Epoch-aware handlers and an epoch-bound
+// request prevent a callback from a retired socket completing a new preview.
 func (c *Connector) ResolveOrderContractForSession(ctx context.Context, binding ConnectorSessionBinding, contract Contract, timeout time.Duration) (ResolvedOrderContract, error) {
 	if c == nil || !c.SessionCurrent(binding) {
 		return ResolvedOrderContract{}, fmt.Errorf("broker session changed before contract resolution")
@@ -3355,6 +3486,8 @@ func exactOrderContract(request Contract, details []ContractDetailsLite) (Resolv
 		resolved.Exchange = selected.Exchange
 	}
 	// For options PrimaryExch is an underlying discovery hint and is commonly
+	// absent from option details; preserve the requested hint. Stock/ETF
+	// listing identity was strictly filtered and can be enriched here.
 	if resolved.PrimaryExch == "" && selected.PrimaryExch != "" {
 		resolved.PrimaryExch = selected.PrimaryExch
 	}
@@ -3378,7 +3511,10 @@ func exactOrderContract(request Contract, details []ContractDetailsLite) (Resolv
 }
 
 // exactOrderContractRouteMatches applies caller-supplied routing as an
+// identity filter. SMART is an order-routing instruction, not a listing, so it
+// does not by itself narrow contract-details rows. A concrete exchange or
 // primary exchange must match one of the broker's route identity fields; this
+// covers both SMART+PrimaryExch and direct-exchange responses. If both caller
 // fields are concrete, both constraints must hold.
 func exactOrderContractRouteMatches(request Contract, detail ContractDetailsLite) bool {
 	reqExchange := strings.ToUpper(strings.TrimSpace(request.Exchange))
@@ -3405,6 +3541,8 @@ func sameResolvedStrike(a, b float64) bool {
 }
 
 // ContractDetailsFirst returns the first contract-details row the gateway
+// emits for contract. It does not apply option-candidate preference. A timeout
+// of zero or less uses five seconds; context cancellation and send or timeout
 // failures are returned to the caller.
 func (c *Connector) ContractDetailsFirst(ctx context.Context, contract Contract, timeout time.Duration) (*ContractDetailsLite, error) {
 	if !c.isConnected() {
@@ -3527,9 +3665,11 @@ func (c *Connector) coalesceContractWarning(key string, window time.Duration, me
 }
 
 // MarketDataKeyForContract returns the normalized cache and subscription key
+// for an explicitly routed market-data contract. An unrouted stock uses its
 // upper-case symbol only when it has no positive ConID; routed or exact
 // contracts join symbol, security type, exchange, primary exchange, currency,
 // local symbol, and trading class with "|", followed by CONID for exact
+// identities. It returns an empty string when Symbol is empty.
 func MarketDataKeyForContract(contract Contract) string {
 	symbol := strings.ToUpper(strings.TrimSpace(contract.Symbol))
 	if symbol == "" {
@@ -3865,7 +4005,11 @@ func (c *Connector) recordRetiredContractLocked(key string, conID int) {
 }
 
 // FetchContractDetails returns cached contract details for symbol when a
+// resolved entry exists; otherwise it requests all matching rows and waits for
 // the broker's completion marker. Identical in-flight requests are coalesced;
+// each response handler still filters by request ID so unrelated contracts can
+// resolve independently. On timeout it returns any rows already received
+// together with [ErrContractDetailsTimeout].
 func (c *Connector) FetchContractDetails(symbol string, timeout time.Duration) ([]ContractDetailsLite, error) {
 	symbol = strings.ToUpper(strings.TrimSpace(symbol))
 	if symbol == "" {
@@ -3979,6 +4123,11 @@ func (c *Connector) fetchContractDetailsSymbolWire(symbol string, timeout time.D
 				c.clearInactiveCandidate(symbol)
 				first := results[0]
 				// Populate the cache so callers that discard the
+				// returned slice (e.g. the daemon's prewarm
+				// goroutine) still warm contractCache for the
+				// next prepareContract / ensureContractDetails
+				// lookup. The guard matches deferContractDetailsCleanup:
+				// don't clobber an already-resolved entry that
 				// another path may have raced to populate.
 				c.contractMu.Lock()
 				if existing, ok := c.contractCache[symbol]; !ok || existing.ConID == 0 {
@@ -4007,6 +4156,9 @@ func (c *Connector) fetchContractDetailsSymbolWire(symbol string, timeout time.D
 }
 
 // resolutionKeyForSecType returns the key a definition rejection for this
+// request should count against, or "" for derivative probes whose rejections
+// are routine rather than evidence: option fan-outs request strike supersets
+// where some triples are unlisted, and FX resolution quotes both pair
 // directions when only one is listed.
 func resolutionKeyForSecType(key, secType string) string {
 	switch strings.ToUpper(strings.TrimSpace(secType)) {
@@ -4135,6 +4287,7 @@ type contractDetailsFlight struct {
 
 // contractDetailsSharedWireMinimum prevents a short-budget cache warmer from
 // becoming the leader and ending the shared broker request before a concurrent
+// history caller's longer budget can observe its terminal result. Every caller
 // still returns on its own deadline; the detached wire flight remains bounded.
 const contractDetailsSharedWireMinimum = 30 * time.Second
 
@@ -4227,10 +4380,22 @@ func contractDetailsFlightKey(contract Contract) string {
 }
 
 // contractDetailsLateGrace is how long the deferred cleanup goroutine
+// keeps listening for ContractData frames after FetchContractDetails has
+// already timed out and returned to its caller. A late frame within this
+// window still populates the cache so the next prepareContract /
+// ensureContractDetails call hits a warm entry without a fresh
+// round-trip.
+//
 // Bumped from 3 s to 30 s after observing TWS gateways that respond to
+// reqContractDetails between 15-45 s post-request — especially for thin
 // CBOE indices (VIX3M) and FX (USD.JPY) in the first hour after a TWS
 // cold start. Under 3 s of grace those late frames were always lost,
+// which kept the regime row's hyg_50dma / weekly_change_pct fields
+// missing for the entire daemon lifetime even though the underlying
+// data was on its way. 30 s is short enough that a permanently
 // unresponsive gateway still surfaces the failure within one regime
+// interval, and the goroutine's handler-registration footprint is
+// bounded by the number of distinct symbols (a handful).
 const contractDetailsLateGrace = 30 * time.Second
 
 // drainQueuedContractDetails appends details the reader queued before the end
@@ -4411,7 +4576,10 @@ func parseIntSafe(s string) int {
 
 // normalizeWireLastTradeDate reduces a lastTradeDateOrContractMonth wire value
 // to its leading date token. The gateway appends the settlement time and zone
+// for options ("20260729 15:00:00 US/Central"); the official IB decoders split
 // on whitespace or hyphen and keep only the first token, and everything
+// downstream — optionContractKey, the persisted contract cache, and OPT
+// order-contract matching — expects the bare YYYYMMDD.
 func normalizeWireLastTradeDate(raw string) string {
 	raw = strings.TrimSpace(raw)
 	if i := strings.IndexAny(raw, " -"); i >= 0 {
@@ -4587,9 +4755,13 @@ type contractDetailsClassification struct {
 }
 
 // parseContractDetailsClassification follows the official contractData
+// decoder from the message ID through every field after StockType. The
 // classification tuple is authoritative only when the entire versioned frame
 // is present, numeric/count/boolean fields have their declared wire types, and
+// no unconsumed field remains other than the encoding's terminal empty field.
+// The general contract parser remains tolerant so old partial fixtures can
 // still supply routing fields, but a partial or shifted frame can never supply
+// issuer classification.
 func parseContractDetailsClassification(fields []string, serverVersion int) (contractDetailsClassification, bool) {
 	cursor := contractDetailsWireCursor{fields: fields, ok: true}
 	messageID, ok := cursor.integer()
@@ -4804,6 +4976,8 @@ func (c *contractDetailsWireCursor) complete() bool {
 
 // Stop marks the Connector stopped, cancels its P&L subscriptions, and closes
 // the broker connection. It is idempotent. The Connector remains a valid value
+// after Stop; later method calls report unavailable state or no-op as defined by
+// each method.
 func (c *Connector) Stop() error {
 	// Drop c.mu BEFORE calling into conn.Disconnect — that path fires the
 	// registered onDisconnect callback (attachConnectionHooks.func2), which
@@ -4824,11 +4998,15 @@ func (c *Connector) Stop() error {
 	c.mu.Unlock()
 
 	// Debug, not Info: the daemon calls Stop on every reconnect-cycle teardown
+	// while the gateway is down (see the demotion note in Start).
 	c.logDebug("Stopping IBKR connector")
 
 	c.stopBackendEpisodeTimer()
 
 	// Cancel any live PnL subscriptions before the connection drops.
+	// Best-effort: the gateway drops subscriptions on socket close anyway,
+	// but explicit cancels keep the gateway-side reqID slot count tidy
+	// across daemon restarts.
 	c.cancelAllPnL()
 
 	if conn != nil {
@@ -4843,6 +5021,8 @@ func (c *Connector) Stop() error {
 }
 
 // sharedGenericTicks is the wire generic-tick set requested for shared
+// streaming subscriptions (OI, vol/IV, misc stats, mark price, RTVolume,
+// shortable).
 const sharedGenericTicks = "100,101,104,106,165,221,233,236"
 
 // SubscribeMarketData ensures a symbol-keyed streaming subscription exists.
@@ -4919,9 +5099,11 @@ func (c *Connector) subscribeMarketData(ctx context.Context, symbol string, fiel
 }
 
 // SubscribeMarketDataWithContract ensures a streaming subscription exists for
+// an explicitly routed contract and returns its [MarketDataKeyForContract] key.
 // Repeating the same route is a no-op. ctx must be non-nil and bounds slot
 // acquisition. fields is retained as metadata; the Connector selects the wire
 // tick set. The slice is not copied and must not be mutated while subscribed.
+// When disconnected, it records a local subscription with ReqID zero.
 func (c *Connector) SubscribeMarketDataWithContract(ctx context.Context, contract Contract, fields []string) (string, error) {
 	contract = normalizeMarketDataContract(contract)
 	contract = c.hydrateExplicitMarketDataContract(contract)
@@ -4952,6 +5134,8 @@ func (c *Connector) SubscribeMarketDataWithContract(ctx context.Context, contrac
 
 // SubscribeMarketDataWithContractForSession creates a short-lived,
 // non-sharing subscription for one exact positive-ConID contract, or one
+// explicit CASH/IDEALPRO currency pair, on binding's physical socket. The
+// unique key prevents a symbol/route cache entry from a different contract or
 // socket satisfying broker-write evidence.
 func (c *Connector) SubscribeMarketDataWithContractForSession(ctx context.Context, binding ConnectorSessionBinding, contract Contract, fields []string) (string, error) {
 	if c == nil || !c.SessionCurrent(binding) {
@@ -5016,6 +5200,7 @@ func isExplicitSessionFXContract(contract Contract) bool {
 }
 
 // UnsubscribeMarketDataForSession removes only the exact subscription created
+// on binding and emits a cancel solely when that physical socket is still
 // current. A retired cleanup can never cancel a successor subscription.
 func (c *Connector) UnsubscribeMarketDataForSession(ctx context.Context, binding ConnectorSessionBinding, key string) error {
 	c.subMu.Lock()
@@ -5103,7 +5288,10 @@ func (c *Connector) EnsureMarketDataSubscription(ctx context.Context, symbol str
 }
 
 // ensureMarketDataSubscription is the implementation behind the public
+// staleness refresh and the entitlement-scoped delayed fallback. When
+// resetObservations is true, stale prices and per-request state are cleared
 // before the replacement wire request, so the caller cannot mistake the prior
+// request's cached tick for evidence produced under the new data mode.
 func (c *Connector) ensureMarketDataSubscription(ctx context.Context, symbol string, fields []string, staleAfter time.Duration, resetObservations bool) (bool, error) {
 	symbol = strings.ToUpper(symbol)
 	if reason, inactive := c.inactiveReason(symbol); inactive {
@@ -5299,8 +5487,12 @@ func resetSubscriptionObservations(sub *Subscription) {
 	sub.rejectedReqID = 0
 }
 
-// UnsubscribeMarketData removes the normalized symbol or route key from the
-// local subscription cache and best-effort cancels its live broker request. It
+// UnsubscribeMarketData drops the streaming reader of the normalized symbol or
+// route key. When no brief-quote or other option reader still holds the line,
+// it removes the line from the local subscription cache and best-effort
+// cancels its live broker request. It is idempotent when no matching
+// subscription exists. For routed subscriptions,
+// pass the key returned by [Connector.SubscribeMarketDataWithContract].
 func (c *Connector) UnsubscribeMarketData(symbol string) error {
 	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
 	defer cancel()
@@ -5403,6 +5595,7 @@ func (c *Connector) unsubscribeQuoteReader(ctx context.Context, symbol string, b
 }
 
 // RawOrder contains the broker-wire fields accepted by Connector order-write
+// methods. Numeric price fields use the contract currency. Callers are
 // responsible for supplying a broker-valid combination of order type, prices,
 // quantity, time in force, account, and routing fields.
 type RawOrder struct {
@@ -5442,6 +5635,7 @@ type RawOrder struct {
 }
 
 // SubmitOrder sends an unrestricted order through the active broker
+// connection. Default builds return [ErrTradingDisabled] before transmission;
 // builds with the "trading" tag enable the wire path. A successful return means
 // the frame was sent, not that the broker accepted or filled the order.
 func (c *Connector) SubmitOrder(contract *Contract, order *RawOrder) error {
@@ -5457,6 +5651,7 @@ func (c *Connector) SubmitOrder(contract *Contract, order *RawOrder) error {
 
 // SubmitOrderForSession sends an unrestricted order only on the exact
 // Connector socket generation named by binding. The binding must have been
+// captured from this Connector; reconnect or disconnect drift is rejected at
 // allocator claim and again at the transport boundary before any wire write.
 func (c *Connector) SubmitOrderForSession(binding ConnectorSessionBinding, contract *Contract, order *RawOrder) error {
 	return c.SubmitOrderForSessionGuarded(context.Background(), binding, contract, order, nil)
@@ -5464,6 +5659,7 @@ func (c *Connector) SubmitOrderForSession(binding ConnectorSessionBinding, contr
 
 // SubmitOrderForSessionGuarded carries caller cancellation and a final
 // authority guard to the exact socket write. guard runs under the connection
+// transport lock after pacing and epoch checks, immediately before any byte.
 func (c *Connector) SubmitOrderForSessionGuarded(ctx context.Context, binding ConnectorSessionBinding, contract *Contract, order *RawOrder, guard func() error) error {
 	if !tradingEnabled {
 		return definitelyUnsent(ErrTradingDisabled)
@@ -5473,6 +5669,7 @@ func (c *Connector) SubmitOrderForSessionGuarded(ctx context.Context, binding Co
 
 // SubmitPaperOrder validates gate against the configured connection and sends
 // an order to a paper account. It is available in default builds without
+// enabling [Connector.SubmitOrder]. A successful return means the frame was
 // sent, not that the broker accepted or filled the order.
 func (c *Connector) SubmitPaperOrder(gate PaperOrderGate, contract *Contract, order *RawOrder) error {
 	binding, ok := c.CaptureSession()
@@ -5524,6 +5721,7 @@ func (c *Connector) submitOrderForSession(ctx context.Context, binding Connector
 	ibkrOrder := rawIBKROrder(contract, order)
 
 	// Bind the order id under the same coordination boundary used by the exact
+	// historical request. Read-only requests keep their IDs; a colliding or
 	// stale caller-supplied order is refused before local indexing or wire send.
 	var claimEpoch uint64
 	newOrder := true
@@ -5699,6 +5897,8 @@ func rawIBKROrder(contract *Contract, order *RawOrder) *IBKROrder {
 }
 
 // ReserveOrderID claims the next broker order ID without submitting an order.
+// Default builds return [ErrTradingDisabled]. The ID is consumed locally and
+// should be passed to a later [Connector.SubmitOrder] call.
 func (c *Connector) ReserveOrderID() (int, error) {
 	if !tradingEnabled {
 		return 0, ErrTradingDisabled
@@ -5711,6 +5911,8 @@ func (c *Connector) ReserveOrderID() (int, error) {
 }
 
 // ReserveOrderIDForSession claims the next broker order ID from the exact
+// socket generation named by binding. The reservation remains tied to that
+// epoch and cannot authorize a later-session submission.
 func (c *Connector) ReserveOrderIDForSession(binding ConnectorSessionBinding) (int, error) {
 	if !tradingEnabled {
 		return 0, ErrTradingDisabled
@@ -5774,6 +5976,7 @@ type orderLifecycleHandlerEntry struct {
 }
 
 // RegisterOrderLifecycleHandler appends a compatibility callback for broker
+// order lifecycle messages. Callbacks run synchronously in registration order
 // and must return quickly. A nil Connector or handler is ignored.
 func (c *Connector) RegisterOrderLifecycleHandler(handler func(OrderLifecycleEvent)) {
 	if c == nil || handler == nil {
@@ -5797,6 +6000,7 @@ func (c *Connector) RegisterOrderLifecycleReceiptHandler(handler func(OrderLifec
 
 // OrderLifecycleGeneration returns the current connection-local order-event
 // frontier without issuing a broker request. Zero means no accepted lifecycle
+// callback has been observed by this Connector.
 func (c *Connector) OrderLifecycleGeneration() uint64 {
 	if c == nil {
 		return 0
@@ -5898,6 +6102,8 @@ const inboundCaptureAttempts = 4
 // CapturePortfolioProjectionForBoundSession snapshots the structural
 // portfolio authority without acquiring publicationBarrier or evidenceBarrier.
 // It is only valid from a protected order wire guard while the transport owns
+// publicationBarrier for reading and evidenceBarrier exclusively. Keeping this
+// variant lock-free preserves the publication-then-evidence lock order.
 func (c *Connector) CapturePortfolioProjectionForBoundSession(binding ConnectorSessionBinding) (PortfolioProjectionBinding, bool) {
 	if c == nil || !c.SessionCurrent(binding) {
 		return PortfolioProjectionBinding{}, false
@@ -5921,6 +6127,7 @@ type BrokerEvidenceBinding struct {
 }
 
 // CaptureBrokerEvidence returns one stable broker-evidence frontier. False
+// means the Connector is not a ready current session.
 func (c *Connector) CaptureBrokerEvidence() (BrokerEvidenceBinding, bool) {
 	if c == nil {
 		return BrokerEvidenceBinding{}, false
@@ -5940,6 +6147,7 @@ func (c *Connector) CaptureBrokerEvidence() (BrokerEvidenceBinding, bool) {
 }
 
 // WithStableBrokerEvidence executes commit while structural portfolio/session
+// writers and order lifecycle dispatch are excluded. It returns false without
 // calling commit when binding is no longer exact.
 func (c *Connector) WithStableBrokerEvidence(binding BrokerEvidenceBinding, commit func() bool) bool {
 	if c == nil || commit == nil {
@@ -5978,8 +6186,11 @@ func (c *Connector) WithBrokerEvidenceMutation(change func()) {
 }
 
 // WithBoundBrokerSession admits operation only when binding names the current
+// Connector socket session. It deliberately does not hold publication while
+// operation waits in pacing or on a paused transport. Protected transports
 // acquire the publication read side only for their final guarded write, where
 // the exact Connection epoch remains the final pre-wire authority.
+// False means binding was not current and operation was not called.
 func (c *Connector) WithBoundBrokerSession(binding ConnectorSessionBinding, operation func() error) (bool, error) {
 	if c == nil || operation == nil {
 		return false, nil
@@ -5998,6 +6209,7 @@ func multiplierToString(mult int) string {
 }
 
 // CancelOrder sends a cancellation for broker orderID. Default builds return
+// [ErrTradingDisabled]. A successful return means the cancellation frame was
 // sent, not that the broker confirmed the order cancelled.
 func (c *Connector) CancelOrder(orderID int) error {
 	if !tradingEnabled {
@@ -6011,6 +6223,7 @@ func (c *Connector) CancelOrder(orderID int) error {
 }
 
 // CancelOrderForSession sends a cancellation only on the exact Connector
+// socket generation named by binding.
 func (c *Connector) CancelOrderForSession(binding ConnectorSessionBinding, orderID int) error {
 	return c.CancelOrderForSessionGuarded(context.Background(), binding, orderID, nil)
 }
@@ -6097,6 +6310,12 @@ func (c *Connector) seedContractCacheFromPositions(positions map[string]*RawPosi
 			continue
 		}
 		// Only seed bare-symbol cache entries from stock positions. The
+		// cache is indexed by the underlying ticker (e.g. "SPY") and is
+		// later read by prepareContract when resolving stock quote
+		// requests; if a held option (`SPY 700P 2026-06-18`, secType=OPT)
+		// is allowed to seed under the bare key, prepareContract picks
+		// up the option's ConID and `quote SPY` returns the option's
+		// pricing instead of the ETF's. Filter to STK only.
 		if !strings.EqualFold(contract.SecType, "STK") {
 			continue
 		}
@@ -6151,6 +6370,8 @@ func (c *Connector) isConnected() bool {
 }
 
 // IsConnected reports whether the Connector currently has an active broker
+// connection. It does not imply that response handlers are ready; use
+// [Connector.IsReady] when issuing requests.
 func (c *Connector) IsConnected() bool { return c.isConnected() }
 
 // UsingTLS reports the TLS mode the active session negotiated. False when
@@ -6290,8 +6511,19 @@ func (c *Connector) subscribeOption(ctx context.Context, underlying, tradingClas
 	}
 
 	// Generic ticks mirror RequestOptionsMarketData: 100=opt volume,
+	// 101=opt open interest, 104=hist vol, 106=opt implied vol. For
+	// individual OPT subscriptions the canonical per-strike IV source
+	// is the OPTION_COMPUTATION model tick (msg 21, tickType 13) which
+	// handleOptionComputation routes into optIV[OPRA_key] — readable
+	// via OptionIV; 106 is documented for STK/IND (the 30-day
+	// chain-averaged IV of the underlying) and is not reliably
 	// delivered for option contracts, so callers must not depend on
+	// subscriptions[…].IV for per-strike values. We still ask for 106
+	// because it's harmless and the gateway occasionally fills it on
+	// recently-traded contracts, but OptionIV is the source of truth.
+	// OI ticks can be one-shot and arrive immediately after reqMktData.
 	// Register the reqID before the wire send so ticks 27/28 cannot race
+	// ahead of the connector routing maps.
 	reqID, err := conn.requestMarketDataWithContractForEpoch(ctx, contract, OptionSubscriptionGenericTicks, false, false, binding.epoch, func(reqID int) func() {
 		subscriptionRight := strings.ToUpper(strings.TrimSpace(contract.Right))
 		if subscriptionRight != "" {
@@ -6309,8 +6541,15 @@ func (c *Connector) subscribeOption(ctx context.Context, underlying, tradingClas
 		}
 		c.subMu.Unlock()
 		// Route option-computation ticks (msg 21, live types 10/11/13 and
+		// delayed types 80/81/83) for this
+		// reqID into optIV / optQuoteMid keyed by the OPRA chain key. This is the
+		// same handler path SubscribeOptionIV uses for ATM IV; per-strike chain
+		// renders just need a different key so multiple strikes coexist.
 		c.optMu.Lock()
 		// A new wire request must prove its own observation. Cache values survive
+		// ordinary unsubscribe so other readers can inspect the last row, but
+		// reusing them here would let a fresh gamma fan-out accept yesterday's
+		// model tick before this reqID produced anything.
 		delete(c.optIV, key)
 		delete(c.optIVDataType, key)
 		delete(c.optQuoteBid, key)
@@ -6399,7 +6638,9 @@ func (c *Connector) PrewarmOptionChain(
 }
 
 // RequestAccountUpdates starts the singleton streaming account and portfolio
+// subscription used by [Connector.CachedPositions]. Pass an empty or aggregate
 // account value to resolve a concrete managed account from the connection.
+//
 // Aggregate values ("All", comma-separated managedAccounts lists) are not
 // account codes — TWS rejects them with error 321 and the portfolio stream
 // never starts. They are reduced to a concrete code (or to "", which TWS
@@ -6637,6 +6878,8 @@ func (c *Connector) endHeldPortfolioEpisode(health PortfolioStreamHealth) {
 }
 
 // accountSummaryShowsPositions reports whether any GrossPositionValue
+// entry in the summary map (keys may carry a currency suffix, e.g.
+// "GrossPositionValue_EUR") parses to a positive value.
 func accountSummaryShowsPositions(summary map[string]string) bool {
 	for key, raw := range summary {
 		if key != "GrossPositionValue" && !strings.HasPrefix(key, "GrossPositionValue_") {
@@ -6650,7 +6893,10 @@ func accountSummaryShowsPositions(summary map[string]string) bool {
 }
 
 // CachedPositions returns the latest filtered portfolio cache without issuing
+// a positions request. The returned slice is detached, but its [RawPosition]
 // pointers refer to cached rows and must be treated as read-only. Zero-quantity
+// rows and stock placeholders with ConID zero are omitted. A disconnected
+// Connector returns nil, nil; freshness is not implied by a non-empty result.
 func (c *Connector) CachedPositions() ([]*RawPosition, error) {
 	if !c.isConnected() {
 		return nil, nil
@@ -6666,14 +6912,18 @@ func (c *Connector) CachedPositions() ([]*RawPosition, error) {
 	if len(result) == 0 {
 		// Self-heal a dead portfolio stream behind the read: consumers
 		// poll this path constantly, so a failed account-updates
+		// subscription recovers within a poll cycle.
 		c.maybeResubscribeAccountUpdates()
 	}
 	return result, nil
 }
 
 // CachedPositionsWithHealth returns the same read-only cached rows as
+// [Connector.CachedPositions] together with the latest stream completion and
 // heartbeat receipts. It performs no positions snapshot request; a typed
 // account-scope conflict may trigger the throttled stream resubscribe behind
+// the read. A disconnected Connector returns nil rows, zero health, and a nil
+// error.
 func (c *Connector) CachedPositionsWithHealth() ([]*RawPosition, PortfolioStreamHealth, error) {
 	if !c.isConnected() {
 		return nil, PortfolioStreamHealth{}, nil
@@ -6924,12 +7174,19 @@ func (c *Connector) RefreshPositionsForSession(ctx context.Context, binding Conn
 }
 
 // registerHandlers sets up message handlers for IBKR responses.
+// We keep handlers simple and thread-safe, and register them before any
+// subscriptions so early messages (e.g., farm notices, nextValidId) are handled.
 func (c *Connector) registerHandlers(conn *Connection) {
 	if conn == nil {
 		return
 	}
 
 	// Debug, not info: this fires once per Connection object, and the daemon
+	// builds one per connect attempt — 4,191 of them on 2026-07-30 against 12
+	// connections that actually handshaked, which made this the largest single
+	// message in the log. A session that matters announces itself through
+	// "Starting handshake" and "Connection established"; count those, never
+	// this line.
 	c.logDebug("Registering message handlers")
 	conn.setOpenOrderSnapshotObserver(func(msgID int, fields []string, epoch uint64) {
 		switch msgID {
@@ -6959,7 +7216,8 @@ func (c *Connector) registerHandlers(conn *Connection) {
 		c.handleTickGeneric(fields)
 	})
 
-	// Register string tick handler (msgID 46) for values such as last
+	// Register string tick handler (msgID 46) for values such as the last
+	// trade timestamp (tick type 45) and the RTVolume payload.
 	conn.RegisterHandler(msgTickString, func(fields []string) {
 		c.handleTickString(fields)
 	})
@@ -7027,6 +7285,7 @@ func (c *Connector) registerHandlers(conn *Connection) {
 
 	// Daily P&L streams: msgPnL (94) for account-level, msgPnLSingle (95)
 	// for per-conId. Subscriptions are owned by Connector.SubscribeAccountPnL
+	// / Connector.SubscribePositionDailyPnL; handlers update the connector's
 	// pnl cache for non-blocking reads by AccountDailyPnL / PositionDailyPnL.
 	conn.RegisterHandlerAtEpoch(msgPnL, func(fields []string, epoch uint64) {
 		c.receivePnLForSession(ConnectorSessionBinding{connector: c, connection: conn, epoch: epoch}, func() { c.handlePnL(fields) })
@@ -7037,6 +7296,8 @@ func (c *Connector) registerHandlers(conn *Connection) {
 }
 
 // handleTickPrice processes tick price updates.
+// Accepts [msgID, version, reqID, tickType, price, ...] and updates the
+// associated subscription (bid/ask/last) and freshness timestamp.
 func (c *Connector) handleTickPrice(fields []string) {
 	if len(fields) < 4 {
 		return
@@ -7170,6 +7431,9 @@ func (c *Connector) handleTickPrice(fields []string) {
 	}
 
 	// If this tick belongs to an option reqID, capture the option quote
+	// caches and the option subscription snapshot. Do not fall through to
+	// the regular path: gamma fan-outs can touch thousands of option legs,
+	// and the regular path logs every important bid/ask tick.
 	c.optMu.RLock()
 	optSym, isOptionReq := c.optReqIDs[reqID]
 	c.optMu.RUnlock()
@@ -7241,6 +7505,7 @@ func (c *Connector) handleTickPrice(fields []string) {
 
 	// Validate price before updating: reject zero and negative prices to prevent
 	// overwriting valid prices with "no quote available" indicators from IBKR.
+	// Exception: Very small but positive prices (e.g., 0.0001 for penny stocks) are allowed.
 	if price <= 0 || math.IsNaN(price) || math.IsInf(price, 0) {
 		// Update LastTime to show we received a tick, but don't update the price
 		sub.LastTime = time.Now()
@@ -7326,11 +7591,17 @@ func (c *Connector) handleTickPrice(fields []string) {
 }
 
 // handleTickGeneric processes generic tick updates. The wire tick ids
+// differ from the generic-tick REQUEST list ids: requesting generic tick
 // 106 delivers wire tick 24 (chain-averaged option implied vol of the
 // underlying), and requesting generic tick 236 delivers wire tick 46
 // (shortable difficulty level) plus wire tick 89 (shortable share count,
+// a tickSize — see handleTickSize). An earlier revision matched the
 // request ids (106/236) here, which never appear as wire tick types, so
+// both surfaces were silently dead: quote IV stayed null and borrow
+// inventory reported "unknown" for every symbol (observed 2026-06-11).
 // Wire tick 46 is deliberately not handled: its 0–3 difficulty float
+// cannot feed the share-count thresholds, and storing it as a share
+// count would fire false Borrow-scarce flags.
 func (c *Connector) handleTickGeneric(fields []string) {
 	// Expected format: [msgID, version, reqID, tickType, value]
 	if len(fields) < 5 {
@@ -7355,6 +7626,8 @@ func (c *Connector) handleTickGeneric(fields []string) {
 	switch {
 	case tickType == 24 && val > 0:
 		// 24 = Option Implied Volatility (averaged across the chain — the
+		// "IV of the underlying" that retail platforms display), delivered
+		// for the generic-tick-106 request.
 		iv := val
 		if iv > 1.5 { // normalize percent inputs
 			iv = iv / 100.0
@@ -7362,9 +7635,12 @@ func (c *Connector) handleTickGeneric(fields []string) {
 		c.optMu.Lock()
 		c.optIV[symbol] = iv
 		// Generic tick 24 is not a per-contract model-computation tick. Clear
+		// any prior 13/83 source stamp together with the overwritten value so
+		// clock-sensitive callers cannot misclassify it as model IV.
 		delete(c.optIVDataType, symbol)
 		c.optMu.Unlock()
 		// Also write to the per-symbol subscription so MarketDataSnapshot sees
+		// it without having to consult the option-IV cache separately.
 		c.subMu.Lock()
 		if sub, ok := c.subscriptions[symbol]; ok {
 			sub.IV = iv
@@ -7376,8 +7652,19 @@ func (c *Connector) handleTickGeneric(fields []string) {
 }
 
 // handleOptionComputation processes IBKR option computation ticks (msgID 21),
+// which provide implied volatility, greeks, and theoretical prices for option
+// contracts.
+//
 // Wire format for IBKR server version ≥ MIN_SERVER_VER_PRICE_BASED_VOLATILITY
+// (= 165):
+//
+//	[msgID, reqID, tickType, tickAttrib, impliedVol, delta, optPrice,
+//	 pvDividend, gamma, vega, theta, underlyingPrice]
+//
+// The connection enforces serverVersion ≥ 124 (`minServerVersionRequired`),
 // and current TWS / IB Gateway builds report 200+, so callers always see
+// this layout. fields[1]=reqID, fields[2]=tickType, fields[3]=tickAttrib
+// (option-computation flags; not consumed yet).
 func (c *Connector) handleOptionComputation(fields []string) {
 	// New format has 12 fields (legacy had 12 too, but the meaning shifted).
 	// The trailing space in IBKR's wire-encoded frame can produce a 13th
@@ -7441,7 +7728,9 @@ func (c *Connector) handleOptionComputation(fields []string) {
 			}
 		}
 		// IBKR sends a NaN/sentinel-tagged Greeks row when the model hasn't
+		// priced the contract yet (typical for far OTM / illiquid OOH). We
 		// only commit Greeks once at least one component is sane — never
+		// fabricate zeros where the model abstained.
 		g, ok := c.optGreeks[symbol]
 		if !ok {
 			g = Greeks{}
@@ -7477,6 +7766,8 @@ func (c *Connector) handleOptionComputation(fields []string) {
 }
 
 // saneGreek rejects NaN and IBKR's MaxFloat-style sentinel values that fire
+// when the gateway emits a Greeks row before the model has priced the
+// contract. bound is an asset-class-aware upper magnitude.
 func saneGreek(v, bound float64) bool {
 	if math.IsNaN(v) || math.IsInf(v, 0) {
 		return false
@@ -7488,6 +7779,10 @@ func saneGreek(v, bound float64) bool {
 }
 
 // SubscriptionRejectCh returns the terminal-rejection channel for a tracked
+// subscription key. The channel may receive at most one pending rejection and
+// is not closed when the subscription ends. It returns nil when the key is not
+// tracked or rejection signaling is unavailable; a nil channel can be used
+// directly in a select to disable that case.
 func (c *Connector) SubscriptionRejectCh(key string) <-chan SubscriptionRejection {
 	if key == "" {
 		return nil
@@ -7567,6 +7862,12 @@ func (c *Connector) handleIBKRErrorFrom(origin ConnectorSessionBinding, fields [
 	}
 
 	// Fast-abort signal for in-flight pollers. Sent first so a code-200
+	// rejection on a per-leg market-data subscription unblocks the
+	// consumer before any of the recovery branches below (some of which
+	// take subMu in write mode or kick off background refreshes). The
+	// Connection layer has already released this reqID's market-data
+	// slot in handleErrorMessage; the signal here is the consumer-side
+	// counterpart.
 	rejectionMsg := ""
 	if len(fields) > 4 {
 		rejectionMsg = fields[4]
@@ -7598,6 +7899,9 @@ func (c *Connector) handleIBKRErrorFrom(origin ConnectorSessionBinding, fields [
 	}
 
 	// The legacy msgErrMsg path shares the same multiplexed order/request-id
+	// collision as msg-204. A FEE_RATE request explicitly owns this closed set
+	// of request codes, so do not fabricate an order error when the integers
+	// overlap. Explicit order codes remain order-owned.
 	if !(histPending && histOwnsNoticeCollision && historicalNoticeOwnsIDCollision(code)) {
 		c.notifyOrderErrorLifecycleUnderBarrier(origin, reqID, code, rawMsg, "")
 	}
@@ -7667,6 +7971,9 @@ func (c *Connector) handleIBKRErrorFrom(origin ConnectorSessionBinding, fields [
 		c.subMu.Unlock()
 	case 2119, 2104, 200, 320, 321, 354:
 		// Never launch an unbound recovery request from an inbound socket
+		// callback. Ordinary pollers own resubscription after current-session
+		// state has settled; a retired reader therefore cannot write on its
+		// successor socket.
 	}
 	return postBarrier
 }
@@ -7797,6 +8104,7 @@ func parseHistoricalBars(fields []string, idx *int, count int, strictDaily bool)
 		dateStr := fields[*idx]
 		*idx++
 		// Require six scalar fields (open, high, low, close, volume, average)
+		// plus barCount.
 		if *idx+6 >= len(fields) {
 			if strictDaily {
 				return nil, &HistoricalDataValidationError{Reason: "truncated_bar"}
@@ -8853,9 +9161,17 @@ func (c *Connector) fetchHistoricalDailyBarsWithBase(ctx context.Context, symbol
 	}
 
 	// ensureContractDetails budget: 30 s. A historical-data fan-out
+	// (breadth-spx, 500+ names) puts dozens of reqContractData on the
 	// wire alongside reqHistoricalData; even with the rate limiter's
 	// per-request dispatcher (no HoL blocking) IBKR can take several
+	// seconds to respond per contract under load. The previous 5 s
+	// budget tripped on liquid large-cap names whenever the
 	// gateway was busy and the awaitContractDetail grace window
+	// couldn't recover the late frames in time, surfacing as
+	// "contract details unresolved" with primary='' in the daemon log.
+	// Up to 30 s aligns with the daemon's contract prewarm
+	// (internal/daemon/server.go), but shorter caller budgets stay shorter
+	// for prompt-facing screens.
 	var resolveErr error
 	if baseContract.ConID == 0 && requireConID {
 		var fetchErr error
@@ -8888,6 +9204,11 @@ func (c *Connector) fetchHistoricalDailyBarsWithBase(ctx context.Context, symbol
 	}
 
 	// The only WARN in this chain. A quote-history fallback runs the routed
+	// contract and then the bare symbol, and each leg used to warn on both its
+	// resolve step and its request step — one unresolvable name produced four
+	// identical-in-substance WARN lines per attempt. The intermediate steps are
+	// debug; this abort is the caller-visible outcome, and every other leg
+	// returns its error for the caller to report.
 	if requireConID && baseContract.ConID == 0 {
 		if errors.Is(resolveErr, ErrContractNoDefinition) {
 			// The broker has answered. The definition-miss backoff owns the
@@ -9042,6 +9363,8 @@ func defaultHistoricalWhat(secType string) string {
 	switch strings.ToUpper(secType) {
 	case "CMDTY", "CASH":
 		// CASH has no consolidated trade tape on IBKR; reqHistoricalData
+		// requires MIDPOINT for FX pairs. CMDTY follows the same rule
+		// because it is also a non-trading reference series.
 		return "MIDPOINT"
 	default:
 		// Indices publish their values as TRADES and quote no bid/ask, so
@@ -9082,6 +9405,7 @@ func historicalWhatSequence(secType, baseWhat, altWhat string) []string {
 	case "CASH":
 		// FX has no trade tape — don't bother probing TRADES;
 		// IBKR rejects with code 162 and the retry would just
+		// burn the deadline.
 		return seq
 	}
 	if !strings.EqualFold(baseWhat, altWhat) {
@@ -9166,7 +9490,9 @@ func (c *Connector) fetchHistoricalWithContractOptions(ctx context.Context, symb
 		reqID, err = options.session.connection.requestHistoricalDailyFeeRateForEpoch(ctx, contract, lookbackDays, options.session.epoch, register)
 	} else {
 		// Connection's shared monotonic broker namespace is the sole allocator
+		// for both requests and orders. The request-local ownership flag below
 		// affects only delayed-notice routing; it must not create a second
+		// allocator.
 		barSize := "1 day"
 		if options.chartBarSize != "" {
 			barSize = options.chartBarSize
@@ -9428,7 +9754,14 @@ func (c *Connector) handleTickSize(fields []string) {
 	observedAt := time.Now()
 
 	// IBKR tick types: 0=BID_SIZE, 3=ASK_SIZE, 8=VOLUME (cumulative day total).
+	// 21=average volume, delivered by the Misc Stats generic-tick bundle (165).
+	// Delayed subscriptions use 69/70/74 for bid size / ask size / volume.
+	// 5=LAST_SIZE is intentionally dropped — too noisy and not surfaced.
+	// 27=callOpenInterest, 28=putOpenInterest. On option-leg subscriptions,
+	// the gateway emits a zero-valued companion tick for the opposite right,
 	// so only the tick matching Subscription.Right may commit OpenInt. On
+	// right-less stock/ETF subscriptions these ticks are aggregate option OI;
+	// no consumer reads that value from this slot, so dropping it is deliberate.
 	switch tickType {
 	case 0, 69:
 		sub.BidSize = size
@@ -9456,7 +9789,9 @@ func (c *Connector) handleTickSize(fields []string) {
 	case 89:
 		// Shortable share count, delivered for the generic-tick-236
 		// request (TWS build 974+). Feeds the borrow-inventory market-
+		// event flags. ShortableObserved means "a share COUNT landed" —
 		// never the tick-46 difficulty level, whose 0–3 float would read
+		// as ≤1000 shares and fire false Borrow-scarce flags.
 		sub.ShortableShares = size
 		sub.ShortableObserved = true
 		sub.ShortableTickAt = observedAt
@@ -9466,6 +9801,9 @@ func (c *Connector) handleTickSize(fields []string) {
 }
 
 // handleTickString processes IBKR tick-string updates. Tick type 45 carries
+// the last timestamp as Unix seconds; tick type 233 (RTVolume) carries a
+// semicolon-delimited real-time volume payload whose cumulative-volume field
+// is the most reliable intraday volume source for some live subscriptions.
 func (c *Connector) handleTickString(fields []string) {
 	if len(fields) < 5 {
 		return
@@ -9719,6 +10057,9 @@ func (c *Connector) handleOrderStatus(fields []string) {
 // logOrderStatus emits the order-status line, demoting verbatim repeats to
 // Debug. IBKR re-sends orderStatus frames for unchanged working orders many
 // times per second, so only a change in status/filled/remaining reaches INFO;
+// the steady-state churn stays at Debug, which the default level drops. This
+// governs the log line alone — state tracking in handleOrderStatus is
+// unaffected.
 func (c *Connector) logOrderStatus(orderID, status string, filled, remaining, avgPx float64) {
 	const format = "Order status - ID: %s, Status: %s, Filled: %.4f, Remaining: %.4f, AvgPrice: %.4f"
 	if c.orderStatusChanged(orderID, orderStatusLogSignature(status, filled, remaining)) {
@@ -9753,6 +10094,7 @@ func (c *Connector) orderStatusChanged(orderID, sig string) bool {
 
 // forgetOrderStatusLog drops the dedupe signature for a terminal or removed
 // order so its slot does not linger in the map and a later reused broker id
+// logs fresh.
 func (c *Connector) forgetOrderStatusLog(orderID string) {
 	c.orderStatusLogMu.Lock()
 	delete(c.orderStatusLogSig, orderID)
@@ -9987,6 +10329,11 @@ func (c *Connector) MarketDataForSymbol(symbol string) (*MarketData, bool) {
 }
 
 // MarketDataSnapshot returns a detached point-in-time copy of all locally
+// tracked streaming subscriptions. The returned map and MarketData values may
+// be mutated by the caller. Zero fields can represent data not yet observed.
+// Timestamp carries the subscription's bookkeeping clock, which is seeded at
+// subscribe time; LastTickAt is the any-tick liveness clock; LastPriceTickAt
+// is the accepted-price observation clock. The latter two are zero until their
 // respective tick class arrives. None guarantees broker-source freshness.
 func (c *Connector) MarketDataSnapshot() map[string]*MarketData {
 	c.subMu.RLock()

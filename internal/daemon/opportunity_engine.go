@@ -25,6 +25,15 @@ import (
 const opportunityRefreshRetryBase = 30 * time.Second
 
 // opportunityRefreshBackoffCap bounds sustained-failure retries independently
+// of the 2m refresh cadence, mirroring proposalRefreshBackoffCap. Before this
+// cap the Run loop retried (and warned) every 2m for the whole outage — a
+// multi-hour gateway-down stretch logged ~30 "refresh blocked" WARN/hour
+// (observed 652 over one weekend day) while the proposals engine, already
+// capped at 15m, logged ~4/hour for the identical outage. Capping the retry at
+// 15m thins the trail to match with no lost signal: the onset warn, the
+// per-cap heartbeat, the recovery info line, and the status "degraded" row all
+// remain, and recovery is kick-driven (postConnectSetup kicks both engines), so
+// the wider cap adds no recovery lag. (2026-07-12)
 const opportunityRefreshBackoffCap = 15 * time.Minute
 
 type opportunityEngine struct {
@@ -165,6 +174,8 @@ func (e *opportunityEngine) Refresh(ctx context.Context, show bool) (rpc.Opportu
 }
 
 // RefreshHealth reports the current transient-failure streak and the as_of
+// of the snapshot being served. Zero streak means the last refresh
+// installed cleanly.
 func (e *opportunityEngine) RefreshHealth() opportunityRefreshHealth {
 	if e == nil {
 		return opportunityRefreshHealth{}
@@ -180,10 +191,18 @@ func (e *opportunityEngine) RefreshHealth() opportunityRefreshHealth {
 }
 
 // noteRefreshOutcome advances the transient-failure streak after every
+// refresh, regardless of caller, and emits the throttled log trail.
 // Transient failures preserve the last-good snapshot and return err == nil
 // — the blocker codes are the only signal — so this is where a stalled
+// panel becomes diagnosable. Quiet below proposalRefreshWarnStreak, then
 // one warn per failed attempt: Run's backoff (refreshBackoff) paces those at
+// 30s/1m/2m/… doubling up to opportunityRefreshBackoffCap, so a persistent
+// outage logs once per escalation and then once per cap (15m), not once per
+// poll. A failure whose only blocker is account_unavailable during a known
+// gateway outage logs at debug through logGatewayDependency instead of warning.
+// One info line closes the streak when a refresh finally lands. Shares
 // refreshBackoff with the proposals engine so both broker-state feeds diagnose
+// the same way.
 func (e *opportunityEngine) noteRefreshOutcome(snap rpc.OpportunitySnapshot, err error) {
 	if e == nil {
 		return
@@ -220,7 +239,11 @@ func (e *opportunityEngine) noteRefreshOutcome(snap rpc.OpportunitySnapshot, err
 
 // opportunityRefreshTransient reports whether the installed snapshot is
 // blocked on a condition the next broker heartbeat can clear (connection
+// not yet up, session identity not yet concrete, session switch still
 // settling). Refresh failures that preserve a last-good snapshot return
+// err == nil but still carry these blocker codes, so the codes are the
+// signal, not the returned error. Deliberately excludes
+// opportunities_disabled and policy drift/error blockers: those are
 // operator-owned states, not outages, and must not count as refresh
 // failures.
 func opportunityRefreshTransient(snap rpc.OpportunitySnapshot) bool {
@@ -234,6 +257,7 @@ func opportunityRefreshTransient(snap rpc.OpportunitySnapshot) bool {
 }
 
 // opportunityBlockerCodes flattens the installed snapshot's blocker codes
+// for the refresh-streak trail; the raw fetch error stands in when a
 // failure path produced no blockers.
 func opportunityBlockerCodes(snap rpc.OpportunitySnapshot, err error) []string {
 	var out []string
@@ -591,6 +615,8 @@ func optionExerciseOpportunity(policy opportunityPolicy, status rpc.OpportunityP
 }
 
 // applyExerciseFundingPreflight adds current account funding evidence to call
+// exercises that buy stock to close or reduce a short. Puts deliver existing
+// long shares and therefore do not consume strike cash. This is a local,
 // account-scoped preflight; IBKR remains authoritative for final acceptance.
 func applyExerciseFundingPreflight(opp *rpc.Opportunity, account *rpc.AccountResult) {
 	if opp == nil || !strings.EqualFold(opp.Contract.Right, "C") ||
@@ -1013,7 +1039,10 @@ func opportunitySnapshotContentDigest(snap rpc.OpportunitySnapshot) ([sha256.Siz
 
 // preserveSnapshotOnRefreshFailure keeps serving the last-good snapshot
 // through a transient fetch failure instead of clobbering it with an empty
+// blocker shell — without it, every daemon boot wiped the snapshot just
 // re-adopted from disk because the startup kick races the gateway connect.
+// The transient blockers are merged in so callers still see why the data
+// is stale. Mirrors the proposals engine's guard.
 func (e *opportunityEngine) preserveSnapshotOnRefreshFailure(scope brokerStateScope, status rpc.OpportunityStatus, policyStatus rpc.OpportunityPolicyStatus, blockers []rpc.TradingBlocker, show bool) (rpc.OpportunitySnapshot, bool) {
 	e.mu.Lock()
 	snap := cloneOpportunitySnapshot(e.snapshot)
@@ -1023,6 +1052,8 @@ func (e *opportunityEngine) preserveSnapshotOnRefreshFailure(scope brokerStateSc
 	}
 	// Preserving last-good opportunities through a transient fetch failure
 	// is only safe when they were generated for the same session: a paper
+	// snapshot preserved through the reconnect blips of a paper→live
+	// switch would resurface paper opportunities under live.
 	if !sameBrokerScope(recordScope(snap.Broker, snap.AccountID, snap.AccountMode), scope) {
 		if e.server != nil {
 			e.server.warnf("opportunities: dropping preserved snapshot on refresh failure: snapshot scope %q/%q does not match connected session %q/%q", snap.AccountID, snap.AccountMode, scope.Account, scope.Mode)
@@ -1042,6 +1073,8 @@ func (e *opportunityEngine) preserveSnapshotOnRefreshFailure(scope brokerStateSc
 }
 
 // opportunitySnapshotUsable reports whether snap carries generated
+// opportunities worth preserving; blocker shells and never-generated
+// snapshots regenerate instead.
 func opportunitySnapshotUsable(snap rpc.OpportunitySnapshot) bool {
 	return snap.Kind == rpc.OpportunitySnapshotKind && snap.Revision != "" && snap.Revision != "empty" && len(snap.Opportunities) > 0
 }

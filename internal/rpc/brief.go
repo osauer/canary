@@ -80,6 +80,7 @@ type BriefRegimeRow struct {
 }
 
 // BriefBreadthRow summarizes breadth values and their observation time. Nil
+// metrics mean unavailable, not zero.
 type BriefBreadthRow struct {
 	BriefRowState
 	MemberCount       int       `json:"member_count"`
@@ -94,6 +95,7 @@ type BriefBreadthRow struct {
 }
 
 // BriefGammaRow summarizes the current zero-gamma relationship. Nil values
+// mean unavailable, not zero.
 type BriefGammaRow struct {
 	BriefRowState
 	Underlying     string               `json:"underlying,omitempty"`
@@ -144,6 +146,7 @@ type BriefMarketEventRow struct {
 }
 
 // BriefPortfolioSection groups account, attribution, option-money, and order
+// observations.
 type BriefPortfolioSection struct {
 	BriefRowState
 	Account       BriefAccountRow       `json:"account"`
@@ -172,6 +175,8 @@ type BriefMover struct {
 }
 
 // BriefMoversRow aggregates daily P&L by underlying (stock plus option legs
+// per name — the same basis as the Underlyings panel) so the two surfaces
+// reconcile. OtherPnLBase/OtherCount carry the residual beyond the top rows
 // so the row's implied total matches the account daily P&L attribution.
 type BriefMoversRow struct {
 	BriefRowState
@@ -181,6 +186,8 @@ type BriefMoversRow struct {
 }
 
 // BriefMoneyCoverageRow reports a base-currency aggregate and explicit leg
+// coverage. AmountBase sums the included legs only; it is nil when every
+// candidate leg is excluded.
 type BriefMoneyCoverageRow struct {
 	BriefRowState
 	AmountBase   *float64 `json:"amount_base,omitempty"`
@@ -226,6 +233,7 @@ type BriefConfigRow struct {
 }
 
 // BriefCapitalRow reports drawdown capacity and peak provenance. Pointer
+// amounts remain nil when unavailable.
 type BriefCapitalRow struct {
 	BriefRowState
 	Tier             string   `json:"tier,omitempty"`
@@ -266,6 +274,7 @@ type BriefLatchRow struct {
 	Release string `json:"release,omitempty"`
 	AgeDays *int   `json:"age_days,omitempty"`
 	// ConsumedPctAtLatch is the consumed share recorded when the latch
+	// engaged, so later data glitches cannot rewrite why it fired.
 	ConsumedPctAtLatch *float64  `json:"consumed_pct_at_latch,omitempty"`
 	ReportCoverageTo   time.Time `json:"report_coverage_to,omitzero"`
 	ReportCheckedAt    time.Time `json:"report_checked_at,omitzero"`
@@ -309,6 +318,8 @@ type BriefProcessSection struct {
 }
 
 // BriefMonthlyPulseRow has its own status vocabulary rather than embedding
+// BriefRowState (whose status is ok|degraded|unavailable). It remains optional
+// until the later daemon composition lands, preserving current brief identity.
 type BriefMonthlyPulseRow struct {
 	Status      string    `json:"status"` // not_due | completed | blocked
 	Month       string    `json:"month,omitempty"`
@@ -355,8 +366,12 @@ type BriefProposalsRow struct {
 }
 
 // BriefReadyProposalsRow reports how many protection proposals the daemon
+// currently ranks as actionable for the session ahead, read-only from the
+// live proposal snapshot. It is the pre-trade twin of BriefProposalsRow's
+// post-trade journal counts, and it carries counts only: no proposal keys,
 // symbols, contracts, order references, or preview tokens reach the wire.
 // Stating that work is staged is not authority to place it — every submit
+// keeps its own gating.
 type BriefReadyProposalsRow struct {
 	BriefRowState
 	// Actionable is the served count of proposals with no blockers; Covered
@@ -373,6 +388,8 @@ type BriefReadyProposalsRow struct {
 }
 
 // BriefCapitalEventsRow frames the drawdown latch and adjusted-peak provenance
+// as post-trade capital events for the Review movement. The fields mirror the
+// existing latch/peak facts; nothing new is invented.
 type BriefCapitalEventsRow struct {
 	BriefRowState
 	Latched            bool      `json:"latched"`
@@ -389,7 +406,10 @@ type BriefCapitalEventsRow struct {
 
 // BriefLastSessionRow is the daemon's close capture of the last completed
 // session's account Daily P&L: the reqPnL account frame observed at (or on
+// the first frame after) that session's official close, keyed by session
 // date. Unlike SessionPnL it never moves on off-session marks. Nil
+// DailyPnLBase with a populated SessionDate means that close was not captured
+// — the daemon was not running and connected inside the capture window — and
 // surfaces must say so rather than substitute a drifted running value.
 type BriefLastSessionRow struct {
 	BriefRowState
@@ -417,7 +437,10 @@ type BriefEdgeRow struct {
 }
 
 // BriefReviewSection is the post-trade movement since the last regular close.
-// the section rolls up its worst child exactly like every other brief section.
+// Its rows are a regrouping of existing brief facts (plus the read-only
+// proposals-offered-vs-acted derivation, the last-session close capture and
+// the latest Edge finding); the section rolls up its worst child like every
+// other brief section, except that the Edge row never degrades it.
 type BriefReviewSection struct {
 	BriefRowState
 	SessionPnL    BriefAccountRow       `json:"session_pnl"`
@@ -494,7 +517,9 @@ const (
 )
 
 // Brief narrative run roles. A run carries text plus at most one role, and a
+// role is a claim about the underlying row, not a styling hint: figure marks a
 // first-class served number, watch and act may appear only on clauses whose
+// own row status or served severity is watch- or act-class. Surfaces map the
 // roles to their own register and must never re-derive them.
 const (
 	BriefRunRoleFigure = "figure"
@@ -540,6 +565,12 @@ type BriefNarrative struct {
 }
 
 // BriefResult is the complete typed daily brief, composed as two process
+// movements: Review (post-trade since the last regular close) and Ready
+// (pre-trade for today). BriefFingerprint hashes the two composed movements,
+// bound to the constitution's policy identity when that constitution turns on
+// process reminders; AsOf, AttentionOrder and Narrative are deliberately
+// outside the content identity. The daemon composes both movements; surfaces
+// render them verbatim.
 type BriefResult struct {
 	AsOf             time.Time          `json:"as_of"`
 	BriefFingerprint string             `json:"brief_fingerprint"`
@@ -1072,6 +1103,8 @@ func canonicalizeRPCNudgeCandidate(candidate NudgeCandidate) (NudgeCandidate, er
 
 const (
 	// MethodReconSnapshot regenerates and returns the reconciliation
+	// report from retained Flex statements and the declared capital-event
+	// ledger. Params may request a background statement fetch.
 	MethodReconSnapshot = "recon.snapshot"
 	// MethodReconCheck requests one broker-report check and returns an
 	// immediate, typed receipt. It is broker-read-only and never signs off,
@@ -1081,9 +1114,13 @@ const (
 	// deliberately omits report rows, amounts, account data, and identifiers.
 	MethodReconStatus = "recon.status"
 	// MethodReconBacktest builds the full-window backtest report: every
+	// statement flow labeled for the operator's flow-list review, plus the
+	// capital-ladder replay over the statement equity series
+	// (accelerated retained-statement replay gate).
 	// Measurement only — it changes no matching, sign-off, or enforcement.
 	MethodReconBacktest = "recon.backtest"
 	// MethodReconDismiss records a human resolution for one exception
+	// line: reviewed, explained, deliberately not a ledger event.
 	MethodReconDismiss = "recon.dismiss"
 )
 
@@ -1095,6 +1132,7 @@ const (
 	// ReconCheckOutcomeCooldown means retry is deferred by daemon cadence.
 	ReconCheckOutcomeCooldown = "cooldown"
 	// ReconCheckOutcomeActionRequired means automation cannot proceed without
+	// resolving the redacted status reason.
 	ReconCheckOutcomeActionRequired = "action_required"
 )
 
@@ -1136,6 +1174,7 @@ func (params *ReconStatusParams) UnmarshalJSON(data []byte) error {
 }
 
 // Daily broker-report automation states. These values are deliberately
+// narrow and prose-free so paired surfaces can render their own plain copy
 // without exposing broker responses, local paths, or statement contents.
 const (
 	ReconReportStateWaiting        = "waiting"
@@ -1209,19 +1248,24 @@ const (
 )
 
 // ReconBaseline is not an exception category. It identifies pre-genesis
+// statement flows whose one valid treatment is inclusion in the seeded
+// baseline.
 const ReconBaseline = "baseline"
 
 // ReconConfirmed is a normal v3 statement-authoritative flow. It is
+// disclosed and report-id-pinned, but is not an exception or a signature
 // target because declarations are optional after the authority flip.
 const ReconConfirmed = "confirmed"
 
 // ReconSnapshotParams tunes one snapshot call.
 type ReconSnapshotParams struct {
 	// Refresh kicks one background statement fetch (single-flight); the
+	// returned report is still built from already-retained files.
 	Refresh bool `json:"refresh,omitempty"`
 }
 
 // ReconException is the shared row shape for an exception or disclosed flow.
+// Amounts are base-currency and stay on this local surface.
 type ReconException struct {
 	LineID      string    `json:"line_id"`
 	Category    string    `json:"category"`
@@ -1234,6 +1278,8 @@ type ReconException struct {
 	EventAt         time.Time `json:"event_at,omitzero"`
 	EventAmountBase *float64  `json:"event_amount_base,omitempty"`
 	// PreGenesis marks a flow value-dated before the runtime capital
+	// state's genesis. Such usable statement flows are returned in
+	// ReconResult.Baseline when the runtime state is seeded.
 	PreGenesis    bool   `json:"pre_genesis,omitempty"`
 	Note          string `json:"note,omitempty"`
 	Dismissed     bool   `json:"dismissed,omitempty"`
@@ -1307,6 +1353,7 @@ type ReconValuationEvidence struct {
 }
 
 // ReconBacktestFlow labels one statement flow for the operator's full-window
+// flow-list review.
 type ReconBacktestFlow struct {
 	LineID      string    `json:"line_id"`
 	Type        string    `json:"type,omitempty"`
@@ -1315,11 +1362,13 @@ type ReconBacktestFlow struct {
 	AmountBase  *float64  `json:"amount_base,omitempty"`
 	PreGenesis  bool      `json:"pre_genesis,omitempty"`
 	// Status is "matched", ReconBaseline, or the recon exception category
+	// the flow carries on the current report.
 	Status    string `json:"status"`
 	Dismissed bool   `json:"dismissed,omitempty"`
 }
 
 // ReconBacktestCrossing compares the first replayed crossing of one capital
+// tier with the runtime journal observation, when recorded.
 type ReconBacktestCrossing struct {
 	Tier                string    `json:"tier"` // warn | block
 	ReplayedAt          time.Time `json:"replayed_at,omitzero"`
@@ -1328,6 +1377,7 @@ type ReconBacktestCrossing struct {
 }
 
 // ReconBacktestReplay is the capital-ladder replay over broker statement EOD
+// equity, with the comparable runtime observations disclosed alongside it.
 type ReconBacktestReplay struct {
 	Days                       int                     `json:"days"`
 	FirstDay                   time.Time               `json:"first_day,omitzero"`
@@ -1385,6 +1435,7 @@ type ReconFetchStatus struct {
 	BrokerCode string `json:"broker_code,omitempty"`
 	// LastError is retained for CLI compatibility, but is now derived only
 	// from Reason. It never contains broker prose, paths, URLs, or parser
+	// details and is not forwarded by the paired-app DTO.
 	LastError string `json:"last_error,omitempty"`
 }
 
@@ -1401,12 +1452,14 @@ type ReconEvaluationStatus struct {
 
 // ReconAutomationStatus keeps acquisition and evaluation separate so a
 // report outage is never presented as a policy/evaluation failure (or vice
+// versa).
 type ReconAutomationStatus struct {
 	Report     ReconFetchStatus      `json:"report"`
 	Evaluation ReconEvaluationStatus `json:"evaluation"`
 }
 
 // ReconCheckResult is the immediate receipt returned by recon.check. Status
+// is a fresh redacted snapshot; completion is observed by polling status,
 // never inferred from the receipt alone.
 type ReconCheckResult struct {
 	Outcome string                `json:"outcome"`
@@ -1656,11 +1709,15 @@ type ReconDismissParams struct {
 
 const (
 	// MethodRiskPolicySnapshot returns the effective constitution, capital
+	// state, drawdown tier, overrides, and sibling-policy
+	// pin drift. Works without gateway connectivity (state/config-only;
+	// the equity observation degrades to the persisted last reading).
 	MethodRiskPolicySnapshot = "policy.snapshot"
 	// MethodRiskPolicyCapitalEvent declares a capital fact: deposit,
 	// withdrawal, or reconcile attestation. Human-only.
 	MethodRiskPolicyCapitalEvent = "policy.capital_event"
 	// MethodRiskPolicyOverride grants a one-shot, expiring, single-control
+	// override. Human-only.
 	MethodRiskPolicyOverride = "policy.override"
 	// MethodRiskPolicyResetDrawdown clears a latched drawdown block and
 	// re-bases the adjusted peak. Human-only.
@@ -1673,7 +1730,9 @@ const (
 )
 
 // RiskConstitutionFingerprintVersion labels the constitution fingerprint.
+// Distinct from the stress threshold policy's risk.StressPolicyFingerprintVersion
 // so the two identities can never be conflated in journals.
+// RiskConstitutionFingerprintVersion identifies a semantic fingerprint projection.
 const RiskConstitutionFingerprintVersion = "risk-constitution-fp-v1"
 
 // Capital-flow and reconciliation source values distinguish declared facts,
@@ -1686,6 +1745,7 @@ const (
 )
 
 // Risk-policy statuses include absent because the constitution has no embedded
+// default; a missing file is disclosed rather than silently substituted.
 const (
 	RiskPolicyStatusActive = "active"
 	RiskPolicyStatusAbsent = "absent"
@@ -1698,19 +1758,27 @@ type CapitalEventParams struct {
 	// Type is deposit | withdrawal | reconcile.
 	Type string `json:"type"`
 	// AmountBase is required for deposit/withdrawal (positive), ignored
+	// for reconcile.
 	AmountBase float64 `json:"amount_base,omitempty"`
 	// EffectiveAt is when the flow hit the account; zero means now. A
+	// deposit declared after the peak already reflected it corrects the
+	// peak downward (never-inflate discipline).
 	EffectiveAt time.Time `json:"effective_at,omitzero"`
 	Note        string    `json:"note,omitempty"`
 	// Report is required for type reconcile since phase 3a: the recon
+	// report id being signed off. The daemon refuses a reconcile whose
+	// report is missing, stale, superseded, or carries unresolved
+	// exceptions (internal-docs/design/post-trade-truth.md).
 	Report string `json:"report,omitempty"`
 	// Origin is the write-origin claim; the daemon rejects non-human
+	// origins for every risk-policy write.
 	Origin string `json:"origin,omitempty"`
 }
 
 // OverrideParams grants a one-shot exception against one named control.
 type OverrideParams struct {
 	// Control is the constitution key being excepted (e.g.
+	// "drawdown.warn_consumed_pct").
 	Control string `json:"control"`
 	Reason  string `json:"reason"`
 	// Hours must be positive and at most override.max_duration_hours.
@@ -1730,6 +1798,9 @@ type CorrectPeakParams struct {
 }
 
 // ResetDrawdownParams clears the latch with a mandatory reason. The reset
+// re-bases the adjusted peak to the current observation; reducing declared
+// risk capital afterwards is a policy revision, and the result message says
+// so.
 type ResetDrawdownParams struct {
 	Reason string `json:"reason"`
 	Origin string `json:"origin,omitempty"`
@@ -1762,7 +1833,9 @@ type CapitalStateReport struct {
 	// BoundAccount is the broker account this capital document adopted at its
 	// first live observation. The drawdown ladder follows this account, not
 	// the session pin: a session connected to a different account or mode
+	// reads Tier "unknown" with this field naming the binding, rather than a
 	// drawdown computed from one account's equity against another account's
+	// peak. Empty until first adoption.
 	BoundAccount             string    `json:"bound_account,omitempty"`
 	EquityBase               *float64  `json:"equity_base,omitempty"`
 	EquityAsOf               time.Time `json:"equity_as_of,omitzero"`
@@ -1783,6 +1856,8 @@ type CapitalStateReport struct {
 	// external flow explains the drop) or promotes it to durable.
 	LatchProvisional bool `json:"latch_provisional,omitempty"`
 	// LatchConsumedPct is the consumed share at the moment the latch engaged.
+	// Disclosed so a later data glitch inflating the live ConsumedPct cannot
+	// retroactively misrepresent why the latch fired.
 	LatchConsumedPct      *float64  `json:"latch_consumed_pct,omitempty"`
 	LastReconciledAt      time.Time `json:"last_reconciled_at,omitzero"`
 	LastReconcileReportID string    `json:"last_reconcile_report_id,omitempty"`
@@ -1793,6 +1868,7 @@ type CapitalStateReport struct {
 }
 
 // PolicyPinStatus compares one constitution inventory pin with the live
+// sibling policy identity.
 type PolicyPinStatus struct {
 	Policy        string `json:"policy"` // rulebook | protection | stress
 	PinnedID      string `json:"pinned_id,omitempty"`
@@ -1817,6 +1893,7 @@ type RiskPolicyResult struct {
 	PolicyFingerprint *Fingerprint `json:"policy_fingerprint,omitempty"`
 
 	// Unapproved lists material keys the operator has not chosen; every
+	// dependent control renders unapproved until they exist in the file.
 	Unapproved []string `json:"unapproved,omitempty"`
 
 	Capital   CapitalStateReport       `json:"capital"`
@@ -1835,7 +1912,7 @@ type RiskPolicyResult struct {
 	// Files reports every policy file Canary reads: the constitution,
 	// rulebook-policy.toml, protection-policy.toml and opportunity-policy.toml.
 	Files []PolicyFileStatus `json:"files,omitempty"`
-	// Plausibility is the policy check (`canary policy check`): the values
+	// Plausibility is the policy check (canary policy check): the values
 	// read against each other, across files and against the live book.
 	Plausibility *PolicyCheckReport `json:"plausibility,omitempty"`
 	// MandateRealised is the mandate's capital state and realised figures
@@ -1881,10 +1958,14 @@ type RiskPolicyWriteResult struct {
 }
 
 // MethodRulesSnapshot returns the daily trading-rulebook checklist evaluated
+// against the current book. Advisory-only: nothing in this result may alter
 // submit eligibility or any gated broker-write path.
 const MethodRulesSnapshot = "rules.snapshot"
 
 // RulebookPolicyFingerprintVersion labels the advisory rulebook policy
+// fingerprint's JSON projection. Sibling-policy pins compare policy ID and
+// version rather than fingerprint keys, and journals remain point-in-time
+// records.
 const RulebookPolicyFingerprintVersion = "rulebook-fp-v8"
 
 // RulebookPolicyStatusDefault and the related values say which Rulebook
@@ -1958,10 +2039,12 @@ type TerminalEvidenceStatus struct {
 // full Rulebook checklist over all held names.
 type RulesSnapshotParams struct {
 	// Symbol narrows per-name offender lists to one underlying; portfolio
+	// rules still evaluate portfolio-wide.
 	Symbol string `json:"symbol,omitempty"`
 }
 
 // EarningsInfo is the per-name earnings context the rules consumed, so
+// surfaces can show where each date came from.
 type EarningsInfo struct {
 	Symbol string `json:"symbol"`
 	// Date is the next earnings date in ET (YYYY-MM-DD), empty when unknown.
@@ -1971,7 +2054,9 @@ type EarningsInfo struct {
 	// Estimated marks provider-flagged estimated (unconfirmed) dates.
 	Estimated bool `json:"estimated,omitempty"`
 	// Source is fetched | override | broker_identity | security_type |
+	// verified_terminal | unknown. Provider-level provenance lives in Providers;
 	// Terminal carries the exact-contract evidence when no future issuer earnings
+	// event applies.
 	Source string `json:"source"`
 	// SecurityType names the held security type when Source is security_type —
 	// the canonical spelling of a type that has no issuer earnings at all. It is
@@ -2075,9 +2160,12 @@ func BuildEarningsIdentityAuthorityBinding(symbol string, identity EarningsIdent
 }
 
 // EarningsTerminalInfo is compiled, reviewed evidence that one exact broker
+// contract no longer has a future issuer earnings cycle. It is deliberately
+// contract-bound rather than symbol-wide: ticker reuse or a different listing
 // must fall back to ordinary provider resolution. RevalidateAfter is a hard
 // fail-closed boundary; expired evidence becomes unknown until the catalog is
 // reviewed and updated. AuthorityReviewedAt is the monotonic catalog watermark
+// that also survives explicit record revocation.
 type EarningsTerminalInfo struct {
 	ContractConID        int                         `json:"contract_con_id"`
 	Issuer               string                      `json:"issuer"`
@@ -2095,6 +2183,8 @@ type EarningsTerminalInfo struct {
 
 // BuildEarningsTerminalAuthorityBinding binds one public terminal projection
 // to the exact symbol and contract authority it describes. The digest excludes
+// issuer text and evidence prose while retaining every typed field needed to
+// reject cross-symbol or cross-contract substitution.
 func BuildEarningsTerminalAuthorityBinding(symbol string, terminal EarningsTerminalInfo) string {
 	if strings.TrimSpace(symbol) == "" || strings.TrimSpace(symbol) != symbol ||
 		terminal.ContractConID <= 0 || terminal.AuthorityRevision <= 0 ||
@@ -2133,6 +2223,7 @@ func BuildEarningsTerminalAuthorityBinding(symbol string, terminal EarningsTermi
 
 // EarningsEvidenceReference is one allowlisted primary-source document used
 // by the terminal classification. These strings are compiled authority, not
+// instructions parsed from live provider content.
 type EarningsEvidenceReference struct {
 	Authority string `json:"authority"`
 	Document  string `json:"document"`
@@ -2156,9 +2247,11 @@ type EarningsProviderInfo struct {
 }
 
 // RulesResult is the rules.snapshot payload. Rows come from the pure
+// internal/risk evaluator; this envelope adds provenance and input health.
 type RulesResult struct {
 	AsOf time.Time `json:"as_of"`
 	// Enabled mirrors features.rulebook.enabled; when false Rules is empty
+	// and Status says disabled.
 	Enabled bool   `json:"enabled"`
 	Status  string `json:"status"` // ok | degraded | disabled
 	// Rules holds all rows in rulebook order; Ranked holds indexes into

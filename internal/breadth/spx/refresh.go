@@ -12,12 +12,13 @@ import (
 
 // RefreshState reflects the current health of the members-list
 // refresher. Surfaced on the wire by the daemon's status handler so
-// `canary status` can flag silent parser rot or a long-disabled
+// "canary status" can flag silent parser rot or a long-disabled
 // auto-refresh.
 type RefreshState string
 
 const (
 	// RefreshHealthy is the steady-state: the most recent fetch
+	// landed parseable HTML inside the sanity bounds.
 	RefreshHealthy RefreshState = "healthy"
 	// RefreshNetworkFailed means the most recent fetch failed at the
 	// transport layer (DNS, connect, timeout). Wikipedia
@@ -28,10 +29,14 @@ const (
 	// or the parse landed outside the sanity bounds. Surfaces a
 	// Wikipedia-side restructure or a regex regression.
 	RefreshParseFailed RefreshState = "parse_failed"
-	// RefreshDisabledConfig means the daemon's config.toml has
-	// `[spx] members_auto_refresh = false`.
+	// RefreshDisabledConfig means the daemon's config.toml turns the
+	// refresher off:
+	//
+	//	[spx]
+	//	members_auto_refresh = false
 	RefreshDisabledConfig RefreshState = "disabled (config)"
 	// RefreshDisabledEnv means the CANARY_SPX_MEMBERS_AUTO_REFRESH env
+	// var force-disabled refresh (=0), regardless of TOML.
 	RefreshDisabledEnv RefreshState = "disabled (env)"
 )
 
@@ -41,6 +46,7 @@ const (
 func (s RefreshState) IsHealthy() bool { return s == RefreshHealthy }
 
 // IsDisabled reports whether the refresher is intentionally off (via
+// config or env). Used by status to render "disabled" distinctly from
 // the failure states.
 func (s RefreshState) IsDisabled() bool {
 	return s == RefreshDisabledConfig || s == RefreshDisabledEnv
@@ -78,6 +84,9 @@ type Refresher struct {
 	lastFetch time.Time
 
 	// singleflight serialises concurrent triggers. The first fetch
+	// in flight gates subsequent triggers — they no-op rather than
+	// queue, because by the time the in-flight fetch lands the
+	// later trigger's intent is satisfied.
 	flightMu     sync.Mutex
 	flightActive bool
 }
@@ -87,8 +96,10 @@ type Refresher struct {
 // refresher doesn't have to know about TOML / env semantics.
 type RefresherOptions struct {
 	// Engine is the breadth engine whose members list this refresher
+	// updates. Required.
 	Engine *Engine
 	// CachePath is where the refresher writes / reads the cached
+	// members JSON. Typically MembersDefaultPath().
 	CachePath string
 	// Fetch is the Wikipedia round-trip. Required.
 	Fetch FetchFunc
@@ -102,6 +113,11 @@ type RefresherOptions struct {
 	// "disabled (config)" and Run() returns immediately.
 	PinnedByConfig bool
 	// PinnedByEnv is true when CANARY_SPX_MEMBERS_AUTO_REFRESH=0 is
+	// set. Takes precedence over PinnedByConfig in the status
+	// surface. Run() returns immediately. Env=1 force-enables and
+	// leaves both Pinned* flags false even when TOML says false —
+	// see internal/daemon/server.go installMembersRefresher for the
+	// resolution rules.
 	PinnedByEnv bool
 }
 
@@ -126,6 +142,8 @@ func NewRefresher(opts RefresherOptions) *Refresher {
 		r.clock = time.Now
 	}
 	// Resolve disabled state. Env wins over config per design;
+	// surfaces in the status row to keep the user-visible reason
+	// unambiguous.
 	switch {
 	case opts.PinnedByEnv:
 		r.state = RefreshDisabledEnv
@@ -136,6 +154,7 @@ func NewRefresher(opts RefresherOptions) *Refresher {
 }
 
 // State returns the refresher's current health. Read by the daemon's
+// status renderer; cheap to call (short mutex).
 func (r *Refresher) State() RefreshState {
 	r.mu.Lock()
 	defer r.mu.Unlock()
@@ -143,13 +162,25 @@ func (r *Refresher) State() RefreshState {
 }
 
 // Run starts the daemon-internal refresh loop: a daily 02:30 ET
+// ticker plus a startup catch-up if the loaded file's session date
+// is earlier than today. Returns when ctx is cancelled. A no-op when
+// the refresher is disabled — Run() returns immediately so the
+// caller's goroutine exits cleanly.
+//
+// The opportunistic post-rollover trigger is exposed via
+// TriggerIfRolledOver(); the daemon's breadth handler calls it on
+// the first request of a new NY session. Three triggers, one
+// singleflighted fetcher — concurrent triggers join the in-flight
+// job rather than racing it.
 func (r *Refresher) Run(ctx context.Context) {
 	if r.State().IsDisabled() {
 		return
 	}
 
 	// Startup catch-up: if the on-disk file's as_of is earlier than
+	// today's NY trading date, kick a fetch immediately. Covers the
 	// laptop-closed-at-02:30 case. Failure is logged and ignored;
+	// the next 02:30 tick or opportunistic trigger will retry.
 	if r.needsCatchup() {
 		r.triggerAsync(ctx, "startup catch-up")
 	}
@@ -168,6 +199,11 @@ func (r *Refresher) Run(ctx context.Context) {
 }
 
 // TriggerIfRolledOver is the opportunistic third trigger: the
+// daemon's breadth handler calls it on the first request after the
+// NY-date rolls over. Belt-and-suspenders against the 02:30 ET
+// ticker missing (network outage, daemon paused). No-op when the
+// loaded file is already from today, when disabled, or when a fetch
+// is already in flight (singleflighted by triggerAsync).
 func (r *Refresher) TriggerIfRolledOver(ctx context.Context) {
 	if r.State().IsDisabled() {
 		return
@@ -210,11 +246,19 @@ func (r *Refresher) triggerAsync(ctx context.Context, reason string) {
 }
 
 // fetchAndSwap performs the fetch, validates the result, persists it, and
+// pushes it into the engine. State transitions:
+//
 //   - Network/transport error → RefreshNetworkFailed.
 //   - Parse error (table missing, regex broke) → RefreshParseFailed.
 //   - Sanity bounds violated → RefreshParseFailed (same bucket;
+//     "the page parsed but the count is wrong" is the same class
+//     of problem as "the page didn't parse" from the user's POV —
+//     both mean the result isn't trustworthy).
+//   - Success → RefreshHealthy + daemon.db state/observation + engine.SetMembers.
 //
 // On any failure the engine's current members list is untouched —
+// breadth keeps computing against whatever was last successfully
+// loaded.
 func (r *Refresher) fetchAndSwap(ctx context.Context, reason string) {
 	r.infof("members: fetching from Wikipedia (%s)", reason)
 	symbols, asOf, err := r.fetch(ctx)
@@ -230,6 +274,18 @@ func (r *Refresher) fetchAndSwap(ctx context.Context, reason string) {
 	}
 
 	// Compare against the in-process snapshot before doing any work.
+	// Identical list → no swap, no engine SetMembers (steady-state daily
+	// fetch hits unchanged HTML — the no-op shouldn't ripple into
+	// downstream invalidation churn).
+	//
+	// The on-disk as_of DOES get bumped when it lags today's session:
+	// needsCatchup() reads the file, so a date frozen at the last list
+	// change makes TriggerIfRolledOver re-fetch Wikipedia on every
+	// breadth-touching request until the S&P 500 membership itself moves
+	// (observed: 450+ fetches over six unchanged days). One small write
+	// per day records "verified against Wikipedia at T" and stops the
+	// loop; an absent file stays absent (needsCatchup is false there by
+	// design).
 	current := r.engine.Members()
 	if slices.Equal(current, symbols) {
 		if r.needsCatchup() {
@@ -246,6 +302,9 @@ func (r *Refresher) fetchAndSwap(ctx context.Context, reason string) {
 	}
 
 	// Persist before swap. Failure to persist is logged but doesn't
+	// block the in-process update — a daemon that gets the right
+	// list in memory beats one that does nothing because disk is
+	// full. The next successful fetch will retry the write.
 	if err := SaveExternal(r.cachePath, symbols, asOf); err != nil {
 		r.warnf("members: save to %s: %v (in-memory list still updated)", r.cachePath, err)
 	}
@@ -268,10 +327,17 @@ func (r *Refresher) setState(s RefreshState) {
 }
 
 // needsCatchup reports whether the on-disk file's as_of is earlier
+// than today's NY trading date. False when no file exists (the
+// startup load already fell back to embedded, and the next 02:30
+// tick will populate the file).
 func (r *Refresher) needsCatchup() bool {
 	_, asOf, ok := LoadExternal(r.cachePath)
 	if !ok {
 		// No file → nothing to "catch up". The first scheduled tick
+		// will land the file from scratch. Returning false here keeps
+		// startup quiet; the alternative (treat absent as stale) would
+		// fetch on every cold start even when the user just installed
+		// the binary 30 s ago.
 		return false
 	}
 	today := nySessionKey(r.clock())
@@ -279,6 +345,10 @@ func (r *Refresher) needsCatchup() bool {
 }
 
 // nextTickWait returns how long Run() should sleep until the next
+// 02:30 ET fire. Always forward in time — if today's 02:30 has
+// already passed, we wait until tomorrow's. Per design, holidays
+// aren't skipped: an unchanged Wikipedia page returns a no-op fetch
+// (handled in fetchAndSwap's "unchanged" branch).
 func (r *Refresher) nextTickWait() time.Duration {
 	loc := nyLocation()
 	now := r.clock().In(loc)

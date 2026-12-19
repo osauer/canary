@@ -155,11 +155,15 @@ type ConnectionConfig struct {
 	BackoffMultiplier        float64       // Exponential backoff multiplier (2.0)
 	Jitter                   bool          // Add random jitter to delays
 
-	// Connection timeouts
+	// ConnectTimeout bounds each connection attempt; HeartbeatInterval paces
+	// the liveness check, which ends a session that answers nothing for two
+	// intervals.
 	ConnectTimeout    time.Duration
 	HeartbeatInterval time.Duration
 
-	// TLS options
+	// UseTLS picks the first transport tried; EnableTLSFallback retries with
+	// the other one when the handshake returns no data. TLSInsecureSkipVerify
+	// and TLSServerName configure certificate checks.
 	UseTLS                bool
 	EnableTLSFallback     bool
 	TLSInsecureSkipVerify bool
@@ -286,6 +290,9 @@ type Connection struct {
 	// Connection state
 	connectedAt time.Time
 	// lastHeartbeatNano holds the most recent heartbeat time as Unix
+	// nanoseconds. Stored atomically so the per-message read path doesn't
+	// need to take statusMu.Lock just to bump the timestamp — readers were
+	// previously serialised behind every inbound tick.
 	lastHeartbeatNano atomic.Int64
 	errorCount        int
 	lastError         error
@@ -447,6 +454,7 @@ type Connection struct {
 	portfolioStagingActive bool
 	portfolioWire          portfolioWireTally
 	// positionsSnapshot is isolated reqPositions state. It must never mutate
+	// the streaming projection or its health while a one-shot fill is partial.
 	positionsSnapshot       map[string]*RawPosition
 	positionsSnapshotResult map[string]*RawPosition
 	positionsSnapshotActive bool
@@ -477,6 +485,9 @@ type Connection struct {
 	cancel      context.CancelFunc
 
 	// Tracks which reqIDs currently hold a market data slot. The error
+	// handler and CancelMarketData can both fire for the same reqID — without
+	// this bookkeeping a single subscription would over-release the slot
+	// semaphore on cleanup. Keyed by reqID; presence == slot held.
 	marketDataSlotsMu sync.Mutex
 	marketDataSlots   map[int]marketDataSlot
 	// marketDataAdmission closes when the outbound session it was made for is
@@ -518,6 +529,7 @@ type handlerEntry struct {
 // PortfolioStreamHealth is receipt metadata for the streaming
 // reqAccountUpdates portfolio cache. It contains no positions or balances;
 // callers use it only to decide whether a cached projection is current enough
+// to support a trustworthy negative rather than an unprimed or silent stream.
 type PortfolioStreamHealth struct {
 	Account            string
 	RequestedAt        time.Time
@@ -525,12 +537,16 @@ type PortfolioStreamHealth struct {
 	LastUpdateAt       time.Time
 	// ProjectionGeneration advances only when the structural portfolio
 	// authority changes: scope/completeness/invalidity, contract set, or held
+	// quantity. Mark-to-market and PnL-only ticks deliberately do not advance it.
 	ProjectionGeneration uint64
 	// ScopeConflictAt is set when the stream emits a portfolio or completion
 	// frame for a blank or foreign account. Rows are retained as context, but
 	// no receipt is trustworthy until reqAccountUpdates is resubscribed.
 	ScopeConflictAt time.Time
 	// InvalidPayloadAt is set when a portfolio generation contains a malformed
+	// required identity, quantity, or valuation field. The entire staged
+	// generation is discarded; later completion/heartbeat frames cannot bless
+	// a partial projection.
 	InvalidPayloadAt time.Time
 	// DownloadShortAt is set when accountDownloadEnd closed a generation whose
 	// rows leave more than portfolioFootingTolerance of the stream's own
@@ -773,6 +789,7 @@ func (c *Connection) dispatchSystemNotice(note *systemNotification, alias reqAli
 
 // setErrorPostActionHandler installs the Connector-owned msgErr handler whose
 // returned action may perform outbound recovery only after the inbound socket-
+// generation lease has been released. Connector installs it before Connect.
 func (c *Connection) setErrorPostActionHandler(handler func(fields []string, epoch uint64) func()) {
 	c.errorPostActionMu.Lock()
 	c.errorPostAction = handler
@@ -1403,6 +1420,7 @@ func (c *Connection) Disconnect() error {
 		c.closeConnection()
 	case <-time.After(2 * time.Second):
 		// The parked reader may still dereference the transport fields, so
+		// they stay in place; the next connectAttempt replaces them anyway.
 		connectLogger.Warnf("Disconnect: goroutines still running after 2s; closing socket to unblock (Client ID: %d)", c.config.ClientID)
 	}
 
@@ -1631,6 +1649,7 @@ func (c *Connection) GetConnectionInfo() map[string]any {
 }
 
 // ServerVersion returns the protocol version negotiated with TWS or IB Gateway.
+// It returns zero before a handshake completes.
 func (c *Connection) ServerVersion() int {
 	c.statusMu.RLock()
 	defer c.statusMu.RUnlock()
@@ -1656,6 +1675,7 @@ const (
 	maxClientVersion = 203
 
 	// Version 203 = MIN_SERVER_VER_PROTOBUF_PLACE_ORDER
+	// Required for protobuf-encoded placeOrder messages
 	minServerVerProtoBufPlaceOrder = 203
 	protoBufMsgID                  = 200
 
@@ -1810,6 +1830,9 @@ const (
 	reqWSHEventData             = 102
 	cancelWSHEventData          = 103
 	// PnL subscription opcodes (TWS API EClient: REQ_PNL / CANCEL_PNL /
+	// REQ_PNL_SINGLE / CANCEL_PNL_SINGLE). The numeric IDs collide with
+	// inbound IDs on the msg* table (msgRerouteMktDepthReq=92,
+	// msgMarketRule=93, msgPnL=94, msgPnLSingle=95) — that's fine, the
 	// TWS protocol's outbound and inbound id spaces are separate.
 	reqPnL          = 92
 	cancelPnL       = 93
@@ -2063,8 +2086,12 @@ func handshakeNoData(err error) error {
 	return errHandshakeNoData
 }
 
-// isHandshakeNoDataErr reports whether err means "the peer hung up before
+// isHandshakeNoDataErr reports whether err means "the peer hung up or went
+// silent before sending a handshake response", the trigger for the retry and
+// TLS fallback logic:
+//
 //   - io.EOF / io.ErrUnexpectedEOF: graceful close after we sent the request.
+//   - syscall.ECONNRESET: the peer reset the connection before any data.
 //   - net.Error with Timeout(): the server accepted but did not reply in time.
 func isHandshakeNoDataErr(err error) bool {
 	if err == nil {
@@ -2087,6 +2114,7 @@ func (c *Connection) startAPI() error {
 	fields := []any{startAPI, 2, c.config.ClientID}
 	if c.serverVersion >= minServerVerStartAPICapab {
 		// Optional capabilities placeholder – currently unused but must be omitted
+		// entirely when the server version predates the field.
 		fields = append(fields, "")
 	}
 
@@ -2164,6 +2192,8 @@ func (c *Connection) startAPI() error {
 			}
 			if errors.Is(err, io.EOF) {
 				// EOF after startAPI: if the gateway told us our client ID
+				// was in use, surface that specifically so Connect() stops
+				// with the collision instead of retrying startAPI.
 				c.statusMu.RLock()
 				lastErr := c.lastError
 				c.statusMu.RUnlock()
@@ -2230,7 +2260,9 @@ func (c *Connection) SessionStartFailure() (messages int, err error) {
 
 // readMessages continuously reads messages from the connection.
 // Wrapped in a panic guard because this goroutine is the only consumer of
-// malformed wire data without letting the only receipt reader die silently.
+// the read side: a recovered panic in a decoder or handler becomes a
+// disconnect, so the reconnect path can take over after malformed wire data
+// without letting the only receipt reader die silently.
 func (c *Connection) readMessages() {
 	defer c.wg.Done()
 	defer func() {
@@ -2275,7 +2307,13 @@ func (c *Connection) readMessages() {
 					return
 				}
 				// Any other error means stream alignment is uncertain —
+				// "message too large" is the canonical case: a length
+				// prefix that overflowed the cap leaves the reader
+				// positioned in the middle of the previous frame's body,
+				// so continuing reads garbage as length prefixes
+				// indefinitely (one production incident hit 500k+ such
 				// errors before disconnect). Fail fast: log, signal
+				// disconnect, let reconnect logic rebuild a clean stream.
 				c.logReadFailure(ibkrLogger, true, err, "Error reading message: %v", err)
 				c.handleDisconnection(err)
 				return
@@ -2339,11 +2377,15 @@ func (c *Connection) processMessageAtEpoch(msgBytes []byte, epoch uint64) {
 	}
 
 	// The first atomic check above is an inexpensive fast path. Every ordinary
+	// inbound frame then takes a final generation lease across all mutations
 	// and legacy callbacks, so a retired reader cannot contaminate the next
 	// socket's portfolio/account/request authority after reconnect begins.
+	// msgErrMsg and msgSystemNotification own equivalent scoped leases because
 	// they must run outbound recovery only after release. Broker-scope frames
+	// take publication W before this generation lease so daemon unpublication
 	// cannot deadlock behind a reader that is itself waiting for publication.
 	// The two small typed receipt handlers below take their own leases around
+	// their sole mutation.
 	switch msgID {
 	case msgErrMsg, msgSystemNotification, msgCurrentTimeMillis, msgMarketDataType:
 	case msgPnL, msgPnLSingle:
@@ -2457,6 +2499,7 @@ func (c *Connection) processMessageAtEpoch(msgBytes []byte, epoch uint64) {
 			c.managedAccounts = parseManagedAccounts(acct)
 			c.accountMu.Unlock()
 			// The canonical primary client logs this account-wide notice; auxiliary
+			// clients receive the same payload and would duplicate it.
 			if c.config.ClientID == 1 {
 				ibkrLogger.Infof("Managed Accounts: %s", acct)
 			}
@@ -2468,6 +2511,7 @@ func (c *Connection) processMessageAtEpoch(msgBytes []byte, epoch uint64) {
 		c.processErrorMessageAtEpoch(fields, epoch)
 	case msgCurrentTime:
 		// IBKR heartbeat - silently process to maintain connection
+		// The timestamp is available in fields[2] if needed for debugging
 	case msgPosition:
 		c.handlePosition(fields)
 	case msgPositionEnd:
@@ -2487,7 +2531,8 @@ func (c *Connection) processMessageAtEpoch(msgBytes []byte, epoch uint64) {
 	case msgAccountSummary:
 		c.handleAccountSummaryUnderBrokerScopeLease(fields)
 	case msgAccountSummaryEnd:
-		// Wire-cadence event: the daemon re-polls the summary every few
+		// Wire-cadence event: at Info this line alone dominated the log
+		// (~9% of volume observed 2026-06-11).
 		portfolioLogger.Debugf("Account summary sync complete")
 		c.signalSummaryEnd(fields)
 		// Legacy shared signal for WaitForAccountSummaryEnd callers
@@ -2504,8 +2549,12 @@ func (c *Connection) processMessageAtEpoch(msgBytes []byte, epoch uint64) {
 		c.handleAccountValue(fields)
 	case msgAcctUpdateTime:
 		// fields: [msgID, version, HH:MM]. fields[1] is the protocol
+		// version (always "1") — logging it instead of the timestamp
+		// misdirected the debugging in issue #12.
 		if len(fields) > 2 {
 			// Wire-cadence event, streamed continuously while account
+			// updates are subscribed; at Info it was 75% of all daemon
+			// log volume (observed 2026-06-11).
 			portfolioLogger.Debugf("Account update time: %s", fields[2])
 		}
 		c.portfolioProjectionMu.Lock()
@@ -2535,16 +2584,22 @@ func (c *Connection) processMessageAtEpoch(msgBytes []byte, epoch uint64) {
 		c.processSystemNoticeMessageAtEpoch(fields, epoch)
 	case msgTickNews:
 		// News tick - handle silently for now
+		// Format: [msgID, reqID, timeStamp, providerCode, articleID, headline, extraData]
 	case msgTickString:
 		// String ticks carry broker trade times as well as exchange names.
 		c.dispatchHandlers(msgTickString, fields, epoch)
 	case msgTickGeneric:
 		// Generic tick data (e.g., 106 = Option Implied Volatility)
+		// Format: [msgID, version, reqID, tickType, value]
+		// Route to a registered handler if present so upstream components can
+		// capture items like option implied volatility (tick 106).
 		if c.dispatchHandlers(msgTickGeneric, fields, epoch) {
 			return
 		}
 	case msgSecurityDefinitionOptionalParameter, msgSecurityDefinitionOptionalParameterEnd:
 		// reqSecDefOptParams (78) responses arrive once per exchange (75) before
+		// a single end marker (76). Connector.FetchOptionExpiries registers
+		// per-message handlers via RegisterHandler; route both IDs there.
 		c.dispatchHandlers(msgID, fields, epoch)
 		return
 	default:
@@ -2552,6 +2607,7 @@ func (c *Connection) processMessageAtEpoch(msgBytes []byte, epoch uint64) {
 		if c.dispatchHandlers(msgID, fields, epoch) {
 		} else if isBenignUnhandledMessage(msgID) {
 			// Contract details may arrive even when the connector did not register a handler.
+			// Avoid logging warnings for these routine responses.
 			return
 		} else {
 			ibkrLogger.Warnf("[WARNING] Unhandled message ID %d: %v", msgID, fields)
@@ -2568,6 +2624,7 @@ func (c *Connection) dispatchStaleInboundMessage(msgID int, fields []string, epo
 		c.dispatchEpochHandlers(msgID, fields, epoch)
 	case msgErrMsg:
 		// The Connector-owned handler publishes only an exact stale receipt;
+		// any returned outbound action is intentionally discarded.
 		_ = c.dispatchErrorPostAction(fields, epoch)
 		c.dispatchEpochHandlers(msgID, fields, epoch)
 	case msgSystemNotification:
@@ -2578,6 +2635,7 @@ func (c *Connection) dispatchStaleInboundMessage(msgID int, fields []string, epo
 // processErrorMessageAtEpoch keeps the final epoch check, all current-session
 // side effects, and legacy handler delivery in one inbound-generation read
 // section. The scoped defer is intentional: a panicking handler must not leave
+// reconnect permanently unable to advance the socket generation. Stale-frame
 // receipt handlers run only after the lock is released and never reach the
 // current-session legacy surface.
 func (c *Connection) processErrorMessageAtEpoch(fields []string, epoch uint64) {
@@ -2612,6 +2670,7 @@ func (c *Connection) processErrorMessageAtEpoch(fields []string, epoch uint64) {
 			postLease = append(postLease, post)
 		}
 		// Also forward to registered error handlers for higher-level recovery.
+		// The read lock makes current-session delivery atomic with epoch rollover.
 		c.dispatchHandlers(msgErrMsg, fields, epoch)
 	}()
 	if !current {
@@ -2624,8 +2683,10 @@ func (c *Connection) processErrorMessageAtEpoch(fields []string, epoch uint64) {
 }
 
 // processSystemNoticeMessageAtEpoch gives msg-204 the same final socket-
+// generation lease as msgErrMsg. All current-session parsing, Connector
 // mutations, and legacy handler delivery complete under inboundEpochMu.R.
-// Stale receipts reach only the epoch-aware owner; outbound actions run later.
+// Stale receipts reach only the epoch-aware owner; outbound actions run after
+// the lease is released.
 func (c *Connection) processSystemNoticeMessageAtEpoch(fields []string, epoch uint64) {
 	current := false
 	var postLease func()
@@ -2773,6 +2834,7 @@ func (c *Connection) handleErrorMessage(fields []string, epoch uint64) (postLeas
 	}
 
 	// Sometimes IBKR sends the error code in the message field
+	// Check if errorMsg is just a number (another error code)
 	if msgCode, err := strconv.Atoi(errorMsg); err == nil {
 		// The message is an error code, look up its description
 		if desc := getErrorDescription(msgCode); desc != "" {
@@ -2790,9 +2852,11 @@ func (c *Connection) handleErrorMessage(fields []string, epoch uint64) (postLeas
 	}
 
 	// IBKR informational codes (not actual errors)
+	// These codes indicate successful connections to various data farms
 	switch code {
 	case 2104, 2106, 2107, 2158, 2119, 2169:
 		// These are normal connection confirmations, suppress them
+		// They just confirm the data farms are connected
 		return
 	}
 
@@ -2808,6 +2872,7 @@ func (c *Connection) handleErrorMessage(fields []string, epoch uint64) (postLeas
 		postLease = func() { c.handleDisconnection(fmt.Errorf("connection error %d: %s", code, errorMsg)) }
 	} else if code == 326 {
 		// Client ID already in use — surface as the sentinel so the
+		// connect retry loop branches on errors.Is rather than substring-
 		// matching this exact format string.
 		ibkrLogger.Infof("[cid=%d] System notice: %s", c.config.ClientID, errorMsg)
 		c.statusMu.Lock()
@@ -2856,6 +2921,9 @@ func (c *Connection) handleErrorMessage(fields []string, epoch uint64) (postLeas
 			if _, err := strconv.Atoi(errorMsg); err != nil {
 				ibkrLogger.Infof("[cid=%d] System: %s", c.config.ClientID, errorMsg)
 				// Some gateway builds emit the client-ID-in-use notice
+				// without a numeric code — recognise the substring once
+				// here and convert to the sentinel so downstream branches
+				// stay free of string matching.
 				errLower := strings.ToLower(errorMsg)
 				if strings.Contains(errLower, "unable to connect as client id") ||
 					strings.Contains(errLower, "client id is already in use") ||
@@ -2928,6 +2996,7 @@ func (c *Connection) logMarketDataSlotCensus() {
 }
 
 // acquireMarketDataSlot acquires a market data slot and records the holding
+// reqID so subsequent releases (by error or by Cancel) are idempotent.
 func (c *Connection) acquireMarketDataSlot(ctx context.Context, reqID int, owner ...string) error {
 	label := "unknown"
 	if len(owner) != 0 {
@@ -3012,6 +3081,8 @@ func (c *Connection) endMarketDataAdmission() {
 }
 
 // releaseMarketDataSlot releases a market data slot iff this reqID currently
+// holds one. Error handlers and CancelMarketData both call this for the same
+// reqID; the bookkeeping makes the call idempotent so the underlying semaphore
 // never over-releases.
 func (c *Connection) releaseMarketDataSlot(reqID int) {
 	c.releaseMarketDataSlotAtEpoch(reqID, 0)
@@ -3070,9 +3141,26 @@ func (c *Connection) resetStartAPIFailure() {
 // handlePosition processes position updates from IBKR
 func (c *Connection) handlePosition(fields []string) {
 	// IBKR Position message format (msgID 61, version 3):
+	// For stocks (13 fields):
+	// 0: msgID (61)
+	// 1: version (3)
 	// 2: account
+	// 3: conId
+	// 4: symbol
+	// 5: secType
+	// 6: multiplier (or 0.0)
+	// 7: exchange
+	// 8: currency
+	// 9: localSymbol
+	// 10: tradingClass
+	// 11: position
+	// 12: avgCost
+	//
+	// For options (15-16 fields):
+	// Additional fields for expiry, strike, right
 
 	// The actual position message format might vary based on version
+	// Let's handle both formats (with and without some optional fields)
 	if len(fields) < 13 {
 		portfolioLogger.Errorf("Position message too short: %d fields", len(fields))
 		return
@@ -3107,6 +3195,7 @@ func (c *Connection) handlePosition(fields []string) {
 
 	} else if len(fields) == 15 {
 		// Options format (15 fields) - includes expiry, strike, right
+		// Fields shift: expiry at 6, strike at 7, right at 8, multiplier at 9
 		strike, _ := strconv.ParseFloat(fields[7], 64)
 		multiplier, _ := strconv.Atoi(fields[9])
 		if multiplier == 0 {
@@ -3206,7 +3295,9 @@ func (c *Connection) handlePosition(fields []string) {
 
 // cachedPositionKey preserves exact account+contract identity whenever the
 // broker supplies a positive ConID. Symbol-only keys caused same-symbol stock
-// own scope checks. Descriptive fallbacks remain only for legacy zero-ConID rows.
+// and futures contracts to overwrite each other before a consumer could apply
+// its own scope checks. Descriptive fallbacks remain only for legacy
+// zero-ConID rows.
 func cachedPositionKey(account string, contract Contract) string {
 	account = strings.ToUpper(strings.TrimSpace(account))
 	secType := strings.ToUpper(strings.TrimSpace(contract.SecType))
@@ -3254,6 +3345,7 @@ func normalizedContractIdentity(contract Contract) Contract {
 }
 
 // samePortfolioStructure intentionally excludes prices, cost basis, and PnL.
+// Those values may tick frequently without changing which risk-bearing
 // position the daemon is evaluating. Exact contract identity, route, account,
 // and quantity are structural and must invalidate a captured evidence binding.
 func samePortfolioStructure(existing, next *RawPosition) bool {
@@ -3320,11 +3412,18 @@ func (c *Connection) handleAccountSummary(fields []string) {
 }
 
 // handleAccountSummaryUnderBrokerScopeLease applies one summary row while the
+// caller owns publication W and evidence R. The inbound dispatcher additionally
 // owns the exact-generation read lease in publication-before-inbound order.
 func (c *Connection) handleAccountSummaryUnderBrokerScopeLease(fields []string) {
 
 	// Expected fields:
+	// 0: msgID (63)
+	// 1: version
+	// 2: reqId
 	// 3: account
+	// 4: tag
+	// 5: value
+	// 6: currency
 
 	if len(fields) < 7 {
 		ibkrLogger.Warnf("[WARNING] Invalid account summary message: expected at least 7 fields, got %d", len(fields))
@@ -3339,7 +3438,9 @@ func (c *Connection) handleAccountSummaryUnderBrokerScopeLease(fields []string) 
 	reqID, reqIDErr := strconv.Atoi(strings.TrimSpace(fields[2]))
 
 	// A registered one-shot is an account-scoped authority read. Keep it
-	// if any concrete row is outside the expected account. IBKR labels every
+	// isolated from the shared streaming cache, and reject the whole row set
+	// if any concrete row names an account the login does not manage (a
+	// managed sibling's rows are dropped). IBKR labels every
 	// $LEDGER:ALL row as Account=All, including fields this client does not
 	// model. Admit only the typed currency fields and ignore the other aggregate
 	// rows; none of them may enter or invalidate the account-scoped snapshot.
@@ -3381,7 +3482,11 @@ func (c *Connection) handleAccountSummaryUnderBrokerScopeLease(fields []string) 
 				// Ledger rows live in their own key namespace so a base-currency
 				// slice can never overwrite the same-named account-level total
 				// (or be overwritten by it) depending on wire arrival order.
+				// One destination, two ways a row proves ledger origin — the
 				// Account=All inference and 10.47's own "$LEDGER-" wire label —
+				// and both store the canonical bare field name, so the parse
+				// side sees a single shape. Admission guarantees a concrete
+				// non-BASE ledger currency here, so the suffix always exists.
 				field, _ := splitGatewayLedgerTag(tag)
 				key = fmt.Sprintf("%s%s_%s", accountSummaryLedgerKeyPrefix, field, currency)
 			}
@@ -3401,13 +3506,18 @@ func (c *Connection) handleAccountSummaryUnderBrokerScopeLease(fields []string) 
 	// Unregistered account-summary traffic is context only. It may seed a
 	// single-account session, but a foreign concrete row can never overwrite
 	// the account-bound shared cache.
+	//
 	// A login carrying several accounts is never seeded from this path. Its
 	// c.account is the managedAccounts aggregate, which is not a concrete code,
 	// so the guard below used to fall through and adopt whichever account the
 	// row named — routinely the unpinned sibling, because reqAccountSummary is
 	// issued with group "All" and awaitAccountSummarySnapshot deregisters on
+	// timeout while the reply is still outstanding. One such row rebound the
+	// session identity for the rest of the socket generation, which
 	// accountMismatchesConnected then read as a configured-vs-connected
 	// divergence and refused every broker write. The aggregate is the state
+	// that check is designed for; leaving it in place is what keeps the pin
+	// recognized as one of its members.
 	incoming, incomingOK := newAccountCode(account)
 	bound, boundOK := newAccountCode(c.account)
 	if !incomingOK || (boundOK && !bound.equal(incoming)) {
@@ -3437,9 +3547,11 @@ const (
 	accountSummaryRowReject accountSummaryRowDisposition = iota
 	accountSummaryRowAccept
 	// accountSummaryRowAcceptLedger admits a row through the Account=All
+	// $LEDGER arm. It is stored under the ledger key namespace: the gateway
 	// reuses account-level tag names (UnrealizedPnL, RealizedPnL) for every
 	// held currency's ledger slice, so under a shared key the account total
 	// and the base-currency slice would overwrite each other in wire-arrival
+	// order. The namespace keeps `tag_currency` single-origin.
 	accountSummaryRowAcceptLedger
 	accountSummaryRowIgnore
 )
@@ -3456,7 +3568,10 @@ func accountSummaryRequestRowDisposition(account, tag, currency, expectedAccount
 		return accountSummaryRowReject
 	}
 	// Gateway 10.47's wire prefix is the gateway's own statement of ledger
+	// origin. Strip it BEFORE the closed-field check: matched the other way
 	// round, every prefixed ledger row fails the allowlist and is dropped
+	// silently, which on an affected desk erases the whole per-currency
+	// ledger with no error.
 	field, wirePrefixed := splitGatewayLedgerTag(tag)
 	ledgerRow := currencyLedgerField(field) && concreteAccountSummaryLedgerCurrency(currency)
 	account = strings.TrimSpace(account)
@@ -3479,6 +3594,7 @@ func accountSummaryRequestRowDisposition(account, tag, currency, expectedAccount
 		// managedAccounts sibling is that expected traffic, not evidence the
 		// read was misrouted: drop the row and let the pinned account's own
 		// rows complete the snapshot. An account the login does not manage
+		// still rejects the whole set.
 		if code, ok := newAccountCode(account); ok && newManagedAccountSet(managed).contains(code) {
 			return accountSummaryRowIgnore
 		}
@@ -3519,6 +3635,25 @@ func (c *Connection) handlePortfolioValue(fields []string) {
 	unlockEvidence := c.lockEvidenceChange()
 	defer unlockEvidence()
 	// Expected fields for msgPortfolioValue (7):
+	// 0: msgID
+	// 1: version
+	// 2: contract.conId
+	// 3: contract.symbol
+	// 4: contract.secType
+	// 5: contract.expiry
+	// 6: contract.strike
+	// 7: contract.right
+	// 8: contract.multiplier
+	// 9: contract.primaryExchange
+	// 10: contract.currency
+	// 11: contract.localSymbol
+	// 12: contract.tradingClass
+	// 13: position
+	// 14: marketPrice
+	// 15: marketValue
+	// 16: averageCost
+	// 17: unrealizedPNL
+	// 18: realizedPNL
 	// 19: accountName
 
 	if len(fields) < 20 {
@@ -3537,6 +3672,7 @@ func (c *Connection) handlePortfolioValue(fields []string) {
 	c.portfolioWire.rowsAccepted.Add(1)
 
 	// A malformed row invalidates the whole staged generation. Treating a bad
+	// position as zero would silently delete a held row and could establish a
 	// false all-clear at accountDownloadEnd.
 	conID, conIDErr := strconv.Atoi(strings.TrimSpace(fields[2]))
 	secType := strings.ToUpper(strings.TrimSpace(fields[4]))
@@ -3651,8 +3787,22 @@ func (c *Connection) handlePortfolioValue(fields []string) {
 	}
 
 	// Seed the option contract cache from portfolio data so SubscribeOption
+	// can skip the reqContractData round-trip for held options. msgPortfolioValue
+	// carries the full contract spec including ConID; resolveOptionContract
+	// will hit this cache on the next call. Without this seed, every held
+	// option leg pays a 5 s × N-exchange-attempts penalty on cold cache,
+	// blowing the positions deadline before the Greeks tick can be captured.
+	//
+	// Note: msgPortfolioValue field 9 is *primaryExchange* (not Exchange).
+	// We retain that distinction in the cached position and feed it into the
+	// option contract cache; an actual exchange route may be merged from the
 	// exact Position stream when it names the same ConID. We never fabricate
+	// SMART from a primary listing venue.
+	//
+	// SubscribeOption initialises Exchange="SMART" for option contracts,
 	// and applyContractDetailLite only overwrites Exchange if the cache
+	// has a non-empty value, so leaving Exchange="" preserves the SMART
+	// default the gateway expects for option market-data subscriptions.
 	if contract.SecType == "OPT" && conID != 0 {
 		cacheKey := optionContractKey(contract.Symbol, contract.TradingClass, contract.Expiry, contract.Strike, contract.Right)
 		detail := ContractDetailsLite{
@@ -3679,6 +3829,8 @@ func (c *Connection) handlePortfolioValue(fields []string) {
 // portfolioMultiplierIsContractual reports whether a portfolio frame's
 // secType names a contract that actually carries a multiplier. Only these
 // may fail the generation for a missing or zero one: every other secType
+// normalizes to a single unit, and treating an absent bond or bill
+// multiplier as corruption discards the whole staged download over a row
 // IB never intended to carry the field.
 func portfolioMultiplierIsContractual(secType string) bool {
 	switch secType {
@@ -3834,6 +3986,7 @@ func (c *Connection) retryShortPortfolioDownloadLocked(observedAt time.Time) {
 }
 
 // latchPortfolioScopeConflictLocked is called with portfolioHealthMu held.
+// It warns once per conflict rather than per frame: a conflicted stream keeps
 // receiving rows at the account-update cadence until a resubscribe lands.
 func (c *Connection) latchPortfolioScopeConflictLocked(observedAt time.Time) {
 	changed := c.portfolioHealth.ScopeConflictAt.IsZero()
@@ -3912,6 +4065,11 @@ func (c *Connection) advancePortfolioProjectionGenerationLocked() {
 // handleAccountValue handles account value updates (from reqAccountUpdates)
 func (c *Connection) handleAccountValue(fields []string) {
 	// Expected fields for msgAcctValue (6):
+	// 0: msgID
+	// 1: version
+	// 2: key (e.g., "NetLiquidation", "BuyingPower")
+	// 3: value
+	// 4: currency
 	// 5: accountName
 
 	if len(fields) < 6 {
@@ -3927,9 +4085,12 @@ func (c *Connection) handleAccountValue(fields []string) {
 	// Streaming account-value rows carry the account they belong to.
 	// TWS shares the account-updates service across API clients and streams
 	// every account of a multi-account login over the one subscription, so a
+	// displaced or sibling batch lands here as steady state; merging it
 	// blindly clobbers the bound account's values in the shared map
 	// (issue #12). Drop rows naming a different concrete account; rows with
 	// an empty or aggregate account name pass through because single-account
+	// logins may omit the code.
+	//
 	// The subscription's bound account is authoritative. c.account holds the
 	// raw managedAccounts value, which is a comma-separated list for a
 	// multi-account login and therefore never concrete — comparing against it
@@ -4031,15 +4192,28 @@ func (c *Connection) handleSystemNotificationAtEpoch(fields []string, epoch uint
 	}
 
 	// Treat documented market-data error codes (300-399) as warnings so they
+	// surface even when operators run with log level set to info.
 	shouldWarn := note.code == 200 || (note.code >= 300 && note.code < 400 && note.code != 366)
 	if !shouldWarn {
 		msgLower := strings.ToLower(note.message)
 		// For non-cataloged codes, fall back to a substring check; this keeps
+		// unexpected notices containing "error" from being silently downgraded.
 		shouldWarn = strings.Contains(msgLower, "error")
 	}
 	// Definition-missing on derivative/probe requests is routine, not a
+	// warning: option fan-outs subscribe secDefOptParams strike supersets
+	// where some (expiry, strike, right) triples are unlisted (gamma counts
+	// these as contract_missing_legs), and FX resolution quotes both pair
 	// directions when only one is listed (the fx cache absorbs the miss).
 	// The requester classifies the rejection either way, so the wire echo
+	// is debug-grade. Known-conID STK and alias-less requests keep the WARN
+	// trail — that is the signal for dead symbols; symbol-only stock lookups
+	// are discovery misses (below).
+	//
+	// 2129 is a fixed per-request disclaimer for indicative-valuation products,
+	// not an event: the gateway repeats it verbatim for every reqMktData on
+	// such a name, and one held defunct stock emitted 21,633 of them into a
+	// single log generation. What it reports is already on the position row as
 	// stale/zero-value warnings, so the wire echo is debug-grade.
 	indicativeDisclaimer := note.code == 2129
 	definitionProbe := note.code == 200 && (aliasEntry.secType == "OPT" || aliasEntry.secType == "CASH")
@@ -4256,6 +4430,9 @@ func brokerSendMayHaveBeenWritten(err error) bool {
 }
 
 // sendMessageWithTypeContext sends a message with caller-owned cancellation
+// while waiting in the rate limiter. Historical requests use this so an
+// interactive caller can leave the paced HMDS queue when its RPC deadline
+// expires instead of lingering behind background fan-out.
 func (c *Connection) sendMessageWithTypeContext(ctx context.Context, msg []byte, reqType RequestType) error {
 	return c.sendMessageWithTypeContextForEpoch(ctx, msg, reqType, 0, false)
 }
@@ -4265,6 +4442,8 @@ func (c *Connection) sendMessageWithTypeContextForEpoch(ctx context.Context, msg
 }
 
 // sendMessageWithTypeContextForEpochGuarded is the exact broker-instruction
+// transport boundary. guard runs once under transportMu after pacing,
+// handshake, cancellation, and socket-epoch checks, immediately before any
 // frame byte can be written. A guard failure is a definite pre-wire refusal
 // and is never retried.
 func (c *Connection) sendMessageWithTypeContextForEpochGuarded(ctx context.Context, msg []byte, reqType RequestType, epoch uint64, requireEpoch bool, guard func() error) error {
@@ -4278,6 +4457,9 @@ func (c *Connection) sendMessageWithMarketDataMode(ctx context.Context, msg []by
 // sendBoundFrames holds one session, evidence and transport admission for a bounded frame group.
 func (c *Connection) sendBoundFrames(ctx context.Context, msg []byte, reqType RequestType, epoch uint64, requireEpoch bool, guard func() error, dataType int, additional [][]byte) error {
 	// Broker instructions and epoch-bound authority reads must be exactly-once
+	// at this transport boundary. In particular, a partial place/cancel/
+	// exercise write is not safe to replay, and reqAllOpenOrders has no request
+	// ID with which to distinguish a late terminator from a later flight.
 	protectedSend := requireEpoch || reqType == RequestTypeOrder
 	if len(msg) == 0 {
 		return brokerSendError(fmt.Errorf("cannot send an empty broker message"), SendDispositionDefinitelyUnsent, protectedSend)
@@ -4322,12 +4504,16 @@ func (c *Connection) sendBoundFrames(ctx context.Context, msg []byte, reqType Re
 		err := c.withSessionTransport(outboundState, func() error {
 			if protectedSend && c.publicationBarrier != nil {
 				// Daemon connector publication takes the exclusive side before it
+				// changes the published Connector identity. Acquire this lease only
 				// after pacing and transport admission: a queued sender must never
+				// keep unpublication waiting while reconnect has the transport
+				// paused. Publication and evidence always use this lock order.
 				c.publicationBarrier.RLock()
 				defer c.publicationBarrier.RUnlock()
 			}
 			if protectedSend && c.evidenceBarrier != nil {
 				// Structural portfolio/session writers take the read side. Holding
+				// the exclusive side through the final guard and flush makes the
 				// validated projection generation the first-byte authority.
 				c.evidenceBarrier.Lock()
 				defer c.evidenceBarrier.Unlock()
@@ -4340,6 +4526,8 @@ func (c *Connection) sendBoundFrames(ctx context.Context, msg []byte, reqType Re
 			}
 			if requireEpoch {
 				// Epoch and namespace readiness are one allocator state. Reading
+				// them under the same lock closes the reconnect window where an
+				// old epoch check could be followed by new-epoch readiness.
 				c.reqIDMu.Lock()
 				currentEpoch := c.brokerSessionEpoch.Load()
 				ready := c.haveNextValidID
@@ -4463,7 +4651,10 @@ func (c *Connection) sendBoundFrames(ctx context.Context, msg []byte, reqType Re
 }
 
 // bufferedWriteDisposition distinguishes a writer refusal that accepted no
-// failed flush; newly accepted bytes still buffered prove zero wire exposure.
+// frame byte from a partial or direct write. bufio retains unwritten bytes
+// after a failed flush; newly accepted bytes still buffered prove zero wire
+// exposure. A nil writer or bytes already buffered before the write make the
+// answer conservative (may have written).
 func bufferedWriteDisposition(writer *bufio.Writer, bufferedBefore, accepted int) SendDisposition {
 	if writer == nil || bufferedBefore != 0 {
 		return SendDispositionMayHaveWritten
@@ -4509,6 +4700,9 @@ func (c *Connection) logOutgoingMessageHex(msg []byte) {
 
 // logSuspiciousOutbound inspects encoded payloads to highlight frames that
 // frequently trigger IBKR MART/320 parser faults (e.g., reqID/conID set to 0).
+// It intentionally works on already-encoded messages to avoid allocating in the
+// request builders and focuses on reqMktData, reqHistoricalData, and
+// reqContractData frames where misaligned fields are most disruptive.
 type protocolWarning struct {
 	Summary string
 	Key     string
@@ -4680,6 +4874,7 @@ func summarizeReqMktDataFields(fields []string) (protocolWarning, bool) {
 func summarizeReqContractFields(fields []string) (protocolWarning, bool) {
 	// Contract detail REQUESTS are supposed to have conID=0 - that's how you ASK for the conID!
 	// Only market data and historical requests with conID=0 are problematic.
+	// Suppress all warnings for reqContractData to avoid false positives during pre-warming.
 	return protocolWarning{}, false
 }
 
@@ -4783,6 +4978,7 @@ func parseManagedAccounts(managed string) []string {
 
 // firstConcreteAccountCode extracts a usable account code from a
 // managedAccounts-style value: a concrete code passes through, a
+// comma-separated list yields its first entry, and aggregates ("All",
 // empty) yield "" — TWS resolves an empty acctCode to the session's
 // account for single-account logins.
 func firstConcreteAccountCode(account string) string {
@@ -4820,6 +5016,7 @@ func (c *Connection) readMessage() ([]byte, error) {
 	}
 
 	// Sanity cap: 16 MB. Some IBKR responses can exceed the old 1 MB cap;
+	// 16 MB is well above any realistic frame while still rejecting a
 	// gateway that's gone rogue (or a wire that's been hijacked).
 	if msgLength > 16*1024*1024 {
 		return nil, fmt.Errorf("message too large: %d bytes", msgLength)
@@ -4896,14 +5093,17 @@ func (c *Connection) waitForHandshakeReadyContext(ctx context.Context) error {
 }
 
 // encodeMsg encodes fields into IBKR message format.
+//
 // The IBKR protocol uses null-terminated fields within a length-prefixed frame.
 // We strictly maintain field order per the TWS API reference (e.g., reqMktData v11)
+// and avoid introducing extra placeholders that would shift subsequent fields.
 func (c *Connection) encodeMsg(fields ...any) []byte {
 	var buf bytes.Buffer
 
 	for i, field := range fields {
 		if i == 0 && c.serverVersion >= 100 {
 			// For v100+: encode msgID as 4-byte binary, NO null terminator
+			// (adding null causes field shift per cffaed9 analysis)
 			switch v := field.(type) {
 			case int:
 				if v < math.MinInt32 || v > math.MaxInt32 {
@@ -5074,7 +5274,8 @@ func parseSystemNotificationPayload(payload []byte) (*systemNotification, error)
 	return &note, nil
 }
 
-// snapshotHandlers returns a copy of the handler list for a message ID.
+// snapshotHandlers returns a copy of the legacy (non-epoch) handlers for a
+// message ID. The copy is built under the read lock so callers can run it
 // without racing handler removal from callbacks running under other locks.
 func (c *Connection) snapshotHandlers(msgID int) []func([]string) {
 	c.handlersMu.RLock()
@@ -5093,6 +5294,8 @@ func (c *Connection) snapshotHandlers(msgID int) []func([]string) {
 }
 
 // dispatchHandlers invokes a stable copy of both legacy and epoch-aware
+// handlers. Epoch-aware handlers receive the socket generation that read the
+// frame, including when an early message is buffered and replayed later.
 func (c *Connection) dispatchHandlers(msgID int, fields []string, epoch uint64) bool {
 	c.handlersMu.RLock()
 	entries := append([]handlerEntry(nil), c.msgHandlers[msgID]...)
@@ -5143,6 +5346,7 @@ func (c *Connection) UnregisterHandler(msgID int, handlerID uint64) {
 }
 
 // RequestContractDetails sends a request to retrieve contract details for a contract.
+// Returns the reqID used for the request.
 func (c *Connection) RequestContractDetails(contract Contract) (int, error) {
 	if !c.IsConnected() {
 		return 0, fmt.Errorf("not connected to IBKR")
@@ -5189,6 +5393,7 @@ func (c *Connection) contractDetailsRequestMessage(ctx context.Context, contract
 	}
 
 	// Equity primary exchange must be empty during stock discovery (conID=0).
+	// For OPT discovery, the underlying primary hint is source selection:
 	// SPY/ETF options need SMART+ARCA to match TWS' SPY ARCA chain source.
 	primaryField := ""
 	if contract.PrimaryExch != "" && (contract.ConID != 0 || strings.EqualFold(contract.SecType, "OPT")) {
@@ -5196,10 +5401,14 @@ func (c *Connection) contractDetailsRequestMessage(ctx context.Context, contract
 	}
 
 	// LocalSymbol and TradingClass can be empty during discovery.
+	// The official IB API sends these fields but leaves them blank for initial requests.
 	localSymbol := contract.LocalSymbol
 	tradingClass := contract.TradingClass
 
 	// Discovery requests need SMART defaults. An exact positive-ConID lookup
+	// deliberately does not: an empty executable route is the fact being
+	// resolved, and fabricating SMART would turn route acquisition into an
+	// alternate-routing request.
 	exchangeField := contract.Exchange
 	currencyField := contract.Currency
 	if contract.ConID == 0 {
@@ -5274,6 +5483,7 @@ func (c *Connection) setMarketDataTypeAtEpoch(dataType int, epoch uint64) error 
 }
 
 // MarketDataType returns the current market data type for a reqID.
+// 1=RealTime, 2=Frozen, 3=Delayed, 4=DelayedFrozen. 0 if unknown.
 func (c *Connection) MarketDataType(reqID int) int {
 	c.mktDataTypeMu.RLock()
 	defer c.mktDataTypeMu.RUnlock()
@@ -5321,6 +5531,7 @@ func (c *Connection) processMarketDataTypeAtEpoch(fields []string, epoch uint64)
 }
 
 // PlaceOrder sends a placeOrder request using the v45+ wire format. The default
+// build returns [ErrTradingDisabled]; the "trading" build enables the raw write
 // but does not grant application submit authority. A nil error means the frame
 // was written, not that IBKR accepted or finalized the order.
 func (c *Connection) PlaceOrder(order *IBKROrder) error {
@@ -5331,6 +5542,7 @@ func (c *Connection) PlaceOrder(order *IBKROrder) error {
 }
 
 // PlacePaperOrder validates gate against the connection and sends a paper
+// placeOrder request in either build mode. The gate is connection evidence,
 // not application submit authority. A nil error means the frame was written,
 // not that IBKR accepted or finalized the order.
 func (c *Connection) PlacePaperOrder(gate PaperOrderGate, order *IBKROrder) error {
@@ -5402,6 +5614,7 @@ func (c *Connection) placeOrder(ctx context.Context, order *IBKROrder, expectedE
 }
 
 // CancelOrder sends a cancelOrder request for an existing order ID. The
+// default build returns [ErrTradingDisabled]; the "trading" build enables the
 // raw write but does not grant application cancel authority. A nil error means
 // the frame was written, not that IBKR confirmed cancellation.
 func (c *Connection) CancelOrder(orderID int) error {
@@ -5416,6 +5629,7 @@ func (c *Connection) CancelOrder(orderID int) error {
 }
 
 // CancelPaperOrder validates gate against the connection and sends a paper
+// cancelOrder request in either build mode. The gate is connection evidence,
 // not application cancel authority. A nil error means the frame was written,
 // not that IBKR confirmed cancellation.
 func (c *Connection) CancelPaperOrder(gate PaperOrderGate, orderID int) error {
@@ -5653,6 +5867,9 @@ func setBoolField(fields []string, idx int, value bool) {
 }
 
 // GetNextOrderID reserves the next broker order ID after TWS has supplied a
+// nextValidId for the current socket. Request and order IDs share one local
+// monotonic namespace because msgErrMsg/msg-204 multiplex both kinds through
+// one integer field. Zero means nextValidId has not arrived or the signed
 // 32-bit broker namespace is exhausted; callers must not send an order then.
 func (c *Connection) GetNextOrderID() int {
 	id, _, err := c.reserveNextOrderID()
@@ -5663,6 +5880,8 @@ func (c *Connection) GetNextOrderID() int {
 }
 
 // reserveNextOrderID returns both the reserved ID and the exact socket epoch
+// that owned the reservation. The pair is read atomically with readiness so a
+// caller can bind any later claim and write to the same socket generation.
 func (c *Connection) reserveNextOrderID() (int, uint64, error) {
 	c.reqIDMu.Lock()
 	defer c.reqIDMu.Unlock()
@@ -5755,6 +5974,7 @@ func (c *Connection) resetOrderIDReadiness() {
 	defer unlockEvidence()
 	c.reqIDMu.Lock()
 	// Epoch, readiness, and reservation provenance are one state transition.
+	// Claims holding reqIDMu see either the complete old epoch or the complete
 	// reset epoch, never a mixed combination.
 	c.brokerSessionEpoch.Add(1)
 	c.haveNextValidID = false
@@ -5776,7 +5996,10 @@ func (c *Connection) resetOrderIDReadiness() {
 // invalidateUnstampedObservationAuthority clears every connection-local
 // account, portfolio, quote-routing, and subscription-budget observation that
 // lacks an exact socket epoch in its public contract. A reused AutoReconnect
+// Connection therefore starts the successor session incomplete instead of
 // briefly publishing the prior account/portfolio as current.
+//
+// Caller owns inboundEpochMu.W and the Connector evidence read lease.
 func (c *Connection) invalidateUnstampedObservationAuthority() {
 	c.portfolioProjectionMu.Lock()
 	c.positionsMu.Lock()
@@ -5855,6 +6078,7 @@ func (c *Connection) BrokerSessionEpoch() uint64 {
 }
 
 // BrokerIDNamespaceReady reports whether nextValidId established the shared
+// request/order correlation frontier for the current socket.
 func (c *Connection) BrokerIDNamespaceReady() bool {
 	if c == nil {
 		return false
@@ -6428,6 +6652,21 @@ func (c *Connection) buildReqMktDataFields(contract Contract, reqID int, generic
 }
 
 // optionContractKey is the canonical OPRA-style identifier for an OPT
+// contract inside the in-memory cache AND the persisted contracts.json.
+// The five-field shape (symbol | trading class | expiry | strike | right)
+// is load-bearing for SPX/SPXW: a third-Friday SPX-class AM-settled
+// contract and the third-Friday SPXW-class PM-settled contract share
+// expiry, strike, and right but are different ConIDs with different
+// settlement times. Without the trading-class qualifier they collide
+// in the cache and the gamma compute mis-prices half a day of TTE on
+// the losing leg.
+//
+// Trading class is uppercased and trimmed for parity with the symbol /
+// right handling. Empty class renders as a literal empty segment
+// (`SPY||20260521|500.000000|C`), which is the v3-on-disk shape for
+// entries migrated forward from v2 files (v2 didn't carry the class).
+// Distinct from an explicit `SPY|SPY|...` because the connector always
+// fills in TradingClass for OPT contracts, so the empty-class slot is
 // only ever populated by the v2-read migration.
 func optionContractKey(symbol, tradingClass, expiry string, strike float64, right string) string {
 	return strings.ToUpper(strings.TrimSpace(symbol)) + "|" +
@@ -6481,16 +6720,26 @@ func normalizeResolvedOptionMarketDataContract(contract *Contract) {
 		return
 	}
 	// PrimaryExch is useful while resolving stock-option contracts
+	// (SPY wants SMART+ARCA before falling back to venue routes). Once
+	// a concrete option ConID is known, carrying the underlying primary
+	// into reqMktData can make the gateway reject otherwise valid SPY
+	// contracts with code 200. The ConID + option exchange/tradingClass
+	// is the identity for the market-data request.
 	contract.PrimaryExch = ""
 }
 
 // RequestHistoricalData submits an HMDS request for historical data and
+// honors ctx while waiting for rate-limiter admission. The beforeSend
+// callback is invoked after the reqID is allocated but before the message is
+// sent, allowing callers to register tracking state safely. The parameter
 // list past whatToShow mirrors the reqHistoricalData wire message
+// field-for-field (useRTH, includeExpired, formatDate, keepUpToDate).
 func (c *Connection) RequestHistoricalData(ctx context.Context, contract Contract, endDateTime, duration, barSize, whatToShow string, useRTH bool, includeExpired bool, formatDate int, keepUpToDate bool, beforeSend func(int)) (int, error) {
 	return c.requestHistoricalDataWithIDGuard(ctx, contract, endDateTime, duration, barSize, whatToShow, useRTH, includeExpired, formatDate, keepUpToDate, nil, beforeSend)
 }
 
 // requestHistoricalDataWithIDGuard is the narrow internal form used when a
+// caller needs an additional request-ID ownership guard around the shared
 // monotonic broker namespace. The guard is bounded; it never guesses from
 // broker prose or silently sends an id that the caller rejected.
 func (c *Connection) requestHistoricalDataWithIDGuard(ctx context.Context, contract Contract, endDateTime, duration, barSize, whatToShow string, useRTH bool, includeExpired bool, formatDate int, keepUpToDate bool, requestIDAllowed func(int) bool, beforeSend func(int)) (int, error) {
@@ -6502,6 +6751,8 @@ func (c *Connection) requestHistoricalDataWithIDGuard(ctx context.Context, contr
 	}
 
 	// Defensive assertion: Prevent byte-shift MART/BOE errors by blocking conID=0 requests
+	// at the protocol encoder level. This is the third layer of defense (after guards in
+	// FetchHistoricalDailyBars:2532 and fetchHistoricalWithContract:2668).
 	if contract.ConID == 0 {
 		ibkrLogger.Errorf("[cid=%d] PROTOCOL VIOLATION: attempted historical request with conID=0 for symbol=%s exchange=%s (would cause MART byte-shift error at IBKR gateway)",
 			c.config.ClientID, contract.Symbol, contract.Exchange)
@@ -6572,6 +6823,7 @@ func (c *Connection) requestHistoricalDataWithIDGuard(ctx context.Context, contr
 	msg := c.encodeMsg(fields...)
 
 	// Enhanced diagnostics: Log contract details when wire hex logging is enabled
+	// This helps diagnose byte-shift issues (MART/BOE errors)
 	if c.logWireHex {
 		wireLogger.Debugf("[cid=%d] Historical reqID=%d conID=%d symbol=%s exchange=%s primary=%s fields=%d msgLen=%d",
 			c.config.ClientID, reqID, contract.ConID, contract.Symbol, contract.Exchange, contract.PrimaryExch, len(fields), len(msg))
@@ -6614,6 +6866,7 @@ func normalizeHistoricalDuration(duration string) string {
 }
 
 // CancelHistoricalData cancels an active historical request and honors ctx
+// while waiting for rate-limiter admission.
 func (c *Connection) CancelHistoricalData(ctx context.Context, reqID int) error {
 	if reqID <= 0 || reqID > maxProtoInt32 {
 		return fmt.Errorf("historical request ID must be a positive signed 32-bit integer")
@@ -6628,6 +6881,10 @@ func (c *Connection) CancelHistoricalData(ctx context.Context, reqID int) error 
 
 // RequestSecDefOptParams issues msg 78 (reqSecDefOptParams) to enumerate the
 // option chain (expirations + strikes) for an underlying. The IBKR wire format
+// (verified against ibapi.client.EClient.reqSecDefOptParams) has no version
+// field — six total fields: msgID, reqID, underlyingSymbol, futFopExchange
+// (empty for STK options), underlyingSecType, underlyingConId. The beforeSend
+// callback runs after the reqID is allocated but before the message hits the
 // wire so callers can register their per-request handler atomically.
 func (c *Connection) RequestSecDefOptParams(underlyingSymbol, futFopExchange, underlyingSecType string, underlyingConId int, beforeSend func(int)) (int, error) {
 	return c.requestSecDefOptParamsContext(context.Background(), underlyingSymbol, futFopExchange, underlyingSecType, underlyingConId, beforeSend)
@@ -6727,6 +6984,9 @@ func (c *Connection) RequestMarketDataWithPrimary(ctx context.Context, symbol st
 }
 
 // RequestOptionsMarketData subscribes to market data for an option contract.
+// ctx cancellation aborts the contract-resolution round trip, which would
+// otherwise block up to 5 s × N exchange attempts even if the caller has
+// already given up.
 func (c *Connection) RequestOptionsMarketData(ctx context.Context, symbol string, expiry string, strike float64, right string) (int, error) {
 	if !c.IsConnected() {
 		return 0, fmt.Errorf("not connected to IBKR")
@@ -6907,6 +7167,9 @@ func optionContractRouteLabel(contract Contract) string {
 }
 
 // fetchContractDetailFirst returns the first contractData frame the gateway
+// emits for the request — enough for venue facts like MinTick that are
+// identical across candidate routes. Option resolution needs the
+// candidate-preference logic in fetchOptionContractDetail instead.
 func (c *Connection) fetchContractDetailFirst(ctx context.Context, contract Contract, timeout time.Duration) (*ContractDetailsLite, error) {
 	if timeout <= 0 {
 		timeout = 5 * time.Second
@@ -7062,6 +7325,8 @@ func (e *ContractDetailsRequestError) Error() string {
 }
 
 // PrewarmOptionChainResult reports per-expiry outcome of a bulk prewarm:
+// the number of contracts cached and the round-trip duration. Useful for
+// the daemon-side caller to surface in logs.
 type PrewarmOptionChainResult struct {
 	Expiry string
 	// Listed counts distinct validated contracts returned, including warm entries.
@@ -7073,12 +7338,19 @@ type PrewarmOptionChainResult struct {
 	Err     error
 }
 
-// PrewarmOptionChain bulk-resolves an option chain by issuing one partial-
-// is the technique TWS uses internally to populate a chain instantly:
-// IBKR's reqContractDetails returns every listed strike × C/P for a given
-// and sidesteps the IBKR per-account reqContractDetails throttle that
-// semaphore (4) to avoid bursting the gateway. Failures are localised —
-// one timed-out expiry does not fail the others; tradingClass disambiguates classes.
+// PrewarmOptionChain bulk-resolves an option chain by issuing partial-contract
+// reqContractDetails per expiration (no strike, no right), trying the
+// option-resolution routes in turn until one lists contracts, and storing the
+// returned contracts in the option-contract cache. This is the technique TWS
+// uses internally to populate a chain instantly: IBKR's reqContractDetails
+// returns every listed strike × C/P for a given symbol, expiry, and trading
+// class in one burst. That costs a round trip per expiry and route instead of
+// one per leg, and it sidesteps the IBKR per-account reqContractDetails
+// throttle that per-leg resolution runs into. Expiries run concurrently, gated
+// by a semaphore (4) to avoid bursting the gateway. Failures are localised —
+// one timed-out expiry does not fail the others; tradingClass disambiguates
+// classes. It returns one result per expiry; timeout bounds each request, and
+// zero or less means 30 seconds.
 func (c *Connection) PrewarmOptionChain(
 	ctx context.Context,
 	symbol string,
@@ -7461,6 +7733,8 @@ func (c *Connection) RequestPositions() error {
 	}
 
 	// Begin an isolated generation. The streaming projection and its current
+	// health remain untouched while the singleton reqPositions response is
+	// empty or partial.
 	c.portfolioProjectionMu.Lock()
 	c.positionsSnapshot = make(map[string]*RawPosition)
 	c.positionsSnapshotResult = nil
@@ -7503,6 +7777,8 @@ func (c *Connection) completePositionsSnapshot() {
 
 // summarySnapshot accumulates the account-summary rows for one
 // reqAccountSummary request, keyed like the shared accountSummary map
+// (`<tag>` or `<tag>_<CCY>`), except that admitted ledger rows sit under
+// accountSummaryLedgerKeyPrefix. done is closed when the gateway emits
 // accountSummaryEnd for the request's reqID.
 type summarySnapshot struct {
 	settlementObservation AccountSettlementObservation
@@ -7537,6 +7813,8 @@ func (c *Connection) registerSummarySnapshot(reqID int, expectedAccount string) 
 }
 
 // dropSummarySnapshot removes the per-request accumulation for reqID and
+// returns whatever rows arrived. Safe against late rows: the row handler
+// looks the snapshot up under the same mutex, so after removal further
 // rows only touch the shared map.
 func (c *Connection) dropSummarySnapshot(reqID int) summarySnapshotResult {
 	c.accountMu.Lock()
@@ -7619,7 +7897,11 @@ func (c *Connection) requestAccountSummaryForAccountContext(ctx context.Context,
 	}
 
 	// reqAccountSummary message:
+	// 0: msgID (62)
+	// 1: version (1)
+	// 2: reqId
 	// 3: group ("All" to get all accounts)
+	// 4: tags (comma-separated list)
 	msg := c.encodeMsg(reqAccountSummary, "1", reqID, "All", tags)
 	if err := c.sendMessageWithTypeContextForEpochGuarded(ctx, msg, RequestTypeGeneral, epoch, true, nil); err != nil {
 		c.dropSummarySnapshot(reqID)
@@ -7646,6 +7928,7 @@ func (c *Connection) WaitForAccountSummaryEnd(timeout time.Duration) error {
 
 // awaitAccountSummarySnapshot blocks until the gateway emits
 // accountSummaryEnd for reqID (or timeout elapses) and returns only the
+// rows that arrived for that request. The isolation matters: the shared
 // accountSummary map is also fed by the streaming reqAccountUpdates
 // subscription, so unrelated updates cannot overwrite this request snapshot.
 func (c *Connection) awaitAccountSummarySnapshot(reqID int, timeout time.Duration) (map[string]string, AccountSettlementObservation, error) {
@@ -7778,6 +8061,7 @@ func (c *Connection) GetPositionsWithPortfolioHealth() (map[string]*RawPosition,
 }
 
 // PortfolioProjectionGeneration returns the current structural portfolio
+// generation. Price, mark, and P&L-only updates do not advance it.
 func (c *Connection) PortfolioProjectionGeneration() uint64 {
 	if c == nil {
 		return 0
@@ -7807,6 +8091,7 @@ func (c *Connection) GetAccountCode() string {
 }
 
 // GetAccountSummary returns a detached copy of the current account-summary
+// cache.
 func (c *Connection) GetAccountSummary() map[string]string {
 	c.accountMu.RLock()
 	defer c.accountMu.RUnlock()
@@ -7834,7 +8119,10 @@ func (c *Connection) RequestAccountUpdates(account string) error {
 	}
 
 	// A multi-account login's managedAccounts value is a list, not a code.
+	// Binding the stream to it would put a comma-separated string in
 	// PortfolioStreamHealth.Account and leave every concrete-account check
+	// downstream silently disabled; leave it empty and let the first frame
+	// bind instead.
 	bound := strings.TrimSpace(account)
 	if !accountCodeConcrete(bound) {
 		bound = strings.TrimSpace(c.GetAccountCode())
@@ -7937,6 +8225,7 @@ func (c *Connection) RequestCurrentTime() error {
 }
 
 // pauseTransport prevents non-handshake writers from accessing the socket.
+// It is idempotent and safe to call multiple times.
 func (c *Connection) pauseTransport() {
 	if c.transportCond == nil {
 		return
@@ -7947,6 +8236,7 @@ func (c *Connection) pauseTransport() {
 }
 
 // beginOutboundSession invalidates the prior outbound socket generation and
+// pauses ordinary writers while a new handshake is in progress. The returned
 // generation may be published only by activateOutboundSession.
 func (c *Connection) beginOutboundSession() uint64 {
 	state := c.publishRevokedOutboundSession()
@@ -7976,8 +8266,15 @@ func (c *Connection) activateOutboundSession(state uint64) bool {
 }
 
 // invalidateOutboundSession revokes protected-write authority under the same
+// lock as the first socket byte. Senders queued on the revoked generation stop
+// waiting either way. With pause (a lost session) they return a zero-byte
+// refusal and senders admitted after the revocation stay parked for
+// reconnect; final shutdown passes false, so queued senders proceed and a
+// protected one refuses at its final generation check.
 func (c *Connection) invalidateOutboundSession(pause bool) {
 	// Publish revocation before waiting for a writer that already owns
+	// transportMu. A queued sender that wins the mutex next observes the new
+	// generation; a sender already past its final check linearizes first.
 	c.publishRevokedOutboundSession()
 	if c.transportCond == nil {
 		return
@@ -8017,6 +8314,9 @@ func (c *Connection) resumeTransport() {
 }
 
 // withTransport provides exclusive, sequential access to the underlying writer.
+// When allowDuringPause is false the call will block until the transport is resumed,
+// ensuring handshake and reconnect flows can run without interleaving payloads from
+// other goroutines.
 func (c *Connection) withTransport(allowDuringPause bool, fn func() error) error {
 	if c.transportCond == nil {
 		return fn()
@@ -8057,6 +8357,7 @@ func (c *Connection) withSessionTransport(admitted uint64, fn func() error) erro
 }
 
 // RegisterHandler adds a handler for msgID and returns the identifier accepted
+// by [Connection.UnregisterHandler]. A nil handler is ignored and returns zero.
 func (c *Connection) RegisterHandler(msgID int, handler func([]string)) uint64 {
 	if handler == nil {
 		return 0
@@ -8096,6 +8397,7 @@ func (c *Connection) RegisterHandlerAtEpoch(msgID int, handler func([]string, ui
 }
 
 // GetNextRequestID reserves and returns the next connection-local request ID.
+// Request and order IDs deliberately share one monotonic frontier so a delayed
 // broker error can never be reinterpreted as a later order event. Zero means
 // the signed 32-bit broker namespace is exhausted.
 func (c *Connection) GetNextRequestID() int {

@@ -10,8 +10,27 @@ import (
 )
 
 // Compute reduces a set of constituent windows to a single snapshot
+// carrying the 50-DMA reading, the 200-DMA reading, and the
+// new-highs/lows counts. Pure: no I/O, no clock dependency beyond the
+// wall-clock stamp the caller supplies. Deterministic — same inputs
+// in, same outputs out — which is what makes verification against
+// public breadth indices meaningful.
+//
+// members is the authoritative S&P-500 list for this session. Only
+// names appearing in members count; windows for delisted names are
+// silently ignored. Names in members but missing from windows are
 // excluded with reason "no_window". A cached window contributes only when its
+// LastBarAt matches sessionKey; this prevents yesterday's complete windows
 // from being relabelled and published as today's snapshot after a failed warm
+// refresh. Names with thin history are counted toward whichever readings their
+// history supports (a name with 75 bars contributes to the 50-DMA reading and
+// is excluded from the 200-DMA and new-highs/lows counts).
+//
+// sessionKey is the New-York trading-day date string the snapshot
+// represents (YYYY-MM-DD). The caller derives it; Compute does not
+// inspect clocks. asOf is the wall-clock stamp that goes into
+// Snapshot.AsOf — typically time.Now() at the call site, but
+// injectable so tests can pin it.
 func Compute(members []string, windows map[string]ConstituentWindow, sessionKey string, asOf time.Time) Snapshot {
 	snap := Snapshot{
 		AsOf:          asOf,
@@ -80,6 +99,10 @@ func Compute(members []string, windows map[string]ConstituentWindow, sessionKey 
 		}
 
 		// New-highs/lows: only contributes when the rolling max/min
+		// has accumulated enough bars. The slide step maintained the
+		// rolling max over the previous RollingMaxBars closes
+		// (excluding today's), so today's close vs HighRollingMax is
+		// the test for "made a new 52-week high today".
 		if w.HighRollingBarsHad >= RollingMaxBars {
 			coverageHL++
 			today := w.Closes[len(w.Closes)-1]
@@ -149,6 +172,9 @@ func SlideWindow(w ConstituentWindow, close float64, barDate string) Constituent
 		return out
 	}
 	// Roll the prior close (if any) into the rolling max/min. The
+	// rolling max is defined as max(close over previous N bars
+	// excluding today), so we fold yesterday's close into the rolling
+	// state BEFORE today's close lands in Closes.
 	if len(out.Closes) > 0 {
 		prior := out.Closes[max(0, len(out.Closes)-RollingMaxBars):]
 		out.HighRollingMax = sliceMax(prior)
@@ -164,6 +190,8 @@ func SlideWindow(w ConstituentWindow, close float64, barDate string) Constituent
 }
 
 // sliceMax / sliceMin are the rolling-max / rolling-min helpers used
+// on the close-slice path. Return 0 for empty input — the caller
+// guards before calling.
 func sliceMax(xs []float64) float64 {
 	if len(xs) == 0 {
 		return 0

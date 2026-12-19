@@ -379,7 +379,7 @@ var agentWarn = func(format string, args ...any) {
 }
 
 // QuiesceDaemonAgent ends a daemon the agent is running, or about to run
-// again, and unloads the agent. `canary restart` calls it after it stopped
+// again, and unloads the agent. The "canary restart" command calls it after it stopped
 // the daemon and before it starts the new one: launchd restarts a daemon
 // that ended by a kill or a non-zero status at once, and that daemon must
 // not hold the instance lock when the restart starts its own. That holds for

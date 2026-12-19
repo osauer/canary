@@ -1,10 +1,6 @@
 // Copyright (c) 2026 Oliver Sauer
 // SPDX-License-Identifier: MIT
 
-// Package apphttp registers the Canary app's authenticated HTTP routes and
-// maps internal state and daemon RPC values onto explicit browser DTOs. It owns
-// request validation, redaction, and paired-device attribution, while runtime
-// policy and broker-write authority remain daemon-owned.
 package apphttp
 
 import (
@@ -17,7 +13,7 @@ import (
 // App status route and schema constants define the local operator contract.
 const (
 	// AppStatusPath is the local-Mac-only app-host health endpoint used by
-	// `canary app status`. The relay explicitly refuses to forward it.
+	// "canary app status". The relay explicitly refuses to forward it.
 	AppStatusPath           = "/api/app-status"
 	AppStatusSchemaVersion  = "app-status-v1"
 	AppStatusStateReady     = "ready"
