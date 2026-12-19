@@ -599,7 +599,7 @@ func render(tables [][]tomlField, envs []envVar) string {
 				section = "`[" + s + "]`"
 			}
 			fmt.Fprintf(out, "| %s | `%s` | `%s` | %s |\n",
-				section, f.Field(), f.GoType, escapeTable(f.Doc))
+				section, f.Field(), f.GoType, escapeTable(codeSpans(f.Doc)))
 		}
 		out.WriteString("\n")
 	}
@@ -649,6 +649,23 @@ func render(tables [][]tomlField, envs []envVar) string {
 		out.WriteString("\n")
 	}
 	return out.String()
+}
+
+// Field comments are Go doc comments, which render backticks literally, so
+// they quote commands, keys and variables instead; the Markdown reference
+// shows those as code again.
+var (
+	quotedCommand = regexp.MustCompile(`"(canary [^"]+)"`)
+	quotedKey     = regexp.MustCompile(`"([a-z][a-z0-9]*(?:_[a-z0-9]+)+)"`)
+	envName       = regexp.MustCompile(`\b([A-Z][A-Z0-9]*(?:_[A-Z0-9]+)+)\b`)
+)
+
+// codeSpans renders a field comment's quoted commands and keys, and its
+// environment variable names, as Markdown code.
+func codeSpans(s string) string {
+	s = quotedCommand.ReplaceAllString(s, "`$1`")
+	s = quotedKey.ReplaceAllString(s, "`$1`")
+	return envName.ReplaceAllString(s, "`$1`")
 }
 
 // escapeTable escapes characters that would break a markdown table row.

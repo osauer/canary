@@ -232,7 +232,9 @@ export function check(root) {
     if (!inSource || !TEXT.test(file) || EXEMPT.has(file)) {
       continue;
     }
-    const text = readFileSync(path.join(root, file), "utf8");
+    // The v3 to v4 import map names the old paths on purpose; it is held
+    // to the move map by scripts/importer-map.py --check instead.
+    const text = readFileSync(path.join(root, file), "utf8").replace(/<!-- importer-map:begin[\s\S]*?<!-- importer-map:end -->/g, "");
     for (const ref of references(file, text, ctx)) {
       count++;
       if (EXEMPT_REFS.some(([from, target]) => from === file && target === ref.target)) {
