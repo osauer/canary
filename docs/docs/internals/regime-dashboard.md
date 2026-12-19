@@ -45,8 +45,8 @@ Notes the table cannot carry:
 - HYG/SPY bands on settled closes only. Its 50-day average and the SPY
   52-week high must reach the last completed session; a live quote cannot
   freshen an outdated baseline.
-- A publisher that refuses one of the official daily series (Cboe, FRED,
-  the Federal Reserve, the U.S. Treasury) leaves the row on its last values.
+- VVIX, HY OAS and the funding spread are read from their publishers' daily
+  files. A publisher that refuses a read leaves the row on its last values.
   Canary then asks less often, from every 15 minutes up to every four hours,
   and `canary data health` names the refusal on the row; after a day without
   an answer it counts as a source concern.
