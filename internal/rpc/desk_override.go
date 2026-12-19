@@ -3,7 +3,7 @@
 
 package rpc
 
-import "time"
+import "github.com/osauer/canary/v4/pkg/canaryrpc"
 
 // The owner's one-click mandate override from Desk's console (owner,
 // 2026-10-29 15:31 CET: "one-click: yes, ok"). policy.override stays
@@ -26,43 +26,14 @@ const (
 	OverrideGrantedFromConsole = "console"
 )
 
-// DeskOverridePrepareParams asks for terms of one override. Control must be
-// mandate.vol_target_pct; reason and hours are mandatory, the hours at most
-// override.max_duration_hours.
-type DeskOverridePrepareParams struct {
-	Control string `json:"control"`
-	Reason  string `json:"reason"`
-	Hours   int    `json:"hours"`
-}
+// DeskOverridePrepareParams is [canaryrpc.DeskOverridePrepareParams].
+type DeskOverridePrepareParams = canaryrpc.DeskOverridePrepareParams
 
-// DeskOverrideTerms are the exact override terms the owner confirms: the
-// account they apply to, the control, the reason and hours, and when the
-// confirmation must arrive by.
-type DeskOverrideTerms struct {
-	// Broker is the broker kind of the account below, absent for IBKR so a record
-	// written before the second broker keeps its bytes.
-	Broker        string    `json:"broker,omitempty"`
-	Version       int       `json:"version"`
-	Kind          string    `json:"kind"`
-	ID            string    `json:"id"`
-	AccountID     string    `json:"account_id"`
-	AccountMode   string    `json:"account_mode"`
-	Control       string    `json:"control"`
-	Reason        string    `json:"reason"`
-	Hours         int       `json:"hours"`
-	ConfirmBefore time.Time `json:"confirm_before"`
-}
+// DeskOverrideTerms is [canaryrpc.DeskOverrideTerms].
+type DeskOverrideTerms = canaryrpc.DeskOverrideTerms
 
-// DeskOverridePrepared carries the canonical terms and their digest.
-type DeskOverridePrepared struct {
-	Terms  string `json:"terms"`
-	Digest string `json:"digest"`
-}
+// DeskOverridePrepared is [canaryrpc.DeskOverridePrepared].
+type DeskOverridePrepared = canaryrpc.DeskOverridePrepared
 
-// DeskOverrideConfirmParams carries the prepared terms and the owner's
-// device confirmation of Desk's review of them.
-type DeskOverrideConfirmParams struct {
-	Terms        string                 `json:"terms"`
-	Digest       string                 `json:"digest"`
-	Confirmation CashPolicyConfirmation `json:"confirmation"`
-}
+// DeskOverrideConfirmParams is [canaryrpc.DeskOverrideConfirmParams].
+type DeskOverrideConfirmParams = canaryrpc.DeskOverrideConfirmParams

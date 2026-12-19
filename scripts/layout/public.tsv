@@ -5,6 +5,7 @@
 package	pkg/canary	the Go client for the daemon
 package	pkg/canarytest	test helpers for client users
 package	pkg/canarytest/policyfile	policy file fixtures for client users
+package	pkg/canaryrpc	the request and result types the client and the daemon exchange
 package	pkg/futu	the OpenD connector
 package	pkg/futu/futusim	the synthetic OpenD for tests
 package	pkg/ibkr	the TWS API client

@@ -4,8 +4,9 @@
 package rpc
 
 import (
-	"github.com/osauer/canary/v4/internal/risk"
 	"time"
+
+	"github.com/osauer/canary/v4/internal/risk"
 )
 
 // Alert candidate wire types are aliases of the pure risk contract. Keeping a

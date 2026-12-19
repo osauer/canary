@@ -4,9 +4,10 @@
 package rpc
 
 import (
-	"github.com/osauer/canary/v4/internal/risk"
 	"math"
 	"testing"
+
+	"github.com/osauer/canary/v4/internal/risk"
 )
 
 func TestStockAddParamsRequireSelectionNotClientHoldings(t *testing.T) {

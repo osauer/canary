@@ -8,6 +8,7 @@ import (
 
 	"github.com/osauer/canary/v4/internal/rpc"
 	"github.com/osauer/canary/v4/internal/rpc/api"
+	"github.com/osauer/canary/v4/pkg/canaryrpc"
 )
 
 // Desk automatic authority: the owner's device-confirmed standing mandate for
@@ -18,22 +19,22 @@ import (
 // unknown-method error, which Desk treats as automatic trading unavailable.
 
 // DeskAuthorityTerms are the exact mandate terms the owner confirms.
-type DeskAuthorityTerms = rpc.DeskAuthorityTerms
+type DeskAuthorityTerms = canaryrpc.DeskAuthorityTerms
 
 // DeskAuthorityPrepareParams asks for terms at a maximum scope.
-type DeskAuthorityPrepareParams = rpc.DeskAuthorityPrepareParams
+type DeskAuthorityPrepareParams = canaryrpc.DeskAuthorityPrepareParams
 
 // DeskAuthorityPrepared carries the canonical terms and their digest.
-type DeskAuthorityPrepared = rpc.DeskAuthorityPrepared
+type DeskAuthorityPrepared = canaryrpc.DeskAuthorityPrepared
 
 // DeskAuthorityConfirmParams carries the terms and the device confirmation.
-type DeskAuthorityConfirmParams = rpc.DeskAuthorityConfirmParams
+type DeskAuthorityConfirmParams = canaryrpc.DeskAuthorityConfirmParams
 
 // DeskAuthorityControlParams changes the running state under a generation fence.
-type DeskAuthorityControlParams = rpc.DeskAuthorityControlParams
+type DeskAuthorityControlParams = canaryrpc.DeskAuthorityControlParams
 
 // DeskAuthorityStatus is the persisted and effective authority.
-type DeskAuthorityStatus = rpc.DeskAuthorityStatus
+type DeskAuthorityStatus = canaryrpc.DeskAuthorityStatus
 
 // DeskAuthority reads the mandate's effective state, including a hold by the
 // a breach of the mandate's loss room (HeldBy; before 2026-10-31 the drawdown brake).
@@ -81,24 +82,24 @@ func (c *Client) ControlDeskAuthority(ctx context.Context, in DeskAuthorityContr
 // one; policy.override stays human-origin only.
 
 // DeskOverridePrepareParams asks for the terms of one override.
-type DeskOverridePrepareParams = rpc.DeskOverridePrepareParams
+type DeskOverridePrepareParams = canaryrpc.DeskOverridePrepareParams
 
 // DeskOverrideTerms are the exact override terms the owner confirms.
-type DeskOverrideTerms = rpc.DeskOverrideTerms
+type DeskOverrideTerms = canaryrpc.DeskOverrideTerms
 
 // DeskOverridePrepared carries the canonical terms and their digest.
-type DeskOverridePrepared = rpc.DeskOverridePrepared
+type DeskOverridePrepared = canaryrpc.DeskOverridePrepared
 
 // DeskOverrideConfirmParams carries the terms and the device confirmation.
-type DeskOverrideConfirmParams = rpc.DeskOverrideConfirmParams
+type DeskOverrideConfirmParams = canaryrpc.DeskOverrideConfirmParams
 
 // RiskPolicyWriteResult is Canary's answer to a granted override, the
 // override record (OverrideRecord) with it.
-type RiskPolicyWriteResult = rpc.RiskPolicyWriteResult
+type RiskPolicyWriteResult = canaryrpc.RiskPolicyWriteResult
 
 // OverrideRecord is one override as Canary keeps it; GrantedFrom is
 // OverrideGrantedFromConsole for one granted on the owner's device.
-type OverrideRecord = rpc.OverrideRecord
+type OverrideRecord = canaryrpc.OverrideRecord
 
 // Override kinds and the console provenance an override record carries.
 const (

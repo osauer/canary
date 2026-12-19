@@ -8,6 +8,7 @@ import (
 
 	"github.com/osauer/canary/v4/internal/rpc"
 	"github.com/osauer/canary/v4/internal/rpc/api"
+	"github.com/osauer/canary/v4/pkg/canaryrpc"
 )
 
 // Proposal veto: the owner stops one pre-authorised submission before its
@@ -24,15 +25,15 @@ import (
 // window immediately before changing it. Omitting both retains the fresh
 // console/terminal veto behavior. Notification requests use a distinct method
 // so an older daemon refuses them instead of ignoring their conditions.
-type TradeProposalVetoParams = rpc.TradeProposalVetoParams
+type TradeProposalVetoParams = canaryrpc.TradeProposalVetoParams
 
 // TradeProposalVetoResult is the daemon's answer: whether it accepted, the
 // row's automatic state afterwards and its words.
-type TradeProposalVetoResult = rpc.TradeProposalVetoResult
+type TradeProposalVetoResult = canaryrpc.TradeProposalVetoResult
 
 // TradeProposalAutomatic is a row's pre-authorisation record, as the daemon
 // serves it on every proposal and on a veto's answer.
-type TradeProposalAutomatic = rpc.TradeProposalAutomatic
+type TradeProposalAutomatic = canaryrpc.TradeProposalAutomatic
 
 // OriginPairedDevice is the origin of an act the owner confirms on a device
 // paired with the desk; the daemon treats it as human.
