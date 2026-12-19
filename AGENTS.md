@@ -32,8 +32,9 @@ broker, risk or order state.
   references, tokens and private logs stay local; report redacted evidence.
 - Human-readable CLI output is a product contract. Every renderer has a
   golden test (`internal/cli/render_golden_test.go`; `-update` after an
-  intended change). Removing information from a view needs the owner's ack
-  and a changelog line.
+  intended change). Removing a figure, label or state from a view needs the
+  owner's ack and a changelog line; condensing explanatory prose does not
+  (owner, 2026-12-19 06:39 CET).
 
 ## Read before changing
 
