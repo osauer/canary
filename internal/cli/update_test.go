@@ -83,7 +83,7 @@ func TestRunUpdateCoreNamesNewerMajor(t *testing.T) {
 				t.Fatalf("exit=%d stderr=%q", exit, stderr.String())
 			}
 			got := stdout.String()
-			named := strings.Contains(got, "v4.0.0") && strings.Contains(got, "new major version") && strings.Contains(got, "https://osauer.dev/canary/docs/start/install.html")
+			named := strings.Contains(got, "v4.0.0") && strings.Contains(got, "new major version") && strings.Contains(got, "https://osauer.dev/canary/docs/start/updating.html#moving-to-a-new-major-version")
 			if named != tc.wantNotice || !tc.wantNotice && strings.Contains(got, "major version") {
 				t.Fatalf("output=%q, want newer-major notice=%t", got, tc.wantNotice)
 			}
@@ -112,7 +112,7 @@ func TestRunUpdateCoreOffListMajorNamesNewerMajor(t *testing.T) {
 	if got := stderr.String(); strings.Contains(got, "could not reach") || !strings.Contains(got, "v2") {
 		t.Fatalf("stderr=%q, want the missing v2 line named, not a network failure", got)
 	}
-	if got := stdout.String(); !strings.Contains(got, "v3.56.1") || !strings.Contains(got, installGuideURL) {
+	if got := stdout.String(); !strings.Contains(got, "v3.56.1") || !strings.Contains(got, majorUpdateGuideURL) {
 		t.Fatalf("stdout=%q, want the newer-major notice", got)
 	}
 }
@@ -138,7 +138,7 @@ func TestRunUpdateCoreNamesNewerMajorWhenInstallStops(t *testing.T) {
 	if exit != 1 || !strings.Contains(stderr.String(), "no release asset") {
 		t.Fatalf("exit=%d stderr=%q, want the missing-asset stop", exit, stderr.String())
 	}
-	if got := stdout.String(); !strings.Contains(got, "v4.0.0") || !strings.Contains(got, installGuideURL) {
+	if got := stdout.String(); !strings.Contains(got, "v4.0.0") || !strings.Contains(got, majorUpdateGuideURL) {
 		t.Fatalf("stdout=%q, want the newer-major notice", got)
 	}
 }

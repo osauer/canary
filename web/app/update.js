@@ -56,12 +56,12 @@ function renderUpdateStatus() {
     return;
   }
   // The app installs releases of the installed major version only. A newer
-  // major is a link to the install guide, shown when nothing else is offered.
+  // major is a link to the update guide, shown when nothing else is offered.
   if (status.state === "current" && status.newer_major_version) {
     const label = updateVersionLabel(status.newer_major_version);
     guide.hidden = false;
     $("syncStrip").hidden = false;
-    guide.textContent = `${label} available · Install guide`;
+    guide.textContent = `${label} available · Update guide`;
     guide.title = `${label} is a new major version. Updates here stay on the installed major version; install Canary again to move.`;
   }
 }

@@ -846,7 +846,7 @@ test("sync strip combines app transport health with typed account-data authority
   assert.equal(shell.snapshotHasDataGaps(snap), true);
 });
 
-test("app update footer names a newer major version as a link to the install guide, never as a one-tap update", () => {
+test("app update footer names a newer major version as a link to the update guide, never as a one-tap update", () => {
   reset();
   const button = dom.element("updateAction");
   const guide = dom.element("updateGuide");
@@ -858,7 +858,7 @@ test("app update footer names a newer major version as a link to the install gui
   assert.equal(button.hidden, true);
   assert.equal(guide.hidden, false);
   assert.equal(dom.element("syncStrip").hidden, false);
-  assert.equal(guide.textContent, "v4.0.0 available · Install guide");
+  assert.equal(guide.textContent, "v4.0.0 available · Update guide");
   assert.match(guide.title, /new major version/);
 
   update.applyUpdateStatus({ state: "available", current_version: "v3.0.1", latest_version: "v3.0.2", available: true, newer_major_version: "v4.0.0" });

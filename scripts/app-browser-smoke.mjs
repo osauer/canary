@@ -946,7 +946,7 @@ async function runRound4SyntheticSmoke() {
     if (JSON.stringify(finalMutationPaths) !== JSON.stringify(["POST /api/pairing/complete", "POST /api/alerts/attention/read", "POST /api/strategies/preview", "POST /api/pairing/complete"])) {
       throw new Error(`unexpected synthetic mutations after fresh pairing: ${JSON.stringify(mutationRequests)}`);
     }
-    // A newer major version is a link to the install guide, never a one-tap
+    // A newer major version is a link to the update guide, never a one-tap
     // update: the app installs releases of the installed major only.
     if (args["update-guide-screenshot"]) await page.locator("#syncStrip").screenshot({ path: `${args["update-guide-screenshot"]}-update-strip.png` });
     syntheticNewerMajor = true;
@@ -963,7 +963,7 @@ async function runRound4SyntheticSmoke() {
         horizontal_overflow: document.documentElement.scrollWidth > document.documentElement.clientWidth,
       };
     });
-    if (updateGuide.text !== "v4.0.0 available · Install guide" || updateGuide.href !== "https://osauer.dev/canary/docs/start/install.html" || !updateGuide.visible || !updateGuide.button_hidden || updateGuide.horizontal_overflow) {
+    if (updateGuide.text !== "v4.0.0 available · Update guide" || updateGuide.href !== "https://osauer.dev/canary/docs/start/updating.html#moving-to-a-new-major-version" || !updateGuide.visible || !updateGuide.button_hidden || updateGuide.horizontal_overflow) {
       throw new Error(`synthetic newer-major footer failed: ${JSON.stringify(updateGuide)}`);
     }
     if (args["update-guide-screenshot"]) {

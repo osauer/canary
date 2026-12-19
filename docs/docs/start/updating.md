@@ -1,6 +1,6 @@
 # Updating
 
-Updated: 2026-12-15 13:05 CET
+Updated: 2026-12-19 08:26 CET
 
 After this page you can move Canary to a new release and make the running
 processes use it. A replaced binary does not change a process that is already
@@ -14,7 +14,8 @@ canary update            # install, then ask whether to restart
 ```
 
 `canary update` installs the newest stable release with the same major version
-as the installed one and never crosses to the next major version by itself. It
+as the installed one and never crosses to the next major version by itself;
+see [Moving to a new major version](#moving-to-a-new-major-version). It
 verifies the release's signature and checksum against a key built into your
 current binary and refuses a release that fails; there is no flag to skip the
 check. The old binary is not kept: there is no rollback to a previous
@@ -51,6 +52,29 @@ If the old binary lives in a custom directory, pass that directory as
 elsewhere on `PATH` and names the directory to use. Configuration and state
 are kept. State from before version 2's database must first be opened once by
 the latest 2.x release; version 3 refuses it.
+
+## Moving to a new major version
+
+`canary update` and the paired app install releases of the major version you
+already have. When a newer major version is out, both say so.
+
+Before you move, read the new version's
+[release notes](https://github.com/osauer/canary/releases) for anything the
+move needs. There is no way back to the previous version afterwards, because
+state migrations only go forward.
+
+To move, install Canary again the same way you first installed it. With the
+shell installer, which always installs the newest release:
+
+```sh
+curl -fsSL https://raw.githubusercontent.com/osauer/canary/main/install.sh | sh
+canary restart
+```
+
+The installer replaces the binary and leaves configuration and state where
+they are. With Homebrew, run `brew upgrade canary` instead. For the other ways
+to install, see [Install and first run](install.md#pick-an-install-path).
+Afterwards `canary version` shows the installed build.
 
 ## Restarting local processes: `canary restart`
 

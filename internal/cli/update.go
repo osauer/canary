@@ -237,10 +237,10 @@ func renderNoInstall(w io.Writer, availability update.Availability) {
 	}
 }
 
-// installGuideURL is where renderNewerMajor sends a user who wants the newer
-// major line: the page lists every install channel, and installing again
-// replaces the binary and keeps configuration and state.
-const installGuideURL = "https://osauer.dev/canary/docs/start/install.html"
+// majorUpdateGuideURL is where renderNewerMajor sends a user who wants the
+// newer major line. Released binaries on an older line keep this address for
+// good, so the section it names must stay on the Updating page.
+const majorUpdateGuideURL = "https://osauer.dev/canary/docs/start/updating.html#moving-to-a-new-major-version"
 
 // renderNewerMajor names a stable release on a later major line. This command
 // stays on the installed major, so without this line a user on an older line
@@ -249,7 +249,7 @@ func renderNewerMajor(w io.Writer, newerMajor string) {
 	if newerMajor == "" {
 		return
 	}
-	fmt.Fprintf(w, "%s update: %s is available as a new major version. This command stays on the installed major version; to move, install Canary again: %s\n", productidentity.Executable, newerMajor, installGuideURL)
+	fmt.Fprintf(w, "%s update: %s is available as a new major version. This command stays on the installed major version; to move, install Canary again: %s\n", productidentity.Executable, newerMajor, majorUpdateGuideURL)
 }
 
 // normalizeVersion canonicalises a version string so semver.Compare

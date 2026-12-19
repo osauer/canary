@@ -39,7 +39,7 @@ type UpdateStatusDTO struct {
 
 	// NewerMajorVersion is the newest stable release on a later major than
 	// the installed one. The app cannot install it; the footer links to the
-	// install guide instead.
+	// update guide instead.
 	NewerMajorVersion string `json:"newer_major_version,omitempty"`
 }
 
