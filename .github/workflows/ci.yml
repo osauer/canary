@@ -40,6 +40,12 @@ jobs:
       - name: make check
         run: make check CHECK_DEPS=parity-check
 
+      # An outside program's view of the commit: the public packages built
+      # from a git archive of HEAD, offline, against the module cache the
+      # step above filled.
+      - name: make consumer-build-check
+        run: make consumer-build-check
+
   # The hermetic groups are separate jobs so GitHub can run them in parallel
   # and a failure identifies its owning surface without replaying unrelated
   # packages. macOS remains deliberate local coverage: its former hosted lane

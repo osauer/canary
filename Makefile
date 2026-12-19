@@ -395,8 +395,10 @@ CHECK_TEST_LEGS = test-daemon-trading test-daemon-default test-internal test-pkg
 # the note above `test`); futu-proto-regen needs protoc, which only a
 # developer machine and its own CI job carry (futu-proto-check needs none and
 # is in check); listing-image-check needs a container runtime, which CI's
-# runners carry (listing-binary_test.sh in check proves the binary without one).
-CI_ONLY_TARGETS = app-render-check regression-spine-check futu-proto-regen listing-image-check
+# runners carry (listing-binary_test.sh in check proves the binary without
+# one); consumer-build-check builds a git archive of HEAD, so before a commit
+# it would prove the previous commit.
+CI_ONLY_TARGETS = app-render-check regression-spine-check futu-proto-regen listing-image-check consumer-build-check
 CHECK_DEPS ?= plugin-check parity-check $(CHECK_TEST_LEGS)
 CHECK_JOBS ?= 8
 CHECK_TARGETS = $(CHECK_DEPS) ci-gate-scope-check agent-config-check regression-spine-contract-check go-dependencies-check broker-reach-check futu-proto-check modernize-check docs-check docs-html-check changelog-check account-data-check product-identity-check license-headers-check release-packaging-check smoke-contract-check app-log-contract-check scheduled-monitor-check app-contract-check app-syntax-check app-browser-helper-check app-auth-check app-behavior-check app-service-worker-check remote-relay-check npm-mcp-check go-doc-check gofmt-check vet-check staticcheck-check govulncheck-check
@@ -463,9 +465,9 @@ go-doc-check: ## Verify package and exported API documentation across all tracke
 	go run ./internal/cmd/go-doc-audit -check
 
 # The repository's layout and Go documentation contract. Each target below
-# is in CHECK_TARGETS except two: listing-image-check needs a container
-# runtime and runs in CI, and consumer-build-check builds from a git archive
-# of HEAD, so it proves a commit, not the working tree, and is run by hand.
+# is in CHECK_TARGETS except two, which run in CI: listing-image-check needs
+# a container runtime, and consumer-build-check builds from a git archive of
+# HEAD, so it proves a commit, not the working tree.
 layout-guard-check: ## Pinned paths, repository paths named in docs, agent hook paths, and the layout scripts' fixture tests
 	@./scripts/check-layout_test.sh
 	@./scripts/check-layout.sh pinned

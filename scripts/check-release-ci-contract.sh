@@ -46,6 +46,9 @@ EXPECTED_CI_RUN_STEPS = {
         "make check": {
             "run": "make check CHECK_DEPS=parity-check",
         },
+        "make consumer-build-check": {
+            "run": "make consumer-build-check",
+        },
     },
     "test-pkg": {
         "make test-pkg": {
