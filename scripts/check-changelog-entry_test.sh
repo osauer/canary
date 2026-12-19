@@ -64,4 +64,44 @@ if make -s -C "$repo_root" changelog-lint \
 	exit 1
 fi
 
+# A release entry that swallowed the previous release's sections: its heading
+# was renamed instead of a new entry being added above it.
+today="$(date +%Y-%m-%d)"
+current="$test_root/current.md"
+head -n 2 "$fixture" >"$current"
+cat >>"$current" <<EOF
+
+## v9.8.8 — $today 04:05 UTC
+
+### What's new
+
+- A new thing.
+
+### Changed
+
+- One behaviour.
+
+## v9.8.7 — 2001-02-03 04:05 UTC
+
+### What's new
+
+- The earlier thing.
+
+### Fixed
+
+- The earlier fix.
+EOF
+RELEASE_VERSION=v9.8.8 CHANGELOG_PATH="$current" "$checker" >/dev/null
+
+grep -v '^## v9.8.7 ' "$current" >"$test_root/swallowed.md"
+if RELEASE_VERSION=v9.8.8 CHANGELOG_PATH="$test_root/swallowed.md" \
+	"$checker" >"$test_root/output" 2>&1; then
+	echo "check-changelog-entry test: accepted an entry holding the previous release's sections" >&2
+	exit 1
+fi
+grep -q "more than once" "$test_root/output" || {
+	echo "check-changelog-entry test: swallowed entry failed for another reason" >&2
+	exit 1
+}
+
 echo "check-changelog-entry test: PASS"
