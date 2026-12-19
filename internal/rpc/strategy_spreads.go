@@ -8,12 +8,12 @@ import "time"
 // MethodStrategySpreads is bounded, read-only pricing evidence for opening a
 // debit vertical: for one exact bought option, the sold strikes of the same
 // expiry beyond it, each leg's quote and the combination's net figures. It
-// carries no order authority; `strategy.preview` with operation open judges
-// the order.
+// carries no order authority; [MethodStrategyPreview] with operation open
+// judges the order.
 const MethodStrategySpreads = "strategy.spreads"
 
-// StrategySpreadsParams names the underlying stock, as `add.market` takes
-// it, and the exact option to buy, as `add.market` returned it.
+// StrategySpreadsParams names the underlying stock, as [MethodAddMarket]
+// takes it, and the exact option to buy, as [MethodAddMarket] returned it.
 type StrategySpreadsParams struct {
 	Underlying ContractParams `json:"underlying"`
 	Long       ContractParams `json:"long"`
@@ -86,10 +86,10 @@ type StrategySpreadsResult struct {
 	AsOf          time.Time                 `json:"as_of"`
 }
 
-// MethodStrategySpreadPlan sizes a debit vertical, as `add.call-plan` sizes
-// one option: the most units whose net debit and broker fee fit the budget,
-// held by the option-contract cap per leg, the order cap on the net premium
-// and, for a bear put spread on a Rulebook hedge symbol, rule 12's
+// MethodStrategySpreadPlan sizes a debit vertical, as [MethodAddCallPlan]
+// sizes one option: the most units whose net debit and broker fee fit the
+// budget, held by the option-contract cap per leg, the order cap on the net
+// premium and, for a bear put spread on a Rulebook hedge symbol, rule 12's
 // over-hedge line measured with the spread's net delta. Each candidate size
 // is an exact broker preview of the combination; nothing is placed.
 const MethodStrategySpreadPlan = "strategy.spread_plan"

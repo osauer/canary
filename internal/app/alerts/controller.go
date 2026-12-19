@@ -122,7 +122,7 @@ func (d *Dispatcher) SendSafeDiagnostic(ctx context.Context, deviceID string) (D
 }
 
 // SendDiagnostic sends the fixed diagnostic notification to every active
-// subscription (the local `canary app push-test`). Each attempt is journaled
+// subscription (the local "canary app push-test"). Each attempt is journaled
 // as a diagnostic notice under one fresh notice id and travels the same
 // transport and acknowledgement path as an alert, but it never enters the
 // alert ledger, the inbox, or the runaway fuse count. The dispatcher lock

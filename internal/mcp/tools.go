@@ -19,7 +19,7 @@ import (
 	"github.com/osauer/canary/v3/internal/rpc/api"
 )
 
-// Tool is the registered shape of an MCP tool exposed by `canary mcp`.
+// Tool is the registered shape of an MCP tool exposed by "canary mcp".
 // JSONSchema is sent to the MCP client verbatim; Handler is invoked when
 // the client issues tools/call with a matching name. Handlers receive the
 // daemon connection and the raw JSON arguments (an empty object when the

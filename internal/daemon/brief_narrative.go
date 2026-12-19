@@ -22,6 +22,7 @@ import (
 //     unavailable or degraded; it is never dropped and never folded into a
 
 // briefProse accumulates runs into paragraphs. Callers push text spans in
+// reading order; sentence() marks that a separator is owed before the next
 // span, so templates never carry stray leading or trailing spaces.
 type briefProse struct {
 	paragraphs []rpc.BriefParagraph
@@ -88,7 +89,9 @@ func briefFigureRole(role string) string {
 	return role
 }
 
-// briefMergeRuns collapses adjacent same-role runs so the wire carries one
+// briefMergeRuns collapses adjacent runs that share role, account sensitivity
+// and topic, so the wire carries one span per tone change instead of one span
+// per template fragment.
 func briefMergeRuns(runs []rpc.BriefRun) []rpc.BriefRun {
 	out := make([]rpc.BriefRun, 0, len(runs))
 	for _, run := range runs {
@@ -105,6 +108,9 @@ func briefMergeRuns(runs []rpc.BriefRun) []rpc.BriefRun {
 }
 
 // briefTopic is one narrated row: a fixed label, the row state that decides
+// whether it is flagged, and the role its clauses may carry. Posture marks the
+// market reading (stress), which sets the tone of the whole brief but is never
+// something the desk signs off, so it is narrated rather than listed as owed.
 type briefTopic struct {
 	label   string
 	state   rpc.BriefRowState
@@ -134,6 +140,8 @@ func (t briefTopic) unread() bool {
 
 // briefRole maps a row state onto the tint its clauses may carry. Attention
 // is the brief's risk vocabulary, so only attention tints; act is reserved
+// for rows whose own served fields assert the strongest state their vocabulary
+// has (a rule worsened to act, a breached block tier, an engaged latch).
 func briefRole(state rpc.BriefRowState, actClass bool) string {
 	if state.Status != rpc.BriefStatusAttention {
 		return ""
@@ -145,6 +153,8 @@ func briefRole(state rpc.BriefRowState, actClass bool) string {
 }
 
 // briefStressRole reads the tint off the stress row's own served severity -
+// the daemon's severity vocabulary, verbatim - rather than off the row status,
+// which reports input quality for this row.
 func briefStressRole(severity string) string {
 	switch strings.ToLower(strings.TrimSpace(severity)) {
 	case string(risk.SeverityAct):
@@ -159,6 +169,7 @@ func briefStressRole(severity string) string {
 func briefRulesActClass(row rpc.BriefRulesRow) bool { return row.Act > 0 }
 
 // composeBriefNarrative is the entry point: a pure projection of the composed
+// movements onto prose. Nil in, nil out.
 func composeBriefNarrative(res *rpc.BriefResult) *rpc.BriefNarrative {
 	if res == nil {
 		return nil
@@ -174,6 +185,7 @@ func composeBriefNarrative(res *rpc.BriefResult) *rpc.BriefNarrative {
 }
 
 // briefTopics lists every narrated row of both movements in reading order.
+// The lead and the coda count and name flagged topics from this one list, so
 // they can never disagree with the paragraphs below them.
 func briefTopics(res *rpc.BriefResult) []briefTopic {
 	review, ready := res.Review, res.Ready
@@ -275,6 +287,7 @@ func briefNarrativeLead(res *rpc.BriefResult, topics []briefTopic) []rpc.BriefRu
 	p := &briefProse{}
 	ready := res.Ready
 	// One stress sentence, shared with the Ready tape, so the two can never
+	// word the same reading differently or leave an empty reading dangling.
 	briefStressSentence(p, ready.Stress)
 	p.sentence()
 	switch {
@@ -398,6 +411,8 @@ func briefCloseReference(sessionDate string) string {
 }
 
 // briefCloseCaptureClock renders the capture instant on the session's own
+// exchange clock: the close is a New York fact, and the daemon-side prose
+// cannot know the reader's timezone.
 func briefCloseCaptureClock(capturedAt time.Time) string {
 	if loc, err := time.LoadLocation("America/New_York"); err == nil {
 		return "at " + capturedAt.In(loc).Format("15:04:05") + " ET"
@@ -406,8 +421,12 @@ func briefCloseCaptureClock(capturedAt time.Time) string {
 }
 
 // briefReviewSession opens the movement with the account's money: first the
+// last completed session's close-captured Daily P/L when the daemon holds one,
 // then the broker's running value. The broker's daily P/L is a running
+// recomputation — off-session it keeps moving on extended/overnight marks and
+// rolls to the next trading day — so the prose states the since-close basis
 // when the served calendar says closed and never claims a completed-session
+// result it cannot verify.
 func briefReviewSession(p *briefProse, review rpc.BriefReviewSection, session rpc.BriefSessionRow) {
 	briefReviewLastSession(p, review.LastSession)
 	p.sentence()
@@ -473,6 +492,8 @@ func briefReviewSession(p *briefProse, review rpc.BriefReviewSection, session rp
 }
 
 // briefReviewDeskEvents narrates what the desk did to itself last session:
+// proposals, overrides, current policy adherence, and capital events. Clean, the four fold
+// into one clause; flagged, each grows its own sentence.
 func briefReviewDeskEvents(p *briefProse, review rpc.BriefReviewSection) {
 	proposals, overrides := review.Proposals, review.Overrides
 	rules, events := review.Rules, review.CapitalEvents
@@ -551,6 +572,7 @@ func briefRulesSentence(p *briefProse, row rpc.BriefRulesRow) {
 }
 
 // briefReviewAdmin narrates process evidence. Clean, it is one folded clause
+// on the running paragraph; flagged, it opens its own.
 func briefReviewAdmin(p *briefProse, review rpc.BriefReviewSection) {
 	reconcile, autoExtend := review.Reconcile, review.AutoExtend
 	orders := review.WorkingOrders
@@ -654,7 +676,9 @@ func briefNarrativeReady(ready rpc.BriefReadySection) []rpc.BriefParagraph {
 }
 
 // briefReadyTape narrates the market read: breadth, dealer gamma, the official
+// session. The lead already states the posture, so stress and regime are
 // restated here only when they carry tone or could not be read - the movement
+// grows where the problem is and stays short when there is none.
 func briefReadyTape(p *briefProse, ready rpc.BriefReadySection) {
 	stress := ready.Stress
 	if briefStressRole(stress.Severity) != "" || stress.Status != rpc.BriefStatusOK ||
@@ -879,6 +903,7 @@ func briefReadyBook(p *briefProse, ready rpc.BriefReadySection) {
 }
 
 // briefReadyProposalsSentence states how much protection work is staged for
+// the session ahead. It reports the served counts and nothing else: the prose
 // never says a proposal should be placed, and staging is not authority.
 func briefReadyProposalsSentence(p *briefProse, row rpc.BriefReadyProposalsRow) {
 	role := briefRole(row.BriefRowState, false)
@@ -900,6 +925,7 @@ func briefReadyProposalsSentence(p *briefProse, row rpc.BriefReadyProposalsRow) 
 }
 
 // briefReadyProcess narrates pins, the monthly pulse and held-name events.
+// Clean, they fold into one clause on the book paragraph.
 func briefReadyProcess(p *briefProse, ready rpc.BriefReadySection) {
 	drift := ready.PolicyDrift
 	events := ready.MarketEvents
@@ -956,6 +982,7 @@ func briefReadyProcess(p *briefProse, ready rpc.BriefReadySection) {
 }
 
 // briefMonthlyPulseClause narrates a SERVED pulse row. A policy version that
+// has no monthly pulse omits the row entirely, and the movement stays silent
 // about it exactly like the row render does.
 func briefMonthlyPulseClause(row rpc.BriefMonthlyPulseRow) string {
 	month := strings.TrimSpace(row.Month)
@@ -1104,7 +1131,11 @@ func briefUpperFirst(text string) string {
 }
 
 // briefMoney renders an amount with its served base currency ahead of it, so
-// beside it carry the exact values.
+// no figure implies a currency the payload did not state. Amounts below 1000
+// keep two decimals (carry figures such as hedge theta live there); larger
+// amounts round to whole units, which is what the prose is for - the rows
+// beside it carry the exact values. A currency without minor units, such as
+// yen or won, rounds to whole units at any size.
 func briefMoney(amount float64, currency string, signed bool) string {
 	figure := briefFigure(amount, signed)
 	if rpc.CurrencyDecimals(currency) == 0 {
@@ -1121,6 +1152,7 @@ func briefMoney(amount float64, currency string, signed bool) string {
 }
 
 // briefFigure is the bare money figure, for lists that state their currency
+// once.
 func briefFigure(amount float64, signed bool) string {
 	decimals := 0
 	if amount > -1000 && amount < 1000 {
@@ -1146,6 +1178,8 @@ func briefPrice(value float64) string {
 }
 
 // briefThousands formats a float with grouped thousands. Go has no locale
+// formatter and the brief is deliberately locale-free: one grouping, one
+// decimal point, everywhere.
 func briefThousands(value float64, decimals int) string {
 	text := strconv.FormatFloat(value, 'f', decimals, 64)
 	sign := ""

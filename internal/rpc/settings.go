@@ -59,6 +59,7 @@ type SettingsString struct {
 }
 
 // PlatformSettings is the typed, daemon-authored settings view. It combines
+// writable runtime preferences with read-only config, build, and observations.
 type PlatformSettings struct {
 	Kind       string                    `json:"kind"`
 	CashSweep  PlatformCashSweepSettings `json:"cash_sweep"`
@@ -92,16 +93,22 @@ const (
 )
 
 // PlatformRegimeSettings holds the regime engine's runtime preferences.
+// Deliberately one knob: the confirmation-gate values (depth, streaks,
+// co-sign, max ages) are code-owned pending_backtest policy — user-tunable
+// gates would fork the decision corpus's comparability
+// (internal-docs/design/regime-calibration.md Part 6).
 type PlatformRegimeSettings struct {
 	Journal RegimeJournalSettings `json:"journal"`
 }
 
 // RegimeJournalSettings retains its public name while controlling
+// forward collection of typed regime-decision events in daemon.db.
 type RegimeJournalSettings struct {
 	Enabled SettingsBool `json:"enabled"`
 }
 
 // PlatformStressSettings holds the portfolio-stress evidence-collection
+// runtime preference (internal-docs/design/history-index.md).
 type PlatformStressSettings struct {
 	Journal StressJournalSettings `json:"journal"`
 }
@@ -144,6 +151,7 @@ type PlatformHistorySettings struct {
 type HistoryRotationSettings struct {
 	Enabled SettingsBool `json:"enabled"`
 	// KeepRawMonths is retained for wire compatibility and has no live
+	// journal-retention effect.
 	KeepRawMonths SettingsInt `json:"keep_raw_months"`
 }
 
@@ -160,14 +168,20 @@ type StockProtectionSettings struct {
 }
 
 // RulebookSettings controls the advisory trading rulebook
+// (internal-docs/design/trading-rulebook.md): the 14-rule daily checklist plus its
+// manual earnings-date overrides. Disabling hides the SPA card, empties
+// rules.snapshot, and stops advisory rule_* preview warnings; it cannot
 // affect broker-write gating in either direction.
 type RulebookSettings struct {
 	Enabled SettingsBool `json:"enabled"`
 	// EarningsOverrides maps SYMBOL → "YYYY-MM-DD" (optional "Tamc"/"Tbmo"
+	// suffix). Overrides are authoritative over fetched dates for rules
+	// 6-8; set a symbol to null to clear it.
 	EarningsOverrides SettingsStringMap `json:"earnings_overrides"`
 }
 
 // SettingsStringMap is a map-valued setting with the standard
+// access/source/reason contract.
 type SettingsStringMap struct {
 	Value  map[string]string `json:"value,omitempty"`
 	Access string            `json:"access"`
@@ -176,9 +190,12 @@ type SettingsStringMap struct {
 }
 
 // PlatformTradingSettings combines the runtime freeze brake with read-only
+// trading configuration, build capability, and limits.
 type PlatformTradingSettings struct {
 	// Freeze is the runtime trading brake: true blocks every new broker
-	// `canary settings set trading.freeze=true|false`.
+	// write while cancels stay allowed. Toggled via:
+	//
+	//	canary settings set trading.freeze=true|false
 	Freeze               SettingsBool         `json:"freeze"`
 	Mode                 SettingsString       `json:"mode"`
 	Account              SettingsString       `json:"account"`
@@ -248,6 +265,7 @@ type PlatformMarketDataSetting struct {
 }
 
 // PlatformMarketDataQuality summarizes current observed feed quality. A zero
+// ObservedAt means no observation is available.
 type PlatformMarketDataQuality struct {
 	Status      string              `json:"status"`
 	Summary     string              `json:"summary,omitempty"`
@@ -325,8 +343,10 @@ type SettingsKeySpec struct {
 	Kind SettingsKeyKind
 	// Class selects the writability gate.
 	Class string
-	// Doc is the one-sentence plain-English description rendered in
-	// `canary settings set --help` and the generated configuration reference.
+	// Doc is the one-sentence plain-English description rendered in the
+	// generated configuration reference and in:
+	//
+	//	canary settings set --help
 	Doc string
 }
 

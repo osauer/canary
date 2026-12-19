@@ -1,7 +1,6 @@
 // Copyright (c) 2026 Oliver Sauer
 // SPDX-License-Identifier: MIT
 
-// Package dial connects local adapters to the daemon's typed, newline-delimited
 package dial
 
 import (
@@ -26,6 +25,11 @@ import (
 )
 
 // ErrSocketMissing indicates the daemon is not reachable: either the socket
+// file does not exist, or it exists but no daemon is listening on it (a
+// stale socket left behind by a crashed predecessor). Both cases are mapped
+// to the same sentinel because every caller — autospawn in cmd/canary and
+// in this package, the app's daemon client, the stop and update checks —
+// treats them identically.
 var ErrSocketMissing = errors.New("daemon socket missing")
 
 // DefaultSocketPath returns the canonical socket location.
@@ -43,7 +47,7 @@ func DefaultSocketPath() string {
 
 // SocketPathOverridden reports whether CANARY_SOCKET points the CLI at a
 // non-default daemon scope. Commands that manage system-wide state by
-// process name (e.g. `canary restart`'s implicit app management) use this
+// process name (e.g. the implicit app management of "canary restart") use this
 // to stay hands-off: a process found by name cannot be attributed to the
 // overridden scope, so signaling it would cross scopes.
 func SocketPathOverridden() bool {
@@ -52,6 +56,8 @@ func SocketPathOverridden() bool {
 }
 
 // DefaultAuthorityPath returns the canonical daemon authority database
+// location. The daemon verifies this file end to end before it publishes its
+// socket, so callers waiting on a daemon start size it to budget that wait.
 func DefaultAuthorityPath() (string, error) {
 	if v := os.Getenv("XDG_STATE_HOME"); v != "" {
 		return filepath.Join(v, productidentity.PersistentNamespace, "daemon.db"), nil
@@ -114,6 +120,8 @@ type Conn struct {
 }
 
 // Connect opens the socket. Returns ErrSocketMissing if path doesn't exist
+// OR if it exists but no daemon is listening (ECONNREFUSED) — both of
+// those mean "no daemon", and the caller's response is identical.
 func Connect(path string) (*Conn, error) {
 	if _, err := os.Stat(path); err != nil {
 		if errors.Is(err, os.ErrNotExist) {
@@ -216,6 +224,7 @@ func (c *Conn) Call(ctx context.Context, method string, params any, out any) err
 }
 
 // Stream sends a subscribe-style request and invokes onFrame for each frame
+// until {"end":true}, the underlying socket closes, or ctx is cancelled.
 func (c *Conn) Stream(ctx context.Context, method string, params any, onFrame func(json.RawMessage) error) error {
 	req, err := newRequest(method, params)
 	if err != nil {
@@ -298,7 +307,9 @@ func (c *Conn) applyDeadline(ctx context.Context) error {
 }
 
 // installCancelWatcher spawns a goroutine that, on ctx cancellation, forces
+// an immediate read deadline so any in-flight ReadBytes returns. Returns a
 // cleanup function the caller must defer — defers don't compose with bare
+// goroutine + channel-close patterns cleanly otherwise.
 func (c *Conn) installCancelWatcher(ctx context.Context) func() {
 	stop := make(chan struct{})
 	go func() {

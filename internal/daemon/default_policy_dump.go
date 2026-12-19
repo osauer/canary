@@ -9,9 +9,13 @@ import (
 
 // DefaultPolicyTOML renders Canary's default file for a policy name
 // ("rulebook", "protection", "opportunity" or "constitution"): the same
-// commented template Canary writes when the file is missing. It backs
-// `canary policy default <name>`, so the printed file cannot drift from the
-// code the daemon runs. The constitution template carries placeholders only.
+// commented template Canary writes when the file is missing. It backs the
+// command below, so the printed file cannot drift from the code the daemon
+// runs:
+//
+//	canary policy default <name>
+//
+// The constitution template carries placeholders only.
 func DefaultPolicyTOML(name string) ([]byte, error) {
 	switch name {
 	case "protection":

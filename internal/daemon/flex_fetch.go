@@ -46,6 +46,7 @@ const (
 	flexHTTPTimeout       = 30 * time.Second
 	// One SendRequest plus every documented GetStatement attempt may each
 	// consume the HTTP timeout. Keep the outer budget larger than that exact
+	// contract instead of silently cutting the poll loop short.
 	flexFetchTimeout     = (flexPollAttempts+1)*flexHTTPTimeout + (flexPollAttempts-1)*flexPollInterval + time.Minute
 	flexRetryAfterFail   = 30 * time.Minute
 	flexManualRetryFloor = time.Minute
@@ -263,6 +264,8 @@ func (st *flexFetchState) isBusy() bool {
 }
 
 // runFlexFetchLoop checks a once-per-Berlin-day morning schedule. Durable attempt
+// state makes every daemon restart a catch-up opportunity; the paired app's
+// standing poll naturally autospawns the short-lived daemon when needed.
 func (s *Server) runFlexFetchLoop(ctx context.Context) {
 	if s == nil || s.cfg == nil || !s.cfg.Flex.Enabled {
 		return
@@ -663,7 +666,9 @@ func dateOnlyUTC(value time.Time) time.Time {
 
 // retainFlexStatement accepts every complete, typed broker report, even when
 // its coverage date or generation timestamp has not advanced. IBKR activity
+// reports are business-day reports, and the configured query may change while
 // IBKR keeps the same generation timestamp. Exact bytes reuse retained
+// evidence; changed bytes at the same generation are retained as the latest
 // query result. Strictly older broker generations remain rejected.
 func retainFlexStatement(raw []byte) (flexFetchOutcome, error) {
 	return retainFlexStatementSelected(context.Background(), raw, flexEvidenceSelection{IncludeAll: true})
@@ -1050,6 +1055,7 @@ func (s *Server) flexFetchStatusAt(now time.Time) rpc.ReconFetchStatus {
 			return status
 		}
 		// Retry immediately only for the same daily target. On a new
+		// calendar day, keep the automatic job behind the 06:30 window.
 		if persisted.TargetDate.Equal(targetDate) {
 			next := persisted.NextAttempt
 			if next.IsZero() {
@@ -1117,6 +1123,7 @@ func flexReasonMessage(reason string) string {
 
 // loadRetainedFlexStatements parses every retained raw statement, newest
 // file first. A file that no longer parses is reported, never skipped
+// silently.
 func loadRetainedFlexStatements() ([]flexstmt.Statement, []string, error) {
 	return loadRetainedFlexStatementsContextSelected(context.Background(), nil, flexEvidenceSelection{IncludeAll: true})
 }

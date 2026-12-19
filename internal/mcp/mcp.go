@@ -1,11 +1,6 @@
 // Copyright (c) 2026 Oliver Sauer
 // SPDX-License-Identifier: MIT
 
-// Package mcp adapts Canary's desk tools to the Model Context
-// Protocol over stdio. It exposes no streaming surface and no tool that
-// sends, changes or cancels an order; one tool stages an order untransmitted
-// in TWS for the person to transmit there.
-// Wire: newline-delimited JSON-RPC 2.0 over stdin/stdout, no framing headers.
 package mcp
 
 import (
@@ -29,6 +24,7 @@ import (
 const ProtocolVersion = "2025-03-26"
 
 // Server hosts the MCP loop. Tool calls open short-lived daemon connections
+// through dialer when available, or fall back to conn in tests.
 type Server struct {
 	conn    *dial.Conn
 	version string
@@ -38,6 +34,8 @@ type Server struct {
 	out *bufio.Writer
 
 	// dialer opens daemon connections for tools. Nil means operations
+	// requiring the daemon fall back to conn when present, otherwise return an
+	// internal-error response.
 	dialer func(context.Context) (*dial.Conn, error)
 	// probe answers a DaemonOptional tool: it connects to a daemon that is
 	// already serving and never starts one.
@@ -57,6 +55,7 @@ func NewServer(conn *dial.Conn, version string) *Server {
 }
 
 // SetProfile selects the tool profile exposed by the server.
+// An empty profile selects [ProfileFull].
 func (s *Server) SetProfile(profile Profile) {
 	if profile == "" {
 		profile = ProfileFull
@@ -96,6 +95,16 @@ type ServeOptions struct {
 }
 
 // ServeWithOptions is Serve with explicit lifecycle controls for production
+// stdio hosts. Tests and in-process integrations usually call Serve directly.
+//
+// The scan loop runs in a goroutine because bufScan.Scan() is a blocking
+// read on stdin and on darwin os.Stdin uses a blocking syscall.read (not
+// the runtime poller), so closing the fd from another goroutine doesn't
+// unblock the read. We instead drive the main loop off the scanned-line
+// channel and ctx.Done(), and on cancel we return immediately — the
+// reader goroutine stays parked on the kernel read and is reaped when the
+// process exits. This keeps context and signal cancellation authoritative even
+// when stdin itself cannot be interrupted.
 func (s *Server) ServeWithOptions(ctx context.Context, in io.Reader, out io.Writer, opts ServeOptions) error {
 	ctx, cancel := context.WithCancel(ctx)
 	s.out = bufio.NewWriter(out)
@@ -139,6 +148,7 @@ func (s *Server) ServeWithOptions(ctx context.Context, in io.Reader, out io.Writ
 
 	reader := bufio.NewReader(in)
 	// Generous line buffer — MCP messages can include large tool results.
+	// The 4 MB ceiling sits above the daemon's 1 MiB request-frame limit.
 	bufScan := bufio.NewScanner(reader)
 	bufScan.Buffer(make([]byte, 0, 64*1024), 4*1024*1024)
 
@@ -425,7 +435,9 @@ type callParams struct {
 }
 
 // toolResultPayload mirrors the MCP tools/call response. Content is always a
+// single text block carrying the daemon's JSON, stringified. IsError flags
 // daemon/RPC errors so the LLM can distinguish them from on-the-wire success
+// with empty payloads.
 type toolResultPayload struct {
 	Content []contentBlock `json:"content"`
 	IsError bool           `json:"isError,omitempty"`
@@ -508,6 +520,12 @@ func (s *Server) dialForTool(ctx context.Context, tool Tool) (*dial.Conn, func()
 }
 
 // dialForRequest opens the daemon connection a tool call or resource read
+// needs, under the daemon's own readiness budget instead of the caller's
+// per-call budget. A daemon that is starting verifies its database before it
+// publishes the socket, and that verification scales with the file, so
+// charging the wait to a 2-second tool budget reports a healthy boot as a
+// tool timeout. dial.StartupBudget tracks the same file, and autospawn
+// enforces it internally, so this deadline is a backstop for the paths that
 // never reach autospawn; ctx still aborts the wait when the MCP host exits.
 func (s *Server) dialForRequest(ctx context.Context) (*dial.Conn, func(), error) {
 	budget := dial.StartupBudget()
@@ -569,7 +587,11 @@ func toolCallTimedOut(ctx context.Context, err error) bool {
 
 func (s *Server) writeToolError(id json.RawMessage, err error) {
 	// Tool-level errors land inside a non-error JSON-RPC response with
+	// isError=true, per the MCP spec — clients distinguish protocol
 	// errors (codeMethodNotFound, codeInvalidParams) from tool failures
+	// (gateway down, symbol inactive, bounded timeout). Surfacing these
+	// as JSON-RPC errors would mislead the LLM into thinking the protocol
+	// broke.
 	payload := toolResultPayload{
 		IsError: true,
 		Content: []contentBlock{{Type: "text", Text: err.Error()}},
@@ -614,6 +636,8 @@ func mcpMethodBudget(methods []string, headroom, floor time.Duration) time.Durat
 }
 
 // mcpToolMethodsForCall narrows handlers with more than one possible daemon
+// route to the route selected by this call. All possible methods remain
+// declared on Tool.RPCMethods for parity checks.
 func mcpToolMethodsForCall(name string, args json.RawMessage) []string {
 	tool, ok := lookupTool(name)
 	if !ok {
@@ -707,6 +731,7 @@ func (s *Server) write(resp rpcResponse) {
 	b, err := json.Marshal(resp)
 	if err != nil {
 		// json.Marshal of a fixed struct only fails on cycles — none here.
+		// Fall back to a minimal in-band error so the client doesn't hang.
 		b = fmt.Appendf(nil, `{"jsonrpc":"2.0","id":null,"error":{"code":%d,"message":%q}}`, codeInternalError, err.Error())
 	}
 	s.mu.Lock()

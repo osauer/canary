@@ -1,15 +1,16 @@
 // Copyright (c) 2026 Oliver Sauer
 // SPDX-License-Identifier: MIT
 
-// Command refresh-fund-sectors rewrites internal/daemon/fund_sectors_data.go
+// Refresh-fund-sectors rewrites internal/daemon/fund_sectors_data.go
 // with SPY's GICS sector split. It downloads State Street's daily SPY
 // holdings workbook, sums each holding's weight under the sector the
 // embedded S&P 500 table (internal/breadth/spx) gives its ticker, and stamps
 // the result with the workbook's own holdings date. The workbook's Sector
 // column is empty, so the sector comes from the spx table.
 //
-// Invoked by `make refresh-fund-sectors`. QQQ and IWM stay hand-maintained in
-// internal/daemon/portfolio_sector.go; see the comment there for why.
+// Invoked by the Make target refresh-fund-sectors. QQQ and IWM stay
+// hand-maintained in internal/daemon/portfolio_sector.go; see the comment
+// there for why.
 //
 // The output is written only after every guard passes; a failed run exits
 // non-zero and leaves the file untouched.

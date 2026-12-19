@@ -1,17 +1,6 @@
 // Copyright (c) 2026 Oliver Sauer
 // SPDX-License-Identifier: MIT
 
-// Package procinfo reads the identity of local processes for lifecycle
-// commands (stop, restart, update activation) and best-effort discovery.
-//
-// Every reader returns a process's command line in the shape `ps -o args=`
-// prints it: argv joined by single spaces. Callers decide identity from that
-// text exactly as before; this package only changes where the text comes
-// from. On Linux it is read from procfs, the same source procps reads, so
-// BusyBox systems (Alpine) and images without ps behave like any other
-// distribution. Elsewhere (macOS, the BSDs) the system ps is used unchanged.
-// A failure names its cause, including ps's own stderr, so a caller can say
-// why a process could not be verified instead of a bare exit status.
 package procinfo
 
 import (
@@ -109,8 +98,8 @@ func parsePSRow(line string) (Process, bool) {
 	return Process{PID: pid, PPID: ppid, Command: command}, true
 }
 
-// Names maps each live pid in pids to its short command name, as `ps -o
-// comm=` prints it. It is best effort: unreadable processes are left out.
+// Names maps each live pid in pids to its short command name, as
+// "ps -o comm=" prints it. It is best effort: unreadable processes are left out.
 func Names(ctx context.Context, pids []int) map[int]string {
 	if len(pids) == 0 {
 		return nil

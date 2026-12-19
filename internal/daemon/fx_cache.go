@@ -20,7 +20,10 @@ import (
 )
 
 // fxCacheFreshWindow: a cached rate younger than this is served without
+// spending a gateway snapshot quote. The app host polls positions every
+// ~5s; while the streaming $LEDGER rate stays bogus (observed: persistent
 // unit USD rate on a EUR-base live account) every poll would otherwise pay
+// up to 2×1.2s of FX quote budget per suspicious currency.
 const fxCacheFreshWindow = 15 * time.Minute
 
 // fxCacheTTL bounds how stale a last-known-good rate may be served when
@@ -60,14 +63,18 @@ type fxRateCache struct {
 	now   func() time.Time
 	rates map[string]fxCachedRate
 	// degraded holds pairs currently served from cache after a failed
+	// live resolution, so the transition WARN/INFO logs once per episode
+	// instead of every poll; markDegraded reports each transition.
 	degraded map[string]bool
 	// store persists last-known-good rates across daemon restarts; nil
+	// (newFXRateCache) keeps the cache memory-only.
 	store *fxRateStore
 	// lastPersist throttles store flushes to fxPersistMinInterval (or
 	// fxPersistUnchangedInterval when no rate value changed).
 	lastPersist time.Time
 	dirty       bool
 	// persistFailing dedupes save-error WARNs to once per episode
+	// (markDegraded's transition pattern).
 	persistFailing bool
 	logger         *Logger
 }
@@ -92,6 +99,8 @@ func newFXRateCacheWithStoreCold(store *fxRateStore, now func() time.Time, logge
 }
 
 // UseCoreStore replaces any eagerly loaded legacy projection with daemon.db.
+// Missing SQLite state is an intentional cold start. Once this succeeds the
+// attached fxRateStore cannot fall back to or mirror fx-rates.json.
 func (f *fxRateCache) UseCoreStore(store *corestore.Store) error {
 	if f == nil {
 		return errors.New("fx rate cache: nil cache")
@@ -187,6 +196,8 @@ func (f *fxRateCache) persistLocked() {
 
 // harvest stores valid streaming-ledger rates so the cache is warm before
 // the first repair failure. The ==1.0 exclusion mirrors the repair's
+// suspicion filter: live gateways stream fake unit rates for non-base
+// currencies, and caching one would defeat the repair.
 func (f *fxRateCache) harvest(ledger map[string]broker.CurrencyLedger, baseCcy string) {
 	if f == nil {
 		return
@@ -284,6 +295,7 @@ func (s *Server) cachedFXResolver(c *ibkrlib.Connector) currencyRateResolver {
 const fxRatePersistVersion = 1
 
 // fxRateStoreFilename lives directly in the shared $XDG_CACHE_HOME/ibkr/
+// root — the convention for single-file daemon caches (regime-streaks.json).
 const fxRateStoreFilename = "fx-rates.json"
 
 type fxPersistedRate struct {
@@ -298,8 +310,10 @@ type fxRatePersistEnvelope struct {
 
 // fxRateStore persists pair→{rate, at} across daemon restarts, so a
 // restart during IBKR's nightly server-reset window (or a weekend)
+// doesn't start cold and serve nil *_base fields until the first
 // successful live resolution. Rates only — ledger rows carry
 // account-scoped balances and must never be persisted here. Production uses
+// atomic daemon.db state + observation writes; the JSON branch is retained
 // only as a legacy cutover codec and for isolated tests.
 type fxRateStore struct {
 	dir       string // sealed legacy cache; unused after useCoreStore
@@ -307,6 +321,7 @@ type fxRateStore struct {
 }
 
 // newFXRateStore returns a store rooted at dir. The directory is
+// created lazily on first save so tests passing an unwritable dir
 // don't fail at construction.
 func newFXRateStore(dir string) *fxRateStore {
 	return &fxRateStore{dir: dir}
@@ -366,6 +381,7 @@ func decodeFXRateEnvelope(data []byte, now time.Time, strict bool) (map[string]f
 }
 
 // save atomically replaces the on-disk envelope with the given rates.
+// Pretty-printed so a human debugging the cache can `cat` and read it.
 func (s *fxRateStore) save(rates map[string]fxCachedRate) error {
 	env := fxRatePersistEnvelope{
 		Version: fxRatePersistVersion,
@@ -446,8 +462,10 @@ func latestFXRateTime(rates map[string]fxCachedRate) time.Time {
 
 // fxRateStoreDefaultDir resolves the shared daemon cache root
 // ($XDG_CACHE_HOME/ibkr/, falling back to $HOME/.cache/ibkr/), matching
+// the streak and contract stores so all daemon caches live together.
 // Errors only when neither XDG_CACHE_HOME nor HOME is set, which on a
 // real OS user account doesn't happen; tests construct newFXRateStore
+// directly with t.TempDir().
 func fxRateStoreDefaultDir() (string, error) {
 	if v := os.Getenv("XDG_CACHE_HOME"); v != "" {
 		return filepath.Join(v, "ibkr"), nil

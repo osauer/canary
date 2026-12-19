@@ -114,6 +114,7 @@ type orderTokenSigner struct {
 
 // orderTokenKeyPathForDatabase keeps test/offline authorities self-contained:
 // a custom daemon.db can never create or read the production state-root key.
+// The production default database naturally resolves to the same XDG sibling.
 func orderTokenKeyPathForDatabase(databasePath string) (string, error) {
 	databasePath = strings.TrimSpace(databasePath)
 	if databasePath == "" {
@@ -128,6 +129,7 @@ func newOrderTokenSigner(path string, now func() time.Time) (*orderTokenSigner, 
 		return nil, err
 	}
 	// Standalone construction is used by focused unit tests. The daemon binds
+	// these fields to daemon.db's head before it serves any preview request.
 	return &orderTokenSigner{key: key, now: now, authorityEpoch: "standalone", signerGeneration: 1}, nil
 }
 
@@ -454,7 +456,16 @@ func (s *Server) previewOrder(ctx context.Context, p rpc.OrderPreviewParams) (*r
 		contract.MinTick = s.resolveContractMinTick(ctx, contract, previewMinTickTimeout)
 	}
 	// Position impact resolves before the size caps so sell-side apparent exits
-	// manual TWS order has not already consumed the apparent exit capacity.
+	// can also pass the worst-case short/STO gates. The notional and option
+	// quantity caps are applied by validateOrderRiskAuthority, which also
+	// grants the only exemptions from them. A delta-reducing exit, a
+	// protective stock exit, a cash-sweep bill up to the sweep's own cap and
+	// an index future that passes its own rule are exempt from the notional
+	// cap; only the delta-reducing exit is also exempt from the option
+	// quantity cap. The two exit exemptions hold only when a current
+	// all-client open-order snapshot (reqAllOpenOrders) shows this order and
+	// every other working order in its direction staying within the held
+	// line.
 	permissionBinding := s.reduceFillBinding()
 	var positionAuthority orderPositionAuthority
 	if previewAuthority != nil {
@@ -483,6 +494,7 @@ func (s *Server) previewOrder(ctx context.Context, p rpc.OrderPreviewParams) (*r
 	tif := strings.ToUpper(strings.TrimSpace(p.TIF))
 	if tif == "" && scope == rpc.OrderTokenScopeModify {
 		// Modify previews freeze TIF to the open order; defaulting to DAY here
+		// would reject every GTC protective-trail replacement at the draft gate.
 		tif = strings.ToUpper(strings.TrimSpace(replaceView.TIF))
 	}
 	if tif == "" {
@@ -1936,6 +1948,8 @@ func priceTick(price float64) float64 {
 }
 
 // US option exchanges enforce minimum price variations in bands: $0.01 below
+// $3.00 and $0.05 at/above for penny-program classes, coarser for the rest.
+// Contract-details MinTick is the cross-venue minimum (the penny grid), so it
 // alone under-rounds above the band boundary — broker error 110 at WhatIf.
 const (
 	optionPennyBandCeiling = 3.00
@@ -1943,8 +1957,13 @@ const (
 )
 
 // patientLimitTick returns the price grid a patient-limit draft must land on.
+// Stocks keep the static grid. Options step on the banded MPV grid above:
+// $0.05 at/above $3.00 unless the live tape proves the class quotes pennies
 // there, never finer than $0.01, and never finer than the broker-reported
-// and broker WhatIf stays the fail-closed backstop.
+// MinTick. The broker's per-route market rule (Connector.OrderPriceIncrements,
+// read by the add and setup paths) would be the precise per-class source;
+// this function does not read it, so this conservative band keeps drafts on
+// the enforceable grid and broker WhatIf stays the fail-closed backstop.
 func patientLimitTick(contract rpc.ContractParams, quote rpc.OrderQuoteSnapshot, mid float64) float64 {
 	if strings.ToUpper(strings.TrimSpace(contract.SecType)) != "OPT" {
 		return priceTick(mid)
@@ -1957,7 +1976,10 @@ func patientLimitTick(contract rpc.ContractParams, quote rpc.OrderQuoteSnapshot,
 }
 
 // quoteProvesPennyIncrements reports whether the live tape shows the venue
+// accepting penny option prices at/above the band boundary: a bid or ask
 // at/above $3.00 sitting off the nickel grid can only print for a class
+// quoting pennies at that level. Quote sides below $3.00 prove nothing —
+// penny-program classes quote pennies there yet still step $0.05 above.
 func quoteProvesPennyIncrements(quote rpc.OrderQuoteSnapshot) bool {
 	for _, side := range []*float64{quote.Bid, quote.Ask} {
 		if side == nil || *side < optionPennyBandCeiling {
@@ -1980,6 +2002,7 @@ func roundPrice(price float64) float64 {
 
 func trailMinimumTick(contract rpc.ContractParams, price float64) float64 {
 	// Prefer the broker-reported venue increment (MiFID-banded grids on
+	// Xetra make the static 0.01 wrong for e.g. EUR names above €100 —
 	// broker error 110 at WhatIf/place). Zero means unresolved: fall back
 	// to the static US-style grid and let WhatIf fail closed.
 	if contract.MinTick > 0 {
@@ -2074,8 +2097,9 @@ func stockShortOrFlip(effect string) bool {
 }
 
 // isRiskReducing describes the arithmetic effect against the current position.
-// account-global for this daemon, so pre-trade enforcement evaluates apparent
-// exits conservatively in validateOrderRiskAuthority.
+// It does not itself grant a control exemption: validateOrderRiskAuthority
+// admits an apparent exit past a cap only with the evidence it requires,
+// including a current all-client open-order snapshot.
 func isRiskReducing(effect string) bool {
 	return effect == rpc.OrderPositionEffectClose || effect == rpc.OrderPositionEffectReduce
 }

@@ -46,13 +46,24 @@ func gammaZeroAuthorityScope(scope string) string {
 
 // gammaZeroStoreFilename returns the canonical filename for a given
 // scope. Kept as a small helper so both Load and Save use the exact
+// same mapping (no opportunity for a "save here, load there" bug to
+// silently drift).
 func gammaZeroStoreFilename(scope string) string {
 	return "gamma-zero-" + scope + ".json"
 }
 
 // gammaZeroPersistEnvelope is the persisted payload shape. The header
+// fields are independent cold-cache gates:
 //
-//	a prior session is gracefully ignored on load.
+//   - Version mismatch: a future format bump triggers cold rebuild
+//     rather than half-decoding into the new shape.
+//   - SessionKey mismatch with today's NY date: a cached result from
+//     a prior session is gracefully ignored on load.
+//   - Scope mismatch with the requested scope: defense against a
+//     renamed file or a write-to-wrong-name bug. The envelope
+//     announces its own scope; Load rejects mismatches.
+//   - Method mismatch: a methodology bump (e.g. perfiliev-bs-sweep-v2
+//     → v3) invalidates pre-bump persisted results.
 type gammaZeroPersistEnvelope struct {
 	Version    int                    `json:"version"`
 	SessionKey string                 `json:"session_key"`
@@ -63,15 +74,19 @@ type gammaZeroPersistEnvelope struct {
 
 // currentGammaPersistVersion is the schema version of the persisted
 // envelope. Bump on any incompatible shape change to the envelope
+// itself; not bumped for additive changes inside Result, which are
+// handled by Result.Method.
 const currentGammaPersistVersion = 1
 
 // newGammaZeroStore returns a store rooted at dir. The directory is
+// created lazily on first write (mkdir-on-Save) so tests that pass
 // an unwritable dir don't fail at construction.
 func newGammaZeroStore(dir string) *gammaZeroStore {
 	return &gammaZeroStore{dir: dir}
 }
 
 // UseCoreStore switches all runtime reads and writes to daemon.db. Callers
+// attach it under the daemon persistence lock before any cache load.
 func (s *gammaZeroStore) UseCoreStore(store *corestore.Store) error {
 	if s == nil {
 		return errors.New("gamma-zero cache: nil store")
@@ -85,6 +100,8 @@ func (s *gammaZeroStore) UseCoreStore(store *corestore.Store) error {
 
 // UseCoreStore attaches both the served gamma snapshot store and the skew
 // diagnostics stream without relying on legacy path resolution. It must run
+// before ensureLoaded; daemon startup enforces that ordering under the
+// persistence lock.
 func (c *gammaZeroCache) UseCoreStore(store *corestore.Store) error {
 	if c == nil {
 		return errors.New("gamma cache: nil cache")
@@ -132,6 +149,10 @@ func (s *gammaZeroStore) Load(scope string, nyNow time.Time) (*rpc.GammaZeroComp
 		return nil, nil
 	}
 	// Method-token gate: the persisted Result's Method must match
+	// what the envelope claims (sanity) AND match the current
+	// methodology the daemon would write. The second check is the
+	// load-bearing one; the first is defense-in-depth against a
+	// hand-edited cache file.
 	if env.Result.Method != env.Method {
 		return nil, nil
 	}
@@ -201,6 +222,12 @@ func (s *gammaZeroStore) loadEnvelope(scope string) ([]byte, bool, error) {
 
 // Save commits the current result and its immutable observation to the scope's
 // canonical daemon.db authority key. The file branch is legacy/test-only.
+// sessionKey is captured separately (rather than derived from
+// time.Now() inside Save) so the caller's notion of "what session
+// this compute belongs to" is the same one the cache uses for
+// keying — keeps the load gate honest under DST boundaries and tests
+// that pass synthetic times.
+//
 // Returns an error for I/O or encoding failures. Callers log and
 // continue; persistence failure must NOT fail the compute itself.
 func (s *gammaZeroStore) Save(scope, sessionKey string, r *rpc.GammaZeroComputed) error {
@@ -248,6 +275,11 @@ func (s *gammaZeroStore) Save(scope, sessionKey string, r *rpc.GammaZeroComputed
 }
 
 // writeAtomic encodes v as JSON (pretty-printed, indent=2 — so a human
+// debugging the cache can `cat` and read it) and replaces dir/name in
+// a single atomic os.Rename. Mirrors the same helper in
+// internal/breadth/spx/store.go; the two stores are deliberately
+// distinct and the small code duplication is preferred over a generic
+// shared layer.
 func (s *gammaZeroStore) writeAtomic(name string, v any) error {
 	if err := os.MkdirAll(s.dir, 0o755); err != nil {
 		return fmt.Errorf("mkdir %s: %w", s.dir, err)

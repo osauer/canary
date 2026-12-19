@@ -1,7 +1,7 @@
 // Copyright (c) 2026 Oliver Sauer
 // SPDX-License-Identifier: MIT
 
-// Command refresh-spx-members pulls the current S&P-500 constituent list from
+// Refresh-spx-members pulls the current S&P-500 constituent list from
 // Wikipedia's "List of S&P 500 companies" article and rewrites
 // internal/breadth/spx/members_data.go with the result. Runs as a
 // developer tool — the daemon itself ALSO scrapes Wikipedia at runtime
@@ -10,7 +10,7 @@
 // inputs. Single source of truth for the parse logic lives at
 // internal/breadth/spx/wikipedia.go.
 //
-// Invoked by `make refresh-spx-members` and `make release`. The
+// Invoked by the Make targets refresh-spx-members and release. The
 // release flow fails-closed if the rewrite produces a diff: the
 // maintainer commits the membership update separately, then re-runs
 // the release. This keeps the binary's checked-in member list in

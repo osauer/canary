@@ -1,19 +1,6 @@
 // Copyright (c) 2026 Oliver Sauer
 // SPDX-License-Identifier: MIT
 
-// Package canary is the Go client for a running Canary daemon.
-//
-// It executes the tool catalogue that canary mcp serves, over the daemon's
-// Unix socket and without an MCP process in between, for programs that read
-// Canary mechanically rather than through a model. Capability to call a tool
-// is not authority: the daemon keeps every account, mode, policy and broker
-// gate, and this package restates none of them.
-//
-// A Client opens one connection per call because the daemon answers one
-// request at a time per connection. Dedicated non-catalogue methods can read
-// entry setup observations and their coverage and read/save a cash-sweep
-// ordering preference, never protection policy or broker authority. Concurrent calls never queue
-// behind each other, and a Client holds nothing between calls.
 package canary
 
 import (

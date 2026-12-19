@@ -49,10 +49,21 @@ type marketQuotes interface {
 type marketSubscribeFunc func(context.Context, marketQuotes) (string, broker.SessionBinding, error)
 
 // subManager owns the daemon's per-symbol market-data subscriptions and
-// + concurrent snapshot polls). At most one IBKR market-data line is held
+// fans tick frames out to multiple consumers (quote.subscribe streams, such
+// as the app's live quotes, plus concurrent snapshot holds). At most one IBKR
+// market-data line is held per symbol regardless of consumer count; the line
+// is released the moment the last consumer goes away.
+//
+// Locking:
 //   - subsMu guards the `subs` map only — held briefly for lookup/insert/
+//     delete operations.
+//   - Per-symbol init locks (initLocks, guarded by initMu) serialise the
 //     IBKR Subscribe/Unsubscribe call for each symbol. Two cold-Subscribes
+//     for different symbols proceed in parallel; two cold-Subscribes for
 //     the same symbol serialise (only the first does the IBKR call).
+//   - Per-entry locks (subEntry.mu) guard refcount, taps, and the cached
+//     change-detection state. Tick fan-out and refcount changes for symbol
+//     A do not block any operation on symbol B.
 type subManager struct {
 	subsMu   sync.Mutex
 	subs     map[string]*subEntry
@@ -62,6 +73,11 @@ type subManager struct {
 	initLocks map[string]*sync.Mutex
 
 	// connector is re-fetched on every tick so a daemon-side reconnect
+	// (brokerReads returning the read seam over a fresh connector) is
+	// observed without having to thread the new pointer through every active
+	// subscription. A nil return, or a seam that no longer reports the
+	// entry's session current, means the gateway line is gone and tick loops
+	// translate that into a terminal gateway_lost frame.
 	connector func() marketQuotes
 }
 
@@ -118,10 +134,16 @@ func (m *subManager) symInitLock(sym string) *sync.Mutex {
 	return lock
 }
 
-// acquire is the shared body of Subscribe and Hold. addTap=true attaches a
-// frame channel; addTap=false (Hold) keeps the IBKR line open without
-// ctx bounds the underlying pkg/ibkr.SubscribeMarketData call. Per-request
+// acquire is the shared body of Subscribe, SubscribeContract, Hold and
+// HoldContract. addTap=true attaches a frame channel; addTap=false (the
+// holds) keeps the IBKR line open without receiving frames.
+//
+// ctx bounds the underlying pkg/ibkr subscribe call. Per-request
+// callers (RPC handlers serving a deadline) should pass their request ctx
+// so a saturated slot pool honours the deadline; long-lived background
+// holders may pass context.Background(). Subsequent references to the
 // same symbol skip the IBKR-side subscribe (refcount bump only), so ctx
+// is effectively a no-op past the first call.
 func (m *subManager) acquire(ctx context.Context, sym string, addTap bool, subscribe marketSubscribeFunc) (*frameTap, string, *subEntry, error) {
 	if ctx == nil {
 		ctx = context.Background()
@@ -154,6 +176,8 @@ func (m *subManager) acquire(ctx context.Context, sym string, addTap bool, subsc
 	if !exists {
 		// First reference for this symbol — open the IBKR line outside
 		// any cross-symbol lock. pkg/ibkr's SubscribeMarketData is itself
+		// idempotent, so a duplicate call from a stale prior session
+		// resolves without surfacing an error here.
 		key, binding, err := subscribe(ctx, c)
 		if !c.Current(binding) {
 			// The session that opened the line is gone (or none was
@@ -281,6 +305,10 @@ func (m *subManager) SubscribeContract(ctx context.Context, contract ibkrlib.Con
 
 // Hold acquires a market-data reference without subscribing to the frame
 // fan-out. Used by the snapshot path: it wants the IBKR line to stay open
+// while it polls the cached tick state via Connector.MarketDataSnapshot(), but
+// it doesn't consume per-tick frames.
+//
+// ctx bounds the cold-path slot-acquire; see acquire.
 func (m *subManager) Hold(ctx context.Context, sym string) (func(), error) {
 	sym = strings.ToUpper(strings.TrimSpace(sym))
 	if sym == "" {
@@ -325,6 +353,7 @@ func (m *subManager) releaseContext(ctx context.Context, sym string, tap *frameT
 		if _, present := e.taps[tap]; present {
 			delete(e.taps, tap)
 			// Closing the tap's channel signals the consumer's range
+			// loop to exit. Safe because the tick loop also takes e.mu
 			// before sending, so no concurrent send can race the close.
 			close(tap.ch)
 		}
@@ -452,6 +481,8 @@ func (m *subManager) tickLoop(e *subEntry) {
 				case tap.ch <- frame:
 				default:
 					// Backpressure: tap is full (consumer not draining
+					// fast enough). Drop this frame for that tap; the
+					// next change-tick will retry. Honest > stalling.
 				}
 			}
 			e.lastBid, e.lastAsk, e.lastLast = md.Bid, md.Ask, md.Last
@@ -465,6 +496,8 @@ func (m *subManager) tickLoop(e *subEntry) {
 
 // emitError sends a terminal error frame to every tap on sym, closes the
 // tap channels, removes the entry, and unsubscribes the IBKR line. Idempotent
+// against double-call: a second invocation against an already-torn-down sym
+// is a no-op.
 func (m *subManager) emitError(sym string, code, message string) {
 	m.emitEntryError(sym, nil, code, message)
 }
@@ -497,6 +530,9 @@ func (m *subManager) emitEntryError(sym string, expected *subEntry, code, messag
 		case tap.ch <- frame:
 		default:
 			// Consumer hasn't drained the buffer — fall back to closing
+			// without the explicit frame. The closed channel still signals
+			// "stream over"; the consumer just won't see the structured
+			// reason. Better than blocking the teardown.
 		}
 		close(tap.ch)
 	}

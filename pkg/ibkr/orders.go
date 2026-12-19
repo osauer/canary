@@ -28,7 +28,7 @@ type IBKROrder struct {
 	PermID           int    // PermID is IBKR's permanent order ID; zero means not observed.
 	Account          string // Account is the target broker account; empty uses connection account data.
 
-	// Contract details
+	// Symbol through SecID identify the contract the order is for.
 	Symbol       string
 	SecType      string
 	ConID        int
@@ -47,7 +47,8 @@ type IBKROrder struct {
 	// BOND order without it or off it.
 	BondRules *BondOrderRules
 
-	// Order details
+	// Action through ComboLegs say what the order buys or sells, how much,
+	// and at what price.
 	Action    string  // Action must be BUY or SELL.
 	TotalQty  int     // TotalQty is a positive number of shares or contracts.
 	OrderType string  // MKT, LMT, STP, etc.
@@ -58,7 +59,8 @@ type IBKROrder struct {
 	AuxPrice    float64 // AuxPrice is a stop price or trailing amount; zero means unspecified.
 	ComboLegs   []ComboLeg
 
-	// Time in force
+	// TIF through Hidden are the order's time-in-force, grouping, and
+	// execution attributes.
 	TIF           string // TIF is the broker time-in-force code; empty defaults to DAY.
 	OcaGroup      string
 	OcaType       int
@@ -75,24 +77,26 @@ type IBKROrder struct {
 	OutsideRth    bool // OutsideRth asks IBKR to permit execution outside regular trading hours.
 	Hidden        bool
 
-	// State
+	// Status through LastFillPrice record the order's state and fills.
 	Status        string  // Status is locally assigned or broker-observed and is not finality by itself.
 	Filled        int     // Filled is the observed filled quantity; zero may mean none or not observed.
 	Remaining     int     // Remaining is the observed open quantity; zero may mean none or not observed.
 	AvgFillPrice  float64 // AvgFillPrice is in quote-currency units; zero may mean unavailable.
 	LastFillPrice float64 // LastFillPrice is in quote-currency units; zero may mean unavailable.
 
-	// Timestamps
+	// CreatedTime through CancelledTime record local lifecycle times.
 	CreatedTime   time.Time  // CreatedTime is local process time; IsZero reports unknown.
 	SubmittedTime time.Time  // SubmittedTime is local socket-write time; IsZero reports unknown.
 	FilledTime    *time.Time // FilledTime is nil when no fill time is recorded locally.
 	CancelledTime *time.Time // CancelledTime is nil when no cancellation time is recorded locally.
 
-	// Error tracking
+	// LastError and WhyHeld are error and hold-reason text for callers; this
+	// package neither sends nor fills them.
 	LastError string
 	WhyHeld   string
 
-	// Misc optional parameters
+	// GoodAfterTime and the fields that follow are optional IBKR order
+	// parameters.
 	GoodAfterTime                  string
 	GoodTillDate                   string
 	Rule80A                        string

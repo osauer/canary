@@ -1,7 +1,7 @@
 diff --git a/internal/breadth/spx/compute.go b/internal/breadth/spx/compute.go
 --- a/internal/breadth/spx/compute.go
 +++ b/internal/breadth/spx/compute.go
-@@ -127,34 +127,45 @@
+@@ -154,37 +154,45 @@
  func SlideWindow(w ConstituentWindow, close float64, barDate string) ConstituentWindow {
 -	out := ConstituentWindow{
 -		Bars:               w.Bars,
@@ -23,6 +23,9 @@ diff --git a/internal/breadth/spx/compute.go b/internal/breadth/spx/compute.go
 -		return out
 -	}
 -	// Roll the prior close (if any) into the rolling max/min. The
+-	// rolling max is defined as max(close over previous N bars
+-	// excluding today), so we fold yesterday's close into the rolling
+-	// state BEFORE today's close lands in Closes.
 -	if len(out.Closes) > 0 {
 -		prior := out.Closes[max(0, len(out.Closes)-RollingMaxBars):]
 -		out.HighRollingMax = sliceMax(prior)

@@ -38,8 +38,8 @@ var ProcessLister = listProcesses
 // rather than asserting nothing is running.
 //
 // Matching is substring + case-insensitive against the full process command
-// line so it works whether the OS reports `Trader Workstation.app/.../...`,
-// `ibgateway`, or `IBKR Desktop`.
+// line so it works whether the OS reports "Trader Workstation.app/.../...",
+// "ibgateway", or "IBKR Desktop".
 func DetectIBKRApp(ctx context.Context) IBKRApp {
 	app, _ := InspectIBKRApp(ctx)
 	return app

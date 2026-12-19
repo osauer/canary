@@ -70,6 +70,11 @@ func dealerGEX(gamma, openInt float64, multiplier int, spot float64, isCall bool
 }
 
 // absGEX returns the sign-agnostic magnitude contribution of a single
+// option leg — same formula as dealerGEX but always positive. Used for
+// the "where is dealer hedging concentrated" view, which is robust to
+// the dealer-positioning assumption (since covered-call ETF flow,
+// autocallable hedging, and structured products can invert the naive
+// sign).
 func absGEX(gamma, openInt float64, multiplier int, spot float64) float64 {
 	if openInt == 0 || multiplier == 0 || spot <= 0 {
 		return 0
@@ -78,11 +83,19 @@ func absGEX(gamma, openInt float64, multiplier int, spot float64) float64 {
 }
 
 // normCDF is the standard-normal cumulative distribution function. Used
+// by bsCallPrice. The math.Erfc-based form is numerically stable across
+// the tails and faster than a series expansion. No external dependency.
 func normCDF(x float64) float64 {
 	return 0.5 * math.Erfc(-x/math.Sqrt2)
 }
 
 // bsCallPrice returns the Black-Scholes call price for the given inputs.
+// Returns 0 on degenerate inputs (matching the bsGamma convention).
+//
+// Formula: C = S·exp(-qT)·Φ(d1) − K·exp(-rT)·Φ(d2)
+// where d1 = ( ln(S/K) + (r − q + σ²/2)·T ) / ( σ·√T )
+//
+//	d2 = d1 − σ·√T
 func bsCallPrice(spot, strike, t, vol, r, q float64) float64 {
 	if spot <= 0 || strike <= 0 || t <= 0 || vol <= 0 {
 		return 0
@@ -94,6 +107,12 @@ func bsCallPrice(spot, strike, t, vol, r, q float64) float64 {
 }
 
 // bsVega returns the Black-Scholes vega — ∂C/∂σ — for the given inputs.
+// Identical for calls and puts at the same strike/expiry/vol. Used by
+// the Newton-Raphson step in bsImpliedVolatility.
+//
+// Formula: vega = S·exp(-qT)·φ(d1)·√T
+//
+// Returns 0 on degenerate inputs.
 func bsVega(spot, strike, t, vol, r, q float64) float64 {
 	if spot <= 0 || strike <= 0 || t <= 0 || vol <= 0 {
 		return 0
@@ -144,9 +163,15 @@ func bsVega(spot, strike, t, vol, r, q float64) float64 {
 func bsImpliedVolatility(price, spot, strike, t, r, q float64, isCall bool) float64 {
 	const (
 		// Minimum DTE: 1 hour. Below this, vega → 0 and Newton-Raphson
+		// becomes unstable (tiny pricing error → huge σ swing).
 		minDTE = 1.0 / (365.0 * 24.0)
 
 		// Initial-guess band. Brenner-Subrahmanyam (1988) is accurate ATM
+		// but systematically underestimates σ for OTM strikes — for 5 %
+		// moneyness the B-S guess can come back at 0.06 when the truth is
+		// 0.20, landing the first Newton step in near-zero vega. The
+		// clamp keeps the solver in the basin of attraction for US
+		// listed equity options, which live at σ ∈ [0.10, 0.80].
 		minInitialSigma = 0.15
 		fallbackSigma   = 0.3
 		maxInitialBound = 2.0 // BS-S above this is degenerate input
@@ -170,21 +195,31 @@ func bsImpliedVolatility(price, spot, strike, t, r, q float64, isCall bool) floa
 		return 0
 	}
 	// Convert put price to equivalent call price via put-call parity:
+	//   C = P + S·exp(-qT) − K·exp(-rT)
+	// The forward function (bsCallPrice) operates on calls only; doing
+	// the conversion here avoids duplicating the iteration for puts.
 	target := price
 	if !isCall {
 		target = price + spot*math.Exp(-q*t) - strike*math.Exp(-r*t)
 		if target <= 0 {
 			// Parity says the equivalent call has non-positive value —
+			// the put is priced below intrinsic, same stale-print case.
 			return 0
 		}
 	}
 	// Intrinsic check (on the call-equivalent target). Discount factors
+	// keep the comparison consistent with the forward function under
+	// non-zero r.
 	intrinsic := math.Max(0, spot*math.Exp(-q*t)-strike*math.Exp(-r*t))
 	if target < intrinsic {
 		return 0
 	}
 
 	// Brenner-Subrahmanyam initial guess. Low-side outliers (deep OTM
+	// where B-S returns near-zero σ) pin to fallbackSigma so the first
+	// Newton step has real vega to work with. High-side outliers (BS-S
+	// blows up on degenerate inputs) pin to maxInitialClamp — a high
+	// but reasonable start that converges for any realistic σ_true.
 	sigma := math.Sqrt(2*math.Pi/t) * (target / spot)
 	if math.IsNaN(sigma) || sigma < minInitialSigma {
 		sigma = fallbackSigma
@@ -204,6 +239,7 @@ func bsImpliedVolatility(price, spot, strike, t, r, q float64, isCall bool) floa
 		vega := bsVega(spot, strike, t, sigma, r, q)
 		if vega < minVega {
 			// Vega collapsed — typically far OTM with very little time
+			// value. Refuse rather than divide by ~0.
 			return 0
 		}
 		sigma -= diff / vega
@@ -216,5 +252,6 @@ func bsImpliedVolatility(price, spot, strike, t, r, q float64, isCall bool) floa
 		}
 	}
 	// No convergence inside maxIters; refuse rather than return whatever
+	// the last iterate happened to be.
 	return 0
 }

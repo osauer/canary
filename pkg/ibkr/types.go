@@ -17,6 +17,7 @@ type Greeks struct {
 // MarketData is the latest set of market-data observations for a symbol.
 // Callers must use the accompanying observed, timestamp, and data-type fields
 // where provided; a numeric zero alone does not always prove the broker
+// reported a zero value.
 type MarketData struct {
 	// FeedType is the broker mode (1-4), captured atomically with these prices.
 	FeedType  int       `json:"feed_type_id,omitempty"`
@@ -66,6 +67,8 @@ type MarketData struct {
 	// and it advances on any tick, size and volume included.
 	LastTickAt time.Time `json:"last_tick_at,omitzero"`
 	// LastPriceTickAt is when this process last accepted a positive price
+	// tick on the subscription, or zero when none has arrived. It excludes
+	// blank and rejected prices plus non-price traffic, but remains an arrival
 	// instant rather than proof of broker-source freshness.
 	LastPriceTickAt   time.Time `json:"last_price_tick_at,omitzero"`
 	LastTradeTime     time.Time `json:"last_trade_time,omitzero"`

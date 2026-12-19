@@ -24,8 +24,8 @@ const (
 
 // PolicyCheckReport is the plausibility read of config.toml and every policy
 // file, against each other and, when available, against the live book. It is
-// advisory: it never changes a limit, a gate or an order. `canary policy
-// check` exits non-zero only when Errors is above zero.
+// advisory: it never changes a limit, a gate or an order. The canary policy
+// check command exits non-zero only when Errors is above zero.
 type PolicyCheckReport struct {
 	AsOf time.Time `json:"as_of"`
 	// Status is ok, warnings (no error) or errors.

@@ -14,7 +14,13 @@ import (
 
 // AccountDailyPnL is the most recent account-level frame from an IBKR reqPnL
 // subscription. Monetary values are expressed in the account's base currency,
+// and AsOf is the UTC time at which this process received the frame.
+//
+// DailyPnL covers the current trading day. UnrealizedTotalPnL and
+// RealizedTotalPnL are lifetime totals carried on the same frame, not
+// components of DailyPnL, and therefore do not sum to it. Pointer fields
 // distinguish an observed zero from a missing, unavailable, or IBKR sentinel
+// value.
 type AccountDailyPnL struct {
 	DailyPnL           *float64
 	UnrealizedTotalPnL *float64
@@ -56,6 +62,7 @@ type pnlCache struct {
 	accountReqID int // 0 means no active subscription
 	accountAcct  string
 	// accountStartedAt distinguishes a healthy subscription still awaiting
+	// its first frame from one that has been silent beyond the repair window.
 	accountStartedAt time.Time
 	account          AccountDailyPnL
 
@@ -77,9 +84,12 @@ func newPnLCache() *pnlCache {
 
 // dblMaxNotSent is IBKR's "not yet computed" sentinel for double
 // fields. The wire emits the exact DBL_MAX value (1.7976931348623157e+308);
+// we accept anything within an eyelash of that to absorb gateway-side
+// float-printing variance.
 const dblMaxNotSent = 1e300
 
 // parsePnLFloat converts a wire field to a pointer-or-nil. Empty
+// strings, unparseable values, and the DBL_MAX sentinel all become nil.
 // We don't surface parse errors — IBKR's gateway is the source of truth;
 // a malformed field is something to be silent about, not a hard fail.
 func parsePnLFloat(s string) *float64 {
@@ -113,6 +123,7 @@ func parseDailyPnLFloat(s string) (*float64, DailyPnLFrameStatus) {
 // RequestPnL starts a reqPnL stream for account using reqID. modelCode is empty
 // for accounts without a Financial Advisor model. The caller owns reqID,
 // response handling, and cancellation; [Connector.SubscribeAccountPnL]
+// provides those lifecycle and caching responsibilities.
 func (c *Connection) RequestPnL(reqID int, account, modelCode string) error {
 	if !c.IsConnected() {
 		return fmt.Errorf("not connected to IBKR")
@@ -134,6 +145,8 @@ func (c *Connection) RequestPnL(reqID int, account, modelCode string) error {
 }
 
 // CancelPnL requests cancellation of the reqPnL stream identified by reqID.
+// It returns nil when the connection is already down because socket closure
+// also terminates the stream.
 func (c *Connection) CancelPnL(reqID int) error {
 	if reqID <= 0 || reqID > maxProtoInt32 {
 		return fmt.Errorf("reqPnL request ID must be a positive signed 32-bit integer")
@@ -147,6 +160,8 @@ func (c *Connection) CancelPnL(reqID int) error {
 
 // RequestPnLSingle starts a reqPnLSingle stream for conID on account using
 // reqID. modelCode is empty for accounts without a Financial Advisor model.
+// The caller owns request-ID correlation, response handling, and cancellation;
+// [Connector.SubscribePositionDailyPnL] provides those responsibilities.
 func (c *Connection) RequestPnLSingle(reqID int, account, modelCode string, conID int) error {
 	return c.requestPnLSingleContext(context.Background(), reqID, account, modelCode, conID)
 }
@@ -174,6 +189,7 @@ func (c *Connection) requestPnLSingleContext(ctx context.Context, reqID int, acc
 }
 
 // CancelPnLSingle requests cancellation of the reqPnLSingle stream identified
+// by reqID. It returns nil when the connection is already down.
 func (c *Connection) CancelPnLSingle(reqID int) error {
 	if reqID <= 0 || reqID > maxProtoInt32 {
 		return fmt.Errorf("reqPnLSingle request ID must be a positive signed 32-bit integer")
@@ -217,9 +233,20 @@ func parseAccountPnLFields(fields []string) (reqID int, snap AccountDailyPnL, ok
 }
 
 // parsePositionPnLFields parses an inbound msgPnLSingle frame. Wire
+// layout after the leading msgID:
+//
+//	[reqId] [pos] [dailyPnL] [unrealizedPnL] [realizedPnL] [value]
+//
+// pos and value are not surfaced — pos is just a sanity check on
 // position size (we already have it from reqAccountUpdates), and value
+// is a stale snapshot of MarketValue. unrealizedPnL / realizedPnL
+// (fields 4 & 5) are the position's TOTAL unrealized / realized P&L, not
+// a decomposition of dailyPnL. Older gateways may omit those two fields;
+// same nil-as-unknown semantics.
 func parsePositionPnLFields(fields []string) (reqID int, snap PositionDailyPnL, ok bool) {
 	// fields[0] = msgID; fields[1] = reqId; fields[2] = pos;
+	// fields[3] = dailyPnL; fields[4] = unrealizedPnL; fields[5] = realizedPnL;
+	// fields[6] = value.
 	if len(fields) < 4 {
 		return 0, PositionDailyPnL{}, false
 	}
@@ -241,6 +268,7 @@ func parsePositionPnLFields(fields []string) (reqID int, snap PositionDailyPnL, 
 // SubscribeAccountPnL starts and caches a streaming reqPnL subscription for
 // account. account must be non-empty. Repeated calls for the same account are
 // idempotent; changing the account cancels the previous stream, clears its
+// cached snapshot, and starts a new one. [Connector.Stop] cancels the active
 // stream. Use [Connector.AccountDailyPnL] for non-blocking cache reads. Callers
 // must serialize attempts to switch one connector between different accounts.
 func (c *Connector) SubscribeAccountPnL(account string) error {
@@ -321,6 +349,8 @@ func (c *Connector) subscribeAccountPnLForSession(origin ConnectorSessionBinding
 // AccountDailyPnL returns the most recently received account Daily P&L
 // snapshot. ok is false until [Connector.SubscribeAccountPnL] is active and a
 // frame has been received. The method neither blocks nor issues wire traffic.
+// Handlers replace snapshots rather than mutating their pointed-to values, so
+// the returned shallow copy remains stable.
 func (c *Connector) AccountDailyPnL() (AccountDailyPnL, bool) {
 	c.pnl.mu.RLock()
 	defer c.pnl.mu.RUnlock()
@@ -328,11 +358,14 @@ func (c *Connector) AccountDailyPnL() (AccountDailyPnL, bool) {
 		return AccountDailyPnL{}, false
 	}
 	// Defensive copy; the snapshot holds pointers but they aren't
+	// mutated in place — handlers always rebuild the struct.
 	return c.pnl.account, true
 }
 
 // SubscribePositionDailyPnL starts and caches a reqPnLSingle stream for conID
 // on account. account must be non-empty and conID must be positive. Streams are
+// keyed by conID, so repeated calls for an already subscribed contract are
+// idempotent. [Connector.Stop] cancels all active position streams. The method
 // returns [ErrIBKRUnavailable] when the connector is disconnected. One
 // connector must not reuse the same conID for different accounts.
 func (c *Connector) SubscribePositionDailyPnL(account string, conID int) error {
@@ -410,7 +443,11 @@ func (c *Connector) subscribePositionPnLForSession(ctx context.Context, origin C
 }
 
 // PositionDailyPnL returns the cached per-contract Daily P&L snapshot for
+// conID. ok is false when no subscription exists. ok may be true while all
+// value pointers are nil, meaning the stream is active but has not supplied
 // usable values. The method neither blocks nor issues wire traffic. Handlers
+// replace snapshots rather than mutating their pointed-to values, so the
+// returned shallow copy remains stable.
 func (c *Connector) PositionDailyPnL(conID int) (PositionDailyPnL, bool) {
 	c.pnl.mu.RLock()
 	defer c.pnl.mu.RUnlock()
@@ -477,6 +514,12 @@ func (c *Connector) cancelAllPnL() {
 }
 
 // dailyPnLStaleResubscribe bounds how long the account daily-P&L stream may go
+// without its first frame or a later update, during market hours, before
+// MaybeResubscribeStaleDailyPnL treats it as silently dead and force-rebuilds
+// it. It also doubles as the throttle window between rebuild attempts. reqPnL
+// pushes on change and, during regular hours on an active book, ticks every
+// few seconds, so silence this old is a genuine anomaly rather than a quiet
+// market.
 const dailyPnLStaleResubscribe = 90 * time.Second
 
 func (c *Connector) pnlResubClock() time.Time {
@@ -488,6 +531,10 @@ func (c *Connector) pnlResubClock() time.Time {
 
 // MaybeResubscribeStaleDailyPnL rebuilds all Daily P&L streams when marketOpen
 // is true and the account stream has not produced its first frame or its last
+// frame is stale. The caller owns the market calendar; off-hours inactivity is
+// not treated as stale. It returns true when a rebuild attempt is issued, not
+// when a replacement frame is received. Attempts are throttled to one per
+// internal staleness window.
 func (c *Connector) MaybeResubscribeStaleDailyPnL(marketOpen bool) bool {
 	if !marketOpen || !c.isConnected() || c.BackendLink().Down {
 		return false
@@ -529,7 +576,9 @@ func (c *Connector) MaybeResubscribeStaleDailyPnL(marketOpen bool) bool {
 // forceResubscribeDailyPnL tears down and re-issues the account and per-position
 // daily-P&L subscriptions, preserving the same account/conId set. Unlike the
 // idempotent SubscribeAccountPnL / SubscribePositionDailyPnL, it revives a
+// stream the gateway has stopped feeding: the cache identity is cleared first so
 // the idempotency guards re-arm, then the old wire subscriptions are cancelled
+// and fresh ones requested. Inbound frames from the cancelled reqIDs are ignored
 // by handlePnL (reqID mismatch), so no stale frame races the rebuild.
 func (c *Connector) forceResubscribeDailyPnL() {
 	origin, ok := c.CaptureSession()
@@ -603,6 +652,7 @@ func (c *Connector) rebuildPnLForSession(origin ConnectorSessionBinding, expecte
 
 // handlePnL is the connector-side msgPnL handler. Decodes the frame
 // and updates the cache so AccountDailyPnL reads see fresh values.
+// Registered via registerHandlers.
 func (c *Connector) handlePnL(fields []string) {
 	reqID, snap, ok := parseAccountPnLFields(fields)
 	if !ok {
@@ -611,7 +661,10 @@ func (c *Connector) handlePnL(fields []string) {
 	c.pnl.mu.Lock()
 	if c.pnl.accountReqID == 0 || c.pnl.accountReqID != reqID {
 		// Stale frame from a previous subscription (or we never
+		// subscribed). Drop silently — re-subscribing after a
 		// reconnect can race with the last few frames of the prior
+		// connector's subscription if the gateway is slow to honor
+		// the cancel.
 		c.pnl.mu.Unlock()
 		return
 	}

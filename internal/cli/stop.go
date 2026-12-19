@@ -42,12 +42,15 @@ func (o *stopOptions) signalPolicy() signalPolicy {
 }
 
 // interactive reports whether the working-daemon confirmation can be asked
+// here. --json is machine output: a prompt written to the same stream would
+// corrupt it, so those callers pass --yes or get the refusal.
 func (o *stopOptions) interactive() bool { return o.isTTY && !o.jsonOut }
 
 type stopDeps struct {
 	daemon restartDeps
 	app    appRestartDeps
 	// health reads daemon status without autospawning one. running=false
+	// means no daemon is listening, which is not an error.
 	health  func(ctx context.Context, socketPath string) (health rpc.HealthResult, running bool, err error)
 	mcp     func(context.Context) []mcpProcess
 	inhibit func(string) error
@@ -87,6 +90,8 @@ type appStopResult struct {
 }
 
 // stopBlocker is one reason the daemon would rather keep running. It mirrors
+// the daemon's own idle-exit gate: whatever defers idle shutdown there is
+// what this command asks about here.
 type stopBlocker struct {
 	Name   string `json:"name"`
 	Status string `json:"status"`
@@ -101,7 +106,7 @@ type mcpProcess struct {
 	Action string `json:"action"`
 }
 
-// RunStop is the top-level `canary stop` entrypoint. Like RunRestart it takes
+// RunStop is the top-level "canary stop" entrypoint. Like RunRestart it takes
 // no Env: stopping is local process management and must run before the
 // autospawn path in cmd/canary/main.go, which would otherwise start the very
 // daemon this command exists to stop.
@@ -288,6 +293,9 @@ func stopAppStage(ctx context.Context, opts *stopOptions, deps appRestartDeps, p
 			}
 			if findErr == nil {
 				// One app runs with its own --state-dir while the shared
+				// launchd job owns another. Stopping "the app" would have to
+				// pick one, and the isolated instance is usually a smoke or
+				// preview host the caller did not mean to lose.
 				fmt.Fprintf(opts.err, "%s: an independent app process and the launchd supervisor %s are both present; refusing to guess which one to stop (stop the isolated app yourself, or run `%s stop --daemon`)\n", prefix, sup.Target, productidentity.Executable)
 				return res, 1
 			}
@@ -318,6 +326,8 @@ func stopAppStage(ctx context.Context, opts *stopOptions, deps appRestartDeps, p
 }
 
 // stopSupervisedApp unloads the launchd job before signalling anything.
+// KeepAlive respawns a SIGTERMed app within seconds, so a stop that only
+// signalled would report success and leave the app running.
 func stopSupervisedApp(ctx context.Context, opts *stopOptions, deps appRestartDeps, prefix string, proc appProcess, findErr error, sup appSupervisor) (appStopResult, int) {
 	if deps.verifySupervisor != nil {
 		if err := deps.verifySupervisor(ctx, sup); err != nil {
@@ -348,6 +358,9 @@ func stopSupervisedApp(ctx context.Context, opts *stopOptions, deps appRestartDe
 		fmt.Fprintf(opts.out, "%s: unloaded launchd job %s\n", prefix, sup.Target)
 	}
 	// bootout terminates the job's own process, but an orphan from an earlier
+	// hand-started app can outlive it and keep holding the state lock. Re-read
+	// what is left instead of signalling the pid just booted out: that pid is
+	// expected to be gone, and the number may belong to something else by now.
 	remaining, remainingErr := deps.find(ctx)
 	switch {
 	case remainingErr == nil:

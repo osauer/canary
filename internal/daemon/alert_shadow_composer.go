@@ -95,9 +95,16 @@ const (
 	alertShadowCursorStress = "stress"
 
 	// stressEpisodeIdentity is hashed into the portfolio-stress episode key, so
+	// it is a persisted lifecycle identity rather than a name. It stays
+	// "portfolio_canary" because BuildAlertEpisodeKey is a SHA-256 over its
+	// parts: changing this value produces a different key for the same
+	// condition, with no way to map an old key to a new one. Every open
+	// portfolio-stress episode would be abandoned mid-flight and reopen as a
+	// fresh occurrence, re-paging the operator for an alert they already have.
 	// It is only ever compared against itself, never displayed.
 	stressEpisodeIdentity = "portfolio_canary"
 	// marginEpisodeIdentity keys the independent margin-cushion episode
+	// (2026-07-30 operator decision). Same persistence rule as
 	// stressEpisodeIdentity: never change it.
 	marginEpisodeIdentity               = "margin_cushion"
 	alertShadowCursorNudges             = "nudges"
@@ -154,6 +161,11 @@ var alertShadowCanonicalRulebookHealth = [...]string{
 }
 
 // alertShadowComposer is the source-neutral candidate producer boundary. It
+// has no sender, cooldown, or threshold policy. ObserveRegime applies a
+// two-snapshot page hold, and ObserveOrderIntegrity mirrors the established
+// two-pass mismatch confirmation. Producers submit already classified typed
+// snapshots; the composer maintains source-scoped coverage and lets
+// alertEpisodeRegistry own durable lifecycle identity.
 type alertShadowComposer struct {
 	mu       alertProducerMutex
 	registry *alertEpisodeRegistry
@@ -219,6 +231,7 @@ type alertShadowInputCursor struct {
 
 // alertShadowBrokerScope is a validated, normalized account/mode authority
 // value. Raw parts exist only in memory and enter BuildAlertEpisodeKey; only
+// the helper's opaque digest is persisted.
 type alertShadowBrokerScope struct {
 	account   string
 	mode      string
@@ -226,6 +239,7 @@ type alertShadowBrokerScope struct {
 }
 
 // alertShadowNudgeInput binds candidates, the exact constitution authority,
+// and durable nudge-store health captured by one daemon composition call.
 // Callers must not assemble these fields via independent later reads.
 type alertShadowNudgeInput struct {
 	Snapshot          rpc.NudgesSnapshotResult
@@ -268,6 +282,7 @@ const (
 )
 
 // alertShadowDataHealthInput is one complete status.health evaluation. AsOf
+// is the daemon observation time, not an upstream data timestamp: absence and
 // failed due work can therefore remain distinct without fabricating evidence.
 type alertShadowDataHealthInput struct {
 	AsOf                  time.Time
@@ -296,6 +311,7 @@ type alertShadowSourceBatch struct {
 	Covered                     bool
 	NegativeReady               bool
 	// MarginEvidenceObserved reports whether a stress batch carried any
+	// margin-cushion evidence (margin signals or observed cushion values).
 	// When false, the synthesized source-level negative must not recover
 	// the margin-safety episode: an unobserved cushion is an omission,
 	// never evidence that the account is safe.
@@ -304,9 +320,13 @@ type alertShadowSourceBatch struct {
 	Observations           []alertEpisodeObservation
 	// UncoveredRules lists canonical rulebook rule IDs whose per-rule coverage
 	// failed this cycle (unknown row, or an evaluated row resting on a not-ok
+	// relevant input). The source stays covered with these gaps disclosed;
 	// rule IDs are policy vocabulary, never account or candidate identity.
 	UncoveredRules []string
 	// NegativeHold carries the episode keys whose absence-of-observation proves
+	// nothing this cycle because their rule is uncovered. The negative for a
+	// held episode is emitted with non-current evidence so the registry retains
+	// it instead of recovering on ignorance.
 	NegativeHold map[string]struct{}
 }
 
@@ -416,6 +436,9 @@ func (c *alertShadowComposer) scopeStateLocked(scope alertShadowBrokerScope) (*a
 			batch.InputAsOf, batch.ObservedAt, batch.EvidenceAsOf = sourceState.InputAsOf, sourceState.ObservedAt, sourceState.EvidenceAsOf
 			batch.EvidenceHealth, batch.FreshUntil = sourceState.EvidenceHealth, sourceState.FreshUntil
 			// Coverage is current-process knowledge. Durable producer evidence
+			// remains available for audit and active-episode retention, but restart
+			// cannot resurrect a trustworthy negative or omission boundary before
+			// this process observes the source again.
 			batch.Covered = false
 			if sourceState.Covered {
 				batch.Status, batch.Reason = alertShadowStatusNotObserved, alertShadowReasonNotObserved
@@ -474,7 +497,8 @@ func (c *alertShadowComposer) ObserveStress(ctx context.Context, scope alertShad
 }
 
 // ObserveNudges splits the canonical Nudge snapshot into three non-overlapping
-// producer owners. policyFingerprint must be the current constitution semantic
+// producer owners. input.PolicyFingerprint must be the current constitution
+// semantic fingerprint, not candidate copy or rendered text.
 func (c *alertShadowComposer) ObserveNudges(ctx context.Context, input alertShadowNudgeInput) (rpc.AlertCandidateSnapshot, error) {
 	if c == nil || c.registry == nil || ctx == nil {
 		return rpc.AlertCandidateSnapshot{}, errors.New("alert producer is unavailable")
@@ -533,10 +557,12 @@ func (c *alertShadowComposer) ObserveNudges(ctx context.Context, input alertShad
 }
 
 // ObserveRegime consumes the validated daemon-served last-good snapshot. Its
+// cursor uses the evaluation time rather than the retained market-data as_of:
 // authority health can become stale while the same semantic last-good remains
 // served, and that transition must not be misclassified as timestamp
-// equivocation. Only current early warning, confirmed stress, and panic are
-// active under the producer policy; data_quality is never a warning.
+// equivocation. Only confirmed stress at act severity and panic at act or
+// urgent severity are active under the producer policy; early warning and
+// data_quality are never active.
 func (c *alertShadowComposer) ObserveRegime(ctx context.Context, scope alertShadowBrokerScope, result rpc.RegimeSnapshotResult) (rpc.AlertCandidateSnapshot, error) {
 	if c == nil || c.registry == nil || ctx == nil {
 		return rpc.AlertCandidateSnapshot{}, errors.New("alert producer is unavailable")
@@ -604,6 +630,7 @@ func (c *alertShadowComposer) ObserveRegime(ctx context.Context, scope alertShad
 }
 
 // ObserveRulebook consumes the complete, unfiltered daemon rulebook result.
+// The rulebook already owns every threshold and row classification; this
 // adapter only projects watch/act facts into the source-neutral lifecycle.
 // Degraded inputs may retain an active breach but can never authorize a clear.
 func (c *alertShadowComposer) ObserveRulebook(ctx context.Context, scope alertShadowBrokerScope, result rpc.RulesResult) (rpc.AlertCandidateSnapshot, error) {
@@ -698,6 +725,7 @@ func (c *alertShadowComposer) ObserveProtection(ctx context.Context, input alert
 }
 
 // ObserveOrderIntegrity mirrors the established two-consecutive-pass mismatch
+// gate inside the source-neutral candidate path. The app dispatcher owns
 // delivery. A negative is trusted only when the daemon's portfolio stream
 // receipts and scoped order journal were current at the same read.
 func (c *alertShadowComposer) ObserveOrderIntegrity(ctx context.Context, scope alertShadowBrokerScope, input orderIntegrityEvaluation) (rpc.AlertCandidateSnapshot, error) {
@@ -747,6 +775,7 @@ func (c *alertShadowComposer) ObserveOrderIntegrity(ctx context.Context, scope a
 
 // ObserveDataHealth consumes the complete typed status projection. It creates
 // one source-neutral episode per failing root source in the approved allowlist;
+// not_due, computing, and intentionally disabled states are not outages.
 func (c *alertShadowComposer) ObserveDataHealth(ctx context.Context, input alertShadowDataHealthInput) (rpc.AlertCandidateSnapshot, error) {
 	if c == nil || c.registry == nil || ctx == nil {
 		return rpc.AlertCandidateSnapshot{}, errors.New("alert producer is unavailable")
@@ -787,6 +816,7 @@ func (c *alertShadowComposer) ObserveDataHealth(ctx context.Context, input alert
 		state.sources[rpc.AlertSourceDataHealth] = previous
 		// Data Health diagnoses the same SQLite authority that persists this
 		// registry. Do not synchronously retry a failed store from the status
+		// path; retain the measurement in memory for the next successful apply.
 		state.pendingApplyFailures++
 		return rpc.AlertCandidateSnapshot{}, err
 	}
@@ -891,6 +921,8 @@ func (c *alertShadowComposer) handleInputCursorLocked(ctx context.Context, state
 			resultErr = errors.New("alert producer input timestamp equivocation")
 		} else if alertShadowSourcesNeedObservation(state, sources) {
 			// The first identical producer read after restart is a real process
+			// observation, not a duplicate. Re-evaluate it once so current-process
+			// coverage can be re-established without waiting for semantic churn.
 			return rpc.AlertCandidateSnapshot{}, false, nil
 		} else {
 			disposition = alertShadowDispositionDuplicate
@@ -907,7 +939,10 @@ func (c *alertShadowComposer) handleInputCursorLocked(ctx context.Context, state
 }
 
 // handleUnchangedInputThrottleLocked keeps five-second app polling from
+// turning semantically identical Protection or Data Health reads into a
 // SQLite write storm. It never suppresses the first observation after restart
+// and the refresh interval remains comfortably inside each producer's silence
+// horizon.
 func (c *alertShadowComposer) handleUnchangedInputThrottleLocked(state *alertShadowScopeState, cursor *alertShadowInputCursor, fingerprint string, sources []rpc.AlertSource, observedAt time.Time, interval time.Duration) (rpc.AlertCandidateSnapshot, bool, error) {
 	if state == nil || cursor == nil || cursor.AsOf.IsZero() || cursor.Fingerprint != fingerprint ||
 		!observedAt.After(cursor.AsOf) || observedAt.Sub(cursor.AsOf) >= interval || alertShadowSourcesNeedObservation(state, sources) {
@@ -1035,6 +1070,9 @@ func alertSourceCoverageFromBatches(asOf time.Time, sources map[rpc.AlertSource]
 
 func (c *alertShadowComposer) recordApplyFailureLocked(ctx context.Context, state *alertShadowScopeState, at time.Time) {
 	// The failed evaluation context may already be cancelled. A bounded,
+	// cancellation-detached follow-up may still persist measurement evidence
+	// without advancing producer cursors or lifecycle. If SQLite itself remains
+	// unavailable, retain an in-memory pending count for the next successful
 	// evaluation; there is no alternate file authority.
 	persistContext, cancel := context.WithTimeout(context.WithoutCancel(ctx), 2*time.Second)
 	defer cancel()
@@ -1115,11 +1153,14 @@ func (c *alertShadowComposer) applyLocked(ctx context.Context, state *alertShado
 			}
 			if candidate.Kind == rpc.AlertKindMarginSafety && !batch.MarginEvidenceObserved {
 				// An unobserved margin cushion is an omission: the episode
+				// holds on aging evidence instead of recovering on a
 				// source-level negative that never saw the cushion.
 				continue
 			}
 			// The retired Protection classifier cannot be recovered by a successor
 			// authority universe merely because the new classifier omitted it. Other
+			// sources use stable episode identities across legitimate policy changes,
+			// so their current negative is the authoritative recovery evidence.
 			if policy := durablePolicyByEpisode[candidate.EpisodeKey]; !alertShadowPolicyMayRecover(candidate.Source, policy, batch.PolicyFingerprint) {
 				continue
 			}
@@ -1429,8 +1470,11 @@ func alertShadowRegimeSourceEvidence(result rpc.RegimeSnapshotResult, name strin
 		// Producer-authored scheduled window: closed (not_due) or refresh in
 		// flight inside a bounded grace (pending). Accepted as current
 		// evidence only when the currency model re-derives the same class
+		// from the snapshot's own typed rows — RegimeClusterScheduledContext
 		// is the single authority on which clusters may sit in a scheduled
 		// window, so a stamp it does not corroborate is untrusted input: an
+		// uncorroborated not_due keeps the raw age/status evaluation below,
+		// an uncorroborated pending stays unrecognized vocabulary.
 		class := rpc.RegimeFreshnessNotDue
 		if source.RefreshState == rpc.SourceRefreshPending {
 			class = rpc.RegimeFreshnessPending
@@ -1445,6 +1489,7 @@ func alertShadowRegimeSourceEvidence(result rpc.RegimeSnapshotResult, name strin
 		}
 	case rpc.SourceRefreshFetchFailed, rpc.SourceRefreshFetchFailedBackoff:
 		// A failed due refresh is a data-health fact. The retained source row
+		// still decides whether Regime evidence is stale or unavailable.
 	default:
 		return rpc.AlertEvidenceError, alertShadowReasonSourceHealthError, false
 	}
@@ -2016,6 +2061,8 @@ func alertShadowDataHealthFacts(input alertShadowDataHealthInput) ([]alertShadow
 			storageSeen = true
 		}
 		// v1 keeps only independent root capabilities here. Gateway-derived
+		// quote/history/chain rows and normal computing/disabled work would
+		// multiply one outage into several noisy episodes.
 		if name != "storage" && name != "proposals" && name != "opportunities" && name != "config" {
 			continue
 		}
@@ -2121,6 +2168,7 @@ func alertShadowDataFarmAggregate(input alertShadowDataHealthInput, subsystems m
 		case "degraded":
 			// A degraded readiness row can mean only that this daemon did not
 			// observe TWS's informational farm-connected notice. Absence of a
+			// positive notice is diagnostic uncertainty, not evidence that a
 			// farm failed. Explicit broken/disconnected rows below own incidents.
 		case "unavailable", "error":
 			subsystemUnavailable = true
@@ -2272,10 +2320,15 @@ func alertShadowMapStress(scope alertShadowBrokerScope, result rpc.StressResult,
 }
 
 // alertShadowMarginObservation is the independent account-risk producer
+// (2026-07-30 operator decision): a low margin cushion alerts on its own
 // authority, without the market confirmation the top-level stress verdict
 // requires — the alert channel must not stay silent through an
 // account-only emergency in a calm market. Severity comes from the margin
-// and the policy keeps exactly one copy. Recovery rides the synthesized
+// signal the stress engine already raised from Rulebook rule 19's verdict and
+// its watch and act bands, so this producer owns no thresholds and the policy
+// keeps exactly one copy. Recovery rides the synthesized
+// source-level negative, gated by MarginEvidenceObserved: an observed
+// healthy cushion recovers the episode, an unobserved cushion holds it.
 func alertShadowMarginObservation(scope alertShadowBrokerScope, result rpc.StressResult, batch alertShadowSourceBatch, observedAt time.Time) (observation alertEpisodeObservation, active, observed bool) {
 	var worst risk.SignalSeverity
 	for _, sig := range result.Signals {
@@ -2470,6 +2523,9 @@ func alertShadowMapRulebook(scope alertShadowBrokerScope, result rpc.RulesResult
 		return batch
 	}
 	// worst tracks only source-fatal conditions: a malformed shape, a forged
+	// vocabulary, or evidence already expired when observed. Honest per-source
+	// degradations no longer poison the batch — they become per-rule coverage
+	// gaps through the relevance map below (operator decision 2026-08-03:
 	// an alert is held back only when its own rule is broken).
 	worst := rpc.AlertEvidenceCurrent
 	reason := alertShadowReasonCurrent
@@ -2604,6 +2660,8 @@ func alertShadowMapRulebook(scope alertShadowBrokerScope, result rpc.RulesResult
 				fatal(rpc.AlertEvidenceError, alertShadowReasonCandidateInvalid)
 			}
 			// A safely-not-evaluated claim rests on in-result typed authority
+			// (session calendar, book shape, earnings proofs), not on the
+			// input healths — the rule stays covered.
 			continue
 		default:
 			fatal(rpc.AlertEvidenceError, alertShadowReasonCandidateInvalid)
@@ -2644,6 +2702,7 @@ func alertShadowMapRulebook(scope alertShadowBrokerScope, result rpc.RulesResult
 	}
 	if worst != rpc.AlertEvidenceCurrent {
 		// A fatally malformed snapshot reports the worst of everything it
+		// declared: the shape defect and the declared input degradations rank
 		// together, exactly as the scalar model did.
 		if alertShadowEvidenceRank(declaredWorst) > alertShadowEvidenceRank(worst) {
 			worst, reason = declaredWorst, declaredReason
@@ -2793,6 +2852,7 @@ func alertShadowRulebookSafeNotEvaluated(row risk.RuleRow, result rpc.RulesResul
 		return row.Reason == risk.RuleReasonNoClusters && len(row.Offenders) == 0
 	default:
 		// Rule 11 never reaches here: it is coverage-neutral and skipped
+		// before status inspection.
 		return false
 	}
 }
@@ -3260,6 +3320,10 @@ func alertShadowNudgeInputEvidence(input rpc.NudgeInputHealth) (rpc.AlertEvidenc
 		return rpc.AlertEvidenceCurrent, alertShadowReasonCurrent
 	case rpc.NudgeInputStatusInactive:
 		// An explicitly inactive reminder dependency is authoritative negative
+		// evidence, not missing evidence. This is how a valid v3 policy says that
+		// v4 cadence and confirmed-flow producers are outside its candidate
+		// universe while independent policy, drawdown, and reconciliation facts
+		// remain evaluable.
 		return rpc.AlertEvidenceCurrent, alertShadowReasonCurrent
 	case rpc.NudgeInputStatusUnapproved:
 		return rpc.AlertEvidencePartial, alertShadowReasonHealthUnapproved
@@ -3345,8 +3409,11 @@ func alertShadowCandidateMatchesScope(candidate rpc.AlertCandidate, scope alertS
 		return false
 	}
 	// Rulebook and order-integrity observations use stable producer identities
+	// (rule ID and journal route) rather than the evidence fingerprint as the
+	// final episode-key component. The registry snapshot was already selected by
 	// this exact opaque account/mode authority, and a covered batch is a complete
 	// source-wide read for that authority, so omission is an explicit negative
+	// for every prior episode owned by the same source.
 	if candidate.Source == rpc.AlertSourceRegime || candidate.Source == rpc.AlertSourceRulebook ||
 		candidate.Source == rpc.AlertSourceProtection || candidate.Source == rpc.AlertSourceOrderIntegrity ||
 		candidate.Source == rpc.AlertSourceDataHealth {

@@ -14,6 +14,8 @@ import (
 )
 
 // NudgeKindReconcileDue and the related constants define the closed nudge
+// vocabulary accepted by CanonicalizeNudgeCandidate. Zero and unknown values
+// are invalid.
 const (
 	NudgeKindReconcileDue       = "reconcile_due"
 	NudgeKindReconcileException = "reconcile_exception"
@@ -62,6 +64,7 @@ type NudgeCandidate struct {
 }
 
 // ReconcileDueInput supplies the current instant, reconciliation deadline, and
+// approved warning horizon. A nil WarningDays leaves the evaluation inactive.
 type ReconcileDueInput struct {
 	Now         time.Time
 	Deadline    time.Time
@@ -144,6 +147,8 @@ func EvaluateReconcileException(unresolved []ReconcileExceptionIdentity, occurre
 }
 
 // ShadowWouldBlockInput describes one risk-increasing preview against a stable
+// policy and latch episode. PriorCount is the previously persisted episode
+// count and negative values are treated as zero.
 type ShadowWouldBlockInput struct {
 	PolicyFingerprint string
 	LatchEpisode      string
@@ -162,6 +167,8 @@ type ShadowWouldBlockEvaluation struct {
 }
 
 // EvaluateShadowWouldBlock emits one candidate for the first qualifying
+// preview in a policy/latch episode. Later qualifying previews increment the
+// episode count without repeating the candidate.
 func EvaluateShadowWouldBlock(input ShadowWouldBlockInput) ShadowWouldBlockEvaluation {
 	count := max(input.PriorCount, 0)
 	if !input.RiskIncreasing || input.Exempt || !input.WouldBlock || strings.TrimSpace(input.PolicyFingerprint) == "" || strings.TrimSpace(input.LatchEpisode) == "" {
@@ -179,6 +186,7 @@ func EvaluateShadowWouldBlock(input ShadowWouldBlockInput) ShadowWouldBlockEvalu
 }
 
 // EvaluateDrawdownLatched returns an open drawdown candidate for a non-empty
+// latch episode. It returns nil when the latch is closed or unidentified.
 func EvaluateDrawdownLatched(latchEpisode string, open bool, occurredAt time.Time) *NudgeCandidate {
 	episode := strings.TrimSpace(latchEpisode)
 	if !open || episode == "" {
@@ -188,6 +196,7 @@ func EvaluateDrawdownLatched(latchEpisode string, open bool, occurredAt time.Tim
 }
 
 // NudgePinMismatch compares one constitution pin with the corresponding live
+// policy identity.
 type NudgePinMismatch struct {
 	Policy        string
 	PinnedID      string
@@ -197,6 +206,7 @@ type NudgePinMismatch struct {
 }
 
 // EvaluatePolicyDrift returns one order-independent candidate for valid policy
+// identity mismatches. Equal or incomplete identities are ignored.
 func EvaluatePolicyDrift(mismatches []NudgePinMismatch, occurredAt time.Time) *NudgeCandidate {
 	type normalizedMismatch struct {
 		Policy        string `json:"policy"`
@@ -233,6 +243,8 @@ func EvaluatePolicyDrift(mismatches []NudgePinMismatch, occurredAt time.Time) *N
 }
 
 // EvaluateConfirmedFlow returns a candidate keyed by a normalized, non-empty
+// statement-row identity. The identity is hashed and is not copied into the
+// returned candidate.
 func EvaluateConfirmedFlow(statementRowIdentity string, occurredAt time.Time) *NudgeCandidate {
 	identity := strings.TrimSpace(statementRowIdentity)
 	if identity == "" {
@@ -242,15 +254,19 @@ func EvaluateConfirmedFlow(statementRowIdentity string, occurredAt time.Time) *N
 }
 
 // MonthlyPulseInput supplies the current instant, approved cadence, policy
+// identity, and evidence readiness.
 type MonthlyPulseInput struct {
 	Now               time.Time
 	Cadence           ConstitutionCadence
 	PolicyFingerprint string
 	// PolicyEvidenceReady means current readable policy pins all match. Before
+	// due it is ignored; from due onward false blocks both due and completion.
 	PolicyEvidenceReady bool
 }
 
 // MonthlyPulseEvaluation reports the local policy month, its resolved due
+// instant, and an optional due candidate. Invalid or ambiguous schedules are
+// blocked rather than assigned a fallback time.
 type MonthlyPulseEvaluation struct {
 	Status    string
 	Month     string
@@ -259,6 +275,7 @@ type MonthlyPulseEvaluation struct {
 }
 
 // EvaluateMonthlyPulse derives the monthly cadence state. A routine pulse
+// completes automatically once its due instant and current policy evidence are
 // both present; only missing or invalid evidence returns to the operator.
 func EvaluateMonthlyPulse(input MonthlyPulseInput) MonthlyPulseEvaluation {
 	zone, day, hour, minute, ok := monthlySchedule(input.Cadence)
@@ -315,6 +332,9 @@ func monthlySchedule(cadence ConstitutionCadence) (*time.Location, int, int, int
 }
 
 // nthWorkingDayOfMonth maps a working-day index to its calendar day. Working
+// days are Monday through Friday — the operator's weeks start on Monday —
+// and every month has at least 20 of them, which is why monthlySchedule caps
+// the index at 20. Zero means the index does not exist in the month, which
 // resolveUniqueLocalInstant then fails closed on.
 func nthWorkingDayOfMonth(year int, month time.Month, n int) int {
 	count := 0
@@ -334,6 +354,8 @@ func nthWorkingDayOfMonth(year int, month time.Month, n int) int {
 }
 
 // resolveUniqueLocalInstant maps a local wall clock to exactly one instant.
+// Candidate instants are reconstructed from every offset observed around the
+// target, then round-tripped through the location. Gaps have zero matches and
 // fall-back folds have multiple matches; both fail closed.
 func resolveUniqueLocalInstant(location *time.Location, year int, month time.Month, day, hour, minute int) (time.Time, bool) {
 	wall := time.Date(year, month, day, hour, minute, 0, 0, time.UTC)

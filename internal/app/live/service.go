@@ -94,6 +94,8 @@ type publicNudgesSnapshot struct {
 }
 
 // Reconciliation is the allowlisted browser projection of the Flex report
+// schedule and comparison result. It is shared by bootstrap, SSE, and the
+// explicit check/status routes so the app has one process-evidence contract.
 type Reconciliation struct {
 	Report     ReconciliationReport     `json:"report"`
 	Evaluation ReconciliationEvaluation `json:"evaluation"`
@@ -190,6 +192,7 @@ func (snapshot Snapshot) MarshalJSON() ([]byte, error) {
 }
 
 // MarketQuotes holds observed underlying-market prices and per-symbol fetch
+// errors. These market moves are not Daily, Open, Unrealized, or Realized P/L.
 type MarketQuotes struct {
 	AsOf   time.Time            `json:"as_of,omitzero"`
 	Quotes map[string]rpc.Quote `json:"quotes,omitempty"`
@@ -205,6 +208,8 @@ type SourceError struct {
 }
 
 // SourceMeta distinguishes the last app observation from the last successful
+// refresh. State and Reason say whether retained data is current, stale, never
+// observed, or unavailable.
 type SourceMeta struct {
 	UpdatedAt     time.Time `json:"updated_at,omitzero"`
 	LastSuccessAt time.Time `json:"last_success_at,omitzero"`
@@ -411,6 +416,7 @@ func (s *Service) runMarketQuoteStream(ctx context.Context, item marketQuoteCont
 
 // PollOnce serializes one full refresh, preserves last-known values beside
 // explicit source failure metadata, publishes change/full-snapshot events, and
+// returns a cloned post-poll view.
 func (s *Service) PollOnce(ctx context.Context) Snapshot {
 	s.pollMu.Lock()
 	defer s.pollMu.Unlock()
@@ -621,9 +627,11 @@ func (s *Service) PollOnce(ctx context.Context) Snapshot {
 			}
 		}
 		// The daemon observes Order Integrity from this same read. The app does
+		// not run a parallel order-mismatch watch; the composed candidate
 		// snapshot below is the only alert input.
 		_, _ = s.client.OrdersOpen(ctx, rpc.OrdersOpenParams{})
 		// Stress, Rulebook, and Order Integrity have now all observed this
+		// cycle. Read their composed source-neutral snapshot without a second
 		// broker evaluation or a full-cycle lag.
 		if alertClient, ok := s.client.(alertCandidateClient); ok {
 			alertSnapshot, source, err := s.pollAlertCandidates(ctx, alertClient, now)
@@ -664,6 +672,7 @@ func (s *Service) pollAlertCandidates(ctx context.Context, client alertCandidate
 	s.alertMu.Lock()
 	defer s.alertMu.Unlock()
 	// Reserve observation order before the RPC. Otherwise the freshness guard
+	// can persist a later synthetic AsOf while this producer read is in flight.
 	snapshot, err := client.AlertCandidates(ctx)
 	s.mu.Lock()
 	prior := cloneAlertCandidateSnapshot(s.snapshot.AlertCandidates)
@@ -1330,6 +1339,7 @@ func (s *Service) expireAlertSnapshot(now time.Time) {
 
 // Snapshot returns a cloned cache view without performing daemon RPC. It ages
 // source metadata at read time and may fail-close an expired alert-candidate
+// snapshot through the configured app store.
 func (s *Service) Snapshot() Snapshot {
 	now := s.now().UTC()
 	s.expireAlertSnapshot(now)
@@ -1396,6 +1406,7 @@ func staleAlertCandidateSnapshot(now time.Time, snapshot *rpc.AlertCandidateSnap
 }
 
 // Subscribe registers a bounded best-effort event channel and returns an
+// idempotent release function that unregisters and closes it. Slow subscribers
 // may miss events and must resynchronize from [Service.Snapshot].
 func (s *Service) Subscribe() (<-chan Event, func()) {
 	ch := make(chan Event, 32)
@@ -1453,6 +1464,7 @@ func sourceErr(source string, _ error, at time.Time) SourceError {
 	// Errors originate at broker, transport, and daemon boundaries and are
 	// therefore untrusted browser input. Preserve the source and observation
 	// time for operator diagnostics, but expose only a stable allowlisted
+	// message on the app snapshot. Raw causes belong in local logs.
 	return SourceError{Source: source, Message: publicSourceUnavailableMessage, At: at}
 }
 

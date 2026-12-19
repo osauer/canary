@@ -16,7 +16,10 @@ import (
 	"time"
 )
 
-// Spec thresholds, baked from docs/docs/internals/regime-dashboard.md. The
+// Spec thresholds, baked from docs/docs/internals/regime-dashboard.md, that
+// band the rendered rows. The daemon carries its own copies of some of them
+// (the VIX/VIX3M and breadth bands among them) for streaks and threshold
+// labels.
 const (
 	vixRatioGreen    = 0.92 // VIX/VIX3M below this is healthy contango
 	vixRatioRed      = 1.00 // above this is backwardation
@@ -37,9 +40,12 @@ const (
 )
 
 // Band is the classified state of one indicator. unranked covers
+// computing / unavailable / error — these don't contribute to the
+// composite count (user-confirmed decision; honest about coverage).
 type Band int
 
 // Indicator bands. BandUnranked represents unavailable or non-comparable
+// evidence and does not contribute to ranked counts.
 const (
 	BandUnranked Band = iota
 	BandGreen
@@ -48,6 +54,8 @@ const (
 )
 
 // Row is the rendered shape of one indicator: a fixed-width row
+// the layout assembles top-to-bottom. Kept as a struct so the composite
+// counter and the row renderer share one source of truth.
 type Row struct {
 	Name      string // "VIX/VIX3M"
 	Cluster   string // cluster token for composite de-duplication
@@ -58,6 +66,10 @@ type Row struct {
 	Status    string // rpc.RegimeStatus*; drives glyph for unranked + stale suffix
 	StateNote string // override for unranked / loading rows ("42s ETA · 40% done")
 	// quality is the row's compact provenance tag, e.g. "· est 18s" or
+	// "· modelled". Empty string when every value on the row came from
+	// a firm-live tick — the default case stays unannotated to keep the
+	// rendering uncluttered. Each row builder computes this from the
+	// rpc.Quality pointers attached to the values it consumed.
 	Quality string
 	// streak summarises the consecutive-sessions-in-band counter on a
 	// short inline marker like "day 3" — appended next to the band word
@@ -279,6 +291,9 @@ func rowHYGSPY(now time.Time, r rpc.RegimeHYGSPYDivergence) Row {
 	}
 	row.Quality = qualityTag(now, r.HYGQuality, r.HYG50DMAQuality, r.SPYQuality, r.SPY52WHighQuality)
 	// Banding. HYG below 50dma while SPY is near highs is the credit-
+	// equity divergence this row exists to catch. Streaks carry the
+	// "is this sustained?" context; the band itself should not hide the
+	// current divergence.
 	switch {
 	case r.HYG50DMA == nil:
 		row.Band, row.Reason = BandUnranked, "need HYG 50-day average"
@@ -292,6 +307,8 @@ func rowHYGSPY(now time.Time, r rpc.RegimeHYGSPYDivergence) Row {
 		row.Band, row.Reason = BandYellow, "credit slipped below trend"
 	default:
 		// HYG < 50dma + SPY 52w high missing: we can't tell whether
+		// the divergence is "near highs" or not. Surface honestly
+		// rather than guess.
 		row.Band, row.Reason = BandUnranked, "need SPY high anchor"
 	}
 	return row
@@ -402,6 +419,7 @@ func rowUSDJPY(now time.Time, r rpc.RegimeUSDJPY) Row {
 	row.Value += range52WMarker(r.Range52W)
 	row.Quality = qualityTag(now, r.LastQuality, r.Close7DAgoQuality)
 	// Spec: yen strengthening (USD/JPY *falling*) is the risk signal.
+	// Convention: WeeklyChange negative = yen strengthening.
 	if r.WeeklyChange == nil {
 		row.Band, row.Reason = BandUnranked, "need weekly move"
 		return row
@@ -427,6 +445,9 @@ func gammaRowLabel(r rpc.RegimeGammaZero) string {
 	res := r.Envelope.Result
 	if res == nil {
 		// No envelope yet (cold / computing / error). Regime always
+		// requests the combined SPY+SPX gamma — label accordingly so
+		// the row name doesn't silently flip from "γ-zero (SPY+SPX)"
+		// to "SPY γ-zero" depending on whether a compute has landed.
 		return "γ-zero (SPY+SPX)"
 	}
 	switch res.Scope {
@@ -467,6 +488,7 @@ func rowGammaComputing(row Row, r rpc.RegimeGammaZero) Row {
 		note += fmt.Sprintf(" · %d%%", r.Envelope.Progress)
 	}
 	// If the in-flight compute is a retry of a recent failure, surface
+	// the prior error context instead of a clean first-call message.
 	if r.Envelope.RetryOfErrorAt != nil && r.Envelope.RetryOfErrorSummary != "" {
 		row.Reason = "retrying last failed gamma refresh"
 	} else {
@@ -497,6 +519,8 @@ func rowGammaOK(now time.Time, row Row, r rpc.RegimeGammaZero) Row {
 	gammaRankable := gammaRowExplicitlyRankable(c)
 	row.Reason = rowGammaInitialReason(c, gammaRankable)
 	// Gamma's two scalars are always modelled (zero_gamma via the BS
+	// sweep) or derived (|Γ|·OI sum from observed OI+IV); the row will
+	// carry "· modelled" regardless of ranking.
 	row.Quality = qualityTag(now, r.ZeroGammaQuality, r.GammaTotalAbsQuality)
 	if c.Scope == rpc.GammaZeroScopeCombined && len(c.PerIndex) > 0 {
 		return rowGammaCombined(row, c, gammaRankable)
@@ -550,6 +574,8 @@ func rowGammaCrossing(row Row, r rpc.RegimeGammaZero, c *rpc.GammaZeroComputed, 
 	row.Value = fmt.Sprintf("spot %.2f → γ-zero %.2f  %s%.1f%%",
 		c.SpotUnderlying, *c.ZeroGamma, sign, *c.GapPct)
 	// Annotate horizon disagreement when the renderer would otherwise
+	// mask it. "diverge" is the high-information case: near vs term
+	// γ-zero straddle spot, meaning the headline cancels the real signal.
 	if note := horizonAgreementNote(r.HorizonAgreement, c); note != "" {
 		row.Value += "  " + note
 	}
@@ -769,7 +795,9 @@ func rowBreadth(now time.Time, r rpc.RegimeBreadth) Row {
 			row.Reason = "no breadth snapshot yet"
 		case rpc.RegimeStatusComputing:
 			row.StateNote = "building"
-			// ~60 min is the IBKR-pacing-limited cold-start cost
+			// A cold start is paced by IBKR's historical-data limit (an
+			// initial 60 requests, then one every 10 s), so 503 names
+			// take about 74 minutes; the reason stays generic.
 			row.Reason = "building breadth snapshot"
 		default:
 			row.StateNote = string(r.Status)
@@ -793,6 +821,11 @@ func rowBreadth(now time.Time, r rpc.RegimeBreadth) Row {
 	}
 	row.Quality = qualityTag(now, r.ValueQuality)
 	// Renderer caveat: spec red band also requires "SPX within 3% of
+	// 52w high" but we don't have SPX 52w-high context inside this row.
+	// Conservative call: report red on raw 50-DMA breadth only; do not
+	// downgrade to yellow. The spec is most concerned about the
+	// breadth collapse itself; the SPX-at-highs modifier sharpens the
+	// signal but doesn't invent it.
 	switch {
 	case v50 > breadthGreen:
 		row.Band, row.Reason = BandGreen, "participation broad"
@@ -832,6 +865,12 @@ func shortUnavailableReason(message, fallback string) string {
 }
 
 // horizonAgreementNote returns a short parenthetical for the gamma row
+// when the horizon-bucketed γ-zero readings disagree with the combined
+// headline. v4 enum: "all_long" / "all_short" / "all_transition"
+// agree with the combined reading and don't need a note; the renderer
+// stays silent. "diverge:0dte_vs_term" is the high-information case —
+// 0DTE and term γ regimes disagree, which the combined headline can
+// average over.
 func horizonAgreementNote(agreement string, c *rpc.GammaZeroComputed) string {
 	if c == nil {
 		return ""
@@ -977,6 +1016,8 @@ func formatAgreementNoCrossingSuffix(c *rpc.GammaZeroComputed, sign string) stri
 }
 
 // formatRegimeDisagreement renders the actionable case — one index
+// stabilising while the other is amplifying. Names both sides so the
+// reader knows which book sits where.
 func formatRegimeDisagreement(c *rpc.GammaZeroComputed) string {
 	spy := perIndexRegimeWord(c.PerIndex["SPY"])
 	spx := perIndexRegimeWord(c.PerIndex["SPX"])
@@ -985,6 +1026,8 @@ func formatRegimeDisagreement(c *rpc.GammaZeroComputed) string {
 }
 
 // perIndexRegimeWord turns a per-index result into a short label
+// for the disagreement summary. Mirrors the RegimeAgreement classifier
+// on the daemon side.
 func perIndexRegimeWord(c *rpc.GammaZeroComputed) string {
 	if c == nil {
 		return "—"

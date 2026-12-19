@@ -8,7 +8,8 @@ import (
 	"sync"
 )
 
-// Market-data feed modes a test or `canary-sim ctl feed` sets per contract.
+// Market-data feed modes a test or canary-sim's ctl feed command sets per
+// contract.
 // Live is the default: a live, two-sided quote. Delayed answers with
 // IBKR's delayed market-data type (3) and the same ticks, so a client that
 // needs live data refuses it. None answers nothing at all, as a line whose

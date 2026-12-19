@@ -1,14 +1,14 @@
 // Copyright (c) 2026 Oliver Sauer
 // SPDX-License-Identifier: MIT
 
-// Command cli-ref emits docs/docs/reference/cli.md from the CLI command
+// Cli-ref emits docs/docs/reference/cli.md from the CLI command
 // registry. Source of truth is the Go code: cli.Catalog() carries the name,
 // summary, usage line, flags, subcommands, guard class, and terminal-app
 // support of every subcommand, mcp.ExcludedCLI carries the recorded
 // reason a command has no MCP tool counterpart, and mcp.PartialCLI the split
 // for a command MCP serves only in part.
 //
-// Invoked by `make docs-regen` (writes the file) and `make docs-check`
+// Invoked by the Make targets docs-regen (writes the file) and docs-check
 // (writes to a tempfile, diffs against the checked-in copy, fails CI if they
 // drift). The convention is: change the registry, regenerate, commit both in
 // the same patch.

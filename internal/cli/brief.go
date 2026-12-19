@@ -213,6 +213,8 @@ func renderBriefEdge(env *Env, row rpc.BriefEdgeRow) {
 }
 
 // briefLastSessionValue renders the close-captured last-session P&L. The
+// capture instant prints on the local clock like every other CLI timestamp;
+// a resolved session without a capture says so instead of showing a number.
 func briefLastSessionValue(row rpc.BriefLastSessionRow) string {
 	if row.SessionDate == "" {
 		return "—"
@@ -342,6 +344,7 @@ func briefLine(env *Env, label string, state rpc.BriefRowState, value string) {
 		value = "—"
 	}
 	// Detail and value carry broker-sourced text (symbols, blockers); the same
+	// control-byte hazard the narrative render strips applies here.
 	for i, line := range wrapVisibleText(fmt.Sprintf("%s %s %s", label, state.Status, sanitizeRunText(value)), briefProseWidth(env.Stdout)-4) {
 		indent := "  "
 		if i > 0 {
@@ -376,6 +379,8 @@ func briefMoney(row rpc.BriefMoneyCoverageRow) string {
 
 const (
 	// briefProseMeasure caps the prose line length. Long measures read badly
+	// even on a wide terminal, and the cap keeps a render comparable between
+	// windows.
 	briefProseMeasure = 80
 	// briefProseIndent sets prose in from the section headers, matching the
 	// row render's own indent.
@@ -383,6 +388,8 @@ const (
 )
 
 // briefProseWidth resolves the measure for one render. The width is passed
+// into the renderer explicitly: an ambient terminal read inside the renderer
+// would make every rendered line depend on the caller's environment.
 func briefProseWidth(w io.Writer) int {
 	cols := outputColumns(w)
 	if cols <= 0 {
@@ -394,6 +401,7 @@ func briefProseWidth(w io.Writer) int {
 // briefNarrativeView is a served narrative: runs and paragraphs that survived
 // filtering. It mirrors servedNarrative in web/app/brief.js exactly — empty
 // runs drop, empty paragraphs drop, and a narrative counts as served only when
+// the lead or one of the movements survives. A coda-only narrative is absent,
 // so the two surfaces can never disagree about what "served" means.
 type briefNarrativeView struct {
 	lead   []rpc.BriefRun
@@ -452,6 +460,7 @@ func renderBriefNarrative(env *Env, narrative *briefNarrativeView, res rpc.Brief
 }
 
 // briefProseParagraphs separates paragraphs with a blank line and leaves none
+// before the first, so a section header stays attached to its opening sentence.
 func briefProseParagraphs(env *Env, paragraphs [][]rpc.BriefRun, width int) {
 	for i, runs := range paragraphs {
 		if i > 0 {
@@ -483,6 +492,9 @@ func briefProseItem(env *Env, runs []rpc.BriefRun, width int) {
 
 // briefDegradedFooter keeps the brief's per-row disclosure contract alive under
 // prose. The narrative names an unread input but never carries the row's own
+// reason, and the terminal has no tap-through to reach it, so every degraded or
+// unavailable row states its reason beneath the prose. A brief whose inputs all
+// read prints nothing here.
 func briefDegradedFooter(env *Env, res rpc.BriefResult, width int) {
 	rows := briefDegradedRows(res)
 	if len(rows) == 0 {
@@ -508,6 +520,7 @@ func briefLabelLine(env *Env, label, value string, width int) {
 }
 
 // briefDisclosure is one row's degradation, labelled as the row render labels
+// it so the two modes name the same input the same way.
 type briefDisclosure struct{ label, detail string }
 
 // briefDegradedRows walks every leaf row the brief carries, in render order,
@@ -654,7 +667,9 @@ func splitBriefWord(word briefWord, width int) (briefWord, briefWord) {
 }
 
 // briefLineText renders one packed line. Adjacent fragments sharing a role
+// coalesce into a single span so a composed run stays inside one escape pair,
 // and every open span closes before the caller's newline: an escape must never
+// survive a line break.
 func briefLineText(env *Env, line []briefWord) string {
 	var out strings.Builder
 	open := ""
@@ -699,7 +714,11 @@ func briefSeparatorRole(prev, next briefWord) string {
 }
 
 // briefRunSGR maps a run role onto one combined SGR code. Roles are claims
+// about the row beneath them, and the terminal answers watch with amber and act
+// with red, the same severity mapping the stress render uses. Figures and body
+// prose keep the terminal's own ink: a brief carries too many figures for
 // emphasis to stay signal. One code per span, never nested, so a single reset
+// always closes it.
 func briefRunSGR(role string) string {
 	switch role {
 	case rpc.BriefRunRoleWatch:
@@ -713,6 +732,7 @@ func briefRunSGR(role string) string {
 
 // sanitizeRunText drops control bytes from composed text. The daemon builds run
 // text from broker-sourced symbols and policy identifiers, and this renderer is
+// the one path that gives text an ANSI meaning — an escape arriving inside a
 // broker field must never reach the terminal as a command.
 func sanitizeRunText(text string) string {
 	return strings.Map(func(r rune) rune {

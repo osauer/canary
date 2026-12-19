@@ -1,12 +1,6 @@
 // Copyright (c) 2026 Oliver Sauer
 // SPDX-License-Identifier: MIT
 
-// Package config loads and validates operator-owned TOML configuration for
-// gateway identity, daemon behavior, and capability enablement.
-//
-// A missing file or absent gateway field leaves that dimension discoverable;
-// an explicitly configured value is binding. Runtime platform preferences are
-// separate daemon.db state and are not read or written by this package.
 package config
 
 import (
@@ -34,12 +28,18 @@ type CashLedger struct {
 	CACertFile string `toml:"ca_cert_file"`
 }
 
-// Gateway holds the four pinnable connection knobs. Pointer fields
-// auto-discovery only probes loopback. A non-loopback host implies "I know
+// Gateway holds the pinnable connection knobs and the broker's maintenance
+// and restart schedule. Pointer fields distinguish "user wrote this value"
+// (binding) from "field absent" (auto).
+//
+// Host is plain string because "" and "127.0.0.1" carry the same meaning:
+// both name the loopback host discovery probes. Another host moves the port
+// probe to that host; only a pinned Port skips probing.
+//
 // Account is plain string because empty already means "auto-detect via
 // managedAccounts" in the SDK.
 type Gateway struct {
-	// Host pins the IB Gateway / TWS host; empty (the default) defers to auto-discovery on loopback (127.0.0.1), any non-empty value skips probing.
+	// Host pins the IB Gateway / TWS host; empty (the default) defers to auto-discovery on loopback (127.0.0.1), another host moves port discovery to that host; only a pinned port skips probing.
 	Host string `toml:"host"`
 	// Port pins the IB Gateway / TWS API port (typically 4001/4002 for IB Gateway live/paper, 7496/7497 for TWS live/paper); absent (nil) defers to port-probing during discovery.
 	Port *int `toml:"port"`
@@ -47,10 +47,17 @@ type Gateway struct {
 	ClientID *int `toml:"client_id"`
 	// BreadthClientID is the IBKR clientID used by the dedicated
 	// historical-bar connector that backs the SPX breadth refresh.
+	// Default 16 (one above the primary's default 15). Pinned to its
+	// own connection so breadth's 503-name fan-out runs against a
+	// separate 40-msg/sec and 60-historical/10-min rate-limit budget
+	// rather than competing with interactive RPCs and the gamma
+	// option-leg fan-out on the primary client. Collisions are treated
+	// as stale-client/operator issues, not silently shifted to another
+	// role's reserved ID.
 	BreadthClientID *int `toml:"breadth_client_id"`
 	// Account pins the IBKR account ID like "U1234567"; empty (default) defers to the gateway's managedAccounts list — fine for single-account logins, required disambiguator when the login carries multiple accounts.
 	Account string `toml:"account"`
-	// TLS pins TLS mode for the API socket: absent (nil) auto-tries plain first then TLS, `true` forces TLS-only with no plain fallback, `false` forces plain — setting the field disables fallback in either direction.
+	// TLS pins TLS mode for the API socket: absent (nil) auto-tries plain first then TLS, true forces TLS-only with no plain fallback, false forces plain — setting the field disables fallback in either direction.
 	TLS *bool `toml:"tls"`
 	// MaintenanceWindows lists the broker's scheduled reset windows as "DAY[-DAY] HH:MM-HH:MM TZ" specs, e.g. "Sat-Thu 23:45-00:45 America/New_York". Backend-link losses inside a window are annotated as expected maintenance rather than incident evidence. Absent (nil) uses IBKR's documented North America schedule; an explicit empty list disables the annotation.
 	MaintenanceWindows []string `toml:"maintenance_windows"`
@@ -67,6 +74,8 @@ type Gateway struct {
 func (g Gateway) PortPinned() bool { return g.Port != nil }
 
 // TLSPinned reports whether the user pinned a TLS mode. The SDK's
+// EnableTLSFallback is set to false (no fallback) when true, regardless of
+// which mode was pinned — matches the strict-on-explicit-set contract.
 func (g Gateway) TLSPinned() bool { return g.TLS != nil }
 
 // HostOrDefault returns Host if set, else 127.0.0.1.
@@ -86,6 +95,8 @@ func (g Gateway) ClientIDOrDefault() int {
 }
 
 // BreadthClientIDOrDefault returns the clientID for the bulk-historical
+// breadth connector. Default 16 — one above the primary default — so a
+// fresh install gets two non-colliding role-owned IDs without any config tweak.
 func (g Gateway) BreadthClientIDOrDefault() int {
 	if g.BreadthClientID == nil {
 		return 16
@@ -115,7 +126,7 @@ func (g Gateway) TLSOrFalse() bool {
 // Daemon holds runtime knobs for the daemon process.
 type Daemon struct {
 	idleTimeoutSet bool
-	// IdleTimeout is how long the auto-spawned daemon stays alive between CLI calls (default 15m, accepts any Go duration string like "1h" or "0s"); set "0s" to disable idle-shutdown when running long cold-start jobs such as the first breadth fan-out under `canary daemon --foreground`.
+	// IdleTimeout is how long the auto-spawned daemon stays alive between CLI calls (default 15m, accepts any Go duration string like "1h" or "0s"); set "0s" to disable idle-shutdown when running long cold-start jobs such as the first breadth fan-out under "canary daemon --foreground".
 	IdleTimeout duration `toml:"idle_timeout"`
 	// LogLevel is the daemon's log verbosity — one of "debug", "info", "warn" (default), or "error". The warn default keeps the log to actionable lines; set "info" to trace routine broker traffic.
 	LogLevel string `toml:"log_level"`
@@ -133,25 +144,27 @@ type Daemon struct {
 // The four per-order gates it once held are retired into risk-policy.toml
 // [order_limits]; their keys stay parseable and are read only by the policy
 // migration and the plausibility check.
-// Stable ibkr releases are read-only; a missing [trading] section resolves to
-// override. TWS / Gateway broker permissions remain the final authority even
+// Standard (non-trading) builds refuse every direct order write; a missing
+// [trading] section resolves to mode="disabled". TWS / Gateway broker
+// permissions remain the final authority even after the local gates pass.
 type Trading struct {
 	// Mode selects the local order-entry state: "disabled" (default), "paper", or "live".
 	Mode string `toml:"mode"`
-	// MaxNotional is retired (owner decision 2026-10-05 19:56 CEST): the per-order notional cap lives in risk-policy.toml [order_limits] as max_order_floor_base, max_order_pct_nlv and max_order_ceiling_base. The key is still parsed so an old file loads, never read for a decision; `canary policy ensure` copies it into [order_limits] as the floor, and `canary policy check` warns while it remains and differs.
+	// MaxNotional is retired (owner decision 2026-10-05 19:56 CEST): the per-order notional cap lives in risk-policy.toml [order_limits] as max_order_floor_base, max_order_pct_nlv and max_order_ceiling_base. The key is still parsed so an old file loads, never read for a decision; "canary policy ensure" copies it into [order_limits] as the floor, and "canary policy check" warns while it remains and differs.
 	MaxNotional *float64 `toml:"max_notional"`
-	// MaxOptionContracts is retired (owner decision 2026-10-05 19:56 CEST): risk-policy.toml [order_limits].max_option_contracts decides. Still parsed so an old file loads, never read for a decision; `canary policy ensure` copies it into [order_limits].
+	// MaxOptionContracts is retired (owner decision 2026-10-05 19:56 CEST): risk-policy.toml [order_limits].max_option_contracts decides. Still parsed so an old file loads, never read for a decision; "canary policy ensure" copies it into [order_limits].
 	MaxOptionContracts *int `toml:"max_option_contracts"`
-	// AllowStockShort is retired (owner decision 2026-10-05 19:56 CEST): risk-policy.toml [order_limits].allow_stock_short decides. Still parsed so an old file loads, never read for a decision; `canary policy ensure` copies it into [order_limits].
+	// AllowStockShort is retired (owner decision 2026-10-05 19:56 CEST): risk-policy.toml [order_limits].allow_stock_short decides. Still parsed so an old file loads, never read for a decision; "canary policy ensure" copies it into [order_limits].
 	AllowStockShort *bool `toml:"allow_stock_short"`
-	// AllowOptionSellToOpen is retired (owner decision 2026-10-05 19:56 CEST): risk-policy.toml [order_limits].allow_option_sell_to_open decides. Still parsed so an old file loads, never read for a decision; `canary policy ensure` copies it into [order_limits].
+	// AllowOptionSellToOpen is retired (owner decision 2026-10-05 19:56 CEST): risk-policy.toml [order_limits].allow_option_sell_to_open decides. Still parsed so an old file loads, never read for a decision; "canary policy ensure" copies it into [order_limits].
 	AllowOptionSellToOpen *bool `toml:"allow_option_sell_to_open"`
 }
 
 // Rulebook configures the owner's Rulebook policy file and operator-owned
-// evidence inputs for the advisory trading live authority.
+// evidence inputs for the advisory trading rulebook. The evidence file is a
+// startup import; the committed copy in daemon.db is the live authority.
 type Rulebook struct {
-	// PolicyFile points to the owner's Rulebook policy TOML (thresholds and rule modes); default $1.toml in the policies directory under the XDG config root (~/.config/ibkr/policies). An absent file runs the compiled baseline.
+	// PolicyFile points to the owner's Rulebook policy TOML (thresholds and rule modes); default rulebook-policy.toml in the policies directory under the XDG config root (~/.config/ibkr/policies). An absent file runs the compiled baseline.
 	PolicyFile string `toml:"policy_file"`
 	// TerminalEvidenceFile points to an optional JSON document of reviewed,
 	// exact-contract terminal/non-reporting issuer evidence for rules 6-8 and 20. An
@@ -160,11 +173,12 @@ type Rulebook struct {
 }
 
 // AutoTrade configures advisory protection-proposal production and policy
+// reloads. Despite the historical section name, these fields do not authorize
 // automatic broker submission.
 type AutoTrade struct {
-	// ProposalsEnabled controls whether the daemon may produce advisory protection proposals; default true, and proposals are not broker orders unless separately submitted by an explicitly enabled trading path — the `[auto_trade]` section name is historical: nothing auto-trades, and the policy's auto_submit stays false.
+	// ProposalsEnabled controls whether the daemon may produce advisory protection proposals; default true, and proposals are not broker orders unless separately submitted by an explicitly enabled trading path — the "auto_trade" section name is historical: nothing auto-trades, and the policy's auto_submit stays false.
 	ProposalsEnabled *bool `toml:"proposals_enabled"`
-	// PolicyFile points to the local protection-policy TOML; default $1.toml in the policies directory under the XDG config root (~/.config/ibkr/policies).
+	// PolicyFile points to the local protection-policy TOML; default protection-policy.toml in the policies directory under the XDG config root (~/.config/ibkr/policies).
 	PolicyFile string `toml:"policy_file"`
 	// HotReload controls whether policy changes are reloaded while the daemon runs; default true.
 	HotReload *bool `toml:"hot_reload"`
@@ -183,7 +197,7 @@ type AutoTrade struct {
 type Opportunities struct {
 	// Enabled controls whether the daemon may produce advisory opportunities; default true, and opportunities are not broker writes unless separately submitted by an explicitly enabled trading path.
 	Enabled *bool `toml:"enabled"`
-	// PolicyFile points to the local opportunity-policy TOML; default $1.toml in the policies directory under the XDG config root (~/.config/ibkr/policies).
+	// PolicyFile points to the local opportunity-policy TOML; default opportunity-policy.toml in the policies directory under the XDG config root (~/.config/ibkr/policies).
 	PolicyFile string `toml:"policy_file"`
 	// RefreshCadence controls how often the daemon refreshes opportunities; default 2m.
 	RefreshCadence duration `toml:"refresh_cadence"`
@@ -245,11 +259,14 @@ func (a AutoTrade) WithDefaults() AutoTrade {
 }
 
 // defaultProposalCadence is the protection-proposal refresh interval when
+// [auto_trade].proposal_cadence is unset. A refresh costs one
 // reqAccountSummary round-trip plus cache reads, so 30s keeps the panel
 // fresh in fast markets while staying predictable; sustained-failure retries
+// are governed separately by the engine's backoff cap.
 const defaultProposalCadence = 30 * time.Second
 
 // ProposalsEnabledResolved reports the effective advisory-proposal toggle;
+// absence defaults to enabled.
 func (a AutoTrade) ProposalsEnabledResolved() bool {
 	if a.ProposalsEnabled == nil {
 		return true
@@ -258,7 +275,9 @@ func (a AutoTrade) ProposalsEnabledResolved() bool {
 }
 
 // Flex configures daily IBKR Flex statement ingestion for post-trade
+// reconciliation (internal-docs/design/post-trade-truth.md). Read-only toward the
 // broker: statements feed the recon report; nothing here can touch order
+// entry.
 type Flex struct {
 	// Enabled turns the daily Flex statement fetch on; default false.
 	Enabled bool `toml:"enabled"`
@@ -269,6 +288,7 @@ type Flex struct {
 	QueryID string `toml:"query_id"`
 	// TokenPath points to a file holding only the Flex Web Service token;
 	// default ~/.config/ibkr/flex-token (mode 0600). The token itself never
+	// belongs in config.toml, and no surface ever echoes it.
 	TokenPath string `toml:"token_path"`
 }
 
@@ -290,6 +310,7 @@ func (a AutoTrade) FastPathEnabledResolved() bool {
 }
 
 // HotReloadEnabled reports the effective protection-policy reload toggle;
+// absence defaults to enabled.
 func (a AutoTrade) HotReloadEnabled() bool {
 	if a.HotReload == nil {
 		return true
@@ -298,6 +319,7 @@ func (a AutoTrade) HotReloadEnabled() bool {
 }
 
 // ReloadIntervalDuration returns the effective protection-policy reload
+// interval.
 func (a AutoTrade) ReloadIntervalDuration() time.Duration {
 	if a.ReloadInterval == 0 {
 		return 30 * time.Second
@@ -306,6 +328,7 @@ func (a AutoTrade) ReloadIntervalDuration() time.Duration {
 }
 
 // ProposalCadenceDuration returns the effective advisory-proposal refresh
+// cadence.
 func (a AutoTrade) ProposalCadenceDuration() time.Duration {
 	if a.ProposalCadence == 0 {
 		return defaultProposalCadence
@@ -335,6 +358,7 @@ func (o Opportunities) WithDefaults() Opportunities {
 const defaultOpportunityRefreshCadence = 2 * time.Minute
 
 // EnabledResolved reports the effective advisory-opportunity toggle; absence
+// defaults to enabled.
 func (o Opportunities) EnabledResolved() bool {
 	if o.Enabled == nil {
 		return true
@@ -343,6 +367,7 @@ func (o Opportunities) EnabledResolved() bool {
 }
 
 // HotReloadEnabled reports the effective opportunity-policy reload toggle;
+// absence defaults to enabled.
 func (o Opportunities) HotReloadEnabled() bool {
 	if o.HotReload == nil {
 		return true
@@ -351,6 +376,7 @@ func (o Opportunities) HotReloadEnabled() bool {
 }
 
 // ReloadIntervalDuration returns the effective opportunity-policy reload
+// interval.
 func (o Opportunities) ReloadIntervalDuration() time.Duration {
 	if o.ReloadInterval == 0 {
 		return 30 * time.Second
@@ -359,6 +385,7 @@ func (o Opportunities) ReloadIntervalDuration() time.Duration {
 }
 
 // RefreshCadenceDuration returns the effective advisory-opportunity refresh
+// cadence.
 func (o Opportunities) RefreshCadenceDuration() time.Duration {
 	if o.RefreshCadence == 0 {
 		return defaultOpportunityRefreshCadence
@@ -375,14 +402,31 @@ func (t Trading) WithDefaults() Trading {
 }
 
 // OrderEntryEnabled reports whether the configured trading mode can progress
+// beyond read-only status/preview diagnostics.
 func (t Trading) OrderEntryEnabled() bool {
 	return t.Mode == TradingModePaper || t.Mode == TradingModeLive
 }
 
 // SPX holds the SPX-related daemon knobs. Currently just the members
+// auto-refresh toggle; grouping under [spx] gives future SPX-scoped
+// configs (e.g. fetcher concurrency, sweep tunables) a natural home
+// without proliferating top-level TOML sections.
+//
+// When MembersAutoRefresh is true (default) the daemon fetches
+// Wikipedia's constituent list daily at 02:30 ET plus on startup if
+// the cached file is stale; when false it loads whatever is on disk
 // (or the binary's embedded fallback) and never reaches out.
+//
+// Use case for pinning off: regulated traders running reproducibility
+// audits, air-gapped boxes, anyone debugging breadth drift. The
+// CANARY_SPX_MEMBERS_AUTO_REFRESH env var overrides this field at
+// runtime: "1" force-enables, "0" force-disables, anything else
+// (including unset) defers to the TOML value. Symmetric semantics —
+// the env is a bidirectional override, not a one-way kill switch.
 type SPX struct {
-	// MembersAutoRefresh controls whether the daemon refreshes the S&P 500 constituent list from Wikipedia daily at 02:30 ET (default true; set false to pin the embedded baseline) — overridden symmetrically by the `CANARY_SPX_MEMBERS_AUTO_REFRESH` env var (`1` force-on, `0` force-off).
+	// MembersAutoRefresh controls whether the daemon refreshes the S&P 500 constituent list from Wikipedia daily at 02:30 ET (default true; set false to pin the embedded baseline) — overridden symmetrically by the CANARY_SPX_MEMBERS_AUTO_REFRESH env var ("1" force-on, "0" force-off).
+	//
+	// Pointer type lets the daemon distinguish an explicit "members_auto_refresh = true" from "field absent" — both enable the refresher today, but a future "user opted in" vs "default behaviour" distinction stays additive.
 	MembersAutoRefresh *bool `toml:"members_auto_refresh"`
 }
 
@@ -482,6 +526,8 @@ type Config struct {
 }
 
 // Resolved is the validated, defaults-applied view a daemon actually uses.
+// Gateway carries the raw (pointer-fielded) user input; discovery happens
+// later in internal/discover and produces concrete values.
 type Resolved struct {
 	Gateway       Gateway
 	Daemon        Daemon
@@ -513,6 +559,9 @@ func (d *duration) UnmarshalText(text []byte) error {
 func (d duration) Std() time.Duration { return time.Duration(d) }
 
 // SetIdleTimeout overrides the daemon's idle timeout. Used by --foreground
+// (set 0 to disable idle-shutdown) and by tests that want a fast-firing
+// idle watcher; the underlying field type is unexported so callers outside
+// this package cannot construct it directly.
 func (d *Daemon) SetIdleTimeout(t time.Duration) {
 	d.IdleTimeout = duration(t)
 }
@@ -550,6 +599,9 @@ func Load(path string) (*Config, error) {
 	}
 	cfg.Daemon.idleTimeoutSet = md.IsDefined("daemon", "idle_timeout")
 	// Reject unknown keys instead of silently dropping them. The previous
+	// behavior masked stale-schema configs (e.g. `[profiles.live]` from an
+	// older proposal) as "fully auto" — the daemon then probed all ports
+	// and the user's pinned settings were silently ignored.
 	if undecoded := md.Undecoded(); len(undecoded) > 0 {
 		keys := make([]string, len(undecoded))
 		for i, k := range undecoded {
@@ -564,6 +616,9 @@ func Load(path string) (*Config, error) {
 }
 
 // removedKeys maps once-valid config keys to a targeted load error. A failed
+// load kills the autospawned daemon and with it every CLI command, so a
+// leftover key from an older schema deserves "removed, delete it" rather
+// than the generic unknown-key message.
 var removedKeys = map[string]string{
 	"trading.allow_live":        "live trading needs only [trading].mode = \"live\" plus the [gateway] pins — delete this key",
 	"trading.live_ack_account":  "live trading needs only [trading].mode = \"live\" plus the [gateway] pins — delete this key",
@@ -578,6 +633,8 @@ var removedKeys = map[string]string{
 }
 
 // Resolve applies daemon-level defaults and returns the Resolved view.
+// Gateway is passed through verbatim (pointer fields preserved) so
+// discovery can see what was pinned vs. left auto.
 func (c *Config) Resolve() (*Resolved, error) {
 	if err := c.ValidateBroker(); err != nil {
 		return nil, err
@@ -588,6 +645,9 @@ func (c *Config) Resolve() (*Resolved, error) {
 	}
 	if dae.IdleTimeout == 0 && !dae.idleTimeoutSet {
 		// 15 min default (was 5 min). Combined with the persistent option
+		// contract cache (PrewarmOptionChain) and the soft-TTL gamma
+		// refresh, the cost of a daemon restart is now multi-minute
+		// recompute — short idle windows cost more than they save.
 		dae.IdleTimeout = duration(15 * time.Minute)
 	}
 	if dae.LogLevel == "" {

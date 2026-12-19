@@ -17,6 +17,9 @@ import (
 )
 
 // handshakeWaitBudget bounds how long `canary status` waits for the daemon's
+// IB Gateway handshake to land. The daemon publishes a bounded connection
+// error when TCP succeeds but the API handshake does not; this larger budget
+// also covers TLS fallback and slow healthy gateways.
 const handshakeWaitBudget = 25 * time.Second
 
 // handshakePollInterval is the cadence at which `status` re-asks the
@@ -70,6 +73,8 @@ func runStatus(ctx context.Context, env *Env, args []string) int {
 }
 
 // renderStatusText prints the health snapshot as the user-facing status
+// screen. Split out from runStatus so tests can exercise the rendering
+// without a live socket.
 func renderStatusText(env *Env, res *rpc.HealthResult, alerts *rpc.AlertCandidateSnapshot) {
 	out := env.Stdout
 	cliVersion := env.Version
@@ -301,6 +306,8 @@ func formatPortRejectionValue(res rpc.HealthResult) string {
 }
 
 // formatAlertCoverageValue is the push-delivery readiness headline: delivery
+// waits on every expected alert source claiming coverage at once, so the row
+// names the stragglers instead of a bare fraction.
 func formatAlertCoverageValue(env *Env, coverage rpc.AlertCoverage) string {
 	total := len(coverage.ExpectedSources)
 	if total == 0 {
@@ -419,6 +426,7 @@ func nextConcern(res rpc.HealthResult, cliVersion string) statusConcern {
 	case len(res.DataFarms) > 0:
 		return statusConcern{Text: "Data farm issue: " + formatDataFarmsValue(res.DataFarms), Level: statusConcernWarn}
 	// Ranked below the farms it can be an artifact of: while a market-data
+	// farm is down, "the gateway refused this name" is a symptom of the
 	// outage, not of the account's subscriptions.
 	case len(res.MarketDataAccess) > 0:
 		return statusConcern{Text: "Market data access: " + formatMarketDataAccessValue(res.MarketDataAccess), Level: statusConcernWarn}
@@ -524,7 +532,9 @@ func formatSessionValue(env *Env, res rpc.HealthResult) string {
 func statusAccountID(res rpc.HealthResult) string {
 	// A login carrying several accounts advertises the comma-joined
 	// managedAccounts list, which is a session inventory rather than an account
+	// code. Printing it would name every sibling and claim the session is
 	// scoped to all of them; the configured pin is the account it is actually
+	// scoped to.
 	if account := strings.TrimSpace(res.ConnectedAccount); account != "" && !strings.ContainsAny(account, ", \t") {
 		return account
 	}
@@ -590,6 +600,7 @@ func formatDataFarmsValue(farms []rpc.DataFarmHealth) string {
 }
 
 // marketDataAccessNamed bounds how many refused route keys the one-line
+// status row names before collapsing the rest into a count.
 const marketDataAccessNamed = 3
 
 // A received delayed fallback is a delivery mode, not a new access failure.
@@ -744,6 +755,8 @@ func formatBackgroundTasks(tasks []rpc.BackgroundTaskStatus) string {
 }
 
 // formatMembersValue renders the S&P 500 members metadata that lives
+// under the breadth surface. Returns the empty string when the daemon
+// hasn't populated the field yet.
 func formatMembersValue(m rpc.MembersHealth) string {
 	if m.Source == "" {
 		return ""
@@ -765,6 +778,7 @@ func formatMembersValue(m rpc.MembersHealth) string {
 
 func formatSubsystemsValue(env *Env, subs []rpc.SubsystemHealth) string {
 	// Ten "name:ready" entries carry no information; only the exceptions do.
+	// Collapse the healthy majority and keep every non-ready entry verbatim.
 	ready := 0
 	parts := make([]string, 0, len(subs))
 	for _, s := range subs {
@@ -901,6 +915,7 @@ type healthFetcher func(ctx context.Context) (rpc.HealthResult, error)
 
 // waitForStatusVerdict waits out the daemon's first IB Gateway handshake
 // verdict. JSON output must stay clean, so its progress UI is discarded
+// instead of being mixed into stdout.
 func waitForStatusVerdict(ctx context.Context, progress io.Writer, jsonOut bool, initial rpc.HealthResult, fetch healthFetcher) rpc.HealthResult {
 	if !isHandshakeInFlight(initial) {
 		return initial
@@ -911,7 +926,9 @@ func waitForStatusVerdict(ctx context.Context, progress io.Writer, jsonOut bool,
 	return waitForHandshake(ctx, progress, fetch, initial, handshakeWaitBudget, handshakePollInterval)
 }
 
-// waitForHandshake polls fetch until it returns a verdict (Connected, or
+// waitForHandshake polls fetch until isHandshakeInFlight reports a verdict
+// (connected, a settled gateway phase, an OpenD state polling cannot change,
+// or LastError set), a fetch fails, ctx ends, or budget elapses.
 func waitForHandshake(ctx context.Context, w io.Writer, fetch healthFetcher, initial rpc.HealthResult, budget, pollInterval time.Duration) rpc.HealthResult {
 	if initial.OpenD != nil {
 		fmt.Fprintf(w, "canary: waiting for OpenD (up to %s)", budget)
@@ -942,8 +959,16 @@ func waitForHandshake(ctx context.Context, w io.Writer, fetch healthFetcher, ini
 }
 
 // formatGatewayBadge renders the TLS state and the discovery origin
+// compactly. Examples:
+//
+//	(tls=false, discovered)
+//	(tls=true, pinned)
+//	(tls=true, configured=false ⚠ fallback)
+//
 // The fallback marker only fires when configured ≠ negotiated, which can
 // only happen when EnableTLSFallback is on (i.e. TLS auto). Pinned TLS
+// (true or false) suppresses fallback entirely, so configured always
+// equals negotiated.
 func formatGatewayBadge(res rpc.HealthResult) string {
 	tlsTok := fmt.Sprintf("tls=%v", res.GatewayTLS)
 	if res.Connected && res.GatewayTLS != res.NegotiatedTLS {

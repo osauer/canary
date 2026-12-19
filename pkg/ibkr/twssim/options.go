@@ -227,8 +227,9 @@ func (b *Book) optionChain(underConID int, symbol string) (tradingClass string, 
 // the seven days an option entry refuses: add_call_plan.go reads the expiry
 // as midnight UTC and refuses it unless it is after now plus seven days),
 // then that Friday plus 2, 4, 9 and 16 weeks (15-21, 29-35, 64-70 and
-// 113-119 days out), one in each horizon `add market` offers. No weekday,
-// month end or exchange holiday moves which horizon an expiry falls in.
+// 113-119 days out), one in each horizon the canary add market command
+// offers. No weekday, month end or exchange holiday moves which horizon an
+// expiry falls in.
 // The third is nine weeks and not eight: at 57 and 58 days the 55 call on a
 // 50 underlying has a delta under 0.25, below the 60-day call band, so from
 // Tuesday to Thursday the simulated market offered no 60-day call and
