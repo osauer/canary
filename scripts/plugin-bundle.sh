@@ -19,12 +19,17 @@ bundle="$repo_root/claude-plugin"
 files=(
 	.claude-plugin/plugin.json
 	hooks/hooks.json
+	hooks/pre-tool-use.sh
 	hooks/canary-pre-tool-use.sh
 	hooks/session-start.sh
 	scripts/canary-mcp.sh
 	skills/canary/SKILL.md
 	skills/canary/LICENSE
 )
+
+# The listing icon; its source is the paired app's icon.
+icon_src=web/app/icon-512.png
+icon_dst=.claude-plugin/icon.png
 
 mode() {
 	if [ -x "$1" ]; then echo 0755; else echo 0644; fi
@@ -34,12 +39,18 @@ check=0
 [ "${1:-}" = "--check" ] && check=1
 
 status=0
+pairs=()
 for rel in "${files[@]}"; do
-	src="$repo_root/$rel"
+	pairs+=("$rel|$rel")
+done
+pairs+=("$icon_src|$icon_dst")
+for pair in "${pairs[@]}"; do
+	src="$repo_root/${pair%%|*}"
+	rel="${pair#*|}"
 	dst="$bundle/$rel"
 	if [ "$check" -eq 1 ]; then
 		if [ -L "$dst" ] || [ ! -f "$dst" ] || ! cmp -s "$src" "$dst" || [ "$(mode "$src")" != "$(mode "$dst")" ]; then
-			echo "plugin-bundle: claude-plugin/$rel differs from $rel" >&2
+			echo "plugin-bundle: claude-plugin/$rel differs from ${pair%%|*}" >&2
 			status=1
 		fi
 		continue

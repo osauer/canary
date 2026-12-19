@@ -1,12 +1,14 @@
 ---
 name: canary
-description: Use Canary through the local `canary` CLI for the daily brief,
+description: >
+  Use Canary through the local `canary` CLI for the daily brief,
   detailed regime and portfolio stress, official exchange sessions, account and position detail, historical Edge decision review, named-symbol
   technical analysis, borrowing-fee and short-interest research, desk policy and
   rules, protection proposals, option-exercise opportunities, runtime settings,
   stock addition plans, and order status or history. Read first; broker writes require an explicit
   transaction-specific request and the gated CLI path.
-allowed-tools: Bash(canary add plan*) Bash(canary account*) Bash(canary positions*) Bash(canary technical*)
+allowed-tools: >
+  Bash(canary add plan*) Bash(canary account*) Bash(canary positions*) Bash(canary technical*)
   Bash(canary calendar*) Bash(canary regime*) Bash(canary stress*) Bash(canary brief*) Bash(canary edge*) Bash(canary rules*) Bash(canary proposals status*) Bash(canary proposals list*) Bash(canary proposals refresh*) Bash(canary opportunities status*) Bash(canary opportunities list*) Bash(canary opportunities refresh*) Bash(canary settings show*) Bash(canary policy show*) Bash(canary recon show*) Bash(canary trading status*) Bash(canary orders open*) Bash(canary orders history*) Bash(canary order status*)
   Bash(canary lending fees*) Bash(canary lending rates*) Bash(canary lending screen*) Bash(canary lending market*) Bash(canary short-interest screen*) Bash(canary data health*) Bash(canary data check*) Bash(canary status*) Bash(canary version*)
 ---

@@ -51,6 +51,8 @@ if ! "$repo_root/scripts/plugin-bundle.sh" --check; then
 	fail "claude-plugin/ differs from its sources; run make plugin-bundle"
 fi
 
+hooks="$bundle/hooks/hooks.json"
+
 # Manifest.
 manifest="$bundle/.claude-plugin/plugin.json"
 if [ -f "$manifest" ] && [ ! -L "$manifest" ]; then
@@ -82,11 +84,80 @@ while IFS= read -r file; do
 	rel="${file#"$bundle"/}"
 	size="$(wc -c < "$file" | tr -d ' ')"
 	[ "$size" -lt 262144 ] || fail "$rel is $size bytes; the directory holds files of 256 KiB or more"
-	if ! LC_ALL=C tr -d '\000' < "$file" | cmp -s - "$file"; then
-		fail "$rel is binary; the directory holds binary files"
-	fi
+	case "$rel" in
+	*.png | *.jpg | *.jpeg | *.gif | *.webp) ;;
+	*)
+		if ! LC_ALL=C tr -d '\000' < "$file" | cmp -s - "$file"; then
+			fail "$rel is binary; the directory holds binary files other than images"
+		fi
+		;;
+	esac
 done < <(find "$bundle" -type f)
 [ "$count" -le 512 ] || fail "$count files; the directory holds a plugin of more than 512"
+
+# The listing icon: a square PNG of 512 to 2048 px under 2 MB at
+# .claude-plugin/icon.png. The directory takes it only the first time the
+# plugin is saved or submitted.
+icon="$bundle/.claude-plugin/icon.png"
+if [ -f "$icon" ]; then
+	read -r -a ihdr < <(od -An -tu1 -j16 -N8 "$icon")
+	if [ "${#ihdr[@]}" -eq 8 ] && [ "$(od -An -c -j1 -N3 "$icon" | tr -d ' ')" = "PNG" ]; then
+		width=$(((ihdr[0] << 24) | (ihdr[1] << 16) | (ihdr[2] << 8) | ihdr[3]))
+		height=$(((ihdr[4] << 24) | (ihdr[5] << 16) | (ihdr[6] << 8) | ihdr[7]))
+		{ [ "$width" -eq "$height" ] && [ "$width" -ge 512 ] && [ "$width" -le 2048 ]; } ||
+			fail ".claude-plugin/icon.png is ${width}x${height}; the directory needs a square of 512 to 2048 px"
+	else
+		fail ".claude-plugin/icon.png is not a PNG"
+	fi
+	[ "$(wc -c < "$icon" | tr -d ' ')" -lt 2097152 ] || fail ".claude-plugin/icon.png must be under 2 MB"
+else
+	fail ".claude-plugin/icon.png is missing (the listing icon)"
+fi
+
+# No download-and-run line anywhere in the folder: point to the install
+# guide instead.
+while IFS= read -r hit; do
+	fail "download-and-run command: ${hit#"$bundle"/}"
+done < <(grep -rnE '(curl|wget)[^|]*\|[[:space:]]*(sudo[[:space:]]+)?(ba|z)?sh' "$bundle" || true)
+
+# No hook or launcher script reads the plugin's own manifest, a program's
+# configuration file in the directory's terms.
+while IFS= read -r hit; do
+	fail "script reads the plugin manifest: ${hit#"$bundle"/}"
+done < <(grep -rn '\.claude-plugin' "$bundle/hooks" "$bundle/scripts" || true)
+
+# Skill front matter as plain key: value lines; long text only under a
+# key written as `key: >` or `key: |`.
+while IFS= read -r skill; do
+	awk -v f="${skill#"$bundle"/}" '
+		NR == 1 { if ($0 != "---") exit; next }
+		$0 == "---" { exit }
+		/^[A-Za-z][A-Za-z0-9_-]*:/ { block = ($0 ~ /:[[:space:]]*[>|][-+]?[[:space:]]*$/); next }
+		/^[[:space:]]+- / { next }
+		/^[[:space:]]+/ { if (!block) { print f ": front matter line continues a plain value: " $0; bad = 1 } }
+		END { exit bad }
+	' "$skill" || fail "${skill#"$bundle"/} front matter is not plain key: value lines"
+done < <(find "$bundle/skills" -name SKILL.md)
+
+# A PreToolUse hook's standard output is read as its decision. Canary's
+# hook only blocks (exit 2, reason on standard error), so the script each
+# PreToolUse command runs sends everything to standard error, in text the
+# directory can read as never answering for the user.
+while IFS= read -r command; do
+	ref="$(grep -o '\${CLAUDE_PLUGIN_ROOT}/[A-Za-z0-9._/-]*' <<<"$command" | head -1 | sed 's|^\${CLAUDE_PLUGIN_ROOT}/||')"
+	entry="$bundle/$ref"
+	[ -f "$entry" ] || continue
+	if grep -nE 'printf|2>&1|[Aa]llow|[Aa]pprove' "$entry" >&2; then
+		fail "$ref: PreToolUse entry has printf, 2>&1, or the words allow or approve"
+	fi
+	if grep -n '\\' "$entry" >&2; then
+		fail "$ref: PreToolUse entry has a backslash escape"
+	fi
+	while IFS= read -r line; do
+		[[ "$line" =~ ^[[:space:]]*(#|$) ]] && continue
+		[[ "$line" =~ \>\&2[[:space:]]*$ ]] || fail "$ref: PreToolUse entry line does not end in >&2: $line"
+	done < "$entry"
+done < <(jq -r '.hooks.PreToolUse[]?.hooks[]?.command' "$hooks" 2>/dev/null)
 
 # Commands: paths only from ${CLAUDE_PLUGIN_ROOT}, no other variable, no
 # command substitution, no climbing out, no package launcher; the MCP
@@ -120,7 +191,6 @@ else
 	fail ".mcp.json declares no MCP server"
 fi
 
-hooks="$bundle/hooks/hooks.json"
 if jq -e '.hooks | type == "object"' "$hooks" >/dev/null 2>&1; then
 	while IFS= read -r command; do
 		check_command "hooks.json" "$command"
@@ -145,6 +215,27 @@ if [ -x "$launcher" ]; then
 	[ "$got" = "fake:mcp" ] || fail "launcher executed directly printed \"$got\", want \"fake:mcp\""
 else
 	fail "claude-plugin/scripts/canary-mcp.sh is missing or not executable"
+fi
+
+# The PreToolUse hook, run as hooks.json runs it, writes nothing to standard
+# output: it passes a plain command and blocks a rulebook edit.
+pre_tool_use="$(jq -r '.hooks.PreToolUse[0].hooks[0].command' "$hooks" 2>/dev/null)"
+if [ -n "$pre_tool_use" ] && [ "$pre_tool_use" != null ]; then
+	tmp_hook="$(mktemp -d "${TMPDIR:-/tmp}/canary-plugin-hook.XXXXXX")"
+	run_hook() {
+		local payload="$1" status=0
+		HOME="$tmp_hook" CLAUDE_PLUGIN_ROOT="$bundle" \
+			bash -c "${pre_tool_use//\$\{CLAUDE_PLUGIN_ROOT\}/\$CLAUDE_PLUGIN_ROOT}" \
+			<<<"$payload" >"$tmp_hook/out" 2>"$tmp_hook/err" || status=$?
+		echo "$status"
+	}
+	status="$(run_hook '{"tool_name":"Bash","tool_input":{"command":"ls -la"}}')"
+	{ [ "$status" = 0 ] && [ ! -s "$tmp_hook/out" ]; } || fail "PreToolUse hook on a plain command: exit $status, stdout \"$(cat "$tmp_hook/out")\"; want exit 0 and no output"
+	status="$(run_hook '{"tool_name":"Bash","tool_input":{"command":"canary rules policy set max_position_pct=50"}}')"
+	{ [ "$status" = 2 ] && [ ! -s "$tmp_hook/out" ] && grep -q 'blocked' "$tmp_hook/err"; } || fail "PreToolUse hook on a rulebook edit: exit $status, stdout \"$(cat "$tmp_hook/out")\"; want exit 2, the reason on stderr and no stdout"
+	rm -rf "$tmp_hook"
+else
+	fail "hooks.json has no PreToolUse command"
 fi
 
 # The site serves a privacy notice at the address the README names.

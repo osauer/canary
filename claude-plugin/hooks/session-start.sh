@@ -18,7 +18,7 @@ if ! command -v canary >/dev/null 2>&1; then
 	if command -v ibkr >/dev/null 2>&1; then
 		printf '\n[Canary plugin] A retired `ibkr` executable is on PATH, but hooks will not invoke it. Install the canonical `canary` executable, remove the retired entry, then restart your Claude Code session.\n\n' >&2
 	else
-		printf '\n[Canary plugin] The `canary` binary is not on your PATH.\nInstall Canary with one of:\n  curl -fsSL https://raw.githubusercontent.com/osauer/canary/main/install.sh | sh\n  make install GO_TAGS=""   (from a checkout of github.com/osauer/canary)\nThen restart your Claude Code session.\n\n' >&2
+		printf '\n[Canary plugin] The `canary` binary is not on your PATH.\nInstall Canary: https://osauer.dev/canary/docs/start/install.html\nor, from a checkout of github.com/osauer/canary: make install GO_TAGS=""\nThen restart your Claude Code session.\n\n' >&2
 	fi
 	exit 0
 fi
@@ -33,13 +33,11 @@ bin_raw=$("$cli_bin" version --json 2>/dev/null | jq -r '.version // empty')
 # `canary version --json` reports `git describe`, e.g.
 bin_semver=$(printf '%s' "$bin_raw" | sed -E 's/^v//; s/-[0-9]+-g[a-f0-9]+(-dirty)?$//')
 
-# Plugin version lives at $CLAUDE_PLUGIN_ROOT/.claude-plugin/plugin.json. CC sets
-# `make check` and release) fails when the constant's major.minor drifts
-plugin_semver=""
-if [ -n "${CLAUDE_PLUGIN_ROOT:-}" ] && [ -f "$CLAUDE_PLUGIN_ROOT/.claude-plugin/plugin.json" ]; then
-	plugin_semver=$(jq -r '.version // empty' "$CLAUDE_PLUGIN_ROOT/.claude-plugin/plugin.json" 2>/dev/null)
-fi
-[ -z "$plugin_semver" ] && plugin_semver="3.56.0"
+# The plugin's version; the check compares major.minor only.
+# hook-version-check (in `make check` and release) fails when it drifts from
+# the plugin manifest. The hook reads no manifest itself: Anthropic's plugin
+# directory refuses a hook that points at a program's configuration file.
+plugin_semver="3.56.0"
 
 bin_mm=$(printf '%s' "$bin_semver" | awk -F. 'NF>=2 {print $1 "." $2}')
 plg_mm=$(printf '%s' "$plugin_semver" | awk -F. 'NF>=2 {print $1 "." $2}')
@@ -51,11 +49,11 @@ plg_mm=$(printf '%s' "$plugin_semver" | awk -F. 'NF>=2 {print $1 "." $2}')
 
 older=$(printf '%s\n%s\n' "$bin_mm" "$plg_mm" | sort -V | head -n1)
 if [ "$older" = "$bin_mm" ]; then
-	printf '\n[Canary plugin] Version skew detected.\n  binary: %s (major.minor %s)\n  plugin: %s (major.minor %s)\nThe binary is older than the plugin. The skill may reference subcommands the\nbinary does not expose yet, producing `unknown subcommand` errors.\nUpdate the binary:\n  curl -fsSL https://raw.githubusercontent.com/osauer/canary/main/install.sh | sh\nSee the "Claude Code" section in README.md for both release channels.\n\n' \
-		"$bin_semver" "$bin_mm" "$plugin_semver" "$plg_mm" >&2
+	printf '\n[Canary plugin] Version skew detected.\n  binary: %s (major.minor %s)\n  plugin: major.minor %s\nThe binary is older than the plugin. The skill may reference subcommands the\nbinary does not expose yet, producing `unknown subcommand` errors.\nUpdate the binary: https://osauer.dev/canary/docs/start/updating.html\nSee the "Claude Code" section in README.md for both release channels.\n\n' \
+		"$bin_semver" "$bin_mm" "$plg_mm" >&2
 else
-	printf '\n[Canary plugin] Version skew detected.\n  binary: %s (major.minor %s)\n  plugin: %s (major.minor %s)\nThe plugin is older than the binary. The skill may not describe subcommands\nthe binary now exposes.\nUpdate the plugin:\n  claude plugin update canary@canary\nSee the "Claude Code" section in README.md for both release channels.\n\n' \
-		"$bin_semver" "$bin_mm" "$plugin_semver" "$plg_mm" >&2
+	printf '\n[Canary plugin] Version skew detected.\n  binary: %s (major.minor %s)\n  plugin: major.minor %s\nThe plugin is older than the binary. The skill may not describe subcommands\nthe binary now exposes.\nUpdate the plugin:\n  claude plugin update canary@canary\nSee the "Claude Code" section in README.md for both release channels.\n\n' \
+		"$bin_semver" "$bin_mm" "$plg_mm" >&2
 fi
 
 exit 0

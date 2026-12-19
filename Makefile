@@ -612,7 +612,7 @@ agent-config-check: hook-behavior-check ## Validate project agent config, hooks,
 # missing or duplicated, so restructuring the hook can't silently skip it.
 hook-version-check: ## Ensure session-start.sh fallback version tracks .claude-plugin/plugin.json (major.minor)
 	@command -v jq >/dev/null 2>&1 || { echo "jq missing on PATH; install jq or skip"; exit 1; }
-	@fallback=$$(sed -n 's/.*&& plugin_semver="\([0-9][0-9.]*\)".*/\1/p' hooks/session-start.sh); \
+	@fallback=$$(sed -n 's/^plugin_semver="\([0-9][0-9.]*\)".*/\1/p' hooks/session-start.sh); \
 	count=$$(printf '%s\n' "$$fallback" | grep -c .); \
 	if [ "$$count" -ne 1 ]; then \
 		echo "hook-version-check: expected exactly one fallback plugin_semver=\"X.Y.Z\" assignment in hooks/session-start.sh, found $$count" >&2; \

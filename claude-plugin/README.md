@@ -33,8 +33,10 @@ those commands unless the user has turned trading on in that build.
   that page, never into the chat.
 - A SessionStart hook, `hooks/session-start.sh`, that runs `canary version`
   and warns when `canary` is missing or its version differs from the plugin's.
-- A PreToolUse hook on shell commands, `hooks/canary-pre-tool-use.sh`. It
-  reads the command Claude is about to run, blocks broker-changing `canary`
+- A PreToolUse hook on shell commands, `hooks/pre-tool-use.sh`, which runs
+  the check in `hooks/canary-pre-tool-use.sh` with all its output on standard
+  error, so it can only block, never answer for the user. It reads the
+  command Claude is about to run, blocks broker-changing `canary`
   commands unless trading is turned on, and blocks shell commands that change
   Canary's risk limits or settings. For a broker-changing command it asks the
   local `canary` program for its trading status.

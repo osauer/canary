@@ -34,7 +34,7 @@ cat >&2 <<'EOF'
 Canary Claude Code plugin could not find an executable canary binary.
 
 Install the CLI first, then restart Claude Code:
-  curl -fsSL https://raw.githubusercontent.com/osauer/canary/main/install.sh | sh
+  https://osauer.dev/canary/docs/start/install.html
 
 For local development from a checkout:
   make install GO_TAGS=""
