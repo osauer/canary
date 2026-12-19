@@ -13,17 +13,24 @@
 #                                    is tracked, and every path#anchor entry's
 #                                    Markdown page still has that heading, by
 #                                    the id the site generator gives it
+#   scripts/check-layout.sh moved    the Makefile and the CI workflows name
+#                                    no path under the place it held before
+#                                    scripts/layout/moves.tsv moved it; no
+#                                    Markdown check reads those files, and a
+#                                    stale path there fails only where the
+#                                    target runs (2026-12-19: the hosted app
+#                                    render job)
 #
-# Both read the index (`git ls-files`), so a staged move counts before it is
+# All read the index (`git ls-files`), so a staged move counts before it is
 # committed. Run from anywhere inside the repository.
 
 set -euo pipefail
 
 mode="${1:-}"
 case "$mode" in
-layout | pinned) ;;
+layout | pinned | moved) ;;
 *)
-	echo "usage: scripts/check-layout.sh layout|pinned" >&2
+	echo "usage: scripts/check-layout.sh layout|pinned|moved" >&2
 	exit 2
 	;;
 esac
@@ -91,6 +98,40 @@ if [ "$mode" = pinned ]; then
 		exit 1
 	fi
 	echo "layout pinned: all $count pinned paths are tracked and all $anchors pinned headings are present"
+	exit 0
+fi
+
+if [ "$mode" = moved ]; then
+	# An old place counts when it is a moved file or the directory of one,
+	# has at least two components, and is no longer tracked.
+	olds="$(awk -F '\t' '/^#/ || NF == 0 { next } { print $1; d = $1; sub(/\/[^\/]*$/, "", d); if (d != $1) print d }' scripts/layout/moves.tsv |
+		grep / | sort -u | while IFS= read -r old; do
+			[ -z "$(git ls-files -- "$old" | head -n 1)" ] && printf '%s\n' "$old"
+		done || true)"
+	build_files="$(git ls-files -- Makefile '.github/workflows/*.yml' '.github/workflows/*.yaml')"
+	bad=0
+	checked=0
+	while IFS= read -r old; do
+		[ -n "$old" ] || continue
+		checked=$((checked + 1))
+		escaped="$(printf '%s' "$old" | sed 's/[][\.*^$+?(){}|]/\\&/g')"
+		# A whole path token: not the tail of a longer path, except after a
+		# make variable such as $(CURDIR)/ or after ./, which stand for a
+		# checkout's root.
+		pattern="(^|[^A-Za-z0-9_./-]|\\\$\\((CURDIR|[A-Z_]*SOURCE_DIR)\\)/|(^|[^A-Za-z0-9_./-])\\./)${escaped}([^A-Za-z0-9_-]|\$)"
+		while IFS= read -r file; do
+			[ -n "$file" ] || continue
+			if hits="$(grep -nE -- "$pattern" "$file")"; then
+				printf '%s\n' "$hits" | sed "s|^|moved path named: $old in $file:|" >&2
+				bad=$((bad + 1))
+			fi
+		done <<<"$build_files"
+	done <<<"$olds"
+	if [ "$bad" -gt 0 ]; then
+		echo "layout moved: $bad old paths are still named in the Makefile or the CI workflows; scripts/layout/moves.tsv says where each went" >&2
+		exit 1
+	fi
+	echo "layout moved: the Makefile and the CI workflows name none of $checked old paths"
 	exit 0
 fi
 

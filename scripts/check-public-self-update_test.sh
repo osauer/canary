@@ -161,4 +161,72 @@ if ! grep -q 'checksum mismatch' "$test_root/tampered-output"; then
 	exit 1
 fi
 
+# The first release on a major: the newest release of the earlier major must
+# stay put and name the new release and the guide; crossing, or staying
+# silent, fails.
+guide_url="$(sed -n 's/^const majorUpdateGuideURL = "\(https:[^"]*\)"$/\1/p' "$repo_root/internal/cli/update.go")"
+[ -n "$guide_url" ] || { echo "check-public-self-update test: no guide address in internal/cli/update.go" >&2; exit 1; }
+printf '%s  %s\n' "$archive_digest" canary-v1.2.3-darwin-arm64.tar.gz >"$fixture/SHA256SUMS"
+cat >"$fixture/releases.json" <<'JSON'
+[
+  {"tag_name":"v2.0.0","draft":false,"prerelease":false},
+  {"tag_name":"v1.2.3","draft":false,"prerelease":false},
+  {"tag_name":"v1.2.2","draft":false,"prerelease":false}
+]
+JSON
+write_major_fixture() {
+	local behaviour="$1"
+	cat >"$archive_root/canary" <<OLD
+#!/usr/bin/env bash
+set -euo pipefail
+case "\${1:-}" in
+version)
+	printf '%s\n' '{"program":"canary","version":"v1.2.3","commit":"1111111111111111111111111111111111111111","goos":"darwin","goarch":"arm64"}'
+	;;
+update)
+	[ "\${2:-}" = "--no-restart" ] && [ "\$#" -eq 2 ] || exit 2
+	case "$behaviour" in
+	stays) printf '%s\n' 'canary is up to date' 'canary update: v2.0.0 is available as a new major version. This command stays on the installed major version; to move, install Canary again: $guide_url' ;;
+	silent) printf '%s\n' 'canary is up to date' ;;
+	crosses)
+		mkdir -p "\$CANARY_INSTALL_DIR"
+		printf '%s\n' '#!/usr/bin/env bash' >"\$CANARY_INSTALL_DIR/canary"
+		chmod 0755 "\$CANARY_INSTALL_DIR/canary"
+		printf '%s\n' 'canary update: v2.0.0 is available as a new major version. $guide_url'
+		;;
+	esac
+	;;
+*) exit 2 ;;
+esac
+OLD
+	chmod 0755 "$archive_root/canary"
+	(
+		cd "$test_root/archive"
+		tar -czf "$fixture/canary-v1.2.3-darwin-arm64.tar.gz" canary-v1.2.3-darwin-arm64
+	)
+	printf '%s  %s\n' "$(shasum -a 256 "$fixture/canary-v1.2.3-darwin-arm64.tar.gz" | awk '{print $1}')" \
+		canary-v1.2.3-darwin-arm64.tar.gz >"$fixture/SHA256SUMS"
+}
+run_major_witness() {
+	PATH="$fake_bin:/usr/bin:/bin" \
+	PUBLIC_SELF_UPDATE_FIXTURE="$fixture" \
+		"$checker" v2.0.0
+}
+write_major_fixture stays
+major_output="$(run_major_witness)"
+if [ "$major_output" != "check-public-self-update: OK previous=v1.2.3 target=v2.0.0 host=darwin/arm64 variant=standard restart=no major=stays-and-names-target" ]; then
+	echo "check-public-self-update test: first release on a major reported unexpected evidence" >&2
+	printf '%s\n' "$major_output" >&2
+	exit 1
+fi
+for behaviour in silent crosses; do
+	write_major_fixture "$behaviour"
+	if run_major_witness >"$test_root/major-$behaviour" 2>&1; then
+		echo "check-public-self-update test: an earlier-major updater that $behaviour passed" >&2
+		exit 1
+	fi
+done
+grep -q 'did not name v2.0.0' "$test_root/major-silent" || { echo "check-public-self-update test: a silent updater reported the wrong failure" >&2; cat "$test_root/major-silent" >&2; exit 1; }
+grep -q 'installed a binary across a major version' "$test_root/major-crosses" || { echo "check-public-self-update test: a crossing updater reported the wrong failure" >&2; cat "$test_root/major-crosses" >&2; exit 1; }
+
 echo "check-public-self-update test: OK"

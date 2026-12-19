@@ -5,7 +5,8 @@
 # Fixture test for check-layout.sh: a tree that matches its lists passes, and
 # each clause fails on the defect it names: a root entry outside the
 # allowlist or missing from the tree, a public package outside the list, a
-# command outside cmd/, Go under scripts/, a pinned path that moved.
+# command outside cmd/, Go under scripts/, a pinned path that moved, a build
+# file that names a moved path under its old place.
 
 set -euo pipefail
 
@@ -111,6 +112,24 @@ git -C "$test_root" mv pkg/client/api.go pkg/client/client.go
 git -C "$test_root" mv cmd/app cmd/tool
 expect_fail pinned "pinned path missing: cmd/app"
 git -C "$test_root" mv cmd/tool cmd/app
+
+# A build file that names a path under its old place fails; the new place,
+# and a longer path that merely ends in the old one, pass.
+write scripts/layout/moves.tsv $'# old path\tnew path\tkind\nweb/ui/app.js\tinternal/ui/app.js\tmove'
+write internal/ui/app.js 'app'
+write Makefile $'render:\n\tnode run.mjs --root "$(CURDIR)/internal/ui" --also pkg/web/ui/x'
+git -C "$test_root" add scripts/layout/moves.tsv internal/ui Makefile
+expect_pass moved
+write Makefile $'render:\n\tnode run.mjs --root "$(CURDIR)/web/ui"'
+expect_fail moved "moved path named: web/ui in Makefile:2"
+write Makefile $'render:\n\ttest -f "$(SOURCE_DIR)/web/ui/app.js"'
+expect_fail moved "moved path named: web/ui/app.js in Makefile:2"
+write .github/workflows/ci.yml $'steps:\n  - run: npm ci --prefix web/ui'
+write Makefile $'render:\n\tnode run.mjs'
+git -C "$test_root" add .github
+expect_fail moved "moved path named: web/ui in .github/workflows/ci.yml:2"
+git -C "$test_root" rm -q -f .github/workflows/ci.yml
+expect_pass moved
 
 # A pinned heading: renaming it breaks every link to its anchor, while an
 # explicit id keeps the anchor whatever the heading says.
