@@ -571,10 +571,11 @@ plugin-check: ## Validate plugin/marketplace manifests with `claude plugin valid
 	@command -v claude >/dev/null 2>&1 || { echo "claude CLI not on PATH; install Claude Code or skip with: make check plugin-check= "; exit 1; }
 	claude plugin validate --strict .
 	claude plugin validate --strict claude-plugin
-	@out=$$(claude plugin tag claude-plugin --dry-run 2>&1) || case "$$out" in \
-		*"already exists"*) ;; \
-		*) printf '%s\n' "$$out" >&2; echo "plugin-check: the release tags the plugin with this command after the version tag is public; it must find the manifest" >&2; exit 1 ;; \
-	esac
+	@out=$$(claude plugin tag claude-plugin --dry-run --force 2>&1) || { \
+		printf '%s\n' "$$out" >&2; \
+		echo "plugin-check: the release tags the plugin with this command after the version tag is public; it must find the manifest" >&2; \
+		exit 1; \
+	}
 	@$(MAKE) --no-print-directory hook-version-check
 	@$(MAKE) --no-print-directory registry-version-check
 
