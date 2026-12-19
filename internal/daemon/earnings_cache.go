@@ -46,7 +46,12 @@ const (
 	earningsTTL                            = 45 * 24 * time.Hour
 	earningsFetchTimeout                   = 8 * time.Second
 	earningsFailureRetry                   = 15 * time.Minute
-	earningsAuthorityCommitRetry           = time.Minute
+	// A source that refuses every request is asked half as often after each
+	// refusal, up to this cap; its first answer returns to the daily cadence.
+	// Nasdaq's edge refused every request from 2026-12-17 18:25 CET while the
+	// daemon asked again every 15 minutes.
+	earningsFailureRetryMax      = 4 * time.Hour
+	earningsAuthorityCommitRetry = time.Minute
 	// A temporary connector-inactive mark is not a provider verdict. Keep its
 	// unsupported-security quiet period below.
 	earningsContractResolutionRetry = 5 * time.Minute
@@ -772,7 +777,7 @@ func (c *earningsCache) refreshTarget(ctx context.Context, target earningsRefres
 			result, err = secondaryFetch(ctx, sym)
 			completedAt := c.clock()
 			c.mu.Lock()
-			c.noteSecondaryAnswerLocked(normalizeEarningsAttempt(provider, sym, result, attemptedAt, completedAt))
+			c.noteSecondaryAnswerLocked(normalizeEarningsAttempt(provider, sym, result, attemptedAt, completedAt, state.Providers[provider].LastAttempt))
 			c.mu.Unlock()
 		default:
 			result = transportFailureResult(rpc.SourceFailureInvalidPayload, rpc.SourceFailureStageAuthorityPersist, false, c.clock())
@@ -781,7 +786,7 @@ func (c *earningsCache) refreshTarget(ctx context.Context, target earningsRefres
 		completedAt := c.clock()
 		completed = append(completed, earningsCompletedProvider{
 			provider: provider,
-			attempt:  normalizeEarningsAttempt(provider, sym, result, attemptedAt, completedAt),
+			attempt:  normalizeEarningsAttempt(provider, sym, result, attemptedAt, completedAt, state.Providers[provider].LastAttempt),
 			localErr: err,
 		})
 	}
@@ -927,7 +932,7 @@ func (c *earningsCache) refreshTarget(ctx context.Context, target earningsRefres
 	}
 }
 
-func normalizeEarningsAttempt(provider, symbol string, result earningsProviderFetchResult, attemptedAt, completedAt time.Time) earningsProviderAttempt {
+func normalizeEarningsAttempt(provider, symbol string, result earningsProviderFetchResult, attemptedAt, completedAt time.Time, previous earningsProviderAttempt) earningsProviderAttempt {
 	status := result.Status
 	if !validEarningsProviderStatus(status) {
 		status = rpc.EarningsStatusTransportFailure
@@ -969,7 +974,7 @@ func normalizeEarningsAttempt(provider, symbol string, result earningsProviderFe
 		}
 		attempt.LastFailure = &failure
 	}
-	next := earningsNextAttempt(status, attempt.LastFailure, completedAt)
+	next := earningsNextAttempt(status, attempt.LastFailure, completedAt, previous)
 	attempt.NextAttempt = &next
 	return attempt
 }
@@ -1011,7 +1016,10 @@ func earningsProviderDecodeStage(provider string) string {
 	return rpc.SourceFailureStageNasdaqSchema
 }
 
-func earningsNextAttempt(status string, failure *rpc.SourceFailure, completedAt time.Time) time.Time {
+// earningsNextAttempt schedules the provider's next read. previous is the
+// stored attempt this one replaces, so the backoff survives a restart and
+// needs no stored field of its own.
+func earningsNextAttempt(status string, failure *rpc.SourceFailure, completedAt time.Time, previous earningsProviderAttempt) time.Time {
 	switch status {
 	case rpc.EarningsStatusDate, rpc.EarningsStatusNoDatePublished:
 		return completedAt.Add(earningsFreshWindow)
@@ -1026,10 +1034,22 @@ func earningsNextAttempt(status string, failure *rpc.SourceFailure, completedAt 
 		if failure != nil && failure.Stage == rpc.SourceFailureStageWSHContractResolve {
 			return completedAt.Add(earningsContractResolutionRetry)
 		}
-		return completedAt.Add(earningsFailureRetry)
+		return completedAt.Add(earningsRefusalBackoff(previous))
 	default:
 		return completedAt.Add(earningsFailureRetry)
 	}
+}
+
+// earningsRefusalBackoff doubles the wait after each retryable refusal in a
+// row, from earningsFailureRetry up to earningsFailureRetryMax. Any other
+// previous outcome starts the streak again.
+func earningsRefusalBackoff(previous earningsProviderAttempt) time.Duration {
+	failure := previous.LastFailure
+	if previous.Status != rpc.EarningsStatusTransportFailure || failure == nil || !failure.Retryable ||
+		failure.Stage == rpc.SourceFailureStageWSHContractResolve || previous.NextAttempt == nil {
+		return earningsFailureRetry
+	}
+	return min(max(2*previous.NextAttempt.Sub(previous.CompletedAt), earningsFailureRetry), earningsFailureRetryMax)
 }
 
 const nasdaqAnnouncementLead = "Earnings announcement* for "
