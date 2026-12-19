@@ -10,10 +10,10 @@ import (
 	"strings"
 	"time"
 
-	"github.com/osauer/canary/v3/internal/daemon"
-	"github.com/osauer/canary/v3/internal/risk"
-	"github.com/osauer/canary/v3/internal/rpc"
-	"github.com/osauer/canary/v3/internal/rpc/api"
+	"github.com/osauer/canary/v4/internal/daemon"
+	"github.com/osauer/canary/v4/internal/risk"
+	"github.com/osauer/canary/v4/internal/rpc"
+	"github.com/osauer/canary/v4/internal/rpc/api"
 )
 
 // runRulesPolicy shows the Rulebook limits in force (from the daemon) or,

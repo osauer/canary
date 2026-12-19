@@ -15,7 +15,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/osauer/canary/v3/internal/rpc"
+	"github.com/osauer/canary/v4/internal/rpc"
 )
 
 // orderJournalKeyAliasesQuadratic is the alias pass as it was before it was

@@ -7,8 +7,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/osauer/canary/v3/internal/marketcal"
-	"github.com/osauer/canary/v3/internal/rpc"
+	"github.com/osauer/canary/v4/internal/marketcal"
+	"github.com/osauer/canary/v4/internal/rpc"
 )
 
 func stockRow(symbol, venue, currency string, base float64) rpc.PositionView {

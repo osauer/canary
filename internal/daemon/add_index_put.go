@@ -9,8 +9,8 @@ import (
 	"math"
 	"time"
 
-	"github.com/osauer/canary/v3/internal/risk"
-	"github.com/osauer/canary/v3/internal/rpc"
+	"github.com/osauer/canary/v4/internal/risk"
+	"github.com/osauer/canary/v4/internal/rpc"
 )
 
 // A put on a Rulebook hedge symbol is index protection for the whole long

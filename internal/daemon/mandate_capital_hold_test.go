@@ -7,7 +7,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/osauer/canary/v3/internal/mandate"
+	"github.com/osauer/canary/v4/internal/mandate"
 )
 
 // The capital hold is served typed: flow_suspected while it can still clear

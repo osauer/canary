@@ -7,8 +7,8 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/osauer/canary/v3/internal/rpc"
-	positionstrategy "github.com/osauer/canary/v3/internal/strategy"
+	"github.com/osauer/canary/v4/internal/rpc"
+	positionstrategy "github.com/osauer/canary/v4/internal/strategy"
 )
 
 // strategyLineTestBook holds 3 SYND 100 calls: 1 the bought leg of a bull

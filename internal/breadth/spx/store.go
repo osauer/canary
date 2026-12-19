@@ -14,7 +14,7 @@ import (
 	"path/filepath"
 	"time"
 
-	"github.com/osauer/canary/v3/internal/daemon/corestore"
+	"github.com/osauer/canary/v4/internal/daemon/corestore"
 )
 
 // Store persists the engine's current snapshot, constituent windows, and

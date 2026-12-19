@@ -8,7 +8,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/osauer/canary/v3/internal/rpc"
+	"github.com/osauer/canary/v4/internal/rpc"
 )
 
 // A synthetic session of 78 five-minute bars, its first hour falling to a

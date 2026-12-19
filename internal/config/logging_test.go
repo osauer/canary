@@ -4,7 +4,7 @@
 package config
 
 import (
-	"github.com/osauer/canary/v3/internal/marketcal"
+	"github.com/osauer/canary/v4/internal/marketcal"
 	"os"
 	"path/filepath"
 	"slices"

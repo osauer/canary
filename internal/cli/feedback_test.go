@@ -11,8 +11,8 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/osauer/canary/v3/internal/feedback"
-	"github.com/osauer/canary/v3/internal/rpc"
+	"github.com/osauer/canary/v4/internal/feedback"
+	"github.com/osauer/canary/v4/internal/rpc"
 )
 
 // goldenFeedbackReport is the fixed report both golden cases render: the

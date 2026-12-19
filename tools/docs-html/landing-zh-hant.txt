@@ -816,8 +816,8 @@ zh: Go 函式庫
 en: Go TWS library
 zh: Go TWS 函式庫
 
-en: Pure-Go TWS wire client (<code>pkg/ibkr</code>), loopback simulator (<code>twssim</code>) and daemon client under <code>github.com/osauer/canary/v3</code>.
-zh: 位於 <code>github.com/osauer/canary/v3</code> 的純 Go TWS 通訊協定客戶端（<code>pkg/ibkr</code>）、本機迴路模擬器（<code>twssim</code>）及守護程序客戶端。
+en: Pure-Go TWS wire client (<code>pkg/ibkr</code>), loopback simulator (<code>twssim</code>) and daemon client under <code>github.com/osauer/canary/v4</code>.
+zh: 位於 <code>github.com/osauer/canary/v4</code> 的純 Go TWS 通訊協定客戶端（<code>pkg/ibkr</code>）、本機迴路模擬器（<code>twssim</code>）及守護程序客戶端。
 
 en: moomoo and Futu
 zh: moomoo 及富途

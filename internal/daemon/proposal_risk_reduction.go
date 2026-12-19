@@ -11,9 +11,9 @@ import (
 	"strings"
 	"time"
 
-	"github.com/osauer/canary/v3/internal/marketcal"
-	"github.com/osauer/canary/v3/internal/risk"
-	"github.com/osauer/canary/v3/internal/rpc"
+	"github.com/osauer/canary/v4/internal/marketcal"
+	"github.com/osauer/canary/v4/internal/risk"
+	"github.com/osauer/canary/v4/internal/rpc"
 )
 
 // The risk-reduction bucket (owner decision 2026-09-26) trims an issuer at

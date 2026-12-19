@@ -15,9 +15,9 @@ import (
 	"testing"
 	"time"
 
-	"github.com/osauer/canary/v3/internal/broker"
-	"github.com/osauer/canary/v3/internal/daemon/corestore"
-	"github.com/osauer/canary/v3/internal/rpc"
+	"github.com/osauer/canary/v4/internal/broker"
+	"github.com/osauer/canary/v4/internal/daemon/corestore"
+	"github.com/osauer/canary/v4/internal/rpc"
 )
 
 func historyFixture(t *testing.T) (*Server, rpc.MarketHistoryParams, string, time.Time, rpc.MarketHistoryResult) {

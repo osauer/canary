@@ -15,9 +15,9 @@ import (
 	"sync"
 	"time"
 
-	"github.com/osauer/canary/v3/internal/daemon/corestore"
-	"github.com/osauer/canary/v3/internal/marketcal"
-	ibkrlib "github.com/osauer/canary/v3/pkg/ibkr"
+	"github.com/osauer/canary/v4/internal/daemon/corestore"
+	"github.com/osauer/canary/v4/internal/marketcal"
+	ibkrlib "github.com/osauer/canary/v4/pkg/ibkr"
 )
 
 const dailyPnLCloseCaptureStateKind = "daily_pnl_close_capture"

@@ -6,7 +6,7 @@ package daemon
 import (
 	"slices"
 
-	"github.com/osauer/canary/v3/internal/rpc"
+	"github.com/osauer/canary/v4/internal/rpc"
 )
 
 // CoverageStatus says how a broker serves a capability.

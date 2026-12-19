@@ -10,7 +10,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/osauer/canary/v3/internal/breadth/spx"
+	"github.com/osauer/canary/v4/internal/breadth/spx"
 )
 
 // The daily bars end on the last weekday whose New York open has passed, at

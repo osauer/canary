@@ -7,8 +7,8 @@ import (
 	"context"
 	"time"
 
-	"github.com/osauer/canary/v3/internal/core"
-	"github.com/osauer/canary/v3/internal/mandate"
+	"github.com/osauer/canary/v4/internal/core"
+	"github.com/osauer/canary/v4/internal/mandate"
 )
 
 // MethodMandateRisk serves the daemon-owned mandate risk verdict

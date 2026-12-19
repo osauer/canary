@@ -129,7 +129,7 @@ To evaluate Canary over stdio in an MCP host (Claude Desktop, Claude Code, Curso
   "mcpServers": {
     "canary-demo": {
       "command": "go",
-      "args": ["run", "github.com/osauer/canary/v3/cmd/canary-sim@latest", "mcp"]
+      "args": ["run", "github.com/osauer/canary/v4/cmd/canary-sim@latest", "mcp"]
     }
   }
 }

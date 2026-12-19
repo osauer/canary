@@ -13,11 +13,11 @@ import (
 	"os/signal"
 	"syscall"
 
-	"github.com/osauer/canary/v3/internal/config"
-	"github.com/osauer/canary/v3/internal/daemon"
-	"github.com/osauer/canary/v3/internal/dial"
-	"github.com/osauer/canary/v3/internal/logrotate"
-	"github.com/osauer/canary/v3/internal/productidentity"
+	"github.com/osauer/canary/v4/internal/config"
+	"github.com/osauer/canary/v4/internal/daemon"
+	"github.com/osauer/canary/v4/internal/dial"
+	"github.com/osauer/canary/v4/internal/logrotate"
+	"github.com/osauer/canary/v4/internal/productidentity"
 )
 
 // daemonMacroSources is overridden only by the hermetic integration binary.

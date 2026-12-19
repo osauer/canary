@@ -51,18 +51,20 @@ import (
 	"errors"
 	"flag"
 	"fmt"
+	"io/fs"
 	"os"
 	"os/exec"
 	"os/signal"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"sync/atomic"
 	"syscall"
 	"time"
 
-	"github.com/osauer/canary/v3/internal/dial"
-	"github.com/osauer/canary/v3/internal/rpc"
-	"github.com/osauer/canary/v3/internal/rpc/api"
+	"github.com/osauer/canary/v4/internal/dial"
+	"github.com/osauer/canary/v4/internal/rpc"
+	"github.com/osauer/canary/v4/internal/rpc/api"
 
 	_ "modernc.org/sqlite" // reads the stopped daemon's store
 )
@@ -356,6 +358,11 @@ func build(rev, dir string) (string, error) {
 		if out, err := exec.Command("cp", "-R", filepath.FromSlash(stackProgram), program).CombinedOutput(); err != nil {
 			return "", fmt.Errorf("overlay canary-sim: %v: %s", err, out)
 		}
+		// Across a module major (v3 to v4) the overlaid files import this
+		// tree's module path; the revision's packages answer to its own.
+		if err := retargetImports(src, []string{sim, program, filepath.Join(src, filepath.FromSlash(simulatedCalendar))}); err != nil {
+			return "", err
+		}
 	}
 	cmd := exec.Command("go", "build", "-buildvcs=false", "-o", bin, "./cmd/canary-sim")
 	cmd.Dir = src
@@ -366,6 +373,56 @@ func build(rev, dir string) (string, error) {
 		return "", fmt.Errorf("go build: %v: %s", err, out)
 	}
 	return bin, nil
+}
+
+// retargetImports rewrites this tree's module path to the revision tree's
+// own in the overlaid Go files under paths, when the two differ.
+func retargetImports(src string, paths []string) error {
+	ours, err := modulePath("go.mod")
+	if err != nil {
+		return err
+	}
+	theirs, err := modulePath(filepath.Join(src, "go.mod"))
+	if err != nil {
+		return err
+	}
+	if ours == theirs {
+		return nil
+	}
+	quoted := regexp.MustCompile(`"` + regexp.QuoteMeta(ours) + `(/[^"]*)?"`)
+	for _, root := range paths {
+		err := filepath.WalkDir(root, func(path string, d fs.DirEntry, err error) error {
+			if err != nil || d.IsDir() || !strings.HasSuffix(path, ".go") {
+				return err
+			}
+			data, err := os.ReadFile(path)
+			if err != nil {
+				return err
+			}
+			out := quoted.ReplaceAllFunc(data, func(m []byte) []byte {
+				return []byte(`"` + theirs + string(m[len(ours)+1:]))
+			})
+			return os.WriteFile(path, out, 0o600)
+		})
+		if err != nil {
+			return fmt.Errorf("retarget the overlay's imports to %s: %w", theirs, err)
+		}
+	}
+	return nil
+}
+
+// modulePath reads the module line of a go.mod file.
+func modulePath(goMod string) (string, error) {
+	data, err := os.ReadFile(goMod)
+	if err != nil {
+		return "", err
+	}
+	for line := range strings.SplitSeq(string(data), "\n") {
+		if rest, ok := strings.CutPrefix(strings.TrimSpace(line), "module "); ok {
+			return strings.TrimSpace(rest), nil
+		}
+	}
+	return "", fmt.Errorf("%s names no module", goMod)
 }
 
 // reading is what a phase's daemon served for the HYG/SPY row.

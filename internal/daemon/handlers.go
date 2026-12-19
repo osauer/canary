@@ -17,16 +17,16 @@ import (
 	"sync"
 	"time"
 
-	"github.com/osauer/canary/v3/internal/broker"
-	brokerIBKR "github.com/osauer/canary/v3/internal/broker/ibkr"
-	ibkrlib "github.com/osauer/canary/v3/pkg/ibkr"
+	"github.com/osauer/canary/v4/internal/broker"
+	brokerIBKR "github.com/osauer/canary/v4/internal/broker/ibkr"
+	ibkrlib "github.com/osauer/canary/v4/pkg/ibkr"
 
-	"github.com/osauer/canary/v3/internal/breadth/spx"
-	"github.com/osauer/canary/v3/internal/marketcal"
-	"github.com/osauer/canary/v3/internal/risk"
-	"github.com/osauer/canary/v3/internal/rpc"
-	"github.com/osauer/canary/v3/internal/rpc/api"
-	positionstrategy "github.com/osauer/canary/v3/internal/strategy"
+	"github.com/osauer/canary/v4/internal/breadth/spx"
+	"github.com/osauer/canary/v4/internal/marketcal"
+	"github.com/osauer/canary/v4/internal/risk"
+	"github.com/osauer/canary/v4/internal/rpc"
+	"github.com/osauer/canary/v4/internal/rpc/api"
+	positionstrategy "github.com/osauer/canary/v4/internal/strategy"
 )
 
 // dailyPnLStaleGrace is how old the account daily-P&L frame may be before

@@ -6,7 +6,7 @@ package daemon
 import (
 	"time"
 
-	"github.com/osauer/canary/v3/internal/rpc"
+	"github.com/osauer/canary/v4/internal/rpc"
 )
 
 const earningsHealthSourceID = "earnings:nasdaq"

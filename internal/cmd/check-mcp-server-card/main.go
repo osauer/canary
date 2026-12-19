@@ -12,7 +12,7 @@ import (
 	"fmt"
 	"os"
 
-	"github.com/osauer/canary/v3/internal/mcp"
+	"github.com/osauer/canary/v4/internal/mcp"
 )
 
 type serverCard struct {

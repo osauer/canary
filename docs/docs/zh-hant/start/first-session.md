@@ -137,7 +137,7 @@ go run ./cmd/canary-sim exec rules --json
   "mcpServers": {
     "canary-demo": {
       "command": "go",
-      "args": ["run", "github.com/osauer/canary/v3/cmd/canary-sim@latest", "mcp"]
+      "args": ["run", "github.com/osauer/canary/v4/cmd/canary-sim@latest", "mcp"]
     }
   }
 }

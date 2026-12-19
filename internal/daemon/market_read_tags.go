@@ -8,8 +8,8 @@ import (
 	"slices"
 	"time"
 
-	"github.com/osauer/canary/v3/internal/marketcal"
-	"github.com/osauer/canary/v3/internal/rpc"
+	"github.com/osauer/canary/v4/internal/marketcal"
+	"github.com/osauer/canary/v4/internal/rpc"
 )
 
 // The levels market.read draws its tags at. They are heuristics of the read,

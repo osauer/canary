@@ -2,31 +2,31 @@
 
 Updated: 2026-12-18. HTML version: https://osauer.dev/canary/go-interactive-brokers-tws-api/
 
-The Go module `github.com/osauer/canary/v3` provides two ways to integrate an Interactive Brokers (IBKR) session from Go:
+The Go module `github.com/osauer/canary/v4` provides two ways to integrate an Interactive Brokers (IBKR) session from Go:
 
 1. **`pkg/ibkr`** — a clean-room Go client for the TWS and IB Gateway TCP wire protocol (pure Go, MIT licensed, no CGo, no vendor SDK, no redistributed IBKR code).
 2. **`package canary`** — a typed local Unix-socket client that reads a running Canary daemon.
 
-Both ship with in-process test servers (`pkg/ibkr/twssim` and `canarytest`) so `go test -race` suites run without a live broker session, credentials or network access.
+Both ship with in-process test servers (`pkg/ibkr/twssim` and `pkg/canarytest`) so `go test -race` suites run without a live broker session, credentials or network access.
 
-## Packages in `github.com/osauer/canary/v3`
+## Packages in `github.com/osauer/canary/v4`
 
 | Import path | Role |
 |---|---|
-| `github.com/osauer/canary/v3/pkg/ibkr` | Clean-room Go TWS/IB Gateway wire-protocol client (`Connector` and low-level `Connection`). Wire transport only — no policy, authorisation or order journal. |
-| `github.com/osauer/canary/v3/pkg/ibkr/twssim` | Loopback TCP TWS simulator speaking server version 203. Answers handshakes, account streams, positions, contract lookups, quotes, option chains, daily bars, WhatIf previews, single-leg and `BAG` orders, and scripted broker faults. |
-| `github.com/osauer/canary/v3` | Go client (`package canary`) for a running local Canary daemon over Unix socket, exposing the read catalogue without an MCP subprocess. |
-| `github.com/osauer/canary/v3/pkg/canarytest` | Fake Canary daemon on a temporary Unix socket (`canarytest.Serve(t)`) for unit tests of Go applications built on `package canary`. |
+| `github.com/osauer/canary/v4/pkg/ibkr` | Clean-room Go TWS/IB Gateway wire-protocol client (`Connector` and low-level `Connection`). Wire transport only — no policy, authorisation or order journal. |
+| `github.com/osauer/canary/v4/pkg/ibkr/twssim` | Loopback TCP TWS simulator speaking server version 203. Answers handshakes, account streams, positions, contract lookups, quotes, option chains, daily bars, WhatIf previews, single-leg and `BAG` orders, and scripted broker faults. |
+| `github.com/osauer/canary/v4/pkg/canary` | Go client (`package canary`) for a running local Canary daemon over Unix socket, exposing the read catalogue without an MCP subprocess. |
+| `github.com/osauer/canary/v4/pkg/canarytest` | Fake Canary daemon on a temporary Unix socket (`canarytest.Serve(t)`) for unit tests of Go applications built on `package canary`. |
 
 ## Install
 
-Since `v3.38.0`, every Canary release tag is a direct Go module version on `/v3` (`/v2` ended at `v2.8.5`):
+Every Canary release tag is a direct Go module version: on `/v4` from `v4.0.0`, on `/v3` from `v3.38.0` to `v3.57`, and `/v2` ended at `v2.8.5`:
 
 ```sh
-go get github.com/osauer/canary/v3@latest
+go get github.com/osauer/canary/v4@latest
 ```
 
-When using the root `canary` daemon client, match the module version to `canary version` on the host.
+When using the `pkg/canary` daemon client, match the module version to `canary version` on the host.
 
 ## 1. Connect directly to IB Gateway or TWS (`pkg/ibkr`)
 
@@ -38,7 +38,7 @@ import (
 	"fmt"
 	"time"
 
-	"github.com/osauer/canary/v3/pkg/ibkr"
+	"github.com/osauer/canary/v4/pkg/ibkr"
 )
 
 func run(ctx context.Context) error {
@@ -135,8 +135,8 @@ Go callers generally choose between three patterns when connecting to Trader Wor
 
 ## References
 
-- `pkg/ibkr` on pkg.go.dev: https://pkg.go.dev/github.com/osauer/canary/v3/pkg/ibkr
-- `pkg/ibkr/twssim` on pkg.go.dev: https://pkg.go.dev/github.com/osauer/canary/v3/pkg/ibkr/twssim
+- `pkg/ibkr` on pkg.go.dev: https://pkg.go.dev/github.com/osauer/canary/v4/pkg/ibkr
+- `pkg/ibkr/twssim` on pkg.go.dev: https://pkg.go.dev/github.com/osauer/canary/v4/pkg/ibkr/twssim
 - Architecture: https://osauer.dev/canary/docs/internals/architecture.html
 - Daemon protocol: https://osauer.dev/canary/docs/internals/protocol.html
 - Interactive Brokers MCP server guide: https://osauer.dev/canary/interactive-brokers-mcp-server/

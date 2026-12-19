@@ -9,7 +9,7 @@ import (
 	"strconv"
 	"time"
 
-	"github.com/osauer/canary/v3/internal/marketcal"
+	"github.com/osauer/canary/v4/internal/marketcal"
 )
 
 // calendarMarkets are the daemon calendar's markets by the simulator's names.

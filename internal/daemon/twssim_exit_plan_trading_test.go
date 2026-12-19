@@ -17,12 +17,12 @@ import (
 	"testing"
 	"time"
 
-	"github.com/osauer/canary/v3/internal/config"
-	"github.com/osauer/canary/v3/internal/daemon/corestore"
-	"github.com/osauer/canary/v3/internal/marketcal"
-	"github.com/osauer/canary/v3/internal/risk"
-	"github.com/osauer/canary/v3/internal/rpc"
-	"github.com/osauer/canary/v3/pkg/ibkr/twssim"
+	"github.com/osauer/canary/v4/internal/config"
+	"github.com/osauer/canary/v4/internal/daemon/corestore"
+	"github.com/osauer/canary/v4/internal/marketcal"
+	"github.com/osauer/canary/v4/internal/risk"
+	"github.com/osauer/canary/v4/internal/rpc"
+	"github.com/osauer/canary/v4/pkg/ibkr/twssim"
 )
 
 // Exit plan scenarios: the real daemon against the TWS simulator. The plan

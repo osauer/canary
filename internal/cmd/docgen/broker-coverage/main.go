@@ -14,7 +14,7 @@ import (
 	"os"
 	"strings"
 
-	"github.com/osauer/canary/v3/internal/daemon"
+	"github.com/osauer/canary/v4/internal/daemon"
 )
 
 const defaultOutput = "internal-docs/design/broker-coverage.md"

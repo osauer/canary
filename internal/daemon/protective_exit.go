@@ -10,8 +10,8 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/osauer/canary/v3/internal/rpc"
-	ibkrlib "github.com/osauer/canary/v3/pkg/ibkr"
+	"github.com/osauer/canary/v4/internal/rpc"
+	ibkrlib "github.com/osauer/canary/v4/pkg/ibkr"
 )
 
 // Protective stock exit exemption (owner decision 2026-10-05 17:36 CEST,

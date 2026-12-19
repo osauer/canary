@@ -15,10 +15,10 @@ import (
 	"testing"
 	"time"
 
-	"github.com/osauer/canary/v3/internal/cli"
-	"github.com/osauer/canary/v3/internal/dial"
-	"github.com/osauer/canary/v3/internal/risk"
-	"github.com/osauer/canary/v3/internal/rpc"
+	"github.com/osauer/canary/v4/internal/cli"
+	"github.com/osauer/canary/v4/internal/dial"
+	"github.com/osauer/canary/v4/internal/risk"
+	"github.com/osauer/canary/v4/internal/rpc"
 )
 
 func TestPortfolioPlanAdaptersPreserveEvidenceAndCannotWrite(t *testing.T) {

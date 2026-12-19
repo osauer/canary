@@ -7,7 +7,7 @@ import (
 	"maps"
 	"slices"
 
-	"github.com/osauer/canary/v3/internal/rpc"
+	"github.com/osauer/canary/v4/internal/rpc"
 )
 
 // orderReadState is the order journal's fold kept between reads, so an

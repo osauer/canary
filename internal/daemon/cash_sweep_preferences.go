@@ -13,8 +13,8 @@ import (
 	"fmt"
 	"regexp"
 
-	"github.com/osauer/canary/v3/internal/daemon/corestore"
-	"github.com/osauer/canary/v3/internal/rpc"
+	"github.com/osauer/canary/v4/internal/daemon/corestore"
+	"github.com/osauer/canary/v4/internal/rpc"
 )
 
 const cashPriorityReceiptType = "cash_sweep_priority_saved"

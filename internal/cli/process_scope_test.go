@@ -7,7 +7,7 @@ import (
 	"bytes"
 	"context"
 	"errors"
-	"github.com/osauer/canary/v3/internal/procinfo"
+	"github.com/osauer/canary/v4/internal/procinfo"
 	"os"
 	"path/filepath"
 	"slices"

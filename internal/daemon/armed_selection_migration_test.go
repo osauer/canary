@@ -8,7 +8,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/osauer/canary/v3/internal/rpc"
+	"github.com/osauer/canary/v4/internal/rpc"
 )
 
 func armedSelectionLegacyRecord(t *testing.T, rig *automaticTestRig, state string) rpc.TradeProposal {

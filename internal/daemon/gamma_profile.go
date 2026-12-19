@@ -7,7 +7,7 @@ import (
 	"math"
 	"slices"
 
-	"github.com/osauer/canary/v3/internal/rpc"
+	"github.com/osauer/canary/v4/internal/rpc"
 )
 
 func gammaSkewKey(l legData) string { return l.tradingClass + ":" + l.expiryYMD }

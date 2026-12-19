@@ -9,12 +9,12 @@ import (
 	"slices"
 	"time"
 
-	"github.com/osauer/canary/v3/internal/core"
-	"github.com/osauer/canary/v3/internal/mandate"
-	"github.com/osauer/canary/v3/internal/marketcal"
-	"github.com/osauer/canary/v3/internal/register"
-	"github.com/osauer/canary/v3/internal/risk"
-	"github.com/osauer/canary/v3/internal/rpc"
+	"github.com/osauer/canary/v4/internal/core"
+	"github.com/osauer/canary/v4/internal/mandate"
+	"github.com/osauer/canary/v4/internal/marketcal"
+	"github.com/osauer/canary/v4/internal/register"
+	"github.com/osauer/canary/v4/internal/risk"
+	"github.com/osauer/canary/v4/internal/rpc"
 )
 
 // An entry's signal series (strategy-evaluator.md §7; decided by the

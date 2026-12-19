@@ -10,13 +10,13 @@ import (
 	"strings"
 	"time"
 
-	"github.com/osauer/canary/v3/internal/chainrec"
-	edgecore "github.com/osauer/canary/v3/internal/edge"
-	"github.com/osauer/canary/v3/internal/flexstmt"
-	"github.com/osauer/canary/v3/internal/marketcal"
-	"github.com/osauer/canary/v3/internal/risk"
-	"github.com/osauer/canary/v3/internal/rpc"
-	"github.com/osauer/canary/v3/internal/rpc/api"
+	"github.com/osauer/canary/v4/internal/chainrec"
+	edgecore "github.com/osauer/canary/v4/internal/edge"
+	"github.com/osauer/canary/v4/internal/flexstmt"
+	"github.com/osauer/canary/v4/internal/marketcal"
+	"github.com/osauer/canary/v4/internal/risk"
+	"github.com/osauer/canary/v4/internal/rpc"
+	"github.com/osauer/canary/v4/internal/rpc/api"
 )
 
 // replayHistoryLeadDays is how far before the window the underlying history

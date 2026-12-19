@@ -12,9 +12,9 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/osauer/canary/v3/internal/cli"
-	"github.com/osauer/canary/v3/internal/dial"
-	"github.com/osauer/canary/v3/internal/rpc"
+	"github.com/osauer/canary/v4/internal/cli"
+	"github.com/osauer/canary/v4/internal/dial"
+	"github.com/osauer/canary/v4/internal/rpc"
 )
 
 // paramsDaemon answers every request with result and hands the requests to

@@ -11,8 +11,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/osauer/canary/v3/internal/rpc"
-	ibkr "github.com/osauer/canary/v3/pkg/ibkr"
+	"github.com/osauer/canary/v4/internal/rpc"
+	ibkr "github.com/osauer/canary/v4/pkg/ibkr"
 )
 
 func TestSetupOptionListingsAreBoundedAndNeverInvented(t *testing.T) {

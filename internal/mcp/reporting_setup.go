@@ -20,8 +20,8 @@ import (
 	"syscall"
 	"time"
 
-	"github.com/osauer/canary/v3/internal/dial"
-	"github.com/osauer/canary/v3/internal/rpc"
+	"github.com/osauer/canary/v4/internal/dial"
+	"github.com/osauer/canary/v4/internal/rpc"
 )
 
 // Owner decision 2026-12-13 11:11 CET: allow MCP hosts (such as Claude Desktop)

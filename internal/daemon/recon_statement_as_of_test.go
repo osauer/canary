@@ -7,7 +7,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/osauer/canary/v3/internal/flexstmt"
+	"github.com/osauer/canary/v4/internal/flexstmt"
 )
 
 // IBKR writes whenGenerated in New York time with no zone; the parser keeps it

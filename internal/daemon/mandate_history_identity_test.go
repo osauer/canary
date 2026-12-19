@@ -5,8 +5,8 @@ package daemon
 
 import (
 	"context"
-	"github.com/osauer/canary/v3/internal/mandate"
-	"github.com/osauer/canary/v3/internal/rpc"
+	"github.com/osauer/canary/v4/internal/mandate"
+	"github.com/osauer/canary/v4/internal/rpc"
 	"testing"
 	"time"
 )

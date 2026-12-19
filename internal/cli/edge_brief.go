@@ -8,7 +8,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/osauer/canary/v3/internal/rpc"
+	"github.com/osauer/canary/v4/internal/rpc"
 )
 
 // edgeBriefColumn is the label column of the Edge summary blocks.

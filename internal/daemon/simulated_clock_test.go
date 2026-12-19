@@ -8,8 +8,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/osauer/canary/v3/internal/config"
-	"github.com/osauer/canary/v3/internal/marketcal"
+	"github.com/osauer/canary/v4/internal/config"
+	"github.com/osauer/canary/v4/internal/marketcal"
 )
 
 // Only a simulated daemon's executor follows the simulator's clock: with the

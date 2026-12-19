@@ -22,13 +22,13 @@ import (
 	"syscall"
 	"time"
 
-	"github.com/osauer/canary/v3/internal/config"
-	"github.com/osauer/canary/v3/internal/daemon"
-	"github.com/osauer/canary/v3/internal/dial"
-	"github.com/osauer/canary/v3/internal/marketcal"
-	"github.com/osauer/canary/v3/internal/rpc"
-	"github.com/osauer/canary/v3/internal/rpc/api"
-	"github.com/osauer/canary/v3/pkg/ibkr/twssim"
+	"github.com/osauer/canary/v4/internal/config"
+	"github.com/osauer/canary/v4/internal/daemon"
+	"github.com/osauer/canary/v4/internal/dial"
+	"github.com/osauer/canary/v4/internal/marketcal"
+	"github.com/osauer/canary/v4/internal/rpc"
+	"github.com/osauer/canary/v4/internal/rpc/api"
+	"github.com/osauer/canary/v4/pkg/ibkr/twssim"
 )
 
 const demoBanner = "SYNTHETIC DEMO — account U1234567 (twssim loopback, isolated from ~/.config/ibkr and ~/.local/state/ibkr)"
@@ -435,7 +435,7 @@ func findCanaryRepoRoot() string {
 		modPath := filepath.Join(dir, "go.mod")
 		cmdPath := filepath.Join(dir, "cmd", "canary", "main.go")
 		if data, err := os.ReadFile(modPath); err == nil {
-			if strings.Contains(string(data), "module github.com/osauer/canary/v3") {
+			if strings.Contains(string(data), "module github.com/osauer/canary/v4") {
 				if _, err := os.Stat(cmdPath); err == nil {
 					return dir
 				}

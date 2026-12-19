@@ -10,7 +10,7 @@ import (
 	"sync"
 	"time"
 
-	"github.com/osauer/canary/v3/internal/daemon/corestore"
+	"github.com/osauer/canary/v4/internal/daemon/corestore"
 )
 
 // Mandate status clock (internal-docs/design/mandate-risk-budget.md): when

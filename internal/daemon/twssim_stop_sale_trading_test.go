@@ -8,8 +8,8 @@ package daemon
 import (
 	"testing"
 
-	"github.com/osauer/canary/v3/internal/rpc"
-	"github.com/osauer/canary/v3/pkg/ibkr/twssim"
+	"github.com/osauer/canary/v4/internal/rpc"
+	"github.com/osauer/canary/v4/pkg/ibkr/twssim"
 )
 
 // A close of the whole SYNA holding beside Canary's own trailing stop on it,

@@ -6,8 +6,8 @@ package canary
 import (
 	"context"
 
-	"github.com/osauer/canary/v3/internal/rpc"
-	"github.com/osauer/canary/v3/internal/rpc/api"
+	"github.com/osauer/canary/v4/internal/rpc"
+	"github.com/osauer/canary/v4/internal/rpc/api"
 )
 
 // Desk automatic authority: the owner's device-confirmed standing mandate for

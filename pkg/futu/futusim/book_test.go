@@ -12,7 +12,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/osauer/canary/v3/pkg/futu"
+	"github.com/osauer/canary/v4/pkg/futu"
 )
 
 // The fixture holds nothing that looks like account data: the account-data

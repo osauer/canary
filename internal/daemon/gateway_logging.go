@@ -6,7 +6,7 @@ package daemon
 import (
 	"time"
 
-	ibkrlib "github.com/osauer/canary/v3/pkg/ibkr"
+	ibkrlib "github.com/osauer/canary/v4/pkg/ibkr"
 )
 
 // logGatewayUnavailable is the single warning owner for failed connection

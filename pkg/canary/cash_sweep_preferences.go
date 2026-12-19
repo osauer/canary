@@ -5,8 +5,8 @@ package canary
 
 import (
 	"context"
-	"github.com/osauer/canary/v3/internal/rpc"
-	"github.com/osauer/canary/v3/internal/rpc/api"
+	"github.com/osauer/canary/v4/internal/rpc"
+	"github.com/osauer/canary/v4/internal/rpc/api"
 )
 
 // CashSweepPreferences is the daemon's runtime ordering preference and receipt.

@@ -15,8 +15,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/osauer/canary/v3/internal/config"
-	"github.com/osauer/canary/v3/internal/flexstmt"
+	"github.com/osauer/canary/v4/internal/config"
+	"github.com/osauer/canary/v4/internal/flexstmt"
 )
 
 func TestRetainedFlexWarmReadsDoNotReparseUnchangedXML(t *testing.T) {

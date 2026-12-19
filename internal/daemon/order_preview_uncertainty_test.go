@@ -5,7 +5,7 @@ package daemon
 
 import (
 	"context"
-	ibkrlib "github.com/osauer/canary/v3/pkg/ibkr"
+	ibkrlib "github.com/osauer/canary/v4/pkg/ibkr"
 	"testing"
 	"time"
 )

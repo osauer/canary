@@ -335,6 +335,26 @@ def module_phase():
         if new != text:
             with open(f, "w", encoding="utf-8", errors="surrogateescape") as fh:
                 fh.write(new)
+    refresh_futu_manifest()
+
+
+def refresh_futu_manifest():
+    """The OpenD generated code imports this module by path, so the module
+    phase changes it; its manifest binds each generated file by SHA-256.
+    Recompute those lines, as `make futu-proto-regen` would (regeneration
+    writes the same imports, from the module path it reads)."""
+    import hashlib
+    manifest = "pkg/futu/internal/pb/MANIFEST"
+    lines = []
+    with open(manifest) as fh:
+        for line in fh:
+            parts = line.split()
+            if len(parts) == 3 and parts[0] == "go":
+                with open(os.path.join(os.path.dirname(manifest), parts[2]), "rb") as gen:
+                    line = f"go {hashlib.sha256(gen.read()).hexdigest()} {parts[2]}\n"
+            lines.append(line)
+    with open(manifest, "w") as fh:
+        fh.writelines(lines)
 
 
 def apply_patches(phase):

@@ -11,8 +11,8 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/osauer/canary/v3/internal/mandate"
-	"github.com/osauer/canary/v3/internal/rpc"
+	"github.com/osauer/canary/v4/internal/mandate"
+	"github.com/osauer/canary/v4/internal/rpc"
 )
 
 // Kept reasons for TradeProposalReduceKept.

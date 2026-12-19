@@ -9,8 +9,8 @@ import (
 	"strings"
 	"time"
 
-	"github.com/osauer/canary/v3/internal/app/state"
-	"github.com/osauer/canary/v3/internal/rpc"
+	"github.com/osauer/canary/v4/internal/app/state"
+	"github.com/osauer/canary/v4/internal/rpc"
 )
 
 // PushAckPath is the paired-device receipt route. It is relay-forwardable:

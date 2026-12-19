@@ -9,8 +9,8 @@ import (
 	"math"
 	"strings"
 
-	edgecore "github.com/osauer/canary/v3/internal/edge"
-	"github.com/osauer/canary/v3/internal/rpc"
+	edgecore "github.com/osauer/canary/v4/internal/edge"
+	"github.com/osauer/canary/v4/internal/rpc"
 )
 
 func rpcEdgeDecisionPattern(in edgecore.DecisionPattern) rpc.EdgeDecisionPattern {

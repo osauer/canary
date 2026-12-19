@@ -11,8 +11,8 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/osauer/canary/v3/internal/config"
-	"github.com/osauer/canary/v3/internal/rpc"
+	"github.com/osauer/canary/v4/internal/config"
+	"github.com/osauer/canary/v4/internal/rpc"
 )
 
 // A hand-placed sale of the long leg of a spread, small enough that no cap

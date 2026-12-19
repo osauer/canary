@@ -11,12 +11,12 @@ import (
 	"strings"
 	"time"
 
-	"github.com/osauer/canary/v3/internal/broker"
-	"github.com/osauer/canary/v3/internal/core"
-	"github.com/osauer/canary/v3/internal/daemon/corestore"
-	"github.com/osauer/canary/v3/internal/register"
-	"github.com/osauer/canary/v3/internal/risk"
-	"github.com/osauer/canary/v3/internal/rpc"
+	"github.com/osauer/canary/v4/internal/broker"
+	"github.com/osauer/canary/v4/internal/core"
+	"github.com/osauer/canary/v4/internal/daemon/corestore"
+	"github.com/osauer/canary/v4/internal/register"
+	"github.com/osauer/canary/v4/internal/risk"
+	"github.com/osauer/canary/v4/internal/rpc"
 )
 
 // The kill rule's drawdown test for a live entry (strategy-evaluator.md §3:

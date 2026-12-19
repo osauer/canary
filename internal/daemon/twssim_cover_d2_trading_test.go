@@ -10,8 +10,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/osauer/canary/v3/internal/rpc"
-	"github.com/osauer/canary/v3/pkg/ibkr/twssim"
+	"github.com/osauer/canary/v4/internal/rpc"
+	"github.com/osauer/canary/v4/pkg/ibkr/twssim"
 )
 
 // coverBook is the option book with SYNA held as shares shares, long long

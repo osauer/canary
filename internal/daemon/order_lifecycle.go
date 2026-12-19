@@ -4,13 +4,13 @@
 package daemon
 
 import (
-	"github.com/osauer/canary/v3/internal/config"
+	"github.com/osauer/canary/v4/internal/config"
 	"strings"
 	"sync/atomic"
 	"time"
 
-	"github.com/osauer/canary/v3/internal/rpc"
-	ibkrlib "github.com/osauer/canary/v3/pkg/ibkr"
+	"github.com/osauer/canary/v4/internal/rpc"
+	ibkrlib "github.com/osauer/canary/v4/pkg/ibkr"
 )
 
 type orderLifecycleJournalBinding struct {

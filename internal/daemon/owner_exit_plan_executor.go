@@ -11,8 +11,8 @@ import (
 	"strings"
 	"time"
 
-	"github.com/osauer/canary/v3/internal/marketcal"
-	"github.com/osauer/canary/v3/internal/rpc"
+	"github.com/osauer/canary/v4/internal/marketcal"
+	"github.com/osauer/canary/v4/internal/rpc"
 )
 
 // The exit plan's half of the queued executor (owner_exit_plan.go): the

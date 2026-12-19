@@ -12,7 +12,7 @@ import (
 	"syscall"
 	"time"
 
-	"github.com/osauer/canary/v3/internal/xdgcache"
+	"github.com/osauer/canary/v4/internal/xdgcache"
 )
 
 type startupLockKey struct{}

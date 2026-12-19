@@ -11,8 +11,8 @@ import (
 	"sync"
 	"time"
 
-	"github.com/osauer/canary/v3/internal/daemon/corestore"
-	"github.com/osauer/canary/v3/internal/rpc"
+	"github.com/osauer/canary/v4/internal/daemon/corestore"
+	"github.com/osauer/canary/v4/internal/rpc"
 )
 
 // regimeDecisionJournal appends one typed SQLite event per decision-relevant

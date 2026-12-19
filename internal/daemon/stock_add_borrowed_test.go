@@ -9,8 +9,8 @@ import (
 	"reflect"
 	"testing"
 
-	"github.com/osauer/canary/v3/internal/risk"
-	"github.com/osauer/canary/v3/internal/rpc"
+	"github.com/osauer/canary/v4/internal/risk"
+	"github.com/osauer/canary/v4/internal/rpc"
 )
 
 // A EUR-based book with EUR and USD cash and no HKD row: the broker lists

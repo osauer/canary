@@ -7,7 +7,7 @@ import (
 	"fmt"
 	"strings"
 
-	"github.com/osauer/canary/v3/internal/rpc"
+	"github.com/osauer/canary/v4/internal/rpc"
 )
 
 // adaptiveSupported is the one rule for whether an order on this contract can

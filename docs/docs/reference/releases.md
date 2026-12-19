@@ -59,7 +59,7 @@ The normal install paths land on the standard build:
 - `canary update` matches that exact filename, so it cannot install a trading
   build over your binary.
 - The MCP Bundles are assembled from the standard tarballs' binaries.
-- `go install github.com/osauer/canary/v3/cmd/canary@latest` builds an
+- `go install github.com/osauer/canary/v4/cmd/canary@latest` builds an
   unsigned, unstamped standard build from source, without the trading
   capability.
 
@@ -122,7 +122,8 @@ Releases follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 One number versions the signed binaries, the MCP Bundle, the plugin, the app,
 the CLI and the MCP surface. From v3.38.0 it is also the version of the Go
-module `github.com/osauer/canary/v3`. The `/v2` module path ends at v2.8.5.
+module: `github.com/osauer/canary/v3` until v3.57, `github.com/osauer/canary/v4`
+from v4.0.0. The `/v2` module path ends at v2.8.5.
 
 `canary version` prints the version, commit, build date and runtime, and a
 `Trust` row saying whether the binary is a stamped release build or compiled

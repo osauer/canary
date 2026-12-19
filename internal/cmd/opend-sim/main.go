@@ -20,8 +20,8 @@ import (
 	"syscall"
 	"time"
 
-	"github.com/osauer/canary/v3/internal/discover"
-	"github.com/osauer/canary/v3/pkg/futu/futusim"
+	"github.com/osauer/canary/v4/internal/discover"
+	"github.com/osauer/canary/v4/pkg/futu/futusim"
 )
 
 func main() {

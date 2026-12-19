@@ -1,4 +1,4 @@
-module github.com/osauer/canary/v3/tools
+module github.com/osauer/canary/v4/tools
 
 go 1.27.5
 

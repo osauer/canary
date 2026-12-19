@@ -7,7 +7,7 @@ import (
 	"context"
 	"time"
 
-	"github.com/osauer/canary/v3/internal/marketcal"
+	"github.com/osauer/canary/v4/internal/marketcal"
 )
 
 // refreshHourET and refreshMinuteET name the regular-session fallback

@@ -6,7 +6,7 @@ package apphttp
 import (
 	nethttp "net/http"
 
-	"github.com/osauer/canary/v3/internal/rpc"
+	"github.com/osauer/canary/v4/internal/rpc"
 )
 
 func (h *handler) handleOpportunitiesSnapshot(w nethttp.ResponseWriter, r *nethttp.Request) {

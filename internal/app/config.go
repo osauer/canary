@@ -4,7 +4,7 @@
 package app
 
 import (
-	"github.com/osauer/canary/v3/internal/dial"
+	"github.com/osauer/canary/v4/internal/dial"
 	"os"
 	"path/filepath"
 	"strings"

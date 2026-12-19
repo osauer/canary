@@ -7,7 +7,7 @@ import (
 	"math"
 	"testing"
 
-	"github.com/osauer/canary/v3/internal/rpc"
+	"github.com/osauer/canary/v4/internal/rpc"
 )
 
 // The rulebook basis measures shares of NLV, so it needs an observed,

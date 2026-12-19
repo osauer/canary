@@ -6,7 +6,7 @@ package daemon
 import (
 	"time"
 
-	"github.com/osauer/canary/v3/internal/rpc"
+	"github.com/osauer/canary/v4/internal/rpc"
 )
 
 // carriedCashRows are the served snapshot's cash-sweep and currency-leveling

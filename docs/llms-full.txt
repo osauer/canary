@@ -296,7 +296,7 @@ bar is kept only from a read taken after its close has settled.
 
 Version 3.38 moves the Go module to `github.com/osauer/canary/v3`. Every
 release tag is now a Go module version, so `go get
-github.com/osauer/canary/v3@latest` and pkg.go.dev give the current daemon
+github.com/osauer/canary/v3@latest` and pkg.go.dev gave the v3 daemon
 client and `pkg/ibkr`. The `/v2` path ends at v2.8.5; a program on it
 changes its import paths to `/v3`, and some `pkg/ibkr` scanner calls were
 removed after v2.8.5. The `canary` program behaves as in v3.37.
@@ -501,7 +501,7 @@ Canary is a local risk desk for a brokerage account, built as a Go daemon, a
 shell CLI, a stdio MCP server that cannot send an order, a Claude Desktop MCPB, a Claude Code
 plugin, a paired app, and a clean-room TWS protocol library. It works with
 Interactive Brokers today (IB Gateway or TWS); the broker layer is a separate
-Go package, `github.com/osauer/canary/v3/pkg/ibkr`, so other platforms can
+Go package, `github.com/osauer/canary/v4/pkg/ibkr`, so other platforms can
 follow. The daemon owns the broker connection, account scope, runtime state,
 data-source health, market sensors, rulebook, protection proposals, and
 option-exercise opportunities. Other surfaces adapt that typed authority rather
@@ -595,11 +595,11 @@ curl -fsSL https://raw.githubusercontent.com/osauer/canary/main/install.sh | sh
 canary setup claude-desktop
 ```
 
-The public Go module is `github.com/osauer/canary/v3` from v3.38.0: its root
-package is the daemon client, `canarytest` its test double, and `pkg/ibkr` the
-TWS wire protocol. Every release tag is a Go module version, so a Go program
+The public Go module is `github.com/osauer/canary/v4` from v4.0.0 (`/v3` from
+v3.38.0): `pkg/canary` is the daemon client, `pkg/canarytest` its test double,
+and `pkg/ibkr` the TWS wire protocol. Every release tag is a Go module version, so a Go program
 gets the client at the release its daemon runs,
-`go get github.com/osauer/canary/v3@vX.Y.Z`, and `@latest` is the newest
+`go get github.com/osauer/canary/v4@vX.Y.Z`, and `@latest` is the newest
 release. The `/v2` path ends at v2.8.5. Use the installer or signed release
 assets for the binary.
 
@@ -737,7 +737,7 @@ Canary service.
 - moomoo and Futu via OpenD: https://osauer.dev/canary/docs/start/moomoo-opend.html
 - MCP reference: https://osauer.dev/canary/docs/reference/mcp-tools.html
 - CLI reference: https://osauer.dev/canary/docs/reference/cli.html
-- Go API reference: https://pkg.go.dev/github.com/osauer/canary/v3/pkg/ibkr
+- Go API reference: https://pkg.go.dev/github.com/osauer/canary/v4/pkg/ibkr
 - Daily desk: https://osauer.dev/canary/docs/operate/daily-desk.html
 - Orders: https://osauer.dev/canary/docs/operate/orders.html
 - Reconciliation: https://osauer.dev/canary/docs/operate/reconciliation.html

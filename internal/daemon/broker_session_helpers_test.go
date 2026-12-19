@@ -6,7 +6,7 @@ package daemon
 import (
 	"testing"
 
-	"github.com/osauer/canary/v3/pkg/futu/futusim"
+	"github.com/osauer/canary/v4/pkg/futu/futusim"
 )
 
 // The session helpers read the session seam, so they answer for OpenD from

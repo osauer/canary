@@ -17,8 +17,8 @@ import (
 	"sync"
 	"time"
 
-	"github.com/osauer/canary/v3/internal/rpc"
-	ibkrlib "github.com/osauer/canary/v3/pkg/ibkr"
+	"github.com/osauer/canary/v4/internal/rpc"
+	ibkrlib "github.com/osauer/canary/v4/pkg/ibkr"
 )
 
 // Currency leveling (internal-docs/design/currency-leveling.md; owner

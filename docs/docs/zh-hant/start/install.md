@@ -28,7 +28,7 @@ description: 把 Canary 接上盈透證券（Interactive Brokers）帳戶：連�
 | Shell 安裝程式 | `curl -fsSL https://raw.githubusercontent.com/osauer/canary/main/install.sh \| sh` | 你想要一個經 GPG 核對、放在 `~/.local/bin` 的二進位檔，供終端機和每個 MCP 主機共用。 |
 | Homebrew | `brew install osauer/tap/canary` | 你用 Homebrew 管理 macOS 或 Linux 的 CLI 二進位檔。它安裝標準版本的二進位檔（絕不會是 `canary-trading`），並以 SHA-256 核對。 |
 | 發行版 tarball | 從[最新發行版](https://github.com/osauer/canary/releases/latest)下載 `canary-vX.Y.Z-<os>-<arch>.tar.gz`，並對照 `SHA256SUMS` 核對 | 你手動核對下載檔案。 |
-| 從 Go 原始碼構建 | `go install github.com/osauer/canary/v3/cmd/canary@latest` | 你想從原始碼構建 CLI。它未經簽署，也不能落單。 |
+| 從 Go 原始碼構建 | `go install github.com/osauer/canary/v4/cmd/canary@latest` | 你想從原始碼構建 CLI。它未經簽署，也不能落單。 |
 
 Shell 安裝程式需要 `gpg`。它下載發行版及其簽署，以指紋為 `D98426D48FED85EFA33904694D922A4F922B7D7D` 的發行金鑰核對簽署，再核對 SHA-256 校驗碼，任何一項不符即停止。它安裝到 `~/.local/bin`，或你設定的 `CANARY_INSTALL_DIR`，並在 shell 的 `PATH` 缺少該目錄時加上。完成後請開一個新的終端機。
 

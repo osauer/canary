@@ -7,7 +7,7 @@ import (
 	"slices"
 	"testing"
 
-	"github.com/osauer/canary/v3/internal/rpc"
+	"github.com/osauer/canary/v4/internal/rpc"
 )
 
 // The broker lists a currency pair one way round only: EUR.USD, never

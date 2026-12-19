@@ -9,7 +9,7 @@ import (
 	"context"
 	"testing"
 
-	"github.com/osauer/canary/v3/internal/rpc"
+	"github.com/osauer/canary/v4/internal/rpc"
 )
 
 // A live chain read through the real daemon and wire client: a window
