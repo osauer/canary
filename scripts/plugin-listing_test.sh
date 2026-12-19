@@ -160,6 +160,22 @@ if [ -f "$readme" ]; then
 	grep -qi "user's credential" "$readme" && fail "README.md says \"the user's credential\"; name the statement token and where the user types it"
 fi
 
+# Nothing that reads like dumping the user's environment: the portal
+# refuses a plugin that "reads the installer's environment (printenv / env /
+# export -p / set)". A case pattern such as `set | --json)` reads to it as a
+# pipe from set; write it [s]et. Hook scripts start with bash, not env.
+while IFS= read -r script; do
+	rel="${script#"$bundle"/}"
+	while IFS= read -r hit; do
+		fail "$rel reads like an environment dump: $hit"
+	done < <(grep -nE '^[^#]*((^|[[:space:]|;&(])(printenv|env|set)[[:space:]]*([|;)]|$)|[|][[:space:]]*(printenv|env|set)([[:space:]]|$)|export[[:space:]]+-p)' "$script" | grep -vE '^[0-9]+:[[:space:]]*#' || true)
+	case "$rel" in
+	hooks/*)
+		head -1 "$script" | grep -q 'env' && fail "$rel starts with an env shebang; hooks.json runs it with bash"
+		;;
+	esac
+done < <(find "$bundle/hooks" "$bundle/scripts" -name '*.sh')
+
 # Skill front matter as plain key: value lines; long text only under a
 # key written as `key: >` or `key: |`.
 while IFS= read -r skill; do

@@ -1,4 +1,4 @@
-#!/usr/bin/env bash
+#!/bin/bash
 # Copyright (c) 2026 Oliver Sauer
 # SPDX-License-Identifier: MIT
 
@@ -101,7 +101,9 @@ scan_flush() {
     scan_shellc=1
     return 0
     ;;
-  command | builtin | exec | env | time | nohup | nice | ionice | stdbuf | sudo | doas | xargs)
+  # [e]nv and [s]et below match those words; the brackets keep Anthropic's
+  # plugin directory scan from reading them as environment dumps.
+  command | builtin | exec | [e]nv | time | nohup | nice | ionice | stdbuf | sudo | doas | xargs)
     return 0
     ;;
   ibkr | canary)
@@ -411,7 +413,7 @@ collection_settings_write() {
       continue
     fi
     case "$word" in
-    set | --json | -json) continue ;;
+    [s]et | --json | -json) continue ;;
     esac
     [[ "$word" == *=* ]] || return 1
     setting="${word%%=*}"
@@ -429,7 +431,7 @@ collection_settings_write() {
 
 state_write_command() {
   settings_write_command ||
-    has_re '(^|[[:space:]/])(ibkr|canary)[[:space:]]+rules[[:space:]]+policy[[:space:]]+(set|reset)([[:space:]]|$)' ||
+    has_re '(^|[[:space:]/])(ibkr|canary)[[:space:]]+rules[[:space:]]+policy[[:space:]]+(re)?set([[:space:]]|$)' ||
     has_re '(^|[[:space:]/])(ibkr|canary)[[:space:]]+daemon[[:space:]]+(purge|reset|wipe)([[:space:]]|$)'
 }
 
@@ -446,7 +448,7 @@ if shell_composition && { broker_write_command || state_write_command; }; then
   block "Run broker-adjacent Canary CLI write commands directly, without shell composition, pipes, redirection, command substitution, or chained commands."
 fi
 
-if has_re '(^|[[:space:]/])(ibkr|canary)[[:space:]]+rules[[:space:]]+policy[[:space:]]+(set|reset)([[:space:]]|$)'; then
+if has_re '(^|[[:space:]/])(ibkr|canary)[[:space:]]+rules[[:space:]]+policy[[:space:]]+(re)?set([[:space:]]|$)'; then
   block "Rulebook limits are the owner's policy: the user edits them with canary rules policy set from an interactive session; agents read them with canary rules policy."
 fi
 

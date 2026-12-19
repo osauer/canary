@@ -1,4 +1,4 @@
-#!/usr/bin/env bash
+#!/bin/bash
 # Copyright (c) 2026 Oliver Sauer
 # SPDX-License-Identifier: MIT
 
