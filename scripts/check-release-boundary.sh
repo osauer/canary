@@ -857,7 +857,7 @@ while IFS= read -r line; do
 			run_plugin_local_check_count=$((run_plugin_local_check_count + 1))
 			run_plugin_local_check_line="$line_number"
 		fi
-		if [[ "$code" == "claude plugin tag ."* ]]; then
+		if [[ "$code" == "claude plugin tag claude-plugin "* ]]; then
 			run_claude_plugin_tag_count=$((run_claude_plugin_tag_count + 1))
 		fi
 		if [[ "$code" =~ $re_github_candidate_check ]]; then
@@ -901,7 +901,7 @@ while IFS= read -r line; do
 			&& resume_absent_state_count=$((resume_absent_state_count + 1))
 		[ "$code" = '@resume_state=$$(cat "$(DIST_DIR)/.canary-resume-github-state" 2>/dev/null || true); \' ] \
 			&& resume_state_dispatch_count=$((resume_state_dispatch_count + 1))
-		if [[ "$code" == 'claude plugin tag "$(RELEASE_SOURCE_DIR)"'* ]]; then
+		if [[ "$code" == 'claude plugin tag "$(RELEASE_SOURCE_DIR)/claude-plugin" '* ]]; then
 			resume_claude_plugin_tag_count=$((resume_claude_plugin_tag_count + 1))
 		fi
 		[ "$code" = '$(MAKE) release-controller-source-check RELEASE_VERSION=$(RELEASE_VERSION)' ] \

@@ -5,6 +5,11 @@
 # Prove the public stable update path from the prior same-major standard
 # release to the just-published release. The prior executable is trusted only
 # after its archive has been checked against Canary's signed checksum file.
+#
+# The first release on a major has no earlier release on its major. The
+# updater never crosses a major, so the proof there is the other half of
+# that promise: the newest release of the earlier major stays where it is
+# and names the new release and the page that says how to move.
 
 set -euo pipefail
 
@@ -54,7 +59,7 @@ trap cleanup EXIT HUP INT TERM
 releases_json="$witness_root/releases.json"
 gh api --hostname github.com -X GET \
 	"repos/osauer/canary/releases?per_page=100" >"$releases_json"
-previous_version="$(python3 - "$version" "$releases_json" <<'PY'
+selection="$(python3 - "$version" "$releases_json" <<'PY'
 import json
 import re
 import sys
@@ -89,11 +94,23 @@ for release in releases:
 if target_key not in stable:
     raise SystemExit(f"check-public-self-update: {target} is not a published stable release")
 candidates = [key for key in stable if key[0] == target_key[0] and key < target_key]
-if not candidates:
-    raise SystemExit(f"check-public-self-update: no prior stable v{target_key[0]} release is published")
-print(stable[max(candidates)])
+if candidates:
+    print(stable[max(candidates)], "same-major")
+    raise SystemExit(0)
+earlier = [key for key in stable if key[0] < target_key[0]]
+if not earlier:
+    raise SystemExit(f"check-public-self-update: no stable release before {target} is published")
+print(stable[max(earlier)], "earlier-major")
 PY
 )" || exit 1
+read -r previous_version previous_line <<<"$selection"
+case "$previous_line" in
+same-major | earlier-major) ;;
+*)
+	echo "check-public-self-update: could not choose the prior release" >&2
+	exit 1
+	;;
+esac
 
 host_os="$(go env GOOS)"
 host_arch="$(go env GOARCH)"
@@ -252,6 +269,29 @@ if ! env -i \
 fi
 
 installed_binary="$install_dir/canary"
+if [ "$previous_line" = earlier-major ]; then
+	guide_url="$(sed -n 's/^const majorUpdateGuideURL = "\(https:[^"]*\)"$/\1/p' "$repo_root/internal/cli/update.go")"
+	if [ -z "$guide_url" ]; then
+		echo "check-public-self-update: cannot read the major-update guide address from internal/cli/update.go" >&2
+		exit 1
+	fi
+	if [ -e "$installed_binary" ] || [ -L "$installed_binary" ]; then
+		echo "check-public-self-update: the $previous_version updater installed a binary across a major version" >&2
+		exit 1
+	fi
+	if [ -e "$witness_socket" ] || [ -L "$witness_socket" ]; then
+		echo "check-public-self-update: no-restart witness unexpectedly created a daemon socket" >&2
+		exit 1
+	fi
+	if ! grep -qF -- "$version is available as a new major version" "$witness_root/update.log" \
+		|| ! grep -qF -- "$guide_url" "$witness_root/update.log"; then
+		echo "check-public-self-update: the $previous_version updater did not name $version and $guide_url" >&2
+		sed -n '1,80p' "$witness_root/update.log" >&2
+		exit 1
+	fi
+	echo "check-public-self-update: OK previous=$previous_version target=$version host=$host_os/$host_arch variant=standard restart=no major=stays-and-names-target"
+	exit 0
+fi
 if [ ! -x "$installed_binary" ] || [ -L "$installed_binary" ]; then
 	echo "check-public-self-update: updater did not install one safe canonical binary" >&2
 	exit 1

@@ -263,13 +263,13 @@ app-smoke-read-only: ## GET-only app/browser/status/static/listener/provenance s
 		--base-url $(APP_SMOKE_URL) \
 		--browser $(APP_SMOKE_BROWSER) \
 		--read-only=true \
-		--asset-root "$(CURDIR)/web/app" \
+		--asset-root "$(CURDIR)/internal/app/web" \
 		--canary-bin "$(PREFIX)/bin/canary" \
 		--expected-commit $(APP_SMOKE_EXPECT_COMMIT) \
 		--require-ready=$(APP_SMOKE_REQUIRE_READY)
 
 app-render-check: ## Hermetic production-app render with synthetic pairing/reload/auth recovery; never reads desk account data
-	PLAYWRIGHT_NODE_MODULES="$(CURDIR)/web/app/node_modules" $(LEG) app-render node scripts/app-browser-smoke.mjs \
+	PLAYWRIGHT_NODE_MODULES="$(CURDIR)/internal/app/web/node_modules" $(LEG) app-render node scripts/app-browser-smoke.mjs \
 		--browser $(APP_SMOKE_BROWSER) \
 		--round4-synthetic=true
 
@@ -469,6 +469,7 @@ go-doc-check: ## Verify package and exported API documentation across all tracke
 layout-guard-check: ## Pinned paths, repository paths named in docs, agent hook paths, and the layout scripts' fixture tests
 	@./scripts/check-layout_test.sh
 	@./scripts/check-layout.sh pinned
+	@./scripts/check-layout.sh moved
 	@node --test scripts/check-repo-paths_test.mjs >/dev/null
 	@node scripts/check-repo-paths.mjs
 	@./scripts/check-agent-hooks_test.sh
@@ -568,6 +569,10 @@ plugin-check: ## Validate plugin/marketplace manifests with `claude plugin valid
 	@command -v claude >/dev/null 2>&1 || { echo "claude CLI not on PATH; install Claude Code or skip with: make check plugin-check= "; exit 1; }
 	claude plugin validate --strict .
 	claude plugin validate --strict claude-plugin
+	@out=$$(claude plugin tag claude-plugin --dry-run 2>&1) || case "$$out" in \
+		*"already exists"*) ;; \
+		*) printf '%s\n' "$$out" >&2; echo "plugin-check: the release tags the plugin with this command after the version tag is public; it must find the manifest" >&2; exit 1 ;; \
+	esac
 	@$(MAKE) --no-print-directory hook-version-check
 	@$(MAKE) --no-print-directory registry-version-check
 
@@ -1710,14 +1715,14 @@ _release-resume-run:
 		echo "_release-resume-run: release source is not the clean exact tag worktree" >&2; \
 		exit 1; \
 	fi
-	@if [ ! -f "$(RELEASE_SOURCE_DIR)/.claude-plugin/plugin.json" ] \
-		|| [ -L "$(RELEASE_SOURCE_DIR)/.claude-plugin/plugin.json" ]; then \
+	@if [ ! -f "$(RELEASE_SOURCE_DIR)/claude-plugin/.claude-plugin/plugin.json" ] \
+		|| [ -L "$(RELEASE_SOURCE_DIR)/claude-plugin/.claude-plugin/plugin.json" ]; then \
 		echo "_release-resume-run: tagged plugin manifest is missing or unsafe" >&2; \
 		exit 1; \
 	fi
 	@expected=$$(echo "$(RELEASE_VERSION)" | sed 's/^v//'); \
 	python3 -c 'import json, sys; from pathlib import Path; document = json.loads(Path(sys.argv[1]).read_text(encoding="utf-8")); sys.exit(f"_release-resume-run: tagged plugin version is not exact {sys.argv[2]}") if type(document) is not dict or document.get("version") != sys.argv[2] else None' \
-		"$(RELEASE_SOURCE_DIR)/.claude-plugin/plugin.json" "$$expected"
+		"$(RELEASE_SOURCE_DIR)/claude-plugin/.claude-plugin/plugin.json" "$$expected"
 	$(MAKE) release-controller-source-check RELEASE_VERSION=$(RELEASE_VERSION)
 	@./scripts/check-release-ci-contract.sh
 	$(MAKE) release-auth-preflight
@@ -1750,7 +1755,7 @@ _release-resume-run:
 			./scripts/check-release-tag.sh --plugin-local "$(RELEASE_VERSION)" || exit 1; \
 		else \
 			msg="$${MESSAGE:-$(RELEASE_VERSION)}"; \
-			claude plugin tag "$(RELEASE_SOURCE_DIR)" --message "$$msg" && \
+			claude plugin tag "$(RELEASE_SOURCE_DIR)/claude-plugin" --message "$$msg" && \
 			./scripts/check-release-tag.sh --plugin-local "$(RELEASE_VERSION)" || exit 1; \
 		fi; \
 	fi
@@ -1944,7 +1949,7 @@ _release-run:
 	$(MAKE) release-tag-candidate-check RELEASE_VERSION=$(RELEASE_VERSION)
 	@plugin_ref=$$(./scripts/check-release-tag.sh --plugin-ref "$(RELEASE_VERSION)") || exit 1; \
 	msg="$${MESSAGE:-$(RELEASE_VERSION)}"; \
-	claude plugin tag . --message "$$msg" && \
+	claude plugin tag claude-plugin --message "$$msg" && \
 	./scripts/check-release-tag.sh --plugin-local "$(RELEASE_VERSION)" && \
 	git push --no-follow-tags origin "$$plugin_ref"
 	$(MAKE) release-plugin-tag-candidate-check RELEASE_VERSION=$(RELEASE_VERSION)
