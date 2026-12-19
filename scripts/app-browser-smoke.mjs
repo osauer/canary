@@ -129,6 +129,7 @@ async function runRound4SyntheticSmoke() {
   let bootstrapRequests = 0;
   let deviceCookieRecoveries = 0;
   let deviceRecoveryRequired = false;
+  let syntheticNewerMajor = false;
   let deviceRecoveryObservation = null;
   let successfulPairings = 0;
   let pairingAttempts = 0;
@@ -480,6 +481,16 @@ async function runRound4SyntheticSmoke() {
       if ([...requestURL.searchParams.keys()].length !== 0) return json({ error: "Edge should use the automatic server review" }, 400);
       return json(syntheticEdge);
     }
+    if (method === "GET" && requestPath === "/api/update" && syntheticNewerMajor) return json({
+      schema_version: "app-update-v1",
+      state: "current",
+      current_version: "v3.0.2",
+      latest_version: "v3.0.2",
+      newer_major_version: "v4.0.0",
+      available: false,
+      checking: false,
+      checked_at: now,
+    });
     if (method === "GET" && requestPath === "/api/update") return json({
       schema_version: "app-update-v1",
       state: "available",
@@ -934,6 +945,35 @@ async function runRound4SyntheticSmoke() {
     const finalMutationPaths = mutationRequests.map(({ method, path }) => `${method} ${path}`);
     if (JSON.stringify(finalMutationPaths) !== JSON.stringify(["POST /api/pairing/complete", "POST /api/alerts/attention/read", "POST /api/strategies/preview", "POST /api/pairing/complete"])) {
       throw new Error(`unexpected synthetic mutations after fresh pairing: ${JSON.stringify(mutationRequests)}`);
+    }
+    // A newer major version is a link to the install guide, never a one-tap
+    // update: the app installs releases of the installed major only.
+    if (args["update-guide-screenshot"]) await page.locator("#syncStrip").screenshot({ path: `${args["update-guide-screenshot"]}-update-strip.png` });
+    syntheticNewerMajor = true;
+    await page.reload({ waitUntil: "domcontentloaded" });
+    await page.waitForFunction(() => document.getElementById("updateGuide")?.hidden === false, { timeout: 5000 });
+    const updateGuide = await page.evaluate(() => {
+      const guide = document.getElementById("updateGuide");
+      const rect = guide?.getBoundingClientRect();
+      return {
+        text: guide?.textContent || "",
+        href: guide?.href || "",
+        visible: Boolean(rect?.width && rect?.height),
+        button_hidden: document.getElementById("updateAction")?.hidden === true,
+        horizontal_overflow: document.documentElement.scrollWidth > document.documentElement.clientWidth,
+      };
+    });
+    if (updateGuide.text !== "v4.0.0 available · Install guide" || updateGuide.href !== "https://osauer.dev/canary/docs/start/install.html" || !updateGuide.visible || !updateGuide.button_hidden || updateGuide.horizontal_overflow) {
+      throw new Error(`synthetic newer-major footer failed: ${JSON.stringify(updateGuide)}`);
+    }
+    if (args["update-guide-screenshot"]) {
+      await page.locator("#syncStrip").scrollIntoViewIfNeeded();
+      await page.screenshot({ path: `${args["update-guide-screenshot"]}-mobile.png` });
+      await page.locator("#syncStrip").screenshot({ path: `${args["update-guide-screenshot"]}-mobile-strip.png` });
+      await page.setViewportSize({ width: 1280, height: 800 });
+      await page.locator("#syncStrip").scrollIntoViewIfNeeded();
+      await page.screenshot({ path: `${args["update-guide-screenshot"]}-1280.png` });
+      await page.locator("#syncStrip").screenshot({ path: `${args["update-guide-screenshot"]}-strip.png` });
     }
     if (externalRequests.length > 0) throw new Error(`synthetic browser attempted external requests: ${JSON.stringify(externalRequests)}`);
     if (errors.length > 0) throw new Error(`synthetic browser errors: ${errors.join("\n")}`);

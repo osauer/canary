@@ -83,3 +83,29 @@ func waitForUpdateState(t *testing.T, c *updateCoordinator, want string) apphttp
 		time.Sleep(time.Millisecond)
 	}
 }
+
+// The app's check stays on the installed major. A stable release on a later
+// major is carried to the footer whether or not the installed line still has
+// releases in GitHub's list; neither case is an unavailable check.
+func TestUpdateCoordinatorCarriesNewerMajor(t *testing.T) {
+	t.Parallel()
+	now := time.Date(2026, 12, 19, 8, 0, 0, 0, time.UTC)
+	for name, fetch := range map[string]updateReleaseFetcher{
+		"line still listed": func(context.Context, string) (*selfupdate.Release, error) {
+			return &selfupdate.Release{TagName: "v3.0.1", NewerMajor: "v4.0.0"}, nil
+		},
+		"line off the list": func(context.Context, string) (*selfupdate.Release, error) {
+			return nil, &selfupdate.NoReleaseOnMajorError{Major: "v3", NewerMajor: "v4.0.0"}
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			c := newUpdateCoordinatorWithDeps("v3.0.1", "/tmp/canary", fetch, nil, func() time.Time { return now })
+			c.Status()
+			status := waitForUpdateState(t, c, apphttp.UpdateStateCurrent)
+			if status.Available || status.NewerMajorVersion != "v4.0.0" || status.Message != "" {
+				t.Fatalf("status=%+v, want current with newer major v4.0.0 and no message", status)
+			}
+		})
+	}
+}

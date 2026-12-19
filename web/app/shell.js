@@ -189,7 +189,7 @@ function renderSyncStrip(snap) {
   if (!strip) return;
   const updatedAt = parseDate(snap.updated_at);
   if (!updatedAt) {
-    strip.hidden = $("updateAction")?.hidden !== false;
+    strip.hidden = $("updateAction")?.hidden !== false && $("updateGuide")?.hidden !== false;
     return;
   }
 

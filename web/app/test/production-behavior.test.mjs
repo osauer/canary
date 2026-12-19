@@ -846,6 +846,32 @@ test("sync strip combines app transport health with typed account-data authority
   assert.equal(shell.snapshotHasDataGaps(snap), true);
 });
 
+test("app update footer names a newer major version as a link to the install guide, never as a one-tap update", () => {
+  reset();
+  const button = dom.element("updateAction");
+  const guide = dom.element("updateGuide");
+  update.applyUpdateStatus({ state: "current", current_version: "v3.0.2", latest_version: "v3.0.2", available: false });
+  assert.equal(button.hidden, true);
+  assert.equal(guide.hidden, true);
+
+  update.applyUpdateStatus({ state: "current", current_version: "v3.0.2", latest_version: "v3.0.2", available: false, newer_major_version: "v4.0.0" });
+  assert.equal(button.hidden, true);
+  assert.equal(guide.hidden, false);
+  assert.equal(dom.element("syncStrip").hidden, false);
+  assert.equal(guide.textContent, "v4.0.0 available · Install guide");
+  assert.match(guide.title, /new major version/);
+
+  update.applyUpdateStatus({ state: "available", current_version: "v3.0.1", latest_version: "v3.0.2", available: true, newer_major_version: "v4.0.0" });
+  assert.equal(button.hidden, false);
+  assert.equal(button.textContent, "v3.0.2 available · Update");
+  assert.equal(guide.hidden, true);
+
+  state.readOnlyPreview = true;
+  update.applyUpdateStatus({ state: "current", current_version: "v3.0.2", available: false, newer_major_version: "v4.0.0" });
+  assert.equal(guide.hidden, true);
+  state.readOnlyPreview = false;
+});
+
 test("app update footer offers only a verified target and proves the served version after reconnect", async () => {
   reset();
   update.applyUpdateStatus({ state: "development_build", current_version: "v3.0.1-39-gabcdef0", available: false });

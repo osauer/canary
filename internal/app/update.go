@@ -114,6 +114,18 @@ func (c *updateCoordinator) refresh() {
 	defer c.mu.Unlock()
 	c.status.Checking = false
 	c.status.CheckedAt = c.now().UTC()
+	c.status.NewerMajorVersion = ""
+	// A major line that is no longer released drops off GitHub's list of the
+	// newest releases. Nothing can be installed here, but the check did not
+	// fail: the footer names the newer line instead.
+	if lineErr, ok := errors.AsType[*selfupdate.NoReleaseOnMajorError](err); ok && lineErr.NewerMajor != "" {
+		c.status.State = apphttp.UpdateStateCurrent
+		c.status.Available = false
+		c.status.LatestVersion = ""
+		c.status.Message = ""
+		c.status.NewerMajorVersion = lineErr.NewerMajor
+		return
+	}
 	if err != nil {
 		c.status.State = apphttp.UpdateStateUnavailable
 		c.status.Available = false
@@ -122,6 +134,7 @@ func (c *updateCoordinator) refresh() {
 	}
 	availability := selfupdate.EvaluateAvailability(c.version, release.TagName)
 	c.status.LatestVersion = availability.LatestVersion
+	c.status.NewerMajorVersion = release.NewerMajor
 	c.status.Available = availability.Available
 	c.status.Message = ""
 	switch availability.State {

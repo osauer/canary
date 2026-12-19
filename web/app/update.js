@@ -15,12 +15,14 @@ function updateVersionLabel(version) {
 
 function renderUpdateStatus() {
   const button = $("updateAction");
+  const guide = $("updateGuide");
   const reveal = () => {
     button.hidden = false;
     $("syncStrip").hidden = false;
   };
   const status = state.updateStatus || {};
   button.hidden = true;
+  guide.hidden = true;
   button.disabled = false;
   button.classList.remove("sync-strip__update--complete", "sync-strip__update--failed");
   button.title = "";
@@ -51,6 +53,16 @@ function renderUpdateStatus() {
     button.disabled = true;
     button.classList.add("sync-strip__update--complete");
     button.textContent = `Updated to ${updateVersionLabel(status.target_version)}`;
+    return;
+  }
+  // The app installs releases of the installed major version only. A newer
+  // major is a link to the install guide, shown when nothing else is offered.
+  if (status.state === "current" && status.newer_major_version) {
+    const label = updateVersionLabel(status.newer_major_version);
+    guide.hidden = false;
+    $("syncStrip").hidden = false;
+    guide.textContent = `${label} available · Install guide`;
+    guide.title = `${label} is a new major version. Updates here stay on the installed major version; install Canary again to move.`;
   }
 }
 

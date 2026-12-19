@@ -36,6 +36,11 @@ type UpdateStatusDTO struct {
 	Checking       bool      `json:"checking,omitempty"`
 	CheckedAt      time.Time `json:"checked_at,omitzero"`
 	Message        string    `json:"message,omitempty"`
+
+	// NewerMajorVersion is the newest stable release on a later major than
+	// the installed one. The app cannot install it; the footer links to the
+	// install guide instead.
+	NewerMajorVersion string `json:"newer_major_version,omitempty"`
 }
 
 // UpdateController owns app-local release discovery and starts the existing

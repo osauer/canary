@@ -6155,6 +6155,7 @@ body:has(#alertsPanel[data-state="unknown"]) #alertAuthorityState {
   font: inherit;
   font-weight: 700;
   letter-spacing: inherit;
+  text-decoration: none;
   text-transform: none;
 }
 
