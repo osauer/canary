@@ -45,12 +45,11 @@ const (
 	earningsFreshWindow                    = 24 * time.Hour
 	earningsTTL                            = 45 * 24 * time.Hour
 	earningsFetchTimeout                   = 8 * time.Second
-	earningsFailureRetry                   = 15 * time.Minute
 	// A source that refuses every request is asked half as often after each
-	// refusal, up to this cap; its first answer returns to the daily cadence.
+	// refusal, up to a cap; its first answer returns to the daily cadence.
 	// Nasdaq's edge refused every request from 2026-12-17 18:25 CET while the
 	// daemon asked again every 15 minutes.
-	earningsFailureRetryMax      = 4 * time.Hour
+	earningsFailureRetry         = sourceRefusalRetry
 	earningsAuthorityCommitRetry = time.Minute
 	// A temporary connector-inactive mark is not a provider verdict. Keep its
 	// unsupported-security quiet period below.
@@ -1041,7 +1040,7 @@ func earningsNextAttempt(status string, failure *rpc.SourceFailure, completedAt 
 }
 
 // earningsRefusalBackoff doubles the wait after each retryable refusal in a
-// row, from earningsFailureRetry up to earningsFailureRetryMax. Any other
+// row, on the shared refusal schedule (sourceRefusalBackoff). Any other
 // previous outcome starts the streak again.
 func earningsRefusalBackoff(previous earningsProviderAttempt) time.Duration {
 	failure := previous.LastFailure
@@ -1049,7 +1048,7 @@ func earningsRefusalBackoff(previous earningsProviderAttempt) time.Duration {
 		failure.Stage == rpc.SourceFailureStageWSHContractResolve || previous.NextAttempt == nil {
 		return earningsFailureRetry
 	}
-	return min(max(2*previous.NextAttempt.Sub(previous.CompletedAt), earningsFailureRetry), earningsFailureRetryMax)
+	return sourceRefusalBackoff(previous.NextAttempt.Sub(previous.CompletedAt))
 }
 
 const nasdaqAnnouncementLead = "Earnings announcement* for "

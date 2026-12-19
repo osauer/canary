@@ -6,7 +6,10 @@ package daemon
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
+	"net"
+	"net/url"
 	"os"
 	"path/filepath"
 	"slices"
@@ -15,6 +18,7 @@ import (
 	"time"
 
 	"github.com/osauer/canary/v3/internal/daemon/corestore"
+	"github.com/osauer/canary/v3/internal/rpc"
 )
 
 const (
@@ -33,6 +37,11 @@ const (
 	// flag names the expectation so either cause surfaces the moment it is
 	// written, not a session later.
 	regimeSeriesMaxObservationLag = 6 * 24 * time.Hour
+	// regimeSeriesRefreshCadence is how long a series may go without an
+	// answer from its publisher before the refusal is a source concern. The
+	// cache re-reads every 12 hours and each series publishes once a business
+	// day, so a day without an answer is two missed reads.
+	regimeSeriesRefreshCadence = 24 * time.Hour
 )
 
 // regimeSeriesCache keeps official daily public-rate series from flapping on
@@ -47,23 +56,39 @@ type regimeSeriesCache struct {
 	freshFor       time.Duration
 	maxFallbackAge time.Duration
 	warnf          func(format string, args ...any)
-	// failures remembers the open fetch failure per series so a failure
-	// that repeats on every regime read (DTB3 drew 146 identical lines on
-	// 2026-10-01) warns once, again when its text changes, and bookends on
+	now            func() time.Time
+	// failures remembers the open fetch failure per series. The publisher is
+	// asked again only when its backoff lapses, not on every regime read
+	// (about every four minutes: FRED was asked 30 times an hour while it
+	// refused on 2026-12-19, Treasury 300 times on 2026-12-02/03), and the
+	// log warns when a failure opens or its text changes and bookends the
 	// recovery with the attempt count.
 	failures map[string]regimeSeriesFailure
 }
 
 type regimeSeriesFailure struct {
-	text     string
-	since    time.Time
-	attempts int
+	// text is the latest failure as logged; empty for a refusal restored
+	// from the store, whose text was never kept.
+	text string
+	regimeSeriesRefusal
+}
+
+// regimeSeriesRefusal is the open failure of one series: when it began, how
+// often the publisher was asked since, when it is asked next, and the typed
+// latest failure. It is stored with the retained series so a restart neither
+// resets the backoff nor hides the refusal from data health.
+type regimeSeriesRefusal struct {
+	Since       time.Time         `json:"since"`
+	Attempts    int               `json:"attempts"`
+	NextAttempt time.Time         `json:"next_attempt"`
+	Failure     rpc.SourceFailure `json:"failure"`
 }
 
 type regimeSeriesCacheEntry struct {
-	SeriesID  string              `json:"series_id"`
-	FetchedAt time.Time           `json:"fetched_at"`
-	Points    []regimeSeriesPoint `json:"points"`
+	SeriesID  string               `json:"series_id"`
+	FetchedAt time.Time            `json:"fetched_at"`
+	Points    []regimeSeriesPoint  `json:"points"`
+	Refusal   *regimeSeriesRefusal `json:"refusal,omitempty"`
 }
 
 func newRegimeSeriesCache(dir string, warnf func(format string, args ...any)) *regimeSeriesCache {
@@ -73,6 +98,7 @@ func newRegimeSeriesCache(dir string, warnf func(format string, args ...any)) *r
 		freshFor:       regimeSeriesCacheFreshFor,
 		maxFallbackAge: regimeSeriesCacheMaxFallbackAge,
 		warnf:          warnf,
+		now:            time.Now,
 		failures:       map[string]regimeSeriesFailure{},
 	}
 }
@@ -83,8 +109,9 @@ func (c *regimeSeriesCache) warn(format string, args ...any) {
 	}
 }
 
-// noteFailure records a failed fetch and reports whether it repeats the
-// failure already open for the series (same error text).
+// noteFailure records a failed fetch, schedules the next one on the shared
+// refusal backoff, and reports whether it repeats the failure already open
+// for the series (same error text).
 func (c *regimeSeriesCache) noteFailure(seriesID string, err error, now time.Time) (repeat bool) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
@@ -92,25 +119,112 @@ func (c *regimeSeriesCache) noteFailure(seriesID string, err error, now time.Tim
 		c.failures = map[string]regimeSeriesFailure{}
 	}
 	text := err.Error()
-	f, open := c.failures[seriesID]
-	if open && f.text == text {
-		f.attempts++
-		c.failures[seriesID] = f
-		return true
+	f, open := c.openFailureLocked(seriesID)
+	if !open {
+		f.Since = now
 	}
-	c.failures[seriesID] = regimeSeriesFailure{text: text, since: now, attempts: 1}
-	return false
+	repeat = open && f.text == text
+	var previousWait time.Duration
+	if open {
+		previousWait = f.NextAttempt.Sub(f.Failure.FailedAt)
+	}
+	f.text = text
+	f.Attempts++
+	f.Failure = regimeSeriesSourceFailure(err, now)
+	f.NextAttempt = now.Add(sourceRefusalBackoff(previousWait))
+	c.failures[seriesID] = f
+	if entry, ok := c.entryLocked(seriesID); ok {
+		refusal := f.regimeSeriesRefusal
+		entry.Refusal = &refusal
+		c.mem[seriesID] = entry
+		_ = c.saveLocked(entry)
+	}
+	return repeat
+}
+
+// openFailureLocked returns the open failure of a series: the one this
+// process saw, else the one stored with the retained series before a restart.
+func (c *regimeSeriesCache) openFailureLocked(seriesID string) (regimeSeriesFailure, bool) {
+	if f, ok := c.failures[seriesID]; ok {
+		return f, true
+	}
+	if entry, ok := c.entryLocked(seriesID); ok && entry.Refusal != nil {
+		return regimeSeriesFailure{regimeSeriesRefusal: *entry.Refusal}, true
+	}
+	return regimeSeriesFailure{}, false
+}
+
+// entryLocked returns the retained series, reading the store on first use.
+// The caller owns the lock and must not mutate the returned points.
+func (c *regimeSeriesCache) entryLocked(seriesID string) (regimeSeriesCacheEntry, bool) {
+	if entry, ok := c.mem[seriesID]; ok {
+		return entry, true
+	}
+	entry, err := c.loadLocked(seriesID)
+	if err != nil {
+		return regimeSeriesCacheEntry{}, false
+	}
+	c.mem[seriesID] = entry
+	return entry, true
+}
+
+// backingOff reports the open failure of a series whose next attempt is not
+// yet due.
+func (c *regimeSeriesCache) backingOff(seriesID string, now time.Time) (regimeSeriesFailure, bool) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	f, open := c.openFailureLocked(seriesID)
+	return f, open && now.Before(f.NextAttempt)
 }
 
 // clearFailure closes the open failure for a series on a successful fetch.
+// put drops the stored copy with the entry it replaces.
 func (c *regimeSeriesCache) clearFailure(seriesID string) (attempts int, since time.Time, open bool) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	f, open := c.failures[seriesID]
-	if open {
-		delete(c.failures, seriesID)
+	f, open := c.openFailureLocked(seriesID)
+	delete(c.failures, seriesID)
+	return f.Attempts, f.Since, open
+}
+
+// regimeSeriesSourceFailure types a fetch error on the shared source-failure
+// vocabulary. A publisher's HTTP refusal and every transport failure may
+// clear by themselves; an answer that does not parse needs a change.
+func regimeSeriesSourceFailure(err error, at time.Time) rpc.SourceFailure {
+	f := rpc.SourceFailure{Code: rpc.SourceFailureTransportFailed, Stage: rpc.SourceFailureStagePublicSourceRequest, FailedAt: at, Retryable: true}
+	switch {
+	case errors.Is(err, context.DeadlineExceeded) || isNetTimeout(err):
+		f.Code = rpc.SourceFailureTimeout
+	case isDNSError(err):
+		f.Code = rpc.SourceFailureDNSFailed
+	case isPublicSourceStatus(err):
+		f.Code = rpc.SourceFailureProtocolRejected
+	case isTransportError(err):
+	default:
+		f.Code, f.Stage, f.Retryable = rpc.SourceFailureInvalidPayload, rpc.SourceFailureStagePublicSourceParse, false
 	}
-	return f.attempts, f.since, open
+	return f
+}
+
+func isNetTimeout(err error) bool {
+	netErr, ok := errors.AsType[net.Error](err)
+	return ok && netErr.Timeout()
+}
+
+func isDNSError(err error) bool {
+	_, ok := errors.AsType[*net.DNSError](err)
+	return ok
+}
+
+func isPublicSourceStatus(err error) bool {
+	_, ok := errors.AsType[*publicSourceStatusError](err)
+	return ok
+}
+
+// isTransportError reports a request that never produced a response.
+func isTransportError(err error) bool {
+	_, ok := errors.AsType[*url.Error](err)
+	return ok || errors.Is(err, context.Canceled)
 }
 
 func (c *regimeSeriesCache) UseCoreStore(store *corestore.Store) error {
@@ -143,8 +257,19 @@ func (c *regimeSeriesCache) fetch(ctx context.Context, seriesID string, fetcher 
 		return fetcher(ctx, seriesID)
 	}
 	now := time.Now()
+	if c.now != nil {
+		now = c.now()
+	}
 	if points, ok := c.cachedUsable(seriesID, now, true); ok {
 		return points, nil
+	}
+	// A publisher that just refused is not asked again on every read: until
+	// its backoff lapses the read is served as the refused attempt left it.
+	if open, waiting := c.backingOff(seriesID, now); waiting {
+		if points, ok := c.cachedUsable(seriesID, now, false); ok {
+			return points, nil
+		}
+		return nil, fmt.Errorf("official series %s: last read failed (%s); next attempt %s", seriesID, open.Failure.Code, open.NextAttempt.UTC().Format(time.RFC3339))
 	}
 	points, err := fetcher(ctx, seriesID)
 	if err == nil {
@@ -153,8 +278,17 @@ func (c *regimeSeriesCache) fetch(ctx context.Context, seriesID string, fetcher 
 		}
 		return c.put(seriesID, points, now), nil
 	}
-	// The same failure on every read is one incident: warn when it opens or
-	// its text changes, stay quiet while it repeats, and bookend the recovery.
+	// A read the caller gave up on (a daemon stopping mid-fetch) says nothing
+	// about the publisher: it opens no refusal and delays no later read.
+	if errors.Is(ctx.Err(), context.Canceled) {
+		if points, ok := c.cachedUsable(seriesID, now, false); ok {
+			return points, nil
+		}
+		return nil, err
+	}
+	// The same failure on every attempt is one incident: warn when it opens
+	// or its text changes, stay quiet while it repeats, and bookend the
+	// recovery.
 	repeat := c.noteFailure(seriesID, err, now)
 	if points, ok := c.cachedUsable(seriesID, now, false); ok {
 		if !repeat {
@@ -186,14 +320,10 @@ func (c *regimeSeriesCache) cachedUsable(seriesID string, now time.Time, require
 func (c *regimeSeriesCache) get(seriesID string) (regimeSeriesCacheEntry, bool) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	if entry, ok := c.mem[seriesID]; ok {
-		return cloneRegimeSeriesEntry(entry), true
-	}
-	entry, err := c.loadLocked(seriesID)
-	if err != nil {
+	entry, ok := c.entryLocked(seriesID)
+	if !ok {
 		return regimeSeriesCacheEntry{}, false
 	}
-	c.mem[seriesID] = entry
 	return cloneRegimeSeriesEntry(entry), true
 }
 
@@ -223,6 +353,7 @@ func (c *regimeSeriesCache) put(seriesID string, points []regimeSeriesPoint, fet
 			c.warn("official series %s: refusing fetched series ending %s; keeping cached series ending %s",
 				seriesID, candidate.Date.Format("2006-01-02"), prev.Date.Format("2006-01-02"))
 			existing.FetchedAt = fetchedAt
+			existing.Refusal = nil
 			c.mem[seriesID] = cloneRegimeSeriesEntry(existing)
 			_ = c.saveLocked(existing)
 			return cloneRegimeSeries(existing.Points)
@@ -369,4 +500,79 @@ func cloneRegimeSeries(points []regimeSeriesPoint) []regimeSeriesPoint {
 		return nil
 	}
 	return slices.Clone(points)
+}
+
+// regimeSeriesPublisher names who publishes a series, as a reader knows it.
+func regimeSeriesPublisher(seriesID string) string {
+	switch regimeSeriesObservationSource(seriesID) {
+	case "federal_reserve":
+		return "the Federal Reserve"
+	case "us_treasury":
+		return "the U.S. Treasury"
+	case "cboe":
+		return "Cboe"
+	default:
+		return "FRED"
+	}
+}
+
+// applyRefusal puts an open publisher refusal on the data-health row of the
+// indicator the series feed, the way the earnings-date row reports Nasdaq's:
+// inside the refresh cadence the served values are current and the row only
+// names the refusal; past it the row is a source concern. A row that is
+// already limited or unavailable keeps its state and gains the facts.
+func (c *regimeSeriesCache) applyRefusal(row *rpc.DataSourceHealth, now time.Time, seriesIDs ...string) {
+	if c == nil {
+		return
+	}
+	c.mu.Lock()
+	var refused regimeSeriesRefusal
+	var publisher string
+	var lastAnswer time.Time
+	for _, id := range seriesIDs {
+		f, open := c.openFailureLocked(id)
+		if !open {
+			continue
+		}
+		// The series asked longest ago speaks for the row.
+		if publisher != "" && !f.Since.Before(refused.Since) {
+			continue
+		}
+		refused, publisher, lastAnswer = f.regimeSeriesRefusal, regimeSeriesPublisher(id), time.Time{}
+		if entry, ok := c.entryLocked(id); ok {
+			lastAnswer = entry.FetchedAt
+		}
+	}
+	c.mu.Unlock()
+	if publisher == "" {
+		return
+	}
+	row.NextAttempt = refused.NextAttempt
+	since := "No answer from " + publisher + " yet"
+	if !lastAnswer.IsZero() {
+		since = "No answer from " + publisher + " since " + lastAnswer.UTC().Format(time.RFC3339)
+		row.ReceivedAt = lastAnswer
+	}
+	row.Detail = since + "; Canary asks less often while it refuses"
+	// The row keeps what it says about the values' age; the refusal is added.
+	served := row.Receiving
+	if served == "" {
+		served = "Prior values"
+	}
+	if !lastAnswer.IsZero() && now.Sub(lastAnswer) <= regimeSeriesRefreshCadence {
+		if row.State == "current" {
+			row.Receiving = served + " · latest refresh failed"
+		}
+		return
+	}
+	if row.State == "current" {
+		row.State, row.Receiving = "limited", served+" · refresh failing"
+		row.ProblemIDs = []string{row.ID}
+	}
+	failure := refused.Failure
+	row.Failure = &failure
+	row.Action = "Canary retries automatically"
+	if !failure.Retryable {
+		row.Action = "Canary keeps retrying, but this rejection needs a publisher or Canary change to clear"
+	}
 }
