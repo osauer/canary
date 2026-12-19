@@ -45,6 +45,5 @@ Read the root AGENTS.md before editing. For daemon/CLI/MCP/trading semantic
 changes, use `.agents/docs/daemon-cli-trading-contract.md`. For Canary SPA
 changes, use `.agents/docs/spa-authority-matrix.md`.
 
-After daemon or CLI edits, run the required tests and smoke tier, refresh the
-installed daemon, and capture redacted `canary status --json` plus one command
-that exercises the change. Report every skip and first failure explicitly.
+Before calling a daemon or CLI change done, follow the canary-verify skill.
+Report every skip and first failure explicitly.

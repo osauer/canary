@@ -24,7 +24,7 @@ touches the live account.
    | MCP tool | `go run ./cmd/canary-sim mcp` and call the tool over stdio |
    | Order path, or what Canary sends the broker | a scenario in `make test-sim` |
    | Stored state or how the daemon reads it | `make store-compat-check STORE_COMPAT_PREVIOUS=<running build>` |
-   | App (SPA) | `make app-render-check`; to look at it, the canary-preview skill after an install |
+   | App (SPA) | `make app-render-check` (the production app rendered with synthetic data) |
 
 3. **Try one case that must fail** and check it fails the right way: an
    unknown symbol, a missing flag, a refused write, an empty book. A change
