@@ -23,6 +23,8 @@ set -eu
 # Byte-wise grep: the locale-aware path is ~5x slower over the docs tree.
 LC_ALL=C
 export LC_ALL
+# The money check reads hunk headers; the caller's diff options stay out.
+unset GIT_DIFF_OPTS
 
 cd "$(dirname "$0")/.."
 
@@ -226,6 +228,15 @@ elif [ -n "$why" ]; then
 	echo "                       expected on CI and contributor machines" >&2
 fi
 
+# A path marked -diff is skipped by every text search above and below
+# (git grep -I): holdings, money figures and private terms would all pass
+# unread. No tracked path carries the attribute; one that does fails here.
+hidden=$(git ls-files | git check-attr --stdin diff | sed -n 's/: diff: unset$//p')
+if [ -n "$hidden" ]; then
+	printf '%s\n' "$hidden" | sed 's/^/check-no-account-data: /; s/$/ is marked -diff, so the holdings, money and private terms checks cannot read it/' >&2
+	status=1
+fi
+
 # 6) No money figures of the live book: the net liquidation value of each
 #    live account and its cash and settled cash per currency, read from the
 #    running daemon with the holdings and kept nowhere else. Without a store
@@ -281,16 +292,24 @@ if [ -e "$state" ]; then
 				}
 			}')
 		# Added lines as path:line, read from the hunk headers; -M follows a
-		# moved file and -b a re-aligned line. The prefixes are pinned so the
-		# reader's diff settings cannot hide a path. Paths are spelled as git
+		# moved file and -b a re-aligned line. Prefixes and context are pinned
+		# and the base is the remote-tracking ref by its full name, so neither
+		# the reader's diff settings nor a branch called origin/main changes
+		# what counts as added. A hunk must hold exactly the removed and then
+		# the added lines its header counts, and nothing else: a diff shaped
+		# any other way (context lines, from a setting nobody thought of)
+		# fails the check instead of passing a line. Paths are spelled as git
 		# grep spells them, quoted ones included.
 		added=$(mktemp "${TMPDIR:-/tmp}/money-added.XXXXXX")
 		all=1
-		if base=$(git merge-base HEAD origin/main 2>/dev/null); then
-			if git diff --cached -M -l0 -b -U0 --no-color --no-ext-diff --no-textconv --src-prefix=a/ --dst-prefix=b/ "$base" -- >"$added.diff"; then
+		if base=$(git merge-base HEAD refs/remotes/origin/main 2>/dev/null); then
+			if git diff --cached -M -l0 -b -U0 --inter-hunk-context=0 --no-color --no-ext-diff --no-textconv --src-prefix=a/ --dst-prefix=b/ "$base" -- >"$added.diff"; then
 				all=0
 				awk '
-					skip > 0 && /^[-+]/ { skip--; next }
+					/^\\/ { next }
+					old > 0 { if (/^-/) old--; else bad = 1; next }
+					new > 0 { if (/^\+/) new--; else bad = 1; next }
+					/^[-+ ]/ && !/^(---|\+\+\+) / { bad = 1; next }
 					/^\+\+\+ / {
 						f = substr($0, 5); sub(/\t$/, "", f)
 						if (f ~ /^"b\//) f = "\"" substr(f, 4); else sub(/^b\//, "", f)
@@ -300,8 +319,12 @@ if [ -e "$state" ]; then
 						split(substr($2, 2), o, ","); split(substr($3, 2), a, ",")
 						d = a[2] == "" ? 1 : a[2] + 0
 						for (i = 0; i < d; i++) print f ":" a[1] + i
-						skip = (o[2] == "" ? 1 : o[2] + 0) + d
-					}' "$added.diff" >"$added"
+						old = o[2] == "" ? 1 : o[2] + 0; new = d
+					}
+					END { if (bad || old > 0 || new > 0) exit 3 }' "$added.diff" >"$added" || {
+					echo "check-no-account-data: the diff against origin/main is not made of added and removed lines only; the money check did not run" >&2
+					status=1
+				}
 			else
 				echo "check-no-account-data: git diff failed; the money check did not run" >&2
 				status=1
