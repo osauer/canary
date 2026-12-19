@@ -95,8 +95,6 @@ branch is on local main or its install is verified: `git worktree remove
 <dir>` (never `--force`), then `git branch -d <branch>`; `-D` only after `git
 cherry main <branch>` shows the work on main. Leave other sessions' worktrees
 alone (owner, 2026-10-22 12:09 CEST; 79 landed worktrees had piled up).
-`make prune-branches` deletes the branches left behind anyway, by the same
-test (`DRY_RUN=1` lists them first).
 
 ## Releases and publication
 

@@ -15,7 +15,10 @@
 # It reads and writes local refs only: no fetch, no remote, no worktree
 # removal. Each deletion is appended, with its commit, to
 # pruned-branches.log in the shared Git directory;
-# `git branch <name> <commit>` restores one.
+# `git branch <name> <commit>` restores one. A branch that was an ancestor
+# of main restores for good. One whose changes sat on main under other
+# commits restores only until Git collects its now unreachable commits; the
+# changes themselves stay on main.
 #
 # Usage: prune-branches.sh [--dry-run]
 
@@ -119,6 +122,6 @@ verb=deleted
 [ "$dry_run" -eq 1 ] && verb="would delete"
 echo "prune-branches: $verb $deleted; kept $in_worktree in a worktree, $not_on_main not on main, $recent touched in the last $grace_days days"
 if [ "$dry_run" -eq 0 ] && [ "$deleted" -gt 0 ]; then
-	echo "prune-branches: restore one with: git branch <name> <commit>, both listed in $log"
+	echo "prune-branches: names and commits are in $log; git branch <name> <commit> restores one while Git still holds the commit"
 fi
 [ "$refused" -eq 0 ]
