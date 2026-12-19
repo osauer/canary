@@ -5,6 +5,7 @@ package ibkr
 
 import (
 	"bufio"
+	"context"
 	"errors"
 	"fmt"
 	"io"
@@ -326,5 +327,41 @@ func TestManagedAccountsAfterTheGraceArriveThroughTheReader(t *testing.T) {
 			t.Fatal("the late managedAccounts never reached the connection")
 		}
 		time.Sleep(10 * time.Millisecond)
+	}
+}
+
+// slowDoneContext answers Done late, as a goroutine whose thread the OS has
+// not run for a while does on a loaded machine.
+type slowDoneContext struct{ context.Context }
+
+func (c slowDoneContext) Done() <-chan struct{} {
+	time.Sleep(30 * time.Millisecond)
+	return c.Context.Done()
+}
+
+// The connect's context bounds the dial and the handshake, not the session
+// they open: the daemon cancels it as soon as Connect returns
+// (tryOneHandshake). Until 2026-12-19 the goroutine that aborts a slow
+// handshake, when it reached its select only after that cancel, found both
+// the cancel and its own stop signal ready and closed the new socket half
+// the time. A loaded `make check` showed it as a primary session lost a
+// moment after it was seated, read as "dropped under a broker write".
+func TestALateCancelOfTheConnectContextKeepsTheSession(t *testing.T) {
+	ln := serveStartup(t, startupBurst(0, true))
+	for i := range 12 {
+		conn := startupTestConnection(ln, 1)
+		conn.config.AutoReconnect = false
+		ctx, cancel := context.WithCancel(t.Context())
+		err := conn.Connect(slowDoneContext{ctx})
+		cancel()
+		if err != nil {
+			t.Fatalf("connect %d: %v", i, err)
+		}
+		time.Sleep(80 * time.Millisecond)
+		connected := conn.IsConnected()
+		_ = conn.Disconnect()
+		if !connected {
+			t.Fatalf("connect %d: the session ended when its connect context was cancelled after Connect returned", i)
+		}
 	}
 }

@@ -579,7 +579,7 @@ func TestPoisonedOpenOrderSnapshotRedialsThePrimarySession(t *testing.T) {
 			s.redialPoisonedOpenOrderSnapshot(old, now)
 			s.brokerWriteMu.Unlock()
 			if !old.IsReady() {
-				t.Fatal("the session was dropped under a broker write")
+				t.Fatalf("the session was lost under a broker write: %v", old.SessionLossCause())
 			}
 
 			mark := len(out.String())
