@@ -368,15 +368,43 @@ pass: a constant of 7.1534
 pass: CHF 950.25 and HKD 40,000
 EOF
 
-# Published files are judged on whole units only: a rounded figure already
-# on origin/main passes until its file changes, a whole one never does.
-stage sized.md 'sized for 630,300'
+# Published lines are judged on whole units only: a rounded figure already
+# on origin/main passes while its line stands, whatever else its file
+# gains, however the line is re-aligned and wherever the file moves. A line
+# a change adds or rewrites is judged in full, and a whole figure never
+# passes.
+sized='# Sizing
+
+The first paragraph of a note.
+x := 1 // sized for 630,300
+The last paragraph of a note.'
+stage sized.md "$sized"
 git -C "$repo" commit --quiet -m sized
 git -C "$repo" update-ref refs/remotes/origin/main HEAD
 gate || fail "a published rounded figure in an unchanged file was flagged"
-stage sized.md 'sized for 630,300 again'
-! gate || fail "a rounded figure in a changed file was accepted"
-expect "sized.md names a money figure of the live book on line(s) 1"
+stage sized.md "$sized
+A sentence added below."
+gate || fail "a published rounded figure was flagged for a line added beside it"
+stage sized.md "$(printf '%s\n' "$sized" | sed 's|x := 1 //|x    := 1   //|')"
+gate || fail "a published rounded figure was flagged for its re-aligned line"
+stage sized.md "$sized
+and 605,700 below"
+! gate || fail "a rounded figure on an added line was accepted"
+expect "sized.md names a money figure of the live book on line(s) 6"
+stage sized.md "$(printf '%s\n' "$sized" | sed 's|630,300|630,300 again|')"
+! gate || fail "a rounded figure on a rewritten line was accepted"
+expect "sized.md names a money figure of the live book on line(s) 4"
+stage sized.md "$sized"
+git -C "$repo" mv sized.md moved.md
+stage moved.md "$sized
+A sentence added after the move."
+gate || fail "a published rounded figure was flagged because its file moved"
+stage moved.md "$sized
+and 605,700 after the move"
+! gate || fail "a rounded figure added to a moved file was accepted"
+expect "moved.md names a money figure of the live book on line(s) 6"
+git -C "$repo" reset --quiet HEAD -- sized.md moved.md
+rm "$repo/moved.md"
 git -C "$repo" checkout --quiet HEAD -- sized.md
 stage whole.md 'NLV 618,034'
 git -C "$repo" commit --quiet -m whole
