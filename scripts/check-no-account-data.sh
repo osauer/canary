@@ -233,12 +233,15 @@ fi
 #    live account it skips loudly; an answer it cannot read, or a live
 #    account without an NLV, fails it. A figure of four or more significant
 #    digits is matched in whole units, grouped by ",", ".", "_" or not at all, cents optional.
-#    Authors round, and the book moves before they commit, so in files not
+#    Authors round, and the book moves before they commit, so on lines not
 #    yet on origin/main every multiple of 100 within 2% of a figure counts
-#    too, also as 12.3k and 123k. Published files are judged on whole units
-#    only, so a market move never fails an unchanged tree. A spelling needs
-#    three significant digits, an ungrouped one five digits, and must stand
-#    as a whole number. Only path and line leave the script.
+#    too, also as 12.3k and 123k. A published line is judged on whole units
+#    only, so that neither a market move nor a change beside it fails it:
+#    the rounded spellings judge the lines a change adds or rewrites, not
+#    the files it touches (owner, 2026-12-19 16:42 CET). A moved file's
+#    lines and a re-aligned line are not added. A spelling needs three
+#    significant digits, an ungrouped one five digits, and must stand as a
+#    whole number. Only path and line leave the script.
 if [ -e "$state" ]; then
 	mline=$(printf '%s\n' "$rows" | grep '^money|' | sed -n 1p || true)
 	mout=$(printf '%s\n' "$rows" | grep -E '^(nlv|cash)[|]' || true)
@@ -259,8 +262,8 @@ if [ -e "$state" ]; then
 		status=1
 	else
 		# Whole units of every figure first ("all": the whole index), then
-		# the rounded spellings within 2% ("new": files changed since the
-		# merge base with origin/main, or every file without one).
+		# the rounded spellings within 2% ("new": lines added since the
+		# merge base with origin/main, or every line without one).
 		spellings=$(printf '%s\n' "$mout" | awk -F'|' '
 			function sig(s) { gsub(/[^0-9]/, "", s); sub(/^0+/, "", s); sub(/0+$/, "", s); return length(s) }
 			function grp(n, sep,   s, o) {
@@ -277,8 +280,33 @@ if [ -e "$state" ]; then
 					units(m); put(m % 1000 ? sprintf("%d.%dk", m / 1000, m % 1000 / 100) : sprintf("%dk", m / 1000))
 				}
 			}')
-		changed= all=1
-		base=$(git merge-base HEAD origin/main 2>/dev/null) && changed=$(git diff --cached --name-only "$base" --) && all=0
+		# Added lines as path:line, read from the hunk headers; -M follows a
+		# moved file and -b a re-aligned line. Paths are spelled as git grep
+		# spells them, quoted ones included.
+		added=$(mktemp "${TMPDIR:-/tmp}/money-added.XXXXXX")
+		all=1
+		if base=$(git merge-base HEAD origin/main 2>/dev/null); then
+			if git diff --cached -M -l0 -b -U0 --no-color --no-ext-diff "$base" -- >"$added.diff"; then
+				all=0
+				awk '
+					skip > 0 && /^[-+]/ { skip--; next }
+					/^\+\+\+ / {
+						f = substr($0, 5); sub(/\t$/, "", f)
+						if (f ~ /^"b\//) f = "\"" substr(f, 4); else sub(/^b\//, "", f)
+						next
+					}
+					/^@@ / {
+						split(substr($2, 2), o, ","); split(substr($3, 2), a, ",")
+						d = a[2] == "" ? 1 : a[2] + 0
+						for (i = 0; i < d; i++) print f ":" a[1] + i
+						skip = (o[2] == "" ? 1 : o[2] + 0) + d
+					}' "$added.diff" >"$added"
+			else
+				echo "check-no-account-data: git diff failed; the money check did not run" >&2
+				status=1
+			fi
+			rm -f "$added.diff"
+		fi
 		raw=
 		if [ -n "$spellings" ]; then
 			raw=$(printf '%s\n' "$spellings" | cut -d' ' -f2 |
@@ -296,12 +324,12 @@ if [ -e "$state" ]; then
 		# one (an ungrouped spelling may follow a comma: CSV, JSON), a hex
 		# colour or an identifier, nor the head of a longer one, though cents
 		# may follow.
-		hits=$(printf '%s\n' "$raw" | MONEY_SPELLINGS="$spellings" MONEY_CHANGED="$changed" awk -v cut="${cut:-0}" -v all="$all" '
+		hits=$(printf '%s\n' "$raw" | MONEY_SPELLINGS="$spellings" awk -v cut="${cut:-0}" -v all="$all" -v added="$added" '
 			function digit(c) { return c ~ /[0-9]/ }
 			BEGIN {
 				n = split(ENVIRON["MONEY_SPELLINGS"], P, "\n")
 				for (k = 1; k <= n; k++) { T[k] = substr(P[k], 1, 3); P[k] = substr(P[k], 5) }
-				m = split(ENVIRON["MONEY_CHANGED"], x, "\n"); for (i = 1; i <= m; i++) C[x[i]]
+				while ((getline x < added) > 0) C[x]
 			}
 			{
 				if (!(i = index($0, ":"))) next
@@ -309,7 +337,7 @@ if [ -e "$state" ]; then
 				l = substr(r, 1, i - 1); t = tolower(substr(r, i + 1))
 				if (f == "CHANGELOG.md" && cut > 0 && l + 0 >= cut) next
 				for (k = 1; k <= n; k++) {
-					if (T[k] == "new" && !all && !(f in C) && f !~ /^commit [0-9a-f]+$/) continue
+					if (T[k] == "new" && !all && !((f ":" l) in C) && f !~ /^commit [0-9a-f]+$/) continue
 					p = P[k]; kf = p ~ /k$/; g = substr(p, length(p) - 3, 1); sep = !kf && g ~ /[.,_]/ ? g : ""
 					for (o = 0; (j = index(substr(t, o + 1), p)) > 0; o += j) {
 						s = o + j; e = s + length(p); a = substr(t, e, 1)
@@ -322,6 +350,7 @@ if [ -e "$state" ]; then
 				}
 			}
 			END { for (f in L) print "check-no-account-data: " f " names a money figure of the live book on line(s) " L[f] }' | sort)
+		rm -f "$added"
 		if [ -n "$hits" ]; then
 			printf '%s\n' "$hits" >&2
 			echo "                       the live book's NLV and cash balances must never be committed; use figures far from them" >&2
