@@ -379,6 +379,7 @@ The first paragraph of a note.
 x := 1 // sized for 630,300
 The last paragraph of a note.'
 stage sized.md "$sized"
+stage aaa.md "$sized"
 git -C "$repo" commit --quiet -m sized
 git -C "$repo" update-ref refs/remotes/origin/main HEAD
 gate || fail "a published rounded figure in an unchanged file was flagged"
@@ -391,13 +392,43 @@ stage sized.md "$sized
 and 605,700 below"
 ! gate || fail "a rounded figure on an added line was accepted"
 expect "sized.md names a money figure of the live book on line(s) 6"
-# The reader's own diff settings change nothing about which lines are added.
-for setting in diff.mnemonicPrefix diff.noprefix; do
-	git -C "$repo" config "$setting" true
+# The reader's own diff settings change nothing about which lines are added:
+# not a prefix, not context that fuses two hunks of an earlier file, not a
+# branch that borrows the remote's name.
+stage aaa.md "$(printf '%s\n' "$sized" | sed 's|^The first|An inserted line.\nThe first|; s|^The last|Another inserted line.\nThe last|')"
+for setting in diff.mnemonicPrefix=true diff.noprefix=true diff.interHunkContext=3; do
+	git -C "$repo" config "${setting%%=*}" "${setting#*=}"
 	! gate || fail "a rounded figure on an added line was accepted under $setting"
 	expect "sized.md names a money figure of the live book on line(s) 6"
-	git -C "$repo" config --unset "$setting"
+	git -C "$repo" config --unset "${setting%%=*}"
 done
+! (cd "$repo" && GIT_DIFF_OPTS=--unified=3 ./scripts/check-no-account-data.sh) >"$out" 2>&1 || fail "a rounded figure on an added line was accepted under GIT_DIFF_OPTS"
+expect "sized.md names a money figure of the live book on line(s) 6"
+git -C "$repo" branch origin/main HEAD
+git -C "$repo" commit --quiet -m "local work on a branch that is not the remote's"
+! gate || fail "a rounded figure on an added line was accepted beside a local branch named origin/main"
+expect "sized.md names a money figure of the live book on line(s) 6"
+git -C "$repo" reset --quiet --soft HEAD^
+git -C "$repo" branch --quiet -D origin/main
+# A diff that arrives with context lines after all (here a git that turns
+# -U0 into -U3) is not read as if it were the expected shape: the check
+# fails and says so.
+mkdir -p "$test_root/gitbin"
+real_git=$(command -v git)
+cat >"$test_root/gitbin/git" <<EOF
+#!/bin/sh
+for a do shift; [ "\$a" != -U0 ] || a=-U3; set -- "\$@" "\$a"; done
+exec "$real_git" "\$@"
+EOF
+chmod +x "$test_root/gitbin/git"
+! (cd "$repo" && PATH="$test_root/gitbin:$PATH" ./scripts/check-no-account-data.sh) >"$out" 2>&1 || fail "a diff with context lines was read as added lines"
+expect "is not made of added and removed lines only"
+# A path marked -diff is one the text checks cannot read: say so and fail.
+printf '%s\n' 'sized.md -diff' >"$repo/.git/info/attributes"
+! gate || fail "a path hidden from the text checks by -diff was accepted"
+expect "sized.md is marked -diff"
+rm "$repo/.git/info/attributes"
+git -C "$repo" checkout --quiet HEAD -- aaa.md
 stage sized.md "$(printf '%s\n' "$sized" | sed 's|630,300|630,300 again|')"
 ! gate || fail "a rounded figure on a rewritten line was accepted"
 expect "sized.md names a money figure of the live book on line(s) 4"
@@ -413,6 +444,7 @@ expect "moved.md names a money figure of the live book on line(s) 6"
 git -C "$repo" reset --quiet HEAD -- sized.md moved.md
 rm "$repo/moved.md"
 git -C "$repo" checkout --quiet HEAD -- sized.md
+git -C "$repo" rm --quiet aaa.md
 stage whole.md 'NLV 618,034'
 git -C "$repo" commit --quiet -m whole
 git -C "$repo" update-ref refs/remotes/origin/main HEAD
