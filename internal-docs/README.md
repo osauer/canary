@@ -1,66 +1,66 @@
 # Internal docs
 
-One page per contract an agent must read before changing the code it names:
-the guarantees, refusals and prohibitions, who owns the state, where each
-policy number lives, and the owner's decisions, stated as rules without who
-decided them when. What the code can say lives next to it, in package and
-type comments; history and provenance live in Git.
+These pages are for contributors. Canary runs one Interactive Brokers (IBKR)
+account, and the pages call that account's holder the owner. Each page states
+the rules a part of Canary must keep: what it guarantees, what it refuses,
+who owns its state and where its policy numbers live. Read the page for a
+subsystem before you change it.
 
-- Code and tests say what Canary does. A page that disagrees with tested
-  behaviour is wrong: fix the page in the same change.
-- A page carries no "checked against the code" stamp: nobody refreshes one,
-  and it would claim a check that never happened.
-- Public handbook pages live in `docs/docs/`. Agent instructions live in the
-  root `AGENTS.md`.
-- `design/broker-coverage.md` is generated from `internal/daemon/coverage.go`
-  (`make docs-regen`).
+The code and its tests say what Canary does. Where a page disagrees with
+tested behaviour, the page is wrong: fix it in the same change. Details the
+code can state for itself live in package and type comments, and history
+lives in Git.
+
+The public handbook is in `docs/docs/`, and instructions for coding agents are
+in the root `AGENTS.md`. `design/broker-coverage.md` is generated from
+`internal/daemon/coverage.go` by `make docs-regen`; do not edit it by hand.
 
 ## Orders and authority
 
 | Page | Covers |
 |---|---|
-| [agent-origin-gating](design/agent-origin-gating.md) | The origin every broker write carries, and the one write gate |
-| [risk-policy](design/risk-policy.md) | The risk constitution: capital, drawdown brake, order limits, delta-reducing exits |
-| [trading-rulebook](design/trading-rulebook.md) | The 20 rules, their thresholds and what each verdict may do |
+| [agent-origin-gating](design/agent-origin-gating.md) | The origin every broker write carries, and the one gate all writes pass |
+| [risk-policy](design/risk-policy.md) | Capital, the drawdown brake, order limits and delta-reducing exits |
+| [trading-rulebook](design/trading-rulebook.md) | The 20 trading rules, their thresholds and what each verdict may do |
 | [position-add](design/position-add.md) | How `canary add` sizes and reviews a purchase |
-| [protective-stop-guard](design/protective-stop-guard.md) | How a protective stop passes the gates, never oversells, and which orders may be good-till-cancelled |
-| [option-exit-policy](design/option-exit-policy.md) | Exits proposed for held long options |
-| [long-option-exits](design/long-option-exits.md) | The requirements those exits must meet (LO ids) |
-| [budget-governor](design/budget-governor.md) | Reductions of option premium above the owner's budget |
-| [queued-authorisations](design/queued-authorisations.md) | Orders the owner signs for Canary to send in a later window |
-| [desk-execution](design/desk-execution.md) | Desk's request and receipt contract, prepared proposals, and the standing mandate for automatic orders |
-| [tws-order-control](design/tws-order-control.md) | Cancelling or changing an order entered by hand in TWS |
-| [order-staging](design/order-staging.md) | Writing an untransmitted order to TWS for a person to transmit there |
-| [bond-orders](design/bond-orders.md) | Buying and selling one bill or bond by ISIN or CUSIP, and bond risk measures |
-| [us-23x5-trading](design/us-23x5-trading.md) | Overnight US stock trading: no night orders, and what is open |
+| [protective-stop-guard](design/protective-stop-guard.md) | How a protective stop passes the gates without overselling, and which orders may be good-till-cancelled |
+| [option-exit-policy](design/option-exit-policy.md) | The exits Canary proposes for long options you hold |
+| [long-option-exits](design/long-option-exits.md) | The requirements those exits must meet, each numbered with an `LO-` identifier |
+| [budget-governor](design/budget-governor.md) | Cutting option premium that runs over the owner's budget |
+| [queued-authorisations](design/queued-authorisations.md) | Orders the owner signs now for Canary to send in a later window |
+| [desk-execution](design/desk-execution.md) | How Desk, the owner's separate console that drives Canary, asks for an order and gets a receipt; prepared proposals; and the standing mandate for automatic orders |
+| [tws-order-control](design/tws-order-control.md) | Cancelling or changing an order someone entered by hand in TWS (Trader Workstation, IBKR's desktop trading app) |
+| [order-staging](design/order-staging.md) | Writing an untransmitted order into TWS for a person to transmit |
+| [bond-orders](design/bond-orders.md) | Buying and selling a single bill or bond by ISIN or CUSIP, and how bond risk is measured |
+| [us-23x5-trading](design/us-23x5-trading.md) | Overnight US stock trading: Canary sends no night orders, and the questions still open |
 
 ## Mandate and strategies
 
 | Page | Covers |
 |---|---|
-| [mandate-risk-budget](design/mandate-risk-budget.md) | The loss room, the additions gate and the forced reduction |
-| [strategy-register](design/strategy-register.md) | The owner's list of machine strategies and their stages |
-| [strategy-evaluator](design/strategy-evaluator.md) | The one evaluator that runs every register entry |
-| [core-sleeve](design/core-sleeve.md) | The rule-based index sleeve |
+| [mandate-risk-budget](design/mandate-risk-budget.md) | How much the book may lose, the gate on additions, and the forced reduction |
+| [strategy-register](design/strategy-register.md) | The owner's list of machine strategies and the stage each one is at |
+| [strategy-evaluator](design/strategy-evaluator.md) | The single evaluator that runs every strategy in the register |
+| [core-sleeve](design/core-sleeve.md) | The core sleeve: one S&P 500 index fund, held while a monthly trend filter is on |
 | [index-hedge](design/index-hedge.md) | The short index future that hedges the book |
-| [decision-scorecard](design/decision-scorecard.md) | Evidence per sleeve that its trades carry information |
-| [regime-calibration](design/regime-calibration.md) | Which reds confirm stress, severity caps, the decision corpus |
+| [decision-scorecard](design/decision-scorecard.md) | The evidence, per sleeve, that its trades carry information |
+| [regime-calibration](design/regime-calibration.md) | Which red signals confirm market stress, the caps on severity, and the record of decisions |
 
 ## Cash, statements and platform
 
 | Page | Covers |
 |---|---|
-| [cash-sweep](design/cash-sweep.md) | Idle cash into same-currency bills, and back |
-| [currency-leveling](design/currency-leveling.md) | Conversions that repay a borrowed currency |
-| [post-trade-truth](design/post-trade-truth.md) | Statements as the authority; reconciliation of declared capital |
-| [fx-contribution](fx-contribution.md) | Currency's share of the account's change, and the Flex setup |
-| [platform-settings](design/platform-settings.md) | Runtime preferences: owner, who may change which key |
+| [cash-sweep](design/cash-sweep.md) | Moving idle cash into bills in the same currency, and back |
+| [currency-leveling](design/currency-leveling.md) | Currency conversions that repay a borrowed currency |
+| [post-trade-truth](design/post-trade-truth.md) | Broker statements as the final word, and reconciling declared capital |
+| [fx-contribution](fx-contribution.md) | How much of the account's change came from currency moves, and the Flex query it needs |
+| [platform-settings](design/platform-settings.md) | Runtime settings: who owns them and who may change which key |
 | [broker-coverage](design/broker-coverage.md) | What IBKR and OpenD each supply (generated) |
-| [broker-opend](design/broker-opend.md) | Reading a Futu or moomoo account; trading is not built |
-| [localisation](design/localisation.md) | Translated site; product translation is not built |
+| [broker-opend](design/broker-opend.md) | Reading a Futu or moomoo account through OpenD, Futu's local gateway; trading through it is not built |
+| [localisation](design/localisation.md) | The translated website; translating the product itself is not built |
 
 ## Guide
 
 | Page | Covers |
 |---|---|
-| [tws-simulator](guides/tws-simulator.md) | The simulated TWS, `canary-sim` and the simulator tier |
+| [tws-simulator](guides/tws-simulator.md) | The simulated TWS, `canary-sim`, and the simulator test tier |
