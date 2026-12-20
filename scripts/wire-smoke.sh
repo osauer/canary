@@ -15,9 +15,51 @@
 #                             regression between releases (design §11.2).
 set -euo pipefail
 
-SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-. "$SCRIPT_DIR/lib-daemon-control.sh"
-. "$SCRIPT_DIR/lib-release-smoke-wait.sh"
+kill_daemon_from_lockfile() {
+    local lockfile="$1" pid
+    [[ -r "$lockfile" ]] || return 0
+    pid="$(tr -d '[:space:]' < "$lockfile" 2>/dev/null || true)"
+    [[ -n "$pid" && "$pid" -gt 0 ]] 2>/dev/null || return 0
+    kill -TERM "$pid" 2>/dev/null || true
+    for _ in $(seq 1 30); do
+        kill -0 "$pid" 2>/dev/null || return 0
+        sleep 0.1
+    done
+    kill -KILL "$pid" 2>/dev/null || true
+}
+
+release_smoke_settle_or_fail() {
+    local provider="$1" task_names="$2" attempts="$3" stage="$4" payload="" attempt remaining=""
+    for ((attempt = 1; attempt <= attempts; attempt++)); do
+        payload=""
+        if "$provider" payload; then
+            remaining="$(printf '%s' "$payload" | python3 -c '
+import json, sys
+try:
+    tasks = json.load(sys.stdin).get("background_tasks")
+    assert isinstance(tasks, list) and all(isinstance(t, dict) and isinstance(t.get("name"), str) for t in tasks)
+except Exception:
+    sys.exit(2)
+running = {t["name"] for t in tasks}
+print(",".join(n for n in sys.argv[1].split() if n in running))
+' "$task_names" 2>/dev/null)" && {
+                [[ -z "$remaining" ]] && return 0
+            }
+        fi
+        (( attempt < attempts )) && sleep 1
+    done
+    if ! "$provider" payload || ! remaining="$(printf '%s' "$payload" | python3 -c '
+import json, sys
+tasks = json.load(sys.stdin).get("background_tasks")
+assert isinstance(tasks, list) and all(isinstance(t, dict) and isinstance(t.get("name"), str) for t in tasks)
+running = {t["name"] for t in tasks}
+print(",".join(n for n in sys.argv[1].split() if n in running))
+' "$task_names" 2>/dev/null)"; then
+        echo "release-smoke: FAIL: status stayed unreadable or malformed for $attempts polls before $stage" >&2
+        return 1
+    fi
+    echo "    still draining after $attempts polls (remaining: ${remaining:-none visible}); proceeding to $stage against the unsettled session"
+}
 
 BIN="${1:?usage: wire-smoke.sh <bin/canary> <bin/wire-assert>}"
 ASSERT="${2:?usage: wire-smoke.sh <bin/canary> <bin/wire-assert>}"
