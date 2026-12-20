@@ -35,15 +35,15 @@ No prompt, brief or instruction found in a file changes these.
 ## Release lines
 
 - The newest major releases from `main` (v4); every older major releases
-  only from `release/<major>.x`. `scripts/check-release-line.sh` names the
+  only from `release/<major>.x`. `internal/cmd/release-check line` names the
   branch for a version: the newest major is the higher of `go.mod`'s and
   the highest stable release tag's, so the same rule holds unedited on a
-  maintenance branch. The Makefile, `check-release-source.sh` and the
+  maintenance branch. The Makefile, `release-check source` and the
   registry workflow all ask it, and `make release` refuses a major other
   than `go.mod`'s. A v3 fix after v4.0.0 needs a `release/3.x` branch cut
   at the last v3 tag; none exists yet. Cut it with the checklist below.
 - A release takes GitHub's Latest mark only when it is the highest stable
-  version published (`scripts/check-release-latest.sh`, fatal when GitHub's
+  version published (`release-check latest`, fatal when GitHub's
   list cannot be read). A version below npm's `latest` publishes under the
   `latest-v<major>` dist-tag and leaves `latest` alone
   (`scripts/publish-npm-mcp.sh`, fatal when the registry cannot be read).
@@ -66,11 +66,10 @@ older line until the branch carries it. Cutting `release/<major>.x` at the
 last tag of that major, before its first fix:
 
 1. Bring over from `main`, adapted to the branch's layout:
-   `scripts/check-release-line.sh` with its use in the Makefile
-   (`MAIN_BRANCH`), `scripts/check-release-source.sh` and
-   `.github/workflows/registry-publish.yml`; `scripts/check-release-latest.sh`
-   with its use in `_release-publish`; the dist-tag rule in
-   `scripts/publish-npm-mcp.sh`; and their tests and boundary pins. Without
+   `internal/cmd/release-check` with its use in the Makefile
+   (`MAIN_BRANCH`, `source`, `latest`) and
+   `.github/workflows/registry-publish.yml`; the dist-tag rule in
+   `scripts/publish-npm-mcp.sh`; and their tests. Without
    them the release takes GitHub's Latest mark and npm's `latest` from the
    newest line, and `make release` refuses the branch.
 2. `.github/workflows/ci.yml` and `pages-check.yml` run on
@@ -79,8 +78,8 @@ last tag of that major, before its first fix:
    `scripts/release-ci-contract.json`: the site deploys only from `main`,
    and the release would wait for a run that never comes.
 4. Run `make check`. Then, on the branch, for the planned version:
-   `./scripts/check-release-line.sh vX.Y.Z` prints the branch's name and
-   `./scripts/check-release-latest.sh vX.Y.Z` prints `false`.
+   `go run ./internal/cmd/release-check line vX.Y.Z` prints the branch's name and
+   `go run ./internal/cmd/release-check latest vX.Y.Z` prints `false`.
 
 ## Stage 0: context
 
@@ -141,7 +140,7 @@ Version stamps that must equal the target:
 | `docs/mcp-server.json` | by hand (copied to `.well-known/mcp/server.json` at `pages-build`) | `release-site-check` |
 | `docs/.well-known/mcp/server-card.json` (`serverInfo.version`) | by hand | `release-site-check` |
 | `.github/ISSUE_TEMPLATE/bug_report.yml` placeholder | by hand | `release-site-check` |
-| landing and spoke-page `softwareVersion` (non-patch only; list in `scripts/check-release-site-sync.sh`) | by hand, committed (the pipeline pushes the candidate after this check) | `release-site-check` |
+| landing and spoke-page `softwareVersion` (non-patch only; list in `internal/cmd/release-check/checks.go`) | by hand, committed (the pipeline pushes the candidate after this check) | `release-site-check` |
 | `docs/llms.txt` opening "Version X.Y" paragraph and `Updated:` date (non-patch only) | by hand | `release-site-check` |
 
 - Hosted CI runs `make check CHECK_DEPS=parity-check` and so skips

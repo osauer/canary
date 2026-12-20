@@ -86,15 +86,15 @@ jobs:
           set -euo pipefail
           tag="$RELEASE_TAG"
           release_sha="$(git rev-parse "refs/tags/${tag}^{commit}")"
-          release_branch="$(./scripts/check-release-line.sh "$tag")"
-          ./scripts/check-release-source.sh --mode "$RELEASE_SOURCE_MODE" "$tag"
-          ./scripts/check-release-origin.sh
+          release_branch="$(GOFLAGS= go run ./internal/cmd/release-check line "$tag")"
+          GOFLAGS= go run ./internal/cmd/release-check source --mode "$RELEASE_SOURCE_MODE" "$tag"
+          GOFLAGS= go run ./internal/cmd/release-check origin
           GOFLAGS= go run ./internal/cmd/release-ci-wait \
             -contract scripts/release-ci-contract.json -historical \
             -sha "$release_sha" -branch "$release_branch" -event push \
             -poll 15s -timeout 30m
-          ./scripts/check-release-tag.sh "$tag"
-          ./scripts/check-release-tag.sh --plugin "$tag"
+          GOFLAGS= go run ./internal/cmd/release-check tag "$tag"
+          GOFLAGS= go run ./internal/cmd/release-check tag --plugin "$tag"
           ./scripts/check-github-release.sh "$tag" dist
 
       - name: Install mcp-publisher

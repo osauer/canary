@@ -57,7 +57,7 @@ cleanup() {
 trap cleanup EXIT HUP INT TERM
 
 releases_json="$witness_root/releases.json"
-gh api --hostname github.com -X GET \
+gh api --hostname github.com --paginate -X GET \
 	"repos/osauer/canary/releases?per_page=100" >"$releases_json"
 selection="$(python3 - "$version" "$releases_json" <<'PY'
 import json
@@ -71,11 +71,22 @@ if match is None:
     raise SystemExit("check-public-self-update: target is not stable semver")
 target_key = tuple(map(int, match.groups()))
 try:
-    releases = json.loads(Path(releases_path).read_text(encoding="utf-8"))
+    raw = Path(releases_path).read_text(encoding="utf-8")
+    decoder = json.JSONDecoder()
+    releases = []
+    idx = 0
+    length = len(raw)
+    while idx < length:
+        while idx < length and raw[idx].isspace():
+            idx += 1
+        if idx >= length:
+            break
+        page, idx = decoder.raw_decode(raw, idx)
+        if type(page) is not list:
+            raise SystemExit("check-public-self-update: GitHub release list must be an array")
+        releases.extend(page)
 except (OSError, UnicodeDecodeError, json.JSONDecodeError) as error:
     raise SystemExit(f"check-public-self-update: malformed GitHub release list: {error}")
-if type(releases) is not list:
-    raise SystemExit("check-public-self-update: GitHub release list must be an array")
 
 stable = {}
 for release in releases:

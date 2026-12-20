@@ -60,10 +60,10 @@ CODEX_SKILL_DIR ?= $(CODEX_DIR)/skills/canary
 SKILL_SRC  ?= claude-plugin/skills/canary
 
 # The newest major releases from main and every older major from
-# release/<major>.x (scripts/check-release-line.sh). make release also refuses
+# release/<major>.x (internal/cmd/release-check line). make release also refuses
 # a major other than go.mod's, so an older major releases only from its own
 # branch's checkout. Callers cannot retarget this pinned variable.
-MAIN_BRANCH ?= $(if $(RELEASE_VERSION),$(shell ./scripts/check-release-line.sh '$(RELEASE_VERSION)'),main)
+MAIN_BRANCH ?= $(if $(RELEASE_VERSION),$(shell GOFLAGS= go run ./internal/cmd/release-check line '$(RELEASE_VERSION)'),main)
 RELEASE_SOURCE_MODE ?= controller
 RELEASE_CI_POLL ?= 15s
 RELEASE_CI_TIMEOUT ?= 30m
@@ -232,9 +232,6 @@ npm-mcp-check: ## npx @osauer/canary-mcp launcher unit tests and version lockste
 
 release-packaging-check: ## Verify tag-isolated assembly, archive contents, release-pinned links, and release-gate fixtures
 	RELEASE_PACKAGING_JOBS=$(RELEASE_PACKAGING_JOBS) ./scripts/check-release-packaging.sh
-	@# release-site-check itself is release-time only (it needs RELEASE_VERSION
-	@# and reads the real tree), so its fixture runs here to stay inside `check`.
-	@./scripts/check-release-site-sync_test.sh
 	@./scripts/canary-mcp_test.sh
 	@./scripts/publish-npm-mcp_test.sh
 	@./scripts/retry-transport_test.sh
@@ -292,12 +289,6 @@ LEG = ./scripts/timed-leg.sh
 # scenarios at load 31 on 14 cores).
 gate-lock-contract-check: ## Prove the gate lock serializes gates, lets a nested gate through and frees a dead or interrupted holder's lock
 	@./scripts/with-gate-lock_test.sh
-
-# Release tags are Go module versions: after the v4 layout landed, a v3.x.y
-# release cut from main would tag a /v4 tree with a v3 number.
-.PHONY: release-major-contract-check
-release-major-contract-check: ## Prove a release is refused when its major differs from the module path in go.mod
-	@./scripts/check-release-major_test.sh
 
 # The daemon legs come first: they are the longest, and make starts
 # prerequisites in order as job slots free. The timing summary prints on
@@ -380,7 +371,7 @@ CI_ONLY_TARGETS = app-render-check regression-spine-check futu-proto-regen listi
 CHECK_DEPS ?= plugin-check parity-check $(CHECK_TEST_LEGS)
 CHECK_JOBS ?= 8
 CHECK_TARGETS = $(CHECK_DEPS) ci-gate-scope-check hook-version-check registry-version-check agent-config-check regression-spine-contract-check go-dependencies-check broker-reach-check futu-proto-check modernize-check docs-check docs-html-check changelog-check account-data-check release-packaging-check smoke-contract-check app-log-contract-check scheduled-monitor-check app-contract-check app-syntax-check app-browser-helper-check app-auth-check app-behavior-check app-service-worker-check remote-relay-check npm-mcp-check gofmt-check vet-check staticcheck-check govulncheck-check
-CHECK_TARGETS += release-major-contract-check plugin-listing-check test-sim-scope-check gate-lock-contract-check consumer-listing-check
+CHECK_TARGETS += plugin-listing-check test-sim-scope-check gate-lock-contract-check consumer-listing-check
 CHECK_MAKEFLAGS = $(if $(filter 0,$(MAKELEVEL)),-j$(CHECK_JOBS),)
 check: ## agent config/hooks + Go docs/format/vet/staticcheck/vulns + modernize/plugin/parity/docs/changelog/account/app checks + CI's Go test legs, then the simulator tier when the order path changed (binding pre-commit gate)
 	./scripts/with-gate-lock.sh check $(LEG) check $(MAKE) $(CHECK_MAKEFLAGS) $(CHECK_TARGETS)
@@ -1028,7 +1019,7 @@ release-site-check: ## Require osauer.dev/canary static site sync for non-patch 
 		echo "release-site-check: RELEASE_VERSION is required, e.g. make release-site-check RELEASE_VERSION=v1.8.0" >&2; \
 		exit 1; \
 	fi
-	./scripts/check-release-site-sync.sh $(RELEASE_VERSION)
+	GOFLAGS= go run ./internal/cmd/release-check site-sync $(RELEASE_VERSION)
 
 smoke-build: ## Compile the bin/wire-assert helper used by `make smoke`
 	@mkdir -p bin
@@ -1126,7 +1117,7 @@ release-checksums: ## Sign SHA256SUMS for tarballs and MCPB assets
 # gate compares exact names. Both the pre-tag proof in _release-run and the
 # pre-publication proof in _release-publish run this one authority.
 release-payload-inventory-check:
-	@./scripts/check-release-payload-inventory.sh "$(RELEASE_VERSION)" "$(abspath $(DIST_DIR))"
+	@GOFLAGS= go run ./internal/cmd/release-check payload-inventory "$(RELEASE_VERSION)" "$(abspath $(DIST_DIR))"
 
 release-registry-server: ## Generate and validate dist/server.json for MCP Registry publishing
 	@if [ -z "$(RELEASE_VERSION)" ]; then \
@@ -1163,7 +1154,7 @@ release-auth-preflight: ## Fail-fast signing key + gh auth + registry fallback p
 		./scripts/release-auth-preflight.sh "$(MCP_PUBLISHER)" "$(MCP_REGISTRY_LOGIN_METHOD)"
 
 release-origin-check:
-	@./scripts/check-release-origin.sh
+	@GOFLAGS= go run ./internal/cmd/release-check origin
 
 release-ci-wait: ## Require exact-HEAD success from every source-controlled push-to-main workflow
 	$(MAKE) release-origin-check
@@ -1217,11 +1208,11 @@ release-main-candidate-check:
 	fi
 
 release-source-candidate-check:
-	@./scripts/check-release-source.sh --mode tag "$(RELEASE_VERSION)"
+	@GOFLAGS= go run ./internal/cmd/release-check source --mode tag "$(RELEASE_VERSION)"
 
 release-controller-source-check:
 	$(MAKE) release-origin-check
-	@./scripts/check-release-source.sh --mode controller "$(RELEASE_VERSION)"
+	@GOFLAGS= go run ./internal/cmd/release-check source --mode controller "$(RELEASE_VERSION)"
 
 # The registry workflow checks out github.workflow_sha, which is the tag commit
 # on a release publication and the dispatch ref head on a manual heal. Its
@@ -1229,15 +1220,15 @@ release-controller-source-check:
 # caller; every other source proof names one fixed mode.
 release-source-mode-check:
 	$(MAKE) release-origin-check
-	@./scripts/check-release-source.sh --mode "$(RELEASE_SOURCE_MODE)" "$(RELEASE_VERSION)"
+	@GOFLAGS= go run ./internal/cmd/release-check source --mode "$(RELEASE_SOURCE_MODE)" "$(RELEASE_VERSION)"
 
 release-tag-candidate-check:
 	$(MAKE) release-origin-check
-	@./scripts/check-release-tag.sh "$(RELEASE_VERSION)"
+	@GOFLAGS= go run ./internal/cmd/release-check tag "$(RELEASE_VERSION)"
 
 release-plugin-tag-candidate-check:
 	$(MAKE) release-origin-check
-	@./scripts/check-release-tag.sh --plugin "$(RELEASE_VERSION)"
+	@GOFLAGS= go run ./internal/cmd/release-check tag --plugin "$(RELEASE_VERSION)"
 
 release-github-candidate-check:
 	$(MAKE) release-origin-check
@@ -1319,7 +1310,7 @@ registry-publish-verify-first: ## Release-only: wait for Actions OIDC, then fall
 # the publication event — and the registry OIDC workflow it triggers — never
 # sees a partial upload, which is also what makes the parallel upload safe.
 # The flip sets GitHub's Latest mark only when this is the highest stable
-# version published (scripts/check-release-latest.sh, decided before the draft
+# version published (internal/cmd/release-check latest, decided before the draft
 # exists and fatal when GitHub's list cannot be read), so a maintenance
 # release never moves install.sh or the /releases/latest links off the newest
 # line.
@@ -1368,17 +1359,17 @@ _release-publish:
 	done < "$(DIST_DIR)/SHA256SUMS"; \
 	[ "$$asset_count" -eq 10 ] || { echo "_release-publish: expected 10 checksummed payloads, got $$asset_count" >&2; exit 1; }; \
 	title="$${MESSAGE:-$(RELEASE_VERSION)}" && \
-	latest=$$(./scripts/check-release-latest.sh "$(RELEASE_VERSION)") && \
-	./scripts/prune-github-release-drafts.sh "$(RELEASE_VERSION)" && \
-	./scripts/check-release-origin.sh && \
-	./scripts/check-release-tag.sh "$(RELEASE_VERSION)" && \
+	latest=$$(GOFLAGS= go run ./internal/cmd/release-check latest "$(RELEASE_VERSION)") && \
+	GOFLAGS= go run ./internal/cmd/release-check prune-drafts "$(RELEASE_VERSION)" && \
+	GOFLAGS= go run ./internal/cmd/release-check origin && \
+	GOFLAGS= go run ./internal/cmd/release-check tag "$(RELEASE_VERSION)" && \
 	gh release create $(RELEASE_VERSION) --repo github.com/osauer/canary --verify-tag --draft --notes-file $$notes --title "$$title" && \
 	./scripts/upload-release-assets.sh "$(RELEASE_VERSION)" $$assets $(DIST_DIR)/SHA256SUMS $(DIST_DIR)/SHA256SUMS.asc $(DIST_DIR)/SHA256SUMS.ed25519 && \
 	CHECK_GITHUB_RELEASE_STAGE=draft ./scripts/check-github-release.sh "$(RELEASE_VERSION)" "$(DIST_DIR)" && \
 	gh release edit $(RELEASE_VERSION) --repo github.com/osauer/canary --draft=false --latest=$$latest
 
 changelog-check: ## Verify CHANGELOG.md has no template or maintainer-process leakage
-	@./scripts/check-changelog-public.sh
+	@GOFLAGS= go run ./internal/cmd/release-check changelog-public
 
 # A root-level scratch page with real
 # margin/net-liq figures once shipped in the v1.9.0 tag and needed a history
@@ -1398,20 +1389,14 @@ changelog-lint: ## Validate the topmost CHANGELOG.md entry matches RELEASE_VERSI
 		echo "changelog-lint: RELEASE_VERSION is required, e.g. make changelog-lint RELEASE_VERSION=v0.27.12" >&2; \
 		exit 1; \
 	fi
-	@RELEASE_VERSION=$(RELEASE_VERSION) \
-		CHANGELOG_PATH=CHANGELOG.md \
-		CHANGELOG_HISTORICAL=0 \
-		./scripts/check-changelog-entry.sh
+	@GOFLAGS= go run ./internal/cmd/release-check changelog-entry --path CHANGELOG.md "$(RELEASE_VERSION)"
 
 changelog-lint-historical:
 	@if [ -z "$(RELEASE_VERSION)" ] || [ -z "$(RELEASE_SOURCE_DIR)" ]; then \
 		echo "changelog-lint-historical: release version and immutable source are required" >&2; \
 		exit 1; \
 	fi
-	@RELEASE_VERSION=$(RELEASE_VERSION) \
-		CHANGELOG_PATH="$(RELEASE_SOURCE_DIR)/CHANGELOG.md" \
-		CHANGELOG_HISTORICAL=1 \
-		./scripts/check-changelog-entry.sh
+	@GOFLAGS= go run ./internal/cmd/release-check changelog-entry --historical --path "$(RELEASE_SOURCE_DIR)/CHANGELOG.md" "$(RELEASE_VERSION)"
 
 all: build test ## build + test
 
@@ -1458,7 +1443,7 @@ release: ## Cut a release from an isolated worktree of committed HEAD: make rele
 		echo "release: RELEASE_VERSION must look like vX.Y.Z (got $(RELEASE_VERSION))" >&2; \
 		exit 1; \
 	fi
-	@./scripts/check-release-major.sh "$(RELEASE_VERSION)"
+	@GOFLAGS= go run ./internal/cmd/release-check major "$(RELEASE_VERSION)"
 	@branch=$$(git symbolic-ref --quiet --short HEAD) || { echo "release: checkout must be on $(MAIN_BRANCH)" >&2; exit 1; }; \
 	if [ "$$branch" != "$(MAIN_BRANCH)" ]; then \
 		echo "release: $(RELEASE_VERSION) belongs to $(MAIN_BRANCH), not $$branch" >&2; \
@@ -1539,7 +1524,7 @@ release-resume: ## Resume a release interrupted after its tag was pushed: make r
 		echo "release-resume: RELEASE_VERSION must look like vX.Y.Z (got $(RELEASE_VERSION))" >&2; \
 		exit 1; \
 	fi
-	@./scripts/check-release-major.sh "$(RELEASE_VERSION)"
+	@GOFLAGS= go run ./internal/cmd/release-check major "$(RELEASE_VERSION)"
 	@branch=$$(git symbolic-ref --quiet --short HEAD) || { echo "release-resume: checkout must be on $(MAIN_BRANCH)" >&2; exit 1; }; \
 	if [ "$$branch" != "$(MAIN_BRANCH)" ]; then \
 		echo "release-resume: $(RELEASE_VERSION) belongs to $(MAIN_BRANCH), not $$branch" >&2; \
@@ -1648,7 +1633,7 @@ _release-resume-run:
 	$(MAKE) _release-ci-wait-historical RELEASE_PIPELINE_ENTRY=release-resume
 	$(MAKE) release-origin-check
 	$(MAKE) release-tag-candidate-check RELEASE_VERSION=$(RELEASE_VERSION)
-	@release_state=$$(./scripts/github-release-state.sh "$(RELEASE_VERSION)") || exit 1; \
+	@release_state=$$(GOFLAGS= go run ./internal/cmd/release-check github-state "$(RELEASE_VERSION)") || exit 1; \
 	if [ "$$release_state" = existing ]; then \
 		echo "release-resume: GitHub release exists; hydrating and verifying its signed asset set"; \
 		$(MAKE) release-github-assets RELEASE_VERSION=$(RELEASE_VERSION); \
@@ -1661,16 +1646,16 @@ _release-resume-run:
 		echo "release-resume: internal GitHub release state is invalid" >&2; \
 		exit 1; \
 	fi
-	@plugin_ref=$$(./scripts/check-release-tag.sh --plugin-ref "$(RELEASE_VERSION)") || exit 1; \
+	@plugin_ref=$$(GOFLAGS= go run ./internal/cmd/release-check tag --plugin-ref "$(RELEASE_VERSION)") || exit 1; \
 	if git ls-remote --exit-code origin "$$plugin_ref" >/dev/null 2>&1; then \
 		$(MAKE) release-plugin-tag-candidate-check RELEASE_VERSION=$(RELEASE_VERSION); \
 	else \
 		if git show-ref --verify --quiet "$$plugin_ref"; then \
-			./scripts/check-release-tag.sh --plugin-local "$(RELEASE_VERSION)" || exit 1; \
+			GOFLAGS= go run ./internal/cmd/release-check tag --plugin-local "$(RELEASE_VERSION)" || exit 1; \
 		else \
 			msg="$${MESSAGE:-$(RELEASE_VERSION)}"; \
 			claude plugin tag "$(RELEASE_SOURCE_DIR)/claude-plugin" --message "$$msg" && \
-			./scripts/check-release-tag.sh --plugin-local "$(RELEASE_VERSION)" || exit 1; \
+			GOFLAGS= go run ./internal/cmd/release-check tag --plugin-local "$(RELEASE_VERSION)" || exit 1; \
 		fi; \
 	fi
 	@# Re-read the tagged SHA's latest attempts after all expensive recovery
@@ -1678,7 +1663,7 @@ _release-resume-run:
 	$(MAKE) _release-ci-wait-historical RELEASE_PIPELINE_ENTRY=release-resume
 	$(MAKE) release-origin-check
 	$(MAKE) release-tag-candidate-check RELEASE_VERSION=$(RELEASE_VERSION)
-	@plugin_ref=$$(./scripts/check-release-tag.sh --plugin-ref "$(RELEASE_VERSION)") || exit 1; \
+	@plugin_ref=$$(GOFLAGS= go run ./internal/cmd/release-check tag --plugin-ref "$(RELEASE_VERSION)") || exit 1; \
 	if git ls-remote --exit-code origin "$$plugin_ref" >/dev/null 2>&1; then \
 		echo "release-resume: plugin tag $$plugin_ref already on origin; verifying"; \
 	else \
@@ -1859,10 +1844,10 @@ _release-run:
 	$(MAKE) release-origin-check
 	git push --no-follow-tags --atomic origin HEAD:$(MAIN_BRANCH) $(RELEASE_VERSION)
 	$(MAKE) release-tag-candidate-check RELEASE_VERSION=$(RELEASE_VERSION)
-	@plugin_ref=$$(./scripts/check-release-tag.sh --plugin-ref "$(RELEASE_VERSION)") || exit 1; \
+	@plugin_ref=$$(GOFLAGS= go run ./internal/cmd/release-check tag --plugin-ref "$(RELEASE_VERSION)") || exit 1; \
 	msg="$${MESSAGE:-$(RELEASE_VERSION)}"; \
 	claude plugin tag claude-plugin --message "$$msg" && \
-	./scripts/check-release-tag.sh --plugin-local "$(RELEASE_VERSION)" && \
+	GOFLAGS= go run ./internal/cmd/release-check tag --plugin-local "$(RELEASE_VERSION)" && \
 	git push --no-follow-tags origin "$$plugin_ref"
 	$(MAKE) release-plugin-tag-candidate-check RELEASE_VERSION=$(RELEASE_VERSION)
 	@msg="$${MESSAGE:-$(RELEASE_VERSION)}"; \
