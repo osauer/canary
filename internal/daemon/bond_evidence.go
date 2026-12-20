@@ -25,7 +25,7 @@ import (
 // Bond issuer evidence (internal-docs/design/bond-orders.md). A bond buy the
 // owner names by identifier is admitted only when one source names that exact
 // identifier as a government or investment-grade bond with a fixed or zero
-// coupon (owner decisions B1–B4): TreasuryDirect for US
+// coupon: TreasuryDirect for US
 // Treasuries, the ECB's list of eligible marketable assets for any bond on
 // it, and OpenFIGI, checked against IBKR's own description of the line, for
 // UK gilts and Government of Canada bonds. The evidence decides admission

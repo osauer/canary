@@ -62,9 +62,10 @@ type DeskExecutionLookupParams struct {
 // idempotency key (at most 128 bytes): the same ID with the same intent
 // returns the original receipt and never a second order; the same ID with a
 // different intent is refused (DeskBlockerRequestConflict). EpisodeID is the
-// consumption key: once an item of an episode is accepted or unknown, every
-// later request of that episode is refused (DeskBlockerEpisodeConsumed),
-// including after partial fills or a cancelled remainder.
+// consumption key: once a request of an episode is journaled, whatever becomes
+// of it (accepted, refused or unknown), every later request of that episode
+// is refused (DeskBlockerEpisodeConsumed), including after partial fills or a
+// cancelled remainder.
 type DeskExecutionItem struct {
 	RequestID string              `json:"request_id"`
 	EpisodeID string              `json:"episode_id"`

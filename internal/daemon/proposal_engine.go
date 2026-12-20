@@ -545,7 +545,15 @@ func (e *proposalEngine) noteRefreshOutcome(snap rpc.TradeProposalSnapshot, err 
 	if len(codes) == 1 && codes[0] == "account_unavailable" && e.server.logGatewayDependency("account refresh blocked") {
 		return
 	}
+	// e.mu was released for logGatewayDependency; another caller's refresh
+	// may have closed this streak meanwhile and logged its recovery. Warn
+	// only for the streak that is still open, so the warning never follows
+	// its own recovery and never marks a later streak as warned.
 	e.mu.Lock()
+	if !e.refreshFailSince.Equal(since) || e.refreshFailStreak < streak {
+		e.mu.Unlock()
+		return
+	}
 	e.refreshFailWarned = true
 	e.mu.Unlock()
 	e.server.warnf("trade proposals: refresh blocked %d consecutive times over %s (codes: %s); serving snapshot as_of %s (%s old)",

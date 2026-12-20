@@ -26,8 +26,7 @@ import (
 	"github.com/osauer/canary/v4/internal/rpc/api"
 )
 
-// Queued authorisations (owner decisions #26–#31; see
-// internal-docs/design/queued-authorisations.md).
+// Queued authorisations (see internal-docs/design/queued-authorisations.md).
 //
 // A queued authorisation carries one owner-signed reduction to the next
 // regular session. Queue prepare fixes the terms from the row the owner
@@ -50,11 +49,9 @@ const (
 
 	// queuedArmWindow is how long a prepared record waits for its arm.
 	queuedArmWindow = 10 * time.Minute
-	// queuedSendWindow follows not_before (owner decision #28: one hour,
-	// with a DAY order).
+	// queuedSendWindow follows not_before: one hour, with a DAY order.
 	queuedSendWindow = time.Hour
-	// queuedConcession sets the limit halfway from the mid toward the bid
-	// (owner decision #29).
+	// queuedConcession sets the limit halfway from the mid toward the bid.
 	queuedConcession = 0.5
 	// queuedWorstMove places the default worst price 25% against the order
 	// from the reference mark.

@@ -16,8 +16,8 @@ import (
 )
 
 // A lane whose Gateway has held history unanswered for answerPathRedialAfter
-// is dropped so the daemon redials it (owner decision #22: detect, notify,
-// and redial after ten minutes). A redial that did not clear
+// is dropped so the daemon redials it: the stall is detected, reported, and
+// redialled after ten minutes. A redial that did not clear
 // the stall is not repeated inside answerPathRedialQuiet: the Gateway then
 // needs a restart, which the stall's own log line says.
 const (
@@ -186,7 +186,7 @@ func (s *Server) superviseAnswerPaths(now time.Time) {
 // IBKR's nightly reset once left the order reconcile and the protection
 // alerts without open orders for an hour and a half, until a manual restart.
 // The poison never clears by itself, so the redial
-// does not wait; like a history redial (owner decision #22) it happens at
+// does not wait; like a history redial it happens at
 // most once per answerPathRedialQuiet, says once when a redialled session is
 // poisoned again, never drops the session under brokerWriteMu, and logs
 // through the logging schedule.

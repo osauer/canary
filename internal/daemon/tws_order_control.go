@@ -73,8 +73,8 @@ type twsOrderControlAvailability struct {
 }
 
 // twsOrderControlAvailability reads the runtime switch and says whether the
-// path may run in mode: paper once enabled; live once enabled and proven on
-// paper, in a build with broker writes.
+// path may run in mode: in a build with broker writes, paper once enabled and
+// live once enabled and proven on paper.
 func (s *Server) twsOrderControlAvailability(mode string) twsOrderControlAvailability {
 	out := twsOrderControlAvailability{Status: rpc.TWSOrderControlStatusOff}
 	if s == nil || s.platformSettings == nil {
@@ -90,14 +90,12 @@ func (s *Server) twsOrderControlAvailability(mode string) twsOrderControlAvailab
 	if !out.Enabled {
 		return out
 	}
-	switch strings.ToLower(strings.TrimSpace(mode)) {
-	case rpc.AccountModePaper:
-		out.Available, out.Status = true, rpc.TWSOrderControlStatusAvailable
-	case rpc.AccountModeLive:
+	switch m := strings.ToLower(strings.TrimSpace(mode)); m {
+	case rpc.AccountModePaper, rpc.AccountModeLive:
 		switch {
 		case !orderWritesAvailable:
 			out.Status = "unavailable: this build has no broker writes"
-		case out.PaperProvenAt.IsZero():
+		case m == rpc.AccountModeLive && out.PaperProvenAt.IsZero():
 			out.Status = rpc.TWSOrderControlStatusProofRequired
 		default:
 			out.Available, out.Status = true, rpc.TWSOrderControlStatusAvailable

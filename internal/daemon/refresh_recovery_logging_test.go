@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/osauer/canary/v4/internal/rpc"
+	ibkrlib "github.com/osauer/canary/v4/pkg/ibkr"
 )
 
 // A broker-state feed that warned about a blocked streak warns when the
@@ -73,6 +74,75 @@ func TestBlockedRefreshStreakEndIsLoggedAtTheLevelItStarted(t *testing.T) {
 			feed.note(s, now, nil)
 			if buf.Len() != 0 {
 				t.Fatalf("a streak the Gateway outage owns logged at warn:\n%s", buf.String())
+			}
+		})
+	}
+}
+
+// A blocked refresh drops the engine lock while it asks whether the Gateway
+// outage owns the symptom. A concurrent refresh that lands in that gap
+// closes the streak and logs its recovery; the blocked attempt must then
+// stay quiet, not warn after the recovery and leave the streak marked as
+// warned, which made a later, unrelated streak close with a warning it never
+// opened. The backend-link probe inside logGatewayDependency stands in for
+// the concurrent caller, so the interleaving is deterministic.
+func TestBlockedRefreshWarnSkipsAStreakClosedWhileUnlocked(t *testing.T) {
+	gatewayOnly := []rpc.TradingBlocker{{Code: "account_unavailable"}}
+	type feed struct {
+		note   func(blockers []rpc.TradingBlocker)
+		warned func() bool
+	}
+	build := func(s *Server, now func() time.Time) []feed {
+		pe := &proposalEngine{server: s, now: now}
+		oe := &opportunityEngine{server: s, now: now}
+		return []feed{
+			{func(b []rpc.TradingBlocker) {
+				pe.noteRefreshOutcome(rpc.TradeProposalSnapshot{AsOf: now(), Blockers: b}, nil)
+			}, func() bool { pe.mu.Lock(); defer pe.mu.Unlock(); return pe.refreshFailWarned }},
+			{func(b []rpc.TradingBlocker) {
+				oe.noteRefreshOutcome(rpc.OpportunitySnapshot{AsOf: now(), Blockers: b}, nil)
+			}, func() bool { oe.mu.Lock(); defer oe.mu.Unlock(); return oe.refreshFailWarned }},
+		}
+	}
+	for i, name := range []string{"proposals", "opportunities"} {
+		t.Run(name, func(t *testing.T) {
+			at := time.Date(2026, 12, 20, 7, 0, 0, 0, time.UTC)
+			now := func() time.Time { return at }
+			var buf bytes.Buffer
+			s := &Server{logger: NewLogger(&buf, "warn"), now: now}
+			f := build(s, now)[i]
+
+			// The probe runs inside logGatewayDependency with the engine
+			// unlocked: on the first call, a concurrent refresh succeeds.
+			interleave, linkDown := true, false
+			s.backendLink = func() ibkrlib.BackendLinkReport {
+				if interleave {
+					interleave = false
+					f.note(nil)
+				}
+				return ibkrlib.BackendLinkReport{Down: linkDown}
+			}
+			for range proposalRefreshWarnStreak {
+				f.note(gatewayOnly)
+				at = at.Add(time.Minute)
+			}
+			if strings.Contains(buf.String(), "refresh blocked") {
+				t.Fatalf("a streak closed while unlocked still warned after its recovery:\n%s", buf.String())
+			}
+			if f.warned() {
+				t.Fatal("a closed streak left the engine marked as warned")
+			}
+
+			// A later streak the Gateway outage owns stays in debug and so
+			// must close without a warning.
+			linkDown = true
+			for range proposalRefreshWarnStreak {
+				f.note(gatewayOnly)
+				at = at.Add(time.Minute)
+			}
+			f.note(nil)
+			if buf.Len() != 0 {
+				t.Fatalf("an unwarned streak closed with a warning:\n%s", buf.String())
 			}
 		})
 	}

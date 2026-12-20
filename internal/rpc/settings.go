@@ -374,7 +374,7 @@ func SettingsKeys() []SettingsKeySpec {
 		},
 		{
 			Key: "trading.tws_order_control.enabled", Kind: SettingsKindBool, Class: SettingsClassSafety,
-			Doc: "Lets an owner-confirmed cancel or change reach an order placed by hand in TWS through a separate client-0 connection; paper works once enabled, live also needs the daemon-recorded paper proof (trading.tws_order_control.paper_proven_at); human-only by policy (default false).",
+			Doc: "Lets an owner-confirmed cancel or change reach an order placed by hand in TWS through a separate client-0 connection; in a build with broker writes, paper works once enabled and live also needs the daemon-recorded paper proof (trading.tws_order_control.paper_proven_at); human-only by policy (default false).",
 		},
 		{
 			Key: "regime.journal.enabled", Kind: SettingsKindBool, Class: SettingsClassOwner,

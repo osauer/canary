@@ -521,9 +521,28 @@ func regimeSeriesPublisher(seriesID string) string {
 // inside the refresh cadence the served values are current and the row only
 // names the refusal; past it the row is a source concern. A row that is
 // already limited or unavailable keeps its state and gains the facts.
+//
+// When several series feed the row, the most severe open refusal speaks for
+// it, so one series' concern is never hidden behind a sibling's milder
+// refusal: a series without an answer inside the cadence (or never answered:
+// fail-closed, it counts as past the cadence) beats one answered inside it;
+// then a rejection that needs a change to clear beats a retryable one; then
+// the refusal open longest. A series without an open refusal adds nothing.
 func (c *regimeSeriesCache) applyRefusal(row *rpc.DataSourceHealth, now time.Time, seriesIDs ...string) {
 	if c == nil {
 		return
+	}
+	pastCadence := func(lastAnswer time.Time) bool {
+		return lastAnswer.IsZero() || now.Sub(lastAnswer) > regimeSeriesRefreshCadence
+	}
+	moreSevere := func(f regimeSeriesRefusal, lastAnswer time.Time, than regimeSeriesRefusal, thanAnswer time.Time) bool {
+		if a, b := pastCadence(lastAnswer), pastCadence(thanAnswer); a != b {
+			return a
+		}
+		if a, b := !f.Failure.Retryable, !than.Failure.Retryable; a != b {
+			return a
+		}
+		return f.Since.Before(than.Since)
 	}
 	c.mu.Lock()
 	var refused regimeSeriesRefusal
@@ -534,14 +553,14 @@ func (c *regimeSeriesCache) applyRefusal(row *rpc.DataSourceHealth, now time.Tim
 		if !open {
 			continue
 		}
-		// The series asked longest ago speaks for the row.
-		if publisher != "" && !f.Since.Before(refused.Since) {
+		var answered time.Time
+		if entry, ok := c.entryLocked(id); ok {
+			answered = entry.FetchedAt
+		}
+		if publisher != "" && !moreSevere(f.regimeSeriesRefusal, answered, refused, lastAnswer) {
 			continue
 		}
-		refused, publisher, lastAnswer = f.regimeSeriesRefusal, regimeSeriesPublisher(id), time.Time{}
-		if entry, ok := c.entryLocked(id); ok {
-			lastAnswer = entry.FetchedAt
-		}
+		refused, publisher, lastAnswer = f.regimeSeriesRefusal, regimeSeriesPublisher(id), answered
 	}
 	c.mu.Unlock()
 	if publisher == "" {
@@ -559,7 +578,7 @@ func (c *regimeSeriesCache) applyRefusal(row *rpc.DataSourceHealth, now time.Tim
 	if served == "" {
 		served = "Prior values"
 	}
-	if !lastAnswer.IsZero() && now.Sub(lastAnswer) <= regimeSeriesRefreshCadence {
+	if !pastCadence(lastAnswer) {
 		if row.State == "current" {
 			row.Receiving = served + " · latest refresh failed"
 		}

@@ -25,7 +25,7 @@ import (
 	ibkrlib "github.com/osauer/canary/v4/pkg/ibkr"
 )
 
-// Pre-authorised protection submission (owner decision D3; see
+// Pre-authorised protection submission (see
 // docs/docs/operate/protection.md, "Pre-authorised buckets").
 //
 // The daemon places the protective orders it already proposes, for the

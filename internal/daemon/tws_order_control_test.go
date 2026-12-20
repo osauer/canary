@@ -44,8 +44,16 @@ func TestTWSOrderControlSettingIsOffAndTerminalOnly(t *testing.T) {
 	if after := srv.platformSettings.tradingControlGeneration(); after != before+1 {
 		t.Fatalf("trading control generation %d -> %d, want one step", before, after)
 	}
-	if got := srv.twsOrderControlAvailability(rpc.AccountModePaper); !got.Enabled || !got.Available || got.Status != rpc.TWSOrderControlStatusAvailable {
-		t.Fatalf("paper availability after enable = %+v, want available", got)
+	// Paper needs no proof, but like live it needs a build with broker
+	// writes: a read-only build reports the path unavailable, not available
+	// with every write then refused.
+	got := srv.twsOrderControlAvailability(rpc.AccountModePaper)
+	if orderWritesAvailable {
+		if !got.Enabled || !got.Available || got.Status != rpc.TWSOrderControlStatusAvailable {
+			t.Fatalf("paper availability after enable = %+v, want available", got)
+		}
+	} else if !got.Enabled || got.Available || !strings.Contains(got.Status, "build") {
+		t.Fatalf("paper availability after enable in the read-only build = %+v, want unavailable for the build", got)
 	}
 	patch := map[string]json.RawMessage{"trading": json.RawMessage(`{"tws_order_control":{"paper_proven_at":"2026-10-11T19:36:00Z"}}`)}
 	if err := srv.applyPlatformSettingsPatch(context.Background(), patch, rpc.OrderOriginHumanTTY); err == nil {
@@ -115,6 +123,10 @@ func TestTWSOrderControlLendsEligibilityToUntrackedRows(t *testing.T) {
 	on := rows()
 	srv.markTWSOrderControlEligibility(on, rpc.AccountModePaper)
 	want := map[int][2]bool{31: {true, true}, 32: {true, false}, 33: {true, false}, 0: {false, false}, 34: {true, false}}
+	if !orderWritesAvailable {
+		// A build without broker writes lends no eligibility it cannot honour.
+		want = map[int][2]bool{}
+	}
 	for _, row := range on {
 		if got := [2]bool{row.CancelEligible, row.ModifyEligible}; got != want[row.PermID] {
 			t.Fatalf("row %d eligibility (cancel, modify) = %v, want %v", row.PermID, got, want[row.PermID])

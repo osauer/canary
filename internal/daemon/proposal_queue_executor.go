@@ -39,7 +39,7 @@ const (
 	// nothing is in flight between cycles.
 	queuedSendingStale = queuedSubmitTimeout + time.Minute
 	// queuedHoldConfigPaused holds sends while config.toml runs parts of the
-	// automation sections on Canary's defaults (owner decision #42).
+	// automation sections on Canary's defaults.
 	queuedHoldConfigPaused = "config_automation_paused"
 )
 

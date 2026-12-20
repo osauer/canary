@@ -71,7 +71,8 @@ const (
 	// risk-adding order (the existing order-path code).
 	DeskBlockerDrawdownBrake = "drawdown_brake"
 	// DeskBlockerEpisodeConsumed: an earlier request of this episode was
-	// accepted or is unknown; an episode yields at most one order.
+	// journaled, whatever became of it (accepted, refused or unknown); an
+	// episode yields at most one order.
 	DeskBlockerEpisodeConsumed = "episode_consumed"
 	// DeskBlockerRequestConflict: the request ID was used before with a
 	// different intent digest. Nothing is sent.

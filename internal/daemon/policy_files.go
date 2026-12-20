@@ -843,8 +843,8 @@ func cashConfirmationWindowLines(release string) []string {
 }
 
 // materialiseCashConfirmationWindow writes [cash] confirmation_window into a
-// file that has none, so an upgraded install relies on the device's
-// confirmation the way the owner decided without a step of its own. Until it
+// file that has none, so an upgraded install gets the written confirmation
+// window without a step of its own. Until it
 // is written, every save from Desk asks the device. A new [cash] table goes
 // before the first [cash.*] table, with the comments above it.
 // optionExitWrittenDefaults are the long-option harvest and stock-trail

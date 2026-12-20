@@ -540,8 +540,8 @@ func (s *Server) registerFundLines(ctx context.Context) map[string]string {
 // mandateConLegID is the mandate leg ID of a contract.
 func mandateConLegID(conID int) string { return fmt.Sprintf("con:%d", conID) }
 
-// coreContractIDs are the contracts protection's automatic sales leave out
-// (owner decision D5): the core's line in use and
+// coreContractIDs are the contracts protection's automatic sales leave out:
+// the core's line in use and
 // the one it last used. The mandate's forced reduction and the owner's own
 // orders still reach them.
 func (s *Server) coreContractIDs(ctx context.Context) []int {

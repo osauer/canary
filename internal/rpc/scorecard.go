@@ -124,20 +124,20 @@ type ScorecardSleeve struct {
 	// Units is the number of name-week units with a score; Weeks the
 	// distinct entry weeks among them; EffectiveUnits the units after the
 	// overlap covariance (n²/V). Clusters repeats Units under the key the
-	// week-cluster gate used; deprecated, removed one release after v3.24.
+	// week-cluster gate used; deprecated, still served.
 	Units          int     `json:"units"`
 	Weeks          int     `json:"weeks"`
 	EffectiveUnits float64 `json:"effective_units"`
 	Clusters       int     `json:"clusters"`
 	// DirectionalScore is the mean z per unit: the measure the gates are
-	// about. MeanZ repeats it under its old key (deprecated, one release).
+	// about. MeanZ repeats it under its old key (deprecated, still served).
 	DirectionalScore *float64 `json:"directional_score,omitempty"`
 	MeanZ            *float64 `json:"mean_z,omitempty"`
 	SumZ             float64  `json:"sum_z"`
 	// Posterior on the directional score with prior N(0, 0.1²) over the
 	// effective sample: P(score > 0), P(score > 0.05) and P(score > 0.10).
 	// PAbove005 and PAbove010 repeat the last two under the keys that named
-	// the score "IC" (deprecated, one release).
+	// the score "IC" (deprecated, still served).
 	PosteriorMean  *float64 `json:"posterior_mean,omitempty"`
 	PosteriorSD    *float64 `json:"posterior_sd,omitempty"`
 	PScoreAbove0   *float64 `json:"p_score_above_0,omitempty"`
@@ -158,8 +158,7 @@ type ScorecardSleeve struct {
 	// UnitsToEstablish projects, at the current score per unit, how many
 	// effective units the e-value gate needs; WeeksToEstablish converts
 	// that at the sleeve's own pace of effective units per entry week.
-	// ClustersToEstablish repeats UnitsToEstablish (deprecated, one
-	// release). All nil when the score is not positive.
+	// ClustersToEstablish repeats UnitsToEstablish (deprecated, still served). All nil when the score is not positive.
 	UnitsToEstablish    *int                        `json:"units_to_establish,omitempty"`
 	WeeksToEstablish    *int                        `json:"weeks_to_establish,omitempty"`
 	ClustersToEstablish *int                        `json:"clusters_to_establish,omitempty"`
@@ -190,7 +189,7 @@ type ScorecardGates struct {
 	Placebo      bool `json:"placebo"`
 	HalvesAgree  bool `json:"halves_agree"`
 	MarketsAgree bool `json:"markets_agree"`
-	// Clusters repeats Units (deprecated, one release).
+	// Clusters repeats Units (deprecated, still served).
 	Clusters        bool     `json:"clusters"`
 	FirstHalfMeanZ  *float64 `json:"first_half_mean_z,omitempty"`
 	SecondHalfMeanZ *float64 `json:"second_half_mean_z,omitempty"`
@@ -198,8 +197,7 @@ type ScorecardGates struct {
 	DownMarketMeanZ *float64 `json:"down_market_mean_z,omitempty"`
 	UpUnits         int      `json:"up_units"`
 	DownUnits       int      `json:"down_units"`
-	// UpClusters and DownClusters repeat UpUnits and DownUnits (deprecated,
-	// one release).
+	// UpClusters and DownClusters repeat UpUnits and DownUnits (deprecated, still served).
 	UpClusters   int `json:"up_clusters"`
 	DownClusters int `json:"down_clusters"`
 }
@@ -355,7 +353,7 @@ type ScorecardHorizonScore struct {
 	WrapperBase       *float64   `json:"wrapper_base,omitempty"`
 	WrapperReason     string     `json:"wrapper_reason,omitempty"`
 	// SlippageBp and SlippageReason repeat the decision's Slippage at each
-	// horizon (deprecated, one release): the half-spread does not depend on
+	// horizon (deprecated, still served): the half-spread does not depend on
 	// the horizon.
 	SlippageBp     *float64 `json:"slippage_bp,omitempty"`
 	SlippageReason string   `json:"slippage_reason,omitempty"`
@@ -426,7 +424,7 @@ type ScorecardMethod struct {
 	Lookback         string `json:"lookback"`
 	Units            string `json:"units"`
 	Overlap          string `json:"overlap"`
-	// Clusters repeats Units (deprecated, one release).
+	// Clusters repeats Units (deprecated, still served).
 	Clusters            string  `json:"clusters"`
 	Posterior           string  `json:"posterior"`
 	EValue              string  `json:"e_value"`

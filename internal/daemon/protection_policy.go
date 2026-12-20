@@ -325,9 +325,9 @@ type protectionTrailOptionPolicy struct {
 	ProfitArmGainPct float64 `toml:"profit_arm_gain_pct" json:"profit_arm_gain_pct"`
 	// LockedGainPct is the minimum gain over cost the rounded initial trail stop must retain (default 5).
 	LockedGainPct float64 `toml:"locked_gain_pct" json:"locked_gain_pct"`
-	// TIF is the option profit-trail lifetime; V1 requires DAY so theta cannot trigger a persistent order (default DAY).
+	// TIF is the option profit-trail lifetime; it must be DAY so theta cannot trigger a persistent order (default DAY).
 	TIF string `toml:"tif" json:"tif,omitempty"`
-	// OrderType is TRAIL LIMIT in V1; a plain TRAIL market trigger is not approved (default TRAIL LIMIT).
+	// OrderType must be TRAIL LIMIT; a plain TRAIL market trigger is not accepted (default TRAIL LIMIT).
 	OrderType string `toml:"order_type" json:"order_type"`
 	// DefaultPct is the native broker percentage-trail distance before spread, minimum-amount, and tick floors (default 30).
 	DefaultPct float64 `toml:"default_pct" json:"default_pct"`
@@ -339,9 +339,9 @@ type protectionTrailOptionPolicy struct {
 	MaxSpreadPctOfMid float64 `toml:"max_spread_pct_of_mid" json:"max_spread_pct_of_mid"`
 	// MinTrailAbs is the minimum absolute trailing amount in dollars (default 0.10).
 	MinTrailAbs float64 `toml:"min_trail_abs" json:"min_trail_abs"`
-	// RecoverCostGainPct is the harvest point: once a long option's gain reaches this percent of its cost, enough contracts are sold to recover the cost and the rest runs (default 100; long-option-exits LO-H2, read by the exit replay until the harvest exit is built).
+	// RecoverCostGainPct is the harvest point: once a long option's gain reaches this percent of its cost, enough contracts are sold to recover the cost and the rest runs (default 100; only the Edge exit replay reads it; no live exit order uses it).
 	RecoverCostGainPct float64 `toml:"recover_cost_gain_pct" json:"recover_cost_gain_pct"`
-	// StockTrailRangeMultiple is the stock trail: a long option exits when its stock closes more than this many 20-day average true ranges below its highest close since entry (default 2.5; long-option-exits LO-H4, read by the exit replay until the stock trail is built).
+	// StockTrailRangeMultiple is the stock trail: a long option exits when its stock closes more than this many 20-day average true ranges below its highest close since entry (default 2.5; only the Edge exit replay reads it; no live exit order uses it).
 	StockTrailRangeMultiple float64 `toml:"stock_trail_range_multiple" json:"stock_trail_range_multiple"`
 	// SpreadMultiple sizes the trailing amount as a multiple of the observed spread (default 2).
 	SpreadMultiple float64 `toml:"spread_multiple" json:"spread_multiple"`
@@ -350,7 +350,7 @@ type protectionTrailOptionPolicy struct {
 	// limitOffsetExplicit records TOML presence without entering the semantic
 	// fingerprint. Enabled option exits may not inherit the dormant default.
 	limitOffsetExplicit bool
-	// AllowShortProfitTrail is retained for config compatibility but must remain false; V1 option exits are long-only.
+	// AllowShortProfitTrail is retained for config compatibility but must remain false; option exits are long-only.
 	AllowShortProfitTrail bool `toml:"allow_short_profit_trail" json:"allow_short_profit_trail"`
 }
 
@@ -1005,13 +1005,13 @@ func validateTrailOptionPolicy(prefix string, p protectionTrailOptionPolicy) err
 		return fmt.Errorf("%s.locked_gain_pct must not be negative", prefix)
 	}
 	if tif := strings.ToUpper(strings.TrimSpace(p.TIF)); tif != "" && tif != rpc.OrderTIFDay {
-		return fmt.Errorf("%s.tif must be DAY in V1", prefix)
+		return fmt.Errorf("%s.tif must be DAY", prefix)
 	}
 	if p.AllowShortProfitTrail {
-		return fmt.Errorf("%s.allow_short_profit_trail must be false in long-only V1", prefix)
+		return fmt.Errorf("%s.allow_short_profit_trail must be false: option exits are long-only", prefix)
 	}
 	if !strings.EqualFold(strings.TrimSpace(p.OrderType), rpc.OrderTypeTRAILLIMIT) {
-		return fmt.Errorf("%s.order_type must be TRAIL LIMIT in V1", prefix)
+		return fmt.Errorf("%s.order_type must be TRAIL LIMIT", prefix)
 	}
 	if !finiteProtectionOptionPolicyValue(p.DefaultPct) || !finiteProtectionOptionPolicyValue(p.MinPct) ||
 		!finiteProtectionOptionPolicyValue(p.MaxPct) || p.DefaultPct <= 0 || p.MinPct <= 0 || p.MaxPct <= 0 ||

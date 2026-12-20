@@ -213,8 +213,8 @@ func cashSweepOrderTerms(prop rpc.TradeProposal) *rpc.OrderBondTerms {
 	return terms
 }
 
-// closeReduceOnlyException is the one exception to authority.close_reduce_only
-// (owner decision O1): a cash_sweep buy that opens or increases
+// closeReduceOnlyException is the one exception to authority.close_reduce_only:
+// a cash_sweep buy that opens or increases
 // the row's own resolved bill, a vocabulary instrument of the row's currency,
 // for no more whole units than the free cash it was planned against. It is
 // typed so it cannot widen by accident: every other bucket, action,

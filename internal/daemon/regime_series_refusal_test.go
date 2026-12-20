@@ -277,3 +277,97 @@ func TestRefusedCreditSeriesReachesTheDataHealthReport(t *testing.T) {
 	t.Logf("          %s", row.Detail)
 	t.Logf("          Next: %s", row.Action)
 }
+
+// A row fed by two series shows the more severe of their open refusals. The
+// one asked longest ago used to speak for the row, so a series past the
+// refresh cadence (or never answered) hid behind a sibling refused for less
+// time but answered recently, and the row read current.
+func TestRegimeSeriesRefusalRowShowsTheMoreSevereSibling(t *testing.T) {
+	now := time.Date(2026, 12, 19, 12, 0, 0, 0, time.UTC)
+	points := []regimeSeriesPoint{{Date: time.Date(2026, 12, 17, 0, 0, 0, 0, time.UTC), Value: 3.71}}
+	forbidden := &publicSourceStatusError{endpoint: "https://fred.example/graph", status: "403 Forbidden"}
+	unparsable := errors.New("CSV missing date or BAMLH0A0HYM2 column")
+	currentRow := func() rpc.DataSourceHealth {
+		row := unknownDataSource("regime:credit", "Credit spreads", "FRED", "analytics_input", "Regime assessment")
+		row.State, row.Receiving, row.Action = "current", "2d old", "Managed by the existing analytics producer"
+		return row
+	}
+	stale := now.Add(-regimeSeriesRefreshCadence - 6*time.Hour)
+	for _, tc := range []struct {
+		name      string
+		setup     func(c *regimeSeriesCache)
+		detail    string
+		retryable bool
+	}{
+		{"past the cadence behind an older refusal", func(c *regimeSeriesCache) {
+			c.put(fredSeriesIGOAS, points, now.Add(-2*time.Hour))
+			c.noteFailure(fredSeriesIGOAS, forbidden, now.Add(-time.Hour))
+			c.put(fredSeriesHYOAS, points, stale)
+			c.noteFailure(fredSeriesHYOAS, forbidden, now.Add(-30*time.Minute))
+		}, "No answer from FRED since " + stale.Format(time.RFC3339), true},
+		{"never answered behind an older refusal", func(c *regimeSeriesCache) {
+			c.put(fredSeriesIGOAS, points, now.Add(-2*time.Hour))
+			c.noteFailure(fredSeriesIGOAS, forbidden, now.Add(-time.Hour))
+			c.noteFailure(fredSeriesHYOAS, forbidden, now.Add(-30*time.Minute))
+		}, "No answer from FRED yet", true},
+		{"a rejection that needs a change behind an older retryable one", func(c *regimeSeriesCache) {
+			c.put(fredSeriesIGOAS, points, stale)
+			c.noteFailure(fredSeriesIGOAS, forbidden, now.Add(-time.Hour))
+			c.put(fredSeriesHYOAS, points, stale)
+			c.noteFailure(fredSeriesHYOAS, unparsable, now.Add(-30*time.Minute))
+		}, "No answer from FRED since " + stale.Format(time.RFC3339), false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			clock := now
+			cache := refusedSeriesCache(t, t.TempDir(), &clock)
+			tc.setup(cache)
+			row := currentRow()
+			cache.applyRefusal(&row, now, fredSeriesHYOAS, fredSeriesIGOAS)
+			if row.State != "limited" || row.Failure == nil || row.Failure.Retryable != tc.retryable || !strings.HasPrefix(row.Detail, tc.detail) {
+				t.Fatalf("row = state %q failure %+v detail %q; want limited, retryable %v, detail %q", row.State, row.Failure, row.Detail, tc.retryable, tc.detail)
+			}
+		})
+	}
+}
+
+// Every row fed through the official-series cache names its publisher's
+// refusal. Cboe's VIX3M close is read through the same cache as the VVIX
+// series, yet a refusal of it never reached the volatility term-structure row.
+func TestRegimeDataHealthNamesEveryCachedSeriesRefusal(t *testing.T) {
+	now := time.Date(2026, 12, 19, 12, 0, 0, 0, time.UTC)
+	clock := now
+	cache := refusedSeriesCache(t, t.TempDir(), &clock)
+	forbidden := &publicSourceStatusError{endpoint: "https://cboe.example/file", status: "403 Forbidden"}
+	rows := map[string]string{"regime:vix_term": "CBOE_VIX3M", "regime:vvix": "CBOE_VVIX", "regime:credit": fredSeriesHYOAS, "regime:funding": fredSeriesCP3M}
+	for _, id := range rows {
+		cache.noteFailure(id, forbidden, now.Add(-time.Hour))
+	}
+	s := &Server{regimeSeries: cache}
+	seen := 0
+	for _, row := range s.regimeDataHealth(now) {
+		series, ok := rows[row.ID]
+		if !ok {
+			continue
+		}
+		seen++
+		want := "No answer from " + regimeSeriesPublisher(series) + " yet"
+		if row.Failure == nil || !strings.HasPrefix(row.Detail, want) {
+			t.Errorf("%s under a refusal of %s: failure %+v detail %q; want detail %q", row.ID, series, row.Failure, row.Detail, want)
+		}
+	}
+	if seen != len(rows) {
+		t.Fatalf("saw %d of %d regime rows", seen, len(rows))
+	}
+
+	// In session the term-structure row is served from the gateway's ticks,
+	// not Cboe's close, so a refusal of the close leaves it alone.
+	inSession := time.Date(2026, 12, 18, 15, 0, 0, 0, time.UTC)
+	if !vix3mDisseminating(nyTime(inSession)) {
+		t.Fatalf("%s is not inside the VIX3M dissemination window", inSession)
+	}
+	for _, row := range s.regimeDataHealth(inSession) {
+		if row.ID == "regime:vix_term" && (row.Failure != nil || row.Detail != "" || !row.NextAttempt.IsZero()) {
+			t.Fatalf("in-session term-structure row carries the Cboe refusal: %+v", row)
+		}
+	}
+}

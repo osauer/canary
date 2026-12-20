@@ -448,6 +448,13 @@ func (s *Server) regimeDataHealth(now time.Time) []rpc.DataSourceHealth {
 		// The official daily series behind a row are read through one cache;
 		// a publisher that refuses them shows here, not only in the log.
 		switch spec.id {
+		case "vix_term":
+			// Cboe's close is read and served only once VIX3M stops
+			// disseminating; in session the row runs on the gateway's ticks
+			// and a refusal of the close says nothing about them.
+			if !vix3mDisseminating(nyTime(now)) {
+				s.regimeSeries.applyRefusal(&row, now, "CBOE_VIX3M")
+			}
 		case "vvix":
 			s.regimeSeries.applyRefusal(&row, now, "CBOE_VVIX")
 		case "credit":

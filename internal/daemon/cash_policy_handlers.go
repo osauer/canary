@@ -912,7 +912,7 @@ func (s *Server) appendRiskPolicyEvent(ctx context.Context, at time.Time, entry 
 	return err
 }
 
-// cashPolicyRestore offers the owner's own values back (owner decision O5a).
+// cashPolicyRestore offers the owner's own values back.
 // While the files read a preset, the most recent receipt whose stance before
 // was custom carries the values that preset replaced; keys that save left
 // alone are completed from the preset it applied. The offer is withdrawn when

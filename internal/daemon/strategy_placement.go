@@ -289,7 +289,7 @@ func strategyOwnerUnitsInBook(in *mandate.Input, conID int) float64 {
 }
 
 // mandateReservedIDs is the lines protection's automatic sales leave out:
-// the core's (owner decision D5) and every line the kept verdict places
+// the core's and every line the kept verdict places
 // whole in another entry's sleeve. A line the owner holds
 // units of, alone or beside an entry, keeps its automatic protection.
 func (s *Server) mandateReservedIDs(ctx context.Context) []int {
