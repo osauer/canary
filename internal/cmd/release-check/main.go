@@ -18,7 +18,7 @@ func main() {
 
 func run(args []string, stdout, stderr io.Writer) int {
 	if len(args) == 0 {
-		fmt.Fprintln(stderr, "usage: release-check <line|latest|major|origin|source|tag|site-sync|payload-inventory|changelog-public|changelog-entry|github-state|prune-drafts> [args...]")
+		fmt.Fprintln(stderr, "usage: release-check <line|latest|major|origin|source|tag|site-sync|payload-inventory|changelog-public|changelog-entry|github-state|prune-drafts|go-deps|tag-file|render-notes|auth-preflight|with-tag|upload-assets|hydrate-assets|github-release|retry-transport> [args...]")
 		return 2
 	}
 	sub, rest := args[0], args[1:]
@@ -49,12 +49,32 @@ func run(args []string, stdout, stderr io.Writer) int {
 		code, err = cmdGitHubState(rest, stdout)
 	case "prune-drafts":
 		code, err = cmdPruneDrafts(rest, stdout)
+	case "go-deps":
+		code, err = cmdGoDeps(rest, stdout)
+	case "tag-file":
+		code, err = cmdTagFile(rest, stdout)
+	case "render-notes":
+		code, err = cmdRenderNotes(rest)
+	case "auth-preflight":
+		code, err = cmdAuthPreflight(rest, stdout)
+	case "with-tag":
+		code, err = cmdWithTag(rest, stdout)
+	case "upload-assets":
+		code, err = cmdUploadAssets(rest, stdout)
+	case "hydrate-assets":
+		code, err = cmdHydrateAssets(rest, stdout)
+	case "github-release":
+		code, err = cmdGitHubRelease(rest, stdout)
+	case "retry-transport":
+		code, err = cmdRetryTransport(rest, stdout, stderr)
 	default:
 		fmt.Fprintf(stderr, "release-check: unknown subcommand %q\n", sub)
 		return 2
 	}
 	if err != nil {
-		fmt.Fprintf(stderr, "release-check %s: %v\n", sub, err)
+		if sub != "retry-transport" && sub != "with-tag" {
+			fmt.Fprintf(stderr, "release-check %s: %v\n", sub, err)
+		}
 		if code == 0 {
 			return 1
 		}

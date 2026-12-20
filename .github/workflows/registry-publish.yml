@@ -95,7 +95,7 @@ jobs:
             -poll 15s -timeout 30m
           GOFLAGS= go run ./internal/cmd/release-check tag "$tag"
           GOFLAGS= go run ./internal/cmd/release-check tag --plugin "$tag"
-          ./scripts/check-github-release.sh "$tag" dist
+          GOFLAGS= go run ./internal/cmd/release-check github-release "$tag" dist
 
       - name: Install mcp-publisher
         env:
@@ -104,7 +104,7 @@ jobs:
           set -euo pipefail
           archive="${RUNNER_TEMP}/mcp-publisher_linux_amd64.tar.gz"
           mkdir -p bin
-          ./scripts/retry-transport.sh gh release download "$MCP_PUBLISHER_VERSION" \
+          GOFLAGS= go run ./internal/cmd/release-check retry-transport gh release download "$MCP_PUBLISHER_VERSION" \
             --repo github.com/modelcontextprotocol/registry \
             --pattern 'mcp-publisher_linux_amd64.tar.gz' \
             --dir "$RUNNER_TEMP" --clobber
@@ -121,7 +121,7 @@ jobs:
       - name: Publish via OIDC
         run: |
           set -euo pipefail
-          ./scripts/retry-transport.sh bin/mcp-publisher login github-oidc
+          GOFLAGS= go run ./internal/cmd/release-check retry-transport bin/mcp-publisher login github-oidc
           MCP_REGISTRY_AUTO_LOGIN=0 \
             ./scripts/registry-publish-with-login.sh \
             bin/mcp-publisher dist/server.json

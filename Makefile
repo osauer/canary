@@ -234,7 +234,6 @@ release-packaging-check: ## Verify tag-isolated assembly, archive contents, rele
 	RELEASE_PACKAGING_JOBS=$(RELEASE_PACKAGING_JOBS) ./scripts/check-release-packaging.sh
 	@./scripts/canary-mcp_test.sh
 	@./scripts/publish-npm-mcp_test.sh
-	@./scripts/retry-transport_test.sh
 
 # Static drift gate for the production asset boundary. Every root JavaScript
 # file must be embedded, and every embedded module other than the standalone
@@ -410,7 +409,7 @@ ci-gate-scope-check: ## Every make target the ci workflow runs is a check leg or
 		fi
 
 go-dependencies-check: ## Enforce the minimal product module and tidy isolated build-tool modules
-	@./scripts/check-go-dependencies.sh
+	@GOFLAGS= go run ./internal/cmd/release-check go-deps
 
 # Read routes that reach the IBKR connector outside the broker seam, found by
 # a call graph over both product builds (tools/brokerreach). The list in
@@ -1083,7 +1082,7 @@ release-binaries: ## Cross-compile canonical read-only/trading tarballs and the 
 		echo "release-binaries: tag $(RELEASE_VERSION) does not exist; run \`make release RELEASE_VERSION=$(RELEASE_VERSION)\` first" >&2; \
 		exit 1; \
 	fi
-	./scripts/with-release-tag-checkout.sh "$(RELEASE_VERSION)" \
+	GOFLAGS= go run ./internal/cmd/release-check with-tag "$(RELEASE_VERSION)" \
 		"$(CURDIR)/scripts/build-release-artifacts.sh" all "$(RELEASE_VERSION)" "$(abspath $(DIST_DIR))" \
 		"$(RELEASE_TARGETS)" "$(RELEASE_BUILD_JOBS)" "$(STRIP_LDFLAGS)"
 	@echo
@@ -1095,7 +1094,7 @@ release-mcpb: ## Build the cross-platform MCP Bundle from release tarballs
 		echo "release-mcpb: RELEASE_VERSION is required, e.g. make release-mcpb RELEASE_VERSION=v1.2.1" >&2; \
 		exit 1; \
 	fi
-	./scripts/with-release-tag-checkout.sh "$(RELEASE_VERSION)" \
+	GOFLAGS= go run ./internal/cmd/release-check with-tag "$(RELEASE_VERSION)" \
 		"$(CURDIR)/scripts/build-release-artifacts.sh" mcpb "$(RELEASE_VERSION)" "$(abspath $(DIST_DIR))" \
 		"$(RELEASE_TARGETS)" "$(RELEASE_BUILD_JOBS)" "$(STRIP_LDFLAGS)"
 
@@ -1104,7 +1103,7 @@ release-checksums: ## Sign SHA256SUMS for tarballs and MCPB assets
 		echo "release-checksums: RELEASE_VERSION is required, e.g. make release-checksums RELEASE_VERSION=v1.2.1" >&2; \
 		exit 1; \
 	fi
-	./scripts/with-release-tag-checkout.sh "$(RELEASE_VERSION)" \
+	GOFLAGS= go run ./internal/cmd/release-check with-tag "$(RELEASE_VERSION)" \
 		"$(CURDIR)/scripts/build-release-artifacts.sh" checksums "$(RELEASE_VERSION)" "$(abspath $(DIST_DIR))" \
 		"$(RELEASE_TARGETS)" "$(RELEASE_BUILD_JOBS)" "$(STRIP_LDFLAGS)"
 
@@ -1129,11 +1128,11 @@ release-registry-server: ## Generate and validate dist/server.json for MCP Regis
 	@set -eu; \
 	template=$$(mktemp "$${TMPDIR:-/tmp}/canary-registry-template.XXXXXX") || exit 1; \
 	trap 'rm -f "$$template"' EXIT HUP INT TERM; \
-	python3 ./scripts/materialize-release-tag-file.py \
+	GOFLAGS= go run ./internal/cmd/release-check tag-file \
 		"$(RELEASE_VERSION)" server.json "$$template"; \
 	go run ./internal/cmd/release-registry-server "$(RELEASE_VERSION)" "$$template" \
 		"$(DIST_DIR)/canary-$(RELEASE_VERSION).mcpb" "$(DIST_DIR)/server.json"; \
-	./scripts/retry-transport.sh $(MCP_PUBLISHER) validate "$(DIST_DIR)/server.json"
+	GOFLAGS= go run ./internal/cmd/release-check retry-transport $(MCP_PUBLISHER) validate "$(DIST_DIR)/server.json"
 
 registry-login: ## Refresh MCP Registry auth token (default: GitHub device flow)
 	$(MCP_PUBLISHER) login $(MCP_REGISTRY_LOGIN_METHOD)
@@ -1149,7 +1148,7 @@ release-auth-preflight: ## Fail-fast signing key + gh auth + registry fallback p
 	@go run ./internal/cmd/release-sign-ed25519 \
 		-public internal/update/release-signing-key.ed25519.pem -check-key
 	MCP_REGISTRY_AUTO_LOGIN=$(MCP_REGISTRY_AUTO_LOGIN) \
-		./scripts/release-auth-preflight.sh "$(MCP_PUBLISHER)" "$(MCP_REGISTRY_LOGIN_METHOD)"
+		GOFLAGS= go run ./internal/cmd/release-check auth-preflight "$(MCP_PUBLISHER)" "$(MCP_REGISTRY_LOGIN_METHOD)"
 
 release-origin-check:
 	@GOFLAGS= go run ./internal/cmd/release-check origin
@@ -1231,7 +1230,7 @@ release-plugin-tag-candidate-check:
 release-github-candidate-check:
 	$(MAKE) release-origin-check
 	$(MAKE) release-tag-candidate-check RELEASE_VERSION=$(RELEASE_VERSION)
-	@./scripts/check-github-release.sh "$(RELEASE_VERSION)" "$(DIST_DIR)"
+	@GOFLAGS= go run ./internal/cmd/release-check github-release "$(RELEASE_VERSION)" "$(DIST_DIR)"
 
 release-github-assets: ## Hydrate and verify the exact signed asset set from an existing GitHub release
 	@if ! echo "$(RELEASE_VERSION)" | grep -Eq '^v[0-9]+\.[0-9]+\.[0-9]+(-[A-Za-z0-9.-]+)?$$'; then \
@@ -1239,7 +1238,7 @@ release-github-assets: ## Hydrate and verify the exact signed asset set from an 
 		exit 1; \
 	fi
 	$(MAKE) release-source-mode-check RELEASE_VERSION=$(RELEASE_VERSION)
-	@./scripts/hydrate-github-release-assets.sh "$(RELEASE_VERSION)" "$(abspath $(DIST_DIR))"
+	@GOFLAGS= go run ./internal/cmd/release-check hydrate-assets "$(RELEASE_VERSION)" "$(abspath $(DIST_DIR))"
 	$(MAKE) release-github-candidate-check RELEASE_VERSION=$(RELEASE_VERSION)
 
 registry-publish: ## Recover registry publication from an exact tagged release worktree
@@ -1344,11 +1343,11 @@ _release-publish:
 	changelog=$$(mktemp -t canary-release-changelog.XXXXXX) && \
 	template=$$(mktemp -t canary-release-notes-template.XXXXXX) && \
 	trap 'rm -f $$notes $$changelog $$template' EXIT && \
-	python3 ./scripts/materialize-release-tag-file.py \
+	GOFLAGS= go run ./internal/cmd/release-check tag-file \
 		"$(RELEASE_VERSION)" CHANGELOG.md "$$changelog" && \
-	python3 ./scripts/materialize-release-tag-file.py \
+	GOFLAGS= go run ./internal/cmd/release-check tag-file \
 		"$(RELEASE_VERSION)" .github/release-notes-template.md "$$template" && \
-	./scripts/render-release-notes.sh "$(RELEASE_VERSION)" "$$changelog" "$$template" "$$notes" && \
+	GOFLAGS= go run ./internal/cmd/release-check render-notes "$(RELEASE_VERSION)" "$$changelog" "$$template" "$$notes" && \
 	assets=""; asset_count=0; \
 	while read -r digest asset; do \
 		case "$$asset" in ""|*/*|*[!A-Za-z0-9._-]*) echo "_release-publish: unsafe SHA256SUMS asset name: $$asset" >&2; exit 1 ;; esac; \
@@ -1362,8 +1361,8 @@ _release-publish:
 	GOFLAGS= go run ./internal/cmd/release-check origin && \
 	GOFLAGS= go run ./internal/cmd/release-check tag "$(RELEASE_VERSION)" && \
 	gh release create $(RELEASE_VERSION) --repo github.com/osauer/canary --verify-tag --draft --notes-file $$notes --title "$$title" && \
-	./scripts/upload-release-assets.sh "$(RELEASE_VERSION)" $$assets $(DIST_DIR)/SHA256SUMS $(DIST_DIR)/SHA256SUMS.asc $(DIST_DIR)/SHA256SUMS.ed25519 && \
-	CHECK_GITHUB_RELEASE_STAGE=draft ./scripts/check-github-release.sh "$(RELEASE_VERSION)" "$(DIST_DIR)" && \
+	GOFLAGS= go run ./internal/cmd/release-check upload-assets "$(RELEASE_VERSION)" $$assets $(DIST_DIR)/SHA256SUMS $(DIST_DIR)/SHA256SUMS.asc $(DIST_DIR)/SHA256SUMS.ed25519 && \
+	CHECK_GITHUB_RELEASE_STAGE=draft GOFLAGS= go run ./internal/cmd/release-check github-release "$(RELEASE_VERSION)" "$(DIST_DIR)" && \
 	gh release edit $(RELEASE_VERSION) --repo github.com/osauer/canary --draft=false --latest=$$latest
 
 changelog-check: ## Verify CHANGELOG.md has no template or maintainer-process leakage
