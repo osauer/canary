@@ -1,6 +1,19 @@
 # Canary full context
 
-Updated: 2026-12-19 09:47 CET
+Updated: 2026-12-20 11:10 CET
+
+Version 4.0 moves the Go module to `github.com/osauer/canary/v4` and the
+daemon client to `pkg/canary`, with its request and result types in
+`pkg/canaryrpc`. The CLI, the MCP server, the app and the Claude Code plugin
+work as before, and configuration, policy files and state stay where they
+are. `canary update` stays on the installed major version, so a v3 install
+moves by installing again, as "Moving to a new major version" on the
+Updating page describes; a Go program that imports Canary changes its import
+paths, which the releases page lists. Limits did not change and no MCP tool
+can do more than before; the plugin's safety check now also covers
+cancelling or changing an order entered in Trader Workstation (TWS) and
+refuses a staging command inside a chained shell command. v3 and v2 keep
+receiving safety, security, data-loss and broker-compatibility fixes.
 
 Version 3.57 shows when earnings dates stop refreshing and when a newer
 major version exists. `canary data health` lists earnings dates as a source,
