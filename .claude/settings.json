@@ -27,7 +27,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "bash \"$CLAUDE_PROJECT_DIR/claude-plugin/hooks/canary-pre-tool-use.sh\"",
+            "command": "bash \"$CLAUDE_PROJECT_DIR/claude-plugin/hooks/canary-pre-tool-use.sh\" >&2",
             "timeout": 10
           }
         ]

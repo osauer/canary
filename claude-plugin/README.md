@@ -26,11 +26,12 @@ Paths below are given from the repository root; in an installed plugin the
 same files sit directly in the plugin's folder.
 
 - An MCP server: `claude-plugin/scripts/canary-mcp.sh` finds the installed `canary`
-  program (`CANARY_BIN`, then `PATH`, then `~/.local/bin`,
-  `/opt/homebrew/bin` and `/usr/local/bin`) and starts `canary mcp`. Its
-  tools start the local Canary daemon if it is not running; on macOS a
-  launchd agent keeps the daemon running. The plugin downloads nothing; if `canary`
-  is missing it prints the install command and stops.
+  program (`CANARY_BIN`, then `bin/canary` in the plugin's folder, then
+  `PATH`, then `~/.local/bin`, `/opt/homebrew/bin` and `/usr/local/bin`) and
+  starts `canary mcp`. Its tools start the local Canary daemon if it is not
+  running; on macOS a launchd agent keeps the daemon running. The plugin
+  downloads nothing; if `canary` is missing it prints a link to the install
+  guide and stops.
 - One tool, `canary_reporting_setup`, opens a temporary page on 127.0.0.1
   where the user connects IBKR statements. The statement token is typed into
   that page, never into the chat.

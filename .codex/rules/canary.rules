@@ -6,12 +6,28 @@
 # earlier, best-effort rejection for command shapes prefix rules cannot express.
 
 prefix_rule(
-    pattern = ["canary", ["status", "version", "account", "positions", "technical", "brief", "regime", "stress", "rules"]],
+    pattern = ["canary", ["status", "version", "account", "positions", "technical", "brief", "regime", "stress"]],
     decision = "allow",
-    justification = "Retained read-only Canary account, position, technical, regime, stress, brief, and rulebook commands are routine project work.",
+    justification = "Retained read-only Canary account, position, technical, regime, stress and brief commands are routine project work.",
     match = [
         "canary status --json",
         "canary technical AAPL --json",
+    ],
+)
+
+# The rulebook reads are routine. `canary rules policy set|reset` edits the
+# owner's policy file and is forbidden below in every order a prefix can
+# spell: the CLI finds both words after any flags. Longer reorderings reach
+# the CLI, which refuses the edit from any origin but an interactive terminal.
+prefix_rule(
+    pattern = ["canary", "rules"],
+    decision = "allow",
+    justification = "Rulebook verdicts, history and the policy in force are read-only views.",
+    match = [
+        "canary rules --json",
+        "canary rules policy",
+        "canary rules policy --json",
+        "canary rules history --json",
     ],
 )
 
@@ -171,9 +187,9 @@ prefix_rule(
 )
 
 prefix_rule(
-    pattern = ["make", ["help", "commit-check", "check", "app-check", "app-refresh", "docs-check", "docs-regen"]],
+    pattern = ["make", ["help", "commit-check", "check", "app-check", "docs-check", "docs-regen"]],
     decision = "allow",
-    justification = "Offline verification and local app refresh commands that do not launch macOS browser processes.",
+    justification = "Offline verification commands that do not launch macOS browser processes.",
     match = [
         "make help",
         "make commit-check",
@@ -191,6 +207,15 @@ prefix_rule(
         "make app-refresh-smoke APP_SMOKE_BROWSER=webkit",
         "make app-smoke-read-only APP_SMOKE_BROWSER=webkit",
         "make app-render-check",
+    ],
+)
+
+prefix_rule(
+    pattern = ["make", "app-refresh"],
+    decision = "prompt",
+    justification = "App refresh restarts the owner's phone-paired app host on port 8765 and prints a pairing URL; it needs the owner's pairing authorisation (AGENTS.md, Previews and the app).",
+    match = [
+        "make app-refresh",
     ],
 )
 
@@ -239,6 +264,55 @@ prefix_rule(
     match = [
         "canary rules policy set regime_calm.premium_budget_watch_pct=20",
         "canary rules policy reset --all",
+    ],
+)
+
+# --file belongs only to the policy edits. --all is also a read flag of
+# `canary rules`, but with `policy` after it, or after `rules policy`, it can
+# only reach an edit.
+prefix_rule(
+    pattern = [["ibkr", "canary"], "rules", ["--file", "-file"]],
+    decision = "forbidden",
+    justification = "Rulebook limits are the owner's policy; the CLI finds the edit verb after any flags.",
+    match = [
+        "canary rules --file x policy set modes.winner_trim=off",
+    ],
+)
+
+prefix_rule(
+    pattern = [["ibkr", "canary"], "rules", ["--all", "-all"], "policy"],
+    decision = "forbidden",
+    justification = "Rulebook limits are the owner's policy; the CLI finds the edit verb after any flags.",
+    match = [
+        "canary rules --all policy reset",
+    ],
+)
+
+prefix_rule(
+    pattern = [["ibkr", "canary"], "rules", "policy", ["--file", "-file", "--all", "-all"]],
+    decision = "forbidden",
+    justification = "Rulebook limits are the owner's policy; the CLI finds the edit verb after any flags.",
+    match = [
+        "canary rules policy --all reset",
+        "canary rules policy --file x set modes.winner_trim=off",
+    ],
+)
+
+prefix_rule(
+    pattern = [["ibkr", "canary"], "rules", ["--json", "-json"], "policy", ["set", "reset", "--file", "-file", "--all", "-all"]],
+    decision = "forbidden",
+    justification = "Rulebook limits are the owner's policy; the CLI finds the edit verb after any flags.",
+    match = [
+        "canary rules --json policy set modes.winner_trim=off",
+    ],
+)
+
+prefix_rule(
+    pattern = [["ibkr", "canary"], "rules", "policy", ["--json", "-json"], ["set", "reset"]],
+    decision = "forbidden",
+    justification = "Rulebook limits are the owner's policy; the CLI finds the edit verb after any flags.",
+    match = [
+        "canary rules policy --json set modes.winner_trim=off",
     ],
 )
 

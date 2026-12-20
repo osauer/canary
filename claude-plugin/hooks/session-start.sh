@@ -49,10 +49,10 @@ plg_mm=$(printf '%s' "$plugin_semver" | awk -F. 'NF>=2 {print $1 "." $2}')
 
 older=$(printf '%s\n%s\n' "$bin_mm" "$plg_mm" | sort -V | head -n1)
 if [ "$older" = "$bin_mm" ]; then
-	printf '\n[Canary plugin] Version skew detected.\n  binary: %s (major.minor %s)\n  plugin: major.minor %s\nThe binary is older than the plugin. The skill may reference subcommands the\nbinary does not expose yet, producing `unknown subcommand` errors.\nUpdate the binary: https://osauer.dev/canary/docs/start/updating.html\nSee the "Claude Code" section in README.md for both release channels.\n\n' \
+	printf '\n[Canary plugin] Version skew detected.\n  binary: %s (major.minor %s)\n  plugin: major.minor %s\nThe binary is older than the plugin. The skill may reference subcommands the\nbinary does not expose yet, producing `unknown subcommand` errors.\nUpdate the binary (canary update): see "Updating the binary" in\nhttps://osauer.dev/canary/docs/start/updating.html\n\n' \
 		"$bin_semver" "$bin_mm" "$plg_mm" >&2
 else
-	printf '\n[Canary plugin] Version skew detected.\n  binary: %s (major.minor %s)\n  plugin: major.minor %s\nThe plugin is older than the binary. The skill may not describe subcommands\nthe binary now exposes.\nUpdate the plugin:\n  claude plugin update canary@canary\nSee the "Claude Code" section in README.md for both release channels.\n\n' \
+	printf '\n[Canary plugin] Version skew detected.\n  binary: %s (major.minor %s)\n  plugin: major.minor %s\nThe plugin is older than the binary. The skill may not describe subcommands\nthe binary now exposes.\nUpdate the plugin:\n  claude plugin update canary@canary\nthen restart your Claude Code session.\n\n' \
 		"$bin_semver" "$bin_mm" "$plg_mm" >&2
 fi
 

@@ -185,6 +185,12 @@ func runRulesPolicyEdit(env *Env, verb string, args []string) int {
 	default:
 		return fail(env, "rules policy: usage is `canary rules policy set KEY=VALUE…` or `canary rules policy reset KEY…|--all`")
 	}
+	// The edit writes the policy file from this process, so no daemon origin
+	// check stands behind it: the CLI refuses every origin but an interactive
+	// terminal itself.
+	if env.Origin != rpc.OrderOriginHumanTTY {
+		return fail(env, "rules policy %s changes your Rulebook limits and runs only from an interactive terminal; nothing was written. Run it yourself in a terminal, or read the limits with `canary rules policy`", verb)
+	}
 	daemon.SetRulebookEditRelease(env.Version)
 	edit, err := daemon.EditRulebookPolicy(*file, assignments, resets, *all)
 	if err != nil {

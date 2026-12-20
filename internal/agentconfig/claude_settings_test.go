@@ -54,11 +54,35 @@ func TestClaudeLoadsTheBrokerHook(t *testing.T) {
 		}
 		for _, h := range entry.Hooks {
 			if h.Type == "command" && strings.Contains(h.Command, "$CLAUDE_PROJECT_DIR/claude-plugin/hooks/canary-pre-tool-use.sh") {
+				// A PreToolUse hook's standard output is read as its
+				// decision; the check only blocks, so none of it may reach
+				// standard output.
+				if !strings.HasSuffix(strings.TrimSpace(h.Command), ">&2") {
+					t.Fatalf("the broker hook's standard output is not sent to standard error: %s", h.Command)
+				}
 				return
 			}
 		}
 	}
 	t.Fatal(".claude/settings.json has no PreToolUse Bash hook running $CLAUDE_PROJECT_DIR/claude-plugin/hooks/canary-pre-tool-use.sh")
+}
+
+// Codex runs the same check through a wrapper, which must keep the check's
+// standard output away from the decision too.
+func TestCodexHookSendsOutputToStderr(t *testing.T) {
+	raw, err := os.ReadFile(repoPath(".codex", "hooks", "canary-pre-tool-use.sh"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for line := range strings.SplitSeq(string(raw), "\n") {
+		if strings.HasPrefix(line, "exec ") && strings.Contains(line, "canary-pre-tool-use.sh") {
+			if !strings.HasSuffix(strings.TrimSpace(line), ">&2") {
+				t.Fatalf("the Codex hook wrapper sends the check's standard output to Codex: %s", line)
+			}
+			return
+		}
+	}
+	t.Fatal(".codex/hooks/canary-pre-tool-use.sh does not exec the broker hook")
 }
 
 // Several sessions share this checkout, so a command that throws away

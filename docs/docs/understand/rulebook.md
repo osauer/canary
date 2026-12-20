@@ -161,6 +161,10 @@ canary rules policy reset --all
 - `set` changes only the named keys, raises `policy_version`, and refuses an
   unknown key or invalid value before writing. `reset --all` rewrites the
   file from the template after a backup.
+- `set` and `reset` run only from an interactive terminal. Run by an AI
+  assistant, or without a terminal on standard input (a pipe, a scheduled
+  job), they refuse and write nothing; `canary rules policy` reads the limits
+  from anywhere.
 - The daemon applies the file within 30 seconds. A hand edit applies only
   with a higher `policy_version`.
 - A key missing from the file follows the default and is listed under

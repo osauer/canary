@@ -5,6 +5,9 @@ package cli
 
 import (
 	"bytes"
+	"errors"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 
@@ -71,5 +74,40 @@ func TestRulesPolicyScreenShowsTheTerminalEvidenceImport(t *testing.T) {
 	renderRulesPolicy(&Env{Stdout: &out, Stderr: &bytes.Buffer{}}, &rpc.RulebookPolicyStatus{Status: rpc.RulebookPolicyStatusActive, Source: "file"}, risk.DefaultRulebookPolicy(), ok)
 	if !strings.Contains(out.String(), "Terminal evidence: revision 1, 0 contract(s)\n") || strings.Contains(out.String(), "import failed") {
 		t.Fatalf("clean terminal evidence screen:\n%s", out.String())
+	}
+}
+
+// Rulebook limits are the owner's policy. The edit writes the policy file in
+// this process, so no daemon origin check stands behind it: the CLI itself
+// must refuse every origin but an interactive human terminal, and write
+// nothing when it does.
+func TestRulesPolicyEditRefusesNonInteractiveOrigins(t *testing.T) {
+	for _, verb := range []string{"set", "reset"} {
+		for _, origin := range []string{rpc.OrderOriginAgent, ""} {
+			path := filepath.Join(t.TempDir(), "rulebook-policy.toml")
+			args := []string{"policy", verb, "--file", path, "modes.winner_trim=off"}
+			if verb == "reset" {
+				args = []string{"policy", verb, "--file", path, "--all"}
+			}
+			var stdout, stderr bytes.Buffer
+			code := Run(t.Context(), &Env{Stdout: &stdout, Stderr: &stderr, Origin: origin}, "rules", args)
+			if code == 0 {
+				t.Fatalf("rules policy %s from origin %q succeeded:\n%s", verb, origin, stdout.String())
+			}
+			if _, err := os.Stat(path); !errors.Is(err, os.ErrNotExist) {
+				t.Fatalf("rules policy %s from origin %q touched the policy file (stat: %v)", verb, origin, err)
+			}
+			if !strings.Contains(stderr.String(), "interactive") || !strings.Contains(stderr.String(), "canary rules policy") {
+				t.Fatalf("refusal does not say what to do instead:\n%s", stderr.String())
+			}
+		}
+	}
+	path := filepath.Join(t.TempDir(), "rulebook-policy.toml")
+	var stdout, stderr bytes.Buffer
+	if code := Run(t.Context(), &Env{Stdout: &stdout, Stderr: &stderr, Origin: rpc.OrderOriginHumanTTY}, "rules", []string{"policy", "set", "--file", path, "modes.winner_trim=off"}); code != 0 {
+		t.Fatalf("rules policy set from a human terminal failed (%d): %s", code, stderr.String())
+	}
+	if _, err := os.Stat(path); err != nil {
+		t.Fatalf("rules policy set from a human terminal wrote nothing: %v", err)
 	}
 }

@@ -17,7 +17,12 @@ allowed-tools:
   - Bash(canary stress*)
   - Bash(canary brief*)
   - Bash(canary edge*)
-  - Bash(canary rules*)
+  - Bash(canary rules)
+  - Bash(canary rules --json)
+  - Bash(canary rules --all --json)
+  - Bash(canary rules history*)
+  - Bash(canary rules policy)
+  - Bash(canary rules policy --json)
   - Bash(canary proposals status*)
   - Bash(canary proposals list*)
   - Bash(canary proposals refresh*)
@@ -201,7 +206,7 @@ collateral and time on loan.
 
 | Read | Gives | Limits |
 | --- | --- | --- |
-| `canary lending fees` | Net lending income as reported, with dated coverage | Already inside broker P/L; do not add it again |
+| `canary lending fees` | Net lending income as reported, with dated coverage | Not extra P/L to add to broker equity; collateral is not income; the link to cash payments and broker P/L is unproved until linked statement evidence exists |
 | `canary lending rates --symbols AAA,BBB` | Indicative borrow fee for up to 100 named US stocks | Compare only usable, observed, annualised percentages; keep `status`, `scale_status`, `policy_eligible` and `source_health` |
 | `canary lending screen` | US names from the broker's short-stock feed above a fee floor (default 50%) | US feed only, distressed and OTC names included; names come from the provider and do not prove broker identity, listing, liquidity or eligibility |
 | `canary lending market --symbols AAA,BBB` | Cached price and liquidity for 1-100 named USD stocks | Does not resolve a name missing from the borrowing feed; an unresolved name stays unavailable |

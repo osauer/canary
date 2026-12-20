@@ -44,6 +44,22 @@ var localLifecycle = map[string]bool{"app restart": true, "restart": true, "stop
 // like every broker write.
 var hookStaging = map[string]bool{"staging clear": true, "staging off": true, "staging on": true, "staging order": true}
 
+// ownerPolicyWrites are writes the catalogue cannot list, because they sit a
+// level below its subcommands: `canary rules policy set|reset` edits the
+// Rulebook policy file in the CLI process. The CLI refuses them from any
+// origin but an interactive terminal; the hook refuses them whatever the
+// trading status, and Codex forbids them, in every order the CLI accepts.
+var ownerPolicyWrites = []string{
+	"canary rules policy set modes.winner_trim=off",
+	"canary rules policy reset --all",
+	"canary rules policy --all reset",
+	"canary rules policy --json set modes.winner_trim=off",
+	"canary rules policy --file x set modes.winner_trim=off",
+	"canary rules --json policy set modes.winner_trim=off",
+	"canary rules --file x policy set modes.winner_trim=off",
+	"canary rules --all policy reset",
+}
+
 func confirmCommands() []string {
 	var out []string
 	for _, spec := range cli.Catalog() {
@@ -132,6 +148,11 @@ func TestConfirmCommandsAreGuardedForAgents(t *testing.T) {
 			}
 		}
 	}
+	for _, line := range ownerPolicyWrites {
+		if !runHook(t, stub, line) {
+			t.Errorf("Rulebook policy edit %q passes the hook", line)
+		}
+	}
 	for c := range hookExempt {
 		if !slices.Contains(commands, c) {
 			t.Errorf("hookExempt names %q, which is not a confirm-class command", c)
@@ -174,6 +195,22 @@ func TestConfirmCommandsPromptInCodex(t *testing.T) {
 		}
 		if got.Decision != "prompt" && got.Decision != "forbidden" {
 			t.Errorf("Codex decides %q for confirm-class command %q; want prompt or forbidden", got.Decision, c)
+		}
+	}
+	for _, line := range ownerPolicyWrites {
+		args := append([]string{"execpolicy", "check", "--rules", rules, "--"}, strings.Fields(line)...)
+		out, err := exec.Command(codex, args...).Output()
+		if err != nil {
+			t.Fatalf("codex execpolicy on %q: %v", line, err)
+		}
+		var got struct {
+			Decision string `json:"decision"`
+		}
+		if err := json.Unmarshal(out, &got); err != nil {
+			t.Fatalf("codex execpolicy on %q: %v: %s", line, err, out)
+		}
+		if got.Decision != "forbidden" {
+			t.Errorf("Codex decides %q for Rulebook policy edit %q; want forbidden", got.Decision, line)
 		}
 	}
 }

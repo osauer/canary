@@ -3,10 +3,11 @@
 # SPDX-License-Identifier: MIT
 
 # Table-driven behavior test for canary-pre-tool-use.sh.
-# The hook is a broker guardrail: false-allow lets an agent reach a write
-# path, false-block breaks read-only workflows (the v1.14.0 cache blocked
+# The hook is a broker guardrail: a false allow lets an agent reach a write
+# path, a false block breaks read-only workflows. Each row names a command and
 # the exit code the hook must produce. Write-path rows stub the matching
 # `canary trading status --json` executable on PATH; read-only rows must decide
+# without calling it. HOOK_UNDER_TEST runs the table against another copy.
 set -u
 
 hook_dir="$(cd "$(dirname "${BASH_SOURCE[0]}")/../claude-plugin/hooks" && pwd)"
@@ -70,7 +71,7 @@ run_case() {
     fails=$((fails + 1))
     return
   fi
-  if [[ "$want_stub" == "status" ]]; then
+  if [[ "$want_stub" == "status" && "$cmd" == canary* ]]; then
     local expected_cli="${cmd%% *}"
     expected_cli="${expected_cli##*/}"
     if ! grep -qx "$expected_cli trading status --json" "$stub_log"; then
@@ -79,6 +80,22 @@ run_case() {
       fails=$((fails + 1))
       return
     fi
+  fi
+  echo "ok   $name"
+}
+
+# run_payload_case NAME WANT PAYLOAD feeds a raw tool payload.
+run_payload_case() {
+  local name="$1" want="$2" payload="$3" stub_log="$work/stub-$1.log"
+  : >"$stub_log"
+  printf '%s' "$payload" |
+    PATH="$stub_dir:$PATH" CANARY_STUB_LOG="$stub_log" CANARY_STUB_STATUS="$mode_disabled" \
+      bash "$hook" >/dev/null 2>"$work/stderr-$name"
+  local got=$?
+  if [[ "$got" != "$want" ]]; then
+    echo "FAIL $name: exit $got, want $want (payload: ${payload:0:120})" >&2
+    fails=$((fails + 1))
+    return
   fi
   echo "ok   $name"
 }
@@ -182,15 +199,15 @@ run_case retired-subshell 2 "$live_ready" none 'echo $(ibkr status)'
 
 # A path or argument that merely ends in a CLI name is not an invocation. The
 # blocked ordinary read-only tooling.
-run_case path-arg-git 0 "$live_ready" none 'git -C /Users/osauer/dev/ibkr status --short'
-run_case path-arg-nested 0 "$live_ready" none 'ls /Users/osauer/dev/ibkr/.claude/worktrees'
+run_case path-arg-git 0 "$live_ready" none 'git -C /home/dev/ibkr status --short'
+run_case path-arg-nested 0 "$live_ready" none 'ls /home/dev/ibkr/.claude/worktrees'
 run_case path-arg-grep 0 "$live_ready" none 'grep -n ibkr claude-plugin/hooks/canary-pre-tool-use.sh'
 # Quote normalization strips the pattern's quotes before tokenizing, so a
 # retired spelling inside a search pattern must still read as an argument.
 run_case pattern-arg-quoted 0 "$live_ready" none "grep -cE 'legacy/ibkr' Makefile"
-run_case repo-path-grep 0 "$live_ready" none 'grep -rln "pattern" /Users/osauer/dev/ibkr --include="*_test.go"'
+run_case repo-path-grep 0 "$live_ready" none 'grep -rln "pattern" /home/dev/ibkr --include="*_test.go"'
 run_case path-arg-canary 0 "$live_ready" none 'git -C /srv/canary log --oneline -3'
-run_case path-arg-then-write 2 "$live_ready" none 'git -C /Users/osauer/dev/ibkr status; canary settings set trading.freeze=true'
+run_case path-arg-then-write 2 "$live_ready" none 'git -C /home/dev/ibkr status; canary settings set trading.freeze=true'
 
 # Quoted and escaped separators are data, not command boundaries: a search
 # pattern or commit message mentioning the retired name after `|` or `;`
@@ -204,14 +221,158 @@ run_case retired-quoted-name 2 "$live_ready" none '"ibkr" status --json'
 run_case retired-dquote-subshell 2 "$live_ready" none 'echo "$(ibkr status --json)"'
 
 # A bare `cd` into the primary working directory must pass. Substring matching
-run_case cd-primary-tree 0 "$live_ready" none 'cd /Users/osauer/dev/ibkr'
-run_case cd-trailing-slash 0 "$live_ready" none 'cd /Users/osauer/dev/ibkr/'
-run_case cd-then-read 0 "$live_ready" none 'cd /Users/osauer/dev/ibkr && canary status --json'
-run_case cd-then-write 2 "$live_ready" none 'cd /Users/osauer/dev/ibkr && canary settings set trading.freeze=true'
+run_case cd-primary-tree 0 "$live_ready" none 'cd /home/dev/ibkr'
+run_case cd-trailing-slash 0 "$live_ready" none 'cd /home/dev/ibkr/'
+run_case cd-then-read 0 "$live_ready" none 'cd /home/dev/ibkr && canary status --json'
+run_case cd-then-write 2 "$live_ready" none 'cd /home/dev/ibkr && canary settings set trading.freeze=true'
 
 # The project hook leaves the canonical release invocation to execpolicy and
 # the release target's own gates.
 run_case release-target 0 "$live_ready" none 'make release RELEASE_VERSION=v9.9.9'
+
+# Help is exempt only where the CLI prints help and does nothing else: a help
+# word after a pipe, as a flag's value, or on another line exempts nothing.
+run_case help-command 0 "$mode_disabled" none 'canary order place --help'
+run_case help-word 0 "$mode_disabled" none 'canary order help'
+run_case help-top 0 "$mode_disabled" none 'canary help'
+run_case help-staging 0 "$mode_disabled" none 'canary staging off --help'
+run_case help-piped-reader 0 "$mode_disabled" none 'canary order --help | head -20'
+run_case help-after-pipe 2 "$mode_disabled" none 'canary order place --preview-token TOK | grep help'
+run_case help-flag-value 2 "$mode_disabled" status 'canary order tws-cancel 123 --request-id help'
+run_case help-reason-value 2 "$mode_disabled" status 'canary proposals ignore X --reason help'
+run_case help-dash-value 2 "$mode_disabled" status 'canary order place --preview-token -h'
+run_case help-then-wipe 2 "$live_ready" none $'canary --help\n(canary daemon wipe)'
+run_case help-then-policy 2 "$live_ready" none $'canary status --help\n(canary rules policy --all reset)'
+run_case help-pipe-then-staging 2 "$live_ready" none $'canary --help | cat\n(canary staging off)'
+run_case help-then-escaped-name 2 "$live_ready" none $'canary --help\ncan\\ary daemon wipe'
+run_case help-then-escaped-space 2 "$live_ready" none $'canary --help\ncanary\\ daemon wipe'
+
+# The gates judge the words the shell runs: operators need no spaces, and
+# backslashes, line continuations and single-dash flags change nothing.
+run_case subshell-no-space 2 "$live_ready" none '(canary order place --preview-token TOK)'
+run_case and-no-space 2 "$live_ready" none 'true&&canary order place --preview-token TOK'
+run_case substitution-no-space 2 "$live_ready" none 'echo $(canary order place --preview-token TOK)'
+run_case backtick-write 2 "$live_ready" none 'echo `canary order cancel 42`'
+run_case staging-semicolon 2 "$live_ready" none 'canary staging off;'
+run_case wipe-semicolon 2 "$live_ready" none 'canary daemon wipe;'
+run_case escaped-verb 2 "$mode_disabled" status 'canary order \place --preview-token TOK'
+run_case escaped-verb-ready 0 "$live_ready" status 'canary order \place --preview-token TOK'
+run_case escaped-name 2 "$mode_disabled" status 'can\ary order place --preview-token TOK'
+run_case quoted-name-parts 2 "$mode_disabled" status 'c"an"ary order "pl"ace --preview-token TOK'
+run_case escaped-settings-verb 2 "$live_ready" none 'canary settings \set trading.freeze=false'
+run_case continued-line 2 "$mode_disabled" status $'canary order \\\nplace --preview-token TOK'
+run_case single-dash-submit 2 "$mode_disabled" status 'canary proposals reduce SYNTH --percent 25 -submit --json'
+run_case submit-with-value 2 "$mode_disabled" status 'canary proposals reduce SYNTH --percent 25 --submit=true --json'
+
+# A write must be the one command that runs: no environment prefix, wrapper,
+# variable, substitution or quoted payload around it.
+run_case write-env-prefix 2 "$live_ready" none 'CANARY_SOCKET=/tmp/x.sock canary order cancel 42'
+run_case write-variable-arg 2 "$live_ready" none 'canary order cancel $ID'
+run_case write-variable-verb 2 "$live_ready" none 'canary order ${VERB}'
+run_case write-variable-path 2 "$live_ready" none '"$HOME/bin/canary" order cancel 42'
+run_case write-substituted-name 2 "$live_ready" none '$(command -v canary) order cancel 42'
+run_case write-ansi-c-name 2 "$live_ready" none $'$\'\\x63anary\' order cancel 42'
+run_case write-wrapper 2 "$live_ready" none 'sudo -u someone canary order cancel 42'
+run_case write-timeout 2 "$live_ready" none 'timeout 30 canary order cancel 42'
+run_case write-sh-c 2 "$live_ready" none "bash -c 'canary order cancel 42'"
+run_case write-eval 2 "$live_ready" none 'eval canary order cancel 42'
+run_case write-python 2 "$live_ready" none "python3 -c \"import os; os.system('canary order cancel 42')\""
+run_case write-find-exec 2 "$live_ready" none 'find . -name x -exec canary order cancel {} +'
+run_case write-group 2 "$live_ready" none '{ canary order cancel 42; }'
+run_case write-brace-verb 2 "$live_ready" none 'canary order {place,} --preview-token TOK'
+run_case write-brace-wipe 2 "$live_ready" none 'canary daemon {wipe,}'
+run_case write-glob-verb 2 "$live_ready" none 'canary order plac? --preview-token TOK'
+run_case write-default-name 2 "$live_ready" none '${X:-canary} daemon wipe'
+run_case write-loop-name 2 "$live_ready" none 'for c in canary; do $c daemon wipe; done'
+run_case write-zsh-path 2 "$live_ready" none '=canary daemon wipe'
+run_case write-continued-name 2 "$live_ready" none $'can\\\nary daemon wipe'
+run_case write-path-variable 2 "$live_ready" none 'B=~/.local/bin/canary; $B staging off'
+run_case read-path-variable 0 "$live_ready" none 'B=~/.local/bin/canary; $B orders open --json'
+run_case copy-binary 0 "$live_ready" none 'cp ~/.local/bin/canary "$DEST/canary-backup"'
+
+# An unquoted expansion may split into several words, inside an argument or
+# joined to the name.
+run_case split-verb 2 "$live_ready" none 'canary rules policy${IFS}set a=b'
+run_case split-name 2 "$live_ready" none 'canary${IFS}rules${IFS}policy${IFS}set${IFS}a=b'
+run_case split-quoted-name 2 "$live_ready" none 'can""ary${IFS}settings${IFS}set${IFS}trading.freeze=off'
+
+# xargs, parallel, find -exec and watch run canary with words the line does
+# not show; those words are unknown.
+run_case xargs-policy 2 "$live_ready" none 'echo "policy set a=b" | xargs canary rules'
+run_case xargs-wipe 2 "$live_ready" none 'echo wipe | xargs canary daemon'
+run_case xargs-all-args 2 "$live_ready" none 'xargs canary < args.txt'
+run_case xargs-replace 2 "$live_ready" none 'xargs -I{} canary rules policy {} a=b < verbs.txt'
+run_case xargs-read 0 "$live_ready" none 'echo SPX | xargs canary technical'
+run_case xargs-grep-path 0 "$live_ready" none 'git ls-files | xargs grep -l example/canary'
+run_case path-variable-read 0 "$live_ready" none '$S/canary edge --json'
+run_case parallel-staging 2 "$live_ready" none 'parallel canary staging ::: off'
+run_case find-exec-path 2 "$live_ready" none 'find wipe -maxdepth 0 -exec canary daemon {} \;'
+run_case watch-write 2 "$live_ready" none 'watch -n 5 canary staging off'
+run_case watch-read 0 "$live_ready" none 'watch -n 5 canary status'
+
+# A comment runs nothing: a help word in it exempts nothing, and a direct
+# command before it is judged on its own.
+run_case comment-help 2 "$mode_disabled" status 'canary order place --preview-token TOK # --help'
+run_case comment-after-staging 0 "$live_ready" none 'canary staging off # switch it off'
+run_case comment-write-text 2 "$live_ready" none 'canary status # canary staging off'
+
+# Rulebook policy edits stay refused wherever the CLI finds the words.
+run_case rules-policy-flag-reset 2 "$live_ready" none 'canary rules policy --all reset'
+run_case rules-flag-policy-set 2 "$live_ready" none 'canary rules --file x policy set modes.winner_trim=off'
+run_case rules-json-policy-set 2 "$live_ready" none 'canary rules --json policy --json set modes.winner_trim=off'
+run_case rules-policy-read 0 "$live_ready" none 'canary rules policy --json'
+run_case rules-history 0 "$live_ready" none 'canary rules history --json'
+
+# A wrapper's options may take values; none of them hides the retired name.
+run_case retired-env-unset 2 "$live_ready" none 'env -u FOO ibkr status'
+run_case retired-nice 2 "$live_ready" none 'nice -n 5 ibkr status'
+run_case retired-sudo-user 2 "$live_ready" none 'sudo -u someone ibkr status'
+run_case retired-time-p 2 "$live_ready" none 'time -p ibkr status'
+run_case retired-stdbuf 2 "$live_ready" none 'stdbuf -oL ibkr status'
+run_case retired-xargs 2 "$live_ready" none 'xargs -n 1 ibkr status'
+
+# Read-only tooling that only mentions a name still passes.
+run_case grep-pattern-pipe 0 "$live_ready" none 'grep -rn "canary|ibkr" docs | head'
+run_case git-log-grep 0 "$live_ready" none 'git log --oneline | grep canary'
+run_case go-test-path 0 "$live_ready" none 'GOMAXPROCS=2 go test -p 1 ./internal/agentconfig/ -run Guard'
+run_case read-with-variable 0 "$live_ready" none 'canary technical $SYM --json'
+run_case positions-to-file 0 "$live_ready" none 'canary positions --json > /tmp/positions.json'
+
+# A here document is text another program reads: a retired name in it is not
+# run, a write in it is still refused, and a shell's body is code.
+run_case heredoc-retired-text 0 "$live_ready" none $'cat > notes.md <<\'EOF\'\nthe zero kind still means `ibkr`\nEOF'
+run_case heredoc-read-text 0 "$live_ready" none $'cat > notes.md <<\'EOF\'\nrun canary status first\nEOF'
+run_case heredoc-write-text 2 "$live_ready" none $'cat > notes.md <<\'EOF\'\ncanary staging off\nEOF'
+run_case heredoc-substitution 2 "$live_ready" none $'cat <<EOF\n$(canary order cancel 42)\nEOF'
+run_case heredoc-shell-retired 2 "$live_ready" none $'bash <<\'EOF\'\nibkr status\nEOF'
+run_case heredoc-then-code 2 "$live_ready" none $'cat<<EOF\nx\nEOF\ncanary daemon wipe'
+run_case heredoc-hidden-name 2 "$live_ready" none $'FOO=1 bash <<\'EOF\'\ncan\\ary order cancel 42\nEOF'
+run_case heredoc-piped-hidden-name 2 "$live_ready" none $'cat <<\'EOF\' | bash\ncan\\ary order cancel 42\nEOF'
+
+# A payload that names the CLI but yields no command is refused; one that
+# names nothing passes.
+run_payload_case payload-malformed 2 '{"tool_input":{"command":"canary order cancel 42"'
+run_payload_case payload-unknown-shape 2 '{"tool_input":{"script":"canary daemon wipe"}}'
+run_payload_case payload-cwd-names-repo 0 '{"cwd":"/home/dev/canary","tool_input":{"description":"x"}}'
+run_payload_case payload-codex-cmd-read 0 '{"tool_input":{"cmd":"canary positions --json"}}'
+run_payload_case payload-codex-cmd-composed 2 '{"tool_input":{"cmd":"canary staging off; true"}}'
+run_payload_case payload-empty 0 ''
+# An argv array is judged word by word; a shell running one script is that
+# script.
+run_payload_case payload-argv-data 0 '{"tool_input":{"command":["grep","canary; ibkr","f"]}}'
+run_payload_case payload-argv-shell-read 0 '{"tool_input":{"command":["bash","-lc","canary positions --json | jq ."]}}'
+run_payload_case payload-argv-shell-composed 2 '{"tool_input":{"command":["/bin/zsh","-c","canary staging off; true"]}}'
+run_payload_case payload-argv-write 2 '{"tool_input":{"command":["canary","settings","set","trading.freeze=false"]}}'
+run_payload_case payload-other 0 '{"tool_input":{"command":"ls -la"}}'
+
+# A command line too long to judge in time is refused when it names the CLI;
+# the scan is linear, so a long line that does not stays fast.
+long_pad="$(head -c 200000 /dev/zero | tr '\0' 'a')"
+run_case long-line-write 2 "$live_ready" none "canary daemon wipe # $long_pad"
+run_case long-line-read 0 "$live_ready" none "echo $long_pad"
+mid_pad="${long_pad:0:15000}"
+run_case mid-line-read 0 "$live_ready" none "canary status --json # $mid_pad"
+run_case mid-line-write 2 "$live_ready" none "canary staging off; echo $mid_pad"
 
 if [[ "$fails" -gt 0 ]]; then
   echo "$fails hook behavior case(s) failed" >&2
