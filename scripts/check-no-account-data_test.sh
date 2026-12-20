@@ -59,6 +59,16 @@ expect "fixture.bin contains 1 non-placeholder IBKR account ID occurrence(s)"
 withheld "$probe_upper"
 git -C "$repo" rm --quiet --cached fixture.bin
 
+# A file is checked whatever its name: spaces and quotes hide nothing.
+mkdir -p "$repo/notes dir"
+printf 'see %s here\n' "$probe_upper" >"$repo/notes dir/it's a \"note\".txt"
+git -C "$repo" add "notes dir"
+! gate || fail "a non-placeholder ID in a file with spaces in its name was accepted"
+expect "notes dir/it's a \"note\".txt contains 1 non-placeholder IBKR account ID occurrence(s)"
+withheld "$probe_upper"
+git -C "$repo" rm --quiet -r --cached "notes dir"
+rm -rf "$repo/notes dir"
+
 # A tracked executable over the 64 KiB size gate fails.
 { printf '\317\372\355\376'; head -c 70000 /dev/zero; } >"$repo/tool"
 git -C "$repo" add tool
