@@ -4,7 +4,6 @@
 package app
 
 import (
-	"fmt"
 	"go/ast"
 	"go/parser"
 	"go/token"
@@ -125,6 +124,6 @@ func TestProductionAppLoggingIsLeveled(t *testing.T) {
 		}
 	}
 	if !serveFound {
-		t.Fatal(fmt.Sprintf("%s: runAppServeWithIO not found; production serve-path log audit has no anchor", "cmd/canary/app.go"))
+		t.Fatalf("%s: runAppServeWithIO not found; production serve-path log audit has no anchor", "cmd/canary/app.go")
 	}
 }
