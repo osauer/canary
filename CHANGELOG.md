@@ -2,6 +2,17 @@
 
 All notable changes to this project are documented here. The project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html), and release entries follow [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) categories (Added / Changed / Deprecated / Removed / Fixed / Security).
 
+## v4.0.2 — 2026-12-20 19:35 CET
+
+### What's new
+
+- The documentation site now publishes from one English handbook instead of separate landing pages and translated copies; every retired guide URL redirects to its handbook page. The installed binary, MCP tools, limits and order checks behave as in v4.0.1.
+
+### Changed
+
+- The comparison with IBKR's official MCP connector and the Go TWS API client guide now live inside the handbook (`docs/start/comparison.html` and `docs/internals/go-client.html`), and the six separate landing pages redirect to their handbook equivalents.
+- `docs/llms-full.txt`, the Chinese documentation translations, and eight unused redirect pages were removed so public pages are maintained in one place.
+
 ## v4.0.1 — 2026-12-20 18:05 CET
 
 ### What's new
