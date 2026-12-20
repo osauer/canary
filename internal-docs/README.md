@@ -57,7 +57,6 @@ in the root `AGENTS.md`. `design/broker-coverage.md` is generated from
 | [platform-settings](design/platform-settings.md) | Runtime settings: who owns them and who may change which key |
 | [broker-coverage](design/broker-coverage.md) | What IBKR and OpenD each supply (generated) |
 | [broker-opend](design/broker-opend.md) | Reading a Futu or moomoo account through OpenD, Futu's local gateway; trading through it is not built |
-| [localisation](design/localisation.md) | The translated website; translating the product itself is not built |
 
 ## Guide
 

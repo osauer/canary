@@ -301,9 +301,6 @@ Everything past it is unproven:
 - the RSA refusal;
 - the IBKR path through the seam on a live Gateway.
 
-`scripts/opend-real-login-check.py` runs these on a real login without
-printing account figures.
-
 ## Running a second daemon
 
 Use one environment for the daemon and for every CLI call. Run the worktree

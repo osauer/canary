@@ -107,8 +107,6 @@ the read-only [canary-harness](.agents/skills/canary-harness/SKILL.md) skill.
   `make opend-sim`.
 - A golden green here and red in CI is the zone (CI runs in UTC) or arm64
   fusing multiply-adds that amd64 does not; publish computed money in cents.
-- The gates trim the Go build cache below 8 GiB free and never refuse for
-  space; direct `go` commands skip that check.
 - On the operator machine a pre-commit hook (`scripts/pre-commit`) runs the
   account-data gate on the staged content. Fix what it names.
 

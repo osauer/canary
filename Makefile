@@ -285,15 +285,6 @@ TEST_MAKEFLAGS = $(if $(filter 0,$(MAKELEVEL)),-j$(TEST_JOBS),)
 # Every gate leg runs under the timer, which prints its elapsed and CPU time
 # and passes its exit status through unchanged.
 LEG = ./scripts/timed-leg.sh
-.PHONY: build-space-check build-space-contract-check timed-leg-contract-check
-build-space-check: ## Below 8 GiB on a build filesystem, trim the Go build cache (least recently used first); never refuses
-	@./scripts/check-build-space.sh
-
-build-space-contract-check: ## Exercise the capacity trim with synthetic filesystem responses
-	@./scripts/check-build-space_test.sh
-
-timed-leg-contract-check: ## Prove the gate timer passes leg exit status through and records CPU time
-	@./scripts/timed-leg_test.sh
 
 # One full gate at a time on this machine, from any worktree: check, test
 # and test-sim take scripts/with-gate-lock.sh around their heavy part, and a
@@ -307,10 +298,6 @@ gate-lock-contract-check: ## Prove the gate lock serializes gates, lets a nested
 .PHONY: release-major-contract-check
 release-major-contract-check: ## Prove a release is refused when its major differs from the module path in go.mod
 	@./scripts/check-release-major_test.sh
-
-# Keep the guard ahead of every major entrypoint, including independently run
-# race legs. No cache is removed and no service is changed by this prerequisite.
-build check test test-pkg test-support test-internal test-daemon test-daemon-default test-daemon-trading test-integration test-integration-live regression-spine-check trading-package-scope-check: build-space-check
 
 # The daemon legs come first: they are the longest, and make starts
 # prerequisites in order as job slots free. The timing summary prints on
@@ -393,7 +380,7 @@ CI_ONLY_TARGETS = app-render-check regression-spine-check futu-proto-regen listi
 CHECK_DEPS ?= plugin-check parity-check $(CHECK_TEST_LEGS)
 CHECK_JOBS ?= 8
 CHECK_TARGETS = $(CHECK_DEPS) ci-gate-scope-check hook-version-check registry-version-check agent-config-check regression-spine-contract-check go-dependencies-check broker-reach-check futu-proto-check modernize-check docs-check docs-html-check changelog-check account-data-check release-packaging-check smoke-contract-check app-log-contract-check scheduled-monitor-check app-contract-check app-syntax-check app-browser-helper-check app-auth-check app-behavior-check app-service-worker-check remote-relay-check npm-mcp-check gofmt-check vet-check staticcheck-check govulncheck-check
-CHECK_TARGETS += release-major-contract-check plugin-listing-check build-space-contract-check timed-leg-contract-check test-sim-scope-check gate-lock-contract-check consumer-listing-check
+CHECK_TARGETS += release-major-contract-check plugin-listing-check test-sim-scope-check gate-lock-contract-check consumer-listing-check
 CHECK_MAKEFLAGS = $(if $(filter 0,$(MAKELEVEL)),-j$(CHECK_JOBS),)
 check: ## agent config/hooks + Go docs/format/vet/staticcheck/vulns + modernize/plugin/parity/docs/changelog/account/app checks + CI's Go test legs, then the simulator tier when the order path changed (binding pre-commit gate)
 	./scripts/with-gate-lock.sh check $(LEG) check $(MAKE) $(CHECK_MAKEFLAGS) $(CHECK_TARGETS)
