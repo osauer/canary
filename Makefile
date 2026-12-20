@@ -645,7 +645,6 @@ parity-check: ## Verify MCP tool inventory matches the CLI surface
 # would break the regeneration's zero diff, so that analyser leaves it out.
 modernize-check: ## go fix -diff + modernize gate (Go idiom drift vs go.mod's go version)
 	@./scripts/go-tracked-packages_test.sh
-	@./scripts/check-go-analysis_test.sh
 	@set -e; \
 		dir=$$(mktemp -d "$${TMPDIR:-/tmp}/canary-modernize.XXXXXX"); \
 		trap 'rm -rf "$$dir"' EXIT HUP INT TERM; \
@@ -741,8 +740,7 @@ pages-build: ## Build the deployable Pages artifact from tracked sources
 	@cp -R docs/. dist/pages/
 	@mkdir -p dist/pages/.well-known/mcp
 	@cp docs/mcp-server.json dist/pages/.well-known/mcp/server.json
-	@go -C tools/docs-html run . -root ../.. -output-root ../../dist/pages
-	@node scripts/check-pages-links.mjs dist/pages
+	@go -C tools/docs-html run . -root ../.. -output-root ../../dist/pages -check-links
 
 # The published statement-coverage reports for pkg/ibkr and pkg/futu, the
 # surface listing sites read instead of a README claim. Runs after

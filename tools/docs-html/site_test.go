@@ -83,3 +83,31 @@ func TestRetiredLandingURLsRedirect(t *testing.T) {
 		}
 	}
 }
+
+func TestCheckPagesLinks(t *testing.T) {
+	dir := t.TempDir()
+	if err := os.WriteFile(filepath.Join(dir, "index.html"), []byte(`<a href="/canary/ok.html">ok</a>`), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "ok.html"), []byte(`<p>ok</p>`), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := checkPagesLinks(dir); err != nil {
+		t.Fatalf("clean fixture failed: %v", err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "broken.html"), []byte(`<a href="https://osauer.dev/canary/missing.html">x</a>`), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := checkPagesLinks(dir); err == nil || !strings.Contains(err.Error(), "missing.html") {
+		t.Fatalf("expected missing link error, got %v", err)
+	}
+	if err := os.Remove(filepath.Join(dir, "broken.html")); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "retired.html"), []byte(`<a href="https://osauer.dev/ibkr/">old</a>`), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := checkPagesLinks(dir); err == nil || !strings.Contains(err.Error(), "/ibkr") {
+		t.Fatalf("expected retired /ibkr error, got %v", err)
+	}
+}

@@ -98,8 +98,6 @@ type pageSpec struct {
 	// Description is the meta description of the rendered page.
 	Description string
 	Layout      string
-	// SocialImage is site-root relative.
-	SocialImage string
 	Status      pageStatus
 	// Legacy lists paths that used to serve this page. Each one is rendered as
 	// a redirect stub so old links and search results keep working.
@@ -311,7 +309,6 @@ var pages = []pageSpec{
 		Summary:     "How each measurement establishes authority and freshness, and how a gap fails closed instead of guessing.",
 		Description: "How Canary Gamma, Regime, Stress, Rulebook, and market-event sensors establish authority, freshness, last-good context, and fail-closed data quality.",
 		Layout:      "architecture",
-		SocialImage: "diagrams/sensor-authority-pipeline.png",
 		Status:      statusPublished,
 		Legacy:      []string{"docs/sensors.html"},
 	},
@@ -322,7 +319,6 @@ var pages = []pageSpec{
 		Summary:     "Who decides the risk boundaries, what the daemon evaluates, and what never becomes submit authority.",
 		Description: "Who decides trading policy in Canary, what the daemon does today, how controls change, and what remains an explicit human decision.",
 		Layout:      "architecture",
-		SocialImage: "diagrams/policy-lifecycle.png",
 		Status:      statusPublished,
 		Legacy:      []string{"docs/policies.html"},
 	},
@@ -413,7 +409,6 @@ var pages = []pageSpec{
 		Summary:     "Runtime processes, typed contracts, external data flows, state ownership, and deployment boundaries.",
 		Description: "System architecture, protocols, external data flows, process boundaries, and local persistence for Canary.",
 		Layout:      "architecture",
-		SocialImage: "diagrams/system-architecture.png",
 		Status:      statusPublished,
 		Legacy:      []string{"docs/architecture.html"},
 	},
@@ -424,7 +419,6 @@ var pages = []pageSpec{
 		Summary:     "Why the daemon uses SQLite, how the data model follows from its job, and how state survives a restart.",
 		Description: "How the Canary daemon preserves state and evidence with SQLite, why the model exists, how data moves, and where the design must evolve.",
 		Layout:      "architecture",
-		SocialImage: "diagrams/storage-overview.png",
 		Status:      statusPublished,
 		Legacy:      []string{"docs/database.html"},
 	},
@@ -642,11 +636,8 @@ func htmlTitle(title string) string {
 
 // socialHeadHTML is a handbook page's link preview: what a chat app or social
 // site shows when the page is shared.
-func socialHeadHTML(page pageSpec, title, description, canonical string) string {
-	image := page.SocialImage
-	if image == "" {
-		image = "social/social-preview.png"
-	}
+func socialHeadHTML(_ pageSpec, title, description, canonical string) string {
+	const image = "social/social-preview.png"
 	esc := template.HTMLEscapeString
 	fullTitle, description, imageURL := esc(htmlTitle(title)), esc(description), esc(publicBaseURL+image)
 	var out strings.Builder
@@ -1295,6 +1286,7 @@ func main() {
 	root := flag.String("root", ".", "repository root")
 	outputRoot := flag.String("output-root", "", "site build directory (required unless -anchors)")
 	anchors := flag.String("anchors", "", "print the heading ids the site gives a Markdown file, one per line, then exit")
+	checkLinks := flag.Bool("check-links", false, "verify all osauer.dev/canary links under -output-root after writing")
 	flag.Parse()
 	if *anchors != "" {
 		source, err := os.ReadFile(*anchors)
@@ -1324,6 +1316,13 @@ func main() {
 	count, err := run(absRoot, absOutputRoot)
 	if err != nil {
 		fatal(err)
+	}
+	if *checkLinks {
+		if err := checkPagesLinks(absOutputRoot); err != nil {
+			fatal(err)
+		}
+		fmt.Printf("docs-html-build: generated %d file(s), all osauer.dev/canary links verified\n", count)
+		return
 	}
 	fmt.Printf("docs-html-build: generated %d file(s)\n", count)
 }
