@@ -2,6 +2,20 @@
 
 All notable changes to this project are documented here. The project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html), and release entries follow [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) categories (Added / Changed / Deprecated / Removed / Fixed / Security).
 
+## v4.0.3 — 2026-12-20 21:25 CET
+
+### What's new
+
+- `canary update` now follows GitHub release pagination so installs on older maintained major lines stay discoverable even after more than 100 newer releases have shipped. Current v4 installs still complete the check in one request, and trading, limits and order checks behave as in v4.0.2.
+
+### Fixed
+
+- `canary update` could report no release available for an older maintained major line once more than 100 newer releases pushed that line off the first page of GitHub's releases API; it now follows same-origin `Link` pagination headers up to 10 pages and stops as soon as the installed major is found.
+
+### Changed
+
+- Release validation, publication, and static Pages link checks now run from typed Go tooling (`internal/cmd/release-check` and `tools/docs-html`) rather than standalone shell and Node scripts, and stale documentation images and redundant smoke fixtures were removed.
+
 ## v4.0.2 — 2026-12-20 19:35 CET
 
 ### What's new

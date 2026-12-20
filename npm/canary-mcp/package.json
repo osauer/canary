@@ -1,6 +1,6 @@
 {
   "name": "@osauer/canary-mcp",
-  "version": "4.0.2",
+  "version": "4.0.3",
   "description": "Zero-dependency, Ed25519-verified stdio MCP launcher for Canary (Interactive Brokers / IBKR)",
   "license": "MIT",
   "type": "module",
