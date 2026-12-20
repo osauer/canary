@@ -36,8 +36,11 @@ Each number lives in `risk-policy.toml` under the key named.
 - **Index gap shock (D4 in [core-sleeve.md](core-sleeve.md), section 7).** In
   the gap scenario, broad index funds take `index_gap_shock_pct`; single
   names take `gap_shock_pct`.
-- **At the maximum loss** the book is reduced to its hedges. The veto still
-  applies.
+- **At the maximum loss** the book is reduced to what the reduction may not
+  cut: its hedges and protection legs, the options sold short, the shares
+  that cover them and the shares held options would deliver at exercise (see
+  "Never cut" under "Forced reduction"). Those need the owner's hand. The
+  veto still applies.
 - **Bills and bonds.** A bill purchase passes the gate whatever the verdict,
   and passes the drawdown brake too. A bond stays refused, because its rate
   risk is not measured. The exemption is not widened further.

@@ -114,7 +114,11 @@ loss line, and manages a trail from the unit's high water.
 These are decided:
 
 - Separate mechanisms for loss and profit, a conservative hedge
-  classification, no automatic submission, and the numbers above.
+  classification, and the numbers above.
+- No automatic submission unless the owner lists `option_loss_exit` or
+  `option_profit_trail` under `[authority].pre_authorised` and arms the
+  standing authority on a device. Neither is listed by default. (See
+  "Automatic sends" below.)
 - The profit trail is the native percentage trail, with an explicit
   `limit_offset_abs = 0.05`. The loader refuses to enable option exits while
   that key is inherited or omitted.
