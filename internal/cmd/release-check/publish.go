@@ -19,6 +19,7 @@ import (
 	"reflect"
 	"regexp"
 	"runtime"
+	"slices"
 	"strings"
 	"time"
 
@@ -216,7 +217,7 @@ func decodeStrictJSONObject(raw []byte) (map[string]any, error) {
 
 func queryExactRegistryOnce(client *http.Client, url string, expected map[string]any) (string, error) {
 	var lastErr error
-	for attempt := 0; attempt < 3; attempt++ {
+	for attempt := range 3 {
 		if attempt > 0 {
 			time.Sleep(3 * time.Second)
 		}
@@ -308,8 +309,7 @@ func cmdRegistryVerifyFirst(args []string, stdout, stderr io.Writer) (int, error
 	cmd.Stdout = stdout
 	cmd.Stderr = stderr
 	if err := cmd.Run(); err != nil {
-		var exitErr *exec.ExitError
-		if errors.As(err, &exitErr) {
+		if exitErr, ok := errors.AsType[*exec.ExitError](err); ok {
 			return exitErr.ExitCode(), err
 		}
 		return 1, err
@@ -404,8 +404,7 @@ func cmdRegistryPublish(args []string, stdout, stderr io.Writer) (int, error) {
 		code := 0
 		if err != nil {
 			code = 1
-			var exitErr *exec.ExitError
-			if errors.As(err, &exitErr) {
+			if exitErr, ok := errors.AsType[*exec.ExitError](err); ok {
 				code = exitErr.ExitCode()
 			}
 		}
@@ -949,10 +948,5 @@ func assertStandardBinary(bin string) error {
 }
 
 func slicesContains(list []string, target string) bool {
-	for _, s := range list {
-		if s == target {
-			return true
-		}
-	}
-	return false
+	return slices.Contains(list, target)
 }
