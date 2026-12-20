@@ -2,8 +2,7 @@
 
 The small PWA served by `canary app`: is the local IBKR setup alive, what does
 the account look like, and does the stress read want attention. Rules for
-changing it are in [AGENTS.md](AGENTS.md); the refresh workflow and gates are
-in the [SPA development guide](../../internal-docs/guides/canary-spa-dev.md).
+changing it, the refresh workflow and the gates are in [AGENTS.md](AGENTS.md).
 
 ## Run and pair
 

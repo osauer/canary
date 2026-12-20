@@ -1,6 +1,6 @@
 ---
 name: "canary-preview"
-description: "Bring up the Canary SPA quickly in a Codex browser panel on the isolated read-only loopback host at 127.0.0.1:8766. Use when asked to open, show, load, or preview the Canary or mobile app in Codex. Never use this for the shared LAN host on 0.0.0.0:8765 or macOS `open`."
+description: "Bring up the Canary SPA quickly in the agent's browser panel on the isolated read-only loopback host at 127.0.0.1:8766. Use when asked to open, show, load, or preview the Canary or mobile app. Never use this for the shared LAN host on 0.0.0.0:8765 or macOS `open`."
 ---
 
 # Canary preview
@@ -15,11 +15,11 @@ phone-paired app.
    keep it alive:
 
    ```sh
-   canary app --addr 127.0.0.1:8766 --public-url http://127.0.0.1:8766 --state-dir /tmp/ibkr-codex-preview-app-state-8766 --preview-read-grant
+   canary app --addr 127.0.0.1:8766 --public-url http://127.0.0.1:8766 --state-dir /tmp/canary-preview-app-state-8766 --preview-read-grant
    ```
 
-3. Open `http://127.0.0.1:8766/` in a Codex browser panel. Prefer the Codex app
-   open-panel tool; do not load browser automation merely to show the page.
+3. Open `http://127.0.0.1:8766/` in the agent app's browser panel; do not load
+   browser automation merely to show the page.
 4. Stop when the panel is open. No pairing, navigation beyond `/`, page reads,
    screenshots, or console inspection. Report success in one line.
 
