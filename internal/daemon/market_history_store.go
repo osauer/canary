@@ -22,6 +22,42 @@ import (
 	ibkrlib "github.com/osauer/canary/v4/pkg/ibkr"
 )
 
+// Durable display history: market.history serves a saved price series
+// before it needs an IBKR connection. The daemon owns acquisition,
+// persistence and coverage; CLI, MCP and Desk only read. The cache holds
+// public market data and grants no account, valuation, decision or
+// broker-write authority.
+//
+//   - Storage: one market_chart_history.current.v1 document per normalised
+//     request contract and interval; resolved contract, pricing basis,
+//     regular-hours convention and timestamp kind are checked before a merge.
+//     Retention is five years plus one boundary day for daily data and twenty
+//     observed venue dates for intraday data. Caps (corestore): 8,000 points
+//     and 2 MiB per document, 750 documents, 512 MiB in total; only the
+//     oldest-updated chart documents are evicted, and a reader then re-reads
+//     through the bounded history request. A cache miss is never a missing
+//     measurement.
+//   - Refresh: tail reads overlap three calendar days; a full read runs every
+//     seven days or when an older daily overlap changed. A full read refuses a
+//     response that lacks a recorded session older than two days, so a thin
+//     response cannot erase history; futures may lack up to a tenth of the
+//     traded sessions if the latest five are present (IBKR serves dated
+//     contracts patchily, about a year back). A changed older overlap is
+//     withheld until a full read succeeds, and a missing prefix is never
+//     satisfied by a tail. At most 64 series are followed; a new one replaces
+//     the least recently asked and the log names it. Connector pacing and the
+//     two-request limit stay binding; the worker is joined before the store
+//     closes.
+//   - Selection: a 1D read whose newest bar precedes the selected day is
+//     labelled the previous window until the day's first bar arrives (closed
+//     venues, delayed feed). refresh_due means the record is behind and the
+//     worker has had a whole cycle (thirty seconds plus four minutes); a
+//     record inside its cycle or awaiting only its weekly full read is not
+//     due. Unrecognised venues are never claimed calendar-complete, a daily
+//     read is not certified final settlement, reading changes no evidence
+//     clock, a cached record is returned when a refresh fails, and an uncached
+//     request stays explicitly unavailable.
+
 // Chart retention is independent of freshness. Failed acquisition never
 // overwrites a successful document or advances its observed clock.
 // FullReadAt is when a read last replaced everything the series can re-read;

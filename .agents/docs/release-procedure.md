@@ -155,6 +155,13 @@ Version stamps that must equal the target:
   known "0 OPT subscribes" pacing artifact). A fresh paper login's disclaimer
   dialog is human-only; if every connection fails with msg-204, screenshot TWS
   and hand it to the user.
+- Hosted CI runs checks local `make check` does not, chiefly `make
+  regression-spine-check`. Run it locally when a file a patch under
+  `scripts/regression-spine/` names has changed.
+- Before the fire, read hosted CI on the release branch (`gh run list
+  --branch main --limit 4`) and `git reflog show origin/main -3`: a push
+  made outside the release may already be red. A test that fails only after
+  a clock time is found by a late re-run, not by the morning's green stamp.
 
 ## Stage 4: hygiene scan
 
