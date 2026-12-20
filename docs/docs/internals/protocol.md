@@ -1,6 +1,6 @@
 # TWS wire protocol
 
-Updated: 2026-12-06 10:14 CET
+Updated: 2026-12-20 10:33 CET
 
 `pkg/ibkr` is a clean-room Go client for the TWS wire protocol. It covers the
 broker reads and the narrow order operations Canary uses, not every TWS API

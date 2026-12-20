@@ -1,6 +1,6 @@
 # Regime dashboard contract
 
-Updated: 2026-12-20 08:46 CET
+Updated: 2026-12-20 10:33 CET
 
 The daemon's Regime engine reads broad-market stress as one of seven stages:
 `quiet`, `early_warning`, `confirmed_stress`, `panic`, `stabilization`,
@@ -143,8 +143,8 @@ class of its rows.
   `lifecycle.governors[]`. The stage becomes `data_quality` when two clusters
   are affected, when the defect belongs to no cluster, or when it sits in the
   evidence the current stage rests on.
-- A cluster's class is derived from its rows and is never the primitive: a
-  consumer asks about the reading it uses. The VIX day-change arms need the
+- A cluster's class is derived from its rows; code that uses a cluster
+  checks the specific reading it needs. The VIX day-change arms need the
   VIX leg only; the term ratio, and with it the term-inversion tape co-sign,
   needs VIX3M too.
 - A VVIX close on its dated `not_due` schedule is bounded by its next due
@@ -156,7 +156,7 @@ class of its rows.
 - A gamma blocked on open interest, model source or coverage is a defect;
   only a cadence-only block is excused. While gamma is `pending` readiness
   stays `ready` with the pending row disclosed.
-- The other decided numbers live beside their code: gamma's 30-minute grace
+- The other fixed numbers are defined in code: gamma's 30-minute grace
   in `gammaPublicationWindow` (`internal/daemon/gamma_handler.go`), the VIX3M
   carry's 1% and 15 minutes in `vix3mCarryMaxVIXMovePct` and
   `vix3mCarryMaxAge` (`internal/daemon/regime_indicators.go`).

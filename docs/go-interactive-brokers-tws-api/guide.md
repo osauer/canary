@@ -1,6 +1,6 @@
 # Go Interactive Brokers TWS API library (`pkg/ibkr` & `twssim`)
 
-Updated: 2026-12-18. HTML version: https://osauer.dev/canary/go-interactive-brokers-tws-api/
+Updated: 2026-12-20 10:33 CET
 
 The Go module `github.com/osauer/canary/v4` provides two ways to integrate an Interactive Brokers (IBKR) session from Go:
 
@@ -20,7 +20,7 @@ Both ship with in-process test servers (`pkg/ibkr/twssim` and `pkg/canarytest`) 
 
 ## Install
 
-Every Canary release tag is a direct Go module version: on `/v4` from `v4.0.0`, on `/v3` from `v3.38.0` to `v3.57`, and `/v2` ended at `v2.8.5`:
+Every Canary release tag is a direct Go module version: on `/v4` from `v4.0.0`, on `/v3` for every v3 release from `v3.38.0`, and `/v2` ended at `v2.8.5`:
 
 ```sh
 go get github.com/osauer/canary/v4@latest

@@ -296,7 +296,7 @@ bar is kept only from a read taken after its close has settled.
 
 Version 3.38 moves the Go module to `github.com/osauer/canary/v3`. Every
 release tag is now a Go module version, so `go get
-github.com/osauer/canary/v3@latest` and pkg.go.dev gave the v3 daemon
+github.com/osauer/canary/v3@latest` and pkg.go.dev give the newest v3 daemon
 client and `pkg/ibkr`. The `/v2` path ends at v2.8.5; a program on it
 changes its import paths to `/v3`, and some `pkg/ibkr` scanner calls were
 removed after v2.8.5. The `canary` program behaves as in v3.37.

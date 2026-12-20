@@ -1,6 +1,6 @@
 # Sensors
 
-Updated: 2026-12-20 10:09 CET
+Updated: 2026-12-20 10:33 CET
 
 How to tell whether a reading is current, and what Canary does when it is
 not. [Concepts](concepts.md) says what each measurement means.
@@ -228,9 +228,9 @@ canary rules --symbol SYNTH --json
 ## Data health
 
 `canary data health` (`data.health`, schema version 1) reports each source
-and data product. `state` is the overall, conservative reading; the other
-fields are optional, and a missing one means an older Canary wrote the row,
-not that the source is healthy.
+and data product. `state` is `current`, `limited`, `unavailable` or
+`unverified`; the other fields explain why, are optional, and a missing one
+means an older Canary wrote the row, not that the source is healthy.
 
 | Field | Meaning |
 |---|---|
@@ -261,13 +261,11 @@ not that the source is healthy.
   for up to 15 minutes while the stream is not current; a new name, another
   account or a held short ends it at once.
 - The New York Fed calendar is a dated partial backup and cannot repair a
-  failed BLS source. There are no alternate credentials, user-agent
-  workarounds, hard-coded release dates or invented events.
-- Gamma: an unclassified warning blocks, and a snapshot polluted earlier
-  stays blocked until a valid computation replaces it. Replacement is newest
-  evidence, not best quality: the first successful compute of the next
-  regular options session replaces the snapshot even when its own gates
-  block it.
+  failed BLS source; Canary does not invent release dates or events to
+  fill a gap.
+- A gamma figure that failed its checks stays marked unusable until a
+  newer calculation replaces it: the first successful one of the next
+  regular options session does, even when it is itself marked unusable.
 
 ## Operator checklist
 

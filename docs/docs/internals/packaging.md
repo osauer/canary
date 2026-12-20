@@ -1,6 +1,6 @@
 # Packaging and distribution
 
-Updated: 2026-12-18 20:05 CET
+Updated: 2026-12-20 10:33 CET
 
 Canary ships three ways: a separately installed binary, a Claude Code plugin,
 and a Claude Desktop `.mcpb` bundle. This page says what each package contains and what
@@ -36,7 +36,8 @@ directory, is `claude-plugin/`.
   when `canary trading status` reports the session ready to write.
 - `claude-plugin/README.md` is the directory listing's description.
 - `claude-plugin/` is the only copy of the plugin's files, edited in place:
-  the directory does not follow symlinks, so nothing outside it may be one.
+  Claude's plugin directory does not follow symlinks, so no file under
+  `claude-plugin/` may be one.
   `make plugin-listing-check` (in `make check`) fails on a symlink and on a
   breach of the directory's listing rules.
 - `examples/canary.settings.json` is an optional allow and deny template.

@@ -22,6 +22,9 @@ those commands unless the user has turned trading on in that build.
 
 ## What the plugin runs
 
+Paths below are given from the repository root; in an installed plugin the
+same files sit directly in the plugin's folder.
+
 - An MCP server: `claude-plugin/scripts/canary-mcp.sh` finds the installed `canary`
   program (`CANARY_BIN`, then `PATH`, then `~/.local/bin`,
   `/opt/homebrew/bin` and `/usr/local/bin`) and starts `canary mcp`. Its

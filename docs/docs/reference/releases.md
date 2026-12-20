@@ -1,6 +1,6 @@
 # Releases and support
 
-Updated: 2026-12-15 13:05 CET
+Updated: 2026-12-20 10:33 CET
 
 Every release publishes two binaries per platform under two names. One reads.
 The other can send orders to your broker. The difference is compiled in, not
@@ -122,8 +122,8 @@ Releases follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 One number versions the signed binaries, the MCP Bundle, the plugin, the app,
 the CLI and the MCP surface. From v3.38.0 it is also the version of the Go
-module: `github.com/osauer/canary/v3` until v3.57, `github.com/osauer/canary/v4`
-from v4.0.0. The `/v2` module path ends at v2.8.5.
+module: `github.com/osauer/canary/v3` for every v3 release from v3.38.0,
+`github.com/osauer/canary/v4` from v4.0.0. The `/v2` module path ends at v2.8.5.
 
 `canary version` prints the version, commit, build date and runtime, and a
 `Trust` row saying whether the binary is a stamped release build or compiled

@@ -1,6 +1,6 @@
 # Updating
 
-Updated: 2026-12-19 08:26 CET
+Updated: 2026-12-20 10:33 CET
 
 After this page you can move Canary to a new release and make the running
 processes use it. A replaced binary does not change a process that is already

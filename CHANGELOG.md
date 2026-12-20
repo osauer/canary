@@ -2,6 +2,26 @@
 
 All notable changes to this project are documented here. The project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html), and release entries follow [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) categories (Added / Changed / Deprecated / Removed / Fixed / Security).
 
+## v4.0.0 — Unreleased
+
+### What's new
+
+- v4 moves its Go module to `github.com/osauer/canary/v4` and the Go client for the daemon to `pkg/canary`. If you use the CLI, the MCP server, the app or the Claude Code plugin, nothing changes in how you use them; `canary update` stays on the installed major version, so follow [Moving to a new major version](https://osauer.dev/canary/docs/start/updating.html#moving-to-a-new-major-version) to install v4. If a Go program of yours imports Canary, [Moving a Go program from v3 to v4](https://osauer.dev/canary/docs/reference/releases.html#moving-a-go-program-from-v3-to-v4) lists every import that moves and gives a command that rewrites them.
+- v3 and v2 keep receiving safety, security, data-loss and broker-compatibility fixes.
+- Your limits did not change, and no MCP tool can do more than before; the Claude Code plugin now blocks a few more broker commands (see Changed).
+
+### Changed
+
+- The Go module path is `github.com/osauer/canary/v4`. The daemon client is `pkg/canary`, its wire types `pkg/canaryrpc` and its test server `pkg/canarytest`; every exported name keeps its package name, so only import paths change. Four simulator declarations take types of their own: `twssim.CalendarMarkets` returns `map[string]string`, and `futusim.Options.ProgramStatus`, `futusim.Server.SetProgramStatus` and `futusim.Server.PushGatewayEvent` take `futusim.ProgramStatus` and `futusim.GatewayEvent`. The values are the same, but code that calls a method of the old types, such as `String`, must change, and `%v` prints the number where v3 printed the name.
+- The Claude Code plugin's safety check now checks cancelling or changing an order entered in TWS (`canary order tws-cancel`, `canary order tws-modify`) like every other broker write, and refuses a staging command inside a chained shell command. Spellings that put a flag before the verb, such as `canary order --json place`, are checked the same way.
+- Messages and help no longer carry dates or decision labels: the error for a retired `drawdown.block_enforcement` class says the class "is retired", the `canary policy` help and two MCP tool descriptions lose their dated notes, and the reasons given for automatic sales no longer carry internal reference codes.
+- Keys the daemon adds to a policy file when it starts are commented `Canary's default` (`[order_limits]`) or `Canary's mandate default` (`[mandate]` tables) instead of a dated note. Files you already have keep their comments.
+- The comparison with IBKR's own MCP connector now describes its Autonomous Trading mode, in which eligible accounts let the assistant place orders itself with cash set aside for it.
+
+### Fixed
+
+- When proposals, opportunities or a public macro source recover after a run of failed refreshes that was logged as a warning, the recovery is now logged at the same level. Before, the recovery line was written at info, so a log kept at warn showed when the trouble began but never when it ended.
+
 ## v3.57.1 — 2026-12-19 17:50 CET
 
 ### What's new
