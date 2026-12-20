@@ -6,8 +6,6 @@
 [![Canary MCP server](https://glama.ai/mcp/servers/osauer/canary/badges/score.svg)](https://glama.ai/mcp/servers/osauer/canary)
 [![Listed on mcpservers.org](https://mcpservers.org/badge.svg)](https://mcpservers.org/servers/canary-mcp)
 
-繁體中文：[網站及入門指南](https://osauer.dev/canary/zh-hant/) · 简体中文：[网站及入门指南](https://osauer.dev/canary/zh-hans/)
-
 **Local Interactive Brokers (IBKR) MCP server, risk-desk CLI, paired phone app
 and Go TWS API library. It reads your account for you and your AI agent, checks
 it against your limits, and, in the optional trading build, places the trades
@@ -22,7 +20,7 @@ your past trades, from your broker statements. The same readings come as text,
 as JSON, in a paired phone app, and as MCP tools for hosts such as Claude
 Desktop, Claude Code, Cursor or Zed.
 
-**[Handbook](https://osauer.dev/canary/docs/)** · [Install](docs/docs/start/install.md) · [Broker reporting](docs/docs/start/reporting.md) · [First session](docs/docs/start/first-session.md) · [MCP hosts](docs/docs/start/hosts.md) · [CLI reference](docs/docs/reference/cli.md) · [MCP tools](docs/docs/reference/mcp-tools.md) · [Interactive Brokers MCP server](https://osauer.dev/canary/interactive-brokers-mcp-server/) · [Canary vs IBKR MCP](https://osauer.dev/canary/canary-vs-ibkr-mcp-connector/) · [Go TWS API library](https://osauer.dev/canary/go-interactive-brokers-tws-api/) · [`llms.txt`](https://osauer.dev/canary/llms.txt) · [Troubleshooting](docs/docs/start/troubleshooting.md)
+**[Handbook](https://osauer.dev/canary/docs/)** · [Install](docs/docs/start/install.md) · [Broker reporting](docs/docs/start/reporting.md) · [First session](docs/docs/start/first-session.md) · [MCP hosts](docs/docs/start/hosts.md) · [CLI reference](docs/docs/reference/cli.md) · [MCP tools](docs/docs/reference/mcp-tools.md) · [Canary vs IBKR MCP](docs/docs/start/comparison.md) · [Go TWS API library](docs/docs/internals/go-client.md) · [`llms.txt`](https://osauer.dev/canary/llms.txt) · [Troubleshooting](docs/docs/start/troubleshooting.md)
 
 ![Canary daily brief terminal output showing portfolio risk status, policy adherence, mandate budget, market regime, breadth, and dealer gamma](docs/screens/cli-brief.webp)
 
@@ -39,7 +37,7 @@ both side by side.
 | Evidence & statements | Live balances, positions, quotes, orders | Adds source & age on every figure, Flex reconciliation, FX, lending fees, Edge, regime & breadth |
 | Surfaces | Browser, phone & remote MCP clients | Same local figures across MCP, `--json` CLI, paired phone app & Go client |
 
-Full comparison: [Canary vs IBKR's official MCP connector and community wrappers](https://osauer.dev/canary/canary-vs-ibkr-mcp-connector/) ([Markdown table for agents](https://osauer.dev/canary/canary-vs-ibkr-mcp-connector/comparison.md)).
+Full comparison: [Canary vs IBKR's official MCP connector and community wrappers](docs/docs/start/comparison.md).
 
 ## Install
 
@@ -169,7 +167,7 @@ check what Canary shows against your broker.
 policy, authorisation or journal (plus `pkg/ibkr/twssim`, a loopback TWS
 simulator for tests). Use the module version that matches your daemon (`canary version`): a
 newer client can send fields an older daemon refuses. See the
-[Go TWS API guide](https://osauer.dev/canary/go-interactive-brokers-tws-api/)
+[Go TWS API guide](docs/docs/internals/go-client.md)
 and [`pkg.go.dev`](https://pkg.go.dev/github.com/osauer/canary/v4/pkg/ibkr).
 
 ## Project and legal

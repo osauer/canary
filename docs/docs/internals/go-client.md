@@ -116,7 +116,7 @@ fmt.Printf("%s\n", raw)
 
 ## Order-write boundary in `pkg/ibkr`
 
-In default builds (without `-tags trading`), unrestricted order-entry methods (`Connector.SubmitOrder`, `Connection.PlaceOrder`, `CancelOrder`, `ExerciseOptions`) return `ibkr.ErrTradingDisabled` before writing a frame. Building with `-tags trading` enables those raw transport methods; WhatIf previews and `PaperOrderGate`-checked paper methods compile in both modes. Direct library callers must implement their own confirmation, risk limits, freeze and journaling controls, or route through the gated Canary daemon (https://osauer.dev/canary/docs/operate/orders.html).
+In default builds (without `-tags trading`), unrestricted order-entry methods (`Connector.SubmitOrder`, `Connection.PlaceOrder`, `CancelOrder`, `ExerciseOptions`) return `ibkr.ErrTradingDisabled` before writing a frame. Building with `-tags trading` enables those raw transport methods; WhatIf previews and `PaperOrderGate`-checked paper methods compile in both modes. Direct library callers must implement their own confirmation, risk limits, freeze and journaling controls, or route through the gated Canary daemon (see [Gated orders and the trading build](../operate/orders.md)).
 
 ## How `pkg/ibkr` compares with other Go IBKR libraries
 
@@ -144,7 +144,7 @@ Go callers generally choose between three patterns when connecting to Trader Wor
 - `pkg/ibkr/twssim` on pkg.go.dev: https://pkg.go.dev/github.com/osauer/canary/v4/pkg/ibkr/twssim
 - Architecture: https://osauer.dev/canary/docs/internals/architecture.html
 - TWS wire protocol (what `pkg/ibkr` covers and its order and exercise gates): https://osauer.dev/canary/docs/internals/protocol.html
-- Interactive Brokers MCP server guide: https://osauer.dev/canary/interactive-brokers-mcp-server/
+- Connect an MCP host: https://osauer.dev/canary/docs/start/hosts.html
 - GitHub repository: https://github.com/osauer/canary
 
 Independent third-party project. "Interactive Brokers", "IBKR", "TWS", and "IB Gateway" are trademarks of Interactive Brokers Group, Inc. or its affiliates. Not financial advice.

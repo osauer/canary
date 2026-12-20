@@ -135,6 +135,20 @@ var pages = []pageSpec{
 		Summary:     "Wiring Claude Desktop, Claude Code, Cursor, and Zed to the local server, and checking the connection.",
 		Description: "Connect Interactive Brokers (IBKR) via IB Gateway or TWS to Claude Desktop, Claude Code, Cursor, Zed, or any stdio MCP host with Canary or npx @osauer/canary-mcp.",
 		Status:      statusPublished,
+		Legacy: []string{
+			"docs/interactive-brokers-mcp-server/index.html",
+			"docs/claude-desktop-interactive-brokers/index.html",
+			"docs/connect-claude-to-ibkr/index.html",
+		},
+	},
+	{
+		Source:      "docs/docs/start/comparison.md",
+		Section:     "start",
+		NavTitle:    "Canary vs IBKR's official MCP connector",
+		Summary:     "Row-by-row comparison of Canary, IBKR's hosted MCP connector (including Autonomous Trading), and community wrappers.",
+		Description: "Side-by-side comparison of Canary, Interactive Brokers' official hosted MCP connector (Review & Approve and Autonomous Trading), and open-source TWS wrappers.",
+		Status:      statusPublished,
+		Legacy:      []string{"docs/canary-vs-ibkr-mcp-connector/index.html"},
 	},
 	{
 		Source:      "docs/docs/start/your-llm.md",
@@ -159,6 +173,7 @@ var pages = []pageSpec{
 		Summary:     "A guided half hour: read the account, run the brief, inspect the rulebook, and interpret what comes back.",
 		Description: "A seven-step walkthrough of a first Canary session: gateway health, account, positions, the daily brief, rulebook and policy reads, named-symbol technicals, and the same reads through an agent.",
 		Status:      statusPublished,
+		Legacy:      []string{"docs/portfolio-review-with-claude-ibkr/index.html"},
 	},
 	{
 		Source:      "docs/docs/start/ibkr-hong-kong-singapore.md",
@@ -449,6 +464,15 @@ var pages = []pageSpec{
 		Status:      statusPublished,
 	},
 	{
+		Source:      "docs/docs/internals/go-client.md",
+		Section:     "internals",
+		NavTitle:    "Go TWS API & daemon client",
+		Summary:     "Using pkg/ibkr, pkg/ibkr/twssim, pkg/canary, pkg/canaryrpc, and pkg/canarytest from Go programs.",
+		Description: "Clean-room Go client for Interactive Brokers TWS/IB Gateway (pkg/ibkr), loopback simulator (pkg/ibkr/twssim), and local Canary daemon Unix-socket client (pkg/canary).",
+		Status:      statusPublished,
+		Legacy:      []string{"docs/go-interactive-brokers-tws-api/index.html"},
+	},
+	{
 		Source:      "docs/docs/internals/packaging.md",
 		Section:     "internals",
 		NavTitle:    "Packaging and distribution",
@@ -476,7 +500,6 @@ type headingInfo struct {
 }
 
 type templateData struct {
-	Lang            string
 	Title           string
 	FullTitle       string
 	Description     string
@@ -484,35 +507,30 @@ type templateData struct {
 	RootPrefix      string
 	Layout          string
 	GeneratorNotice template.HTML
-	// Alternates holds the hreflang links of a page that exists in more than
-	// one language; empty otherwise, so lang.js has nothing to switch to.
-	Alternates template.HTML
-	Nav        template.HTML
-	SideNav    template.HTML
-	Body       template.HTML
-	JSONLD     template.JS
-	SocialHead template.HTML
-	HubHref    string
-	HomeHref   string
-	UI         uiStrings
+	Nav             template.HTML
+	SideNav         template.HTML
+	Body            template.HTML
+	JSONLD          template.JS
+	SocialHead      template.HTML
+	HubHref         string
+	HomeHref        string
 }
 
 var documentTemplate = template.Must(template.New("document").Parse(`<!doctype html>
 {{.GeneratorNotice}}
-<html lang="{{.Lang}}">
+<html lang="en">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>{{.FullTitle}}</title>
   <meta name="description" content="{{.Description}}">
   <link rel="canonical" href="{{.Canonical}}">
-{{.Alternates}}  <link rel="icon" type="image/png" href="{{.RootPrefix}}social/canary-icon.png">
+  <link rel="icon" type="image/png" href="{{.RootPrefix}}social/canary-icon.png">
 {{.SocialHead}}
   <script type="application/ld+json">{{.JSONLD}}</script>
   <meta name="color-scheme" content="light dark">
   <script src="/assets/theme.js?v=20261206"></script>
   <link rel="stylesheet" href="{{.RootPrefix}}shared.css">
-  <script src="{{.RootPrefix}}lang.js"></script>
 </head>
 <body class="docpage layout-{{.Layout}}">
   <div class="topline"></div>
@@ -524,8 +542,8 @@ var documentTemplate = template.Must(template.New("document").Parse(`<!doctype h
 {{.Body}}    </main>
   </div>
   <footer>
-    <div class="wrap"><a href="{{.RootPrefix}}{{.HomeHref}}">Canary</a><a href="{{.RootPrefix}}{{.HubHref}}">{{.UI.FooterDocs}}</a><a href="https://github.com/osauer/canary">GitHub</a><a href="https://github.com/osauer/canary/blob/main/PRIVACY.md">{{.UI.FooterPrivacy}}</a><a href="https://github.com/osauer/canary/blob/main/SECURITY.md">{{.UI.FooterSecurity}}</a></div>
-    <div class="wrap fineprint">{{.UI.Fineprint}}</div>
+    <div class="wrap"><a href="{{.RootPrefix}}{{.HomeHref}}">Canary</a><a href="{{.RootPrefix}}{{.HubHref}}">Documentation</a><a href="https://github.com/osauer/canary">GitHub</a><a href="https://github.com/osauer/canary/blob/main/PRIVACY.md">Privacy</a><a href="https://github.com/osauer/canary/blob/main/SECURITY.md">Security</a></div>
+    <div class="wrap fineprint">Not financial advice. Canary is analysis software; nothing here is a recommendation to buy or sell any security.</div>
   </footer>
 </body>
 </html>
@@ -555,12 +573,6 @@ type siteRenderer struct {
 	generated map[string]string
 	tracked   map[string]bool
 	markdown  goldmark.Markdown
-	// english maps an English source path to its manifest entry;
-	// translations holds every translated page by language and source.
-	english      map[string]pageSpec
-	translations translationSet
-	// landing holds the landing page's string catalogue by language slug.
-	landing map[string]*landingCatalogue
 	// unresolved collects relative links that point at nothing tracked, so the
 	// run can fail with the whole list rather than one at a time.
 	unresolved []string
@@ -568,30 +580,18 @@ type siteRenderer struct {
 
 func newSiteRenderer(root string, tracked map[string]bool) (*siteRenderer, error) {
 	generated := make(map[string]string, len(pages))
-	english := make(map[string]pageSpec, len(pages))
 	for _, page := range pages {
 		if page.planned() {
 			continue
 		}
 		generated[filepath.ToSlash(page.Source)] = filepath.ToSlash(page.output())
-		english[filepath.ToSlash(page.Source)] = page
 	}
-	r := &siteRenderer{
+	return &siteRenderer{
 		root:      root,
 		generated: generated,
 		tracked:   tracked,
-		english:   english,
 		markdown:  newMarkdown(),
-	}
-	translations, err := discoverTranslations(tracked, english, r.read)
-	if err != nil {
-		return nil, err
-	}
-	r.translations = translations
-	if err := r.loadLanding(); err != nil {
-		return nil, err
-	}
-	return r, nil
+	}, nil
 }
 
 // newMarkdown is the one Markdown configuration of the site: pages render
@@ -599,25 +599,13 @@ func newSiteRenderer(root string, tracked map[string]bool) (*siteRenderer, error
 func newMarkdown() goldmark.Markdown {
 	return goldmark.New(
 		goldmark.WithExtensions(extension.GFM),
-		// Attributes let a translated heading keep the English anchor
-		// (`## 開始之前 {#before-you-start}`): the automatic id of a
-		// Chinese heading is the bare word "heading", which no cross-page
-		// link can reach.
 		goldmark.WithParserOptions(parser.WithAutoHeadingID(), parser.WithAttribute()),
 	)
 }
 
 // pageHeadingIDs returns the id of every heading of a Markdown page, in order,
-// as the site renders them. A translation renders its body after the front
-// matter block, as loadTranslation reads it.
+// as the site renders them.
 func pageHeadingIDs(source []byte) ([]string, error) {
-	if bytes.HasPrefix(source, []byte("---\n")) {
-		fm, err := parseFrontMatter(source)
-		if err != nil {
-			return nil, err
-		}
-		source = fm.body
-	}
 	doc := newMarkdown().Parser().Parse(text.NewReader(source))
 	var ids []string
 	err := ast.Walk(doc, func(node ast.Node, entering bool) (ast.WalkStatus, error) {
@@ -639,34 +627,12 @@ func (r *siteRenderer) read(repoPath string) ([]byte, error) {
 	return os.ReadFile(filepath.Join(r.root, filepath.FromSlash(repoPath)))
 }
 
-// pageVersions lists the output path of a page in every language it exists
-// in, keyed by language tag; english is the English source path, or "" for
-// the hub. A page that exists in one language only gets no hreflang links.
-func (r *siteRenderer) pageVersions(englishSource string) map[string]string {
-	versions := map[string]string{}
-	for _, lang := range languages {
-		if englishSource == "" {
-			versions[lang.Tag] = lang.hubOutput()
-			continue
-		}
-		if lang.isEnglish() {
-			versions[lang.Tag] = r.generated[englishSource]
-		} else if t := r.translations.lookup(lang, englishSource); t != nil {
-			versions[lang.Tag] = t.output()
-		}
-	}
-	return versions
-}
-
-// alternatesHTML renders the hreflang links that let a search engine send a
-// reader straight to the page in their language. x-default is English, the
-// master.
 // htmlTitle adds the product and broker name to a page title when the title
 // does not already name Interactive Brokers, IBKR, moomoo or Futu, so search
 // crawlers do not index "Canary" as an unrelated word.
 func htmlTitle(title string) string {
 	lower := strings.ToLower(title)
-	for _, broker := range []string{"interactive brokers", "ibkr", "moomoo", "futu", "盈透", "富途"} {
+	for _, broker := range []string{"interactive brokers", "ibkr", "moomoo", "futu"} {
 		if strings.Contains(lower, broker) {
 			return title + " | Canary"
 		}
@@ -675,20 +641,18 @@ func htmlTitle(title string) string {
 }
 
 // socialHeadHTML is a handbook page's link preview: what a chat app or social
-// site shows when the page is shared, in the page's language.
-func socialHeadHTML(lang *langSpec, page pageSpec, title, description, canonical string, versions map[string]string) string {
-	// A page without a diagram of its own still previews, so a shared link
-	// never renders as a bare URL.
+// site shows when the page is shared.
+func socialHeadHTML(page pageSpec, title, description, canonical string) string {
 	image := page.SocialImage
 	if image == "" {
-		image = lang.SocialImage
+		image = "social/social-preview.png"
 	}
 	esc := template.HTMLEscapeString
 	fullTitle, description, imageURL := esc(htmlTitle(title)), esc(description), esc(publicBaseURL+image)
 	var out strings.Builder
 	fmt.Fprintf(&out, "  <meta property=\"og:type\" content=\"article\">\n")
 	fmt.Fprintf(&out, "  <meta property=\"og:site_name\" content=\"Canary\">\n")
-	out.WriteString(localeTagsHTML(lang, versions))
+	fmt.Fprintf(&out, "  <meta property=\"og:locale\" content=\"en_GB\">\n")
 	fmt.Fprintf(&out, "  <meta property=\"og:url\" content=\"%s\">\n", esc(canonical))
 	fmt.Fprintf(&out, "  <meta property=\"og:title\" content=\"%s\">\n", fullTitle)
 	fmt.Fprintf(&out, "  <meta property=\"og:description\" content=\"%s\">\n", description)
@@ -700,35 +664,6 @@ func socialHeadHTML(lang *langSpec, page pageSpec, title, description, canonical
 	return out.String()
 }
 
-// localeTagsHTML names the page's Open Graph locale and the languages it also
-// exists in.
-func localeTagsHTML(lang *langSpec, versions map[string]string) string {
-	var out strings.Builder
-	fmt.Fprintf(&out, "  <meta property=\"og:locale\" content=\"%s\">\n", lang.OGLocale)
-	for _, other := range languages {
-		if _, ok := versions[other.Tag]; ok && other != lang {
-			fmt.Fprintf(&out, "  <meta property=\"og:locale:alternate\" content=\"%s\">\n", other.OGLocale)
-		}
-	}
-	return out.String()
-}
-
-func alternatesHTML(versions map[string]string) string {
-	if len(versions) < 2 {
-		return ""
-	}
-	var out strings.Builder
-	for _, lang := range languages {
-		output, ok := versions[lang.Tag]
-		if !ok {
-			continue
-		}
-		fmt.Fprintf(&out, "  <link rel=\"alternate\" hreflang=\"%s\" href=\"%s\">\n", lang.Tag, template.HTMLEscapeString(siteURL(output)))
-	}
-	fmt.Fprintf(&out, "  <link rel=\"alternate\" hreflang=\"x-default\" href=\"%s\">\n", template.HTMLEscapeString(siteURL(versions[english.Tag])))
-	return out.String()
-}
-
 // siteURL is the public URL of a repository output path. Directory indexes
 // publish as the directory.
 func siteURL(output string) string {
@@ -736,88 +671,33 @@ func siteURL(output string) string {
 	return publicBaseURL + strings.TrimSuffix(rel, "index.html")
 }
 
-// navHTML renders the shared navigation for a page, with the language
-// selector after it. versions says where this page exists in each language;
-// a language the page is missing in links to that language's hub, so the
-// selector is always complete and never a dead end.
-func navHTML(lang *langSpec, rootPrefix, current string, versions map[string]string) (string, error) {
-	currentDir := filepath.Dir(current)
+// navHTML renders the shared navigation for a page.
+func navHTML(rootPrefix string) string {
 	var out strings.Builder
 	out.WriteString("    <nav class=\"nav-links\" aria-label=\"Site\">\n")
-	for i, item := range navItems {
+	for _, item := range navItems {
 		href := item.Href
-		if i == 0 {
-			href = lang.hubHref()
-		}
 		if !strings.Contains(href, "://") {
 			href = rootPrefix + href
 		}
-		label := item.Label
-		if i < len(lang.ui.Nav) {
-			label = lang.ui.Nav[i]
-		}
-		fmt.Fprintf(&out, "      <a href=\"%s\">%s</a>\n", template.HTMLEscapeString(href), template.HTMLEscapeString(label))
+		fmt.Fprintf(&out, "      <a href=\"%s\">%s</a>\n", template.HTMLEscapeString(href), template.HTMLEscapeString(item.Label))
 	}
 	out.WriteString("    </nav>\n")
-	selector, err := langLinksHTML(lang, currentDir, versions)
-	if err != nil {
-		return "", err
-	}
-	out.WriteString(selector)
-	return out.String(), nil
+	return out.String()
 }
 
-// langLinksHTML renders the language selector for a page in currentDir.
-func langLinksHTML(lang *langSpec, currentDir string, versions map[string]string) (string, error) {
-	var out strings.Builder
-	out.WriteString("    <nav class=\"lang-links\" aria-label=\"Language\">\n")
-	for _, other := range languages {
-		target, ok := versions[other.Tag]
-		if !ok {
-			target = other.hubOutput()
+func sectionSpecBySlug(slug string) sectionSpec {
+	for _, s := range sections {
+		if s.Slug == slug {
+			return s
 		}
-		href, err := filepath.Rel(currentDir, filepath.ToSlash(target))
-		if err != nil {
-			return "", err
-		}
-		href = filepath.ToSlash(href)
-		if strings.HasSuffix(href, "index.html") {
-			href = strings.TrimSuffix(href, "index.html")
-			if href == "" {
-				href = "./"
-			}
-		}
-		mark := ""
-		if other.Tag == lang.Tag {
-			mark = " aria-current=\"true\""
-		}
-		fmt.Fprintf(&out, "      <a href=\"%s\" hreflang=\"%s\" lang=\"%s\" data-lang=\"%s\"%s>%s</a>\n",
-			template.HTMLEscapeString(href), other.Tag, other.Tag, other.Tag, mark, template.HTMLEscapeString(other.Name))
 	}
-	out.WriteString("    </nav>\n")
-	return out.String(), nil
+	return sectionSpec{Slug: slug, Title: slug}
 }
 
 // sideNavHTML renders the between-page navigation tree that every generated
-// page carries. It reads the same manifest as the handbook index, so a page
-// added there reaches the tree with no second edit, and a planned page appears
-// without a link exactly as the index shows it. current is the
-// repository-relative output path of the page being rendered; hubOutput asks
-// for the handbook index itself.
-//
-// The tree ships no JavaScript. <details> collapses it on a phone, and wide
-// screens force it open through ::details-content; a browser without that
-// pseudo-element keeps a collapsed control that still opens on click.
-//
-// Each section is its own <details>, open on the section being read. Fully
-// expanded the tree runs about 1100px against a 720px laptop viewport, so a
-// reader on the last section could not see their own position without
-// scrolling the sidebar, which is the question the tree exists to answer.
-//
-// In a translated language the tree links the translated page where one
-// exists and the English page otherwise, marked EN, so the tree always shows
-// the whole handbook.
-func (r *siteRenderer) sideNavHTML(lang *langSpec, rootPrefix, current string) (string, error) {
+// page carries.
+func (r *siteRenderer) sideNavHTML(rootPrefix, current string) (string, error) {
 	currentDir := filepath.Dir(current)
 
 	here, hereTitle := "", ""
@@ -825,37 +705,30 @@ func (r *siteRenderer) sideNavHTML(lang *langSpec, rootPrefix, current string) (
 		if page.planned() {
 			continue
 		}
-		source := filepath.ToSlash(page.Source)
-		output := filepath.ToSlash(page.output())
-		if t := r.translations.lookup(lang, source); t != nil {
-			output = t.output()
-		}
-		if output == current {
+		if filepath.ToSlash(page.output()) == current {
 			here = page.Section
 		}
 	}
 	if here != "" {
-		hereTitle = lang.section(here).Title
+		hereTitle = sectionSpecBySlug(here).Title
 	}
 
 	var out strings.Builder
 	out.WriteString("    <details class=\"sidenav\">\n")
-	out.WriteString("      <summary class=\"sidenav-summary\">" + template.HTMLEscapeString(lang.ui.Documentation))
+	out.WriteString("      <summary class=\"sidenav-summary\">Documentation")
 	if hereTitle != "" {
-		// The closed control on a phone says which section the reader is in,
-		// so the tree does not have to be opened to answer "where am I".
 		fmt.Fprintf(&out, "<span class=\"sidenav-here\">%s</span>", template.HTMLEscapeString(hereTitle))
 	}
 	out.WriteString("</summary>\n")
-	fmt.Fprintf(&out, "      <nav class=\"sidenav-tree\" aria-label=\"%s\">\n", template.HTMLEscapeString(lang.ui.Documentation))
+	out.WriteString("      <nav class=\"sidenav-tree\" aria-label=\"Documentation\">\n")
 
 	overview, overviewMark := "sidenav-overview", ""
-	if current == lang.hubOutput() {
+	if current == hubOutput {
 		overview += " is-current"
 		overviewMark = " aria-current=\"page\""
 	}
-	fmt.Fprintf(&out, "        <a class=\"%s\" href=\"%s\"%s>%s</a>\n",
-		overview, template.HTMLEscapeString(rootPrefix+lang.hubHref()), overviewMark, template.HTMLEscapeString(lang.ui.Overview))
+	fmt.Fprintf(&out, "        <a class=\"%s\" href=\"%s\"%s>Overview</a>\n",
+		overview, template.HTMLEscapeString(rootPrefix+hubHref), overviewMark)
 
 	out.WriteString("        <ul class=\"sidenav-sections\">\n")
 	for _, section := range sections {
@@ -865,7 +738,7 @@ func (r *siteRenderer) sideNavHTML(lang *langSpec, rootPrefix, current string) (
 		}
 		fmt.Fprintf(&out, "          <li class=\"%s\">\n", class)
 		fmt.Fprintf(&out, "            <details class=\"sidenav-group\"%s>\n", open)
-		fmt.Fprintf(&out, "              <summary class=\"sidenav-heading\">%s</summary>\n", template.HTMLEscapeString(lang.section(section.Slug).Title))
+		fmt.Fprintf(&out, "              <summary class=\"sidenav-heading\">%s</summary>\n", template.HTMLEscapeString(section.Title))
 		out.WriteString("              <ul>\n")
 		for _, page := range pages {
 			if page.Section != section.Slug {
@@ -877,13 +750,6 @@ func (r *siteRenderer) sideNavHTML(lang *langSpec, rootPrefix, current string) (
 				continue
 			}
 			output := filepath.ToSlash(page.output())
-			englishOnly := ""
-			if t := r.translations.lookup(lang, filepath.ToSlash(page.Source)); t != nil {
-				output = t.output()
-				title = template.HTMLEscapeString(t.navTitle)
-			} else if !lang.isEnglish() {
-				englishOnly = fmt.Sprintf("<span class=\"sidenav-lang\" lang=\"en\">%s</span>", template.HTMLEscapeString(lang.ui.EnglishOnly))
-			}
 			href, err := filepath.Rel(currentDir, output)
 			if err != nil {
 				return "", err
@@ -892,20 +758,17 @@ func (r *siteRenderer) sideNavHTML(lang *langSpec, rootPrefix, current string) (
 			if output == current {
 				mark = " class=\"is-current\" aria-current=\"page\""
 			}
-			fmt.Fprintf(&out, "                <li><a href=\"%s\"%s>%s%s</a></li>\n",
-				template.HTMLEscapeString(filepath.ToSlash(href)), mark, title, englishOnly)
+			fmt.Fprintf(&out, "                <li><a href=\"%s\"%s>%s</a></li>\n",
+				template.HTMLEscapeString(filepath.ToSlash(href)), mark, title)
 		}
 		out.WriteString("              </ul>\n")
 		out.WriteString("            </details>\n")
 		out.WriteString("          </li>\n")
 	}
 	out.WriteString("        </ul>\n")
-	// The key belongs only where something is dimmed. Nine pages open a
-	// section that is fully written (the eight under "Under the hood", plus
-	// the index, which opens nothing), and a legend with no referent is noise.
 	for _, page := range pages {
 		if page.Section == here && page.planned() {
-			fmt.Fprintf(&out, "        <p class=\"sidenav-note\">%s</p>\n", template.HTMLEscapeString(lang.ui.DimmedNote))
+			out.WriteString("        <p class=\"sidenav-note\">Dimmed entries are not written yet.</p>\n")
 			break
 		}
 	}
@@ -914,46 +777,26 @@ func (r *siteRenderer) sideNavHTML(lang *langSpec, rootPrefix, current string) (
 	return out.String(), nil
 }
 
-// render builds the English page.
+// render builds one handbook page from its Markdown source.
 func (r *siteRenderer) render(page pageSpec) ([]byte, error) {
-	source, err := r.read(filepath.ToSlash(page.Source))
+	sourcePath := filepath.ToSlash(page.Source)
+	source, err := r.read(sourcePath)
 	if err != nil {
 		return nil, err
 	}
-	return r.renderDoc(english, page, nil, source)
-}
-
-// renderTranslation builds one translated page from its Markdown body.
-func (r *siteRenderer) renderTranslation(t *translation) ([]byte, error) {
-	return r.renderDoc(t.lang, t.page, t, t.body)
-}
-
-// renderDoc renders a page's Markdown in one language. page is always the
-// English manifest entry; t is nil for the English page itself. Relative links
-// in the Markdown are written against the English source in both cases, so a
-// translator copies them verbatim.
-func (r *siteRenderer) renderDoc(lang *langSpec, page pageSpec, t *translation, source []byte) ([]byte, error) {
-	englishSource := filepath.ToSlash(page.Source)
 	output := filepath.ToSlash(page.output())
-	description := page.Description
-	label := englishSource
-	if t != nil {
-		output = t.output()
-		description = t.description
-		label = t.source
-	}
 
 	doc := r.markdown.Parser().Parse(text.NewReader(source))
-	headings, err := r.transform(doc, source, page, lang, output)
+	headings, err := r.transform(doc, source, page, output)
 	if err != nil {
 		return nil, err
 	}
 	if len(headings) == 0 || headings[0].Level != 1 || headings[0].Text == "" {
-		return nil, fmt.Errorf("%s must start with one H1 title", label)
+		return nil, fmt.Errorf("%s must start with one H1 title", sourcePath)
 	}
 	for _, heading := range headings[1:] {
 		if heading.Level == 1 {
-			return nil, fmt.Errorf("%s has more than one H1", label)
+			return nil, fmt.Errorf("%s has more than one H1", sourcePath)
 		}
 	}
 
@@ -963,15 +806,7 @@ func (r *siteRenderer) renderDoc(lang *langSpec, page pageSpec, t *translation, 
 	}
 	bodyHTML := wrapTables(body.String())
 	if page.Layout == "architecture" {
-		bodyHTML = decorateArchitecture(bodyHTML, headings, lang.ui.OnThisPage)
-	}
-	versions := r.pageVersions(englishSource)
-	if t != nil {
-		note, err := translationNoteHTML(t, output, versions[english.Tag])
-		if err != nil {
-			return nil, err
-		}
-		bodyHTML = insertAfterH1(bodyHTML, note)
+		bodyHTML = decorateArchitecture(bodyHTML, headings, "On this page")
 	}
 
 	canonical := siteURL(output)
@@ -981,9 +816,9 @@ func (r *siteRenderer) renderDoc(lang *langSpec, page pageSpec, t *translation, 
 		"@context":    "https://schema.org",
 		"@type":       "TechArticle",
 		"headline":    headings[0].Text,
-		"description": description,
+		"description": page.Description,
 		"url":         canonical,
-		"inLanguage":  lang.Tag,
+		"inLanguage":  "en",
 		"author": map[string]string{
 			"@type": "Person",
 			"name":  "Oliver Sauer",
@@ -995,12 +830,6 @@ func (r *siteRenderer) renderDoc(lang *langSpec, page pageSpec, t *translation, 
 			"url":   publicBaseURL,
 		},
 	}
-	if t != nil {
-		ld["translationOfWork"] = map[string]string{
-			"@type": "TechArticle",
-			"url":   siteURL(versions[english.Tag]),
-		}
-	}
 	jsonLD, err := json.Marshal(ld)
 	if err != nil {
 		return nil, err
@@ -1010,33 +839,26 @@ func (r *siteRenderer) renderDoc(lang *langSpec, page pageSpec, t *translation, 
 	if layout == "" {
 		layout = "standard"
 	}
-	sideNav, err := r.sideNavHTML(lang, rootPrefix, output)
-	if err != nil {
-		return nil, err
-	}
-	nav, err := navHTML(lang, rootPrefix, output, versions)
+	sideNav, err := r.sideNavHTML(rootPrefix, output)
 	if err != nil {
 		return nil, err
 	}
 	data := templateData{
-		Lang:            lang.Tag,
 		Title:           headings[0].Text,
 		FullTitle:       htmlTitle(headings[0].Text),
-		Description:     description,
+		Description:     page.Description,
 		Canonical:       canonical,
 		RootPrefix:      rootPrefix,
 		Layout:          layout,
 		GeneratorNotice: generatorNotice,
-		Alternates:      template.HTML(alternatesHTML(versions)),
-		Nav:             template.HTML(nav),
+		Nav:             template.HTML(navHTML(rootPrefix)),
 		SideNav:         template.HTML(sideNav),
 		Body:            template.HTML(bodyHTML), // Goldmark escapes source HTML by default.
 		JSONLD:          template.JS(jsonLD),     // json.Marshal produces valid script data.
-		HubHref:         lang.hubHref(),
-		HomeHref:        lang.homeHref(),
-		UI:              lang.ui,
+		HubHref:         hubHref,
+		HomeHref:        "index.html",
 	}
-	data.SocialHead = template.HTML(socialHeadHTML(lang, page, data.Title, data.Description, canonical, versions))
+	data.SocialHead = template.HTML(socialHeadHTML(page, data.Title, data.Description, canonical))
 
 	var out bytes.Buffer
 	if err := documentTemplate.Execute(&out, data); err != nil {
@@ -1045,59 +867,26 @@ func (r *siteRenderer) renderDoc(lang *langSpec, page pageSpec, t *translation, 
 	return out.Bytes(), nil
 }
 
-// translationNoteHTML is the line under a translated page's title: which
-// version is authoritative, and, when the English source has moved on since
-// the translation was made, that the page may be behind. The link carries
-// data-lang so lang.js records the reader's choice instead of sending them
-// back.
-func translationNoteHTML(t *translation, output, englishOutput string) (string, error) {
-	href, err := filepath.Rel(filepath.Dir(output), englishOutput)
-	if err != nil {
-		return "", err
-	}
-	class, text := "translation-note", t.lang.ui.Translated
-	if t.stale {
-		class, text = "translation-note is-stale", t.lang.ui.Stale
-	}
-	return fmt.Sprintf("<p class=\"%s\">%s<a href=\"%s\" hreflang=\"en\" data-lang=\"en\">%s</a></p>\n",
-		class, template.HTMLEscapeString(text), template.HTMLEscapeString(filepath.ToSlash(href)), template.HTMLEscapeString(t.lang.ui.ReadEnglish)), nil
-}
-
-func insertAfterH1(body, note string) string {
-	end := strings.Index(body, "</h1>")
-	if end < 0 {
-		return note + body
-	}
-	end += len("</h1>\n")
-	if end > len(body) {
-		end = len(body)
-	}
-	return body[:end] + note + body[end:]
-}
-
 const generatorNotice = template.HTML("<!-- Generated from Markdown by tools/docs-html. DO NOT EDIT. -->")
 
 const hubDescription = "Canary documentation for Interactive Brokers (IBKR): install, MCP server setup for Claude and Cursor, JSON CLI and MCP tool references, and rules."
 
-// renderHub builds the handbook index of one language from the manifest.
-// Planned pages appear while only finished pages are reachable and indexable.
-// A translated hub lists every page: translated ones under their translated
-// title, the rest under the English title with an EN mark, linking to the
-// English page.
-func (r *siteRenderer) renderHub(lang *langSpec) ([]byte, error) {
-	output := lang.hubOutput()
+const hubLead = "Install and run Canary with your Interactive Brokers (IBKR) account: local MCP server for Claude and Cursor, JSON CLI, Go TWS client (pkg/ibkr), and risk rules. Start at the top if Canary is new to you; later sections move closer to the code."
+
+// renderHub builds the handbook index from the manifest.
+func (r *siteRenderer) renderHub() ([]byte, error) {
+	output := hubOutput
 	rootPrefix := relativeRootPrefix(output)
 	hubDir := filepath.Dir(filepath.ToSlash(output))
 
 	var body strings.Builder
-	fmt.Fprintf(&body, "<h1>%s</h1>\n", template.HTMLEscapeString(lang.ui.Documentation))
-	fmt.Fprintf(&body, "<p class=\"hub-lead\">%s</p>\n", template.HTMLEscapeString(lang.ui.HubLead))
+	body.WriteString("<h1>Documentation</h1>\n")
+	fmt.Fprintf(&body, "<p class=\"hub-lead\">%s</p>\n", template.HTMLEscapeString(hubLead))
 
 	for _, section := range sections {
-		localised := lang.section(section.Slug)
 		fmt.Fprintf(&body, "<section class=\"hub-section\" id=\"%s\">\n", section.Slug)
-		fmt.Fprintf(&body, "<h2>%s</h2>\n", template.HTMLEscapeString(localised.Title))
-		fmt.Fprintf(&body, "<p class=\"hub-blurb\">%s</p>\n", template.HTMLEscapeString(localised.Blurb))
+		fmt.Fprintf(&body, "<h2>%s</h2>\n", template.HTMLEscapeString(section.Title))
+		fmt.Fprintf(&body, "<p class=\"hub-blurb\">%s</p>\n", template.HTMLEscapeString(section.Blurb))
 		body.WriteString("<ul class=\"hub-list\">\n")
 		for _, page := range pages {
 			if page.Section != section.Slug {
@@ -1106,24 +895,16 @@ func (r *siteRenderer) renderHub(lang *langSpec) ([]byte, error) {
 			title := template.HTMLEscapeString(page.NavTitle)
 			summary := template.HTMLEscapeString(page.Summary)
 			if page.planned() {
-				fmt.Fprintf(&body, "<li class=\"hub-item is-planned\"><span class=\"hub-title\">%s</span><span class=\"hub-summary\">%s</span><span class=\"hub-flag\">%s</span></li>\n", title, summary, template.HTMLEscapeString(lang.ui.NotWrittenYet))
+				fmt.Fprintf(&body, "<li class=\"hub-item is-planned\"><span class=\"hub-title\">%s</span><span class=\"hub-summary\">%s</span><span class=\"hub-flag\">Not written yet</span></li>\n", title, summary)
 				continue
 			}
 			target := filepath.ToSlash(page.output())
-			englishOnly := ""
-			if t := r.translations.lookup(lang, filepath.ToSlash(page.Source)); t != nil {
-				target = t.output()
-				title = template.HTMLEscapeString(t.navTitle)
-				summary = template.HTMLEscapeString(t.summary)
-			} else if !lang.isEnglish() {
-				englishOnly = fmt.Sprintf("<span class=\"hub-lang\" lang=\"en\">%s</span>", template.HTMLEscapeString(lang.ui.EnglishOnly))
-			}
 			href, err := filepath.Rel(hubDir, target)
 			if err != nil {
 				return nil, err
 			}
-			fmt.Fprintf(&body, "<li class=\"hub-item\"><a href=\"%s\"><span class=\"hub-title\">%s%s</span><span class=\"hub-summary\">%s</span></a></li>\n",
-				template.HTMLEscapeString(filepath.ToSlash(href)), title, englishOnly, summary)
+			fmt.Fprintf(&body, "<li class=\"hub-item\"><a href=\"%s\"><span class=\"hub-title\">%s</span><span class=\"hub-summary\">%s</span></a></li>\n",
+				template.HTMLEscapeString(filepath.ToSlash(href)), title, summary)
 		}
 		body.WriteString("</ul>\n</section>\n")
 	}
@@ -1133,9 +914,9 @@ func (r *siteRenderer) renderHub(lang *langSpec) ([]byte, error) {
 		"@context":    "https://schema.org",
 		"@type":       "CollectionPage",
 		"name":        "Canary documentation",
-		"description": lang.ui.HubDescription,
+		"description": hubDescription,
 		"url":         canonical,
-		"inLanguage":  lang.Tag,
+		"inLanguage":  "en",
 		"isPartOf": map[string]string{
 			"@type": "SoftwareApplication",
 			"name":  "Canary",
@@ -1146,34 +927,26 @@ func (r *siteRenderer) renderHub(lang *langSpec) ([]byte, error) {
 		return nil, err
 	}
 
-	sideNav, err := r.sideNavHTML(lang, rootPrefix, output)
-	if err != nil {
-		return nil, err
-	}
-	versions := r.pageVersions("")
-	nav, err := navHTML(lang, rootPrefix, output, versions)
+	sideNav, err := r.sideNavHTML(rootPrefix, output)
 	if err != nil {
 		return nil, err
 	}
 
 	var out bytes.Buffer
 	err = documentTemplate.Execute(&out, templateData{
-		Lang:            lang.Tag,
-		Title:           lang.ui.Documentation,
-		FullTitle:       htmlTitle(lang.ui.Documentation),
-		Description:     lang.ui.HubDescription,
+		Title:           "Documentation",
+		FullTitle:       htmlTitle("Documentation"),
+		Description:     hubDescription,
 		Canonical:       canonical,
 		RootPrefix:      rootPrefix,
 		Layout:          "hub",
 		GeneratorNotice: generatorNotice,
-		Alternates:      template.HTML(alternatesHTML(versions)),
-		Nav:             template.HTML(nav),
+		Nav:             template.HTML(navHTML(rootPrefix)),
 		SideNav:         template.HTML(sideNav),
 		Body:            template.HTML(body.String()),
 		JSONLD:          template.JS(jsonLD),
-		HubHref:         lang.hubHref(),
-		HomeHref:        lang.homeHref(),
-		UI:              lang.ui,
+		HubHref:         hubHref,
+		HomeHref:        "index.html",
 	})
 	if err != nil {
 		return nil, err
@@ -1203,10 +976,8 @@ func renderRedirect(from string, page pageSpec) ([]byte, error) {
 	return out.Bytes(), nil
 }
 
-// transform collects the headings and rewrites links. lang and output say
-// which language and output path the page renders to, so a translated page's
-// links reach translated targets where they exist.
-func (r *siteRenderer) transform(doc ast.Node, source []byte, page pageSpec, lang *langSpec, output string) ([]headingInfo, error) {
+// transform collects the headings and rewrites links.
+func (r *siteRenderer) transform(doc ast.Node, source []byte, page pageSpec, output string) ([]headingInfo, error) {
 	var headings []headingInfo
 	err := ast.Walk(doc, func(node ast.Node, entering bool) (ast.WalkStatus, error) {
 		if !entering {
@@ -1224,9 +995,9 @@ func (r *siteRenderer) transform(doc ast.Node, source []byte, page pageSpec, lan
 			}
 			headings = append(headings, headingInfo{Level: n.Level, ID: string(id), Text: headingText(n, source)})
 		case *ast.Link:
-			n.Destination = r.rewriteDestination(page, lang, output, n.Destination)
+			n.Destination = r.rewriteDestination(page, output, n.Destination)
 		case *ast.Image:
-			n.Destination = r.rewriteDestination(page, lang, output, n.Destination)
+			n.Destination = r.rewriteDestination(page, output, n.Destination)
 		}
 		return ast.WalkContinue, nil
 	})
@@ -1246,11 +1017,7 @@ func headingText(heading *ast.Heading, source []byte) string {
 }
 
 // rewriteDestination maps a relative Markdown link onto the published site.
-// Links are written against the English source's directory in every language;
-// output is where the page being rendered lands, which for a translation is a
-// different directory, so each link is re-based onto it. A translated page
-// prefers the translated version of a linked page when one exists.
-func (r *siteRenderer) rewriteDestination(page pageSpec, lang *langSpec, output string, destination []byte) []byte {
+func (r *siteRenderer) rewriteDestination(page pageSpec, output string, destination []byte) []byte {
 	raw := string(destination)
 	parsed, err := url.Parse(raw)
 	if err != nil || parsed.Scheme != "" || parsed.Host != "" || parsed.Path == "" || strings.HasPrefix(raw, "#") {
@@ -1262,9 +1029,6 @@ func (r *siteRenderer) rewriteDestination(page pageSpec, lang *langSpec, output 
 	resolved := filepath.ToSlash(filepath.Clean(filepath.Join(sourceDir, filepath.FromSlash(parsed.Path))))
 
 	if target, ok := r.generated[resolved]; ok {
-		if t := r.translations.lookup(lang, resolved); t != nil {
-			target = t.output()
-		}
 		if rel, err := filepath.Rel(outputDir, target); err == nil {
 			parsed.Path = filepath.ToSlash(rel)
 			return []byte(parsed.String())
@@ -1289,10 +1053,6 @@ func (r *siteRenderer) rewriteDestination(page pageSpec, lang *langSpec, output 
 		}
 		return []byte(github.String())
 	}
-	// A relative link that resolves to nothing tracked is dead on the site.
-	// Passing it through silently is how moving docs/design/ out of the web
-	// root shipped 22 broken links: the page still rendered, and the link
-	// still looked like a link.
 	r.unresolved = append(r.unresolved, fmt.Sprintf("%s -> %s", page.Source, raw))
 	return destination
 }
@@ -1489,60 +1249,17 @@ func (r *siteRenderer) artifacts() ([]artifact, error) {
 			}
 			out = append(out, artifact{filepath.ToSlash(legacy), stub})
 		}
-		for _, lang := range languages {
-			t := r.translations.lookup(lang, filepath.ToSlash(page.Source))
-			if t == nil {
-				continue
-			}
-			data, err := r.renderTranslation(t)
-			if err != nil {
-				return nil, fmt.Errorf("render %s: %w", t.source, err)
-			}
-			out = append(out, artifact{t.output(), data})
-		}
 	}
-	for _, lang := range languages {
-		hub, err := r.renderHub(lang)
-		if err != nil {
-			return nil, fmt.Errorf("render %s hub: %w", lang.Tag, err)
-		}
-		out = append(out, artifact{lang.hubOutput(), hub})
+	hub, err := r.renderHub()
+	if err != nil {
+		return nil, fmt.Errorf("render hub: %w", err)
 	}
-	for _, lang := range languages {
-		landing, err := r.renderLanding(lang)
-		if err != nil {
-			return nil, fmt.Errorf("render %s landing page: %w", lang.Tag, err)
-		}
-		out = append(out, artifact{landingOutput(lang), landing})
-	}
+	out = append(out, artifact{hubOutput, hub})
 	if len(r.unresolved) > 0 {
 		sort.Strings(r.unresolved)
 		return nil, fmt.Errorf("relative links resolve to nothing tracked:\n  %s", strings.Join(r.unresolved, "\n  "))
 	}
 	return out, nil
-}
-
-// translationsReport lists every translation and whether it is behind its
-// English source, for the docs-translations gate.
-func translationsReport(root string) (string, int, error) {
-	tracked, err := trackedFiles(root)
-	if err != nil {
-		return "", 0, err
-	}
-	if err := validateManifest(tracked); err != nil {
-		return "", 0, err
-	}
-	renderer, err := newSiteRenderer(root, tracked)
-	if err != nil {
-		return "", 0, err
-	}
-	var out strings.Builder
-	behind := renderer.translations.report(&out)
-	landingBehind, err := renderer.landingReport(&out)
-	if err != nil {
-		return "", 0, err
-	}
-	return out.String(), behind + landingBehind, nil
 }
 
 func run(root, outputRoot string) (int, error) {
@@ -1576,8 +1293,7 @@ func run(root, outputRoot string) (int, error) {
 
 func main() {
 	root := flag.String("root", ".", "repository root")
-	outputRoot := flag.String("output-root", "", "site build directory (required unless -translations)")
-	translations := flag.Bool("translations", false, "list every translation and whether it is behind its English source, then exit")
+	outputRoot := flag.String("output-root", "", "site build directory (required unless -anchors)")
 	anchors := flag.String("anchors", "", "print the heading ids the site gives a Markdown file, one per line, then exit")
 	flag.Parse()
 	if *anchors != "" {
@@ -1597,14 +1313,6 @@ func main() {
 	absRoot, err := filepath.Abs(*root)
 	if err != nil {
 		fatal(err)
-	}
-	if *translations {
-		report, _, err := translationsReport(absRoot)
-		if err != nil {
-			fatal(err)
-		}
-		fmt.Print(report)
-		return
 	}
 	if *outputRoot == "" {
 		fatal(errors.New("-output-root is required"))

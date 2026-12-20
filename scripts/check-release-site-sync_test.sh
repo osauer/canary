@@ -109,10 +109,7 @@ seed_site() {
 	root="$1"
 	llms_minor="$2"
 	seed_docs "$root" 2.4.0 2.4.0 v2.4.0
-	mkdir -p "$root/docs/interactive-brokers-mcp-server"
-	for page in docs/index.html docs/interactive-brokers-mcp-server/index.html; do
-		printf '{"softwareVersion": "2.4.0"}\n' > "$root/$page"
-	done
+	printf '{"softwareVersion": "2.4.0"}\n' > "$root/docs/index.html"
 	printf '# Canary\n\nUpdated: 2026-01-01\n\nVersion %s adds a thing.\n' "$llms_minor" > "$root/docs/llms.txt"
 	git -C "$root" init -q
 	git -C "$root" add -A

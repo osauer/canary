@@ -111,14 +111,6 @@ if ! grep -q "\"softwareVersion\": \"$plain\"" docs/index.html; then
   exit 1
 fi
 
-# Every public version stamp must move together: spoke-page JSON-LD alongside
-# release version while only index.html was gated). The MCP discovery JSONs
-# are gated above, on every release.
-if ! grep -q "\"softwareVersion\": \"$plain\"" docs/interactive-brokers-mcp-server/index.html; then
-  echo "release-site-check: docs/interactive-brokers-mcp-server/index.html softwareVersion is not $plain" >&2
-  exit 1
-fi
-
 # docs/llms.txt opens with a paragraph on what this minor version adds, under
 # its Updated: date.
 if ! grep -q "^Version $major\.$minor " docs/llms.txt; then

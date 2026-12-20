@@ -51,7 +51,7 @@
         "dateModified": "2026-12-20",
         "downloadUrl": "https://github.com/osauer/canary/releases/latest",
         "codeRepository": "https://github.com/osauer/canary",
-        "softwareHelp": "https://osauer.dev/canary/interactive-brokers-mcp-server/",
+        "softwareHelp": "https://osauer.dev/canary/docs/start/hosts.html",
         "sameAs": [
           "https://github.com/osauer/canary",
           "https://pkg.go.dev/github.com/osauer/canary/v4",
@@ -199,7 +199,7 @@
         <div class="hero-lockup"><img class="hero-mark" src="social/canary-icon.png" width="192" height="192" alt="Canary app icon"><p class="kicker">Open source · Go</p></div>
         <h1 id="hero-title"><span class="hero-name">Canary</span> <span class="lead">Interactive Brokers (IBKR) MCP server, risk-desk CLI and Go TWS client.</span></h1>
         <p class="sub">Canary connects to your IBKR account on your own machine, reads your book and the market, checks your risk rules every minute and drafts the protection they call for. Claude, your scripts and the paired phone app all read the same figures.</p>
-        <p class="sub why-not">IBKR’s own MCP connector gives an assistant your account data and can draft orders; in its separate Autonomous Trading mode, for eligible accounts, the assistant trades by itself with cash you set aside. Canary checks every position against your risk rules, marks each figure with its source and age, and lets the assistant stage a simple order in TWS that only you can send. <a href="canary-vs-ibkr-mcp-connector/">Compare the two</a>.</p>
+        <p class="sub why-not">IBKR’s own MCP connector gives an assistant your account data and can draft orders; in its separate Autonomous Trading mode, for eligible accounts, the assistant trades by itself with cash you set aside. Canary checks every position against your risk rules, marks each figure with its source and age, and lets the assistant stage a simple order in TWS that only you can send. <a href="docs/start/comparison.html">Compare the two</a>.</p>
         <p class="proof"><span>MIT licence ·</span> <span>Signed releases ·</span> <span>No telemetry ·</span> <span><a href="https://github.com/osauer/canary">GitHub</a> ·</span> <span><a href="https://github.com/osauer/canary/releases/latest">Release notes</a></span></p>
       </div>
       <figure class="screen terminal-shot hero-shot">
@@ -216,7 +216,7 @@
         <p class="needs">Needs an IBKR Pro account, and IB Gateway or TWS (Interactive Brokers’ desktop software) running on your Mac with its API turned on.</p>
         <div class="audience-actions">
           <a class="button" href="https://github.com/osauer/canary/releases/latest/download/canary.mcpb">Download for Claude Desktop on Mac</a>
-          <a class="text-link" href="claude-desktop-interactive-brokers/">Setup guide<span class="arrow" aria-hidden="true">→</span></a>
+          <a class="text-link" href="docs/start/hosts.html#claude-desktop">Setup guide<span class="arrow" aria-hidden="true">→</span></a>
         </div>
       </article>
       <article class="audience" aria-labelledby="aud-eng-title">
@@ -290,8 +290,8 @@
         <p>Run IB Gateway 10.37+ or TWS on the same machine. You need an IBKR Pro account with TWS API access; IBKR Lite does not include it.</p>
         <p>Every release ships signed checksums, and the installer checks them against a pinned key. Canary sends no telemetry.</p>
         <div class="link-stack">
-          <a class="text-link" href="connect-claude-to-ibkr/">Connect Claude to IBKR<span class="arrow" aria-hidden="true">→</span></a>
-          <a class="text-link" href="claude-desktop-interactive-brokers/">Claude Desktop install<span class="arrow" aria-hidden="true">→</span></a>
+          <a class="text-link" href="docs/start/hosts.html">Connect an MCP host<span class="arrow" aria-hidden="true">→</span></a>
+          <a class="text-link" href="docs/start/hosts.html#claude-desktop">Claude Desktop install<span class="arrow" aria-hidden="true">→</span></a>
         </div>
       </div>
       <div class="terminal">
@@ -327,7 +327,7 @@ canary setup reporting
         <h3>Can Canary submit orders?</h3>
         <p>Yes, through the optional trading build and its approval checks. Standard downloads cannot send an order, and no MCP tool can in any build. See the <a href="docs/operate/orders.html">order guide</a>.</p>
         <h3>How does Canary differ from IBKR’s official MCP connector?</h3>
-        <p>IBKR’s hosted connector gives an assistant your account data through the cloud and can draft orders that you submit at IBKR; in its separate Autonomous Trading mode, for eligible accounts, the assistant places orders itself with cash you set aside. Canary runs locally against IB Gateway or TWS and adds a continuous risk engine: rulebook checks, whole-book risk budget, market regime and breadth sensors, Flex reconciliation, FX attribution, Edge reviews and grouped option strategies, all behind an MCP boundary with no tool that sends an order. See <a href="interactive-brokers-mcp-server/#vs-ibkr-mcp">Canary vs IBKR’s MCP connector</a>.</p>
+        <p>IBKR’s hosted connector gives an assistant your account data through the cloud and can draft orders that you submit at IBKR; in its separate Autonomous Trading mode, for eligible accounts, the assistant places orders itself with cash you set aside. Canary runs locally against IB Gateway or TWS and adds a continuous risk engine: rulebook checks, whole-book risk budget, market regime and breadth sensors, Flex reconciliation, FX attribution, Edge reviews and grouped option strategies, all behind an MCP boundary with no tool that sends an order. See <a href="docs/start/comparison.html">Canary vs IBKR’s MCP connector</a>.</p>
         <h3>Does Canary work with an IBKR account in Hong Kong or Singapore?</h3>
         <p>Yes. You connect the same way whichever IBKR company holds your account, and the brief, exchange calendars and currencies follow what you hold. See the <a href="docs/start/ibkr-hong-kong-singapore.html">Hong Kong and Singapore guide</a>. Claude may not be offered where you are: in November 2026 Anthropic’s <a href="https://www.anthropic.com/supported-countries">list of supported regions</a> did not include Hong Kong, Macau or mainland China. The CLI and paired app work without it, and other MCP hosts can use the same tools with a model that is available where you are.</p>
         <h3>Which TWS or IB Gateway settings does Canary need?</h3>
@@ -343,7 +343,7 @@ canary setup reporting
         <h2 id="ai-title">Building agents <br>on Canary.</h2>
         <p>Canary gives an agent each figure with its source and age, and holds every order to your rules. Connect Claude Code with two commands, or build your own agent. Canary Desk is built on it, with agents for briefs and analysis.</p>
         <p>MIT-licensed; the source is on GitHub. There is no sign-up and no telemetry.</p>
-        <a class="text-link" href="interactive-brokers-mcp-server/">What an assistant can and cannot do<span class="arrow" aria-hidden="true">→</span></a>
+        <a class="text-link" href="docs/start/agentic-trading.html">What an assistant can and cannot do<span class="arrow" aria-hidden="true">→</span></a>
       </div>
       <ul class="points">
         <li><b>Claude Code on your portfolio</b>Ask about exposure or the market regime. Check the trend and relative strength of the symbols you name.</li>
@@ -673,21 +673,18 @@ fmt.Println(summary.AccountID)</code></pre>
         <p class="note">Canary Desk is the private workspace built on this engine. <a href="/desk/">See Canary Desk</a>.</p>
       </div>
       <div class="guide-links">
-        <a href="interactive-brokers-mcp-server/">Interactive Brokers MCP server</a>
-        <a href="connect-claude-to-ibkr/">Connect Claude to IBKR</a>
-        <a href="canary-vs-ibkr-mcp-connector/">Canary vs IBKR’s official connector</a>
-        <a href="claude-desktop-interactive-brokers/">Claude Desktop install</a>
+        <a href="docs/start/hosts.html">Connect an MCP host</a>
+        <a href="docs/start/comparison.html">Canary vs IBKR’s official connector</a>
         <a href="docs/start/reporting.html">Set up broker reporting</a>
-        <a href="docs/start/hosts.html">Claude Code and other hosts</a>
         <a href="docs/start/your-llm.html">Connect the LLM you already use</a>
         <a href="docs/start/agentic-trading.html">Agentic trading</a>
         <a href="docs/start/ibkr-hong-kong-singapore.html">Hong Kong and Singapore accounts</a>
         <a href="docs/start/moomoo-opend.html">moomoo and Futu (experimental)</a>
-        <a href="portfolio-review-with-claude-ibkr/">Portfolio review with Claude</a>
+        <a href="docs/start/first-session.html">Your first session</a>
         <a href="canary-remote/">Remote access</a>
         <a href="docs/reference/mcp-tools.html">MCP tool reference</a>
         <a href="docs/reference/cli.html">CLI reference</a>
-        <a href="go-interactive-brokers-tws-api/">Go TWS API library</a>
+        <a href="docs/internals/go-client.html">Go TWS API library</a>
         <a href="https://pkg.go.dev/github.com/osauer/canary/v4/pkg/ibkr">Go API reference</a>
         <a href="docs/internals/architecture.html">Architecture</a>
         <a href="docs/understand/policy.html">Trading policy</a>

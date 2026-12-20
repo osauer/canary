@@ -17,17 +17,16 @@ an order in TWS for you to transmit there.
 [Gated orders and the trading build](../operate/orders.md) describes staging
 and the confirmed order path.
 
-[Interactive Brokers MCP server](../../interactive-brokers-mcp-server/index.html)
-explains what an assistant can and cannot do through these tools, and how
-Canary differs from IBKR's own connector.
+[Canary vs IBKR's official MCP connector](comparison.md) compares Canary with
+IBKR's hosted connector and community wrappers, and
+[Agentic trading](agentic-trading.md) explains what an assistant can and cannot
+do through these tools.
 
 ## Claude Desktop
 
 Either open the bundle
 [`canary.mcpb`](https://github.com/osauer/canary/releases/latest/download/canary.mcpb)
-with Claude Desktop (the
-[Claude Desktop install page](../../claude-desktop-interactive-brokers/index.html)
-shows each click), or, on macOS, register the binary you already installed:
+with Claude Desktop, or, on macOS, register the binary you already installed:
 
 ```sh
 canary setup claude-desktop

@@ -1,6 +1,6 @@
 # Canary vs IBKR's official MCP connector and community wrappers
 
-Updated: 2026-12-20. HTML version: https://osauer.dev/canary/canary-vs-ibkr-mcp-connector/
+Updated: 2026-12-20.
 
 Three ways let an AI assistant work with an Interactive Brokers account. IBKR's official connector is hosted. It drafts orders for you to submit at IBKR; in IBKR Autonomous Trading, a separate mode that eligible clients set up, the assistant places orders itself, using only cash you set aside for it. Community open-source wrappers forward local TWS or Client Portal calls directly from a script. Canary runs a local risk service on your machine, reconciles broker statements and can stage a simple order in TWS that only you can send.
 

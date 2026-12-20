@@ -52,22 +52,20 @@ Local Go daemon, stdio MCP server (`canary mcp`), JSON CLI (`canary`), paired ap
 - **MCP tools reference (generated):** https://osauer.dev/canary/docs/reference/mcp-tools.html
 - **CLI command reference (generated):** https://osauer.dev/canary/docs/reference/cli.html
 - **Configuration reference (generated):** https://osauer.dev/canary/docs/reference/config.html
-- **Interactive Brokers MCP server guide & IBKR cloud MCP comparison:** https://osauer.dev/canary/interactive-brokers-mcp-server/ (Markdown: https://osauer.dev/canary/interactive-brokers-mcp-server/guide.md)
-- **Connect Claude to IBKR (Claude Desktop, Claude Code, other hosts):** https://osauer.dev/canary/connect-claude-to-ibkr/ (Markdown: https://osauer.dev/canary/connect-claude-to-ibkr/guide.md)
-- **Canary vs IBKR's official hosted MCP connector and community TWS/REST wrappers (capabilities, order authority, security, setup; Markdown table):** https://osauer.dev/canary/canary-vs-ibkr-mcp-connector/comparison.md
-- **Claude Desktop `.mcpb` setup guide:** https://osauer.dev/canary/claude-desktop-interactive-brokers/
-- **Go TWS API library (`pkg/ibkr` & `twssim`) guide:** https://osauer.dev/canary/go-interactive-brokers-tws-api/ (Markdown: https://osauer.dev/canary/go-interactive-brokers-tws-api/guide.md)
+- **Connect an MCP host (Claude Desktop, Claude Code, Cursor, Zed):** https://osauer.dev/canary/docs/start/hosts.html
+- **Canary vs IBKR's official hosted MCP connector and community TWS/REST wrappers:** https://osauer.dev/canary/docs/start/comparison.html
+- **Go TWS API library (`pkg/ibkr` & `twssim`) and daemon client (`pkg/canary`):** https://osauer.dev/canary/docs/internals/go-client.html
 - **Go package docs (`pkg.go.dev`):** https://pkg.go.dev/github.com/osauer/canary/v4/pkg/ibkr
 - **Repository:** https://github.com/osauer/canary
 
 ## How Canary compares with alternatives
 
-- **Versus Interactive Brokers' official hosted MCP connector (`api.ibkr.com`):** IBKR's connector gives AI hosts cloud access to query the account and draft broker orders that the user submits at IBKR; in its separate Autonomous Trading mode, for eligible accounts, the AI places orders itself with cash the user set aside for it (an AI Partition). Canary runs locally on your machine beside IB Gateway or TWS with no cloud intermediary, exposes no MCP tool that sends, changes or cancels an order (it can stage one in TWS for the user to transmit), and adds a continuous local risk and statement engine (rulebook, whole-book risk budget, market regime and S&P 500 breadth, Activity Flex reconciliation, FX contribution, lending-fee history, borrowing/FINRA short-interest screens, Edge markout review and grouped option strategies): https://osauer.dev/canary/interactive-brokers-mcp-server/#vs-ibkr-mcp
+- **Versus Interactive Brokers' official hosted MCP connector (`api.ibkr.com`):** IBKR's connector gives AI hosts cloud access to query the account and draft broker orders that the user submits at IBKR; in its separate Autonomous Trading mode, for eligible accounts, the AI places orders itself with cash the user set aside for it (an AI Partition). Canary runs locally on your machine beside IB Gateway or TWS with no cloud intermediary, exposes no MCP tool that sends, changes or cancels an order (it can stage one in TWS for the user to transmit), and adds a continuous local risk and statement engine (rulebook, whole-book risk budget, market regime and S&P 500 breadth, Activity Flex reconciliation, FX contribution, lending-fee history, borrowing/FINRA short-interest screens, Edge markout review and grouped option strategies): https://osauer.dev/canary/docs/start/comparison.html
 - **Versus community Python/Node TWS MCP wrappers:** typical wrappers expose raw TWS socket calls (often including order placement) directly to the model. Canary ships as one signed Go binary where a single local daemon owns the TWS socket, labels stale or missing data, and compiles no order path into `canary mcp`.
 
 ## Additional guides
 
-- [Portfolio review with Claude and IBKR](https://osauer.dev/canary/portfolio-review-with-claude-ibkr/): daily portfolio, risk and statement review prompts.
+- [Your first session](https://osauer.dev/canary/docs/start/first-session.html): daily portfolio, risk and statement review walkthrough.
 - [Install guide](https://osauer.dev/canary/docs/start/install.html): checksum verification and platform setup.
 - [Connect MCP hosts](https://osauer.dev/canary/docs/start/hosts.html): Claude Desktop, Claude Code, Cursor, Zed and Continue.
 - [Connect your own LLM](https://osauer.dev/canary/docs/start/your-llm.html): driving Canary from custom agent harnesses.
@@ -76,7 +74,6 @@ Local Go daemon, stdio MCP server (`canary mcp`), JSON CLI (`canary`), paired ap
 - [Gated orders and the trading build](https://osauer.dev/canary/docs/operate/orders.html): pins, previews, journaling, policy limits and freeze.
 - [IBKR Hong Kong and Singapore accounts](https://osauer.dev/canary/docs/start/ibkr-hong-kong-singapore.html): regional calendars, multi-currency books and non-Claude MCP hosts.
 - [moomoo and Futu via OpenD](https://osauer.dev/canary/docs/start/moomoo-opend.html): experimental read-only support for stocks and ETFs.
-- [Traditional Chinese landing & start docs](https://osauer.dev/canary/zh-hant/) · [Simplified Chinese landing & start docs](https://osauer.dev/canary/zh-hans/) (English is master).
 
 ## Repository layout and contributing
 

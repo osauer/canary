@@ -11,7 +11,7 @@ After this page you can ask the AI assistant you already use about your own posi
 
 ## Claude Desktop and Claude Code
 
-**Claude Desktop.** Open [`canary.mcpb`](https://github.com/osauer/canary/releases/latest/download/canary.mcpb) with Claude Desktop. The [Claude Desktop install page](../../claude-desktop-interactive-brokers/index.html) has each step.
+**Claude Desktop.** Open [`canary.mcpb`](https://github.com/osauer/canary/releases/latest/download/canary.mcpb) with Claude Desktop. See [Connect an MCP host](hosts.md#claude-desktop).
 
 **Claude Code.** The plugin does not carry the `canary` binary, so install that too.
 

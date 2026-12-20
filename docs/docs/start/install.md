@@ -16,7 +16,7 @@ After this page Canary is installed, connected to your own IB Gateway or TWS ses
 
 | Path | How | Use it when |
 | --- | --- | --- |
-| Claude Desktop bundle | Open [`canary.mcpb`](https://github.com/osauer/canary/releases/latest/download/canary.mcpb) with Claude Desktop | Claude Desktop is your only host. The bundle carries its own binary; the [Claude Desktop install page](../../claude-desktop-interactive-brokers/index.html) has each step. |
+| Claude Desktop bundle | Open [`canary.mcpb`](https://github.com/osauer/canary/releases/latest/download/canary.mcpb) with Claude Desktop | Claude Desktop is your only host. The bundle carries its own binary; see [Connect an MCP host](hosts.md#claude-desktop). |
 | Shell installer | `curl -fsSL https://raw.githubusercontent.com/osauer/canary/main/install.sh \| sh` | You want one GPG-verified binary in `~/.local/bin` for the terminal and every MCP host. |
 | Homebrew | `brew install osauer/tap/canary` | You manage macOS or Linux CLI binaries with Homebrew. Installs the standard binary (never `canary-trading`), verified by SHA-256. |
 | npx (MCP hosts) | `npx -y @osauer/canary-mcp` | You configure a stdio MCP host directly with Node 20 or newer. Downloads, Ed25519-verifies and caches the standard binary (never `canary-trading`) on macOS, Linux and WSL. |
