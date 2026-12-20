@@ -77,8 +77,16 @@ type goListModule struct {
 }
 
 func cmdGoDeps(args []string, stdout io.Writer) (int, error) {
-	if len(args) != 0 {
-		return 2, errors.New("usage: release-check go-deps")
+	witnessRaw := ""
+	switch len(args) {
+	case 0:
+	case 2:
+		if args[0] != "--hyperserve-witness-dir" {
+			return 2, errors.New("usage: release-check go-deps [--hyperserve-witness-dir DIR]")
+		}
+		witnessRaw = args[1]
+	default:
+		return 2, errors.New("usage: release-check go-deps [--hyperserve-witness-dir DIR]")
 	}
 	root, err := repoTopLevel()
 	if err != nil {
@@ -93,10 +101,10 @@ func cmdGoDeps(args []string, stdout io.Writer) (int, error) {
 		return 1, err
 	}
 	witnessDir := ""
-	if raw := os.Getenv("CANARY_HYPERSERVE_WITNESS_DIR"); raw != "" {
-		resolved, err := filepath.EvalSymlinks(raw)
+	if witnessRaw != "" {
+		resolved, err := filepath.EvalSymlinks(witnessRaw)
 		if err != nil {
-			return 1, fmt.Errorf("HyperServe witness directory is not readable: %s", raw)
+			return 1, fmt.Errorf("HyperServe witness directory is not readable: %s", witnessRaw)
 		}
 		abs, err := filepath.Abs(resolved)
 		if err != nil {

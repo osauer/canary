@@ -41,7 +41,19 @@ type property struct {
 
 func main() {
 	output := flag.String("o", defaultOutput, "output path (- for stdout)")
+	cardPath := flag.String("card", "docs/.well-known/mcp/server-card.json", "server card path")
+	canonicalPath := flag.String("canonical", "docs/mcp-server.json", "canonical MCP discovery file")
+	cardWrite := flag.Bool("card-write", false, "rewrite the server card tools from the runtime registry and exit")
+	cardCheck := flag.Bool("card-check", false, "verify the server card tools and version against the runtime registry and exit")
 	flag.Parse()
+
+	if *cardWrite || *cardCheck {
+		if err := runServerCard(*cardPath, *canonicalPath, *cardWrite); err != nil {
+			fmt.Fprintln(os.Stderr, err)
+			os.Exit(1)
+		}
+		return
+	}
 
 	body := render(mcp.Tools)
 

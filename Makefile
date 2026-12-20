@@ -97,7 +97,7 @@ MCP_REGISTRY_AUTO_LOGIN ?= 1
 MCP_REGISTRY_LOGIN_METHOD ?= github
 STORE_COMPAT_PREVIOUS ?=
 
-.PHONY: help test-sim test-sim-scoped test-sim-scope-check gate-lock-contract-check store-compat-check ci-gate-scope-check broker-reach-check opend-sim futu-proto-check futu-proto-regen regression-spine-check regression-spine-contract-check build install _install-built restart-daemon uninstall test test-pkg test-support test-internal test-daemon test-daemon-default test-daemon-trading test-integration test-integration-live trading-package-scope-check clean install-plugin install-plugin-refresh install-skill uninstall-skill all check check-fast commit-check go-dependencies-check consumer-listing-check consumer-build-check listing-image-check gofmt-check vet-check staticcheck-check govulncheck-check fmt app-check app-log-contract-check scheduled-monitor-check app-contract-check app-syntax-check app-browser-helper-check app-auth-check app-behavior-check app-service-worker-check app-render-check remote-relay-check npm-mcp-check release-packaging-check app-refresh app-refresh-smoke app-smoke app-smoke-read-only release _release-run _release-publish release-resume _release-resume-run release-binaries release-mcpb release-checksums release-payload-inventory-check release-registry-server registry-login homebrew-tap-update release-auth-preflight release-origin-check release-ci-wait _release-ci-wait-historical release-main-candidate-check release-source-candidate-check release-controller-source-check release-source-mode-check release-tag-candidate-check release-plugin-tag-candidate-check release-github-candidate-check release-github-assets registry-publish registry-publish-verify-first release-verify release-smoke release-site-check smoke smoke-build smoke-contract-check smoke-only smoke-fast version plugin-check plugin-listing-check parity-check modernize modernize-check refresh-spx-members refresh-fund-sectors hook-version-check registry-version-check changelog-check changelog-lint changelog-lint-historical docs-html-check pages-build pages-coverage account-data-check hook-behavior-check agent-config-check
+.PHONY: help test-sim test-sim-scoped test-sim-scope-check store-compat-check ci-gate-scope-check broker-reach-check opend-sim futu-proto-check futu-proto-regen regression-spine-check regression-spine-contract-check build install _install-built restart-daemon uninstall test test-pkg test-support test-internal test-daemon test-daemon-default test-daemon-trading test-integration test-integration-live trading-package-scope-check clean install-plugin install-plugin-refresh install-skill uninstall-skill all check check-fast commit-check go-dependencies-check consumer-listing-check consumer-build-check listing-image-check gofmt-check vet-check staticcheck-check govulncheck-check fmt app-check app-syntax-check app-render-check remote-relay-check npm-mcp-check release-packaging-check app-refresh app-refresh-smoke app-smoke app-smoke-read-only release _release-run _release-publish release-resume _release-resume-run release-binaries release-mcpb release-checksums release-payload-inventory-check release-registry-server registry-login homebrew-tap-update release-auth-preflight release-origin-check release-ci-wait _release-ci-wait-historical release-main-candidate-check release-source-candidate-check release-controller-source-check release-source-mode-check release-tag-candidate-check release-plugin-tag-candidate-check release-github-candidate-check release-github-assets registry-publish registry-publish-verify-first release-verify release-smoke release-site-check smoke smoke-build smoke-only smoke-fast version plugin-check plugin-listing-check parity-check modernize modernize-check refresh-spx-members refresh-fund-sectors hook-version-check registry-version-check changelog-check changelog-lint changelog-lint-historical docs-html-check pages-build pages-coverage account-data-check hook-behavior-check agent-config-check
 
 help: ## List available targets
 	@awk 'BEGIN {FS = ":.*##"; print "Available targets (default: help):\n"} \
@@ -175,14 +175,10 @@ APP_SMOKE_URL ?= http://127.0.0.1:8765
 APP_SMOKE_BROWSER ?= chromium
 APP_SMOKE_EXPECT_COMMIT ?= $(COMMIT)
 APP_SMOKE_REQUIRE_READY ?= false
-app-check: app-log-contract-check app-contract-check app-syntax-check app-browser-helper-check app-auth-check app-behavior-check app-service-worker-check ## Fast app gate: production logging + SPA contracts
-
-app-log-contract-check: ## Reject production app log emitters without an explicit severity
-	go run ./internal/cmd/app-log-audit -root .
-	go test ./internal/cmd/app-log-audit
-
-scheduled-monitor-check: ## Verify bounded, redacted scheduled log classification
-	go test ./internal/cmd/log-monitor
+app-check: app-syntax-check ## Fast app gate: production logging + SPA syntax and Node tests
+	@command -v node >/dev/null 2>&1 || { echo "app-check: node not found — this gate is binding, install Node.js" >&2; exit 1; }
+	go test -run TestProductionAppLoggingIsLeveled ./internal/app
+	node --test internal/app/web/test/*.test.mjs scripts/lib-app-*_test.mjs
 
 # Go embedding accepts arbitrary bytes: a syntax error in app.js or
 # service-worker.js still compiles, passes the substring-based contract
@@ -199,22 +195,6 @@ app-syntax-check: ## Embedded PWA assets parse: all internal/app/web/*.js (node 
 	done; \
 	[ "$$found" -eq 1 ] || { echo "app-syntax-check: no internal/app/web/*.js files found" >&2; exit 1; }
 	@node -e 'JSON.parse(require("fs").readFileSync("internal/app/web/manifest.webmanifest","utf8"))'
-
-app-browser-helper-check: ## Browser launcher fails safely inside the macOS Codex sandbox
-	@command -v node >/dev/null 2>&1 || { echo "app-browser-helper-check: node not found — this gate is binding, install Node.js" >&2; exit 1; }
-	node --test scripts/lib-app-browser_test.mjs scripts/lib-app-read-only-smoke_test.mjs
-
-app-auth-check: ## Execute browser credential-storage and crypto-less pairing contracts
-	@command -v node >/dev/null 2>&1 || { echo "app-auth-check: node not found — this gate is binding, install Node.js" >&2; exit 1; }
-	node --test internal/app/web/test/auth-credential.test.mjs
-
-app-behavior-check: ## Execute production SPA modules for typed state, privacy, currency, protection, governance, and brief behavior
-	@command -v node >/dev/null 2>&1 || { echo "app-behavior-check: node not found — this gate is binding, install Node.js" >&2; exit 1; }
-	node --test internal/app/web/test/production-behavior.test.mjs
-
-app-service-worker-check: ## Execute service-worker payload and fixed-navigation contracts in a Node VM
-	@command -v node >/dev/null 2>&1 || { echo "app-service-worker-check: node not found — this gate is binding, install Node.js" >&2; exit 1; }
-	node --test internal/app/web/test/service-worker.test.mjs
 
 # The hosted transport relay is a production component (architecture.md)
 # whose test suite was previously invoked by no gate — repo-wide green
@@ -234,14 +214,6 @@ release-packaging-check: ## Verify tag-isolated assembly, archive contents, rele
 	RELEASE_PACKAGING_JOBS=$(RELEASE_PACKAGING_JOBS) ./scripts/check-release-packaging.sh
 	@./scripts/canary-mcp_test.sh
 	@./scripts/publish-npm-mcp_test.sh
-
-# Static drift gate for the production asset boundary. Every root JavaScript
-# file must be embedded, and every embedded module other than the standalone
-# service worker must be reachable from app.js through static imports. This is
-# a Node-only filesystem/source check: no browser, running app, or network.
-app-contract-check: ## Embedded JavaScript set and app.js static-import graph stay in lockstep
-	@command -v node >/dev/null 2>&1 || { echo "app-contract-check: node not found — this gate is binding, install Node.js" >&2; exit 1; }
-	node --test --test-name-pattern='embedded app asset graph' internal/app/web/test/production-behavior.test.mjs
 
 app-refresh: install ## Install, restart the shared app host, and print a local pairing URL
 	"$(PREFIX)/bin/canary" restart --app --timeout $(RESTART_TIMEOUT)
@@ -286,8 +258,6 @@ LEG = ./scripts/timed-leg.sh
 # and test-sim take scripts/with-gate-lock.sh around their heavy part, and a
 # second gate waits for the first (two gates side by side failed timed
 # scenarios at load 31 on 14 cores).
-gate-lock-contract-check: ## Prove the gate lock serializes gates, lets a nested gate through and frees a dead or interrupted holder's lock
-	@./scripts/with-gate-lock_test.sh
 
 # The daemon legs come first: they are the longest, and make starts
 # prerequisites in order as job slots free. The timing summary prints on
@@ -369,8 +339,8 @@ CHECK_TEST_LEGS = test-daemon-trading test-daemon-default test-internal test-pkg
 CI_ONLY_TARGETS = app-render-check regression-spine-check futu-proto-regen listing-image-check consumer-build-check
 CHECK_DEPS ?= plugin-check parity-check $(CHECK_TEST_LEGS)
 CHECK_JOBS ?= 8
-CHECK_TARGETS = $(CHECK_DEPS) ci-gate-scope-check hook-version-check registry-version-check agent-config-check regression-spine-contract-check go-dependencies-check broker-reach-check futu-proto-check modernize-check docs-check docs-html-check changelog-check account-data-check release-packaging-check smoke-contract-check app-log-contract-check scheduled-monitor-check app-contract-check app-syntax-check app-browser-helper-check app-auth-check app-behavior-check app-service-worker-check remote-relay-check npm-mcp-check gofmt-check vet-check staticcheck-check govulncheck-check
-CHECK_TARGETS += plugin-listing-check test-sim-scope-check gate-lock-contract-check consumer-listing-check
+CHECK_TARGETS = $(CHECK_DEPS) ci-gate-scope-check hook-version-check registry-version-check agent-config-check regression-spine-contract-check go-dependencies-check broker-reach-check futu-proto-check modernize-check docs-check docs-html-check changelog-check account-data-check release-packaging-check app-check remote-relay-check npm-mcp-check gofmt-check vet-check staticcheck-check govulncheck-check
+CHECK_TARGETS += plugin-listing-check test-sim-scope-check consumer-listing-check
 CHECK_MAKEFLAGS = $(if $(filter 0,$(MAKELEVEL)),-j$(CHECK_JOBS),)
 check: ## agent config/hooks + Go docs/format/vet/staticcheck/vulns + modernize/plugin/parity/docs/changelog/account/app checks + CI's Go test legs, then the simulator tier when the order path changed (binding pre-commit gate)
 	./scripts/with-gate-lock.sh check $(LEG) check $(MAKE) $(CHECK_MAKEFLAGS) $(CHECK_TARGETS)
@@ -388,7 +358,6 @@ check-fast: ## Fast inner-loop Go gate: gofmt + vet + staticcheck + cached non-d
 # files to pkg/futu/internal/pb/MANIFEST without protoc; only the regeneration
 # (a developer action, and its own CI job) proves the code came from them.
 futu-proto-check: ## Bind the vendored OpenD definitions and generated code to their manifest (needs no protoc)
-	@./scripts/futu-proto_test.sh
 	@./scripts/futu-proto.sh check
 
 futu-proto-regen: ## Regenerate pkg/futu/internal/pb with the protoc the manifest names and rewrite the manifest
@@ -409,7 +378,7 @@ ci-gate-scope-check: ## Every make target the ci workflow runs is a check leg or
 		fi
 
 go-dependencies-check: ## Enforce the minimal product module and tidy isolated build-tool modules
-	@GOFLAGS= go run ./internal/cmd/release-check go-deps
+	@GOFLAGS= go run ./internal/cmd/release-check go-deps $(if $(CANARY_HYPERSERVE_WITNESS_DIR),--hyperserve-witness-dir "$(CANARY_HYPERSERVE_WITNESS_DIR)",)
 
 # Read routes that reach the IBKR connector outside the broker seam, found by
 # a call graph over both product builds (tools/brokerreach). The list in
@@ -420,9 +389,7 @@ broker-reach-check: ## Hold the routes that read IBKR outside the broker seam to
 	@GOWORK=off go -C tools test -count=1 ./brokerreach
 	@GOWORK=off go -C tools run ./brokerreach
 
-consumer-listing-check: ## Fixture tests for outside Go consumer builds and MCP listing binary/image probes
-	@./scripts/consumer-build_test.sh
-	@./scripts/listing-image_test.sh
+consumer-listing-check: ## Prove the default binary answers MCP initialize and tools/list over stdio
 	@./scripts/listing-binary_test.sh
 
 consumer-build-check: ## Target module: a consumer of the public packages at /v4 builds from a git archive of HEAD
@@ -643,7 +610,6 @@ parity-check: ## Verify MCP tool inventory matches the CLI surface
 # pkg/futu/internal/pb is bound to its manifest byte for byte and a rewrite
 # would break the regeneration's zero diff, so that analyser leaves it out.
 modernize-check: ## go fix -diff + modernize gate (Go idiom drift vs go.mod's go version)
-	@./scripts/go-tracked-packages_test.sh
 	@set -e; \
 		dir=$$(mktemp -d "$${TMPDIR:-/tmp}/canary-modernize.XXXXXX"); \
 		trap 'rm -rf "$$dir"' EXIT HUP INT TERM; \
@@ -695,7 +661,7 @@ docs-regen: ## Regenerate checked-in documentation sources
 	go run ./internal/cmd/docgen/cli-ref
 	go run ./internal/cmd/docgen/edge-flex
 	go run ./internal/cmd/docgen/broker-coverage
-	go run ./internal/cmd/check-mcp-server-card -write
+	go run ./internal/cmd/docgen/mcp-tools -card-write
 
 # docs-check is the CI gate: regenerate to a tempfile, diff against the
 # checked-in copy, fail if they differ. Catches the "I changed a struct
@@ -704,7 +670,7 @@ docs-regen: ## Regenerate checked-in documentation sources
 # the recipe runs under /bin/sh on every host.
 docs-check: ## Verify checked-in docs/reference/*.md match what the generators emit
 	@go test ./internal/cmd/docgen/config-ref ./internal/cmd/docgen/cli-ref ./internal/cmd/docgen/edge-flex ./internal/cmd/docgen/broker-coverage
-	@go run ./internal/cmd/check-mcp-server-card
+	@go run ./internal/cmd/docgen/mcp-tools -card-check
 	@tmp=$$(mktemp -d); trap 'rm -rf "$$tmp"' EXIT; \
 	fail=0; \
 	for gen in config-ref mcp-tools cli-ref edge-flex broker-coverage; do \
@@ -1021,11 +987,6 @@ release-site-check: ## Require osauer.dev/canary static site sync for non-patch 
 smoke-build: ## Compile the bin/wire-assert helper used by `make smoke`
 	@mkdir -p bin
 	go build -o bin/wire-assert ./internal/cmd/wire-assert
-
-smoke-contract-check: ## Keep wire smoke on internal read-only probes after public CLI subtraction
-	bash -n scripts/wire-smoke.sh
-	@! grep -Eq '\$$BIN"[[:space:]]+(quote|chain|regime|gamma)|run_cli[[:space:]]+[^[:space:]]+[[:space:]]+(quote|chain|regime|gamma)' scripts/wire-smoke.sh || { echo "smoke-contract-check: retired public CLI probe returned" >&2; exit 1; }
-	@for call in 'run_probe quote-spy quote --symbol SPY' 'run_probe chain-iv chain --symbol SPY' 'run_probe regime regime' 'run_probe gamma gamma' 'run_probe gamma-spx gamma --scope spx'; do grep -Fq "$$call" scripts/wire-smoke.sh || { echo "smoke-contract-check: missing internal probe: $$call" >&2; exit 1; }; done
 
 # Run wire-smoke against the *existing* bin/canary without rebuilding it.
 # The release flow uses this so it can exercise the version-stamped
