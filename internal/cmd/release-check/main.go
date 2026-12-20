@@ -67,6 +67,16 @@ func run(args []string, stdout, stderr io.Writer) int {
 		code, err = cmdGitHubRelease(rest, stdout)
 	case "retry-transport":
 		code, err = cmdRetryTransport(rest, stdout, stderr)
+	case "registry-server":
+		code, err = cmdRegistryServer(rest, stdout)
+	case "registry-verify-first":
+		code, err = cmdRegistryVerifyFirst(rest, stdout, stderr)
+	case "registry-publish":
+		code, err = cmdRegistryPublish(rest, stdout, stderr)
+	case "homebrew-tap":
+		code, err = cmdHomebrewTap(rest, stdout)
+	case "public-self-update":
+		code, err = cmdPublicSelfUpdate(rest, stdout)
 	default:
 		fmt.Fprintf(stderr, "release-check: unknown subcommand %q\n", sub)
 		return 2

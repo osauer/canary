@@ -833,7 +833,7 @@ test-pkg: trading-package-scope-check ## Run pkg/ibkr/... (both build modes) and
 test-support: ## Run command, Go client and CI/release support tests under -race
 	$(LEG) support-cmd go test -race -timeout=180s ./cmd/...
 	$(LEG) support-client go test -race -timeout=60s ./pkg/canary ./pkg/canarytest/...
-	$(LEG) support-scripts go test -race -timeout=60s ./internal/cmd/release-registry-server ./internal/cmd/release-ci-wait ./internal/cmd/release-sign-ed25519 ./internal/cmd/refresh-fund-sectors
+	$(LEG) support-scripts go test -race -timeout=60s ./internal/cmd/release-ci-wait ./internal/cmd/release-sign-ed25519 ./internal/cmd/refresh-fund-sectors
 
 # The TWS simulator's scenarios: the real daemon against pkg/ibkr/twssim
 # (internal-docs/guides/tws-simulator.md). The daemon's trading leg runs
@@ -1130,7 +1130,7 @@ release-registry-server: ## Generate and validate dist/server.json for MCP Regis
 	trap 'rm -f "$$template"' EXIT HUP INT TERM; \
 	GOFLAGS= go run ./internal/cmd/release-check tag-file \
 		"$(RELEASE_VERSION)" server.json "$$template"; \
-	go run ./internal/cmd/release-registry-server "$(RELEASE_VERSION)" "$$template" \
+	GOFLAGS= go run ./internal/cmd/release-check registry-server "$(RELEASE_VERSION)" "$$template" \
 		"$(DIST_DIR)/canary-$(RELEASE_VERSION).mcpb" "$(DIST_DIR)/server.json"; \
 	GOFLAGS= go run ./internal/cmd/release-check retry-transport $(MCP_PUBLISHER) validate "$(DIST_DIR)/server.json"
 
@@ -1142,7 +1142,7 @@ homebrew-tap-update: ## Update osauer/homebrew-tap Formula/canary.rb from a publ
 		echo "homebrew-tap-update: RELEASE_VERSION is required, e.g. make homebrew-tap-update RELEASE_VERSION=v3.53.3" >&2; \
 		exit 1; \
 	fi
-	./scripts/update-homebrew-tap.sh "$(RELEASE_VERSION)"
+	GOFLAGS= go run ./internal/cmd/release-check homebrew-tap "$(RELEASE_VERSION)"
 
 release-auth-preflight: ## Fail-fast signing key + gh auth + registry fallback preconditions
 	@go run ./internal/cmd/release-sign-ed25519 \
@@ -1262,7 +1262,7 @@ registry-publish: ## Recover registry publication from an exact tagged release w
 	$(MAKE) _release-ci-wait-historical RELEASE_PIPELINE_ENTRY=release-resume RELEASE_VERSION=$(RELEASE_VERSION)
 	$(MAKE) release-registry-server RELEASE_VERSION=$(RELEASE_VERSION)
 	MCP_REGISTRY_AUTO_LOGIN=$(MCP_REGISTRY_AUTO_LOGIN) MCP_REGISTRY_LOGIN_METHOD=$(MCP_REGISTRY_LOGIN_METHOD) \
-		./scripts/registry-publish-with-login.sh "$(MCP_PUBLISHER)" "$(DIST_DIR)/server.json"
+		GOFLAGS= go run ./internal/cmd/release-check registry-publish "$(MCP_PUBLISHER)" "$(DIST_DIR)/server.json"
 
 registry-publish-verify-first: ## Release-only: wait for Actions OIDC, then fall back to direct login + publish
 	$(if $(filter default,$(origin MAKE)),,$(error registry-publish-verify-first: MAKE must not be overridden))
@@ -1290,7 +1290,7 @@ registry-publish-verify-first: ## Release-only: wait for Actions OIDC, then fall
 	$(if $(filter release,$(RELEASE_PIPELINE_ENTRY)),$(MAKE) release-github-candidate-check RELEASE_VERSION=$(RELEASE_VERSION),$(MAKE) release-github-assets RELEASE_VERSION=$(RELEASE_VERSION))
 	$(MAKE) _release-ci-wait-historical RELEASE_PIPELINE_ENTRY=release-resume RELEASE_VERSION=$(RELEASE_VERSION)
 	$(MAKE) release-registry-server RELEASE_VERSION=$(RELEASE_VERSION)
-	@./scripts/registry-publish-verify-first.sh "$(RELEASE_VERSION)" \
+	@GOFLAGS= go run ./internal/cmd/release-check registry-verify-first "$(RELEASE_VERSION)" \
 		"$(DIST_DIR)/server.json" \
 		make --no-print-directory registry-publish \
 		RELEASE_VERSION="$(RELEASE_VERSION)" DIST_DIR="$(DIST_DIR)" \
@@ -1681,8 +1681,8 @@ _release-resume-run:
 	$(MAKE) release-tag-candidate-check RELEASE_VERSION=$(RELEASE_VERSION)
 	$(MAKE) release-plugin-tag-candidate-check RELEASE_VERSION=$(RELEASE_VERSION)
 	$(MAKE) registry-publish-verify-first RELEASE_PIPELINE_ENTRY=release-resume RELEASE_VERSION=$(RELEASE_VERSION)
-	@./scripts/check-public-self-update.sh "$(RELEASE_VERSION)"
-	@./scripts/update-homebrew-tap.sh --skip-if-older "$(RELEASE_VERSION)"
+	@GOFLAGS= go run ./internal/cmd/release-check public-self-update "$(RELEASE_VERSION)"
+	@GOFLAGS= go run ./internal/cmd/release-check homebrew-tap --skip-if-older "$(RELEASE_VERSION)"
 	@echo
 	@echo "Resumed $(RELEASE_VERSION):"
 	@echo "  https://github.com/osauer/canary/releases/tag/$(RELEASE_VERSION)"
@@ -1853,8 +1853,8 @@ _release-run:
 	$(MAKE) release-tag-candidate-check RELEASE_VERSION=$(RELEASE_VERSION)
 	$(MAKE) release-plugin-tag-candidate-check RELEASE_VERSION=$(RELEASE_VERSION)
 	$(MAKE) registry-publish-verify-first RELEASE_PIPELINE_ENTRY=release RELEASE_VERSION=$(RELEASE_VERSION)
-	@./scripts/check-public-self-update.sh "$(RELEASE_VERSION)"
-	@./scripts/update-homebrew-tap.sh --skip-if-older "$(RELEASE_VERSION)"
+	@GOFLAGS= go run ./internal/cmd/release-check public-self-update "$(RELEASE_VERSION)"
+	@GOFLAGS= go run ./internal/cmd/release-check homebrew-tap --skip-if-older "$(RELEASE_VERSION)"
 	@echo
 	@echo "Released $(RELEASE_VERSION):"
 	@echo "  https://github.com/osauer/canary/releases/tag/$(RELEASE_VERSION)"

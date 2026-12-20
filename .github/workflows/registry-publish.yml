@@ -123,5 +123,5 @@ jobs:
           set -euo pipefail
           GOFLAGS= go run ./internal/cmd/release-check retry-transport bin/mcp-publisher login github-oidc
           MCP_REGISTRY_AUTO_LOGIN=0 \
-            ./scripts/registry-publish-with-login.sh \
+            GOFLAGS= go run ./internal/cmd/release-check registry-publish \
             bin/mcp-publisher dist/server.json

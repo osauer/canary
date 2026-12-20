@@ -19,8 +19,6 @@ tests=(
 	./scripts/build-release-artifacts_test.sh
 	./scripts/build-mcpb_test.sh
 	./scripts/install_test.sh
-	./scripts/registry-publish-verify-first_test.sh
-	./scripts/check-public-self-update_test.sh
 	./scripts/lib-daemon-control_test.sh
 	./scripts/release-smoke_test.sh
 )
