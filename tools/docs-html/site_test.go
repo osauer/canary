@@ -33,8 +33,8 @@ func TestAnchorsMatchRenderedHeadings(t *testing.T) {
 		t.Fatal(err)
 	}
 	for source, output := range map[string]string{
-		"docs/docs/start/updating.md":    "docs/start/updating.html",
-		"docs/docs/start/comparison.md":  "docs/start/comparison.html",
+		"docs/docs/start/updating.md":      "docs/start/updating.html",
+		"docs/docs/start/comparison.md":    "docs/start/comparison.html",
 		"docs/docs/internals/go-client.md": "docs/internals/go-client.html",
 	} {
 		data, err := os.ReadFile(filepath.Join(root, filepath.FromSlash(source)))
@@ -67,12 +67,12 @@ func TestAnchorsMatchRenderedHeadings(t *testing.T) {
 func TestRetiredLandingURLsRedirect(t *testing.T) {
 	site := renderSite(t)
 	for path, wantTarget := range map[string]string{
-		"interactive-brokers-mcp-server/index.html":    "../docs/start/hosts.html",
+		"interactive-brokers-mcp-server/index.html":     "../docs/start/hosts.html",
 		"claude-desktop-interactive-brokers/index.html": "../docs/start/hosts.html",
-		"connect-claude-to-ibkr/index.html":            "../docs/start/hosts.html",
-		"portfolio-review-with-claude-ibkr/index.html": "../docs/start/first-session.html",
-		"canary-vs-ibkr-mcp-connector/index.html":      "../docs/start/comparison.html",
-		"go-interactive-brokers-tws-api/index.html":    "../docs/internals/go-client.html",
+		"connect-claude-to-ibkr/index.html":             "../docs/start/hosts.html",
+		"portfolio-review-with-claude-ibkr/index.html":  "../docs/start/first-session.html",
+		"canary-vs-ibkr-mcp-connector/index.html":       "../docs/start/comparison.html",
+		"go-interactive-brokers-tws-api/index.html":     "../docs/internals/go-client.html",
 	} {
 		raw, err := os.ReadFile(filepath.Join(site, filepath.FromSlash(path)))
 		if err != nil {
