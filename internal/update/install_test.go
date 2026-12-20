@@ -121,6 +121,58 @@ func TestLatestReleaseNamesNewerMajor(t *testing.T) {
 	}
 }
 
+func TestFetchLatestReleasePagination(t *testing.T) {
+	var pageCalls int
+	var srv *httptest.Server
+	srv = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		pageCalls++
+		switch r.URL.Query().Get("page") {
+		case "", "1":
+			w.Header().Set("Link", `<`+srv.URL+`/releases?per_page=100&page=2>; rel="next", <`+srv.URL+`/releases?per_page=100&page=2>; rel="last"`)
+			_, _ = w.Write([]byte(`[{"tag_name":"v4.0.2"},{"tag_name":"v4.0.1"}]`))
+		case "2":
+			_, _ = w.Write([]byte(`[{"tag_name":"v2.8.5"},{"tag_name":"v2.8.4"}]`))
+		default:
+			w.WriteHeader(http.StatusNotFound)
+		}
+	}))
+	defer srv.Close()
+
+	// Installed v2.8.4 is only on page 2; updater must follow Link rel="next"
+	// and still report NewerMajor v4.0.2 from page 1.
+	pageCalls = 0
+	got, err := fetchLatestReleaseFromURL(context.Background(), srv.Client(), srv.URL+"/releases?per_page=100", "v2.8.4")
+	if err != nil {
+		t.Fatalf("v2.8.4 across pages failed: %v", err)
+	}
+	if got.TagName != "v2.8.5" || got.NewerMajor != "v4.0.2" {
+		t.Fatalf("got %+v, want TagName=v2.8.5 NewerMajor=v4.0.2", got)
+	}
+	if pageCalls != 2 {
+		t.Fatalf("expected 2 page fetches for v2.8.4, got %d", pageCalls)
+	}
+
+	// Installed v4.0.1 is already on page 1; updater should stop after page 1.
+	pageCalls = 0
+	got, err = fetchLatestReleaseFromURL(context.Background(), srv.Client(), srv.URL+"/releases?per_page=100", "v4.0.1")
+	if err != nil || got.TagName != "v4.0.2" || got.NewerMajor != "" {
+		t.Fatalf("v4.0.1 got %+v err=%v", got, err)
+	}
+	if pageCalls != 1 {
+		t.Fatalf("expected early stop at 1 page for v4.0.1, got %d", pageCalls)
+	}
+
+	// Cross-host Link header must be ignored (never redirect off origin).
+	crossSrv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Link", `<https://evil.example/releases?page=2>; rel="next"`)
+		_, _ = w.Write([]byte(`[{"tag_name":"v4.0.2"}]`))
+	}))
+	defer crossSrv.Close()
+	if _, err := fetchLatestReleaseFromURL(context.Background(), crossSrv.Client(), crossSrv.URL+"/releases", "v2.8.4"); err == nil {
+		t.Fatal("expected NoReleaseOnMajorError when Link points off-origin")
+	}
+}
+
 // GitHub lists only the newest releases. Once a later major line has filled
 // that list, an older line finds no release of its own; the error must still
 // name the newer line, or its users are never told.

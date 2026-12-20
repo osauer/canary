@@ -10,6 +10,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"net/url"
 	"os"
 	"runtime"
 	"strings"
@@ -27,7 +28,10 @@ const GitHubReleasesURL = "https://api.github.com/repos/osauer/canary/releases?p
 // httpTimeout bounds any single HTTP request (metadata or download).
 // 60s comfortably covers a ~20MB tarball over a slow connection while
 // keeping a stuck CDN from hanging the install indefinitely.
-const httpTimeout = 60 * time.Second
+const (
+	httpTimeout     = 60 * time.Second
+	maxReleasePages = 10
+)
 
 // Release is the subset of the GitHub release JSON we consume. Only
 // the fields we read are unmarshalled — drift on unrelated fields
@@ -60,35 +64,93 @@ type Asset struct {
 // the default client behaviour (GitHub serves the JSON directly with
 // no redirect, but a future API edge change is harmless).
 func FetchLatestRelease(ctx context.Context, installedVersion string) (*Release, error) {
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, GitHubReleasesURL, nil)
-	if err != nil {
-		return nil, fmt.Errorf("build request: %w", err)
-	}
-	// Identify the tool to GitHub's API ops so a misbehaving release of
-	// Canary can be traced to its source. Matches the pattern the SPX
-	// refresher uses against Wikipedia.
-	req.Header.Set("User-Agent", "canary-update")
-	req.Header.Set("Accept", "application/vnd.github+json")
+	return fetchLatestReleaseFromURL(ctx, &http.Client{Timeout: httpTimeout}, GitHubReleasesURL, installedVersion)
+}
 
-	client := &http.Client{Timeout: httpTimeout}
-	resp, err := client.Do(req)
+func fetchLatestReleaseFromURL(ctx context.Context, client *http.Client, baseURL, installedVersion string) (*Release, error) {
+	origin, err := url.Parse(baseURL)
 	if err != nil {
-		return nil, fmt.Errorf("fetch release metadata: %w", err)
+		return nil, fmt.Errorf("parse releases URL: %w", err)
 	}
-	defer resp.Body.Close()
-	if resp.StatusCode != http.StatusOK {
-		return nil, fmt.Errorf("github releases API returned status %d", resp.StatusCode)
+	var all []Release
+	visited := map[string]bool{}
+	nextURL := baseURL
+
+	for page := 0; page < maxReleasePages && nextURL != ""; page++ {
+		if visited[nextURL] {
+			break
+		}
+		visited[nextURL] = true
+
+		req, err := http.NewRequestWithContext(ctx, http.MethodGet, nextURL, nil)
+		if err != nil {
+			return nil, fmt.Errorf("build request: %w", err)
+		}
+		// Identify the tool to GitHub's API ops so a misbehaving release of
+		// Canary can be traced to its source. Matches the pattern the SPX
+		// refresher uses against Wikipedia.
+		req.Header.Set("User-Agent", "canary-update")
+		req.Header.Set("Accept", "application/vnd.github+json")
+
+		resp, err := client.Do(req)
+		if err != nil {
+			return nil, fmt.Errorf("fetch release metadata: %w", err)
+		}
+		// Cap the body read so a misbehaving server can't OOM the CLI.
+		body, readErr := io.ReadAll(io.LimitReader(resp.Body, 4<<20))
+		statusCode := resp.StatusCode
+		linkHeader := resp.Header.Get("Link")
+		resp.Body.Close()
+
+		if statusCode != http.StatusOK {
+			return nil, fmt.Errorf("github releases API returned status %d", statusCode)
+		}
+		if readErr != nil {
+			return nil, fmt.Errorf("read release metadata: %w", readErr)
+		}
+		var pageReleases []Release
+		if err := json.Unmarshal(body, &pageReleases); err != nil {
+			return nil, fmt.Errorf("parse release metadata: %w", err)
+		}
+		all = append(all, pageReleases...)
+		if rel, err := latestReleaseForInstalledMajor(all, installedVersion); err == nil {
+			return rel, nil
+		}
+		nextURL = nextReleasePageURL(linkHeader, origin)
 	}
-	// Cap the body read so a misbehaving server can't OOM the CLI.
-	body, err := io.ReadAll(io.LimitReader(resp.Body, 4<<20))
-	if err != nil {
-		return nil, fmt.Errorf("read release metadata: %w", err)
+	return latestReleaseForInstalledMajor(all, installedVersion)
+}
+
+// nextReleasePageURL extracts a rel="next" URL from an RFC 5988 Link header
+// and accepts it only when it stays on the same scheme and host as origin.
+func nextReleasePageURL(linkHeader string, origin *url.URL) string {
+	for part := range strings.SplitSeq(linkHeader, ",") {
+		part = strings.TrimSpace(part)
+		if !strings.HasPrefix(part, "<") {
+			continue
+		}
+		end := strings.Index(part, ">")
+		if end <= 1 {
+			continue
+		}
+		rawURL := part[1:end]
+		isNext := false
+		for param := range strings.SplitSeq(part[end+1:], ";") {
+			if strings.EqualFold(strings.TrimSpace(param), `rel="next"`) || strings.EqualFold(strings.TrimSpace(param), "rel=next") {
+				isNext = true
+				break
+			}
+		}
+		if !isNext {
+			continue
+		}
+		parsed, err := url.Parse(rawURL)
+		if err != nil || parsed.Scheme != origin.Scheme || parsed.Host != origin.Host {
+			return ""
+		}
+		return parsed.String()
 	}
-	var releases []Release
-	if err := json.Unmarshal(body, &releases); err != nil {
-		return nil, fmt.Errorf("parse release metadata: %w", err)
-	}
-	return latestReleaseForInstalledMajor(releases, installedVersion)
+	return ""
 }
 
 // NoReleaseOnMajorError reports that the release list holds no stable release
