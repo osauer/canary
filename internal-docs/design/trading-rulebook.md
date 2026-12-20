@@ -68,7 +68,9 @@ thresholds produced it. The fingerprint's projection version is
   written in that file. The compiled defaults are starting limits the owner
   adopted, not individually approved thresholds.
 - `canary rules policy set|reset` writes only the keys that differ from the
-  baseline. In agent sessions it is human-only. Edits are version-gated. An
+  baseline. It is human-only: the CLI writes the file itself, so it refuses
+  every origin but an interactive terminal, and the agent hooks refuse it
+  earlier. Edits are version-gated. An
   unreadable or invalid file leaves the policy in force unchanged.
 - `set` refuses retired keys: `cash_sell_only_pct`, `cash_reserve_min_pct`
   and top-level `net_exposure_*_pct`. A file that still carries one loads
