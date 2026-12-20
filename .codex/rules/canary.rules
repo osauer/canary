@@ -97,7 +97,7 @@ prefix_rule(
 )
 
 prefix_rule(
-    pattern = [["ibkr", "canary"], "order", ["place", "modify", "cancel"]],
+    pattern = [["ibkr", "canary"], "order", ["place", "modify", "cancel", "tws-cancel", "tws-modify"]],
     decision = "prompt",
     justification = "Broker writes require an explicit transaction-specific current-turn instruction in addition to hook and daemon gates.",
     match = [
@@ -105,6 +105,7 @@ prefix_rule(
         "canary order cancel ORDER_ID --json",
         "canary order place --preview-token TOKEN --json",
         "canary order modify ORDER_ID --preview-token TOKEN --json",
+        "canary order tws-cancel 123 --json",
     ],
 )
 
@@ -215,7 +216,7 @@ prefix_rule(
 prefix_rule(
     pattern = ["make", ["smoke", "smoke-fast"]],
     decision = "prompt",
-    justification = "Live-gateway smoke targets need a current-turn human decision; headless delegates fail closed and run offline gates only (root AGENTS.md).",
+    justification = "Live-gateway smoke targets reach the owner's live gateway and need a current-turn human decision.",
     match = [
         "make smoke",
         "make smoke-fast",
@@ -265,6 +266,43 @@ prefix_rule(
     match = [
         "canary settings --json set trading.freeze=true",
         "canary settings -json set features.stock_protection.enabled=false",
+    ],
+)
+
+prefix_rule(
+    pattern = ["canary", "proposals", "queue"],
+    decision = "prompt",
+    justification = "A queued authorisation lets Canary send an order in a later window; arming needs the owner's signed credential.",
+    match = [
+        "canary proposals queue arm --stdin --json",
+    ],
+)
+
+prefix_rule(
+    pattern = ["canary", "policy", ["capital-event", "correct-peak", "override", "reset-drawdown"]],
+    decision = "forbidden",
+    justification = "Policy writes are the owner's, run from an interactive terminal; the daemon refuses them from other origins.",
+    match = [
+        "canary policy override --control KEY --reason S --hours 1",
+        "canary policy reset-drawdown --reason S",
+    ],
+)
+
+prefix_rule(
+    pattern = ["canary", "recon", "dismiss"],
+    decision = "forbidden",
+    justification = "Dismissing a reconciliation line is a human-only governance act from an interactive terminal.",
+    match = [
+        "canary recon dismiss --line ID --reason S",
+    ],
+)
+
+prefix_rule(
+    pattern = ["canary", "opportunities", "reconcile-exercise"],
+    decision = "forbidden",
+    justification = "Attesting that an exercise is fully resolved is a human-only act from an interactive terminal.",
+    match = [
+        "canary opportunities reconcile-exercise REF 1 --evidence E --confirm-complete",
     ],
 )
 

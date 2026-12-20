@@ -21,10 +21,16 @@ func TestProjectCodexDefaultsStayBounded(t *testing.T) {
 	var cfg struct {
 		SandboxMode    string `toml:"sandbox_mode"`
 		ApprovalPolicy string `toml:"approval_policy"`
+		Model          string `toml:"model"`
 		Agents         struct {
 			MaxThreads int `toml:"max_threads"`
 			MaxDepth   int `toml:"max_depth"`
 		} `toml:"agents"`
+		MCPServers map[string]struct {
+			Tools map[string]struct {
+				ApprovalMode string `toml:"approval_mode"`
+			} `toml:"tools"`
+		} `toml:"mcp_servers"`
 	}
 	if _, err := toml.DecodeFile(repoPath(".codex", "config.toml"), &cfg); err != nil {
 		t.Fatalf("decode project Codex config: %v", err)
@@ -41,12 +47,25 @@ func TestProjectCodexDefaultsStayBounded(t *testing.T) {
 	if cfg.Agents.MaxDepth != 1 {
 		t.Fatalf("agents.max_depth=%d, want 1", cfg.Agents.MaxDepth)
 	}
+	// A pinned model holds every session on that model after a better one
+	// ships; the user's own Codex setting chooses it.
+	if cfg.Model != "" {
+		t.Fatalf("model=%q, want no project pin", cfg.Model)
+	}
+	// Staging writes to TWS and needs the owner's instruction in the current
+	// turn, so Codex asks before either staging tool runs.
+	for _, tool := range []string{"canary_staging_order", "canary_staging"} {
+		if got := cfg.MCPServers["canary"].Tools[tool].ApprovalMode; got != "prompt" {
+			t.Fatalf("mcp_servers.canary.tools.%s.approval_mode=%q, want prompt", tool, got)
+		}
+	}
 }
 
 func TestReviewerAgentsStayReadOnly(t *testing.T) {
+	// The project declares no Codex subagents; one added later reviews only.
 	paths, err := filepath.Glob(repoPath(".codex", "agents", "*.toml"))
-	if err != nil || len(paths) == 0 {
-		t.Fatalf("glob reviewer agents: paths=%v err=%v", paths, err)
+	if err != nil {
+		t.Fatalf("glob reviewer agents: %v", err)
 	}
 	for _, path := range paths {
 		var cfg struct {

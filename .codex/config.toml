@@ -1,6 +1,5 @@
 # Project-scoped Codex settings for Canary.
 # Loaded only after this project is trusted by Codex.
-model = "gpt-6-astra"
 
 # Keep routine code work inside the checkout. Commands that need to install a
 # binary, mutate runtime state, or reach outside the workspace must cross the
@@ -15,18 +14,6 @@ multi_agent = true
 max_threads = 4
 max_depth = 1
 
-[agents.trading_safety_reviewer]
-description = "Read-only review of broker-adjacent semantics, trading safety, data quality, and gates."
-config_file = "./agents/trading-safety-reviewer.toml"
-
-[agents.risk_governance_reviewer]
-description = "Read-only review of risk policy, pre/post-trade controls, reporting authority, exceptions, and operating cadence."
-config_file = "./agents/risk-governance-reviewer.toml"
-
-[agents.spa_authority_reviewer]
-description = "Read-only review of Canary SPA authority, live snapshot semantics, and rendered QA gates."
-config_file = "./agents/spa-authority-reviewer.toml"
-
 [mcp_servers.canary]
 command = "canary"
 args = ["mcp"]
@@ -35,3 +22,12 @@ tool_timeout_sec = 60
 enabled = true
 required = false
 default_tools_approval_mode = "auto"
+
+# The two staging tools write to TWS (an untransmitted line, or the switch).
+# AGENTS.md asks for the owner's instruction in the current turn, so Codex
+# always asks before calling them, whatever the server default means.
+[mcp_servers.canary.tools.canary_staging_order]
+approval_mode = "prompt"
+
+[mcp_servers.canary.tools.canary_staging]
+approval_mode = "prompt"

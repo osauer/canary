@@ -1,0 +1,171 @@
+// Copyright (c) 2026 Oliver Sauer
+// SPDX-License-Identifier: MIT
+
+package agentconfig
+
+import (
+	"encoding/json"
+	"errors"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"slices"
+	"strings"
+	"testing"
+
+	"github.com/osauer/canary/v4/internal/cli"
+)
+
+// hookExempt names the confirm-class commands the Claude hook lets through
+// while trading is not write-ready, with the reason. Every other
+// confirm-class command reaches the broker and must be refused there. The
+// hook and the Codex rules are hand-written lists; this test ties them to the
+// catalogue, so a confirm-class command added later fails here until someone
+// decides how agents meet it. (Added 2026-12-20: `order tws-cancel`,
+// `order tws-modify` and `staging` had passed the hook unchecked.)
+var hookExempt = map[string]string{
+	"opportunities reconcile-exercise": "human terminal only: the CLI refuses every other origin",
+	"policy capital-event":             "human terminal only: the daemon accepts policy writes from human origins only",
+	"policy correct-peak":              "human terminal only: the daemon accepts policy writes from human origins only",
+	"policy override":                  "human terminal only: the daemon accepts policy writes from human origins only",
+	"policy reset-drawdown":            "human terminal only: the daemon accepts policy writes from human origins only",
+	"recon dismiss":                    "human terminal only: a governance act the daemon takes from human origins only",
+	"proposals queue":                  "arming needs the owner's device-signed credential; the other verbs prepare, list or withdraw",
+	"proposals reduce":                 "previews unless --submit, which the hook checks as a broker write",
+}
+
+// localLifecycle names confirm-class commands that manage the local
+// processes and reach no broker. Neither guard constrains them: restarting
+// and updating the local service is routine agent work.
+var localLifecycle = map[string]bool{"app restart": true, "restart": true, "stop": true, "update": true}
+
+// hookStaging names broker-facing commands that need no write-ready trading
+// route (staging ships in every build and transmits nothing): the hook lets
+// them through when run directly and refuses them inside shell composition,
+// like every broker write.
+var hookStaging = map[string]bool{"staging clear": true, "staging off": true, "staging on": true, "staging order": true}
+
+func confirmCommands() []string {
+	var out []string
+	for _, spec := range cli.Catalog() {
+		subs := 0
+		for _, sub := range spec.Subcommands {
+			if sub.Guard == cli.GuardConfirm {
+				out = append(out, spec.Name+" "+sub.Name)
+				subs++
+			}
+		}
+		if spec.Guard == cli.GuardConfirm && len(spec.Subcommands) == 0 {
+			out = append(out, spec.Name)
+		}
+	}
+	slices.Sort(out)
+	return out
+}
+
+// runHook feeds one Bash command line to the Claude hook with a stub canary
+// on PATH whose trading status is not write-ready, and reports whether the
+// hook refused it.
+func runHook(t *testing.T, stubDir, line string) bool {
+	t.Helper()
+	payload, err := json.Marshal(map[string]any{
+		"tool_name":  "Bash",
+		"tool_input": map[string]string{"command": line},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	cmd := exec.Command("bash", repoPath("claude-plugin", "hooks", "canary-pre-tool-use.sh"))
+	cmd.Stdin = strings.NewReader(string(payload))
+	cmd.Env = append(os.Environ(), "PATH="+stubDir+string(os.PathListSeparator)+os.Getenv("PATH"))
+	err = cmd.Run()
+	if err == nil {
+		return false
+	}
+	if exit, ok := errors.AsType[*exec.ExitError](err); ok && exit.ExitCode() == 2 {
+		return true
+	}
+	t.Fatalf("hook on %q: %v", line, err)
+	return false
+}
+
+func TestConfirmCommandsAreGuardedForAgents(t *testing.T) {
+	for _, tool := range []string{"bash", "jq"} {
+		if _, err := exec.LookPath(tool); err != nil {
+			t.Skipf("%s unavailable", tool)
+		}
+	}
+	stub := t.TempDir()
+	status := `{"mode":"paper","account":"DU0000000","gateway_port":7497,"can_write":false,"blocked":true,"write_blockers":[{"code":"trading_disabled"}]}`
+	script := "#!/bin/sh\necho '" + status + "'\n"
+	if err := os.WriteFile(filepath.Join(stub, "canary"), []byte(script), 0o755); err != nil {
+		t.Fatal(err)
+	}
+
+	commands := confirmCommands()
+	for _, c := range commands {
+		line := "canary " + c + " X1"
+		_, exempt := hookExempt[c]
+		exempt = exempt || localLifecycle[c]
+		staging := hookStaging[c]
+		switch {
+		case exempt && staging:
+			t.Errorf("%q is listed both as exempt and as staging", c)
+		case staging:
+			if runHook(t, stub, line) {
+				t.Errorf("staging command %q is refused when run directly", c)
+			}
+			if !runHook(t, stub, line+" && true") {
+				t.Errorf("staging command %q passes the hook inside shell composition", c)
+			}
+		case !exempt:
+			if !runHook(t, stub, line) {
+				t.Errorf("confirm-class command %q passes the hook while trading is not write-ready: guard it, or list it in hookExempt with the reason", c)
+			}
+		}
+	}
+	for c := range hookExempt {
+		if !slices.Contains(commands, c) {
+			t.Errorf("hookExempt names %q, which is not a confirm-class command", c)
+		}
+	}
+	for c := range localLifecycle {
+		if !slices.Contains(commands, c) {
+			t.Errorf("localLifecycle names %q, which is not a confirm-class command", c)
+		}
+	}
+	for c := range hookStaging {
+		if !slices.Contains(commands, c) {
+			t.Errorf("hookStaging names %q, which is not a confirm-class command", c)
+		}
+	}
+}
+
+// Codex must ask before, or refuse, every confirm-class command that is not
+// local process lifecycle.
+func TestConfirmCommandsPromptInCodex(t *testing.T) {
+	codex, err := exec.LookPath("codex")
+	if err != nil {
+		t.Skip("codex unavailable")
+	}
+	rules := repoPath(".codex", "rules", "canary.rules")
+	for _, c := range confirmCommands() {
+		if localLifecycle[c] {
+			continue
+		}
+		args := append([]string{"execpolicy", "check", "--rules", rules, "--", "canary"}, strings.Fields(c)...)
+		out, err := exec.Command(codex, append(args, "X1")...).Output()
+		if err != nil {
+			t.Fatalf("codex execpolicy on %q: %v", c, err)
+		}
+		var got struct {
+			Decision string `json:"decision"`
+		}
+		if err := json.Unmarshal(out, &got); err != nil {
+			t.Fatalf("codex execpolicy on %q: %v: %s", c, err, out)
+		}
+		if got.Decision != "prompt" && got.Decision != "forbidden" {
+			t.Errorf("Codex decides %q for confirm-class command %q; want prompt or forbidden", got.Decision, c)
+		}
+	}
+}

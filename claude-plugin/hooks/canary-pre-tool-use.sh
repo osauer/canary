@@ -376,8 +376,16 @@ broker_write_command() {
 	} ||
 	has_re '(^|[[:space:]/])(ibkr|canary)[[:space:]]+opportunities[[:space:]]+(preview|exercise|ignore)([[:space:]]|$)' ||
 	has_re '(^|[[:space:]/])(ibkr|canary)[[:space:]]+strategies([[:space:]]+[^[:space:]|;&]+)*[[:space:]]+(open|close|reduce|add)([[:space:]]|$)' ||
-	has_re '(^|[[:space:]/])(ibkr|canary)[[:space:]]+order[[:space:]]+(preview|place|modify|cancel)([[:space:]]|$)' ||
+	has_re '(^|[[:space:]/])(ibkr|canary)[[:space:]]+order[[:space:]]+(preview|place|modify|cancel|tws-cancel|tws-modify)([[:space:]]|$)' ||
 	has_re '(^|[[:space:]/])(ibkr|canary)[[:space:]]+(submit|place|transmit|modify|cancel|close)([[:space:]]|$)'
+}
+
+# Staging writes an untransmitted line to TWS or switches staging. It ships in
+# every build and needs no write-ready trading route, so it is not checked
+# against trading.status; like every broker write it must run directly, so
+# the command the user approved is the one that runs.
+staging_command() {
+  has_re '(^|[[:space:]/])(ibkr|canary)[[:space:]]+staging[[:space:]]+(on|off|clear|order)([[:space:]]|$)'
 }
 
 # A settings write is any `settings` invocation with a `set` word: the CLI
@@ -436,7 +444,7 @@ state_write_command() {
 }
 
 cancel_command() {
-  has_re '(^|[[:space:]/])(ibkr|canary)[[:space:]]+order[[:space:]]+cancel([[:space:]]|$)' ||
+  has_re '(^|[[:space:]/])(ibkr|canary)[[:space:]]+order[[:space:]]+(cancel|tws-cancel)([[:space:]]|$)' ||
     has_re '(^|[[:space:]/])(ibkr|canary)[[:space:]]+cancel([[:space:]]|$)'
 }
 
@@ -444,7 +452,7 @@ if read_only_help_command; then
   exit 0
 fi
 
-if shell_composition && { broker_write_command || state_write_command; }; then
+if shell_composition && { broker_write_command || state_write_command || staging_command; }; then
   block "Run broker-adjacent Canary CLI write commands directly, without shell composition, pipes, redirection, command substitution, or chained commands."
 fi
 
