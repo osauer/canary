@@ -31,7 +31,7 @@
       "name": "Oliver Sauer",
       "url": "https://github.com/osauer"
     },
-    "dateModified": "2026-12-18T08:45:00+01:00",
+    "dateModified": "2026-12-20T05:51:00+01:00",
     "description": "IBKR's hosted MCP connector, community TWS and Client Portal MCP wrappers, and Canary compared: what an assistant can do, security and privacy, and setup.",
     "headline": "Canary vs IBKR's official MCP connector and community wrappers",
     "isPartOf": {
@@ -52,7 +52,7 @@
       "name": "Can I use both?",
       "acceptedAnswer": {
         "@type": "Answer",
-        "text": "Yes. IBKR's connector signs in through IBKR's servers, and Canary reads your local IB Gateway or TWS session. You can keep the daily risk review on Canary and use IBKR's connector for a look from your phone."
+        "text": "Yes. IBKR's connector signs in through IBKR's servers, and Canary reads your local IB Gateway or TWS session. You can keep the daily risk review on Canary and use IBKR's connector for a look from your phone. Whether Canary sees positions held in an AI Partition is not known: IBKR's pages do not say whether they appear in the TWS session."
       }
     },
     {
@@ -170,8 +170,8 @@
     <section class="wrap hero vs-hero" aria-labelledby="hero-title">
       <div class="hero-lockup"><a href="../"><img class="hero-mark" src="../social/canary-icon.png" width="192" height="192" alt="Canary app icon"></a><p class="kicker"><a href="../">Canary</a> · Comparison</p></div>
       <h1 id="hero-title">Canary vs IBKR&#39;s official MCP connector</h1>
-      <p class="lead">Three ways let an AI assistant work with an Interactive Brokers account. IBKR&#39;s official connector is hosted and drafts orders in IBKR&#39;s platform. Community open-source wrappers forward local TWS or Client Portal calls directly from a script. Canary runs a local risk service on your machine, reconciles broker statements and can stage a simple order in TWS that only you can send.</p>
-      <p class="stamp">Updated 2026-12-18</p>
+      <p class="lead">Three ways let an AI assistant work with an Interactive Brokers account. IBKR&#39;s official connector is hosted. It drafts orders for you to submit at IBKR; in IBKR Autonomous Trading, a separate mode that eligible clients set up, the assistant places orders itself, using only cash you set aside for it. Community open-source wrappers forward local TWS or Client Portal calls directly from a script. Canary runs a local risk service on your machine, reconciles broker statements and can stage a simple order in TWS that only you can send.</p>
+      <p class="stamp">Updated 2026-12-20</p>
     </section>
 
     <section class="wrap glance" aria-label="At a glance">
@@ -180,8 +180,8 @@
         <h2>Official and hosted, with nothing to install.</h2>
         <ul>
           <li>Nothing to install or keep running</li>
-          <li>Works in browser and phone assistants; reads linked accounts</li>
-          <li>Drafts orders at IBKR for you to submit; never sends one itself</li>
+          <li>Works in browser and phone assistants</li>
+          <li>Drafts orders for you to submit; in its separate Autonomous Trading mode, trades by itself with cash you set aside</li>
         </ul>
       </article>
       <article>
@@ -220,7 +220,7 @@
           <tr><th scope="row">Allocation and exposure</th><td class="y"><b>Yes</b>Portfolio allocation and risk exposures</td><td class="n"><b>No</b>Returns raw positions; the assistant sums them</td><td class="y"><b>Yes</b>By underlying, with an option strategy kept as one position</td></tr>
           <tr><th scope="row">Contract search</th><td class="y"><b>Yes</b></td><td class="u"><b>Varies</b>Most expose symbol lookup</td><td class="y"><b>Yes</b>Stock and ETF listings, by symbol or company name</td></tr>
           <tr><th scope="row">Option chains</th><td class="y"><b>Yes</b></td><td class="u"><b>Varies</b>Some fetch chains; Greeks and open interest vary</td><td class="y"><b>Yes</b>Live expiries and strikes with quotes, implied volatility, Greeks and open interest. Recorded daily snapshots are in Canary&#39;s command line only.</td></tr>
-          <tr><th scope="row">Several linked accounts</th><td class="y"><b>Yes</b></td><td class="u"><b>Varies</b>Passes through whatever the session exposes</td><td class="n"><b>No</b>Canary reads one account</td></tr>
+          <tr><th scope="row">Several linked accounts</th><td class="n"><b>No, not yet</b>One account per connection; IBKR says support for several is planned</td><td class="u"><b>Varies</b>Passes through whatever the session exposes</td><td class="n"><b>No</b>Canary reads one account</td></tr>
           <tr><th scope="row">Which positions break your risk rules</th><td class="u"><b>Not listed</b></td><td class="n"><b>No</b>No built-in rule engine</td><td class="y"><b>Yes</b>Checked every minute</td></tr>
           <tr><th scope="row">Risk budget against your own limits</th><td class="u"><b>Not listed</b></td><td class="n"><b>No</b></td><td class="y"><b>Yes</b>For the whole book, against limits you set</td></tr>
           <tr><th scope="row">Plans to protect or reduce positions</th><td class="y"><b>Yes</b>The assistant works them out when you ask</td><td class="n"><b>No</b>The assistant improvises from raw positions</td><td class="y"><b>Yes</b>Canary works them out from your rules: stops, exits and reductions, with their cost</td></tr>
@@ -234,9 +234,9 @@
         <tbody>
           <tr class="grp"><th scope="rowgroup" colspan="4"><span class="kicker">What the assistant can do</span></th></tr>
           <tr><th scope="row">Read the account</th><td class="y"><b>Yes</b></td><td class="y"><b>Yes</b></td><td class="y"><b>Yes</b></td></tr>
-          <tr><th scope="row">Draft an order for you to approve</th><td class="y"><b>Yes</b>You review and submit it in the AI Instructions tab of an IBKR platform</td><td class="u"><b>Varies</b>Rarely staged; most either expose live order placement or are read-only</td><td class="y"><b>Yes, single orders</b>A stock, an ETF or one option contract (a call or a put), as a limit order for the day, checked against your limits and staged in TWS, where you press Transmit. One order per stock can wait, counting options on that stock. No spreads or other orders with several legs, no stops, no changes to an order. Needs TWS with its Read-Only API setting off, which lets any program on your computer send orders to TWS.</td></tr>
-          <tr><th scope="row">Send an order without your approval</th><td class="n"><b>No</b>A draft never becomes an order by itself</td><td class="u"><b>Varies, often yes</b>Many expose direct place, modify or cancel tools to the assistant</td><td class="n"><b>No</b>A staged order does nothing until you press Transmit in TWS</td></tr>
-          <tr><th scope="row">Change limits or settings</th><td class="u"><b>Not listed</b></td><td class="n"><b>No</b>No risk-limit layer to configure</td><td class="n"><b>No</b>It cannot change a limit or a rule. It can do two things: open the statement setup page on your machine, and switch order staging on or off</td></tr>
+          <tr><th scope="row">Draft an order for you to approve</th><td class="y"><b>Yes</b>Stocks, ETFs, options, futures and two-leg option combinations, as market or limit orders. You review and submit each one in the AI Instructions tab of an IBKR platform</td><td class="u"><b>Varies</b>Rarely staged; most either expose live order placement or are read-only</td><td class="y"><b>Yes, single orders</b>A stock, an ETF or one option contract (a call or a put), as a limit order for the day, checked against your limits and staged in TWS, where you press Transmit. One order per stock can wait, counting options on that stock. No spreads or other orders with several legs, no stops, no changes to an order. Needs TWS with its Read-Only API setting off, which lets any program on your computer send orders to TWS.</td></tr>
+          <tr><th scope="row">Send an order without your approval</th><td class="y"><b>Yes, in one mode</b>In Autonomous Trading, a separate mode that eligible clients set up, the assistant places, changes and cancels orders itself inside an AI Partition, a part of your account that you fund with cash: stocks and options only, no margin, no short selling, and IBKR says it cannot see or touch the rest of your account. IBKR tells you of each trade. Otherwise no: a draft never becomes an order by itself</td><td class="u"><b>Varies, often yes</b>Many expose direct place, modify or cancel tools to the assistant</td><td class="n"><b>No</b>A staged order does nothing until you press Transmit in TWS. The separate trading version, which places orders from its command line, is described under Common questions</td></tr>
+          <tr><th scope="row">Change limits or settings</th><td class="n"><b>No</b>It cannot change your account settings or permissions, or move money. In Autonomous Trading, IBKR enforces the limits you set (order value, orders per hour, a floor on the partition&#39;s value) and the assistant cannot override them</td><td class="n"><b>No</b>No risk-limit layer to configure</td><td class="n"><b>No</b>It cannot change a limit or a rule. It can do two things: open the statement setup page on your machine, and switch order staging on or off</td></tr>
         </tbody>
         <tbody>
           <tr class="grp"><th scope="rowgroup" colspan="4"><span class="kicker">Where you can use it</span></th></tr>
@@ -249,12 +249,12 @@
           <tr class="grp"><th scope="rowgroup" colspan="4"><span class="kicker">Security and privacy</span></th></tr>
           <tr><th scope="row">Sign-in</th><td>On IBKR&#39;s own login screen. The AI tool never receives your password.</td><td>Uses your logged-in TWS, IB Gateway or local Client Portal Gateway; a few read credentials from environment variables.</td><td>No separate sign-in. Canary uses the IB Gateway or TWS session you are logged in to and never sees your password.</td></tr>
           <tr><th scope="row">Keys and tokens</th><td>No API keys are shared with the AI tool.</td><td>Usually none for TWS; environment variables or config files when web gateways are used.</td><td>The Flex token for statements is typed into a local page and never passes through chat.</td></tr>
-          <tr><th scope="row">Revoking access</th><td>IBKR says you control what the AI can access. Its pages do not say how.</td><td>Remove the server from the assistant&#39;s settings, or stop the process.</td><td>Remove Canary from the assistant&#39;s settings, or stop Canary.</td></tr>
+          <tr><th scope="row">Revoking access</th><td>In IBKR&#39;s Client Portal, under Settings, Manage Third-Party Consents. In Autonomous Trading that stops new orders, but working orders are not cancelled and positions stay open.</td><td>Remove the server from the assistant&#39;s settings, or stop the process.</td><td>Remove Canary from the assistant&#39;s settings, or stop Canary. Orders already staged stay in TWS until you transmit or delete them there.</td></tr>
           <tr><th scope="row">Where the broker connection runs</th><td>On IBKR&#39;s servers.</td><td>On your machine (or a container you run), connecting to TWS, IB Gateway or Client Portal Gateway over localhost.</td><td>On your machine. Canary&#39;s background service takes local connections only, through a Unix socket, never a network port.</td></tr>
           <tr><th scope="row">What is open to your local network</th><td>IBKR&#39;s pages do not say. The connector runs on IBKR&#39;s servers.</td><td>Nothing over stdio; a local HTTP or SSE port if run as a network MCP server.</td><td>Nothing by default. If you start Canary&#39;s optional phone app, it is served over unencrypted HTTP on your local network, to paired devices only. Run it on a network you trust.</td></tr>
           <tr><th scope="row">What the AI provider receives</th><td>Whatever the assistant reads through a tool.</td><td>Whatever raw broker payload the tool returns.</td><td>The same.</td></tr>
           <tr><th scope="row">Other parties that receive data</th><td>None named besides IBKR. Its privacy policy is linked from the connector listing.</td><td>Depends on the repository and its Python or Node dependency tree.</td><td>Canary sends no telemetry or account data to its maintainer. To fetch earnings dates and bond details, it sends tickers and bond identifiers you hold to public sources such as Nasdaq and TreasuryDirect, without quantities or account details. If you turn on remote access for the phone app, its traffic passes through a relay the maintainer runs. If you turn on phone notifications, the browser&#39;s push service receives a redacted alert.</td></tr>
-          <tr><th scope="row">If the assistant is misled by text it reads</th><td>It can draft an order. Nothing is submitted until you submit it yourself at IBKR.</td><td>If the wrapper exposes order tools and TWS allows API orders, a misled assistant can transmit, change or cancel orders directly.</td><td>It can stage orders in TWS, at most five waiting and at most 20 staged, each counted over 24 hours, and switch staging off, or back on unless you switched it off in a terminal. An order that sells an option you do not hold is refused unless the limits you set allow it. A staged order does nothing until you press Transmit, so read every line in TWS before you do. No tool sends, changes or cancels an order or changes a limit.</td></tr>
+          <tr><th scope="row">If the assistant is misled by text it reads</th><td>Unless you set up Autonomous Trading, it can only draft an order, and nothing is submitted until you submit it yourself at IBKR. In Autonomous Trading it can place, change and cancel orders itself, but only with the cash you moved into the AI Partition. IBKR tells you of each trade and enforces the limits you set there; setting them is optional.</td><td>If the wrapper exposes order tools and TWS allows API orders, a misled assistant can transmit, change or cancel orders directly.</td><td>It can stage orders in TWS, at most five waiting and at most 20 staged, each counted over 24 hours, and switch staging off, or back on unless you switched it off in a terminal. An order that sells an option you do not hold is refused unless the limits you set allow it. A staged order does nothing until you press Transmit, so read every line in TWS before you do. No tool sends, changes or cancels an order or changes a limit.</td></tr>
           <tr><th scope="row">Account data stored on your machine</th><td>IBKR&#39;s pages do not say. The connector runs on IBKR&#39;s servers.</td><td>Usually none beyond process logs; stateless per request.</td><td>A local database and logs, protected only by your user account.</td></tr>
           <tr><th scope="row">Software you have to trust</th><td>IBKR&#39;s hosted service.</td><td>The repository code plus a Python or Node runtime and its installed packages.</td><td>An open-source program. Each release has signed checksums, so you can check that a download is genuine.</td></tr>
           <tr><th scope="row">Who stands behind it</th><td>Interactive Brokers, with its customer support.</td><td>Individual open-source authors. Usually no signed binaries or private security channel.</td><td>An independent maintainer. No support contract. Security problems can be reported privately on GitHub.</td></tr>
@@ -264,15 +264,16 @@
           <tr><th scope="row">Made by</th><td>Interactive Brokers</td><td>Individual community repositories on GitHub</td><td>An independent open-source project, MIT licence</td></tr>
           <tr><th scope="row">Where it runs</th><td>On IBKR&#39;s servers, as a remote MCP server</td><td>On your machine, usually as a Python, Node or Docker MCP process</td><td>On your machine, as a daemon with a stdio MCP server</td></tr>
           <tr><th scope="row">What must be running</th><td>Only the AI tool</td><td>IB Gateway, TWS or IBKR&#39;s Java Client Portal Gateway, plus Python, Node or Docker</td><td>IB Gateway 10.37+ or TWS, logged in, with API access on</td></tr>
-          <tr><th scope="row">Account</th><td>An IBKR account. Not available in India or Japan.</td><td>IBKR Pro for TWS wrappers; Client Portal wrappers work where the web API is enabled</td><td>IBKR Pro. IBKR Lite has no TWS API.</td></tr>
+          <tr><th scope="row">Account</th><td>An IBKR account. Not available in India or Japan. Autonomous Trading is narrower: an individual, non-margin account (not joint, retirement, adviser-managed or IBKR Lite) at IBKR&#39;s US, Australian, Irish or Singapore company, and you qualify with a knowledge check or ten approved draft trades over two weeks.</td><td>IBKR Pro for TWS wrappers; Client Portal wrappers work where the web API is enabled</td><td>IBKR Pro. IBKR Lite has no TWS API.</td></tr>
           <tr><th scope="row">Platforms</th><td>Any, through the AI tool</td><td>macOS, Linux and Windows</td><td>macOS and Linux. Windows through WSL.</td></tr>
           <tr><th scope="row">Cost</th><td>No additional cost</td><td>No charge</td><td>No charge</td></tr>
-          <tr><th scope="row">Setup</th><td>Add the connector, sign in, authorise</td><td>Clone a repository, install dependencies (or pull a container) and edit the MCP config</td><td>One download to open in Claude Desktop, or one install command (including <code>npx -y @osauer/canary-mcp</code>)</td></tr>
+          <tr><th scope="row">Setup</th><td>Add the connector, sign in, authorise. Autonomous Trading is set up separately: a custom connector, a qualification step and a funded AI Partition</td><td>Clone a repository, install dependencies (or pull a container) and edit the MCP config</td><td>One download to open in Claude Desktop, or one install command (including <code>npx -y @osauer/canary-mcp</code>)</td></tr>
         </tbody>
       </table>
       </div>
-      <p class="legend"><span><i class="y"></i><b>Yes</b> and</span> <span><i class="n"></i><b>No</b> follow each product&#39;s published design.</span> <span><i class="u"></i><b>Not listed</b> means IBKR&#39;s two pages do not mention it; <b>Varies</b> means community wrappers differ.</span></p>
-      <p class="source">The IBKR column follows IBKR&#39;s <a href="https://investors.interactivebrokers.com/en/trading/ai-integrations.php">AI integrations page</a> and its <a href="https://claude.com/connectors/interactive-brokers">Claude connector listing</a>, both read on 2026-12-15. IBKR changes its connector on its own schedule, so check those pages for the current state. The community column describes typical open-source Python and Node MCP servers built on <code>ib_async</code>, <code>ibapi</code> or IBKR&#39;s Client Portal Web API. The Canary column follows its <a href="https://github.com/osauer/canary/blob/main/SECURITY.md">security policy</a> and <a href="https://github.com/osauer/canary/blob/main/PRIVACY.md">privacy notice</a>.</p>
+      <p class="legend"><span><i class="y"></i><b>Yes</b> and</span> <span><i class="n"></i><b>No</b> follow each product&#39;s published design.</span> <span><i class="u"></i><b>Not listed</b> means IBKR&#39;s pages do not mention it; <b>Varies</b> means community wrappers differ.</span></p>
+      <p class="source">Unless a row names Autonomous Trading, the IBKR column describes the standard connection, which IBKR calls Review &amp; Approve: the assistant reads the account and drafts orders. In Autonomous Trading it sees and trades only the part of the account you set aside for it.</p>
+      <p class="source">The IBKR column follows IBKR&#39;s <a href="https://www.interactivebrokers.com/en/trading/ai-integrations.php">AI integrations page</a>, its <a href="https://www.interactivebrokers.com/support/faq/content/connecting-ibkr-account-ai-platform-1437187133">questions and answers on connecting an AI platform</a>, which are the source for most of what this page says about Autonomous Trading, the <a href="https://investors.interactivebrokers.com/en/trading/ai-integrations.php">investor-site copy of the first page</a>, which lists the account data an assistant can read and does not describe Autonomous Trading, and its <a href="https://claude.com/marketplace/plugins/interactive-brokers">listing in Claude&#39;s directory</a>, which describes order drafts only, all read on 2026-12-19. Where the investor-site copy differs from the first two, this comparison follows those. IBKR changes its connector on its own schedule, so check those pages for the current state. The community column describes typical open-source Python and Node MCP servers built on <code>ib_async</code>, <code>ibapi</code> or IBKR&#39;s Client Portal Web API. The Canary column follows its <a href="https://github.com/osauer/canary/blob/main/SECURITY.md">security policy</a> and <a href="https://github.com/osauer/canary/blob/main/PRIVACY.md">privacy notice</a>.</p>
     </section>
 
     <section class="wrap section split" aria-labelledby="needs-title">
@@ -307,6 +308,8 @@
         <p>Canary&#39;s MCP server works only with assistants that run on the same machine.</p>
         <h3>You want to approve orders outside TWS</h3>
         <p>Canary stages an order only in TWS, not through IB Gateway, and only a limit order for the day for a stock, an ETF or a single option contract: no spreads, stops or changes to an order. IBKR&#39;s connector shows its drafts in the AI Instructions tab of an IBKR platform.</p>
+        <h3>You want the assistant to place orders by itself</h3>
+        <p>If your account is eligible, IBKR Autonomous Trading lets the assistant trade a live account without asking you each time, with only the cash you set aside for it. Canary&#39;s assistant tools stop at staging an order for you to transmit.</p>
         <h3>You have an IBKR Lite account</h3>
         <p>Canary needs the TWS API, which IBKR Lite does not have.</p>
         <h3>You want a product IBKR supports</h3>
@@ -336,7 +339,7 @@
       </div>
       <div class="canary-answers">
         <h3>Can I use both?</h3>
-        <p>Yes. IBKR&#39;s connector signs in through IBKR&#39;s servers, and Canary reads your local IB Gateway or TWS session. You can keep the daily risk review on Canary and use IBKR&#39;s connector for a look from your phone.</p>
+        <p>Yes. IBKR&#39;s connector signs in through IBKR&#39;s servers, and Canary reads your local IB Gateway or TWS session. You can keep the daily risk review on Canary and use IBKR&#39;s connector for a look from your phone. Whether Canary sees positions held in an AI Partition is not known: IBKR&#39;s pages do not say whether they appear in the TWS session.</p>
         <h3>Is Canary an official Interactive Brokers product?</h3>
         <p>No. Canary is an independent open-source project. Interactive Brokers does not build, endorse or support it.</p>
         <h3>Can Canary place trades through an assistant?</h3>

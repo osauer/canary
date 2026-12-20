@@ -29,7 +29,7 @@
         "headline": "IBKR / Interactive Brokers MCP server for local trading research",
         "description": "A practical guide to running Canary as a local Interactive Brokers MCP server with IB Gateway or TWS, for portfolio analysis, risk checks and market context in Claude Desktop, Claude Code, Cursor and Zed.",
         "url": "https://osauer.dev/canary/interactive-brokers-mcp-server/",
-        "dateModified": "2026-12-19",
+        "dateModified": "2026-12-20",
         "author": {
           "@type": "Person",
           "name": "Oliver Sauer",
@@ -52,7 +52,7 @@
         "applicationSubCategory": "Model Context Protocol server",
         "operatingSystem": "macOS, Linux, Unix",
         "softwareVersion": "3.57.0",
-        "dateModified": "2026-12-19",
+        "dateModified": "2026-12-20",
         "codeRepository": "https://github.com/osauer/canary",
         "isAccessibleForFree": true,
         "sameAs": [
@@ -93,7 +93,7 @@
             "name": "How does Canary differ from Interactive Brokers' official MCP connector?",
             "acceptedAnswer": {
               "@type": "Answer",
-              "text": "Interactive Brokers' official connector gives AI hosts cloud access to your account for direct queries and broker-assisted orders. Canary runs locally on your own machine against IB Gateway or TWS and adds a continuous risk and research engine: rulebook checks, a whole-book risk budget, market regime and S&P 500 breadth sensors, Flex statement reconciliation, FX contribution, Edge trade reviews, borrowing and FINRA short-interest screens, and grouped option strategies, all behind an MCP boundary with no tool that sends an order."
+              "text": "Interactive Brokers' official connector gives AI hosts cloud access to your account for direct queries and order drafts that you submit at IBKR. In IBKR Autonomous Trading, a separate mode that eligible clients set up, the AI places orders itself with cash you set aside for it. Canary runs locally on your own machine against IB Gateway or TWS and adds a continuous risk and research engine: rulebook checks, a whole-book risk budget, market regime and S&P 500 breadth sensors, Flex statement reconciliation, FX contribution, Edge trade reviews, borrowing and FINRA short-interest screens, and grouped option strategies, all behind an MCP boundary with no tool that sends an order."
             }
           }
         ]
@@ -858,7 +858,7 @@ canary setup reporting   # optional: IBKR statements for performance, Edge and F
       <div>
         <div class="section-head">
           <h2>Canary vs IBKR’s official MCP connector.</h2>
-          <p>Interactive Brokers offers its own hosted MCP connector for direct account access and broker-assisted orders. Canary solves a different problem: it runs a local risk and research engine beside IB Gateway or TWS, and lets Claude, Cursor, scripts and your phone read the same computed evidence.</p>
+          <p>Interactive Brokers offers its own hosted MCP connector for direct account access and order drafts that you submit at IBKR. In IBKR Autonomous Trading, a separate mode that eligible clients set up, the assistant places orders itself with cash you set aside for it. Canary solves a different problem: it runs a local risk and research engine beside IB Gateway or TWS, and lets Claude, Cursor, scripts and your phone read the same computed evidence.</p>
           <p>Use IBKR’s hosted connector when you want a cloud link without running local software. Use Canary, alone or alongside it, when you want broker data kept on your own machine, computed risk and statement checks behind an MCP boundary that cannot send an order, and one daemon shared across your CLI, Go code and AI host.</p>
         </div>
       </div>

@@ -1,6 +1,6 @@
 # Interactive Brokers (IBKR) MCP server for local trading research
 
-Updated: 2026-12-15. HTML version: https://osauer.dev/canary/interactive-brokers-mcp-server/
+Updated: 2026-12-20. HTML version: https://osauer.dev/canary/interactive-brokers-mcp-server/
 
 Canary (`canary mcp`) is a local stdio Model Context Protocol (MCP) server for Interactive Brokers (IBKR). It connects your local IB Gateway (10.37+) or Trader Workstation (TWS) session to Claude Desktop, Claude Code, Cursor, Zed, Continue and other local stdio MCP hosts.
 
@@ -66,7 +66,7 @@ Provide the absolute path to `canary` (`exec` does not expand `~`):
 
 ## Canary vs IBKR's official MCP connector
 
-Interactive Brokers offers a hosted remote MCP connector for direct account queries and broker-assisted order drafts. Canary runs locally beside IB Gateway or TWS, gives the assistant no tool that transmits, changes or cancels an order, and adds a continuous local risk and statement engine (rulebook, risk budget, market regime, SPX dealer gamma, S&P 500 breadth, Flex reconciliation, FX attribution, lending fees and Edge review). You can use both side by side.
+Interactive Brokers offers a hosted remote MCP connector for direct account queries and order drafts that you submit at IBKR. In IBKR Autonomous Trading, a separate mode that eligible clients set up, the assistant places orders itself with cash you set aside for it. Canary runs locally beside IB Gateway or TWS, gives the assistant no tool that transmits, changes or cancels an order, and adds a continuous local risk and statement engine (rulebook, risk budget, market regime, SPX dealer gamma, S&P 500 breadth, Flex reconciliation, FX attribution, lending fees and Edge review). You can use both side by side.
 
 Full side-by-side comparison: https://osauer.dev/canary/canary-vs-ibkr-mcp-connector/ (Markdown: https://osauer.dev/canary/canary-vs-ibkr-mcp-connector/comparison.md).
 

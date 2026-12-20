@@ -25,7 +25,7 @@
       "name": "Oliver Sauer",
       "url": "https://github.com/osauer"
     },
-    "dateModified": "2026-12-15T20:25:00+01:00",
+    "dateModified": "2026-12-20T05:51:00+01:00",
     "description": "Connect Claude to IBKR: Claude Desktop bundle, Claude Code plugin or any MCP host. Local, through IB Gateway or TWS; Claude cannot send an order.",
     "headline": "Connect Claude to IBKR",
     "isPartOf": {
@@ -73,7 +73,7 @@
   </header>
   <main class="wrap doc">
 <h1 id="connect-claude-to-ibkr">Connect Claude to IBKR</h1>
-<p>Updated: 2026-12-15</p>
+<p>Updated: 2026-12-20</p>
 <p>To connect Claude to an Interactive Brokers (IBKR) account, run <code>canary</code> on the same machine as IB Gateway or TWS and add it to Claude as a local MCP server. Claude can then read your account, positions, market context and risk checks. It can stage a simple order in TWS for you to send, and gets no tool to send, change or cancel one.</p>
 <h2 id="pick-your-claude">Pick your Claude</h2>
 <table>
@@ -118,7 +118,7 @@ claude plugin install canary@canary</code></pre>
 <p><strong>Safety boundary:</strong> Claude reads account and market context through this server and can stage a limit order for a stock, an ETF or a single option contract in TWS for you to transmit there. The MCP server has no tools to transmit, modify, cancel or exercise broker orders, in any build.</p>
 </div>
 <h2 id="canary-or-ibkr-connector">Canary or IBKR&#39;s own connector?</h2>
-<p>IBKR&#39;s hosted connector exposes direct broker access through the cloud. Canary runs locally against IB Gateway or TWS and adds a continuous risk engine behind an MCP boundary with no tool that sends an order. See <a href="../canary-vs-ibkr-mcp-connector/">Canary vs IBKR&#39;s official MCP connector</a>.</p>
+<p>IBKR&#39;s hosted connector exposes direct broker access through the cloud. It drafts orders for you to submit at IBKR. In IBKR Autonomous Trading, a separate mode that eligible clients set up as a custom connector, the assistant places orders itself with cash you set aside for it. Canary runs locally against IB Gateway or TWS and adds a continuous risk engine behind an MCP boundary with no tool that sends an order. See <a href="../canary-vs-ibkr-mcp-connector/">Canary vs IBKR&#39;s official MCP connector</a>.</p>
 <h2 id="next">Next</h2>
 <ul>
 <li><a href="../portfolio-review-with-claude-ibkr/">Portfolio review with Claude and IBKR</a> for daily review prompts.</li>
