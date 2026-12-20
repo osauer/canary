@@ -195,7 +195,10 @@ echo "  [boot] autospawning daemon..."
 
 # 0.25s poll granularity: the daemon typically connects in 2-4s, and a 1s
 for attempt in $(seq 1 100); do
-    if "$BIN" status --json 2>/dev/null | grep -q '"connected": *true'; then
+    # Capture, then match: grep -q closing the pipe early would fail the
+    # pipeline under pipefail and read a connected daemon as disconnected.
+    status_json="$("$BIN" status --json 2>/dev/null || true)"
+    if grep -q '"connected": *true' <<<"$status_json"; then
         break
     fi
     sleep 0.25
@@ -353,7 +356,7 @@ if [[ "${SPX_EXPECTED_REACHABLE:-0}" -eq 1 ]]; then
     # the combined-mode prewarm degraded. Note: when --only=spx is
     # used, the daemon runs the SPX path directly, so a real
     # entitlement issue surfaces as Status=error here.
-    if echo "$LAST_CMD_OUTPUT" | grep -q '"status": *"error"'; then
+    if grep -q '"status": *"error"' <<<"$LAST_CMD_OUTPUT"; then
         echo "wire-smoke: FAIL: SPX_EXPECTED_REACHABLE=1 but the SPX gamma probe returned error" >&2
         echo "$LAST_CMD_OUTPUT" >&2
         exit 1

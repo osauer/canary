@@ -3,7 +3,7 @@ name: pages check
 on:
   pull_request:
   push:
-    branches: [main, release/2.x]
+    branches: [main, "release/*.x"]
 
 permissions:
   contents: read

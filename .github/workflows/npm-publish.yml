@@ -1,7 +1,9 @@
 # Publish @osauer/canary-mcp to npm via GitHub Actions OIDC Trusted Publishing —
 # no long-lived NPM_TOKEN, no interactive 2FA prompt. Runs on every published
 # stable v3+ GitHub Release and is idempotent when the version is already on
-# registry.npmjs.org.
+# registry.npmjs.org. A version below the registry's `latest` publishes under
+# latest-v<major> and leaves `latest` alone (scripts/publish-npm-mcp.sh). Both
+# a release and a manual run execute the tagged commit's copy of that script.
 #
 # One-time setup on npmjs.com (after publishing the initial version once):
 #   Package Settings -> Publishing access -> Trusted Publisher -> GitHub Actions

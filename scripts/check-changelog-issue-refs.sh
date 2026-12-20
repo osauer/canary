@@ -52,7 +52,9 @@ fi
 
 missing=""
 for ref in $referenced; do
-	if ! printf '%s' "$entry" | grep -qE "(^|[^0-9a-zA-Z_])${ref}([^0-9]|$)"; then
+	# A here-string, not a pipe: grep -q exiting early would SIGPIPE the
+	# writer and, under pipefail, report a named issue as missing.
+	if ! grep -qE "(^|[^0-9a-zA-Z_])${ref}([^0-9]|$)" <<<"$entry"; then
 		missing="$missing $ref"
 	fi
 done

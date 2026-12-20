@@ -204,6 +204,62 @@ if command -v curl >/dev/null 2>&1; then
   esac
 fi
 
+# npm points the `latest` dist-tag at whatever it publishes unless told
+# otherwise, and `npx @osauer/canary-mcp` follows `latest`. A version below the
+# registry's current latest (a fix on an older major line, or an older patch)
+# is published under latest-v<major> instead. npm refuses a dist-tag that
+# parses as a semver range, which `v3` does and `latest-v3` does not. When the
+# registry cannot be read, nothing is published: a guessed tag could move
+# every npx user to an older line.
+dist_tag=""
+command -v curl >/dev/null 2>&1 || {
+  echo "publish-npm-mcp: curl is required to read the registry's dist-tags" >&2
+  exit 1
+}
+packument="$tmpdir/packument.json"
+dist_status=$(curl -sS -o "$packument" -w '%{http_code}' \
+  -H 'Accept: application/vnd.npm.install-v1+json' \
+  "${registry_url}/@osauer%2Fcanary-mcp" || printf '000')
+case "$dist_status" in
+  200)
+    dist_tag=$(node - "$packument" "$version" <<'NODE'
+const fs = require('fs');
+const [packumentPath, version] = process.argv.slice(2);
+const parse = (v) => {
+  const m = /^(\d+)\.(\d+)\.(\d+)$/.exec(String(v));
+  return m ? m.slice(1).map(Number) : null;
+};
+let latest;
+try {
+  latest = JSON.parse(fs.readFileSync(packumentPath, 'utf8'))['dist-tags'].latest;
+} catch (error) {
+  console.error(`publish-npm-mcp: registry dist-tags are unreadable: ${error.message}`);
+  process.exit(1);
+}
+const have = parse(latest);
+const want = parse(version);
+if (!have || !want) {
+  console.error(`publish-npm-mcp: cannot compare ${version} with the registry's latest "${latest}"`);
+  process.exit(1);
+}
+const order = want.findIndex((part, i) => part !== have[i]);
+const older = order !== -1 && want[order] < have[order];
+console.log(older ? `latest-v${want[0]}` : 'latest');
+NODE
+    ) || exit 1
+    ;;
+  404)
+    dist_tag=latest
+    ;;
+  *)
+    if [ "$dry_run" -eq 0 ]; then
+      echo "publish-npm-mcp: failed to read dist-tags from ${registry_url} (HTTP ${dist_status}); refusing to publish without knowing latest" >&2
+      exit 1
+    fi
+    ;;
+esac
+echo "publish-npm-mcp: @osauer/canary-mcp@${version} takes dist-tag ${dist_tag:-<undecided: registry unreadable>}"
+
 if [ "$dry_run" -eq 1 ]; then
   (cd "$package_dir" && npm pack --dry-run)
   echo "publish-npm-mcp: dry-run OK for @osauer/canary-mcp@${version}"
@@ -224,16 +280,16 @@ if [ "$oidc" -eq 1 ]; then
     echo "publish-npm-mcp: --oidc requires npm >= 11.5.1 for Trusted Publishing (got ${npm_ver})" >&2
     exit 1
   fi
-  (cd "$package_dir" && npm publish --provenance --access public --registry "$registry_url")
-  echo "publish-npm-mcp: published @osauer/canary-mcp@${version} via OIDC to ${registry_url}"
+  (cd "$package_dir" && npm publish --provenance --access public --tag "$dist_tag" --registry "$registry_url")
+  echo "publish-npm-mcp: published @osauer/canary-mcp@${version} (dist-tag ${dist_tag}) via OIDC to ${registry_url}"
   exit 0
 fi
 
 if ! npm whoami --registry "$registry_url" >/dev/null 2>&1; then
   echo "publish-npm-mcp: npm authentication required; run 'npm login' then publish:" >&2
-  echo "  (cd npm/canary-mcp && npm publish --access public)" >&2
+  echo "  (cd npm/canary-mcp && npm publish --access public --tag ${dist_tag})" >&2
   exit 1
 fi
 
-(cd "$package_dir" && npm publish --access public --registry "$registry_url")
-echo "publish-npm-mcp: published @osauer/canary-mcp@${version} to ${registry_url}"
+(cd "$package_dir" && npm publish --access public --tag "$dist_tag" --registry "$registry_url")
+echo "publish-npm-mcp: published @osauer/canary-mcp@${version} (dist-tag ${dist_tag}) to ${registry_url}"

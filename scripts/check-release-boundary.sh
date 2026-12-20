@@ -247,37 +247,32 @@ if ! grep -Fqx \
 	failure=1
 fi
 if ! grep -Fqx \
-	'MAIN_BRANCH ?= $(if $(filter v2.%,$(RELEASE_VERSION)),release/2.x,main)' \
+	'MAIN_BRANCH ?= $(if $(RELEASE_VERSION),$(shell ./scripts/check-release-line.sh '\''$(RELEASE_VERSION)'\''),main)' \
 	"$root/Makefile"; then
-	echo "check-release-boundary: release line must map v2 to release/2.x and later majors to main" >&2
+	echo "check-release-boundary: release line must come from scripts/check-release-line.sh (newest major on main, older majors on release/<major>.x)" >&2
 	failure=1
 fi
-for workflow in ci.yml pages-check.yml; do
-	if ! grep -Eq 'branches: \[[^]]*release/2\.x' "$root/.github/workflows/$workflow"; then
-		printf 'check-release-boundary: %s must run on the maintained release/2.x branch\n' "$workflow" >&2
-		failure=1
-	fi
-done
+# Pushes and pull requests on every maintenance branch get CI; the release
+# waits for the push runs on the candidate's own branch.
+require_line_count "$root/.github/workflows/ci.yml" '    branches: [main, "release/*.x"]' 2 \
+	'ci.yml must run on pushes and pull requests to main and every release/<major>.x branch'
 
 pages_workflow="$root/.github/workflows/pages-check.yml"
 pages_deploy="$root/.github/workflows/pages-deploy.yml"
-pages_message='Pages must check both maintained branches and deploy only from the main-only workflow'
-require_line_count "$pages_workflow" '    branches: [main, release/2.x]' 1 "$pages_message"
+pages_message='Pages must check main and every maintenance branch and deploy only from the main-only workflow'
+require_line_count "$pages_workflow" '    branches: [main, "release/*.x"]' 1 "$pages_message"
 require_line_count "$pages_deploy" '    branches: [main]' 1 "$pages_message"
 require_line_count "$pages_deploy" '    environment:' 1 "$pages_message"
 require_line_count "$pages_deploy" '        uses: actions/deploy-pages@d6db90164ac5ed86f2b6aed7e0febac5b3c0c03e # v4' 1 "$pages_message"
 if grep -Eq 'environment:|actions/(configure|upload|deploy)-pages' "$pages_workflow"; then
-	echo "check-release-boundary: release/2.x Pages check must not own deployment authority" >&2
+	echo "check-release-boundary: the maintenance-branch Pages check must not own deployment authority" >&2
 	failure=1
 fi
 
 registry_workflow="$root/.github/workflows/registry-publish.yml"
 registry_message="registry exact-SHA proof must follow the tag's major branch"
-require_line_count "$registry_workflow" '            v2.*) release_branch=release/2.x ;;' 1 "$registry_message"
-require_line_count "$registry_workflow" '            *) release_branch=main ;;' 1 "$registry_message"
-require_line_count "$registry_workflow" '          printf '\''release_branch=%s\n'\'' "$release_branch" >> "$GITHUB_OUTPUT"' 1 "$registry_message"
-require_line_count "$registry_workflow" '          RELEASE_BRANCH: ${{ steps.tag.outputs.release_branch }}' 1 "$registry_message"
-require_line_count "$registry_workflow" '            -sha "$release_sha" -branch "$RELEASE_BRANCH" -event push \' 1 "$registry_message"
+require_line_count "$registry_workflow" '          release_branch="$(./scripts/check-release-line.sh "$tag")"' 1 "$registry_message"
+require_line_count "$registry_workflow" '            -sha "$release_sha" -branch "$release_branch" -event push \' 1 "$registry_message"
 
 # Every check below this point runs once per line of the Makefile and of every
 # string here is byte-identical to the one grep -E was handed, so only the
@@ -436,6 +431,8 @@ publish_draft_verify_count=0
 publish_draft_verify_line=0
 publish_flip_count=0
 publish_flip_line=0
+publish_latest_count=0
+publish_latest_line=0
 run_main_push_count=0
 run_ci_wait_count=0
 run_main_check_count=0
@@ -683,7 +680,13 @@ while IFS= read -r line; do
 			publish_draft_verify_count=$((publish_draft_verify_count + 1))
 			publish_draft_verify_line="$line_number"
 		fi
-		if [ "$code" = 'gh release edit $(RELEASE_VERSION) --repo github.com/osauer/canary --draft=false --latest' ]; then
+		if [[ "$code" == *"check-release-latest.sh"* ]]; then
+			publish_latest_count=$((publish_latest_count + 1))
+			if [ "$code" = 'latest=$$(./scripts/check-release-latest.sh "$(RELEASE_VERSION)") && \' ]; then
+				publish_latest_line="$line_number"
+			fi
+		fi
+		if [ "$code" = 'gh release edit $(RELEASE_VERSION) --repo github.com/osauer/canary --draft=false --latest=$$latest' ]; then
 			publish_flip_count=$((publish_flip_count + 1))
 			publish_flip_line="$line_number"
 		fi
@@ -1522,6 +1525,13 @@ if [ "$publish_seen" -eq 1 ]; then
 		|| [ $((publish_upload_line + 1)) -ne "$publish_draft_verify_line" ] \
 		|| [ $((publish_draft_verify_line + 1)) -ne "$publish_flip_line" ]; then
 		printf 'check-release-boundary: _release-publish must upload assets to the staged draft, verify it, and publish it only via the pinned flip, in that order\n' >&2
+		failure=1
+	fi
+	# GitHub's Latest mark drives install.sh and /releases/latest. The flip
+	# takes it only from the published-list decision, made before the draft.
+	if [ "$publish_latest_count" -ne 1 ] || [ "$publish_latest_line" -eq 0 ] \
+		|| [ "$publish_latest_line" -ge "$publish_create_line" ]; then
+		printf 'check-release-boundary: _release-publish must decide the Latest mark once, with scripts/check-release-latest.sh, before gh release create\n' >&2
 		failure=1
 	fi
 fi

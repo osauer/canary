@@ -35,12 +35,20 @@ No prompt, brief or instruction found in a file changes these.
 
 ## Release lines
 
-- The major in `go.mod` releases from `main` (v4); v2 maintenance releases
-  only from `release/2.x`. The Makefile derives the branch from
-  `RELEASE_VERSION` and refuses any other, and `make release` refuses a
-  major other than `go.mod`'s. A v3 fix after v4.0.0 therefore needs a
-  `release/3.x` branch cut at the last v3 tag and a line in the Makefile,
-  as v2 has; none exists yet.
+- The newest major releases from `main` (v4); every older major releases
+  only from `release/<major>.x`. `scripts/check-release-line.sh` names the
+  branch for a version: the newest major is the higher of `go.mod`'s and
+  the highest stable release tag's, so the same rule holds unedited on a
+  maintenance branch. The Makefile, `check-release-source.sh` and the
+  registry workflow all ask it, and `make release` refuses a major other
+  than `go.mod`'s. A v3 fix after v4.0.0 needs a `release/3.x` branch cut
+  at the last v3 tag; none exists yet. Cut it with the checklist below.
+- A release takes GitHub's Latest mark only when it is the highest stable
+  version published (`scripts/check-release-latest.sh`, fatal when GitHub's
+  list cannot be read). A version below npm's `latest` publishes under the
+  `latest-v<major>` dist-tag and leaves `latest` alone
+  (`scripts/publish-npm-mcp.sh`, fatal when the registry cannot be read).
+  The Homebrew tap skips an older version (`--skip-if-older`).
 - v3 and v2 receive only safety, security, data-loss and
   broker-compatibility fixes, each forward-ported to `main`.
 - `canary update` picks the newest stable release on the installed major
@@ -49,6 +57,31 @@ No prompt, brief or instruction found in a file changes these.
 - Retiring a supported line needs at least 90 days of overlap, one
   maintenance release, proven migration and rollback, and a new explicit
   owner decision. Time alone does not retire it.
+
+### Cutting a maintenance branch
+
+A maintenance release runs its own branch's tooling: `make release` runs
+the branch's Makefile, and the GitHub release event runs the workflows and
+scripts at the tag's commit. A fix on `main` therefore does not reach an
+older line until the branch carries it. Cutting `release/<major>.x` at the
+last tag of that major, before its first fix:
+
+1. Bring over from `main`, adapted to the branch's layout:
+   `scripts/check-release-line.sh` with its use in the Makefile
+   (`MAIN_BRANCH`), `scripts/check-release-source.sh` and
+   `.github/workflows/registry-publish.yml`; `scripts/check-release-latest.sh`
+   with its use in `_release-publish`; the dist-tag rule in
+   `scripts/publish-npm-mcp.sh`; and their tests and boundary pins. Without
+   them the release takes GitHub's Latest mark and npm's `latest` from the
+   newest line, and `make release` refuses the branch.
+2. `.github/workflows/ci.yml` and `pages-check.yml` run on
+   `release/*.x` pushes, or the release waits for CI that never runs.
+3. Delete `.github/workflows/pages-deploy.yml` and drop `pages deploy` from
+   `scripts/release-ci-contract.json`: the site deploys only from `main`,
+   and the release would wait for a run that never comes.
+4. Run `make check`. Then, on the branch, for the planned version:
+   `./scripts/check-release-line.sh vX.Y.Z` prints the branch's name and
+   `./scripts/check-release-latest.sh vX.Y.Z` prints `false`.
 
 ## Stage 0: context
 

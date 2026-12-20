@@ -82,6 +82,14 @@ run_case no-superstring-match 1 'fix: thing
 
 Fixes #12' 'thing no longer breaks (#123)'
 
+# A long entry that names the issue early: a pipe into grep -q closed early
+# and, under pipefail, read the named issue as missing.
+long_tail="$(printf 'filler line for a long release entry\n%.0s' $(seq 1 6000))"
+run_case long-entry 0 'fix: thing
+
+Fixes #12' "thing no longer breaks (#12)
+$long_tail"
+
 # Naming it under an older heading is not naming it in this release.
 older_entry_dir="$work/older-heading"
 seed "$older_entry_dir" 'fix: thing

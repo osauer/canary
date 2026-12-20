@@ -30,10 +30,10 @@ if ! [[ "$version" =~ ^v[0-9]+\.[0-9]+\.[0-9]+(-[A-Za-z0-9.-]+)?$ ]]; then
 	echo "check-release-source: version must look like vX.Y.Z (got $version)" >&2
 	exit 1
 fi
-controller_branch="main"
-case "$version" in
-	v2.*) controller_branch="release/2.x" ;;
-esac
+controller_branch="$("$(dirname "$0")/check-release-line.sh" "$version")" || {
+	echo "check-release-source: cannot name the release line of $version" >&2
+	exit 1
+}
 controller_ref="refs/heads/$controller_branch"
 
 head_commit="$(git rev-parse --verify 'HEAD^{commit}')" || {

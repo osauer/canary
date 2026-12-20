@@ -59,10 +59,11 @@ CODEX_DIR  ?= $(HOME)/.codex
 CODEX_SKILL_DIR ?= $(CODEX_DIR)/skills/canary
 SKILL_SRC  ?= claude-plugin/skills/canary
 
-# v2 maintenance releases come from release/2.x; the go.mod major releases
-# from main, and make release refuses any other major. A v3 fix after v4.0.0
-# needs a release/3.x line here. Callers cannot retarget this pinned variable.
-MAIN_BRANCH ?= $(if $(filter v2.%,$(RELEASE_VERSION)),release/2.x,main)
+# The newest major releases from main and every older major from
+# release/<major>.x (scripts/check-release-line.sh). make release also refuses
+# a major other than go.mod's, so an older major releases only from its own
+# branch's checkout. Callers cannot retarget this pinned variable.
+MAIN_BRANCH ?= $(if $(RELEASE_VERSION),$(shell ./scripts/check-release-line.sh '$(RELEASE_VERSION)'),main)
 RELEASE_SOURCE_MODE ?= controller
 RELEASE_CI_POLL ?= 15s
 RELEASE_CI_TIMEOUT ?= 30m
@@ -1407,9 +1408,14 @@ registry-publish-verify-first: ## Release-only: wait for Actions OIDC, then fall
 # `### What's new` section, so the release body's top stanza is mechanically
 # derived from CHANGELOG — no second place to drift. The release is created
 # as an empty staged draft, its assets uploaded in parallel, the complete set
-# verified in place, and only then flipped to published+latest:
+# verified in place, and only then flipped to published:
 # the publication event — and the registry OIDC workflow it triggers — never
 # sees a partial upload, which is also what makes the parallel upload safe.
+# The flip sets GitHub's Latest mark only when this is the highest stable
+# version published (scripts/check-release-latest.sh, decided before the draft
+# exists and fatal when GitHub's list cannot be read), so a maintenance
+# release never moves install.sh or the /releases/latest links off the newest
+# line.
 # Stale drafts from an interrupted attempt are pruned first; published
 # releases are never touched by the prune.
 _release-publish:
@@ -1455,13 +1461,14 @@ _release-publish:
 	done < "$(DIST_DIR)/SHA256SUMS"; \
 	[ "$$asset_count" -eq 10 ] || { echo "_release-publish: expected 10 checksummed payloads, got $$asset_count" >&2; exit 1; }; \
 	title="$${MESSAGE:-$(RELEASE_VERSION)}" && \
+	latest=$$(./scripts/check-release-latest.sh "$(RELEASE_VERSION)") && \
 	./scripts/prune-github-release-drafts.sh "$(RELEASE_VERSION)" && \
 	./scripts/check-release-origin.sh && \
 	./scripts/check-release-tag.sh "$(RELEASE_VERSION)" && \
 	gh release create $(RELEASE_VERSION) --repo github.com/osauer/canary --verify-tag --draft --notes-file $$notes --title "$$title" && \
 	./scripts/upload-release-assets.sh "$(RELEASE_VERSION)" $$assets $(DIST_DIR)/SHA256SUMS $(DIST_DIR)/SHA256SUMS.asc $(DIST_DIR)/SHA256SUMS.ed25519 && \
 	CHECK_GITHUB_RELEASE_STAGE=draft ./scripts/check-github-release.sh "$(RELEASE_VERSION)" "$(DIST_DIR)" && \
-	gh release edit $(RELEASE_VERSION) --repo github.com/osauer/canary --draft=false --latest
+	gh release edit $(RELEASE_VERSION) --repo github.com/osauer/canary --draft=false --latest=$$latest
 
 changelog-check: ## Verify CHANGELOG.md has no template or maintainer-process leakage
 	@./scripts/check-changelog-public.sh

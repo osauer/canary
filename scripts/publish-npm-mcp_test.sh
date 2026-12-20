@@ -47,14 +47,28 @@ fs.writeFileSync(path.join(dir, 'SHA256SUMS.ed25519'), sig);
 NODE
 
 # Start a local HTTP mock registry server: 404 initially, 200 after publish.
+# The package document carries the dist-tags: absent (404) until latest_file
+# names a version, or the HTTP status to fail with ("500").
 port_file="$tmpdir/registry.port"
 state_file="$tmpdir/registry.published"
-node - "$port_file" "$state_file" <<'NODE' &
+latest_file="$tmpdir/registry.latest"
+node - "$port_file" "$state_file" "$latest_file" <<'NODE' &
 const fs = require('fs');
 const http = require('http');
 
-const [portFile, stateFile] = process.argv.slice(2);
+const [portFile, stateFile, latestFile] = process.argv.slice(2);
 const server = http.createServer((req, res) => {
+  if (req.url === '/@osauer%2Fcanary-mcp' && fs.existsSync(latestFile)) {
+    const latest = fs.readFileSync(latestFile, 'utf8').trim();
+    if (/^[0-9]{3}$/.test(latest)) {
+      res.writeHead(Number(latest));
+      res.end();
+      return;
+    }
+    res.writeHead(200, { 'content-type': 'application/vnd.npm.install-v1+json' });
+    res.end(JSON.stringify({ name: '@osauer/canary-mcp', 'dist-tags': { latest } }));
+    return;
+  }
   if (req.url === '/@osauer%2Fcanary-mcp/3.55.1' && fs.existsSync(stateFile)) {
     res.writeHead(200, { 'content-type': 'application/json' });
     res.end('{"name":"@osauer/canary-mcp","version":"3.55.1"}');
@@ -146,7 +160,8 @@ PATH="$stub_bin:$PATH" "$script" \
   --public-key "$tmpdir/pub.pem" \
   v3.55.1 >/dev/null
 
-grep -Fq 'publish --access public --registry' "$tmpdir/npm.calls"
+# A first publish (no package on the registry yet) takes latest.
+grep -Fq 'publish --access public --tag latest --registry' "$tmpdir/npm.calls"
 
 # Re-running after version exists on registry is idempotent (no second publish).
 : >"$tmpdir/npm.calls"
@@ -181,10 +196,60 @@ STUB_NPM_VERSION=11.5.1 PATH="$stub_bin:$PATH" "$script" --oidc \
   --sig-file "$tmpdir/SHA256SUMS.ed25519" \
   --public-key "$tmpdir/pub.pem" \
   v3.55.1 >/dev/null
-grep -Fq 'publish --provenance --access public --registry' "$tmpdir/npm.calls"
+grep -Fq 'publish --provenance --access public --tag latest --registry' "$tmpdir/npm.calls"
 if grep -Fq 'whoami' "$tmpdir/npm.calls"; then
   echo "FAIL: --oidc unexpectedly called npm whoami" >&2
   exit 1
 fi
+
+# 6. The dist-tag follows the registry's latest on both publish paths: a
+# version below it publishes under latest-v<major> and leaves latest alone; a
+# newer one takes latest; an unreadable registry publishes nothing.
+publish_with() {
+  rm -f "$state_file"
+  : >"$tmpdir/npm.calls"
+  PATH="$stub_bin:$PATH" "$script" "$@" \
+    --package-dir "$pkg_copy" \
+    --registry-url "$registry" \
+    --sums-file "$tmpdir/SHA256SUMS" \
+    --sig-file "$tmpdir/SHA256SUMS.ed25519" \
+    --public-key "$tmpdir/pub.pem" \
+    v3.55.1
+}
+expect_publish() {
+  want=$1
+  shift
+  publish_with "$@" >/dev/null
+  if ! grep -Fq -- "$want" "$tmpdir/npm.calls"; then
+    echo "FAIL: expected '$want' for $* with registry latest $(cat "$latest_file"); npm saw: $(cat "$tmpdir/npm.calls")" >&2
+    exit 1
+  fi
+}
+expect_no_publish() {
+  if publish_with "$@" >/dev/null 2>&1; then
+    echo "FAIL: published $* with registry latest $(cat "$latest_file")" >&2
+    exit 1
+  fi
+  if grep -Fq 'publish' "$tmpdir/npm.calls"; then
+    echo "FAIL: npm publish ran with registry latest $(cat "$latest_file")" >&2
+    exit 1
+  fi
+}
+
+echo 4.0.0 >"$latest_file"
+expect_publish 'publish --access public --tag latest-v3 --registry'
+expect_publish 'publish --provenance --access public --tag latest-v3 --registry' --oidc
+echo 3.55.0 >"$latest_file"
+expect_publish 'publish --access public --tag latest --registry'
+expect_publish 'publish --provenance --access public --tag latest --registry' --oidc
+echo 3.9.9 >"$latest_file"
+expect_publish 'publish --access public --tag latest --registry'
+echo 3.55.2 >"$latest_file"
+expect_publish 'publish --provenance --access public --tag latest-v3 --registry' --oidc
+for unreadable in 500 401 not-a-version; do
+  echo "$unreadable" >"$latest_file"
+  expect_no_publish
+  expect_no_publish --oidc
+done
 
 echo "publish-npm-mcp_test: OK"

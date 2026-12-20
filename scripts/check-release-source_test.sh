@@ -24,24 +24,29 @@ git -C "$repo" config user.name "Canary Source Test"
 git -C "$repo" config user.email "source-test@example.invalid"
 printf '%s\n' tracked >"$repo/tracked.txt"
 printf '%s\n' '/dist/' >"$repo/.gitignore"
-git -C "$repo" add tracked.txt .gitignore
+# The release line comes from the module major and the release tags, as in
+# the real tree: v4 releases from main, older majors from release/<major>.x.
+printf 'module example.invalid/canary/v4\n' >"$repo/go.mod"
+git -C "$repo" add tracked.txt .gitignore go.mod
 git -C "$repo" commit -q -m tagged
-git -C "$repo" tag -a v1.2.3 -m v1.2.3
+git -C "$repo" tag -a v4.1.2 -m v4.1.2
 git -C "$repo" branch -M main
 git -C "$repo" branch release/2.x
 git -C "$repo" tag -a v2.8.5 -m v2.8.5
+git -C "$repo" branch release/3.x
+git -C "$repo" tag -a v3.9.1 -m v3.9.1
 git init --bare -q "$remote"
 git -C "$repo" remote add origin "$remote"
-git -C "$repo" push -q origin main release/2.x v1.2.3 v2.8.5
+git -C "$repo" push -q origin main release/2.x release/3.x v4.1.2 v2.8.5 v3.9.1
 
 (
 	cd "$repo"
-	"$checker" --mode tag v1.2.3 >/dev/null
-	"$checker" --mode controller v1.2.3 >/dev/null
+	"$checker" --mode tag v4.1.2 >/dev/null
+	"$checker" --mode controller v4.1.2 >/dev/null
 	mkdir -p dist
 	printf '%s\n' ignored >dist/server.json
-	"$checker" --mode tag v1.2.3 >/dev/null
-	"$checker" --mode controller v1.2.3 >/dev/null
+	"$checker" --mode tag v4.1.2 >/dev/null
+	"$checker" --mode controller v4.1.2 >/dev/null
 )
 
 git -C "$repo" checkout -q release/2.x
@@ -56,7 +61,7 @@ expect_dirty_rejection() {
 	local label="$1"
 	if (
 		cd "$repo"
-		"$checker" --mode tag v1.2.3 >/dev/null 2>&1
+		"$checker" --mode tag v4.1.2 >/dev/null 2>&1
 	); then
 		echo "check-release-source test: $label source passed" >&2
 		exit 1
@@ -82,14 +87,14 @@ git -C "$repo" commit -q -am next
 git -C "$repo" push -q origin main
 if (
 	cd "$repo"
-	"$checker" --mode tag v1.2.3 >/dev/null 2>&1
+	"$checker" --mode tag v4.1.2 >/dev/null 2>&1
 ); then
 	echo "check-release-source test: HEAD away from tag passed" >&2
 	exit 1
 fi
 (
 	cd "$repo"
-	"$checker" --mode controller v1.2.3 >/dev/null
+	"$checker" --mode controller v4.1.2 >/dev/null
 )
 if (
 	cd "$repo"
@@ -104,17 +109,32 @@ git -C "$repo" checkout -q release/2.x
 	"$checker" --mode controller v2.8.5 >/dev/null
 )
 git -C "$repo" checkout -q main
+# Every older major has its own line, not only v2: main is no v3 controller,
+# release/3.x is.
+if (
+	cd "$repo"
+	"$checker" --mode controller v3.9.1 >/dev/null 2>&1
+); then
+	echo "check-release-source test: advanced main passed as v3 controller" >&2
+	exit 1
+fi
+git -C "$repo" checkout -q release/3.x
+(
+	cd "$repo"
+	"$checker" --mode controller v3.9.1 >/dev/null
+)
+git -C "$repo" checkout -q main
 
 # The registry workflow's release-publication checkout: HEAD is the tag while
 # origin/main has already moved on. Tag mode is the only anchor that holds.
-git -C "$repo" checkout -q --detach v1.2.3
+git -C "$repo" checkout -q --detach v4.1.2
 (
 	cd "$repo"
-	"$checker" --mode tag v1.2.3 >/dev/null
+	"$checker" --mode tag v4.1.2 >/dev/null
 )
 if (
 	cd "$repo"
-	"$checker" --mode controller v1.2.3 >/dev/null 2>&1
+	"$checker" --mode controller v4.1.2 >/dev/null 2>&1
 ); then
 	echo "check-release-source test: tag checkout passed as controller" >&2
 	exit 1
@@ -125,7 +145,7 @@ printf '%s\n' unpushed >>"$repo/tracked.txt"
 git -C "$repo" commit -q -am unpushed
 if (
 	cd "$repo"
-	"$checker" --mode controller v1.2.3 >/dev/null 2>&1
+	"$checker" --mode controller v4.1.2 >/dev/null 2>&1
 ); then
 	echo "check-release-source test: unpushed controller passed" >&2
 	exit 1
@@ -133,7 +153,7 @@ fi
 
 if (
 	cd "$repo"
-	"$checker" --mode tag 'v1.2.3/../../unsafe' >/dev/null 2>&1
+	"$checker" --mode tag 'v4.1.2/../../unsafe' >/dev/null 2>&1
 ); then
 	echo "check-release-source test: unsafe version passed" >&2
 	exit 1
@@ -153,10 +173,10 @@ expect_usage_rejection() {
 	fi
 }
 
-expect_usage_rejection "bare version" v1.2.3
-expect_usage_rejection "legacy --controller" --controller v1.2.3
-expect_usage_rejection "unknown mode" --mode origin v1.2.3
-expect_usage_rejection "empty mode" --mode "" v1.2.3
+expect_usage_rejection "bare version" v4.1.2
+expect_usage_rejection "legacy --controller" --controller v4.1.2
+expect_usage_rejection "unknown mode" --mode origin v4.1.2
+expect_usage_rejection "empty mode" --mode "" v4.1.2
 expect_usage_rejection "missing version" --mode tag
 
 echo "check-release-source test: OK"

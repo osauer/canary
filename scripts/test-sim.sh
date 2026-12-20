@@ -66,7 +66,9 @@ for name in $listed; do
 done
 [ "$ran" -gt 0 ] || { echo "test-sim: no scenario ran"; failed=$((failed + 1)); }
 echo "slowest scenarios:"
-cat "$work"/log.* | grep -E '^--- (PASS|FAIL): ' | awk '{gsub(/[()s]/, "", $4); print $4, $2, $3}' | sort -rn | head -10 |
+# awk reads to the end: head would close the pipe on sort, and under pipefail
+# a long run's SIGPIPE would end the script before its verdict.
+cat "$work"/log.* | grep -E '^--- (PASS|FAIL): ' | awk '{gsub(/[()s]/, "", $4); print $4, $2, $3}' | sort -rn | awk 'NR <= 10' |
 	awk '{printf "  %7.1fs %s %s\n", $1, $2, $3}'
 elapsed=$(($(date +%s) - started))
 if [ "$failed" -gt 0 ]; then

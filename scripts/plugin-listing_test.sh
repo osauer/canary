@@ -18,10 +18,9 @@
 #   Held for a reviewer: an MCP server started through a shell, a file of
 #   256 KiB or more that is not an image, more than 512 files, a binary file.
 #
-# It also proves the copies match their sources at the repository root
-# (scripts/plugin-bundle.sh) and that the launcher starts when executed
-# directly. The portal's own Validate step runs on a pushed commit; this
-# test is its local stand-in.
+# It also proves that the launcher starts when executed directly. The
+# portal's own Validate step runs on a pushed commit; this test is its local
+# stand-in.
 
 set -euo pipefail
 
@@ -38,15 +37,13 @@ fail() {
 
 # Regular files only: the directory does not follow symlinks.
 while IFS= read -r link; do
-	fail "symlink ${link#"$repo_root"/} (the directory blocks a symlink the plugin loads; run make plugin-bundle)"
+	fail "symlink ${link#"$repo_root"/} (the directory blocks a symlink the plugin loads; replace it with the file)"
 done < <(find "$bundle" -type l)
 
 # No OS system files.
 while IFS= read -r junk; do
 	fail "system file ${junk#"$repo_root"/} must not be in the plugin folder"
 done < <(find "$bundle" \( -name .DS_Store -o -name Thumbs.db -o -name desktop.ini -o -name __MACOSX \))
-
-# Copies match their root sources, byte for byte and in mode.
 
 hooks="$bundle/hooks/hooks.json"
 
@@ -119,7 +116,9 @@ if [ -f "$icon" ]; then
 		esac
 	done < <(LC_ALL=C tr -c '\40-\176' '\n' < "$icon" | awk 'length >= 4' | sort -u | head -5)
 	# The same holds with every printable byte of the file joined up.
-	if joined="$(LC_ALL=C tr -cd '\40-\176' < "$icon" | grep -oiE 'curl|wget|fetch|irm|iwr|iex|http|ftp|bash|zsh|\|[[:space:]]*sh' | head -3)" && [ -n "$joined" ]; then
+	# sed reads to the end: head would close the pipe early and, under
+	# pipefail, turn this check off exactly when there are many hits.
+	if joined="$(LC_ALL=C tr -cd '\40-\176' < "$icon" | { grep -oiE 'curl|wget|fetch|irm|iwr|iex|http|ftp|bash|zsh|\|[[:space:]]*sh' || true; } | sed -n '1,3p')" && [ -n "$joined" ]; then
 		fail ".claude-plugin/icon.png's printable bytes spell: $(tr '\n' ' ' <<<"$joined")(run make plugin-icon)"
 	fi
 else

@@ -207,13 +207,8 @@ EXPECTED_REGISTRY_COMMANDS = {
         "workflow_dispatch) source_mode=controller ;; "
         '*) echo "unexpected event \'$RELEASE_EVENT\'" >&2; exit 1 ;; '
         "esac "
-        'case "$tag" in '
-        "v2.*) release_branch=release/2.x ;; "
-        "*) release_branch=main ;; "
-        "esac "
         "printf 'tag=%s\\n' \"$tag\" >> \"$GITHUB_OUTPUT\" "
-        "printf 'source_mode=%s\\n' \"$source_mode\" >> \"$GITHUB_OUTPUT\" "
-        "printf 'release_branch=%s\\n' \"$release_branch\" >> \"$GITHUB_OUTPUT\""
+        "printf 'source_mode=%s\\n' \"$source_mode\" >> \"$GITHUB_OUTPUT\""
     ),
     "Hydrate and verify exact release asset set": (
         "set -euo pipefail "
@@ -225,6 +220,7 @@ EXPECTED_REGISTRY_COMMANDS = {
         "set -euo pipefail "
         'tag="$RELEASE_TAG" '
         'release_sha="$(git rev-parse "refs/tags/${tag}^{commit}")" '
+        'release_branch="$(./scripts/check-release-line.sh "$tag")" '
         'contract="$(mktemp "${RUNNER_TEMP}/canary-release-ci-contract.XXXXXX")" '
         "trap 'rm -f \"$contract\"' EXIT HUP INT TERM "
         './scripts/check-release-source.sh --mode "$RELEASE_SOURCE_MODE" "$tag" '
@@ -233,7 +229,7 @@ EXPECTED_REGISTRY_COMMANDS = {
         'python3 ./scripts/materialize-release-ci-contract.py "$tag" "$contract" '
         "GOFLAGS= go run ./internal/cmd/release-ci-wait "
         '-contract "$contract" -historical '
-        '-sha "$release_sha" -branch "$RELEASE_BRANCH" -event push '
+        '-sha "$release_sha" -branch "$release_branch" -event push '
         "-poll 15s -timeout 30m "
         './scripts/check-release-tag.sh "$tag" '
         './scripts/check-release-tag.sh --plugin "$tag" '
@@ -1472,7 +1468,6 @@ def validate_registry_workflow(root):
             "GH_TOKEN": "${{ github.token }}",
             "RELEASE_TAG": "${{ steps.tag.outputs.tag }}",
             "RELEASE_SOURCE_MODE": "${{ steps.tag.outputs.source_mode }}",
-            "RELEASE_BRANCH": "${{ steps.tag.outputs.release_branch }}",
         },
         "Install mcp-publisher": {
             "GH_TOKEN": "${{ github.token }}",
@@ -1533,7 +1528,7 @@ def validate_registry_workflow(root):
     waiter = (
         "GOFLAGS= go run ./internal/cmd/release-ci-wait "
         '-contract "$contract" -historical '
-        '-sha "$release_sha" -branch "$RELEASE_BRANCH" -event push '
+        '-sha "$release_sha" -branch "$release_branch" -event push '
         "-poll 15s -timeout 30m"
     )
     require_substrings_in_order(
@@ -1544,6 +1539,7 @@ def validate_registry_workflow(root):
             "set -euo pipefail",
             'tag="$RELEASE_TAG"',
             'release_sha="$(git rev-parse "refs/tags/${tag}^{commit}")"',
+            'release_branch="$(./scripts/check-release-line.sh "$tag")"',
             'contract="$(mktemp "${RUNNER_TEMP}/canary-release-ci-contract.XXXXXX")"',
             "trap 'rm -f \"$contract\"' EXIT HUP INT TERM",
             './scripts/check-release-source.sh --mode "$RELEASE_SOURCE_MODE" "$tag"',

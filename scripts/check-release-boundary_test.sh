@@ -21,9 +21,10 @@ cp -R "$repo_root/.github/workflows" "$fixture/.github/"
 expect_rejected() {
 	local mode="$1" relative backup="$test_root/$1.backup"
 	case "$mode" in
-	non-atomic | update-before-registry | push-before-checks | front-door-push) relative=Makefile ;;
+	non-atomic | update-before-registry | push-before-checks | front-door-push | latest-always | latest-undecided | line-v2-only) relative=Makefile ;;
 	pages-all-branches) relative=.github/workflows/pages-deploy.yml ;;
-	registry-main | registry-v2-main) relative=.github/workflows/registry-publish.yml ;;
+	ci-one-maintenance-branch) relative=.github/workflows/ci.yml ;;
+	registry-main | registry-line-main) relative=.github/workflows/registry-publish.yml ;;
 	*) echo "check-release-boundary test: unknown mutation $mode" >&2; exit 2 ;;
 	esac
 	cp "$fixture/$relative" "$backup"
@@ -39,8 +40,14 @@ mutations = {
     "push-before-checks": ("Makefile", "\t$(MAKE) release-origin-check\n\t$(MAKE) account-data-check\n\t@# Auth preflight", "\t$(MAKE) release-origin-check\n\t$(MAKE) account-data-check\n\tgit push --no-follow-tags origin HEAD:$(MAIN_BRANCH)\n\t@# Auth preflight"),
     "front-door-push": ("Makefile", "\t@# Nothing is pushed from this checkout.", "\tgit push --no-follow-tags origin HEAD:$(MAIN_BRANCH)\n\t@# Nothing is pushed from this checkout."),
     "pages-all-branches": (".github/workflows/pages-deploy.yml", "    branches: [main]", "    branches: [main, release/2.x]"),
-    "registry-main": (".github/workflows/registry-publish.yml", '-sha "$release_sha" -branch "$RELEASE_BRANCH" -event push', '-sha "$release_sha" -branch main -event push'),
-    "registry-v2-main": (".github/workflows/registry-publish.yml", "            v2.*) release_branch=release/2.x ;;", "            v2.*) release_branch=main ;;"),
+    # A maintenance release must not take GitHub's Latest mark by default.
+    "latest-always": ("Makefile", "--draft=false --latest=$$latest", "--draft=false --latest"),
+    "latest-undecided": ("Makefile", 'latest=$$(./scripts/check-release-latest.sh "$(RELEASE_VERSION)") && ', 'latest=true && '),
+    # Every older major maps to its own branch, not just v2.
+    "line-v2-only": ("Makefile", "MAIN_BRANCH ?= $(if $(RELEASE_VERSION),$(shell ./scripts/check-release-line.sh '$(RELEASE_VERSION)'),main)", "MAIN_BRANCH ?= $(if $(filter v2.%,$(RELEASE_VERSION)),release/2.x,main)"),
+    "ci-one-maintenance-branch": (".github/workflows/ci.yml", '    branches: [main, "release/*.x"]', "    branches: [main, release/2.x]"),
+    "registry-main": (".github/workflows/registry-publish.yml", '-sha "$release_sha" -branch "$release_branch" -event push', '-sha "$release_sha" -branch main -event push'),
+    "registry-line-main": (".github/workflows/registry-publish.yml", 'release_branch="$(./scripts/check-release-line.sh "$tag")"', "release_branch=main"),
 }
 relative, old, new = mutations[mode]
 path = root / relative
@@ -62,6 +69,10 @@ expect_rejected push-before-checks
 expect_rejected front-door-push
 expect_rejected pages-all-branches
 expect_rejected registry-main
-expect_rejected registry-v2-main
+expect_rejected registry-line-main
+expect_rejected latest-always
+expect_rejected latest-undecided
+expect_rejected line-v2-only
+expect_rejected ci-one-maintenance-branch
 
 echo "check-release-boundary test: OK"
