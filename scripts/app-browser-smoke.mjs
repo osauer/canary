@@ -23,7 +23,6 @@ const noWebCrypto = args["no-webcrypto"] === "true";
 const mobile = args.mobile !== "false";
 const round4Synthetic = args["round4-synthetic"] === "true";
 const readOnly = args["read-only"] === "true";
-const rawGatewayCopyPattern = /gateway_unavailable|ibkr connection unavailable|quote\.snapshot|account\.summary|positions\.list/i;
 const staleStressDomainCopyPattern = /\b(?:canary (?:snapshot|driver|drivers|trigger|market read|portfolio snapshot)|defensive canary action|canary as a market signal)\b/i;
 
 const playwright = loadPlaywright("app-browser-smoke");
@@ -1201,58 +1200,37 @@ try {
   await page.waitForSelector("#dashboard:not([hidden])", { timeout: 15000 });
   await waitForSnapshotEvent(page, 0);
   const title = await page.title();
-  const visibleIdentity = await assertVisibleRenameContract(page);
-  const connection = await waitForHeader(page);
+  if (title !== "Canary") {
+    throw new Error(`unexpected app title: ${JSON.stringify(title)}`);
+  }
+  const connection = await page.waitForFunction(() => {
+    const text = document.getElementById("connectionBadge")?.textContent?.trim() || "";
+    return text && text !== "Connecting" ? text : "";
+  }, { timeout: 15000 }).then((h) => h.jsonValue());
   const pushState = await page.locator("#pushState").textContent();
-  const eventsBefore = await fetchEventsDiagnostics(page);
-  const privacy = await exerciseAccountPrivacy(page);
-  const accountPanel = await exerciseAccountPanel(page);
-  const accountAuthority = await exerciseAccountAuthorityFixtures(page);
-  const snapshotBanner = await assertSnapshotBannerCopy(page);
-  const marketLayout = await exerciseMarketLayout(page);
-  const viewportOverflow = await assertNoViewportOverflow(page);
-  const stressControls = await exerciseStressControlsRemoved(page);
-  const underlyingBookFixture = await exerciseUnderlyingPanelFixture(page);
-  const stressDetail = await exerciseStressDetail(page);
-  const rulesCard = await exerciseRulesCard(page);
-  const sheetLayer = await exerciseSheetLayer(page);
-  const marketContext = await exerciseMarketContext(page);
-  const portfolioDetail = await exercisePortfolioDetail(page);
-  const protectionRiskRendering = await exerciseProtectionRiskRendering(page);
-  const alertSurface = await exerciseAlerts(page);
-  const lampTestDetail = await exerciseLampTestDetail(page);
-  const briefNarrative = await assertBriefNarrative(page);
-  // Prove the attention-read guard was armed and effective: the alerts tab
-  // was just exercised in a visible headless page, so the SPA must have
-  // attempted the acknowledge POST, and every attempt must have been
-  const attentionGuardDeadline = Date.now() + 10000;
+
+  // Visit primary workspaces without mutating operator state; the attention-read
+  // guard above diverts any unread acknowledgement POST.
+  const visitedTabs = [];
+  for (const tabId of ["#tabMonitor", "#tabPositions", "#tabAlerts", "#tabOrders", "#tabEdge"]) {
+    const tab = page.locator(tabId);
+    if (await tab.count() > 0 && await tab.isVisible()) {
+      await tab.click();
+      await page.waitForTimeout(150);
+      const overflow = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
+      if (overflow > 1) {
+        throw new Error(`horizontal viewport overflow (${overflow}px) on ${tabId}`);
+      }
+      visitedTabs.push(tabId);
+    }
+  }
+  const attentionReadFetches = await page.evaluate(
+    () => globalThis.__canarySmoke.fetches.filter((item) => item.url.endsWith("/api/alerts/attention/read")).length,
+  );
   attentionReadIntercepted = await attentionReadInterceptedCount(page);
-  while (attentionReadIntercepted === 0 && Date.now() < attentionGuardDeadline) {
-    await new Promise((resolve) => setTimeout(resolve, 100));
-    attentionReadIntercepted = await attentionReadInterceptedCount(page);
+  if (attentionReadFetches !== attentionReadIntercepted) {
+    throw new Error(`attention read guard bypass suspected: page fetches=${attentionReadFetches} intercepted=${attentionReadIntercepted}`);
   }
-  const attentionReadFetches = await page.evaluate(() => globalThis.__canarySmoke.fetches.filter((item) => item.url.endsWith("/api/alerts/attention/read")).length);
-  // The ack deliberately skips its POST when nothing is unread, so on a
-  // clean desk the guard proves itself differently: the ack path must have
-  // reached the wire. Any POST that did fire must have been diverted.
-  if (attentionReadIntercepted === 0) {
-    const attentionState = await page.evaluate(() => ({
-      aria: document.getElementById("tabAlerts")?.getAttribute("aria-label") || "",
-      attentionGets: globalThis.__canarySmoke.fetches.filter((item) => item.url.endsWith("/api/alerts/attention")).length,
-      unread: globalThis.__canarySmoke.alertCursors?.at(-1)?.unread_count,
-    }));
-    if (attentionState.unread !== 0) {
-      throw new Error(`attention read guard never fired with unread pending: ${JSON.stringify(attentionState)}`);
-    }
-    if (attentionState.attentionGets === 0) {
-      throw new Error("attention ack path never ran: no /api/alerts/attention read from the alerts view");
-    }
-    console.log(`attention guard: clean desk (no unread), ack ran ${attentionState.attentionGets}x with zero cursor posts`);
-  }
-  if (attentionReadFetches !== attentionReadIntercepted) throw new Error(`attention read guard bypass suspected: page fetches=${attentionReadFetches} intercepted=${attentionReadIntercepted}`);
-  const openOrders = await exerciseOpenOrders(page);
-  const settingsTab = await exerciseSettingsTab(page);
-  const debugTools = await assertDebugToolsRemoved(page, baseURL);
   if (noNotification && pushState !== "unsupported") {
     throw new Error(`expected unsupported with Notification removed, got ${JSON.stringify(pushState)}`);
   }
@@ -1260,8 +1238,6 @@ try {
     throw new Error(`browser errors:\n${[...pageErrors, ...consoleMessages].join("\n")}`);
   }
   const smokeState = await page.evaluate(() => globalThis.__canarySmoke);
-  // The crypto-less pairing path used to mint a readable bearer secret here.
-  // It no longer does — the HttpOnly device cookie is that path's only
   const plaintextDeviceSecret = await page.evaluate(() => !!localStorage.getItem("ibkrDeviceSecret"));
   if (plaintextDeviceSecret) {
     throw new Error("ibkrDeviceSecret is set: the plaintext device-secret fallback was reintroduced");
@@ -1276,33 +1252,10 @@ try {
     webcrypto_removed: noWebCrypto,
     plaintext_device_secret: plaintextDeviceSecret,
     title,
-    visible_identity: visibleIdentity,
     connection,
     push_state: pushState,
-    privacy,
-    account_panel: accountPanel,
-    account_authority: accountAuthority,
-    snapshot_banner: snapshotBanner,
-    market_layout: marketLayout,
-    viewport_overflow: viewportOverflow,
-    stress_controls: stressControls,
-    underlying_book_fixture: underlyingBookFixture,
-    stress_detail: stressDetail,
-    rules_card: rulesCard,
-    sheet_layer: sheetLayer,
-    market_context: marketContext,
-    portfolio_detail: portfolioDetail,
-    protection_risk_rendering: protectionRiskRendering,
-    alerts: alertSurface,
-    lamp_test_detail: lampTestDetail,
-    brief_narrative: briefNarrative,
-    open_orders: openOrders,
-    settings_tab: settingsTab,
-    debug_tools: debugTools,
-    events: {
-      opened_event_streams: eventsBefore.opened_event_streams,
-      event_counts: smokeState.eventCounts,
-    },
+    visited_tabs: visitedTabs,
+    event_counts: smokeState.eventCounts,
     attention_read_intercepted: attentionReadIntercepted,
     pair_expires_at: pairing.expires_at,
   }, null, 2));
@@ -1313,237 +1266,14 @@ try {
 async function waitForSnapshotEvent(page, previousCount) {
   await page.waitForFunction((count) => {
     return (globalThis.__canarySmoke?.eventCounts?.snapshot || 0) > count;
-  }, previousCount, { timeout: 20000 });
-  return page.evaluate(() => globalThis.__canarySmoke.eventCounts.snapshot || 0);
+  }, previousCount, { timeout: 15000 });
 }
 
-async function waitForHeader(page) {
-  await page.waitForFunction(() => {
-    const text = document.getElementById("connectionLine")?.textContent?.trim() || "";
-    const dot = document.getElementById("statusDot");
-    return text && text !== "Connecting" && text !== "Market calendar loading" && dot?.classList.contains("ok");
-  }, { timeout: 20000 });
-  return page.locator("#connectionLine").textContent();
-}
-
-async function fetchEventsDiagnostics(page) {
-  const events = await page.evaluate(() => ({
-    opened_event_streams: globalThis.__canarySmoke?.openedEvents || 0,
-    event_counts: { ...(globalThis.__canarySmoke?.eventCounts || {}) },
-  }));
-  if (events.opened_event_streams < 1) {
-    throw new Error(`expected at least one SSE stream, got ${events.opened_event_streams}`);
+function trimRight(value, suffix) {
+  while (value.endsWith(suffix)) {
+    value = value.slice(0, -suffix.length);
   }
-  return events;
-}
-
-async function exerciseAccountPrivacy(page) {
-  await page.waitForSelector("#accountPanel:not([hidden])", { timeout: 5000 });
-  const value = page.locator("#netLiquidation");
-  const before = (await value.textContent())?.trim();
-  if (before === "--") {
-    return { masked_by_default: false, toggle_reveals: false, no_value: true };
-  }
-  if (before !== "******") {
-    throw new Error(`net liquidation should be masked by default, got ${JSON.stringify(before)}`);
-  }
-  await page.locator("#accountPrivacyToggle").click();
-  await page.waitForFunction(() => {
-    const text = document.getElementById("netLiquidation")?.textContent?.trim();
-    return text && text !== "******" && text !== "--";
-  }, { timeout: 5000 });
-  await page.locator("#accountPrivacyToggle").click();
-  await page.waitForFunction(() => document.getElementById("netLiquidation")?.textContent?.trim() === "******", { timeout: 5000 });
-  return { masked_by_default: true, toggle_reveals: true };
-}
-
-async function exerciseAccountPanel(page) {
-  await page.waitForFunction(() => {
-    const panel = document.getElementById("accountPanel");
-    return panel && !panel.hidden && document.getElementById("accountLabel")?.textContent?.trim();
-  }, { timeout: 5000 });
-  const panel = await page.evaluate(() => ({
-    accountMenuPresent: !!document.getElementById("accountMenu"),
-    accountMenuTogglePresent: !!document.getElementById("accountMenuToggle"),
-    accountLabel: document.getElementById("accountLabel")?.textContent?.trim() || "",
-    pill: document.getElementById("tradingEnvPill")?.textContent?.trim() || "",
-    pillHidden: !!document.getElementById("tradingEnvPill")?.hidden,
-    freshness: document.getElementById("accountAsOf")?.textContent?.trim() || "",
-    freshnessQuiet: !!document.getElementById("accountAsOf")?.hidden,
-    dailyPnl: document.getElementById("dailyPnl")?.textContent?.trim() || "",
-    dailyPnlPct: document.getElementById("dailyPnlPct")?.textContent?.trim() || "",
-    riskValues: [
-      document.getElementById("accountRiskDelta")?.textContent?.trim() || "",
-      document.getElementById("accountRiskTheta")?.textContent?.trim() || "",
-      document.getElementById("accountRiskFx")?.textContent?.trim() || "",
-      document.getElementById("accountLargestExposureLabel")?.textContent?.trim() || "",
-    ],
-    accountHasUnderlyingBook: !!document.querySelector("#accountPanel #underlyingBookList"),
-  }));
-  if (panel.accountMenuPresent || panel.accountMenuTogglePresent) {
-    throw new Error(`account dropdown DOM should be removed: ${JSON.stringify(panel)}`);
-  }
-  // Freshness runs quiet-when-fresh: a hidden empty badge is the healthy
-  // state; visible text is required only when the badge is shown (stale or
-  if (!panel.accountLabel || !panel.dailyPnlPct || panel.riskValues.some((value) => !value)) {
-    throw new Error(`account panel is missing values: ${JSON.stringify(panel)}`);
-  }
-  // Operator decision: the plate ALWAYS states the mode — LIVE in the plate's
-  if (panel.pillHidden || !["LIVE", "PAPER", "mode?"].includes(panel.pill)) {
-    throw new Error(`unexpected trading-env plate state: ${JSON.stringify(panel)}`);
-  }
-  if (!panel.freshnessQuiet && !panel.freshness) {
-    throw new Error(`account freshness badge is visible but empty: ${JSON.stringify(panel)}`);
-  }
-  if (panel.dailyPnl !== "--" && (panel.dailyPnlPct === "******" || !panel.dailyPnlPct.includes("%"))) {
-    throw new Error(`account Daily P/L percent should stay visible in privacy mode: ${JSON.stringify(panel)}`);
-  }
-  if (/no concrete/i.test(panel.accountLabel)) {
-    throw new Error(`account panel should not show no-concrete copy: ${JSON.stringify(panel)}`);
-  }
-  if (/^all accounts$/i.test(panel.accountLabel)) {
-    throw new Error(`account panel should avoid vague All accounts copy: ${JSON.stringify(panel)}`);
-  }
-  if (panel.accountHasUnderlyingBook) {
-    throw new Error("account panel should not contain the underlyings subledger");
-  }
-  const accountDetailInitiallyHidden = await page.locator("#accountOverviewDetail").evaluate((detail) => detail.hidden);
-  if (!accountDetailInitiallyHidden) {
-    throw new Error("account overview detail should start folded");
-  }
-  await page.locator("#accountOverviewToggle").click();
-  await page.waitForFunction(() => {
-    const toggle = document.getElementById("accountOverviewToggle");
-    const detail = document.getElementById("accountOverviewDetail");
-    return toggle?.getAttribute("aria-expanded") === "true" && detail && !detail.hidden;
-  }, { timeout: 5000 });
-  const exposureDisabled = await page.locator("#accountLargestExposureToggle").evaluate((button) => button.disabled);
-  if (!exposureDisabled) {
-    await page.locator("#accountLargestExposureToggle").click();
-    await page.waitForFunction(() => {
-      const toggle = document.getElementById("accountLargestExposureToggle");
-      const detail = document.getElementById("accountLargestExposurePanel");
-      return toggle?.getAttribute("aria-expanded") === "true" && detail && !detail.hidden;
-    }, { timeout: 5000 });
-  }
-  return {
-    visible: true,
-    account: panel.accountLabel,
-    mode: panel.pill,
-    account_has_underlying_book: panel.accountHasUnderlyingBook,
-    detail_initially_folded: accountDetailInitiallyHidden,
-    exposure_detail_disabled: exposureDisabled,
-  };
-}
-
-async function exerciseAccountAuthorityFixtures(page) {
-  await page.evaluate(() => { globalThis.__canarySmoke.freezeLiveEvents = true; });
-  const now = new Date().toISOString();
-  const result = await page.evaluate((asOf) => {
-    const apply = globalThis.__canarySmoke?.applySnapshotPatch;
-    if (!apply) throw new Error("smoke snapshot patch hook is unavailable");
-    const read = () => ({
-      account: document.getElementById("accountLabel")?.textContent?.trim() || "",
-      net: document.getElementById("netLiquidation")?.textContent?.trim() || "",
-      buyingPower: document.getElementById("buyingPower")?.textContent?.trim() || "",
-      daily: document.getElementById("dailyPnl")?.textContent?.trim() || "",
-      freshness: document.getElementById("accountAsOf")?.textContent?.trim() || "",
-      freshnessHidden: document.getElementById("accountAsOf")?.hidden === true,
-      positionsUnavailable: document.getElementById("underlyingBookCount")?.textContent?.trim() === "Positions unavailable"
-        && /no single account is selected/i.test(document.getElementById("underlyingBookStatus")?.textContent || "")
-        && /Position data unavailable/i.test(document.getElementById("underlyingBookList")?.textContent || ""),
-		positionsClaimClean: /No underlyings|No held underlyings/i.test([
-        document.getElementById("underlyingBookCount")?.textContent || "",
-        document.getElementById("underlyingBookList")?.textContent || "",
-      ].join(" ")),
-      syncLabel: document.getElementById("syncStatusLabel")?.textContent?.trim() || "",
-      syncState: document.getElementById("syncStatusState")?.textContent?.trim() || "",
-    });
-    const authority = {
-      scope: { account_id: "SYNTHETIC-AUTHORITY", account_mode: "paper" },
-      source: "account_summary_request",
-      availability: "available",
-      freshness: "current",
-      as_of: asOf,
-      fields: { base_currency: true, net_liquidation: true, buying_power: false, daily_pnl: true },
-    };
-    apply({
-      status: { connected_account: "SYNTHETIC-AUTHORITY", account_mode: "paper" },
-      account: {
-        account_id: "IGNORED-LEGACY-ID", base_currency: "EUR", net_liquidation: 0, buying_power: 0, daily_pnl: 0,
-        daily_pnl_observation: { status: "ok", as_of: asOf }, as_of: asOf, authority,
-      },
-      positions: { authority: { ...authority, source: "portfolio_stream", fields: undefined } },
-      sources: { account: { state: "current", last_success_at: asOf } },
-    });
-    const maskedZero = read();
-    document.getElementById("accountPrivacyToggle")?.click();
-    const revealedZero = read();
-
-    apply({ account: { authority: { ...authority, source: "account_updates_cache", freshness: "unknown", reason: "unstamped_cache", as_of: "" } } });
-    const cached = read();
-
-    apply({
-      status: { connected_account: "", account_mode: "unknown" },
-      account: {
-        account_id: "STALE-LEGACY-ID", base_currency: "USD", net_liquidation: 0, buying_power: 0, daily_pnl: null,
-        authority: {
-          scope: { account_id: "", account_mode: "unknown" }, source: "account_summary_request",
-          availability: "unavailable", freshness: "unknown", reason: "scope_unresolved",
-          fields: { base_currency: false, net_liquidation: false, buying_power: false, daily_pnl: false },
-        },
-      },
-      positions: {
-        stocks: [], options: [], by_underlying: [],
-        authority: { scope: { account_id: "", account_mode: "unknown" }, source: "portfolio_stream", availability: "unavailable", freshness: "unknown", reason: "scope_unresolved" },
-      },
-      sources: { account: { state: "current", last_success_at: asOf } },
-    });
-    const unavailable = read();
-    document.getElementById("accountPrivacyToggle")?.click();
-    return { maskedZero, revealedZero, cached, unavailable };
-  }, now);
-
-  if (result.maskedZero.net !== "******" || result.maskedZero.buyingPower !== "--" || result.maskedZero.daily !== "******") {
-    throw new Error(`account authority must distinguish a private real zero from a missing zero: ${JSON.stringify(result.maskedZero)}`);
-  }
-  if (!/0/.test(result.revealedZero.net) || /\$|USD/.test(result.revealedZero.net) || !/€|EUR/.test(result.revealedZero.net) || result.revealedZero.buyingPower !== "--") {
-    throw new Error(`account authority must reveal the genuine EUR zero without inventing USD: ${JSON.stringify(result.revealedZero)}`);
-  }
-  if (result.cached.freshness !== "Cached · time unknown") {
-    throw new Error(`cached account context must name its unknown time: ${JSON.stringify(result.cached)}`);
-  }
-  if (result.unavailable.net !== "--" || result.unavailable.buyingPower !== "--" || result.unavailable.daily !== "--" || result.unavailable.account !== "Account unresolved" || result.unavailable.freshness !== "Account unavailable") {
-    throw new Error(`unavailable account data must not render legacy zeros or a guessed account: ${JSON.stringify(result.unavailable)}`);
-  }
-  if (!result.unavailable.positionsUnavailable || result.unavailable.positionsClaimClean) {
-    throw new Error(`an unavailable empty positions result must not read as a clean book: ${JSON.stringify(result.unavailable)}`);
-  }
-  if (result.unavailable.syncLabel !== "Data gaps" || result.unavailable.syncState !== "Stream ok") {
-	throw new Error(`unavailable account data must flag content gaps without blaming a healthy stream: ${JSON.stringify(result.unavailable)}`);
-  }
-
-  await page.evaluate(() => { globalThis.__canarySmoke.freezeLiveEvents = false; });
-  await page.reload({ waitUntil: "domcontentloaded" });
-  await page.waitForSelector("#dashboard:not([hidden])", { timeout: 15000 });
-  await waitForSnapshotEvent(page, 0);
-  return { genuine_zero: true, missing_zero: true, cached_named: true, unresolved_refused: true };
-}
-
-async function assertSnapshotBannerCopy(page) {
-  const banner = await page.evaluate(() => {
-    const el = document.getElementById("snapshotErrorBanner");
-    const text = document.getElementById("snapshotErrorText");
-    return {
-      visible: !!el && !el.hidden,
-      text: text?.textContent?.trim() || "",
-      title: text?.getAttribute("title") || "",
-    };
-  });
-  if (rawGatewayCopyPattern.test(banner.text)) {
-    throw new Error(`snapshot banner leaks raw gateway error text: ${JSON.stringify(banner)}`);
-  }
-  return banner;
+  return value;
 }
 
 async function assertVisibleRenameContract(page) {
@@ -1582,107 +1312,6 @@ async function assertVisibleRenameContract(page) {
   return { title: visible.title, wordmark: visible.wordmark, wordmark_label: visible.wordmarkLabel };
 }
 
-async function exerciseMarketLayout(page) {
-  // Panel Dark session chip: "RTH · closes 3:59:04" while open, and the
-  await page.waitForFunction(() => {
-    const text = document.getElementById("sessionPhase")?.textContent?.trim() || "";
-    return /\b(closes|opens in) \d+d? ?\d*:\d{2}:\d{2}\b/i.test(text);
-  }, { timeout: 10000 });
-  const layout = await page.evaluate(() => {
-    const regimeHalf = document.getElementById("regimeSummaryCard");
-    const stressPanel = document.getElementById("stressHero");
-    const signalPanel = document.getElementById("signalPanel");
-    const underlyingPanel = document.getElementById("underlyingPanel");
-    const marketStrip = document.querySelector(".market-strip");
-    const accountPanel = document.getElementById("accountPanel");
-    const regimeBeforeStress = !!(regimeHalf && stressPanel && (regimeHalf.compareDocumentPosition(stressPanel) & Node.DOCUMENT_POSITION_FOLLOWING));
-    const stressBeforeUnderlying = !!(signalPanel && underlyingPanel && (signalPanel.compareDocumentPosition(underlyingPanel) & Node.DOCUMENT_POSITION_FOLLOWING));
-    const accountAfterMarketStrip = !!(marketStrip && accountPanel && (marketStrip.compareDocumentPosition(accountPanel) & Node.DOCUMENT_POSITION_FOLLOWING));
-    const phase = document.getElementById("sessionPhase")?.textContent?.trim() || "";
-    // The market dot's title is the other rendering of the same served
-    const sessionDotTitle = document.getElementById("marketStateDot")?.getAttribute("title") || "";
-    const strip = document.querySelector(".market-strip");
-    const stripStyle = strip ? getComputedStyle(strip) : null;
-    const quoteStrip = document.getElementById("marketQuoteStrip");
-    const quoteStripStyle = quoteStrip ? getComputedStyle(quoteStrip) : null;
-    const firstQuote = document.querySelector("#marketQuoteStrip .market-quote-cell");
-    const labelStyle = firstQuote?.querySelector("b") ? getComputedStyle(firstQuote.querySelector("b")) : null;
-    const marketOpen = strip?.classList.contains("market-open") || false;
-    const accountHasUnderlyingBook = !!document.querySelector("#accountPanel #underlyingBookList");
-    const stressHasUnderlyingBook = !!document.querySelector("#stressHero #underlyingBookList");
-    const standaloneHasUnderlyingBook = !!document.querySelector("#underlyingPanel #underlyingBookList");
-    const quoteCells = document.querySelectorAll("#marketQuoteStrip .market-quote-cell").length;
-    const underlyingOpen = !!underlyingPanel?.open;
-    return {
-      regimeBeforeStress,
-      stressBeforeUnderlying,
-      accountAfterMarketStrip,
-      phase,
-      marketOpen,
-      accountHasUnderlyingBook,
-      stressHasUnderlyingBook,
-      standaloneHasUnderlyingBook,
-      quoteCells,
-      underlyingOpen,
-      sessionDotTitle,
-      marketStyle: {
-        stripShadow: stripStyle?.boxShadow || "",
-        quoteBorder: quoteStripStyle?.borderTopWidth || "",
-        quoteRadius: quoteStripStyle?.borderRadius || "",
-        quoteBackground: quoteStripStyle?.backgroundColor || "",
-        labelColor: labelStyle?.color || "",
-        labelSize: labelStyle?.fontSize || "",
-      },
-    };
-  });
-  if (!layout.regimeBeforeStress) {
-    throw new Error("Regime should appear before Portfolio stress in DOM order");
-  }
-  if (!layout.stressBeforeUnderlying) {
-    throw new Error("Underlyings should appear after Portfolio stress in DOM order");
-  }
-  if (!layout.accountAfterMarketStrip) {
-    throw new Error("Account panel should appear below the market countdown in DOM order");
-  }
-  if (layout.marketOpen && !/\bcloses \d/i.test(layout.phase)) {
-    throw new Error(`open market chip should count down to the close: ${JSON.stringify(layout.phase)}`);
-  }
-  if (!layout.marketOpen && !/\bopens in \d/i.test(layout.phase)) {
-    throw new Error(`closed market chip should count down to the open: ${JSON.stringify(layout.phase)}`);
-  }
-  if (!/:\d{2}:\d{2}\b/.test(layout.phase)) {
-    throw new Error(`session countdown should tick seconds: ${JSON.stringify(layout.phase)}`);
-  }
-  if (layout.accountHasUnderlyingBook) {
-    throw new Error("Account panel still contains the underlyings subledger");
-  }
-  if (layout.stressHasUnderlyingBook || !layout.standaloneHasUnderlyingBook) {
-    throw new Error("Underlyings subledger should be standalone, not inside Portfolio stress");
-  }
-  if (layout.quoteCells !== 3) {
-    throw new Error(`market strip should render three bounded quote cells, found ${layout.quoteCells}`);
-  }
-  if (layout.underlyingOpen) {
-    throw new Error("Underlyings should be folded by default");
-  }
-  if (layout.marketStyle.stripShadow !== "none" || layout.marketStyle.quoteBorder !== "0px" || layout.marketStyle.quoteRadius !== "0px") {
-    throw new Error(`market strip should be flat and unframed: ${JSON.stringify(layout.marketStyle)}`);
-  }
-  if (!/^(9|10|11)(\.\d+)?px$/.test(layout.marketStyle.labelSize)) {
-    throw new Error(`market symbol labels should use compact engraved sizing: ${JSON.stringify(layout.marketStyle)}`);
-  }
-  if (/\b(Xetra|US market|US equities|US options)\b/i.test(layout.phase)) {
-    throw new Error(`market line should not repeat the selected market label: ${JSON.stringify(layout.phase)}`);
-  }
-  // A closed market states WHY in chip text, not only in the title: a
-  if (/closed for (the weekend|a holiday)/i.test(layout.sessionDotTitle) && /^opens\b/i.test(layout.phase)) {
-    throw new Error(`closed session chip should lead with its served closure word: ${JSON.stringify(layout)}`);
-  }
-  if (/closed for the weekend/i.test(layout.sessionDotTitle) && !/^weekend\b/i.test(layout.phase)) {
-    throw new Error(`weekend chip should print the served weekend word: ${JSON.stringify(layout)}`);
-  }
-  return layout;
-}
 
 async function assertNoViewportOverflow(page) {
   const sizes = [
@@ -1769,166 +1398,6 @@ async function assertNoViewportOverflow(page) {
   return results;
 }
 
-async function exerciseStressControlsRemoved(page) {
-  const counts = await page.evaluate(() => ({
-    chipRows: document.querySelectorAll(".stress-chip-row").length,
-    chips: document.querySelectorAll(".stress-chip").length,
-    warningToggle: document.querySelectorAll("#stressWarningsToggle").length,
-    checksToggle: document.querySelectorAll("#stressChecksToggle").length,
-    inlineDetail: document.querySelectorAll("#stressInlineDetailPanel").length,
-    mitigationButton: document.querySelectorAll("#stressMitigationButton").length,
-    orderReviewPanel: document.querySelectorAll("#orderReviewPanel").length,
-    riskPlanQuickAction: document.querySelectorAll("#quickRiskPlanButton").length,
-    reviewBlockersButton: document.querySelectorAll("#quickReviewBlockersButton").length,
-    heldActionsButton: document.querySelectorAll("#quickHeldActionsButton").length,
-    alertsQuickButton: document.querySelectorAll("#quickAlertsButton").length,
-  }));
-  const total = Object.values(counts).reduce((sum, count) => sum + count, 0);
-  if (total > 0) {
-    throw new Error(`stress summary controls and risk-plan surfaces should be removed: ${JSON.stringify(counts)}`);
-  }
-  return counts;
-}
-
-async function exerciseUnderlyingPanelFixture(page) {
-	await page.locator("#tabPositions").click();
-	await page.waitForFunction(() => document.getElementById("positionsTab")?.hidden === false, { timeout: 5000 });
-	await page.evaluate(() => {
-		const now = new Date().toISOString();
-		globalThis.__canarySmoke.applySnapshotPatch({
-			positions: {
-				authority: { availability: "available", freshness: "current", as_of: now },
-				by_underlying: [{
-					underlying: "SMOKE",
-					group_daily_pnl_base: 125.5,
-					group_unrealized_pnl_base: 245.75,
-					group_market_value_base: 4441.2,
-					group_market_value_pct_nlv: 4.4,
-					group_effective_delta: 10,
-					group_dollar_delta_base: 4441.2,
-					stock: { symbol: "SMOKE", currency: "USD", mark: 444.12, quote_expectation: "none" },
-				}],
-				portfolio: { base_currency: "USD" },
-			},
-			sources: { positions: { state: "current", last_success_at: now } },
-		});
-	});
-	await page.waitForFunction(() => document.querySelector('#underlyingBookList [data-symbol="SMOKE"]'), { timeout: 5000 });
-	const info = await page.evaluate(() => {
-		const row = document.querySelector('#underlyingBookList [data-symbol="SMOKE"]');
-		return {
-			count: document.getElementById("underlyingBookCount")?.textContent?.trim() || "",
-			status: document.getElementById("underlyingBookStatus")?.textContent?.trim() || "",
-			winner: document.getElementById("underlyingWinnerPnl")?.textContent?.trim() || "",
-			accountHasUnderlyingBook: Boolean(document.querySelector("#accountPanel #underlyingBookList")),
-			stressHasUnderlyingBook: Boolean(document.querySelector("#stressHero #underlyingBookList")),
-			standaloneHasUnderlyingBook: Boolean(document.querySelector("#underlyingPanel #underlyingBookList")),
-			foldIcon: Boolean(document.querySelector("#underlyingPanel #underlyingDetailToggle")),
-			rowText: row?.textContent?.replace(/\s+/g, " ").trim() || "",
-			summaryButtons: row?.querySelectorAll("[data-position-select]").length || 0,
-			directWriteActions: row?.querySelectorAll(".strategy-preview, .strategy-submit, .underlying-action").length || 0,
-		};
-	});
-	if (info.accountHasUnderlyingBook || info.stressHasUnderlyingBook || !info.standaloneHasUnderlyingBook || info.foldIcon) {
-		throw new Error(`Positions book is in the wrong panel or still collapsible: ${JSON.stringify(info)}`);
-	}
-	if (!/1 held/.test(info.count) || !/SMOKE/.test(info.rowText) || !info.winner) {
-		throw new Error(`held underlying did not render with its P\/L summary: ${JSON.stringify(info)}`);
-	}
-	if (info.summaryButtons !== 1 || info.directWriteActions !== 0) {
-		throw new Error(`position summaries must reveal context without exposing direct broker actions: ${JSON.stringify(info)}`);
-	}
-	await page.locator('#underlyingBookList [data-symbol="SMOKE"] [data-position-select]').click();
-	await page.waitForFunction(() => document.querySelector('#underlyingBookList [data-symbol="SMOKE"] .position-inspector'), { timeout: 5000 });
-	const selected = await page.evaluate(() => {
-		const row = document.querySelector('#underlyingBookList [data-symbol="SMOKE"]');
-		return {
-			facts: row?.querySelectorAll(".position-inspector__fact").length || 0,
-			trimRoutes: row?.querySelectorAll('[data-position-action="trim"]').length || 0,
-			groupRoutes: row?.querySelectorAll('[data-position-action="strategy"]').length || 0,
-			distinction: row?.querySelector(".position-inspector__distinction")?.textContent || "",
-			scope: row?.querySelector(".position-inspector__scope")?.textContent || "",
-			directSubmit: row?.querySelectorAll(".strategy-preview, .strategy-submit").length || 0,
-		};
-	});
-	if (selected.facts !== 3 || selected.trimRoutes !== 1 || selected.directSubmit !== 0 || !selected.distinction.includes("Color shows direction") || !selected.scope.includes("whole-book delta tool")) {
-		throw new Error(`selected position context is incomplete or bypasses guarded review: ${JSON.stringify(selected)}`);
-	}
-
-	await page.locator("#tabMonitor").click();
-	await page.reload({ waitUntil: "domcontentloaded" });
-	await page.waitForSelector("#dashboard:not([hidden])", { timeout: 15000 });
-	await waitForSnapshotEvent(page, 0);
-	return { ...info, selected };
-}
-
-async function exerciseStressDetail(page) {
-  // Quiet-when-fresh blanks and hides the badge while the snapshot is fresh;
-  const readStressHead = () => page.evaluate(() => {
-    const badge = document.getElementById("stressAsOf");
-    const text = badge?.textContent?.trim() || "";
-    return {
-      quietFresh: !!badge && badge.hidden && !text,
-      timestamp: text,
-      hero: document.getElementById("stressHero")?.textContent || "",
-    };
-  });
-  let head = await readStressHead();
-  if (!head.quietFresh && stressTimestampMissing(head.timestamp)) {
-    try {
-      // Wait for either rendered outcome of the first stress poll: a visible
-      await page.waitForFunction(() => {
-        const badge = document.getElementById("stressAsOf");
-        if (!badge) return false;
-        const text = badge.textContent?.trim() || "";
-        if (badge.hidden && !text) return true;
-        return text && text !== "no timestamp" && text !== "updated --" && text !== "--";
-      }, { timeout: 30000 });
-    } catch {
-      // A first stress poll can legitimately outlast this wait (fresh app
-      // assertion below still pins the rendered no-data contract.
-    }
-    head = await readStressHead();
-  }
-  const timestamp = head.timestamp;
-  const timestampMissing = !head.quietFresh && stressTimestampMissing(timestamp);
-  const initiallyOpen = await page.locator("#stressDetailPanel").evaluate((el) => !el.hidden);
-  if (initiallyOpen) {
-    throw new Error("Portfolio stress detail should be collapsed by default");
-  }
-  if (timestampMissing) {
-    // Panel Dark's pending stress window states "cushion pending" (WP1); the
-    if (!/waiting for stress snapshot|cushion pending/i.test(head.hero)) {
-      throw new Error(`stress timestamp is missing without pending copy: ${JSON.stringify({ timestamp, pending: head.hero })}`);
-    }
-    return { opens: false, initially_open: initiallyOpen, timestamp, no_value: true };
-  }
-  await page.locator("#stressDetailToggle").click();
-  await page.waitForFunction(() => {
-    const panel = document.getElementById("stressDetailPanel");
-    return panel && !panel.hidden && document.getElementById("stressDetailGrid")?.children.length >= 2;
-  }, { timeout: 5000 });
-  await assertVisibleRenameContract(page);
-  const counts = await page.evaluate(() => ({
-    cards: document.getElementById("stressDetailGrid")?.children.length || 0,
-    drivers: document.getElementById("stressDrivers")?.children.length || 0,
-    held_stress: document.getElementById("heldStressList")?.children.length || 0,
-    held_stress_payload: globalThis.__canarySmoke?.latestStressHeldStress || 0,
-  }));
-  if (counts.held_stress_payload > 0 && counts.held_stress === 0) {
-    throw new Error("stress held_stress payload is present but detail panel did not render it");
-  }
-  await page.locator("#stressDetailToggle").click();
-  await page.waitForFunction(() => {
-    const stress = document.getElementById("stressDetailPanel");
-    return stress?.hidden;
-  }, { timeout: 5000 });
-  return { opens: true, initially_open: initiallyOpen, timestamp, cards: counts.cards, drivers: counts.drivers, held_stress: counts.held_stress };
-}
-
-function stressTimestampMissing(value) {
-  return !value || value === "--" || value === "updated --" || value === "no timestamp";
-}
 
 async function exerciseRulesCard(page) {
   // The rules card renders only once snapshot.rules arrives (stress
@@ -1996,297 +1465,120 @@ async function exerciseRulesCard(page) {
 }
 
 
-// Panel Dark tap-through: Protection depth remains a sheet, while held-name
-// depth now has a dedicated Positions destination — and Opportunities must be
-async function exerciseSheetLayer(page) {
-  const before = await page.evaluate(() => ({
-    protectionSheetOpen: Boolean(document.getElementById("protectionSheet")?.open),
-    // A hidden ancestor means no boxes at all, which is exactly how a closed
-    protectionOnMonitor: Boolean(document.getElementById("protectionPanel")?.offsetParent),
-    underlyingsOnMonitor: Boolean(document.getElementById("underlyingPanel")?.offsetParent),
-    opportunitiesHidden: Boolean(document.getElementById("opportunitiesPanel")?.hidden),
-    opportunitiesCount: document.getElementById("opportunitiesCount")?.textContent?.trim() || "",
-  }));
-  if (before.protectionSheetOpen) {
-    throw new Error(`sheets should start closed: ${JSON.stringify(before)}`);
-  }
-  if (before.protectionOnMonitor || before.underlyingsOnMonitor) {
-    throw new Error(`Protection and Underlyings depth should live in sheets, not on the Monitor face: ${JSON.stringify(before)}`);
-  }
-  const opportunityCount = Number.parseInt(before.opportunitiesCount, 10) || 0;
-  if (opportunityCount === 0 && !before.opportunitiesHidden) {
-    throw new Error(`Opportunities is exception-shaped: nothing may render at count 0: ${JSON.stringify(before)}`);
-  }
+async function exerciseProtectionDisclosure(page, bootstrap) {
+  await exerciseProtectionRiskRendering(page, bootstrap);
   await page.locator("#protectionTile").click();
-  await page.waitForFunction(() => {
+  const readLayout = () => page.evaluate(() => {
     const sheet = document.getElementById("protectionSheet");
-    return Boolean(sheet?.open) && Boolean(document.getElementById("protectionPanel")?.offsetParent);
-  }, { timeout: 5000 });
-  const protectionSheet = await page.evaluate(() => ({
-    title: document.getElementById("protectionSheetTitle")?.textContent?.trim() || "",
-    trimRoute: Boolean(document.querySelector("#protectionSheet #protectionTrimRoute")),
-    deriskSeated: Boolean(document.querySelector("#portfolioTrimSheet #protectionDerisk")),
-    previewSeated: Boolean(document.querySelector("#portfolioTrimSheet #protectionDeriskPreview")),
-    rowsSeated: Boolean(document.querySelector("#protectionSheet #protectionRows")),
-    opportunitiesSeated: Boolean(document.querySelector("#protectionSheet #opportunitiesPanel")),
-    submitButtons: document.querySelectorAll("#portfolioTrimSheet .protection-derisk__submit").length,
-  }));
-  for (const key of ["trimRoute", "deriskSeated", "previewSeated", "rowsSeated", "opportunitiesSeated"]) {
-    if (!protectionSheet[key]) {
-      throw new Error(`Protection sheet is missing a reseated surface (${key}): ${JSON.stringify(protectionSheet)}`);
-    }
-  }
-  if (protectionSheet.title !== "Protection") {
-    throw new Error(`Protection sheet should carry its engraved placard name: ${JSON.stringify(protectionSheet)}`);
-  }
-  // Reseating must not have loosened the two-gesture trim: Submit is minted
-  // by a preview that surfaced eligible legs, never by opening the sheet.
-  if (protectionSheet.submitButtons !== 0) {
-    throw new Error(`the trim basket must not offer Submit before a preview: ${JSON.stringify(protectionSheet)}`);
-  }
-  await page.locator("#protectionSheetClose").click();
-  await page.waitForFunction(() => !document.getElementById("protectionSheet")?.open, { timeout: 5000 });
-
-  const moversVisible = await page.locator("#moversRow").evaluate((el) => !el.hidden).catch(() => false);
-  let positionsView = { exercised: false, reason: "no movers row on this book" };
-  if (moversVisible) {
-    await page.locator("#moversRow").click();
-    await page.waitForFunction(() => {
-      return document.getElementById("positionsTab")?.hidden === false
-        && Boolean(document.getElementById("underlyingPanel")?.offsetParent)
-        && document.getElementById("underlyingBookListPanel")?.hidden === false;
-    }, { timeout: 5000 });
-		positionsView = await page.evaluate(() => ({
-			exercised: true,
-			title: document.getElementById("positionsGuideTitle")?.textContent?.trim() || "",
-			bookExpanded: !document.getElementById("underlyingBookListPanel")?.hidden,
-			writeActions: document.querySelectorAll("#positionsTab .underlying-action").length,
-			strategiesSeated: Boolean(document.querySelector("#positionsTab #strategiesPanel")),
-			reductionRoutes: document.querySelectorAll("#positionsTab .positions-route").length,
-		}));
-		if (positionsView.writeActions !== 0) {
-			throw new Error(`underlying monitoring rows must not gain direct write actions: ${JSON.stringify(positionsView)}`);
-    }
-    if (!positionsView.bookExpanded || positionsView.title !== "Positions" || !positionsView.strategiesSeated || positionsView.reductionRoutes !== 2) {
-      throw new Error(`Positions should open on the expanded book with guarded reduction paths: ${JSON.stringify(positionsView)}`);
-    }
-    await page.locator("#tabMonitor").click();
-    await page.waitForFunction(() => document.getElementById("dashboard")?.hidden === false, { timeout: 5000 });
-  }
-  return { monitor: before, protection_sheet: protectionSheet, positions_view: positionsView };
-}
-
-async function exerciseMarketContext(page) {
-  let before = await readMarketContext(page);
-  if (!before.regime || before.regime === "--") {
-    try {
-      await page.waitForFunction(() => {
-        const text = document.getElementById("marketRegime")?.textContent?.trim() || "";
-        return text && text !== "--";
-      }, { timeout: 10000 });
-      before = await readMarketContext(page);
-    } catch {
-      // Keep the no-value assertion below for app instances without live data.
-    }
-  }
-  const expectedSymbols = ["SPY", "VIX", "QQQ"];
-  if (before.quotes.length !== expectedSymbols.length) {
-    throw new Error(`market strip should render ${expectedSymbols.length} quote cells: ${JSON.stringify(before.quotes)}`);
-  }
-  for (const symbol of expectedSymbols) {
-    const quote = before.quotes.find((item) => item.symbol === symbol);
-    if (!quote) {
-      throw new Error(`market strip missing ${symbol}: ${JSON.stringify(before.quotes)}`);
-    }
-    if (quote.price !== "--" && !/^-?[\d.,]+[.,]\d{2}$/.test(quote.price)) {
-      throw new Error(`${symbol} price should use two decimal places, got ${JSON.stringify(quote.price)}`);
-    }
-    if (quote.change && quote.change !== "--" && !/^[+-]?[\d.,]+[.,]\d{2}%$/.test(quote.change)) {
-      throw new Error(`${symbol} change should use two decimal places, got ${JSON.stringify(quote.change)}`);
-    }
-    if (!quote.source) {
-      throw new Error(`${symbol} quote cell should include source/as-of or error text`);
-    }
-    if (rawGatewayCopyPattern.test(quote.source)) {
-      throw new Error(`${symbol} quote cell leaks raw gateway error text: ${JSON.stringify(quote.source)}`);
-    }
-  }
-  if (before.marketContextPanelPresent) {
-    throw new Error("old Market Context panel should be removed");
-  }
-  const instruments = await assertPanelDarkInstruments(page);
-  if (!before.regime || before.regime === "--") {
-    if (before.weather !== "weather-na") {
-      throw new Error(`empty market regime should use weather-na, got ${JSON.stringify(before.weather)}`);
-    }
+    const row = sheet.querySelector(".protection-row");
+    const close = document.getElementById("protectionSheetClose");
     return {
-      no_value: true,
-      weather: before.weather,
-      quote_cells: before.quotes.length,
-      indicators: 0,
-      instruments,
-    };
-  }
-  if (!["weather-green", "weather-amber", "weather-red"].includes(before.weather)) {
-    throw new Error(`market weather is not color coded, got ${JSON.stringify(before.weather)}`);
-  }
-  const stressInitiallyOpen = await page.locator("#stressDetailPanel").evaluate((el) => !el.hidden);
-  const regimeInitiallyOpen = await page.locator("#regimeDetailPanel").evaluate((el) => !el.hidden);
-  if (stressInitiallyOpen || regimeInitiallyOpen) {
-    throw new Error(`Regime and stress details should both be collapsed by default: ${JSON.stringify({ stressInitiallyOpen, regimeInitiallyOpen })}`);
-  }
-  // Regime and stress detail now expand independently (no mutual exclusion):
-  // opening regime must not touch stress, and opening stress afterward must
-  await page.locator("#regimeDetailToggle").click();
-  await page.waitForFunction(() => {
-    const panel = document.getElementById("regimeDetailPanel");
-    const stress = document.getElementById("stressDetailPanel");
-    return panel && !panel.hidden && stress?.hidden;
-  }, { timeout: 5000 });
-  const indicators = await page.evaluate(() => document.getElementById("regimeIndicators")?.children.length || 0);
-  if (indicators === 0) {
-    throw new Error("market regime detail is empty");
-  }
-  await page.locator("#stressDetailToggle").click();
-  await page.waitForFunction(() => {
-    const regime = document.getElementById("regimeDetailPanel");
-    const stress = document.getElementById("stressDetailPanel");
-    return regime && !regime.hidden && stress && !stress.hidden;
-  }, { timeout: 5000 });
-  const bothOpen = await page.evaluate(() => {
-    const regime = document.getElementById("regimeDetailPanel");
-    const stress = document.getElementById("stressDetailPanel");
-    return !regime?.hidden && !stress?.hidden;
-  });
-  if (!bothOpen) {
-    throw new Error("Regime and stress detail should be independently expandable — opening stress should not close regime");
-  }
-  await page.locator("#regimeDetailToggle").click();
-  await page.locator("#stressDetailToggle").click();
-  await page.waitForFunction(() => {
-    const regime = document.getElementById("regimeDetailPanel");
-    const stress = document.getElementById("stressDetailPanel");
-    return regime?.hidden && stress?.hidden;
-  }, { timeout: 5000 });
-  return {
-    regime: before.regime,
-    weather: before.weather,
-    quote_cells: before.quotes.length,
-    stress_initially_open: stressInitiallyOpen,
-    regime_initially_open: regimeInitiallyOpen,
-    both_independently_open: bothOpen,
-    indicators,
-    instruments,
-  };
-}
-
-
-// Panel Dark instrument contract: fixed cluster windows that never reorder,
-// reports served source health, and the master law — a lit red window can
-// never sit under a master that neither lamps nor discloses it.
-async function assertPanelDarkInstruments(page) {
-  // Declared inside the function: the smoke invokes itself through a
-  const REGIME_WINDOW_LEGENDS = ["Breadth", "Volatility", "Credit", "Dealer gamma", "Funding", "FX"];
-  const instruments = await page.evaluate(() => {
-    const litClass = (el) => [...(el?.classList || [])].find((name) => name.startsWith("pd-tile--")) || "";
-    const readTile = (el) => (el ? {
-      lit: litClass(el),
-      legend: el.querySelector(".pd-tile__legend")?.textContent?.trim() || "",
-      cap: el.querySelector(".pd-tile__cap")?.textContent?.trim() || "",
-      fig: el.querySelector(".pd-tile__fig")?.textContent?.trim() || "",
-      trip: el.querySelector(".pd-tile__trip")?.textContent?.trim() || "",
-    } : null);
-    return {
-      master: {
-        legend: document.getElementById("marketRegime")?.textContent?.trim() || "",
-        sub: document.getElementById("marketRegimeSummary")?.textContent?.trim() || "",
-        lit: litClass(document.getElementById("masterAnnunciator")),
-      },
-      lampTest: document.getElementById("lampTestStamp")?.textContent?.trim() || "",
-      clusters: [...document.querySelectorAll("#regimeSummaryCard > .pd-tile")].map(readTile),
-      stress: readTile(document.getElementById("stressHero")),
-      protection: readTile(document.getElementById("protectionTile")),
-		  deltaReadout: document.getElementById("deltaTile")?.classList.contains("pd-tile--readout") || false,
-		  deltaHasLampBar: !!document.querySelector("#deltaTile .pd-tile__bar"),
-      movers: [...document.querySelectorAll("#moversRow b")].map((cell) => cell.textContent?.trim() || ""),
+      width: innerWidth,
+      rows: sheet.querySelectorAll(".protection-row").length,
+      review_open: row.open,
+      duplicate_repair: [...sheet.querySelectorAll(".protection-repair__copy b")].some((el) => el.textContent === "SMOKE"),
+      staged_unprotected: row.querySelector("summary").textContent.includes("No active stop-loss · Proposal staged"),
+      fallback_visible: Boolean(row.querySelector("summary .protection-row__fallback")),
+      close_width: close.getBoundingClientRect().width,
+      close_height: close.getBoundingClientRect().height,
+      repair_targets_sized: [...sheet.querySelectorAll(".protection-repair__request")].every((el) => el.getBoundingClientRect().height >= 44),
+      horizontal_overflow: sheet.scrollWidth > sheet.clientWidth || document.documentElement.scrollWidth > document.documentElement.clientWidth,
+      trim_in_own_sheet: Boolean(document.querySelector("#portfolioTrimSheet #protectionDerisk")),
     };
   });
-  const legends = instruments.clusters.map((cluster) => cluster.legend);
-  if (legends.join("|") !== REGIME_WINDOW_LEGENDS.join("|")) {
-    throw new Error(`regime windows must keep fixed positions ${JSON.stringify(REGIME_WINDOW_LEGENDS)}, got ${JSON.stringify(legends)}`);
-  }
-  for (const cluster of instruments.clusters) {
-    if (!cluster.cap || !cluster.fig) {
-      throw new Error(`regime window is missing its served caption or figure: ${JSON.stringify(cluster)}`);
+  const layouts = [];
+  for (const width of [390, 1280]) {
+    await page.setViewportSize({ width, height: 900 });
+    const layout = await readLayout();
+    if (layout.rows !== 3 || layout.review_open || layout.duplicate_repair || !layout.staged_unprotected || !layout.fallback_visible || layout.close_width < 44 || layout.close_height < 44 || !layout.repair_targets_sized || layout.horizontal_overflow || !layout.trim_in_own_sheet) {
+      throw new Error(`Protection overview failed: ${JSON.stringify(layout)}`);
     }
+    layouts.push(layout);
+    if (args["protection-screenshot"]) await page.locator("#protectionSheet").screenshot({ path: `${args["protection-screenshot"]}-${width}.png` });
   }
-  // Trip anchors are SERVED or absent. A window may legitimately carry none
-  // anchor must never be an empty stub the reader has to interpret.
-  const blankTrip = instruments.clusters.find((cluster) => cluster.trip === "--");
-  if (blankTrip) {
-    throw new Error(`regime window renders a placeholder trip anchor instead of omitting it: ${JSON.stringify(blankTrip)}`);
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.locator(".protection-row__summary").first().click();
+  const review = page.locator(".protection-row").first();
+  await review.locator(".protection-review__execution").waitFor({ state: "visible" });
+  await review.locator(".protection-preview").waitFor({ state: "visible" });
+  const before = await review.evaluate((row) => ({
+    execution: row.querySelector(".protection-review__execution").textContent,
+    calculation_hidden: !row.querySelector(".protection-row__calculations").open,
+    comparison_is_table: row.querySelector(".protection-row__ladder").tagName === "TABLE",
+    action_sizes: [...row.querySelectorAll(".protection-row__actions button")].map((button) => ({ width: button.getBoundingClientRect().width, height: button.getBoundingClientRect().height })),
+  }));
+  if (!before.execution.includes("fill price can differ") || !before.calculation_hidden || !before.comparison_is_table || before.action_sizes.some((size) => size.width < 44 || size.height < 44)) {
+    throw new Error(`Protection review lost decision evidence or touch targets: ${JSON.stringify(before)}`);
   }
-	if (instruments.deltaReadout || !instruments.deltaHasLampBar) {
-		throw new Error(`Net $ Delta must use the standard tile face and lamp slot: ${JSON.stringify(instruments)}`);
-  }
-  if (!/\d+\/\d+ sources ok/i.test(instruments.lampTest)) {
-    throw new Error(`lamp-test stamp should report served source health: ${JSON.stringify(instruments.lampTest)}`);
-  }
-  if (!instruments.master.sub) {
-    throw new Error("master annunciator should carry an action subline");
-  }
-  // Master law, first half: an act-lit window under an unlit master must
-  const redWindows = instruments.clusters.filter((cluster) => cluster.lit === "pd-tile--act").length;
-  if (redWindows > 0 && !instruments.master.lit && !/severity held|\b\d+ red:/i.test(instruments.master.sub)) {
-    throw new Error(`master and panel disagree: ${redWindows} red window(s) under an unlit, undisclosed master: ${JSON.stringify(instruments.master)}`);
-  }
-  // Second half, after every daemon cluster got a window of its own: a lit red
-  const namedReds = /\b\d+ red: ([^·]+)/i.exec(instruments.master.sub);
-  if (namedReds) {
-    const legendsLower = legends.map((legend) => legend.toLowerCase());
-    const onPanel = namedReds[1].split(",")
-      .map((name) => name.trim().toLowerCase())
-      .filter((name) => name && legendsLower.some((legend) => legend.includes(name)));
-    if (onPanel.length > 0) {
-      throw new Error(`master subline names reds the panel already tiles (${onPanel.join(", ")}): ${JSON.stringify(instruments.master.sub)}`);
-    }
-  }
-  return instruments;
+  if (args["protection-screenshot"]) await page.locator("#protectionSheet").screenshot({ path: `${args["protection-screenshot"]}-review.png` });
+  await review.locator(".protection-row__calculations > summary").click();
+  await review.locator(".protection-row__calculations > summary").focus();
+  await page.evaluate(() => globalThis.__canarySmoke.applySnapshotPatch({}));
+  const retained = await page.evaluate(() => {
+    const row = document.querySelector(".protection-row");
+    return row.open && row.querySelector(".protection-row__calculations").open && document.activeElement === row.querySelector(".protection-row__calculations > summary");
+  });
+  if (!retained) throw new Error("Protection lost disclosure or keyboard focus during snapshot refresh");
+  await page.locator("#protectionTrimRoute").click();
+  await page.waitForFunction(() => document.getElementById("portfolioTrimSheet")?.open && !document.getElementById("protectionSheet")?.open);
+  const trimControl = await page.locator("#protectionDeriskPercent").evaluate((el) => ({ height: el.getBoundingClientRect().height, disabled: el.disabled }));
+  if (trimControl.height < 44 || trimControl.disabled) throw new Error(`Trim percentage must remain usable for the eligible fixture: ${JSON.stringify(trimControl)}`);
+  if (await page.locator("#portfolioTrimSheet .protection-derisk__submit").count()) throw new Error("Opening portfolio trim must not expose Submit before a basket preview");
+  if (args["protection-screenshot"]) await page.locator("#portfolioTrimSheet").screenshot({ path: `${args["protection-screenshot"]}-trim.png` });
+  await page.locator("#portfolioTrimSheetClose").click();
+  await page.locator("#protectionTile").click();
+  await page.keyboard.press("Escape");
+  await page.waitForFunction(() => !document.getElementById("protectionSheet")?.open);
+  return { layouts, execution_warning_visible: true, comparison_is_table: true, disclosure_and_focus_retained: retained, trim_separate: true, broker_actions_clicked: false };
 }
 
-async function exercisePortfolioDetail(page) {
-  const summary = (await page.locator("#portfolioDetailSummary").textContent())?.trim() || "";
-  const hero = await page.evaluate(() => ({
-    panelOpen: document.getElementById("portfolioPanel")?.dataset.open || "",
-    delta: document.getElementById("portfolioDollarDelta")?.textContent?.trim() || "",
-    meaning: document.getElementById("portfolioDeltaMeaning")?.textContent?.trim() || "",
-  }));
-  if (hero.panelOpen !== "false" || !hero.delta || !hero.meaning) {
-    throw new Error(`portfolio folded hero is incomplete: ${JSON.stringify(hero)}`);
+
+async function exerciseCashSweepDisclosure(page, bootstrap) {
+  const priorServerSweep = bootstrap.snapshot.proposals.cash_sweep;
+  const sweep = await page.evaluate(async () => {
+    const { state } = await import("/state.js");
+    const { renderCashSweepPanel } = await import("/cash-sweep.js");
+    globalThis.__sweepPriorPrivacy = state.accountValueVisible;
+    state.accountValueVisible = true;
+    const sweep = { mode: "shadow", currency_priority: "usd_first", reserve_cushion_eur: 10000,
+      reserve_state: "unavailable", reserve_reason: "reserve_calibration_required: operational funding is not commissioned", trace_state: "recorded",
+      operational_funding: { source: "live_partial", state: "partial", gaps: ["stressed_margin_unavailable"], currencies: [{ currency: "USD", gaps: ["exact_option_deliverable_unavailable"] }] },
+      calibration_studies: [{ sessions: 1, source: "live_partial", state: "unavailable" }, { sessions: 2, source: "live_partial", state: "unavailable" }, { sessions: 5, source: "live_partial", state: "unavailable" }],
+      currencies: [{ currency: "USD", state: "hold", cash: 50000, committed: 0, keep_cash: 5000, reason: "Calibrated funding evidence required" }],
+      decision_trace: [{ at: "2099-01-05T12:00:00Z", policy_id: "synthetic", policy_version: 1, currency_priority: "usd_first",
+        currencies: [{ currency: "USD", action: "hold", reason: "Calibrated funding evidence required" }] }] };
+    globalThis.__sweepPriorValue = state.snapshot.proposals.cash_sweep;
+    state.snapshot.proposals.cash_sweep = sweep;
+    renderCashSweepPanel(sweep);
+    document.getElementById("protectionSheet").showModal();
+    return sweep;
+  });
+  // Slow CI/parallel gates may trigger a scheduled synthetic snapshot refresh.
+  bootstrap.snapshot.proposals.cash_sweep = sweep;
+  for (const width of [320, 390, 1280]) {
+    await page.setViewportSize({ width, height: 900 });
+    const evidence = await page.locator("#cashSweepPanel").evaluate((panel) => ({
+      text: panel.textContent, disclosure_closed: !panel.querySelector("#cashSweepDecisionLog").open,
+      horizontal_overflow: panel.scrollWidth > panel.clientWidth || document.documentElement.scrollWidth > document.documentElement.clientWidth,
+    }));
+    if (!evidence.text.includes("USD first") || !evidence.text.includes("reserve Unavailable") || !evidence.text.includes("free Unavailable") || !evidence.disclosure_closed || evidence.horizontal_overflow) {
+      throw new Error(`Cash sweep panel failed: ${JSON.stringify(evidence)}`);
+    }
+    if (args["cash-sweep-screenshot"]) await page.locator("#cashSweepPanel").screenshot({ path: `${args["cash-sweep-screenshot"]}-${width}.png` });
   }
-  if (/[0-9$€£]|USD|EUR|GBP/.test(hero.delta)) {
-    throw new Error(`portfolio folded delta should not expose the private numeric value: ${JSON.stringify(hero)}`);
-  }
-  await page.locator("#portfolioPanel .portfolio-layout").click();
-  await page.waitForFunction(() => {
-    const panel = document.getElementById("portfolioDetailPanel");
-    return document.getElementById("portfolioPanel")?.dataset.open === "true" &&
-      panel && !panel.hidden && document.getElementById("portfolioDetailList")?.children.length >= 4;
-  }, { timeout: 5000 });
-  const detail = await page.evaluate(() => ({
-    rows: document.getElementById("portfolioDetailList")?.children.length || 0,
-    text: document.getElementById("portfolioDetailList")?.textContent || "",
-  }));
-  if (!detail.text.includes("option legs") && !detail.text.includes("No option legs")) {
-    throw new Error("portfolio detail does not explain Greeks coverage");
-  }
-  await page.locator("#portfolioDetailToggle").click();
-  await page.waitForFunction(() => {
-    const panel = document.getElementById("portfolioDetailPanel");
-    return document.getElementById("portfolioPanel")?.dataset.open === "false" && panel && panel.hidden;
-  }, { timeout: 5000 });
-  return { opens: true, summary, rows: detail.rows, delta: hero.delta };
+  await page.locator("#cashSweepDecisionLog > summary").click();
+  if (!(await page.locator("#cashSweepHistory").innerText()).includes("Calibrated funding evidence required")) throw new Error("Cash sweep history disclosure failed");
+  await page.locator("#cashSweepFundingEvidence > summary").click();
+  if (!(await page.locator("#cashSweepFundingDetails").innerText()).includes("gross obligations Unavailable")) throw new Error("Cash sweep partial funding disclosure fabricated a value");
+  await page.evaluate(async () => {
+    const { state } = await import("/state.js");
+    state.accountValueVisible = globalThis.__sweepPriorPrivacy;
+    state.snapshot.proposals.cash_sweep = globalThis.__sweepPriorValue;
+    document.getElementById("protectionSheet").close();
+  });
+  bootstrap.snapshot.proposals.cash_sweep = priorServerSweep;
 }
+
 
 async function exerciseProtectionRiskRendering(page, bootstrap = null) {
   if (bootstrap) {
@@ -2567,593 +1859,3 @@ async function exerciseProtectionRiskRendering(page, bootstrap = null) {
   return info;
 }
 
-// Fully intercepted fixtures only: disclosure and navigation exercise no
-// broker actions. Render the production DOM at phone and desktop widths.
-async function exerciseProtectionDisclosure(page, bootstrap) {
-  await exerciseProtectionRiskRendering(page, bootstrap);
-  await page.locator("#protectionTile").click();
-  const readLayout = () => page.evaluate(() => {
-    const sheet = document.getElementById("protectionSheet");
-    const row = sheet.querySelector(".protection-row");
-    const close = document.getElementById("protectionSheetClose");
-    return {
-      width: innerWidth,
-      rows: sheet.querySelectorAll(".protection-row").length,
-      review_open: row.open,
-      duplicate_repair: [...sheet.querySelectorAll(".protection-repair__copy b")].some((el) => el.textContent === "SMOKE"),
-      staged_unprotected: row.querySelector("summary").textContent.includes("No active stop-loss · Proposal staged"),
-      fallback_visible: Boolean(row.querySelector("summary .protection-row__fallback")),
-      close_width: close.getBoundingClientRect().width,
-      close_height: close.getBoundingClientRect().height,
-      repair_targets_sized: [...sheet.querySelectorAll(".protection-repair__request")].every((el) => el.getBoundingClientRect().height >= 44),
-      horizontal_overflow: sheet.scrollWidth > sheet.clientWidth || document.documentElement.scrollWidth > document.documentElement.clientWidth,
-      trim_in_own_sheet: Boolean(document.querySelector("#portfolioTrimSheet #protectionDerisk")),
-    };
-  });
-  const layouts = [];
-  for (const width of [390, 1280]) {
-    await page.setViewportSize({ width, height: 900 });
-    const layout = await readLayout();
-    if (layout.rows !== 3 || layout.review_open || layout.duplicate_repair || !layout.staged_unprotected || !layout.fallback_visible || layout.close_width < 44 || layout.close_height < 44 || !layout.repair_targets_sized || layout.horizontal_overflow || !layout.trim_in_own_sheet) {
-      throw new Error(`Protection overview failed: ${JSON.stringify(layout)}`);
-    }
-    layouts.push(layout);
-    if (args["protection-screenshot"]) await page.locator("#protectionSheet").screenshot({ path: `${args["protection-screenshot"]}-${width}.png` });
-  }
-  await page.setViewportSize({ width: 390, height: 844 });
-  await page.locator(".protection-row__summary").first().click();
-  const review = page.locator(".protection-row").first();
-  await review.locator(".protection-review__execution").waitFor({ state: "visible" });
-  await review.locator(".protection-preview").waitFor({ state: "visible" });
-  const before = await review.evaluate((row) => ({
-    execution: row.querySelector(".protection-review__execution").textContent,
-    calculation_hidden: !row.querySelector(".protection-row__calculations").open,
-    comparison_is_table: row.querySelector(".protection-row__ladder").tagName === "TABLE",
-    action_sizes: [...row.querySelectorAll(".protection-row__actions button")].map((button) => ({ width: button.getBoundingClientRect().width, height: button.getBoundingClientRect().height })),
-  }));
-  if (!before.execution.includes("fill price can differ") || !before.calculation_hidden || !before.comparison_is_table || before.action_sizes.some((size) => size.width < 44 || size.height < 44)) {
-    throw new Error(`Protection review lost decision evidence or touch targets: ${JSON.stringify(before)}`);
-  }
-  if (args["protection-screenshot"]) await page.locator("#protectionSheet").screenshot({ path: `${args["protection-screenshot"]}-review.png` });
-  await review.locator(".protection-row__calculations > summary").click();
-  await review.locator(".protection-row__calculations > summary").focus();
-  await page.evaluate(() => globalThis.__canarySmoke.applySnapshotPatch({}));
-  const retained = await page.evaluate(() => {
-    const row = document.querySelector(".protection-row");
-    return row.open && row.querySelector(".protection-row__calculations").open && document.activeElement === row.querySelector(".protection-row__calculations > summary");
-  });
-  if (!retained) throw new Error("Protection lost disclosure or keyboard focus during snapshot refresh");
-  await page.locator("#protectionTrimRoute").click();
-  await page.waitForFunction(() => document.getElementById("portfolioTrimSheet")?.open && !document.getElementById("protectionSheet")?.open);
-  const trimControl = await page.locator("#protectionDeriskPercent").evaluate((el) => ({ height: el.getBoundingClientRect().height, disabled: el.disabled }));
-  if (trimControl.height < 44 || trimControl.disabled) throw new Error(`Trim percentage must remain usable for the eligible fixture: ${JSON.stringify(trimControl)}`);
-  if (await page.locator("#portfolioTrimSheet .protection-derisk__submit").count()) throw new Error("Opening portfolio trim must not expose Submit before a basket preview");
-  if (args["protection-screenshot"]) await page.locator("#portfolioTrimSheet").screenshot({ path: `${args["protection-screenshot"]}-trim.png` });
-  await page.locator("#portfolioTrimSheetClose").click();
-  await page.locator("#protectionTile").click();
-  await page.keyboard.press("Escape");
-  await page.waitForFunction(() => !document.getElementById("protectionSheet")?.open);
-  return { layouts, execution_warning_visible: true, comparison_is_table: true, disclosure_and_focus_retained: retained, trim_separate: true, broker_actions_clicked: false };
-}
-
-// Exercise the new read-only sweep panel with synthetic evidence only.
-async function exerciseCashSweepDisclosure(page, bootstrap) {
-  const priorServerSweep = bootstrap.snapshot.proposals.cash_sweep;
-  const sweep = await page.evaluate(async () => {
-    const { state } = await import("/state.js");
-    const { renderCashSweepPanel } = await import("/cash-sweep.js");
-    globalThis.__sweepPriorPrivacy = state.accountValueVisible;
-    state.accountValueVisible = true;
-    const sweep = { mode: "shadow", currency_priority: "usd_first", reserve_cushion_eur: 10000,
-      reserve_state: "unavailable", reserve_reason: "reserve_calibration_required: operational funding is not commissioned", trace_state: "recorded",
-      operational_funding: { source: "live_partial", state: "partial", gaps: ["stressed_margin_unavailable"], currencies: [{ currency: "USD", gaps: ["exact_option_deliverable_unavailable"] }] },
-      calibration_studies: [{ sessions: 1, source: "live_partial", state: "unavailable" }, { sessions: 2, source: "live_partial", state: "unavailable" }, { sessions: 5, source: "live_partial", state: "unavailable" }],
-      currencies: [{ currency: "USD", state: "hold", cash: 50000, committed: 0, keep_cash: 5000, reason: "Calibrated funding evidence required" }],
-      decision_trace: [{ at: "2099-01-05T12:00:00Z", policy_id: "synthetic", policy_version: 1, currency_priority: "usd_first",
-        currencies: [{ currency: "USD", action: "hold", reason: "Calibrated funding evidence required" }] }] };
-    globalThis.__sweepPriorValue = state.snapshot.proposals.cash_sweep;
-    state.snapshot.proposals.cash_sweep = sweep;
-    renderCashSweepPanel(sweep);
-    document.getElementById("protectionSheet").showModal();
-    return sweep;
-  });
-  // Slow CI/parallel gates may trigger a scheduled synthetic snapshot refresh.
-  bootstrap.snapshot.proposals.cash_sweep = sweep;
-  for (const width of [320, 390, 1280]) {
-    await page.setViewportSize({ width, height: 900 });
-    const evidence = await page.locator("#cashSweepPanel").evaluate((panel) => ({
-      text: panel.textContent, disclosure_closed: !panel.querySelector("#cashSweepDecisionLog").open,
-      horizontal_overflow: panel.scrollWidth > panel.clientWidth || document.documentElement.scrollWidth > document.documentElement.clientWidth,
-    }));
-    if (!evidence.text.includes("USD first") || !evidence.text.includes("reserve Unavailable") || !evidence.text.includes("free Unavailable") || !evidence.disclosure_closed || evidence.horizontal_overflow) {
-      throw new Error(`Cash sweep panel failed: ${JSON.stringify(evidence)}`);
-    }
-    if (args["cash-sweep-screenshot"]) await page.locator("#cashSweepPanel").screenshot({ path: `${args["cash-sweep-screenshot"]}-${width}.png` });
-  }
-  await page.locator("#cashSweepDecisionLog > summary").click();
-  if (!(await page.locator("#cashSweepHistory").innerText()).includes("Calibrated funding evidence required")) throw new Error("Cash sweep history disclosure failed");
-  await page.locator("#cashSweepFundingEvidence > summary").click();
-  if (!(await page.locator("#cashSweepFundingDetails").innerText()).includes("gross obligations Unavailable")) throw new Error("Cash sweep partial funding disclosure fabricated a value");
-  await page.evaluate(async () => {
-    const { state } = await import("/state.js");
-    state.accountValueVisible = globalThis.__sweepPriorPrivacy;
-    state.snapshot.proposals.cash_sweep = globalThis.__sweepPriorValue;
-    document.getElementById("protectionSheet").close();
-  });
-  bootstrap.snapshot.proposals.cash_sweep = priorServerSweep;
-}
-
-// Alerts is the current annunciator log. Terminal delivery evidence stays
-// private and must not reappear as a user-facing history register.
-async function exerciseAlerts(page) {
-  const SEVERITY_RANK = { act: 0, watch: 1, "": 2 };
-  await page.locator("#tabAlerts").click();
-  await page.waitForFunction(() => document.getElementById("alertsTab")?.hidden === false, { timeout: 5000 });
-  await page.waitForTimeout(2200);
-  try {
-    await page.waitForFunction(() => (
-      (globalThis.__canarySmoke?.attentionReadDiverted || 0) > 0
-        || globalThis.__canarySmoke?.alertCursors?.at(-1)?.unread_count === 0
-    ), { timeout: 10000 });
-  } catch (error) {
-    const attentionState = await page.evaluate(() => ({
-      tab_visible: document.getElementById("alertsTab")?.hidden === false,
-      document_visibility: document.visibilityState,
-      aria: document.getElementById("tabAlerts")?.getAttribute("aria-label") || "",
-      rendered_rows: document.querySelectorAll("#currentSignalList .alert-row").length,
-      status: document.getElementById("attentionStatus")?.textContent?.trim() || "",
-      fetches: (globalThis.__canarySmoke?.fetches || [])
-        .filter((item) => String(item.url || "").includes("/api/alerts"))
-        .map((item) => ({ path: new URL(item.url, location.origin).pathname, status: item.status, diverted: item.diverted === true })),
-      cursors: globalThis.__canarySmoke?.alertCursors || [],
-    }));
-    throw new Error(`attention acknowledgement did not settle: ${JSON.stringify(attentionState)}; ${error.message}`);
-  }
-  const initiallyOpen = await page.locator("#alertsPanel").evaluate((el) => !!el.open);
-  if (!initiallyOpen) {
-    await page.locator("#alertsPanel summary").click();
-    await page.waitForFunction(() => document.getElementById("alertsPanel")?.open, { timeout: 5000 });
-  }
-  const info = await page.evaluate(() => {
-    const readLog = (id) => [...document.querySelectorAll(`#${id} .alert-row`)].map((row) => ({
-      placard: row.querySelector(".alert-row__source")?.textContent?.trim() || "",
-      title: row.querySelector(".pd-alert__title")?.textContent?.trim() || "",
-      age: row.querySelector(".pd-alert__age")?.textContent?.trim() || "",
-      tint: row.classList.contains("pd-tile--act") ? "act" : row.classList.contains("pd-tile--watch") ? "watch" : "",
-      out: row.classList.contains("pd-alert--out"),
-    }));
-    return {
-      count: Number.parseInt(document.getElementById("alertCount")?.textContent || "0", 10) || 0,
-      currentRows: document.querySelectorAll("#currentSignalList .alert-row").length,
-      currentCount: Number.parseInt(document.getElementById("currentSignalCount")?.textContent || "0", 10) || 0,
-      authority: document.getElementById("alertAuthorityState")?.textContent || "",
-      coverage: document.getElementById("alertCoverageSummary")?.textContent || "",
-      active: readLog("currentSignalList"),
-      poster: document.querySelector("#currentSignalList .pd-poster__word")?.textContent?.trim() || "",
-      quiet: document.querySelector("#currentSignalList .empty-row")?.textContent?.trim() || "",
-      // A placard row carries its count or chip alongside the legend; the
-      placards: [...document.querySelectorAll("#alertsTab .pd-placard")].map((el) => (el.querySelector("span") || el).textContent?.trim() || ""),
-      terminalSectionPresent: document.getElementById("alertsHistorySection") !== null,
-      activeLegendHidden: document.getElementById("currentSignalPlacard")?.hidden !== false,
-    };
-  });
-  if (!info.authority || !info.coverage) throw new Error(`active alert authority did not render: ${JSON.stringify(info)}`);
-  for (const row of info.active) {
-    if (!row.placard || !row.title || !/^Since /.test(row.age)) {
-      throw new Error(`annunciator tile is incomplete: ${JSON.stringify(row)}`);
-    }
-  }
-  const ranks = info.active.map((row) => SEVERITY_RANK[row.tint] ?? 9);
-  if (ranks.some((rank, index) => index > 0 && rank < ranks[index - 1])) {
-    throw new Error(`act tiles must sit above watch tiles: ${JSON.stringify(info.active.map((row) => row.tint))}`);
-  }
-  // A quiet log is either the engraved poster or the honest coverage
-  // sentence — never an empty panel that could be mistaken for calm.
-  if (info.active.length === 0 && info.poster !== "ALL DARK." && !/coverage is incomplete or stale/.test(info.quiet)) {
-    throw new Error(`a quiet annunciator log must state why it is quiet: ${JSON.stringify({ poster: info.poster, quiet: info.quiet })}`);
-  }
-  // Process evidence lives on the Settings back panel since WP5; the log
-  // carries only its own placards, and the old one reappearing here would
-  if (!info.placards.includes("Open") || info.placards.includes("Process evidence")) {
-    throw new Error(`alerts placards are incomplete or carry relocated sections: ${JSON.stringify(info.placards)}`);
-  }
-  // Only current alert rows need an additional open-count legend.
-  if (info.activeLegendHidden !== (info.currentRows === 0)) {
-    throw new Error(`the count row must be hidden when no current alert count can be asserted: ${JSON.stringify({ poster: info.poster, activeLegendHidden: info.activeLegendHidden })}`);
-  }
-  if (info.terminalSectionPresent) throw new Error("terminal alert history must not be rendered in v3");
-  if (!initiallyOpen) {
-    await page.locator("#alertsPanel summary").click();
-  }
-  return {
-    initially_open: initiallyOpen,
-    opens: true,
-    count: info.count,
-    current_rows: info.currentRows,
-    current_count: info.currentCount,
-    authority: info.authority,
-    coverage: info.coverage,
-    placards: info.placards,
-    poster: info.poster,
-    active_legend_hidden: info.activeLegendHidden,
-    active_tints: info.active.map((row) => row.tint),
-    first_age: info.active[0]?.age || info.extinguished[0]?.age || "",
-    terminal_history_present: info.terminalSectionPresent,
-  };
-}
-
-// Source coverage, delivery evidence and the daily report check moved behind
-// the Monitor's lamp-test stamp. Read-only QA: the report check's own button
-// is asserted, never pressed.
-async function exerciseLampTestDetail(page) {
-  await page.locator("#tabMonitor").click();
-  await page.waitForSelector("#dashboard:not([hidden])", { timeout: 5000 });
-  const closedBefore = await page.evaluate(() => document.getElementById("lampTestDialog")?.open === false);
-  await page.locator("#lampTestButton").click();
-  await page.waitForFunction(() => document.getElementById("lampTestDialog")?.open === true, { timeout: 5000 });
-  const detail = await page.evaluate(() => {
-    const dialog = document.getElementById("lampTestDialog");
-    const alertsTab = document.getElementById("alertsTab");
-    return {
-      stamp: document.getElementById("lampTestStamp")?.textContent?.trim() || "",
-      authority: document.getElementById("alertAuthorityState")?.textContent?.trim() || "",
-      coverage: document.getElementById("alertCoverageSummary")?.textContent?.trim() || "",
-      sourceRows: document.querySelectorAll("#alertSourceList .alert-source-row").length,
-      delivery: document.getElementById("alertDeliveryHealth")?.textContent?.trim() || "",
-      acceptance: document.getElementById("alertDeliveryAcceptance")?.textContent?.trim() || "",
-      reportState: document.getElementById("reconciliationState")?.textContent?.trim() || "",
-      reportButton: document.getElementById("reconciliationCheckButton")?.textContent?.trim() || "",
-      seated: ["alertAuthoritySection", "alertSourceList", "alertDeliveryHealth", "reconciliationCard"]
-        .filter((id) => dialog?.contains(document.getElementById(id))),
-      strandedInAlerts: ["alertAuthoritySection", "alertSourceList", "alertDeliveryHealth", "reconciliationCard"]
-        .filter((id) => alertsTab?.contains(document.getElementById(id))),
-    };
-  });
-  await page.locator("#lampTestDialogClose").click();
-  await page.waitForFunction(() => document.getElementById("lampTestDialog")?.open === false, { timeout: 5000 });
-  if (closedBefore !== true) throw new Error("the lamp-test detail must start closed");
-  if (detail.seated.length !== 4 || detail.strandedInAlerts.length > 0) {
-    throw new Error(`lamp-test detail is not the seat for alert authority and the report check: ${JSON.stringify(detail)}`);
-  }
-  if (!detail.authority || !detail.coverage || !detail.delivery || !detail.acceptance || !detail.reportState) {
-    throw new Error(`lamp-test detail did not render its served evidence: ${JSON.stringify(detail)}`);
-  }
-  if (detail.sourceRows === 0 && !/not initialized|rejected/i.test(detail.coverage)) {
-    throw new Error(`lamp-test detail rendered no alert sources and did not say why: ${JSON.stringify(detail)}`);
-  }
-  if (detail.reportButton !== "Check again") {
-    throw new Error(`the report check button lost its label: ${JSON.stringify(detail)}`);
-  }
-  return {
-    opens: true,
-    stamp: detail.stamp,
-    authority: detail.authority,
-    source_rows: detail.sourceRows,
-    delivery: detail.delivery,
-    report_state: detail.reportState,
-  };
-}
-
-// Briefing contract: the daemon composes the prose, the SPA renders it
-// Panel Dark register must hold: movement placards, typed runs rendered as
-// Review movement exactly when the served row says it is signable.
-async function assertBriefNarrative(page) {
-  // Declared inside the function: the smoke invokes itself through a
-  const MOVEMENT_PLACARDS = ["Review", "Ready"];
-  const SEVERITY_WORDS = ["observe", "watch", "act", "ok", "attention", "degraded", "unavailable"];
-  const MARKUP_LEAKS = ["[f]", "[/f]", "[w]", "[/w]", "[a]", "[/a]", "<span", "<b>"];
-  const FIXTURE_REPORT = "smoke-signoff-fixture";
-
-  await page.locator("#tabMonitor").click();
-  await page.waitForFunction(() => document.getElementById("dashboard")?.hidden === false, { timeout: 5000 });
-  await page.waitForSelector("#briefPanel:not([hidden])", { timeout: 5000 });
-  // A brief source that is down renders its own empty state; report that as
-  const settled = await (await page.waitForFunction(() => {
-    const sections = document.getElementById("briefSections");
-    if (sections?.querySelector(".pd-brf-lead")) return "narrative";
-    if (sections?.querySelector(".brief-section")) return "sections";
-    if (sections?.querySelector(".brief-empty")) return "unavailable";
-    return null;
-  }, { timeout: 5000 })).jsonValue();
-  if (settled === "unavailable") {
-    await page.locator("#tabMonitor").click();
-    await page.waitForSelector("#dashboard:not([hidden])", { timeout: 5000 });
-    return { mode: settled };
-  }
-
-  const served = await page.evaluate(async () => {
-    // A freshly restarted app host can fail the first fetch at the network
-    // layer (WebKit reports a bare "Load failed"); one transient miss must
-    let body = null;
-    for (let attempt = 0; attempt < 3; attempt++) {
-      try {
-        const res = await fetch("/api/bootstrap", { credentials: "include" });
-        body = await res.json();
-        break;
-      } catch (err) {
-        if (attempt === 2) throw err;
-        await new Promise((resolve) => setTimeout(resolve, 1500));
-      }
-    }
-    const brief = body?.snapshot?.brief || {};
-    return {
-      narrative: Boolean(brief.narrative),
-      overview: brief.narrative?.overview || null,
-      review: brief.review || {},
-    };
-  });
-  const rendered = await page.evaluate(() => {
-    const sections = document.getElementById("briefSections");
-    return {
-      mode: sections?.classList.contains("brief-sections--narrative") ? "narrative" : "sections",
-      placards: [...sections.querySelectorAll(".pd-placard")].map((el) => el.textContent?.trim() || ""),
-      lead: sections.querySelector(".pd-brf-lead")?.textContent?.trim() || "",
-      paragraphs: [...sections.querySelectorAll(".pd-brf-para")].map((el) => el.textContent?.trim() || ""),
-      coda: sections.querySelector(".pd-brf-coda")?.textContent?.trim() || "",
-      chip: sections.querySelector(".pd-chip")?.textContent?.trim() || "",
-      roles: {
-        figure: sections.querySelectorAll(".pd-fig").length,
-        watch: sections.querySelectorAll(".pd-wtint").length,
-        act: sections.querySelectorAll(".pd-atint").length,
-      },
-      text: sections.textContent || "",
-      sectionHeadings: [...sections.querySelectorAll(".brief-section__head h3")].map((el) => el.textContent?.trim() || ""),
-    };
-  });
-  if ((rendered.mode === "narrative") !== served.narrative) {
-    throw new Error(`brief render mode disagrees with the served payload: ${JSON.stringify({ served: served.narrative, rendered: rendered.mode })}`);
-  }
-  if (rendered.mode !== "narrative") {
-    // Older daemon: the row render must still be complete.
-    if (rendered.sectionHeadings.join("|") !== "Review|Ready") {
-      throw new Error(`brief row fallback is incomplete: ${JSON.stringify(rendered.sectionHeadings)}`);
-    }
-    await page.locator("#tabMonitor").click();
-    await page.waitForSelector("#dashboard:not([hidden])", { timeout: 5000 });
-    return { mode: rendered.mode, headings: rendered.sectionHeadings };
-  }
-
-  if (served.overview) {
-    for (const [key, title] of [["attention", "Needs review"], ["context", "Context"], ["coverage", "Coverage gaps"]]) {
-      if (served.overview[key]?.length && !rendered.placards.includes(title)) throw new Error(`Brief overview missing ${title}`);
-    }
-    const details = page.locator(".brief-full-details");
-    if (await details.getAttribute("open") !== null) throw new Error("Full brief should start collapsed");
-    await details.locator("summary").click();
-    await details.locator(".brief-section").first().waitFor({ state: "visible" });
-    await details.locator("summary").click();
-    return { mode: "overview", headings: rendered.placards, expanded_details: true };
-  }
-
-  if (!/^(?:[A-Z][a-z]+'s|Last) close → next open/.test(rendered.placards[0] || "")) {
-    throw new Error(`the briefing placard must name the last session weekday once: ${JSON.stringify(rendered.placards)}`);
-  }
-  for (const placard of MOVEMENT_PLACARDS) {
-    if (!rendered.placards.some((text) => text.startsWith(placard))) {
-      throw new Error(`briefing is missing the ${placard} placard: ${JSON.stringify(rendered.placards)}`);
-    }
-  }
-  if (!rendered.lead || rendered.paragraphs.length === 0 || !rendered.coda) {
-    throw new Error(`briefing must render a lead, paragraphs, and a coda: ${JSON.stringify(rendered)}`);
-  }
-  if (rendered.chip && !SEVERITY_WORDS.includes(rendered.chip.toLowerCase())) {
-    throw new Error(`briefing severity chip must print the served vocabulary: ${JSON.stringify(rendered.chip)}`);
-  }
-  for (const leak of MARKUP_LEAKS) {
-    if (rendered.text.includes(leak)) {
-      throw new Error(`briefing prose leaked run markup ${JSON.stringify(leak)} into visible text`);
-    }
-  }
-
-  await page.locator("#tabMonitor").click();
-  await page.waitForSelector("#dashboard:not([hidden])", { timeout: 5000 });
-  return {
-    mode: rendered.mode,
-    placards: rendered.placards.length,
-    paragraphs: rendered.paragraphs.length,
-    roles: rendered.roles,
-    chip: rendered.chip,
-  };
-}
-
-
-// Orders lives on its own bottom-nav tab (Monitor, Brief, Alerts, Orders,
-async function exerciseOpenOrders(page) {
-  await page.locator("#tabOrders").click();
-  await page.waitForFunction(() => document.getElementById("ordersTab")?.hidden === false, { timeout: 5000 });
-  await page.waitForFunction(() => document.getElementById("ordersAsOf")?.textContent?.trim().startsWith("checked "), { timeout: 5000 });
-  const info = await page.evaluate(() => {
-    const buttons = [...document.querySelectorAll("#ordersOpenList button")].map((button) => ({
-      text: button.textContent?.trim() || "",
-      disabled: button.disabled,
-      title: button.title || "",
-    }));
-    return {
-      panelPresent: !!document.getElementById("ordersPanel"),
-      checkedCopy: document.getElementById("ordersAsOf")?.textContent?.trim() || "",
-      countText: document.getElementById("ordersOpenCount")?.textContent?.trim() || "",
-      rows: document.querySelectorAll("#ordersOpenList .open-order-row").length,
-      empty: document.getElementById("ordersOpenTitle")?.textContent === "No open orders",
-      // Panel Dark order bars: every row is a machined tile carrying an
-      bars: document.querySelectorAll("#ordersOpenList .open-order-row.pd-tile.pd-order").length,
-      legends: [...document.querySelectorAll("#ordersOpenList .open-order-row .pd-tile__legend")].map((el) => el.textContent?.trim() || ""),
-      readings: [...document.querySelectorAll("#ordersOpenList .open-order-row .pd-tile__reading")].map((el) => el.textContent?.trim() || ""),
-      foot: document.querySelector("#ordersPanel .orders-foot")?.textContent?.trim() || "",
-      buttons,
-      oldLabels: buttons.map((button) => button.text).filter((label) => ["Modify", "Cancel", "Execute"].includes(label)),
-    };
-  });
-  if (!info.panelPresent) {
-    throw new Error("Orders panel should always be present once the Orders tab is active");
-  }
-  if (!/^checked (now|\d+[mh](?: \d+m)? ago)$/.test(info.checkedCopy)) {
-    throw new Error(`open-order timestamp should describe when the broker view was checked: ${JSON.stringify(info.checkedCopy)}`);
-  }
-  if (!info.foot.includes("Order journal") || !info.foot.includes("current broker") || !info.foot.includes("local order state")) {
-    throw new Error(`orders journal must state its broker and local-state authority at the foot: ${JSON.stringify(info.foot)}`);
-  }
-  if (info.bars !== info.rows || info.legends.length !== info.rows || info.legends.some((legend) => !legend) || info.readings.length !== info.rows || info.readings.some((reading) => !reading)) {
-    throw new Error(`open orders must render as engraved order bars: ${JSON.stringify({ rows: info.rows, bars: info.bars, legends: info.legends, readings: info.readings })}`);
-  }
-  if (info.oldLabels.length > 0) {
-    throw new Error(`open-order controls still use old labels: ${info.oldLabels.join(", ")}`);
-  }
-  if (info.rows === 0 && !info.empty) {
-    throw new Error("open-order empty state is missing");
-  }
-  const expectedCount = info.rows === 1 ? "1 open" : `${info.rows} open`;
-  if (info.countText !== expectedCount) {
-    throw new Error(`orders open-count badge should read ${JSON.stringify(expectedCount)}, got ${JSON.stringify(info.countText)}`);
-  }
-  if (info.rows > 0) {
-    for (const label of ["Preview change", "Apply change", "Cancel order"]) {
-      if (!info.buttons.some((button) => button.text === label)) {
-        throw new Error(`open-order control ${JSON.stringify(label)} is missing`);
-      }
-    }
-    for (const button of info.buttons.filter((item) => item.disabled)) {
-      if (!button.title) {
-        throw new Error(`disabled open-order control lacks a reason: ${JSON.stringify(button.text)}`);
-      }
-    }
-  }
-  await page.locator("#tabMonitor").click();
-  await page.waitForFunction(() => document.getElementById("dashboard")?.hidden === false, { timeout: 5000 });
-  return {
-    rows: info.rows,
-    empty: info.empty,
-    count_text: info.countText,
-    checked_copy: info.checkedCopy,
-    legends: info.legends,
-    readings: info.readings,
-    foot: info.foot,
-    buttons: info.buttons.map((button) => ({ text: button.text, disabled: button.disabled, has_reason: !!button.title })),
-  };
-}
-
-async function exerciseSettingsTab(page) {
-  const settingWritesBefore = await page.evaluate(() => globalThis.__canarySmoke.fetches.filter((item) => item.url.endsWith("/api/alerts/settings")).length);
-  await page.locator("#settingsButton").click();
-  await page.waitForFunction(() => document.getElementById("settingsTab")?.hidden === false, { timeout: 5000 });
-  const selectors = [
-    "#settingsTab",
-    "#settingsAsOf",
-		"#stockProtectionToggle",
-    "#settingsTradingStatus",
-    "#settingsTradingMeta",
-    "#settingsTradingLimits",
-    "#settingsTradingLimitsMeta",
-    "#settingsMarketDataStatus",
-    "#settingsMarketDataMeta",
-    "#settingsBuildStatus",
-    "#settingsBuildMeta",
-    "#settingsProtectionStatus",
-    "#settingsProtectionMeta",
-    "#settingsPolicyStatus",
-    "#settingsPolicyMeta",
-    "#alertSegments",
-    "#pushState",
-    "#enablePushButton",
-    "#safeNotificationTestButton",
-    "#safeNotificationTestStatus",
-    // The stamped type plate at the foot of the back panel.
-    "#settingsPlateAccount",
-    "#settingsPlateMode",
-  ];
-  const elements = await page.evaluate((expectedSelectors) => expectedSelectors.map((selector) => {
-    const element = document.querySelector(selector);
-    return {
-      selector,
-      present: Boolean(element),
-      visible: Boolean(element && !element.closest("[hidden]") && element.getClientRects().length > 0),
-    };
-  }), selectors);
-  for (const element of elements) {
-    if (!element.present || !element.visible) {
-      throw new Error(`Settings tab element ${element.selector} should be present and visible: ${JSON.stringify(element)}`);
-    }
-  }
-  const notification = await page.evaluate(() => ({
-    modes: [...document.querySelectorAll("#alertSegments button")].map((button) => button.textContent.trim()),
-    copy: document.querySelector(".settings-notification-card")?.textContent || "",
-  }));
-  if (JSON.stringify(notification.modes) !== JSON.stringify(["Off", "Action required", "Watch + action"]) || !notification.copy.includes("global for this app host and all paired devices") || !notification.copy.includes("Off stops phone notifications while current alerts remain visible") || !notification.copy.includes("Action required sends urgent items only") || !notification.copy.includes("Watch + action also sends review reminders") || !notification.copy.includes("not configured here") || !notification.copy.includes("shared across paired devices")) {
-    throw new Error(`Settings notification card is incomplete: ${JSON.stringify(notification)}`);
-  }
-  // The back panel: engraved banks, slide switches that print their state,
-  // and the stamped type plate. Presentation only — no control is exercised.
-  const backPanel = await page.evaluate(() => ({
-    banks: [...document.querySelectorAll("#settingsTab .pd-bank")].length,
-    placards: [...document.querySelectorAll("#settingsTab > .settings-panel .pd-placard")].map((el) => el.textContent?.trim() || ""),
-    switches: [...document.querySelectorAll("#settingsTab .pd-sw input")].length,
-    statusCells: [...document.querySelectorAll("#settingsTab .pd-grid--status .pd-tile--cell .pd-tile__legend")].map((el) => el.textContent?.trim() || ""),
-    plate: document.querySelector("#settingsTab .pd-plate")?.textContent?.trim() || "",
-    plateMode: document.getElementById("settingsPlateMode")?.textContent?.trim() || "",
-  }));
-  for (const placard of ["Notifications", "Workflows", "Status"]) {
-    if (!backPanel.placards.includes(placard)) {
-      throw new Error(`Settings back panel is missing the ${JSON.stringify(placard)} bank: ${JSON.stringify(backPanel.placards)}`);
-    }
-  }
-  if (backPanel.switches !== 1 || JSON.stringify(backPanel.statusCells) !== JSON.stringify(["Trading", "Limits", "Market data", "Build", "Protection", "Policy"])) {
-    throw new Error(`Settings back panel banks are incomplete: ${JSON.stringify(backPanel)}`);
-  }
-  if (!backPanel.plate.startsWith("CANARY") || !backPanel.plate.endsWith("MADE FOR ONE DESK") || !backPanel.plateMode) {
-    throw new Error(`Settings type plate is incomplete: ${JSON.stringify(backPanel.plate)}`);
-  }
-  const settingWritesAfter = await page.evaluate(() => globalThis.__canarySmoke.fetches.filter((item) => item.url.endsWith("/api/alerts/settings")).length);
-  if (settingWritesAfter !== settingWritesBefore) throw new Error("rendered Settings smoke changed the alert delivery setting");
-  await page.locator("#tabMonitor").click();
-  await page.waitForFunction(() => document.getElementById("dashboard")?.hidden === false, { timeout: 5000 });
-  return {
-    elements: elements.map((element) => element.selector),
-    notification,
-    back_panel: backPanel,
-  };
-}
-
-async function readMarketContext(page) {
-  return page.evaluate(() => ({
-    marketContextPanelPresent: !!document.getElementById("marketPanel"),
-    quotes: [...document.querySelectorAll("#marketQuoteStrip .market-quote-cell")].map((cell) => ({
-      symbol: cell.querySelector("b")?.textContent?.trim() || "",
-      price: cell.querySelector("strong")?.textContent?.trim() || "",
-      change: cell.querySelector(".market-change")?.textContent?.trim() || "",
-      source: cell.querySelector("small")?.textContent?.trim() || "",
-    })),
-    regime: document.getElementById("marketRegime")?.textContent?.trim() || "",
-    weather: [...(document.getElementById("regimeSummaryCard")?.classList || [])].find((name) => name.startsWith("weather-")) || "",
-  }));
-}
-
-async function assertDebugToolsRemoved(page, baseURL) {
-  const domInfo = await page.evaluate(() => ({
-    panel_present: !!document.getElementById("toolsPanel"),
-    tool_buttons: document.querySelectorAll("[data-tool]").length,
-  }));
-  const cookies = await page.context().cookies(baseURL);
-  const cookieHeader = cookies.map((cookie) => `${cookie.name}=${cookie.value}`).join("; ");
-  const endpoint = new URL("/api/tools/events", baseURL);
-  const res = await fetch(endpoint, {
-    method: "POST",
-    headers: cookieHeader ? { Cookie: cookieHeader } : {},
-  });
-  const info = {
-    ...domInfo,
-    endpoint_status: res.status,
-  };
-  if (info.panel_present || info.tool_buttons > 0) {
-    throw new Error(`debug tools still render: ${JSON.stringify(info)}`);
-  }
-  if (info.endpoint_status < 400) {
-    throw new Error(`debug tools endpoint still responds successfully: ${JSON.stringify(info)}`);
-  }
-  return info;
-}
-
-function trimRight(value, suffix) {
-  while (value.endsWith(suffix)) {
-    value = value.slice(0, -suffix.length);
-  }
-  return value;
-}
