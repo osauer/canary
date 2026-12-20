@@ -1,7 +1,7 @@
 # detector	path	max_hits	reason
 old-cli-argv	.codex/rules/canary.rules	13	retired command anti-bypass patterns
 old-cli-command	.codex/rules/canary.rules	14	retired command anti-bypass examples
-old-cli-command	scripts/canary-pre-tool-use_test.sh	16	retired command rejection cases, one per invocation shape
+old-cli-command	scripts/canary-pre-tool-use_test.sh	18	retired command rejection cases, one per invocation shape
 old-product-path	scripts/canary-mcp_test.sh	2	negative launcher fallback assertions
 old-product-path	scripts/lib-daemon-control_test.sh	1	pre-upgrade process quiescence fixture
 old-cli-command	scripts/lib-daemon-control_test.sh	1	pre-upgrade process quiescence fixture

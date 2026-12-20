@@ -91,7 +91,23 @@ fi
 # is quadratic.)
 q="[\\\\'\""$'\n'"]*"
 mention_re="c${q}a${q}n${q}a${q}r${q}y|i${q}b${q}k${q}r"
-if [[ ! "$command_line" =~ $mention_re && "$command_line" != *"\$'"* ]]; then
+# reach_re also admits a name the shell assembles from a pattern: a `?` or a
+# bracket class for a letter, a `*`, braces or commas between letters
+# (`c?nary`, `{ca,}nary`). Such a word may expand to the name when a file of
+# that name is in the current directory.
+g="[][\\\\'\"*{},"$'\n'"]*"
+reach_re=''
+for cli_name in canary ibkr; do
+  part=''
+  for ((li = 0; li < ${#cli_name}; li++)); do
+    if [[ -n "$part" ]]; then
+      part+="$g"
+    fi
+    part+="(${cli_name:$li:1}"'|[?]|\[[^]]*])'
+  done
+  reach_re+="${reach_re:+|}$part"
+done
+if [[ ! "$command_line" =~ $reach_re && "$command_line" != *"\$'"* ]]; then
   exit 0
 fi
 
@@ -106,9 +122,12 @@ fi
 # splits the line into simple commands under shell rules: quotes and
 # backslashes are resolved and line continuations joined, so `can\ary`,
 # `canary order \place` and a quoted name read as the words the shell passes
-# on; `;`, `&`, `|`, newlines, redirections, parentheses and braces end a
-# simple command even with no space around them; `$(…)`, backticks and
-# `${…}` are scanned as code, and their value is unknown. Each simple command
+# on; `;`, `&`, `|`, newlines, parentheses and braces end a simple command
+# even with no space around them; a redirection belongs to its simple command
+# wherever it stands, so its operator and target leave the words around it
+# one invocation (`canary 2>&1 order place`); `$(…)`, backticks, `${…}` and
+# process substitutions are scanned as code, and their value is unknown. An
+# ANSI-C string without escapes (`$'canary'`) is the literal text. Each simple command
 # is then analysed (analyze_command): a `canary` at command position is a
 # direct invocation; a `canary` anywhere else, inside a quoted payload or a
 # here document, after a wrapper (`sudo -u USER`, `nice -n 5`, `xargs`,
@@ -118,48 +137,162 @@ fi
 # do not run the retired name, and a path argument that ends in a name
 # (`git -C /home/dev/ibkr status`) is not an invocation of it.
 #
-# A word whose value the hook cannot know ($VAR, $(…), ${…}, $'…') carries
-# the opaque marker. In an invocation at command position it matches every
-# noun, verb and flag the gates look for, and a write that carries one is
-# refused: a false block costs a retry, a false allow reaches a broker. An
-# unquoted expansion also carries the split marker: the shell may cut its
+# A word whose value the hook cannot know ($VAR, $(…), ${…}, $'…' with
+# escapes, a glob or brace pattern) carries the opaque marker. In an
+# invocation of the CLI it matches every noun, verb and flag the gates look
+# for, and a write that carries one is refused: a false block costs a retry,
+# a false allow reaches a broker. An unquoted expansion, a glob and a brace
+# pattern also carry the split marker: the shell may cut its
 # value into several words, so in such an invocation it stands for unknown
 # words (`canary rules policy${IFS}set …`), and a command word that is the
 # name next to one (`canary${IFS}rules…`) invokes the name with unknown
 # arguments. xargs and parallel add unknown words to the canary invocation
 # they run, and with a replace string (-I {}) every word is unknown.
 #
+# Where the hook cannot know what runs, it assumes the worst for the CLI:
+# - an unknown command word may be canary, and an unquoted one may carry
+#   extra words (`$C $N place`, `$(which canary) order place`); a variable
+#   assigned once on the line to a plain path of canary is canary;
+# - after a wrapper every later word may be its command, so each canary,
+#   shell, wrapper or unknown word there is judged as a command;
+# - a program that is not a known data reader (python3 -c, node -e, awk,
+#   osascript, find -exec, an alias definition, a shell reading a here
+#   document or here-string) may run its arguments as code. Its argument
+#   text, with quotes, backslashes, line continuations and punctuation
+#   removed, is refused when it names canary and holds the words of a write
+#   in any order (bag_write), and an argument that reads as a command line
+#   is scanned as code. Known data readers (grep, git, echo, cp …) keep the
+#   literal reading: a write spelled in their arguments is still refused,
+#   and a word of unknown value there matches nothing.
+#
 # Out of reach by design: a name the line never spells, such as one built
-# from variables (`ca${X}nary`); no text there names the CLI.
+# from variables (`ca${X}nary`), decoded at run time (base64 piped into a
+# shell), or a glob that collapses several letters (`c*y`); no text there
+# names the CLI.
 opaque=$'\001'
 split=$'\002'
+# varmark follows a command word that is exactly one variable, then its name.
+varmark=$'\003'
 # The bytes that end a plain run in each quoting state.
 pat_sq="'*"
 pat_dq='[\"\\$`]*'
 pat_un='[[:space:];&|<>(){}*?[#\'"'"'\"\\$`]*'
 # One byte that a command name or an argument cannot contain.
-pat_nonword="[!][[:alnum:]._/=,:@%+~^${opaque}${split}-]"
+pat_nonword="[!][[:alnum:]._/=:@%~^${opaque}${split}-]"
+# An argument that may be a command line for the program that reads it.
+code_re='[[:space:]();&|`$]'
+bs_re='\\'
 sep=$'\037'
 scan_ops=0
 scan_commands=0
 retired=0
+# work counts analysed commands and scanned strings: nesting multiplies them,
+# and a hook that outlasts its time limit decides nothing.
+work=0
 inv_direct=()
 inv_args=()
+bag_texts=()
+var_names=()
+var_values=()
+alias_names=()
+alias_values=()
 
 is_wrapper() {
   case "$1" in
   # [e]nv below matches that word; the brackets keep Anthropic's plugin
   # directory scan from reading it as an environment dump.
-  command | builtin | exec | [e]nv | time | nohup | nice | ionice | stdbuf | sudo | doas | xargs | timeout | gtimeout | watch | caffeinate | setsid | chronic | unbuffer | flock | parallel | script | arch) return 0 ;;
+  command | builtin | exec | [e]nv | time | nohup | nice | ionice | stdbuf | sudo | doas | su | busybox | xargs | timeout | gtimeout | watch | caffeinate | setsid | chronic | unbuffer | flock | parallel | script | arch) return 0 ;;
   esac
   return 1
 }
 
 is_shell() {
   case "$1" in
-  sh | bash | zsh | dash | ksh | fish | eval) return 0 ;;
+  sh | bash | zsh | dash | ksh | mksh | fish | eval | source | .) return 0 ;;
   esac
   return 1
+}
+
+# is_data NAME is true for a program that reads its arguments as data and
+# never runs them.
+is_data() {
+  case "$1" in
+  : | echo | printf | cat | head | tail | less | wc | ls | cd | pwd | grep | egrep | fgrep | rg | ag | git | gh | jq | sort | uniq | diff | cmp | tr | cut | mkdir | touch | rm | cp | mv | ln | stat | basename | dirname | realpath | readlink | which | type | test | '[' | '[[' | true | false | tee) return 0 ;;
+  esac
+  return 1
+}
+
+# command_kind WORD... sets ckind to how the simple command reads a here
+# document or here-string: code (a shell, a wrapper or an unknown command
+# word), data (a data reader) or other (any other program).
+ckind=data
+command_kind() {
+  local x
+  ckind=data
+  for x in "$@"; do
+    case "$x" in
+    if | then | else | elif | do | while | until | '!' | coproc) continue ;;
+    esac
+    if [[ "$x" =~ ^[[:alpha:]_][[:alnum:]_]*\+?= ]]; then
+      continue
+    fi
+    x="${x%%"$varmark"*}"
+    base_of "${x#=}"
+    if is_shell "$base" || is_wrapper "$base" || [[ "$base" == *"$opaque"* ]]; then
+      ckind=code
+    elif ! is_data "$base"; then
+      ckind=other
+    fi
+    return 0
+  done
+}
+
+# note_assignment WORD DEPTH PERSIST reads NAME=VALUE. A value that names the
+# CLI is text a later command may run: it is weighed like a payload, and one
+# with several words stands for an invocation that more words may follow
+# (`R="canary rules policy"; $R set …`). An assignment-only command keeps the
+# value for resolve_var.
+note_assignment() {
+  local w="$1" depth="$2" name value k m
+  name="${w%%=*}"
+  value="${w#*=}"
+  if [[ "$value" =~ $reach_re ]]; then
+    bag_texts+=("$value")
+    if [[ "$value" =~ [[:space:]] ]]; then
+      split_word "$value"
+      m=${#split_parts[@]}
+      for ((k = 0; k < m; k++)); do
+        if [[ "${split_parts[$k]}" == canary || "${split_parts[$k]}" == */canary ]]; then
+          record_invocation 0 ${split_parts[@]+"${split_parts[@]:$((k + 1))}"} "$opaque" "$opaque" "$opaque"
+        fi
+      done
+    fi
+  fi
+  if [[ "$3" -eq 1 && "$name" != *+ ]]; then
+    var_names+=("$name")
+    var_values+=("$value")
+  fi
+}
+
+# resolve_var NAME sets rv to the value of a variable the line assigns
+# exactly once, as a plain assignment, and never names otherwise (no `for`,
+# `read` or `export` of it); otherwise rv is empty.
+rv=''
+resolve_var() {
+  local name="$1" k re
+  rv=''
+  re="(^|[^[:alnum:]_\$\{])${name}[^[:alnum:]_](.*[^[:alnum:]_\$\{])?${name}([^[:alnum:]_]|$)"
+  if [[ "$command_line" =~ $re ]]; then
+    return 0
+  fi
+  for ((k = 0; k < ${#var_names[@]}; k++)); do
+    if [[ "${var_names[$k]}" == "$name" ]]; then
+      rv="${var_values[$k]}"
+    fi
+  done
+  if [[ "$rv" == *["$opaque$split"]* || "$rv" =~ [[:space:]*?[] ]]; then
+    rv=''
+  fi
 }
 
 # widen WORD... sets wide to the words, each word with an unquoted expansion
@@ -240,35 +373,110 @@ base_of() {
 analyze_command() {
   local depth="$1"
   shift
+  work=$((work + 1))
+  if [[ "$depth" -gt 8 || "$work" -gt 6000 ]]; then
+    block "This command nests substitutions, shells or wrappers too deeply for the hook to inspect, and it names the Canary CLI. Run Canary commands as short, direct commands."
+  fi
   local -a w=("$@")
-  local n=${#w[@]} i=0 prefixed=0 first k
+  local n=${#w[@]} i=0 prefixed=0 first k t var=''
   # Reserved words that open a command list leave the command position open.
   while [[ "$i" -lt "$n" ]]; do
     case "${w[$i]}" in
-    if | then | else | elif | do | while | until | '!') i=$((i + 1)) ;;
+    if | then | else | elif | do | while | until | '!' | coproc) i=$((i + 1)) ;;
     *) break ;;
     esac
   done
-  while [[ "$i" -lt "$n" && "${w[$i]}" =~ ^[[:alpha:]_][[:alnum:]_]*= ]]; do
+  while [[ "$i" -lt "$n" && "${w[$i]}" =~ ^[[:alpha:]_][[:alnum:]_]*\+?= ]]; do
     i=$((i + 1))
     prefixed=1
+  done
+  # An assignment-only command sets its variables for the commands after it.
+  for ((k = 0; k < i; k++)); do
+    if [[ "${w[$k]}" =~ ^[[:alpha:]_][[:alnum:]_]*\+?= ]]; then
+      note_assignment "${w[$k]}" "$depth" "$((i >= n ? 1 : 0))"
+    fi
   done
   if [[ "$i" -ge "$n" ]]; then
     return 0
   fi
   # zsh expands `=name` to the path of name.
   first="${w[$i]#=}"
-  base_of "$first"
-  local name="$base"
-  if [[ "$name" == ibkr ]]; then
-    retired=1
+  if [[ "$first" == *"$varmark"* ]]; then
+    var="${first##*"$varmark"}"
+    first="${first%%"$varmark"*}"
   fi
-  # A wrapper's options may take values (`sudo -u USER`, `nice -n 5`), so no
-  # word after a wrapper is trusted not to be its command.
-  if is_wrapper "$name"; then
+  base_of "$first"
+  local name="$base" lit="$first" before='' after='' maybe_canary=0
+  # A command word with an unknown part may still be a name: the text around
+  # the unknown part (`ibkr${IFS}status`, `canary"$X"`, `c?nary`).
+  if [[ "$first" == *"$opaque"* && "${#first}" -le 256 ]]; then
+    lit="${first//"$opaque"/}"
+    lit="${lit//"$split"/}"
+    lit="${lit//[*?]/}"
+    before="${first%%"$opaque"*}"
+    after="${first##*"$opaque"}"
+    after="${after#"$split"}"
+  fi
+  base_of "$lit"
+  local guess_lit="$base"
+  base_of "$before"
+  for t in "$name" "$guess_lit" "$base" "$after"; do
+    if [[ "$t" == ibkr ]]; then
+      retired=1
+    elif [[ "$t" == canary ]]; then
+      maybe_canary=1
+    fi
+  done
+  # An alias that names the CLI runs its value with the words after it.
+  if [[ "$name" == alias ]]; then
     for ((k = i + 1; k < n; k++)); do
-      if [[ "${w[$k]#=}" == ibkr || "${w[$k]}" == */ibkr ]]; then
+      if [[ "${w[$k]}" == *=* && "${w[$k]#*=}" =~ $reach_re ]]; then
+        alias_names+=("${w[$k]%%=*}")
+        alias_values+=("${w[$k]#*=}")
+      fi
+    done
+  fi
+  for ((k = 0; k < ${#alias_names[@]}; k++)); do
+    if [[ "$name" == "${alias_names[$k]}" ]]; then
+      split_word "${alias_values[$k]}"
+      analyze_command "$((depth + 1))" ${split_parts[@]+"${split_parts[@]}"} ${w[@]+"${w[@]:$((i + 1))}"}
+    fi
+  done
+  local data=0
+  if is_data "$name"; then
+    data=1
+  fi
+  # A wrapper's options may take values (`sudo -u USER`, `nice -n 5`), so any
+  # later word may be its command. A canary, shell, wrapper or unknown word
+  # there is judged as a command; a data reader there is the command.
+  if is_wrapper "$name"; then
+    local cands=0
+    for ((k = i + 1; k < n; k++)); do
+      t="${w[$k]#=}"
+      base_of "$t"
+      if [[ "$base" == ibkr ]]; then
         retired=1
+      fi
+      if [[ "$t" == -* && "$t" != *"$opaque"* ]]; then
+        continue
+      fi
+      if is_wrapper "$base"; then
+        analyze_command "$((depth + 1))" "${w[@]:$k}"
+        break
+      fi
+      if is_shell "$base"; then
+        # A shell reads every later argument as code: one look covers them.
+        analyze_command "$((depth + 1))" "${w[@]:$k}"
+        break
+      elif [[ "$base" == canary || "$base" == *"$opaque"* ]]; then
+        cands=$((cands + 1))
+        if [[ "$cands" -gt 8 ]]; then
+          record_invocation 0 "$opaque"
+          break
+        fi
+        analyze_command "$((depth + 1))" "${w[@]:$k}"
+      elif is_data "$base"; then
+        break
       fi
     done
   fi
@@ -283,8 +491,8 @@ analyze_command() {
   # The name joined to an unquoted expansion runs the name with unknown
   # arguments (`canary${IFS}rules${IFS}policy…`).
   if [[ "$first" == *"$split"* ]]; then
-    local before="${first%%"$opaque"*}" after="${first##*"$split"}"
-    if [[ "$before" == canary || "$before" == */canary || "$after" == canary ]]; then
+    base_of "$before"
+    if [[ "$base" == canary || "$after" == canary ]]; then
       widen ${w[@]+"${w[@]:$((i + 1))}"}
       record_invocation 0 "$opaque" "$opaque" "$opaque" ${wide[@]+"${wide[@]}"}
       return 0
@@ -298,6 +506,25 @@ analyze_command() {
     widen ${w[@]+"${w[@]:$((i + 1))}"}
     record_invocation "$direct" ${wide[@]+"${wide[@]}"}
     return 0
+  fi
+  # A command word of unknown value may be canary, and an unquoted one may
+  # carry words of its own (`$C $N place`), unless it is a variable this line
+  # sets to a plain canary path (B=~/.local/bin/canary; $B orders open).
+  if [[ "$name" == *"$opaque"* || "$maybe_canary" -eq 1 ]]; then
+    widen ${w[@]+"${w[@]:$((i + 1))}"}
+    rv=''
+    if [[ -n "$var" ]]; then
+      resolve_var "$var"
+    fi
+    base_of "$rv"
+    if [[ -n "$rv" && "$base" == canary ]]; then
+      record_invocation 0 ${wide[@]+"${wide[@]}"}
+      return 0
+    elif [[ "$first" == *"$split"* ]]; then
+      record_invocation 0 "$opaque" "$opaque" "$opaque" ${wide[@]+"${wide[@]}"}
+    else
+      record_invocation 0 ${wide[@]+"${wide[@]}"}
+    fi
   fi
   # xargs and parallel run canary with words read from their input.
   if [[ "$name" == xargs || "$name" == parallel ]]; then
@@ -332,46 +559,51 @@ analyze_command() {
       fi
     done
   fi
-  # Anything else may still run canary: a command word whose value is
-  # unknown, a wrapper (`sudo -u USER canary …`, `xargs canary …`), or a
-  # quoted payload another program runs (`python3 -c "…canary …"`). Every
-  # canary part among the words starts an indirect invocation of the parts
-  # after it.
-  # These invocations are read from argument text or from a command word of
-  # unknown value, so they are matched literally: a word of unknown value is
-  # a placeholder that matches nothing (`cp ~/.local/bin/canary "$DEST"` is
-  # not a write).
-  local -a parts=()
-  local t
-  # A command word whose value is unknown may be canary
-  # (B=~/.local/bin/canary; $B order cancel 1).
-  if [[ "$name" == *"$opaque"* ]]; then
+  # A program that is not a data reader may run its arguments as code: their
+  # text is weighed as a whole (bag_write), and one that reads as a command
+  # line is scanned as one (`env -S "…"`, `ssh host "…"`, `os.system("…")`).
+  # That scan is a guess at text that may be another language, so glob and
+  # brace bytes in it stay literal (`{"canary": "status"}`).
+  if [[ "$data" -eq 0 ]]; then
+    local joined=''
     for ((k = i + 1; k < n; k++)); do
-      t="${w[$k]}"
-      if [[ "$t" == *"$opaque"* ]]; then
-        t='?'
-      fi
-      parts+=("$t")
+      joined+=" ${w[$k]}"
     done
-    record_invocation 0 ${parts[@]+"${parts[@]}"}
-    parts=()
+    if [[ "$joined" =~ $reach_re ]]; then
+      bag_texts+=("$joined")
+    fi
+    if ! is_shell "$name"; then
+      for ((k = i; k < n; k++)); do
+        if [[ "${w[$k]}" =~ $reach_re && "${w[$k]}" =~ $code_re ]]; then
+          scan_string "${w[$k]}" "$((depth + 1))" 1
+        fi
+      done
+    fi
   fi
+  # Anything else may still run canary: a wrapper (`sudo -u USER canary …`,
+  # `xargs canary …`), or a quoted payload another program runs (`python3 -c
+  # "…canary …"`). Every canary part among the words starts an indirect
+  # invocation of the parts after it. In a data reader's arguments a word of
+  # unknown value is a placeholder that matches nothing (`cp
+  # ~/.local/bin/canary "$DEST"` is not a write); for any other program it
+  # may be any word, and find's `{}` is a path it substitutes.
+  local -a parts=()
   for ((k = i; k < n; k++)); do
-    if [[ "${w[$k]}" == *canary* ]]; then
-      split_word "${w[$k]}"
+    t="${w[$k]}"
+    if [[ "$t" == *canary* ]]; then
+      split_word "$t"
       for t in ${split_parts[@]+"${split_parts[@]}"}; do
-        if [[ "$t" == *"$opaque"* ]]; then
+        if [[ "$data" -eq 1 && "$t" == *"$opaque"* ]]; then
           t='?'
         fi
         parts+=("$t")
       done
-    elif [[ "${w[$k]}" == "{$opaque}$opaque" ]]; then
-      # find -exec substitutes paths for {}; a starting point may be a verb.
+    elif [[ "$data" -eq 0 && ("$t" == '{}' || "$t" == "{$opaque$split}$opaque$split") ]]; then
       parts+=("$opaque")
-    elif [[ "${w[$k]}" == *"$opaque"* ]]; then
+    elif [[ "$data" -eq 1 && "$t" == *"$opaque"* ]]; then
       parts+=('?')
     else
-      parts+=("${w[$k]}")
+      parts+=("$t")
     fi
   done
   # Recording every part after every mention is quadratic, so an indirect
@@ -411,9 +643,9 @@ scan_until() {
   if [[ "$depth" -gt 8 ]]; then
     block "This command nests substitutions or shells too deeply for the hook to inspect, and it names the Canary CLI. Run Canary commands as short, direct commands."
   fi
-  local -a words=() hd_delim=() hd_quoted=() hd_tabs=() hd_code=()
+  local -a words=() hd_delim=() hd_quoted=() hd_tabs=() hd_code=() hs_texts=()
   local word='' has_word=0 quoted=0 state='' ch nx rest run parens=0 n=${#sl}
-  local hd_expect=0 hd_dash=0 hd_shell=0
+  local hd_dash=0 hd_start=0 line_code=0 redir_expect=0 redir_kind='' word_var='' ansi_from=0
   while [[ "$sp" -lt "$n" ]]; do
     # Bash copies a long string to take one byte of it, so bytes are read
     # from a 512-byte window that moves forward: linear, not quadratic.
@@ -450,6 +682,7 @@ scan_until() {
         sp=$((sp + 1))
       elif [[ "$ch" == "'" ]]; then
         state=''
+        ansi_value "${sl:$ansi_from:$((sp - 1 - ansi_from))}"
       fi
       continue
     fi
@@ -540,12 +773,20 @@ scan_until() {
       fi
       ;;
     '*' | '?')
-      word+="$ch$opaque"
+      # A glob may match several files, or none.
+      if [[ "$guess" -eq 1 ]]; then
+        word+="$ch"
+      else
+        word+="$ch$opaque$split"
+      fi
       has_word=1
       ;;
     '[')
       peek
-      if [[ "$nx" == ']' ]]; then
+      if [[ "$guess" -eq 1 || "$nx" == ']' ]]; then
+        word+='['
+      elif [[ ("$word" == '' || "$word" == '[') && "$has_word" -eq 0 && ("$nx" == [[:space:]] || "$nx" == '[') ]]; then
+        # The test command `[` or `[[`.
         word+='['
       else
         word+="[$opaque"
@@ -553,17 +794,32 @@ scan_until() {
       has_word=1
       ;;
     '{' | '}')
-      # A brace inside a word is brace expansion (`{place,}`); a brace that
-      # stands alone opens or closes a command group.
+      # A brace inside a word is brace expansion (`{place,}`), which may
+      # make several words; a brace that stands alone opens or closes a
+      # command group.
       peek
       if [[ -z "$word" && "$has_word" -eq 0 && ("$ch" == '}' || -z "$nx" || "$nx" == [[:space:]]) ]]; then
         end_command
+      elif [[ "$guess" -eq 1 ]]; then
+        word+="$ch"
+        has_word=1
       else
-        word+="$ch$opaque"
+        word+="$ch$opaque$split"
         has_word=1
       fi
       ;;
-    $'\n' | ';' | '&' | '|' | '<' | '>' | '(' | ')')
+    '<' | '>')
+      redirect_operator
+      ;;
+    '&')
+      peek
+      if [[ "$nx" == '>' ]]; then
+        redirect_operator
+      else
+        end_command
+      fi
+      ;;
+    $'\n' | ';' | '|' | '(' | ')')
       if [[ "$ch" == '(' ]]; then
         parens=$((parens + 1))
       elif [[ "$ch" == ')' && "$parens" -gt 0 ]]; then
@@ -576,96 +832,196 @@ scan_until() {
       ;;
     esac
   done
-  push_word
-  if [[ "${#words[@]}" -gt 0 ]]; then
-    if [[ "$depth" -eq 0 ]]; then
-      scan_commands=$((scan_commands + 1))
-    fi
-    analyze_command "$depth" "${words[@]}"
-  fi
+  ch=''
+  finish_command
 }
 
-# end_command runs on an operator byte ch in scan_until: it ends the word and
-# the simple command, analyses the command, and after a newline reads the
-# bodies of the here documents that line opened.
+# ansi_value TEXT appends the value of an ANSI-C string ($'TEXT') to the word.
+# Without a backslash the text is the value. With one, printf decodes the
+# escapes and never runs the text; the value is kept as a guess for the name
+# checks and the word stays unknown, since a shell may decode it differently.
+ansi_value() {
+  local text="$1" decoded=''
+  quoted=1
+  has_word=1
+  word_var=''
+  if [[ ! "$text" =~ $bs_re ]]; then
+    word+="$text"
+    return 0
+  fi
+  if [[ "${#text}" -le 256 ]]; then
+    printf -v decoded '%b' "$text" 2>/dev/null || decoded=''
+    word+="$decoded"
+  fi
+  word+="$opaque"
+}
+
+# redirect_operator runs on `<`, `>` or `&>` in scan_until. A redirection is
+# part of its simple command: an fd number before the operator and the
+# target after it are not words of the command. `<(…)` and `>(…)` are code,
+# `<<` and `<<-` open a here document, and `<<<` passes a here-string.
+redirect_operator() {
+  scan_ops=1
+  if [[ "$quoted" -eq 0 && "$word" =~ ^[0-9]+$ ]]; then
+    word=''
+    has_word=0
+  else
+    push_word
+  fi
+  peek
+  if [[ "$ch" != '&' && "$nx" == '(' ]]; then
+    sp=$((sp + 1))
+    scan_until ')' "$((depth + 1))"
+    word+="$opaque"
+    has_word=1
+    return 0
+  fi
+  redir_kind=file
+  case "$ch" in
+  '<')
+    if [[ "$nx" == '<' ]]; then
+      sp=$((sp + 1))
+      peek
+      if [[ "$nx" == '<' ]]; then
+        sp=$((sp + 1))
+        redir_kind=string
+      else
+        hd_dash=0
+        if [[ "$nx" == '-' ]]; then
+          sp=$((sp + 1))
+          hd_dash=1
+        fi
+        redir_kind=heredoc
+      fi
+    elif [[ "$nx" == '&' || "$nx" == '>' ]]; then
+      sp=$((sp + 1))
+    fi
+    ;;
+  '>')
+    if [[ "$nx" == '>' || "$nx" == '&' || "$nx" == '|' ]]; then
+      sp=$((sp + 1))
+    fi
+    ;;
+  '&')
+    sp=$((sp + 1))
+    peek
+    if [[ "$nx" == '>' ]]; then
+      sp=$((sp + 1))
+    fi
+    ;;
+  esac
+  redir_expect=1
+}
+
+# end_command runs on an operator byte ch in scan_until: it ends the simple
+# command, and after a newline reads the bodies of the here documents that
+# line opened.
 end_command() {
   scan_ops=1
-  push_word
-  if [[ "$ch" == '<' ]]; then
-    heredoc_operator
+  finish_command
+  if [[ "$ch" == $'\n' ]]; then
+    if [[ "${#hd_delim[@]}" -gt 0 ]]; then
+      heredoc_bodies
+    fi
+    line_code=0
   fi
+}
+
+# finish_command ends the word and the simple command scan_until is
+# building, analyses the command, and settles how its here documents and
+# here-strings are read: by the command itself, or by a program it pipes to.
+finish_command() {
+  push_word
+  redir_expect=0
+  local kind=data k t
   if [[ "${#words[@]}" -gt 0 ]]; then
     if [[ "$depth" -eq 0 ]]; then
       scan_commands=$((scan_commands + 1))
     fi
     analyze_command "$depth" "${words[@]}"
+    command_kind "${words[@]}"
+    kind="$ckind"
   fi
+  if [[ "$kind" == code ]]; then
+    line_code=1
+  fi
+  if [[ "$ch" == '|' && "$kind" == data ]]; then
+    kind=other
+  fi
+  for ((k = hd_start; k < ${#hd_delim[@]}; k++)); do
+    hd_code[$k]="$kind"
+  done
+  hd_start=${#hd_delim[@]}
+  for t in ${hs_texts[@]+"${hs_texts[@]}"}; do
+    payload_text "$kind" "$t"
+  done
+  hs_texts=()
   words=()
-  if [[ "$ch" == $'\n' && "${#hd_delim[@]}" -gt 0 ]]; then
-    heredoc_bodies
+}
+
+# payload_text KIND TEXT judges text a command reads (a here-string): a
+# write spelled in it is refused, a program that is not a data reader may run
+# it, and a shell runs it.
+payload_text() {
+  local kind="$1" text="$2"
+  if [[ "$text" =~ $reach_re ]]; then
+    analyze_command "$((depth + 1))" : "$text"
+    if [[ "$kind" != data ]]; then
+      bag_texts+=("$text")
+    fi
+  fi
+  if [[ "$kind" == code ]]; then
+    scan_string "$text" "$((depth + 1))"
   fi
 }
 
-# push_word ends the word scan_until is building. The first word after a
-# here-document operator is its delimiter.
+# push_word ends the word scan_until is building. The word after a
+# redirection operator is its target, not a word of the command; the target
+# of `<<` is a here document's delimiter.
 push_word() {
   if [[ -n "$word" || "$has_word" -eq 1 ]]; then
-    if [[ "$hd_expect" -eq 1 ]]; then
-      hd_delim+=("$word")
-      hd_quoted+=("$quoted")
-      hd_tabs+=("$hd_dash")
-      hd_code+=("$hd_shell")
-      hd_expect=0
+    if [[ "$redir_expect" -eq 1 ]]; then
+      redir_expect=0
+      case "$redir_kind" in
+      heredoc)
+        hd_delim+=("$word")
+        hd_quoted+=("$quoted")
+        hd_tabs+=("$hd_dash")
+        hd_code+=(data)
+        ;;
+      string)
+        hs_texts+=("$word")
+        ;;
+      esac
+    else
+      if [[ -n "$word_var" && "${#words[@]}" -eq 0 && ("$word" == "$opaque$split" || "$word" == "$opaque") ]]; then
+        word+="$varmark$word_var"
+      fi
+      words+=("$word")
     fi
-    words+=("$word")
   fi
   word=''
   has_word=0
   quoted=0
-}
-
-# heredoc_operator runs on `<` in scan_until: `<<` and `<<-` open a here
-# document, `<<<` is a here-string.
-heredoc_operator() {
-  peek
-  if [[ "$nx" != '<' ]]; then
-    return 0
-  fi
-  sp=$((sp + 1))
-  peek
-  if [[ "$nx" == '<' ]]; then
-    sp=$((sp + 1))
-    return 0
-  fi
-  hd_dash=0
-  if [[ "$nx" == '-' ]]; then
-    sp=$((sp + 1))
-    hd_dash=1
-  fi
-  hd_expect=1
-  # A shell reads its here document as code.
-  hd_shell=0
-  local k
-  for ((k = 0; k < ${#words[@]}; k++)); do
-    if [[ ! "${words[$k]}" =~ ^[[:alpha:]_][[:alnum:]_]*= ]]; then
-      base_of "${words[$k]#=}"
-      if is_shell "$base" || is_wrapper "$base"; then
-        hd_shell=1
-      fi
-      break
-    fi
-  done
+  word_var=''
 }
 
 # heredoc_bodies runs after the newline that ends a line with here-document
-# operators and consumes their bodies. A body is text another program reads,
-# so it is read like a quoted payload, line by line. A shell's body is code,
-# and a body whose delimiter is unquoted expands substitutions, so such lines
-# are scanned as code too.
+# operators and consumes their bodies. A body is text a program reads: a
+# write spelled on one of its lines is refused, line continuations joined. A
+# program that is not a data reader may run the whole body, and a shell, a
+# wrapper or anything a line pipes into a shell runs it as code; a body whose
+# delimiter is unquoted expands substitutions, which are scanned as code too.
 heredoc_bodies() {
-  local k line stripped delim body_rest="${sl:$sp}"
+  local k line delim body acc kind body_rest="${sl:$sp}"
   for ((k = 0; k < ${#hd_delim[@]}; k++)); do
     delim="${hd_delim[$k]}"
+    kind="${hd_code[$k]}"
+    if [[ "$line_code" -eq 1 ]]; then
+      kind=code
+    fi
+    body=''
+    acc=''
     while [[ -n "$body_rest" ]]; do
       line="${body_rest%%$'\n'*}"
       if [[ "$line" == "$body_rest" ]]; then
@@ -682,34 +1038,57 @@ heredoc_bodies() {
       if [[ "$line" == "$delim" ]]; then
         break
       fi
-      if [[ "$line" =~ $mention_re ]]; then
-        # A body is read by another program, which may be a shell; a name
-        # spelled with quotes or backslashes there is hiding.
-        stripped="${line//canary/}"
-        stripped="${stripped//ibkr/}"
-        if [[ "$stripped" =~ $mention_re ]]; then
-          block "A here document spells a Canary CLI name with quotes or backslashes. Write the name plainly, or write the text with a file tool."
-        fi
-        analyze_command "$((depth + 1))" : "$line"
+      body+="$line"$'\n'
+      if [[ -n "$line" && "${line:$((${#line} - 1))}" == '\' ]]; then
+        acc+="${line:0:$((${#line} - 1))}"
+        continue
       fi
-      if [[ "${hd_code[$k]}" -eq 1 || ("${hd_quoted[$k]}" -eq 0 && ("$line" == *'$('* || "$line" == *'`'*)) ]]; then
-        scan_string "$line" "$((depth + 1))"
-      fi
+      heredoc_line "$acc$line" "$k" "$kind"
+      acc=''
     done
+    if [[ -n "$acc" ]]; then
+      heredoc_line "$acc" "$k" "$kind"
+    fi
+    if [[ "$kind" != data && "$body" =~ $reach_re ]]; then
+      bag_texts+=("$body")
+    fi
+    if [[ "$kind" == code ]]; then
+      scan_string "$body" "$((depth + 1))"
+    fi
   done
   hd_delim=()
   hd_quoted=()
   hd_tabs=()
   hd_code=()
+  hd_start=0
+}
+
+# heredoc_line LINE INDEX KIND judges one (joined) line of a here document.
+heredoc_line() {
+  local line="$1" k="$2" kind="$3" stripped
+  if [[ "$line" =~ $mention_re ]]; then
+    # A body is read by another program, which may be a shell; a name
+    # spelled with quotes or backslashes there is hiding.
+    stripped="${line//canary/}"
+    stripped="${stripped//ibkr/}"
+    if [[ "$stripped" =~ $mention_re ]]; then
+      block "A here document spells a Canary CLI name with quotes or backslashes. Write the name plainly, or write the text with a file tool."
+    fi
+    analyze_command "$((depth + 1))" : "$line"
+  fi
+  if [[ "$kind" != code && "${hd_quoted[$k]}" -eq 0 && ("$line" == *'$('* || "$line" == *'`'*) ]]; then
+    scan_string "$line" "$((depth + 1))"
+  fi
 }
 
 # scan_dollar DEPTH handles the byte after `$` in the caller's word: a
 # substitution or `${…}` is scanned as code, and the word turns opaque.
 scan_dollar() {
-  local depth="$1" quoted="${2:-}" nx
+  local depth="$1" quoted="${2:-}" nx start
   peek
   if [[ -n "$quoted" && "$nx" == ["'\""] ]]; then
     word+='$'
+    word_var=''
     return 0
   fi
   case "$nx" in
@@ -718,22 +1097,35 @@ scan_dollar() {
     scan_ops=1
     scan_until ')' "$((depth + 1))"
     word+="$opaque"
+    word_var=''
     ;;
   '{')
     sp=$((sp + 1))
+    start=$sp
     scan_until '}' "$((depth + 1))"
     word+="$opaque"
+    # "${a[@]}" and "${@}" are several words even when quoted.
+    if [[ -n "$quoted" && "${sl:$start:$((sp - start))}" == *@* ]]; then
+      word+="$split"
+    fi
+    word_var=''
     ;;
   "'")
+    # Decoded or not, an ANSI-C string is a spelling no plain command needs,
+    # so a write that uses one is not run directly.
     sp=$((sp + 1))
+    scan_ops=1
     state=ansi
-    word+="$opaque"
+    ansi_from=$sp
+    word_var=''
     ;;
   '"')
     sp=$((sp + 1))
     state='"'
+    word_var=''
     ;;
   [[:alnum:]_@*#?\$!-])
+    start=$sp
     sp=$((sp + 1))
     if [[ "$nx" == [[:alnum:]_] ]]; then
       peek
@@ -742,20 +1134,33 @@ scan_dollar() {
         peek
       done
     fi
+    if [[ -z "$word" && "${sl:$start:1}" == [[:alpha:]_] ]]; then
+      word_var="${sl:$start:$((sp - start))}"
+    else
+      word_var=''
+    fi
     word+="$opaque"
+    # "$@" is several words even when quoted.
+    if [[ -n "$quoted" && "${sl:$start:1}" == @ ]]; then
+      word+="$split"
+    fi
     ;;
   *)
     word+='$'
+    word_var=''
     ;;
   esac
 }
 
-# scan_string STRING DEPTH scans another line (a `sh -c` payload).
+# scan_string STRING DEPTH [GUESS] scans another line (a `sh -c` payload);
+# GUESS 1 marks text that may not be shell at all.
+guess=0
 scan_string() {
-  local sl="$1" sp=0 ck='' cb=-1024
-  if [[ "$1" != *canary* && "$1" != *ibkr* && "$1" != *'$'* && "$1" != *'\'* ]]; then
+  local sl="$1" sp=0 ck='' cb=-1024 guess="${3:-0}"
+  if [[ ! "$1" =~ $reach_re && "$1" != *'$'* && "$1" != *'\'* ]]; then
     return 0
   fi
+  work=$((work + 1))
   scan_until '' "$2"
 }
 
@@ -769,7 +1174,7 @@ if [[ "$retired" -eq 1 ]]; then
   block "The retired ibkr executable is not callable. Use canary; old command spellings are rejected instead of treated as compatibility aliases."
 fi
 
-if [[ "${#inv_args[@]}" -eq 0 ]]; then
+if [[ "${#inv_args[@]}" -eq 0 && "${#bag_texts[@]}" -eq 0 ]]; then
   exit 0
 fi
 
@@ -819,8 +1224,19 @@ find_noun() {
   done
 }
 
-# noun_is ALT... tests the noun.
+# noun_is ALT... tests the noun. In bag mode (bag_write) the words have no
+# order and any of them may be the noun.
+bag=0
 noun_is() {
+  local a
+  if [[ "$bag" -eq 1 ]]; then
+    for a in ${args[@]+"${args[@]}"}; do
+      if is "$a" "$@"; then
+        return 0
+      fi
+    done
+    return 1
+  fi
   [[ "$noun_at" -ge 0 ]] && is "${args[$noun_at]}" "$@"
 }
 
@@ -935,7 +1351,7 @@ rules_policy_write() {
   local j
   for ((i = noun_at + 1; i < n; i++)); do
     if is "${args[$i]}" policy; then
-      for ((j = i + 1; j < n; j++)); do
+      for ((j = (bag ? 0 : i + 1); j < n; j++)); do
         if is "${args[$j]}" set reset; then
           return 0
         fi
@@ -1039,6 +1455,51 @@ allow_broker_write_or_block() {
   fi
   block "Broker-adjacent Canary CLI writes are allowed only when trading.status is paper/write-ready on a paper-looking route or live/write-ready with live_override=ready. Disabled, blocked, frozen, unknown, and route-mismatched states remain blocked. Current: $(broker_write_status_summary)"
 }
+
+# bag_write TEXT is true when text another program may run names canary and
+# holds the words of a write in any order. Quotes, backslashes and line
+# continuations are removed and every other byte that cannot be in a word
+# separates words, so `["canary", "order", "place"]`, `c'a'nary` and
+# `can\<newline>ary` all read as the words. The text is cut both with its
+# continuations joined and with them as separators. Only the words the write
+# checks read are kept (keep this list in step with broker_write,
+# state_write and staging_write).
+bag_write() {
+  local text="$1" joined='' l norm a found=0 r=1
+  local -a toks=()
+  while IFS= read -r l; do
+    if [[ -n "$l" && "${l:$((${#l} - 1))}" == '\' ]]; then
+      joined+="${l:0:$((${#l} - 1))}"
+    else
+      joined+="$l"$'\n'
+    fi
+  done <<<"$text"
+  norm="$(tr -d "\\\\'\"\`" <<<"$joined$text" | tr -c 'A-Za-z0-9._/-' ' ')"
+  read -r -a toks <<<"$norm" || true
+  args=()
+  for a in ${toks[@]+"${toks[@]}"}; do
+    case "$a" in
+    canary | */canary) found=1 ;;
+    proposals | preview | submit | submit-bundle | ignore | request-stop | reduce | opportunities | exercise | strategies | open | close | add | order | place | modify | cancel | tws-cancel | tws-modify | transmit | staging | on | off | clear | settings | [s]et | rules | policy | reset | daemon | purge | wipe | -submit | --submit) args+=("$a") ;;
+    esac
+  done
+  if [[ "$found" -eq 0 ]]; then
+    return 1
+  fi
+  bag=1
+  noun_at=-1
+  if broker_write || state_write || staging_write; then
+    r=0
+  fi
+  bag=0
+  return "$r"
+}
+
+for t in ${bag_texts[@]+"${bag_texts[@]}"}; do
+  if bag_write "$t"; then
+    block "Text that another program or a shell may run names the Canary CLI and a write command. Run Canary write commands directly, as a plain command."
+  fi
+done
 
 # ---- Decision ----
 
