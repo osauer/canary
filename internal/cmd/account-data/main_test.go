@@ -99,3 +99,17 @@ func TestPaperOrUnknownHoldingsCannotReplaceLiveDenylist(t *testing.T) {
 		}
 	}
 }
+
+// A holding the broker's reads cannot analyse is still held: it belongs in
+// the denylist like any other current position.
+func TestNotServedHoldingsAreHeld(t *testing.T) {
+	positions := `{"as_of":"2026-02-02T15:00:00Z","authority":{"availability":"available","scope":{"account_mode":"live"}},
+		"stocks":[],"options":[],
+		"not_served":[{"symbol":"ZQXFAR","sec_type":"STK"},{"symbol":"ZQXWAR","local_symbol":"ZQXWAR1 270115C00010000","sec_type":"WAR"}]}`
+	got, code := read(t, positions, liveAccount)
+	for _, row := range []string{"held|ZQXFAR\n", "held|ZQXWAR\n", "held|ZQXWAR1\n"} {
+		if code != 0 || !strings.Contains(got, row) {
+			t.Fatalf("exit %d, missing %q in rows:\n%s", code, row, got)
+		}
+	}
+}

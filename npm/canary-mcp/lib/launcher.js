@@ -204,7 +204,9 @@ export async function ensureBinary(options = {}) {
     };
     writeFileRestrictive(path.join(stageDir, MANIFEST_FILENAME), `${JSON.stringify(manifest, null, 2)}\n`, 0o644);
 
-    if (fs.existsSync(targetDir)) {
+    // lstat, not existsSync: a dangling symlink at the target does not
+    // "exist", yet a rename onto it fails, so it must be moved aside too.
+    if (fs.lstatSync(targetDir, { throwIfNoEntry: false })) {
       // Either a concurrent process won the race or an invalid/corrupted cache existed.
       const raced = verifyCachedInstallation(targetDir, {
         version,

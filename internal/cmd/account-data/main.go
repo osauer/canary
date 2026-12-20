@@ -24,6 +24,7 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -60,7 +61,9 @@ func run(ctx context.Context, socket string, out, errOut io.Writer) int {
 		fmt.Fprintln(out, "holdings|unavailable|the selected account is not live")
 	} else {
 		fmt.Fprintf(out, "holdings|available|%s\n", day(positions.AsOf))
-		for _, p := range append(positions.Stocks, positions.Options...) {
+		// Every list of current holdings, including those the broker's reads
+		// cannot analyse: they are held all the same.
+		for _, p := range slices.Concat(positions.Stocks, positions.Options, positions.NotServed) {
 			for _, s := range []string{p.Symbol, p.LocalSymbol} {
 				// An OCC leg ("ZQXOPT1 260918C00005000") and an IBKR class
 				// suffix ("BRK B") keep their root.

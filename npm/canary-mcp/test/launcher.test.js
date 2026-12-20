@@ -523,6 +523,47 @@ describe('caching, corruption rejection, arg forwarding, and stdio cleanliness',
     }
   });
 
+  it('heals a cache whose target is a dangling symlink', async () => {
+    const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'canary-npm-dangling-'));
+    try {
+      const script = '#!/bin/sh\nexit 0\n';
+      const fixture = createSignedReleaseFixture({
+        version: '3.55.2',
+        target: 'linux-amd64',
+        binaryBytes: Buffer.from(script, 'utf8'),
+      });
+      const base = 'https://example.invalid/releases/v3.55.2';
+      const { fetchImpl } = createMockFetch({
+        [`${base}/SHA256SUMS`]: fixture.sumsBytes,
+        [`${base}/SHA256SUMS.ed25519`]: fixture.sigBytes,
+        [`${base}/${fixture.assetName}`]: fixture.tarballBytes,
+      });
+      const targetDir = path.join(tmp, 'canary-npm', 'v3.55.2', 'linux-amd64');
+      fs.mkdirSync(path.dirname(targetDir), { recursive: true });
+      fs.symlinkSync(path.join(tmp, 'gone'), targetDir);
+
+      const healed = await ensureBinary({
+        platform: 'linux',
+        arch: 'x64',
+        version: '3.55.2',
+        env: { XDG_CACHE_HOME: tmp },
+        releaseBaseUrl: base,
+        publicKeyPem: fixture.publicKeyPem,
+        fetchImpl,
+        stderr: createStreamCapture(),
+      });
+      assert.equal(healed.binaryPath, path.join(targetDir, 'canary'));
+      assert.ok(fs.lstatSync(targetDir).isDirectory());
+      assert.equal(fs.readFileSync(healed.binaryPath, 'utf8'), script);
+      assert.deepEqual(
+        fs.readdirSync(path.dirname(targetDir)).filter((name) => name.startsWith('.')),
+        [],
+      );
+    } finally {
+      fs.rmSync(tmp, { recursive: true, force: true });
+    }
+  });
+
   it('spawns verified binary silently on cache hit, forwards args/exit code, and writes zero wrapper stdout', async () => {
     const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'canary-npm-run-'));
     try {

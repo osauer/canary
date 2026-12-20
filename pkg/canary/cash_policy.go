@@ -66,23 +66,23 @@ type CashPolicyPartial = canaryrpc.CashPolicyPartial
 
 // Preset ids a CashPolicyPreset carries.
 const (
-	CashPolicyPresetCautious   = rpc.CashPolicyPresetCautious
-	CashPolicyPresetBalanced   = rpc.CashPolicyPresetBalanced
-	CashPolicyPresetAggressive = rpc.CashPolicyPresetAggressive
-	CashPolicyPresetCustom     = rpc.CashPolicyPresetCustom
+	CashPolicyPresetCautious   = "cautious"
+	CashPolicyPresetBalanced   = "balanced"
+	CashPolicyPresetAggressive = "aggressive"
+	CashPolicyPresetCustom     = "custom"
 )
 
 // CashPolicySectionOrderLimits is the section of the order cap settings,
 // which live in the risk constitution.
-const CashPolicySectionOrderLimits = rpc.CashPolicySectionOrderLimits
+const CashPolicySectionOrderLimits = "order_limits"
 
 // Error codes a cash policy save reports besides CodeSettingsConflict.
 const (
-	CodePolicyInvalid            = rpc.CodePolicyInvalid
-	CodePolicyUnwritable         = rpc.CodePolicyUnwritable
-	CodeConfirmationRequired     = rpc.CodeConfirmationRequired
-	CodeConfirmationUnverifiable = rpc.CodeConfirmationUnverifiable
-	CodeRequestReused            = rpc.CodeRequestReused
+	CodePolicyInvalid            = "policy_invalid"
+	CodePolicyUnwritable         = "policy_unwritable"
+	CodeConfirmationRequired     = "confirmation_required"
+	CodeConfirmationUnverifiable = "confirmation_unverifiable"
+	CodeRequestReused            = "request_reused"
 )
 
 // CashPolicy reads the cash management settings. Like the methods below it is

@@ -18,7 +18,7 @@ type CashSweepPreferences = canaryrpc.CashSweepPreferences
 type SetCashSweepPriorityRequest = canaryrpc.SetCashSweepPriorityRequest
 
 // CodeSettingsConflict reports a stale expected settings revision.
-const CodeSettingsConflict = rpc.CodeSettingsConflict
+const CodeSettingsConflict = "settings_conflict"
 
 // CashSweepPreferences reads runtime ordering preferences independently of
 // proposal/risk readiness. This method is outside the MCP catalogue.

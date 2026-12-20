@@ -37,7 +37,7 @@ type TradeProposalAutomatic = canaryrpc.TradeProposalAutomatic
 
 // OriginPairedDevice is the origin of an act the owner confirms on a device
 // paired with the desk; the daemon treats it as human.
-const OriginPairedDevice = rpc.OrderOriginPairedDevice
+const OriginPairedDevice = "human-paired-device"
 
 // VetoProposal stops the pending pre-authorised submission of one proposal
 // row. Accepted false carries the daemon's reason in Message; a transport or

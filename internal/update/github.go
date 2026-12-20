@@ -119,7 +119,9 @@ func latestReleaseForInstalledMajor(releases []Release, installedVersion string)
 	for i := range releases {
 		rel := &releases[i]
 		tag := strings.TrimSpace(rel.TagName)
-		if rel.Draft || rel.Prerelease || !semver.IsValid(tag) {
+		// The GitHub flag and the tag both mark a prerelease; either one
+		// keeps the release from a stable updater.
+		if rel.Draft || rel.Prerelease || !semver.IsValid(tag) || semver.Prerelease(tag) != "" {
 			continue
 		}
 		if major != "" && semver.Major(tag) != major {

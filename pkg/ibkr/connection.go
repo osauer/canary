@@ -1185,7 +1185,12 @@ func isClientIDInUseError(err error) bool {
 }
 
 // Connect establishes and handshakes the configured TWS or Gateway session.
+// The context bounds the dial, the handshake and the startAPI backoff; a nil
+// context is taken as context.Background.
 func (c *Connection) Connect(ctx context.Context) error {
+	if ctx == nil {
+		ctx = context.Background()
+	}
 	clientID := c.config.ClientID
 
 	// Limit to 5 retries max. Retries are for transient startAPI/handshake
@@ -1241,10 +1246,8 @@ func (c *Connection) connectWithClientID(ctx context.Context) error {
 	var lastErr error
 
 	for idx, useTLS := range attempts {
-		if ctx != nil {
-			if err := ctx.Err(); err != nil {
-				return err
-			}
+		if err := ctx.Err(); err != nil {
+			return err
 		}
 		if idx > 0 {
 			c.logConnectAttempt("Client %d: retrying with tls=%v after error: %v", c.config.ClientID, useTLS, lastErr)
@@ -1258,10 +1261,8 @@ func (c *Connection) connectWithClientID(ctx context.Context) error {
 			lastErr = err
 			c.closeConnection()
 			c.resumeTransport()
-			if ctx != nil {
-				if cerr := ctx.Err(); cerr != nil {
-					return cerr
-				}
+			if cerr := ctx.Err(); cerr != nil {
+				return cerr
 			}
 			if errors.Is(err, errHandshakeNoData) && idx+1 < len(attempts) {
 				c.logConnectAttempt("Client %d: handshake returned no data (tls=%v); attempting fallback", c.config.ClientID, useTLS)
@@ -1298,15 +1299,12 @@ func (c *Connection) connectAttempt(ctx context.Context, useTLS bool, outboundEp
 	// by then used to see both its stop signal and the cancel ready, and half
 	// the time closed the new session's socket.
 	var cancelOnce sync.Once
-	stop := func() bool { return true }
-	if ctx != nil {
-		if cerr := ctx.Err(); cerr != nil {
-			_ = netConn.Close()
-			return cerr
-		}
-		stop = context.AfterFunc(ctx, func() { cancelOnce.Do(func() { _ = netConn.Close() }) })
-		defer stop()
+	if cerr := ctx.Err(); cerr != nil {
+		_ = netConn.Close()
+		return cerr
 	}
+	stop := context.AfterFunc(ctx, func() { cancelOnce.Do(func() { _ = netConn.Close() }) })
+	defer stop()
 
 	c.attachSocket(netConn)
 

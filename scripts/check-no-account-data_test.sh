@@ -501,6 +501,61 @@ message_commit 'An older 123,987, a paper 864,197 and digest a618034f are not li
 gate || fail "message money matching diverged from the file boundary rules"
 repo="$index_repo"
 
+# The gate judges what is staged: a staged file whose working-tree copy
+# differs or is gone, and a staged .gitattributes, are judged as staged.
+{ printf '\317\372\355\376'; head -c 70000 /dev/zero; } >"$repo/tool"
+git -C "$repo" add tool
+printf 'notes\n' >"$repo/tool"
+! gate || fail "a staged executable with a harmless working-tree copy was accepted"
+expect "compiled executable(s) tracked"
+rm "$repo/tool"
+! gate || fail "a staged executable missing from the working tree was accepted"
+expect "compiled executable(s) tracked"
+git -C "$repo" rm --quiet --cached tool
+stage page.html '<p>notes</p>'
+rm "$repo/page.html"
+! gate || fail "a staged root HTML page missing from the working tree was accepted"
+expect "HTML file(s) at repo root"
+git -C "$repo" rm --quiet --cached page.html
+stage .gitattributes 'fixture.txt -diff'
+printf '\n' >"$repo/.gitattributes"
+! gate || fail "a staged -diff attribute was accepted"
+expect "fixture.txt is marked -diff"
+git -C "$repo" reset --quiet -- .gitattributes
+printf '%s\n' 'fixture.txt -diff' >"$repo/.gitattributes"
+gate || fail "an unstaged -diff attribute failed the gate"
+rm "$repo/.gitattributes"
+
+# Live figures and holdings reach the matchers through private files, never
+# through the environment or an argument list another process can read.
+# Temporary files are private and gone when the gate ends, however it ends.
+tmp="$test_root/tmp" spy_log="$test_root/spy-log" perm_log="$test_root/perm-log"
+mkdir -p "$tmp" "$test_root/spy-bin"
+for tool in awk grep git; do
+	printf '#!/bin/sh\n{ env; printf "%%s\\n" "$@"; } >>"%s"\n' "$spy_log" >"$test_root/spy-bin/$tool"
+	[ "$tool" != git ] || printf 'ls -lA "$TMPDIR" "$TMPDIR"/* >>"%s" 2>/dev/null\n' "$perm_log" >>"$test_root/spy-bin/$tool"
+	printf 'exec "%s" "$@"\n' "$(command -v "$tool")" >>"$test_root/spy-bin/$tool"
+	chmod +x "$test_root/spy-bin/$tool"
+done
+spied() { (cd "$repo" && TMPDIR="$tmp" PATH="$test_root/spy-bin:$PATH" ./scripts/check-no-account-data.sh) >"$out" 2>&1; }
+stage money.md 'NLV 618,034.27 EUR and ZQXNEW'
+! spied || fail "a staged figure and holding were accepted"
+expect "money.md names a money figure of the live book on line(s) 1"
+expect "money.md names a current holding on line(s) 1"
+git -C "$repo" update-ref refs/remotes/origin/main HEAD
+! spied || fail "a staged figure on an added line was accepted"
+expect "money.md names a money figure of the live book on line(s) 1"
+for secret in 618034 618,034 314159 ZQXNEW; do
+	! grep -qF -- "$secret" "$spy_log" || { : >"$out"; fail "a live figure or holding reached a process environment or argument list"; }
+done
+! grep -E '^[-d]' "$perm_log" | grep -vE '^(-rw-------|drwx------)' >"$out" || fail "a temporary file is readable by others"
+[ -z "$(ls -A "$tmp")" ] || { ls -A "$tmp" >"$out"; fail "temporary files were left behind"; }
+printf '#!/bin/sh\n[ "$1" != diff ] || kill -TERM "$PPID"\nexec "%s" "$@"\n' "$(command -v git)" >"$test_root/spy-bin/git"
+! spied || fail "an interrupted gate passed"
+[ -z "$(ls -A "$tmp")" ] || { ls -A "$tmp" >"$out"; fail "temporary files were left behind by an interrupted gate"; }
+git -C "$repo" update-ref -d refs/remotes/origin/main
+git -C "$repo" checkout --quiet HEAD -- money.md
+
 [ ! -e "$test_root/sqlite-calls" ] || { cat "$test_root/sqlite-calls" >"$out"; fail "the gate ran sqlite3 against the daemon store"; }
 
 # The release front door pushes nothing; its internal entry must run the

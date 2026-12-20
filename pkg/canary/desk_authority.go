@@ -104,9 +104,9 @@ type OverrideRecord = canaryrpc.OverrideRecord
 
 // Override kinds and the console provenance an override record carries.
 const (
-	DeskOverrideTermsKind      = rpc.DeskOverrideTermsKind
-	DeskOverrideReviewKind     = rpc.DeskOverrideReviewKind
-	OverrideGrantedFromConsole = rpc.OverrideGrantedFromConsole
+	DeskOverrideTermsKind      = "canary.mandate_override"
+	DeskOverrideReviewKind     = "mandate_override"
+	OverrideGrantedFromConsole = "console"
 )
 
 // PrepareDeskOverride returns exact override terms for the owner's device

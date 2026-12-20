@@ -18,7 +18,7 @@ type Watchlist = canaryrpc.Watchlist
 type WatchlistContract = canaryrpc.WatchlistContract
 
 // CodeWatchlistConflict identifies an explicit stale-revision or changed-terms rejection.
-const CodeWatchlistConflict = rpc.CodeWatchlistConflict
+const CodeWatchlistConflict = "watchlist_conflict"
 
 // Watchlist reads durable owner preferences independently of broker connectivity.
 // Mutations are intentionally absent from the public client and model tools.

@@ -12,33 +12,35 @@ import (
 )
 
 // Desk execution contract (rpc.MethodDeskExecution*): one daemon path for a
-// device-confirmed manual batch and the standing automatic mandate. These
-// aliases let Desk build its adapter against the exact wire types; calling
-// the methods goes through the gated private backend, not this Client.
+// device-confirmed manual batch and the standing automatic mandate. The
+// aliases below are the exact wire types. DeskExecutionCapabilities,
+// LookupDeskExecution and SubmitDeskExecution call the daemon's private desk
+// execution methods over this Client's socket; the daemon checks the
+// authorisation a submission presents and refuses an item without it.
 
 // DeskExecutionContractVersion is the contract version a daemon must report.
-const DeskExecutionContractVersion = rpc.DeskExecutionContractVersion
+const DeskExecutionContractVersion = 1
 
 // Desk execution item classes and outcomes.
 const (
-	DeskClassProtect    = canaryrpc.DeskClassProtect
-	DeskClassReduce     = canaryrpc.DeskClassReduce
-	DeskClassAdd        = canaryrpc.DeskClassAdd
-	DeskOutcomeAccepted = canaryrpc.DeskOutcomeAccepted
-	DeskOutcomeRefused  = canaryrpc.DeskOutcomeRefused
-	DeskOutcomeUnknown  = canaryrpc.DeskOutcomeUnknown
-	DeskOutcomeAbsent   = canaryrpc.DeskOutcomeAbsent
+	DeskClassProtect    = "protect"
+	DeskClassReduce     = "reduce"
+	DeskClassAdd        = "add"
+	DeskOutcomeAccepted = "accepted"
+	DeskOutcomeRefused  = "refused"
+	DeskOutcomeUnknown  = "unknown"
+	DeskOutcomeAbsent   = "absent"
 )
 
 // Desk execution blocker codes.
 const (
-	DeskBlockerDrawdownBrake    = rpc.DeskBlockerDrawdownBrake
-	DeskBlockerEpisodeConsumed  = rpc.DeskBlockerEpisodeConsumed
-	DeskBlockerRequestConflict  = rpc.DeskBlockerRequestConflict
-	DeskBlockerAuthorityChanged = rpc.DeskBlockerAuthorityChanged
-	DeskBlockerClassMismatch    = rpc.DeskBlockerClassMismatch
-	DeskBlockerPriorUnknown     = rpc.DeskBlockerPriorUnknown
-	DeskBlockerProposalChanged  = rpc.DeskBlockerProposalChanged
+	DeskBlockerDrawdownBrake    = "drawdown_brake"
+	DeskBlockerEpisodeConsumed  = "episode_consumed"
+	DeskBlockerRequestConflict  = "request_conflict"
+	DeskBlockerAuthorityChanged = "authority_changed"
+	DeskBlockerClassMismatch    = "class_mismatch"
+	DeskBlockerPriorUnknown     = "prior_outcome_unknown"
+	DeskBlockerProposalChanged  = "proposal_changed"
 )
 
 // DeskExecutionCapabilitiesResult lists the served desk.execution methods.

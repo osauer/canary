@@ -385,3 +385,27 @@ func TestDefaultUpdateDestinationCannotSplitInstallation(t *testing.T) {
 		t.Fatalf("override=%s %v", got, err)
 	}
 }
+
+// A stable updater takes only stable releases: a release flagged as a
+// prerelease and a prerelease tag published without the flag are both
+// skipped, on the installed line and as the newer line it names.
+func TestLatestReleaseSkipsPrereleaseTags(t *testing.T) {
+	for _, tc := range []struct {
+		name       string
+		releases   []Release
+		want       string
+		newerMajor string
+	}{
+		{"flagged prerelease", []Release{{TagName: "v4.1.0", Prerelease: true}, {TagName: "v4.0.1"}}, "v4.0.1", ""},
+		{"unflagged rc tag", []Release{{TagName: "v4.1.0-rc.1"}, {TagName: "v4.0.1"}}, "v4.0.1", ""},
+		{"unflagged rc tag on a newer line", []Release{{TagName: "v5.0.0-rc.1"}, {TagName: "v4.0.1"}}, "v4.0.1", ""},
+		{"stable tag", []Release{{TagName: "v4.1.0"}, {TagName: "v4.0.1"}, {TagName: "v5.0.0"}}, "v4.1.0", "v5.0.0"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			got, err := latestReleaseForInstalledMajor(tc.releases, "v4.0.0")
+			if err != nil || got.TagName != tc.want || got.NewerMajor != tc.newerMajor {
+				t.Fatalf("release = %+v, err = %v; want %s, NewerMajor %q", got, err, tc.want, tc.newerMajor)
+			}
+		})
+	}
+}

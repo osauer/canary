@@ -173,22 +173,22 @@ var ErrDaemonUnavailable = errors.New("canary: daemon unavailable")
 // Daemon failure codes carried by Error.Code.
 const (
 	// CodeUnknownMethod means the daemon does not serve the requested method.
-	CodeUnknownMethod = rpc.CodeUnknownMethod
+	CodeUnknownMethod = "unknown_method"
 	// CodeBadRequest means the daemon rejected the arguments.
-	CodeBadRequest = rpc.CodeBadRequest
+	CodeBadRequest = "bad_request"
 	// CodeGatewayUnavailable means the broker gateway is not connected.
-	CodeGatewayUnavailable = rpc.CodeGatewayUnavailable
+	CodeGatewayUnavailable = "gateway_unavailable"
 	// CodeSymbolInactive means the requested instrument is not active or the
 	// broker has no definition for it.
-	CodeSymbolInactive = rpc.CodeSymbolInactive
+	CodeSymbolInactive = "symbol_inactive"
 	// CodeTimeout means the daemon gave up waiting on the broker.
-	CodeTimeout = rpc.CodeTimeout
+	CodeTimeout = "timeout"
 	// CodeTradingDisabled means the daemon was built without trading.
-	CodeTradingDisabled = rpc.CodeTradingDisabled
+	CodeTradingDisabled = "trading_disabled"
 	// CodeInternal means the daemon failed for a reason it does not classify.
-	CodeInternal = rpc.CodeInternal
+	CodeInternal = "internal"
 	// CodeRegimeUnavailable means no validated regime snapshot exists.
-	CodeRegimeUnavailable = rpc.CodeRegimeUnavailable
+	CodeRegimeUnavailable = "regime_unavailable"
 )
 
 // daemonError converts a daemon-reported failure into *Error and leaves

@@ -31,6 +31,13 @@ cd "$(dirname "$0")/.."
 self=scripts/check-no-account-data.sh
 status=0
 
+# Scratch files hold live figures and holdings: private to this user, and
+# removed however the gate ends.
+umask 077
+work=$(mktemp -d "${TMPDIR:-/tmp}/check-no-account-data.XXXXXX")
+trap 'rm -rf "$work"' EXIT
+trap 'exit 1' HUP INT TERM
+
 # Commit bodies travel with the first push, before hosted CI can stop a
 # release. Keep their text private: the record prefix below contains only a
 # verified SHA and message line, and every diagnostic discards the content.
@@ -51,10 +58,9 @@ if git rev-parse --verify HEAD >/dev/null 2>&1; then
 	done) || exit 1
 fi
 
-# Index contents, minus files staged for deletion / missing on disk
-files=$(git ls-files --cached | while IFS= read -r f; do
-  [ -e "$f" ] && printf '%s\n' "$f"
-done)
+# Index contents: the gate judges what is staged, whatever the working
+# tree holds (a file edited or removed since `git add` is committed as staged).
+files=$(git ls-files --cached)
 
 # 1) HTML at repo root.
 root_html=$(printf '%s\n' "$files" | grep -E '^[^/]+\.html$' || true)
@@ -110,12 +116,12 @@ fi
 
 # 4) No compiled executables in the index (Mach-O / ELF magic). A stray
 #    and other checked-in assets pass — only executable container magic
-#    fails. Size-gated so the magic sniff touches a handful of files; one
-#    wc sizes them all (a summary "total" line is no file and drops out).
-bins=$(printf '%s\n' "$files" | tr '\n' '\0' | xargs -0 wc -c 2>/dev/null |
-	awk '$1 > 65536 { sub(/^ *[0-9]+ /, ""); print }' | while IFS= read -r f; do
-	[ -f "$f" ] || continue
-	case $(od -An -N4 -tx1 "$f" | tr -d ' \n') in
+#    fails. Size-gated so the magic sniff touches a handful of staged
+#    blobs; one cat-file sizes them all.
+bins=$(git ls-files --cached -s | awk -F'\t' '{ split($1, m, " ") } m[1] ~ /^100/ { print m[2], $2 }' |
+	git cat-file --batch-check='%(objectsize) %(objectname) %(rest)' |
+	awk '$1 > 65536 { sub(/^[0-9]+ /, ""); print }' | while read -r blob f; do
+	case $(git cat-file blob "$blob" | od -An -N4 -tx1 | tr -d ' \n') in
 	(cffaedfe | cefaedfe | feedface | feedfacf | cafebabe | bebafeca | 7f454c46) printf '%s\n' "$f" ;;
 	esac
 done)
@@ -198,7 +204,8 @@ if [ -n "$source" ]; then
 			status=1
 		}
 		if [ -n "$messages" ]; then
-			message_hits=$(printf '%s\n' "$messages" | grep -w -F -e "$checked") || [ $? -eq 1 ] || {
+			printf '%s\n' "$checked" >"$work/checked"
+			message_hits=$(printf '%s\n' "$messages" | grep -w -F -f "$work/checked") || [ $? -eq 1 ] || {
 				echo "check-no-account-data: message grep failed; the holdings check did not run" >&2
 				status=1
 			}
@@ -231,7 +238,8 @@ fi
 # A path marked -diff is skipped by every text search above and below
 # (git grep -I): holdings, money figures and private terms would all pass
 # unread. No tracked path carries the attribute; one that does fails here.
-hidden=$(git ls-files | git check-attr --stdin diff | sed -n 's/: diff: unset$//p')
+# The staged .gitattributes decides, as it does for the commit.
+hidden=$(git ls-files | git check-attr --cached --stdin diff | sed -n 's/: diff: unset$//p')
 if [ -n "$hidden" ]; then
 	printf '%s\n' "$hidden" | sed 's/^/check-no-account-data: /; s/$/ is marked -diff, so the holdings, money and private terms checks cannot read it/' >&2
 	status=1
@@ -300,7 +308,8 @@ if [ -e "$state" ]; then
 		# any other way (context lines, from a setting nobody thought of)
 		# fails the check instead of passing a line. Paths are spelled as git
 		# grep spells them, quoted ones included.
-		added=$(mktemp "${TMPDIR:-/tmp}/money-added.XXXXXX")
+		added="$work/added"
+		: >"$added"
 		all=1
 		if base=$(git merge-base HEAD refs/remotes/origin/main 2>/dev/null); then
 			if git diff --cached -M -l0 -b -U0 --inter-hunk-context=0 --no-color --no-ext-diff --no-textconv --src-prefix=a/ --dst-prefix=b/ "$base" -- >"$added.diff"; then
@@ -329,7 +338,6 @@ if [ -e "$state" ]; then
 				echo "check-no-account-data: git diff failed; the money check did not run" >&2
 				status=1
 			fi
-			rm -f "$added.diff"
 		fi
 		raw=
 		if [ -n "$spellings" ]; then
@@ -348,11 +356,13 @@ if [ -e "$state" ]; then
 		# one (an ungrouped spelling may follow a comma: CSV, JSON), a hex
 		# colour or an identifier, nor the head of a longer one, though cents
 		# may follow.
-		hits=$(printf '%s\n' "$raw" | MONEY_SPELLINGS="$spellings" awk -v cut="${cut:-0}" -v all="$all" -v added="$added" '
+		# The spellings reach awk through a private file: an environment
+		# variable or argument would show the figures to other processes.
+		printf '%s\n' "$spellings" >"$work/spellings"
+		hits=$(printf '%s\n' "$raw" | awk -v cut="${cut:-0}" -v all="$all" -v added="$added" -v spellings="$work/spellings" '
 			function digit(c) { return c ~ /[0-9]/ }
 			BEGIN {
-				n = split(ENVIRON["MONEY_SPELLINGS"], P, "\n")
-				for (k = 1; k <= n; k++) { T[k] = substr(P[k], 1, 3); P[k] = substr(P[k], 5) }
+				while ((getline x < spellings) > 0) if (x != "") { T[++n] = substr(x, 1, 3); P[n] = substr(x, 5) }
 				while ((getline x < added) > 0) C[x]
 			}
 			{
@@ -374,7 +384,6 @@ if [ -e "$state" ]; then
 				}
 			}
 			END { for (f in L) print "check-no-account-data: " f " names a money figure of the live book on line(s) " L[f] }' | sort)
-		rm -f "$added"
 		if [ -n "$hits" ]; then
 			printf '%s\n' "$hits" >&2
 			echo "                       the live book's NLV and cash balances must never be committed; use figures far from them" >&2
@@ -401,7 +410,7 @@ terms_file=${XDG_CONFIG_HOME:-$home/.config}/ibkr/private-terms
 terms=
 [ ! -f "$terms_file" ] || terms=$(grep -v -E '^[[:space:]]*(#|$)' "$terms_file" || true)
 if [ -n "$terms" ]; then
-	patterns=$(mktemp "${TMPDIR:-/tmp}/private-terms.XXXXXX")
+	patterns="$work/patterns"
 	printf '%s\n' "$terms" >"$patterns"
 	raw=$(git grep --cached -I -n -i -E -f "$patterns" -- .) || [ $? -eq 1 ] || {
 		echo "check-no-account-data: git grep failed; the private terms check did not run" >&2
@@ -414,7 +423,6 @@ if [ -n "$terms" ]; then
 		}
 		raw=$(printf '%s\n%s\n' "$raw" "$message_hits")
 	fi
-	rm -f "$patterns"
 	hits=$(printf '%s\n' "$raw" | awk -F: \
 		'NF > 2 { l[$1] = l[$1] (l[$1] == "" ? "" : ",") $2 }
 		END { for (f in l) print "check-no-account-data: " f " names a private term on line(s) " l[f] }' | sort)
