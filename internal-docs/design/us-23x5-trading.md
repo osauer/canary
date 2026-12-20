@@ -19,6 +19,9 @@ migration plan it replaced are in Git (`git log -- internal-docs/design/us-23x5-
   until when the order works. A flagged DAY order expires at the end of
   after-hours on its trade date.
 - Halts are watched whenever the trade-day model says stocks can trade.
+- Canary never routes to IBKR's OVERNIGHT venue (retired by IBKR) and never
+  sets `includeOvernight`; it cannot address IBKR's Early session, which
+  would need that field.
 
 ## Open
 
@@ -26,7 +29,7 @@ migration plan it replaced are in Git (`git log -- internal-docs/design/us-23x5-
   order (the drawdown peak, the mandate high-water mark, order sizing, a
   forced gamma run) move on a book whose options are not marked? The
   recommendation was no; it waits for the first-night witness. Until it is
-  taken, changes 13 to 17 below stay unbuilt.
+  taken, the last group of unbuilt changes below stays unbuilt.
 - Not built:
   - tape shocks dated by trade day (the VIX is not calculated between Sunday
     21:00 and Monday 03:15, so what the shock row reads then must be seen
@@ -37,6 +40,6 @@ migration plan it replaced are in Git (`git log -- internal-docs/design/us-23x5-
     in contract details;
   - `trade_phase` and `stock_phase` `overnight`, ratchets and sizing on
     unmarked legs, the gamma spot with options shut, and per-class option
-    sessions in the options calendar (changes 13 to 17).
+    sessions in the options calendar.
 - Proof pending: the first-night witness (every behaviour above that depends
   on the clock or the broker) is not recorded here.

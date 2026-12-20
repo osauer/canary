@@ -166,7 +166,7 @@ func TestOrderJournalProjectionBuildIsLinear(t *testing.T) {
 func TestLinearityBoundCatchesTheQuadraticAliasPass(t *testing.T) {
 	const small, large = 2000, 8000
 	smallEvents, largeEvents := syntheticOrderJournal(small), syntheticOrderJournal(large)
-	tSmall, tLarge := fastestAlternating(3,
+	tSmall, tLarge := fastestAlternating(5,
 		func() { _ = orderJournalKeyAliasesQuadratic(smallEvents) },
 		func() { _ = orderJournalKeyAliasesQuadratic(largeEvents) })
 	ratio := float64(tLarge) / float64(tSmall)

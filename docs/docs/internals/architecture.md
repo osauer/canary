@@ -1,6 +1,6 @@
 # Architecture
 
-Updated: 2026-12-15 12:46 CET
+Updated: 2026-12-20 10:09 CET
 
 `canary` runs on your machine and connects to one Interactive Brokers TWS or IB
 Gateway session. This page maps the processes, the packages, the data flows,
@@ -69,9 +69,11 @@ Three test tools sit beside the product binary and ship in no release:
 ## Broker-write path
 
 Only a trading build compiles the send code. A standard build returns
-`ErrTradingDisabled` before it writes an order frame, and the MCP server has no
-preview or write tool in either build. In a trading build an order takes these
-steps:
+`ErrTradingDisabled` before it sends an order, and in either build the MCP
+server has no tool that sends, changes or cancels one. Staging is separate: it
+ships in every build and writes an untransmitted line to TWS for a person to
+transmit there ([order staging](../../../internal-docs/design/order-staging.md)).
+In a trading build an order takes these steps:
 
 1. A preview runs the broker's WhatIf check, which creates no order, and mints
    a signed preview token bound to the account, mode, endpoint and client ID.

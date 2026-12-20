@@ -68,7 +68,7 @@ Loaded from the path in `[auto_trade].policy_file` (default `~/.config/ibkr/poli
 | *(top level)* | `schema_version` | `int` | SchemaVersion is the policy schema revision; only 1 is supported. |
 | `[authority]` | `auto_submit` | `bool` | AutoSubmit would let proposals submit themselves; must be false — proposals are advisory and every broker write stays behind the gated order path. |
 | `[authority]` | `close_reduce_only` | `bool` | CloseReduceOnly restricts proposals to reducing or closing existing positions; must be true in the MVP schema. |
-| `[authority]` | `pre_authorised` | `[]string` | PreAuthorised lists the protection buckets whose unblocked proposals the daemon places itself after recording an alert and the veto window (owner decision D3). |
+| `[authority]` | `pre_authorised` | `[]string` | PreAuthorised lists the protection buckets whose unblocked proposals the daemon places itself after recording an alert and the veto window. |
 | `[authority]` | `veto_window` | `string` | VetoWindow is how long a pre-authorised proposal waits between its notice and its submission; default 30m, minimum 5m. |
 | `[buckets.budget_reduction]` | `basis` | `string` | Basis is declared_risk_capital (default; the two percentages above are needed) or rulebook: the per-line cap becomes the Rulebook's option_line_act_pct of NLV, and once the book's premium at risk reaches rule 3's premium budget act level of the regime set in force the total cut brings it back to that set's watch level, with no drawdown-brake gate; the two percentages must then be absent. |
 | `[buckets.budget_reduction]` | `enabled` | `bool` | Enabled turns the premium budget governor on (default false; the table is only a commented placeholder in the file Canary writes). |

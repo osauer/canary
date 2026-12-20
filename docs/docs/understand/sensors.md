@@ -1,6 +1,6 @@
 # Sensors
 
-Updated: 2026-12-20 08:46 CET
+Updated: 2026-12-20 10:09 CET
 
 How to tell whether a reading is current, and what Canary does when it is
 not. [Concepts](concepts.md) says what each measurement means.
@@ -228,23 +228,24 @@ canary rules --symbol SYNTH --json
 ## Data health
 
 `canary data health` (`data.health`, schema version 1) reports each source
-and data product. `state` stays the conservative verdict for old clients;
-the other dimensions are optional, and their absence means an older
-producer, not a healthy source.
+and data product. `state` is the overall, conservative reading; the other
+fields are optional, and a missing one means an older Canary wrote the row,
+not that the source is healthy.
 
 | Field | Meaning |
 |---|---|
-| `availability` | Acquisition as its producer saw it. A failed latest fetch can coexist with retained data. |
+| `availability` | Whether the last fetch worked. A failed latest fetch can sit beside data kept from an earlier one. |
 | `data_type` | Delivery mode. Delayed or frozen data alone is not an outage. |
 | `cadence_state` | `not_due`, `pending` or `overdue`. Not due does not clear a failed acquisition. |
 | `applicability` | `not_relevant` only when the current scope verifiably needs no evidence. |
 | `cause` | `upstream_publication_pending`: the publisher has not released the observation yet, an expected delay. Set only for `regime:vix_term` and `regime:vvix`. |
-| `usability` | The analytical owner's verdict; populated for gamma. |
+| `usability` | Whether the figure is fit to use, as judged by the part of Canary that computes it; set for gamma. |
 
 - A required row that is `limited` only for an expected cause counts as an
   expected delay, not a source concern. A `not_due` row counts as current.
-- `last_success` advances only on a real producer receipt. A passive read,
-  not-due scheduling or a not-relevant verdict never advances it.
+- `last_success` moves only when data actually arrives from the source.
+  Reading the page, a fetch that was not due, or a source marked not
+  relevant never moves it.
 - History keeps seven days and at most 128 transitions per source; pruning
   sets `history_truncated`. A restart adds an explicit gap and restores no
   availability, entitlement or session, so there is no uptime claim across
@@ -254,7 +255,7 @@ producer, not a healthy source.
   hours capped at the next UTC date. A reconnect or failed refresh never
   returns an old identity as usable.
 - Shortable-inventory ticks are reused for two minutes within one broker
-  session, and a real zero stays an observed zero. Only a read of exactly
+  session, and a zero the broker reports stays zero. Only a read of exactly
   the held names records `events:*` health, so an explicit-symbol read
   cannot overwrite it. The borrow sources' `not_relevant` verdict answers
   for up to 15 minutes while the stream is not current; a new name, another

@@ -368,15 +368,17 @@ allow_broker_write_or_block() {
   block "Broker-adjacent Canary CLI writes are allowed only when trading.status is paper/write-ready on a paper-looking route or live/write-ready with live_override=ready. Disabled, blocked, frozen, unknown, and route-mismatched states remain blocked. Current: $(broker_write_status_summary)"
 }
 
+# The CLI finds a subcommand after any flags ("canary order --json place"),
+# so each verb rule allows flag words between the noun and the verb.
 broker_write_command() {
-  has_re '(^|[[:space:]/])(ibkr|canary)[[:space:]]+proposals[[:space:]]+(preview|submit|submit-bundle|ignore|request-stop)([[:space:]]|$)' ||
+  has_re '(^|[[:space:]/])(ibkr|canary)[[:space:]]+proposals([[:space:]]+[^[:space:]|;&]+)*[[:space:]]+(preview|submit|submit-bundle|ignore|request-stop)([[:space:]]|$)' ||
     {
-      has_re '(^|[[:space:]/])(ibkr|canary)[[:space:]]+proposals[[:space:]]+reduce([[:space:]]|$)' &&
+      has_re '(^|[[:space:]/])(ibkr|canary)[[:space:]]+proposals([[:space:]]+[^[:space:]|;&]+)*[[:space:]]+reduce([[:space:]]|$)' &&
 		has_re '(^|[[:space:]])--submit(=|[[:space:]]|$)'
 	} ||
-	has_re '(^|[[:space:]/])(ibkr|canary)[[:space:]]+opportunities[[:space:]]+(preview|exercise|ignore)([[:space:]]|$)' ||
+	has_re '(^|[[:space:]/])(ibkr|canary)[[:space:]]+opportunities([[:space:]]+[^[:space:]|;&]+)*[[:space:]]+(preview|exercise|ignore)([[:space:]]|$)' ||
 	has_re '(^|[[:space:]/])(ibkr|canary)[[:space:]]+strategies([[:space:]]+[^[:space:]|;&]+)*[[:space:]]+(open|close|reduce|add)([[:space:]]|$)' ||
-	has_re '(^|[[:space:]/])(ibkr|canary)[[:space:]]+order[[:space:]]+(preview|place|modify|cancel|tws-cancel|tws-modify)([[:space:]]|$)' ||
+	has_re '(^|[[:space:]/])(ibkr|canary)[[:space:]]+order([[:space:]]+[^[:space:]|;&]+)*[[:space:]]+(preview|place|modify|cancel|tws-cancel|tws-modify)([[:space:]]|$)' ||
 	has_re '(^|[[:space:]/])(ibkr|canary)[[:space:]]+(submit|place|transmit|modify|cancel|close)([[:space:]]|$)'
 }
 
@@ -385,7 +387,7 @@ broker_write_command() {
 # against trading.status; like every broker write it must run directly, so
 # the command the user approved is the one that runs.
 staging_command() {
-  has_re '(^|[[:space:]/])(ibkr|canary)[[:space:]]+staging[[:space:]]+(on|off|clear|order)([[:space:]]|$)'
+  has_re '(^|[[:space:]/])(ibkr|canary)[[:space:]]+staging([[:space:]]+[^[:space:]|;&]+)*[[:space:]]+(on|off|clear|order)([[:space:]]|$)'
 }
 
 # A settings write is any `settings` invocation with a `set` word: the CLI
@@ -444,7 +446,7 @@ state_write_command() {
 }
 
 cancel_command() {
-  has_re '(^|[[:space:]/])(ibkr|canary)[[:space:]]+order[[:space:]]+(cancel|tws-cancel)([[:space:]]|$)' ||
+  has_re '(^|[[:space:]/])(ibkr|canary)[[:space:]]+order([[:space:]]+[^[:space:]|;&]+)*[[:space:]]+(cancel|tws-cancel)([[:space:]]|$)' ||
     has_re '(^|[[:space:]/])(ibkr|canary)[[:space:]]+cancel([[:space:]]|$)'
 }
 

@@ -21,8 +21,7 @@ import (
 // confirm-class command reaches the broker and must be refused there. The
 // hook and the Codex rules are hand-written lists; this test ties them to the
 // catalogue, so a confirm-class command added later fails here until someone
-// decides how agents meet it. (Added 2026-12-20: `order tws-cancel`,
-// `order tws-modify` and `staging` had passed the hook unchecked.)
+// decides how agents meet it.
 var hookExempt = map[string]string{
 	"opportunities reconcile-exercise": "human terminal only: the CLI refuses every other origin",
 	"policy capital-event":             "human terminal only: the daemon accepts policy writes from human origins only",
@@ -104,23 +103,32 @@ func TestConfirmCommandsAreGuardedForAgents(t *testing.T) {
 
 	commands := confirmCommands()
 	for _, c := range commands {
-		line := "canary " + c + " X1"
 		_, exempt := hookExempt[c]
 		exempt = exempt || localLifecycle[c]
 		staging := hookStaging[c]
-		switch {
-		case exempt && staging:
+		if exempt && staging {
 			t.Errorf("%q is listed both as exempt and as staging", c)
-		case staging:
-			if runHook(t, stub, line) {
-				t.Errorf("staging command %q is refused when run directly", c)
-			}
-			if !runHook(t, stub, line+" && true") {
-				t.Errorf("staging command %q passes the hook inside shell composition", c)
-			}
-		case !exempt:
-			if !runHook(t, stub, line) {
-				t.Errorf("confirm-class command %q passes the hook while trading is not write-ready: guard it, or list it in hookExempt with the reason", c)
+			continue
+		}
+		// The CLI finds a subcommand after any flags, so the guard must too:
+		// "canary <cmd> --json <sub>" runs the same verb.
+		lines := []string{"canary " + c + " X1"}
+		if noun, verb, ok := strings.Cut(c, " "); ok {
+			lines = append(lines, "canary "+noun+" --json "+verb+" X1", "canary "+noun+" --timeout 5s "+verb+" X1")
+		}
+		for _, line := range lines {
+			switch {
+			case staging:
+				if runHook(t, stub, line) {
+					t.Errorf("staging command %q is refused when run directly", line)
+				}
+				if !runHook(t, stub, line+" && true") {
+					t.Errorf("staging command %q passes the hook inside shell composition", line)
+				}
+			case !exempt:
+				if !runHook(t, stub, line) {
+					t.Errorf("confirm-class command %q passes the hook while trading is not write-ready: guard it, or list it in hookExempt with the reason", line)
+				}
 			}
 		}
 	}

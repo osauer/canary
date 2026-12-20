@@ -72,8 +72,8 @@ type protectionPolicyAuthority struct {
 	// AutoSubmit would let proposals submit themselves; must be false — proposals are advisory and every broker write stays behind the gated order path.
 	AutoSubmit bool `toml:"auto_submit" json:"auto_submit"`
 	// PreAuthorised lists the protection buckets whose unblocked proposals
-	// the daemon places itself after recording an alert and the veto window
-	// (owner decision D3). It takes effect only while Protection or Fully
+	// the daemon places itself after recording an alert and the veto window.
+	// It takes effect only while Protection or Fully
 	// armed stands, signed once on a paired device; with nothing armed the
 	// rows wait for you. Closed vocabulary: trailing_stop, option_loss_exit,
 	// option_profit_trail, budget_reduction, mandate_reduction (the mandate's

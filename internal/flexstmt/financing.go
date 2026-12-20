@@ -15,6 +15,14 @@ import (
 
 // LendingLoan is a dated managed-loan balance. Quantity is positive shares
 // lent; broker loan identifiers remain private projection evidence.
+//
+// Not proven: the managed-loan field mapping for the owner's account, until a
+// representative populated statement is read (never buy shares or enroll in
+// lending to test it); whether fees are inside the period's equity (the row
+// reads "P/L reconciliation unavailable" until proven); cash-credit matching
+// and paid or unpaid claims (an unpaid balance is proven only by opening
+// accrual + earnings + adjustments − credits = closing accrual); borrow-cost
+// attribution for short positions.
 type LendingLoan struct {
 	RecordID, AccountID, LoanID, Symbol, Currency string
 	ConID                                         int64

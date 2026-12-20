@@ -24,6 +24,12 @@ const marketEventStateVersion = 1
 // marketEventBorrowFeesStateVersion 3 added the lower-bound, unpublished-rate
 // and skipped-row fields. Version 4 adds seven days of distinct source dates.
 // Older documents acquire history only from their genuine last-good observation.
+//
+// Downgrade caution: older binaries decode this document strictly and cannot
+// load version 4, so swapping only the executable is not a downgrade. A
+// downgrade needs a reviewed migration of the document, or recovery from a
+// SQLite-consistent backup followed by normal reconciliation, because
+// restoring the whole database also rewinds other authority.
 const (
 	marketEventBorrowFeesStateVersion   = 4
 	marketEventBorrowFeesStateVersionV3 = 3

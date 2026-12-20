@@ -64,8 +64,8 @@ the read-only [canary-harness](.agents/skills/canary-harness/SKILL.md) skill.
 - An upgrade never gives users homework: a release that adds a policy key
   writes its default at daemon start after a backup.
   State the bound in the changelog when a migration can loosen a limit.
-- A risk rule runs in shadow or advisory mode before it becomes a pre-trade
-  gate, with fail-open or fail-closed stated for each unavailable input.
+- A risk rule states fail-open or fail-closed for each input it may find
+  unavailable.
 
 ## Ways of working
 
@@ -80,7 +80,9 @@ the read-only [canary-harness](.agents/skills/canary-harness/SKILL.md) skill.
 - A handoff restates guardrail state: the gateway pins (port, account,
   client id), the freeze, and what is committed versus in flight.
 - Run a long gate once, in the background or teed to a log. `make test`
-  already runs `make check`; never prefix it.
+  already runs `make check`; never prefix it. A background waiter has a
+  bounded timeout and never restarts the daemon itself; the gateway lock
+  prints a keepalive while a gate waits, so silence means it is running.
 
 ## Build and test
 
@@ -93,7 +95,9 @@ the read-only [canary-harness](.agents/skills/canary-harness/SKILL.md) skill.
   product-identity-check` plus the documentation gates the change touches.
 - A new order shape, or a change to what Canary sends the broker: a scenario
   in the simulator tier ([simulator guide](internal-docs/guides/tws-simulator.md)),
-  run by name; the whole tier is a development tool, not a landing gate.
+  run by name. `make check` and `make test` run the scoped tier
+  (`test-sim-scoped`) when the change touches the order path; the full tier
+  is a development tool, not a landing gate.
 - Before installing a build that changes what the daemon stores or how it
   reads it: `make store-compat-check STORE_COMPAT_PREVIOUS=<the running
   build's commit>`. A schema bump is one-way and passes only when its

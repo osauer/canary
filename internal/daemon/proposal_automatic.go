@@ -508,8 +508,8 @@ func (e *proposalEngine) coreLine(p rpc.TradeProposal) bool {
 // contract outside the forced reduction; automaticStrategyExcludedReason
 // one of another entry's reserved line.
 const (
-	automaticCoreExcludedReason     = "the core sleeve's contract is outside protection's automatic sales (owner decision D5); the mandate's forced reduction still covers it"
-	automaticStrategyExcludedReason = "a registered strategy's line is outside protection's automatic sales, as the core's is (owner decision D5); the mandate's forced reduction still covers it"
+	automaticCoreExcludedReason     = "the core sleeve's contract is outside protection's automatic sales; the mandate's forced reduction still covers it"
+	automaticStrategyExcludedReason = "a registered strategy's line is outside protection's automatic sales, as the core's is; the mandate's forced reduction still covers it"
 )
 
 // automaticExcludedReason names why a reserved line's record is superseded.
