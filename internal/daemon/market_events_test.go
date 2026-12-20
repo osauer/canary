@@ -252,7 +252,7 @@ func hygSpyRedSnapshot(at time.Time) *rpc.RegimeSnapshotResult {
 			HYG50DMA:   new(80.0),
 			SPYPrice:   new(757.67),
 			SPY52WHigh: new(760.40),
-			// The band reads the settled closes (owner, 2026-11-24 18:26 CET).
+			// The band reads the settled closes.
 			HYGClose: new(78.0), SPYClose: new(757.67), SPYClose52WHigh: new(760.40),
 			HYGQuality: &rpc.Quality{AsOf: at, FreshnessClass: rpc.FreshnessLive, Confidence: rpc.ConfidenceFirm},
 		},
@@ -272,7 +272,7 @@ func hygSpyBlindSnapshot(at time.Time) *rpc.RegimeSnapshotResult {
 // A held red that had confirmed before its input went dark keeps that fact
 // on the row: never eligible, latched, reason input_unavailable. The
 // lifecycle reads it to tell a confirmation the outage hid from a calmer
-// market (rpc.regimeLifecycleOutageHidesConfirmation, 2026-11-21).
+// market (rpc.regimeLifecycleOutageHidesConfirmation).
 func TestRegimeHeldRedKeepsItsConfirmationLatch(t *testing.T) {
 	ny := newYorkLocation()
 	store := NewStreakStore(t.TempDir())

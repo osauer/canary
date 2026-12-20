@@ -7,7 +7,7 @@ versions 1 to 5: `proposal_queue.go`, `owner_order_queue.go`,
 `owner_exit_plan.go` and their executors.
 
 The clock only chooses when to send; the owner's signature is the authority
-(owner decisions #26–#31, 2026-09-28). If Canary or the Gateway is down,
+(owner decisions #26–#31). If Canary or the Gateway is down,
 nothing sends. The surface is `canary proposals queue` with `prepare`,
 `arm`, `cancel`, `list` and `status` (RPC `trade.proposals.queue_*`). It has
 no MCP tool.
@@ -18,8 +18,7 @@ no MCP tool.
   `terms_digest` and a private `queued_ref`, of which Canary stores only the
   hash. Keep the reference out of browser payloads, URLs, logs and argv.
 - **The signature covers every byte of the terms.** Desk and the companion
-  refuse terms with a field they do not know (`queue_terms_unknown`,
-  2026-09-28 20:30 CEST), so a new field in `QueuedAuthTerms` reaches them
+  refuse terms with a field they do not know (`queue_terms_unknown`), so a new field in `QueuedAuthTerms` reaches them
   first. The companion signs in its own domain (`desk-companion-queue-v1`):
   a queue signature never stands for an immediate order.
 - **Arm** is refused on a digest mismatch, a missing or forged reference, a
@@ -56,24 +55,22 @@ never queued.
 - Window: one hour from the regular open plus the offset, never past the
   close. The offset is 15 minutes for options, 5 for stocks, and 30 for
   options at a stress open, while the latched regime stage reads confirmed
-  stress (owner decision 2026-09-30 12:35 CEST; `proposal_readiness.go`).
+  stress (`proposal_readiness.go`).
 - The send revalidates by key, not revision: same row terms, policy and
   Rulebook fingerprints, position, account and mode. Revision churn at the
   open never cancels.
 
 ## Owner orders (version 2)
 
-Owner decision 2026-10-10 21:37 CEST: queue Add, Buy, Reduce and Close as
-exact stock or single-leg option orders, priced at the send-time midpoint
-within a signed maximum buy or minimum sell price (`worst_price`). Version 1
+The owner queues Add, Buy, Reduce and Close as exact stock or single-leg
+option orders, priced at the send-time midpoint within a signed maximum buy or minimum sell price (`worst_price`). Version 1
 records keep their terms.
 
 - Outside the cap or floor an order waits, and expires unsent when its
   window ends. A SMART-routed stock or ETF goes Adaptive Normal, anything
   else as a plain limit (`queuedOwnerAdaptivePriority`). On the immediate
   order path, asking for Adaptive on an option, a combination or a
-  direct-exchange listing is refused before the broker (2026-11-22 23:23
-  CET).
+  direct-exchange listing is refused before the broker.
 - Admission runs under the broker write lock and rechecks cash, positions,
   policy and order inventory. Unattempted future queues reserve no cash and
   do not block each other; attempted, uncertain and actual orders remain
@@ -113,8 +110,7 @@ nothing rests overnight. A put is refused (`queue_right_unsupported`).
   option spread limit: at the mid, then halfway to the bid, then the bid
   (`trailSaleSteps`). A broker reject sends again; an unclear send is never
   resent.
-- **Wide quote.** Once the line is crossed the sale always works an order
-  (owner, 2026-11-24 10:01 CET: "Yes, rest at mid"). On a quote wider than
+- **Wide quote.** Once the line is crossed the sale always works an order. On a quote wider than
   the signed limit it rests at the mid and goes no lower than
   `mid × (1 − max_spread_pct_of_mid / 200)`. The first sale still refuses a
   wide quote.
@@ -130,8 +126,8 @@ nothing rests overnight. A put is refused (`queue_right_unsupported`).
 
 ### Carrying over sessions (version 4)
 
-Owner, 2026-11-24 07:00 CET: "exit function refined with a GTC or x days
-validity to be able to carry over". `validity` is `day` (the default,
+An exit plan can carry over sessions with a GTC or a days validity.
+`validity` is `day` (the default,
 version 3), `Nd` or `gtc`.
 
 - The signed `valid_until` is the last session watched, never past the
@@ -149,9 +145,8 @@ version 3), `Nd` or `gtc`.
 
 ### A cut level with its stop level (version 5)
 
-Owner, 2026-11-25: a cut "should not fire when it touches"; it sells after
-"Two 5-minute closes" under it, with "the further level that sells at once"
-beneath. Built on his instruction of 2026-11-28 18:39 CET.
+A cut level does not fire when the stock touches it; it sells after two
+five-minute closes under it, with a stop level beneath that sells at once.
 
 - `trail.cut_price` replaces `trail_percent`; `initial_stop_price` is the
   stop level beneath it. Neither level follows the stock.
@@ -166,7 +161,7 @@ beneath. Built on his instruction of 2026-11-28 18:39 CET.
 ## Execution
 
 - A record this build cannot fully read, or whose terms no longer hash to
-  their digest, ends unsent (`record_unreadable`, 2026-09-28 21:32 CEST).
+  their digest, ends unsent (`record_unreadable`).
 - **Holds** wait: `market_closed`, `trading_frozen`, `halted`,
   `quote_unusable`, `spread_too_wide`, `broker_unavailable`, `worst_price`,
   `hand_order_working` (an order placed or modified outside Canary's gate
@@ -190,7 +185,7 @@ beneath. Built on his instruction of 2026-11-28 18:39 CET.
 An armed, held or sending record blocks every other row, queue, preview and
 submit for its contract and side (`existing_reduction_intent`,
 `queued_intent_exists`, `queued_order_working`), its own row's key included
-(review #41, 2026-09-28 21:32 CEST); only the executor's own send passes.
+(review #41); only the executor's own send passes.
 Records of one exit plan may share them. Such rows are served with `queued`
 and counted as `counts.queued`, never as actionable.
 

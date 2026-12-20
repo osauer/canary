@@ -16,9 +16,9 @@ import (
 const budgetPlanIndent = "               "
 
 // renderProposalBudgetPlan prints the premium budget governor's ranked
-// candidates and its whole plan under the Budget header (amendment
-// 2026-09-30): what it would sell first and why, and every order the
-// measured excess needs, with the cycle each can go in.
+// candidates and its whole plan under the Budget header: what it would sell
+// first and why, and every order the measured excess needs, with the cycle
+// each can go in.
 func renderProposalBudgetPlan(out io.Writer, st *rpc.TradeProposalBudgetStatus) {
 	if st == nil {
 		return

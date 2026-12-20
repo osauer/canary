@@ -10,11 +10,10 @@ import (
 	"testing"
 )
 
-// The loss measure headlines the verdict (owner decision
-// 2026-10-27 19:50–19:52 CET): premium at risk on every bought option plus
-// the cash loss to the stop on every share line with an armed stop, against
-// the remaining loss room (max_loss_pct × budget base × room). The
-// volatility is measured and reported beside it, no longer judged.
+// The loss measure headlines the verdict: premium at risk on every bought
+// option plus the cash loss to the stop on every share line with an armed
+// stop, against the remaining loss room (max_loss_pct × budget base × room).
+// The volatility is measured and reported beside it, no longer judged.
 
 // lossTestInput is the evaluator fixture with a high-volatility stock
 // series beside the shared ones, so a book can be far over the volatility
@@ -132,8 +131,8 @@ func TestWithLegAddsTheOrdersLoss(t *testing.T) {
 
 // A closing leg leaves the line's loss per unit as it was: selling 4 of 10
 // calls leaves 6 at their own premium, and selling 40 of 100 stopped shares
-// leaves 60 at their own distance to the stop (found 2026-10-28: the merge
-// weighted the sale's zero premium in, so the plan's after figure read low).
+// leaves 60 at their own distance to the stop (a merge that weighted the
+// sale's zero premium in made the plan's after figure read low).
 func TestClosingLegKeepsTheLinesLossPerUnit(t *testing.T) {
 	iv := 0.35
 	call := Leg{ID: "1", Symbol: "SYNA 100 C", Underlying: "SYNA", Kind: KindOption, Quantity: 10, Multiplier: 100, Currency: "USD", Spot: 100,
@@ -194,8 +193,7 @@ func TestMeasureLossMatchesTheVerdict(t *testing.T) {
 
 // Protection the book has outgrown counts: the contracts past the hedge band
 // are in the measure at today's value, the ones the band allows stay beside
-// it (owner decision 2026-11-14 06:49 CET, "Count the excess"; it amends
-// "Leave it out" of 2026-11-13 05:00 CET for that part).
+// it.
 func TestLossMeasureCountsProtectionPastTheBand(t *testing.T) {
 	iv := 0.35
 	calls := Leg{ID: "1", Symbol: "SYNA 100 C", Underlying: "SYNA", Kind: KindOption, Quantity: 5, Multiplier: 100, Currency: "USD", Spot: 100,

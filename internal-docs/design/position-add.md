@@ -24,7 +24,7 @@ screen.
 
 ## Limits and evidence
 
-- Existing policy supplies the limits (owner, 2026-10-09 15:52 CEST). The
+- Existing policy supplies the limits. The
   risk, Rulebook and cash policies must be active and owner-reviewed, or the
   Add is held. The risk constitution's `[position_add]` table is an optional
   extra cap; nothing is written on install, and `admission_contract =
@@ -50,10 +50,8 @@ screen.
   exact preview and journaled before transmission; missing evidence and hard
   funding, order and margin limits stay binding.
 - A stock buy is not held by the option premium budget, and the net-exposure
-  rule holds only an add that leaves net exposure further from zero (owner,
-  2026-10-27 17:24 CET). A gap in the measurement never acquits.
-- Borrowed currency (owner, 2026-11-23 06:15 CET: "yes, allow on borrowed
-  currency"): with `[cash.sweep] buy_stock_on_borrowed_currency = true` a
+  rule holds only an add that leaves net exposure further from zero. A gap in the measurement never acquits.
+- Borrowed currency: with `[cash.sweep] buy_stock_on_borrowed_currency = true` a
   stated quantity may borrow in its own currency what the other currencies'
   free cash beyond the reserve covers, so no net margin loan arises. The plan
   warns with `add_borrowed_currency`. `--max` never borrows. Absent is false.
@@ -64,12 +62,12 @@ screen.
   pending sale that is not a covered stop holds an Add. Working stops give
   no sizing credit and are not resized.
 - A quantity off the broker's lot holds with `add_lot_size`; no exchange's lot
-  is written into Canary. `add search` exists by owner request (2026-11-23
-  06:26 CET: "typing 9988 should offer the HKD title").
+  is written into Canary. `add search` exists so that typing a code such as
+  9988 offers the HKD title.
 
 ## Protected stock entry
 
-Owner, 2026-10-21: `--stop-price` mints a `protected-add` token. One
+`--stop-price` mints a `protected-add` token. One
 confirmation signs the BUY and a SELL STP GTC child for the added lot; there
 is no default stop distance.
 
@@ -82,14 +80,13 @@ is no default stop distance.
 ## Options
 
 - Horizons and delta bands live in the opportunity policy's `[add]` table
-  (owner, 2026-10-30 06:56 CET; call caps by the owner 2026-10-22 20:34 CEST:
-  "max 0.5 for 30 days, 0.4 for 60 and 120 days").
+  (call caps: at most 0.5 for 30 days, 0.4 for 60 and 120 days).
 - The bands steer the suggestion and never refuse the owner's own pick; no
-  order gate reads them (owner, 2026-11-30 19:03 CET, "Yes, build the ladder").
+  order gate reads them.
 - A put is sized within the held shares not already covered. Unknown holdings
   or inventory make the room unavailable, never zero.
 - A put on a Rulebook hedge symbol is index protection for the whole long
-  book (owner, 2026-11-24 07:00 CET), sized within the room under the
+  book, sized within the room under the
   over-hedge line. Unmeasured: held to the option cap and the budget, refused
   if the cap is unknown. Past the line, or with no long book: refused.
 - Every pick needs live exact quote and model evidence and passes the order

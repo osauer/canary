@@ -665,7 +665,7 @@ while IFS= read -r line; do
 				printf 'check-release-boundary: _release-publish must use exactly one gh --verify-tag pin\n' >&2
 				failure=1
 			fi
-			# Draft-then-publish (2026-08-04): the create must stage a
+			# Draft-then-publish: the create must stage a
 			# draft so the release is never public with a partial asset
 			if [ "$draft_count" -ne 1 ]; then
 				printf 'check-release-boundary: _release-publish must create the release as a staged --draft\n' >&2
@@ -1120,7 +1120,7 @@ while IFS= read -r line; do
 			registry_verify_plugin_tag_count=$((registry_verify_plugin_tag_count + 1))
 			registry_verify_plugin_tag_line="$line_number"
 		fi
-		# The GitHub-asset proof is entry-conditional by design (2026-08-03):
+		# The GitHub-asset proof is entry-conditional by design:
 		# the primary release path digest-verifies the just-uploaded local set
 		# via release-github-candidate-check, while resume/recovery entries
 		# must byte-hydrate because their local dist/ is untrusted. Only this
@@ -1207,9 +1207,8 @@ while IFS= read -r line; do
 	if [[ "$code" =~ $re_publication_command ]]; then
 		case "$target" in
 			release)
-				# The release front door publishes nothing. It pushed the
-				# candidate itself until 2026-12-17, ahead of every local
-				# check; _release-run now pushes after them.
+				# The release front door publishes nothing; _release-run
+				# pushes the candidate after every local check.
 				release_early_push_count=$((release_early_push_count + 1))
 				printf 'check-release-boundary: Makefile target %q owns a forbidden publication command: %s\n' \
 					"$target" "$code" >&2
@@ -1412,10 +1411,9 @@ if [ "$run_target_seen" -eq 1 ]; then
 		printf 'check-release-boundary: _release-run must run one exact local plugin-check before the pre-tag CI wait\n' >&2
 		failure=1
 	fi
-	# The release is hermetic as of 2026-08-06 by operator decision: it must
-	# depend on no broker session and no external service. This asserted the
-	# opposite until then — that release-smoke ran exactly once with pinned
-	# are retired; release-smoke remains invocable by hand but may not run
+	# The release is hermetic: it must depend on no broker session and no
+	# external service. release-smoke remains invocable by hand but may not
+	# run from the release.
 	if [ "$run_release_smoke_count" -ne 0 ]; then
 		printf 'check-release-boundary: _release-run must not invoke release-smoke; the release is hermetic and takes no broker dependency\n' >&2
 		failure=1

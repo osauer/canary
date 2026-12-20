@@ -16,10 +16,10 @@ import (
 	"github.com/osauer/canary/v4/internal/rpc"
 )
 
-// The owner, 2026-11-06 14:23 CET: the one hedge Canary trades must stay open
-// at the maximum loss, when the book needs it most. 3,000 index shares lose
-// 15,000 in a 10% fall and one contract offsets 2,700, so five reach neutral
-// with no loss room left; six would pass it.
+// The one hedge Canary trades must stay open at the maximum loss, when the
+// book needs it most. 3,000 index shares lose 15,000 in a 10% fall and one
+// contract offsets 2,700, so five reach neutral with no loss room left; six
+// would pass it.
 func TestIndexHedgeSellsToNeutralWithNoLossRoom(t *testing.T) {
 	s := hedgeServer(t, mandateReductionStock("SPY", 9101, 3000, 50))
 	in, _ := s.reduceMandateInput(t.Context())
@@ -103,9 +103,9 @@ func TestReduceHedgePlanStopsWhereARiseWouldLose(t *testing.T) {
 	}
 }
 
-// The other half of option A (owner, 2026-11-07 07:33 CET): with an option on
-// its mark's volatility the hedge offsets the edge that loses less, so no end of
-// the band can leave it past neutral, at the plan and at placement alike.
+// The other half of option A: with an option on its mark's volatility the
+// hedge offsets the edge that loses less, so no end of the band can leave it
+// past neutral, at the plan and at placement alike.
 func TestIndexHedgeSizesOnTheSmallerFallWhileAnOptionHasNoVolatility(t *testing.T) {
 	s := hedgeServer(t, mandateReductionStock("SPY", 9101, 3000, 50), mandateReductionCall("SPY", 9201, 200, 50, 50, 2, "20261218"))
 	in, _ := s.reduceMandateInput(t.Context())
@@ -175,8 +175,8 @@ func TestReduceHedgePlanWaitsWhenOnlyTheBandSaysNeutral(t *testing.T) {
 	}
 }
 
-// The harm the zero-room fix removes: one option on its mark's volatility held
-// the whole reduction at the maximum loss (owner, 2026-11-07 07:33 CET).
+// The harm the zero-room fix removes: one option on its mark's volatility
+// held the whole reduction at the maximum loss.
 func TestMandateReductionRunsAtZeroRoomWithAnOptionOnItsMark(t *testing.T) {
 	t.Parallel()
 	pos := mandateReductionBook(mandateReductionCall("SPY", 9201, 20, 50, 50, 2, "20261218"))

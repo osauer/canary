@@ -25,11 +25,10 @@ func threeWitnessesRed(r *RegimeSnapshotResult) {
 	r.CreditSpreads.HYOAS = new(5.5)
 }
 
-// Owner ruling 2026-11-18 16:56 CET, "Yes, keep the page": three stress
-// witness clusters eligible red and standing read confirmed stress at act on
-// a flat market, exempt from the severity governor's watch cap, also on
-// their valid schedules after the close. Two witness clusters with a co-sign
-// keep today's rules, and a dark witness row does not stand.
+// Three stress witness clusters eligible red and standing read confirmed
+// stress at act on a flat market, exempt from the severity governor's watch
+// cap, also on their valid schedules after the close. Two witness clusters
+// with a co-sign keep today's rules, and a dark witness row does not stand.
 func TestRegimeThreeStandingWitnessesReadAct(t *testing.T) {
 	scheduled := func(r *RegimeSnapshotResult) {
 		for _, meta := range []*RegimeIndicatorMeta{&r.VolOfVol.RegimeIndicatorMeta, &r.FundingStress.RegimeIndicatorMeta, &r.CreditSpreads.RegimeIndicatorMeta} {

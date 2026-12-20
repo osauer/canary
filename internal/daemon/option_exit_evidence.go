@@ -669,8 +669,7 @@ func (e *proposalEngine) revalidateOptionExitEconomics(ctx context.Context, prop
 // (optionExitPurpose): the owner's current declaration for the contract, or
 // the standing index-put default, under which the measured whole-book role
 // decides and the caller requires it to read directional on fresh complete
-// evidence (owner decision 2026-11-14 06:18 CET, "No, measured role"; the
-// design's rule of 2026-09-18). Until then the preview asked for a
+// evidence, as the design's rule says. The preview once asked for a
 // declaration the row never needed, so a put measured as directional got an
 // exit card whose preview was always refused. An expired or future
 // declaration still stops the exit, as it stops the row, and a contract no

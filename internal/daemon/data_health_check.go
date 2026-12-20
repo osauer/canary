@@ -192,7 +192,7 @@ const historyProbeTimeout = 8 * time.Second
 // so within its observation window: after a start or reconnect, and after a
 // quiet stretch with no chart open. Without it the source reads "Not
 // checked" until a chart happens to be read, and status shows attention
-// with nothing wrong (owner instruction 2026-11-21 14:05 CET). A read that
+// with nothing wrong. A read that
 // fails or returns nothing is not repeated within the five-minute
 // observation window, so a broken service is asked at most that often.
 func (s *Server) checkHistorySource(ctx context.Context, fetch func(context.Context, rpc.MarketHistoryParams, int, time.Time) (*rpc.MarketHistoryResult, error)) {

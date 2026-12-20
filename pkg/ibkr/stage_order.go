@@ -35,9 +35,8 @@ const (
 // finished frame back: a frame that carries transmit or whatIf is never
 // written. The order ID is always freshly allocated; an explicit ID (a change
 // to an existing order) is refused. A nil error means the frame was written,
-// not that TWS shows the order. Owner instruction, 2026-12-15 08:24 CET
-// (stage in TWS, a person transmits there); held-ness observed on a paper
-// account at server version 203 the same day.
+// not that TWS shows the order: it is staged in TWS and a person transmits
+// it there. Held-ness was observed on a paper account at server version 203.
 func (c *Connector) StageOrderForSessionGuarded(ctx context.Context, binding ConnectorSessionBinding, contract *Contract, order *RawOrder, guard func() error) error {
 	if c == nil {
 		return definitelyUnsent(fmt.Errorf("broker Connector is nil"))
@@ -115,9 +114,8 @@ func (c *Connector) StageOrderForSessionGuarded(ctx context.Context, binding Con
 }
 
 // validateStageOrderShape admits the two shapes staging supports: a stock or
-// ETF, or one exactly named option contract (owner instruction 2026-12-15
-// 20:51 CET, "Single-leg now"), bought or sold at a limit, for the day,
-// standing alone. A combination, a roll and every other contract type stay
+// ETF, or one exactly named option contract, bought or sold at a limit, for
+// the day, standing alone. A combination, a roll and every other contract type stay
 // refused.
 func validateStageOrderShape(contract *Contract, order *RawOrder) error {
 	refuse := func(what string) error {

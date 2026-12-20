@@ -12,12 +12,12 @@ import (
 	"github.com/osauer/canary/v4/internal/rpc"
 )
 
-// A put on a hedge symbol is index protection for the whole long book (owner,
-// 2026-11-24 07:00 CET: "buying SPY puts" from Add, holding no SPY shares).
-// Add sizes it under rule 12's over-hedge line, the line the hedge trim sells
-// back from, after the held and working puts; a book with no long exposure
-// or already past the line has no room; an unmeasured put leaves the line
-// unmeasured, never zero room.
+// A put on a hedge symbol is index protection for the whole long book
+// ("buying SPY puts" from Add, holding no SPY shares). Add sizes it under
+// rule 12's over-hedge line, the line the hedge trim sells back from, after
+// the held and working puts; a book with no long exposure or already past the
+// line has no room; an unmeasured put leaves the line unmeasured, never zero
+// room.
 func TestIndexPutRoomUnderTheOverHedgeLine(t *testing.T) {
 	engine := &proposalEngine{server: &Server{}}
 	need := func(long float64, working int, edit func(*rpc.PositionsResult)) addIndexNeed {

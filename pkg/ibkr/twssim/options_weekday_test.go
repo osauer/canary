@@ -35,8 +35,8 @@ func TestSimulatedChainOffersASixtyDayCallOnEveryWeekday(t *testing.T) {
 // The guide's index protection (IndexProtectedBook) passes Rulebook rule 12
 // on every hour of two weeks: the put's short delta as a percent of the gross
 // long lies inside the default calm band. The put's expiry moves with the
-// weekday, so its delta does; on Friday 2026-12-18 the 540 put the recipe held
-// before read 35.6 percent and every simulated Add was held.
+// weekday, so its delta does; on the first Friday the 540 put the recipe
+// held before read 35.6 percent and every simulated Add was held.
 func TestIndexProtectionInsideTheCalmBandOnEveryHour(t *testing.T) {
 	band := risk.DefaultRulebookPolicy().RegimeCalm
 	start := time.Date(2026, 12, 14, 0, 0, 0, 0, time.UTC)

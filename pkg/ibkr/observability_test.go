@@ -127,7 +127,7 @@ func TestManagedStartAPIRetriesLogAtDebug(t *testing.T) {
 	}
 	defer ln.Close()
 	// A Gateway that completes the version handshake but never answers
-	// startAPI, as TWS did for 17 s after its restart on 2026-10-07.
+	// startAPI, as TWS once did for 17 s after its restart.
 	go func() {
 		for {
 			c, err := ln.Accept()

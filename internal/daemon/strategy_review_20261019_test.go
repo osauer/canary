@@ -20,12 +20,12 @@ import (
 	"github.com/osauer/canary/v4/internal/rpc"
 )
 
-// The three defects the review of 2026-10-19 found in the strategy path,
-// each with the test that failed before its fix: the kill bound measured
-// against the full allocation while the stage invests a quarter of it; a
-// sale "for your review" the standing mandate sent; a strategy buy refused
-// on the whole-book verdict against the owner's per-sleeve rule
-// (mandate-risk-budget.md, "The gate", 2026-10-18 15:31 CEST).
+// The three defects a review found in the strategy path, each with the test
+// that failed before its fix: the kill bound measured against the full
+// allocation while the stage invests a quarter of it; a sale "for your
+// review" the standing mandate sent; a strategy buy refused on the
+// whole-book verdict against the owner's per-sleeve rule
+// (mandate-risk-budget.md, "The gate").
 
 // The kill bound is measured against what the stage invests: K at the stage
 // is the sleeve's allocation over the 15% floor times the scale, so a bound
@@ -95,7 +95,7 @@ func appendRawLiveMark(t *testing.T, srv *Server, m liveMark) {
 // rule cannot fire, and a rule that cannot fire is no rule for a sleeve that
 // trades. The core, live without one, holds the same way until the owner
 // writes [mandate.core] kill_drawdown_k. Shadow, which sends nothing, keeps
-// the note and runs. Before 2026-10-19 a live entry traded on the note.
+// the note and runs. A live entry once traded on the note.
 func TestLiveEntryWithoutAKillBoundHolds(t *testing.T) {
 	c := testLiveTrendConstitution()
 	c.Mandate.Strategies[trendFundID].KillDrawdownK = nil
@@ -127,9 +127,8 @@ func TestLiveEntryWithoutAKillBoundHolds(t *testing.T) {
 // own allocation and the buy creates or deepens no gap-cap breach. The row
 // is served open while the forced reduction cuts the sleeve over its
 // allocation, and the gate admits the same buy, so the two never disagree.
-// An unknown verdict holds it. Until 2026-10-19 any verdict but within
-// refused the buy ("the mandate verdict reads reduce"): the core's October
-// 2026 row.
+// An unknown verdict holds it. Any verdict but within once refused the buy
+// ("the mandate verdict reads reduce").
 func TestCoreRowIsServedInsideItsAllocationWhileTheBookIsOverBudget(t *testing.T) {
 	over := mandateTestPositions(3000)
 	srv, engine := coreRowServer(t, testCoreConstitution(), over, 0.25, coreDecisionNow)
@@ -205,11 +204,11 @@ func TestMandateVerdictHoldsJudgesTheOrdersSleeve(t *testing.T) {
 }
 
 // A sale served while the entry holds goes to the owner for review, and for
-// your review means the owner's (owner, 2026-10-19): the row says so, the
-// daemon marks it (core.owner_review), the wire guard refuses it under the
-// standing mandate, and an open sale (trend off, nothing holding) is not
-// marked. Until 2026-10-19 the words said review while the controller took
-// the sale as a candidate and the daemon sent it.
+// your review means the owner's: the row says so, the daemon marks it
+// (core.owner_review), the wire guard refuses it under the standing mandate,
+// and an open sale (trend off, nothing holding) is not marked. The words
+// once said review while the controller took the sale as a candidate and the
+// daemon sent it.
 func TestHeldEntrysSaleToZeroIsTheOwnersToConfirm(t *testing.T) {
 	pos := withIBCF(mandateTestPositions(100), 10, 60)
 	c := testCoreConstitution()
@@ -268,8 +267,8 @@ func TestDeskExecutionSubmitRefusesARowForTheOwnersReview(t *testing.T) {
 // A row served for the owner's review never stands for another row: a
 // forced reduction of the same line is neither covered by it nor blocked,
 // so the mandate's de-risking does not wait on a human; an open sale of the
-// core still merges with the reduction as before (refuter round 1,
-// 2026-10-19: the larger review sale covered the reduction).
+// core still merges with the reduction as before (refuter round 1: the
+// larger review sale covered the reduction).
 func TestOwnerReviewRowStaysOutOfTheSameContractMerge(t *testing.T) {
 	review := sameContractRow(rpc.TradeProposalBucketCoreRebalance, 7, 10, rpc.OrderTypeLMT)
 	review.PositionEffect = rpc.OrderPositionEffectClose
@@ -290,12 +289,12 @@ func TestOwnerReviewRowStaysOutOfTheSameContractMerge(t *testing.T) {
 }
 
 // The live core's kill measure is its holding marked at each decision close
-// (refuter rounds 1 and 2, 2026-10-19): every unit of its line is the
-// core's whoever bought it, its shadow record is not written while it is
-// live, and its rows' own fills would miss a hand-built holding. Each
-// change of holding is taken at the previous mark's close (the decision
-// close the rule acted on), the first mark adopts the holding, and the
-// drawdown is in units of the stage's capital.
+// (refuter rounds 1 and 2): every unit of its line is the core's whoever
+// bought it, its shadow record is not written while it is live, and its
+// rows' own fills would miss a hand-built holding. Each change of holding is
+// taken at the previous mark's close (the decision close the rule acted
+// on), the first mark adopts the holding, and the drawdown is in units of
+// the stage's capital.
 // A hand-built holding of 100 bought at 100 and marked at 80 is a fall the
 // bound sees; before this fix it read 0.00 K on a frozen paper sleeve.
 func TestCoreKillIsMeasuredOnItsHoldingMarkedAtDecisions(t *testing.T) {

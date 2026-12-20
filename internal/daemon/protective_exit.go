@@ -14,8 +14,8 @@ import (
 	ibkrlib "github.com/osauer/canary/v4/pkg/ibkr"
 )
 
-// Protective stock exit exemption (owner decision 2026-10-05 17:36 CEST,
-// "exempt with the guard"; see internal-docs/design/protective-stop-guard.md).
+// Protective stock exit exemption, exempt with the guard (see
+// internal-docs/design/protective-stop-guard.md).
 //
 // A broker-side stop that sells at most the long stock position it protects
 // passes the order cap in force ([order_limits]), provided the complete
@@ -29,8 +29,8 @@ import (
 //
 // The exemption once also excused the apparent-exit re-read as a short open.
 // That re-read is gone: a sale of at most the confirmed long position is
-// admitted for every contract class, whatever else is working (owner decision
-// 2026-10-12 19:55 CEST; validateOrderRiskAuthority). The notional cap
+// admitted for every contract class, whatever else is working
+// (validateOrderRiskAuthority). The notional cap
 // exemption keeps its competing-sell condition here.
 
 // Blocker codes a trailing-stop proposal row carries when its placement would
@@ -65,7 +65,7 @@ type protectiveExitInventory struct {
 	// CoverRefusal is set when the stop would take the cover from a short
 	// option of its underlying, counting the other working orders on the
 	// name, or when that cannot be ruled out; it says which. Such a stop
-	// keeps the cap (owner decision 2026-12-06 20:48 CET). A stop that only
+	// keeps the cap. A stop that only
 	// shrinks a working one is not asked.
 	CoverRefusal string
 	// competing is the remaining quantity of every other working order for
@@ -300,12 +300,12 @@ func protectiveExitInventoryFromSnapshot(snapshot ibkrlib.OpenOrderSnapshot, jou
 	views := journal.views
 	working := brokerWorkingOrders(snapshot, views, scope)
 	hasTarget := target.ReservedOrderID > 0 || target.PermID > 0
-	// A sale that joins Canary's own stop's group cannot sell the same
-	// shares as that stop: the broker reduces the stop by the sale's fill
-	// (owner decision 2026-10-22 15:26 CEST, "a stop linked at the broker
-	// does not void the cap exemption"). The condition is planProtectiveOCA's
-	// own: exactly one such stop, its group echoed by the broker with the
-	// reduce-with-block type. Every other working order still counts.
+	// A sale that joins Canary's own stop's group cannot sell the same shares
+	// as that stop: the broker reduces the stop by the sale's fill (a stop
+	// linked at the broker does not void the cap exemption). The condition is
+	// planProtectiveOCA's own: exactly one such stop, its group echoed by the
+	// broker with the reduce-with-block type. Every other working order still
+	// counts.
 	var linked *protectiveOCAStop
 	if !hasTarget && protectiveOCACandidate(draft) {
 		if stops := canaryWorkingSellStops(views, &snapshot, scope, draft); len(stops) == 1 && stops[0].Group != "" && stops[0].Type == protectiveOCAType {

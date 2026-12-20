@@ -17,8 +17,7 @@ import (
 // about in plain words, as the regime names its missing inputs; any other
 // error, a fault to retry, keeps its own text, as every row always has.
 //
-// Wording approved by the owner on 2026-11-12 05:09 CET. Modelled on
-// regimeGapWarnings.
+// Modelled on regimeGapWarnings.
 func marketRowError(kind broker.Kind, row rpc.MarketInstrument, err error) string {
 	refusal := brokerRefusal(err)
 	if refusal == nil {

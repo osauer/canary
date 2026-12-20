@@ -11,9 +11,9 @@ import (
 	"time"
 )
 
-// Order limits (owner decision 2026-10-05 19:56 CEST). The four per-order
-// gates that config.toml [trading] once held are risk limits and live in the
-// constitution as [order_limits]; the notional cap scales with the book:
+// Order limits. The four per-order gates that config.toml [trading] once held
+// are risk limits and live in the constitution as [order_limits]; the notional
+// cap scales with the book:
 //
 //	cap in force = min(ceiling, max(floor, pct/100 × NLV))
 //
@@ -21,25 +21,23 @@ import (
 // daemon refuses every order preview with a blocker naming it. An NLV that
 // cannot be read currently binds the floor, the smaller cap, and says so.
 //
-// max_bond_maturity_years (owner decision 2026-10-06 20:17 CEST, decision B2
-// of internal-docs/design/bond-orders.md) is the longest time to maturity a
-// bond or bill buy may have; 30 years is the value written.
+// max_bond_maturity_years (decision B2 of internal-docs/design/bond-orders.md)
+// is the longest time to maturity a bond or bill buy may have; 30 years is the
+// value written.
 //
-// reduce_allowance_pct and reduce_option_allowance_pct (owner decision
-// 2026-10-22 15:26 CEST: "stocks and ETFs 1.0% below the bid, options 5%
-// below the bid (at least one tick)") price a percent reduction as a worst
-// price: a sale's limit sits that far below the bid, a purchase's that far
-// above the ask, so the order can fill at once in a fast market while the
-// broker still fills it at the best price available. A missing key refuses
-// percent reductions only.
+// reduce_allowance_pct and reduce_option_allowance_pct (stocks and ETFs 1.0%
+// below the bid, options 5% below the bid, at least one tick) price a percent
+// reduction as a worst price: a sale's limit sits that far below the bid, a
+// purchase's that far above the ask, so the order can fill at once in a fast
+// market while the broker still fills it at the best price available. A
+// missing key refuses percent reductions only.
 //
-// max_staged_waiting and max_staged_per_day (owner decision 2026-12-15 09:43
-// CET: "5 waiting, 20 a day") bound the orders Canary stages untransmitted in
-// TWS for a person to transmit there: at most that many not yet seen
-// transmitted, and at most that many staged, within 24 hours. TWS can
-// transmit every waiting line at once, so the caps bound what one mistaken
-// run of drafts can put in front of that click. A missing key refuses
-// staging only.
+// max_staged_waiting and max_staged_per_day (5 waiting, 20 a day) bound the
+// orders Canary stages untransmitted in TWS for a person to transmit there: at
+// most that many not yet seen transmitted, and at most that many staged,
+// within 24 hours. TWS can transmit every waiting line at once, so the caps
+// bound what one mistaken run of drafts can put in front of that click. A
+// missing key refuses staging only.
 
 // Order-limit keys as the constitution file spells them.
 const (
@@ -151,12 +149,11 @@ func (o *ConstitutionOrderLimits) MissingKeys() []string {
 	return out
 }
 
-// MissingKeysForEveryOrder is MissingKeys without the keys that judge one
-// kind of order: the keys whose absence refuses every order preview. A
-// missing bond maturity limit refuses bond buys only (owner decision
-// 2026-10-07 08:27 CEST), a missing reduce allowance percent reductions
-// only, a missing staging cap staging only, so none ever blocks an exit, a
-// stop or any other order.
+// MissingKeysForEveryOrder is MissingKeys without the keys that judge one kind
+// of order: the keys whose absence refuses every order preview. A missing bond
+// maturity limit refuses bond buys only, a missing reduce allowance percent
+// reductions only, a missing staging cap staging only, so none ever blocks an
+// exit, a stop or any other order.
 func (o *ConstitutionOrderLimits) MissingKeysForEveryOrder() []string {
 	var out []string
 	for _, k := range o.MissingKeys() {
@@ -294,11 +291,11 @@ type OrderLimitsInForce struct {
 	// max_bond_maturity_years: bond buys are refused, every other order is
 	// judged as usual.
 	BondMaturityUnset bool `json:"bond_maturity_unset,omitempty"`
-	// IndexHedgeMaxContracts is [mandate.index_hedge] max_contracts, the
-	// most Micro S&P contracts one index hedge may hold; zero with
-	// IndexHedgeRefusal saying why while the table is not written, and then
-	// a hedge sale is refused (owner decision 2026-10-28 20:07 CET: the
-	// table's presence is the permission). Read by the order gate only.
+	// IndexHedgeMaxContracts is [mandate.index_hedge] max_contracts, the most
+	// Micro S&P contracts one index hedge may hold; zero with
+	// IndexHedgeRefusal saying why while the table is not written, and then a
+	// hedge sale is refused (the table's presence is the permission). Read by
+	// the order gate only.
 	IndexHedgeMaxContracts int    `json:"-"`
 	IndexHedgeRefusal      string `json:"-"`
 	// AsOf is when the limits were evaluated: the "today" the bond maturity

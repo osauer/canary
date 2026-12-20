@@ -10,7 +10,7 @@ import (
 	"testing"
 )
 
-// A broad index takes the owner's index gap (D4, 2026-10-14: 12%), a single
+// A broad index takes the owner's index gap (12%), a single
 // name keeps the one-name gap, and without index_gap_shock_pct every
 // underlying takes gap_shock_pct as before.
 func TestBroadIndexTakesTheIndexGap(t *testing.T) {
@@ -122,8 +122,8 @@ func TestIBCFMovesWithTheIndexReturns(t *testing.T) {
 }
 
 // The index gap moves every broad-index line together, each by the index
-// gap times its beta, and the gap cap applies to the group's net loss
-// (owner decision "1. A", 2026-10-30 09:41 CET): a short Micro S&P hedge
+// gap times its beta, and the gap cap applies to the group's net loss: a
+// short Micro S&P hedge
 // nets against the SPY it hedges, cures SPY's breach at neutral, adds none
 // of its own below neutral, and still breaches when it hedges past neutral.
 func TestIndexGapNetsTheHedgeAgainstTheIndex(t *testing.T) {
@@ -185,8 +185,8 @@ func TestIndexGapNetsTheHedgeAgainstTheIndex(t *testing.T) {
 	}
 }
 
-// Every broad-index line moves by the full index gap whatever its beta
-// (owner decision 2026-10-30 09:58 CET): one with beta above 1 no further,
+// Every broad-index line moves by the full index gap whatever its beta: one
+// with beta above 1 no further,
 // one with beta below 1 no less.
 func TestIndexGapMovesEveryLineByTheFullGap(t *testing.T) {
 	in := testInput(t, []Leg{

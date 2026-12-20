@@ -128,8 +128,8 @@ func TestQueuedSendsOnceInsideItsWindow(t *testing.T) {
 // A queued order that reaches the broker wakes the proposal engine at once,
 // as arming does: until the next generation, the rows it held back keep a
 // blocker saying it still waits to be placed while the served queue mark
-// already says sent, and the console reads that pair as a warning (a trailing stop,
-// 2026-11-30 19:03 CET).
+// already says sent, and the console reads that pair as a warning (seen with
+// a trailing stop).
 func TestQueuedSendWakesTheProposalEngine(t *testing.T) {
 	t.Parallel()
 	rig, broker := newQueueTradingRig(t)

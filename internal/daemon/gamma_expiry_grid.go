@@ -19,7 +19,7 @@ import (
 // expiryGridStore keeps the last successfully fetched classed
 // expiry/strike grid per underlying so the gamma compute can survive a
 // sec-def data-farm outage. reqSecDefOptParams has no cache anywhere in
-// the stack; when IBKR's secdefil farm broke at 09:33 ET on 2026-06-09
+// the stack; when IBKR's secdefil farm once broke in the morning
 // (code 2157), every SPX compute of the day died at the expiries fetch
 // and the canonical dealer-gamma signal stayed degraded until the next
 // session. A grid from any recent prior session is perfectly

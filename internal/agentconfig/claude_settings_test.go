@@ -12,9 +12,9 @@ import (
 	"testing"
 )
 
-// Claude Code reads .claude/settings.json. It is kept small on purpose
-// (owner, 2026-12-19 06:14 CET): the broker hook, the git commands that
-// would destroy another session's work, and nothing else. Broker writes are
+// Claude Code reads .claude/settings.json. It is kept small on purpose:
+// the broker hook, the git commands that would destroy another session's
+// work, and nothing else. Broker writes are
 // bounded by the daemon's own gates and the hook, not by prefix rules.
 
 type claudeSettings struct {
@@ -45,7 +45,7 @@ func loadClaudeSettings(t *testing.T) claudeSettings {
 
 // The broker hook is the one Codex runs too. Claude loads it from the
 // repository, not from the published plugin, which this machine does not
-// install; until 2026-12-19 Claude sessions here ran without it.
+// install.
 func TestClaudeLoadsTheBrokerHook(t *testing.T) {
 	s := loadClaudeSettings(t)
 	for _, entry := range s.Hooks["PreToolUse"] {

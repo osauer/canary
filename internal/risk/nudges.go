@@ -392,7 +392,7 @@ func resolveUniqueLocalInstant(location *time.Location, year int, month time.Mon
 // severity. Only capital protection lands on the Alerts surface — the paging
 // channel; every process/housekeeping kind lands on the Brief tab and the
 // Action Queue however urgent, because urgency orders the queue, it does not
-// pick the surface. Operator decision 2026-08-11: housekeeping never pages.
+// pick the surface. Housekeeping never pages.
 func nudgeKindDestination(kind string) string {
 	if kind == NudgeKindDrawdownLatched {
 		return NudgeDestinationAlerts

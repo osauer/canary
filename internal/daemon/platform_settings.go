@@ -397,10 +397,9 @@ type platformStockProtectionSettingsData struct {
 }
 
 type platformTradingSettingsData struct {
-	// The four limit overrides are retired (owner decision 2026-10-05 19:56
-	// CEST): the order limits are read from risk-policy.toml [order_limits]
-	// only. A stored value still decodes so an old document loads, and is
-	// never read for a decision.
+	// The four limit overrides are retired: the order limits are read from
+	// risk-policy.toml [order_limits] only. A stored value still decodes so
+	// an old document loads, and is never read for a decision.
 	MaxNotional           *float64 `json:"max_notional,omitempty"`
 	MaxOptionContracts    *int     `json:"max_option_contracts,omitempty"`
 	AllowStockShort       *bool    `json:"allow_stock_short,omitempty"`
@@ -414,7 +413,7 @@ type platformTradingSettingsData struct {
 	Freeze *bool `json:"freeze,omitempty"`
 	// TWSOrderControl is the v5 switch for reaching orders placed by hand in
 	// TWS over a separate client-0 connection, and the paper proof the daemon
-	// records (owner decision "TWS B", 2026-10-11 19:36 CEST).
+	// records.
 	TWSOrderControl platformTWSOrderControlSettingsData `json:"tws_order_control"`
 }
 
@@ -1188,8 +1187,7 @@ func settingsString(value, access, source, reason string) rpc.SettingsString {
 	return rpc.SettingsString{Value: value, Access: access, Source: source, Reason: reason}
 }
 
-// retiredTradingLimitSettings are the runtime limit overrides retired by the
-// owner decision of 2026-10-05 19:56 CEST.
+// retiredTradingLimitSettings are the retired runtime limit overrides.
 var retiredTradingLimitSettings = map[string]bool{
 	"trading.limits.max_notional": true, "trading.limits.max_option_contracts": true,
 	"trading.limits.allow_stock_short": true, "trading.limits.allow_option_sell_to_open": true,

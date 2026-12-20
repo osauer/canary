@@ -129,9 +129,8 @@ func TestBuildPreparedReduceCarriesAdaptiveOnlyWhereSupported(t *testing.T) {
 	}
 }
 
-// The reviewed limit is a worst price (owner decision 2026-10-22 15:26
-// CEST): the send refuses only when the market is already beyond it, never
-// because it moved the other way.
+// The reviewed limit is a worst price: the send refuses only when the market
+// is already beyond it, never because it moved the other way.
 func TestReducePriceBoundCheck(t *testing.T) {
 	t.Parallel()
 	quote := func(bid, ask float64) rpc.OrderQuoteSnapshot {
@@ -325,9 +324,9 @@ func TestReduceTokenSubmitFailsClosedWithoutTheTradingBuild(t *testing.T) {
 	}
 }
 
-// The allowance limit (owner decision 2026-10-22 15:26 CEST): the policy's
-// percent beyond the touch, rounded toward the touch so the allowance is
-// never exceeded, and an option at least one tick beyond it.
+// The allowance limit: the policy's percent beyond the touch, rounded toward
+// the touch so the allowance is never exceeded, and an option at least one
+// tick beyond it.
 func TestAllowanceLimitPrice(t *testing.T) {
 	t.Parallel()
 	quote := func(bid, ask float64) rpc.OrderQuoteSnapshot {

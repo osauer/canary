@@ -17,7 +17,7 @@ no alpha; no Sharpe, IC or e-value tests it (review S1).
 
 ## Design review
 
-Labels from the review of 2026-10-14, which code cites.
+Labels from the design review, which code cites.
 
 - **B1.** At its cap the core would breach the one-name gap cap. Answer: D4, and
   a buy keeps the core's gap at most at 0.95 of its cap.
@@ -48,8 +48,7 @@ lab spec and a new rule. A `spec_hash` that is not the compiled rule's holds.
 ### Instrument and series
 
 - The policy names the fund and currency (`[mandate.core] isin`, `currency`).
-  IBKR's record names the line, venue and calendar (owner, 2026-10-18 08:06
-  CEST; `core_resolve.go`). `core-ibcf-v1` is compiled for one fund in EUR:
+  IBKR's record names the line, venue and calendar (`core_resolve.go`). `core-ibcf-v1` is compiled for one fund in EUR:
   another `isin` or `currency`, or an account base currency other than EUR,
   holds the core.
 - The daemon holds when IBKR lists more than one line, or the line differs from
@@ -124,7 +123,7 @@ reductions.
 
 ### Phase 2 as built
 
-Phase 2, option A: the owner confirms each row on a device (2026-10-14).
+Phase 2, option A: the owner confirms each row on a device.
 
 - A row is served only while the register resolves the core live, its contract
   is resolved, the month is decided and the window stands. The daemon sends
@@ -132,15 +131,15 @@ Phase 2, option A: the owner confirms each row on a device (2026-10-14).
 - A buy is served blocked while a `mandate_reduction` row of the line stands
   (`core_buy_beside_reduction`).
 - A row served while the entry holds carries `core.owner_review`; the standing
-  mandate never sends it (blocker `owner_review`; owner, 2026-10-19), and it
+  mandate never sends it (blocker `owner_review`), and it
   never stands in for a forced reduction of the line.
 - Not built: the cash sweep's planned need from a pending core buy; the
   contract-details check at preview.
 
 ### Phase 3 as built
 
-Phase 3, option B (owner, 2026-10-18 21:05 CEST: "when I arm the system, our
-strategies must be live"). `desk.execution.submit` with authority `automatic`
+Phase 3, option B: when the owner arms the system, the strategies are live.
+`desk.execution.submit` with authority `automatic`
 (`desk_execution_submit.go`):
 
 - verifies the standing mandate against the daemon's own record; a saved AUTO
@@ -166,8 +165,7 @@ recovery witnesses with a simulated daemon, is not proven.
 
 - A core buy is judged in the core's sleeve (`mandate-risk-budget.md`, "The
   gate"). An unknown verdict admits none. A book over budget admits a core buy
-  while the core stays inside its own allocation (owner, 2026-10-18 15:31 CEST:
-  "yes, it should. unless you advise differently"). Core sales always pass the
+  while the core stays inside its own allocation. Core sales always pass the
   mandate gate.
 - **Headroom** (`strategyHeadroomFits`). A buy is the largest quantity that
   leaves the book at most at 0.95 of the budget, creates or deepens no gap
@@ -194,7 +192,7 @@ recovery witnesses with a simulated daemon, is not proven.
 
 ## 4. The FX rule
 
-Not built. Owner: "keep USD exposure under 20% of NAV".
+Not built. USD exposure stays under 20% of NAV.
 
 - Over 20% of net liquidation on two daily readings with free USD cash: one
   conversion row toward a proposed 15% target, for the owner to confirm. Option
@@ -228,18 +226,16 @@ Not built. Owner: "keep USD exposure under 20% of NAV".
 
 ## 7. Owner decisions
 
-- **D1**, 2026-10-14: "No, whole book only." Replaced 2026-10-18 08:06 CEST
+- **D1**: whole book only. Replaced by the risk allocations
   (`mandate-risk-budget.md`, "Risk allocations").
-- **D2**, 2026-10-14: "Yes, for the core only." A plain DAY limit at the mid.
-  Every other automatic order keeps the 2026-10-09 "no fallback" rule.
-- **D3**, 2026-10-14: "Report now, futures hedge later." Never a USD loan.
-- **D4**, 2026-10-14: "12% for broad index funds." `[mandate]
+- **D2**: for the core only, a plain DAY limit at the mid. Every other
+  automatic order keeps the "no fallback" rule.
+- **D3**: report now, futures hedge later. Never a USD loan.
+- **D4**: 12% for broad index funds. `[mandate]
   index_gap_shock_pct` over `mandate.BroadIndexInstruments`; a line not on the
   list keeps `gap_shock_pct`, and adding a line is a reviewed change.
-- **D5**, 2026-10-18 08:06 CEST: "the core fund out of protection's automatic
-  sales."
-- 2026-10-18 21:05 CEST: "we NEVER want shadow, it's useless." No witness run
-  is a step the core must pass.
+- **D5**: the core fund stays out of protection's automatic sales.
+- No shadow or witness run is a step the core must pass.
 
 ## Policy keys
 

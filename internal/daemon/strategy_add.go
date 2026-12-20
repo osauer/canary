@@ -15,10 +15,8 @@ import (
 	"github.com/osauer/canary/v4/internal/rpc"
 )
 
-// Adding units of a held strategy (owner decisions 2026-11-22: "When adding,
-// we add the strategy", and 12:13 CET: "If the combined order (the strategy)
-// adds protection, but by selling the put I reduce the price, it should not
-// be blocked").
+// Adding units of a held strategy adds the strategy: a combined order that
+// adds protection is not blocked because selling its put lowers the price.
 //
 // The order is one guaranteed combination that opens every leg in the held
 // ratio, and every gate judges it once, as that order, never leg by leg:
@@ -55,11 +53,10 @@ import (
 // held hedge afterwards; they do not refuse an order.
 //
 // Opening a debit vertical from flat (operation open) is an add from zero
-// units, judged by the same rule and nothing wider. Owner, 2026-11-24 07:00
-// CET: buy an option as a defined-risk debit vertical in one order (a bull
-// call spread, a bear put spread); 07:19 CET, asked "May Desk sell the short
-// leg of a defined-risk spread, sent as one combination order?": "Yes,
-// spreads only". So an open is exactly one bought and one sold option of
+// units, judged by the same rule and nothing wider. An option is bought as a
+// defined-risk debit vertical in one order (a bull call spread, a bear put
+// spread), and Desk may sell the short leg only of such a spread, sent as one
+// combination order. So an open is exactly one bought and one sold option of
 // one underlying, expiry, right, contract size and trading class, 1:1, the
 // sold strike further out of the money, bought for a net debit above zero
 // and below the strike width (validateStrategyOpenVertical). Its sold leg

@@ -14,18 +14,15 @@ import (
 // Premium at risk is the Rulebook's measure of what a long option book has
 // put at stake: per leg the higher of the price paid and today's value (rule 2's line
 // figure), a spread at what the pair can lose (PremiumAtRiskLegs), summed per
-// underlying and over the book, protection legs counted
-// since the owner's decision of 2026-10-27 19:52 CET ("Count it")
-// with their share named beside (rule 2's hedge tier and rule 12
-// still govern the hedge's own band). Rule 3 measures the book's total
-// against the premium budget; since the owner's decision of 2026-10-23
-// 18:22 CEST the same figures gate option additions (option_name_act_pct per
-// name, the premium budget's act level for the book) and are served per name
-// on the mandate's exposure view. From 2026-10-27 they were also the premium
-// part of the mandate's loss measure; since the owner's decision of
-// 2026-11-13 05:00 CET the loss measure counts an option at today's value
-// and leaves protection out (daemon mandate_loss.go), while the budget and
-// the buy gates keep these figures: a loss frees no room to buy.
+// underlying and over the book, protection legs counted with their share
+// named beside (rule 2's hedge tier and rule 12 still govern the hedge's own
+// band). Rule 3 measures the book's total against the premium budget; the
+// same figures gate option additions (option_name_act_pct per name, the
+// premium budget's act level for the book) and are served per name on the
+// mandate's exposure view. The mandate's loss measure counts an option at
+// today's value instead and leaves protection out (daemon mandate_loss.go),
+// while the budget and the buy gates keep these figures: a loss frees no
+// room to buy.
 
 // PremiumAtRiskLeg is one long leg's premium at risk in base currency and
 // the note rule 3 carries for it. ok is false, with why, when the figure

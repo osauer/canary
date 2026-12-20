@@ -13,12 +13,12 @@ import (
 // Holding locks are the owner's keep list: a locked name is never selected
 // by a bulk reduction, the mandate's automatic reduction or any other sweep.
 // A single-line order the owner places on it still works. The owner, not the
-// sign of a delta, decides what is a hedge (owner, 2026-10-22 19:50 CEST).
+// sign of a delta, decides what is a hedge.
 //
 // A lock names an underlying and covers every contract of it the book holds
 // when a sweep runs: the shares, the calls written on them, the puts, and
-// the contract a roll moves into (owner, 2026-10-28 06:41 CET: a locked
-// stock had its calls sold because the lock named one contract). A lock
+// the contract a roll moves into, so a locked stock never has its calls sold
+// because the lock named one contract. A lock
 // whose name is not in the book keeps nothing and is reported as not held;
 // it is never pruned, since deleting a lock is the owner's.
 const (
@@ -33,11 +33,11 @@ const (
 
 // HoldingLock is one locked name. Symbol is the underlying (a stock's own
 // symbol, an option's underlying) and keys the lock. ConID is optional: the
-// contract the lock was placed from, kept so a lock saved before 2026-10-28
-// still covers that exact contract even where its symbol differs from the
-// book's. Contracts and Held are served, never stored: the held contracts
-// the lock resolves to in the current book, and whether there is any; Held
-// is nil when the book could not be read.
+// contract the lock was placed from, kept so a lock saved in the older
+// one-contract form still covers that exact contract even where its symbol
+// differs from the book's. Contracts and Held are served, never stored: the
+// held contracts the lock resolves to in the current book, and whether there
+// is any; Held is nil when the book could not be read.
 type HoldingLock struct {
 	Symbol    string `json:"symbol"`
 	Role      string `json:"role"`
@@ -149,9 +149,9 @@ type HoldingLocksReplaceRequest struct {
 }
 
 // NormalizeHoldingLocks orders the list by name, folds the entries of one
-// name into one lock (a list saved before 2026-10-28 held one entry per
-// contract, so the shares and the calls of a name were two), and rejects
-// unknown roles and blank names. Entries of one name under both roles fold
+// name into one lock (an older list held one entry per contract, so the
+// shares and the calls of a name were two), and rejects unknown roles and
+// blank names. Entries of one name under both roles fold
 // to hedge: the role only labels what a sweep keeps, and a stored list must
 // never become unreadable, since an unreadable list holds every sweep.
 // Served fields are dropped.

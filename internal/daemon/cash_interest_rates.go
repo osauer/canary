@@ -18,17 +18,17 @@ import (
 	"github.com/osauer/canary/v4/internal/rpc"
 )
 
-// Broker cash interest rates (rpc.CashInterestRates; owner decision
-// 2026-10-11 14:07 CEST: credit and debit rates are the broker's live rates,
-// an entered number is a bug). They are read from the "Interest Details
-// (Tiers)" rows of the retained Flex statements, the latest generation of
-// each row winning, and kept per broker scope for an hour or until a Flex
-// fetch brings a new statement. The account read annotates every currency
-// row with them, so the cash sweep's economics, the policy check and Desk
-// read the broker's rate from one place. Reading the statements takes the
-// retained-statement lock, so the account read never waits for it: a cold
-// or expired cache is refreshed in the background and, until the first read
-// completes, the rates report that the statements have not been read yet.
+// Broker cash interest rates (rpc.CashInterestRates): credit and debit rates
+// are the broker's live rates; an entered number is a bug. They are read from
+// the "Interest Details (Tiers)" rows of the retained Flex statements, the
+// latest generation of each row winning, and kept per broker scope for an
+// hour or until a Flex fetch brings a new statement. The account read
+// annotates every currency row with them, so the cash sweep's economics, the
+// policy check and Desk read the broker's rate from one place. Reading the
+// statements takes the retained-statement lock, so the account read never
+// waits for it: a cold or expired cache is refreshed in the background and,
+// until the first read completes, the rates report that the statements have
+// not been read yet.
 
 const (
 	cashInterestRatesTTL       = time.Hour

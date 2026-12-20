@@ -6,7 +6,7 @@ package rpc
 import "time"
 
 // Bill and bond facts for the console (internal-docs/design/bond-orders.md,
-// "Bill and bond facts", owner decisions 2026-10-11 14:07 and 15:39 CEST):
+// "Bill and bond facts"):
 // the price a held bill or bond trades at, its yield on a stated basis, the
 // yield's change since the prior close, what a 25 bp move would do to the
 // position, what it pays at maturity, and its gain since purchase split into

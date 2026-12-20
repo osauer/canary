@@ -6,7 +6,7 @@
 #
 # Go deletes a cache entry only after five unused days, and the horizon has no
 # setting. Gates across many worktrees and three repositories write about
-# 35 GB a day, so on 2026-12-19 the cache held 162 GB and the volume that also
+# 35 GB a day, so the cache once grew to 162 GB and the volume that also
 # holds the live daemon.db had 4% free. Go refreshes an entry's mtime when it
 # uses one, so an entry older than a day was not used that day; removing it
 # costs at most one rebuild. A missing entry is a cache miss to Go.

@@ -52,9 +52,9 @@ func (s *Server) logGatewayUnavailable(detail string) {
 // start. It warns whatever the logging schedule declares: the Gateway is up
 // and talking, so no quiet window explains the failure. The incident keeps
 // that attention until it recovers, so a failover candidate that fails
-// otherwise in the same cycle does not flip it back and re-emit. On
-// 2026-10-19 the attempt's own error stayed in the debug log while the
-// Gateway answered every attempt.
+// otherwise in the same cycle does not flip it back and re-emit. Without it
+// the attempt's own error stayed in the debug log while the Gateway answered
+// every attempt.
 func (s *Server) logGatewaySessionNotStarted(detail string) {
 	s.gatewaySessionNotStarted.Store(true)
 	s.logGatewayFailure(detail)
@@ -106,15 +106,12 @@ func (s *Server) gatewayLogClock() time.Time {
 // and whose restore it reports itself (1101/1102). A pending dial reports its
 // own failure through logGatewayUnavailable; without it, the chart reads of
 // each daemon start warned "IBKR connection unavailable" in the instant
-// before the first connect (24 lines over seven restarts on 2026-10-05). The
-// ended session covers the reads cut by the loss before anything redials:
-// two history warnings 51 ms after TWS's restart on 2026-10-07. The backend
+// before the first connect (24 lines over seven restarts in one day). The
+// ended session covers the reads cut by the loss before anything redials,
+// such as two history warnings 51 ms after a TWS restart. The backend
 // link counts for ibkrlib.BackendRestoreSettle after its restore, the flush
 // in which TWS answers the requests the loss cut. It never infers an outage
-// from arbitrary text.
-//
-// Owner instruction (Oliver, in chat, 2026-10-13 09:04 CEST): dependents of
-// an owned outage log through the owner.
+// from arbitrary text. Dependents of an owned outage log through the owner.
 func (s *Server) logGatewayDependency(detail string) bool {
 	switch {
 	case s.gatewayLog.Join():

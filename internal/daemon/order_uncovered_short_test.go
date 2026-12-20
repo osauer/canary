@@ -10,11 +10,10 @@ import (
 	"github.com/osauer/canary/v4/internal/rpc"
 )
 
-// Owner decision 2026-12-06 15:12 CET: a hand-placed order that would leave
-// a short option uncovered is refused, whatever its size. The rule needs
-// quantities, right and expiry only, so a book without Greeks is judged the
-// same. An order that leaves the cover standing, or leaves no more uncovered
-// than before, is not this rule's.
+// A hand-placed order that would leave a short option uncovered is refused,
+// whatever its size. The rule needs quantities, right and expiry only, so a
+// book without Greeks is judged the same. An order that leaves the cover
+// standing, or leaves no more uncovered than before, is not this rule's.
 func TestAHandPlacedOrderNeverUncoversAShortOption(t *testing.T) {
 	t.Parallel()
 	leg := func(conID int, right, expiry string, qty float64) rpc.PositionView {

@@ -16,9 +16,9 @@ import (
 // Mandate status clock (internal-docs/design/mandate-risk-budget.md): when
 // the verdict's status (within, over, reduce, unknown) last changed, kept
 // across evaluations and restarts in a daemon state document, so the verdict
-// can say how long it has read as it does. The owner asked how often and
-// how long the verdict is unknown, because a machine sleeve cannot trade
-// while it is (2026-10-18); each change is also journaled in the risk policy
+// can say how long it has read as it does: how often and how long the
+// verdict is unknown matters, because a machine sleeve cannot trade while
+// it is. Each change is also journaled in the risk policy
 // journal as mandate_status_changed, with how long the old status held.
 
 const (

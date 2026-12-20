@@ -67,8 +67,8 @@ func cursorMatches(c logCursor, lines []string) bool {
 		c.Boundary == lineHash(lines[max(0, c.Lines-1):c.Lines])
 }
 
-// sameFileIdentity compares inodes. Cursors written before 2026-10-05 stored
-// "device:inode", and macOS assigns the device number anew at each boot.
+// sameFileIdentity compares inodes. Older cursors stored "device:inode",
+// and macOS assigns the device number anew at each boot.
 func sameFileIdentity(stored, current string) bool {
 	if _, inode, ok := strings.Cut(stored, ":"); ok {
 		stored = inode

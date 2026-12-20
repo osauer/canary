@@ -327,8 +327,7 @@ type DataFarmStatus struct {
 
 // dataFarmBreakAttention is how long a data-farm break lasts before it is
 // worth a WARN. IBKR's maintenance windows flap farms for seconds at a time,
-// two lines per farm per flap (over forty on the weekend morning of
-// 2026-10-04); a break that outlives this is the one that holds requests.
+// two lines per farm per flap (over forty in one weekend morning); a break that outlives this is the one that holds requests.
 const dataFarmBreakAttention = 5 * time.Minute
 
 // DataFarmStatuses returns a detached snapshot of tracked farm notices.
@@ -487,7 +486,7 @@ type Subscription struct {
 // subscription that needs a wire CancelMarketData on teardown. False when
 // the gateway already killed this exact reqID via a terminal rejection —
 // the rate-limiter slot is released separately (idempotently) in that
-// case, never skipped (2026-05-21 slot-leak lesson).
+// case, never skipped (a slot-leak lesson).
 func wireCancelNeeded(sub *Subscription) bool {
 	return sub != nil && sub.ReqID != 0 && sub.ReqID != sub.rejectedReqID
 }
@@ -533,8 +532,8 @@ const entitlementGapMemory = 24 * time.Hour
 const exactQuoteKeyMarker = "|EXACT:"
 
 // entitlementGapKey is the warned-gap memory's key for a subscription key,
-// used for a request without a recorded contract and for gaps recorded before
-// 2026-10-12 (see entitlementGapInstrumentKey for the live key). An
+// used for a request without a recorded contract and for gaps recorded by
+// older builds (see entitlementGapInstrumentKey for the live key). An
 // exact-session quote's key carries a fresh sequence per request, so the
 // memory drops it: every preview of one instrument then shares one gap. Only
 // the log memory is keyed this way; the absence verdict stays per request, so
@@ -569,8 +568,8 @@ func entitlementGapInstrumentKey(alias reqAliasEntry) string {
 // inactiveMarkTTL bounds an inactive mark the same way marketDataAbsenceRetry
 // bounds an entitlement rejection: suppression is a cache, not a verdict.
 // Marks are in-memory only — a false mark formed while the gateway answered
-// "no security definition" for everything (nightly-reset wedge, observed
-// 2026-07-08 marking several held symbols and VIX) heals at min(TTL, reconnect
+// "no security definition" for everything (nightly-reset wedge, once seen
+// marking several held symbols and VIX) heals at min(TTL, reconnect
 // rebuild) instead of persisting until a human edits state by hand. A
 // genuinely dead name (delisting, ~one per weeks) pays two confirmation
 // errors per TTL window per Connector — the same trade the absence memory
@@ -658,16 +657,13 @@ func (c *Connector) recordEntitlementGapLocked(key string, now time.Time) {
 // rejection of a key keeps its warning; the wire echo of every later probe
 // inside entitlementGapMemory is INFO.
 //
-// Owner decision (Oliver, 2026-10-08 07:15 CEST): a code-354 "market data not
-// subscribed" notice warns once per subscription key per 24 h; repeats inside
-// the window log at INFO, remembered across reconnects and daemon restarts.
-// This replaces the 2026-10-03 rule that warned again after every daemon
-// start. The memory is recorded even while a data farm is impaired: the farm
+// A code-354 "market data not subscribed" notice warns once per subscription
+// key per 24 h; repeats inside the window log at INFO, remembered across
+// reconnects and daemon restarts. The memory is recorded even while a data farm is impaired: the farm
 // veto gates only the absence verdict, never whether a line that warned is
 // remembered.
 //
-// Owner instruction (Oliver, 2026-10-12 06:40 CEST): the one warning per 24 h
-// must hold. It did not: the memory was keyed by the connector's subscription
+// The one warning per 24 h must hold. It once did not: the memory was keyed by the connector's subscription
 // key, which exists only while the requester holds its line, and a 354 often
 // lands after a short probe released it (borrow-inventory probes poll for
 // 2.5 s), and option lines have no such key at all. Those lines warned and
@@ -780,8 +776,8 @@ func (m MarketDataMemory) EntitlementGaps() map[string]time.Time {
 
 // WithEntitlementGaps returns m with recorded gaps added; a gap m already
 // holds keeps its own time. Keys are normalised as the connector keys them,
-// so a record holding one exact-session key per preview (written before
-// 2026-10-08) merges into one gap per instrument at its earliest time. Lapsed
+// so a record holding one exact-session key per preview (written by older
+// builds) merges into one gap per instrument at its earliest time. Lapsed
 // gaps are dropped when a connector exports.
 func (m MarketDataMemory) WithEntitlementGaps(gaps map[string]time.Time) MarketDataMemory {
 	merged := maps.Clone(m.gapWarned)
@@ -924,10 +920,10 @@ func marketDataAbsenceReport(key string, entry marketDataAbsence) MarketDataAbse
 
 // Definition-miss probe backoff: first miss earns the floor, each repeat
 // doubles it up to the cap. The floor keeps a nightly-reset wedge (gateway
-// answering code 200 for everything, observed 2026-07-08) recoverable within
+// answering code 200 for everything) recoverable within
 // a minute of the session healing, while the cap bounds a permanently
 // unresolvable contract to two honest probes an hour instead of an unbounded
-// retry loop (observed 2026-08-13: one delisted held symbol, 3,265 code-200
+// retry loop (observed live: one delisted held symbol, 3,265 code-200
 // warnings in a night because farm impairment vetoed the inactive mark).
 const (
 	contractMissBackoffFloor = time.Minute
@@ -1020,7 +1016,7 @@ func (c *Connector) clearContractResolutionMiss(symbol string) {
 // farmRecoverySettleWindow keeps the impairment verdict standing after a
 // farm reports OK. TWS flushes answers to requests queued during an outage
 // as a burst around the status transition, and those answers carry
-// outage-era verdicts: on 2026-07-29 the per-farm break notices for the
+// outage-era verdicts: once the per-farm break notices for the
 // 16:24 outage arrived 4s AFTER the queued code=200 burst they explain, and
 // the 16:22 flap healed every farm within seconds of breaking it. A window
 // after the last impaired->ok transition absorbs both edges; a genuinely
@@ -1204,7 +1200,7 @@ func (e *HistoricalRequestError) Is(target error) bool {
 
 // historicalUnknownContract reports IBKR's code 162 "Unknown contract": the
 // history service no longer knows the contract, the same verdict as a code
-// 200 (WHLR, 2026-10-29, asked six times every five minutes as a route
+// 200 (seen with WHLR, asked six times every five minutes as a route
 // failure).
 func historicalUnknownContract(e *HistoricalRequestError) bool {
 	return e != nil && e.Code == 162 && strings.Contains(strings.ToUpper(e.Message), "UNKNOWN CONTRACT")
@@ -1397,7 +1393,7 @@ func (c *Connector) clearInactiveCandidate(symbol string) {
 // inactiveConfirmations and inactiveCandidateWindow gate the in-memory
 // inactive mark: a definition error must repeat within the window before a
 // key is suppressed. A single code-200/162 is routinely transient (gateway
-// hiccup, contract-cache race) — observed 2026-06-11 on the currency-ledger
+// hiccup, contract-cache race) — observed on the currency-ledger
 // FX repair path, where one transient 200 suppressed an IDEALPRO route for
 // the connector's lifetime. Inactive means delisted/unknown contract
 // (docs/docs/internals/architecture.md), and steady pollers re-request every cycle, so a
@@ -1432,7 +1428,7 @@ func (c *Connector) registerInactiveCandidatePostAction(symbol, reason string) (
 	// historical failures) converge here. While any tracked farm is
 	// impaired the gateway's definition errors are a session verdict, not
 	// a contract verdict — counting them is how a nightly-reset wedge
-	// marked held names and VIX inactive (2026-07-08).
+	// marked held names and VIX inactive.
 	if c.marketDataFarmImpaired() {
 		return false, nil
 	}
@@ -1570,7 +1566,7 @@ func (c *Connector) processSystemNoticeFrom(origin ConnectorSessionBinding, alia
 		// live error path on current gateways — TWS API server ≥203 delivers
 		// request errors as system notifications (msg 204), not msgErrMsg
 		// frames, so handleIBKRErrorFrom/handleErrorMessage never see them
-		// (observed 2026-06-11: 779 system notices, zero msgErrMsg errors).
+		// (observed live: 779 system notices, zero msgErrMsg errors).
 		postBarrier = c.recoverFromSystemNotice(origin, alias, note)
 
 		upperMsg := strings.ToUpper(note.message)
@@ -1888,7 +1884,7 @@ func (c *Connector) markSubscriptionRejected(reqID int) {
 // impaired, or the delayed fallback drew it) forms none. The warned-gap log
 // memory is recorded apart from it, for every 354 (recoverFromSystemNotice):
 // withholding that record made every later probe of the gap warn again
-// (2026-10-07, while an unrelated farm was down).
+// (seen while an unrelated farm was down).
 func (c *Connector) maybeRememberAbsenceForReqID(reqID int, alias reqAliasEntry, code int, message string) {
 	key := c.subscriptionMissKeyForNotice(reqID, alias)
 	if key == "" {
@@ -2011,11 +2007,10 @@ func (c *Connector) recordDataFarmNotice(code int, message string, asOf time.Tim
 // TWS (the daemon's primary and bulk lanes, and each lane's successor after
 // a reconnect) report a farm transition once. Every lane receives the same
 // TWS-wide farm notices, so each line was written once per lane: two lanes
-// doubled every break and recovery line on 2026-10-12. Each connector keeps
-// its own farm rows; only the log line is shared. The zero value is ready.
+// doubled every break and recovery line. Each connector keeps its own farm
+// rows; only the log line is shared. The zero value is ready.
 //
-// Owner instruction (Oliver, in chat, 2026-10-13 09:04 CEST): dependents of
-// an owned outage log through the owner.
+// Dependents of an owned outage log through the owner.
 type FarmTransitionLog struct {
 	mu   sync.Mutex
 	last map[string]string
@@ -2207,7 +2202,7 @@ func dataFarmTypeForCode(code int, message string) (string, bool) {
 		// 1100/1101/1102 word the link as "between IBKR and Trader
 		// Workstation", so the "connectivity between tws" fallback below
 		// (2110's wording) never matches them; they must be code-mapped.
-		// Observed 2026-07-29 16:24:17: an untracked 1100 arrived 1ms
+		// Observed live: an untracked 1100 arrived 1ms
 		// before TWS flushed queued code=200 answers for pending
 		// resubscriptions, and IWM/TLT/QQQ were marked inactive with the
 		// per-farm break notices still 4s away.
@@ -2898,7 +2893,7 @@ func (c *Connector) beginDelayedMarketDataMode(ctx context.Context) (*Connection
 // delayed mode IBKR serves an exchange's bars to an account without its
 // subscription, and a daily close is the same bar twenty minutes later. The
 // caller reads under the lease and releases it; no quote subscription is
-// touched (owner, 2026-10-31: no Xetra subscription, the trend fund's line
+// touched (the account has no Xetra subscription; the trend fund's line
 // reads delayed).
 func (c *Connector) BeginDelayedHistoricalData(ctx context.Context) (func(), error) {
 	if c == nil {
@@ -3767,7 +3762,7 @@ func (c *Connector) applyContractDetail(detail ContractDetailsLite, contract *Co
 // its own exchange moves to SMART, which keeps SMART's data and routing, unless
 // the broker's list of routes for it leaves SMART out. IBKR answers a Hong Kong
 // or Singapore listing on SMART with code 200, for quotes and history alike,
-// while Tokyo and Europe accept it (live, 2026-11-07), so the list decides and
+// while Tokyo and Europe accept it (seen live), so the list decides and
 // not a table of exchanges. An empty list means the broker has not been asked:
 // a portfolio hint, for one. The route stays as it always was.
 func normalizeEquityRouting(contract *Contract, fallbackPrimary, validExchanges string) {
@@ -6688,7 +6683,7 @@ const acctUpdatesResubscribeThrottle = 30 * time.Second
 // portfolioHeldWarnAfter is how long the repair below may run before the hold
 // is reported with what was sent and what came back; portfolioHeldWarnEvery
 // repeats the report while the hold lasts. The book held silently for seven
-// minutes before the open on 2026-11-24 and for 3h40m on 2026-11-21: a hold
+// minutes before one open and for 3h40m one night: a hold
 // of the whole book is said within a minute and again until it ends. The
 // daemon redials a session whose book stays held (see PortfolioHold).
 const (
@@ -6970,7 +6965,7 @@ func (c *Connector) filteredCachedPositions(ibkrPositions map[string]*RawPositio
 		// Inactive marks never hide a held row: for a true delisting the
 		// row is zero-value and stays visible anyway, so a mark-based skip
 		// here fired almost exclusively on FALSE marks — silently hiding
-		// healthy holdings during gateway-wide degradation (2026-07-08).
+		// healthy holdings during gateway-wide degradation.
 		// A possibly-stale price beats a vanished position.
 		result = append(result, pos)
 	}
@@ -7182,7 +7177,7 @@ func (c *Connector) registerHandlers(conn *Connection) {
 	}
 
 	// Debug, not info: this fires once per Connection object, and the daemon
-	// builds one per connect attempt — 4,191 of them on 2026-07-30 against 12
+	// builds one per connect attempt — 4,191 of them in one day against 12
 	// connections that actually handshaked, which made this the largest single
 	// message in the log. A session that matters announces itself through
 	// "Starting handshake" and "Connection established"; count those, never
@@ -7598,7 +7593,7 @@ func (c *Connector) handleTickPrice(fields []string) {
 // a tickSize — see handleTickSize). An earlier revision matched the
 // request ids (106/236) here, which never appear as wire tick types, so
 // both surfaces were silently dead: quote IV stayed null and borrow
-// inventory reported "unknown" for every symbol (observed 2026-06-11).
+// inventory reported "unknown" for every symbol.
 // Wire tick 46 is deliberately not handled: its 0–3 difficulty float
 // cannot feed the share-count thresholds, and storing it as a share
 // count would fire false Borrow-scarce flags.
@@ -8362,8 +8357,7 @@ var errHistorySessionEnded = fmt.Errorf("%w: the broker session ended before the
 // session has ended. TWS answers a request only on the session that carried
 // it, so each read would otherwise wait out its own budget for an answer that
 // cannot come: two minutes for a breadth read, which held the breadth refresh
-// open until 23:47:00 after TWS's 23:45 restart (2026-10-01, 10-02, 10-06 and
-// 10-07). The failure is neither an answer nor a timeout to the answer-path
+// open until 23:47:00 after TWS's 23:45 restart (on four nights). The failure is neither an answer nor a timeout to the answer-path
 // accounting. A read bound to another Connection is left alone.
 func (c *Connector) endSessionHistory(conn *Connection) {
 	c.mu.RLock()

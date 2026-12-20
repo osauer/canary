@@ -50,10 +50,9 @@ func hedgeTrimBook(long float64) (*rpc.AccountResult, *rpc.PositionsResult) {
 
 // Once the calls are sold the index puts stay, and can be worth more than
 // what is left to protect. Past the over-hedge line Canary offers their sale
-// back to the band top, for the owner's device only (owner decision
-// 2026-11-14 05:45 CET, "Trim card for my tap"; it amends "flatten to hedges"
-// of 2026-10-14 and the rule of 2026-11-04 21:04 CET that a hedge-listed put
-// is never sold, which stand for every unattended sale).
+// back to the band top, for the owner's device only (a trim card for the
+// owner's tap; the rules that a hedge-listed put is never sold and "flatten
+// to hedges" still stand for every unattended sale).
 func TestHedgeTrimOffersTheSaleBackToTheBandTop(t *testing.T) {
 	engine := &proposalEngine{server: &Server{}}
 	policy := defaultProtectionPolicy()
@@ -166,8 +165,7 @@ func TestHedgeTrimRowsFollowTheOrderGate(t *testing.T) {
 }
 
 // No sale of a hedge-listed put goes unattended, whatever bucket names it and
-// whatever the owner pre-authorised (the owner's rule of 2026-11-04 21:04
-// CET; 2026-11-14 05:45 CET).
+// whatever the owner pre-authorised.
 func TestHedgeListedPutIsNeverAutomatic(t *testing.T) {
 	rig := newAutomaticTestRig(t, `pre_authorised = ["budget_reduction", "trailing_stop"]`)
 	rig.server.coreStore = rig.core
@@ -319,11 +317,11 @@ func TestHedgeTrimPlanLeavesOutAReviewedDeadStock(t *testing.T) {
 	}
 }
 
-// Owner decision 2026-11-14 09:45 CET, "Count them, fail closed": with no
-// long book left the puts protect nothing and count whole, and a put the
-// trim cannot measure makes the verdict unknown. Before, both read as no
-// plan and the puts stayed out, so the verdict could read within while they
-// alone could lose more than the loss room.
+// Count them, fail closed: with no long book left the puts protect nothing
+// and count whole, and a put the trim cannot measure makes the verdict
+// unknown. Before, both read as no plan and the puts stayed out, so the
+// verdict could read within while they alone could lose more than the loss
+// room.
 func TestMandateCountsPutsThatProtectNothingAndRefusesUnmeasuredOnes(t *testing.T) {
 	engine := &proposalEngine{server: &Server{}}
 	legsFor := func(pos *rpc.PositionsResult, pol risk.RulebookPolicy) []mandate.Leg {

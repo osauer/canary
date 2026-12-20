@@ -12,8 +12,8 @@
 // presentation code to fixed copy and never recomputes severity, escalation
 // or recovery; producer text never enters a notification. A store failure,
 // an invalid transition, an older snapshot, corrupt state or a full ledger
-// fails closed, with no fallback path. One gap is not an invalid transition
-// (2026-09-25 19:25 CEST): a new occurrence key without escalation closes the
+// fails closed, with no fallback path. One gap is not an invalid transition:
+// a new occurrence key without escalation closes the
 // prior occurrence as unobserved_recovery.
 //
 // Conditions already active when a source first sets its baseline in a scope

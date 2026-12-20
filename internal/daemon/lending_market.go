@@ -305,7 +305,7 @@ type lendingMarketReader func(context.Context, lendingMarketEntry) (rpc.LendingM
 // refreshLendingMarketOnce reads the next due entry. A broker verdict that it
 // does not know the contract parks the entry: delisted names still listed in
 // IBKR's short-stock file drew a WARN "no security definition" per name every
-// five minutes (about 200 lines an hour on 2026-10-04). A verdict on a conID
+// five minutes (about 200 lines an hour). A verdict on a conID
 // holds for lendingContractVerdictMemory across sessions and restarts; one on
 // a contract without a conID holds for the broker session and at least
 // marketHistoryDefinitionMissFloor.

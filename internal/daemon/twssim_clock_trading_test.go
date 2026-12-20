@@ -153,9 +153,9 @@ func (d *simDesk) queuedDrive(what, id string, budget time.Duration, ok func(que
 // settleOnTheWire gives the simulator up to five seconds to read the order
 // named ref off the socket. The daemon reports an order sent once it has
 // written it; a scenario that reads the simulator's frames straight after
-// could miss it under load (2026-12-18: "0 frames" in the large-line and
-// add scenarios). It asserts nothing: a scenario that drops or holds the
-// order goes on after the five seconds and judges the frames itself.
+// could miss it under load ("0 frames" in the large-line and add
+// scenarios). It asserts nothing: a scenario that drops or holds the order
+// goes on after the five seconds and judges the frames itself.
 func (d *simDesk) settleOnTheWire(ref string) {
 	d.t.Helper()
 	if ref == "" {

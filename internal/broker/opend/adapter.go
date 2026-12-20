@@ -630,8 +630,7 @@ func (a *Adapter) FrontContract(_ context.Context, in broker.Instrument, _ time.
 // openDLiveFor is how old OpenD's last update may be and still read as live.
 // OpenD names no feed state; a snapshot of a closed market, or one that has
 // stopped updating, carries an old update time and was typed live whatever
-// its age (found 2026-11-14: a 4 November SPY price read as live on a
-// Saturday). A name that has not traded for longer reads frozen, which keeps
+// its age (a ten-day-old SPY price once read as live on a Saturday). A name that has not traded for longer reads frozen, which keeps
 // its price and stops it passing for a live one.
 const openDLiveFor = 15 * time.Minute
 

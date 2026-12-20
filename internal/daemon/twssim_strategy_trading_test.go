@@ -490,10 +490,10 @@ func TestSimulatedTWSStrategyOpenWhileWorking(t *testing.T) {
 	}
 }
 
-// The owner's case (2026-11-24): a call spread opened on a name whose book
-// holds another call, and one opened over calls the book holds already. The
-// spread is listed as one strategy beside the other line and closed as one
-// order; the other calls are never touched.
+// The owner's case: a call spread opened on a name whose book holds another
+// call, and one opened over calls the book holds already. The spread is
+// listed as one strategy beside the other line and closed as one order; the
+// other calls are never touched.
 func TestSimulatedTWSStrategyOpensBesideHeldCalls(t *testing.T) {
 	for _, tc := range []struct {
 		name       string

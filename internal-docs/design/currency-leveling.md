@@ -74,30 +74,26 @@ off, or the missing numbers (`currencyLevelingWrittenDefaults`), and raises
 
 ## Owner decisions
 
-- 2026-10-05 21:28 CEST: build currency leveling, off by default.
-- 2026-10-05 22:02 CEST, verbatim: "with live I meant: no shadow. Do the real
-  thing."
-- 2026-10-06 05:44–06:15 CEST, settings: the keys above without
-  `payback_days`. Removed for good: `mode`, `min_conversion_base`,
+- Currency leveling is off by default and has no shadow mode.
+- Settings: the keys above. Removed for good: `mode`, `min_conversion_base`,
   `max_order_base` (the order cap already bounds every order) and
   `tax_reviewed_at`. Not pre-authorisable. Rows carry the pair's contract id,
   because Desk approves a row only when it names the exact contract.
-- 2026-10-06 06:04 CEST: no tax setting in Canary.
-- 2026-10-06 06:08 CEST: the sweep and leveling move into the `[cash]` section.
-- 2026-10-06 06:38 and 07:11 CEST ("all six confirmed, build it"): the
-  several-currency plan below. The six: rates from the statements with no rate
-  settings; `payback_days` 30; the band is no longer the smallest conversion;
+- No tax setting in Canary.
+- The sweep and leveling live in the `[cash]` section.
+- The several-currency plan below rests on six points: rates from the statements with no rate
+  settings; `payback_days` 30; the band is not the smallest conversion;
   the order cap holds a loan's conversions together; a paying currency keeps
   the cushion; several conversions wait for Desk's one-approval card.
-- 2026-10-06 18:00 CEST: Desk shows every repayment as one card with one
+- Desk shows every repayment as one card with one
   approval.
-- 2026-10-11 14:07 CEST: the rate shown per currency is the broker's own, from
+- The rate shown per currency is the broker's own, from
   the Flex Interest Details (Tiers) section. Leveling's own ranking rates are
   measured blends and every surface labels them as measured.
 
 ## Several currencies
 
-The owner's rule of 2026-10-06 06:38 CEST: pay from the currency with the
+The owner's rule: pay from the currency with the
 lowest interest rate, split when no single currency has enough, repay the loan
 with the highest net interest cost first, never sell a high-interest currency
 to fund a low-interest loan, and ask for one approval per loan. The sweep's

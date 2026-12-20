@@ -33,11 +33,11 @@ func migrateMandateDefaultsForTest(t *testing.T, in string) (string, []string) {
 	return string(out), changes
 }
 
-// Owner decision 2026-10-29 07:06 CET: an install with an active mandate
-// gains [mandate.iv_fallback] (65, 15, 8; 5, 20) and [mandate.index_hedge]
-// max_contracts 25 at daemon start, once, with a higher policy_version, so
-// an option without its own volatility no longer blinds the verdict and the
-// Reduce hedge can be placed on the trader's request.
+// An install with an active mandate gains [mandate.iv_fallback] (65, 15, 8;
+// 5, 20) and [mandate.index_hedge] max_contracts 25 at daemon start, once,
+// with a higher policy_version, so an option without its own volatility no
+// longer blinds the verdict and the Reduce hedge can be placed on the
+// trader's request.
 func TestMigrationWritesTheMandateDefaultsOnce(t *testing.T) {
 	in := mandateDefaultsBase()
 	out, changes := migrateMandateDefaultsForTest(t, in)
@@ -56,7 +56,7 @@ func TestMigrationWritesTheMandateDefaultsOnce(t *testing.T) {
 	if *before.Mandate.MaxLossPct != *c.Mandate.MaxLossPct || *before.Mandate.VolTargetPct != *c.Mandate.VolTargetPct || before.Mandate.StartedAt != c.Mandate.StartedAt {
 		t.Fatalf("mandate numbers changed: %+v -> %+v", before.Mandate, c.Mandate)
 	}
-	if !strings.Contains(out, "max_contracts = 25  # owner decision 2026-10-29 07:06 CET") {
+	if !strings.Contains(out, "max_contracts = 25  # Canary's mandate default") {
 		t.Fatalf("the written key lacks its provenance:\n%s", out)
 	}
 	if again, changes := migrateMandateDefaultsForTest(t, out); again != out || len(changes) != 0 {
@@ -64,7 +64,7 @@ func TestMigrationWritesTheMandateDefaultsOnce(t *testing.T) {
 	}
 
 	// A table the owner deletes after the write stays deleted.
-	deleted := strings.Replace(out, "[mandate.index_hedge]\nmax_contracts = 25  # owner decision 2026-10-29 07:06 CET\n", "", 1)
+	deleted := strings.Replace(out, "[mandate.index_hedge]\nmax_contracts = 25  # Canary's mandate default\n", "", 1)
 	if deleted == out {
 		t.Fatalf("fixture: the hedge table is not where expected:\n%s", out)
 	}
@@ -92,9 +92,9 @@ func TestMigrationWritesNoMandateDefaultsWithoutAMandate(t *testing.T) {
 	}
 }
 
-// A file that carries the tables commented out, as the template and the
-// proposals of 2026-10-28 wrote them, has them uncommented in place: one
-// header each, the explanation above it kept.
+// A file that carries the tables commented out, as the template and earlier
+// proposals wrote them, has them uncommented in place: one header each, the
+// explanation above it kept.
 func TestMigrationUncommentsTheProposedMandateTables(t *testing.T) {
 	in := mandateDefaultsBase() + `
 # What an option without its own implied volatility may do to the verdict.
@@ -165,7 +165,7 @@ func TestADeletedHedgeTableStaysDeletedAcrossStarts(t *testing.T) {
 		hedge string
 	}{
 		{"owner wrote both", mandateDefaultsBase() + ownerTables, "[mandate.index_hedge]\nmax_contracts = 4\n"},
-		{"canary wrote, note tidied away", mandateDefaultsBase(), "[mandate.index_hedge]\nmax_contracts = 25  # owner decision 2026-10-29 07:06 CET\n"},
+		{"canary wrote, note tidied away", mandateDefaultsBase(), "[mandate.index_hedge]\nmax_contracts = 25  # Canary's mandate default\n"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			home := t.TempDir()
@@ -235,10 +235,10 @@ func TestMigrationLeavesAnOwnerCommentedTable(t *testing.T) {
 	}
 }
 
-// The owner's decisions of 2026-11-03 13:29 CET: an install whose record
-// already holds the 2026-10-29 batch gains [mandate.regime_gate] (50, 50, 1,
-// 2) and [mandate.reduction] (2.0) at the next start, once, while the hedge
-// table the owner deleted after the first batch stays deleted.
+// An install whose record already holds the first batch gains
+// [mandate.regime_gate] (50, 50, 1, 2) and [mandate.reduction] (2.0) at the
+// next start, once, while the hedge table the owner deleted after the first
+// batch stays deleted.
 func TestASecondDefaultsBatchWritesOnlyItsOwnTables(t *testing.T) {
 	home := t.TempDir()
 	db := filepath.Join(t.TempDir(), "state", "daemon.db")
@@ -270,7 +270,7 @@ func TestASecondDefaultsBatchWritesOnlyItsOwnTables(t *testing.T) {
 	if v, ok := c.Mandate.CheapLegGivePct(); !ok || v != 2 {
 		t.Fatalf("cheap leg give = %g %v", v, ok)
 	}
-	if !strings.Contains(string(written), "confirm_closes = 2  # owner decision 2026-11-03 13:29 CET") {
+	if !strings.Contains(string(written), "confirm_closes = 2  # Canary's mandate default, regime gate and reduction") {
 		t.Fatalf("the written key lacks its provenance:\n%s", written)
 	}
 

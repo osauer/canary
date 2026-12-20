@@ -16,8 +16,7 @@ import (
 	ibkrlib "github.com/osauer/canary/v4/pkg/ibkr"
 )
 
-// The loss measure's inputs (owner decisions 2026-10-27 19:50–19:52 CET and
-// 2026-11-13 05:00 CET): every bought option counts at today's value, what
+// The loss measure's inputs: every bought option counts at today's value, what
 // it can still lose; a share line counts at the cash loss to its stop while
 // a stop or trail works for it at the broker, and is named as unstopped
 // otherwise. A hedge-listed long put is protection: its value is named
@@ -26,8 +25,8 @@ import (
 // judges them against the loss room; nothing here reads the broker on the
 // order path.
 //
-// Until 2026-11-13 an option counted at the higher of the price paid and its
-// value, protection included. The loss already taken then counted twice,
+// An option used to count at the higher of the price paid and its value,
+// protection included. The loss already taken then counted twice,
 // once in the drawdown that shrank the room and again in the measure, and
 // the puts' premium alone could exceed the room, so the forced reduction
 // sold every call well before the maximum loss. The Rulebook's premium
@@ -343,7 +342,7 @@ func mandateApplyStops(legs []mandate.Leg, pos *rpc.PositionsResult, base string
 			// The loss per covered share, on the covered shares only: a
 			// cut sells the uncovered shares first and leaves the stop's
 			// loss whole until it reaches them, as the line rebuilt after
-			// the fill counts it (review of 2026-10-29).
+			// the fill counts it.
 			l.LossPerUnitBase, l.StoppedUnits = loss/covered, covered
 		}
 		if !l.StopArmed && covered > 0 {

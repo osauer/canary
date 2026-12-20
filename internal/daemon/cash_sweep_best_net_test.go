@@ -12,7 +12,7 @@ import (
 
 // The sweep buys the listed bill that earns most over the cash it replaces;
 // the rung only breaks ties, and with no bill above the cash the currency
-// holds and lists nothing (owner decisions 2026-10-23 13:16 and 16:30 CEST).
+// holds and lists nothing.
 func TestCashSweepBuysTheBestNetBillOrHolds(t *testing.T) {
 	policy := cashSweepTestPolicy(rpc.CashSweepModeShadow, 1e9)
 	withRate := func(rate float64) cashSweepInput {

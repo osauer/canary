@@ -17,7 +17,7 @@ import (
 // pre-authorised submission: the order limits, the protection proposal
 // settings, and the Rulebook policy a budget basis can read. While one of
 // them runs on Canary's defaults, pre-authorised submission pauses; manual
-// exits, trims and reads continue (owner decision 2026-09-26).
+// exits, trims and reads continue.
 var configAutomationSections = []string{"trading", "auto_trade", "rulebook"}
 
 func (s *Server) addConfigIssue(issue config.Issue) {

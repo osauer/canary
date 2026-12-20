@@ -25,8 +25,8 @@ import (
 // bill maturing nearest a rung's target from it and then resolves that bill
 // by CUSIP at the broker.
 
-// treasuryDirectBillsURL is the public securities endpoint the owner named
-// (decision of 2026-09-30); a variable so tests can point it elsewhere.
+// treasuryDirectBillsURL is the public securities endpoint the owner named;
+// a variable so tests can point it elsewhere.
 var treasuryDirectBillsURL = "https://www.treasurydirect.gov/TA_WS/securities/Bill?format=json"
 
 var treasuryDirectHTTPClient = &http.Client{Timeout: 20 * time.Second}

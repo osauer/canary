@@ -18,24 +18,23 @@ import (
 	"github.com/osauer/canary/v4/internal/rpc"
 )
 
-// Cash policy settings (owner requirement 2026-10-06 13:35 CEST: the cash
-// management settings can be changed from Desk's Settings as well as in the
-// file, with Save, Cancel and Reset to Canary defaults). The protection policy
-// file stays Canary's: policy.cash.get reads every key in scope with its value,
-// where the value comes from, Canary's written default, its bounds and help;
-// policy.cash.check validates a draft with the loader's own rules and writes
-// nothing; policy.cash.apply is the only write. The methods are in no
-// catalogue: Desk's console reaches them after the owner's device confirms each
-// save; no MCP tool, CLI command or agent grant does.
+// Cash policy settings: the cash management settings can be changed from
+// Desk's Settings as well as in the file, with Save, Cancel and Reset to
+// Canary defaults. The protection policy file stays Canary's: policy.cash.get
+// reads every key in scope with its value, where the value comes from,
+// Canary's written default, its bounds and help; policy.cash.check validates
+// a draft with the loader's own rules and writes nothing; policy.cash.apply
+// is the only write. The methods are in no catalogue: Desk's console reaches
+// them after the owner's device confirms each save; no MCP tool, CLI command
+// or agent grant does.
 //
-// The owner answered the design's questions (2026-10-06 15:31 CEST); each
-// answer lives in one place:
+// The design's questions are answered; each answer lives in one place:
 //  1. a save needs a confirmation reference: the owner's device, or an
 //     earlier save the device confirmed in the same Desk console session
-//     inside [cash] confirmation_window, which is file-only (review decision
-//     2026-10-06 16:56 CEST); a save that lets more reach the broker always
-//     needs the device (cashPolicyReliance), and so does writing a number the
-//     file had none of (cashPolicyConsequences);
+//     inside [cash] confirmation_window, which is file-only; a save that
+//     lets more reach the broker always needs the device
+//     (cashPolicyReliance), and so does writing a number the file had none
+//     of (cashPolicyConsequences);
 //  2. [cash] pre_authorised stays file-only: it is not in cashPolicySpecs;
 //  3. while the file pre-authorises the sweep, a save may still switch the
 //     sweep on or move it to active; the first consequence then says that
@@ -132,11 +131,11 @@ var cashPolicySpecs = []cashPolicySpec{
 	{section: rpc.CashPolicySectionSweep, leaf: "keep_cash", perCurrency: true, label: "Settlement float", typ: rpc.CashPolicyTypeNumber, unit: rpc.CashPolicyUnitOwn,
 		help: "This currency's own float; leave it empty to use the common one.", min: new(0.0),
 		absent: rpc.CashPolicySourceCanaryDefault, removable: true, more: cashPolicyFalls},
-	// The constitution's [order_limits], the second file (owner decision
-	// 2026-10-07 08:33 CEST). Help is risk.ConstitutionOrderLimits's own
-	// words; the ceiling, the permissions and the bond maturity stay in the
-	// file. A larger cap or count lets more reach the broker; every change,
-	// in either direction, needs the owner's device (cash_policy_handlers.go).
+	// The constitution's [order_limits], the second file. Help is
+	// risk.ConstitutionOrderLimits's own words; the ceiling, the permissions
+	// and the bond maturity stay in the file. A larger cap or count lets more
+	// reach the broker; every change, in either direction, needs the owner's
+	// device (cash_policy_handlers.go).
 	{section: rpc.CashPolicySectionOrderLimits, leaf: risk.OrderLimitMaxOrderFloorBase, label: "Order cap, at least", typ: rpc.CashPolicyTypeNumber, unit: rpc.CashPolicyUnitBase,
 		help: "The smallest order cap in force: the cap never falls below it however small the book, and it is the cap whenever NLV cannot be read.", min: new(0.0), exclusive: true,
 		absent: rpc.CashPolicySourceNotWritten, more: cashPolicyRises},
@@ -230,7 +229,7 @@ func (sp cashPolicySpec) canary() any {
 
 // reset reports whether a section's Reset to Canary defaults restores the
 // key: the numbers and rules Canary writes, never a switch, the sweep's mode
-// or a per-currency entry (owner question 4, 2026-10-06).
+// or a per-currency entry.
 func (sp cashPolicySpec) reset() bool {
 	if sp.section == rpc.CashPolicySectionOrderLimits {
 		return true

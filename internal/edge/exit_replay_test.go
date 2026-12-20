@@ -356,7 +356,7 @@ func TestExitReplayStockTrailUsesTheRangeOfTheStock(t *testing.T) {
 		t.Fatalf("fixture ranges moved: ATR %.3f and %.3f", atr7, atr8)
 	}
 	if run.VsOwner.Earlier != 1 {
-		t.Fatalf("timing = %+v; the owner still holds, the trail sold on 2026-09-08", run.VsOwner)
+		t.Fatalf("timing = %+v; the position is still held, the trail sold on 2026-09-08", run.VsOwner)
 	}
 }
 
@@ -568,7 +568,7 @@ func TestExitReplayChainQuotesCarryTheRunToExpirySettlement(t *testing.T) {
 	for _, day := range []string{"2026-09-04", "2026-09-07", "2026-09-08", "2026-09-09", "2026-09-10", "2026-09-11"} {
 		b.held(day)
 	}
-	// The owner sold on 2026-09-04; recorded chain quotes mark the contract
+	// The fixture position was sold on 2026-09-04; recorded chain quotes mark the contract
 	// through 2026-09-10, and on expiry day it settles at the close.
 	for _, day := range []string{"2026-09-04", "2026-09-07", "2026-09-08", "2026-09-09", "2026-09-10"} {
 		b.quote(9012, day, 5.00, 5.20)

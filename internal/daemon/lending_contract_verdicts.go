@@ -17,7 +17,7 @@ import (
 // conID. The broker's verdict is therefore kept per conID across broker
 // sessions and daemon restarts. Parking it for the session alone re-asked
 // every delisted name in IBKR's short-stock file after each reconnect or
-// restart, a WARN per name (52 lines over five sessions on 2026-10-06). The
+// restart, a WARN per name (52 lines over five sessions). The
 // month bounds what a wrong verdict costs: research rows, never an order path.
 const lendingContractVerdictMemory = 30 * 24 * time.Hour
 

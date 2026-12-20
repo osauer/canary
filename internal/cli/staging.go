@@ -16,8 +16,7 @@ import (
 )
 
 // runStaging is `canary staging`: the switch, the status and the staging of
-// one order untransmitted in TWS, where a person transmits it (owner
-// decisions 2026-12-15 08:24 and 09:39 CET).
+// one order untransmitted in TWS, where a person transmits it.
 func runStaging(ctx context.Context, env *Env, args []string) int {
 	sub, rest := "status", args
 	for i, arg := range args {

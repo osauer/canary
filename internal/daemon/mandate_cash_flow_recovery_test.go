@@ -71,8 +71,8 @@ func TestMandateHeldFlowKeepsSecondDepositAfterPartialDeclaration(t *testing.T) 
 	}
 }
 
-// The owner retained this admission tradeoff on 2026-10-19: an offsetting
-// market move does not create a new hold when net equity stays flat (#109).
+// An admission tradeoff the owner kept: an offsetting market move does not
+// create a new hold when net equity stays flat (#109).
 func TestMandateOffsettingFlowRetainsOwnerAdmissionDecision(t *testing.T) {
 	st := newTestRiskCapitalStore(t)
 	st.now = func() time.Time { return mandateTestNow }

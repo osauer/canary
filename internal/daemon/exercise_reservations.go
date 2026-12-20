@@ -122,7 +122,7 @@ func (s *Server) pendingExercises(ctx context.Context, scope brokerStateScope) (
 
 func exerciseReservationConflicts(event orderJournalEvent, contract rpc.ContractParams, action string) bool {
 	reservation := event.ExerciseReservation
-	// Owner instruction 2026-10-23 12:57 CEST: keep uncertain legacy capacity blocked,
+	// Keep uncertain legacy capacity blocked,
 	// while allowing provably unrelated instruments. Old journals lack exact
 	// underlying identity, so their known symbol conservatively covers both sides.
 	if reservation == nil || reservation.Underlying.ConID <= 0 || reservation.Option.ConID <= 0 {

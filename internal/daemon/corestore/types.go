@@ -377,11 +377,11 @@ func (e *RevisionConflictError) Error() string {
 // LostWrite reports a stored revision older than the caller's expected one.
 // Callers take their expected revision only from a load or a committed save,
 // and revisions only grow, so in this single-writer store an older stored
-// revision means committed pages went back: the 2026-11-03 damage showed
-// exactly this, ten hours before the file failed its startup check. The
-// 2026-11-06 latch reads differently: that file was whole, and its head matched
-// the watermark, so one tail commit going back or the caller's belief in a
-// commit are both still open. ErrHeadWentBack now tells those apart.
+// revision means committed pages went back: one damaged store showed exactly
+// this, ten hours before the file failed its startup check. A later latch
+// read differently: that file was whole, and its head matched the watermark,
+// so one tail commit going back or the caller's belief in a commit are both
+// still open. ErrHeadWentBack tells those apart.
 func (e *RevisionConflictError) LostWrite() bool { return e.Exists && e.Actual < e.Expected }
 
 // Is reports whether the error matches ErrRevisionConflict.

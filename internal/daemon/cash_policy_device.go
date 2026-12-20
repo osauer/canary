@@ -22,22 +22,22 @@ import (
 	"github.com/osauer/canary/v4/internal/rpc"
 )
 
-// Canary's own check of the owner's device confirmation (owner decision
-// 2026-10-07 08:33 CEST: Desk's Settings writes the order caps, so Canary
-// verifies the confirmation itself rather than keeping it for audit). Desk
-// enrols the owner's credential, a passkey or the paired companion's Secure
-// Enclave key, and Canary never sees that enrolment; the owner pins the
-// credential's public key in the constitution's [desk_device] once, by hand,
-// from the key Desk shows (Settings shows the exact line; the companion's
-// id is base64url of the first 16 bytes of the point's SHA-256, the
-// passkey's its WebAuthn credential id). A malformed line never refuses the
-// constitution: the loader keeps the policy and this file refuses cap changes
-// with the line's own error. From then on a save's envelope must carry the
-// signature the device made over Desk's digest, and Canary recomputes that
-// digest from the request's own terms: the chain the companion checks before
-// it signs (Desk: cmd/desk-presence/Policy.swift, execution_policy.go). No
-// pairing, challenge or key exchange runs between Desk and Canary; Desk's
-// challenge stays Desk's and only binds the signature to one action.
+// Canary's own check of the owner's device confirmation: Desk's Settings
+// writes the order caps, so Canary verifies the confirmation itself rather
+// than keeping it for audit. Desk enrols the owner's credential, a passkey or
+// the paired companion's Secure Enclave key, and Canary never sees that
+// enrolment; the owner pins the credential's public key in the constitution's
+// [desk_device] once, by hand, from the key Desk shows (Settings shows the
+// exact line; the companion's id is base64url of the first 16 bytes of the
+// point's SHA-256, the passkey's its WebAuthn credential id). A malformed
+// line never refuses the constitution: the loader keeps the policy and this
+// file refuses cap changes with the line's own error. From then on a save's
+// envelope must carry the signature the device made over Desk's digest, and
+// Canary recomputes that digest from the request's own terms: the chain the
+// companion checks before it signs (Desk: cmd/desk-presence/Policy.swift,
+// execution_policy.go). No pairing, challenge or key exchange runs between
+// Desk and Canary; Desk's challenge stays Desk's and only binds the signature
+// to one action.
 //
 // What is proven: the pinned key signed a text that names the Desk action,
 // a digest over exactly these terms and the review shown with them. What is

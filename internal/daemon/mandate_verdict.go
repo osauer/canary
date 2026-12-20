@@ -482,8 +482,7 @@ func mandateLegsFromPositions(pos *rpc.PositionsResult, base string, now time.Ti
 			continue
 		}
 		if positionIsIndexFuture(row) {
-			// A held Micro S&P future is the hedge's own line (owner
-			// decisions 2026-10-28 13:17 and 20:07 CET): a linear leg at its
+			// A held Micro S&P future is the hedge's own line: a linear leg at its
 			// multiplier under the MES FUT key, moved by the index.
 			if row.Stale {
 				reasons = append(reasons, fmt.Sprintf("%s has a stale quote (%s)", mandateFutureSymbol(row), nonEmptyString(row.StaleReason, "no reason given")))
@@ -554,7 +553,7 @@ func mandateFutureSymbol(row rpc.PositionView) string {
 
 // mandateFallbackIV prices an option the position row carries no volatility
 // for at the volatility its own mark implies, tagged as such with the mark's
-// time (owner instruction 2026-10-28 08:51 CET). Before a session's first
+// time. Before a session's first
 // model tick, after a daemon restart or in another market's hours the row has
 // none, and one such leg used to leave the whole book unknown. The evaluator
 // counts the tag only under the owner's [mandate.iv_fallback]; a mark it
@@ -610,7 +609,7 @@ func (s *Server) mandateGateView(res *rpc.MandateRiskResult, now time.Time) *rpc
 	ccy := res.Verdict.BaseCurrency
 	view := mandateVolatilityGateView(res.Verdict, ccy)
 	// Option additions read the premium limits; the volatility verdict is
-	// their warning (owner decision 2026-10-23 18:22 CEST).
+	// their warning.
 	view.Options = mandateOptionsGateView(res, view)
 	// The owner's override lifts the volatility gate and the premium limits;
 	// the holds that bound a loss stay (mandate_options_gate.go).
@@ -635,7 +634,7 @@ func mandateVolatilityGateView(v *mandate.Verdict, ccy string) *rpc.MandateGateV
 	case mandate.StatusWithin:
 	case mandate.StatusOver, mandate.StatusReduce:
 		// Over budget, your sleeve keeps adding while it is inside its own
-		// allocation (owner, 2026-10-18 15:31 CEST).
+		// allocation.
 		if why := mandateOverBudgetHolds(v, mandate.SleeveOwner, ccy); why != "" {
 			return &rpc.MandateGateView{RefusesAdditions: true, Reason: mandateStatusSentence(v, ccy) + "; " + why}
 		}
@@ -748,8 +747,8 @@ func (s *Server) riskAddingOrder(draft rpc.OrderDraft, position rpc.OrderPositio
 }
 
 // protectivePut reports a put BUY that protects shares the book holds
-// (owner, 2026-10-29 14:28 CET: protective puts must stay open whatever the
-// premium limits read). On the kept mandate book, the long puts on the name
+// (protective puts must stay open whatever the premium limits read). On the
+// kept mandate book, the long puts on the name
 // with this order cover no more shares than the book holds long; beyond
 // them a put is a bet on a fall. Without a current measurement of the book
 // it is not protection, so the gates judge it as an addition. Its premium
@@ -783,13 +782,12 @@ func (s *Server) addPutCover(contract rpc.ContractParams) *rpc.AddPutCover {
 	return &rpc.AddPutCover{Kind: rpc.AddPutCoverShares, HeldShares: shares, CoveredShares: covered, RoomContracts: int(max(0, math.Floor((shares-sold-covered-bought+1e-9)/100)))}
 }
 
-// indexHedgeReduces classifies a SELL of the index future. On the kept mandate
-// book with the order added it is a reduction when indexHedgeSaleRefusal passes
-// it, the one rule the plan and placement read too (owner, 2026-11-06 14:23
-// CET, replacing the loss-room and gap-cap tests of 2026-10-28 20:07 CET and
-// 2026-10-30 09:41 CET). So a neutral hedge passes the drawdown brake and the
-// mandate gate at the maximum loss. Otherwise, or when the book cannot be
-// measured now, the normal gates apply and refuse it.
+// indexHedgeReduces classifies a SELL of the index future. On the kept
+// mandate book with the order added it is a reduction when
+// indexHedgeSaleRefusal passes it, the one rule the plan and placement read
+// too. So a neutral hedge passes the drawdown brake and the mandate gate at
+// the maximum loss. Otherwise, or when the book cannot be measured now, the
+// normal gates apply and refuse it.
 func (s *Server) indexHedgeReduces(draft rpc.OrderDraft) bool {
 	input, _, _ := s.mandateCurrentInput()
 	if input == nil {
@@ -806,16 +804,15 @@ func (s *Server) indexHedgeReduces(draft rpc.OrderDraft) bool {
 	return indexHedgeSaleRefusal(&before, after, input.BaseCurrency) == nil
 }
 
-// mandateBillBuy reports a BUY of a government bill (security type BILL).
-// The mandate measures a held bill as carrying no equity or volatility
-// risk, so buying one moves cash into a cash-like line and adds none the
-// budget counts (owner, 2026-10-17 06:47 CEST). A bond stays risk-adding:
-// its interest-rate risk is not measured, so a long bond could carry real
-// risk counted as zero. The drawdown brake passes it too (owner, 2026-11-17
-// 16:08 CET: the engine proposes the sweep, so the brake must not refuse
-// it). What still bounds a bill purchase under the brake: the sweep's
-// reserve, keep_cash, order cap, maturity window and no_buy_while_borrowed,
-// and for any bill order the constitution's order limits.
+// mandateBillBuy reports a BUY of a government bill (security type BILL). The
+// mandate measures a held bill as carrying no equity or volatility risk, so
+// buying one moves cash into a cash-like line and adds none the budget
+// counts. A bond stays risk-adding: its interest-rate risk is not measured,
+// so a long bond could carry real risk counted as zero. The drawdown brake
+// passes it too: the engine proposes the sweep, so the brake must not refuse
+// it. What still bounds a bill purchase under the brake: the sweep's reserve,
+// keep_cash, order cap, maturity window and no_buy_while_borrowed, and for
+// any bill order the constitution's order limits.
 func mandateBillBuy(draft rpc.OrderDraft) bool {
 	return strings.EqualFold(strings.TrimSpace(draft.Action), rpc.OrderActionBuy) &&
 		strings.EqualFold(strings.TrimSpace(draft.Contract.SecType), ibkrlib.SecTypeBill)
@@ -825,15 +822,14 @@ func mandateBillBuy(draft rpc.OrderDraft) bool {
 // drawdown brake has. While the constitution carries no [mandate] table it
 // refuses nothing. Otherwise a risk-adding order other than a bill purchase
 // is refused unless a kept verdict no older than mandateVerdictMaxAge reads
-// within, and the order itself, re-evaluated on the same book, keeps the
-// risk inside the budget and its own sleeve inside its allocation (mandate_allocations.go).
-// An option buy is judged by the premium limits instead and reads the
-// volatility verdict as a warning (owner decision 2026-10-23 18:22 CEST,
-// mandate_options_gate.go); an active override of mandate.vol_target_pct
-// lifts the volatility gate and the premium limits for the owner's
-// additions. Cheap by
-// construction: the kept verdict and a simulation of milliseconds, never a
-// broker read.
+// within, and the order itself, re-evaluated on the same book, keeps the risk
+// inside the budget and its own sleeve inside its allocation
+// (mandate_allocations.go). An option buy is judged by the premium limits
+// instead and reads the volatility verdict as a warning
+// (mandate_options_gate.go); an active override of mandate.vol_target_pct
+// lifts the volatility gate and the premium limits for the owner's additions.
+// Cheap by construction: the kept verdict and a simulation of milliseconds,
+// never a broker read.
 func (s *Server) mandateBudgetGate(draft rpc.OrderDraft, position rpc.OrderPositionImpact) *rpc.TradingBlocker {
 	blocker, _ := s.mandateBudgetJudgement(draft, position)
 	return blocker
@@ -888,13 +884,12 @@ func (s *Server) mandateBudgetJudgement(draft rpc.OrderDraft, position rpc.Order
 	// sends it, an entry's own row is the entry's, anything else the owner's.
 	sleeve, legID := mandateOrderPlacement(input.Allocations, draft, s.registerSleeveOf(c, draft.RegisterEntry))
 	// An option buy adds risk within the premium limits, never within the
-	// volatility budget (owner decision 2026-10-23 18:22 CEST): the premium
+	// volatility budget: the premium
 	// gate refuses it, the holds that bound a loss (the maximum loss, the
 	// owner sleeve's stop) refuse it, and the volatility verdict is its
 	// warning.
-	// The owner's one-shot override lifts the volatility gate and, since
-	// 2026-10-29 14:28 CET (owner: "I always need to be able to stay in
-	// control"), the premium limits for the owner's own additions
+	// The owner's one-shot override lifts the volatility gate and the
+	// premium limits for the owner's own additions
 	// (mandate_options_gate.go: what still binds). A machine sleeve's order
 	// never reads it.
 	override := s.mandateAdditionsOverride(now)
@@ -935,8 +930,7 @@ func (s *Server) mandateBudgetJudgement(draft rpc.OrderDraft, position rpc.Order
 // gap caps and the order's sleeve allocation.
 func (s *Server) mandateVolatilityGate(draft rpc.OrderDraft, position rpc.OrderPositionImpact, result *rpc.MandateRiskResult, input *mandate.Input, sleeve, legID string, now time.Time, ccy, open, action string) *rpc.TradingBlocker {
 	// A book over budget adds nothing, except in a sleeve inside its own risk
-	// allocation (owner, 2026-10-18 15:31 CEST: "yes, it should. unless you
-	// advise differently"): that sleeve keeps adding inside its allocation
+	// allocation: that sleeve keeps adding inside its allocation
 	// while the forced reduction cuts the sleeve furthest over its own. An
 	// unknown verdict adds nothing, ever. The same reading sizes a strategy
 	// row's buy (strategy_target.go), so the two never disagree.
@@ -984,7 +978,7 @@ func (s *Server) mandateVolatilityGate(draft rpc.OrderDraft, position rpc.OrderP
 		leg, ok := mandateOrderLeg(draft, &book)
 		if !ok {
 			// Fail closed: an order the evaluator cannot price is never passed
-			// unmeasured (core sleeve review, 2026-10-14).
+			// unmeasured.
 			return mandateUnpricedOrderGate(draft, result.Verdict, book, sleeve, overBudget, ccy, open, action)
 		}
 		// The order's units open in its sleeve: the allocations are judged with it
@@ -1030,7 +1024,7 @@ func (s *Server) mandateVolatilityGate(draft rpc.OrderDraft, position rpc.OrderP
 			Action:  "Size it smaller; `canary mandate` has each name's gap against its cap."}
 	}
 	// Allocations sit inside the whole-book limits: an addition also stays inside
-	// its own sleeve's allocation (2026-10-18 08:06 CEST).
+	// its own sleeve's allocation.
 	return mandateAllocationRefusal(sleeve, result.Verdict, with, ccy, open)
 }
 
@@ -1192,9 +1186,8 @@ func mandateLongOptionBound(draft rpc.OrderDraft, book mandate.Input, standing *
 // mandateGapBreachAdded finds the first underlying whose gap loss breaches
 // its cap with the order and did not before it, or breaches by more than it
 // did: an addition that creates or deepens a gap-cap breach. A broad-index
-// line is judged by the index gap group it moves with (owner decision
-// "1. A", 2026-10-30 09:41 CET): a hedge that leaves the group's standing
-// breach smaller adds none, though its own line is new.
+// line is judged by the index gap group it moves with: a hedge that leaves
+// the group's standing breach smaller adds none, though its own line is new.
 func mandateGapBreachAdded(before *mandate.Verdict, with mandate.Verdict) (mandate.UnderlyingReport, bool) {
 	prior := map[string]mandate.UnderlyingReport{}
 	var index *mandate.IndexGapReport

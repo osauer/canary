@@ -5,8 +5,8 @@ package rpc
 
 import "github.com/osauer/canary/v4/pkg/canaryrpc"
 
-// The owner's one-click mandate override from Desk's console (owner,
-// 2026-10-29 15:31 CET: "one-click: yes, ok"). policy.override stays
+// The owner's one-click mandate override from Desk's console.
+// policy.override stays
 // human-origin only; these two methods are the one other way to grant an
 // override, and only of mandate.vol_target_pct: Canary prepares exact terms,
 // the owner's device signs Desk's review of them, and Canary verifies that

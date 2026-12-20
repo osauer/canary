@@ -480,17 +480,16 @@ func cashPolicyConfirmationSentence(window time.Duration) string {
 	return "For " + d + " after your passkey or companion confirms a save, further saves from the same Desk console that let no more reach the broker need no new confirmation. You can change the " + d + " in Canary's protection policy file (confirmation_window in [cash]). A change to an order cap always asks your device."
 }
 
-// cashPolicyReliance is owner question 1 as the owner answered it
-// (2026-10-06 15:31 CEST: "Cache the decision for 5 or 10 minutes, if not
-// serious concerns"). Every save carries a confirmation reference. One that
-// relies on an earlier save, rather than on the owner's device now, is
-// accepted only when the save lets no more reach the broker (any consequence
-// is the serious concern and needs the device), when Canary recorded that
-// earlier save confirmed freshly by the same credential, and inside the
-// window Canary works out itself: the earlier receipt's time plus [cash]
-// confirmation_window in force now. Desk binds the reliance to its console
-// session. It returns the earlier save's receipt and the window's end, nil
-// for a fresh confirmation, or Canary's refusal.
+// cashPolicyReliance lets a recent device confirmation cover later saves for
+// a few minutes when no serious concern applies. Every save carries a
+// confirmation reference. One that relies on an earlier save, rather than on
+// the owner's device now, is accepted only when the save lets no more reach
+// the broker (any consequence is the serious concern and needs the device),
+// when Canary recorded that earlier save confirmed freshly by the same
+// credential, and inside the window Canary works out itself: the earlier
+// receipt's time plus [cash] confirmation_window in force now. Desk binds the
+// reliance to its console session. It returns the earlier save's receipt and
+// the window's end, nil for a fresh confirmation, or Canary's refusal.
 func (s *Server) cashPolicyReliance(ctx context.Context, c *rpc.CashPolicyConfirmation, consequences int, window time.Duration, now time.Time) (*cashPolicyReceipt, time.Time, error) {
 	if c.ConfirmedBy == "" {
 		return nil, time.Time{}, nil
@@ -818,12 +817,11 @@ func (s *Server) writeCashPolicyHalf(m *protectionPolicyManager, r cashPolicyRea
 
 // cashPolicyConfirm decides how a save is confirmed. A save that changes an
 // order cap takes only a fresh confirmation Canary verifies itself against
-// the constitution's pinned keys, in both directions and with no window
-// (owner decision 2026-10-07 08:33 CEST). Any other save may rely on an
-// earlier confirmation (cashPolicyReliance); a fresh one is verified when
-// the envelope carries a signature and a key is pinned, and kept for audit
-// only otherwise, as before. It returns the relied-on receipt and the
-// window's end, and the credential verified.
+// the constitution's pinned keys, in both directions and with no window. Any
+// other save may rely on an earlier confirmation (cashPolicyReliance); a
+// fresh one is verified when the envelope carries a signature and a key is
+// pinned, and kept for audit only otherwise, as before. It returns the
+// relied-on receipt and the window's end, and the credential verified.
 func (s *Server) cashPolicyConfirm(ctx context.Context, r cashPolicyRead, in rpc.CashPolicyApplyRequest, capChange bool, consequences int, window time.Duration, now time.Time) (*cashPolicyReceipt, time.Time, string, error) {
 	c := in.Confirmation
 	keys, message := cashPolicyDeviceKeys(r.con.inForce)
@@ -914,13 +912,13 @@ func (s *Server) appendRiskPolicyEvent(ctx context.Context, at time.Time, entry 
 	return err
 }
 
-// cashPolicyRestore offers the owner's own values back (owner decision O5a,
-// 2026-10-07 08:30 CEST). While the files read a preset, the most recent
-// receipt whose stance before was custom carries the values that preset
-// replaced; keys that save left alone are completed from the preset it
-// applied. The offer is withdrawn when the files' revision is not the one
-// Canary's latest save wrote: a hand edit, policy ensure or another writer
-// changed them since. Nil while the files read custom.
+// cashPolicyRestore offers the owner's own values back (owner decision O5a).
+// While the files read a preset, the most recent receipt whose stance before
+// was custom carries the values that preset replaced; keys that save left
+// alone are completed from the preset it applied. The offer is withdrawn when
+// the files' revision is not the one Canary's latest save wrote: a hand edit,
+// policy ensure or another writer changed them since. Nil while the files
+// read custom.
 func (s *Server) cashPolicyRestore(ctx context.Context, r cashPolicyRead, stance rpc.CashPolicyPreset) *rpc.CashPolicyRestore {
 	if !cashPolicyPresetIsPreset(stance.ID) || s.coreStore == nil || !s.coreStore.Health().Ready {
 		return nil
@@ -996,7 +994,8 @@ func writeCashPolicyBackup(path string, data []byte, now time.Time) (string, err
 	return "", errors.New("ten backups already carry this second")
 }
 
-// cashPolicyStamp is a save's time in Europe/Berlin, 2026-10-06 14:05 CEST.
+// cashPolicyStamp is a save's time in Europe/Berlin, laid out as
+// "2006-01-02 15:04 MST".
 func cashPolicyStamp(t time.Time) string {
 	loc, err := time.LoadLocation("Europe/Berlin")
 	if err != nil {

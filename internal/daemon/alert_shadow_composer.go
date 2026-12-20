@@ -103,9 +103,8 @@ const (
 	// fresh occurrence, re-paging the operator for an alert they already have.
 	// It is only ever compared against itself, never displayed.
 	stressEpisodeIdentity = "portfolio_canary"
-	// marginEpisodeIdentity keys the independent margin-cushion episode
-	// (2026-07-30 operator decision). Same persistence rule as
-	// stressEpisodeIdentity: never change it.
+	// marginEpisodeIdentity keys the independent margin-cushion episode.
+	// Same persistence rule as stressEpisodeIdentity: never change it.
 	marginEpisodeIdentity               = "margin_cushion"
 	alertShadowCursorNudges             = "nudges"
 	alertShadowCursorRegime             = "regime"
@@ -1511,14 +1510,14 @@ func alertShadowRegimeSourceEvidence(result rpc.RegimeSnapshotResult, name strin
 }
 
 // alertShadowRegimeStagePolicy decides which lifecycle states mint an active
-// page-worthy episode. D2 (operator decision 2026-08-11): the page channel
+// page-worthy episode. D2: the page channel
 // inherits the composite's own eligibility discipline — only confirmed stress
 // at act severity and panic at act or urgent page; early-warning and every
 // watch-grade state are panel-and-brief surfaces, never pages. Replay
-// evidence: the 3,248 retained decisions (2026-07-20 → 08-11) carry 950
+// evidence: 3,248 retained decisions over three weeks carried 950
 // governor-held confirmed_stress@watch lines and this rule pages none of
-// them, while the two legitimate July VIX-shock act windows would each have
-// paged once.
+// them, while the two legitimate VIX-shock act windows in them would each
+// have paged once.
 func alertShadowRegimeStagePolicy(lifecycle rpc.LifecycleState) (rpc.AlertSeverity, bool, bool) {
 	severity := rpc.AlertSeverity(strings.ToLower(strings.TrimSpace(lifecycle.Severity)))
 	if alertShadowSeverityRank(severity) < 0 {
@@ -2319,16 +2318,16 @@ func alertShadowMapStress(scope alertShadowBrokerScope, result rpc.StressResult,
 	return batch
 }
 
-// alertShadowMarginObservation is the independent account-risk producer
-// (2026-07-30 operator decision): a low margin cushion alerts on its own
-// authority, without the market confirmation the top-level stress verdict
-// requires — the alert channel must not stay silent through an
-// account-only emergency in a calm market. Severity comes from the margin
-// signal the stress engine already raised from Rulebook rule 19's verdict and
-// its watch and act bands, so this producer owns no thresholds and the policy
-// keeps exactly one copy. Recovery rides the synthesized
-// source-level negative, gated by MarginEvidenceObserved: an observed
-// healthy cushion recovers the episode, an unobserved cushion holds it.
+// alertShadowMarginObservation is the independent account-risk producer: a
+// low margin cushion alerts on its own authority, without the market
+// confirmation the top-level stress verdict requires — the alert channel must
+// not stay silent through an account-only emergency in a calm market.
+// Severity comes from the margin signal the stress engine already raised from
+// Rulebook rule 19's verdict and its watch and act bands, so this producer
+// owns no thresholds and the policy keeps exactly one copy. Recovery rides
+// the synthesized source-level negative, gated by MarginEvidenceObserved: an
+// observed healthy cushion recovers the episode, an unobserved cushion holds
+// it.
 func alertShadowMarginObservation(scope alertShadowBrokerScope, result rpc.StressResult, batch alertShadowSourceBatch, observedAt time.Time) (observation alertEpisodeObservation, active, observed bool) {
 	var worst risk.SignalSeverity
 	for _, sig := range result.Signals {
@@ -2525,8 +2524,8 @@ func alertShadowMapRulebook(scope alertShadowBrokerScope, result rpc.RulesResult
 	// worst tracks only source-fatal conditions: a malformed shape, a forged
 	// vocabulary, or evidence already expired when observed. Honest per-source
 	// degradations no longer poison the batch — they become per-rule coverage
-	// gaps through the relevance map below (operator decision 2026-08-03:
-	// an alert is held back only when its own rule is broken).
+	// gaps through the relevance map below: an alert is held back only when
+	// its own rule is broken.
 	worst := rpc.AlertEvidenceCurrent
 	reason := alertShadowReasonCurrent
 	fatal := func(evidence rpc.AlertEvidenceHealth, why string) {
@@ -2639,7 +2638,7 @@ func alertShadowMapRulebook(scope alertShadowBrokerScope, result rpc.RulesResult
 			continue
 		}
 		if id == risk.RuleGreenDayAction {
-			// Coverage-neutral by operator decision (2026-08-03): the nudge's
+			// Coverage-neutral: the nudge's
 			// status ceiling is info, so it can never alert; a row that cannot
 			// alert must not be able to silence the source either.
 			continue
@@ -3193,8 +3192,8 @@ func alertShadowMapNudges(input alertShadowNudgeInput, observedAt time.Time) (ma
 		// Housekeeping never pages: only capital protection mints an active
 		// alert episode from the nudge surface. Process kinds keep their nudge
 		// chip on the Brief tab and their Action Queue entry — this composer
-		// simply mints no page-worthy episode for them. Operator decision
-		// 2026-08-11 (companion to the D2 regime page policy).
+		// simply mints no page-worthy episode for them (the companion to the D2
+		// regime page policy).
 		if !alertNudgeKindPages(canonical.Kind) {
 			continue
 		}

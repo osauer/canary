@@ -8,7 +8,7 @@ import (
 	"slices"
 )
 
-// The regime gate (owner decisions 2026-11-03 13:29 CET): three readings from
+// The regime gate: three readings from
 // daily closes Canary already keeps, and three states from how many hold.
 // The index's trend is the library's trend-sma10m read on every close, not
 // only at month-end: SPY's close above the mean of the current close and the

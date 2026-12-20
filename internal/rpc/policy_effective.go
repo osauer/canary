@@ -47,8 +47,8 @@ const (
 	// PolicySourceNeedsYourNumber: the feature behind the key stays off or
 	// holds until the owner writes a number or decision.
 	PolicySourceNeedsYourNumber = "needs_your_number"
-	// PolicySourceNotWritten: a cash-sweep number absent from the file. Since
-	// the reserve design (2026-10-05) Canary never fills it from a default.
+	// PolicySourceNotWritten: a cash-sweep number absent from the file.
+	// Canary never fills it from a default.
 	PolicySourceNotWritten = "not_written"
 	// PolicySourceRetired: a key old files may still carry; it has no effect.
 	PolicySourceRetired = "retired"

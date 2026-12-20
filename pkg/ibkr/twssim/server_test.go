@@ -174,7 +174,7 @@ func TestListenRefusesLiveAddresses(t *testing.T) {
 // reqPositionsMulti answers with a row per held line, the option's contract
 // whole, and an end, as IBKR's EDecoder reads them; another account gets the
 // end only. Unanswered, every preview reading positions this way waited out
-// its timeout (2026-12-17: 5 s each).
+// its timeout (5 s each).
 func TestServerAnswersPositionsMulti(t *testing.T) {
 	s := Start(t, Options{Book: OptionsBook(time.Now())})
 	cl := dialClient(t, s, 7)

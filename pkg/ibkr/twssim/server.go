@@ -53,7 +53,7 @@ type Options struct {
 	// DefinitionDelay holds each contract-details and option-chain answer
 	// back this long, each on its own, as the broker answers lookups in
 	// parallel and each takes time (IBKR answered option contract details
-	// in about one to three seconds a horizon on 2026-11-24).
+	// in about one to three seconds a horizon, seen live).
 	DefinitionDelay time.Duration
 	// RejectLegOpenClose answers a BAG whose leg carries an open/close
 	// instruction (1 open, 2 close) with error 10123, as an account that
@@ -472,8 +472,8 @@ func (ss *session) accountUpdatesRequest(subscribe bool, account string) {
 		return
 	}
 	if ss.accountUpdates {
-		// A subscribe on a live subscription is not a refresh: on 2026-11-21
-		// TWS answered none of 21 repeats in ten minutes with a row or an end
+		// A subscribe on a live subscription is not a refresh: live, TWS
+		// answered none of 21 repeats in ten minutes with a row or an end
 		// marker.
 		s.mu.Unlock()
 		return
@@ -496,7 +496,7 @@ func (ss *session) accountUpdatesRequest(subscribe bool, account string) {
 
 // HoldStartup makes every later startAPI wait hold for its startup burst,
 // after a 2110 notice sent at once, as a TWS whose own link to IBKR is down
-// may: on 2026-12-01 a bulk-lane connect during such a break took longer than
+// may: once a bulk-lane connect during such a break took longer than
 // the daemon's handshake budget. The client id counts as taken from startAPI,
 // as at TWS. Zero answers at once again.
 func (s *Server) HoldStartup(hold time.Duration) {
@@ -514,7 +514,7 @@ func (s *Server) HoldStartup(hold time.Duration) {
 // socketBound is the pessimistic case: the withheld state sticks to every
 // socket that subscribed while unloaded, so only a new session gets the book.
 // Whether a real TWS answers an unsubscribe and subscribe on the same socket
-// with the book is not on record; a new socket got it on 2026-11-24.
+// with the book is not on record; a new socket got it, seen live.
 func (s *Server) SetPortfolioLoaded(loaded, socketBound bool) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -604,8 +604,8 @@ func (ss *session) positions() {
 // IBKR's EDecoder reads it: a positionMulti row per held line (version 1,
 // the request id, the account, the contract, the position, the average cost,
 // the model code), then positionMultiEnd. Another account gets the end only.
-// Before 2026-12-17 the simulator did not answer it, so every preview that
-// read the account's positions this way waited out its 5 s timeout.
+// Unanswered, every preview that read the account's positions this way
+// waited out its 5 s timeout.
 func (ss *session) positionsMulti(reqID int, account, model string) {
 	b := ss.srv.book
 	b.mu.Lock()
@@ -758,8 +758,8 @@ func (ss *session) marketData(reqID int, cq contractQuery, genericTicks string, 
 	if feed == FeedDelayed {
 		dataType = "3"
 	}
-	// An option whose market is closed answers as IBKR did on 2026-11-24
-	// before the US open: frozen (type 2), both sides and the model, no
+	// An option whose market is closed answers as IBKR did live before the
+	// US open: frozen (type 2), both sides and the model, no
 	// displayed bid or ask size.
 	frozen := found[0].SecType == "OPT" && feed != FeedDelayed && !ss.srv.sessionOpen(marketOf(found[0]))
 	if frozen {
@@ -819,9 +819,10 @@ func (ss *session) marketData(reqID int, cq contractQuery, genericTicks string, 
 	ss.send(out...)
 }
 
-// history answers reqHistoricalData with daily bars (dailyBars). Until 2026-11-27 the bars ended on the day
-// before the clock's UTC date, so from the close until 19:00 New York time
-// the series lacked the session a daemon had just completed and read stale.
+// history answers reqHistoricalData with daily bars (dailyBars). The bars
+// used to end on the day before the clock's UTC date, so from the close until
+// 19:00 New York time the series lacked the session a daemon had just
+// completed and read stale.
 func (ss *session) history(fs []string) {
 	reqID := atoi(field(fs, 0))
 	found := ss.srv.book.lookup(atoi(field(fs, 1)), field(fs, 2), field(fs, 3), field(fs, 10))

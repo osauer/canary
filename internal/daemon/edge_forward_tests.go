@@ -124,7 +124,7 @@ const (
 // before everything else in the request. Read last, a request that ran into
 // its deadline while the daemon was busy after a restart got a failed read,
 // and the failure was served as an empty list beside an otherwise full reply
-// (seen 2026-11-20 08:21 CET, 53 seconds after a start): a reader could not
+// (seen 53 seconds after a start): a reader could not
 // tell "could not be read" from "nothing is registered". A registry that
 // cannot be read is said so, by reason, and no rule is listed.
 func (s *Server) edgeForwardTestsForRequest(ctx context.Context) ([]rpc.EdgeForwardTest, string) {

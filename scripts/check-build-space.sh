@@ -5,8 +5,7 @@
 # Keep development builds from exhausting the volume that holds live audit data.
 # Below the 8 GiB floor the Go build cache is trimmed, least recently used
 # entries first, until every build filesystem is back above it; the gate never
-# refuses for space (owner instruction 2026-10-07 09:49 CEST: "trim
-# automatically, do not refuse"). Go refreshes an entry's mtime at most once an
+# refuses for space. Go refreshes an entry's mtime at most once an
 # hour while it is used, so the last step keeps everything used in the last two
 # hours and a build running in another worktree loses nothing it needs; a
 # trimmed entry is recompiled on its next use.

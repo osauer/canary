@@ -18,8 +18,7 @@ import (
 
 // The fan-out drops a leg whose expiry has passed on its own clock, so the
 // jobs expire thirty days after the test runs. A fixed date here failed every
-// run from the moment that date's SPX settlement passed (2026-11-20 09:30 New
-// York).
+// run from the moment that date's SPX settlement passed.
 func gammaTestJobs(n int) []gammaLegSpec {
 	expiry := time.Now().AddDate(0, 0, 30)
 	jobs := make([]gammaLegSpec, 0, n)
@@ -44,10 +43,10 @@ func newGammaTestFanout(fetch legFetcher, linkDown func() bool) *gammaLegFanout 
 	}
 }
 
-// The 2026-10-01 incident: a fan-out in flight when TWS reported 1100 kept
-// subscribing ~100 SPX options a minute for the rest of its job list. Once the
-// link latch reads down, no further leg may be requested and the compute
-// fails with the backend-link error instead of publishing a partial slice.
+// A fan-out in flight when TWS reported 1100 once kept subscribing ~100 SPX
+// options a minute for the rest of its job list. Once the link latch reads
+// down, no further leg may be requested and the compute fails with the
+// backend-link error instead of publishing a partial slice.
 func TestGammaFanoutStopsWhenBackendLinkDrops(t *testing.T) {
 	var fetched, down atomic.Int32
 	fetch := func(context.Context, *ibkrlib.Connector, string, string, string, float64, string, float64, time.Time, string) legResult {

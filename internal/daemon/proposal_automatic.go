@@ -25,7 +25,7 @@ import (
 	ibkrlib "github.com/osauer/canary/v4/pkg/ibkr"
 )
 
-// Pre-authorised protection submission (owner decision D3, 2026-09-21; see
+// Pre-authorised protection submission (owner decision D3; see
 // docs/docs/operate/protection.md, "Pre-authorised buckets").
 //
 // The daemon places the protective orders it already proposes, for the
@@ -167,8 +167,7 @@ type automaticSubmissionRecord struct {
 	// the owner's act (re-sized, dropped out of the set, blocked, or refused
 	// at send because the row moved on; never ignored or proposals switched
 	// off): the row served again in the same breach keeps this record's veto
-	// clock, paused for the gap (owner, 2026-11-03 20:47 CET; review 21:17
-	// CET). A clock started before the session the row would be
+	// clock, paused for the gap. A clock started before the session the row would be
 	// sent in still restarts at that session (automaticNewSessionReason).
 	CarryClock bool `json:"carry_clock,omitempty"`
 	// Step is a placed mandate sale's stepping state (mandate_cut_step.go):
@@ -469,17 +468,15 @@ func automaticBucketFor(p rpc.TradeProposal) string {
 }
 
 // automaticBucket is automaticBucketFor with the core's exclusion (owner
-// decision D5, 2026-10-18 08:06 CEST): protection's automatic sales leave
+// decision D5): protection's automatic sales leave
 // out the core sleeve's contract, so a protection sale cannot lower the
 // holding the next decision would buy back. The mandate's forced reduction
 // still covers it, and its rows are still served for the owner's hand.
 //
 // A sale of a put on a hedge-listed index is never automatic, whatever bucket
-// names it and whatever the owner pre-authorised (the owner's rule of
-// 2026-11-04 21:04 CET, that a hedge-listed put is never sold; 2026-11-14
-// 05:45 CET: protection is sold on the device only). Until then only the list of
-// pre-authorised buckets kept a put measured as directional from an
-// unattended exit.
+// names it and whatever the owner pre-authorised: protection is sold on the
+// device only. The list of pre-authorised buckets alone would not keep a put
+// measured as directional from an unattended exit.
 func (e *proposalEngine) automaticBucket(p rpc.TradeProposal) string {
 	bucket := automaticBucketFor(p)
 	if bucket != "" && hedgePutSale(e.rulebookPolicy(), p) {
@@ -499,7 +496,7 @@ func (e *proposalEngine) automaticBucket(p rpc.TradeProposal) string {
 
 // coreLine reports whether a row trades a reserved line: the core sleeve's
 // contract, or the line a live register entry reserves (strategy_placement.go;
-// D5 extended to every entry on 2026-10-19).
+// D5 extended to every entry).
 func (e *proposalEngine) coreLine(p rpc.TradeProposal) bool {
 	if e == nil || e.server == nil || p.Contract.ConID <= 0 {
 		return false
@@ -512,7 +509,7 @@ func (e *proposalEngine) coreLine(p rpc.TradeProposal) bool {
 // one of another entry's reserved line.
 const (
 	automaticCoreExcludedReason     = "the core sleeve's contract is outside protection's automatic sales (owner decision D5); the mandate's forced reduction still covers it"
-	automaticStrategyExcludedReason = "a registered strategy's line is outside protection's automatic sales, as the core's is (owner decision D5, extended 2026-10-19); the mandate's forced reduction still covers it"
+	automaticStrategyExcludedReason = "a registered strategy's line is outside protection's automatic sales, as the core's is (owner decision D5); the mandate's forced reduction still covers it"
 )
 
 // automaticExcludedReason names why a reserved line's record is superseded.
@@ -540,7 +537,7 @@ func (e *proposalEngine) automaticPolicyAuthority() (protectionPolicy, bool, *rp
 	}
 	// Pre-authorised submission pauses while a config.toml section that
 	// shapes it ([trading], [auto_trade], [rulebook]) runs on Canary's
-	// defaults; manual exits and trims continue (owner decision 2026-09-26).
+	// defaults; manual exits and trims continue.
 	if paused, _ := e.server.configPausesAutomation(); paused {
 		return protectionPolicy{}, false, nil
 	}
@@ -736,7 +733,7 @@ func (e *proposalEngine) reconcileAutomatic(ctx context.Context) {
 				// at this one, so it gets a fresh record (its episode clock
 				// inherited below). Without this, a revision that changed
 				// and changed back left every row without a record
-				// (2026-10-31: the whole reduction batch, three times).
+				// (once the whole reduction batch, three times).
 				continue
 			}
 			rec := &automaticSubmissionRecord{
@@ -783,7 +780,7 @@ func (e *proposalEngine) reconcileAutomatic(ctx context.Context) {
 							rec.SubmitAt = prior.SubmitAt.Add(now.Sub(prior.ResolvedAt))
 						}
 						// The pause keeps the whole window usable, never more:
-						// a clock past its window (2026-11-04: a session wait
+						// a clock past its window (a session wait
 						// carried into the pause, 62 minutes after the row came
 						// back) would let newer rows beat it.
 						if latest := now.Add(window); rec.SubmitAt.After(latest) {
@@ -1270,8 +1267,8 @@ func (e *proposalEngine) automaticSessionDue(prop rpc.TradeProposal, due time.Ti
 // own window on a weekday, when it rests at the broker before the open as
 // designed, and holds it while the currency market is closed: its preview
 // prices the notional off the exact-session FX quote, which the weekend has
-// none of, so the send would be refused and never retried (2026-10-31: the
-// two stock stops fell due at 15:14 CET on a Saturday and both failed).
+// none of, so the send would be refused and never retried (two stock stops
+// once fell due on a Saturday afternoon and both failed).
 // A row in the base currency needs no quote, but waits the same few hours
 // rather than teaching the scheduler the account's base currency.
 func automaticCurrencySessionDue(prop rpc.TradeProposal, due time.Time) time.Time {

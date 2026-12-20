@@ -14,7 +14,7 @@ import (
 // The producer emits a recovery for one registry evaluation only, and the app
 // samples the snapshot once per poll. A recovery that falls between two
 // samples used to make every later snapshot an invalid transition, which held
-// intake shut for every source from 2026-08-15 onward.
+// intake shut for every source from then on.
 func TestAlertDeliveryReopenAfterUnobservedRecoveryKeepsIntakeOpen(t *testing.T) {
 	dir := t.TempDir()
 	store, err := Open(dir)

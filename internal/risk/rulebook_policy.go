@@ -98,7 +98,7 @@ type RulebookPolicy struct {
 	OptionLineWatchPct float64 `toml:"option_line_watch_pct" json:"option_line_watch_pct"`
 	// OptionLineActPct acts at or above this long-option premium at risk as a percent of NLV. It also supplies the budget governor's per-line limit under basis = rulebook.
 	OptionLineActPct float64 `toml:"option_line_act_pct" json:"option_line_act_pct"`
-	// OptionNameActPct caps the premium at risk on one underlying, every long option on it summed, protection included (the higher of price paid and current value, as rule 2 measures a line), as a percent of NLV. An option buy that would take the name past it is refused at every order gate; the premium budget's act level caps the book the same way. Owner decision 2026-10-23 18:22 CEST: options add risk within premium limits, not within the mandate's volatility budget.
+	// OptionNameActPct caps the premium at risk on one underlying, every long option on it summed, protection included (the higher of price paid and current value, as rule 2 measures a line), as a percent of NLV. An option buy that would take the name past it is refused at every order gate; the premium budget's act level caps the book the same way. Options add risk within premium limits, not within the mandate's volatility budget.
 	OptionNameActPct float64 `toml:"option_name_act_pct" json:"option_name_act_pct"`
 	// HedgeLineWatchPct watches at or above this protection option's premium at risk as a percent of NLV. Rule 12 separately measures total hedge size.
 	HedgeLineWatchPct float64 `toml:"hedge_line_watch_pct" json:"hedge_line_watch_pct"`
@@ -195,7 +195,7 @@ func DefaultRulebookPolicy() RulebookPolicy {
 			RuleMarginHeadroom:     RuleModeAlert,
 			// Rule 20 alerts by default: the row exists so that premium added
 			// into a print is seen, which rule 8 in track mode never showed
-			// (a held name, 2026-10-29). Proposed 2026-10-31; the owner's file decides.
+			// for a held name. The owner's file decides.
 			RuleEarningsPremiumFreeze: RuleModeAlert,
 		},
 		SingleNameWatchPct:   30,
@@ -214,8 +214,8 @@ func DefaultRulebookPolicy() RulebookPolicy {
 		Clusters:             map[string][]string{},
 		OptionLineWatchPct:   5,
 		OptionLineActPct:     10,
-		// The per-name premium cap for option additions: 15% of NLV (owner
-		// decision 2026-10-23 18:22 CEST). Written into the policy file at
+		// The per-name premium cap for option additions: 15% of NLV. Written
+		// into the policy file at
 		// this value by the rulebook migration; the file is read from there.
 		OptionNameActPct:       15,
 		HedgeLineWatchPct:      15,
@@ -230,11 +230,10 @@ func DefaultRulebookPolicy() RulebookPolicy {
 		RedOnGreenSPYUpPct:     0.5,
 		WinnerTrimDayUpPct:     4,
 		WinnerTrimMinExpoPct:   15,
-		// Rule 3 premium budget and rule 15 net exposure bands: owner
-		// decisions of 2026-09-30 (amendment 17). Rule 3's watch level (the
-		// budget for new buying) tightens with the regime; its act level (the
-		// cap) is the same in every set by default (reviewer decision
-		// 2026-09-30 10:12 CEST), so volatility alone forces no sale.
+		// Rule 3 premium budget and rule 15 net exposure bands (amendment
+		// 17). Rule 3's watch level (the budget for new buying) tightens with
+		// the regime; its act level (the cap) is the same in every set by
+		// default, so volatility alone forces no sale.
 		RegimeCalm: RegimeThresholds{
 			PremiumBudgetWatchPct: 25,
 			PremiumBudgetActPct:   35,
@@ -270,7 +269,7 @@ func DefaultRulebookPolicy() RulebookPolicy {
 		ExitWatchLossPct:         40,
 		ExitActLossPct:           60,
 		FXExposureWatchPct:       60,
-		// Rule 19 margin headroom: owner decision of 2026-09-30 (amendment 18).
+		// Rule 19 margin headroom (amendment 18).
 		MarginHeadroomWatchPct: 30,
 		MarginHeadroomActPct:   15,
 		HedgeSymbols:           []string{"SPY", "SPX", "SPXW", "QQQ", "IWM"},

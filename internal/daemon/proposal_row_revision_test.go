@@ -13,7 +13,7 @@ import (
 
 // A cash sweep sized from free cash moves on every refresh while net
 // liquidation value moves. That must move the list and the sweep row, never
-// a stop the owner is confirming: 2026-10-05 a trailing stop was refused
+// a stop the owner is confirming: a trailing stop was once refused
 // stale_revision because the sweep re-sized between prepare and submit.
 func TestRowRevisionStandsWhenAnotherRowMoves(t *testing.T) {
 	now := cashSweepTestNow()

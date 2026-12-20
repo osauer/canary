@@ -59,8 +59,8 @@ type refusal struct {
 // previews it: a known, modelled order type and time in force, and every
 // price the order type uses on the contract's price grid. The grid is the
 // one contract details name (minTick and the market rule); paper TWS
-// refused a 0.053 limit on a 0.01 option with 110 at WhatIf (observed
-// 2026-12-16, order-staging.md).
+// refused a 0.053 limit on a 0.01 option with 110 at WhatIf (observed,
+// order-staging.md).
 func checkOrder(o PlaceOrder, in Instrument) (refusal, bool) {
 	switch {
 	case !slices.Contains(ibkrOrderTypes, o.OrderType):

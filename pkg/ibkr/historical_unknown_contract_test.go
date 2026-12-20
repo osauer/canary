@@ -11,7 +11,7 @@ import (
 // IBKR answers a history request for a contract it no longer knows with
 // code 162 "Unknown contract", not code 200. Read as a route failure, the
 // read tried every route and the quote fallback asked again every five
-// minutes, six requests each time (WHLR, from 2026-10-29). It is the
+// minutes, six requests each time (seen live with WHLR). It is the
 // broker's no-definition verdict: no alternate route, the definition
 // backoff and the retired-identity refresh.
 func TestHistoryUnknownContractIsTheBrokersNoDefinitionVerdict(t *testing.T) {

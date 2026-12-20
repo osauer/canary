@@ -133,8 +133,7 @@ func TestPolicyScreensMarkUnreviewedFilesAndMissingNumbers(t *testing.T) {
 
 // `canary policy ensure --apply-plan` writes policy files out of process, so
 // it takes the daemon's instance lock and refuses while a daemon holds it:
-// a running daemon rereads the files and writes them for a save from Desk
-// (design 2026-10-07 §7.2).
+// a running daemon rereads the files and writes them for a save from Desk.
 func TestPolicyEnsureApplyPlanRefusesWhileADaemonRuns(t *testing.T) {
 	home := isolatePolicyHome(t)
 	t.Setenv("CANARY_SOCKET", filepath.Join(home, "run", "ibkr.sock"))

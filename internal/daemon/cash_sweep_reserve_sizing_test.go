@@ -15,12 +15,11 @@ import (
 	"github.com/osauer/canary/v4/internal/rpc"
 )
 
-// The reserve and order sizing (owner decisions 2026-10-05 18:35 CEST):
-// reserve = the largest of reserve_floor_base, reserve_pct_nlv of NLV and the
-// planned needs, held in the base currency; a buy is at least
-// min_order_notional and at most the larger of max_order_notional and
-// max_order_pct_nlv of NLV; a redemption is never held to the minimum; every
-// number comes from the file.
+// The reserve and order sizing: reserve = the largest of reserve_floor_base,
+// reserve_pct_nlv of NLV and the planned needs, held in the base currency; a
+// buy is at least min_order_notional and at most the larger of
+// max_order_notional and max_order_pct_nlv of NLV; a redemption is never held
+// to the minimum; every number comes from the file.
 
 // ownerSizedSweepPolicy writes the owner's numbers: floor 10,000, 10% of
 // NLV, orders 20,000 to max(50,000, 10% of NLV) on a 1,000 grid, keep_cash
@@ -444,9 +443,8 @@ func TestProtectionMaterialisationPreservesOwnerValues(t *testing.T) {
 	}
 }
 
-// The order grid (owner decision 2026-10-06 08:22 CEST): a buy rounds down
-// to order_step_base and a redemption target rounds up; no step, or a
-// nonfinite amount, leaves the amount alone.
+// The order grid: a buy rounds down to order_step_base and a redemption
+// target rounds up; no step, or a nonfinite amount, leaves the amount alone.
 func TestCashSweepOnStep(t *testing.T) {
 	for _, tc := range []struct {
 		name         string

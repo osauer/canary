@@ -70,7 +70,7 @@ func (a *authorityIncident) observe(health corestore.Health, cause error) {
 
 // keepLatchEvidence saves the store's files while the latch holds writes
 // still. The next open folds the WAL into the database, which took the page
-// images of the 2026-11-06 latch with it, and removes an outside opener's
+// images of an earlier latch with it, and removes an outside opener's
 // daemon.db-shm.
 func (s *Server) keepLatchEvidence(code string, now time.Time) {
 	ctx, cancel := context.WithTimeout(context.Background(), lostWriteEvidenceBudget)

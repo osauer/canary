@@ -21,8 +21,7 @@ import (
 	ibkrlib "github.com/osauer/canary/v4/pkg/ibkr"
 )
 
-// The cash sweep (internal-docs/design/cash-sweep.md; owner decisions S1–S6
-// and O1–O6, 2026-09-30).
+// The cash sweep (internal-docs/design/cash-sweep.md).
 //
 // Per currency, in that currency: cash is the lower of trade-date and settled
 // cash, committed is working buy orders plus armed queued buys, and free is
@@ -42,9 +41,8 @@ import (
 // owner lists cash_sweep under [cash] pre_authorised. Settled cash comes
 // from the broker's per-currency $LEDGER SettledCash field. The order journal
 // carries an unverified estimate only; without the broker observation the
-// sweep holds. The tax review is advisory (owner decision
-// 2026-09-30 12:35 CEST): an unreviewed sweep adds a detail line and blocks
-// nothing.
+// sweep holds. The tax review is advisory: an unreviewed sweep adds a detail
+// line and blocks nothing.
 
 // cashSweepLedgerRow is one currency's cash observation from the account
 // ledger. Observed false means the row carried no cash balance; Settled is
@@ -460,7 +458,7 @@ func cashSweepPlanCurrency(bucket *protectionCashSweepPolicy, in cashSweepInput,
 }
 
 // cashSweepSizingFor computes the reserve and the order bounds in base
-// currency from the file's numbers (owner decision 2026-10-05 18:35 CEST).
+// currency from the file's numbers.
 // Nil with no reason while a number is missing (the needs_your_number state
 // says which); nil with a reason when a figure they need cannot be read, so
 // the sweep holds rather than guess.
@@ -713,8 +711,8 @@ func cashSweepPlanRedeem(cp *cashSweepCurrencyPlan, sizing *rpc.CashSweepSizing,
 
 // cashSweepOnStep puts a sweep amount on the order grid (order_step_base,
 // converted to the currency): down for a buy, up for a redemption, so the
-// quantity holds while net liquidation value moves the reserve and the cap
-// (owner decision 2026-10-06 08:22 CEST). A step <= 0, or an amount or step
+// quantity holds while net liquidation value moves the reserve and the cap.
+// A step <= 0, or an amount or step
 // that is not finite, leaves the amount unchanged.
 func cashSweepOnStep(amount, step float64, up bool) float64 {
 	if !positiveFinite(step) || !finiteProtectionOptionPolicyValue(amount) {
@@ -1417,8 +1415,7 @@ func (e *proposalEngine) cashSweepCommitments(ctx context.Context, scope brokerS
 	ep := e.server.endpoint
 	e.server.mu.Unlock()
 	endpoint := e.server.tradingStatus(ep).Endpoint
-	// Staged buys commit cash as working ones do (owner instruction
-	// 2026-12-16 07:52 CET; commitmentsWithStaged).
+	// Staged buys commit cash as working ones do (commitmentsWithStaged).
 	commitments, _, err := e.server.commitmentsWithStaged(snapshot.Orders, e.queued.list(), scope, events, e.clock(), endpoint, "")
 	if err != nil {
 		return cashSweepCommitments{Reason: "the record of orders Canary staged in TWS cannot be read, so committed cash is unknown"}

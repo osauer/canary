@@ -414,7 +414,7 @@ func mandateLastSessionsIn(now time.Time, market marketcal.Market) (last, previo
 // and the bar carries the last continuous print, which the next read
 // replaces. The store therefore neither asks for a session's bar nor keeps
 // one before that, so a decision is never frozen on a close that changes
-// (2026-10-30: the core's London line read 40 seconds after the close at
+// (once the core's London line read 40 seconds after the close at
 // 155.62, final 155.64, and the month held with core_target_drift).
 func mandateSettledSessionsIn(at time.Time, market marketcal.Market) (last, previous string, ok bool) {
 	return mandateLastSessionsIn(at.Add(-coreDecisionAfter), market)

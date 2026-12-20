@@ -41,12 +41,11 @@ func keepMandateEvaluation(t *testing.T, s *Server, pos *rpc.PositionsResult) *m
 	return fixture.Input
 }
 
-// Canary's own proposals are priced for the index fall exactly as the
-// reduce plan prices its legs (owner, 2026-10-28 06:41 CET): a sell of 40
-// of 100 index shares reads the same before and after as the plan cutting those
-// 40, a trailing stop reads unknown because it fills only when reached, a
-// cash sweep row carries no figure, and the snapshot's figure fills every
-// actionable row together.
+// Canary's own proposals are priced for the index fall exactly as the reduce
+// plan prices its legs: a sell of 40 of 100 index shares reads the same
+// before and after as the plan cutting those 40, a trailing stop reads
+// unknown because it fills only when reached, a cash sweep row carries no
+// figure, and the snapshot's figure fills every actionable row together.
 func TestProposalIndexLossMatchesTheReducePlan(t *testing.T) {
 	// The index line's beta is 1 by construction, so selling it must lessen
 	// the fall's loss; the synthetic names' betas are whatever their series
@@ -134,10 +133,10 @@ func TestProposalIndexLossUnknownWithoutAnEvaluation(t *testing.T) {
 	}
 }
 
-// A plan of named proposals prices exactly the named rows (owner,
-// 2026-10-28 06:41 CET): the figure equals the snapshot's for the same
-// rows, a row it cannot price leaves the whole figure unknown, an unknown
-// key is a blocked leg, and nothing from it can be submitted.
+// A plan of named proposals prices exactly the named rows: the figure equals
+// the snapshot's for the same rows, a row it cannot price leaves the whole
+// figure unknown, an unknown key is a blocked leg, and nothing from it can
+// be submitted.
 func TestReducePlanPricesNamedProposals(t *testing.T) {
 	pos := mandateReductionBook(mandateReductionStock("SPY", 9101, 100, 50), mandateReductionStock("SYNB", 9102, 200, 30))
 	s := indexLossServer(t, pos)
@@ -195,13 +194,13 @@ func scoreBook() []rpc.PositionView {
 	return []rpc.PositionView{spy, call}
 }
 
-// The reduce plan is scored on both sides against the loss limit (owner,
-// 2026-10-28 13:13 CET), in every sweep mode: the loss measure now and after
-// against the room (each cut line gives up its own premium or distance to
-// the stop), the index rise beside the fall (a long book gains less in the
-// rise and loses less in the fall once cut), and the trading cost, half the
-// spread times units times multiplier. A leg without a two-sided quote
-// makes the cost unknown, never partial.
+// The reduce plan is scored on both sides against the loss limit, in every
+// sweep mode: the loss measure now and after against the room (each cut line
+// gives up its own premium or distance to the stop), the index rise beside
+// the fall (a long book gains less in the rise and loses less in the fall
+// once cut), and the trading cost, half the spread times units times
+// multiplier. A leg without a two-sided quote makes the cost unknown, never
+// partial.
 func TestReducePlanScoresBothSidesAgainstTheLossLimit(t *testing.T) {
 	srv, pos := newReducePreviewTestServer(t, scoreBook()...)
 	pos.Portfolio.BaseCurrency = "EUR"
@@ -326,12 +325,11 @@ func beforeAfter(before, after *float64) string {
 }
 
 // The broker's portfolio stream carries a mark for an option and never a
-// bid or ask (live book 2026-10-28 17:19 CET: none of eight option rows had
-// one), so a cost read off the rows alone was unknown on every plan that
-// touched an option. A leg without a two-sided row quote is quoted by the
-// exact contract, as the hedge's future is; the row's own quote is kept
-// when it has one, and a quote that does not arrive leaves the cost
-// unknown, naming the line.
+// bid or ask (on a live book none of eight option rows had one), so a cost
+// read off the rows alone was unknown on every plan that touched an option.
+// A leg without a two-sided row quote is quoted by the exact contract, as
+// the hedge's future is; the row's own quote is kept when it has one, and a
+// quote that does not arrive leaves the cost unknown, naming the line.
 func TestReducePlanQuotesAnOptionLegWithoutARowQuote(t *testing.T) {
 	book := scoreBook()
 	book[1].Bid, book[1].Ask = nil, nil

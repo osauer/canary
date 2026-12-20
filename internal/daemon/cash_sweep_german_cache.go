@@ -20,11 +20,11 @@ import (
 //
 // Without it every rebuild fetched every listed ISIN: five requests each 30
 // seconds, about 2.7 s of the rebuild, and with the issuer's site unreachable
-// two 5 s timeouts ran into cashSweepResolveBudget on every rebuild (measured
-// 2026-12-14). A request the site did not answer therefore holds every
-// ISIN's read until the retry; a factsheet that answered and was refused
-// holds only its own, so one bad bill cannot starve the others. A read cut
-// short by its caller is no evidence about either and is not remembered.
+// two 5 s timeouts ran into cashSweepResolveBudget on every rebuild. A
+// request the site did not answer therefore holds every ISIN's read until the
+// retry; a factsheet that answered and was refused holds only its own, so one
+// bad bill cannot starve the others. A read cut short by its caller is no
+// evidence about either and is not remembered.
 type germanBillCache struct {
 	mu     sync.Mutex
 	bills  map[string]germanBill

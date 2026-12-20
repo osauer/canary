@@ -146,7 +146,7 @@ func TestCallerCancellationDoesNotPoisonTheSnapshot(t *testing.T) {
 }
 
 // An execDetailsEnd that arrives after its flight gave up is the Gateway's
-// late answer, not an unknown message. On 2026-10-20 one, during IBKR's
+// late answer, not an unknown message. Once one, during IBKR's
 // nightly reset, logged "Unhandled message ID 55" at WARN. It is named, with
 // how late it was, at WARN while the logging schedule wants attention and at
 // INFO otherwise; an end no request ever waited for stays in the debug log.

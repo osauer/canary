@@ -33,7 +33,7 @@ const opportunityRefreshRetryBase = 30 * time.Second
 // 15m thins the trail to match with no lost signal: the onset warn, the
 // per-cap heartbeat, the recovery info line, and the status "degraded" row all
 // remain, and recovery is kick-driven (postConnectSetup kicks both engines), so
-// the wider cap adds no recovery lag. (2026-07-12)
+// the wider cap adds no recovery lag.
 const opportunityRefreshBackoffCap = 15 * time.Minute
 
 type opportunityEngine struct {
@@ -301,10 +301,10 @@ func (e *opportunityEngine) refresh(ctx context.Context, show bool) (rpc.Opportu
 	policy, policyStatus := e.server.opportunityPolicies.Active()
 	policyBroken := policyStatus.Status == rpc.OpportunityPolicyStatusDrift || policyStatus.Status == rpc.OpportunityPolicyStatusError
 	if policyBroken {
-		// A drifted or unreadable file never blocks reads (owner decision
-		// 2026-09-26): the list is still computed under the policy in force.
-		// Exercise is not an exit or a trim, so its preview and submit stay
-		// blocked by the policy blockers attached to the snapshot below.
+		// A drifted or unreadable file never blocks reads: the list is still
+		// computed under the policy in force. Exercise is not an exit or a
+		// trim, so its preview and submit stay blocked by the policy blockers
+		// attached to the snapshot below.
 		if err := e.appendEvent(opportunityEvent{At: now, Type: "policy-" + policyStatus.Status, PolicyID: policyStatus.PolicyID, PolicyVersion: policyStatus.PolicyVersion, PolicyFingerprint: policyStatus.Fingerprint, Message: policyStatus.Message}); err != nil && e.server != nil && e.server.logger != nil {
 			e.server.logger.Warnf("opportunity policy %s event not journaled: %v", policyStatus.Status, err)
 		}

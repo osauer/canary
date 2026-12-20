@@ -83,8 +83,8 @@ type proposalEngine struct {
 	// streak start time and the latest failure's blocker codes alongside.
 	// Observability only — Run's backoff keeps its own counter — but
 	// without it a preserved-snapshot outage is invisible: the failures
-	// return err == nil and the served as_of silently freezes (observed
-	// 2026-06-11: 44 minutes stale, zero log lines).
+	// return err == nil and the served as_of silently freezes (once 44
+	// minutes stale with zero log lines).
 	refreshFailStreak int
 	refreshFailSince  time.Time
 	refreshFailCodes  []string
@@ -239,8 +239,8 @@ func (s *Server) installProposalEngine() {
 // doubles per consecutive transient failure and caps at the sustained-outage
 // ceiling. Without it the startup refresh races the gateway connect and the
 // cached "IBKR connection unavailable" blocker is served for a full cadence
-// (observed 2026-06-11: the SPA protection panel sat on the error for
-// 15 minutes after every `canary restart`).
+// (the SPA protection panel sat on the error for 15 minutes after every
+// `canary restart`).
 const proposalRefreshRetryBase = 30 * time.Second
 
 // proposalRefreshBackoffCap bounds sustained-failure retries independently of
@@ -339,8 +339,8 @@ func (e *proposalEngine) waitForRefresh(ctx context.Context, wait time.Duration)
 // Kick wakes Run for an immediate refresh, dropping the wake when one is
 // already pending. Called from postConnectSetup after RequestAccountUpdates
 // so a gateway reconnect refreshes the panel within seconds instead of
-// waiting out a backed-off timer (observed 2026-06-12: gateway back at
-// 10:53, panel stale until the 10:59:15 scheduled attempt).
+// waiting out a backed-off timer (a gateway back at 10:53 left the panel
+// stale until the 10:59:15 scheduled attempt).
 func (e *proposalEngine) Kick() {
 	if e == nil {
 		return
@@ -611,10 +611,10 @@ func (e *proposalEngine) refreshFor(ctx context.Context, show bool, preparing st
 	}
 	policy, policyStatus := e.server.protectionPolicies.Active()
 	if policyStatus.Status == rpc.ProtectionPolicyStatusDrift || policyStatus.Status == rpc.ProtectionPolicyStatusError {
-		// A drifted or unreadable file never blocks risk reduction (owner
-		// decision 2026-09-26): the policy in force keeps generating
-		// reduce-only proposals below, and only pre-authorised submission
-		// pauses. The event records the state on each refresh.
+		// A drifted or unreadable file never blocks risk reduction: the
+		// policy in force keeps generating reduce-only proposals below, and
+		// only pre-authorised submission pauses. The event records the state
+		// on each refresh.
 		if err := e.appendEvent(proposalEvent{At: now, Type: "policy-" + policyStatus.Status, PolicyID: policyStatus.PolicyID, PolicyVersion: policyStatus.PolicyVersion, PolicyFingerprint: policyStatus.Fingerprint, Message: policyStatus.Message}); err != nil && e.server != nil && e.server.logger != nil {
 			e.server.logger.Warnf("protection policy %s event not journaled: %v", policyStatus.Status, err)
 		}
@@ -1112,7 +1112,7 @@ func (e *proposalEngine) generateBookWithStrategies(ctx context.Context, policy 
 		}
 	}
 	// While [order_limits] misses a key the trading gate refuses every order
-	// preview, so no row reads ready (owner decision 2026-10-05 19:56 CEST).
+	// preview, so no row reads ready.
 	if e != nil && e.server != nil {
 		if limits := e.server.orderLimitsInForce(""); !limits.Complete {
 			b := orderRiskLimitBlocker(limits, orderLimitsIncompleteError(limits))
@@ -1523,8 +1523,7 @@ func trailingStopStockProposal(policy protectionPolicy, status rpc.ProtectionPol
 		return rpc.TradeProposal{}, false
 	}
 	// Shares that cover a short option stay out of the stop: sold on a
-	// trigger, they would leave the option uncovered (owner decision
-	// 2026-12-06 20:48 CET, "yes to both"). covering comes from
+	// trigger, they would leave the option uncovered. covering comes from
 	// sharesCoveringShortOptions; a line it covers whole gets a blocked row
 	// that says so instead of no row.
 	effect, fullyCovered := rpc.OrderPositionEffectClose, false
@@ -1585,13 +1584,12 @@ func trailingStopStockProposal(policy protectionPolicy, status rpc.ProtectionPol
 	if reference <= 0 {
 		proposalBlock(&p, "missing_reference_price", "stock/ETF trailing stop requires bid/ask or a positive portfolio mark")
 	}
-	// 23/5 mixed-mark policy (Owner decision 2026-12-09 07:06 CET): do not
-	// seed a stock/ETF trailing stop from a thin overnight quote. The clock
-	// decides, not the last trade's phase: a stock that has not traded tonight
-	// still carries its after-hours trade while its bid and ask are the
-	// night's. The 20:00 pause, weekends and holidays are not the night
-	// session and keep the rule they had; outside the calendar Canary holds
-	// the phase is unknown and nothing is blocked.
+	// 23/5 mixed-mark policy: do not seed a stock/ETF trailing stop from a
+	// thin overnight quote. The clock decides, not the last trade's phase: a
+	// stock that has not traded tonight still carries its after-hours trade
+	// while its bid and ask are the night's. The 20:00 pause, weekends and
+	// holidays are not the night session and keep the rule they had; outside
+	// the calendar Canary holds the phase is unknown and nothing is blocked.
 	if overnightUSStock(row, now) {
 		proposalBlock(&p, "overnight_stock_quote", "stock/ETF trailing stop is not seeded from an overnight (23/5) quote; wait for regular or extended-hours liquidity")
 	}
@@ -2881,7 +2879,7 @@ func (e *proposalEngine) submit(ctx context.Context, p rpc.TradeProposalSubmitPa
 // ("STOCK") verbatim made TWS reject the contract-details request with
 // error 321 on every refresh: the failure is never cached, so each held
 // stock row re-burned a request plus the full fetch timeout per cadence
-// (observed 2026-06-11, five names × 15-minute proposal cadence).
+// (five names at a 15-minute proposal cadence).
 func (e *proposalEngine) resolveRowMinTick(row rpc.PositionView) float64 {
 	if e == nil || e.server == nil {
 		return 0
@@ -3103,7 +3101,7 @@ func equivalentStockSecType(a, b string) bool {
 		// Position rows carry the wire label "STOCK"; order views carry
 		// "STK". Both must normalize together or conid-less orders (manual
 		// CLI previews, especially non-US) match no position and get falsely
-		// classified as uncovered (seen live 2026-07-19 paper rehearsal).
+		// classified as uncovered (seen live in a paper rehearsal).
 		if s == "ETF" || s == "STOCK" {
 			return "STK"
 		}
@@ -3338,8 +3336,8 @@ func proposalPreviewSafetyBlockers(prop rpc.TradeProposal, preview *rpc.OrderPre
 		return blockers
 	}
 	// Protection is close-or-reduce only. A cash row the [cash] authority
-	// admits, the sweep's bill buy (decision O1) or a leveling conversion
-	// (owner decision 2026-10-05 22:02 CEST), is judged by its own typed
+	// admits, the sweep's bill buy (decision O1) or a leveling conversion,
+	// is judged by its own typed
 	// bounds instead (cash_sweep_orders.go, currency_leveling_orders.go),
 	// and so is the core sleeve's buy of its own contract within its sized
 	// quantity (core_rebalance.go, core-sleeve.md review S4); everything

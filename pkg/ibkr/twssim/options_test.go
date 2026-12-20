@@ -75,7 +75,7 @@ func TestDefaultStrikesAndHeldTwin(t *testing.T) {
 // carry. A spread of an odd number of ticks put the midpoint between two
 // ticks on some days (the fourth SYNA 50 call every Friday, at 2.66 with
 // bid 2.61 and ask 2.72), so a sale priced at the midpoint on the grid sat
-// one tick above it and never filled (2026-11-27).
+// one tick above it and never filled.
 func TestOptionQuotesStraddleThePriceOnEveryDay(t *testing.T) {
 	start := time.Date(2026, 11, 23, 0, 30, 0, 0, time.UTC) // a Monday
 	for h := range 24 * 14 {

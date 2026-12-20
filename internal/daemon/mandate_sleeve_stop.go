@@ -12,14 +12,13 @@ import (
 	"github.com/osauer/canary/v4/internal/risk"
 )
 
-// The owner sleeve's drawdown stop (internal-docs/design/mandate-risk-budget.md,
-// "Risk allocations" and "The forced reduction"). The owner delegated the
-// setting on 2026-10-18 21:41 CEST ("Need your judgement, be on the
-// aggressive side") and the agent set: the stop is 25% of the owner sleeve's
-// own high-water mark, acting reduce-only to half the sleeve's risk, with the
-// whole book's 30% maximum loss unchanged as the backstop; reviewed when the
-// scorecard holds 100 entry weeks. The key is [mandate.sleeves]
-// owner_stop_pct; absent, nothing here runs.
+// The owner sleeve's drawdown stop
+// (internal-docs/design/mandate-risk-budget.md, "Risk allocations" and "The
+// forced reduction"). The stop is 25% of the owner sleeve's own high-water
+// mark, acting reduce-only to half the sleeve's risk, with the whole book's
+// 30% maximum loss unchanged as the backstop; reviewed when the scorecard
+// holds 100 entry weeks. The key is [mandate.sleeves] owner_stop_pct; absent,
+// nothing here runs.
 //
 // Engaged, held, released. The stop engages on the reading at which the
 // drawdown reaches the stop and pins the sleeve's use on that verdict, half
@@ -27,11 +26,10 @@ import (
 // the release band under the stop (mandate.SleeveStopReleaseBand: five
 // points, 20% for a 25% stop) and releases only on a reading below the band;
 // a later reading past the stop is a new engagement and pins the use of its
-// own verdict. Added 2026-10-18 22:00 WEST after the quality loop showed the
-// stop ratcheting: releasing on the first reading under the stop cleared the
-// pin, and a re-engagement on the next pinned half of the already halved
-// use, so a drawdown oscillating around the stop cut the sleeve to a quarter,
-// an eighth and on, each notch a new reduction batch.
+// own verdict. The band stops a ratchet: releasing on the first reading under
+// the stop cleared the pin, and a re-engagement on the next pinned half of
+// the already halved use, so a drawdown oscillating around the stop cut the
+// sleeve to a quarter, an eighth and on, each notch a new reduction batch.
 //
 // The sleeve's measure. The owner's sleeve has no account of its own, so its
 // equity-like measure is derived from the two series the capital state
@@ -45,7 +43,7 @@ import (
 // time, as the book's is, so a changed reserve never creates a drawdown. With
 // the machine holding nothing, as it does today, the sleeve's measure is the
 // book's risk base and its high-water mark the book's: the 25% stop then sits
-// inside the 30% maximum loss exactly as the owner's words place it. A new
+// inside the 30% maximum loss. A new
 // high counts once a second reading at least five minutes later confirms it,
 // at the lower of the two, the book's own glitch rule. The series counts from
 // mandate.started_at and seeds from the book's high-water mark, so a key

@@ -16,8 +16,7 @@ import (
 	ibkrlib "github.com/osauer/canary/v4/pkg/ibkr"
 )
 
-// Protective stop guard (owner decision 2026-10-05 17:36 CEST; see
-// internal-docs/design/protective-stop-guard.md).
+// Protective stop guard (see internal-docs/design/protective-stop-guard.md).
 //
 // On the proposal cadence the daemon keeps every working sell stop or trail
 // it placed on a stock, ETF or option no larger than the part of the long
@@ -178,7 +177,7 @@ func protectiveStopGuardCommitted(working []brokerWorkingOrder, stop brokerWorki
 // protectiveStopGuardCanaryPlaced reports whether the journal row is an
 // order Canary placed through its own preview path in this account and mode.
 // The write path still checks the client pin; the socket the order was
-// placed through is logged, not refused (2026-10-20).
+// placed through is logged, not refused.
 func protectiveStopGuardCanaryPlaced(view *rpc.OrderView, scope brokerStateScope) bool {
 	if view == nil || !view.Open || view.ReservedOrderID <= 0 || strings.TrimSpace(view.OrderRef) == "" || strings.TrimSpace(view.PreviewTokenID) == "" {
 		return false

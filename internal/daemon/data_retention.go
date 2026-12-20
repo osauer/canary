@@ -16,8 +16,6 @@ import (
 // the permanent audit tables (order_events, event_log, statement history) and
 // option-chains.db are never pruned: observations are the audit record,
 // recorded chains cannot be refetched and Edge exit replay reads them.
-// Owner instruction 2026-12-09 07:06 CET.
-// Observation and option-chain pruning removed, clock check added: owner go 2026-12-09 08:39 CET after review.
 const (
 	retentionTransientProposalWindow = 30 * 24 * time.Hour
 	// retentionClockEvidenceWindow is how recent the newest stored

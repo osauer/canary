@@ -11,8 +11,8 @@ import (
 
 // A holding the broker reports as terminal and values at zero carries no
 // exposure (defunctHolding): it neither blanks the book's delta as "unknown"
-// nor appears as a row (owner review 2026-10-23 22:15 CEST); a stock with no
-// mark and no such verdict still reads unknown.
+// nor appears as a row; a stock with no mark and no such verdict still reads
+// unknown.
 func TestMandateExposureSkipsADefunctHolding(t *testing.T) {
 	defunct := rpc.PositionView{Symbol: "SYND", SecType: positionSecType("STK"), ConID: 202, Currency: "USD", Quantity: 20000, Stale: true,
 		QuoteExpectation: rpc.QuoteExpectationNone, QuoteExpectationReason: rpc.QuoteExpectationReasonTerminal, MarketValueBase: new(0.)}

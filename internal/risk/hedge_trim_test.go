@@ -58,7 +58,7 @@ func TestRule12MeasuresProtectionInTheBaseCurrency(t *testing.T) {
 }
 
 // The trim returns protection to the band top once it passes the over-hedge
-// line (owner decision 2026-11-14 05:45 CET, "Trim card for my tap").
+// line.
 func TestPlanHedgeTrim(t *testing.T) {
 	pol := DefaultRulebookPolicy()
 	near := trimPut("SPY near P", 30, 2, 10000, 1)
@@ -120,7 +120,7 @@ func TestPlanHedgeTrim(t *testing.T) {
 		}
 	})
 	t.Run("an unmeasured book offers nothing", func(t *testing.T) {
-		// The failure of 2026-11-04: a long line dropped out of the sum and
+		// The known failure: a long line dropped out of the sum and
 		// the puts read as over-hedged. A book that is not whole sells no
 		// protection.
 		in := trimBook(100000, far, near)

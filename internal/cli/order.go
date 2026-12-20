@@ -17,8 +17,8 @@ import (
 	"github.com/osauer/canary/v4/internal/rpc/api"
 )
 
-// runOrder exposes lifecycle inspection, cancellation, and — restored by
-// operator decision 2026-08-14 — the gated free-form draft path: preview
+// runOrder exposes lifecycle inspection, cancellation, and the gated
+// free-form draft path: preview
 // mints a signed token and runs the broker WhatIf but never transmits, and
 // place/modify only redeem a submit-eligible token through the daemon's
 // ordinary admission gates (mode, pins, caps, freeze, origin, journal).

@@ -13,10 +13,9 @@ import (
 // Every statement fetch re-offers the rows of all retained files, and a
 // year-to-date report repeats every unchanged row. Each offered row was one
 // statement inside the single writer transaction, so a refresh that added one
-// file took as long as the first projection: 20 to 40 s on 463 files, 14
-// times between 2026-12-02 and 12-05, with alert commits and the order
-// journal waiting on the writer lock. Offering rows the store already holds
-// must cost far less than storing them did.
+// file took as long as the first projection: 20 to 40 s on 463 files, with
+// alert commits and the order journal waiting on the writer lock. Offering
+// rows the store already holds must cost far less than storing them did.
 func TestStatementProjectionReofferOfHeldRowsIsCheap(t *testing.T) {
 	store, _ := openTestStore(t)
 	ctx := t.Context()

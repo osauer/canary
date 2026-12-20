@@ -637,9 +637,8 @@ func TestSimulatedTWSExitPlanSurvivesARestart(t *testing.T) {
 }
 
 // X9. The option is quoted 60% wide when the line is crossed: the sale
-// still works an order (owner, 2026-11-24 10:01 CET: "Yes, rest at mid").
-// It rests at the mid, says so in the watch with the spread and the floor,
-// and fills when a buyer lifts it.
+// still works an order. It rests at the mid, says so in the watch with the
+// spread and the floor, and fills when a buyer lifts it.
 func TestSimulatedTWSExitPlanWideSpreadAtTheTrigger(t *testing.T) {
 	d, opt := planDesk(t, 50, 20)
 	d.sim.SetMidFill(opt.ConID, false)
@@ -1388,9 +1387,9 @@ func TestSimulatedTWSExitPlanRestartBetweenCancelAndResend(t *testing.T) {
 	d.planDrive("the resting sale to be cancelled", trail, 90*time.Second, func(r queuedAuthRecord) bool { return !r.Watch.SaleCancelAt.IsZero() })
 	// The restart falls between the cancel and the resend, so the broker has
 	// ended the sale first. The record notes the cancel before it is sent; in
-	// two runs of six under 32 side-by-side copies (2026-12-17) the restart
-	// came first, and the next daemon refused to cancel an order the
-	// simulator did not report on the new connection.
+	// two runs of six under 32 side-by-side copies the restart came first,
+	// and the next daemon refused to cancel an order the simulator did not
+	// report on the new connection.
 	d.waitFor("the broker to end the resting sale", 30*time.Second, func() bool {
 		for _, o := range d.sim.Book().Orders() {
 			if o.ConID == opt.ConID && o.Action == "SELL" && o.Working() {

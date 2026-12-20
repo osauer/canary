@@ -15,13 +15,13 @@ func tail(s Series, n int) Series {
 	return s
 }
 
-// A newly listed name held long does not blind the mandate (owner decision
-// 2026-11-24): on 2026-11-23 a 50-share line of a stock IBKR had three daily
-// bars for, about 2% of the book, made the whole verdict unknown, which
-// refused every stock addition and held the forced reduction. Its whole value
-// is charged as lost in every scenario and both index stresses, the one-name
-// gap applies as to any name, it is named on the verdict, and nothing about
-// it reads as measured. A short line on such a name stays unknown.
+// A newly listed name held long does not blind the mandate: a 50-share line of
+// a stock IBKR had three daily bars for, about 2% of the book, once made the
+// whole verdict unknown, which refused every stock addition and held the
+// forced reduction. Its whole value is charged as lost in every scenario and
+// both index stresses, the one-name gap applies as to any name, it is named on
+// the verdict, and nothing about it reads as measured. A short line on such a
+// name stays unknown.
 func TestShortHistoryLongLineIsChargedNotBlinding(t *testing.T) {
 	iv := 0.5
 	base := []Leg{

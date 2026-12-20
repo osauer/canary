@@ -127,7 +127,7 @@ type mandateFlowSuspect struct {
 	ThresholdAt float64         `json:"threshold_base"`
 	// MoveBase is the equity move, net of declared flows, of the reading that
 	// raised the suspicion: always beyond the threshold, as a flow moves
-	// equity (2026-10-18). The one record from before that rule cleared on
+	// equity. The one record from before that rule cleared on
 	// the v3.23.1 install; v3.23.2 dropped the clearing rule for such records,
 	// which could also have cleared a real flow the market later offset.
 	MoveBase float64 `json:"move_base"`
@@ -162,7 +162,7 @@ func mandatePnLResetBand(equityBase float64) float64 {
 // own figure across the broker's daily reset (the old day's last reading
 // taken as its close). The reset is read from the figures themselves, not
 // from the calendar alone: IBKR starts its day at its own hour, before the
-// New York midnight the session date turns at, so on 2026-10-16 a reading at
+// New York midnight the session date turns at, so a reading at
 // 23:59:59 New York still carried the trading day's session while the
 // broker's figure was already the new day's zero, and the difference charged
 // a whole down day to a cash flow. A reading whose figure sits within
@@ -183,9 +183,8 @@ func mandateNumericPnLReset(last mandateFlowBase, pnl mandatePnLReading, move, b
 }
 
 // mandateSessionPnLStep accumulates a held flow's P&L using session evidence,
-// not the near-zero admission heuristic. Owner instruction 2026-10-19
-// 06:35 UTC: fix #111 only as the two-deposit clearing hole; preserve the
-// admission rule retained on 2026-10-18 22:15 CEST (#109).
+// not the near-zero admission heuristic. It closes only the two-deposit
+// clearing hole (#111) and keeps the admission rule (#109).
 func mandateSessionPnLStep(last mandateFlowBase, pnl mandatePnLReading) float64 {
 	switch {
 	case pnl.DailyBase == nil:
@@ -229,7 +228,7 @@ func (st *riskCapitalStore) mandateFlowCheckLocked(m *mandateCapitalStateV1, c *
 				// The two bases differ by the previous figure, so one within
 				// the band cannot hide a flow: early-morning drift near zero
 				// moved this to every new day, past the statement that had
-				// just arrived for the last (2026-11-03 06:57 UTC).
+				// just arrived for the last.
 				s.PnLResetAmbiguousAt = asOf
 			}
 			s.PnLSince += mandateSessionPnLStep(*m.Last, pnl)
@@ -270,16 +269,15 @@ func (st *riskCapitalStore) mandateFlowCheckLocked(m *mandateCapitalStateV1, c *
 		step := mandatePnLStep(*m.Last, pnl, move, band)
 		// A deposit or withdrawal moves the equity by at least the threshold;
 		// a P&L figure that jumps while the equity stands still is the
-		// broker's P&L clock (a reset, a reconnect), never money (2026-10-18:
-		// two readings with the equity unchanged to the euro and the figure a
+		// broker's P&L clock (a reset, a reconnect), never money (two
+		// readings with the equity unchanged to the euro and the figure a
 		// day's P&L apart read as flows and held the room for days).
 		unexplained := move - step
 		if math.Abs(move) <= threshold && math.Abs(unexplained) > threshold {
 			// The figure jumped while the equity stood still: the broker's P&L
 			// clock, journaled for the record and for the statement to confirm,
 			// never a hold (the alternative, holding every such reading until
-			// reconciliation, was declined on 2026-10-18 22:15 CEST under the
-			// owner's decision of the evening; mandate-risk-budget.md,
+			// reconciliation, was declined; mandate-risk-budget.md,
 			// "Undeclared cash flows").
 			st.appendRiskPolicyJournal(map[string]any{
 				"version": 1, "at": now.UTC(), "kind": "mandate_pnl_basis_jump",
@@ -295,7 +293,7 @@ func (st *riskCapitalStore) mandateFlowCheckLocked(m *mandateCapitalStateV1, c *
 			// same, nothing but the marks can have moved the equity (IBKR
 			// re-marks the book when its pre-market opens at 04:00 New York
 			// while its daily P&L figure still reads the new day's zero:
-			// 2026-10-19 08:01 UTC, a 3,965 move with the figure at zero held
+			// a 3,965 move with the figure at zero held
 			// every machine sleeve, the standing reductions and the owner's
 			// additions until the next statement). Journaled as
 			// mandate_mark_move, never a hold. A deposit beside a purchase,
@@ -314,7 +312,7 @@ func (st *riskCapitalStore) mandateFlowCheckLocked(m *mandateCapitalStateV1, c *
 			}
 			// The same with trades between the readings: when the broker's
 			// executions carry the whole cash and quantity change, marks and
-			// trades moved the equity, never money (2026-11-02 15:44 UTC: the
+			// trades moved the equity, never money (the
 			// owner's hand trades in TWS while the daemon was away held every
 			// mandate reduction). The executions usually arrive a poll after
 			// the reading; the held branch above clears on them then.
@@ -467,7 +465,7 @@ func (st *riskCapitalStore) observeMandateLocked(c *risk.Constitution, equityBas
 // observeMandateWithSessionLocked advances the mandate HWM and checks flows.
 // When optionsOpen is false (US options closed under 23/5 overnight trading),
 // a seeded mandate high-water mark stays frozen so overnight stock-only marks
-// cannot ratchet it higher (Owner decision 2026-12-09 07:06 CET).
+// cannot ratchet it higher.
 func (st *riskCapitalStore) observeMandateWithSessionLocked(c *risk.Constitution, equityBase float64, pnl mandatePnLReading, asOf time.Time, flows float64, now time.Time, optionsOpen bool) bool {
 	if c == nil || c.Mandate == nil {
 		return false
@@ -514,7 +512,7 @@ func (st *riskCapitalStore) observeMandateWithSessionLocked(c *risk.Constitution
 	case !m.Seeded:
 		advance(adjusted)
 	case !optionsOpen:
-		// 23/5 mixed-mark policy (Owner decision 2026-12-09 07:06 CET): hold
+		// 23/5 mixed-mark policy: hold
 		// the confirmed options-session HWM while options are closed.
 		m.PendingHigh, m.PendingHighAt = 0, time.Time{}
 	case m.FlowSuspect != nil:

@@ -19,9 +19,8 @@ func ownerOrderLimits() *ConstitutionOrderLimits {
 	}
 }
 
-// The reduce allowances (owner decision 2026-10-22 15:26 CEST) price percent
-// reductions only: a missing one never refuses another order, and the
-// reduction names the key it needs.
+// The reduce allowances price percent reductions only: a missing one never
+// refuses another order, and the reduction names the key it needs.
 func TestReduceAllowancesJudgeReductionsOnly(t *testing.T) {
 	table := ownerOrderLimits()
 	if pct, err := table.ReduceAllowancePctFor("STK"); err != nil || pct != 1 {
@@ -50,7 +49,7 @@ func TestReduceAllowancesJudgeReductionsOnly(t *testing.T) {
 	}
 }
 
-// The owner's worked check (2026-10-05 19:56 CEST): cap in force =
+// The owner's worked check: cap in force =
 // min(ceiling, max(floor, pct × NLV)), the floor when NLV is unreadable.
 func TestEvaluateOrderLimitsWorkedCheck(t *testing.T) {
 	asOf := time.Date(2026, 10, 5, 18, 0, 0, 0, time.UTC)
@@ -165,9 +164,8 @@ func TestBondMaturityKeyOnlyMovesTheFingerprintWhenWritten(t *testing.T) {
 	}
 }
 
-// Owner decision 2026-10-07 08:27 CEST: a table without the bond maturity
-// key refuses bond buys only. Every other order is judged as usual, so the
-// missing key never blocks an exit or a stop.
+// A table without the bond maturity key refuses bond buys only. Every other
+// order is judged as usual, so the missing key never blocks an exit or a stop.
 func TestEvaluateOrderLimitsMissingBondMaturityRefusesBondBuysOnly(t *testing.T) {
 	table := ownerOrderLimits()
 	table.MaxBondMaturityYears = nil
@@ -189,8 +187,8 @@ func TestEvaluateOrderLimitsMissingBondMaturityRefusesBondBuysOnly(t *testing.T)
 	}
 }
 
-// Owner decision B2 (2026-10-06 20:17 CEST): a bond buy may mature at most
-// 30 years ahead. The limit date itself passes; one day later refuses.
+// Decision B2: a bond buy may mature at most 30 years ahead. The limit date
+// itself passes; one day later refuses.
 func TestCheckBondMaturity(t *testing.T) {
 	now := time.Date(2026, 10, 6, 22, 30, 0, 0, time.FixedZone("CEST", 2*3600))
 	l := EvaluateOrderLimits(ownerOrderLimits(), "EUR", OrderLimitsNLV{}, nil, "")
@@ -255,8 +253,8 @@ func TestFormatOrderMoney(t *testing.T) {
 	}
 }
 
-// The staging caps (owner decision 2026-12-15 09:43 CET) judge staging only:
-// a missing one never refuses another order, and staging names the key.
+// The staging caps judge staging only: a missing one never refuses another
+// order, and staging names the key.
 func TestStagedOrderCapsJudgeStagingOnly(t *testing.T) {
 	table := ownerOrderLimits()
 	if waiting, perDay, err := table.StagedOrderCaps(); err != nil || waiting != 5 || perDay != 20 {

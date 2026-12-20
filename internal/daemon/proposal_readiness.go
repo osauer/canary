@@ -19,9 +19,8 @@ import (
 // regular open: listed options open by rotation with their widest quotes (15
 // minutes), stocks settle sooner (5). At a stress open, while the latched
 // regime stage in force reads confirmed stress, discretionary-scale options
-// rows wait 30 minutes (owner decision 2026-09-30 12:35 CEST, the senior
-// review's ask for no governor sends in the first 30 minutes of a stress
-// open; narrowed to those rows by the reviewer decision of 13:18 CEST).
+// rows wait 30 minutes: no governor sends in the first 30 minutes of a stress
+// open, narrowed to those rows.
 const (
 	readinessOptionsOpeningOffset       = 15 * time.Minute
 	readinessStressOptionsOpeningOffset = 30 * time.Minute
@@ -53,11 +52,10 @@ var readinessQueueBuckets = []string{rpc.TradeProposalBucketBudgetReduction, rpc
 
 // readinessStressOpenBuckets are the discretionary-scale rows a stress open
 // holds for 30 minutes, with their queued or pre-authorised sends: governor,
-// theta and issuer-trim reductions and the cash sweep (reviewer decision
-// 2026-09-30 13:18 CEST), and the mandate's forced reduction, a reduction to
-// budget like the governor's. Every other row, loss exits, expiry closes and
-// trailing stops among them, keeps the 15-minute options offset: a stop is a
-// stop.
+// theta and issuer-trim reductions and the cash sweep, and the mandate's
+// forced reduction, a reduction to budget like the governor's. Every other
+// row, loss exits, expiry closes and trailing stops among them, keeps the
+// 15-minute options offset: a stop is a stop.
 var readinessStressOpenBuckets = []string{rpc.TradeProposalBucketBudgetReduction, rpc.TradeProposalBucketThetaHygiene,
 	rpc.TradeProposalBucketRiskReduction, rpc.TradeProposalBucketCashSweep, rpc.TradeProposalBucketMandateReduction}
 

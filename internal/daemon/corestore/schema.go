@@ -710,7 +710,6 @@ func statementVersionDedupStatements() []string {
 // when the row's content was unchanged, which made the version tables the
 // largest unbounded grower in daemon.db. The refresh now stores a version only
 // the first time its content is seen; this removes the copies stored before.
-// Owner instruction 2026-10-30 10:24 CET: "ok go for B1" (variant a).
 func statementVersionDedupMigration() migration {
 	selector := statementVersionDedupSelector
 	statements := statementVersionDedupStatements()
@@ -728,7 +727,7 @@ func statementVersionDedupMigration() migration {
 			reason: "The daily year-to-date Flex refresh appended a version copy of every statement row for each new file, even when the row's content was identical to a version already stored. " +
 				"This exception drops only the delete guard of each statement version table, deletes only versions whose content columns equal an earlier version's (keeping the lowest ID, the first stored), and recreates the identical guard in the same transaction. " +
 				"Every distinct restatement stays, as do statement file versions, current statement rows and every other table. What leaves is the database's record of which later files repeated an identical row; the retained Flex XML still holds it. " +
-				"No reader uses the version tables beyond the integrity digest check. Owner instruction 2026-10-30 10:24 CET.",
+				"No reader uses the version tables beyond the integrity digest check.",
 			statements: destructive,
 		},
 		maintenance: &migrationMaintenance{
@@ -775,8 +774,8 @@ WHEN NEW.floor < OLD.floor BEGIN SELECT RAISE(ABORT, 'order id floor cannot decr
 // earningsEventsMigration is migration 10: the issuer earnings dates the
 // providers published, kept after the day. The earnings state document
 // forgets a date once it elapses, so a print the desk had known for weeks
-// read "no date published" the day after (two held names, 2026-10-29). Rows are
-// upserted by (symbol, date, source) and withdrawn in place, never deleted.
+// read "no date published" the day after. Rows are upserted by (symbol, date,
+// source) and withdrawn in place, never deleted.
 func earningsEventsMigration() migration {
 	return migration{
 		version: 10,
@@ -801,7 +800,6 @@ func earningsEventsMigration() migration {
 // stateDocumentsKindIndexMigration is migration 11: index state_documents by
 // kind so bounded-retention queries (chart cache, setup coverage, expired
 // proposal preparation/bundle pruning) avoid full-table scans under writeMu.
-// Owner instruction 2026-12-09 07:06 CET.
 func stateDocumentsKindIndexMigration() migration {
 	return migration{
 		version: 11,

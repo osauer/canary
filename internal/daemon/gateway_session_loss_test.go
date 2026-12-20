@@ -129,9 +129,8 @@ func (f *fakeTWS) serve(c net.Conn, session int) {
 }
 
 // drop ends every live session with a FIN, as TWS's restart does (the
-// client then reads EOF, as on 2026-10-07 23:45:00). serve closes the socket
-// once the client has hung up, so no unread request turns the FIN into a
-// reset.
+// client then reads EOF, as at 23:45:00). serve closes the socket once the
+// client has hung up, so no unread request turns the FIN into a reset.
 func (f *fakeTWS) drop() {
 	f.mu.Lock()
 	sessions := f.sessions
@@ -286,9 +285,9 @@ func settledLog(out *lockedBuffer, mark int) string {
 
 // One TWS restart on duty is one incident: a single warning opens it with
 // the cause, a single warning closes it, and the wire layer's per-client
-// EOF/closed/disconnected and startAPI lines stay in the debug log. The
-// night of 2026-10-07 logged six wire warnings for the same restart and no
-// incident line at all.
+// EOF/closed/disconnected and startAPI lines stay in the debug log. One
+// night logged six wire warnings for the same restart and no incident line
+// at all.
 func TestLostSessionOpensOneIncidentOnDuty(t *testing.T) {
 	f := startFakeTWS(t)
 	s, out := sessionLossServer(t, f, "2026-10-07T18:00:00Z") // Wed 20:00 CEST, US session open
@@ -403,8 +402,8 @@ func TestAnswerPathRedialOpensNoSecondWarning(t *testing.T) {
 }
 
 // The reads that fail in the instant between the socket's end and the
-// reconnect are symptoms of the same loss. The 23:45:00.223 history lines of
-// 2026-10-07 landed 51 ms after the EOF, before anything had redialled.
+// reconnect are symptoms of the same loss. History lines at 23:45:00.223
+// landed 51 ms after the EOF, before anything had redialled.
 func TestHistoryReadInSessionGapJoinsIncident(t *testing.T) {
 	f := startFakeTWS(t)
 	s, out := sessionLossServer(t, f, "2026-10-07T18:00:00Z")
@@ -557,8 +556,8 @@ func TestBreadthFailureStartedOffDutyWarnsWhenDutyBegins(t *testing.T) {
 // incident from the reconnect. Like a history redial it happens at most once
 // an hour (owner decision #22), never under a broker write, and a redialled
 // session poisoned again is said once, as the Gateway needing a restart. The
-// lines follow the logging schedule. On 2026-10-20 the poison from IBKR's
-// nightly reset lasted until a manual restart at 08:25 CEST.
+// lines follow the logging schedule. The poison from IBKR's nightly reset
+// once lasted until a manual restart the next morning.
 func TestPoisonedOpenOrderSnapshotRedialsThePrimarySession(t *testing.T) {
 	for _, tc := range []struct {
 		name, at, level string
@@ -626,8 +625,8 @@ func TestPoisonedOpenOrderSnapshotRedialsThePrimarySession(t *testing.T) {
 // While TWS has no connection to IBKR a redial cannot bring the open orders
 // back, so none is spent and the line says what is true. When the link
 // returns the read is redialled at once, also inside the hour after an
-// earlier redial. On 2026-11-13 the link was down for more than five hours of
-// the US session and the open orders stayed unread for 45 minutes after it
+// earlier redial. The link was once down for more than five hours of the US
+// session and the open orders stayed unread for 45 minutes after it
 // returned.
 func TestPoisonedOpenOrderSnapshotWaitsForTheBackendLink(t *testing.T) {
 	f := startFakeTWS(t)
@@ -721,13 +720,13 @@ func snapshotLines(lines []string) []string {
 	return out
 }
 
-// The review of 2026-10-20 asked for the whole recovery to be proven. A
-// missing openOrderEnd poisons the session's open-order snapshot. Readers
-// then fail closed, send nothing and trigger nothing. The supervisor redials
-// through the daemon's own reconnect (triggerReconnect) once, however many
-// ticks race it. The new session's complete answer restores the inventory
-// the proposals read; the protection cache never serves the old session's or
-// another account's snapshot; the outcome is said once.
+// A review asked for the whole recovery to be proven. A missing openOrderEnd
+// poisons the session's open-order snapshot. Readers then fail closed, send
+// nothing and trigger nothing. The supervisor redials through the daemon's
+// own reconnect (triggerReconnect) once, however many ticks race it. The new
+// session's complete answer restores the inventory the proposals read; the
+// protection cache never serves the old session's or another account's
+// snapshot; the outcome is said once.
 func TestPoisonedSnapshotRecoversOnTheRedialledSession(t *testing.T) {
 	f := startFakeTWS(t)
 	f.account = "DU1234567"
@@ -880,9 +879,9 @@ func TestPoisonedOpenOrderSnapshotRedialsWhileASaleWaits(t *testing.T) {
 // portfolioHoldRedialAfter, and again only after portfolioHoldRedialEvery;
 // never under a broker write and never while TWS has no link to IBKR. While
 // held, status names it as a degraded portfolio with its start, and a
-// positions read carries the start as held_since. On 2026-11-24 the book was
-// held seven minutes before the open on a socket whose repairs got nothing,
-// and a restart's new socket downloaded it at once.
+// positions read carries the start as held_since. A book was once held seven
+// minutes before the open on a socket whose repairs got nothing, and a
+// restart's new socket downloaded it at once.
 func TestHeldPortfolioRedialsThePrimarySession(t *testing.T) {
 	f := startFakeTWS(t)
 	s, out := sessionLossServer(t, f, "2026-11-24T11:52:39Z")

@@ -82,7 +82,7 @@ func TestSimulatedTWSOrderFramesStayFastOnALargeJournal(t *testing.T) {
 	// The reader's counts cover the connection's last one to two minutes, so
 	// the burst is read once the count has grown by its frames: counting
 	// from zero passed on the setup's frames alone, before the burst was
-	// read, and timed only the setup's first frames (2026-12-17).
+	// read, and timed only the setup's first frames.
 	before := c.ReaderLoad().Frames
 	frames := d.sim.Churn(20)
 	d.waitFor("the burst to be read", 120*time.Second, func() bool {

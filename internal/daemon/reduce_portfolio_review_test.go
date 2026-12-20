@@ -102,9 +102,9 @@ func TestReducePortfolioReviewIncompleteHasNoAfterEstimate(t *testing.T) {
 	}
 }
 
-// A locked line is named once, in the untouched list, as locked (owner,
-// 2026-10-22: one list of what the reduction keeps). The put is on another
-// name than the stock: a lock covers every contract of its name.
+// A locked line is named once, in the untouched list, as locked: one list of
+// what the reduction keeps. The put is on another name than the stock: a
+// lock covers every contract of its name.
 func TestReducePortfolioReviewNamesALockedLineOnce(t *testing.T) {
 	put := reduceTestOptionRow(1)
 	put.Symbol, put.Right, put.Delta = "SYNP", "P", new(-0.5)

@@ -10,9 +10,8 @@ import (
 )
 
 // Cash management moved out of the protection buckets into its own [cash]
-// section with its own authority (owner decision 2026-10-06 06:08 CEST, "Now,
-// on this branch"). A file written before the move still reads the same; policy
-// ensure moves it once and changes no setting.
+// section with its own authority. A file written before the move still
+// reads the same; policy ensure moves it once and changes no setting.
 
 // legacyCashFile is a synthetic owner file in the old layout: the sweep under
 // [buckets.cash_sweep] with a currency table and comments, its

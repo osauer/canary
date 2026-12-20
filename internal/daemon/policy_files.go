@@ -20,17 +20,17 @@ import (
 	"github.com/osauer/canary/v4/internal/risk"
 )
 
-// Policy files (owner decision 2026-09-26). Canary always materializes its
-// policy files, so the file, never a compiled baseline, is what runs: a fresh
-// install, and an upgrade that finds a file missing, write each one from the
-// code template with a "Canary defaults, not yet reviewed" header. From then
-// on the file is the source of truth and code defaults only generate the
-// template. An existing file is left intact until the operator applies a
-// reviewed, hash-bound migration plan. Conversion keeps effective settings,
-// backs up the original and records provenance. Personal numbers
-// and automation switches (constitution capital numbers, premium caps as a
-// share of risk capital, pre-authorised buckets, automatic brake release) are
-// written only as commented placeholders.
+// Policy files. Canary always materializes its policy files, so the file,
+// never a compiled baseline, is what runs: a fresh install, and an upgrade
+// that finds a file missing, write each one from the code template with a
+// "Canary defaults, not yet reviewed" header. From then on the file is the
+// source of truth and code defaults only generate the template. An existing
+// file is left intact until the operator applies a reviewed, hash-bound
+// migration plan. Conversion keeps effective settings, backs up the original
+// and records provenance. Personal numbers and automation switches
+// (constitution capital numbers, premium caps as a share of risk capital,
+// pre-authorised buckets, automatic brake release) are written only as
+// commented placeholders.
 
 // Policy file names, as reported by the ensure step and the explain surface.
 const (
@@ -144,8 +144,7 @@ type EnsureOptions struct {
 	Approved map[string]PolicyMigrationApproval
 	// ApplyMigrations applies each file's own migration, with a backup, as
 	// daemon start does: an upgrade writes the defaults a release adds and
-	// the daemon reads them from the file, so nobody runs a plan first
-	// (owner instruction 2026-10-06 06:33 CEST).
+	// the daemon reads them from the file, so nobody runs a plan first.
 	ApplyMigrations bool
 	// LegacyDirDecided is set by the daemon, which has already adopted the
 	// old directory's files where its record showed they were its own
@@ -442,7 +441,7 @@ var rulebookTemplateKeys = []rulebookTemplateKey{
 	{"option_line_act_pct", ""},
 	{"hedge_line_watch_pct", ""},
 	{"hedge_line_act_pct", ""},
-	{"option_name_act_pct", "Option additions — premium at risk per name (owner decision 2026-10-23 18:22 CEST)"},
+	{"option_name_act_pct", "Option additions — premium at risk per name"},
 	{"runway_watch_dte", "Rule 5 — options nearing expiry"},
 	{"runway_act_dte", ""},
 	{"runway_itm_delta_floor", ""},
@@ -723,16 +722,15 @@ func migrateRulebookPolicyFile(data []byte, release string) ([]byte, []string, [
 // concept went and the value the owner had. It adds no protection table: an
 // absent protection table has its own meaning (an absent bucket table is
 // disabled), so filling one in could switch a bucket on. It moves cash
-// management to [cash] (owner decision 2026-10-06 06:08 CEST): the
+// management to [cash]: the
 // [buckets.cash_sweep] tables become [cash.sweep], and cash_sweep in
 // [authority] pre_authorised becomes a [cash] pre_authorised entry, which
 // changes no setting. Into an existing [cash.sweep] section it writes each
 // missing sizing number at the owner-approved value (cashSweepWrittenDefaults)
 // and raises policy_version, because the sweep reads those numbers from the
-// file only; every value the file already writes is kept (owner decision
-// 2026-10-05 18:35 CEST). A file without [cash] confirmation_window gets the
-// owner's 10 minutes (owner decision 2026-10-06 15:31 CEST), with
-// policy_version raised the same way.
+// file only; every value the file already writes is kept. A file without
+// [cash] confirmation_window gets 10 minutes, with policy_version raised the
+// same way.
 func migrateProtectionPolicyFile(data []byte, release string) ([]byte, []string, []string, error) {
 	before, _, err := parseProtectionPolicy(data)
 	if err != nil {
@@ -833,15 +831,13 @@ func migrateProtectionPolicyFile(data []byte, release string) ([]byte, []string,
 }
 
 // cashConfirmationWindowLines is [cash] confirmation_window as Canary writes
-// it, with the owner's decision beside it (owner question 1 of the cash
-// settings design, answered 2026-10-06 15:31 CEST).
+// it, with its explanation beside it.
 func cashConfirmationWindowLines(release string) []string {
 	return []string{
 		"# How long, after you confirm a save from Desk's Settings on your passkey or",
 		"# companion, a further save from the same Desk console may rely on that",
 		"# confirmation. A save that lets more reach the broker always asks your",
-		"# device, and \"0s\" asks it for every save. Owner decision 2026-10-06 15:31",
-		"# CEST: \"Cache the decision for 5 or 10 minutes, if not serious concerns\".",
+		"# device, and \"0s\" asks it for every save.",
 		"confirmation_window = " + strconv.Quote(cashConfirmationWindowWritten) + "  # written by Canary " + sanitizeReleaseLabel(release),
 	}
 }
@@ -854,9 +850,9 @@ func cashConfirmationWindowLines(release string) []string {
 // optionExitWrittenDefaults are the long-option harvest and stock-trail
 // numbers (internal-docs/design/long-option-exits.md LO-H2, LO-H4) written
 // into an existing [buckets.trailing_stop.options] at their defaults, so a
-// file states what the exit replay and the exits read (owner 2026-10-24
-// 08:55 CEST). The in-memory default is the same value, so writing it changes
-// no policy in force and policy_version stays.
+// file states what the exit replay and the exits read. The in-memory default
+// is the same value, so writing it changes no policy in force and
+// policy_version stays.
 var optionExitWrittenDefaults = []struct{ key, value, why string }{
 	{"recover_cost_gain_pct", "100", "once a long option's gain reaches this percent of cost, sell enough to recover the cost; the rest runs"},
 	{"stock_trail_range_multiple", "2.5", "exit when the stock closes this many 20-day average true ranges below its highest close since entry"},
@@ -874,7 +870,7 @@ func materialiseOptionExitDefaults(doc *tomlDoc, md toml.MetaData, release strin
 			continue
 		}
 		doc.insert("buckets.trailing_stop.options", []string{
-			fmt.Sprintf("# Added by Canary %s at its default: %s. Owner decision 2026-10-24 08:55 CEST.", release, d.why),
+			fmt.Sprintf("# Added by Canary %s at its default: %s.", release, d.why),
 			d.key + " = " + d.value,
 		})
 		changes = append(changes, "added buckets.trailing_stop.options."+d.key+" = "+d.value)
@@ -1267,9 +1263,9 @@ func ConstitutionPolicyTemplate(release string) []byte {
 // keeps "no embedded default" for capital: every capital number and the
 // automatic brake release are commented placeholders, so each control reads
 // unapproved and its feature reports that it needs your number until you
-// write one. [order_limits] carries values (owner decision 2026-10-05 19:56
-// CEST): src, config.toml [trading] as written, else the compiled ones. It is
-// written at the constitution schema that accepts every key it lists.
+// write one. [order_limits] carries values: src, config.toml [trading] as
+// written, else the compiled ones. It is written at the constitution schema
+// that accepts every key it lists.
 func constitutionPolicyTemplateFrom(release string, src config.Trading, srcRead bool) []byte {
 	rb, pp, sp := risk.DefaultRulebookPolicy(), defaultProtectionPolicy(), risk.DefaultPolicy()
 	var b strings.Builder
@@ -1304,7 +1300,7 @@ func constitutionPolicyTemplateFrom(release string, src config.Trading, srcRead 
 # equity peak. warn is advisory and clears itself; block latches.
 # warn_consumed_pct = 0.0
 # block_consumed_pct = 0.0
-# hard, the only class since 2026-10-09: a latched or breached block tier
+# hard, the only class: a latched or breached block tier
 # refuses every risk-adding order, and so does stale capital evidence;
 # reductions, closes, cancels and policy-classified hedges stay open.
 # block_enforcement = "hard"
@@ -1375,7 +1371,7 @@ func constitutionPolicyTemplateFrom(release string, src config.Trading, srcRead 
 `)
 	b.WriteString(orderLimitsTemplateBlock(src, srcRead))
 	b.WriteString(`
-# Your device, for saves from Desk (owner decision 2026-10-07 08:33 CEST).
+# Your device, for saves from Desk.
 # Desk's Settings can change the three order-cap keys above only with your
 # passkey or the paired companion, and Canary verifies that confirmation
 # itself against the key pinned here. Paste the line Desk shows for your
@@ -1386,7 +1382,7 @@ func constitutionPolicyTemplateFrom(release string, src config.Trading, srcRead 
 # companion = ""
 # passkey = ""
 
-# Optional mandate risk budget (owner decisions 2026-10-14; design
+# Optional mandate risk budget (design
 # internal-docs/design/mandate-risk-budget.md). Absent, nothing changes.
 # Written, the daemon measures the book's ex-ante volatility by historical
 # simulation against vol_target_pct of the high-water mark of the risk base
@@ -1404,9 +1400,8 @@ func constitutionPolicyTemplateFrom(release string, src config.Trading, srcRead 
 # gap_room_pct = 33.3
 # Broad index funds and indices (the fixed list in the mandate package:
 # SPY, SPX, QQQ, IWM, DIA, IBCF and the UCITS S&P 500 and world funds) take
-# this gap instead; absent, they take gap_shock_pct. 12 is your decision of
-# 2026-10-14 (D4). They take it together, with an index future hedge, and
-# the gap cap applies to their net loss.
+# this gap instead; absent, they take gap_shock_pct. They take it together,
+# with an index future hedge, and the gap cap applies to their net loss.
 # index_gap_shock_pct = 12.0
 # What an option without its own implied volatility may do to the verdict.
 # Canary then prices it at the volatility its own mark implies; this table
@@ -1427,7 +1422,7 @@ func constitutionPolicyTemplateFrom(release string, src config.Trading, srcRead 
 # leaves the book about even. This table's presence is the permission to
 # place one; absent, the hedge is priced but never placed. max_contracts is
 # the most contracts one hedge may hold, a hard stop against a wrong size,
-# never the target. 25 is the owner's number of 2026-10-28.
+# never the target.
 # [mandate.index_hedge]
 # max_contracts = 25
 # The regime gate: three readings on the latest US close (the S&P 500 above
@@ -1436,7 +1431,7 @@ func constitutionPolicyTemplateFrom(release string, src config.Trading, srcRead 
 # strategies that read it enter at full size; two: at half_scale_pct; one or
 # none: no new entries and no adds. A reading changes after confirm_closes
 # closes in a row agree and counts off when more than stale_after_sessions
-# sessions old. The values are the owner's of 2026-11-03.
+# sessions old.
 # [mandate.regime_gate]
 # breadth_min_pct = 50.0
 # half_scale_pct = 50.0
@@ -1444,10 +1439,9 @@ func constitutionPolicyTemplateFrom(release string, src config.Trading, srcRead 
 # confirm_closes = 2
 # How the forced reduction prices a cut: an option cut whose spread is wider
 # than its cap goes at the bid when that gives at most this percent of the
-# loss measure the cut removes; otherwise at the mid. 2 is the owner's
-# number of 2026-11-03. Where this table is written, daemon start adds
-# unfilled_step_after_minutes = 10 and unfilled_steps = 2 (the owner's
-# numbers of 2026-11-17): a cut Canary placed that has not filled moves its
+# loss measure the cut removes; otherwise at the mid. Where this table is
+# written, daemon start adds unfilled_step_after_minutes = 10 and
+# unfilled_steps = 2: a cut Canary placed that has not filled moves its
 # limit to the bid after that many minutes, at most that many times, never
 # past the worst price it was placed under.
 # [mandate.reduction]
@@ -1467,9 +1461,9 @@ func constitutionPolicyTemplateFrom(release string, src config.Trading, srcRead 
 # your sleeve, reduce-only, to half its risk, and your sleeve adds nothing
 # until the drawdown is back under the stop's release, five points under
 # the stop (25 releases under 20), so a drawdown oscillating around the stop
-# cuts the sleeve once; the whole book's max_loss_pct stays the backstop. 25 is the setting you delegated on 2026-10-18 21:41
-# CEST ("be on the aggressive side"), reviewed when the scorecard holds 100
-# entry weeks. Absent, nothing changes.
+# cuts the sleeve once; the whole book's max_loss_pct stays the backstop.
+# 25 is a delegated setting on the aggressive side, to be reviewed when the
+# scorecard holds 100 entry weeks. Absent, nothing changes.
 # owner_stop_pct = 25.0
 # Optional core sleeve (design internal-docs/design/core-sleeve.md). Absent,
 # the core is inactive. Written, the daemon decides the core's target each
@@ -1572,7 +1566,7 @@ func parseConstitutionPolicy(data []byte) error {
 // ensurePolicyFilesOnStart runs the ensure step once per daemon start, logs
 // every action, and makes the file managers reread what it wrote. It writes
 // missing files and applies each existing file's migration after a backup, so
-// an upgrade needs no plan (owner instruction 2026-10-06 06:33 CEST). Start
+// an upgrade needs no plan. Start
 // calls it after the SQLite authority is bound, because a reread journals
 // status transitions. A failure is logged and never stops the daemon: an
 // absent or broken file never blocks exits, trims or reads.

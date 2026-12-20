@@ -18,12 +18,12 @@ import (
 	ibkrlib "github.com/osauer/canary/v4/pkg/ibkr"
 )
 
-// The optional WSH feed is checked once for the account, not per name
-// (owner, 2026-10-31 11:39 CET: optional, only with the subscription, and not
-// tried while absent). While the account is not entitled no name triggers a
-// WSH request: each records the account verdict, Nasdaq is still fetched,
-// and the check repeats after a day. An entitled account fetches per name;
-// an inconclusive check (gateway down) leaves the per-name path as it was.
+// The optional WSH feed is checked once for the account, not per name: it is
+// optional, used only with the subscription, and not tried while absent.
+// While the account is not entitled no name triggers a WSH request: each
+// records the account verdict, Nasdaq is still fetched, and the check repeats
+// after a day. An entitled account fetches per name; an inconclusive check
+// (gateway down) leaves the per-name path as it was.
 func TestEarningsSecondaryFeedIsCheckedOncePerAccount(t *testing.T) {
 	t.Parallel()
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {

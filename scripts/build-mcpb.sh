@@ -184,7 +184,7 @@ cmp -s "$repo_root/LICENSE" "$unpack_dir/LICENSE" || {
 }
 # Read the whole output, then keep line one: `| head -n1` under pipefail fails
 # the build with SIGPIPE whenever head exits before `canary version` has
-# written its later lines (v3.18.1, 2026-10-06).
+# written its later lines (seen in v3.18.1).
 wrapped_out="$("$unpack_dir/server/canary" version)"
 wrapped_version="${wrapped_out%%$'\n'*}"
 case "$wrapped_version" in

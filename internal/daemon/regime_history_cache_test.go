@@ -12,8 +12,8 @@ import (
 )
 
 // One root can run either broker. A series the IBKR daemon saved must not
-// answer on the OpenD daemon, or the reverse: on 2026-11-14 an IBKR USD/JPY
-// series read as current on OpenD, under IBKR's label.
+// answer on the OpenD daemon, or the reverse: an IBKR USD/JPY series once
+// read as current on OpenD, under IBKR's label.
 func TestRegimeHistoryOfOneBrokerDoesNotAnswerForTheOther(t *testing.T) {
 	dir := t.TempDir()
 	now := time.Now()

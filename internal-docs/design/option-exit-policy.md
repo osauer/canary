@@ -46,7 +46,7 @@ mechanics are in [long-option-exits.md](long-option-exits.md).
 
 ## Purpose: directional or hedge
 
-Purpose is derived, not declared (owner, 2026-09-18); the owner rejected
+Purpose is derived, not declared; the owner rejected
 per-contract declarations as the way to settle it.
 
 - Legs of one right pointing the same way are standalone; only
@@ -58,8 +58,7 @@ per-contract declarations as the way to settle it.
 - `default_index_puts_protection` keeps hedge-listed long puts as protection
   until a complete current measurement of the whole book says `directional`.
   Borderline or unmeasurable evidence stays a hedge. There is no rule by name.
-- The preview follows the measured role too (owner, 2026-11-14 06:18 CET,
-  "No, measured role"). No sale of a hedge-listed put is automatic.
+- The preview follows the measured role too. No sale of a hedge-listed put is automatic.
 - The measurement needs fresh exact-contract model evidence for every option,
   live stock prices and explicit FX for the complete book in one unchanged
   position scope, and lives 20 seconds. An incomplete long book is never read
@@ -75,20 +74,20 @@ unit's high water. A unit that paid no net premium is blocked for review
 (`unit_long_premium_required`). It closes through `canary strategies close` or as one combo;
 the single-leg path refuses it (`strategy_workflow_required`). Units get no
 expiry close. `independent_exit = true` on both exact long legs of an inferred
-pair of opposite rights (operator, 2026-09-12) exit-manages each leg alone; it
+pair of opposite rights exit-manages each leg alone; it
 overrides no confirmed strategy lineage, guaranteed combo or other gate.
 
 ## Decisions and change control
 
-- Operator, 2026-08-12: separate loss and profit mechanisms, conservative
+- Separate loss and profit mechanisms, conservative
   hedge classification, no automatic submission, and the numbers above.
-- Operator, 2026-08-13: the native percentage trail with an explicit
+- The native percentage trail with an explicit
   `limit_offset_abs = 0.05`. The loader refuses to enable option exits while
   that key is inherited or omitted.
-- Owner, 2026-09-28: "the loss exit keeps working until expiry, and a new
-  proposal closes in-the-money long options before expiry, so nothing is
-  exercised by accident. The profit trail keeps its 14-day floor." And: "keep
-  it armed from the peak, carrying a high-water mark the way units do."
+- The loss exit keeps working until expiry, and a new proposal closes
+  in-the-money long options before expiry, so nothing is exercised by
+  accident. The profit trail keeps its 14-day floor and stays armed from the
+  peak, carrying a high-water mark the way units do.
 - Only the owner changes a threshold, order shape, guardrail or intent record,
   each with a higher protection `policy_version`. Roll back by disabling the
   table; orders already at the broker keep working.

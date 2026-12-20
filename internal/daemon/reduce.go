@@ -22,9 +22,8 @@ import (
 // is distinguishable from a daemon-generated protection proposal in audit.
 const reduceOrderSource = "manual_reduce"
 
-// A percent reduction is priced as a worst price (owner decision 2026-10-22
-// 15:26 CEST, which replaces the ±0.5%/2% band around the reviewed mid of
-// 2026-10-13): its limit sits the policy's allowance beyond the touch
+// A percent reduction is priced as a worst price (not a band around the
+// reviewed mid): its limit sits the policy's allowance beyond the touch
 // (risk-policy.toml [order_limits] reduce_allowance_pct, and
 // reduce_option_allowance_pct with at least one tick), so it can fill at once
 // in a fast market while the broker fills it at the best price available
@@ -451,10 +450,10 @@ type orderTransmitError struct{ err error }
 func (e *orderTransmitError) Error() string { return e.err.Error() }
 func (e *orderTransmitError) Unwrap() error { return e.err }
 
-// reducePlaceBlocker is a reduction's refusal for a place error (review
-// 2026-10-22, finding 4): a transmit that may have reached the broker is
-// submit_unclear, never a refusal that reads as "nothing was sent"; a
-// consumed token and every error before the transmit keep their codes.
+// reducePlaceBlocker is a reduction's refusal for a place error: a transmit
+// that may have reached the broker is submit_unclear, never a refusal that
+// reads as "nothing was sent"; a consumed token and every error before the
+// transmit keep their codes.
 func reducePlaceBlocker(err error) rpc.TradingBlocker {
 	if errors.Is(err, errOrderPreviewTokenAlreadyUsed) {
 		return rpc.TradingBlocker{Code: "token_consumed", Message: err.Error(), Action: "This token was already submitted; check open orders, then preview again for a further reduction."}
@@ -470,9 +469,7 @@ func reducePlaceBlocker(err error) rpc.TradingBlocker {
 // order Canary placed on the exact contract in the reduction's direction,
 // including the remaining contracts sold by each working combo leg,
 // its own stops aside, which the one-cancels-all link and the stop guard
-// keep within the line (review 2026-10-22, finding 2; owner instruction
-// 2026-10-22 17:45 CEST). Hand orders in TWS are the owner's and do not
-// count (owner decision 2026-10-12 19:55 CEST).
+// keep within the line. Hand orders in TWS are the owner's and do not count.
 func (s *Server) reduceCommittedSales(contract rpc.ContractParams, action string) (float64, []rpc.TradingBlocker) {
 	inventory, ok := s.journalOrderViewsForInventory()
 	if !ok {
@@ -760,8 +757,8 @@ func (s *Server) reduceVerifyToken(token string) (orderPreviewTokenPayload, []rp
 
 // reduceTokenPositionCheck holds the reviewed quantity to the position as it
 // is now: the holding must still be there on the reviewed side, and the
-// reviewed reduction may not exceed what is held (owner decision 2026-10-12
-// 19:55 CEST: a sale of at most the confirmed long is admitted). A changed
+// reviewed reduction may not exceed what is held (a sale of at most the
+// confirmed long is admitted). A changed
 // position refuses in plain words; the quantity is never resized.
 func reduceTokenPositionCheck(pos *rpc.PositionsResult, draft rpc.OrderDraft) (rpc.PositionView, []rpc.TradingBlocker) {
 	row, blockers := findReducePosition(pos, draft.Contract.ConID, "")

@@ -32,7 +32,7 @@ var simulatorSetters = []string{"SimulateSession", "SimulateSessions", "Simulate
 // parsed, including the files only another platform builds, so a call
 // from any linked package counts, not only cmd/canary's own files. It
 // replaces a text scan of cmd/canary/*.go and a git grep that skipped
-// without git (2026-12-18). A build tag on the setters would not hold:
+// without git. A build tag on the setters would not hold:
 // store-compat-check, the demo test and `go run ./cmd/canary-sim` all
 // build the simulator without one.
 func TestInstalledBinaryNeverSimulates(t *testing.T) {

@@ -42,9 +42,9 @@ func bondFetchOf(f func(context.Context, ibkrlib.BondContractRequest) ([]ibkrlib
 
 // synthBondLine is a zero-coupon line issued 91 days before it matures. Its
 // size rules follow the units: one bond of 1,000 face for USD and EUR (a
-// Bubill's line reads min_size 1, proven 2026-10-23), 1,000 of face in steps
-// of 1,000 elsewhere. A USD line is a Treasury bill, which IBKR lists as
-// BILL; a EUR line is a Bubill or BTF resolved as BOND.
+// Bubill's line reads min_size 1, as proven), 1,000 of face in steps of
+// 1,000 elsewhere. A USD line is a Treasury bill, which IBKR lists as BILL; a
+// EUR line is a Bubill or BTF resolved as BOND.
 func synthBondLine(conID int, id, ccy string, maturity time.Time) ibkrlib.BondContractDetails {
 	line := ibkrlib.BondContractDetails{ConID: conID, Symbol: "SYNTHB", SecType: "BOND", CUSIPField: id, Currency: ccy,
 		Maturity: maturity.Format("20060102"), IssueDate: maturity.AddDate(0, 0, -91).Format("20060102"), Exchange: "SMART",
@@ -348,8 +348,8 @@ func TestCashSweepResolvesNearestUSBill(t *testing.T) {
 		t.Fatalf("status = %+v", usd.status)
 	}
 	// Every candidate in the window is confirmed and quoted, nearest the
-	// rung first, so the best net can be bought (owner decision 2026-10-23
-	// 16:30 CEST); with no cash rate here the nearest stands.
+	// rung first, so the best net can be bought; with no cash rate here the
+	// nearest stands.
 	if len(src.asked) == 0 || src.asked[0] != "CUSIP:"+synthCUSIP35+":USD" {
 		t.Fatalf("asked = %v", src.asked)
 	}

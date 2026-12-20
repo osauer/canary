@@ -1,6 +1,6 @@
 # Public-copy phrases, checked by scripts/copy-lint.mjs on the rendered site.
 # [fail] entries fail the build; [warn] entries are reported only.
-# Lower-case substrings; one per line. Added 2026-10-05 20:30 CEST.
+# Lower-case substrings; one per line.
 
 [fail]
 # engineering status has no place in marketing copy

@@ -26,7 +26,7 @@ func listingDetailsFrame(t *testing.T, conn *Connection, reqID, conID int, symbo
 	return f
 }
 
-// listingBroker answers like the gateway did on 2026-11-07 for a listing that
+// listingBroker answers as the gateway does for a listing that
 // SMART does not reach: details and history on the listing's own exchange
 // succeed, and either request on SMART draws a code 200. When smart is true
 // the listing is reachable both ways, as a Tokyo or US listing is.
@@ -58,7 +58,7 @@ func listingBroker(t *testing.T, c *Connector, conn *Connection, symbol, venue, 
 // IBKR refuses a Hong Kong or Singapore listing on SMART with code 200, and
 // its contract details name only the listing's own exchange. A read that named
 // that exchange must stay on it; turning it into SMART refused every daily
-// read of SEHK and SGX from v3.33.0 until 2026-11-07.
+// read of SEHK and SGX from v3.33.0 until the fix.
 func TestHistoryStaysOnTheExchangeWhenTheBrokerDoesNotListSMART(t *testing.T) {
 	for _, tc := range []struct{ name, venue, currency string }{
 		{"Hong Kong", "SEHK", "HKD"},
@@ -83,7 +83,7 @@ func TestHistoryStaysOnTheExchangeWhenTheBrokerDoesNotListSMART(t *testing.T) {
 
 // A listing the broker does list on SMART keeps SMART when the caller names its
 // exchange: an account without that exchange's own data subscription reads it
-// only that way (Tokyo, 2026-11-07), so the broker's list decides, not a region.
+// only that way (Tokyo, seen live), so the broker's list decides, not a region.
 func TestHistoryUsesSMARTWhenTheBrokerListsIt(t *testing.T) {
 	c, conn, g := histTFixture(t)
 	g.script(listingBroker(t, c, conn, "SYNJ", "TSEJ", "JPY", "SMART,TSEJ,CHIXJ", true))

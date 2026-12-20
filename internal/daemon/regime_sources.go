@@ -175,7 +175,7 @@ func fetchTreasury13WeekBill(ctx context.Context) ([]regimeSeriesPoint, error) {
 	}
 	// Results are read in month order, not arrival order: the series cache
 	// stays quiet while a failure's text repeats, and two failed months
-	// joined as they arrived read two ways (304 warnings on 2026-12-02/03).
+	// joined as they arrived read two ways (304 warnings in two days).
 	var results [len(months)]monthResult
 	var wg sync.WaitGroup
 	for i, month := range months {
@@ -202,10 +202,10 @@ func fetchTreasury13WeekBill(ctx context.Context) ([]regimeSeriesPoint, error) {
 	// stays so until the first business day's ~16:00 ET publication. That is
 	// not a truncated fetch — the series genuinely ends with the previous
 	// month's last print — so an empty current month merges as empty as long
-	// as the previous month fetched. (2026-10-01 logged the all-or-error
-	// failure 146 times, once per regime read, serving the cached series it
-	// could have refreshed.) A fetch failure, or an empty previous month,
-	// still fails the whole read.
+	// as the previous month fetched. (One month's first day logged the
+	// all-or-error failure 146 times, once per regime read, serving the
+	// cached series it could have refreshed.) A fetch failure, or an empty
+	// previous month, still fails the whole read.
 	if len(errs) == 1 && len(merged) > 0 && errors.Is(errs[0], errTreasuryMonthEmpty) && strings.Contains(errs[0].Error(), "month "+months[1]) {
 		errs = nil
 	}

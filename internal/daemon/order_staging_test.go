@@ -334,9 +334,9 @@ func stageOptionReview(srv *Server, action, symbol string, strike float64, right
 		Contract: rpc.ContractParams{Symbol: symbol, SecType: "OPT", Expiry: "20300118", Strike: strike, Right: right}})
 }
 
-// One option contract stages (owner instruction 2026-12-15 20:51 CET,
-// "Single-leg now"): the review prices it per contract, the sender gets the
-// exact contract, and the record names the contract a person finds in TWS.
+// One option contract stages: the review prices it per contract, the sender
+// gets the exact contract, and the record names the contract a person finds
+// in TWS.
 func TestStageAnOptionContract(t *testing.T) {
 	srv, sent, contracts := stagingOptionServer(t)
 	review, err := stageOptionReview(srv, "buy", "SYNTHB", 100, "C", 2, 2.50)
@@ -703,8 +703,8 @@ func TestStagedRefusalAndIDFloor(t *testing.T) {
 }
 
 // A buy stages on a policy that declares no risk capital, with the warning
-// in its review (owner, 2026-12-15 17:00 CET); once capital is declared and
-// unproven, the same review is refused by the drawdown brake.
+// in its review; once capital is declared and unproven, the same review is
+// refused by the drawdown brake.
 func TestStagedBuyWithoutDeclaredCapitalStagesWithAWarning(t *testing.T) {
 	srv, sent := newOrderStagingTestServer(t)
 	c := testConstitutionV3()
@@ -742,8 +742,8 @@ func TestStagedBuyWithoutDeclaredCapitalStagesWithAWarning(t *testing.T) {
 // On a configuration that enables no trading, the journal follows a staged
 // order a person transmitted: its first openOrder is journalled under the
 // staging gate's account and mode, the order shows as open while it works,
-// and no report is lost (2026-12-15 17:26 CET, paper: every report of a
-// transmitted order failed to append under the mode "disabled").
+// and no report is lost (on paper, every report of a transmitted order once
+// failed to append under the mode "disabled").
 func TestJournalFollowsATransmittedOrderWithoutATradingTable(t *testing.T) {
 	srv, _ := newOrderStagingTestServer(t)
 	if _, err := srv.stageOrder(t.Context(), rpc.OrderStageParams{PreviewToken: stageReview(t, srv).PreviewToken}); err != nil {
@@ -1193,12 +1193,11 @@ func placingStagingServer(t *testing.T) (*Server, *[]*ibkrlib.RawOrder) {
 	return srv, sent
 }
 
-// Owner instruction 2026-12-16 06:51 CET: while a staged order waits on an
-// underlying, a hand-placed placing review on it is refused, naming the
-// waiting line. A waiting staged sale of a holding and a placed sale of the
-// same holding would each be judged a close and together open the short the
-// policy forbids (probe B, 2026-12-15). Stock and option alike; a review the
-// daemon makes for itself is not judged by this rule.
+// While a staged order waits on an underlying, a hand-placed placing review
+// on it is refused, naming the waiting line. A waiting staged sale of a
+// holding and a placed sale of the same holding would each be judged a close
+// and together open the short the policy forbids (probe B). Stock and option
+// alike; a review the daemon makes for itself is not judged by this rule.
 func TestHandPlacedReviewRefusedWhileAStagedOrderWaits(t *testing.T) {
 	for _, tc := range []struct {
 		name     string
@@ -1271,10 +1270,10 @@ func TestHandPlacedStagedRefusalScopes(t *testing.T) {
 	}
 }
 
-// Owner instruction 2026-12-16 06:51 CET (probe A2): a sold call that is
-// working at the broker, or waiting staged, needs the shares as a held one
-// does, though its contract is not held yet. A hand-placed sale of those
-// shares is refused; with no pending sold call it is not.
+// Probe A2: a sold call that is working at the broker, or waiting staged,
+// needs the shares as a held one does, though its contract is not held yet.
+// A hand-placed sale of those shares is refused; with no pending sold call
+// it is not.
 func TestShareSaleKeepsCoverForPendingSoldCalls(t *testing.T) {
 	srv := newOrderPreviewTestServer(t, config.Trading{Mode: config.TradingModePaper})
 	status := srv.tradingStatus(srv.endpoint)
@@ -1348,7 +1347,7 @@ func coverTestServer(t *testing.T) (*Server, func(n int) error, func(orders ...i
 
 // A working sold call whose broker report carries no multiplier needs 100
 // shares, as the positions' own fallback reads an option without one
-// (reviewer finding 3, 2026-12-16 07:52 CET).
+// (reviewer finding 3).
 func TestPendingSoldCallWithoutMultiplierNeedsAHundredShares(t *testing.T) {
 	_, judge, inventory := coverTestServer(t)
 	inventory(ibkrlib.OrderLifecycleEvent{Type: ibkrlib.OrderLifecycleEventOpenOrder, OrderID: 9, ClientIDPresent: true, Account: "DU1234567",
@@ -1359,10 +1358,10 @@ func TestPendingSoldCallWithoutMultiplierNeedsAHundredShares(t *testing.T) {
 	}
 }
 
-// The waiting key stays symbol and currency (owner, 2026-12-16 07:52 CET):
-// the cross-currency case is the cover rule's, which counts a pending sold
-// call by its symbol. A waiting staged USD call and a sale of the same
-// underlying's EUR-listed shares: refused.
+// The waiting key stays symbol and currency: the cross-currency case is the
+// cover rule's, which counts a pending sold call by its symbol. A waiting
+// staged USD call and a sale of the same underlying's EUR-listed shares:
+// refused.
 func TestCoverRuleSeesAStagedCallInAnotherCurrency(t *testing.T) {
 	srv, judge, _ := coverTestServer(t)
 	srv.orderStaging = &orderStagingStore{data: orderStagingData{Version: orderStagingDocVersion, Orders: []rpc.StagedOrder{{OrderRef: "w", OrderID: 9, Account: "DU1234567",
@@ -1375,8 +1374,7 @@ func TestCoverRuleSeesAStagedCallInAnotherCurrency(t *testing.T) {
 
 // A staged order on another account (the daemon switched between a paper
 // and a live session on one state) neither blocks a staging review nor a
-// hand-placed review on this account (reviewer finding 4, 2026-12-16
-// 07:52 CET).
+// hand-placed review on this account (reviewer finding 4).
 func TestWaitingKeyIsThisAccounts(t *testing.T) {
 	srv, _ := placingStagingServer(t)
 	other := rpc.StagedOrder{OrderRef: "w", OrderID: 9, Account: "U7654321", Action: "SELL", Quantity: 100, Symbol: "SYNTHB", Currency: "USD",
@@ -1407,7 +1405,7 @@ func TestWaitingKeyIsThisAccounts(t *testing.T) {
 // does: cost and commission bound per currency, an option at its
 // multiplier; a transmitted staged buy from its recorded bound, once,
 // beside its broker order; an unreadable record leaves commitments unknown
-// (reviewer finding 1, 2026-12-16 07:52 CET).
+// (reviewer finding 1).
 func TestCashSweepCountsStagedBuys(t *testing.T) {
 	srv, _ := newOrderStagingTestServer(t)
 	scope := srv.currentBrokerStateScope()
@@ -1448,9 +1446,8 @@ func TestCashSweepCountsStagedBuys(t *testing.T) {
 }
 
 // A person's `canary reduce` of a line is refused while a staged order
-// waits on its underlying, as a hand-placed order is (reviewer finding 2,
-// 2026-12-16 07:52 CET): a staged and a reduced sale of one holding would
-// each read as a close.
+// waits on its underlying, as a hand-placed order is (reviewer finding 2): a
+// staged and a reduced sale of one holding would each read as a close.
 func TestReduceRefusedWhileAStagedOrderWaits(t *testing.T) {
 	srv, _ := newReducePreviewTestServer(t, reduceTestStockRow(100), reduceTestOptionRow(2))
 	scope := srv.currentBrokerStateScope()
@@ -1481,7 +1478,7 @@ func TestReduceRefusedWhileAStagedOrderWaits(t *testing.T) {
 // Currency leveling counts waiting staged stock and option buys (principal)
 // against funding-currency cash so conversions do not turn the funding
 // currency into a debit when the user transmits the waiting line; an
-// unreadable staging record leaves commitments unknown (2026-12-16).
+// unreadable staging record leaves commitments unknown.
 func TestCurrencyLevelingCountsStagedBuys(t *testing.T) {
 	srv, _ := newOrderStagingTestServer(t)
 	scope := srv.currentBrokerStateScope()
@@ -1522,8 +1519,7 @@ func TestCurrencyLevelingCountsStagedBuys(t *testing.T) {
 
 // Single reduce, portfolio/scoped reduce, and stock trailing-stop proposals
 // hold back shares needed to cover pending (working or waiting staged) sold
-// calls so reducing shares cannot leave a pending short call uncovered
-// (2026-12-16).
+// calls so reducing shares cannot leave a pending short call uncovered.
 func TestReduceAndTrailingStopRespectPendingSoldCalls(t *testing.T) {
 	srv, _ := newReducePreviewTestServer(t, reduceTestStockRow(100))
 	scope := srv.currentBrokerStateScope()
@@ -1592,7 +1588,7 @@ func TestReduceAndTrailingStopRespectPendingSoldCalls(t *testing.T) {
 
 // Staging caps, status view and clear are scoped to the active account so
 // prior paper-account test lines never exhaust a live account's waiting or
-// daily caps or get mixed into its status (2026-12-16).
+// daily caps or get mixed into its status.
 func TestStagingCountsStatusAndClearAreAccountScoped(t *testing.T) {
 	srv, _ := placingStagingServer(t)
 	now := srv.orderNow()

@@ -18,7 +18,7 @@ import (
 	"github.com/osauer/canary/v4/internal/rpc"
 )
 
-// Witnesses of the #41 review of queued authorisations (2026-09-28).
+// Witnesses of the #41 review of queued authorisations.
 
 // A live queue marks every served row for its contract and side, in the
 // snapshot's account and mode only, and the submit gates refuse the row's own

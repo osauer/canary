@@ -8,10 +8,9 @@ import (
 	"testing"
 )
 
-// The table's presence is the permission (owner decision 2026-10-28 20:07
-// CET): absent, or without max_contracts, placing a hedge is refused with
-// the table named; a count below one refuses the file; the written key is
-// listed as a hard limit.
+// The table's presence is the permission: absent, or without max_contracts,
+// placing a hedge is refused with the table named; a count below one refuses
+// the file; the written key is listed as a hard limit.
 func TestMandateIndexHedgeTableIsThePermission(t *testing.T) {
 	var none *ConstitutionMandate
 	if n, why := none.IndexHedgeMaxContracts(); n != 0 || !strings.Contains(why, "[mandate.index_hedge]") {

@@ -9,44 +9,42 @@ this before changing `internal/mandate`, `internal/risk/mandate.go` or
 Inactive until the owner writes `[mandate]` into `risk-policy.toml`. The forced reduction places
 nothing by itself until `mandate_reduction` is listed under
 `[authority].pre_authorised`. `[mandate]` has no default. Beside a written
-`[mandate]`, daemon start writes four sub-tables once, each on a dated owner
-decision: `iv_fallback`, `index_hedge`, `regime_gate` and `reduction`
+`[mandate]`, daemon start writes four sub-tables once: `iv_fallback`, `index_hedge`, `regime_gate` and `reduction`
 (`mandate_defaults_policy_file.go`). A table the owner deleted stays deleted.
 
 ## Decision
 
-Owner decisions; each number lives in `risk-policy.toml` under the key named.
+Each number lives in `risk-policy.toml` under the key named.
 
-- 2026-10-14 06:26 to 06:52 CEST ("Protection that acts"). Maximum loss D = 30% (`[mandate]
+- Maximum loss D = 30% (`[mandate]
   max_loss_pct`) of equity less a tax reserve (`tax_reserve_base`), counted from
   `started_at` against a cash-flow-adjusted high-water mark. Volatility target
   15% a year (`vol_target_pct`). On a breach, one reduce-only batch,
   pre-authorised with the 30-minute veto, released when risk is back inside, not
-  when P&L recovers. "The system should run by itself within risk boundaries."
-- 2026-10-14. Sleeve figures owner 7, core 6, overlay 4 (`[mandate.sleeves]`).
-  Since 2026-10-18 `owner_vol_pct` is recorded and not read.
-- 2026-10-14, D4. Broad index funds take `index_gap_shock_pct`, single names
+  when P&L recovers.
+- Sleeve figures owner 7, core 6, overlay 4 (`[mandate.sleeves]`).
+  `owner_vol_pct` is recorded and not read.
+- D4. Broad index funds take `index_gap_shock_pct`, single names
   `gap_shock_pct`.
-- 2026-10-14 about 16:10 CEST. At the maximum loss the book is reduced to its
-  hedges ("Yes, flatten to hedges"); the veto still applies.
-- 2026-10-17 06:47 CEST. A bill purchase passes the gate whatever the verdict
-  (the drawdown brake too, 2026-11-17 16:08 CET). A bond stays refused: its rate
+- At the maximum loss the book is reduced to its
+  hedges; the veto still applies.
+- A bill purchase passes the gate whatever the verdict
+  (the drawdown brake too). A bond stays refused: its rate
   risk is not measured. The exemption is not widened further.
-- 2026-10-18 08:06 CEST. The machine gets its own risk allocation ("give the
-  machine its own seat (replacing D1 and largest-contributor-first)").
-- 2026-10-18 15:31 CEST. A sleeve inside its allocation keeps adding while
-  another is over ("The gate").
-- 2026-10-18 21:41 CEST. The owner sleeve's stop, delegated to the agent ("Need
-  your judgement, be on the aggressive side").
-- 2026-10-23 18:22 CEST. Option buys are gated by premium at risk; a human-only
+- The machine gets its own risk allocation, replacing D1 and
+  largest-contributor-first.
+- A sleeve inside its allocation keeps adding while
+  another is over (see "The gate").
+- The owner sleeve's stop, delegated to the agent.
+- Option buys are gated by premium at risk; a human-only
   override lifts the additions gate.
-- 2026-10-27 19:50 CET. The verdict compares the loss measure with the loss
+- The verdict compares the loss measure with the loss
   room; volatility stays as the sizing input.
-- 2026-11-03 10:51, 11:21, 13:29 CET. The reduction cuts cheapest relief first
+- The reduction cuts cheapest relief first
   and may give price on a cheap leg. The batch is sent nearest expiry first,
   options before shares, the cheaper relief first within one expiry, behind the
   expiry cuts.
-- 2026-11-17 09:33 CET. An unfilled automatic cut steps toward the bid.
+- An unfilled automatic cut steps toward the bid.
 
 The mandate departs from risk-policy.md decision 3 ("No auto-increase") on
 purpose: its budget follows the high-water mark. Declared risk capital, the
@@ -69,13 +67,13 @@ protected floor and the drawdown brake are untouched.
   revalued (`internal/mandate`). Bills, bonds and currency conversions are
   listed as not modelled. Any other unmodelled security type makes the verdict
   unknown.
-- **Index gap group** (owner, 2026-10-30 09:41 and 09:58 CET): the lines on
+- **Index gap group**: the lines on
   `mandate.BroadIndexInstruments`, the Micro S&P future among them, take one
   index gap together at the full gap, and the cap applies to their net loss.
 - **Returns proxy**: the core's fund moves with SPY's local returns
   (`mandate.ReturnsProxies`), because it closes hours before the US. An order
   for it the book does not hold is priced at its limit, or refused without one.
-- **Short history** (decided by the supervising agent, 2026-11-24 07:23 CET, not
+- **Short history** (decided by the supervising agent, not
   an owner instruction): a name held only long with fewer than 253 closes is not
   simulated; its whole value counts as lost in every scenario
   (`verdict.short_history`). A short line on such a name keeps the verdict
@@ -139,25 +137,24 @@ the embedded default; unarmed, the rows wait for the owner's hand.
   `unfilled_steps` times, never below its worst price. A step is taken only
   while the breach's row for the line is served and not held, past the
   session's opening offset, on a live two-sided quote, and under the arming the
-  order was placed under. Not stepped: an order the owner confirmed (owner,
-  2026-10-22 15:26 CEST), a queued authorisation, a stop, a strategy order, an
+  order was placed under. Not stepped: an order the owner confirmed, a queued authorisation, a stop, a strategy order, an
   order another origin modified, a cut Desk's controller sent, anything while
   pre-authorised submission is paused.
 - **Caps.** One order is held to the lower of
   `[buckets.risk_reduction].max_order_notional` and the `[order_limits]` cap,
   and to `max_option_contracts` unless the order gate passes it as a
-  delta-reducing exit (owner, 2026-11-13 12:27 CET). A cap never takes an order
+  delta-reducing exit. A cap never takes an order
   below one unit.
 - **Veto clock.** A re-sized row keeps its clock while it stays within one lot
   above the size the notice named; growing further starts a new notice and a
   full window. A row served again in its episode after it dropped out, was
-  blocked or was refused as stale keeps its clock (owner, 2026-11-03 20:47
-  CET); the clock pauses for the gap (review, 21:17 CET). A row the owner
+  blocked or was refused as stale keeps its clock; the clock pauses for the
+  gap. A row the owner
   ignored, or that left because proposals were switched off, passes no clock
   on. A clock started before the session is renewed at the open. The owner's
   veto holds the line for the rest of the episode.
 - **Quote.** The cut prices from a live bid and ask received after the request
-  and is dated by them, never by the last trade (owner, 2026-11-03 20:47 CET).
+  and is dated by them, never by the last trade.
 - **Hold.** An unknown, stale or changed-book verdict holds standing rows
   (`mandate_sizing_held`).
 - **Release.** `within` withdraws every standing row. Nothing is cancelled at
@@ -188,18 +185,17 @@ max(1% of equity, 1,000 in base currency), is a suspected flow
   statement covering the latest such reading or by executions that carry the
   whole change; a declaration does not clear it. By hand: `canary policy capital-event deposit|withdrawal --amount …
   --effective-at …`.
-- Owner, 2026-10-19 06:35 UTC: keep the net-equity admission filter; do not
-  hold the room at every ambiguous daily reset. Holding every reading whose P&L
-  figure jumped while equity stood still was declined on 2026-10-18 22:15 CEST;
-  such a reading is journaled, never held. The mark-move rule was taken by
+- The net-equity admission filter stays; the room is not held at every
+  ambiguous daily reset. A reading whose P&L figure jumped while equity stood
+  still is journaled, never held. The mark-move rule was taken by
   the integrating session under the owner's standing instruction; the owner may
   reverse it.
 
 ## Risk allocations
 
-Owner, 2026-10-18 08:06 CEST: the machine has its own allocation inside the
+The machine has its own allocation inside the
 whole-book limits, sized by what it runs; the owner has the rest. This replaces
-D1 (`core-sleeve.md` §7). Terms (owner, 2026-10-18 08:50 CEST): risk budget,
+D1 (`core-sleeve.md` §7). Terms: risk budget,
 sleeve, risk allocation; never "seat" or "share".
 
 ### Sleeves
@@ -219,7 +215,7 @@ sleeve, risk allocation; never "seat" or "share".
 
 ### The owner sleeve's allocation and stop
 
-Delegated 2026-10-18 21:41 CEST ("be on the aggressive side"); the agent set 25%
+Delegated to the agent, which set 25%
 with no haircut on the allocation; review when the scorecard holds 100 entry
 weeks. Key: `[mandate.sleeves] owner_stop_pct`, optional, below `max_loss_pct`.
 
@@ -274,7 +270,7 @@ its units reads as the entry's.
   its use.
 - A strategy row's buy is judged by the same function (`mandateVerdictHolds`).
 - Open for the owner: the own-risk guard binds in every state, wider than the
-  approval of 2026-10-18 17:24 CEST ("while over budget").
+  owner's approval, which covered only the time while over budget.
 
 ### The forced reduction
 
@@ -291,8 +287,6 @@ failed refresh keeps the last good series; no bar is invented.
 
 ## Options, the override and the exposure view
 
-Owner, 2026-10-23 18:22 CEST.
-
 1. An option buy is gated by premium at risk (`mandate_premium`): per name at
    most the Rulebook's `option_name_act_pct` of NLV, in total the regime set's
    premium budget. Without a limit, a rate or a current NLV it is refused.
@@ -304,17 +298,16 @@ Owner, 2026-10-23 18:22 CEST.
    opened to sell stays on the stock gate.
 3. `canary policy override --control mandate.vol_target_pct --reason TEXT
    --hours N` lifts the additions gate for the owner's orders until it expires,
-   the premium limits too (2026-10-29 14:28 CET). Human origin only; the one
-   other path is Desk's console signed on the owner's device (`desk.override.*`,
-   2026-10-29 15:31 CET: "one-click: yes, ok"), which is outside MCP and the
-   CLI. Signed terms grant once, inside a ten-minute window; another control,
+   the premium limits too. Human origin only; the one
+   other path is Desk's console signed on the owner's device (`desk.override.*`),
+   which is outside MCP and the CLI. Signed terms grant once, inside a ten-minute window; another control,
    a confirmation that relies on an earlier one, an unpinned device, other
    terms or another account grants nothing. A machine order never
    reads it. Still binding: the
    brake, the no-room hold, the owner sleeve's stop, order caps, device
    confirmation.
 4. A put bought to protect shares held, its puts covering no more shares than
-   the book holds long, is a hedge entry (owner, 2026-10-29 14:28 CET).
+   the book holds long, is a hedge entry.
 5. The mandate result's `exposure` shows the greeks and premium at risk per name. It is to
    watch, never to gate.
 
@@ -324,30 +317,29 @@ Owner, 2026-10-23 18:22 CEST.
   stop of every stopped share line, plus the index hedge's loss
   (`IndexHedgeBase`). An unstopped share line counts nothing and
   is named `unstopped`.
-- A hedge-listed long put is left out (owner, 2026-11-13 05:00 CET), except the
-  contracts the book has outgrown ("Count the excess", 2026-11-14 06:49 CET).
+- A hedge-listed long put is left out, except the
+  contracts the book has outgrown.
   With no long book left every such put counts, and one the trim cannot measure
-  makes the verdict unknown ("Count them, fail closed", 2026-11-14 09:45 CET).
+  makes the verdict unknown (fail closed).
 - The reduction never sells those puts; the verdict reads `reduce` until the
-  owner trims (rule 12's trim, owner's device only, 2026-11-14 05:45 CET).
+  owner trims (rule 12's trim, owner's device only).
 - Protection premium is not counted in the premium budget, the per-name cap
-  or the option buy gate since 2026-11-22 12:40 CET; it is
-  shown beside the figure. From 2026-10-27 ("Count it") until then it counted.
+  or the option buy gate; it is shown beside the figure.
   A put with no long book to protect, or past twice the widest band, is a
   directional short and counts.
 - The expiry cut is still judged on volatility.
 
 ## Fallback volatility
 
-Owner, 2026-10-28 08:51 CET. An option without a model volatility is priced at
+An option without a model volatility is priced at
 the one its mark implies (`iv_source = "mark"`), accepted only under
-`[mandate.iv_fallback]` (written at daemon start, owner 2026-10-29 07:06 CET).
+`[mandate.iv_fallback]` (written at daemon start).
 The book is simulated at both edges of each leg's band
 (`short_band_pct`, `month_band_pct`, `long_band_pct`). Within `measured_pct` of
 the loss room the verdict stands; within `range_pct` only if it is the same at
 both edges; beyond, unknown. Once the loss is over the room, or no room is
 left, the width no longer decides: the verdict stands when it is the same at
-both edges, else unknown (owner, 2026-11-07 07:33 and 08:03 CET).
+both edges, else unknown.
 
 - The band values rest on four sessions and three names. Re-measure them once
   the recorder has a few months.

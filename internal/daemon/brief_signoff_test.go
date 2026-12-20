@@ -147,9 +147,9 @@ func TestRulesEarningsSourceHealthQuietsUnentitledProvider(t *testing.T) {
 	}
 }
 
-// A trader never types an earnings date (owner, 2026-10-31 11:39 CET): the
-// brief's earnings row names no settings key, for a name with no published
-// date or one whose override has elapsed.
+// A trader never types an earnings date: the brief's earnings row names no
+// settings key, for a name with no published date or one whose override has
+// elapsed.
 func TestBriefEarningsRowAsksForNoHandTypedDate(t *testing.T) {
 	rules := &rpc.RulesResult{Enabled: true, Status: "ok", Earnings: []rpc.EarningsInfo{
 		{Symbol: "SYNTH", Source: "fetched", Status: rpc.EarningsStatusNoDatePublished, Reason: rpc.EarningsStatusNoDatePublished},

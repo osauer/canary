@@ -156,16 +156,14 @@ func (e *proposalEngine) deskSubmitBlockers(prop rpc.TradeProposal, grant *deskE
 		return []rpc.TradingBlocker{{Code: rpc.DeskBlockerClassMismatch, Message: fmt.Sprintf("Canary classifies this row as %q, not %q; nothing was sent", nonEmptyString(class, "no automatic class"), grant.Class)}}
 	}
 	// Protection is the owner's to sell: a put on a hedge-listed index goes
-	// on the owner's confirmation only, never under the standing mandate
-	// (owner decision 2026-11-14 05:45 CET).
+	// on the owner's confirmation only, never under the standing mandate.
 	if hedgePutSale(e.rulebookPolicy(), prop) {
 		return []rpc.TradingBlocker{{Code: deskBlockerProtectionOwnerOnly, Message: "a put on a hedge-listed index is sold on your confirmation only; nothing was sent", Action: "Confirm the row on your device."}}
 	}
 	// A reserved line is left out of automatic protection sales (core-sleeve
-	// design, D5, owner decision 2026-10-18 08:06 CEST, which names Desk's
-	// controller too). Canary's own path has had the exclusion in
-	// automaticBucket; this path had none. The mandate's forced reduction and
-	// the entry's own rows still go.
+	// design, D5, which names Desk's controller too). Canary's own path has
+	// had the exclusion in automaticBucket; this path had none. The mandate's
+	// forced reduction and the entry's own rows still go.
 	if !rpc.StrategyRowBucket(prop.Bucket) && prop.Bucket != rpc.TradeProposalBucketMandateReduction && e.coreLine(prop) {
 		return []rpc.TradingBlocker{{Code: deskBlockerReservedLine, Message: e.automaticExcludedReason(prop) + "; nothing was sent", Action: "Confirm the row on your device."}}
 	}
@@ -386,9 +384,9 @@ func (s *Server) deskExecutionSubmitItem(ctx context.Context, scope brokerStateS
 // free for the controller's next pass. A hard refusal (the row withdrawn,
 // its revision stale) passes to the attempt, which journals it. Rows outside
 // a strategy pass to the gate, which decides. The preview reads the broker
-// and sends nothing; the quote-stale half was added 2026-10-18 23:30 CEST
-// after the review found the stale-quote refusal journaled and the episode
-// consumed, against the design's "refused before journaling".
+// and sends nothing; the quote-stale half keeps a stale-quote refusal from
+// being journaled and consuming the episode, as the design's "refused before
+// journaling" requires.
 func (s *Server) deskExecutionStrategyNotReady(ctx context.Context, key, revision string) *rpc.TradingBlocker {
 	engine := s.tradeProposals
 	if engine == nil {
@@ -537,9 +535,9 @@ func (s *Server) deskExecutionOwnerReview(key string) *rpc.TradingBlocker {
 // daemon serves for the owner's review: the entry holds (a data hold, the
 // kill rule) and only the sale to zero its frozen month wants is served,
 // "for your review" (core_rebalance.go, review S6). For your review means
-// the owner's, on the device, never the controller's (owner, 2026-10-19):
-// until then the controller took such a sale as a candidate and the daemon
-// sent it. Nothing is journaled, so the row stays served for the owner.
+// the owner's, on the device, never the controller's: without this blocker
+// the controller would take such a sale as a candidate and the daemon send
+// it. Nothing is journaled, so the row stays served for the owner.
 func deskOwnerReviewBlocker(prop rpc.TradeProposal) *rpc.TradingBlocker {
 	if !rpc.StrategyRowBucket(prop.Bucket) || prop.Core == nil || !prop.Core.OwnerReview {
 		return nil

@@ -13,12 +13,11 @@ import (
 )
 
 // opportunityAddPolicy is the Add picker's horizons and delta bands, one list
-// per side, in the opportunity policy's [add] table. Owner, 2026-10-30 06:56
-// CET: "move the bands for both put and call into the policy file … write
-// useful default values at startup (the current ones) and use them, if the
-// operator does not override." The bands pick which listed contract Add
-// offers; they grant no order authority, so they stay outside the exercise
-// policy's identity and take effect at the next reload.
+// per side, in the opportunity policy's [add] table. Canary writes useful
+// defaults at startup and uses them unless the operator overrides them. The
+// bands pick which listed contract Add offers; they grant no order
+// authority, so they stay outside the exercise policy's identity and take
+// effect at the next reload.
 type opportunityAddPolicy struct {
 	// Calls are the call horizons Add offers (Canary default 14, 30, 60 and 120 days). Each picks the expiry nearest `days` within `dte` and the listed call whose live delta lies in `delta`, nearest `target`.
 	Calls []addHorizonPolicy `toml:"calls" json:"calls"`
@@ -41,10 +40,10 @@ type addSpreadPolicy struct {
 }
 
 // defaultAddSpreadPolicy is Canary's compiled default for the sold strike,
-// proposed with the open operation on 2026-11-24 (owner request 07:00 CET):
-// half the bought option's delta, a common trader's cap, which on a 30%
-// single-stock chain and on index puts near 15% volatility sits past half a
-// one-sigma move and takes back about a third of the premium; the bounds
+// proposed with the open operation: half the bought option's delta, a common
+// trader's cap, which on a 30% single-stock chain and on index puts near 15%
+// volatility sits past half a one-sigma move and takes back about a third of
+// the premium; the bounds
 // keep a sold strike that saves under a quarter, or caps the gain inside
 // half the move, from being proposed. A file without [add].spread uses it,
 // marked canary_default; Canary never writes it into an existing file.
@@ -83,10 +82,10 @@ type addHorizonPolicy struct {
 const addHorizonLimit = 4
 
 // defaultOpportunityAddPolicy holds the bands Add used before they moved to
-// policy. Calls: owner, 2026-10-22 20:34 CEST, "max 0.5 for 30 days, 0.4 for
-// 60 and 120 days"; 14 days keeps 0.50–0.70; floors 0.15 under each cap;
-// target the cap, at the money for 14 days. Puts: the protective put
-// recommendation of 2026-10-30, nearer the money for the shorter horizons.
+// policy. Calls: max 0.5 for 30 days, 0.4 for 60 and 120 days; 14 days
+// keeps 0.50–0.70; floors 0.15 under each cap; target the cap, at the money
+// for 14 days. Puts: the protective put recommendation, nearer the money for
+// the shorter horizons.
 func defaultOpportunityAddPolicy() opportunityAddPolicy {
 	h := func(days, minDTE, maxDTE int, lo, hi, target float64) addHorizonPolicy {
 		return addHorizonPolicy{Days: days, DTE: []int{minDTE, maxDTE}, Delta: []float64{lo, hi}, Target: target}

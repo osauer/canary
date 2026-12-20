@@ -40,8 +40,8 @@ type regimeHistoryCache struct {
 	logWarnf       func(format string, args ...any)
 	// opend keeps a moomoo OpenD daemon's bars apart from IBKR's. One root
 	// can run either broker; without its own namespace a series one broker
-	// saved answered for the other, under the other's label (found
-	// 2026-11-14: an IBKR USD/JPY series read as current on OpenD).
+	// saved answered for the other, under the other's label (an IBKR USD/JPY
+	// series read as current on OpenD).
 	opend bool
 }
 
@@ -110,7 +110,7 @@ func (c *regimeHistoryCache) fetch(ctx context.Context, sym string, days int, fe
 
 // warnFallback reports the live fetch that fetch() is about to hide behind
 // stale bars. Without it the caller sees (bars, nil) and can only complain
-// about the content of a series whose age it cannot see — on 2026-08-08 a
+// about the content of a series whose age it cannot see — once a
 // timed-out HMDS call surfaced as the closed-date pin reporting missing
 // official closes, which points at the wrong code.
 func (c *regimeHistoryCache) warnFallback(sym string, days int, live []ibkrlib.HistoricalBar, err error) {

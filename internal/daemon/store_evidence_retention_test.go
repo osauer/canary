@@ -35,8 +35,8 @@ func dirNames(t *testing.T, dir string) []string {
 	return names
 }
 
-// Owner decision 2026-11-22: the newest two quarantines and any younger than
-// seven days stay; hand-made folders are never touched.
+// The newest two quarantines and any younger than seven days stay; hand-made
+// folders are never touched.
 func TestPruneStoreEvidenceKeepsNewestTwoDamagedAndYoung(t *testing.T) {
 	state := t.TempDir()
 	db := filepath.Join(state, "daemon.db")

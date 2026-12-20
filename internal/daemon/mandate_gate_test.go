@@ -215,12 +215,12 @@ func mandateBuy(shares int) rpc.OrderDraft {
 
 var mandateOpen = rpc.OrderPositionImpact{Before: 0, After: 100, Effect: rpc.OrderPositionEffectOpen}
 
-// A book whose loss measure is over the loss room (owner,
-// 2026-10-27 19:50 CET) refuses a risk-adding order at the preview, at
-// admission and at the wire guard with mandate_budget, naming the measure
-// and the room; a reduction, a close and a hedge entry pass. The share
-// stops the measure reads come from the open orders, which this server
-// cannot read, so the verdict says every share line counts as unstopped.
+// A book whose loss measure is over the loss room refuses a risk-adding
+// order at the preview, at admission and at the wire guard with
+// mandate_budget, naming the measure and the room; a reduction, a close and a
+// hedge entry pass. The share stops the measure reads come from the open
+// orders, which this server cannot read, so the verdict says every share
+// line counts as unstopped.
 func TestMandateGateRefusesAdditionsOverBudget(t *testing.T) {
 	srv, _ := mandateTestOverLossServer(t)
 	// This case specifically exercises unavailable broker stop inventory.
@@ -368,9 +368,9 @@ func TestMandateGateIncrementalCheckRefusesAnAdditionOverBudget(t *testing.T) {
 	if blocker == nil || blocker.Code != mandateBudgetCode || !strings.Contains(blocker.Message, "with this order a −25% gap in SYNA would lose") || !strings.Contains(blocker.Message, "over the gap cap") {
 		t.Fatalf("large buy: %+v", blocker)
 	}
-	// A new option is judged by the premium limits (owner, 2026-10-23 18:22
-	// CEST): 200 calls at 8 USD are 144,000 EUR of premium, 48% of the
-	// 300,000 EUR net liquidation, over the 15% limit for one name.
+	// A new option is judged by the premium limits: 200 calls at 8 USD are
+	// 144,000 EUR of premium, 48% of the 300,000 EUR net liquidation, over
+	// the 15% limit for one name.
 	call := rpc.OrderDraft{Action: rpc.OrderActionBuy, Quantity: 200, LimitPrice: 8, Contract: rpc.ContractParams{Symbol: "SYNA", SecType: "OPT", Currency: "USD", Right: "C", Strike: 100, Expiry: "20270115", Multiplier: 100}}
 	if blocker := srv.mandateBudgetGate(call, mandateOpen); blocker == nil || blocker.Code != rpc.MandatePremiumBlockerCode || !strings.Contains(blocker.Message, "over the 15.0% limit for one name") {
 		t.Fatalf("large call buy: %+v", blocker)
@@ -954,9 +954,9 @@ func TestMandateGateRefusesAnAdditionThatBreachesAGapCap(t *testing.T) {
 // A breach the book already carries is never deepened by an addition, and
 // a gap-cap check never refuses an order that leaves the breach as it was.
 // A broad-index line is judged by the index gap group (owner decision
-// "1. A", 2026-10-30 09:41 CET): a new hedge line in a group whose standing
-// breach it lessens adds none; one that leaves the group losing more, or
-// breaches a group that fit before, does.
+// "1. A"): a new hedge line in a group whose standing breach it lessens adds
+// none; one that leaves the group losing more, or breaches a group that fit
+// before, does.
 func TestMandateGapBreachAddedJudgesTheIndexGroup(t *testing.T) {
 	verdict := func(loss float64, breach bool, rows ...string) mandate.Verdict {
 		v := mandate.Verdict{Stresses: &mandate.Stresses{GapCapBase: 20000, IndexGap: &mandate.IndexGapReport{Members: rows, LossBase: loss, Breach: breach}}}
@@ -1044,12 +1044,12 @@ func TestMandateMeasuresIBCFOnTheIndex(t *testing.T) {
 }
 
 // An option order the evaluator cannot price is never passed unmeasured
-// (core sleeve review, 2026-10-14). A sale is refused: a short option's
-// loss has no bound without a volatility (the reviewer's probe: 20 puts at
-// a limit of 0). A buy is judged by a volatility-free bound: its premium
-// at the limit for the gap, the underlying's full daily moves for the
-// risk; admitted when both fit, refused on whichever does not. A held
-// contract with its IV and a closing order are unaffected.
+// (core sleeve review). A sale is refused: a short option's loss has no
+// bound without a volatility (the reviewer's probe: 20 puts at a limit of
+// 0). A buy is judged by a volatility-free bound: its premium at the limit
+// for the gap, the underlying's full daily moves for the risk; admitted when
+// both fit, refused on whichever does not. A held contract with its IV and a
+// closing order are unaffected.
 func TestMandateGateFailsClosedOnUnpricedOptions(t *testing.T) {
 	srv, _ := mandateTestServer(t, testMandateConstitution())
 	seedMandateHistory(t, srv, 0)
@@ -1084,8 +1084,8 @@ func TestMandateGateFailsClosedOnUnpricedOptions(t *testing.T) {
 		t.Fatalf("one contract inside both bounds: %+v %+v", blocker, warning)
 	}
 	// Seven contracts: the risk bound fits, the premium does not fit the
-	// gap cap on top of SYNA's own gap loss. Since the owner's decision of
-	// 2026-10-23 18:22 CEST that is the buy's warning, not its refusal: the
+	// gap cap on top of SYNA's own gap loss. That is the buy's warning,
+	// not its refusal: the
 	// premium, 25,200 EUR, is 8.4% of net liquidation, inside the limits.
 	if blocker, warning := srv.mandateBudgetJudgement(option(rpc.OrderActionBuy, "C", 7, 50, 40), mandateOpen); blocker != nil || warning == nil || !strings.Contains(warning.Message, "a gap in SYNA could lose") {
 		t.Fatalf("seven contracts: %+v %+v", blocker, warning)
@@ -1133,11 +1133,9 @@ func TestMandateGateFailsClosedOnUnpricedOptions(t *testing.T) {
 }
 
 // A bill purchase passes the mandate gate whatever the verdict reads, as the
-// mandate measures a held bill as carrying no equity or volatility risk
-// (owner, 2026-10-17 06:47 CEST: "If cash like investments do not count
-// against it, I'm fine with 15/30"). A bond purchase, whose interest-rate
-// risk is not measured, a stock purchase and a sale that opens a short bill
-// are refused as before.
+// mandate measures a held bill as carrying no equity or volatility risk. A
+// bond purchase, whose interest-rate risk is not measured, a stock purchase
+// and a sale that opens a short bill are refused as before.
 func TestMandateGatePassesBillPurchasesOnly(t *testing.T) {
 	bill := func(action string) rpc.OrderDraft {
 		return rpc.OrderDraft{Action: action, Quantity: 10000, LimitPrice: 99, Contract: rpc.ContractParams{ConID: 9006, Symbol: "SYNU", SecType: "BILL", Currency: "EUR"}}
@@ -1222,16 +1220,16 @@ func TestMandateGatePreviewPassesABillAndRefusesABond(t *testing.T) {
 }
 
 // The broker's daily P&L starts anew at the broker's own hour, before the
-// New York midnight the session date turns at. On the evening of 2026-10-16
-// a reading at 23:59:59 New York (03:59:59 UTC the next day) still carried
-// the trading day's session date while the broker's figure had already gone
-// back to zero: the within-session step charged a whole down day to
-// a cash flow, and the room was held from Friday night until a statement
-// covering the day was reconciled. The weekend below is that incident on a
-// synthetic book; the reading is explained by the figures themselves (the
-// figure near zero, the equity unmoved), a flow landing in the same reading
-// is still caught, and the Friday statement covers a suspicion raised after
-// UTC midnight but before the New York date turned.
+// New York midnight the session date turns at. On a Friday evening a reading
+// at 23:59:59 New York (03:59:59 UTC the next day) still carried the trading
+// day's session date while the broker's figure had already gone back to
+// zero: the within-session step charged a whole down day to a cash flow,
+// and the room was held from Friday night until a statement covering the day
+// was reconciled. The weekend below is that incident on a synthetic book;
+// the reading is explained by the figures themselves (the figure near zero,
+// the equity unmoved), a flow landing in the same reading is still caught,
+// and the Friday statement covers a suspicion raised after UTC midnight but
+// before the New York date turned.
 func TestMandateFlowCheckSurvivesTheBrokerDailyPnLReset(t *testing.T) {
 	ny, err := time.LoadLocation("America/New_York")
 	if err != nil {
@@ -1301,10 +1299,10 @@ func TestMandateFlowCheckSurvivesTheBrokerDailyPnLReset(t *testing.T) {
 
 // A deposit or withdrawal moves the equity; the broker's daily P&L figure can
 // jump by a day's P&L while the equity stands still (a daemon reconnect on a
-// Sunday, the reset at the broker's own hour). On 2026-10-18 two such jumps
-// read as cash flows and held the room for days. The check now needs an
-// equity move beyond the threshold to suspect anything, and still catches a
-// flow that moves the equity.
+// Sunday, the reset at the broker's own hour). Two such jumps once read as
+// cash flows and held the room for days. The check now needs an equity move
+// beyond the threshold to suspect anything, and still catches a flow that
+// moves the equity.
 func TestMandateFlowCheckIgnoresAPnLJumpWhileEquityStandsStill(t *testing.T) {
 	utc := func(day, hour, minute int) time.Time { return time.Date(2026, 10, day, hour, minute, 0, 0, time.UTC) }
 	clock := utc(18, 14, 0)
@@ -1334,11 +1332,11 @@ func TestMandateFlowCheckIgnoresAPnLJumpWhileEquityStandsStill(t *testing.T) {
 // An equity move the P&L figure does not explain, with the broker's cash and
 // the book's quantities unchanged, is the positions' marks (IBKR re-marks
 // the book when its pre-market opens while the daily figure still reads
-// zero), never a flow: 2026-10-19 08:01 UTC held every machine sleeve on
-// such a reading. A move that cash carries is a flow, deposit or withdrawal;
-// a move that changes the quantities (a transfer in kind, a deposit spent
-// on a purchase in the same reading) is held as before; so is a reading
-// without the cash figure or a current positions cache.
+// zero), never a flow: such a reading once held every machine sleeve. A move
+// that cash carries is a flow, deposit or withdrawal; a move that changes
+// the quantities (a transfer in kind, a deposit spent on a purchase in the
+// same reading) is held as before; so is a reading without the cash figure
+// or a current positions cache.
 func TestMandateFlowCheckReadsAMarkMoveWithCashAndQuantitiesUnchangedAsMarks(t *testing.T) {
 	utc := func(day, hour, minute int) time.Time { return time.Date(2026, 10, day, hour, minute, 0, 0, time.UTC) }
 	suspected := func(got mandate.Capital) bool {
@@ -1453,11 +1451,10 @@ func TestPolicyCheckMandateFollowsTheConstitution(t *testing.T) {
 }
 
 // An option buy within the premium limits is still judged against the loss
-// room: the book's premium at risk plus the order's, over
-// the room, is the buy's warning (an option buy is refused by the premium
-// limits alone, owner 2026-10-23 18:22 CEST), naming the measure with the
-// order, the room and the measure now; a smaller buy inside the room passes
-// clean.
+// room: the book's premium at risk plus the order's, over the room, is the
+// buy's warning (an option buy is refused by the premium limits alone),
+// naming the measure with the order, the room and the measure now; a smaller
+// buy inside the room passes clean.
 func TestMandateGateJudgesAnOptionBuyByTheLossRoom(t *testing.T) {
 	c := testMandateConstitution()
 	c.Mandate.GapRoomPct = new(100.0)

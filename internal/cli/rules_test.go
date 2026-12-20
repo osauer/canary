@@ -68,7 +68,7 @@ func TestSellOnlyLineNamesTheRules(t *testing.T) {
 		},
 	}
 	// The line names both rules and says what they hold, never every buy
-	// (amendment 20, owner 2026-10-27 17:24 CET).
+	// (amendment 20).
 	if got := sellOnlyLine(res); !strings.Contains(got, "rule 3 premium budget and rule 15 net market exposure") ||
 		!strings.Contains(got, "held") || strings.Contains(got, "buys work against") {
 		t.Fatalf("holds line = %q", got)
@@ -151,7 +151,7 @@ func TestRulesTextFitsTheTerminalAndFoldsIdleRules(t *testing.T) {
 
 // A print the desk knew reads "reported on", never "no date published"; a
 // date the vendor pulled before the day says so.
-// A trader never types an earnings date (owner, 2026-10-31 11:39 CET): the
+// A trader never types an earnings date: the
 // unresolved line names each name's outcome and what it means for the rules,
 // and asks for no settings command, an elapsed override included.
 func TestRulesEarningsLinesAskForNoHandTypedDate(t *testing.T) {

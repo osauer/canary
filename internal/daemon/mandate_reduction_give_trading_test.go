@@ -64,8 +64,7 @@ func TestPreAuthorisedStopKeepsThePatientMid(t *testing.T) {
 
 // An option cut whose spread is wider than its cap goes at the bid when the
 // give is at most [mandate.reduction] cheap_leg_give_pct_of_loss of the loss
-// the cut removes (owner decision 2026-11-03 13:29 CET);
-// a give above it, or the bound unwritten, keeps the mid.
+// the cut removes; a give above it, or the bound unwritten, keeps the mid.
 func TestMandateReductionCheapLegGoesAtTheBid(t *testing.T) {
 	t.Parallel()
 	for name, tc := range map[string]struct {

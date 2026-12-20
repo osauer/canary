@@ -17,13 +17,13 @@ import (
 )
 
 // A refresh that never returns must not hold the refresh slot for the rest of
-// the session. 2026-11-18 (observed): no gamma log line and no recompute from
-// the 16:13 CET result until the 18:16 restart, with the soft TTL due since
-// about 16:28. (Inferred, not observed: that a refresh started then and never
-// finished; the blocking call is not located and the evidence went with the
-// restart.) The abandoned job is cancelled, counted as a failure (so the retry
-// gate paces the next attempt, never a respawn storm), logs how far it got,
-// and the next attempt runs.
+// the session. Observed once: no gamma log line and no recompute for two
+// hours until a restart, with the soft TTL due fifteen minutes after the
+// last result. (Inferred, not observed: that a refresh started then and
+// never finished; the blocking call is not located and the evidence went
+// with the restart.) The abandoned job is cancelled, counted as a failure
+// (so the retry gate paces the next attempt, never a respawn storm), logs
+// how far it got, and the next attempt runs.
 func TestGammaStuckRefreshIsAbandonedAndRetried(t *testing.T) {
 	r := newGammaRolloverRun(t, "2026-09-23 16:05", "2026-09-24 07:00")
 	logs := &gammaCaptureLog{}

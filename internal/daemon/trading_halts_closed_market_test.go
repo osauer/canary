@@ -11,12 +11,11 @@ import (
 	"github.com/osauer/canary/v4/internal/rpc"
 )
 
-// Trading halts only matter while US equities trade. On Saturday
-// 2026-11-21 Nasdaq's halts feed stopped answering and `canary status` read
-// ATTENTION for a feed nothing could use until Monday. While no US exchange
-// trades (a weekend or holiday, or outside 04:00 to 20:00 New York time) a
-// stale or failing halts feed is not due; during trading hours it is still a
-// concern (owner instruction 2026-11-21 12:38 CET).
+// Trading halts only matter while US equities trade. When Nasdaq's halts
+// feed stopped answering on a Saturday, `canary status` read ATTENTION for a
+// feed nothing could use until Monday. While no US exchange trades (a
+// weekend or holiday, or outside 04:00 to 20:00 New York time) a stale or
+// failing halts feed is not due; during trading hours it is still a concern.
 func TestTradingHaltsFeedIsNotDueWhileUSMarketsAreClosed(t *testing.T) {
 	ny := newYorkLocation()
 	for _, tc := range []struct {

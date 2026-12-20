@@ -58,17 +58,16 @@ func DefaultRulebookPolicyPath() string {
 }
 
 // EditRulebookPolicy applies key=value assignments and key resets to the
-// owner's Rulebook policy file in place. The file is the source of truth
-// (owner decision 2026-09-26), so an edit changes only the lines it names
-// and keeps every other value and comment: a missing file starts from
-// Canary's template, a reset writes Canary's current default for the key,
-// and reset --all rewrites the file from the template after a backup. An
-// issuer group or cluster is set as issuer_groups.NAME=A,B and removed with
-// reset. The result is validated exactly as the daemon will read it,
-// policy_version is raised so the running daemon adopts it, and the file is
-// replaced atomically with owner-only permissions. Nothing is written when
-// any assignment is unknown or invalid. Retired keys are refused by set and
-// removed by any edit.
+// owner's Rulebook policy file in place. The file is the source of truth, so
+// an edit changes only the lines it names and keeps every other value and
+// comment: a missing file starts from Canary's template, a reset writes
+// Canary's current default for the key, and reset --all rewrites the file
+// from the template after a backup. An issuer group or cluster is set as
+// issuer_groups.NAME=A,B and removed with reset. The result is validated
+// exactly as the daemon will read it, policy_version is raised so the running
+// daemon adopts it, and the file is replaced atomically with owner-only
+// permissions. Nothing is written when any assignment is unknown or invalid.
+// Retired keys are refused by set and removed by any edit.
 func EditRulebookPolicy(path string, assignments, resets []string, resetAll bool) (RulebookPolicyEdit, error) {
 	path = expandUserPath(strings.TrimSpace(path))
 	if path == "" {

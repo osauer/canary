@@ -81,13 +81,12 @@ type Input struct {
 const futuDocs = "Futu OpenAPI docs v10.12, openapi.futunn.com, read 2026-11-08"
 
 // inputs is what each broker supplies, from the vendored OpenD protocol
-// (pkg/futu/internal/pb), the OpenD design (internal-docs/design/broker-opend.md)
-// and, for every message not vendored, futuDocs. The owner decided
-// (2026-11-08) that each row is settled before a capability is built on it,
-// so that nothing is built on an input OpenD lacks; the lookup settled the
-// seven rows that were open. A row says what the broker supplies, not what
-// Canary reads: a Limited or Supplied input a capability does not use yet is
-// a Canary gap.
+// (pkg/futu/internal/pb), the OpenD design
+// (internal-docs/design/broker-opend.md) and, for every message not vendored,
+// futuDocs. Each row is settled before a capability is built on it, so that
+// nothing is built on an input OpenD lacks. A row says what the broker
+// supplies, not what Canary reads: a Limited or Supplied input a capability
+// does not use yet is a Canary gap.
 var inputs = []Input{
 	{Name: "session", IBKR: Supplied, OpenD: Supplied},
 	{Name: "account and positions", IBKR: Supplied, OpenD: Supplied, Note: "Trd_GetFunds and Trd_GetPositionList"},
@@ -173,7 +172,7 @@ var served = Coverage{Status: Served}
 // capabilities is the coverage of each broker, one row per capability, in the
 // order the coverage page lists them. IBKR serves everything; the OpenD column
 // is what this build does there, each row from a test, the probe of every
-// method against the simulator (2026-11-08) or the note. Why a row is not
+// method against the simulator, or the note. Why a row is not
 // served on OpenD is derived from Needs and inputs (OpenDGap), not written
 // here.
 var capabilities = []Capability{

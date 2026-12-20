@@ -18,7 +18,7 @@ func newHistoricalStallFixture() (*Connector, HistoricalSessionBinding) {
 	return c, HistoricalSessionBinding{connector: c, connection: conn, epoch: conn.BrokerSessionEpoch()}
 }
 
-// The Mini's 2026-09-28 pattern: serialized 25 s timeouts with no answer in
+// The pattern seen live on the Mini: serialized 25 s timeouts with no answer in
 // between. The third, 75 s after the first was sent, declares the stall.
 func TestHistoricalStallDeclaredAfterThreeUnansweredOverAMinute(t *testing.T) {
 	buf := captureConnectorLogs(t)

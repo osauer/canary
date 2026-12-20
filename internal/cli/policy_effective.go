@@ -34,8 +34,8 @@ const (
 var policySectionAliases = map[string]string{
 	"risk": rpc.PolicySectionConstitution, "risk-policy": rpc.PolicySectionConstitution,
 	"rules": rpc.PolicySectionRulebook, "settings": rpc.PolicySectionRuntime, "config": rpc.PolicySectionTrading,
-	// The cash sweep and currency leveling live in [cash] (2026-10-06); the
-	// bucket names still find them.
+	// The cash sweep and currency leveling live in [cash]; the bucket names
+	// still find them.
 	"cash_sweep": "cash.sweep", "currency_leveling": "cash.leveling",
 }
 

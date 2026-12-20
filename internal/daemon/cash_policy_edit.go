@@ -674,9 +674,9 @@ func cashPolicyMissing(p protectionPolicy, section string) []string {
 // act). Sizes that depend on NLV or the order cap in force say what they come
 // to at today's NLV, and when that does not change today, why. When the
 // draft makes the daemon send the sweep's orders itself (the file
-// pre-authorises the sweep), that comes first (owner decision 2026-10-06
-// 15:31 CEST); while it already does, each sweep change says so. Whether a
-// change has a sentence never depends on the book: only the wording does.
+// pre-authorises the sweep), that comes first; while it already does, each
+// sweep change says so. Whether a change has a sentence never depends on the
+// book: only the wording does.
 func cashPolicyConsequences(beforeState, afterState cashPolicyState, edits []cashPolicyEdit, b cashPolicyBook) []string {
 	before, after := beforeState.p, afterState.p
 	out := []string{}

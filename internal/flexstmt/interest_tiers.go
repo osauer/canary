@@ -17,7 +17,7 @@ import (
 // balance the tier starts at; Type is the broker's interest type text.
 // Element and attribute names follow IBKR's Flex reference for the section
 // (TierInterestDetails rows of TierInterestDetail). No retained statement
-// carried the section when this was written (2026-10-11), so the names are
+// carried the section when this was written, so the names are
 // documented, not yet observed in a broker statement.
 type InterestTier struct {
 	Currency, Type, Tier                    string

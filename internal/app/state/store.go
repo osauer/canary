@@ -83,7 +83,7 @@ const legacyStressAlertIDPrefix = "canary-"
 
 const (
 	// alertPreviousContextRetention expires read alert records that stopped
-	// matching the live context (operator decision 2026-07-20: 14 days).
+	// matching the live context after 14 days.
 	// Unread records and still-matching records never expire.
 	alertPreviousContextRetention = 14 * 24 * time.Hour
 	// alertMatchStampInterval bounds LastMatchedAt refresh writes: matching

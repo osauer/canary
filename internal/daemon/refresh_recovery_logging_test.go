@@ -15,8 +15,8 @@ import (
 // A broker-state feed that warned about a blocked streak warns when the
 // streak ends, so the daemon's log (warn level) shows both ends of the
 // episode. A streak that stayed in debug because the Gateway outage owns it
-// closes without a warning. Owner, 2026-12-20 08:04 CET: "Fix it" (the
-// recovery lines were written at info and never reached the log).
+// closes without a warning. Written at info, the recovery lines never reached
+// the log.
 func TestBlockedRefreshStreakEndIsLoggedAtTheLevelItStarted(t *testing.T) {
 	blocked := []rpc.TradingBlocker{{Code: "positions_unavailable"}}
 	gatewayOnly := []rpc.TradingBlocker{{Code: "account_unavailable"}}

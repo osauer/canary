@@ -10,9 +10,8 @@ import (
 	"slices"
 )
 
-// Allocations (internal-docs/design/mandate-risk-budget.md, "Risk allocations";
-// owner decision 2026-10-18 08:06 CEST: "give the machine its own seat
-// (replacing D1 and largest-contributor-first)"). Each sleeve has an allocation
+// Allocations (internal-docs/design/mandate-risk-budget.md, "Risk
+// allocations"): the machine has its own seat. Each sleeve has an allocation
 // inside the whole-book budget: a machine sleeve's allocation is reserved only
 // as far as it runs: its stage times its allocation, the owner's is the rest. A
 // sleeve's use is the sum of its legs' Euler contributions, so the uses add up

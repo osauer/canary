@@ -16,7 +16,7 @@ import (
 	"github.com/osauer/canary/v4/internal/rpc"
 )
 
-// Owner decision 2026-10-10: exact owner orders use midpoint-at-send within
+// Exact owner orders use midpoint-at-send within
 // a signed cap/floor. Full-position stops wait until broker acceptance and
 // follow position size without resetting the trail. V1 rule queues retain
 // their original, narrower authority.
@@ -206,8 +206,8 @@ func (e *proposalEngine) prepareOwnerQueue(ctx context.Context, p rpc.TradePropo
 	// An order the owner wrote is hand-placed whether it is sent now or at
 	// the open: the cover rule answers before anything is signed. Protection
 	// armed on the full position trails every share held, whatever the row
-	// it was armed from proposed, so it is judged on the whole line (owner,
-	// 2026-12-08 17:10 CET: refused at arming; one already armed is left).
+	// it was armed from proposed, so it is judged on the whole line: refused at
+	// arming; one already armed is left.
 	if p.Order != nil || p.FullPosition {
 		draft := rpc.OrderDraft{Action: order.Action, Contract: contract, Quantity: order.Quantity}
 		if p.FullPosition {

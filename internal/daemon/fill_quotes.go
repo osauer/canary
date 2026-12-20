@@ -78,7 +78,7 @@ const (
 	// fillQuoteBackfillDays is the lastNDays the first poll of each broker
 	// session asks for, so fills that landed while the daemon was down are
 	// retained rather than waiting for the next statement. Seven is the most
-	// TWS answered on 2026-11-04 (server version 203): eight and above came
+	// TWS has answered (server version 203): eight and above came
 	// back empty and complete without a notice, so the request is one try per
 	// session beside the unchanged current-day poll, never in its place.
 	fillQuoteBackfillDays = 7

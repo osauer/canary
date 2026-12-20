@@ -17,10 +17,10 @@ import (
 	"github.com/osauer/canary/v4/internal/rpc"
 )
 
-// The index hedge's order path (owner decisions 2026-10-28 13:17 and 20:07
-// CET; internal-docs/design/index-hedge.md). A future reaches the broker in
-// two shapes only, both through the one gated, device-confirmed path every
-// order takes (preview, WhatIf, signed token, admission, wire guard):
+// The index hedge's order path (internal-docs/design/index-hedge.md). A
+// future reaches the broker in two shapes only, both through the one gated,
+// device-confirmed path every order takes (preview, WhatIf, signed token,
+// admission, wire guard):
 //
 //   - the hedge: a SELL of the Micro E-mini S&P 500 future the reduce plan
 //     sized, previewed by the daemon with hedgeOrderSource, a limit at the
@@ -35,8 +35,8 @@ import (
 //
 // Every other future order is refused. What bounds cost and risk once a
 // hedge sale passes the order cap (whose face-value notional a single Micro
-// contract can exceed), and since the owner's 2026-11-06 14:23 CET decision
-// lifted the loss-room and gap-cap tests on the sale: max_contracts on the
+// contract can exceed), with no loss-room or gap-cap test on the sale:
+// max_contracts on the
 // contract's position after the order, read at preview, admission and the wire
 // guard; at submit the whole book's short Micro S&P contracts with Canary's
 // working hedge sales; the size to neutral on the kept mandate book, so the
@@ -87,9 +87,9 @@ func normalizePreviewFutureContract(in rpc.ContractParams) (rpc.ContractParams, 
 const indexFutureOutsideHoursCode = "outside_regular_hours"
 
 // indexFutureSessionRefusal refuses a future order outside the US regular
-// session (owner decision 2026-10-28 20:07 CET: the hedge is placed in US
-// hours), and when the calendar cannot say: the futures trade nearly around
-// the clock, so no quote would refuse it later.
+// session (the hedge is placed in US hours), and when the calendar cannot
+// say: the futures trade nearly around the clock, so no quote would refuse it
+// later.
 func (s *Server) indexFutureSessionRefusal(now time.Time) error {
 	session, ok := s.previewSession(marketcal.MarketUSEquity, now)
 	message := ""

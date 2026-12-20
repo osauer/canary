@@ -20,8 +20,7 @@ import (
 // Order staging: Canary writes one reviewed order to TWS without the transmit
 // flag, where it waits as an untransmitted line until a person transmits or
 // deletes it. Nothing reaches the market from Canary. It is served by every
-// build (owner instruction 2026-12-15 08:24 CET; in the standard build, on
-// from the start, 09:39 CET).
+// build, and in the standard build it is on from the start.
 //
 // What bounds it: the stage-only sender cannot write a transmitting frame
 // (pkg/ibkr/stage_order.go); a staging review mints a token of its own scope
@@ -181,15 +180,14 @@ func (s *Server) pinStagingAccount(ctx context.Context, origin string, repin boo
 	return nil
 }
 
-// The shapes staging admits (owner instructions 2026-12-15 08:24 CET for a
-// stock or ETF, 20:51 CET "Single-leg now" for one option contract): a stock
-// or ETF (STK) or one listed option contract (OPT), bought or sold at an
-// explicit limit, for the day, in regular hours, standing alone. Everything
-// else is placed by the person in TWS: combinations, rolls, trails, attached
-// stops, entry links, strategy groups, bonds, FX, futures, Adaptive, OCA
-// groups and orders outside regular hours. A sold option that opens a short
-// is admitted only where [order_limits].allow_option_sell_to_open allows it,
-// as for a placed order (validateOrderRiskAuthority).
+// The shapes staging admits: a stock or ETF (STK) or one listed option
+// contract (OPT), bought or sold at an explicit limit, for the day, in
+// regular hours, standing alone. Everything else is placed by the person in
+// TWS: combinations, rolls, trails, attached stops, entry links, strategy
+// groups, bonds, FX, futures, Adaptive, OCA groups and orders outside regular
+// hours. A sold option that opens a short is admitted only where
+// [order_limits].allow_option_sell_to_open allows it, as for a placed order
+// (validateOrderRiskAuthority).
 //
 // What bounds a staged option: the order caps (max_option_contracts and the
 // notional cap at quantity x limit x multiplier), the premium limits per name
@@ -675,9 +673,9 @@ func stagedRefusalApplies(handPlaced bool, scope, source string) bool {
 const stagedOrderWaitingCode = "staged_order_waiting"
 
 // handPlacedStagedRefusal refuses an order a person or an assistant starts
-// by a command on an underlying while a staged order waits on it (owner
-// instructions 2026-12-16 06:51 CET for a hand-placed review, 07:52 CET for
-// `canary strategies` and `canary reduce`; stagedRefusalApplies). For a
+// by a command on an underlying while a staged order waits on it (a
+// hand-placed review, `canary strategies` and `canary reduce`;
+// stagedRefusalApplies). For a
 // strategy order every leg's underlying is checked. A waiting order is in neither the broker's reports
 // nor the journal, so the placed order's position effect, cover and WhatIf
 // would judge it alone: a staged and a placed sale of one holding would each

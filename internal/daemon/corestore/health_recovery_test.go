@@ -242,7 +242,7 @@ func TestObserverFailureRecoveryRefusesOlderOrForeignHead(t *testing.T) {
 // connection stays Ready. The head used to be read after the commit through
 // the pool, which handed the released connection to the waiting reader first;
 // under load that wait passed the busy timeout and latched writes for a commit
-// that was durable (2026-11-24 11:28 CET, 22m48s).
+// that was durable.
 func TestACommitStaysReadyWhileAReaderWaitsForTheConnection(t *testing.T) {
 	var observed []AuthorityHead
 	store, err := Open(t.Context(), Options{
@@ -368,7 +368,7 @@ VALUES (?, 'no-such-scope', 'epoch', 1, 1, 'now')`, make([]byte, 32))
 // A permanent latch that arrives while the store waits in the recoverable
 // head-watermark latch replaces it. It used to be dropped, because a latch
 // only moved a Ready store, and the watermark proof then reopened writes over
-// an outside opener the daemon had seen (found 2026-11-14).
+// an outside opener the daemon had seen.
 func TestAPermanentLatchReplacesTheRecoverableOne(t *testing.T) {
 	f := openRecoveryFixture(t)
 	committed, _ := f.latchByObserverFailure(t, 1)
@@ -392,7 +392,7 @@ func TestAPermanentLatchReplacesTheRecoverableOne(t *testing.T) {
 
 // A latched store refuses a writer at once instead of queueing it behind the
 // recovery proof that holds writeMu. Queued, a broker-evidence commit kept the
-// order frames from IBKR waiting for 10m46s and 11m33s on 2026-11-24.
+// order frames from IBKR waiting for more than ten minutes.
 func TestALatchedStoreRefusesWritersWithoutWaitingForTheProof(t *testing.T) {
 	writers := map[string]func(*testing.T, *recoveryFixture) error{
 		"mutation": func(t *testing.T, f *recoveryFixture) error { return f.mutate(t, "blocked") },

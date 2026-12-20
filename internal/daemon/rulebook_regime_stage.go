@@ -277,7 +277,7 @@ func bucketRegimeStage(stage string) string {
 // stage it latches under; "" holds the previous latch. A stage blanked
 // because an outage hid a confirmation holds too, but never below the bucket
 // of the stage the blank replaced: a confirmation that arrived during the
-// outage must not leave a calm latch in place (Fable review 2026-11-21).
+// outage must not leave a calm latch in place.
 func rulesRegimeProjectedBucket(lc rpc.LifecycleState, held string) (bucket, stage string) {
 	if bucket = bucketRegimeStage(lc.Stage); bucket != "" {
 		return bucket, lc.Stage
@@ -311,8 +311,7 @@ func (s *Server) projectRulesRegimeStageAt(ctx context.Context, res *rpc.RegimeS
 		return nil
 	}
 	if res.TapeSessionState == rpc.TapeSessionClosedDate {
-		// Closed-date snapshots hold the previous latch (Oliver, 2026-07-19,
-		// closed-date tape-gating pass): with tape terms gated, a
+		// Closed-date snapshots hold the previous latch: with tape terms gated, a
 		// weekend/holiday stage is cluster-only and must neither re-freshen
 		// nor relax the rulebook bucket. The last trading-date stage instead
 		// ages past RegimeStageMaxAgeMinutes into the existing carried

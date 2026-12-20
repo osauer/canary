@@ -21,27 +21,27 @@ order quantity.
 
 ## Owner decisions
 
-- B1 (2026-10-06 20:17 CEST): "We should trade government bonds plus
-  investment grade. On government, all five." The five are the United States,
+- B1: Canary trades government bonds plus investment grade; on government,
+  all five. The five are the United States,
   Germany, France, the United Kingdom and Canada.
-- B2 (2026-10-06 20:17 CEST): a bond or bill buy matures at most 30 years
+- B2: a bond or bill buy matures at most 30 years
   ahead. The number lives in `risk-policy.toml`
   `[order_limits] max_bond_maturity_years`; daemon start writes 30 after a
   backup.
-- B3 (2026-10-06, about 20:37 CEST): a non-government bond proves investment grade only by being
-  on the ECB's list of eligible marketable assets ("ECB list only").
-- B4 (2026-10-06, about 20:44 CEST): a UK gilt or Government of Canada bond is proven by
+- B3: a non-government bond proves investment grade only by being on the
+  ECB's list of eligible marketable assets.
+- B4: a UK gilt or Government of Canada bond is proven by
   OpenFIGI, with maturity and coupon matching IBKR's description of the same
   line. Any disagreement or outage refuses the buy.
-- B5 (2026-10-06, about 20:54 CEST): ratings decide nothing until the owner names the agency and
+- B5: ratings decide nothing until the owner names the agency and
   the lowest admitted rating. IBKR sends no ratings for bonds (checked
   2026-10-07), so this decision stays open and B3 stays the proof.
-- B6 (2026-10-07 08:27 CEST): while `max_bond_maturity_years` is missing, only
+- B6: while `max_bond_maturity_years` is missing, only
   bond and bill buys are refused; every other order, exits and stops included,
   is judged as usual. This
   departs on purpose from the rule that a missing `[order_limits]` key refuses
   every preview, so a missing bond key cannot block an exit.
-- B7 (2026-10-07 19:39 CEST): TWS's API precautions for bonds are bypassed in
+- B7: TWS's API precautions for bonds are bypassed in
   TWS settings (the nominal-par-value notice, and "Bypass negative yield to
   worst confirmation for API orders": yes); otherwise TWS holds every bond
   WhatIf behind a dialog. Canary makes the negative-yield check itself: a buy
@@ -50,8 +50,7 @@ order quantity.
 - Size: no separate face cap. The order cap in force of `[order_limits]`
   bounds every bond order named by identifier; a cash-sweep bill may instead
   pass up to the sweep's own cap (`cashSweepTradingCapExempt`).
-- Technical numbers kept in code, acknowledged 2026-10-06 21:34 CEST ("Keep in
-  code"): a buy maturing within 7 days is refused; the ECB list serves until 4
+- Technical numbers kept in code: a buy maturing within 7 days is refused; the ECB list serves until 4
   days past its publication date; a TreasuryDirect or OpenFIGI answer serves
   24 hours.
 
@@ -67,8 +66,7 @@ order quantity.
 - Every order still needs the owner's transaction-specific instruction.
 - A bond short or flip is refused. A sale of at most the confirmed held face
   is admitted like every other held-long exit; other sales of the line working
-  at the broker do not reduce it (owner decision 2026-10-12 19:55 CEST,
-  `validateOrderRiskAuthority`).
+  at the broker do not reduce it (`validateOrderRiskAuthority`).
 - The order is the cash sweep's shape: LMT DAY on the line's tick, priced from
   a live two-sided quote inside the line's own hours.
 - Value for the order cap is face × price / 100, plus for a buy one year's
@@ -140,20 +138,12 @@ A buy needs every step. A sell needs steps 1, 5 and 6.
 
 ## Bond risk measures
 
-Phase 1 (measure and show) and the bill and bond facts are built; phases 2
-and 3 wait for owner numbers. No rate, credit or concentration threshold for
+Bonds carry their own risks, interest-rate and issuer risk above all, and
+bills and bonds show the price they trade at and their gain or loss from
+interest-rate and spread changes. Phase 1 (measure and show) and the bill and
+bond facts are built; phases 2 and 3 wait for owner numbers. No rate, credit or concentration threshold for
 bonds exists in Canary; the only bond limits are the admission rules of a buy
 above.
-
-### Owner decisions on bond risk
-
-- 2026-10-06 21:34 CEST: "Design a proper handling solution for bonds - they
-  have a different risk profile for example interest rate risk, counterparty
-  risk (check issuer ratings!), ..."
-- 2026-10-07 20:43 CEST: "Phase1 Go".
-- 2026-10-11 14:07 CEST: "bills and bonds must show the price they trade at
-  and their gain or loss from interest-rate and risk (spread) changes".
-- 2026-10-11 15:39 CEST: the facts build approved.
 
 ### Measures contract
 

@@ -28,8 +28,8 @@ fi
 expected_version="${release_version#v}"
 server_name="io.github.osauer/canary"
 # Long enough for the Actions workflow to start and publish (about a minute)
-# plus the registry's read-after-write lag (about three minutes for v3.18.1,
-# 2026-10-06), so a slow registry never sends the release to a device code.
+# plus the registry's read-after-write lag (about three minutes for
+# v3.18.1), so a slow registry never sends the release to a device code.
 # registry-publish-with-login.sh waits as long after its own publish.
 interval_seconds=15
 wait_seconds=420

@@ -87,12 +87,12 @@ func deltaTestLeg(conID int, ratio int, action string, qty int, before float64) 
 var deltaTestInventory = protectiveExitInventory{Current: true}
 
 // A close or reduction that lowers the absolute net delta of its underlying
-// passes the notional cap and the option-contract cap (owner decision
-// 2026-10-07 08:13 CEST). A close that raises it, an unknown delta, an
-// opening or adding order and a flip keep the caps; the sell-as-short
-// re-read stays; a second exit of a line that another working order already
-// exits, or an unreadable open-order list, keeps the caps too. The cap in
-// force here is 12,000 EUR (5% of NLV 240,000) and 5 option contracts.
+// passes the notional cap and the option-contract cap. A close that raises
+// it, an unknown delta, an opening or adding order and a flip keep the caps;
+// the sell-as-short re-read stays; a second exit of a line that another
+// working order already exits, or an unreadable open-order list, keeps the
+// caps too. The cap in force here is 12,000 EUR (5% of NLV 240,000) and 5
+// option contracts.
 func TestDeltaReducingExitPassesTheCaps(t *testing.T) {
 	t.Parallel()
 	ev := deltaTestEvidence()
@@ -116,7 +116,7 @@ func TestDeltaReducingExitPassesTheCaps(t *testing.T) {
 			draft: deltaTestStockDraft(rpc.OrderActionSell, 400), position: protectiveExitTestPosition(1000, rpc.OrderActionSell, 400), notional: 30000, evidence: ev, inv: deltaTestInventory},
 		// The 8 long calls cover the 8 sold calls beside the shares. With a
 		// sale of those long calls working, 400 fewer shares leave 2 sold
-		// calls with no cover (owner decision 2026-12-06 20:48 CET).
+		// calls with no cover.
 		{name: "the same sale while a sale of the long calls is working is refused", edit: allowShort,
 			draft: deltaTestStockDraft(rpc.OrderActionSell, 400), position: protectiveExitTestPosition(1000, rpc.OrderActionSell, 400), notional: 30000, evidence: ev,
 			inv: workingSales(map[int]float64{deltaTestLongCalls: 8}), wantErr: []string{"would leave 2 short calls on SYNB uncovered"}},
@@ -124,7 +124,7 @@ func TestDeltaReducingExitPassesTheCaps(t *testing.T) {
 			draft: deltaTestStockDraft(rpc.OrderActionSell, 400), position: protectiveExitTestPosition(1000, rpc.OrderActionSell, 400), notional: 30000, evidence: ev,
 			inv: workingSales(map[int]float64{deltaTestLongPuts: 2})},
 		// A sale of a held long within the shares held passes the short
-		// re-read on current inventory (owner decision 2026-10-10 07:28 CEST).
+		// re-read on current inventory.
 		{name: "the same sale passes without allow_stock_short",
 			draft: deltaTestStockDraft(rpc.OrderActionSell, 400), position: protectiveExitTestPosition(1000, rpc.OrderActionSell, 400), notional: 30000, evidence: ev, inv: deltaTestInventory},
 		{name: "the same sale on stale inventory is refused",
@@ -439,14 +439,13 @@ func deltaTestGate(pos *rpc.PositionsResult, draft rpc.OrderDraft, position rpc.
 	return validateOrderRiskAuthority(deltaTestLimits(), draft, position, protectiveExitTestNotional(notional), "EUR", deltaTestInventory, ev)
 }
 
-// Owner decision 2026-10-07 09:51 CEST, "Both": the exit must lower the
-// absolute net delta of its underlying and of the whole book, measured with
-// the same per-row measure as the portfolio reduce sweep. Closing index puts
-// that hedge a net-long book of single stocks lowers the index's own delta
-// but raises the book's, so it keeps the cap; so does covering a short stock
-// in a net-long book. A stock sale in a net-long book passes. One unmeasured
-// line anywhere keeps the cap and is named; a zero-value defunct row and a
-// bond row count as zero and do not.
+// The exit must lower the absolute net delta of both its underlying and the
+// whole book, measured with the same per-row measure as the portfolio reduce
+// sweep. Closing index puts that hedge a net-long book of single stocks
+// lowers the index's own delta but raises the book's, so it keeps the cap;
+// so does covering a short stock in a net-long book. A stock sale in a
+// net-long book passes. One unmeasured line anywhere keeps the cap and is
+// named; a zero-value defunct row and a bond row count as zero and do not.
 func TestDeltaRuleJudgesTheWholeBookToo(t *testing.T) {
 	t.Parallel()
 	f := func(v float64) *float64 { return &v }
@@ -503,13 +502,12 @@ func TestDeltaRuleJudgesTheWholeBookToo(t *testing.T) {
 	}
 }
 
-// Owner decision 2026-10-07 09:51 CEST, "Keep the cap": an exit that would
-// leave a short option uncovered keeps the order cap, on the principle of
-// Canary's own option combos (never leave a short leg uncovered). A
-// covered-call stock sale above the cap stays capped though delta falls; a
-// sale that leaves enough shares to cover the calls passes; selling the long
-// leg of a call spread on its own stays capped; closing the spread as one
-// combo passes.
+// An exit that would leave a short option uncovered keeps the order cap, on
+// the principle of Canary's own option combos (never leave a short leg
+// uncovered). A covered-call stock sale above the cap stays capped though
+// delta falls; a sale that leaves enough shares to cover the calls passes;
+// selling the long leg of a call spread on its own stays capped; closing the
+// spread as one combo passes.
 func TestDeltaRuleKeepsTheCapForAnUncoveredShortLeg(t *testing.T) {
 	t.Parallel()
 	f := func(v float64) *float64 { return &v }
@@ -549,12 +547,12 @@ func TestDeltaRuleKeepsTheCapForAnUncoveredShortLeg(t *testing.T) {
 	}
 }
 
-// Owner decision 2026-10-07 12:28 CEST, "Expires no earlier": a long option
-// covers a short option of the same right only if it expires on or after the
-// short one's expiry; strike does not matter. Selling stock under short
-// calls whose only long call expires earlier keeps the cap; a long call
-// expiring on or after the short one still covers; selling the near long leg
-// of a calendar on its own keeps the cap, the far short staying uncovered.
+// A long option covers a short option of the same right only if it expires
+// on or after the short one's expiry; strike does not matter. Selling stock
+// under short calls whose only long call expires earlier keeps the cap; a
+// long call expiring on or after the short one still covers; selling the
+// near long leg of a calendar on its own keeps the cap, the far short
+// staying uncovered.
 func TestDeltaRuleCoversAShortOnlyWithALongExpiringNoEarlier(t *testing.T) {
 	t.Parallel()
 	f := func(v float64) *float64 { return &v }

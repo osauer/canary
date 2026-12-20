@@ -11,7 +11,7 @@ import (
 )
 
 // Queued-authorisation methods carry one owner-signed reduction to the next
-// regular session (owner decisions #26–#31, 2026-09-28). Prepare and arm are
+// regular session. Prepare and arm are
 // private backend handoffs like prepared proposals: the queued reference
 // travels on standard input only. None of these methods is part of the
 // read-only MCP API.
@@ -135,8 +135,8 @@ type QueuedOwnerOrder struct {
 	Add              bool            `json:"add,omitempty"`
 	// AddWarnings are the stock Add plan's warnings at prepare, as the
 	// immediate plan review carries them, so the owner signs them with the
-	// order. The send proceeds only on the same warnings; absent (a record
-	// written before 2026-11-22, or a plan that could not be computed) means
+	// order. The send proceeds only on the same warnings; absent (an older
+	// record, or a plan that could not be computed) means
 	// none were signed, and any warning at the send stops it.
 	AddWarnings []risk.StockAddBlocker `json:"add_warnings,omitempty"`
 	// Plan and StockTrail are present only in v3, an exit plan: two records

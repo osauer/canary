@@ -63,10 +63,9 @@ func TestIndexHedgeProjectedRiskCountsPendingSales(t *testing.T) {
 			t.Fatal("unknown capital admitted hedge")
 		}
 	})
-	// The index gap nets the hedge against SPY (owner decision "1. A",
-	// 2026-10-30 09:41 CET): a sale that lowers the standing SPY breach is
-	// admitted, though the book still breaches after it; one past neutral
-	// stays refused.
+	// The index gap nets the hedge against SPY (owner decision "1. A"): a
+	// sale that lowers the standing SPY breach is admitted, though the book
+	// still breaches after it; one past neutral stays refused.
 	t.Run("gap cap", func(t *testing.T) {
 		s := &Server{}
 		spy := mandateReductionStock("SPY", 9101, 3000, 50)

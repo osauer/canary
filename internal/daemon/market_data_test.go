@@ -76,7 +76,7 @@ func TestMarketHistoryUnsupportedVenueKeepsRollingWindow(t *testing.T) {
 
 // A refused bar must name itself: the refusal is logged on every refresh, and
 // "invalid historical observation" alone could not tell a broker no-trade
-// placeholder from a corrupt bar (MOTS 1Y, 2026-10-06).
+// placeholder from a corrupt bar (MOTS 1Y).
 func TestMarketHistoryRefusalNamesTheObservation(t *testing.T) {
 	now := time.Date(2026, 10, 6, 13, 0, 0, 0, time.UTC)
 	p := rpc.MarketHistoryParams{Contract: rpc.ContractParams{Symbol: "SYNTH", SecType: "STK", Exchange: "SMART", Currency: "USD"}, Range: "1Y"}
@@ -95,7 +95,7 @@ func TestMarketHistoryRefusalNamesTheObservation(t *testing.T) {
 
 // IBKR answers a sparse OTC 1Y read with sessions older than the window. The
 // MOTS 1Y read refused a year of valid bars for a 2024-12-05 bar with a zero
-// close (2026-10-06), a bar the window drops unshown.
+// close, a bar the window drops unshown.
 func TestMarketHistoryIgnoresPricesBeforeTheWindow(t *testing.T) {
 	now := time.Date(2026, 10, 6, 13, 0, 0, 0, time.UTC)
 	p := rpc.MarketHistoryParams{Contract: rpc.ContractParams{Symbol: "SYNTH", SecType: "STK", Exchange: "SMART", Currency: "USD"}, Range: "1Y"}

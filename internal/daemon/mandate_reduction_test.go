@@ -680,10 +680,10 @@ func mandateRowRelief(in mandateReductionInput, row rpc.TradeProposal) float64 {
 	return 0
 }
 
-// Cheapest relief first (owner 2026-11-03 10:51 CET): a
-// deep out-of-the-money call, whose premium at risk is its price paid while
-// it is worth little, is cut and ranked before a dated call worth about what
-// it cost, and both before shares, whatever name carries the most premium.
+// Cheapest relief first: a deep out-of-the-money call, whose premium at
+// risk is its price paid while it is worth little, is cut and ranked before
+// a dated call worth about what it cost, and both before shares, whatever
+// name carries the most premium.
 func TestMandateReductionCutsTheCheapestReliefFirst(t *testing.T) {
 	t.Parallel()
 	cheap := mandateReductionCall("SYNA", 9101, 20, 150, 100, 0.4, "20261120") // deep out of the money
@@ -834,9 +834,9 @@ func TestMandateReductionAbsentMandateChangesNothing(t *testing.T) {
 // A kept order says why it is below the cut, in the figures of this cycle:
 // under a cap that no longer binds, the kept size is named and the clause is
 // never empty; under a cap that still binds but has moved, the order is the
-// kept size and the clause names it, not the cap alone (quality loop,
-// 2026-10-19: "sell 94 of 150 contracts now (the batch asks for 150; )" and
-// "hold one order to 111" beside an order of 110).
+// kept size and the clause names it, not the cap alone (a quality loop found
+// "sell 94 of 150 contracts now (the batch asks for 150; )" and "hold one
+// order to 111" beside an order of 110).
 func TestMandateCycleQuantityKeptOrderNamesItsOwnSize(t *testing.T) {
 	t.Parallel()
 	row := mandateReductionCall("SYNA", 9701, 150, 100, 100, 10, "20270115")
@@ -881,9 +881,9 @@ func TestMandateCycleQuantityKeptOrderNamesItsOwnSize(t *testing.T) {
 }
 
 // A cut's place in the batch is its relief on the verdict: a later pass
-// that re-reads the leg's loss as what is left of it does not move it
-// (3 Nov 2026: a call cut in the gap phase was re-read as its remainder
-// and ranked behind every other row).
+// that re-reads the leg's loss as what is left of it does not move it (a
+// call cut in the gap phase was once re-read as its remainder and ranked
+// behind every other row).
 func TestMandateReductionRankIsTheVerdictRelief(t *testing.T) {
 	t.Parallel()
 	cheap := &mandateCut{id: "con:1", loss: 9500, value: 4600}
@@ -899,10 +899,10 @@ func TestMandateReductionRankIsTheVerdictRelief(t *testing.T) {
 	}
 }
 
-// The batch sells the nearest expiry first, whatever its relief (owner
-// 2026-11-03 11:21 CET): a November call worth about its cost goes before a
-// January call deep out of the money, and options before shares; within one
-// expiry the cheaper relief goes first.
+// The batch sells the nearest expiry first, whatever its relief: a November
+// call worth about its cost goes before a January call deep out of the
+// money, and options before shares; within one expiry the cheaper relief
+// goes first.
 func TestMandateReductionSellsTheNearestExpiryFirst(t *testing.T) {
 	t.Parallel()
 	cut := func(id, kind, expiry string, loss, value float64) *mandateCut {
@@ -929,8 +929,8 @@ func TestMandateReductionSellsTheNearestExpiryFirst(t *testing.T) {
 // An option cut the order gate does not admit as a delta-reducing exit (here
 // no gate test is given) is held to [order_limits].max_option_contracts like
 // the money caps: a cut sized to the money caps alone was refused at every
-// send (2026-11-03 16:39 CET: 18 contracts against the cap of 5). A kept
-// order above the contract cap is not kept. The admitted case is
+// send (18 contracts against the cap of 5). A kept order above the contract
+// cap is not kept. The admitted case is
 // TestMandateCycleQuantityFollowsTheOrderGate.
 func TestMandateCycleQuantityHoldsAnOptionToTheContractCap(t *testing.T) {
 	t.Parallel()
@@ -957,7 +957,7 @@ func TestMandateCycleQuantityHoldsAnOptionToTheContractCap(t *testing.T) {
 
 // A holding the owner and a strategy share is split in the verdict and whole at
 // the broker: that is no change to the book, and it must not hold the batch
-// (independent review, 2026-11-05).
+// (independent review).
 func TestMandateBookDriftReadsASplitHoldingAsOneLine(t *testing.T) {
 	pos := mandateReductionBook(mandateReductionStock("SYNA", 9001, 3000, 100), mandateReductionStock("SYNB", 9002, 500, 80))
 	original := mandateReductionFixture(t, pos, 1.1, 1e7, 2)

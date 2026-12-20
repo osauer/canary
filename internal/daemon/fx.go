@@ -452,7 +452,7 @@ func (s *Server) startFXWorker(ctx context.Context) {
 // does not meet). A day whose own newest report was read and cannot be used
 // is requested only with retryUnusable, and neither that day nor its
 // neighbours are requested on its account: the broker sends the same content
-// again. On 2026-12-13 a dividend accrual the attribution does not support
+// again. Without that, a dividend accrual the attribution does not support
 // had nine days requested at every daemon start, one more each trading day.
 func fxBackfillDates(rows []flexstmt.Statement, result rpc.FXResult, attempted map[string]bool, retryUnusable bool) []string {
 	lending := map[string]bool{}
@@ -511,8 +511,8 @@ func fxBackfillDates(rows []flexstmt.Statement, result rpc.FXResult, attempted m
 // minute after the first, doubling to the Flex check's own retry interval
 // (flexRetryAfterFail). The worker warns when the failure starts or its
 // reason changes and once when it recovers, never on every attempt
-// (2026-11-24: an outage of the Flex service wrote 870 identical warnings a
-// minute apart). A wake (the owner's backfill) retries at once and starts
+// (an outage of the Flex service once wrote 870 identical warnings a minute
+// apart). A wake (the owner's backfill) retries at once and starts
 // the spacing again.
 type fxBackoff struct {
 	failures int

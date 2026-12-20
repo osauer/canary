@@ -13,9 +13,9 @@ import (
 )
 
 // After the close IBKR's close tick on a US cash index is that day's own
-// close, so the index read +0.00 against itself (VIX 18.39, 0.00%, on
-// 2026-10-27). Its regular close and the close before it come from the
-// daily bars, as an ETF's do.
+// close, so the index read +0.00 against itself (VIX 18.39, 0.00%). Its
+// regular close and the close before it come from the daily bars, as an
+// ETF's do.
 func TestCashIndexAfterTheCloseCarriesItsSessionChange(t *testing.T) {
 	last, sameDay := 7676.61, 7676.77
 	closedAt := time.Date(2026, 10, 27, 5, 0, 0, 0, time.UTC)

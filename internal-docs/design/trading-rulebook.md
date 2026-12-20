@@ -20,8 +20,7 @@ overrides any subset of it.
   verdicts. Both gates belong to the risk constitution, not to the Rulebook.
   While the constitution carries `[mandate]`, `mandate_premium`
   (`internal/rpc/mandate.go`) refuses an option buy past
-  `option_name_act_pct` per name (15% of NLV, owner decision 2026-10-23 18:22
-  CEST) or past rule 3's act level for the book. A stock addition reads rules
+  `option_name_act_pct` per name (15% of NLV) or past rule 3's act level for the book. A stock addition reads rules
   1, 12, 15, 16, 17, 18 and 19 on the book after the purchase
   (`internal/risk/stock_add.go`): a row that cannot be measured holds it;
   a watch or act row stops a `--max` plan below that quantity and is a
@@ -54,7 +53,7 @@ overrides any subset of it.
 - Thresholds live in the baseline (`DefaultRulebookPolicy`) or in the owner's
   file named by `[rulebook].policy_file`. A value is owner-approved by being
   written in that file; the compiled defaults are starting limits the owner
-  adopted on 2026-09-23 08:37 CEST, not individually approved thresholds.
+  adopted, not individually approved thresholds.
 - `canary rules policy set|reset` writes only keys that differ from the
   baseline and is human-only in agent sessions. Edits are version-gated. An
   unreadable or invalid file keeps the policy in force.
@@ -115,21 +114,20 @@ confirmed.
   exposure for it to protect. With no long book, or above `overhedge_multiple`
   times the widest band top, it is directional and gets no exemption. A leg
   without delta or price is unclassified and takes the stricter path. The
-  comparison is in base currency (fixed 2026-11-14).
+  comparison is in base currency.
 - Rule 2's protection tier and rule 12's act tier are a pair. Removing one
   leaves an oversized hedge with no act anywhere.
-- Rule 13: the owner approved the 40 / 60 bands on 2026-08-12. The protection
+- Rule 13: the 40 / 60 bands are owner-approved. The protection
   engine uses the 60% act line as a full-close candidate. Averaging down
   resets the basis and clears the flag; the preview warning on adding to a
   flagged line is the guard.
-- Rule 12's trim (owner decision 2026-11-14 05:45 CET, "Trim card for my
-  tap"): past the over-hedge line the risk-reduction bucket offers a sale of
+- Rule 12's trim: past the over-hedge line the risk-reduction bucket offers a sale of
   index puts back to the band top, nearest expiry first, whole contracts, for
   the owner to confirm on the device (`risk.PlanHedgeTrim`). Every unattended
   sale of a hedge-listed put stays refused, by the pre-authorised scheduler in
-  every bucket and by Desk's standing mandate (rule of 2026-11-04 21:04 CET).
+  every bucket and by Desk's standing mandate.
   A sale of the same put asking the same or less folds into the trim card at
-  the larger size, never the sum (owner instruction 2026-11-17 21:22 CET).
+  the larger size, never the sum.
 - Sell-only (`RulesResult.sell_only`, printed as a `holds` line): active while
   rule 3 or rule 15 is at watch or act in any mode but off. The code calls
   this a hold; it is a preview warning and changes no submit eligibility
@@ -161,7 +159,7 @@ confirmed.
   US sessions.
 - The override `features.rulebook.earnings_overrides` remains for the owner. A
   pin before today reads as absent. No product surface asks for a hand-typed
-  date (owner, 2026-10-31 11:39 CET).
+  date.
 - Terminal evidence: `[rulebook].terminal_evidence_file` names a private
   `0600` JSON file imported at startup only; SQLite is the served authority.
   A record needs exact contract id, symbol and `STK`, two independent
@@ -169,10 +167,9 @@ confirmed.
   `verified_at`. A removed contract leaves a tombstone that only newer
   evidence can lift. To revoke everything, import an empty `contracts` array
   with a newer `reviewed_at`; removing the config path keeps the committed
-  records. A rejected or missing import no longer fails startup (owner
-  decision 2026-09-26): the committed revision stays and the error shows on
-  `canary status`. A current record also stops quote probing of that stock
-  (owner decision 2026-09-30). Schema and validation:
+  records. A rejected or missing import does not fail startup: the committed revision stays and the error shows on
+  `canary status`. A current record also stops quote probing of that stock.
+  Schema and validation:
   `internal/daemon/earnings_terminal.go`.
 
 ## One definition per measure
@@ -209,53 +206,51 @@ Go comments cite these numbers. Each line is the decision in force.
 2. Enforcement is advisory plus preview warnings; no hard block.
 3. The app shows a card with a drill-in, no tab.
 4. The agent hook allowlists read-only `canary rules` and `canary orders`.
-5. 2026-07-21: the WSH feed joins Nasdaq; provider outcomes stay independent;
+5. The WSH feed joins Nasdaq; provider outcomes stay independent;
    `not_entitled` is an account notice, not a source failure.
-6. 2026-07-21: reviewed exact-contract `terminal_non_reporting` evidence
+6. Reviewed exact-contract `terminal_non_reporting` evidence
    exempts rules 6-8; never a pass, never ticker-wide.
-7. 2026-07-23: an exact broker identity observation exempts a stock-only
+7. An exact broker identity observation exempts a stock-only
    nonissuer holding.
-8. 2026-08-03 11:24 CEST, operator: nonissuer security types are classified
+8. Nonissuer security types are classified
    before any provider poll; an unentitled WSH subscription does not exist for
    any decision; a fetched elapsed date is `no_date_published`.
-9. 2026-08-10, operator: rule modes `off | track | alert`; rules 9-11 default
+9. Rule modes `off | track | alert`; rules 9-11 default
    off, rule 14 track, rules 6 and 8 track.
-10. 2026-08-10: an index put is protection only against a gross-long book and
+10. An index put is protection only against a gross-long book and
     below the over-hedge line; otherwise directional.
-11. 2026-09-23 08:37 CEST, operator: the owner policy file and `canary rules
+11. The owner policy file and `canary rules
     policy set|reset` ship; rule 15 added (track); rule 2 counts a losing line
     at the price paid; the governor gains `basis = "rulebook"`.
-12. 2026-09-23 22:07 CEST, operator: `overhedge_multiple` (default 2, range
+12. `overhedge_multiple` (default 2, range
     1-10) is one key for both the rule 12 act line and the protection
     classification line; `cash_sell_only_pct` retired.
-13. 2026-09-26, operator: one reported limit per verdict (see The 20 rules).
+13. One reported limit per verdict (see The 20 rules).
     Rule 12's range edges belong to the range.
-14. 2026-09-26, operator: rule 5 triggers at or within its limits (14 and 7
+14. Rule 5 triggers at or within its limits (14 and 7
     days inclusive).
-15. 2026-09-26, operator: rule 1 is the only definition of concentration, the
+15. Rule 1 is the only definition of concentration, the
     worst-case loss per issuer. `issuer_groups` joins share classes; a long
     option earns hedge credit only when it expires after the next earnings and
     at least `hedge_min_days` out; unbounded upside loss is sized at
     `takeover_gap_pct`. Rules 16, 17 and 18 added as watch-only rows. Rule 8's
     size test is rule 1's verdict. Protection's `single_name_target_pct_nlv`
     retired.
-16. 2026-09-26, operator: rule 15 is the only definition of net exposure. A
+16. Rule 15 is the only definition of net exposure. A
     separate lower stress act level would be a new regime band in the owner's
     file, an owner decision.
-17. 2026-09-30, operator: R1 rule 3 becomes the premium budget (stable id
+17. R1 rule 3 becomes the premium budget (stable id
     `cash_sell_only` kept); its watch tightens by regime and its act is 35 in
-    every set by default (reviewer decision 10:12 CEST), so a rise in
-    volatility alone forces no sale. Protection premium counted from
-    2026-10-27 19:52 CET (owner: "Count it") until 2026-11-22 12:40 CET;
-    since then it is shown beside the budget, not counted. R2 `cash_reserve_min_pct`
+    every set by default, so a rise in
+    volatility alone forces no sale. Protection premium is shown beside the
+    budget, not counted. R2 `cash_reserve_min_pct`
     retired. R3 sell-only is a result-level fact. R4 rule 15's bands become
     regime-conditional; mode stays track. R5 a long book with no protection
     reads rule 12 at 0% coverage, `watch`, reason `unhedged`.
-18. 2026-09-30, owner 12:35 CEST: rule 19 margin headroom added, mode alert.
+18. Rule 19 margin headroom added, mode alert.
     Missing excess liquidity is `unknown`. It never trims and drives no
     proposal bucket.
-19. 2026-09-30, reviewer decisions 13:18 and 13:40 CEST under the owner's
-    standing instruction: R1 the stress margin row reads rule 19; the urgent
+19. R1 the stress margin row reads rule 19; the urgent
     tier is dropped, and restoring one is an owner decision. R2 rule 19 warns
     every buy at watch or act. R3 rule 19 judges the worse of current and
     look-ahead excess liquidity; a look-ahead figure alone never stands in for
@@ -263,28 +258,25 @@ Go comments cite these numbers. Each line is the decision in force.
     short.
 20. Two decisions carry this number. Code citing "amendment 20" means the
     first.
-    - 2026-10-27 17:24 CET, owner: "change rule 15 so an order that moves
-      net exposure toward zero is allowed and one that moves it away is
-      blocked". Rule 15 holds only an opening or adding order that pushes the
-      side it flags. Rule 3 holds only a buy that adds option premium, never
+    - Rule 15 holds only an opening or adding order that pushes the side it
+      flags. Rule 3 holds only a buy that adds option premium, never
       a stock, bill or bond buy. Close and reduce are never held. On order
       previews the hold is a warning; the stock addition planner holds an add
       on rule 15 only when it leaves the book further from zero.
-    - 2026-10-31: a learned earnings date is kept as an event (see Earnings
+    - A learned earnings date is kept as an event (see Earnings
       rules).
-21. 2026-10-31: rule 20 added. Default mode `alert` was proposed by the build;
+21. Rule 20 added. Default mode `alert` was proposed by the build;
     the owner's file decides. An option buy on an offending name carries
     `rule_earnings_premium_freeze`.
-22. 2026-10-31: an earnings override before the current US Eastern day is
+22. An earnings override before the current US Eastern day is
     treated as absent.
-23. 2026-10-31, owner 11:39 CET: no surface asks for a hand-typed earnings
+23. No surface asks for a hand-typed earnings
     date; WSH is consulted only with the subscription.
-24. 2026-12-06, owner 20:48 CET ("yes to both", on an outside review's
-    finding): hedge credit follows expiry. A long option that earns hedge
+24. Hedge credit follows expiry. A long option that earns hedge
     credit offsets stock and the short options that expire no later than it,
     never a short option that expires later; an unknown expiry on either
-    side offsets nothing. The credit on stock is unchanged. It is the rule the order cap already applies to short legs
-    ("Expires no earlier", 2026-10-07 12:28 CEST). Rules 1, 8, 17 and 18,
+    side offsets nothing. The credit on stock is unchanged. It is the rule the order cap already applies to short legs.
+    Rules 1, 8, 17 and 18,
     the issuer trim and the stock-add sizing read the one netting
     (`internal/risk/concentration.go`, `netByExpiry`). An issuer with no
     short option outliving a long nets exactly as before.

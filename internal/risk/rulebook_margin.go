@@ -9,7 +9,7 @@ import (
 	"strings"
 )
 
-// marginHeadroom is rule 19 (amendment 18, owner decision 2026-09-30): the
+// marginHeadroom is rule 19 (amendment 18): the
 // broker's excess liquidity as a share of NLV, the room left before margin
 // calls start closing positions. Headroom falls as margin use grows, so the
 // rule reads downward: watch strictly below margin_headroom_watch_pct, act

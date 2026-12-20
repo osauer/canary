@@ -857,8 +857,8 @@ func summarizeStressMarket(r rpc.RegimeSnapshotResult, now time.Time) StressMark
 	// Shared rpc combination: raw worst-of bands, eligibility-keyed
 	// isolated-red downgrades, and the eligible/provisional split. Stress
 	// previously recomputed this from raw bands (a third policy copy) and
-	// confirmed "market stress" on two marginal reds — the 2026-06-12
-	// false-positive surface the user actually watches.
+	// confirmed "market stress" on two marginal reds — a false positive on
+	// the surface the user actually watches.
 	cb := rpc.BuildRegimeClusterBands(&r)
 	clusterBands := map[string]string{}
 	for i, name := range rpc.RegimeClusterNames {
@@ -1419,8 +1419,8 @@ func stressSPYMove(m StressMarketSummary) *float64 {
 }
 
 // stressTapeQuiet is the quiet row's guidance, naming only the tape that was
-// read: on a broker that quotes no VIX the row said the VIX tape was quiet
-// (found 2026-11-14 on OpenD).
+// read: on a broker that quotes no VIX (OpenD) the row said the VIX tape was
+// quiet.
 func stressTapeQuiet(m StressMarketSummary) string {
 	switch {
 	case m.VIXChangePct == nil:
@@ -1485,7 +1485,7 @@ func stressNetExposureMeasured(n *rpc.StressNetExposure) bool {
 }
 
 // stressNetExposureLevel maps rule 15's verdict onto the stress read's tiers
-// (amendment 17, owner decision 2026-09-30). The stress read keeps no net
+// (amendment 17). The stress read keeps no net
 // level and no shift of its own: rule 15's regime-banded verdict is the one
 // definition. Rule 15 at watch is a stress watch, at act a stress act, and an
 // act under the confirmed regime set is urgent. It replaced amendment 16's
@@ -1746,9 +1746,9 @@ func stressMarketConfirmation(m StressMarketSummary) string {
 // thresholds are pending backtest with no tape co-sign, or while confirming
 // clusters are quality-impaired. Consuming that governed grade here keeps the
 // desk from re-deriving act/urgent off raw eligible counts — the last policy
-// copy left after 2026-06-12 moved cluster bands onto the shared rpc
-// combination. Tape-driven arms never route through this gate: the tape is
-// its own co-signature, mirroring the governor's own exemption. Snapshots
+// copy left once cluster bands moved onto the shared rpc combination.
+// Tape-driven arms never route through this gate: the tape is its own
+// co-signature, mirroring the governor's own exemption. Snapshots
 // without a ranked stress lifecycle stage fail open to the raw counts.
 func stressGovernedSeverityAllows(m StressMarketSummary, want risk.SignalSeverity) bool {
 	switch m.RegimePosture.Stage {
@@ -3820,7 +3820,7 @@ func largestUnprotectedPhrase(c *rpc.ProtectionCoverageSummary) string {
 // declares typed freshness class not_due: the source's publication window is
 // closed, so no newer observation can exist and the staleness is a schedule
 // gap, not broken market data. The row status itself stays stale and remains
-// confirmation-ineligible (the 2026-06-12 prior-evening-gamma protection);
+// confirmation-ineligible (the prior-evening-gamma protection);
 // this only keeps a closed publication window from paging the desk as a data
 // issue. A stale row without the typed class keeps the cluster stale.
 func stressClusterStaleNotDue(statuses []string, meta []rpc.RegimeIndicatorMeta) bool {

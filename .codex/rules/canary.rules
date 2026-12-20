@@ -206,7 +206,7 @@ prefix_rule(
 prefix_rule(
     pattern = ["make", ["install", "restart-daemon"]],
     decision = "allow",
-    justification = "Installing and restarting the local daemon after a green gate is standing-authorised owner work (owner, 2026-09-25 and 2026-10-05); the target skips the bounce when the binary is unchanged and the broker hook still gates every command it runs.",
+    justification = "Installing and restarting the local daemon after a green gate is standing-authorised owner work; the target skips the bounce when the binary is unchanged and the broker hook still gates every command it runs.",
     match = [
         "make install",
         "make restart-daemon",

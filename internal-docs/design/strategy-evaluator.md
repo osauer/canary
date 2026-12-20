@@ -70,8 +70,7 @@ it proves the filter and sizing for every entry on `trend-sma10m`
 
 ## 7. The second entry and the signal series
 
-Owner instruction 2026-10-19 07:07 CEST delegated these to the integrating
-session. The numbers live in `[mandate.strategies.s6-trend]`.
+The owner delegated these to the integrating session. The numbers live in `[mandate.strategies.s6-trend]`.
 
 - The fund is a managed-futures fund in its EUR-hedged class, chosen over a line
   that would need FX sizing. The lab spec is `s6_trend_fund`, no edge claim.
@@ -91,7 +90,7 @@ Synthetic data only. `TestOnlyTheDaemonEvaluates` (`internal/stress`) lists the
 ## 9. The replay
 
 The replay checks the rule on the daemon's own history against the lab's
-backtest (owner, 2026-10-19 07:58 CEST). It is read-only: nothing is frozen,
+backtest. It is read-only: nothing is frozen,
 recorded or sent. Run it monthly, after the month's first session and before
 the row is sent; the lab's `replay-compare` exits 1 on a disagreement (the
 lab's tool, not checked here). The JSON stays outside Git.
@@ -117,7 +116,7 @@ Terms: the spec carries no minimum order; the policy writes `min_order_base`.
 
 ## 10. The regime gate
 
-Owner, 2026-11-03 13:29 CET. Code: `internal/core/regime_gate.go`,
+Code: `internal/core/regime_gate.go`,
 `internal/daemon/regime_gate.go`. Numbers: `[mandate.regime_gate]`, written once
 at daemon start as a defaults batch. Absent or half-written, the gate reads off.
 
@@ -133,7 +132,7 @@ at daemon start as a defaults batch. Absent or half-written, the gate reads off.
 
 ## 11. Strategy one's screen
 
-Owner, 2026-11-03 13:29 CET. Rule `strong-names-v1`
+Rule `strong-names-v1`
 (`internal/core/strong_names.go`), served as `strategy.one` (`canary
 strategy-one`, `canary_strategy_one`).
 

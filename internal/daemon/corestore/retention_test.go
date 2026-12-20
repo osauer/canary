@@ -259,10 +259,10 @@ func requireObservationDeleteGuard(t *testing.T, s *Store) {
 }
 
 // The ledger holds records that are read years back or by id (fill quotes,
-// scorecard decisions, setup markouts, earnings identity proofs). Until
-// 2026-12-09 the pass deleted every aged row but the newest of its scope and
-// kind, which would have cost the scorecard its slippage history and refused
-// the daemon's start on a missing earnings proof.
+// scorecard decisions, setup markouts, earnings identity proofs). A pass that
+// deleted every aged row but the newest of its scope and kind would cost the
+// scorecard its slippage history and refuse the daemon's start on a missing
+// earnings proof.
 func TestPruneRetentionNeverDeletesObservations(t *testing.T) {
 	s := openRetentionStore(t)
 	now := time.Now().UTC()

@@ -52,9 +52,9 @@ func TestPortfolioPlanCanonicalHeldStocksRemainInUniverse(t *testing.T) {
 }
 
 // A holding the broker reports as terminal and values at zero carries no
-// exposure, so it never blocks a stock Add (owner review 2026-10-23 18:40
-// CEST: one defunct line refused every stock addition); a zero mark without
-// that verdict is still unknown and refuses.
+// exposure, so it never blocks a stock Add (one defunct line once refused
+// every stock addition); a zero mark without that verdict is still unknown
+// and refuses.
 func TestStockAddSkipsADefunctHolding(t *testing.T) {
 	live := rpc.PositionView{Symbol: "SYNA", SecType: positionSecType("STK"), ConID: 101, Currency: "USD", Quantity: 4, Mark: 20}
 	defunct := rpc.PositionView{Symbol: "SYND", SecType: positionSecType("STK"), ConID: 202, Currency: "USD", Quantity: 20000, Stale: true,

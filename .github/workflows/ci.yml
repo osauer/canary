@@ -10,8 +10,8 @@ permissions:
   contents: read
 
 # A newer push to a pull request replaces the run in flight. On a release
-# branch every pushed commit keeps its own verdict: cancelled runs left twelve
-# main commits with none between 2026-11-01 and 2026-12-16.
+# branch every pushed commit keeps its own verdict: cancelled runs once left
+# twelve main commits without a verdict.
 concurrency:
   group: ci-${{ github.workflow }}-${{ github.ref }}-${{ github.event_name == 'pull_request' && 'pr' || github.sha }}
   cancel-in-progress: true

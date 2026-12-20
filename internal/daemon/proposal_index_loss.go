@@ -16,7 +16,7 @@ import (
 )
 
 // Canary's own proposals are priced for the index fall the way a planned
-// sweep is (owner, 2026-10-28 06:41 CET): the mandate's index stress on the
+// sweep is: the mandate's index stress on the
 // kept book now and with the row filled, so a reader compares a proposal
 // card with a preset card on one figure. The figures are served, never
 // persisted, and read the kept evaluation only; a read never evaluates.

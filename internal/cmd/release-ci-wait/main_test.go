@@ -111,7 +111,7 @@ func TestWaitForSuccess(t *testing.T) {
 	assertEndpointCalls(t, api.callsSnapshot(), jobEndpoint(cfg, testRunID), 1)
 }
 
-// A re-run of the failed jobs repeats only those: on 2026-11-19 the Pages
+// A re-run of the failed jobs repeats only those: once the Pages
 // deployment failed on GitHub's side and had to be run again before the
 // release could tag. Each job is judged by its latest attempt, so the build
 // job's first attempt and the deploy job's second are a complete job set.

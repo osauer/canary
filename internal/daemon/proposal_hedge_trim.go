@@ -16,20 +16,19 @@ import (
 	"github.com/osauer/canary/v4/internal/rpc"
 )
 
-// The hedge trim (owner decision 2026-11-14 05:45 CET, "Trim card for my
-// tap") is rule 12's remedy in the risk-reduction bucket, beside rule 1's
+// The hedge trim is rule 12's remedy in the risk-reduction bucket, beside rule 1's
 // issuer trim. The forced reduction sells the calls and never a put, so the
 // index puts can end worth more than what is left to protect. Once their
 // short delta passes the over-hedge line the bucket offers their sale back to
 // the band top (risk.PlanHedgeTrim, on rule 12's own measurement and the
 // policy's own numbers).
 //
-// It amends "flatten to hedges" (2026-10-14) and the owner's rule of
-// 2026-11-04 21:04 CET, that a hedge-listed put is never sold, for one case
-// only: a sale the owner confirms on the device. Nothing sells a put
-// unattended: the bucket is outside the pre-authorised vocabulary,
-// automaticBucket refuses a hedge-listed put in every bucket, and Desk's
-// controller is refused one under its standing mandate (deskSubmitBlockers).
+// It amends "flatten to hedges" and the rule that a hedge-listed put is never
+// sold, for one case only: a sale the owner confirms on the device. Nothing
+// sells a put unattended: the bucket is outside the pre-authorised
+// vocabulary, automaticBucket refuses a hedge-listed put in every bucket, and
+// Desk's controller is refused one under its standing mandate
+// (deskSubmitBlockers).
 //
 // What bounds it: the owner's confirmation for every order; the order caps,
 // sized as a forced cut's are; whole contracts rounded down, so the hedge
@@ -69,7 +68,7 @@ func (e *proposalEngine) hedgeTrimPlan(ctx context.Context, acct *rpc.AccountRes
 // the loss measure (mandateApplyHedgeTrim).
 func (e *proposalEngine) hedgeTrimAssessment(ctx context.Context, acct *rpc.AccountResult, pos *rpc.PositionsResult, now time.Time) (risk.HedgeTrimAssessment, risk.RulebookPolicy, string) {
 	// A positions read that is not current and whole can have lost its long
-	// lines, which reads as an over-sized hedge (2026-11-04).
+	// lines, which reads as an over-sized hedge.
 	if pos == nil || !currentPortfolioAuthority(pos.Authority) || !pos.Authority.PortfolioComplete {
 		return risk.HedgeTrimAssessment{State: risk.HedgeTrimBookIncomplete, Reason: "the positions read is not current and complete"}, risk.RulebookPolicy{}, ""
 	}
@@ -85,9 +84,8 @@ func (e *proposalEngine) hedgeTrimAssessment(ctx context.Context, acct *rpc.Acco
 	return risk.AssessHedgeTrim(in, pol), pol, in.BaseCurrency
 }
 
-// mandateApplyHedgeTrim carries rule 12's measurement into the loss measure
-// (owner decisions 2026-11-14 06:49 CET, "Count the excess", and 09:45 CET,
-// "Count them, fail closed"): the contracts the trim names count; with no
+// mandateApplyHedgeTrim carries rule 12's measurement into the loss measure,
+// failing closed: the contracts the trim names count; with no
 // long book left every protection leg counts whole, as it protects nothing;
 // a put the trim cannot measure returns a reason, which makes the verdict
 // unknown. Inside the over-hedge line, or on a book incomplete for another
@@ -113,10 +111,9 @@ func mandateApplyHedgeTrim(legs []mandate.Leg, pos *rpc.PositionsResult, a risk.
 }
 
 // mandateMarkProtectionExcess writes onto the protection legs how many
-// contracts the book has outgrown: the ones rule 12's trim would sell (owner
-// decision 2026-11-14 06:49 CET, "Count the excess"). The loss measure counts
-// them; the puts the band still allows stay beside it. With no plan nothing
-// is marked, which is the measure as it was.
+// contracts the book has outgrown: the ones rule 12's trim would sell. The
+// loss measure counts them; the puts the band still allows stay beside it.
+// With no plan nothing is marked, which is the measure as it was.
 func mandateMarkProtectionExcess(legs []mandate.Leg, pos *rpc.PositionsResult, pol risk.RulebookPolicy, plan risk.HedgeTrimPlan) {
 	for _, line := range plan.Lines {
 		row, found := hedgeTrimRow(pos, pol, line)

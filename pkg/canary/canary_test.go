@@ -317,9 +317,9 @@ func TestToolsMirrorTheCatalogue(t *testing.T) {
 		if tool.Name == "" || tool.Description == "" || len(tool.Methods) == 0 || !json.Valid(tool.InputSchema) {
 			t.Fatalf("incomplete catalogue entry %+v", tool)
 		}
-		// The three tools with an effect: the setup window, and (owner
-		// decisions 2026-12-15) staging an order untransmitted in TWS and
-		// its switch. None can transmit, change or cancel an order.
+		// The three tools with an effect: the setup window, and staging an
+		// order untransmitted in TWS and its switch. None can transmit,
+		// change or cancel an order.
 		if !tool.ReadOnly && tool.Name != "canary_reporting_setup" && tool.Name != "canary_staging_order" && tool.Name != "canary_staging" {
 			t.Fatalf("%s is not read-only", tool.Name)
 		}

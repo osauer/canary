@@ -76,9 +76,9 @@ func orderViewIsCombination(view rpc.OrderView) bool {
 // It never changes what the order is, how much of it has filled or whether
 // it is done: those come from the broker's order status.
 //
-// A status callback is not one, even when a journal written before 2026-12-06
-// stamped it with a leg's contract from a row the leg had overwritten: it
-// has no execution ID, and its counts are the order's own.
+// A status callback is not one, even when an older journal stamped it with a
+// leg's contract from a row the leg had overwritten: it has no execution ID,
+// and its counts are the order's own.
 func orderEventIsComboLegExecution(ev orderJournalEvent, view rpc.OrderView) bool {
 	return orderViewIsCombination(view) && ev.ExecID != "" && strings.TrimSpace(ev.SecType) != "" && !strings.EqualFold(strings.TrimSpace(ev.SecType), "BAG")
 }

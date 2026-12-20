@@ -29,8 +29,8 @@ func cleanReconReport(now time.Time) *rpc.ReconResult {
 // Recon status names what holds a clean report back from extending the
 // clock, with the evaluator's own judgement, so a stale statement over a
 // long weekend, a policy that is not active or a report whose extension
-// failed to record never read as the bare evaluation_failed they did before
-// 2026-10-18. Every status it produces passes the contract's validator.
+// failed to record never read as the bare evaluation_failed they once did.
+// Every status it produces passes the contract's validator.
 func TestReconAutomationStatusNamesTheHold(t *testing.T) {
 	s := newReconV3TestServer(t)
 	now := time.Date(2026, 10, 18, 14, 0, 0, 0, time.UTC)

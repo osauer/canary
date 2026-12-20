@@ -61,8 +61,8 @@ const (
 )
 
 // CashSweepTaxUnreviewedDetail is the detail line every row carries while
-// the policy has no tax_reviewed_at. It is advisory (owner decision
-// 2026-09-30 12:35 CEST): the owner's approval of each order is the gate.
+// the policy has no tax_reviewed_at. It is advisory: the owner's approval of
+// each order is the gate.
 const CashSweepTaxUnreviewedDetail = "tax treatment not yet confirmed (tax_reviewed_at unset)"
 
 // Settled-cash sources on a currency's status. Live planning requires the
@@ -103,18 +103,17 @@ const (
 	CashSweepBlockerBelowMinimum = "below_minimum_increment"
 	// CashSweepBlockerBillUnitMismatch is on an invest row whose last preview's
 	// broker WhatIf initial-margin change, divided by the order's expected
-	// value at the assumed quantity unit, fell outside [0.005, 1.2]
-	// (reviewer decisions 2026-09-30 15:25 and 15:45 CEST): the unit may be
-	// wrong. It holds every submit of the currency's instrument until a
-	// preview checks clean.
+	// value at the assumed quantity unit, fell outside [0.005, 1.2]: the
+	// unit may be wrong. It holds every submit of the currency's instrument
+	// until a preview checks clean.
 	CashSweepBlockerBillUnitMismatch = "bill_unit_mismatch"
 	// CashSweepBlockerNoNetGain: the buy's conservative benefit over the
-	// cash it replaces is at or below zero (owner decision 2026-10-23).
+	// cash it replaces is at or below zero.
 	CashSweepBlockerNoNetGain = "cash_sweep_no_net_gain"
 	// CashSweepBlockerCurrencyBorrowed is on every invest row, in every
 	// currency, while no_buy_while_borrowed is true and a currency's cash is
-	// negative beyond CashSweepBorrowedToleranceUnits (owner decision
-	// 2026-10-05 21:24 CEST): a margin loan costs more than a bill earns.
+	// negative beyond CashSweepBorrowedToleranceUnits: a margin loan costs
+	// more than a bill earns.
 	// Redemptions are not blocked.
 	CashSweepBlockerCurrencyBorrowed = "currency_borrowed"
 	// CashSweepBlockerBorrowingUnknown is on every invest row while

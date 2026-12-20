@@ -319,7 +319,7 @@ func vix3mHoldsLastSession(row rpc.RegimeVIXTerm, now time.Time) bool {
 // because VIX3M is the slower leg: 1% keeps a true 1.02 ratio printing near
 // 1.03 rather than the 1.05 that would read as backwardation. The 15-minute
 // ceiling is three regime polls, past which a thin index that keeps missing is
-// a gap rather than a slow tick. Operator decision, 2026-07-31.
+// a gap rather than a slow tick.
 const (
 	vix3mCarryMaxVIXMovePct = 1.0
 	vix3mCarryMaxAge        = 15 * time.Minute
@@ -637,7 +637,7 @@ func volOfVolNextDue(res *rpc.RegimeSnapshotResult, now time.Time) *time.Time {
 }
 
 // Exit hysteresis: leave red below 115, five points under the red line as
-// before (owner decision 2026-11-18 12:59 CET, see classifyVolOfVolBand).
+// before (see classifyVolOfVolBand).
 func (volOfVolStreaks) exitHoldsRed(res *rpc.RegimeSnapshotResult) bool {
 	return res.VolOfVol.Last != nil && *res.VolOfVol.Last >= 115
 }
@@ -660,13 +660,12 @@ func (hygSpyStreaks) depth(res *rpc.RegimeSnapshotResult) *float64 {
 
 // hygMeasuredPrice is the price the streak value and the eligibility depth
 // are measured on: the settled close the row is judged on, or, on a snapshot
-// written before closes-only (no hyg_close, owner decision 2026-11-24 18:26
-// CET), the hyg_price that build measured them on. Start-up reconcile
-// re-derives the streak and decision projections from the persisted
-// snapshot with this code and demands the stored content back exactly
-// (regime_projection_recovery.go), so the derivation of an older snapshot
-// must not change. A live red always carries hyg_close, so the fallback
-// never decides an eligibility.
+// written before closes-only (no hyg_close), the hyg_price that build
+// measured them on. Start-up reconcile re-derives the streak and decision
+// projections from the persisted snapshot with this code and demands the
+// stored content back exactly (regime_projection_recovery.go), so the
+// derivation of an older snapshot must not change. A live red always carries
+// hyg_close, so the fallback never decides an eligibility.
 func hygMeasuredPrice(r rpc.RegimeHYGSPYDivergence) *float64 {
 	if r.HYGClose != nil {
 		return r.HYGClose

@@ -15,8 +15,8 @@ import (
 
 // The fee per face from an accepted sweep WhatIf survives a daemon restart:
 // after the store reopens, bill selection still subtracts it, so a bill that
-// beats the cash only before the fee holds the currency and lists no row
-// (owner decision 2026-10-23: a losing sweep is never listed).
+// beats the cash only before the fee holds the currency and lists no row (a
+// losing sweep is never listed).
 func TestCashSweepFeeRateSurvivesRestart(t *testing.T) {
 	path := filepath.Join(privateTestDir(t), "daemon.db")
 	openEngine := func() (*proposalEngine, *corestore.Store) {

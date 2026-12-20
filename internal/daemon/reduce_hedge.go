@@ -16,7 +16,7 @@ import (
 	ibkrlib "github.com/osauer/canary/v4/pkg/ibkr"
 )
 
-// The index hedge (owner decisions 2026-10-28 13:17 CET): sell Micro E-mini
+// The index hedge: sell Micro E-mini
 // S&P 500 futures until a 10% index fall leaves the book about even. It is
 // sized on the mandate's index stress of the whole book, every line counted,
 // locked hedges too: neutral is the book's own change in the fall, and a
@@ -317,7 +317,7 @@ func hedgeOptionsHave(n int) string {
 }
 
 // hedgeRollDays is how long before a held contract's expiry the plan says
-// a roll is due (owner decision 2026-10-28 20:07 CET).
+// a roll is due.
 const hedgeRollDays = 10
 
 // reduceHedgeFlags writes the two words Desk shows beside a held hedge:

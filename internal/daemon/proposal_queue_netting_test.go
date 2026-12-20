@@ -12,11 +12,11 @@ import (
 	ibkrlib "github.com/osauer/canary/v4/pkg/ibkr"
 )
 
-// Review #41 (2026-09-28): a live queued authorisation is the one order
-// Canary sends for its contract and side, so the pre-authorised scheduler
-// places nothing beside it, the queued row's own key included; and the
-// netting sees an order Canary sent a moment ago before the broker lists it,
-// because placeOrder returns before the broker acknowledges.
+// Review #41: a live queued authorisation is the one order Canary sends for
+// its contract and side, so the pre-authorised scheduler places nothing
+// beside it, the queued row's own key included; and the netting sees an
+// order Canary sent a moment ago before the broker lists it, because
+// placeOrder returns before the broker acknowledges.
 
 // armQueuedFor stores a queued record for row's contract and side in state.
 func armQueuedFor(t *testing.T, rig *automaticTestRig, row rpc.TradeProposal, state string) {

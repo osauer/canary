@@ -541,8 +541,8 @@ func (s *Server) handleDataHealth(p rpc.DataHealthParams) (rpc.DataHealthResult,
 // usTradingHaltsWatched reports whether US equities can trade at the
 // instant: any phase of the US stock trade day, which since 2026-12-06
 // includes the night session from 21:00 New York. Outside it no halt can
-// matter, so a stale or failing halts feed is not due (owner instruction
-// 2026-11-21 12:38 CET, after Nasdaq's feed went quiet on a Saturday). The
+// matter, so a stale or failing halts feed is not due (Nasdaq's feed goes
+// quiet on a Saturday). The
 // five minutes before a night session count too: the exchanges declare
 // corporate-action halts for the night at about 20:55. A calendar that
 // cannot vouch for the instant keeps it watched.

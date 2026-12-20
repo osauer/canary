@@ -1,7 +1,7 @@
 # Localisation
 
 What it takes for Canary to speak a second language, and the decisions already
-taken. Read before translating any product surface. State (2026-11-05): the
+taken. Read before translating any product surface. The
 documentation site and landing page ship Traditional and generated Simplified
 Chinese. The product itself (CLI, app, a `display.language` setting) is not
 translated and none of that design is built.
@@ -22,17 +22,17 @@ translated and none of that design is built.
 
 ## Owner decisions
 
-1. 2026-11-04 12:34 CET: Traditional Chinese in Hong Kong usage is the
+1. Traditional Chinese in Hong Kong usage is the
    authored master; Simplified is generated from it and ships with it.
-2. 2026-11-05 08:10 CET: `display.language` is the one source for the app and
+2. `display.language` is the one source for the app and
    the CLI, with English before the daemon answers.
-3. 2026-11-05 08:10 CET: MCP stays English end to end.
-4. 2026-11-05 08:10 CET: the width padder's dependency
+3. MCP stays English end to end.
+4. The width padder's dependency
    (`golang.org/x/text/width`, `go-runewidth` or a hand-kept table) waits
    until the product is translated.
-5. 2026-11-05 08:10 CET: a translation behind its English source does not fail
+5. A translation behind its English source does not fail
    `make check`.
-6. 2026-11-05 08:10 CET: publish without a native read, time over quality,
+6. Publish without a native read, time over quality,
    with specialised proofreads once the pages are online.
 
 ## Design for the product, not built
@@ -55,8 +55,7 @@ translated and none of that design is built.
 
 ## Cultural choices
 
-Reviewed 2026-11-05 08:43 CET at the owner's request; proofreaders may
-overrule.
+Proofreaders may overrule these.
 
 - The name stays `Canary` in Latin letters. 金絲雀 carries a pejorative slang
   sense, so a Chinese name needs a native naming review first.

@@ -325,8 +325,7 @@ func (s *Server) rebuildEdgePublication(ctx context.Context) error {
 			if errors.Is(fetchErr, ibkrlib.ErrIBKRUnavailable) {
 				// Nothing was asked, so nothing failed: a daemon start
 				// rebuilds before its gateway is up, and counting that
-				// warned "0 answered" at every restart (2026-11-19
-				// 09:03). The reconnect's rebuild asks at once.
+				// warned "0 answered" at every restart. The reconnect's rebuild asks at once.
 				optionsAsked--
 				optionsUnreachable = true
 				continue
@@ -531,7 +530,7 @@ func edgeOptionRefreshPlan(now time.Time, lookback int, fetch bool, series edgeB
 
 // edgeOptionBrokenAfter is how many option reads may fail in one rebuild,
 // with none answered, before the rest of the list is left unasked. On its
-// first live rebuild (2026-11-19) all 38 reads failed and the broker session
+// first live rebuild all 38 reads failed and the broker session
 // was redialled three minutes in; whatever a failing read costs the session,
 // three an hour bounds it. Engineering bound.
 const edgeOptionBrokenAfter = 3

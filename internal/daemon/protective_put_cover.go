@@ -14,11 +14,11 @@ import (
 	ibkr "github.com/osauer/canary/v4/pkg/ibkr"
 )
 
-// The 2026-10-30 release review found that successive put buys could each
-// reuse the same held shares. Preserve the existing covered-put exemption,
-// but charge working purchases and share sales before granting it. The
-// inventory and fill receipt are prepared outside the wire lock; its final
-// guard reads the same inventory and durable intents without broker I/O.
+// Successive put buys could each reuse the same held shares. Preserve the
+// existing covered-put exemption, but charge working purchases and share
+// sales before granting it. The inventory and fill receipt are prepared
+// outside the wire lock; its final guard reads the same inventory and durable
+// intents without broker I/O.
 
 // readAddPutCover warms the existing shared inventory once, with the same
 // short bound as orders.open. Missing evidence leaves the optional view

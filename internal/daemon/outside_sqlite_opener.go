@@ -65,8 +65,7 @@ func (s *Server) startOutsideOpenerWatch(ctx context.Context) {
 // removeRetiredMoneyFile deletes the live book's money figures that builds
 // 7bffcc3d to 4e9f834e wrote in plaintext beside the daemon's cache; no other
 // program writes that file. Their holdings-denylist stays: it is also the
-// account-data gate's own cache, which the gate rewrites on every run. Owner
-// instruction 2026-10-30 08:44 CET.
+// account-data gate's own cache, which the gate rewrites on every run.
 func (s *Server) removeRetiredMoneyFile() {
 	path, err := xdgcache.CacheDir("money-denylist")
 	if err != nil {

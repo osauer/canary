@@ -447,9 +447,9 @@ func orderViewPlacedByCanary(view rpc.OrderView) bool {
 }
 
 // orderJournalEventScopeMatchesView is the order's identity without the
-// socket: client ID, account and mode. Since 2026-10-20 08:00 CEST (owner)
-// the socket an order was placed through is not part of its identity for a
-// write (validateOrderViewMatchesGate); these three are.
+// socket: client ID, account and mode. The socket an order was placed through
+// is not part of its identity for a write (validateOrderViewMatchesGate);
+// these three are.
 func orderJournalEventScopeMatchesView(ev orderJournalEvent, view rpc.OrderView) bool {
 	return ev.ClientID == view.ClientID &&
 		strings.EqualFold(strings.TrimSpace(ev.Account), strings.TrimSpace(view.Account)) &&

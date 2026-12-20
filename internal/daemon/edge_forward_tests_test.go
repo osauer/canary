@@ -177,11 +177,11 @@ func TestEdgeForwardTestRegistryFromALaterBuildIsLeftAlone(t *testing.T) {
 	}
 }
 
-// A registry that cannot be read is an error, never an empty list. On
-// 2026-11-20 a request that ran out of its time while the daemon was busy
-// after a restart got a failed read, and the reply carried an empty list
-// beside otherwise full content: "could not be read" looked like "nothing is
-// registered". The reply now names no rule and says why.
+// A registry that cannot be read is an error, never an empty list. A request
+// that ran out of its time while the daemon was busy after a restart got a
+// failed read, and the reply carried an empty list beside otherwise full
+// content: "could not be read" looked like "nothing is registered". The
+// reply now names no rule and says why.
 func TestAnUnreadableForwardTestRegistryIsNotAnEmptyList(t *testing.T) {
 	now := time.Date(2026, 11, 20, 6, 30, 0, 0, time.UTC)
 	s := forwardTestServer(t, filepath.Join(privateTestDir(t), "daemon.db"), &now)

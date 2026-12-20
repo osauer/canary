@@ -15,7 +15,7 @@ import (
 	"github.com/osauer/canary/v4/internal/rpc"
 )
 
-// Order limits in force (owner decision 2026-10-05 19:56 CEST). The per-order
+// Order limits in force. The per-order
 // gates are read from the risk constitution's [order_limits] table only; the
 // notional cap scales with the book as min(ceiling, max(floor, pct × NLV)).
 // A missing common limit refuses every order preview with a blocker naming it;

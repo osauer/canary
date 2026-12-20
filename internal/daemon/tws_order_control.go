@@ -18,7 +18,7 @@ import (
 	ibkrlib "github.com/osauer/canary/v4/pkg/ibkr"
 )
 
-// TWS order control (owner decision "TWS B", 2026-10-11 19:36 CEST): an
+// TWS order control: an
 // owner-confirmed cancel or change of an order placed by hand in TWS runs
 // over a separate client-0 connection that pkg/ibkr opens for that one
 // request (ibkrlib.RunTWSOrderControl). This file is the daemon's side: the
@@ -197,10 +197,10 @@ func (s *Server) twsOrderControl(ctx context.Context, action string, p rpc.Order
 		result.Message = firstTradingBlockerMessage(auth.Blockers)
 		return result, nil
 	}
-	// The origin is an audit label and grants nothing: Desk's device-confirmed
-	// path reaches this handler as agent (it runs the CLI with no terminal), so
-	// a human-only refusal here, in place from eb55d9c9 on 2026-12-09, stopped
-	// every Desk cancel and change of a TWS order. The gates above and the
+	// The origin is an audit label and grants nothing: Desk's
+	// device-confirmed path reaches this handler as agent (it runs the CLI
+	// with no terminal), so a human-only refusal here would stop every Desk
+	// cancel and change of a TWS order. The gates above and the
 	// reviewed-terms match below bound the write for every origin.
 	if bindingErr != nil {
 		return refuse(rpc.TWSOrderControlBlockerGate, bindingErr.Error())
@@ -237,9 +237,7 @@ func (s *Server) twsOrderControl(ctx context.Context, action string, p rpc.Order
 	}
 	// A change keeps the order working, so the order's own outside-hours mark
 	// is held to the night rule here as at preview, place and token modify
-	// (outsideHoursRefusal; owner's decision of 2026-12-06 11:31 CET). Until
-	// 2026-12-08 this path sent a change to a marked order at any hour. A
-	// cancel ends the order and stays allowed.
+	// (outsideHoursRefusal). A cancel ends the order and stays allowed.
 	if action == ibkrlib.TWSOrderControlModify {
 		if err := s.outsideHoursRefusal(modifyContractForView(view, rpc.ContractParams{}), view.OrderType, view.OutsideRTH, s.orderNow()); err != nil {
 			return s.finishTWSOrderControl(ctx, scope, p, refuseTWS(result, rpc.TradingBlocker{Code: previewOutsideHoursCode, Message: err.Error() + "; nothing was sent",

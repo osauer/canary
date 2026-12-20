@@ -92,11 +92,11 @@ func claimSimScenario(t *testing.T, name string) bool {
 // simDateEnv names a day (YYYY-MM-DD) to price the simulator's options as
 // of, so a scenario is proven on a weekday other than today's: option prices
 // follow the days to expiry, and a fixture that held on a Tuesday failed
-// every Friday (2026-11-27). The day must list the same expiries as today
-// (from a Friday to the next Thursday, UTC), because the daemon reads
-// expiries by the wall clock; the broker's own time stays the wall clock,
-// except that a combination's leg fills are stamped with the named day.
-// Unset, options are priced at the wall clock.
+// every Friday. The day must list the same expiries as today (from a Friday
+// to the next Thursday, UTC), because the daemon reads expiries by the wall
+// clock; the broker's own time stays the wall clock, except that a
+// combination's leg fills are stamped with the named day. Unset, options are
+// priced at the wall clock.
 const simDateEnv = "CANARY_TEST_SIM_DATE"
 
 // simNow is now on the day simDateEnv names, or now.
@@ -146,9 +146,9 @@ func startSim(t testing.TB, opts twssim.Options) *twssim.Server {
 // does not model (answered "not simulated" at once). Either passes
 // silently otherwise: the dropped field never reaches a real order, and the
 // unmodelled request leaves the daemon waiting out a timeout or going on
-// without the answer. Tick 165 and reqPositionsMulti were found this way on
-// 2026-12-17, each a silent 5 to 8 s wait. The fix is in the daemon's frame
-// or in the simulator's model, never here.
+// without the answer. Tick 165 and reqPositionsMulti were found this way,
+// each a silent 5 to 8 s wait. The fix is in the daemon's frame or in the
+// simulator's model, never here.
 func requireJudgedTraffic(t testing.TB, rec *twssim.Recorder) {
 	t.Helper()
 	dropped := map[string]int{}
@@ -397,10 +397,10 @@ func TestSimulatedTWSPlansAnAdditionFromBrokerEvidence(t *testing.T) {
 	}
 }
 
-// The owner's question for 2026-11-23, end to end: plan, preview (with the
-// broker's WhatIf), Desk's place call, the broker's acknowledgement and fill,
-// and the daemon's order record filled. The one transmitted placeOrder frame
-// is read back by the broker's own field table.
+// The owner's question, end to end: plan, preview (with the broker's
+// WhatIf), Desk's place call, the broker's acknowledgement and fill, and the
+// daemon's order record filled. The one transmitted placeOrder frame is read
+// back by the broker's own field table.
 func TestSimulatedTWSAddsToAPositionEndToEnd(t *testing.T) {
 	d := startSimDesk(t, twssim.Options{}, true)
 	cash := d.sim.Book().Cash("USD")

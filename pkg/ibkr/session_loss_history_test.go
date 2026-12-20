@@ -14,7 +14,7 @@ import (
 // a request only on the session that carried it. The read ends with its
 // session, as an unavailable connection, whether TWS ended it (its nightly
 // restart), the owner stopped the connector, or the answer-path supervisor
-// dropped the session. Until 2026-10-08 it waited out its own budget instead:
+// dropped the session. It used to wait out its own budget instead:
 // a breadth read sent at 23:45:00.0, just before TWS's restart, held the
 // breadth refresh open until 23:47:00.
 func TestHistoryReadEndsWithItsSession(t *testing.T) {

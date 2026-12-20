@@ -298,8 +298,7 @@ func renderMandateLoss(env *Env, l *mandate.LossMeasure, ccy string) {
 // renderMandateGate prints the additions gate as it reads now: for stock
 // and ETF additions the volatility budget, for option buys the premium
 // limits with the volatility verdict as their warning, and an active
-// override of the volatility budget with its reason and expiry (owner
-// decision 2026-10-23 18:22 CEST).
+// override of the volatility budget with its reason and expiry.
 func renderMandateGate(env *Env, g *rpc.MandateGateView) {
 	if g == nil {
 		return
@@ -395,9 +394,9 @@ func nonEmptyPrefix(prefix, value, suffix string) string {
 }
 
 // renderMandateOwnerStop prints the owner sleeve's drawdown stop
-// (mandate-risk-budget.md, "The forced reduction"; owner delegation
-// 2026-10-18 21:41 CEST): the sleeve's fall from its own high-water mark
-// against the stop, and, engaged, the risk the reduction cuts it to.
+// (mandate-risk-budget.md, "The forced reduction"): the sleeve's fall from
+// its own high-water mark against the stop, and, engaged, the risk the
+// reduction cuts it to.
 func renderMandateOwnerStop(env *Env, s *mandate.SleeveStop, ccy string) {
 	if s == nil {
 		return
@@ -521,8 +520,8 @@ func renderRegimeGate(env *Env, g *rpc.RegimeGateView) {
 }
 
 // mandatePhaseWords names why a reduction row is in the batch.
-// renderMandateAllocations lists each sleeve's use against its allocation (allocations,
-// 2026-10-18): yours, the rest of the budget, then the machine's, each its
+// renderMandateAllocations lists each sleeve's use against its allocation:
+// yours, the rest of the budget, then the machine's, each its
 // stage times its allocation while it sends orders.
 func renderMandateAllocations(env *Env, v *mandate.Verdict, ccy string) {
 	if len(v.Allocations) == 0 {

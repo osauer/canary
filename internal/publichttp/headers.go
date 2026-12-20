@@ -8,8 +8,8 @@
 //
 // The single exception is www.bls.gov. BLS publishes that it blocks robots
 // without information that can be used to contact the owner
-// (https://www.bls.gov/bls/pss.htm). On 2026-09-24 the owner approved
-// identifying Canary to BLS, and only to BLS, by its product URL. That
+// (https://www.bls.gov/bls/pss.htm). Canary identifies itself to BLS, and
+// only to BLS, by its product URL. That
 // identity names the product, not an operator.
 //
 // Callers retain their own transport, deadlines, formats and retry policy.

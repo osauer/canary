@@ -69,9 +69,8 @@ awk -v ver="$version" -v major="$major" -v hf="$highlights" '
 		next
 	}
 	/__GO_INSTALL__/ {
-		# The module moved to /v3 at v3.38.0 (owner instruction 2026-11-15
-		# 20:03 CET) and to /v4 at v4.0.0 (owner decision 2026-12-19 07:36
-		# CET); from v3.38.0 a release tag is also its Go module version.
+		# The module moved to /v3 at v3.38.0 and to /v4 at v4.0.0; from
+		# v3.38.0 a release tag is also its Go module version.
 		split(substr(ver, 2), part, ".")
 		if (major == 2) print "- **`go install` (maintained v2 line)**: `go install github.com/osauer/canary/v2/cmd/canary@" ver "` (or `@latest`)."
 		else if (major >= 4) print "- **Go module**: `go get github.com/osauer/canary/v" major "@" ver "` for the daemon client (`pkg/canary`) and `pkg/ibkr`. Install the binary with the signed installer or the release assets above."

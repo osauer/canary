@@ -6,19 +6,15 @@ that a sleeve's trades carry information. It is a daemon-owned verdict
 bands, never a single badge. Read this before changing `internal/scorecard` or
 `internal/daemon/scorecard_*.go`.
 
-The gate thresholds are proposals of 2026-10-19 compiled in
+The gate thresholds are proposals compiled in
 `internal/scorecard/model.go`; the owner has not decided them.
 
 ## Owner decisions
 
-- 2026-10-14 06:26 CEST: per-decision scoring approved. "Fine to score me, but
-  we need to score an algo (or several), I'm just one trader out of many. The
-  system should run by itself within risk boundaries." It is a bounded
-  exception to the owner's refusal of a skill score or hit rate in Edge
-  (2026-09-21, reaffirmed 2026-10-13); Edge itself stays as is.
-- 2026-10-14 ~06:55 CEST: "Goal is to identify strategies, review mine, having
-  a scoring etc." Every strategy, the owner's included, is scored on one
-  scale.
+- Per-decision scoring is approved, for the machine's strategies as for the
+  owner's. It is a bounded exception to the owner's refusal of a skill score
+  or hit rate in Edge; Edge itself stays as is.
+- Every strategy, the owner's included, is scored on one scale.
 - Never ask the owner to declare a purpose or thesis. Decisions are derived from
   broker fills.
 
@@ -110,7 +106,7 @@ correlation is estimated.
 
 ### Gates
 
-Proposed 2026-10-19; awaiting the owner's decision.
+Proposed; awaiting the owner's decision.
 
 - `established`: e-value at least 20, at least 60 effective units over at least
   26 entry weeks, P(score > 0) at least 0.975, the placebo within 5% with a
@@ -123,8 +119,8 @@ A sleeve is never called skilled before `established`.
 
 ### Power
 
-Synthetic (`internal/scorecard/power_test.go`, 200 paths over 20 years, run
-2026-10-19). Times are lower bounds: the consistency gates are left out.
+Synthetic (`internal/scorecard/power_test.go`, 200 paths over 20 years).
+Times are lower bounds: the consistency gates are left out.
 
 | True score | Names a week (pool) | Established, median / 80th | Established | Futile |
 |---|---|---|---|---|
@@ -135,13 +131,13 @@ Synthetic (`internal/scorecard/power_test.go`, 200 paths over 20 years, run
 | 0.10 | 6 (30) | 5.3 y / 9.7 y | 98% | 0% |
 | 0.10 | 12 (60) | 3.9 y / 7.0 y | 99% | 0% |
 
-The gate of 2026-10-14 established a true 0.10 on about a quarter of paths and
+The first gate established a true 0.10 on about a quarter of paths and
 killed it on up to a quarter. Telling a true 0.05 from zero needs about 4,000
 effective units; only breadth changes that.
 
 ### Deprecations
 
-The keys of 2026-10-14 (`clusters`, `mean_z`, `p_ic_above_*`,
+The first gate's keys (`clusters`, `mean_z`, `p_ic_above_*`,
 `clusters_to_establish`, `gates.clusters`, per-horizon `slippage_bp`) are still
 served beside the new ones. They were to go one release after v3.24.
 

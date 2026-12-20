@@ -262,8 +262,8 @@ func TestOptionExitPreviewBlocksFreshPositionGrowth(t *testing.T) {
 }
 
 // The preview re-evaluates the newer quote from the proposal's high water: a
-// retrace that stays above the trail's stop keeps the armed trail (owner
-// decision 2026-09-28), and a bid at or below the stop selects another exit.
+// retrace that stays above the trail's stop keeps the armed trail, and a bid
+// at or below the stop selects another exit.
 func TestOptionExitPreviewReevaluatesFreshThreshold(t *testing.T) {
 	pol := enabledOptionExitPolicy()
 	row := optionExitTestRow()

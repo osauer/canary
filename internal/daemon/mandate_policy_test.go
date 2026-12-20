@@ -87,7 +87,7 @@ func TestMandateTableRefusedByOlderSemanticsAndUnknownKeys(t *testing.T) {
 		"unknown key":      strings.Replace(schema2ConstitutionTOML(), "policy_version = 5", "policy_version = 6", 1) + mandateTableTOML + "unknown_mandate_key = 1\n",
 		"bad start":        strings.Replace(schema2ConstitutionTOML(), "policy_version = 5", "policy_version = 6", 1) + strings.Replace(mandateTableTOML, `"2026-10-14"`, `"14.10.2026"`, 1),
 		"target above 100": strings.Replace(schema2ConstitutionTOML(), "policy_version = 5", "policy_version = 6", 1) + strings.Replace(mandateTableTOML, "vol_target_pct = 15.0", "vol_target_pct = 150.0", 1),
-		// Allocations (2026-10-18): the machine's allocations sit inside the target.
+		// Allocations: the machine's allocations sit inside the target.
 		"machine above the target": strings.Replace(schema2ConstitutionTOML(), "policy_version = 5", "policy_version = 6", 1) + strings.Replace(mandateTableTOML, "core_vol_pct = 6.0", "core_vol_pct = 12.0", 1),
 	} {
 		t.Run(name, func(t *testing.T) {
@@ -147,7 +147,7 @@ func TestMandateTableIncompleteAndLegacyV4(t *testing.T) {
 
 // The ensure migration never writes the [mandate] table and leaves a
 // written one byte for byte; the only mandate conversions are the default
-// tables of 2026-10-29 and 2026-11-03 (mandate_defaults_policy_file_test.go).
+// table batches (mandate_defaults_policy_file_test.go).
 func TestMandateTableSurvivesMigrationUnchanged(t *testing.T) {
 	k := policyFileKind{name: PolicyFileConstitution, migrate: migrateConstitutionPolicyFileFrom(config.Trading{}, true, true)}
 	complete := strings.Replace(schema2ConstitutionTOML(), "policy_version = 5", "policy_version = 6", 1) + testOrderLimitsTOML + mandateTableTOML
@@ -180,11 +180,11 @@ func TestMandateTableSurvivesMigrationUnchanged(t *testing.T) {
 	}
 }
 
-// index_gap_shock_pct (owner decision D4, 2026-10-14) is optional: a table
-// without it keeps its fingerprint and every underlying on gap_shock_pct;
-// written, it is adopted with a higher policy_version, changes the
-// fingerprint, reaches the evaluator and is shown; out of range it is
-// refused and the last good policy stays in force.
+// index_gap_shock_pct (owner decision D4) is optional: a table without it
+// keeps its fingerprint and every underlying on gap_shock_pct; written, it
+// is adopted with a higher policy_version, changes the fingerprint, reaches
+// the evaluator and is shown; out of range it is refused and the last good
+// policy stays in force.
 func TestMandateIndexGapShockKey(t *testing.T) {
 	withTable := strings.Replace(schema2ConstitutionTOML(), "policy_version = 5", "policy_version = 6", 1) + mandateTableTOML
 	m, path := newTestRiskPolicyManager(t, withTable)
@@ -323,8 +323,8 @@ func TestMandateCoreTable(t *testing.T) {
 	if !strings.Contains(string(ConstitutionPolicyTemplate("test")), "# [mandate.core]") {
 		t.Fatal("the template lacks [mandate.core]")
 	}
-	// The table may name only the fund and its currency (owner decision
-	// 2026-10-18): con_id and exchange are optional, and complete without.
+	// The table may name only the fund and its currency: con_id and
+	// exchange are optional, and complete without.
 	version++
 	isinOnly := strings.Replace(strings.Replace(written, "con_id = 9030\n", "", 1), "exchange = \"IBIS\"\n", "", 1)
 	writePolicyTestFile(t, path, strings.Replace(isinOnly, "policy_version = 7", fmt.Sprintf("policy_version = %d", version), 1))

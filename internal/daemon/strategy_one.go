@@ -17,15 +17,14 @@ import (
 	ibkrlib "github.com/osauer/canary/v4/pkg/ibkr"
 )
 
-// Strategy one's screen (core.StrongNamesV1). The
-// universe is the S&P 500 constituents the breadth engine already keeps:
-// their last 253 closes, dated on the US calendar back from each window's
-// last bar and checked against its dated bars, with volumes from those
-// bars. SPY comes from the regime engine's cache as for the regime gate,
-// highs and lows for the average true range only for the names a plan
-// needs. The risk allocation is the register's, and no entry names
-// strong-names-v1 yet: the plans are recorded and buy nothing (owner, A2,
-// 2026-11-03 13:29 CET). Nothing here proposes, previews or sends.
+// Strategy one's screen (core.StrongNamesV1). The universe is the S&P 500
+// constituents the breadth engine already keeps: their last 253 closes, dated
+// on the US calendar back from each window's last bar and checked against its
+// dated bars, with volumes from those bars. SPY comes from the regime
+// engine's cache as for the regime gate, highs and lows for the average true
+// range only for the names a plan needs. The risk allocation is the
+// register's, and no entry names strong-names-v1 yet: the plans are recorded
+// and buy nothing. Nothing here proposes, previews or sends.
 
 // strategyOneATRDays is the calendar-day history read for a name's average
 // true range: enough for 21 sessions after holidays.

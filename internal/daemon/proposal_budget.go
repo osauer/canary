@@ -28,12 +28,12 @@ import (
 // is cut back to that set's watch level (rule 1's trim convention). Either
 // way: per line first, then the total, in whole contracts, the line that
 // relieves the most open Rulebook rules first, then the most time value, then
-// the largest unrealised loss (amendment 2026-09-30). Protection legs are
+// the largest unrealised loss. Protection legs are
 // never selected. Every row is a SELL that reduces or closes; in shadow mode
 // the rows are listed and journaled and nothing can preview or submit them.
 // The configured mode is the only switch: under basis rulebook the review
 // state of the Rulebook policy file is advisory, named on the status and on
-// every row (owner decision 2026-09-30 12:35 CEST).
+// every row.
 
 // budgetGovernorInput is what the governor reads from the risk constitution
 // and its runtime verdict. The engine gathers it; tests build it directly.
@@ -56,8 +56,7 @@ type budgetGovernorInput struct {
 	// RulebookStatus is the status of the Rulebook policy in force. Under
 	// basis rulebook its review state is advisory: the status and every row
 	// name it when it is not a cleanly loaded owner file you reviewed, and the
-	// configured mode applies in every state (owner decision 2026-09-30
-	// 12:35 CEST).
+	// configured mode applies in every state.
 	RulebookStatus rpc.RulebookPolicyStatus
 	// Rules is the latest Rulebook result the daemon holds for this scope and
 	// policy, nil when none is current. The ranking reads from it which open
@@ -202,14 +201,13 @@ type budgetPlan struct {
 	reviewNote string
 }
 
-// budgetGate sizes one governor order as the order gate will judge it (owner
-// instruction 2026-11-14 06:36 CET, "Fix all three"; the forced reduction got
-// the same test on 2026-11-13 12:27 CET). Until then the governor sized by
-// max_order_notional alone, so a card could ask for more contracts than
-// [order_limits] max_option_contracts admits, and the gate refused it at the
-// send. The money caps hold every order; an option order past the contract
-// cap stands only where the gate would pass it as a delta-reducing exit, each
-// line judged against the book as the lines ranked before it leave it.
+// budgetGate sizes one governor order as the order gate will judge it, as the
+// forced reduction does. Sized by max_order_notional alone, a card could ask
+// for more contracts than [order_limits] max_option_contracts admits, and the
+// gate would refuse it at the send. The money caps hold every order; an
+// option order past the contract cap stands only where the gate would pass it
+// as a delta-reducing exit, each line judged against the book as the lines
+// ranked before it leave it.
 type budgetGate struct {
 	base      string
 	capBase   float64
@@ -257,10 +255,9 @@ const budgetCandidateLimit = 3
 
 // budgetReductionPlan measures the book against the caps. The configured
 // mode alone decides shadow: under basis rulebook the review state of the
-// Rulebook policy in force is advisory (owner decision 2026-09-30 12:35 CEST,
-// which removed the review gate of 09:10 because the owner approves every
-// order anyway), so the status names it in rulebook_review and every row
-// carries it as a detail line.
+// Rulebook policy in force is advisory (there is no review gate, because the
+// owner approves every order anyway), so the status names it in
+// rulebook_review and every row carries it as a detail line.
 func budgetReductionPlan(policy protectionPolicy, input budgetGovernorInput, pos *rpc.PositionsResult, now time.Time) budgetPlan {
 	plan := budgetMeasurePlan(policy, input, pos, now)
 	if policy.Buckets.BudgetReduction.basis() == rpc.BudgetBasisRulebook {
@@ -527,8 +524,8 @@ func budgetRowKey(row rpc.PositionView) string {
 	return proposalKey(rpc.TradeProposalBucketBudgetReduction, proposalContractFromPosition(row, positionWireSecType(row.SecType)), rpc.OrderActionSell)
 }
 
-// budgetRank orders the lines a sale can come from by what the sale fixes
-// (amendment 2026-09-30): the most open Rulebook rules relieved first, then
+// budgetRank orders the lines a sale can come from by what the sale fixes:
+// the most open Rulebook rules relieved first, then
 // the largest time-value share (unknown last), then the largest unrealised
 // loss, then the largest value, then the lower contract id. An ignored line,
 // or one whose contracts count for nothing, is not ranked. It sets each
@@ -608,8 +605,6 @@ func budgetTotalPass(lines []budgetLine, order []int, excess float64, unit func(
 //   - total Rule 3 premium at risk across sellable + protection legs (so
 //     protection puts count in the Rule 3 budget total while remaining
 //     non-sellable by the governor).
-//
-// Owner instruction 2026-12-09 07:06 CET.
 func budgetRulebookMeasureLines(policy protectionPolicy, rulebook risk.RulebookPolicy, pos *rpc.PositionsResult, st *rpc.TradeProposalBudgetStatus, now time.Time) ([]budgetLine, float64) {
 	if pos == nil {
 		return nil, 0
@@ -698,8 +693,8 @@ func budgetRulebookMeasureLines(policy protectionPolicy, rulebook risk.RulebookP
 // total is back at that set's watch level, counting each contract at its
 // premium at risk (rule 1's trim convention: act triggers, watch is the
 // target). Protection puts count in Rule 3's total while remaining
-// non-sellable, and debit spreads are netted via risk.PremiumAtRiskLegs
-// (Owner instruction 2026-12-09 07:06 CET). It needs the account's NLV, not
+// non-sellable, and debit spreads are netted via risk.PremiumAtRiskLegs.
+// It needs the account's NLV, not
 // the risk constitution or available funds, and waits for no brake.
 func budgetRulebookPlan(policy protectionPolicy, input budgetGovernorInput, pos *rpc.PositionsResult, now time.Time) budgetPlan {
 	mode := policy.Buckets.BudgetReduction.effectiveMode()
@@ -866,9 +861,9 @@ func (e *proposalEngine) budgetReductionProposals(policy protectionPolicy, statu
 			continue
 		}
 		p := budgetReductionRow(policy, status, sources, now, plan, line, cut)
-		// 23/5 mixed-mark policy (Owner decision 2026-12-09 07:06 CET):
-		// outside the US options session, option marks are frozen at the prior
-		// close and cannot serve as a fresh quote for automated sizing.
+		// 23/5 mixed-mark policy: outside the US options session, option
+		// marks are frozen at the prior close and cannot serve as a fresh
+		// quote for automated sizing.
 		if line.row.Stale {
 			budgetBlock(&p, rpc.TradingBlocker{Code: "fresh_option_quote_required", Message: "the position mark is stale, so the measured line value cannot price an order", Action: "Refresh during the options session (09:30-16:00 ET) so the mark is current before acting."})
 		} else if optionOnUSOptionsCalendar(line.row) && !optionSessionOpen(now) {
@@ -1049,7 +1044,7 @@ func budgetRulebookRow(policy protectionPolicy, status rpc.ProtectionPolicyStatu
 	details = append(details, budgetPlanDetails(plan, line)...)
 	if plan.reviewNote != "" {
 		// Advisory: the limits may still be Canary's; the owner's approval of
-		// the order is the gate (owner decision 2026-09-30 12:35 CEST).
+		// the order is the gate.
 		details = append(details, plan.reviewNote)
 	}
 	details = append(details, "waits the full veto window even under a latched brake: a reduction to budget is a discretionary-scale action, not a stop")
@@ -1090,7 +1085,8 @@ func budgetOrderLimit(row rpc.PositionView, maxOrderNotional float64) int {
 	return int(math.Max(1, math.Floor(maxOrderNotional/(mark*float64(max(row.Multiplier, 1))))))
 }
 
-// budgetPlanOrders lays out the whole fix (amendment 2026-09-30): the ranked
+// budgetPlanOrders lays out the whole fix: the ranked
+
 // lines' cuts in rank order, each split into orders of at most what
 // max_order_notional allows. A line's first order is this cycle's row; the
 // rest follow one cycle at a time, each re-measured from the position as it

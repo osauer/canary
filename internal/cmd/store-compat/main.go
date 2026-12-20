@@ -29,7 +29,7 @@
 // has written nothing a rollback would meet, so the gate fails rather than
 // pass on it.
 //
-// Found 2026-11-24: a build that changed how a regime projection is derived
+// Why it exists: a build that changed how a regime projection is derived
 // from the persisted snapshot refused every start on the live store (start:
 // attach regime snapshot authority: reconcile regime snapshot projections:
 // regime streak projection content mismatch), behind green unit tests; the
@@ -236,15 +236,15 @@ func schemaVersion(stack string) (int, error) {
 // when its version is listed here. Adding a line is the owner's decision,
 // never a way to get a gate green.
 var oneWaySchemaUpgrades = map[int]string{
-	11: "owner, 2026-12-09 08:39 CET: v11 already runs on the operator's store, fix forward",
+	11: "v11 already runs on the operator's store, fix forward",
 }
 
 // verifyOneWaySchemaUpgrade is what the gate can honestly say about a schema
 // bump: the version is an accepted one-way upgrade, the previous build
 // refuses the upgraded store cleanly instead of misreading it, and the
 // candidate left a pre-upgrade backup at the previous schema. It does not
-// prove a rollback, because there is none: until 2026-12-09 this branch
-// restored the backup and rewrote the authority watermark by hand, a recovery
+// prove a rollback, because there is none: this branch once restored the
+// backup and rewrote the authority watermark by hand, a recovery
 // no procedure performs and one that drops every write since the upgrade.
 func verifyOneWaySchemaUpgrade(prevBin, stack, book, previous, candLabel string, prevSchema, candSchema int) error {
 	if _, accepted := oneWaySchemaUpgrades[candSchema]; !accepted {

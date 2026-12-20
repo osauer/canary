@@ -160,8 +160,8 @@ func Analyze(input Input) (Result, error) {
 	for _, group := range groups {
 		groupByKey[group.key] = group
 	}
-	// An expiry is how a position closed, not a decision (owner, 2026-11-19
-	// 19:45 CET): its booked execution moves the position and feeds the
+	// An expiry is how a position closed, not a decision: its booked
+	// execution moves the position and feeds the
 	// position's grade, and it is no change, so it is in no count.
 	expiries := map[string]bool{}
 	for _, event := range ev.optionEvents {
@@ -1058,7 +1058,7 @@ func interveningReason(group groupedTrade, horizon time.Time, mutations []mutati
 		// question is where the price stood N sessions after this decision,
 		// and that does not depend on what was traded in between. Scoring
 		// only the decisions left alone afterwards chose the sample by what
-		// the owner did next (owner decision 2026-11-18 19:04 CET). A
+		// the owner did next. A
 		// transfer, lifecycle event or corporate action still blocks it:
 		// the position or the price is then no longer comparable.
 		if item.key != group.key && item.kind != "trade" {

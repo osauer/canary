@@ -17,34 +17,32 @@ import (
 	"github.com/osauer/canary/v4/internal/rpc"
 )
 
-// Options at the additions gate (owner decision 2026-10-23 18:22 CEST):
+// Options at the additions gate:
 //
 //   - An option buy adds risk within the premium limits: the premium at risk
 //     on its name may reach at most option_name_act_pct of NLV with the order,
 //     and the book's at most the premium budget's act level of the regime set
 //     in force. Either breach refuses the order with the figure, the limit
 //     and the name (mandate_premium).
-//   - The mandate's additions gate (since 2026-10-27, the
-//     loss measure against the loss room, the gap caps and the sleeve
-//     allocations; before, the volatility budget) keeps gating stock and ETF
+//   - The mandate's additions gate (the loss measure against the loss
+//     room, the gap caps and the sleeve allocations) keeps gating stock and ETF
 //     additions. For an option buy its judgement, with the 1-day expected
 //     shortfall and the beta-adjusted exposure, is computed and shown, and
 //     carried on the preview as a warning, never a block; the premium limits
-//     count protection since 2026-10-27 (the owner: "Count it").
+//     count protection.
 //   - The holds that bound a loss rather than a volatility stay for every
 //     addition: at the maximum loss (no room) nothing adds, and the owner
 //     sleeve's drawdown stop keeps the sleeve reduce-only while engaged.
 //   - The owner's one-shot override of mandate.vol_target_pct (canary policy
 //     override, human-only, journaled, expiring under
-//     override.max_duration_hours) lifts the additions gate and, since
-//     2026-10-29 14:28 CET (owner: "I always need to be able to stay in
-//     control"), the premium limits above for the owner's additions. What
+//     override.max_duration_hours) lifts the additions gate and the
+//     premium limits above for the owner's additions. What
 //     still bounds risk meanwhile: the drawdown brake and the no-room hold at
 //     the 30% maximum loss, the owner sleeve's stop, every order cap, the
 //     device confirmation of every order and the override's expiry
 //     (risk.MandateAdditionsOverrideControl).
 //   - A put bought to protect shares the book holds is a hedge entry, never
-//     an addition (protectivePut, owner 2026-10-29 14:28 CET).
+//     an addition (protectivePut).
 //
 // A short option opened to sell is no option addition here: its loss has no
 // premium to bound it, so it stays on the volatility gate as before.
@@ -453,8 +451,7 @@ func (s *Server) mandatePendingPremium(draft rpc.OrderDraft, input *mandate.Inpu
 // addStagedOptionPremium adds the premium of every staged option buy that
 // waits in TWS and nothing else lists (waitingStagedOrders): quantity x
 // multiplier x limit, in base currency at the gate's rates; no rate refuses.
-// An unreadable record leaves the waiting premium unknown: refused (decided
-// 2026-12-15 21:13 CET).
+// An unreadable record leaves the waiting premium unknown: refused.
 func (s *Server) addStagedOptionPremium(out map[string]float64, draft rpc.OrderDraft, input *mandate.Input, scope brokerStateScope, base string, listed map[string]bool) error {
 	waiting, err := s.waitingStagedOrders(scope, draft.OrderRef, listed)
 	if err != nil {

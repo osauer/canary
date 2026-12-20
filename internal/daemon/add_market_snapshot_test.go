@@ -33,8 +33,8 @@ func TestAddUnknownCalendarSkipsOptionAcquisition(t *testing.T) {
 	runAddSnapshotScenario(t, "unknown")
 }
 
-// On 2026-10-22 the broker answered every option daily-bar read with no data,
-// and its frozen closing quote took longer than the old 1.5 s read.
+// The broker has answered every option daily-bar read with no data, and its
+// frozen closing quote took longer than the old 1.5 s read.
 func TestAddClosedPlanningPricesFromALateClosingQuoteWithoutHistory(t *testing.T) {
 	runAddSnapshotScenario(t, "planning")
 }
@@ -49,17 +49,17 @@ func TestAddLateClassStaysLiveUntilItsBrokerClose(t *testing.T) {
 	runAddSnapshotScenario(t, "late-class")
 }
 
-// On 2026-10-22 refreshes of an already-watched call returned delta and IV
-// with no data type: the broker computed the model before its feed notice, so
-// that receipt stays unclassified. The read must wait for a classified model.
+// Refreshes of an already-watched call have returned delta and IV with no
+// data type: the broker computed the model before its feed notice, so that
+// receipt stays unclassified. The read must wait for a classified model.
 func TestAddCallQuoteWaitsForAClassifiedModel(t *testing.T) {
 	runAddSnapshotScenario(t, "model-before-notice")
 }
 
-// The broker sends a new line's bid, ask and last as separate messages. On
-// 2026-11-19 a read taken between them returned the bid alone as the stock's
-// price (109.99 "bid", no ask, no last) with the last trade already on the
-// wire. The read waits for the rest of the line's opening messages.
+// The broker sends a new line's bid, ask and last as separate messages. A
+// read taken between them once returned the bid alone as the stock's price
+// (109.99 "bid", no ask, no last) with the last trade already on the wire.
+// The read waits for the rest of the line's opening messages.
 func TestAddSpotWaitsForTheLastTradeBehindALoneBid(t *testing.T) {
 	runAddSnapshotScenario(t, "unknown/pause-after-bid")
 }

@@ -13,23 +13,22 @@ import (
 // ConstitutionMandate is the [mandate] table: the owner's maximum loss and
 // volatility budget on the risk base (equity after the tax reserve), counted
 // from a start date with a cash-flow-adjusted high-water mark
-// (internal-docs/design/mandate-risk-budget.md; owner decisions 2026-10-14
-// 06:26-06:52 CEST). A pointer: a file without the table keeps every
-// existing fingerprint and the feature is inactive. Material keys are
-// pointers too: nil is unapproved, and validation never backfills them. The
-// gap numbers are the owner's as written; the proposals (25 and 33.3) live
-// in the template's comments, never in code that acts.
+// (internal-docs/design/mandate-risk-budget.md). A pointer: a file without the
+// table keeps every existing fingerprint and the feature is inactive. Material
+// keys are pointers too: nil is unapproved, and validation never backfills
+// them. The gap numbers are the owner's as written; the proposals (25 and
+// 33.3) live in the template's comments, never in code that acts.
 type ConstitutionMandate struct {
 	// MaxLossPct is D: the largest loss of the budget base the owner
-	// tolerates, in percent. Room runs from 1 at a new high to 0 at D. Since
-	// 2026-10-27 it is the verdict's measure: the loss room,
-	// D of the budget base at room, bounds the book's loss measure (premium
-	// at risk plus the loss to armed share stops).
+	// tolerates, in percent. Room runs from 1 at a new high to 0 at D. It is
+	// the verdict's measure: the loss room, D of the budget base at room,
+	// bounds the book's loss measure (premium at risk plus the loss to armed
+	// share stops).
 	MaxLossPct *float64 `toml:"max_loss_pct" json:"max_loss_pct"`
 	// VolTargetPct is the annualised volatility budget at full room, in
 	// percent of the budget base (the owner's choice: D/2). It sizes the
-	// sleeve allocations and the machine strategies and is shown as the
-	// 1-day swing; since 2026-10-27 it is no longer the verdict's headline.
+	// sleeve allocations and the machine strategies and is shown as the 1-day
+	// swing; it is not the verdict's headline.
 	VolTargetPct *float64 `toml:"vol_target_pct" json:"vol_target_pct"`
 	// TaxReserveBase is the part of equity that is not risk base, in the
 	// account base currency ("Tax comes from this account").
@@ -41,18 +40,18 @@ type ConstitutionMandate struct {
 	// percent of its price (down, and up where a short call or short stock
 	// loses on the upside).
 	GapShockPct *float64 `toml:"gap_shock_pct" json:"gap_shock_pct"`
-	// IndexGapShockPct is the gap a broad index fund or index is stressed
-	// by instead (owner decision D4, 2026-10-14 CEST: "12% for broad index
-	// funds"); the instruments are the fixed list mandate.BroadIndexInstruments.
-	// Optional: absent, every underlying takes gap_shock_pct, so a file
-	// without it keeps its fingerprint and its behaviour.
+	// IndexGapShockPct is the gap a broad index fund or index is stressed by
+	// instead (12% for broad index funds); the instruments are the fixed list
+	// mandate.BroadIndexInstruments. Optional: absent, every underlying takes
+	// gap_shock_pct, so a file without it keeps its fingerprint and its
+	// behaviour.
 	IndexGapShockPct *float64 `toml:"index_gap_shock_pct" json:"index_gap_shock_pct,omitempty"`
 	// GapRoomPct is the share of the remaining loss room one name may lose
 	// in that gap, in percent; the gap cap per underlying is
 	// room × D × budget base × this.
 	GapRoomPct *float64 `toml:"gap_room_pct" json:"gap_room_pct"`
 	// Sleeves holds the volatility shares per sleeve; the machine's size its
-	// allocations (allocations, 2026-10-18).
+	// allocations.
 	Sleeves *ConstitutionMandateSleeves `toml:"sleeves" json:"sleeves,omitempty"`
 	// Core is the core sleeve's rule and numbers
 	// (internal-docs/design/core-sleeve.md). Optional: absent, the core is
@@ -63,38 +62,34 @@ type ConstitutionMandate struct {
 	// (internal-docs/design/strategy-register.md); [mandate.core] is its
 	// first entry. Optional: absent, every fingerprint is kept.
 	Strategies map[string]*ConstitutionMandateStrategy `toml:"strategies" json:"strategies,omitempty"`
-	// IVFallback is [mandate.iv_fallback] (owner instruction 2026-10-28
-	// 08:51 CET): how far an option priced on the volatility implied by its
-	// own mark may move the S&P-fall figure before the verdict reads unknown.
-	// Optional: absent, or with any key unwritten, an option without its
-	// own volatility leaves the book unknown as before, and every
-	// fingerprint is kept.
+	// IVFallback is [mandate.iv_fallback]: how far an option priced on the
+	// volatility implied by its own mark may move the S&P-fall figure before
+	// the verdict reads unknown. Optional: absent, or with any key unwritten,
+	// an option without its own volatility leaves the book unknown as before,
+	// and every fingerprint is kept.
 	IVFallback *ConstitutionMandateIVFallback `toml:"iv_fallback" json:"iv_fallback,omitempty"`
-	// IndexHedge is [mandate.index_hedge] (owner decision 2026-10-28 20:07
-	// CET): the most Micro S&P contracts one Reduce hedge may hold. The
-	// table's presence is the permission to place a hedge; absent, or
-	// without max_contracts, placing one is refused with a blocker naming
-	// the table, and every fingerprint is kept. There is no second switch.
+	// IndexHedge is [mandate.index_hedge]: the most Micro S&P contracts one
+	// Reduce hedge may hold. The table's presence is the permission to place a
+	// hedge; absent, or without max_contracts, placing one is refused with a
+	// blocker naming the table, and every fingerprint is kept. There is no
+	// second switch.
 	IndexHedge *ConstitutionMandateIndexHedge `toml:"index_hedge" json:"index_hedge,omitempty"`
-	// RegimeGate is [mandate.regime_gate] (owner decision
-	// 2026-11-03 13:29 CET): the numbers of the three-reading
-	// regime gate that scales the machine strategies declaring it. Absent,
-	// or with a key unwritten, the gate reads off, so a strategy that
-	// declares it adds nothing; every fingerprint is kept.
+	// RegimeGate is [mandate.regime_gate]: the numbers of the three-reading
+	// regime gate that scales the machine strategies declaring it. Absent, or
+	// with a key unwritten, the gate reads off, so a strategy that declares it
+	// adds nothing; every fingerprint is kept.
 	RegimeGate *ConstitutionMandateRegimeGate `toml:"regime_gate" json:"regime_gate,omitempty"`
-	// Reduction is [mandate.reduction] (owner decision
-	// 2026-11-03 13:29 CET): how the forced reduction prices a cut. Absent,
-	// a cut the spread cap refuses goes at the mid, as before.
+	// Reduction is [mandate.reduction]: how the forced reduction prices a cut.
+	// Absent, a cut the spread cap refuses goes at the mid, as before.
 	Reduction *ConstitutionMandateReduction `toml:"reduction" json:"reduction,omitempty"`
 }
 
-// ConstitutionMandateRegimeGate is [mandate.regime_gate]. BreadthMinPct is
-// the share of S&P 500 constituents above their 50-day average the breadth
-// reading needs (strictly more); HalfScalePct the scale with two readings
-// on; StaleAfterSessions how many sessions a reading may lag the latest
-// completed one before it counts off; ConfirmCloses how many consecutive
-// closes a reading must hold before it flips. The owner's numbers of
-// 2026-11-03 13:29 CET: 50, 50, 1, 2.
+// ConstitutionMandateRegimeGate is [mandate.regime_gate]. BreadthMinPct is the
+// share of S&P 500 constituents above their 50-day average the breadth reading
+// needs (strictly more); HalfScalePct the scale with two readings on;
+// StaleAfterSessions how many sessions a reading may lag the latest completed
+// one before it counts off; ConfirmCloses how many consecutive closes a
+// reading must hold before it flips. The owner's numbers: 50, 50, 1, 2.
 type ConstitutionMandateRegimeGate struct {
 	BreadthMinPct      *float64 `toml:"breadth_min_pct" json:"breadth_min_pct"`
 	HalfScalePct       *float64 `toml:"half_scale_pct" json:"half_scale_pct"`
@@ -155,12 +150,12 @@ func (g *ConstitutionMandateRegimeGate) validate() error {
 // CheapLegGivePctOfLoss: an option cut whose spread is wider than its cap
 // still goes at the bid when the give (mid minus bid, for every unit) is at
 // most this percent of the loss measure the cut removes; otherwise it goes
-// at the mid. The owner's number of 2026-11-03 13:29 CET: 2.
+// at the mid. The owner's number: 2.
 // UnfilledStepAfterMinutes and UnfilledSteps: a cut Canary placed itself
 // that has not filled moves its limit to the bid after this many minutes,
 // at most this many times, never past the worst price it was placed under.
-// The owner's numbers of 2026-11-17 09:33 CET: 10 and 2. Either unwritten,
-// or zero steps, and a placed cut keeps its limit.
+// The owner's numbers: 10 and 2. Either unwritten, or zero steps, and a
+// placed cut keeps its limit.
 type ConstitutionMandateReduction struct {
 	CheapLegGivePctOfLoss    *float64 `toml:"cheap_leg_give_pct_of_loss" json:"cheap_leg_give_pct_of_loss"`
 	UnfilledStepAfterMinutes *int     `toml:"unfilled_step_after_minutes" json:"unfilled_step_after_minutes,omitempty"`
@@ -207,8 +202,7 @@ func (r *ConstitutionMandateReduction) validate() error {
 // ConstitutionMandateIndexHedge is [mandate.index_hedge]. MaxContracts is a
 // hard stop against a wrong size, never the target: the hedge is sized to
 // neutral and refused beyond this many contracts held after it. The owner's
-// number (2026-10-28 20:07 CET) is 25, set where it covers the long side of
-// the book.
+// number is 25, set where it covers the long side of the book.
 type ConstitutionMandateIndexHedge struct {
 	MaxContracts *int `toml:"max_contracts" json:"max_contracts"`
 }
@@ -238,14 +232,13 @@ func (h *ConstitutionMandateIndexHedge) validate() error {
 
 // ConstitutionMandateIVFallback is [mandate.iv_fallback]. The bands are the
 // share of a fallback volatility the evaluator moves it by, down and up, per
-// expiry class (under 8 days, 8 to 35 days, beyond); the tiers are the
-// shares of the loss room the S&P-fall uncertainty may take: within
-// measured_pct the verdict reads measured, within range_pct only when it is
-// the same at both edges of the bands, beyond it unknown. Once the loss is
-// over the room, or none is left, only the verdict at both edges decides
-// (owner, 2026-11-07 07:33 and 08:03 CET). The values
-// proposed on 2026-10-28 come from one week of recorded chains (the 99th
-// percentile of one-session IV moves per class): 65, 15, 8; 5 and 20.
+// expiry class (under 8 days, 8 to 35 days, beyond); the tiers are the shares
+// of the loss room the S&P-fall uncertainty may take: within measured_pct the
+// verdict reads measured, within range_pct only when it is the same at both
+// edges of the bands, beyond it unknown. Once the loss is over the room, or
+// none is left, only the verdict at both edges decides. The proposed values
+// come from one week of recorded chains (the 99th percentile of one-session IV
+// moves per class): 65, 15, 8; 5 and 20.
 type ConstitutionMandateIVFallback struct {
 	ShortBandPct *float64 `toml:"short_band_pct" json:"short_band_pct"`
 	MonthBandPct *float64 `toml:"month_band_pct" json:"month_band_pct"`
@@ -307,25 +300,23 @@ func (f *ConstitutionMandateIVFallback) validate() error {
 
 // ConstitutionMandateCore is [mandate.core]: which compiled rule the core
 // sleeve runs, the instrument it is pinned to and the owner's numbers
-// (owner decisions 2026-10-14; internal-docs/design/core-sleeve.md). Its
-// volatility share is [mandate.sleeves] core_vol_pct. The rule's own
-// parameters (ten months, span 63, 252 days, the 15% floor) are compiled
-// with the rule version, never keys here. Every key is the owner's; a
-// missing one holds the core and is named by CoreUnapprovedKeys, and never
-// reaches the constitution's own approval list: a half-written table
-// changes nothing outside the core. In this increment the core is
-// read-only: it serves its target (core.target) and sends nothing.
+// (internal-docs/design/core-sleeve.md). Its volatility share is
+// [mandate.sleeves] core_vol_pct. The rule's own parameters (ten months, span
+// 63, 252 days, the 15% floor) are compiled with the rule version, never keys
+// here. Every key is the owner's; a missing one holds the core and is named by
+// CoreUnapprovedKeys, and never reaches the constitution's own approval list:
+// a half-written table changes nothing outside the core. In this increment the
+// core is read-only: it serves its target (core.target) and sends nothing.
 type ConstitutionMandateCore struct {
 	// Rule names the compiled rule, for example "core-ibcf-v1"; the daemon
 	// holds the core on a rule it does not carry.
 	Rule string `toml:"rule" json:"rule,omitempty"`
-	// ISIN and Currency name the instrument; Canary finds the contract
-	// IBKR lists under the ISIN in that currency and reads it on the
-	// listing's primary exchange (owner decision 2026-10-18 08:06 CEST).
-	// ConID and Exchange are optional: a written con_id (above 0) chooses
-	// among several lines and must be one IBKR lists under the ISIN; a
-	// written exchange must be a venue IBKR lists the contract on. 0, or
-	// unwritten, lets the ISIN decide.
+	// ISIN and Currency name the instrument; Canary finds the contract IBKR
+	// lists under the ISIN in that currency and reads it on the listing's
+	// primary exchange. ConID and Exchange are optional: a written con_id
+	// (above 0) chooses among several lines and must be one IBKR lists under
+	// the ISIN; a written exchange must be a venue IBKR lists the contract on.
+	// 0, or unwritten, lets the ISIN decide.
 	ISIN     string `toml:"isin" json:"isin,omitempty"`
 	ConID    *int   `toml:"con_id" json:"con_id,omitempty"`
 	Exchange string `toml:"exchange" json:"exchange,omitempty"`
@@ -359,13 +350,13 @@ type ConstitutionMandateCore struct {
 	KillDrawdownK *float64 `toml:"kill_drawdown_k" json:"kill_drawdown_k,omitempty"`
 }
 
-// CoreUnapprovedKeys lists the [mandate.core] keys the owner has not
-// written (con_id and exchange are optional: IBKR's record for the ISIN
-// names them), and the two [mandate] keys the core reads: its sleeve share and
-// the index gap. Without index_gap_shock_pct the core's fund would be
-// stressed as a single name, its target would sit at the gap cap's margin,
-// and a modest rise would breach it and set up a forced sale the next
-// month buys back (core sleeve review, 2026-10-14).
+// CoreUnapprovedKeys lists the [mandate.core] keys the owner has not written
+// (con_id and exchange are optional: IBKR's record for the ISIN names them),
+// and the two [mandate] keys the core reads: its sleeve share and the index
+// gap. Without index_gap_shock_pct the core's fund would be stressed as a
+// single name, its target would sit at the gap cap's margin, and a modest rise
+// would breach it and set up a forced sale the next month buys back (core
+// sleeve review).
 func (m *ConstitutionMandate) CoreUnapprovedKeys() []string {
 	if m == nil || m.Core == nil {
 		return nil
@@ -446,10 +437,10 @@ func isinShape(s string) bool {
 }
 
 // ConstitutionMandateSleeves is [mandate.sleeves]: annualised volatility in
-// percent of the budget base per sleeve (owner 7, core 6, overlay 4 as decided
-// 2026-10-14, then shares of one book whose sum exceeded the target because the
-// sleeves are not perfectly correlated). Since the allocations of 2026-10-18
-// 08:06 CEST (internal-docs/design/mandate-risk-budget.md, "Risk allocations") a
+// percent of the budget base per sleeve (owner 7, core 6, overlay 4 as first
+// decided, then shares of one book whose sum exceeded the target because the
+// sleeves are not perfectly correlated). Under the allocations
+// (internal-docs/design/mandate-risk-budget.md, "Risk allocations") a
 // machine sleeve's allocation is reserved only as far as it runs: its stage
 // times its allocation, measured by Euler contributions, which add up: the
 // machine's allocations together may not exceed vol_target_pct, and the owner's
@@ -460,13 +451,11 @@ type ConstitutionMandateSleeves struct {
 	CoreVolPct    *float64 `toml:"core_vol_pct" json:"core_vol_pct"`
 	OverlayVolPct *float64 `toml:"overlay_vol_pct" json:"overlay_vol_pct"`
 	// OwnerStopPct is the owner sleeve's drawdown stop: the fall of the
-	// sleeve's own equity-like measure from its high-water mark, in percent
-	// of the mark, at which the forced reduction cuts the sleeve, reduce-only,
-	// to half its risk, until the drawdown is back under the stop's release,
-	// five points under it (the owner's delegation of 2026-10-18 21:41 CEST,
-	// "Need your judgement, be on the aggressive side"; the agent set 25,
-	// releasing under 20). Optional: absent, nothing changes and a file
-	// without it keeps its fingerprint.
+	// sleeve's own equity-like measure from its high-water mark, in percent of
+	// the mark, at which the forced reduction cuts the sleeve, reduce-only, to
+	// half its risk, until the drawdown is back under the stop's release, five
+	// points under it (set at 25, releasing under 20). Optional: absent,
+	// nothing changes and a file without it keeps its fingerprint.
 	OwnerStopPct *float64 `toml:"owner_stop_pct" json:"owner_stop_pct,omitempty"`
 }
 

@@ -104,8 +104,8 @@ func TestCashSweepCompiledDefaultsPerCurrency(t *testing.T) {
 	if got := defaultCashSweepCurrency("USD").missingNumbers(); got != nil {
 		t.Fatalf("USD missing = %v", got)
 	}
-	// An enabled sweep needs every sizing number from the file (owner
-	// decision 2026-10-05 18:35 CEST); compiled values are never read.
+	// An enabled sweep needs every sizing number from the file; compiled
+	// values are never read.
 	enabled := &protectionCashSweepPolicy{Enabled: true}
 	if got := enabled.missingNumbers(); !slices.Equal(got, []string{"max_order_notional", "max_order_pct_nlv", "min_order_notional", "reserve_floor_base", "reserve_pct_nlv", "order_step_base", "no_buy_while_borrowed"}) {
 		t.Fatalf("enabled sweep missing = %v", got)

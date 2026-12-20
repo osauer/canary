@@ -9,9 +9,9 @@ import (
 )
 
 // Every surface reads one verdict for "is this row a current rating", served
-// on the monitor row (RegimeRowCurrent). Desk's tiles read the monitor; on
-// 2026-11-21 they showed Volatility "Stale" for Friday's close on a Saturday,
-// a verdict Desk derived itself from the status alone.
+// on the monitor row (RegimeRowCurrent). Desk's tiles read the monitor; they
+// once showed Volatility "Stale" for Friday's close on a Saturday, a verdict
+// Desk derived itself from the status alone.
 func TestRegimeMonitorServesTheCurrentVerdict(t *testing.T) {
 	for _, tc := range []struct {
 		status, class string

@@ -15,7 +15,7 @@ import (
 // proxy's latched red with no witness standing reads quiet, so the latch is
 // calm. Then the proxy goes dark and VVIX turns an eligible red: the blank
 // replaces an early warning, and the latch moves to early warning rather than
-// staying calm. A confirmed latch stays confirmed. (Fable review 2026-11-21.)
+// staying calm. A confirmed latch stays confirmed. (Fable review.)
 func TestOutageBlankOnlyTightensTheRulebookLatch(t *testing.T) {
 	blank := rpc.LifecycleState{Stage: rpc.LifecycleDataQuality, Governors: []rpc.GovernorAction{{
 		Action: rpc.RegimeGovernorStageBlanked, From: rpc.LifecycleEarlyWarning, To: rpc.LifecycleDataQuality,

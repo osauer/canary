@@ -6,8 +6,8 @@ judges orders and drawdown against it. This page is for anyone changing a gate,
 a key or a reader of `canary policy`. The owner-facing guide is
 [docs/docs/understand/risk-policy.md](../../docs/docs/understand/risk-policy.md).
 
-Four parts of this file refuse orders: `[order_limits]` (`order_risk_limit`, since 2026-10-05),
-the drawdown brake's block tier (`drawdown_brake`, since 2026-10-09), the
+Four parts of this file refuse orders: `[order_limits]` (`order_risk_limit`),
+the drawdown brake's block tier (`drawdown_brake`), the
 optional `[mandate]` (`mandate_budget`, `mandate_premium`;
 [mandate-risk-budget.md](mandate-risk-budget.md)) and the optional
 `[position_add]` stock admission ([position-add.md](position-add.md)). The
@@ -40,7 +40,7 @@ warn tier and the `capital_drawdown` preview warning are advisory.
 - Policy identity is the fingerprint `risk-constitution-fp-v1`
   (`rpc.RiskPolicyResult.PolicyFingerprint`), carried on governance events.
 
-## Approved decisions (2026-07-12)
+## Approved decisions
 
 Other documents cite these numbers.
 
@@ -55,20 +55,17 @@ Other documents cite these numbers.
 4. **Drawdown ladder.** Two tiers, each a percent of declared risk capital
    consumed from the cash-flow-adjusted equity peak.
    - Warn is advisory and clears itself.
-   - Block is a hard gate (owner, 2026-10-09 18:46 CEST: "an active brake is
-     and should be a block"). A latched or breached block tier refuses every
+   - Block is a hard gate. A latched or breached block tier refuses every
      risk-adding order at preview, at admission and at the final wire guard,
      with blocker `drawdown_brake`. Reductions, closes, cancels and
      hedge-classified entries stay exempt. `block_enforcement` accepts only
      `hard` or absent; `shadow` and `advisory` are refused.
    - While a `[mandate]` is active the peak is the mandate's confirmed
-     high-water mark, bounded above by the brake's own stored peak (owner,
-     2026-11-22 09:48 CET: "align the canary brake"). A change of the peak in
+     high-water mark, bounded above by the brake's own stored peak. A change of the peak in
      use is journaled as `brake_peak_source_changed`. Consumed stays a share
      of the hand-written `declared_risk_capital`.
-5. **Resumption (operator decisions 2026-09-23).** `drawdown.release =
-   "manual"` is the default when the key is absent (amended 2026-09-23 22:45
-   CEST): only a journaled human `reset-drawdown` clears a confirmed latch, so
+5. **Resumption.** `drawdown.release = "manual"` is the default when the key
+   is absent: only a journaled human `reset-drawdown` clears a confirmed latch, so
    an upgrade never releases a brake. With `"automatic"` the brake releases on
    a fresh same-account equity reading strictly below the block threshold,
    with policy active, base currency matching and the equity and reconcile
@@ -83,7 +80,7 @@ Other documents cite these numbers.
    the brake cannot be shown released.
 8. **Cadence.** Brief viewing and clean monthly evidence are automated, never
    human attestations. Only exceptional repair returns to the owner.
-9. **Sibling pins (operator decisions 2026-08-14/15).** A changed sibling
+9. **Sibling pins.** A changed sibling
    policy is bookkeeping by default; human surfaces show pins only when a live
    identity is unreadable. `inventory.require_signoff = true` restores the
    strict posture.
@@ -92,18 +89,18 @@ Other documents cite these numbers.
 
 - Adjusted equity is equity minus cumulative flows; the peak tracks adjusted
   equity, so a deposit is not a peak and a withdrawal is not a drawdown.
-- Statement-confirmed flows are the authoritative flow input (v3, 2026-07-18).
+- Statement-confirmed flows are the authoritative flow input.
   A declared capital event is a provisional bridge for the fetch lag. Peak
   corrections key off statement value dates, once per line.
 - Reconcile evidence is a human sign-off against a resolved `canary recon`
   report, or an automatic extension from a clean, fresh report within the
   `[recon]` tolerances, journaled with origin `daemon-auto`
   ([post-trade-truth.md](post-trade-truth.md)).
-- Two-stage latch (operator sign-off 2026-08-10): a block latch is provisional
+- Two-stage latch: a block latch is provisional
   until statement coverage reaches the latch day, then is journaled once as
   `drawdown_latch_dissolved` or `drawdown_latch_promoted`.
 
-## Order limits (owner decision 2026-10-05 19:56 CEST)
+## Order limits
 
 The per-order gates are risk limits and live in `[order_limits]`, not in
 `config.toml` `[trading]` or runtime settings.
@@ -113,8 +110,8 @@ The per-order gates are risk limits and live in `[order_limits]`, not in
   `max_bond_maturity_years`, and the optional reduction pricing allowances
   `reduce_allowance_pct` and `reduce_option_allowance_pct`, and the staging
   caps `max_staged_waiting` and `max_staged_per_day`, which judge order
-  staging only (owner decision 2026-12-15 09:43 CET;
-  [order-staging.md](order-staging.md)) (`internal/risk/order_limits.go`).
+  staging only ([order-staging.md](order-staging.md))
+  (`internal/risk/order_limits.go`).
 - Cap in force = min(ceiling, max(floor, pct / 100 × NLV)).
 - The numbers are read from the file only. Compiled values exist to be written
   into the file by `canary policy ensure`; a written key is never changed. A
@@ -136,16 +133,15 @@ The per-order gates are risk limits and live in `[order_limits]`, not in
 - Exception path: `canary policy override --control
   order_limits.max_order_floor_base --reason ... --hours N` lifts the floor to
   the ceiling until it expires. It carries no value. No other `[order_limits]`
-  key accepts an override. `mandate.vol_target_pct` takes one the same way
-  (owner decision 2026-10-23 18:22 CEST); no other `[mandate]` key does.
-- Bond maturity (owner decision 2026-10-06 20:17 CEST, "30 years"):
-  `max_bond_maturity_years` is the longest time to maturity of a bond or bill
+  key accepts an override. `mandate.vol_target_pct` takes one the same way;
+  no other `[mandate]` key does.
+- Bond maturity, 30 years: `max_bond_maturity_years` is the longest time to maturity of a bond or bill
   buy. Sells are never judged by it. While the key is missing only bond and
-  bill buys are refused (owner decision 2026-10-07 08:27 CEST).
+  bill buys are refused.
 - The retired `[trading]` keys stay parseable and are never read for a
   decision; `policy check` warns `retired_trading_gate` while one differs.
 
-## Presets and Desk's order-cap saves (owner decisions 2026-10-07 08:30 and 08:33 CEST)
+## Presets and Desk's order-cap saves
 
 Three presets size the `[cash.sweep]` reserve pair and three keys here
 (`max_order_floor_base`, `max_order_pct_nlv`, `max_option_contracts`).
@@ -169,34 +165,28 @@ bond maturity are in no preset. `Custom` is derived by value, never stored.
   ceiling, every other gate, the owner's approval of every order, and the
   device for every cap change.
 
-## Delta-reducing exits (owner decision 2026-10-07 08:13 CEST; open questions decided 09:51 CEST)
+## Delta-reducing exits
 
-Owner: "tighter order cap must not block exits if they reduce delta." The
-code is `internal/daemon/delta_reduction.go`.
+A tighter order cap must not block exits that reduce delta. The code is `internal/daemon/delta_reduction.go`.
 
 - **The rule.** An order passes the notional cap and the option-contract cap
   when it only closes or shrinks an existing position (never opens, adds or
   flips) and lowers the absolute net delta of both its underlying and the
-  whole book ("Both", 2026-10-07 09:51 CEST). Deltas are the ones the
+  whole book. Deltas are the ones the
   daemon's risk verdicts use (`positionDollarDelta` × `positionBaseRate`).
 - **Fail closed.** A stale row, a missing delta, spot or FX rate, a read that
   is not current or is for another account, or any unmeasured line in the
   book keeps the cap, and the refusal names the reason. Bills, bonds and
   conversions count as zero, as does a zero-value stock row.
-- **Protection is left out of the book** (owner decision 2026-11-13 12:27
-  CET, "Leave protection out"): the book's net delta excludes hedge-listed
+- **Protection is left out of the book**: the book's net delta excludes hedge-listed
   long puts, unless the order sells one, which is judged against the whole
   book.
-- **A held index future counts in the book** at its contract value (owner
-  decision 2026-11-14 05:45 CET, "Measure it, same test"). Any other
+- **A held index future counts in the book** at its contract value. Any other
   non-equity row among the stocks is unmeasured and keeps the cap.
-- **Uncovered short legs keep the cap** ("Keep the cap", 2026-10-07 09:51
-  CEST). After the order, short calls need long shares or long calls, and
+- **Uncovered short legs keep the cap**. After the order, short calls need long shares or long calls, and
   short puts need short shares or long puts. A long option covers a short one
-  of the same right only if it expires on or after it ("Expires no earlier",
-  2026-10-07 12:28 CEST). Closing a spread as one combo passes.
-- **Stops and working orders respect the cover** (owner decision 2026-12-06
-  20:48 CET, "yes to both", on an outside review). Three parts,
+  of the same right only if it expires on or after it. Closing a spread as one combo passes.
+- **Stops and working orders respect the cover**. Three parts,
   all on the cover count above (`deltaCoverage`):
   a stock trailing-stop proposal is sized on the shares that cover no short
   option, and a line covered whole gets a blocked row
@@ -209,10 +199,8 @@ code is `internal/daemon/delta_reduction.go`.
   (`workingCoverChanges`). Not judged: a stop already working, the stop
   guard's shrink, exit plans and the mandate's forced reduction. Protection
   armed on the full position through the owner queue is refused when it is
-  prepared, judged on every share held (owner decision 2026-12-08 17:10
-  CET); one already armed is left as it is.
-- **A hand-placed order never uncovers a short option** (owner decision
-  2026-12-06 15:12 CET, on an outside review's finding). The cap rule above
+  prepared, judged on every share held; one already armed is left as it is.
+- **A hand-placed order never uncovers a short option**. The cap rule above
   let such an order out when it was under the cap. An order the owner places
   through `order.preview` that would leave more short options of a right
   uncovered than before is refused at preview and again at the send or the
@@ -226,12 +214,12 @@ code is `internal/daemon/delta_reduction.go`.
   direction on the contract must stay within the held quantity, counted from
   the broker's open-order inventory plus Canary's own journal. An unavailable
   inventory, or a hand-placed combo whose legs are unknown, keeps the cap.
-- **Unattended exits pass** ("Yes, pass", 2026-10-07 12:28 CEST): an option
+- **Unattended exits pass**: an option
   exit from a pre-authorised bucket passes the caps in one order when it
   meets every condition above. What remains is the price impact of one large
   exit, bounded by the line, both deltas, the cover rule, the limit price and
   the veto window.
-- **Held-long exits** (owner decision 2026-10-12 19:55 CEST): a sell of at
+- **Held-long exits**: a sell of at
   most the confirmed long position of its exact contract is admitted as a
   close or reduction, whatever else is working on the contract. Only an order
   that opens or flips a short needs `allow_stock_short` or
@@ -263,7 +251,7 @@ code is `internal/daemon/delta_reduction.go`.
   read-only `canary_policy_check` is exposed (`internal/mcp/tools.go`).
 - `canary policy preset`.
 - Push alerts for the constitution, automated reports (phase 4) and capital
-  allocation responses (phase 5), deferred in 2026-07.
+  allocation responses (phase 5) are deferred.
 
 ## Rollback
 

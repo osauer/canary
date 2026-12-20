@@ -163,8 +163,7 @@ func TestChainRecorderSettingsDocumentUpgradesStrictly(t *testing.T) {
 // The session is the first one at least a day after the test runs. The
 // schedule takes the instant the test passes in, but the run reads the wall
 // clock and stops at the session's close, so with a fixed session date every
-// run after that close recorded "deadline" instead of the outage (2027-03-17
-// 16:00 New York for the date this test used to carry).
+// run after that close recorded "deadline" instead of the outage.
 func TestChainRecorderRecordsAnOutageOncePerSession(t *testing.T) {
 	srv := newChainRecorderTestServer(t)
 	if err := setChainRecorder(t, srv, `{"enabled":true,"symbols":["SPX","SYNA"]}`); err != nil {

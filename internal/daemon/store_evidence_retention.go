@@ -14,7 +14,7 @@ import (
 	"time"
 )
 
-// Owner decision 2026-11-22: the daemon's own copies of daemon.db (about as
+// The daemon's own copies of daemon.db (about as
 // large as the live file each) are kept in check after every successful
 // start, the same way policy backups are (policy_backups.go):
 //

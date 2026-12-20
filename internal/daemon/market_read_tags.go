@@ -28,8 +28,8 @@ const (
 	marketReadVIXLine             = 25.0
 	marketReadVIXRisingPct        = 5.0
 	// marketReadVIXBand is how far beyond the line two closes must be for VIX
-	// to cross back once a side holds. Replay of 2026-11-18, VIX between
-	// 23.6 and 25.2 all session, swapped fear_easing and stress_elevated
+	// to cross back once a side holds. In a replayed session with VIX between
+	// 23.6 and 25.2 throughout, swapped fear_easing and stress_elevated
 	// three times without it.
 	marketReadVIXBand         = 0.5
 	marketReadGapMinPct       = 0.25
@@ -486,7 +486,7 @@ func marketReadIndexTagAt(in marketReadTagInputs, k int) *marketReadTagAt {
 // the line, and has given that back once HoldBars in a row stand inside it;
 // one close across the line changes nothing either way. Read from the one
 // latest close, an index trading at the line swapped gap_holds with a
-// breakout tag bar by bar (2026-11-30: breakout_thin_volume began five times
+// breakout tag bar by bar (breakout_thin_volume once began five times
 // in one session, twice for a single bar). No threshold of its own: the line
 // is GapAdvanceFraction's and the count is HoldBars, as for the level.
 func marketReadGapAdvanced(closes func(int) float64, k int, past func(float64) bool) bool {

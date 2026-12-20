@@ -150,13 +150,13 @@ type Daemon struct {
 type Trading struct {
 	// Mode selects the local order-entry state: "disabled" (default), "paper", or "live".
 	Mode string `toml:"mode"`
-	// MaxNotional is retired (owner decision 2026-10-05 19:56 CEST): the per-order notional cap lives in risk-policy.toml [order_limits] as max_order_floor_base, max_order_pct_nlv and max_order_ceiling_base. The key is still parsed so an old file loads, never read for a decision; "canary policy ensure" copies it into [order_limits] as the floor, and "canary policy check" warns while it remains and differs.
+	// MaxNotional is retired: the per-order notional cap lives in risk-policy.toml [order_limits] as max_order_floor_base, max_order_pct_nlv and max_order_ceiling_base. The key is still parsed so an old file loads, never read for a decision; "canary policy ensure" copies it into [order_limits] as the floor, and "canary policy check" warns while it remains and differs.
 	MaxNotional *float64 `toml:"max_notional"`
-	// MaxOptionContracts is retired (owner decision 2026-10-05 19:56 CEST): risk-policy.toml [order_limits].max_option_contracts decides. Still parsed so an old file loads, never read for a decision; "canary policy ensure" copies it into [order_limits].
+	// MaxOptionContracts is retired: risk-policy.toml [order_limits].max_option_contracts decides. Still parsed so an old file loads, never read for a decision; "canary policy ensure" copies it into [order_limits].
 	MaxOptionContracts *int `toml:"max_option_contracts"`
-	// AllowStockShort is retired (owner decision 2026-10-05 19:56 CEST): risk-policy.toml [order_limits].allow_stock_short decides. Still parsed so an old file loads, never read for a decision; "canary policy ensure" copies it into [order_limits].
+	// AllowStockShort is retired: risk-policy.toml [order_limits].allow_stock_short decides. Still parsed so an old file loads, never read for a decision; "canary policy ensure" copies it into [order_limits].
 	AllowStockShort *bool `toml:"allow_stock_short"`
-	// AllowOptionSellToOpen is retired (owner decision 2026-10-05 19:56 CEST): risk-policy.toml [order_limits].allow_option_sell_to_open decides. Still parsed so an old file loads, never read for a decision; "canary policy ensure" copies it into [order_limits].
+	// AllowOptionSellToOpen is retired: risk-policy.toml [order_limits].allow_option_sell_to_open decides. Still parsed so an old file loads, never read for a decision; "canary policy ensure" copies it into [order_limits].
 	AllowOptionSellToOpen *bool `toml:"allow_option_sell_to_open"`
 }
 

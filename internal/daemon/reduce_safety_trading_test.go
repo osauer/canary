@@ -15,10 +15,9 @@ import (
 )
 
 // Two reductions of one line must never together sell more than is held
-// (review 2026-10-22, finding 2; owner instruction 2026-10-22 17:45 CEST).
-// A reduction sizes from what Canary's own working sales of the line leave
-// unsold, and its send refuses when another of Canary's sales went out in
-// between.
+// (review finding 2). A reduction sizes from what Canary's own working sales
+// of the line leave unsold, and its send refuses when another of Canary's
+// sales went out in between.
 func TestReductionsNeverStackBeyondTheHeldLine(t *testing.T) {
 	t.Parallel()
 	r := newReduceTokenRig(t, reduceTestStockRow(100))

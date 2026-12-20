@@ -474,8 +474,7 @@ func (s *Server) runFlexFetch(ctx context.Context, operationCancel context.Cance
 		default:
 			st.state.NextAttempt = finished.UTC().Add(flexRetryAfterFail)
 		}
-		// The daemon logs at WARN; a failed check at INFO left no line
-		// (2026-11-24 05:33 UTC). The detail is the failure's redacted one.
+		// The daemon logs at WARN; a failed check at INFO left no line. The detail is the failure's redacted one.
 		detail := ""
 		if failure, ok := errors.AsType[*flexFetchFailure](err); ok && failure.detail != "" {
 			detail = ": " + failure.detail
@@ -509,7 +508,7 @@ func (s *Server) runFlexFetch(ctx context.Context, operationCancel context.Cance
 // store. It is local work (waiting for the retained-statement gate, a cold
 // parse of every retained report, one replacing write), so it runs under the
 // whole statement check's budget, never the 30-second HTTP timeout it once
-// borrowed, which a slow morning exceeded (2026-11-24 05:33 UTC). A failure
+// borrowed, which a slow morning exceeded. A failure
 // names its class and elapsed time, never the error text, which can quote
 // broker values (fxProjectionFailure).
 func (s *Server) projectRetainedStatements(ctx context.Context, what string) error {
@@ -699,9 +698,9 @@ func retainFlexStatementWithGenerationPolicy(ctx context.Context, raw []byte, se
 
 // retainFlexStatementAgainst judges raw against the statements already
 // retained for selection, which retained returns, and keeps it. The retained
-// set is read once: until 2026-12-12 it was parsed from XML twice for every
-// historical report, a minute of CPU and tens of gigabytes of allocation on
-// the live store for each day the FX backfill asked for after a restart. The
+// set is read once: parsing it from XML twice for every historical report
+// cost a minute of CPU and tens of gigabytes of allocation on the live store
+// for each day the FX backfill asked for after a restart. The
 // daemon passes its content-verified cache (loadCachedRetainedFlexStatements).
 func retainFlexStatementAgainst(ctx context.Context, raw []byte, selection flexEvidenceSelection, historical bool, retained func(context.Context) ([]flexstmt.Statement, []string, error)) (flexFetchOutcome, error) {
 	statements, err := flexstmt.ParseContext(ctx, raw)
@@ -728,9 +727,9 @@ func retainFlexStatementAgainst(ctx context.Context, raw []byte, selection flexE
 	}
 	// A report Canary already holds is accepted before any generation check:
 	// IBKR re-serves the report it generated last when asked again soon
-	// after, and that copy is not stale evidence (2026-12-13: a manual
-	// refresh was refused as older than reports of other ranges fetched
-	// since, and reported the statement as not yet published).
+	// after, and that copy is not stale evidence (otherwise a manual refresh
+	// is refused as older than reports of other ranges fetched since, and
+	// reports the statement as not yet published).
 	dir, err := flexStatementsDirPath()
 	if err != nil {
 		return flexFetchOutcome{}, &flexFetchFailure{reason: rpc.ReconReportReasonStorageFailed, retryable: true, detail: "Flex report storage is unavailable"}

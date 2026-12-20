@@ -8,8 +8,8 @@ decision events. Every threshold set is still `pending_backtest`.
 The reader-facing contract (rows, bands, stage triggers, headline table) is
 [regime-dashboard.md](../../docs/docs/internals/regime-dashboard.md). Input
 currency is its section "How inputs report currency". This file
-keeps what those and the code do not: the decisions, their dates, the
-evidence they rest on and the open questions. Part numbers are cited from
+keeps what those and the code do not: the decisions, the evidence they rest
+on and the open questions. Part numbers are cited from
 code; do not renumber.
 
 ## Part 1: Eligibility
@@ -62,9 +62,9 @@ counts.
 - All eight sets are `pending_backtest` (`HeuristicThresholds` is the only
   constructor). The day-one depths are the least grounded numbers here.
 - The VVIX and funding yellows are transitions, not zones: level plus a rise
-  (`vvixRise5DPct`, `fundingRise5Bps`). A missing rise holds yellow. Operator
-  decision 2026-08-11; it follows that day's rule for cash credit, "unknown
-  cash evidence never softens a live warning".
+  (`vvixRise5DPct`, `fundingRise5Bps`). A missing rise holds yellow. It
+  follows the rule for cash credit: unknown cash evidence never softens a live
+  warning.
 - Streak sessions are New York trading days. A session held red by the exit
   rule counts. A missing streak entry counts as session 1.
 - Exit rules are applied once, in the daemon, so the served band already
@@ -73,8 +73,7 @@ counts.
 - Row bands and policy are separate: a cluster can read yellow while its row
   reads red, and the row's `band_reason` must say why.
 
-**HYG/SPY judges settled closes only** (owner decision 2026-11-24 18:26 CET:
-"Yes, closes only"). Entry, red and exit read HYG's latest settled close
+**HYG/SPY judges settled closes only.** Entry, red and exit read HYG's latest settled close
 against the mean of its 50 settled closes, and SPY's close of that session
 against its highest high of 252 settled sessions. A bar of a session not yet
 settled (the close plus `regimeGateSettle`, `internal/daemon/regime_gate.go`)
@@ -83,7 +82,7 @@ is never read. Live quotes stay on the row and are never banded.
 **Dealer gamma depth.** A wholly short profile with no crossing is the
 extreme: depth 100, eligible day one. On the combined SPY+SPX scope, depth is
 the mean of the per-index depths under the weights the band vote uses
-(`rpc.GammaIndexWeight`). Human policy decision 2026-08-06: a wholly short
+(`rpc.GammaIndexWeight`). A wholly short
 leg enters that mean at full weight; a wholly long leg has no depth and is
 left out. `rpc.GammaCombinedGapPct` differs on purpose: it reports a measured
 distance and skips a leg with no crossing.
@@ -95,12 +94,12 @@ logic"; the code is `BuildRegimeLifecycle` and `rpc.RegimeHeadline`.
 `rpc.RegimeWarningOpeners` names what opened a warning. Rules the tables do
 not show:
 
-- **Tape needs a trading date** (2026-07-19). SPY and VIX day-change prints
+- **Tape needs a trading date.** SPY and VIX day-change prints
   freeze on closed dates, so every tape arm requires
   `tape_session_state != closed_date` (`rpc.TapeSessionFor`). Outside the
   embedded calendar it fails open. The rulebook's stage latch skips
   closed-date snapshots.
-- **Panic needs a current SPY print** (2026-11-18). `rpc.RegimeSPYTapeCurrency`
+- **Panic needs a current SPY print.** `rpc.RegimeSPYTapeCurrency`
   decides for every reader: a print dated within the current New York trading
   date is current, live or frozen after the close. Without one the vote
   reads no SPY move, so the stage is `confirmed_stress` when that is proven.
@@ -113,8 +112,7 @@ not show:
   rulebook latch holds.
 - **Timing follows eligibility.** Only an eligible red is stamped
   `contemporaneous`; an overdue reading stays visible with `confirmed: false`.
-- **An outage never reads calmer than the confirmation it hid** (owner
-  instruction 2026-11-21 06:54 CET). When an outage hides a red that had
+- **An outage never reads calmer than the confirmation it hid.** When an outage hides a red that had
   confirmed, and the snapshot re-read with those reds counted is confirmed
   stress, the stage blanks (`stage_blanked`, `outage_hides_confirmation`) and
   the rulebook latches the worse of its held bucket and the bucket of the
@@ -134,8 +132,7 @@ tested first, then the two caps in order:
    through its own `not_due` window caps only when fewer than two current
    clusters confirm. A defect outside the confirming set does not cap; that
    gap is accepted, since it only errs toward caution.
-3. **Three standing stress witnesses page** (owner ruling 2026-11-18 16:56
-   CET: "Yes, keep the page"). When equity volatility, funding and cash
+3. **Three standing stress witnesses page.** When equity volatility, funding and cash
    credit are all eligible red and standing, `confirmed_stress` is exempt
    from both caps and reads act. Co-signs do not count; a dark witness does
    not stand; the stage stays `confirmed_stress`.
@@ -156,7 +153,7 @@ stage's evidence is still eligible.
 
 ## Part 3: Currency
 
-Replaced on 2026-07-31 by "How inputs report currency" in
+Replaced by "How inputs report currency" in
 [regime-dashboard.md](../../docs/docs/internals/regime-dashboard.md).
 The served age bounds per cluster are `RegimeSourceMaxAgeSeconds`
 (`internal/rpc/lifecycle.go`). Served rows carry no ticking age field: the
@@ -189,7 +186,7 @@ app hashes the monitor result to detect change, so clients derive age from
 months of decision events including one labelled stress episode or a
 documented near-miss set; measured false-alarm rate and recall against those
 labels; and a written delta in regime-dashboard.md that bumps the set's
-version label. The 2026-11-18 history replay does not meet this.
+version label. The history replay behind Part 8 does not meet this.
 
 ## Part 5: One copy of each rule
 
@@ -213,10 +210,10 @@ should stale lanes elsewhere suppress the verdict or only qualify it? Not
 decided. Readings under different model ids must not be pooled; compare
 models on severity, not on stage names.
 
-## Part 8: Roles, the VVIX line, witness health (2026-11-18)
+## Part 8: Roles, the VVIX line, witness health
 
-Owner instruction 2026-11-18 08:29 CET: a Regime warning on every trading day
-is wrong and needs a fix tested against history.
+A Regime warning on every trading day is wrong; this part's fix was tested
+against history.
 
 ### Stress witnesses and co-signs
 
@@ -252,10 +249,9 @@ rulebook's calm thresholds still apply.
 
 ### VVIX red line at 120
 
-Owner decision 2026-11-18 12:59 CET: asked "Which early-warning sensitivity
-should I land?" with the replay in front of them, the owner answered
-"Tighter: 13% of days". The VVIX row turns red at 120 (was 110) and leaves
-red below 115 (was 105), as `vvix_daily_v3`. The yellow rule and the gate
+The VVIX row turns red at 120 (was 110) and leaves red below 115 (was 105),
+as `vvix_daily_v3`: the tighter of the sensitivities the replay offered, red
+on 13% of days. The yellow rule and the gate
 were not changed, so a VVIX red is at its day-one depth on its first session
 and the gate's minimum depth no longer binds. The band stays
 `pending_backtest`: the decision rests on the replay, not on the forward
@@ -263,19 +259,17 @@ decisions Part 4 requires.
 
 ### Witness health and standing
 
-- **A dark witness beside a weak co-sign is an early warning** (owner ruling
-  2026-11-18 14:47 CET: "Early warning", not "Data incomplete"). A witness
+- **A dark witness beside a weak co-sign is an early warning**, not "Data
+  incomplete". A witness
   row is dark when it is failed, unavailable, overdue, cannot band, or is
   past its age bound (`regimeRowDark`). With a dark witness in fewer than two
   witness clusters and a current co-sign at yellow or red, the opener
   `witness_unavailable` makes a calm stage `early_warning` at watch. Two dark
   witness clusters, or a defect no cluster owns, are `data_quality`. While
   the warning is open only witness clusters count toward the blank floor.
-- **A short VIX3M carry is not dark** (owner 2026-11-19 06:19 CET: "Yes,
-  apply"). A row typed `stale` inside the carry tolerance degrades readiness
-  only. The words a co-sign-only day shows ("Normal regime", amber, the
-  context sentence) were approved in the same answer set ("Approve as
-  written").
+- **A short VIX3M carry is not dark.** A row typed `stale` inside the carry
+  tolerance degrades readiness only. A co-sign-only day shows "Normal
+  regime", amber, with the context sentence.
 - **A witness is judged by its own row**, not by a cluster-mate's outage.
 - **An eligible witness red stands whatever the tape does.** The isolated
   equity-vol corroboration rule is removed.
@@ -286,9 +280,8 @@ decisions Part 4 requires.
 - **The widening is judged by the cash row**, whatever the proxy row beside
   it can serve.
 - **A red keeps the eligibility it earned through its own `not_due` window**,
-  for witnesses and, since 2026-11-22, co-signs (the owner left the scheduled
-  case to be decided 2026-11-22 07:34 CET; it follows the outage ruling of
-  2026-11-21). Accepted cost: a co-sign red from the prior date can confirm a
+  for witnesses and co-signs; it follows the outage rule in Part 2. Accepted
+  cost: a co-sign red from the prior date can confirm a
   witness red that is new today. Overdue, stale, pending or failed evidence
   drops it. Severity still falls from act to watch at the close, because the
   term-inversion co-sign needs a same-session row.

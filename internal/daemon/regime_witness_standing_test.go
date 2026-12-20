@@ -19,8 +19,8 @@ import (
 // co-signs beside it keep counting: the same evening, the next morning before
 // VIX3M's first tick at 09:31, and over the weekend. With the row overdue the
 // stage cannot prove itself either way: it reads data_quality and the
-// rulebook holds its confirmed bucket, never early_warning (owner instruction
-// 2026-11-21 06:54 CET, after a TWS outage read early_warning).
+// rulebook holds its confirmed bucket, never early_warning (a TWS outage
+// once read early_warning).
 func TestConfirmedStressHoldsThroughTheTermRowsNotDueWindow(t *testing.T) {
 	days := calmRegimeSessions(t, 16)
 	const i = 12

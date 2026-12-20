@@ -137,10 +137,10 @@ func TestLendingMarketBoundedInterestIdentityAndExpiry(t *testing.T) {
 }
 
 // Delisted names that IBKR's short-stock file still lists answer "no security
-// definition" for their conID. On 2026-10-04 the worker asked every five
-// minutes, a WARN per name, about 200 lines an hour; on 2026-10-06 it still
-// asked once per broker session, 52 lines over five reconnects and restarts.
-// The verdict on a conID now outlives both and lapses after a month.
+// definition" for their conID. The worker once asked every five minutes, a
+// WARN per name, about 200 lines an hour; later it still asked once per
+// broker session, 52 lines over five reconnects and restarts. The verdict on
+// a conID now outlives both and lapses after a month.
 func TestLendingMarketParksAContractTheBrokerDoesNotKnow(t *testing.T) {
 	c, _, now := lendingMarketFixture(t)
 	clock := now

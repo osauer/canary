@@ -199,9 +199,9 @@ func TestReduceTokenRefusesWhenThePositionShrank(t *testing.T) {
 	}
 }
 
-// The reviewed limit is a worst price (owner decision 2026-10-22 15:26
-// CEST): a bid already below it refuses and sends nothing; a bid above it,
-// however far the market rose, sends the reviewed limit unchanged.
+// The reviewed limit is a worst price: a bid already below it refuses and
+// sends nothing; a bid above it, however far the market rose, sends the
+// reviewed limit unchanged.
 func TestReduceTokenHoldsTheMarketToTheReviewedWorstPrice(t *testing.T) {
 	t.Parallel()
 	r := newReduceTokenRig(t, reduceTestStockRow(100))

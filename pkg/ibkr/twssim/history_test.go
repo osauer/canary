@@ -77,8 +77,8 @@ func TestDailyBarsAreNeverOlderThanTheCompletedSession(t *testing.T) {
 
 // Generic tick 165 (Misc Stats) answers with the range of the daily bars
 // history serves, as TWS sends the 52-week high: a regime read waits for it
-// and, without it, ran into its timeout on every refresh (2026-12-17: 8 s
-// before every simulator scenario could start). Without 165 none is sent.
+// and, without it, ran into its timeout on every refresh (8 s before every
+// simulator scenario could start). Without 165 none is sent.
 func TestMiscStatsSpanTheHistoryBars(t *testing.T) {
 	s := Start(t, Options{})
 	cl := dialClient(t, s, 7)

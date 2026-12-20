@@ -15,9 +15,9 @@ import (
 )
 
 // runOrderTWSControl cancels or changes an order placed by hand in TWS
-// through the daemon's client-0 control path (owner decision "TWS B",
-// 2026-10-11 19:36 CEST). The order is named by its permanent id. The terms
-// the daemon checks the order against come from --terms when a caller that
+// through the daemon's client-0 control path. The order is named by its
+// permanent id. The terms the daemon checks the order against come from
+// --terms when a caller that
 // already reviewed them (Desk) passes them, otherwise from the current
 // `orders open` row, which the command prints before sending. A refusal or
 // an uncertain outcome is printed in full; in text mode it exits 1, with

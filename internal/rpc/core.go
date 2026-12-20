@@ -223,9 +223,9 @@ type KillView struct {
 	// fills marked at each decision close.
 	Source string `json:"source,omitempty"`
 	// ScalePct is the stage's scale the drawdown is measured against: K
-	// at the stage is the fully invested sleeve's notional times the scale
-	// (since 2026-10-19; before, the full allocation a lower stage does not
-	// trade, so a bound could not fire in time).
+	// at the stage is the fully invested sleeve's notional times the scale,
+	// not the full allocation a lower stage does not trade, so a bound can
+	// fire in time.
 	ScalePct float64 `json:"scale_pct,omitempty"`
 }
 

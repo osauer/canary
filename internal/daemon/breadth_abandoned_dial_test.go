@@ -12,13 +12,13 @@ import (
 	"github.com/osauer/canary/v4/pkg/ibkr/twssim"
 )
 
-// On 2026-12-01 this Mac lost IPv4 at 03:20 and TWS its link to IBKR. A
-// bulk-lane dial then took longer than breadthClientStartBudget; the flow gave
-// up and called Stop, which does nothing before Start has returned, so the
-// dial carried on, seated a session on client id 16 that nothing owned, and
-// every later dial was refused with 326 until the daemon restarted (264 times
-// by 08:20). A dial the flow gives up on must leave no session at the gateway,
-// and the next dial must seat the lane.
+// When this Mac lost IPv4 and TWS its link to IBKR, a bulk-lane dial took
+// longer than breadthClientStartBudget; the flow gave up and called Stop,
+// which does nothing before Start has returned, so the dial carried on,
+// seated a session on client id 16 that nothing owned, and every later dial
+// was refused with 326 until the daemon restarted (264 times in five hours).
+// A dial the flow gives up on must leave no session at the gateway, and the
+// next dial must seat the lane.
 func TestBreadthDialPastItsBudgetLeavesNoSessionBehind(t *testing.T) {
 	budget := breadthClientStartBudget
 	breadthClientStartBudget = 300 * time.Millisecond

@@ -17,8 +17,8 @@ import (
 	ibkrlib "github.com/osauer/canary/v4/pkg/ibkr"
 )
 
-// Currency leveling's order path (internal-docs/design/currency-leveling.md;
-// owner decision 2026-10-05 22:02 CEST: real orders, no shadow). A
+// Currency leveling's order path (internal-docs/design/currency-leveling.md):
+// real orders, no shadow. A
 // conversion is a CASH LMT DAY order on IDEALPRO, on the pair's exact
 // contract, for a currency_leveling row only: the proposal engine attaches
 // the row's terms (rpc.OrderPreviewParams.FX, which no RPC caller can set),
@@ -220,7 +220,7 @@ func currencyLevelingSingleApprovalBlockers(prop rpc.TradeProposal) []rpc.Tradin
 }
 
 // currencyLevelingException is the second exception to
-// authority.close_reduce_only (owner decision 2026-10-05 22:02 CEST): a
+// authority.close_reduce_only: a
 // currency_leveling conversion that only reduces a negative currency
 // balance. The order's position effect on the pair says nothing about a
 // currency balance, so the exception judges the conversion against the

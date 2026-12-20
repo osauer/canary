@@ -838,9 +838,9 @@ func TestEvaluateMonthlyPulseAutomatesRoutineEvidence(t *testing.T) {
 	}
 }
 
-// Rule 5 counts down and triggers when it reaches a limit (owner decision
-// 2026-09-26, amendment 14): 14 days or fewer watches and 7 days or fewer
-// acts. Each case sat on the other side of a strict comparison before.
+// Rule 5 counts down and triggers when it reaches a limit (amendment 14): 14
+// days or fewer watches and 7 days or fewer acts. Each case sat on the other
+// side of a strict comparison before.
 func TestExpiryRunwayTriggersAtOrWithinItsLimits(t *testing.T) {
 	pol := limitsAllModes(RuleModeAlert)
 	for _, c := range []struct {

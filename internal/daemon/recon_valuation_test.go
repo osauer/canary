@@ -164,7 +164,7 @@ func TestReconValuationEvidenceSurvivesRestartAndIsScoped(t *testing.T) {
 
 // A read just before UTC midnight can catch a portfolio frame stamped after
 // it. That incomplete last sample must not displace the day's complete one,
-// or the day's statement can never be compared (live, 2026-10-22).
+// or the day's statement can never be compared (seen live).
 func TestReconIncompleteLaterSampleKeepsDayComparable(t *testing.T) {
 	store, pol, now := recoveryStore(t)
 	row, statement, complete := reconValuationFixture()
@@ -312,7 +312,7 @@ func TestReconPublishedPrecisionIsEvidenceNotTolerance(t *testing.T) {
 // daily_statement_required. The newest generation still owns the equity
 // row, but the closing basis comes from the newest statement that has one,
 // so the window generated last cannot leave every report incomparable (from
-// 39ee0097 on 2026-10-22 it did, and the reconcile clock lapsed 2026-10-27).
+// 39ee0097 it did, and the reconcile clock lapsed).
 func TestReconClosingBasisComesFromTheSingleDayStatement(t *testing.T) {
 	s := newReconV3TestServer(t)
 	row, daily, sample := reconValuationFixture()
@@ -338,9 +338,9 @@ func TestReconClosingBasisComesFromTheSingleDayStatement(t *testing.T) {
 }
 
 // The statement keeps sub-cent FX dust in currencies the live account stream
-// never publishes (CHF and HKD under a thousandth on 2026-10-26). A closing
-// balance that rounds to zero at the cent, the broker's monetary precision, is
-// no balance; anything at a cent or more still needs a runtime slice.
+// never publishes (CHF and HKD under a thousandth). A closing balance that
+// rounds to zero at the cent, the broker's monetary precision, is no
+// balance; anything at a cent or more still needs a runtime slice.
 func TestReconSubCentClosingDustNeedsNoRuntimeSlice(t *testing.T) {
 	row, st, sample := reconValuationFixture()
 	st.FX.Book["CHF"], st.FX.Rates["CHF"] = 0.000004, 1.07

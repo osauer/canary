@@ -16,10 +16,10 @@ import (
 	"github.com/osauer/canary/v4/internal/rpc"
 )
 
-// Regression tests for the safety review of the forced reduction
-// (2026-10-14): coverage units, conditional working orders, the maximum
-// loss, the high-water mark against a glitch, the merge under the latch and
-// the veto clock within a breach episode.
+// Regression tests for the safety review of the forced reduction: coverage
+// units, conditional working orders, the maximum loss, the high-water mark
+// against a glitch, the merge under the latch and the veto clock within a
+// breach episode.
 
 func mandatePlanFor(st *rpc.TradeProposalMandateStatus, conID int) (rpc.TradeProposalMandatePlanOrder, bool) {
 	for _, o := range st.Plan {

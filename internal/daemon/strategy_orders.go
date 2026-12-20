@@ -251,7 +251,7 @@ func (s *Server) previewStrategyOrder(ctx context.Context, p rpc.StrategyPreview
 		return nil, fmt.Errorf("%w: trading controls changed during preview; refresh and retry", ErrTradingDisabled)
 	}
 	// A strategy order is started by a command: refused while a staged order
-	// waits on a leg's underlying (owner instruction 2026-12-16 07:52 CET).
+	// waits on a leg's underlying.
 	if err := s.handPlacedStagedRefusal(draft, rpc.OrderTokenScopeStrategy, 0); err != nil {
 		return nil, refusePreviewCode(stagedOrderWaitingCode, errBadRequest(err.Error()))
 	}

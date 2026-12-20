@@ -155,7 +155,7 @@ func (c *Connector) FetchExecutionsFiltered(ctx context.Context, account string,
 		// next request's bytes as them, so once a minute on the poll it
 		// answered error 320 ("Unable to parse field: 'Client Req Id' for
 		// input string: 'MART'") and the request after the poll was lost
-		// (2026-10-18, every build since the poll shipped).
+		// (in every build with the poll before this fix).
 		var lastNDays any = ""
 		if filter.LastNDays > 0 {
 			lastNDays = filter.LastNDays
@@ -211,7 +211,7 @@ func (c *Connector) expireExecutionsRequestLocked(reqID int, at time.Time) {
 // executions again, so the line is evidence of a slow answer, not a lost
 // fill. It warns while the logging schedule wants attention and is INFO
 // otherwise; an end later than executionsExpiredKeep, or one no request
-// waited for, stays in the debug log. On 2026-10-20 such an end, during
+// waited for, stays in the debug log. Once such an end, during
 // IBKR's nightly reset, logged "Unhandled message ID 55" at WARN as if the
 // message were unknown.
 func (c *Connector) noteLateExecDetailsEnd(fields []string, now time.Time) {

@@ -437,7 +437,6 @@ func gammaOperationalCadence(env *rpc.GammaZeroSPXResult, now time.Time) string 
 // open (contention, cold cache, pacing) including one retry, and the served
 // result cannot confirm anything for the whole window, so the only cost of the
 // bound is how long a hung or never-kicked compute stays invisible.
-// Operator decision, 2026-07-31.
 const gammaPublicationWindow = 30 * time.Minute
 
 // gammaPublicationPending reports whether the served result is the immediately

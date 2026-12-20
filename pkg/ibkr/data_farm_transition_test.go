@@ -119,8 +119,7 @@ func TestConnectivityBreakWarnsOnlyForCode2110(t *testing.T) {
 // Two lanes on one TWS receive every farm notice; with a shared transition
 // log the break, its lasting-break WARN and its recovery are written once,
 // and the next break of the same farm is a new transition.
-// Owner instruction (Oliver, in chat, 2026-10-13 09:04 CEST): dependents of
-// an owned outage log through the owner.
+// Dependents of an owned outage log through the owner.
 func TestDataFarmTransitionsLogOncePerTWS(t *testing.T) {
 	buf := captureConnectorLogs(t)
 	shared := &FarmTransitionLog{}

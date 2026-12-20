@@ -106,8 +106,8 @@ func (s *Server) MovePrice(conID int, price float64) {
 // TransmitHeld is a person pressing Transmit in TWS on an order the client
 // sent with transmit false: the broker works it as the client's own order
 // and reports it to that client (openOrder with the order reference, then
-// orderStatus). Observed on a paper account at server version 203 on
-// 2026-12-15: the held order is in no open-order read before the transmit
+// orderStatus). Observed on a paper account at server version 203: the held
+// order is in no open-order read before the transmit
 // and is listed as Submitted under the client's ID after it. That the
 // reports are also pushed unasked is assumed.
 func (s *Server) TransmitHeld(orderID int) error {

@@ -207,8 +207,7 @@ type PlatformTradingSettings struct {
 	BuildWritesAvailable SettingsBool         `json:"build_writes_available"`
 	Limits               TradingLimitSettings `json:"limits"`
 	// TWSOrderControl governs cancelling and changing orders placed by hand
-	// in TWS through a separate client-0 connection (owner decision "TWS B",
-	// 2026-10-11 19:36 CEST).
+	// in TWS through a separate client-0 connection.
 	TWSOrderControl TWSOrderControlSettings `json:"tws_order_control"`
 }
 
@@ -245,12 +244,10 @@ type PlatformAutoTradeSettings struct {
 }
 
 // TradingLimitSettings reports the order limits in force, read-only and
-// sourced from risk-policy.toml [order_limits] since the owner decision of
-// 2026-10-05 19:56 CEST: MaxNotional is the cap in force, and every Reason
-// says how it is bound or which key is missing. The runtime overrides are
-// retired. MaxBondMaturityYears is the longest maturity, in whole years
-// from today, a bond or bill buy may have (owner decision 2026-10-06 20:17
-// CEST).
+// sourced from risk-policy.toml [order_limits]: MaxNotional is the cap in
+// force, and every Reason says how it is bound or which key is missing. The
+// runtime overrides are retired. MaxBondMaturityYears is the longest
+// maturity, in whole years from today, a bond or bill buy may have.
 type TradingLimitSettings struct {
 	MaxNotional           SettingsFloat `json:"max_notional"`
 	MaxOptionContracts    SettingsInt   `json:"max_option_contracts"`
@@ -319,8 +316,8 @@ const (
 
 // Writability classes the daemon enforces by the write's origin, deny by
 // default (internal-docs/design/strategy-register.md, "Settings: classes the
-// daemon enforces"; owner decision 2026-10-18 09:01 CEST: strategies declare
-// the data Canary collects, and the owner keeps the safety controls).
+// daemon enforces"): strategies declare the data Canary collects, and the
+// owner keeps the safety controls.
 const (
 	// SettingsClassSafety keys govern whether a broker write may happen at
 	// all: only a human terminal may change them.

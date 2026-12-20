@@ -165,7 +165,7 @@ func limitCases() []limitCase {
 		}, status: RuleStatusUnknown},
 
 		// 5 — options nearing expiry: watch at 14 DTE or fewer, act at 7 or
-		// fewer (owner decision 2026-09-26, at or within).
+		// fewer (at or within).
 		{name: "pass", rule: RuleExpiryRunway, status: RuleStatusPass, watch: f(14), act: f(7)},
 		{name: "watch", rule: RuleExpiryRunway, mutate: name(optionName("AAA", limitsLongCall("AAA", 10, 1000))), status: RuleStatusWatch, watch: f(14), act: f(7)},
 		{name: "act", rule: RuleExpiryRunway, mutate: name(optionName("AAA", limitsLongCall("AAA", 10, 1000), limitsLongCall("AAA", 3, 500))), status: RuleStatusAct, watch: f(14), act: f(7)},
@@ -362,10 +362,10 @@ func quotesLimit(evidence string, limit float64) bool {
 	return regexp.MustCompile(`(^|[^0-9.])` + text + `([^0-9.]|\.([^0-9]|$)|$)`).MatchString(evidence)
 }
 
-// TestRuleRowReportsTheLimitOfItsStatus is the reported-limit contract (owner
-// decisions 2026-09-26): a row's Threshold is the band its status sits in, and
-// its evidence line quotes that same number. Unknown and not-evaluated rows
-// name what is missing; they may omit the limit but never quote another band.
+// TestRuleRowReportsTheLimitOfItsStatus is the reported-limit contract: a
+// row's Threshold is the band its status sits in, and its evidence line quotes
+// that same number. Unknown and not-evaluated rows name what is missing; they
+// may omit the limit but never quote another band.
 func TestRuleRowReportsTheLimitOfItsStatus(t *testing.T) {
 	covered := map[string]map[string]bool{}
 	for _, c := range limitCases() {
@@ -449,10 +449,9 @@ func TestRuleRowOffModeReportsNoLimit(t *testing.T) {
 	}
 }
 
-// TestTwoBandRulesClassifyAtOrAbove pins the single comparison (owner
-// decision 2026-09-26): a reading exactly at a band's limit is in that band.
-// Rules 1, 2, 4 and 15 moved from watch to act at exact equality; rule 13
-// already classified this way.
+// TestTwoBandRulesClassifyAtOrAbove pins the single comparison: a reading
+// exactly at a band's limit is in that band. Rules 1, 2, 4 and 15 moved from
+// watch to act at exact equality; rule 13 already classified this way.
 func TestTwoBandRulesClassifyAtOrAbove(t *testing.T) {
 	pol := limitsAllModes(RuleModeAlert)
 	optionName := func(legs ...LegInput) NameInput {

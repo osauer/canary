@@ -19,7 +19,7 @@ const (
 	OptionExitActionProfitTake = "profit_take"
 	// OptionExitActionExpiryClose selects a full close of an in-the-money long
 	// option inside the Rulebook's expiry window, so nothing is exercised by
-	// accident (owner decision 2026-09-28).
+	// accident.
 	OptionExitActionExpiryClose = "expiry_close"
 )
 

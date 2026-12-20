@@ -10,8 +10,7 @@ import (
 
 // corruptStateDocumentsRoot damages the on-disk root page of state_documents
 // under an open store and drops the connection's page cache, so the next read
-// meets the damage the way a live daemon met a cross-linked page on
-// 2026-11-03.
+// meets the damage the way a live daemon met a cross-linked page.
 func corruptStateDocumentsRoot(t *testing.T, s *Store) {
 	t.Helper()
 	if _, err := s.db.ExecContext(t.Context(), `PRAGMA wal_checkpoint(TRUNCATE)`); err != nil {

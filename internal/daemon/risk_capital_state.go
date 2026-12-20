@@ -58,8 +58,8 @@ type riskCapitalStateFileV1 struct {
 	// SQLite gives every account/mode its own document; the legacy file helper
 	// adopts the first accepted live scope and then refuses every other one.
 	// A non-live observation can never write a live peak
-	// (2026-07-19 incident: a paper-pinned rehearsal daemon sharing this
-	// state dir ratcheted the live peak with the paper account's equity).
+	// (a paper-pinned rehearsal daemon sharing this state dir once ratcheted
+	// the live peak with the paper account's equity).
 	AccountID        string    `json:"account_id,omitempty"`
 	AccountMode      string    `json:"account_mode,omitempty"`
 	AdjustedPeakBase float64   `json:"adjusted_peak_base"`
@@ -698,9 +698,8 @@ func (st *riskCapitalStore) persistLocked(force bool) error {
 		// A conflict means the database holds another revision than the one
 		// this store last saved: a save it lost, or another writer. The
 		// database is the authority, so reload it; kept, the stale revision
-		// failed every later save until a restart (live 2026-10-30, nine
-		// hours). The change is dropped and the next one is judged on the
-		// saved state.
+		// failed every later save until a restart (nine hours, live). The
+		// change is dropped and the next one is judged on the saved state.
 		if _, conflict := errors.AsType[*corestore.RevisionConflictError](err); conflict {
 			scope := st.scope
 			st.scopeKey = ""
@@ -827,7 +826,7 @@ func (st *riskCapitalStore) observeWithValuation(equityBase float64, pnl mandate
 // under 23/5 overnight stock trading), ratcheting high-water marks (drawdown
 // peak and mandate HWM) stay frozen once seeded so mixed overnight marks cannot
 // manufacture a phantom peak, while the drawdown brake latch and automatic
-// release stay live 24/7. Owner decision 2026-12-09 07:06 CET.
+// release stay live 24/7.
 func (st *riskCapitalStore) observeWithValuationAndSession(equityBase float64, pnl mandatePnLReading, asOf time.Time, c *risk.Constitution, scope brokerStateScope, recoveryAllowed bool, valuation *rpc.ReconRuntimeValuation, optionsOpen bool) bool {
 	if st == nil || equityBase <= 0 || math.IsNaN(equityBase) || math.IsInf(equityBase, 0) || asOf.IsZero() {
 		return false
@@ -912,7 +911,7 @@ func (st *riskCapitalStore) observeWithValuationAndSession(equityBase float64, p
 	}
 	adjusted := equityBase - flows
 	// Freeze peak ratcheting while US options are closed (23/5 mixed-mark
-	// policy; Owner decision 2026-12-09 07:06 CET). Initial seeding still
+	// policy). Initial seeding still
 	// succeeds so the 24/7 drawdown brake has a baseline on a brand-new store.
 	if !st.state.Seeded || (optionsOpen && adjusted > st.state.AdjustedPeakBase) {
 		// Every peak ratchet is journaled: the peak is monotonic runtime
@@ -1372,9 +1371,9 @@ func (st *riskCapitalStore) resolveProvisionalLatchLocked(snap statementCapitalS
 // missing policy numbers, coverage short of the latch day — leaves the
 // latch untouched, where the human reset path still applies. A prior-day
 // equity row is deliberately NOT a substitute: it predates the drop, so it
-// would understate the replayed drawdown and dissolve unsafely. Operator
-// decision 2026-08-11: a statement-proven withdrawal must release the
-// brake without a human attestation.
+// would understate the replayed drawdown and dissolve unsafely. A
+// statement-proven withdrawal must release the brake without a human
+// attestation.
 func (st *riskCapitalStore) resolveLegacyLatchLocked(snap statementCapitalSnapshot, c *risk.Constitution) {
 	if !st.state.BlockLatched || st.state.LatchProvisional || st.state.LatchedAt.IsZero() || st.state.LatchEquityBase > 0 {
 		return
@@ -1528,9 +1527,8 @@ func validateOverride(p rpc.OverrideParams, c *risk.Constitution) (string, strin
 		return "", "", fmt.Errorf("override control %q cannot be overridden; of the order limits only %s takes a one-shot override (it lifts the floor to max_order_ceiling_base); change the others with a policy revision", control, risk.OrderLimitFloorOverrideControl)
 	}
 	// Of the mandate keys only the volatility target takes a one-shot
-	// override: it lifts the volatility budget's additions gate (owner
-	// decision 2026-10-23 18:22 CEST) and the premium limits on option buys
-	// (owner, 2026-10-29 14:28 CET) for the owner's own orders until it
+	// override: it lifts the volatility budget's additions gate and the
+	// premium limits on option buys for the owner's own orders until it
 	// expires. What still bounds risk meanwhile: the drawdown brake and the
 	// mandate's no-room hold at the 30% maximum loss, the owner sleeve's
 	// drawdown stop, every order cap, the device confirmation of every

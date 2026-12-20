@@ -97,11 +97,10 @@ func TestUnfilledCutStepsReadsBothNumbers(t *testing.T) {
 	}
 }
 
-// Owner decision 2026-11-17 09:33 CET: where the file writes
-// [mandate.reduction], daemon start adds the two stepping numbers once, with
-// their provenance and a higher policy_version, and changes nothing else. A
-// number the owner commented out stays out, and a deleted table stays
-// deleted.
+// Where the file writes [mandate.reduction], daemon start adds the two
+// stepping numbers once, with their provenance and a higher policy_version,
+// and changes nothing else. A number the owner commented out stays out, and
+// a deleted table stays deleted.
 func TestMigrationAddsTheStepNumbersToAWrittenReductionTable(t *testing.T) {
 	written, _ := migrateMandateDefaultsForTest(t, mandateDefaultsBase())
 	c := decodeTestConstitution(t, []byte(written))
@@ -113,12 +112,12 @@ func TestMigrationAddsTheStepNumbersToAWrittenReductionTable(t *testing.T) {
 	}
 
 	// The file as the 3 November start left it: the table, one key.
-	const stepLines = "unfilled_step_after_minutes = 10  # owner decision 2026-11-17 09:33 CET\nunfilled_steps = 2  # owner decision 2026-11-17 09:33 CET\n"
+	const stepLines = "unfilled_step_after_minutes = 10  # Canary's mandate default, unfilled cut steps\nunfilled_steps = 2  # Canary's mandate default, unfilled cut steps\n"
 	if !strings.Contains(written, stepLines) {
 		t.Fatalf("the written keys lack their provenance:\n%s", written)
 	}
 	earlier := strings.Replace(written, stepLines, "", 1)
-	earlier = strings.Replace(earlier, "; mandate defaults of 2026-11-17 written once (owner decision 2026-11-17 09:33 CET; a table you delete stays deleted)", "", 1)
+	earlier = strings.Replace(earlier, "; mandate defaults of 2026-11-17 written once (Canary's mandate default, unfilled cut steps; a table you delete stays deleted)", "", 1)
 	before := decodeTestConstitution(t, []byte(earlier))
 	if _, _, ok := before.Mandate.UnfilledCutSteps(); ok || strings.Contains(earlier, "2026-11-17") {
 		t.Fatalf("fixture: the earlier file still carries the step numbers:\n%s", earlier)
@@ -144,7 +143,7 @@ func TestMigrationAddsTheStepNumbersToAWrittenReductionTable(t *testing.T) {
 		t.Fatalf("a number the owner commented out was written, or the other was not:\n%s", out)
 	}
 
-	deleted := strings.Replace(earlier, "[mandate.reduction]\ncheap_leg_give_pct_of_loss = 2.0  # owner decision 2026-11-03 13:29 CET\n", "", 1)
+	deleted := strings.Replace(earlier, "[mandate.reduction]\ncheap_leg_give_pct_of_loss = 2.0  # Canary's mandate default, regime gate and reduction\n", "", 1)
 	if deleted == earlier {
 		t.Fatalf("fixture: the reduction table is not where expected:\n%s", earlier)
 	}

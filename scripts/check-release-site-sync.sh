@@ -103,8 +103,8 @@ if [ -n "$(git status --porcelain)" ]; then
 fi
 
 # This check does not ask that HEAD already be on origin/main. It runs before
-# the pipeline's candidate push (the push moved below the local checks on
-# 2026-12-17), so it judges the site in the release commit itself; the push
+# the pipeline's candidate push (the push comes after the local checks), so
+# it judges the site in the release commit itself; the push
 # that follows deploys that site, the release waits for the deploy, and
 # release-main-candidate-check proves origin carries the commit before the tag.
 

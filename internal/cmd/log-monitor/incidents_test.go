@@ -272,7 +272,7 @@ func TestDeclarationsSilenceOnlyWhatTheyName(t *testing.T) {
 	opts.staleAfter = time.Hour
 	// The run reads a fixed clock, so the app log's age is set from that clock
 	// too: an age taken from the wall clock stopped reading as stale once the
-	// real date passed the fixed one (CI red from 2026-10-14).
+	// real date passed the fixed one.
 	now := time.Date(2026, 10, 12, 22, 0, 0, 0, time.UTC)
 	old := now.Add(-48 * time.Hour)
 	writeTestFile(t, opts.daemonLog, farmDay("2026-10-12"))

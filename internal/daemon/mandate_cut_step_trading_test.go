@@ -145,7 +145,7 @@ func (r *cutStepRig) lastLimit() float64 {
 
 // An unfilled mandate cut waits the written minutes, moves its limit to the
 // bid, waits again, moves once more, and then rests: two steps, never a
-// third (owner decision 2026-11-17 09:33 CET).
+// third.
 func TestUnfilledMandateCutStepsToTheBidTwice(t *testing.T) {
 	t.Parallel()
 	r := newCutStepRig(t)
@@ -414,8 +414,8 @@ func TestMandateCutStepNeedsACurrentSnapshot(t *testing.T) {
 }
 
 // A cut the scheduler placed and the owner then changed by hand is the
-// owner's: its limit is never stepped again (owner, 2026-10-22 15:26 CEST,
-// an order the owner confirmed keeps its limit).
+// owner's: its limit is never stepped again (an order the owner confirmed
+// keeps its limit).
 func TestMandateCutStepLeavesAnOrderTheOwnerChanged(t *testing.T) {
 	t.Parallel()
 	r := newCutStepRig(t)

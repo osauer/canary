@@ -6,17 +6,15 @@
 # committed. The gate reads the index, so `make check` before `git add`
 # never sees new edits; at commit time the index is the commit. Every
 # worktree on the operator machine uses the main repository's hooks
-# directory, where this script is linked (owner's instruction, 2026-10-06
-# 08:11 CEST):
+# directory, where this script is linked:
 #   ln -s ../../scripts/pre-commit "$(git rev-parse --git-common-dir)/hooks/pre-commit"
 # Fix the lines it names; never bypass it with --no-verify.
 #
 # It also runs the regression-spine contract, which reads the index too: a
 # commit that moves code under a mutation patch is refused until the patch is
-# regenerated. `make check` has carried that contract since November, yet four
-# pushes between 2026-11-03 and 2026-12-16 reached hosted CI with a patch that
-# no longer applied, because nothing ran the gate on the commit itself (added
-# 2026-12-17 07:29 CET).
+# regenerated. `make check` carries that contract too, yet pushes reached
+# hosted CI with a patch that no longer applied, because nothing ran the gate
+# on the commit itself.
 root="$(git rev-parse --show-toplevel)"
 gate="$root/scripts/check-no-account-data.sh"
 if [ -x "$gate" ] && ! "$gate" >/dev/null; then

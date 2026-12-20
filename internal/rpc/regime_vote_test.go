@@ -66,9 +66,9 @@ func regimeVote(r *RegimeSnapshotResult) LifecycleState {
 //
 // The shapes are the ones the history replay found: the HYG proxy below its
 // average on most sessions of 2026 while cash spreads read calm, proxy plus
-// breadth reading confirmed stress on 2026-10-14 (now an early warning, which
-// the widening cash spread opens), and proxy, breadth and yen reading panic
-// on 2026-09-10 with SPY flat.
+// breadth reading confirmed stress on one session (now an early warning,
+// which the widening cash spread opens), and proxy, breadth and yen reading
+// panic on another with SPY flat.
 func TestRegimeVoteOnlyAStressWitnessStartsAWarning(t *testing.T) {
 	if calm := regimeVote(calmRegime()); calm.Stage != LifecycleQuiet || calm.Readiness != "ready" {
 		t.Fatalf("the calm fixture reads %s/%s, want quiet/ready", calm.Stage, calm.Readiness)
@@ -177,8 +177,7 @@ func TestRegimeCashCreditRedStandsOnItsOwnEvidence(t *testing.T) {
 
 // A warning does not rest on a red nobody can read: a term row in error with
 // its last red held is data incomplete while every co-sign is green. Beside a
-// yellow co-sign the dark witness is itself the early warning (owner ruling
-// 2026-11-18 14:47 CET).
+// yellow co-sign the dark witness is itself the early warning.
 func TestRegimeWarningDoesNotRestOnADarkRed(t *testing.T) {
 	r := calmRegime()
 	red(&r.VIXTermStructure.RegimeIndicatorMeta, false)
@@ -343,7 +342,7 @@ func TestLifecycleFingerprintVersion(t *testing.T) {
 // The credit cluster can hold both roles at once: the proxy red, a co-sign,
 // beside a cash row that is widening, a witness that warns without a red.
 // The widening opens the warning; the proxy red stays context, so no surface
-// names the proxy as the warning that is waiting to confirm (2026-10-14).
+// names the proxy as the warning that is waiting to confirm.
 func TestRegimeProxyRedBesideCashWideningStaysContext(t *testing.T) {
 	r := calmRegime()
 	red(&r.HYGSPYDivergence.RegimeIndicatorMeta, true)

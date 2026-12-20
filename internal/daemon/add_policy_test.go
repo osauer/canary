@@ -13,9 +13,8 @@ import (
 	"github.com/osauer/canary/v4/internal/rpc"
 )
 
-// Owner, 2026-10-30 06:56 CET: the Add bands live in the policy file, the
-// daemon writes today's values where the file has none, and Add uses them
-// unless the owner overrides them.
+// The Add bands live in the policy file, the daemon writes today's values
+// where the file has none, and Add uses them unless the owner overrides them.
 func TestAddBandsAreWrittenToThePolicyFileAndReadBack(t *testing.T) {
 	before := string(OpportunityPolicyTemplate("v0"))
 	cut := strings.Index(before, "\n[add]")

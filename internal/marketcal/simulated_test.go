@@ -64,9 +64,8 @@ func TestSimulatedSessionsFollowOneAnother(t *testing.T) {
 // that date. A window opened late in New York's evening closes after New
 // York midnight; dated by the UTC instant asked about, or by its open, the
 // close fell a day after the session's date, and Desk refused every exit
-// plan whose trail ran to that close (2026-12-17 23:55 CET, "trail
-// not_after"). The instants are pinned; the defect showed only between
-// about 23:50 and 01:00 Berlin time.
+// plan whose trail ran to that close ("trail not_after"). The instants are
+// pinned; the defect showed only between about 23:50 and 01:00 Berlin time.
 func TestASimulatedSessionClosesOnItsDate(t *testing.T) {
 	t.Cleanup(ClearSimulatedSessions)
 	ny, err := time.LoadLocation("America/New_York")

@@ -18,13 +18,12 @@ func futureTestHedge(contracts float64) rpc.PositionView {
 		Quantity: -contracts, Multiplier: 5, Mark: 5000, MarketValue: -contracts * 25000, Expiry: "20261218"}
 }
 
-// A held short of the index future is a line of the book like any other
-// (owner decision 2026-11-14 05:45 CET, "Measure it, same test"). Until then
-// the gate had no delta for it, so one hedge contract held every forced cut
-// to the option contract cap. Its delta is its contract value, the figure the
-// mandate and the reduce plan already use. The test is the same: the sale
-// passes while the book with the hedge is still long, and keeps the cap once
-// the hedge has tipped it short.
+// A held short of the index future is a line of the book like any other,
+// measured by the same test. The gate once had no delta for it, so one hedge
+// contract held every forced cut to the option contract cap. Its delta is
+// its contract value, the figure the mandate and the reduce plan already
+// use. The test is the same: the sale passes while the book with the hedge
+// is still long, and keeps the cap once the hedge has tipped it short.
 func TestDeltaExitCountsAHeldIndexFuture(t *testing.T) {
 	t.Parallel()
 	pol := risk.DefaultRulebookPolicy()

@@ -2,7 +2,7 @@
 
 Canary can cancel or change an order the owner entered by hand in TWS. For
 anyone touching `order.tws_cancel`, `order.tws_modify` or the client-0
-session. Owner decision "TWS B", 2026-10-11 19:36 CEST. Code:
+session. Code:
 `pkg/ibkr/tws_control.go`, `internal/daemon/tws_order_control.go`.
 
 ## Contract

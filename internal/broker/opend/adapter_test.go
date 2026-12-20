@@ -421,7 +421,7 @@ func TestResolveNamesTheTypeOpenDReports(t *testing.T) {
 
 // OpenD names no feed state, so the age of its last update decides it: a
 // price that stopped updating, a closed market's snapshot among them, reads
-// frozen rather than live (on 2026-11-14 a 4 November SPY price read as live).
+// frozen rather than live (a ten-day-old SPY price once read as live).
 func TestAnOldOpenDPriceReadsFrozen(t *testing.T) {
 	sim := futusim.Start(t, futusim.Options{})
 	fresh := connected(t, sim, simAccount)

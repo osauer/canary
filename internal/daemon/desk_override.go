@@ -14,8 +14,7 @@ import (
 	"github.com/osauer/canary/v4/internal/rpc/api"
 )
 
-// The owner's one-click mandate override from Desk's console (owner,
-// 2026-10-29 15:31 CET: "one-click: yes, ok"; design
+// The owner's one-click mandate override from Desk's console (design
 // internal-docs/design/mandate-risk-budget.md). policy.override stays
 // human-origin only, and no origin a caller claims reaches this path: the
 // proof is the owner's device signature, which Canary verifies itself

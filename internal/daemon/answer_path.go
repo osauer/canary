@@ -16,8 +16,8 @@ import (
 )
 
 // A lane whose Gateway has held history unanswered for answerPathRedialAfter
-// is dropped so the daemon redials it (owner decision #22, 2026-09-28:
-// detect, notify, and redial after ten minutes). A redial that did not clear
+// is dropped so the daemon redials it (owner decision #22: detect, notify,
+// and redial after ten minutes). A redial that did not clear
 // the stall is not repeated inside answerPathRedialQuiet: the Gateway then
 // needs a restart, which the stall's own log line says.
 const (
@@ -182,10 +182,10 @@ func (s *Server) superviseAnswerPaths(now time.Time) {
 // snapshot is poisoned, so open orders are read again on a new socket.
 // reqAllOpenOrders has no request ID, so a snapshot that missed its
 // openOrderEnd, or whose send may have been written, poisons its socket
-// generation and nothing on that socket clears it. On 2026-10-20 a late
-// answer during IBKR's nightly reset left the order reconcile and the
-// protection alerts without open orders from before 06:56 CEST until a manual
-// restart at 08:25 CEST. The poison never clears by itself, so the redial
+// generation and nothing on that socket clears it. A late answer during
+// IBKR's nightly reset once left the order reconcile and the protection
+// alerts without open orders for an hour and a half, until a manual restart.
+// The poison never clears by itself, so the redial
 // does not wait; like a history redial (owner decision #22) it happens at
 // most once per answerPathRedialQuiet, says once when a redialled session is
 // poisoned again, never drops the session under brokerWriteMu, and logs
@@ -194,8 +194,8 @@ func (s *Server) superviseAnswerPaths(now time.Time) {
 // While TWS itself has no connection to IBKR (code 1100) it answers no
 // open-order read on any socket, so a redial cannot help: the session is left
 // alone and the line says what is true. Once the link is back the read is
-// redialled at once, whatever the last redial's age. On 2026-11-09, 10 and 13
-// TWS lost that link for hours inside the US session; the one redial was
+// redialled at once, whatever the last redial's age. When TWS lost that link
+// for hours inside the US session on three days, the one redial was
 // spent in the first minute, the log said the Gateway needed a restart, and
 // after the link returned the open orders stayed unread for up to an hour,
 // with every reduction row blocked on them.
@@ -315,11 +315,11 @@ func (s *Server) noteOpenOrderSnapshotRecovered(c *ibkrlib.Connector, now time.T
 // A portfolio book held portfolioHoldRedialAfter on one session is redialled,
 // at most once per portfolioHoldRedialEvery. The connector ends and restarts
 // the account-updates subscription every 30 seconds while the book is held;
-// the redial is the rung after it. On 2026-11-24 TWS, logged in a minute
-// before, answered the reconnected session with no portfolio rows, the
+// the redial is the rung after it. TWS, logged in a minute before, once
+// answered the reconnected session with no portfolio rows, the
 // repairs on that socket got nothing for seven minutes, and the new socket of
 // a restart downloaded the whole book at once. A new socket does not always
-// help (2026-11-19: TWS behind an open dialog loaded the portfolio for none),
+// help (TWS behind an open dialog has loaded the portfolio for none),
 // so the redial is spaced. Worst case: four reconnects an hour for as long as
 // TWS keeps the portfolio back with its link to IBKR up; each drops the
 // market-data and order subscriptions for a few seconds, never during a

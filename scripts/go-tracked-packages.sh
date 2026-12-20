@@ -8,8 +8,8 @@
 #
 # The Go analysers in `make check` (vet, staticcheck, modernize, govulncheck)
 # take package patterns, and `./...` also matches gitignored directories that
-# don't start with `.` or `_`: on 2026-10-05 a July scratch probe under tmp/
-# failed the gate for code that was never part of the tree. This keeps Go's
+# don't start with `.` or `_`: an old scratch probe under tmp/ once failed
+# the gate for code that was never part of the tree. This keeps Go's
 # own matching (build tags, testdata, nested modules) and drops only what
 # .gitignore or .git/info/exclude hides; gofmt-check and go-doc-audit already
 # scope to the same `git ls-files` set.

@@ -5,7 +5,7 @@
 // browser setup page for connecting an IBKR Activity Flex Query and token
 // without requiring a terminal or exposing credentials to an AI chat.
 //
-// Security contract (owner decision 2026-12-13 11:11 CET):
+// Security contract:
 //   - Listens only on 127.0.0.1:<ephemeral-port>, never 0.0.0.0 or a relay.
 //   - Requires a 256-bit random one-time nonce to establish an HttpOnly
 //     SameSite=Strict cookie; POST routes also enforce exact Host, exact

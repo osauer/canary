@@ -11,7 +11,7 @@ import (
 	"strings"
 )
 
-// Issuer concentration (amendment 15, owner decisions 2026-09-26).
+// Issuer concentration (amendment 15).
 //
 // Rule 1 measures the worst-case loss on one issuer across all prices, as a
 // share of NLV, netting every leg on the issuer from current marks. An issuer
@@ -189,9 +189,8 @@ func (e issuerEval) net(amount func(issuerLegModel) float64) float64 {
 // YYYYMMDD): only when the short expires no later than the long. A long that
 // expires first leaves the short standing alone afterwards, and an unknown
 // expiry on either side proves nothing. Stock has no expiry, so a counted
-// long option always offsets it. Owner decision 2026-12-06 20:48 CET; it is
-// the rule the delta-reduction cover applies to option lines ("Expires no
-// earlier", owner decision 2026-10-07 12:28 CEST).
+// long option always offsets it. It is the rule the delta-reduction cover
+// applies to option lines (expires no earlier).
 func LongOptionOffsets(longExpiry, shortExpiry string) bool {
 	return longExpiry != "" && shortExpiry != "" && shortExpiry <= longExpiry
 }

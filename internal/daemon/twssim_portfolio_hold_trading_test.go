@@ -42,12 +42,12 @@ func bookCurrent(a rpc.AccountDataAuthority) bool {
 	return a.Availability == rpc.AccountDataAvailable && a.Freshness == rpc.AccountDataFreshnessCurrent
 }
 
-// P1. 2026-11-24 12:51 CET: TWS restarts under the running daemon and, just
-// logged in, answers the new session's account updates with the account
-// values and an end marker but no portfolio rows; a subscribe on the live
-// subscription gets nothing. The book is held, never served short, and
-// status says so with its start while it lasts. Once TWS has the portfolio,
-// the daemon's repair downloads it without a restart, inside about a minute.
+// P1. TWS restarts under the running daemon and, just logged in, answers the
+// new session's account updates with the account values and an end marker
+// but no portfolio rows; a subscribe on the live subscription gets nothing.
+// The book is held, never served short, and status says so with its start
+// while it lasts. Once TWS has the portfolio, the daemon's repair downloads
+// it without a restart, inside about a minute.
 func TestSimulatedTWSRestartFirstAnswersAnEmptyPortfolio(t *testing.T) {
 	d := startSimDesk(t, twssim.Options{}, true)
 	d.waitFor("a current book", 30*time.Second, func() bool { return bookCurrent(d.positionsRead()) })

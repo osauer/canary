@@ -228,14 +228,14 @@ type gammaComputation struct {
 // gateway while short enough that a one-shot blip clears on the
 // user's next normal poll. Consecutive failures escalate from this
 // base via gammaRetryBackoff — the flat 60 s alone proved insufficient
-// against a daylong farm outage (2026-06-09: secdef farm broken from
-// 09:33 ET; periodic pollers re-kicked a doomed ~35 s compute every
+// against a daylong farm outage (secdef farm broken from the morning;
+// periodic pollers re-kicked a doomed ~35 s compute every
 // poll for hours).
 const gammaErrorRetryTTL = 60 * time.Second
 
 // gammaComputeBudget bounds how long one compute may hold its slot. A healthy
-// combined compute (SPY phase, then SPX phase) took about 13 minutes on
-// 2026-11-18 after a cold start; the documented worst case is two phases of
+// combined compute (SPY phase, then SPX phase) has taken about 13 minutes
+// after a cold start; the documented worst case is two phases of
 // about 6 minutes each. Past the budget kickOrJoin abandons the job: it is
 // cancelled and counted as a failure, so the retry gate paces the next
 // attempt. Engineering bound, not a freshness limit; the owner may retune it.
@@ -350,7 +350,7 @@ var knownGammaScopes = []string{
 // acquires the single-instance lock: every autospawn race loser builds
 // a full Server, and an eager load made each loser re-read the store
 // and re-log "loaded persisted result" into the shared daemon log
-// (2026-06-09: ~10 interleaved triples per spawn burst). Losers never
+// (~10 interleaved triples per spawn burst). Losers never
 // serve a cache call, so the lazy gate keeps them off the store; the
 // winning daemon still reads each scope exactly once.
 //
@@ -626,7 +626,7 @@ func (c *gammaZeroCache) kickOrJoin(parent context.Context, scope string, now ti
 	// A refresh that outlives its budget is abandoned, not waited on: every
 	// other path below spawns only while slot.refresh is nil, so a job stuck
 	// in a wait the context cannot reach would otherwise block all refreshes
-	// until a daemon restart (2026-11-18: two hours stale in session). Counted
+	// until a daemon restart (once two hours stale in session). Counted
 	// as a failure so retryAllowed paces the next attempt; the cancelled job
 	// can no longer publish (notifyJobPublication and promoteRefreshOnDone
 	// both require it to still be slot.refresh).

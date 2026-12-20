@@ -213,10 +213,10 @@ func TestProtectiveStopGuardCancelsAtZeroEvenWhenFrozen(t *testing.T) {
 	}
 }
 
-// A full close sent beside Canary's own full-position stop is admitted
-// (owner decision 2026-10-12 19:55 CEST); the guard does nothing while both
-// work and the position is still held, and cancels its stop on the first
-// settle after the close fills and the projection reads flat.
+// A full close sent beside Canary's own full-position stop is admitted; the
+// guard does nothing while both work and the position is still held, and
+// cancels its stop on the first settle after the close fills and the
+// projection reads flat.
 func TestProtectiveStopGuardCancelsOwnStopAfterAFullCloseFills(t *testing.T) {
 	t.Parallel()
 	r := newStopGuardRig(t, config.Trading{})
@@ -347,10 +347,9 @@ func stopGuardRows(t *testing.T, srv *Server) []rpc.OrderView {
 	return rows
 }
 
-// A stop placed through TWS while the daemon now runs on IB Gateway (the
-// 2026-10-19 move; owner decision 2026-10-20 08:00 CEST): the guard's
-// change and the owner's cancel both go through, each journaled on the
-// order's one row, keyed to the socket it was placed through.
+// A stop placed through TWS while the daemon now runs on IB Gateway: the
+// guard's change and the owner's cancel both go through, each journaled on
+// the order's one row, keyed to the socket it was placed through.
 func TestProtectiveStopGuardFollowsAStopPlacedThroughAnotherApp(t *testing.T) {
 	t.Parallel()
 	r := newStopGuardRigPlacedThrough(t, config.Trading{}, "127.0.0.1:7496")

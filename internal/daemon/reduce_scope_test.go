@@ -14,9 +14,9 @@ import (
 	"github.com/osauer/canary/v4/internal/rpc"
 )
 
-// The owner's book on 2026-10-22: longs, and long index puts large enough to
-// make it net short. The net sweep followed the net direction and sold the
-// puts; the owner expected the longs cut and the puts kept.
+// A book of longs and long index puts large enough to make it net short. The
+// net sweep followed the net direction and sold the puts; the owner expected
+// the longs cut and the puts kept.
 func reduceScopeBook() *rpc.PositionsResult {
 	return reduceTestPortfolio([]rpc.PositionView{
 		{Symbol: "LONG", SecType: "STOCK", ConID: 1, Currency: "USD", Quantity: 100, Mark: 100},
@@ -62,11 +62,10 @@ func TestReduceNetSweepNeverSellsALockedHedge(t *testing.T) {
 	}
 }
 
-// The owner's book on 2026-10-28: a locked core long, an unlocked long and
-// unlocked long puts that protect the core. Read without the core, the book
-// was net short, so the net sweep sold the puts and left the core unhedged.
-// A locked core line counts toward the direction and size, though it is
-// never traded (owner, 2026-10-28 12:04 CET).
+// A book of a locked core long, an unlocked long and unlocked long puts that
+// protect the core. Read without the core, the book was net short, so the
+// net sweep sold the puts and left the core unhedged. A locked core line
+// counts toward the direction and size, though it is never traded.
 func TestReduceNetSweepCountsALockedCoreLine(t *testing.T) {
 	locks := rpc.HoldingLocks{Locks: []rpc.HoldingLock{{Symbol: "CORE", Role: rpc.HoldingLockRoleCore}}}
 	// Core 30,000 + long 5,000 - puts 20,000 is net long 15,000: the long is
@@ -265,7 +264,7 @@ func TestMandateInputWithTradesMovesOnlyTheTradedLines(t *testing.T) {
 }
 
 // A plan says it is one: its legs read planned, never blocked for want of a
-// token, and its total is the planned legs' marks (found live 2026-10-22).
+// token, and its total is the planned legs' marks (found live).
 func TestReducePlanSaysItIsAPlan(t *testing.T) {
 	row := reduceTestStockRow(100)
 	row.MarketValue, row.MarketValueBase = 2500, new(2400.0)

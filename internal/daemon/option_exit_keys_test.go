@@ -8,10 +8,9 @@ import (
 	"testing"
 )
 
-// The harvest and stock-trail numbers (owner 2026-10-24 08:55 CEST) are
-// written into an existing options table at their defaults on the first run,
-// a value already written is kept, a second run changes nothing, and a file
-// without them reads the defaults.
+// The harvest and stock-trail numbers are written into an existing options
+// table at their defaults on the first run, a value already written is kept,
+// a second run changes nothing, and a file without them reads the defaults.
 func TestOptionExitHarvestAndStockTrailDefaultsAreWritten(t *testing.T) {
 	file := cashPolicyTestFile + "\n[buckets.trailing_stop.options]\nenabled = false\nmin_dte = 14\n"
 	before, _, err := parseProtectionPolicy([]byte(file))

@@ -8,11 +8,11 @@ import (
 	"time"
 )
 
-// On 2026-12-04 the broker came back at 16:26 CET with the 12-03 refresh still
-// owed. IBKR's daily bars then ended with 12-04's forming bar, every window's
-// last bar moved a day past the session being measured, and four passes of
-// 503 reads each published nothing (coverage 0/503) until the session rolled;
-// 2026-11-11 went the same way. A catch-up refresh that runs while the next
+// When the broker comes back mid-session with the previous day's refresh still
+// owed, IBKR's daily bars end with the current day's forming bar, every
+// window's last bar moves a day past the session being measured, and four
+// passes of 503 reads each published nothing (coverage 0/503) until the
+// session rolled. A catch-up refresh that runs while the next
 // session is trading must publish the last completed session: the forming
 // daily bar is not a close.
 func TestEngineCatchUpDuringNextSessionPublishesCompletedSession(t *testing.T) {

@@ -16,10 +16,9 @@ import (
 	ibkrlib "github.com/osauer/canary/v4/pkg/ibkr"
 )
 
-// Owner report 2026-09-28: "the reduction of one call pops up twice, for
-// different reasons but same action." These witnesses cover the merge and
-// the reduction netting in proposal_same_contract.go. Every book is
-// synthetic.
+// The reduction of one call must not show twice, for different reasons but
+// the same action. These witnesses cover the merge and the reduction netting
+// in proposal_same_contract.go. Every book is synthetic.
 
 // sameContractInventory seams the broker's complete, current open-order
 // inventory (Server.brokerOpenOrderInventory) to orders in the synthetic
@@ -325,8 +324,8 @@ func sameContractRow(bucket string, conID, qty int, orderType string) rpc.TradeP
 	}
 }
 
-// Owner decision 2026-09-28 ("Sell now; trail waits"): an immediate sale is
-// the candidate whatever the sizes, and the stop re-proposes for what is left.
+// Sell now; trail waits: an immediate sale is the candidate whatever the
+// sizes, and the stop re-proposes for what is left.
 func TestSameContractImmediateSaleGoesBeforeTrailingStop(t *testing.T) {
 	trail := sameContractRow(rpc.TradeProposalBucketTrailingStop, 7, 10, rpc.OrderTypeTRAILLIMIT)
 	trail.OptionExit = &rpc.TradeProposalOptionExit{Kind: risk.OptionExitActionProfitTrail, Readiness: "ready"}
@@ -364,8 +363,8 @@ func TestSameContractImmediateSaleGoesBeforeTrailingStop(t *testing.T) {
 	}
 }
 
-// Owner decision 2026-09-28 ("Keep the automatic one"): a pre-authorised row
-// is never covered by a row that needs approval.
+// Keep the automatic one: a pre-authorised row is never covered by a row
+// that needs approval.
 func TestSameContractPreAuthorisedRowIsNeverCoveredByOneNeedingApproval(t *testing.T) {
 	automatic := func(p rpc.TradeProposal) sameContractChannel {
 		if p.Bucket == rpc.TradeProposalBucketBudgetReduction {
@@ -509,7 +508,7 @@ func TestSameContractBriefCountsCoveredRowsApart(t *testing.T) {
 	}
 }
 
-// Owner, 2026-10-19: an unapproved sale must not suppress stock protection.
+// An unapproved sale must not suppress stock protection.
 func TestSameContractUnapprovedSaleKeepsStockProtection(t *testing.T) {
 	for _, security := range []string{"STK", "STOCK", "ETF"} {
 		for _, size := range []int{3, 10} {

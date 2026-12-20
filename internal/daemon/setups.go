@@ -219,7 +219,7 @@ func (s *Server) evaluateSetup(ctx context.Context, p rpc.SetupEvaluateParams, n
 // setupReadSpan is the longest stretch one baseline request covers: five
 // weeks hold a 20-session window, so a stock never read before costs one
 // request. Every history request queues for a pacing token behind the
-// daemon's other reads; on 30 November 2026 one request waited 27 to 80
+// daemon's other reads; one request has waited 27 to 80
 // seconds, and the five weekly requests a new stock then needed outran the
 // evaluation's 150 seconds.
 const setupReadSpan = ibkrlib.SetupBarsMaxSpan

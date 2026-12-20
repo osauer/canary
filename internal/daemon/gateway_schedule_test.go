@@ -200,8 +200,8 @@ func TestGatewayScheduleRejectsSuccessorAndObsoletePublication(t *testing.T) {
 
 // Scheduled mode quiets an off-duty outage on the declaration alone: a
 // weekend outage with no connector, no session and no inventory is still
-// off duty. Until 2026-10-04 the missing inventory kept every such outage
-// at WARN, which is what the mode was configured to stop.
+// off duty. The missing inventory once kept every such outage at WARN, which
+// is what the mode was configured to stop.
 func TestGatewayScheduleQuietsWithoutInventoryEvidence(t *testing.T) {
 	now := scheduleTime(t, "2026-10-04T07:30:00Z") // Sunday 09:30 CEST
 	var out bytes.Buffer
@@ -215,7 +215,7 @@ func TestGatewayScheduleQuietsWithoutInventoryEvidence(t *testing.T) {
 
 // The real dial loop keeps an off-duty outage quiet. Each candidate attempt
 // used to clear the published view, so the failure logged right after it read
-// "no schedule" and warned every 15 minutes through the night of 2026-10-05.
+// "no schedule" and warned every 15 minutes through the night.
 func TestGatewayScheduleQuietSurvivesTheDialLoop(t *testing.T) {
 	ln, err := net.Listen("tcp", "127.0.0.1:0")
 	if err != nil {

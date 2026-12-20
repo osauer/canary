@@ -11,7 +11,7 @@ import (
 )
 
 // IBKR serves hourly bars a month at a time: one request returns 30
-// sessions (live, 2026-11-19). A longer look back is read in steps of that
+// sessions (seen live). A longer look back is read in steps of that
 // size, each ending where the one before began, four at most (about six
 // months), newest first. Six calendar weeks hold 30 sessions with room for
 // holidays, and the overlap is folded away by day.
@@ -25,8 +25,8 @@ const (
 // midpoint at the end of each regular session: hourly MIDPOINT bars of
 // regular hours, each New York day's last one kept as that day's bar.
 //
-// Why this shape (IBKR's historical-data limitations, and live answers on
-// 2026-11-19): end-of-day data is not offered for options, so a "1 day"
+// Why this shape (IBKR's historical-data limitations, and live answers):
+// end-of-day data is not offered for options, so a "1 day"
 // request is refused ("No data of type EODChart is available for the
 // exchange 'BEST' and the security type 'Option'"); intraday bars are, as
 // TRADES, MIDPOINT, BID, ASK or BID_ASK. Hourly TRADES bars went unanswered

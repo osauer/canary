@@ -213,11 +213,11 @@ func TestFetchTreasury13WeekBillAllOrError(t *testing.T) {
 	}
 }
 
-// From 2026-12-02 04:03 CET Treasury answered 404 for both month files for a
-// day and a half. The months fetch concurrently and their errors were joined
-// in the order they arrived, so the same failure read two ways; the series
-// cache, which stays quiet while a failure's text repeats, warned 304 times.
-// The same failure must read the same every time: previous month first.
+// Treasury once answered 404 for both month files for a day and a half. The
+// months fetch concurrently and their errors were joined in the order they
+// arrived, so the same failure read two ways; the series cache, which stays
+// quiet while a failure's text repeats, warned 304 times. The same failure
+// must read the same every time: previous month first.
 func TestFetchTreasury13WeekBillSameFailureReadsTheSame(t *testing.T) {
 	months := treasuryBillMonths(time.Now().UTC())
 	prevMonth, curMonth := months[0], months[1]

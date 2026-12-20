@@ -60,9 +60,9 @@ func writeTerminalImport(t *testing.T, path string, reviewedAt time.Time, raw []
 	}
 }
 
-// A malformed or rolled-back import no longer fails startup (owner decision
-// 2026-09-26): the committed revision stays in force, rules 6-8 keep reading
-// it, and the import error is reported.
+// A malformed or rolled-back import no longer fails startup: the committed
+// revision stays in force, rules 6-8 keep reading it, and the import error
+// is reported.
 func TestTerminalEvidenceBadImportKeepsTheCommittedRevision(t *testing.T) {
 	for name, bad := range map[string]func(t *testing.T, path string){
 		"malformed JSON": func(t *testing.T, path string) { writeTerminalImport(t, path, time.Time{}, []byte("{ not json")) },

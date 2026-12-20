@@ -226,11 +226,10 @@ func (s *Server) handleRiskPolicyCapitalEvent(_ context.Context, req *rpc.Reques
 }
 
 // reconcileReportGate enforces the phase-3a contract: a reconcile is a
-// sign-off against a specific, fresh, fully resolved recon report — never
-// a bare attestation (internal-docs/design/post-trade-truth.md; operator decision
-// 2026-07-13, no shadow period). The sanctioned escape during statement
-// outages is a one-shot override on capital.max_unreconciled_days, not a
-// soft mode here.
+// sign-off against a specific, fresh, fully resolved recon report — never a
+// bare attestation (internal-docs/design/post-trade-truth.md; no shadow
+// period). The sanctioned escape during statement outages is a one-shot
+// override on capital.max_unreconciled_days, not a soft mode here.
 func (s *Server) reconcileReportGateForScope(reportID string, scope brokerStateScope) (*rpc.ReconResult, error) {
 	rep, blockers := s.reconcileReportAssessmentForScope(reportID, scope)
 	if len(blockers) > 0 {
@@ -512,7 +511,7 @@ const drawdownBrakeCode = "drawdown_brake"
 
 // riskPolicyBrake is the drawdown brake at every enforcement point: the
 // order preview, admission and the final wire guard read it beside the order
-// limits (owner decision 2026-10-09 18:46 CEST: an engaged brake is a block).
+// limits: an engaged brake is a block.
 // A latched or breached block tier refuses every risk-adding order, and so
 // does stale capital evidence, because the brake cannot be shown released
 // (decision 7: hard fails closed). Reduce and close intents,
@@ -533,11 +532,10 @@ const capitalNotDeclaredCode = "capital_not_declared"
 // riskPolicyBrakeFor is the brake for a placed order (stage false) or for one
 // staged in TWS for a person's Transmit. They differ in one case only: a
 // policy that never declared risk capital warns a staged order instead of
-// refusing it (owner instruction 2026-12-15 17:00 CET, "Warn, don't refuse":
-// a new install could otherwise stage no purchase at all). With capital
-// declared, a latch, a breach and stale or missing evidence refuse a staged
-// order as they refuse a placed one, and a latch refuses whatever the policy
-// declares.
+// refusing it, because a new install could otherwise stage no purchase at
+// all. With capital declared, a latch, a breach and stale or missing evidence
+// refuse a staged order as they refuse a placed one, and a latch refuses
+// whatever the policy declares.
 func (s *Server) riskPolicyBrakeFor(draft rpc.OrderDraft, position rpc.OrderPositionImpact, stage bool) (*rpc.TradingBlocker, []rpc.DataWarning) {
 	if s.riskPolicies == nil || s.riskCapital == nil {
 		return nil, nil
@@ -584,8 +582,7 @@ func (s *Server) riskPolicyBrakeFor(draft rpc.OrderDraft, position rpc.OrderPosi
 		}, nil
 	case v.Tier != risk.CapitalTierOK && v.Tier != risk.CapitalTierWarn:
 		// No usable equity reading or an unapproved capital section leaves the
-		// tier unknown, never ok: missing evidence counts as an engaged brake
-		// (owner decision 2026-10-09 18:46 CEST).
+		// tier unknown, never ok: missing evidence counts as an engaged brake.
 		return &rpc.TradingBlocker{
 			Code:    drawdownBrakeCode,
 			Message: "Capital evidence is missing, so the drawdown brake cannot be shown released; this order adds risk." + open,

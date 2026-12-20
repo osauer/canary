@@ -26,7 +26,7 @@ DATE     ?= $(shell TZ=UTC git show -s --format=%cd --date=format-local:%Y-%m-%d
 STRIP_LDFLAGS = -s -w
 
 LDFLAGS = $(STRIP_LDFLAGS) -X main.version=$(VERSION) -X main.commit=$(COMMIT) -X main.date=$(DATE)
-# Local builds are broker-write capable by default (2026-06-10 decision):
+# Local builds are broker-write capable by default:
 # the developer machine always gets the trading binary, so a plain
 # `make install` can no longer silently downgrade a trading install.
 # Public release artefacts build BOTH variants explicitly in
@@ -35,9 +35,8 @@ LDFLAGS = $(STRIP_LDFLAGS) -X main.version=$(VERSION) -X main.commit=$(COMMIT) -
 GO_TAGS ?= trading
 GO_BUILD_TAGS = $(if $(strip $(GO_TAGS)),-tags '$(GO_TAGS)',)
 
-# Every local build, test and gate compiles path-independent (owner
-# instruction 2026-10-07 09:49 CEST): with -trimpath the worktrees, each at its
-# own path, share Go build-cache entries instead of each adding its own copy.
+# Every local build, test and gate compiles path-independent: with
+# -trimpath the worktrees, each at its own path, share Go build-cache entries instead of each adding its own copy.
 # Release builds pass -trimpath themselves (scripts/build-release-target.sh).
 export GOFLAGS := $(strip $(filter-out -trimpath,$(GOFLAGS)) -trimpath)
 
@@ -186,7 +185,7 @@ scheduled-monitor-check: ## Verify bounded, redacted scheduled log classificatio
 
 # Go embedding accepts arbitrary bytes: a syntax error in app.js or
 # service-worker.js still compiles, passes the substring-based contract
-# tests, and ships a dead PWA (2026-07-12 review, F-01). This is the one
+# tests, and ships a dead PWA. This is the one
 # non-Go binding dependency in `make check` — deliberate: a gate that
 # self-skips when node is missing is not a gate. GitHub-hosted runners
 # ship node, and local browser smokes already require it.
@@ -298,13 +297,13 @@ timed-leg-contract-check: ## Prove the gate timer passes leg exit status through
 
 # One full gate at a time on this machine, from any worktree: check, test
 # and test-sim take scripts/with-gate-lock.sh around their heavy part, and a
-# second gate waits for the first (owner, 2026-12-18 07:57 CET: "Add the
-# lock"; two gates side by side failed timed scenarios at load 31 on 14 cores).
+# second gate waits for the first (two gates side by side failed timed
+# scenarios at load 31 on 14 cores).
 gate-lock-contract-check: ## Prove the gate lock serializes gates, lets a nested gate through and frees a dead or interrupted holder's lock
 	@./scripts/with-gate-lock_test.sh
 
-# Sessions leave their branch behind once the work is on local main; 150 had
-# piled up by 2026-12-19. Run on demand, never from a gate: it deletes refs.
+# Sessions leave their branch behind once the work is on local main, and the
+# branches pile up. Run on demand, never from a gate: it deletes refs.
 .PHONY: prune-branches prune-branches-contract-check
 prune-branches: ## Delete local branches whose work is on local main, that no worktree uses and nobody touched for three days (DRY_RUN=1 only lists them)
 	@./scripts/prune-branches.sh $(if $(DRY_RUN),--dry-run)
@@ -326,8 +325,8 @@ build check test test-pkg test-support test-internal test-daemon test-daemon-def
 # prerequisites in order as job slots free. The timing summary prints on
 # failure too, so a slow or failing leg is named either way.
 #
-# regression-spine-check is not part of this gate (2026-10-22, owner
-# instruction to cut steps that do not verify the candidate). It mutates
+# regression-spine-check is not part of this gate, which runs only steps
+# that verify the candidate. It mutates
 # committed HEAD, so before a commit it re-proves the previous commit's
 # tests, never the tree under test. It stays binding where HEAD is the
 # candidate: CI's test-internal job on every pushed SHA, which the release
@@ -345,9 +344,9 @@ test: ## Full gate: check + render + pkg, support, and daemon/integration tests 
 # wrote, so an install can always be rolled back. Three daemons run through
 # canary-sim (the TWS simulator, its own socket and state directory, no
 # gateway, no public site); the candidate runs until it has published a
-# regime snapshot of its own, about five minutes. Added 2026-11-24 after a
-# build refused every start on the live store with a projection content
-# mismatch that no unit test exercised, and its fix could not be rolled back.
+# regime snapshot of its own, about five minutes. A build once refused every
+# start on the live store with a projection content mismatch that no unit
+# test exercised, and its fix could not be rolled back.
 # It runs in `make test` (the tier before an install) and in the release
 # body before the tag; `make check` leaves it out, it builds the previous
 # release and takes about five minutes. The previous build is the nearest
@@ -385,10 +384,7 @@ commit-check: check ## Compatibility alias for the canonical repository gate
 # leg as its own job.
 #
 # CHECK_TEST_LEGS are CI's Go test jobs, so a tree that passes check cannot
-# turn CI red on a test. They joined one at a time after each miss: the
-# trading daemon suite on 2026-10-23 (a cash-sweep test asserting a superseded
-# decision), the rest on 2026-10-27 (an Edge route test in internal/app/apphttp
-# broken by 19d91c1a kept CI red from 2026-10-24 to 2026-10-26).
+# turn CI red on a test.
 # ci-gate-scope-check now fails when ci.yml runs a make target that is neither
 # here nor in CI_ONLY_TARGETS. `make test` drops these legs from its check
 # leg, since it runs the same suites itself.
@@ -405,7 +401,7 @@ CHECK_TEST_LEGS = test-daemon-trading test-daemon-default test-internal test-pkg
 CI_ONLY_TARGETS = app-render-check regression-spine-check futu-proto-regen listing-image-check consumer-build-check
 CHECK_DEPS ?= plugin-check parity-check $(CHECK_TEST_LEGS)
 CHECK_JOBS ?= 8
-CHECK_TARGETS = $(CHECK_DEPS) ci-gate-scope-check agent-config-check regression-spine-contract-check go-dependencies-check broker-reach-check futu-proto-check modernize-check docs-check docs-html-check changelog-check account-data-check product-identity-check license-headers-check release-packaging-check smoke-contract-check app-log-contract-check scheduled-monitor-check app-contract-check app-syntax-check app-browser-helper-check app-auth-check app-behavior-check app-service-worker-check remote-relay-check npm-mcp-check go-doc-check gofmt-check vet-check staticcheck-check govulncheck-check
+CHECK_TARGETS = $(CHECK_DEPS) ci-gate-scope-check agent-config-check regression-spine-contract-check go-dependencies-check broker-reach-check futu-proto-check modernize-check docs-check docs-html-check changelog-check account-data-check product-identity-check license-headers-check dated-decisions-check release-packaging-check smoke-contract-check app-log-contract-check scheduled-monitor-check app-contract-check app-syntax-check app-browser-helper-check app-auth-check app-behavior-check app-service-worker-check remote-relay-check npm-mcp-check go-doc-check gofmt-check vet-check staticcheck-check govulncheck-check
 CHECK_TARGETS += prune-branches-contract-check release-major-contract-check plugin-listing-check build-space-contract-check timed-leg-contract-check test-sim-scope-check gate-lock-contract-check layout-guard-check layout-check go-doc-shape-check go-doc-complete-check go-doc-surface-check
 CHECK_MAKEFLAGS = $(if $(filter 0,$(MAKELEVEL)),-j$(CHECK_JOBS),)
 check: ## agent config/hooks + Go docs/format/vet/staticcheck/vulns + modernize/plugin/parity/docs/changelog/account/app checks + CI's Go test legs, then the simulator tier when the order path changed (binding pre-commit gate)
@@ -447,6 +443,11 @@ ci-gate-scope-check: ## Every make target the ci workflow runs is a check leg or
 product-identity-check: ## Reject retired product/module/site/CLI/MCP identities outside reviewed continuity exceptions
 	@./scripts/check-product-identity.sh
 	@./scripts/check-product-identity_test.sh
+
+.PHONY: dated-decisions-check
+dated-decisions-check: ## Tracked files state rules, not who decided them when: no dated owner or operator decisions
+	@./scripts/check-no-dated-decisions_test.sh >/dev/null
+	@./scripts/check-no-dated-decisions.sh
 
 .PHONY: license-headers-check
 license-headers-check: ## Every hand-written source file (Go, shell, JS, Python, CSS, app HTML, Makefile, scripts) carries the copyright and SPDX lines
@@ -936,11 +937,10 @@ test-support: ## Run command, Go client and CI/release support tests under -race
 # (internal-docs/guides/tws-simulator.md). The daemon's trading leg runs
 # only their smoke. The whole tier (about a minute) runs in `make check`
 # when the change touches the order path (test-sim-scoped,
-# scripts/test-sim-scope.sh) and in the release body before every tag
-# (since 2026-12-18; until then it ran only on demand). Hosted CI does not
-# run it: a shallow clone has no local main to compare with.
+# scripts/test-sim-scope.sh) and in the release body before every tag.
+# Hosted CI does not run it: a shallow clone has no local main to compare with.
 test-sim: ## Run every TWS simulator scenario (real daemon against pkg/ibkr/twssim; about a minute)
-	@# One process took 3492.8 s on 2026-11-24; scripts/test-sim.sh runs
+	@# One process once took 3492.8 s; scripts/test-sim.sh runs
 	@# TEST_SIM_JOBS copies side by side, each scenario in one of them.
 	./scripts/with-gate-lock.sh test-sim $(LEG) sim ./scripts/test-sim.sh
 
@@ -1005,7 +1005,7 @@ test-internal: trading-package-scope-check ## Run internal/... under -race exclu
 		fi
 	$(LEG) internal-trading go test -race -timeout=240s -tags trading $(TRADING_INTERNAL_TESTS)
 
-# The daemon root's two build modes are separate CI jobs since 2026-08-04:
+# The daemon root's two build modes are separate CI jobs:
 # together they were the ubuntu test job's 7.5-minute tail, and they share
 # nothing but the scope check, so they parallelize cleanly.
 #
@@ -1030,9 +1030,9 @@ test-daemon-trading: trading-package-scope-check ## Daemon root trading build (w
 		$(LEG) daemon-trading ./scripts/sharded-go-test.sh -tags trading -skip-file "$$skip" -shards $(DAEMON_TRADING_SHARDS) -timeout 600s $(TRADING_DAEMON_TESTS)
 
 # The three legs are make prerequisites of one sub-make, not three recipe
-# lines, so they share the caller's job slots and run side by side. Until
-# 2026-10-22 they ran one after another, which put both daemon modes (about
-# 17 minutes together) on the critical path of `make test`.
+# lines, so they share the caller's job slots and run side by side. One
+# after another they would put both daemon modes (about 17 minutes together)
+# on the critical path of `make test`.
 test-daemon: trading-package-scope-check ## Run internal/... and hermetic integration under -race in both build modes
 	$(MAKE) $(TEST_MAKEFLAGS) test-daemon-trading test-daemon-default test-internal
 
@@ -1389,8 +1389,7 @@ registry-publish-verify-first: ## Release-only: wait for Actions OIDC, then fall
 	@# built, checksummed, signed, and uploaded; release-github-candidate-check
 	@# proves GitHub's asset inventory, per-asset sha256 digests, signed
 	@# SHA256SUMS bytes, and release body all equal that local set, so byte
-	@# re-hydration of ~130MB adds no evidence and ~3 min (operator decision
-	@# 2026-08-03). Resume/recovery entries keep full hydration because their
+	@# re-hydration of ~130MB adds no evidence and ~3 min. Resume/recovery entries keep full hydration because their
 	@# local dist/ cannot be trusted to match the published release.
 	$(if $(filter release,$(RELEASE_PIPELINE_ENTRY)),$(MAKE) release-github-candidate-check RELEASE_VERSION=$(RELEASE_VERSION),$(MAKE) release-github-assets RELEASE_VERSION=$(RELEASE_VERSION))
 	$(MAKE) _release-ci-wait-historical RELEASE_PIPELINE_ENTRY=release-resume RELEASE_VERSION=$(RELEASE_VERSION)
@@ -1408,7 +1407,7 @@ registry-publish-verify-first: ## Release-only: wait for Actions OIDC, then fall
 # `### What's new` section, so the release body's top stanza is mechanically
 # derived from CHANGELOG — no second place to drift. The release is created
 # as an empty staged draft, its assets uploaded in parallel, the complete set
-# verified in place, and only then flipped to published+latest (2026-08-04):
+# verified in place, and only then flipped to published+latest:
 # the publication event — and the registry OIDC workflow it triggers — never
 # sees a partial upload, which is also what makes the parallel upload safe.
 # Stale drafts from an interrupted attempt are pruned first; published
@@ -1467,13 +1466,13 @@ _release-publish:
 changelog-check: ## Verify CHANGELOG.md has no template or maintainer-process leakage
 	@./scripts/check-changelog-public.sh
 
-# Born of the 2026-06-11 incident: a root-level scratch page with real
-# margin/net-liq figures shipped in the v1.9.0 tag and needed a history
+# A root-level scratch page with real
+# margin/net-liq figures once shipped in the v1.9.0 tag and needed a history
 # rewrite. Fails on root HTML, *lab*.html / *scratch* names, and IBKR
 # account IDs (U/DU + 6-9 digits) in every tracked file, including tests
 # and binary blobs, and on current holdings and the live book's net
 # liquidation value and cash balances named in tracked text (the money
-# check born of the 2026-10-05 leaks); those denylists are read from the
+# check); those denylists are read from the
 # running daemon (internal/cmd/account-data), never from daemon.db itself, so CI
 # and contributor machines skip them.
 account-data-check: ## No IBKR account data, holdings, money figures, or scratch pages in tracked files
@@ -1582,9 +1581,9 @@ release: ## Cut a release from an isolated worktree of committed HEAD: make rele
 	fi
 	@# Nothing is pushed from this checkout. _release-run pushes the candidate
 	@# from the worktree, after the local checks that need no network have
-	@# passed on exactly that commit. Until 2026-12-17 the push came first,
-	@# to start hosted CI a minute sooner; a failed stamp, changelog or
-	@# spine check then left an unproven commit on the public branch.
+	@# passed on exactly that commit. Pushing first would start hosted CI a
+	@# minute sooner, but a failed stamp, changelog or spine check would then
+	@# leave an unproven commit on the public branch.
 	@wt="$(RELEASE_WORKTREE_ROOT)/canary-release-$(RELEASE_VERSION)"; \
 	sha=$$(git rev-parse HEAD); \
 	if [ -e "$$wt" ]; then \
@@ -1890,8 +1889,7 @@ _release-run:
 	@# the previous release.
 	$(MAKE) store-compat-check STORE_COMPAT_PREVIOUS=
 	@# No paper-session gate runs here. Both the place/ack/cancel round-trip
-	@# and the read-only WhatIf preflight were removed on 2026-08-06 by
-	@# operator decision: each demanded a paper TWS login and a human dialog
+	@# and the read-only WhatIf preflight were removed: each demanded a paper TWS login and a human dialog
 	@# click on every cut. The release no longer touches the order path at
 	@# all — neither transmit nor preview — and performs no broker write.
 	@# Build the release binary with the target version stamped BEFORE
@@ -1901,8 +1899,7 @@ _release-run:
 	@# stamp has to match.
 	$(MAKE) build VERSION=$(RELEASE_VERSION)
 	@# No broker gate runs here. release-smoke was removed from the pipeline
-	@# on 2026-08-06 by operator decision, completing the same day's removal
-	@# of the paper round-trip and the WhatIf preflight: the release is now
+	@# with the paper round-trip and the WhatIf preflight: the release is now
 	@# hermetic and depends on no external service.
 	@#
 	@# What it asserted is not deleted — `make smoke` and `make smoke-fast`

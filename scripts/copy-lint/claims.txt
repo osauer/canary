@@ -2,7 +2,7 @@
 # appears (a lower-case substring is enough), then " — source: " and where it
 # is checked. scripts/copy-lint.mjs fails any landing-page sentence with an
 # unvouched number, amount, "free" or superlative. Keep it short: a claim
-# nobody can check is cut, not listed. Added 2026-10-05 20:45 CEST.
+# nobody can check is cut, not listed.
 
 up to 20 — source: internal/rpc/watchlist.go WatchlistLimit = 20
 1, 5 and 20 sessions — source: internal/cli/edge.go horizons []int{1, 5, 20}

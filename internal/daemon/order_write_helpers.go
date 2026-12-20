@@ -46,9 +46,9 @@ func (s *Server) openOrderViewForWrite(id string, status rpc.TradingStatus) (rpc
 
 // validateOrderViewMatchesGate checks what names an order: its mode, account
 // and client id. The socket it was placed through (TWS and IB Gateway listen
-// on different ports of one login) is not a gate (owner, 2026-10-20 08:00
-// CEST): an open order with the current account, mode and client id may be
-// modified or cancelled from either; the difference is logged once.
+// on different ports of one login) is not a gate: an open order with the
+// current account, mode and client id may be modified or cancelled from
+// either; the difference is logged once.
 func validateOrderViewMatchesGate(view rpc.OrderView, status rpc.TradingStatus) error {
 	if !strings.EqualFold(view.Mode, status.Mode) {
 		return fmt.Errorf("%w: order mode %s does not match current mode %s", ErrTradingDisabled, view.Mode, status.Mode)
@@ -121,8 +121,8 @@ func orderChangeIdentity(view rpc.OrderView) *ibkrlib.OrderChangeIdentity {
 }
 
 // validateReportedOwnOrder checks, before a change is sent, that the order
-// ID of a journal row names that row's order on the bound socket. Since
-// 2026-10-20 an order ID the broker reports for the daemon's client may be
+// ID of a journal row names that row's order on the bound socket. An order
+// ID the broker reports for the daemon's client may be
 // claimed below the session's order-ID frontier though an earlier process
 // placed it (#120), so the journal's order ID alone no longer stands behind a
 // change: order IDs are client-local and repeat after an ID reset or across

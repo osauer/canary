@@ -54,7 +54,7 @@ const cashSweepResolveBudget = 10 * time.Second
 
 // cashSweepMaxBillAttempts bounds how many candidates one currency confirms
 // and quotes per cycle, nearest the rung first; the best net of those is
-// bought (owner decision 2026-10-23 16:30 CEST).
+// bought.
 const cashSweepMaxBillAttempts = 6
 
 // serverBillSource reads the daemon's own list, directory and quotes.
@@ -361,7 +361,7 @@ func cashSweepResolveCurrency(ctx context.Context, src cashSweepBillSource, cfg 
 	// The bill that earns most over the cash it replaces, after the entry
 	// spread, the fee and the interest forgone; the rung only breaks ties
 	// (picks are in rung order). None above zero: the currency holds and no
-	// row is listed (owner decisions 2026-10-23 13:16 and 16:30 CEST). With
+	// row is listed. With
 	// no cash rate the estimate is unavailable and the rung order stands.
 	best := picks[0]
 	if best.gainKnown {

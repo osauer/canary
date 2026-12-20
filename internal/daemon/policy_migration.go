@@ -133,8 +133,8 @@ func protectionMaterialisationFileKey(_ string, data []byte) (string, error) {
 
 // migrateConstitutionPolicyFileFrom converts a constitution to schema 2 when
 // its semantics allow, and writes every [order_limits] key it lacks from
-// src, config.toml [trading] as written (owner decision 2026-10-05 19:56
-// CEST), or from the owner's decided value, raising policy_version.
+// src, config.toml [trading] as written, or from Canary's default, raising
+// policy_version.
 // writeMandateDefaults lets it write the mandate defaults
 // (PolicyFileSet.WriteMandateDefaults).
 func migrateConstitutionPolicyFileFrom(src config.Trading, srcRead, writeMandateDefaults bool, defaultsDone ...string) func([]byte, string) ([]byte, []string, []string, error) {
@@ -175,8 +175,8 @@ func migrateOpportunityPolicyFile(data []byte, release string) ([]byte, []string
 	doc := parseTOMLDoc(data)
 	var changes []string
 	// The Add picker's bands are written where the file has none, with the
-	// values Add uses without them, so the owner sees and owns them (owner,
-	// 2026-10-30 06:56 CET). A side the owner wrote is never rewritten.
+	// values Add uses without them, so the owner sees and owns them. A side
+	// the owner wrote is never rewritten.
 	addDefaults := defaultOpportunityAddPolicy()
 	switch {
 	case !md.IsDefined("add"):
@@ -252,7 +252,7 @@ func constitutionMigrationTrailer(changes []string) string {
 	var parts []string
 	joined := strings.Join(changes, "\n")
 	if strings.Contains(joined, "write [order_limits].") {
-		parts = append(parts, "missing [order_limits] keys written (owner decisions 2026-10-05 19:56 CEST and 2026-10-06 20:17 CEST; each key's comment names its source)")
+		parts = append(parts, "missing [order_limits] keys written (each key's comment names its source)")
 	}
 	for _, b := range mandateDefaultBatches {
 		if strings.Contains(joined, "("+b.source+")") {

@@ -66,12 +66,11 @@ func assembleRegimeRead(r *rpc.RegimeSnapshotResult) (early []string) {
 }
 
 // The rulebook follows the dark-witness warning into its early-warning
-// bucket (owner ruling 2026-11-18 14:47 CET, "Early warning"), through the
-// real stage-to-bucket map. A healthy panel with co-signs red stays calm, two
-// dark clusters still hold the latch, a witness judged by its own row keeps
-// its stage, and panic without a current tape is confirmed stress. The
-// opener list the summary reads before source health is stamped is the list
-// the stress read serves after.
+// bucket, through the real stage-to-bucket map. A healthy panel with co-signs
+// red stays calm, two dark clusters still hold the latch, a witness judged
+// by its own row keeps its stage, and panic without a current tape is
+// confirmed stress. The opener list the summary reads before source health
+// is stamped is the list the stress read serves after.
 func TestDarkWitnessWarningMovesTheRulebookBucket(t *testing.T) {
 	for _, tc := range []struct {
 		name   string
@@ -322,9 +321,8 @@ func TestOvernightStressKeepsItsBucket(t *testing.T) {
 }
 
 // The page the running build sends for three standing stress witnesses is
-// kept (owner ruling 2026-11-18 16:56 CET, "Yes, keep the page"): the
-// composer's own page rank pages the three-witness read and not the read of
-// two witnesses and a co-sign.
+// kept: the composer's own page rank pages the three-witness read and not
+// the read of two witnesses and a co-sign.
 func TestThreeStandingWitnessesPage(t *testing.T) {
 	read := func(witnesses int) rpc.LifecycleState {
 		r := currentRegimeRows()
@@ -363,9 +361,8 @@ func TestThreeStandingWitnessesPage(t *testing.T) {
 // a reading, not a dark witness: the term row degrades readiness and does
 // not open the dark-witness warning. Counted as dark, one missed poll beside
 // a yellow co-sign flipped quiet to early_warning and the rulebook's bucket
-// from calm to early warning for one refresh (owner, 2026-11-19 06:19 CET:
-// "Yes, apply"). A carry past the tolerance is refused, the row stays in
-// error, and the warning shows as before.
+// from calm to early warning for one refresh. A carry past the tolerance is
+// refused, the row stays in error, and the warning shows as before.
 func TestCarriedVIX3MInsideToleranceIsNotADarkWitness(t *testing.T) {
 	ny := newYorkLocation()
 	now := time.Date(2026, 11, 17, 10, 0, 0, 0, ny)

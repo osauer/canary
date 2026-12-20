@@ -7,8 +7,8 @@
 # Anthropic's directory reads only the submitted plugin folder from the
 # GitHub archive and refuses or holds what it cannot inspect. Each check
 # below is one rule of its pre-submission checklist
-# (https://claude.com/docs/plugins/pre-submission-checklist, read
-# 2026-12-18 20:00 CET) that this folder can break:
+# (https://claude.com/docs/plugins/pre-submission-checklist) that this
+# folder can break:
 #
 #   Blocks: a symlink the plugin loads, a macOS or Windows system file, no
 #   README of 40 words outside code blocks, no LICENSE, an MCP or hook
@@ -140,8 +140,8 @@ done < <(grep -rn '\.claude-plugin' "$bundle/hooks" "$bundle/scripts" || true)
 
 # No script names a variable after a credential. The directory refuses a
 # plugin that "may use a credential from the user's machine" without
-# saying what it matched. A match on names is a guess (2026-12-19 06:58
-# CET, not confirmed by the portal): the guard had variables called
+# saying what it matched. A match on names is a guess (not confirmed by
+# the portal): the guard had variables called
 # scan_token and key. The scripts read no credential, so none of their
 # names says otherwise.
 while IFS= read -r script; do

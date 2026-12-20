@@ -15,7 +15,7 @@ import (
 // A bounded-limit order prices from the bid and ask alone, so its preview
 // reads a quote judged by when those sides arrived, not by the last trade: a
 // thinly traded option with a live market and an hour-old trade was refused
-// quote_stale at every send (2026-11-03 19:22 CET).
+// quote_stale at every send.
 func TestBoundedLimitPreviewJudgesTheSidesNotTheLastTrade(t *testing.T) {
 	bound := &rpc.OrderBoundedLimit{Concession: 0.5, WorstPrice: 0.5, MaxSpreadPctOfMid: 50}
 	if !previewPricesFromSides(rpc.OrderPreviewParams{Strategy: rpc.OrderStrategyBoundedLimit, Bounded: bound}) {

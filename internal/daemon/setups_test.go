@@ -179,8 +179,8 @@ func TestSetupProfileRollsForwardInsteadOfRebuilding(t *testing.T) {
 		t.Fatalf("day 1: %+v", r)
 	}
 	// A stock never read before costs one broker request for its whole window.
-	// Until 30 November 2026 it cost five, each queued behind the daemon's
-	// other history reads, and the first evaluation ran out of time.
+	// It once cost five, each queued behind the daemon's other history reads,
+	// and the first evaluation ran out of time.
 	if reads := src.baselineReads("AAA"); len(reads) != 1 {
 		t.Fatalf("cold window used %d reads", len(reads))
 	}

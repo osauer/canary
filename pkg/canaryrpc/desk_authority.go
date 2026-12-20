@@ -72,8 +72,8 @@ type DeskAuthorityStatus struct {
 	// HeldBy names what holds a full mandate at protection:
 	// DeskAuthorityHeldByMandate from each breach of the mandate's loss room
 	// until the owner confirms full again on a device after the book is back
-	// within it (before 2026-10-31 "drawdown_brake", the [capital] ladder's
-	// brake). Empty when nothing holds it.
+	// within it (older records carry "drawdown_brake", the [capital]
+	// ladder's brake). Empty when nothing holds it.
 	HeldBy      string    `json:"held_by,omitempty"`
 	ConfirmedAt time.Time `json:"confirmed_at,omitzero"`
 	Verified    string    `json:"verified,omitempty"`

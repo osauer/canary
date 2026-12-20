@@ -35,8 +35,7 @@ func stressAfterVote(shape func(r *rpc.RegimeSnapshotResult)) (rpc.RegimeSnapsho
 
 // A dark stress witness beside weak co-signs is an early warning in the
 // stress read too, worded with the regime's own cause: the reading that is
-// unavailable and the co-signs that are weak (owner ruling 2026-11-18 14:47
-// CET, "Early warning").
+// unavailable and the co-signs that are weak.
 func TestStressReadsTheDarkWitnessWarning(t *testing.T) {
 	t.Parallel()
 	r, res := stressAfterVote(func(r *rpc.RegimeSnapshotResult) {

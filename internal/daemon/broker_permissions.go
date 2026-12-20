@@ -18,20 +18,19 @@ import (
 )
 
 // IBKR offers no read of an account's trading permissions, so Canary learns
-// them from the broker's answer to a preview (owner decision 2026-10-29
-// 07:14 CET, "Daily preview probe"): a WhatIf the broker accepts shows the
-// class enabled, one it refuses for want of permission shows it not
-// enabled. The daemon checks futures itself, the index hedge's class, at
-// each start and then daily, with a WhatIf of one Micro S&P contract that
-// sends no order; every other class is learned from the trader's own
-// previews. An order or hedge in a class shown not enabled is refused before
-// the broker, and the trading status says so.
+// them from the broker's answer to a preview: a WhatIf the broker accepts
+// shows the class enabled, one it refuses for want of permission shows it not
+// enabled. The daemon checks futures itself, the index hedge's class, at each
+// start and then daily, with a WhatIf of one Micro S&P contract that sends no
+// order; every other class is learned from the trader's own previews. An
+// order or hedge in a class shown not enabled is refused before the broker,
+// and the trading status says so.
 
 const (
 	// brokerPermissionsKind is the daemon.db state document of the states.
 	brokerPermissionsKind = "broker_permissions"
 	// brokerPermissionCheckEvery is how often the daemon checks futures
-	// again: daily, the owner's choice of 2026-10-29 07:14 CET.
+	// again: daily, the owner's choice.
 	brokerPermissionCheckEvery = 24 * time.Hour
 	// brokerPermissionLoopEvery is how often the loop looks whether a check
 	// is due; brokerPermissionRetryAfter is how long a check that got no
@@ -391,7 +390,7 @@ func (s *Server) checkBrokerPermissions(ctx context.Context, status rpc.TradingS
 	defer cancel()
 	// unanswered keeps why the check got no answer, logs it once per
 	// attempt and retries later: a silent miss would leave futures "not
-	// checked yet" with no reason (live install 2026-10-29 07:32 CET).
+	// checked yet" with no reason.
 	unanswered := func(why string) bool {
 		s.brokerPermissions.markRetry(scope, class, now)
 		s.infof("broker permissions: futures check got no answer; next attempt in %s: %s", brokerPermissionRetryAfter, why)

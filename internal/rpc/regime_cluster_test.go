@@ -32,9 +32,9 @@ func TestCreditProxyRedCountsOnlyBesideAWitness(t *testing.T) {
 	}
 }
 
-// Co-signs do not corroborate each other. On 2026-10-05 the HYG proxy, 2.6%
-// below its 50DMA for 21 sessions, and a 19-session breadth red read
-// confirmed stress together with VIX at 15.5 and HY OAS at 3.10%. Both count
+// Co-signs do not corroborate each other. The HYG proxy, 2.6% below its
+// 50DMA for 21 sessions, and a 19-session breadth red once read confirmed
+// stress together with VIX at 15.5 and HY OAS at 3.10%. Both count
 // once a witness stands.
 func TestCoSignRedsCountOnlyBesideAWitness(t *testing.T) {
 	r := calmRegime()

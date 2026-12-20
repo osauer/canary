@@ -74,8 +74,8 @@ func (s *Server) installRiskPolicyManager() {
 	}
 	// A revised constitution gives the reconciliation report a new id (the
 	// id pins the policy), so a clean report is judged again at once rather
-	// than at the next statement ingest or the day's first account reading;
-	// until then recon status read a bare evaluation_failed (2026-10-18).
+	// than at the next statement ingest or the day's first account reading,
+	// when recon status would read a bare evaluation_failed.
 	m.onRevision = func(*risk.Constitution) { s.evaluateRiskPolicyV3Reconciliation() }
 	// First reload is deferred until Start has bound SQLite authority. This
 	// prevents construction-time policy transitions from leaking into the

@@ -48,7 +48,7 @@ func TestRotationConsumesUnreadTailAndEntireReplacement(t *testing.T) {
 
 // macOS gives the data volume a new device number at each boot. A cursor that
 // differs only there names the same file, so the scan resumes at its
-// checkpoint; on 2026-10-04 and 2026-10-05 a reboot replayed the whole week.
+// checkpoint; a reboot once replayed the whole week.
 func TestRebootDeviceRenumberingKeepsTheCursor(t *testing.T) {
 	opts := testMonitorOptions(t)
 	now := time.Now()
@@ -63,7 +63,7 @@ func TestRebootDeviceRenumberingKeepsTheCursor(t *testing.T) {
 	if c.Identity == "" {
 		t.Skip("no file identity on this platform")
 	}
-	// The pre-boot device number, in the form cursors stored until 2026-10-05.
+	// The pre-boot device number, in the form older cursors stored.
 	c.Identity = "16777233:" + c.Identity
 	if err := writeCursor(opts.daemonOffset, c); err != nil {
 		t.Fatal(err)

@@ -393,8 +393,7 @@ func regimeLifecycleFloorCount(cb RegimeClusterBands, inputs regimeLifecycleInpu
 // when that copy reads confirmed stress, the stage cannot prove itself, so
 // the required-input gate blanks it to data_quality and the rulebook's latch
 // holds what it held. It returns the clusters whose latched reds it counted.
-// On 2026-11-21 06:30 CET a TWS outage otherwise read early_warning beside a
-// confirmed stress (owner instruction 06:54 CET to fix it).
+// Without it a TWS outage read early_warning beside a confirmed stress.
 func regimeLifecycleOutageHidesConfirmation(state LifecycleState, r RegimeSnapshotResult, inputs regimeLifecycleInputs) []string {
 	switch state.Stage {
 	case LifecyclePanic, LifecycleConfirmedStress, LifecycleDataQuality:
@@ -559,9 +558,8 @@ func applyRegimeSeverityGovernor(state *LifecycleState, r *RegimeSnapshotResult,
 	// is neither its own co-signature nor its own evidence quality, so a
 	// cluster-driven panic on a closed date stays governable.
 	tapePanic := state.Stage == LifecyclePanic && regimeLifecycleSPYTapeCurrent(*r) && pctAtMost(r.HYGSPYDivergence.SPYChangePct, -4.0)
-	// Owner ruling 2026-11-18 16:56 CET. Asked "Three real stress readings
-	// red with a flat market: should that page your phone?", the owner
-	// answered "Yes, keep the page". A confirmed stress on which all three
+	// Three real stress readings red with a flat market page the owner's
+	// phone. A confirmed stress on which all three
 	// stress-witness clusters stand is exempt from the watch caps and reads
 	// act, so the alert composer pages it as it did before the roles change.
 	if state.Stage == LifecycleConfirmedStress && regimeStandingWitnessClusters(BuildRegimeClusterBands(r)) >= 3 {
@@ -833,8 +831,7 @@ func regimePostureTone(c RegimeComposite, lifecycle LifecycleState, witnessYello
 		return RegimeToneStress
 	}
 	// A warning that a dark witness opens is a warning, not a data gap: its
-	// cluster's defect is the reason it flashes (owner ruling 2026-11-18
-	// 14:47 CET, "Early warning").
+	// cluster's defect is the reason it flashes.
 	if lifecycle.Stage == LifecycleEarlyWarning && darkWitness {
 		return RegimeToneWatch
 	}
@@ -1023,7 +1020,7 @@ func lifecycleFingerprint(state LifecycleState) Fingerprint {
 		Governors:   cleanSorted(governors),
 	}
 	// lifecycle-fp-v2: eligibility-aware evidence and governor tokens.
-	// lifecycle-fp-v3 (2026-11-18): stress witnesses and co-signs. Confirmed
+	// lifecycle-fp-v3: stress witnesses and co-signs. Confirmed
 	// is true for a co-sign red only beside a standing witness, and
 	// Suppressed names the co-sign reds that are context, in every stage. The
 	// fields are the same; what they mean changed, so readers that dedupe on
@@ -1032,8 +1029,8 @@ func lifecycleFingerprint(state LifecycleState) Fingerprint {
 }
 
 // regimeLifecyclePanic is a fall on the tape: SPY down 4% beside an eligible
-// red, or down 7%. Reds alone, however many, are confirmed stress: on
-// 2026-09-10 three eligible reds read panic with SPY flat.
+// red, or down 7%. Reds alone, however many, are confirmed stress, never
+// panic: three eligible reds once read panic with SPY flat.
 func regimeLifecyclePanic(r RegimeSnapshotResult, t regimeClusterTally) bool {
 	return regimeTapeConfirmable(r) &&
 		((pctAtMost(regimeSPYMove(r), -4.0) && t.eligibleRed >= 1) ||
@@ -1062,7 +1059,7 @@ const (
 	RegimeWarningCashWidening       = "cash_widening"
 	RegimeWarningThreeYellows       = "three_yellows"
 	// RegimeWarningWitnessUnavailable is a stress witness nobody can read
-	// beside a co-sign at yellow or red (owner ruling 2026-11-18 14:47 CET).
+	// beside a co-sign at yellow or red.
 	RegimeWarningWitnessUnavailable = "witness_unavailable"
 	RegimeWarningSPYTape            = "spy_tape"
 	RegimeWarningVIXTape            = "vix_tape"
@@ -1173,10 +1170,10 @@ func regimeLifecycleConfidence(t regimeClusterTally) string {
 // RegimeCurrencyBlankFloor is how many clusters may be defective or impaired
 // before the whole market state blanks to data_quality instead of standing with
 // degraded readiness. One dead or stale feed degrades and is named; two
-// independent ones mean the read no longer describes the market. Operator
-// decision, 2026-07-31: the tolerance was set for defects, and applies to the
-// impaired grade too because two clusters that cannot supply current evidence
-// leave the same hole whichever grade got them there.
+// independent ones mean the read no longer describes the market. The
+// tolerance was set for defects, and applies to the impaired grade too
+// because two clusters that cannot supply current evidence leave the same
+// hole whichever grade got them there.
 const RegimeCurrencyBlankFloor = 2
 
 // regimeLifecycleInputVerdict classifies every input defect once, by cluster,

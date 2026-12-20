@@ -43,19 +43,19 @@ func workingLineSale(conID int, symbol, action, orderType string, quantity float
 	return sale, true
 }
 
-// hedgeBookWithWorkingSales is the book the hedge is measured on: the held book
-// as it reads once the working sales of its long lines fill, so a cut still
-// working cannot leave the short past neutral when it fills (review of Desk
-// 70929f97, 2026-11-06). A sale counts its remaining units, the fills being in
-// the held quantity already, and at most what the line holds; the units left
-// keep the line's own valuation. It counts only when it lowers the 10% fall,
-// which adds up line by line: selling a bought put raises the fall, and a hedge
-// sized for that stands past neutral until the put sells. So the size is safe
-// whichever of the working sales fill; one that lapses leaves the hedge short
-// of neutral, and the next plan sells the rest. It also returns how many lines
-// it counted, and why a sale that may touch a long line cannot be read: the
-// plan says that, and placement refuses. A sale of a line the book does not
-// hold long opens or adds to a short; it is no cut and is not counted.
+// hedgeBookWithWorkingSales is the book the hedge is measured on: the held
+// book as it reads once the working sales of its long lines fill, so a cut
+// still working cannot leave the short past neutral when it fills. A sale
+// counts its remaining units, the fills being in the held quantity already,
+// and at most what the line holds; the units left keep the line's own
+// valuation. It counts only when it lowers the 10% fall, which adds up line
+// by line: selling a bought put raises the fall, and a hedge sized for that
+// stands past neutral until the put sells. So the size is safe whichever of
+// the working sales fill; one that lapses leaves the hedge short of neutral,
+// and the next plan sells the rest. It also returns how many lines it
+// counted, and why a sale that may touch a long line cannot be read: the plan
+// says that, and placement refuses. A sale of a line the book does not hold
+// long opens or adds to a short; it is no cut and is not counted.
 func hedgeBookWithWorkingSales(input mandate.Input, sales []hedgeLineSale) (mandate.Input, int, string) {
 	if len(sales) == 0 {
 		return input, 0, ""
@@ -163,8 +163,8 @@ func indexHedgeProjectedRiskRefusal(input *mandate.Input, draft rpc.OrderDraft, 
 type hedgeSaleBar struct{ code, leaves string }
 
 // indexHedgeSaleRefusal is the one rule a hedge sale answers to, at the plan,
-// the gate classification and placement (owner, 2026-11-06 14:23 CET: the hedge
-// stays open at the maximum loss, when the book needs it most). The sale must
+// the gate classification and placement: the hedge stays open at the maximum
+// loss, when the book needs it most. The sale must
 // lower the loss in the 10% fall without passing neutral, and must not turn the
 // 10% rise into a loss or deepen one: what the book holds pays for the hedge
 // when the index rises, and once it no longer does the short is a bet. Neither

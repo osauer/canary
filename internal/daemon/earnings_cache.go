@@ -53,8 +53,8 @@ const (
 	earningsFetchTimeout                   = 8 * time.Second
 	// A source that refuses every request is asked half as often after each
 	// refusal, up to a cap; its first answer returns to the daily cadence.
-	// Nasdaq's edge refused every request from 2026-12-17 18:25 CET while the
-	// daemon asked again every 15 minutes.
+	// Without it, when Nasdaq's edge refused every request, the daemon asked
+	// again every 15 minutes.
 	earningsFailureRetry         = sourceRefusalRetry
 	earningsAuthorityCommitRetry = time.Minute
 	// A temporary connector-inactive mark is not a provider verdict. Keep its
@@ -1503,11 +1503,11 @@ func resolveEarningsProviders(providers map[string]earningsProviderState, now ti
 
 // earningsNasdaqObservedWithoutSecondOpinion accepts Nasdaq's definitive
 // no-date or unsupported verdict when nothing can contradict it: either no
-// second provider is configured, or the configured one is permanently unusable
-// because the entitlement is not held. Operator policy (2026-08-03): an
-// unentitled provider is nonexistent and must not influence any decision. A
-// second source that is merely down still withholds the verdict — a temporary
-// outage of an entitled feed must not be laundered into a definitive answer.
+// second provider is configured, or the configured one is permanently
+// unusable because the entitlement is not held. An unentitled provider is
+// nonexistent and must not influence any decision. A second source that is
+// merely down still withholds the verdict — a temporary outage of an entitled
+// feed must not be laundered into a definitive answer.
 func earningsNasdaqObservedWithoutSecondOpinion(providers map[string]earningsProviderState) (string, bool) {
 	nasdaq, hasNasdaq := providers[earningsNasdaqProvider]
 	if !hasNasdaq || (nasdaq.LastAttempt.Status != rpc.EarningsStatusNoDatePublished &&

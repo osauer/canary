@@ -15,10 +15,10 @@ import (
 	"github.com/osauer/canary/v4/internal/rpc/api"
 )
 
-// Owner decisions 2026-12-15 (08:24, 09:39 CET): an assistant may stage one
-// reviewed order untransmitted in TWS, where the user transmits or deletes
-// it, and may turn staging on and off. 20:51 CET ("Single-leg now"): the
-// order may be one option contract as well as a stock or ETF. These two tools are that surface. No
+// An assistant may stage one reviewed order untransmitted in TWS, where the
+// user transmits or deletes it, and may turn staging on and off. The order
+// may be one option contract as well as a stock or ETF. These two tools are
+// that surface. No
 // tool here can transmit, change or cancel an order: canary_staging_order asks
 // only for a staging review (order.preview with stage set, whose token no
 // placing path accepts) and order.stage, which reaches the stage-only sender.
@@ -106,7 +106,7 @@ var stageOrderTool = Tool{
 	Name:         "canary_staging_order",
 	Title:        "Stage an Order in TWS for the User to Transmit",
 	ReadOnlyHint: new(false),
-	// Owner instruction 2026-12-18 19:54 CET: destructiveHint false. Staging
+	// destructiveHint false. Staging
 	// adds one untransmitted line; it cannot change, cancel or transmit one.
 	DestructiveHint: new(false),
 	RPCMethods:      []string{rpc.MethodOrderPreview, rpc.MethodOrderStage},
@@ -278,7 +278,7 @@ var stagingTool = Tool{
 	Name:         "canary_staging",
 	Title:        "Canary Order Staging: Status and Switch",
 	ReadOnlyHint: new(false),
-	// Owner instruction 2026-12-18 19:54 CET: destructiveHint false. The
+	// destructiveHint false. The
 	// switch is reversible and removes no waiting line.
 	DestructiveHint: new(false),
 	RPCMethods:      []string{rpc.MethodStagingStatus, rpc.MethodStagingSet},

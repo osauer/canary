@@ -14,7 +14,7 @@ import (
 
 // An open order the broker reports for this client ID on the current socket
 // is this client's to change, though a previous process placed it below the
-// session's nextValidId (#120). On 2026-10-20 the daemon, moved from TWS to
+// session's nextValidId (#120). Once the daemon, moved from TWS to
 // IB Gateway, could not resize its own trailing stops: the claim refused
 // their IDs as "behind the consumed request/order frontier" because only
 // orders this process placed counted as owned. The broker's permanent ID and

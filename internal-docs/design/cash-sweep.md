@@ -63,24 +63,23 @@ Code: `internal/daemon/proposal_cash_sweep.go`, `cash_sweep_*.go`,
 
 ## Owner decisions
 
-| Date | Decision | Where it lives |
-|---|---|---|
-| 2026-09-30 09:10 CEST | S1 instruments, S2 bucket and authority, S3 band numbers, S4 reserve accounting, S5 assumptions and tax, S6 phases. | `protectionCashSweepPolicy` |
-| 2026-09-30 09:30 CEST | O1: the typed buy exception above. O2: `min_maturity_days` 28, rungs spread evenly to `max_maturity_days`. O3: the EUR ETF fallback has no default symbol. O5: `max_order_notional` has no default. O6: `keep_cash` 5,000 per currency (no compiled default; `policy ensure` writes it). O7: USD balance as FX exposure is out of scope. | `defaultCashSweepCurrency`, `cashSweepWrittenDefaults`, `missingNumbers` |
-| 2026-09-30 12:35 CEST | P1, verbatim: "no shadow, armed. Human need to approve anyway. Do all follow-ups." The owner's approval is the last line, so the tax review is advisory (replaces O4): an unset `tax_reviewed_at` adds a detail line and blocks nothing. `mode = "active"` and `cash_sweep` under `pre_authorised` stay the owner's lines to write. | `cashSweepRow` |
-| 2026-09-30 12:45 CEST | The order path may be built. | Phase B order path |
-| 2026-09-30 15:25, 15:45 CEST | Reviewer: the unit check against the broker (A9). | `cash_sweep_orders.go` |
-| 2026-10-01, 2026-10-02 | One fixed-quantity broker preview per order; fees reserve cash and never resize the quantity; `min_net_gain` is advice. | `[cash.sweep]` |
-| 2026-10-02 | Canary maintains each bill market's settlement route; a currency table may override it. | `cash_sweep_calendars.go`; `settlement_exchange`, `settlement_days`, `settlement_valid_through` |
-| 2026-10-02 | Use existing USD cash; never propose a EUR-to-USD conversion. One EUR-equivalent cushion across currencies, default 10,000. Funding allocation is delegated to engineering. | `currency_priority`, `reserve_cushion_eur` |
-| 2026-10-05 18:35 CEST | Sizes scale with the book and every sizing number is read from the policy file only. | `reserve_floor_base`, `reserve_pct_nlv`, `min_order_notional`, `max_order_notional`, `max_order_pct_nlv`, `bills_exempt_from_trading_max_notional` |
-| 2026-10-05 21:24 CEST | No bill buys in any currency while a currency is borrowed. The rule is categorical; no rate comparison. | `no_buy_while_borrowed` |
-| 2026-10-06 06:08 CEST | The sweep moves to `[cash.sweep]` under the `[cash]` authority. Canary still reads `[buckets.cash_sweep]`; `canary policy ensure` moves it. | `protection_policy.go` |
-| 2026-10-06 08:22 CEST | Buy amounts round down and redemption targets round up to a base-currency step, so a moving NLV does not restart veto windows. | `order_step_base` (0 means no grid) |
-| 2026-10-11 14:07 CEST | Cash credit and debit rates are the broker's live rates, read from the Flex "Interest Details (Tiers)" section. `cash_interest_rate_upper` and `cash_interest_valid_through` are retired; `canary policy check` names them. | `flex_interest_tiers` |
-| 2026-10-23 13:16 CEST | A buy whose conservative benefit over cash is at or below zero is blocked (`cash_sweep_no_net_gain`). An unavailable estimate and `min_net_gain` stay advisory. | `rpc.CashSweepBlockerNoNetGain` |
-| 2026-10-23 16:30 CEST | Among listed bills inside the maturity window the sweep buys the one with the highest conservative benefit; the ladder rung only breaks ties; with none above zero the currency holds. The owner set the EUR window to 28–120 days in the policy file. | `cash_sweep_bills.go` |
-| 2026-10-23 18:14 CEST | The last accepted WhatIf's fee per face is kept per currency and instrument across restarts. | daemon.db `cash_sweep_fee_rates` |
+| Decision | Where it lives |
+|---|---|
+| S1 instruments, S2 bucket and authority, S3 band numbers, S4 reserve accounting, S5 assumptions and tax, S6 phases. | `protectionCashSweepPolicy` |
+| O1: the typed buy exception above. O2: `min_maturity_days` 28, rungs spread evenly to `max_maturity_days`. O3: the EUR ETF fallback has no default symbol. O5: `max_order_notional` has no default. O6: `keep_cash` 5,000 per currency (no compiled default; `policy ensure` writes it). O7: USD balance as FX exposure is out of scope. | `defaultCashSweepCurrency`, `cashSweepWrittenDefaults`, `missingNumbers` |
+| P1: the owner's approval is the last line, so the tax review is advisory (replaces O4): an unset `tax_reviewed_at` adds a detail line and blocks nothing. `mode = "active"` and `cash_sweep` under `pre_authorised` stay the owner's lines to write. | `cashSweepRow` |
+| The unit check against the broker (A9). | `cash_sweep_orders.go` |
+| One fixed-quantity broker preview per order; fees reserve cash and never resize the quantity; `min_net_gain` is advice. | `[cash.sweep]` |
+| Canary maintains each bill market's settlement route; a currency table may override it. | `cash_sweep_calendars.go`; `settlement_exchange`, `settlement_days`, `settlement_valid_through` |
+| Use existing USD cash; never propose a EUR-to-USD conversion. One EUR-equivalent cushion across currencies, default 10,000. Funding allocation is delegated to engineering. | `currency_priority`, `reserve_cushion_eur` |
+| Sizes scale with the book and every sizing number is read from the policy file only. | `reserve_floor_base`, `reserve_pct_nlv`, `min_order_notional`, `max_order_notional`, `max_order_pct_nlv`, `bills_exempt_from_trading_max_notional` |
+| No bill buys in any currency while a currency is borrowed. The rule is categorical; no rate comparison. | `no_buy_while_borrowed` |
+| The sweep moves to `[cash.sweep]` under the `[cash]` authority. Canary still reads `[buckets.cash_sweep]`; `canary policy ensure` moves it. | `protection_policy.go` |
+| Buy amounts round down and redemption targets round up to a base-currency step, so a moving NLV does not restart veto windows. | `order_step_base` (0 means no grid) |
+| Cash credit and debit rates are the broker's live rates, read from the Flex "Interest Details (Tiers)" section. `cash_interest_rate_upper` and `cash_interest_valid_through` are retired; `canary policy check` names them. | `flex_interest_tiers` |
+| A buy whose conservative benefit over cash is at or below zero is blocked (`cash_sweep_no_net_gain`). An unavailable estimate and `min_net_gain` stay advisory. | `rpc.CashSweepBlockerNoNetGain` |
+| Among listed bills inside the maturity window the sweep buys the one with the highest conservative benefit; the ladder rung only breaks ties; with none above zero the currency holds. The owner set the EUR window to 28–120 days in the policy file. | `cash_sweep_bills.go` |
+| The last accepted WhatIf's fee per face is kept per currency and instrument across restarts. | daemon.db `cash_sweep_fee_rates` |
 
 Compiled per-currency defaults are in `defaultCashSweepCurrency`
 (maturity 28–91 days, EUR to 182, four rungs). The sizing numbers have no
@@ -228,7 +227,7 @@ Broker behaviour observed live, which the code relies on.
   a named gap, and the sweep still refuses a line without a maturity or size
   rules. Every frame answering a bond request is logged and returned in
   `attempts`.
-- F5 (2026-10-23 12:40 CEST): IBKR counts EUR bills in units of 1,000 EUR
+- F5: IBKR counts EUR bills in units of 1,000 EUR
   face, as US bills. `de_bubill` and `fr_btf` use `face_1000`; the BTF follows
   the Bubill unproven. EUR BOND lines named by identifier keep `face_1`, which
   this evidence does not reach.

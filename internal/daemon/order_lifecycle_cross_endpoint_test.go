@@ -69,12 +69,12 @@ func TestCrossEndpointPairingRefusesAmbiguousOrContradictedRows(t *testing.T) {
 
 // Pairing reads the whole scope (client ID, account, mode) before it accepts
 // any row, on the callback's own socket as across sockets (the refuter's
-// review of fix-stop-lifecycle, 2026-10-20): a never-acknowledged row is not
-// paired by order ID alone when the callback names another reference, when
-// another row of the scope already holds the callback's permanent ID, or when
-// the row is terminal. Otherwise a stale row of order 40 on IB Gateway adopts
-// the permanent ID of another order 40 placed through TWS, and a later change
-// of the stale row would be sent onto that order.
+// review of fix-stop-lifecycle): a never-acknowledged row is not paired by
+// order ID alone when the callback names another reference, when another row
+// of the scope already holds the callback's permanent ID, or when the row is
+// terminal. Otherwise a stale row of order 40 on IB Gateway adopts the
+// permanent ID of another order 40 placed through TWS, and a later change of
+// the stale row would be sent onto that order.
 func TestLifecyclePairingRespectsTheWholeScope(t *testing.T) {
 	t.Parallel()
 	row := func(endpoint, ref string, orderID, perm int, open bool) rpc.OrderView {

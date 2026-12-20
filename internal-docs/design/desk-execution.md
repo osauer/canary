@@ -4,19 +4,17 @@ The request and receipt contract through which Desk's controller sends
 orders by Canary, the standing mandate that authorises them, and the prepared
 proposal handoff Desk uses for a single reviewed order. For anyone changing
 `desk.execution.*`, `desk.authority.*`, arming, the wire fence, prepare,
-submit, the readiness object or the decision log. Agreed 2026-10-10 07:20
-CEST on the owner's instruction. Types: `internal/rpc/desk_execution.go`.
+submit, the readiness object or the decision log. Types: `internal/rpc/desk_execution.go`.
 
 ## One machinery, two authorisations
 
-- **Automatic (served since 2026-10-19).** `submit` with `automatic` carries
+- **Automatic (served).** `submit` with `automatic` carries
   the mandate's terms ID, the controller's private capability, generation
   and preferences hash ("Automatic authority" below).
   No addition may be listed before a protection or a reduction.
 - **Manual batch (not served).** `submit` with `batch` is refused and
   `prepare_batch` is typed only. The agreed design: one device confirmation
-  of exact terms, sent reductions, then protection, then additions (owner,
-  2026-10-09 19:20 CEST).
+  of exact terms, sent reductions, then protection, then additions.
 - A daemon that does not report a method or authority in `capabilities` is
   unavailable for it. There is no fallback to another write path.
 
@@ -30,8 +28,8 @@ CEST on the owner's instruction. Types: `internal/rpc/desk_execution.go`.
   scope `full`; an entry-rule addition (`intent.add`) is not built
   (`intent_not_served`).
 - `owner_review`: the row goes to the owner, never under the mandate.
-  Refused before journaling, so nothing is spent, and again at the wire
-  (owner, 2026-10-19). `protection_owner_only`: a sale of a put on a
+  Refused before journaling, so nothing is spent, and again at the wire.
+  `protection_owner_only`: a sale of a put on a
   hedge-listed index.
 - Every item still passes policy, the hard drawdown brake, funding and
   margin. Desk may also branch on `drawdown_brake`, `episode_consumed`,
@@ -55,22 +53,20 @@ CEST on the owner's instruction. Types: `internal/rpc/desk_execution.go`.
 
 - A limit or Adaptive reduction of a held long is admitted when it sells at
   most the position the broker's projection confirms, whatever else works on
-  the contract (owner decision 2026-10-12 19:55 CEST;
-  [risk-policy.md](risk-policy.md), "Delta-reducing exits", held-long exits).
-- Reduce handoff (served since 2026-10-12): `trade_proposals.reduce_preview`
+  the contract ([risk-policy.md](risk-policy.md), "Delta-reducing exits",
+  held-long exits).
+- Reduce handoff (served): `trade_proposals.reduce_preview`
   and `reduce_portfolio_preview` return a token per order with exact terms
   and `price_bound`; the submits place them verbatim. The daemon never
   re-sizes or re-prices a tokened reduction. It refuses `position_changed`
-  and `beyond_worst_price` (owner decision 2026-10-22 15:26 CEST, replacing
-  the band around the reviewed mid). A retry with the same `request_ref`
+  and `beyond_worst_price`. A retry with the same `request_ref`
   sends nothing twice. Pricing allowance: `[order_limits].reduce_allowance_pct`
   and `reduce_option_allowance_pct` in `risk-policy.toml`.
 
 ## Automatic authority
 
 The standing mandate under which Desk's controller may send orders without a
-confirmation per order. From the owner's Desk interview, 2026-10-09 17:50
-CEST. The `desk.authority.*` methods are dispatched and
+confirmation per order. The `desk.authority.*` methods are dispatched and
 `desk.execution.submit` enforces the mandate on the production write path.
 
 ### Mandate contract
@@ -104,16 +100,15 @@ CEST. The `desk.authority.*` methods are dispatched and
 
 ### A breach of the mandate holds full scope
 
-Owner decision 2026-10-10 07:51 CEST: after a loss brake, automatic
-additions come back only through a review. Since 2026-10-31 (the owner's
-instruction: one loss ladder, the mandate's) the brake read here is the
+After a loss brake, automatic additions come back only through a review.
+There is one loss ladder, the mandate's: the brake read here is the
 mandate's breach, not the `[capital]` ladder's latch.
 
 - A breach episode holds a full mandate at protection (`held_by:
   "mandate_breach"`) until the owner confirms full again on a device, which
   is refused while the episode is open or the verdict cannot be measured.
 - The breach is stored before the snapshot is published, so one that happens
-  while Desk is offline stays held after a restart (2026-11-02 09:20 CET).
+  while Desk is offline stays held after a restart.
 - Protection and reductions keep running. Manual trading follows the
   `[capital]` ladder's brake alone.
 
@@ -153,7 +148,7 @@ and `prepared-status`; it has no MCP tool.
 ### Readiness
 
 Every served row and every refused preview, prepare or submit carries
-`readiness` (2026-09-28 16:25 CEST). It is derived at read time, never
+`readiness`. It is derived at read time, never
 stored, and authorises nothing. The first matching class sets `code`:
 `not_executable`, `trading_frozen`, `broker_unavailable`, `halted`,
 `market_closed`, `spread_too_wide`, `quote_unusable`, `opening_window`,
@@ -165,9 +160,7 @@ stored, and authorises nothing. The first matching class sets `code`:
 - `default_send_at` is the open plus 15 minutes for options, 5 for stocks.
   At a stress open the options offset is 30 minutes for `budget_reduction`,
   `theta_hygiene`, `risk_reduction`, `cash_sweep` and `mandate_reduction`
-  rows (owner decision 2026-09-30 12:35 CEST, narrowed to the first four by
-  the reviewer decision of 13:18; a sweep row's bill is not an option and
-  keeps 5). Loss exits, expiry closes and trailing stops keep 15: a stop is a
+  rows (a sweep row's bill is not an option and keeps 5). Loss exits, expiry closes and trailing stops keep 15: a stop is a
   stop. Constants: `proposal_readiness.go`.
 - `queueable` marks the rows [queued-authorisations.md](queued-authorisations.md)
   may carry.
@@ -179,8 +172,7 @@ the broker for bill lines, quotes and the currency ledger again, as long as
 they are no older than a served row may be to be acted on (twice the
 cadence) and the session and policy are unchanged
 (`proposal_cash_carry.go`). A submit, a queued send, a cash row's own
-preparation and every refresh compute them (owner instruction 2026-12-14
-07:49 CET).
+preparation and every refresh compute them.
 
 Each preview, prepare and submit appends one line to `events.jsonl` beside
 daemon.db. A line never carries a token, a reference or an account number,

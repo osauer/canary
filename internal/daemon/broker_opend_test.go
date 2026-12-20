@@ -45,8 +45,8 @@ func TestZeroKindAndIBKRProduceTheSameBytes(t *testing.T) {
 	}
 }
 
-// The owner's ask of 2026-11-04 16:03 CET: the same account id under the two
-// brokers never produces the same key, fingerprint or term bytes in any family.
+// The same account id under the two brokers never produces the same key,
+// fingerprint or term bytes in any family.
 func TestTheSameAccountIDNeverCollidesAcrossBrokers(t *testing.T) {
 	ibkr := brokerStateScope{Account: "U1234567", Mode: rpc.AccountModeLive}
 	opend := brokerStateScope{Kind: broker.KindOpenD, Account: "U1234567", Mode: rpc.AccountModeLive}

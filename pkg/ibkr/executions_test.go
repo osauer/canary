@@ -192,7 +192,7 @@ func TestExecDetailsEndRequestIDReadsBothEncodings(t *testing.T) {
 // The filter's tail follows the server version: from 200 (TWS API 10.30) the
 // gateway reads lastNDays and the specificDates count after side, and a frame
 // that stopped at side made it read the next frame's bytes as those fields
-// (2026-10-18: "Error reading request. Unable to parse field: 'Client Req Id'
+// (seen live: "Error reading request. Unable to parse field: 'Client Req Id'
 // for input string: 'MART'" once a minute on the executions poll, the request
 // after it lost). Below 200 the frame still ends at side.
 func TestFetchExecutionsFrameEndsWhereTheServerVersionSays(t *testing.T) {

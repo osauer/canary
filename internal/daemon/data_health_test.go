@@ -108,8 +108,8 @@ func TestDataHealthVerdictPreservesOperationalConcerns(t *testing.T) {
 // A data-health summary limited only by expected delays (a publisher not out
 // yet, IBKR's Saturday Flex maintenance) is not a reason for ATTENTION: the
 // contract counts those rows as expected delays, never as source concerns.
-// One real concern beside them still is. Seen 2026-11-21 07:55 CET: status
-// read ATTENTION with "0 source concerns · 1 expected delay".
+// One real concern beside them still is. Status once read ATTENTION with
+// "0 source concerns · 1 expected delay".
 func TestDataHealthVerdictIgnoresExpectedDelaysAlone(t *testing.T) {
 	expected := rpc.HealthResult{Connected: true, DataHealth: &rpc.DataHealthResult{ScopeState: "current", Summary: rpc.DataHealthSummary{
 		State: "limited", Label: "0 source concerns · 1 expected delay · 0 unknown coverage", Required: 32, Current: 31, Limited: 1, ExpectedDelays: 1,
@@ -269,7 +269,7 @@ func TestDataHealthHistoryRestoresNoCurrentAccess(t *testing.T) {
 	}
 }
 
-// 2026-11-21 06:00 CET: New York midnight made Friday's statement due, while
+// New York midnight makes Friday's statement due at 06:00 CET, while
 // Canary's own first Flex check runs at 06:30. With Thursday's statement in,
 // the row is on schedule, not a source concern. Missing an older statement it
 // still is one.

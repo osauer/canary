@@ -14,8 +14,8 @@ import (
 // MethodMandateRisk serves the daemon-owned mandate risk verdict
 // (internal-docs/design/mandate-risk-budget.md): the loss measure, premium
 // at risk on every bought option plus the cash loss to every armed share
-// stop, against the loss the mandate still allows (the headline,
-// owner decision 2026-10-27 19:50 CET), and the ex-ante
+// stop, against the loss the mandate still allows (the headline), and the
+// ex-ante
 // volatility of the book by historical simulation, which sizes the sleeve
 // allocations and reports the daily swing.
 const MethodMandateRisk = "mandate.risk"
@@ -35,9 +35,8 @@ const MandateBudgetBlockerCode = "mandate_budget"
 
 // MandatePremiumBlockerCode is the blocker of an option addition the premium
 // limits refuse: the premium at risk on its name past option_name_act_pct
-// of NLV, or the book's past the premium budget's act level (owner decision
-// 2026-10-23 18:22 CEST: options add risk within premium limits, not within
-// the volatility budget).
+// of NLV, or the book's past the premium budget's act level. Options add risk
+// within premium limits, not within the volatility budget.
 const MandatePremiumBlockerCode = "mandate_premium"
 
 // MandateRiskResult is the mandate.risk payload. Active is false, with
@@ -74,9 +73,8 @@ type MandateRiskResult struct {
 	// strategy, the core first.
 	Register []MandateStrategyView `json:"register,omitempty"`
 	// Exposure is the book through the greeks and the premium at risk, per
-	// underlying and in total, read from the same positions as the verdict
-	// (owner decision 2026-10-23 18:22 CEST). Nil while no positions read is
-	// current.
+	// underlying and in total, read from the same positions as the verdict.
+	// Nil while no positions read is current.
 	Exposure *MandateExposureView `json:"exposure,omitempty"`
 }
 
@@ -130,8 +128,8 @@ type MandateExposureRow struct {
 	ThetaBase     *float64 `json:"theta_base,omitempty"`
 	VegaBase      *float64 `json:"vega_base,omitempty"`
 	// PremiumAtRiskBase is the premium at risk on every long leg, protection
-	// included (the higher of price paid and value per leg; owner decision
-	// 2026-10-27 19:52 CET, "Count it"), PremiumPctNLV its share of NLV,
+	// included (the higher of price paid and value per leg), PremiumPctNLV
+	// its share of NLV,
 	// PremiumCapBase the cap in money (the name's or the book's) and
 	// PremiumRoomBase what the cap still leaves; PremiumOver says the cap is
 	// reached. HedgePremiumBase is the protection premium within it.
@@ -282,12 +280,12 @@ type MandateGateView struct {
 	// RefusesAdditions is true whenever the verdict is not within (the loss
 	// measure over the loss room, a gap over its cap, or unmeasured), is
 	// older than the gate accepts, or the owner's allocation is over
-	// (allocations, 2026-10-18): it reads the gate for the owner's stock and
+	// (allocations): it reads the gate for the owner's stock and
 	// ETF additions.
 	RefusesAdditions bool   `json:"refuses_additions"`
 	Reason           string `json:"reason,omitempty"`
 	// Options reads the gate for the owner's option additions, which the
-	// premium limits gate (owner decision 2026-10-23 18:22 CEST).
+	// premium limits gate.
 	Options *MandateOptionsGateView `json:"options,omitempty"`
 	// Override is the active one-shot override of the volatility budget's
 	// additions gate (mandate.vol_target_pct), nil without one. While it is

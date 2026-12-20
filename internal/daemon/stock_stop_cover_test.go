@@ -11,10 +11,9 @@ import (
 	"github.com/osauer/canary/v4/internal/rpc"
 )
 
-// Owner decision 2026-12-06 20:48 CET: a stock stop is sized on the shares
-// that cover no short option. Sold on a trigger, covering shares would
-// leave the option uncovered; a line covered whole gets no stop, and the
-// row says so.
+// A stock stop is sized on the shares that cover no short option. Sold on a
+// trigger, covering shares would leave the option uncovered; a line covered
+// whole gets no stop, and the row says so.
 func TestAStockStopLeavesOutSharesThatCoverAShortOption(t *testing.T) {
 	t.Parallel()
 	opt := func(conID int, right, expiry string, qty float64) rpc.PositionView {
@@ -71,9 +70,9 @@ func TestAStockStopLeavesOutSharesThatCoverAShortOption(t *testing.T) {
 
 // Sold calls of one name can differ in their multiplier (an adjusted series
 // beside a standard one). The shares they lean on are the sum of each line's
-// own share-equivalent, whatever order the book lists them in: from
-// 2026-12-09 the count was converted back at the largest multiplier, which
-// held back every share of this line.
+// own share-equivalent, whatever order the book lists them in: a count once
+// converted back at the largest multiplier held back every share of this
+// line.
 func TestSharesCoveringSoldCallsOfMixedMultipliers(t *testing.T) {
 	t.Parallel()
 	call := func(conID, multiplier int) rpc.PositionView {
@@ -96,10 +95,10 @@ func TestSharesCoveringSoldCallsOfMixedMultipliers(t *testing.T) {
 // One symbol can be held on two stock lines (a dual listing). Each line
 // used to count the other's shares as the cover and hold back only the
 // rest, so 100 and 100 shares under one sold call both got a full-size
-// stop, and both triggering left the call naked. Owner decision 2026-12-13
-// 15:43 CET: each line holds back the full number of shares the short
-// options need, up to its own size. That holds back more than the calls
-// need across the lines; it can never leave one uncovered.
+// stop, and both triggering left the call naked. Each line holds back the
+// full number of shares the short options need, up to its own size. That
+// holds back more than the calls need across the lines; it can never leave
+// one uncovered.
 func TestEachStockLineOfASymbolHoldsBackTheFullCover(t *testing.T) {
 	t.Parallel()
 	call := func(qty float64) rpc.PositionView {

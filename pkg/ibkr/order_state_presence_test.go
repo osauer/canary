@@ -6,7 +6,7 @@ package ibkr
 import "testing"
 
 // An OrderState double IBKR did not send reads unknown, never 0: a bill
-// WhatIf carried a commission and no min/max envelope (2026-10-23), which
+// WhatIf carried a commission and no min/max envelope (seen live), which
 // read as an explicit zero maximum below the commission.
 func TestOrderStateAbsentDoubleIsUnknown(t *testing.T) {
 	body := protoAppendDouble(nil, 2, 1000)

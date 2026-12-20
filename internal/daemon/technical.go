@@ -248,8 +248,8 @@ func fetchTechnicalBars(ctx context.Context, c *ibkrlib.Connector, route rpc.Con
 
 // settledDailyBars drops daily bars dated after today on the listing's own
 // calendar. IBKR can date a bar for a session not yet opened: a Tokyo listing
-// read through SMART on Saturday 2026-11-07 ended with a thin bar dated Monday
-// 2026-11-09, presumably Friday night's trading booked to the next business
+// read through SMART on a Saturday has ended with a thin bar dated the Monday,
+// presumably Friday night's trading booked to the next business
 // day. As a daily close it would be a price from a day that has not happened,
 // and it would move every average and range built on it. A venue with no
 // calendar here is judged by the earliest clock on earth, which no exchange is

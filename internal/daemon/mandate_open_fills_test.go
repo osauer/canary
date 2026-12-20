@@ -18,16 +18,16 @@ func recordExecutionAnswer(rt *fillQuoteRuntime, outcome fillQuotePoll, events [
 	rt.recordPoll(withExecutionCoverage(rt.pollStatus(), outcome, events, account))
 }
 
-// The first fills of a day explain the move they make. On 2026-11-23 at the
-// US open the owner sold options and bought stock at 14:30:28 UTC; the
-// equity clock had read 14:30:01 three times, then 14:30:31 showed a 9,204
-// fall against a P&L step of 1,185 with the positions changed. The hold that
-// raised could never clear on the executions: their coverage started at the
-// first execution IBKR returned, after the hold's base reading, although
-// every poll of the morning had answered complete and empty. The empty
-// answers of an unbroken chain cover the morning; the hold clears on the
-// first reading a poll covers. A chain broken by a reconnect, a day boundary
-// or a gap covers nothing before its own first answer.
+// The first fills of a day explain the move they make. At one US open the
+// owner sold options and bought stock at 14:30:28 UTC; the equity clock had
+// read 14:30:01 three times, then 14:30:31 showed a 9,204 fall against a P&L
+// step of 1,185 with the positions changed. The hold that raised could never
+// clear on the executions: their coverage started at the first execution
+// IBKR returned, after the hold's base reading, although every poll of the
+// morning had answered complete and empty. The empty answers of an unbroken
+// chain cover the morning; the hold clears on the first reading a poll
+// covers. A chain broken by a reconnect, a day boundary or a gap covers
+// nothing before its own first answer.
 func TestOpeningFillsClearTheFlowHoldTheyRaised(t *testing.T) {
 	utc := func(hour, minute, second int) time.Time {
 		return time.Date(2026, 11, 23, hour, minute, second, 0, time.UTC)

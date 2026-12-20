@@ -63,8 +63,8 @@ func TestReduceSweepCompleteHedgedBookReducesNetExposure(t *testing.T) {
 
 // A holding the broker reports as having no market (terminal non-reporting)
 // at zero value carries no exposure: it no longer blocks the book's
-// reduction, and the basket names it as left out (review finding,
-// 2026-10-22). A zero mark without that verdict still blocks.
+// reduction, and the basket names it as left out (review finding). A zero
+// mark without that verdict still blocks.
 func TestReduceSweepCountsADefunctHoldingAsZero(t *testing.T) {
 	defunct := rpc.PositionView{Symbol: "DEFQ", SecType: "STOCK", ConID: 9, Currency: "USD", Quantity: 20000, Stale: true,
 		QuoteExpectation: rpc.QuoteExpectationNone, QuoteExpectationReason: rpc.QuoteExpectationReasonTerminal}

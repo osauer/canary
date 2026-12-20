@@ -430,9 +430,9 @@ func TestCashSweepRedeemNearestMaturity(t *testing.T) {
 
 // A resolved row is an ordinary proposal: active rows carry no blocker and
 // are automatically eligible, shadow rows carry only shadow_mode, and every
-// row waits the full veto window. The tax review is advisory (owner decision
-// 2026-09-30 12:35 CEST): without it a row carries a detail line and no
-// blocker, and the status says tax_reviewed false.
+// row waits the full veto window. The tax review is advisory: without it a
+// row carries a detail line and no blocker, and the status says tax_reviewed
+// false.
 func TestCashSweepResolvedRowsAreOrdinaryProposals(t *testing.T) {
 	now := cashSweepTestNow()
 	for _, tc := range []struct {

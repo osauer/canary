@@ -32,7 +32,7 @@ const (
 // cap is breached), reduce (it does not), unknown (something the
 // measurement lacks). StatusOver was the volatility headline's middle
 // reading (over the budget, under 1.25 times it); since the loss measure
-// headlines (2026-10-27) no verdict reads it, and readers
+// headlines no verdict reads it, and readers
 // keep the name only for verdicts kept by an older daemon.
 const (
 	StatusWithin  = "within"
@@ -79,30 +79,27 @@ type Leg struct {
 	// ISIN names the fund behind the line when the daemon knows it (a
 	// position row carries none): Evaluate fills it from Input.LineISINs.
 	ISIN string `json:"isin,omitempty"`
-	// LossPerUnitBase is the leg's share of the loss measure per unit held,
-	// in base currency (owner decisions 2026-10-27 19:50 CET and 2026-11-13
-	// 05:00 CET): for a bought option today's value per contract, what the
+	// LossPerUnitBase is the leg's share of the loss measure per unit held, in
+	// base currency: for a bought option today's value per contract, what the
 	// line can still lose (the loss already taken sits in the drawdown that
-	// shrank the room; the Rulebook's premium budget keeps the higher of
-	// the price paid and the value); for a share line with an armed stop
-	// the cash loss to the stop per share. Zero for a short option and for
-	// shares without a stop, whose loss the measure does not bound. The
-	// daemon fills it from the position row and the open-order inventory.
+	// shrank the room; the Rulebook's premium budget keeps the higher of the
+	// price paid and the value); for a share line with an armed stop the cash
+	// loss to the stop per share. Zero for a short option and for shares
+	// without a stop, whose loss the measure does not bound. The daemon fills
+	// it from the position row and the open-order inventory.
 	LossPerUnitBase float64 `json:"loss_per_unit_base,omitempty"`
-	// Protection marks a hedge-listed long put (owner decision 2026-11-13
-	// 05:00 CET): its value is reported as the measure's ProtectionBase and
-	// is not part of the loss measure, so a hedge never forces a sale of
-	// what it hedges. The hedge's own size rules and the premium budget
-	// still bound it.
+	// Protection marks a hedge-listed long put: its value is reported as the
+	// measure's ProtectionBase and is not part of the loss measure, so a hedge
+	// never forces a sale of what it hedges. The hedge's own size rules and
+	// the premium budget still bound it.
 	Protection bool `json:"protection,omitempty"`
 	// ProtectionExcess is how many units of a protection leg the book has
 	// outgrown: the contracts past the top of the Rulebook's hedge band once
-	// the puts pass its over-hedge line, which the daemon fills from rule
-	// 12's trim. They count in the loss measure at today's value like any
-	// bought option (owner decision 2026-11-14 06:49 CET, "Count the
-	// excess"): what is left of the book no longer loses what they pay for,
-	// so they are a position, not a hedge. The forced reduction neither
-	// sells them nor sizes its cuts on them.
+	// the puts pass its over-hedge line, which the daemon fills from rule 12's
+	// trim. They count in the loss measure at today's value like any bought
+	// option: what is left of the book no longer loses what they pay for, so
+	// they are a position, not a hedge. The forced reduction neither sells
+	// them nor sizes its cuts on them.
 	ProtectionExcess float64 `json:"protection_excess,omitempty"`
 	// LossUnknown says why a bought option's premium cannot be measured; set,
 	// the verdict is unknown.
@@ -122,9 +119,8 @@ type Leg struct {
 }
 
 // ShortHistoryLine is an underlying whose decision-grade daily history holds
-// fewer closes than the simulation needs, held only long (decided by the
-// supervising agent 2026-11-24 07:23 CET, not an owner instruction: a newly
-// listed name must not blind the mandate). Its lines are not simulated: their whole current value,
+// fewer closes than the simulation needs, held only long (a newly listed
+// name must not blind the mandate). Its lines are not simulated: their whole current value,
 // ChargedBase, counts as lost in every scenario and in both index stresses,
 // as a long line cannot lose more than it is worth; the one-name gap, which
 // needs no history, applies as to any name. Its legs and its underlying row
@@ -157,7 +153,7 @@ type LossMeasure struct {
 	// IndexHedgeBase is the loss of the held index futures (the Reduce
 	// hedge) when the index moves IndexShockPct against them: a short loses
 	// in the rise, a long in the fall. A hedge spends loss room like every
-	// other line (owner decision 2026-10-28 20:07 CET); a stop that covers
+	// other line; a stop that covers
 	// the whole line bounds it at the stop's distance instead.
 	IndexHedgeBase float64 `json:"index_hedge_base,omitempty"`
 	// RoomBase is the loss the mandate still allows: max_loss_pct of the
@@ -531,7 +527,7 @@ type Stresses struct {
 	IndexShockPct    float64 `json:"index_shock_pct"`
 	// IndexLossBase is the loss when the index falls IndexShockPct and every
 	// name follows with its beta; IndexRiseLossBase the loss when it rises
-	// as far (owner, 2026-10-28 13:13 CET: a plan is scored on both sides).
+	// as far: a plan is scored on both sides.
 	// A negative loss is a gain.
 	IndexLossBase     float64 `json:"index_loss_base"`
 	IndexRiseLossBase float64 `json:"index_rise_loss_base"`
@@ -542,10 +538,9 @@ type Stresses struct {
 	IndexGap *IndexGapReport `json:"index_gap,omitempty"`
 }
 
-// IndexGapReport is the index gap stress (owner decision "1. A",
-// 2026-10-30 09:41 CET): the index gaps by ShockPct and every broad-index
-// line in Members moves with it by the full gap, in both directions, with
-// no beta scaling (owner decision 2026-10-30 09:58 CET), so a short
+// IndexGapReport is the index gap stress: the index gaps by ShockPct and
+// every broad-index line in Members moves with it by the full gap, in both
+// directions, with no beta scaling, so a short
 // index future nets against the funds it hedges. The gap cap applies to the
 // group's net loss; a breach names the members that lose in the breaching
 // direction.
@@ -711,9 +706,9 @@ func Evaluate(in Input) Verdict {
 	} else if budget > 0 {
 		v.Risk.RatioToBudget = sim.risk.SDAnnualBase / budget
 	}
-	// The headline (owner decision 2026-10-27 19:50 CET): the
-	// loss measure against the loss room, and the gap caps, which are shares
-	// of the same room. The volatility ratio is reported, not judged.
+	// The headline: the loss measure against the loss room, and the gap caps,
+	// which are shares of the same room. The volatility ratio is reported, not
+	// judged.
 	switch {
 	case len(sim.stresses.GapBreaches) > 0 || lossOverRoom(v.Loss):
 		v.Status = StatusReduce
@@ -1055,11 +1050,11 @@ func simulate(in Input, legs []Leg, returns map[string][]float64) simulation {
 	cap := GapCapBase(in.Policy, in.Capital)
 	stresses := &Stresses{GapShockPct: in.Policy.GapShockPct, IndexGapShockPct: in.Policy.GapShockPctFor(true), GapCapBase: cap, IndexShockPct: IndexShockPct}
 	betas := map[string]float64{}
-	// gapMoves is how far each underlying moves in its gap: a single name
-	// by its own gap, a broad index by the full index gap whatever its beta
-	// (owner decision 2026-10-30 09:58 CET: a fund closing hours before the
-	// US close measures a beta under 1 on daily closes without moving less
-	// in a real gap, and none moves further than the index).
+	// gapMoves is how far each underlying moves in its gap: a single name by
+	// its own gap, a broad index by the full index gap whatever its beta (a
+	// fund closing hours before the US close measures a beta under 1 on daily
+	// closes without moving less in a real gap, and none moves further than
+	// the index).
 	gapMoves := map[string]float64{}
 	var index *IndexGapReport
 	for _, name := range order {
@@ -1107,8 +1102,7 @@ func simulate(in Input, legs []Leg, returns map[string][]float64) simulation {
 	}
 	// The index gap moves every broad-index line together by the full gap,
 	// so a short index future nets against the funds it hedges and the cap
-	// applies to the group's net loss (owner decisions "1. A", 2026-10-30
-	// 09:41 CET, and full gap with no beta, 09:58 CET).
+	// applies to the group's net loss, the full gap with no beta.
 	if index != nil {
 		index.DownLossBase = gapLoss(index.Members, -1)
 		if slices.ContainsFunc(index.Members, func(name string) bool { return upsideLoser(upLegs, name) }) {

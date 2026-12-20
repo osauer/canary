@@ -205,7 +205,7 @@ func TestQuerySchemaFingerprintContainsNoStatementValues(t *testing.T) {
 
 // A day without option events is activity, not a query edit. The nightly
 // one-day report and the 35-day window differed only so, and the flip reset
-// Edge's monthly statement acquisition every night (live, 2026-10-23).
+// Edge's monthly statement acquisition every night (seen live).
 func TestQuerySchemaFingerprintIgnoresWhetherSectionsHadRows(t *testing.T) {
 	t.Parallel()
 

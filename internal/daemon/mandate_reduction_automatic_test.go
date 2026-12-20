@@ -291,7 +291,7 @@ func TestMandateReductionIsAClosedPreAuthorisableBucket(t *testing.T) {
 // notice started, as a re-sized one does: after it dropped out of the set
 // (a broker outage, a blocked refresh) and after a send refused because the
 // row moved on (stale_revision), a fresh 30 minutes restarted the window at
-// every such blip and the batch never went (2026-11-03 19:27-20:00 CET).
+// every such blip and the batch never went.
 func TestMandateReductionRowBackWithinItsBreachKeepsTheClock(t *testing.T) {
 	t.Parallel()
 	rig := newAutomaticTestRig(t, automaticMandateAuthority)
@@ -444,8 +444,8 @@ func TestMandateReductionLegacyResizedRecordPausesTheClock(t *testing.T) {
 
 // The hold keeps the order without collapsing the batch to one line: once the
 // better line has sold since this row fell due, its next tranche holds nothing,
-// and no row waits more than one window past its own clock (2026-11-05 replay:
-// 12 orders on one line in a session where the old build sent 32 on five).
+// and no row waits more than one window past its own clock (in a replay, 12
+// orders on one line in a session where the old build sent 32 on five).
 func TestMandateReductionSendOrderHoldEnds(t *testing.T) {
 	t.Parallel()
 	now := time.Date(2026, 11, 4, 18, 0, 0, 0, time.UTC)
@@ -483,8 +483,8 @@ func TestMandateReductionSendOrderHoldEnds(t *testing.T) {
 	}
 }
 
-// A clock carried back into the set never stands more than a window away. On
-// 2026-11-04 the pause added an hour to a clock already past its window, so the
+// A clock carried back into the set never stands more than a window away. A
+// pause once added an hour to a clock already past its window, so the
 // November lines stood 62 minutes off and the December line went ahead of them.
 func TestMandateClockBackInTheSetStaysWithinAWindow(t *testing.T) {
 	t.Parallel()
@@ -514,11 +514,11 @@ func TestMandateClockBackInTheSetStaysWithinAWindow(t *testing.T) {
 	}
 }
 
-// The decided send order (nearest expiry first, owner 2026-11-03 11:21 CET)
-// holds across veto clocks: a row whose own clock has run waits for a
-// better-ranked row still inside its window, so a newer row cannot beat an
-// older, nearer one (2026-11-04: a December line went an hour ahead of November
-// lines). A better row that is refused or far off never jams the batch.
+// The send order (nearest expiry first) holds across veto clocks: a row
+// whose own clock has run waits for a better-ranked row still inside its
+// window, so a newer row cannot beat an older, nearer one (a December line
+// once went an hour ahead of November lines). A better row that is refused
+// or far off never jams the batch.
 func TestMandateReductionLaterRankWaitsForAnEarlierRankOnItsClock(t *testing.T) {
 	t.Parallel()
 	for name, tc := range map[string]struct {

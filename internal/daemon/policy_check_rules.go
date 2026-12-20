@@ -257,9 +257,8 @@ func checkCapAboveTradingMax(c *policyCheckContext) []policyCheckHit {
 	}
 	var out []policyCheckHit
 	for _, cp := range c.bucketCaps() {
-		// A reduction bucket's rows may pass the cap as delta-reducing exits
-		// (owner decision 2026-10-07 08:13 CEST); checkReductionCapAboveOrderCap
-		// reports them.
+		// A reduction bucket's rows may pass the cap as delta-reducing exits;
+		// checkReductionCapAboveOrderCap reports them.
 		if (cp.bucket == "cash_sweep" && c.sweepExempt()) || reductionBucket(cp.bucket) {
 			continue
 		}
@@ -290,9 +289,9 @@ func checkCapAboveTradingMax(c *policyCheckContext) []policyCheckHit {
 // checkReductionCapAboveOrderCap reports a risk_reduction or budget_reduction
 // cap above the order cap in force. Such a row is not refused outright: the
 // gate admits a close or reduction above the order cap when it lowers the
-// absolute net delta of its underlying (owner decision 2026-10-07 08:13 CEST,
-// delta_reduction.go), and refuses one that does not, or whose delta cannot
-// be measured. The owner sees the condition the bucket relies on.
+// absolute net delta of its underlying (delta_reduction.go), and refuses one
+// that does not, or whose delta cannot be measured. The owner sees the
+// condition the bucket relies on.
 func checkReductionCapAboveOrderCap(c *policyCheckContext) []policyCheckHit {
 	tradingCap, ok := c.orderCap()
 	if !ok {
@@ -536,7 +535,7 @@ func checkLotAboveTradingMax(c *policyCheckContext) []policyCheckHit {
 			continue
 		}
 		// The gate admits a close that lowers the underlying's absolute delta
-		// whatever its size (owner decision 2026-10-07 08:13 CEST); a line
+		// whatever its size; a line
 		// whose single-contract close does not, or cannot be measured, stays
 		// unexitable through Canary.
 		lowers, known, why := c.book.exitLowersAbsoluteDelta(p, 1, c.rulebook)
@@ -688,10 +687,9 @@ func checkOrderCapSplits(c *policyCheckContext) []policyCheckHit {
 		}
 	}
 	if tradingCap, ok := c.orderCap(); ok && c.protection.Buckets.TrailingStop.Options.Enabled {
-		// A whole-line exit that lowers the underlying's absolute delta passes
-		// the order cap whatever its size (owner decision 2026-10-07 08:13
-		// CEST); the cap still splits an exit that does not, or whose delta
-		// cannot be measured.
+		// A whole-line exit that lowers the underlying's absolute delta
+		// passes the order cap whatever its size; the cap still splits an
+		// exit that does not, or whose delta cannot be measured.
 		capped, what := 0.0, ""
 		for _, p := range c.book.Positions {
 			if p.Kind != policyCheckKindOption || p.Quantity == 0 {
@@ -1019,8 +1017,8 @@ func checkCompiledDefaults(c *policyCheckContext) []policyCheckHit {
 	if s == nil {
 		return out
 	}
-	// Since the reserve design (2026-10-05) a sweep number missing from the
-	// file holds the sweep; the ensure step at daemon start writes it.
+	// A sweep number missing from the file holds the sweep; the ensure step
+	// at daemon start writes it.
 	if missing := s.missingNumbers(); len(missing) > 0 {
 		var keys []rpc.PolicyCheckKey
 		for _, key := range missing {
@@ -1102,7 +1100,7 @@ func checkSweepNothingToBuy(c *policyCheckContext) []policyCheckHit {
 }
 
 // checkSweepBuysWhileBorrowed reports a sweep allowed to buy bills while a
-// currency is borrowed (owner decision 2026-10-05 21:24 CEST): margin
+// currency is borrowed: margin
 // interest on the debit usually costs more than the bill earns.
 func checkSweepBuysWhileBorrowed(c *policyCheckContext) []policyCheckHit {
 	s := c.sweep()
@@ -1196,10 +1194,9 @@ func checkRetiredTradingGates(c *policyCheckContext) []policyCheckHit {
 
 // checkRetiredCashInterestKeys warns while a sweep currency table still
 // writes cash_interest_rate_upper or cash_interest_valid_through. Both are
-// retired (owner decision 2026-10-11 14:07 CEST: the cash rate is the
-// broker's own, from the Flex statement's Interest Details (Tiers) section)
-// and nothing reads them, so a reader of the file sees a rate that is not
-// in force.
+// retired (the cash rate is the broker's own, from the Flex statement's
+// Interest Details (Tiers) section) and nothing reads them, so a reader of
+// the file sees a rate that is not in force.
 func checkRetiredCashInterestKeys(c *policyCheckContext) []policyCheckHit {
 	s := c.protection.Cash.Sweep
 	if s == nil {
@@ -1278,7 +1275,7 @@ func checkMandateKeys(c *policyCheckContext) []policyCheckHit {
 	if m.MaxLossPct != nil && m.VolTargetPct != nil && *m.VolTargetPct > *m.MaxLossPct {
 		hits = append(hits, policyCheckHit{keys: []rpc.PolicyCheckKey{c.constitutionKey("mandate", "vol_target_pct", policyCheckPct(*m.VolTargetPct/100)), c.constitutionKey("mandate", "max_loss_pct", policyCheckPct(*m.MaxLossPct/100))},
 			message:    fmt.Sprintf("The volatility target %s a year is above the maximum loss %s: one ordinary year of the budgeted volatility can lose more than the mandate tolerates.", policyCheckPct(*m.VolTargetPct/100), policyCheckPct(*m.MaxLossPct/100)),
-			suggestion: fmt.Sprintf("Set vol_target_pct to %s (half the maximum loss, the owner's rule of 2026-10-14).", policyCheckPct(*m.MaxLossPct/200))})
+			suggestion: fmt.Sprintf("Set vol_target_pct to %s (half the maximum loss).", policyCheckPct(*m.MaxLossPct/200))})
 	}
 	if m.Sleeves != nil && m.VolTargetPct != nil {
 		for _, sl := range []struct {
@@ -1302,8 +1299,7 @@ func checkMandateKeys(c *policyCheckContext) []policyCheckHit {
 
 // checkIndexHedgeUnplaceable says, while the mandate is written, that the
 // index hedge cannot be placed until [mandate.index_hedge] max_contracts is
-// (owner decision 2026-10-28 20:07 CET: the table's presence is the
-// permission). The plan still prices it.
+// written: the table's presence is the permission. The plan still prices it.
 func checkIndexHedgeUnplaceable(c *policyCheckContext) []policyCheckHit {
 	k := c.constitution
 	if k == nil || k.Mandate == nil {

@@ -62,8 +62,7 @@ func TestHistoryHealthTimeoutExpiresWithoutAnotherRequest(t *testing.T) {
 	successAt := now
 	row := s.feedDataHealth(historySourceID, now)
 	// A newer success shows the service answering: the timeout was that one
-	// request's, kept on the row but not a source concern (owner instruction
-	// 2026-11-21 08:38 CET).
+	// request's, kept on the row but not a source concern.
 	if row.State != "current" || row.Failure == nil || row.Failure.Code != rpc.SourceFailureTimeout || !strings.Contains(row.Receiving, "some instrument requests failed") {
 		t.Fatalf("a newer success must keep the timeout on the row without a source concern: %+v", row)
 	}

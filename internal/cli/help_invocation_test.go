@@ -10,8 +10,8 @@ import (
 )
 
 // Every help form cmd/canary routes before dialling must print its help from
-// a handler with no daemon connection. On 2026-10-06 `canary policy help
-// override` reached the dial, so asking for help started a daemon.
+// a handler with no daemon connection. `canary policy help override` once
+// reached the dial, so asking for help started a daemon.
 func TestHelpInvocationNeedsNoDaemon(t *testing.T) {
 	forms := [][]string{{"help"}, {"--help"}}
 	actions := map[string]string{"policy": "override", "recon": "show", "reporting": "fx"}

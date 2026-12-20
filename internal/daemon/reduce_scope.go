@@ -25,7 +25,7 @@ const (
 // reduceUnlockedBook is the book a sweep may act on: every locked line is
 // taken out and disclosed as kept. A lock names an underlying, so the keep
 // list is resolved against this book first: the shares and every option on
-// them go together (owner, 2026-10-28 06:41 CET). What a net sweep counts is
+// them go together. What a net sweep counts is
 // reduceExposureBook's.
 func reduceUnlockedBook(pos *rpc.PositionsResult, locks rpc.HoldingLocks) (*rpc.PositionsResult, []rpc.TradeProposalReduceKept) {
 	if pos == nil || len(locks.Locks) == 0 {
@@ -52,11 +52,11 @@ func reduceUnlockedBook(pos *rpc.PositionsResult, locks rpc.HoldingLocks) (*rpc.
 
 // reduceExposureBook is the book whose net delta sets a net sweep's
 // direction and size: every line but a locked hedge. A hedge the owner
-// locked never sets the direction (owner, 2026-10-22 19:50 CEST: a hedge is
-// a hedge because the owner says so). A locked core line is exposure the
+// locked never sets the direction: a hedge is a hedge because the owner says
+// so. A locked core line is exposure the
 // owner keeps, so it counts though it is never traded, and the unlocked
-// protection over it is not read as a bare short (owner, 2026-10-28 12:04
-// CET: a sweep that left the core out sold the core's puts).
+// protection over it is not read as a bare short (a sweep that left the core
+// out would sell the core's puts).
 func reduceExposureBook(pos *rpc.PositionsResult, locks rpc.HoldingLocks) *rpc.PositionsResult {
 	if pos == nil || len(locks.Locks) == 0 {
 		return pos
@@ -220,8 +220,8 @@ func (s *Server) reduceMandateInput(ctx context.Context) (*mandate.Input, string
 
 // reduceMandateScores scores a plan on the mandate's measures, on the book
 // now and with every planned leg filled: the index stress, fall and rise,
-// and the loss measure against the loss room (owner, 2026-10-28 13:13 CET:
-// a plan is scored on both sides against the loss limit). trades maps a
+// and the loss measure against the loss room (a plan is scored on both sides
+// against the loss limit). trades maps a
 // contract to its signed quantity change.
 func (s *Server) reduceMandateScores(ctx context.Context, res *rpc.TradeProposalReducePortfolioResult, trades map[int]float64) {
 	input, why := s.reduceMandateInput(ctx)

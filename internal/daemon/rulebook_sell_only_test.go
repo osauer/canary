@@ -37,11 +37,11 @@ func previewCodes(ws []rpc.DataWarning) map[string]rpc.DataWarning {
 	return out
 }
 
-// Rules 3 and 15 judge each order by what it adds (owner, 2026-10-27 17:24
-// CET): rule 3 warns a buy that adds option premium, never a stock buy;
-// rule 15 warns an opening or adding order that moves net exposure further
-// from zero on the side it flags, a sale included, and never one that brings
-// it back. A close or reduce never warns; the warnings are advisory only.
+// Rules 3 and 15 judge each order by what it adds: rule 3 warns a buy that
+// adds option premium, never a stock buy; rule 15 warns an opening or adding
+// order that moves net exposure further from zero on the side it flags, a
+// sale included, and never one that brings it back. A close or reduce never
+// warns; the warnings are advisory only.
 func TestPreviewJudgesEachOrderByItsDirection(t *testing.T) {
 	stock := func(action string) rpc.OrderDraft {
 		return rpc.OrderDraft{Action: action, Contract: rpc.ContractParams{Symbol: "BBB", SecType: "STK"}}

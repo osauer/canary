@@ -13,8 +13,8 @@ import (
 
 // IBKR allows a client two account-summary subscriptions. A cancel that fails
 // while its socket stays up leaves one open at IBKR; two such failures refused
-// every later read with code 322 until the socket ended (2026-10-21,
-// 2026-10-22 and 2026-10-27, each after a Gateway stall). The next read on the
+// every later read with code 322 until the socket ended (three times, each
+// after a Gateway stall). The next read on the
 // same session must cancel the stranded subscription before it subscribes.
 func TestAccountSummaryNextReadCancelsStrandedSubscription(t *testing.T) {
 	c, conn, wire := settlementConnectorFixture(t)

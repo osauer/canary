@@ -93,11 +93,10 @@ func hedgeClosedSession(s *Server) {
 	}
 }
 
-// A hedge preview prices the sized leg through the one order path and
-// hands back its signed token, as a cut's leg does (owner decision
-// 2026-10-28 20:07 CET): five contracts sold at the bid, a plain limit good
-// for the day in regular hours. Its face value is far above the order cap,
-// which a hedge within max_contracts passes.
+// A hedge preview prices the sized leg through the one order path and hands
+// back its signed token, as a cut's leg does: five contracts sold at the
+// bid, a plain limit good for the day in regular hours. Its face value is
+// far above the order cap, which a hedge within max_contracts passes.
 func TestIndexHedgePreviewMintsATokenAtTheBid(t *testing.T) {
 	s := hedgeOrderServer(t, 25, mandateReductionStock("SPY", 9101, 3000, 50))
 	res := hedgePlan(t, s, rpc.TradeProposalReducePortfolioParams{})

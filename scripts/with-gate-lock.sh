@@ -7,10 +7,10 @@
 #   scripts/with-gate-lock.sh TARGET COMMAND [ARGS...]
 #
 # Several sessions share this Mac, each in its own worktree. Two full gates
-# side by side (load 31 on 14 cores, 2026-12-18) failed scenarios whose waits
+# side by side (load 31 on 14 cores) failed scenarios whose waits
 # are timed, and neither session could see the other. `make check`, `make
 # test` and `make test-sim` (the release body's tier run included) take this
-# lock around their heavy part (owner, 2026-12-18 07:57 CET: "Add the lock").
+# lock around their heavy part.
 #
 # - The lock is a file in the repository's common git directory, which every
 #   worktree of it shares.

@@ -27,10 +27,9 @@ type gatewayScheduleView struct {
 // required reports whether an outage over [from, until] touches a duty
 // window. In scheduled mode the operator's declaration is the whole duty
 // statement; no broker-side evidence is needed to quiet an off-duty interval.
-// (Until 2026-10-04 quieting also demanded completed portfolio inventory no
-// older than 24h, which a broker outage, or a restart during one, can never
-// supply, so the weekends and overnight windows the mode exists for stayed
-// at WARN.)
+// (Quieting does not also demand completed portfolio inventory no older than
+// 24h: a broker outage, or a restart during one, can never supply it, so the
+// weekends and overnight windows the mode exists for would stay at WARN.)
 func (v *gatewayScheduleView) required(from, until time.Time) bool {
 	if v == nil || v.unknown || until.Before(from) || from.Before(v.from) || !until.Before(v.until) {
 		return true
@@ -101,9 +100,9 @@ func compileGatewaySchedule(now time.Time, markets []marketcal.Market, before, a
 // declared duty baseline. Instruments the calendar cannot place — options,
 // futures, SMART-only routes, outside-RTH orders — neither widen nor veto it:
 // in scheduled mode the operator's declaration is the duty statement and
-// inventory is evidence that can only extend it. (Until 2026-10-03 such
-// inventory forced the unknown scope, so an option book kept every off-duty
-// outage at WARN.)
+// inventory is evidence that can only extend it. (Were such inventory to
+// force the unknown scope, an option book would keep every off-duty outage
+// at WARN.)
 func widenLoggingMarkets(markets []marketcal.Market, c ibkrlib.Contract) []marketcal.Market {
 	if m, ok := loggingPositionMarket(c); ok && !slices.Contains(markets, m) {
 		return append(markets, m)

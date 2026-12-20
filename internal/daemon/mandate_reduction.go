@@ -19,10 +19,9 @@ import (
 )
 
 // The mandate's forced reduction (internal-docs/design/mandate-risk-budget.md,
-// "Forced reduction"; owner decision 2026-10-14 06:26 CEST, "Protection that
-// acts": "on a budget breach, one reduce-only batch sized back to budget,
-// largest risk contributor first, pre-authorised with the 30-minute veto. The
-// brake releases when risk is back in budget, not when P&L recovers.").
+// "Forced reduction"): on a budget breach, one reduce-only batch sized back
+// to budget, pre-authorised with the 30-minute veto. The brake releases when
+// risk is back in budget, not when P&L recovers.
 //
 // While the risk constitution carries [mandate], two consecutive scheduled
 // verdicts at least five minutes apart reading reduce start a breach
@@ -30,9 +29,7 @@ import (
 // afresh, with the daemon's own evaluator on the book the verdict measured.
 // Cut by cut, the book re-evaluated after each: a gap loser of a name over
 // its gap cap, then the premium at risk left, each time the cheapest relief
-// first, the most of the loss removed per unit of value given up (owner
-// 2026-11-03 10:51 CET, replacing the 27 Oct order by the
-// largest premium per name), each by the
+// first, the most of the loss removed per unit of value given up, each by the
 // smallest whole step (contracts, or share lots) that takes the loss
 // measure to 0.95 × the loss room with every gap cap met, or else by the
 // step that takes the most off it. Short options are never
@@ -241,9 +238,9 @@ type mandateCut struct {
 	relief float64
 	// paid is a bought option's premium at risk as the Rulebook counts the
 	// line, the higher of the price paid and its value: the cut order's
-	// measure of what the line has cost against what it is worth (owner
-	// 2026-11-03 10:51 CET). Zero for shares, and for an option whose
-	// figure cannot be read, which then ranks on its loss.
+	// measure of what the line has cost against what it is worth. Zero for
+	// shares, and for an option whose figure cannot be read, which then ranks
+	// on its loss.
 	paid         float64
 	lossCut      float64
 	contribution float64
@@ -356,7 +353,7 @@ func (e *proposalEngine) mandateReductionProposals(policy protectionPolicy, stat
 	candidates, leftOut, covered := e.mandateCandidates(policy, in, pos, now)
 	// A hedge never makes the reduction sell: the calls are sized as if it were
 	// not held, so a book inside its room without it sells nothing. Its rise
-	// loss stays in the measure (owner decision 2026-10-28 20:07 CET), but no
+	// loss stays in the measure, but no
 	// call sale takes that off, and selling a call to offset it would only leave
 	// the hedge further past neutral. It stays out of the gap steps for the same
 	// reason: selling a call raises a neutral book's volatility.
@@ -412,7 +409,7 @@ func (e *proposalEngine) mandateReductionProposals(policy protectionPolicy, stat
 		if qty <= 0 {
 			continue
 		}
-		// 23/5 mixed-mark policy (Owner decision 2026-12-09 07:06 CET):
+		// 23/5 mixed-mark policy:
 		// outside the US options session, option rows are unmarked and cannot
 		// serve as a fresh quote for automated reduction sizing.
 		optionClosed := optionOnUSOptionsCalendar(c.row) && !optionSessionOpen(now)
@@ -504,8 +501,8 @@ func mandateHedgeCloseUnits(closes []mandateHedgeClose) int {
 }
 
 // mandateHedgeCloses sizes the buy-back of the held index hedges that have
-// passed neutral on the book as held (owner, 2026-11-06 14:23 CET: a hedge
-// allowed at the maximum loss must not outlive what it hedged). As the
+// passed neutral on the book as held: a hedge allowed at the maximum loss
+// must not outlive what it hedged. As the
 // reduction sells the calls, or a fall leaves them with less to lose, the short
 // stays while the loss it was offsetting goes; left alone it would end a bare
 // short of the index. It is sized on the verdict's book, so a fill shows at the
@@ -799,8 +796,7 @@ const mandateProtectionLeftOut = " (protection: the reduction never sells it)"
 
 // mandateHedgePut is a hedge-listed long put, which stays whatever it measures
 // as, in a fresh batch and in one held over from before: the mandate flattens
-// to its hedges (owner, 2026-10-14; 2026-11-04 21:04 CET, after the plan named
-// the SPY puts).
+// to its hedges.
 func mandateHedgePut(pol risk.RulebookPolicy, row rpc.PositionView) bool {
 	return row.Quantity > 0 && strings.EqualFold(strings.TrimSpace(row.Right), "P") && pol.IsHedgeSymbol(row.Symbol)
 }
@@ -1084,8 +1080,8 @@ func mandateSizeBatchBy(verdictBook mandate.Input, candidates map[string]*mandat
 			c.contribution, c.loss, c.value = rep.ContributionPct, rep.LossBase, math.Abs(rep.ValueBase)
 			// The batch's order is the relief on the verdict itself; a later
 			// pass re-reads c.loss as what is left of the leg, which must not
-			// move its place (3 Nov: a leg cut in the gap phase and re-read
-			// as its remainder ranked last).
+			// move its place (a leg cut in the gap phase and re-read as its
+			// remainder once ranked last).
 			c.relief = mandateRelief(max(c.loss, c.paid), c.value)
 		}
 	}
@@ -1110,9 +1106,8 @@ func mandateSizeBatchBy(verdictBook mandate.Input, candidates map[string]*mandat
 	}
 	// Expiry cuts lead the batch; the rest go nearest expiry first, options
 	// before shares, and within an expiry cheapest relief first: the most of
-	// the loss measure removed per unit of market value given up (owner
-	// 2026-11-03 10:51 and 11:21 CET), whatever name or phase
-	// cut them.
+	// the loss measure removed per unit of market value given up, whatever
+	// name or phase cut them.
 	batch.cuts = slices.DeleteFunc(slices.Clone(z.cuts), func(c *mandateCut) bool { return c.units <= 0 })
 	slices.SortStableFunc(batch.cuts, func(a, b *mandateCut) int {
 		if c := cmp.Compare(boolRank(a.phase != rpc.MandatePhaseExpiry), boolRank(b.phase != rpc.MandatePhaseExpiry)); c != 0 {
@@ -1189,7 +1184,7 @@ func (z *mandateSizer) reset() {
 }
 
 // sizeMain cuts gap breaches first, then the premium at risk left, the
-// cheapest relief first (owner 2026-11-03 10:51 CET), until
+// cheapest relief first, until
 // the loss measure reaches the target or nothing reduces further. Inside the target only
 // the owner sleeve's stop can be left, cut in its own sleeve alone by the
 // sleeve's volatility, as before.
@@ -1233,9 +1228,7 @@ func (z *mandateSizer) sizeMain() {
 				return
 			}
 			// The stop's cut: the smallest step that takes the sleeve's use to
-			// its stop target, half its risk at the stop (the owner's words
-			// of 2026-10-18 21:41 CEST: "reduce-only to half the sleeve's
-			// risk").
+			// its stop target, half its risk at the stop.
 			units, ok := z.move(top, func(over map[string]int) float64 { return mandateSleeveUseOf(z.eval(over), v.OwnerStop.Sleeve) }, v.OwnerStop.TargetUseBase)
 			if !ok {
 				exhausted[top.id] = true
@@ -1258,15 +1251,14 @@ func (z *mandateSizer) sizeMain() {
 }
 
 // cheapestPremium picks the next premium cut: the leg still reducible that
-// gives the cheapest relief per unit of market value given up
-// (owner 2026-11-03 10:51 CET; it replaces the 27 Oct order
-// of the largest premium per name). The batch then sells its cuts nearest
-// expiry first (mandateCheaperFirst). A deep out-of-the-money option, whose
-// premium at risk is its price paid while it is worth little, goes first;
-// a dated option worth about what it cost next; shares, whose loss to the
-// stop is a fraction of their value, last. Ties go to the larger loss.
+// gives the cheapest relief per unit of market value given up. The batch then
+// sells its cuts nearest expiry first (mandateCheaperFirst). A deep
+// out-of-the-money option, whose premium at risk is its price paid while it
+// is worth little, goes first; a dated option worth about what it cost next;
+// shares, whose loss to the stop is a fraction of their value, last. Ties go
+// to the larger loss.
 //
-// Since 2026-11-13 the loss measure counts an option at its value, so every
+// The loss measure counts an option at its value, so every
 // option removes its own value from the measure and that ratio no longer
 // tells one from another. The order therefore keeps the figure it was decided
 // on, the option's premium at risk over its value (mandateCut.paid), read
@@ -1337,8 +1329,8 @@ func mandateCheaperFirst(a, b *mandateCut) int {
 }
 
 // mandateExpiryKey sorts a cut by its option's expiry, nearest first; a
-// share line, which never expires, sorts after every option (owner
-// 2026-11-03 11:21 CET: the earlier expiries sell first).
+// share line, which never expires, sorts after every option: the earlier
+// expiries sell first.
 func mandateExpiryKey(c *mandateCut) string {
 	if c.leg.Kind != mandate.KindOption {
 		return "99999999"
@@ -1755,14 +1747,13 @@ func mandateMoneyOrderLimit(row rpc.PositionView, base string, maxOrderNotional,
 // (a buyback goes first and must fill before the shares it frees are sold),
 // held to the money caps, and an option to max_option_contracts as well
 // unless the order gate would pass it as a delta-reducing exit (in.Exits,
-// the gate's own test; owner decision 2026-11-13 12:27 CET, which amends the
-// blanket hold of 2026-11-03 20:47 CET: a cut the gate does not admit past
-// the contract cap was refused at every send, so that one keeps the cap).
+// the gate's own test: a cut the gate does not admit past the contract cap
+// was refused at every send, so that one keeps the cap).
 // A kept cut keeps its order while the caps still admit it, so a moving
 // mark does not re-size it; an order last held within the contract cap is
 // sized again once the gate lifts that cap. waits says why the order is
 // below the cut, and names the order as it is kept, not the cap of the
-// cycle that set it (2026-10-19: a kept order under a cap that no longer
+// cycle that set it (a kept order under a cap that no longer
 // binds read "the batch asks for 150; " with nothing after, and one kept at
 // 110 under a cap now at 111 named the 111).
 func mandateCycleQuantity(c *mandateCut, in mandateReductionInput, base string) (int, string) {
@@ -1949,7 +1940,7 @@ func prioritizeMandateRecords(records []automaticSubmissionRecord, proposals []r
 
 // mandateWaitsForBetterRank holds a due mandate record behind a better-ranked
 // row of its batch still inside its veto window, so the decided send order
-// (owner, 2026-11-03 11:21 CET) binds across clocks and not only within one
+// binds across clocks and not only within one
 // dispatch pass. It delays a row by at most one window past its own clock. A
 // better row that was refused, is held behind a hand order or stands more than
 // a window away does not hold it: nothing proves that row goes first, and the
@@ -2055,8 +2046,8 @@ func (e *proposalEngine) mandateReductionGive(prop rpc.TradeProposal) *rpc.Order
 // not the spread, decides.
 const mandateCheapLegSpreadPct = 200
 
-// mandateCheapLeg prices an option cut the spread cap refused at the bid
-// (owner decision 2026-11-03 13:29 CET): the preview at
+// mandateCheapLeg prices an option cut the spread cap refused at the bid:
+// the preview at
 // the touch stands when its give, mid minus the limit for every unit in the
 // base currency, is at most cheap_leg_give_pct_of_loss of the loss measure
 // the row removes. Nil, with why, sends the cut to the mid: not an option,

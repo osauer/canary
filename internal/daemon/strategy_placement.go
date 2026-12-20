@@ -20,8 +20,7 @@ import (
 )
 
 // Placement for the register's other entries (internal-docs/design/
-// mandate-risk-budget.md, "Placement", rules 1 to 5; built with the first
-// order path that sends a non-core entry's rows, 2026-10-19). Each entry
+// mandate-risk-budget.md, "Placement", rules 1 to 5). Each entry
 // trades one line, and its units of the line are what its own rows filled
 // (rule 1): the orders its submitted rows sent, read from the proposal
 // journal (the rows' submitted events carry the entry's id and line) and the
@@ -290,9 +289,8 @@ func strategyOwnerUnitsInBook(in *mandate.Input, conID int) float64 {
 }
 
 // mandateReservedIDs is the lines protection's automatic sales leave out:
-// the core's (owner decision D5, 2026-10-18 08:06 CEST) and every line the
-// kept verdict places whole in another entry's sleeve (extended under the
-// owner's instruction of 2026-10-19 07:07 CEST). A line the owner holds
+// the core's (owner decision D5) and every line the kept verdict places
+// whole in another entry's sleeve. A line the owner holds
 // units of, alone or beside an entry, keeps its automatic protection.
 func (s *Server) mandateReservedIDs(ctx context.Context) []int {
 	if s == nil {

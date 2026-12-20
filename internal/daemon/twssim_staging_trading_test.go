@@ -57,7 +57,7 @@ func TestSimulatedTWSStagedOrderWaitsForAPersonsTransmit(t *testing.T) {
 	// order for the instrument waits.
 	first, second := review(49.50), review(49.50)
 	// A hand-placed placing review taken while nothing waits, and a helper
-	// for one taken later (owner instruction 2026-12-16 06:51 CET).
+	// for one taken later.
 	placing := func() (rpc.OrderPreviewResult, *rpc.Error) {
 		limit := 49.40
 		return dispatchJSON[rpc.OrderPreviewResult](t, d.srv, rpc.MethodOrderPreview, rpc.OrderPreviewParams{Action: "BUY",
@@ -196,12 +196,11 @@ func TestSimulatedTWSStagedOrderWaitsForAPersonsTransmit(t *testing.T) {
 	}
 }
 
-// One option contract staged through the real daemon (owner instruction
-// 2026-12-15 20:51 CET, "Single-leg now") reaches the broker held, with the
-// option's identity on the frame as the broker's own field table reads it.
-// While it waits nothing is listed or filled, a second order on its
-// underlying (another option, the stock) is refused, a sold option that
-// opens a short is refused under the default policy, and the premium of
+// One option contract staged through the real daemon reaches the broker
+// held, with the option's identity on the frame as the broker's own field
+// table reads it. While it waits nothing is listed or filled, a second order
+// on its underlying (another option, the stock) is refused, a sold option
+// that opens a short is refused under the default policy, and the premium of
 // every waiting option buy is counted as committed, once. After a person's
 // Transmit the record and the journal follow it to its fill; the staging
 // token places nothing and the freeze refuses staging.
@@ -402,8 +401,8 @@ func TestSimulatedTWSStagedOptionWaitsForAPersonsTransmit(t *testing.T) {
 
 	// A limit off every option price increment (0.053) is sent as given:
 	// Canary checks no increment for an explicit limit, and the broker's
-	// WhatIf refuses it with 110, as paper TWS did on 2026-12-16
-	// (order-staging.md), so nothing is eligible to stage.
+	// WhatIf refuses it with 110, as paper TWS did (order-staging.md), so
+	// nothing is eligible to stage.
 	heldBefore := len(d.sim.HeldOrders())
 	off, rerr := review("BUY", named("SYNA", 50, "C"), 0.053)
 	if rerr == nil && off.SubmitEligible || off.Draft.LimitPrice != 0 && off.Draft.LimitPrice != 0.053 {
@@ -529,10 +528,10 @@ func TestSimulatedTWSStagedStockBuyCountsInStockEntryAdmission(t *testing.T) {
 }
 
 // Orders a person starts by a command other than order.preview are refused
-// while a staged line waits on their underlying (owner instruction
-// 2026-12-16 07:52 CET): a `strategies open` review, and its token taken
-// before the line was staged at the send; and a `reduce` of a held line.
-// Once the staged order fills, the strategy review is admitted again.
+// while a staged line waits on their underlying: a `strategies open` review,
+// and its token taken before the line was staged at the send; and a
+// `reduce` of a held line. Once the staged order fills, the strategy review
+// is admitted again.
 func TestSimulatedTWSStagedLineHoldsStrategyAndReduce(t *testing.T) {
 	d, exps := spreadDesk(t, 900003, []float64{90, 95, 100, 105, 110})
 	long := d.listedOption(900003, "SYNC", exps[3], 100, "C")

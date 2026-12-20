@@ -199,7 +199,7 @@ func (s *Server) handleAddMarket(ctx context.Context, req *rpc.Request) (*rpc.Ad
 		lap("horizons")
 		// The default log keeps warnings only; a discovery past its budget
 		// is one: rows in 3 s while the options session is open, 1.5 s on
-		// planning prices while it is closed (the owner's aim, 2026-11-24).
+		// planning prices while it is closed (the owner's aim).
 		budget := 3 * time.Second
 		if session.mode != "live" {
 			budget = 1500 * time.Millisecond
@@ -312,7 +312,7 @@ func addUsableCall(side addSide, row rpc.AddCallCandidate) bool {
 // addRoundGrace is how long a round's other quotes may run on once one of
 // them has answered as a usable call (addUsableCall). Without it a strike the broker never quotes held its
 // whole round, and so its horizon and the whole discovery, for the full
-// quote budget: one of four strikes on 2026-11-24 before the open. A quote
+// quote budget, as one of four strikes once did before the open. A quote
 // that answers inside the grace still competes; one that does not is a
 // missing quote. Until the first answer the full budget stands, since a
 // frozen quote after a daemon restart has taken longer than 1.5 s.
@@ -704,10 +704,10 @@ func (s *Server) addResolvedCallForSession(ctx context.Context, side addSide, c 
 }
 
 // The broker's frozen closing quote is the only closed-session price: it
-// returned no option daily bars on 2026-10-22, and after a daemon restart its
+// has returned no option daily bars, and after a daemon restart its
 // frozen quote took longer than 1.5 s, so this read gets the setup budget.
 // It does not wait for displayed sizes: a frozen quote carries none (both
-// sides and the model, no sizes, on 2026-11-24), and waiting for them spent
+// sides and the model, no sizes), and waiting for them spent
 // the whole budget on every closed-session quote.
 func (s *Server) addPlanningCallQuote(ctx context.Context, c *ibkr.Connector, binding ibkr.ConnectorSessionBinding, call rpc.ContractParams) *rpc.SetupOptionQuote {
 	authority := s.setupQuoteAuthority(c, binding)

@@ -29,7 +29,7 @@ type deskAuthorityRecord struct {
 	LastRequestHash string    `json:"last_request_hash,omitempty"`
 	ControlProcess  time.Time `json:"control_process,omitzero"`
 	// BrakeEpisode was the drawdown brake's engagement count when full scope
-	// was confirmed, before the hold read the mandate (B5, 2026-10-31); kept
+	// was confirmed, before the hold read the mandate (build B5); kept
 	// so older records still decode, written no more.
 	BrakeEpisode uint64 `json:"brake_episode,omitempty"`
 	// MandateEpisode is the last breach episode the mandate's reduction had
@@ -67,8 +67,7 @@ func (s *Server) readDeskAuthority(ctx context.Context) (deskAuthorityRecord, er
 	}
 	// Each breach of the mandate's loss room holds full scope at protection
 	// until the owner confirms full again on a device after the book is back
-	// within the room (owner decision 2026-10-10 07:51 CEST for the brake;
-	// since 2026-10-31 the hold reads the mandate, not the [capital] ladder,
+	// within the room (the hold reads the mandate, not the [capital] ladder,
 	// build B5). Protection and reductions keep running.
 	if out.Scope == "full" {
 		if last, engaged, known := s.deskAuthorityHold(ctx); !known || engaged || last != out.MandateEpisode {
@@ -112,7 +111,7 @@ func validDeskAuthorityTerms(t rpc.DeskAuthorityTerms) bool {
 }
 
 // deskAuthorityFullHeldRefusal is the owner's sentence while a mandate breach
-// holds Fully armed (build B5, owner 2026-10-31).
+// holds Fully armed (build B5).
 const deskAuthorityFullHeldRefusal = "full automatic trading can be confirmed once the book is back within the mandate's loss room; protection can be armed now"
 
 func (s *Server) handleDeskAuthorityPrepare(ctx context.Context, req *rpc.Request) (rpc.DeskAuthorityPrepared, error) {

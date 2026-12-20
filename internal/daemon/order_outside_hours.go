@@ -20,9 +20,8 @@ const previewOutsideHoursCode = "outside_hours_not_allowed"
 //
 // Since 2026-12-06 the broker works such an order on a US stock from 21:00 to
 // 20:00 New York the next day, through the exchanges' new night session;
-// before, from 04:00 to 20:00. The owner's decision of 2026-12-06 11:31 CET
-// ("Yes, build", to the plan with night orders refused): Canary does not send
-// an order that would work at night. A marked US stock order is good for the
+// before, from 04:00 to 20:00. Canary does not send an order that would work
+// at night. A marked US stock order is good for the
 // day, so it is sent only while the stock trade day is in its pre-market,
 // regular or after-hours phase and then ends at 20:00; sent at night, in the
 // 20:00 pause, on a weekend or on a holiday it would start working at the next

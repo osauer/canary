@@ -10,8 +10,8 @@ import (
 )
 
 // projectReducePortfolioReview only annotates the already-sized net preview
-// (owner, 2026-10-19: net delta before and after, and every contract left
-// unchanged with its reason). It uses the same position snapshot and prepared
+// (net delta before and after, and every contract left unchanged with its
+// reason). It uses the same position snapshot and prepared
 // legs, never a second read or a new allocation. Blocked legs contribute
 // nothing to the estimated reduction. Locked lines (res.Kept) join the same
 // list, so the review names what is kept once.

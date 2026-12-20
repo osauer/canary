@@ -21,12 +21,11 @@ func mandateReductionHedgePut(conID int, contracts, mark, paid float64) rpc.Posi
 }
 
 // The mandate's loss measure counts a bought option at what it is worth
-// today, what the line can still lose (owner, 2026-11-13 05:00 CET). The
-// price paid above that is a loss already taken: it sits in the drawdown
-// that shrank the loss room, so counting it here counted it twice. The
-// Rulebook's premium at risk keeps the higher of the two, and a row without
-// a value falls back to the price paid, since a worthless line and an
-// unmarked one read alike.
+// today, what the line can still lose. The price paid above that is a loss
+// already taken: it sits in the drawdown that shrank the loss room, so
+// counting it here counted it twice. The Rulebook's premium at risk keeps
+// the higher of the two, and a row without a value falls back to the price
+// paid, since a worthless line and an unmarked one read alike.
 func TestMandateLossCountsAnOptionAtTodaysValue(t *testing.T) {
 	t.Parallel()
 	losing := mandateReductionCall("SYNA", 9101, 10, 150, 100, 2, "20270115") // worth 2,000 EUR
@@ -76,9 +75,9 @@ func TestMandateLossLeavesProtectionOut(t *testing.T) {
 
 // With protection worth more than the whole loss room, the forced reduction
 // cuts the calls to the target and stops: it reaches the target, keeps part
-// of the line and never touches the put. Before 2026-11-13 the put's
-// premium stayed in the measure, no call sale could take it off, and the
-// plan sold every call without reaching the target.
+// of the line and never touches the put. When the put's premium stayed in
+// the measure, no call sale could take it off, and the plan sold every call
+// without reaching the target.
 func TestMandateReductionStopsAtTheTargetBesideProtection(t *testing.T) {
 	t.Parallel()
 	calls := mandateReductionCall("SYNA", 9101, 40, 100, 100, 15, "20270115") // 60,000 EUR

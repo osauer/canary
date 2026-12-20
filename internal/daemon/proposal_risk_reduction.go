@@ -16,7 +16,7 @@ import (
 	"github.com/osauer/canary/v4/internal/rpc"
 )
 
-// The risk-reduction bucket (owner decision 2026-09-26) trims an issuer at
+// The risk-reduction bucket trims an issuer at
 // rule 1's act level back to its watch level on the Rulebook's own
 // worst-case-loss measure; the levels live in rulebook-policy.toml.
 
@@ -45,7 +45,7 @@ func (e *proposalEngine) issuerConcentrationInputs(ctx context.Context, acct *rp
 }
 
 // riskReductionProposals trims every issuer at rule 1's act level back to its
-// watch level on the same worst-case-loss measure (owner decision 2026-09-26).
+// watch level on the same worst-case-loss measure.
 // Cost-ranked alternatives (rolls, collars, trims spread across legs) are a
 // later step; each issuer gets one reduce-only order on the leg that loses
 // most at its worst price.

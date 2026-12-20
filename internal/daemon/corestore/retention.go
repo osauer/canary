@@ -26,8 +26,6 @@ var ErrRetentionClockUnverified = errors.New("corestore: retention clock is not 
 // record, it holds fill quotes, scorecard decisions, setup markouts and
 // earnings proofs that are read years back or by id, and its delete guard is
 // lifted only by a migration (see the package doc).
-// Owner instruction 2026-12-09 07:06 CET. Until 2026-12-09 08:39 CET the pass
-// also deleted every observation older than 180 days, whatever its kind.
 type RetentionOptions struct {
 	// StateDocumentKinds lists transient state_documents kinds eligible for
 	// age-based pruning when updated_at precedes StateDocumentBefore.

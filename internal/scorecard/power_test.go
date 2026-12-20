@@ -28,7 +28,7 @@ import (
 type gateRule struct {
 	name string
 	// established reads the bar from an effective sample; futile the kill
-	// rule. todayGate is the gate shipped on 2026-10-14 for comparison: one
+	// rule. todayGate is the first gate shipped, for comparison: one
 	// unit per week through its mean, variance one, E ≥ 100, n ≥ 100,
 	// P(score > 0.05) ≥ 0.95; futile at n ≥ 60 and P(score > 0.10) < 0.05.
 	established func(nEff, sEff float64, weeks int) bool

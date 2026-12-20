@@ -65,8 +65,8 @@ func runDaemon(args []string) {
 		return
 	}
 
-	// Only unreadable account-identity pins stop the daemon (owner decision
-	// 2026-09-26); every other unreadable part runs on Canary's default and is
+	// Only unreadable account-identity pins stop the daemon; every other
+	// unreadable part runs on Canary's default and is
 	// reported on status, the brief and the alert inbox.
 	socketPath := *socket
 	if socketPath == "" {

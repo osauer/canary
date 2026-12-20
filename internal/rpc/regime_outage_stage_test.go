@@ -21,15 +21,15 @@ func heldRed(meta *RegimeIndicatorMeta, status *string, confirmed bool) {
 	}
 }
 
-// 2026-11-21 06:30 CET: TWS lost its IBKR link. VIX/VIX3M and HYG/SPY lost
-// their spot ticks and held their red bands; VVIX stayed an eligible red on
-// Cboe's close. The vol and credit clusters had confirmed stress at 05:44,
-// and the outage alone took credit's confirmation away, so the stage read
-// early_warning and on a trading date would have relaxed the Rulebook. A
-// stage that reads calmer only because an outage hid a confirmation cannot
-// prove itself: the required-input gate blanks it to data_quality, which
-// holds the Rulebook's latch. A held red that never confirmed hides nothing
-// and leaves the dark-witness early warning of 2026-11-18 as it was.
+// TWS loses its IBKR link. VIX/VIX3M and HYG/SPY lose their spot ticks and
+// hold their red bands; VVIX stays an eligible red on Cboe's close. The vol
+// and credit clusters had confirmed stress before, and the outage alone
+// takes credit's confirmation away, so the stage would read early_warning
+// and on a trading date relax the Rulebook. A stage that reads calmer only
+// because an outage hid a confirmation cannot prove itself: the
+// required-input gate blanks it to data_quality, which holds the Rulebook's
+// latch. A held red that never confirmed hides nothing and leaves the
+// dark-witness early warning as it was.
 func TestRegimeOutageNeverReadsCalmerThanTheConfirmationItHid(t *testing.T) {
 	outage := func(confirmed bool) *RegimeSnapshotResult {
 		r := calmRegime()
@@ -70,7 +70,7 @@ func latchedOverdue(meta *RegimeIndicatorMeta, status *string) {
 }
 
 // The counterfactual re-reads the snapshot under the witness and co-sign
-// rules, never by adding a cluster per dark red (Fable review 2026-11-21).
+// rules, never by adding a cluster per dark red.
 func TestRegimeOutageCounterfactualKeepsTheWitnessRules(t *testing.T) {
 	for _, tc := range []struct {
 		name  string
@@ -121,9 +121,9 @@ func TestRegimeEligibilityCarriesTheLatchThroughACurrencyGap(t *testing.T) {
 
 // A confirming row between two publications keeps its confirmation.
 // Confirmed stress on VVIX and USD/JPY: at 17:00 New York USD/JPY goes not
-// due for its daily pause and keeps its red band. Until 2026-11-22 only a
-// witness kept its eligibility through its not-due window, so the stage fell
-// to early_warning on the schedule alone and on a trading date relaxed the
+// due for its daily pause and keeps its red band. Were only a witness to
+// keep its eligibility through its not-due window, the stage would fall to
+// early_warning on the schedule alone and on a trading date relax the
 // Rulebook until the next reading. A not-due red that never confirmed
 // confirms nothing.
 func TestRegimeScheduleNeverReadsCalmerThanTheConfirmationItHid(t *testing.T) {

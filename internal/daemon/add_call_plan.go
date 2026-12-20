@@ -96,7 +96,7 @@ func (s *Server) addOptionCap() int {
 // preview, a plain limit: an option carries no Adaptive (adaptiveSupported).
 // Rounding is an explicit draft preference, never spending authority.
 // A known option cap holds the size, rounding included: a plan never sizes
-// into a refusal (owner review 2026-10-23 16:50 CEST).
+// into a refusal.
 func planCallQuantity(ctx context.Context, p rpc.AddCallPlanParams, maxContracts int, previewOrder func(context.Context, rpc.OrderPreviewParams) (*rpc.OrderPreviewResult, error)) (*rpc.AddCallPlanResult, error) {
 	c := p.Contract
 	n := int(math.Min(1000000, math.Floor(p.Budget/(p.LimitPrice*100))))

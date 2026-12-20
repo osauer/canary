@@ -70,8 +70,8 @@ func TestEarningsProviderOutcomeLogGate(t *testing.T) {
 // not_entitled for every followed name on every daily retry while Nasdaq
 // alone decides the dates, which the brief tells the reader. The first
 // verdict for a name warns; a retry that only confirms it is not news and
-// drops to DEBUG (on 2026-10-06..08 it warned at 06:00 every day). Any other
-// outcome in between makes the next not_entitled news again.
+// drops to DEBUG (it once warned at 06:00 every day). Any other outcome in
+// between makes the next not_entitled news again.
 func TestEarningsUnentitledProviderWarnsOncePerVerdict(t *testing.T) {
 	t.Parallel()
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -138,13 +138,13 @@ func TestEarningsUnentitledProviderWarnsOncePerVerdict(t *testing.T) {
 	}
 }
 
-// A learned date is an event the desk keeps. Nasdaq carried 2026-10-29 for
-// a held name until the day, then answered its no-date text on 2026-10-30, and every
-// later look read "no date published" as if the print had never been known
-// (analysis 2026-10-31). After the day the name reads reported on that date,
-// a later no-date answer never erases it, and a restart reads the event back
-// from daemon.db. A date the vendor pulls before the day is withdrawn, not
-// reported, and the row says so.
+// A learned date is an event the desk keeps. Nasdaq carried a held name's
+// date until the day, then answered its no-date text the day after, and
+// every later look read "no date published" as if the print had never been
+// known. After the day the name reads reported on that date, a later no-date
+// answer never erases it, and a restart reads the event back from daemon.db.
+// A date the vendor pulls before the day is withdrawn, not reported, and the
+// row says so.
 func TestEarningsLearnedDateIsKeptAsAReportedEvent(t *testing.T) {
 	t.Parallel()
 	var mu sync.Mutex

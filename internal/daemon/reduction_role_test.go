@@ -88,8 +88,8 @@ func TestReductionUnknownIndexPutIsHeldWithoutCallingItProtection(t *testing.T) 
 	}
 }
 
-// The 2026-11-04 book: a large long position whose options carry a delta but
-// no underlying price drops out of the long book, and the index puts then read
+// A live book: a large long position whose options carry a delta but no
+// underlying price drops out of the long book, and the index puts then read
 // as over-hedged. A book Canary cannot measure says nothing about the hedge:
 // neither reduction may treat the puts as directional on it.
 func TestReductionIncompleteLongBookLeavesTheIndexPutsAlone(t *testing.T) {
@@ -110,8 +110,8 @@ func TestReductionIncompleteLongBookLeavesTheIndexPutsAlone(t *testing.T) {
 }
 
 // A batch sized before that rule stands over a restart while no verdict can be
-// trusted: holding it must not keep naming the put as a sale (2026-11-05, the
-// first start on the new build still listed both puts of the 4 November batch).
+// trusted: holding it must not keep naming the put as a sale (the first start
+// on the new build still listed both puts of the earlier batch).
 func TestMandateHeldBatchDropsAHedgeListedPut(t *testing.T) {
 	pos := reductionRoleBook(100)
 	policy := budgetTestPolicy(rpc.BudgetReductionModeActive, 0, 0)
@@ -127,9 +127,9 @@ func TestMandateHeldBatchDropsAHedgeListedPut(t *testing.T) {
 	}
 }
 
-// The owner's rule (2026-11-04 21:04 CET): the forced reduction never sells a
-// hedge-listed long put, measured as a hedge or not. The mandate flattens to
-// its hedges. A budget row may still name one, and that row waits for a tap.
+// The forced reduction never sells a hedge-listed long put, measured as a
+// hedge or not. The mandate flattens to its hedges. A budget row may still
+// name one, and that row waits for a tap.
 func TestMandateReductionNeverSellsAHedgeListedPut(t *testing.T) {
 	pos := reductionRoleBook(100) // a small long book: the put measures directional
 	policy := budgetTestPolicy(rpc.BudgetReductionModeActive, 0, 0)

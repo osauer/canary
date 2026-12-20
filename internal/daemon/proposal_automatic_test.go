@@ -536,9 +536,9 @@ func TestAutomaticDisappearedProposalIsSuperseded(t *testing.T) {
 }
 
 // A revision that changes and changes back must leave the row with a live
-// record. On 2026-10-31 the reduction batch's revisions flipped and returned
-// three times; each return found the superseded record for that revision and
-// no new one was made, so the whole batch sat without a record.
+// record. The reduction batch's revisions once flipped and returned three
+// times; each return found the superseded record for that revision and no
+// new one was made, so the whole batch sat without a record.
 func TestAutomaticReturningRevisionGetsAFreshRecord(t *testing.T) {
 	t.Parallel()
 	rig := newAutomaticTestRig(t, automaticTrailingStopAuthority)
@@ -588,9 +588,9 @@ func TestAutomaticReturningRevisionGetsAFreshRecord(t *testing.T) {
 
 // A trailing stop carries its initial stop price and rests at the broker
 // before the open on a weekday, but a send while the currency market is
-// closed is refused for want of the exact-session FX quote and never retried
-// (2026-10-31, 15:14 CET on a Saturday). Its record waits for the currency
-// market's next open and keeps its window otherwise.
+// closed (a Saturday afternoon) is refused for want of the exact-session FX
+// quote and never retried. Its record waits for the currency market's next
+// open and keeps its window otherwise.
 func TestAutomaticTrailingStopWaitsForTheCurrencySession(t *testing.T) {
 	t.Parallel()
 	rig := newAutomaticTestRig(t, automaticTrailingStopAuthority)

@@ -88,9 +88,8 @@ error rows are unranked.
 **A witness nobody can read.** When a witness row is failed, unavailable,
 overdue or past its age bound and a co-sign is yellow or red, a stage that
 would read calm reads `early_warning` instead, and not `data_quality`: what
-cannot be read is assumed to be the worst (owner, 2026-11-18 14:47 CET; it keeps the
-operator decision of 2026-08-11 that unknown cash evidence never softens a
-live warning). The warning
+cannot be read is assumed to be the worst, and unknown cash evidence never
+softens a live warning. The warning
 opener is `witness_unavailable`, a red co-sign is named "weak", and the
 trading rulebook moves to its early-warning thresholds. While that warning is
 open, an outage of a co-sign row does not count toward the two-cluster floor.
@@ -104,8 +103,7 @@ A reading that is not due yet is not dark:
   carries the close by then; it is not measured.
 - VIX/VIX3M holds the prior VIX3M close for five minutes from 09:31 New York.
 - A VIX3M tick carried for up to 15 minutes while VIX stays within 1% is still
-  a reading. It degrades readiness and opens no warning (owner, 2026-11-19
-  06:19 CET).
+  a reading. It degrades readiness and opens no warning.
 
 What still bounds the read: no impaired input moves a stress stage below
 `confirmed_stress` when that stands, a stress stage that proves nothing reads
@@ -151,13 +149,13 @@ class of its rows.
   needs VIX3M too.
 - A VVIX close on its dated `not_due` schedule is bounded by its next due
   time, not by `max_age_seconds`.
-- The blank floor of two (operator, 2026-07-31; `RegimeCurrencyBlankFloor`,
+- The blank floor of two (`RegimeCurrencyBlankFloor`,
   `internal/rpc/lifecycle.go`) counts impaired clusters as well as defective
   ones, the stricter reading. While a dark-witness warning is open only
   witness clusters count toward it.
 - A gamma blocked on open interest, model source or coverage is a defect;
   only a cadence-only block is excused. While gamma is `pending` readiness
-  stays `ready` with the pending row disclosed (operator, 2026-07-31).
+  stays `ready` with the pending row disclosed.
 - The other decided numbers live beside their code: gamma's 30-minute grace
   in `gammaPublicationWindow` (`internal/daemon/gamma_handler.go`), the VIX3M
   carry's 1% and 15 minutes in `vix3mCarryMaxVIXMovePct` and
@@ -248,11 +246,11 @@ Applied after stage selection and disclosed in `lifecycle.governors[]`:
 2. If a confirming cluster's source health is stale, partial or degraded,
    severity caps at watch. An unrelated dead feed does not mute a fresh
    confirmation. A cluster holding its confirmation through its own `not_due`
-   window caps severity only when fewer than two current clusters confirm
-   (since 2026-11-22). A panic on a current SPY print is exempt from both caps.
+   window caps severity only when fewer than two current clusters confirm.
+   A panic on a current SPY print is exempt from both caps.
 3. When equity volatility, funding and cash credit are all eligible red and
    standing, a confirmed stress reads act and sends a push alert, also on a
-   flat market and without a tape co-sign (owner, 2026-11-18 16:56 CET).
+   flat market and without a tape co-sign.
    Co-signs do not count toward the three.
 
 Display tone follows the governed severity, not the stage.

@@ -234,7 +234,7 @@ func TestIndexStreamUnitsAreOneName(t *testing.T) {
 }
 
 // TestDecisionIDStaysOnTheStatementClock: the id hashes the statement's own
-// wall clock, the value the ids of 2026-10-14 were hashed from when the
+// wall clock, the value the first ids were hashed from when the
 // parser still read it as UTC, so the append-only ledger keeps its ids now
 // that the execution time is the true instant (13:45:30Z is 09:45:30 on
 // the statement's Eastern clock in summer).

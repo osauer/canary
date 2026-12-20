@@ -9,18 +9,17 @@ import (
 	"slices"
 )
 
-// Strategy one, strong names on short dips (owner decisions 2026-11-03
-// 13:29 CET). The rule is strong-names-v1, the lab spec s7_strong_names: US
-// common shares liquid enough and calm enough, in a rising trend, ranked by
-// their 126-session return over SPY's into a watch list of 20 and a leading
-// set of 8 (selection only, never an entry gate), entered the session after
-// a close 3% to 12% under the 10-session high while the regime gate is on or
-// half, in shares, sized to lose 0.5% of the risk base at a stop 2.5 average
-// true ranges under the entry, at most 5% of the risk base per name, times
-// the regime gate's scale, with one add at a new 20-session high, held under
-// a 2.5-ATR trailing stop and out on two closes under the 50-session
-// average, at most 8 names, and a name leaving the watch list after 10
-// sessions outside the top 20 or on a trend break.
+// Strategy one, strong names on short dips. The rule is strong-names-v1, the
+// lab spec s7_strong_names: US common shares liquid enough and calm enough, in
+// a rising trend, ranked by their 126-session return over SPY's into a watch
+// list of 20 and a leading set of 8 (selection only, never an entry gate),
+// entered the session after a close 3% to 12% under the 10-session high while
+// the regime gate is on or half, in shares, sized to lose 0.5% of the risk
+// base at a stop 2.5 average true ranges under the entry, at most 5% of the
+// risk base per name, times the regime gate's scale, with one add at a new
+// 20-session high, held under a 2.5-ATR trailing stop and out on two closes
+// under the 50-session average, at most 8 names, and a name leaving the watch
+// list after 10 sessions outside the top 20 or on a trend break.
 //
 // The numbers are the rule's, compiled with it like the core's: a change is
 // a new rule and a new spec version, never a policy key. How much of the
@@ -35,7 +34,7 @@ const (
 	StrongNamesRuleID = "strong-names-v1"
 	StrongNamesSpecID = "s7_strong_names"
 	// StrongNamesSpecHash is the lab registry's hash of the spec as
-	// registered on 2026-11-03 (R0).
+	// first registered (R0).
 	StrongNamesSpecHash = "3e395e3b54e1321ab87d49b6059af1d05e0e83e54e8c674882deeea0ee5c090d"
 )
 

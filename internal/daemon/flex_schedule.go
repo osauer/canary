@@ -130,8 +130,7 @@ func flexScheduleLocation() *time.Location {
 // when IBKR's Flex service answers code 1025 for its weekend maintenance. It
 // did so from 00:10 to about 02:10 New York time on 17 Oct, 7 Nov and 14 Nov
 // 2026, and past 03:30 on 21 Nov, so the whole Saturday counts. It is IBKR's
-// schedule, not owner policy (owner instruction 2026-11-21 07:39 CET: read
-// Flex 1025 on a Saturday as scheduled maintenance).
+// schedule, not owner policy.
 func flexSaturdayMaintenance(at time.Time) bool {
 	if at.IsZero() {
 		return false

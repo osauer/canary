@@ -76,14 +76,14 @@ func hasMCPSubtool(names map[string]bool, parent string) bool {
 }
 
 func TestNoTradingTools(t *testing.T) {
-	// Owner decision 2026-12-13 11:11 CET: canary_reporting_setup is the sole
+	// canary_reporting_setup is the sole
 	// non-readOnlyHint MCP tool so MCP hosts ask human confirmation before
 	// opening Canary's ephemeral local loopback browser setup window. It
 	// accepts no parameters and touches no broker or order path.
 	//
-	// Owner decisions 2026-12-15 08:24 and 09:39 CET: canary_staging_order
-	// stages one reviewed order untransmitted in TWS for the user to
-	// transmit there, and canary_staging turns staging on and off. Neither
+	// canary_staging_order stages one reviewed order untransmitted in TWS for
+	// the user to transmit there, and canary_staging turns staging on and
+	// off. Neither
 	// can transmit, change or cancel an order (TestStagingToolsReachOnlyStaging).
 	nonReadOnlyAllowed := map[string]bool{
 		"canary_reporting_setup": true,
@@ -124,8 +124,7 @@ func TestNoToolReachesPreviewOrExecution(t *testing.T) {
 	for _, tool := range Tools {
 		for _, method := range append(slices.Clone(tool.RPCMethods), mcpToolMethodsForCall(tool.Name, nil)...) {
 			// canary_staging_order asks for a staging review, never a placing
-			// one (owner decision 2026-12-15 08:24 CET); the next test holds
-			// it to that.
+			// one; the next test holds it to that.
 			if tool.Name == stageOrderTool.Name && method == rpc.MethodOrderPreview {
 				continue
 			}
@@ -219,10 +218,10 @@ func TestStagingToolsReachOnlyStaging(t *testing.T) {
 		t.Fatalf("review only: calls = %v, err = %v", calls, err)
 	}
 
-	// One option contract (owner instruction 2026-12-15 20:51 CET, "Single-leg
-	// now"), named as canary_chains_live returns it: the review is a staging
-	// review of an OPT contract with the expiry the daemon reads, and the
-	// answer echoes the resolved contract, the effect and the total premium.
+	// One option contract, named as canary_chains_live returns it: the review
+	// is a staging review of an OPT contract with the expiry the daemon
+	// reads, and the answer echoes the resolved contract, the effect and the
+	// total premium.
 	wantSecType, calls = "OPT", nil
 	opt := stageOrderArgs{Action: "buy", Symbol: "synthb", Quantity: 2, LimitPrice: 2.35, Expiry: "2030-01-18", Strike: 100, Right: "call", TradingClass: "synthb", ReviewOnly: true}
 	raw, err = stageOrder(t.Context(), daemon, opt)
@@ -624,7 +623,7 @@ func TestMCPToolsDeclareCataloguedMethodsAndHeadroom(t *testing.T) {
 }
 
 // canary_rules tells an agent what rule 1 now measures and where each
-// offender's own band and the issuer detail live (owner decision 2026-09-26).
+// offender's own band and the issuer detail live.
 func TestRulesDescribesIssuerConcentrationContract(t *testing.T) {
 	tool, ok := lookupTool("canary_rules")
 	if !ok {

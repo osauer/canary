@@ -17,9 +17,7 @@ import (
 	"github.com/osauer/canary/v4/internal/rpc"
 )
 
-// An entry's signal series (strategy-evaluator.md §7; decided by the
-// integrating session under the owner's delegation of 2026-10-19 07:07
-// CEST): the trend and the
+// An entry's signal series (strategy-evaluator.md §7): the trend and the
 // volatility are the fund's, not one share class's, so an entry whose traded
 // class is too young to fill the evaluator's window names another listed
 // class of the same fund with enough history (signal_isin, signal_currency)

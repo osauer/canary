@@ -14,7 +14,7 @@ import (
 // A persisted IBKR key, fingerprint or term must keep its bytes for as long as a
 // daemon.db written before the second broker exists: there is no migration. This
 // table pins every scoped family to the bytes the tree produced before the broker
-// kind entered the scope (recorded at 2928cd46, 2026-11-04), under a synthetic paper
+// kind entered the scope (recorded at 2928cd46), under a synthetic paper
 // account, and holds the second broker's bytes apart from them.
 func scopeFamilies(t *testing.T, scope brokerStateScope) map[string]string {
 	t.Helper()

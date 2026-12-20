@@ -18,7 +18,7 @@ const evidenceHoldWarnAfter = time.Second
 
 // noteEvidenceHold names a WithStableBrokerEvidence commit that held the
 // evidence write side from acquired for evidenceHoldWarnAfter or longer, and
-// how long it waited from began to take it. On 2026-11-19 the reader stalled
+// how long it waited from began to take it. Once the reader stalled
 // for eight minutes at the US open and the log could not say what held it.
 // Other evidence and publication holders (protected sends, connector
 // publication, the portfolio and PnL captures) are not timed here.

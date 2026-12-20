@@ -22,8 +22,7 @@ import (
 )
 
 // The core on the line IBKR lists under its ISIN, on that line's own
-// exchange (owner decision 2026-10-18 08:06 CEST): synthetic London lines,
-// synthetic closes, no account data.
+// exchange: synthetic London lines, synthetic closes, no account data.
 
 // coreLondonServer is the core test server with a London line resolved
 // and, unless series is false, its series on London's calendar.
@@ -202,12 +201,11 @@ func TestMandateMeasuresTheFundsLondonLineAsTheIndex(t *testing.T) {
 	}
 }
 
-// D5 (owner decision 2026-10-18 08:06 CEST): protection's automatic sales
-// leave out the core's contract. Its trailing stop is still served for the
-// owner's hand but gets no automatic record and does not read
-// pre-authorised; a record made before the core used the line is
-// superseded; the mandate's forced reduction on the same line keeps its
-// record; another line's stop is unchanged.
+// D5: protection's automatic sales leave out the core's contract. Its
+// trailing stop is still served for the owner's hand but gets no automatic
+// record and does not read pre-authorised; a record made before the core used
+// the line is superseded; the mandate's forced reduction on the same line
+// keeps its record; another line's stop is unchanged.
 func TestProtectionLeavesTheCoreToTheForcedReduction(t *testing.T) {
 	t.Parallel()
 	rig := newAutomaticTestRig(t, `pre_authorised = ["trailing_stop", "mandate_reduction"]`)

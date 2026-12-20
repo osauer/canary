@@ -12,10 +12,10 @@ import (
 	"time"
 )
 
-// Owner decision 2026-09-26, end to end through the real daemon binary in a
-// fresh HOME: the first start writes every policy file from Canary's
-// defaults; a file deleted between restarts comes back; a broken file is left
-// alone and never stops the daemon.
+// End to end through the real daemon binary in a fresh HOME: the first start
+// writes every policy file from Canary's defaults; a file deleted between
+// restarts comes back; a broken file is left alone and never stops the
+// daemon.
 func TestLifecycle_FreshInstallWritesPolicyFilesAndRestartsKeepThem(t *testing.T) {
 	t.Parallel()
 	env, socketPath, _ := lifecycleEnv(t)

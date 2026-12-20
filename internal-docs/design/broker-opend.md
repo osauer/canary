@@ -166,20 +166,18 @@ last), and Edge, statement reporting and reconciliation under OpenD.
 
 ## Owner decisions
 
-| Date | Decision |
-| --- | --- |
-| 2026-11-03 09:49 CET | Futu OpenD becomes the second broker. |
-| 2026-11-04 16:01 CET | One daemon per broker, aggregation and routing in Desk; the route is a term of every Desk order; a cross-book measure waits for a real Futu book. |
-| 2026-11-04 16:03 CET | Two daemons side by side with separate state; one account under two kinds never gives the same key bytes. |
-| 2026-11-04 20:00 CET | `google.golang.org/protobuf` accepted as a direct dependency, with CI's checksum-pinned `protoc`. |
-| 2026-11-05 07:47 CET | The additive instrument identity accepted. |
-| 2026-11-05 08:37 CET | A lost OpenD session names OpenD. |
-| 2026-11-05 15:05 CET | Non-stock holdings are listed apart at OpenD's value, and the book reads incomplete. |
-| 2026-11-07 08:57 CET | Experimental moomoo ships in v3.35.0. |
-| 2026-11-08 | Each row of what OpenD supplies is settled before a capability is built on it. |
-| 2026-11-08 19:50 CET | The regime runs on OpenD; a missing input is named in the reader's words (approved 2026-11-12 05:09 CET). |
-| 2026-11-09 | Capabilities move behind the seam one per checkpoint, cheapest first, order sending last; one needing data OpenD lacks stays refused and names the gap. |
-| 2026-11-11 19:19 CET | One process serves one broker, with its own store, rules and mandate; none merges books; the cross-account view is Desk's and the Canary CLI never shows a sum. |
+- Futu OpenD is the second broker.
+- One daemon per broker, aggregation and routing in Desk; the route is a term of every Desk order; a cross-book measure waits for a real Futu book.
+- Two daemons side by side with separate state; one account under two kinds never gives the same key bytes.
+- `google.golang.org/protobuf` is accepted as a direct dependency, with CI's checksum-pinned `protoc`.
+- The additive instrument identity is accepted.
+- A lost OpenD session names OpenD.
+- Non-stock holdings are listed apart at OpenD's value, and the book reads incomplete.
+- Experimental moomoo ships from v3.35.0.
+- Each row of what OpenD supplies is settled before a capability is built on it.
+- The regime runs on OpenD; a missing input is named in the reader's words.
+- Capabilities move behind the seam one per checkpoint, cheapest first, order sending last; one needing data OpenD lacks stays refused and names the gap.
+- One process serves one broker, with its own store, rules and mandate; none merges books; the cross-account view is Desk's and the Canary CLI never shows a sum.
 
 Awaiting the owner: trading on OpenD; whether the OpenAPI agreement permits
 Canary (the cited non-commercial licence agreement was not found); the FX

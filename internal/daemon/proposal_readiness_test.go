@@ -398,12 +398,12 @@ func latchRegimeStage(srv *Server, stage, bucket string, asOf time.Time) {
 	}
 }
 
-// Owner decision 2026-09-30 12:35 CEST: at a stress open, while the latched
-// regime stage in force reads confirmed stress, the options opening offset is
-// 30 minutes instead of 15. A carried (stale) confirmed stage counts as its
-// own stage, never as calm; calm, early warning and a stage never observed
-// keep 15; stocks keep 5. Readiness, the queued window and the
-// pre-authorisation scheduler all read the same offset.
+// At a stress open, while the latched regime stage in force reads confirmed
+// stress, the options opening offset is 30 minutes instead of 15. A carried
+// (stale) confirmed stage counts as its own stage, never as calm; calm,
+// early warning and a stage never observed keep 15; stocks keep 5.
+// Readiness, the queued window and the pre-authorisation scheduler all read
+// the same offset.
 func TestStressOpenDoublesTheOptionsOpeningOffset(t *testing.T) {
 	opens := utc(2026, 9, 28, 13, 30)
 	stock := readinessRow(rpc.TradeProposalBucketRiskReduction)
@@ -474,13 +474,12 @@ func TestStressOpenDoublesTheOptionsOpeningOffset(t *testing.T) {
 	}
 }
 
-// Reviewer decision 2026-09-30 13:18 CEST: the stress open's 30 minutes hold
-// only discretionary-scale rows (governor, theta and issuer-trim reductions
-// and the cash sweep) and their queued or pre-authorised sends. Loss exits,
-// expiry closes and trailing stops keep the 15-minute options offset under
-// confirmed stress, and readiness says which applies. In a calm regime every
-// options row keeps 15 minutes and readiness says nothing about a stress
-// open.
+// The stress open's 30 minutes hold only discretionary-scale rows (governor,
+// theta and issuer-trim reductions and the cash sweep) and their queued or
+// pre-authorised sends. Loss exits, expiry closes and trailing stops keep the
+// 15-minute options offset under confirmed stress, and readiness says which
+// applies. In a calm regime every options row keeps 15 minutes and readiness
+// says nothing about a stress open.
 func TestStressOpenHoldsOnlyDiscretionaryRows(t *testing.T) {
 	opens := utc(2026, 9, 28, 13, 30)
 	for _, regime := range []struct {

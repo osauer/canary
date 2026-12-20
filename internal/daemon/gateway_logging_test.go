@@ -51,8 +51,8 @@ func TestGammaGatewayDependencyKeepsStandaloneFailuresVisible(t *testing.T) {
 
 // A TWS-to-IBKR backend-link loss is announced once by the connector; the
 // gamma scheduler and history refreshes that fail on it must join that
-// outage rather than warn every cycle (observed 2026-10-02: 60 gamma and
-// 65 history warnings per hour behind one 1100).
+// outage rather than warn every cycle (once observed: 60 gamma and 65
+// history warnings per hour behind one 1100).
 func TestGatewayDependencyJoinsBackendLinkOutage(t *testing.T) {
 	var buf bytes.Buffer
 	s := &Server{logger: NewLogger(&buf, "debug")}

@@ -175,7 +175,7 @@ func (s *Server) freezeCore(ctx context.Context, f *coreFrozenTarget) error {
 			// Another writer kept the month first: the store's document is
 			// the month, so the in-memory copy is dropped and the next read
 			// re-reads the store instead of serving a month the store never
-			// kept (quality loop review, 2026-10-18).
+			// kept.
 			st.revisions[f.Scope] = conflict.Actual
 			delete(st.frozen, f.Scope)
 			st.loaded[f.Scope] = false
@@ -914,8 +914,7 @@ func (s *Server) evaluateStrategyTarget(ctx context.Context, now time.Time, r re
 	// The buy is judged by the entry's own sleeve as the order gate judges
 	// an order (mandateVerdictHolds): a book over budget holds it only while
 	// its sleeve is over its allocation or at the maximum loss; an unknown
-	// verdict holds it; within the budget it passes (owner, 2026-10-18
-	// 15:31 CEST; until 2026-10-19 any verdict but within blocked it).
+	// verdict holds it; within the budget it passes.
 	why, overBudget := mandateVerdictHolds(verdict, e.Sleeve, verdict.BaseCurrency)
 	switch {
 	case why != "":
@@ -968,7 +967,7 @@ func strategyLegID(sleeve string, conID int) string {
 // share of its cap, and keeps its sleeve inside its allocation: the forced
 // reduction's target with margin, so a buy cannot set up a forced sale by
 // itself (core-sleeve.md §3; review B1), and the gate's allocation check
-// (allocations, 2026-10-18). The leg is judged in the strategy's sleeve; a
+// (allocations). The leg is judged in the strategy's sleeve; a
 // non-core strategy's leg is its own, so the owner's real units of the fund
 // are never moved into its sleeve.
 func strategyHeadroomFits(book *mandate.Input, k *coreContract, sleeve string, q int, price float64, standing *mandate.Verdict, overBudget bool) bool {
@@ -1005,7 +1004,7 @@ func strategyHeadroomFits(book *mandate.Input, k *coreContract, sleeve string, q
 	// The whole-book checks as the gate applies them (mandate_verdict.go),
 	// with the row's margin: the book at most at HeadroomFactor of the
 	// budget, unless it is over the budget already and the sleeve adds
-	// inside its own allocation (owner, 2026-10-18 15:31 CEST); no gap-cap
+	// inside its own allocation; no gap-cap
 	// breach created or deepened, and the strategy's own gap at most at
 	// that share of its cap; the sleeve inside its allocation by use and on
 	// its own risk (mandateSleeveOver), as the gate binds it.

@@ -20,10 +20,10 @@ import (
 )
 
 // TestStandardBuildPreviewsButRefusesBrokerWrites pins the boundary SECURITY.md
-// states for the standard build (the v3.25.4 review's finding 6; owner
-// decision 2026-10-20 13:30 CEST to keep preview): order.preview is served
-// and mints its token, while every broker write refuses before anything is
-// sent, with the build named as the blocker.
+// states for the standard build (the v3.25.4 review's finding 6; preview is
+// kept): order.preview is served and mints its token, while every broker
+// write refuses before anything is sent, with the build named as the
+// blocker.
 func TestStandardBuildPreviewsButRefusesBrokerWrites(t *testing.T) {
 	t.Parallel()
 	srv := newOrderPreviewTestServer(t, config.Trading{Mode: config.TradingModePaper})

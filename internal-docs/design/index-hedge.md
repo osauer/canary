@@ -10,24 +10,24 @@ first live hedge sized beside a working cut.
 
 ## Decisions
 
-- Owner, 2026-10-28 13:17 CET: the instrument is MES; the size is "to neutral".
+- The instrument is MES; the size is "to neutral".
   "Flatten" in Desk means to neutral by cuts. Closing everything stays a
   separate emergency action in Desk.
-- Owner, 2026-10-28 20:07 CET: a held hedge counts its loss in a 10% index rise
+- A held hedge counts its loss in a 10% index rise
   in the loss measure (`index_hedge_base`), so it spends loss room like any
   line.
-- Owner, 2026-10-29 07:06 CET: daemon start writes `[mandate.index_hedge]
+- Daemon start writes `[mandate.index_hedge]
   max_contracts = 25` and `[mandate.iv_fallback]` once beside a written
   `[mandate]`, with a higher `policy_version`
   (`mandate_defaults_policy_file.go`). A table the owner wrote is kept; one
   deleted afterwards stays deleted.
-- Owner, 2026-10-29 07:14 CET: IBKR offers no read of the futures permission, so
+- IBKR offers no read of the futures permission, so
   the daemon learns it from a WhatIf of one contract at each start and then
   daily, and refuses the hedge while IBKR shows it not enabled
   (`broker_permissions.go`).
-- Owner, 2026-10-30 09:41 and 09:58 CET: the index gap nets the hedge (item 6).
-- Owner, 2026-11-06 14:23 CET: the sale rule at the maximum loss ("At the
-  maximum loss").
+- The index gap nets the hedge (item 6).
+- The sale follows its own rule at the maximum loss ("At the maximum
+  loss").
 
 ## The plan
 

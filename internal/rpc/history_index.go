@@ -655,10 +655,9 @@ func regimeRowWithinMaxAge(r RegimeSnapshotResult, row regimeRow) bool {
 // daemon serves is a VIX3M tick carried inside its tolerance (15 minutes,
 // VIX within 1%), which degrades readiness and is still a reading. Counted
 // as dark, one missed poll beside a yellow co-sign flipped quiet to
-// early_warning for one refresh (owner, 2026-11-19 06:19 CET: "Yes, apply").
-// A carry past the tolerance is refused and the row is in error, so it is
-// dark as before. The row is judged by
-// itself, never by its cluster-mate. These are the row-level parts of the
+// early_warning for one refresh. A carry past the tolerance is refused and
+// the row is in error, so it is dark as before. The row is judged by itself,
+// never by its cluster-mate. These are the row-level parts of the
 // input verdict (regimeLifecycleInputVerdict); the verdict also reads the
 // served data-quality items and source health, which are stamped after the
 // summary reads the warning openers, so a defect only they carry is not a
@@ -1030,14 +1029,13 @@ func EvaluateRegimeEligibility(in RegimeEligibilityInput) *RegimeEligibility {
 		// A row that earned eligibility in its window keeps it through its
 		// own not-due window: no newer observation can exist, so the close
 		// of the window is not evidence that the stress ended. Overdue,
-		// stale or pending evidence still drops it. This held for witnesses
-		// only until 2026-11-22: a confirmed stress resting on a co-sign
-		// (USD/JPY in its daily pause, gamma from the options close to the
-		// next open) fell to early warning on the schedule alone and
-		// relaxed the Rulebook. The owner left the scheduled case to be
-		// decided (2026-11-22 07:34 CET); it follows the outage ruling of
-		// 2026-11-21, that a gap never reads calmer than the confirmation
-		// it hid. A co-sign still confirms only beside a standing witness.
+		// stale or pending evidence still drops it. This holds for co-signs
+		// as for witnesses: otherwise a confirmed stress resting on a
+		// co-sign (USD/JPY in its daily pause, gamma from the options close
+		// to the next open) falls to early warning on the schedule alone and
+		// relaxes the Rulebook. It follows the outage rule that a gap never
+		// reads calmer than the confirmation it hid. A co-sign still confirms
+		// only beside a standing witness.
 		if in.Latched && regimeCurrencyClass(in.FreshnessClass) == RegimeFreshnessNotDue {
 			out.Eligible, out.Latched = true, true
 			return out
@@ -1125,8 +1123,7 @@ type RegimeClusterBands struct {
 // RegimeContextNote is how every surface words a co-sign red with no stress
 // witness beside it. The daemon serves it with the rows it applies to, so no
 // reader keeps a copy. The sentence, and the "Normal regime" headline and
-// AMBER row label that go with it, are approved (owner, 2026-11-19 06:19
-// CET: "Approve as written").
+// AMBER row label that go with it, are the owner's approved wording.
 const RegimeContextNote = "Context, not a stress reading on its own"
 
 // Roles of a regime row. A stress witness measures stress directly and can
@@ -1354,14 +1351,12 @@ func (b RegimeClusterBands) provisionalWitnessCount() int {
 }
 
 // darkWitnessWarns reports a stress witness nobody can read beside a co-sign
-// at yellow or red. Owner ruling 2026-11-18 14:47 CET: asked "When a real
-// stress input is dark and weak readings are yellow or red, what should
-// Regime say?", the owner answered "Early warning". It keeps the operator
-// decision of 2026-08-11 that unknown cash evidence never softens a live
-// warning: what cannot be read is assumed to be the worst. One exception,
-// in the same direction: when the dark rows hid a confirmation, the stage
-// blanks to data_quality and the rulebook keeps the stricter latch
-// (regimeLifecycleOutageHidesConfirmation, owner instruction 2026-11-21).
+// at yellow or red: Regime then reads early warning. It keeps the rule that
+// unknown cash evidence never softens a live warning: what cannot be read is
+// assumed to be the worst.
+// One exception, in the same direction: when the dark rows hid a
+// confirmation, the stage blanks to data_quality and the rulebook keeps the
+// stricter latch (regimeLifecycleOutageHidesConfirmation).
 func (b RegimeClusterBands) darkWitnessWarns() bool {
 	return b.darkWarns
 }
@@ -1412,7 +1407,7 @@ func (b RegimeClusterBands) witnessYellows() int {
 // strengthen what a witness has started. A co-sign red stays red, and may
 // confirm, only while a witness stands; otherwise its cluster reads yellow.
 // Co-signs never corroborate each other and never rescue a witness. In the
-// history replay of 2026-11-18 the proxy was red on 30% of sessions and the
+// history replay the proxy was red on 30% of sessions and the
 // market did no worse after it than after any other session
 // (internal-docs/design/regime-calibration.md, "Stress witnesses and
 // co-signs").
@@ -1488,7 +1483,7 @@ func BuildRegimeClusterBands(r *RegimeSnapshotResult) RegimeClusterBands {
 		}
 	}
 	// A widening of cash spreads warns from the cash row's own yellow step,
-	// before the row is red: in the history replay of 2026-11-18 it preceded
+	// before the row is red: in the history replay it preceded
 	// a 5% fall on 44% of 36 sessions, in five episodes. Only a current row
 	// counts; an old series is a data gap, not a warning.
 	widening := RegimeCurrencyMayConfirm(RegimeRowCurrency(r.CreditSpreads.Status, r.CreditSpreads.Freshness)) &&

@@ -40,8 +40,8 @@ type wshEntitlementClient interface {
 }
 
 // probeWSHEntitlement is the earnings cache's account check on the optional
-// WSH feed (owner, 2026-10-31 11:39 CET: WSH only with the subscription, and
-// not tried while it is absent).
+// WSH feed: WSH only with the subscription, and not tried while it is
+// absent.
 func (s *Server) probeWSHEntitlement(ctx context.Context) earningsSecondaryAccess {
 	if s == nil {
 		return earningsSecondaryUnknown

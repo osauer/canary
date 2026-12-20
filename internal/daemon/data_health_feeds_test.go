@@ -87,12 +87,12 @@ func TestDataHealthDelayedReceiptKeepsAccessInformational(t *testing.T) {
 }
 
 // One instrument's problem beside a working feed belongs to that instrument,
-// not to the source (owner instruction 2026-11-21 08:38 CET: "one instrument
-// failing should not mark the data sources as unhealthy"). An untyped line, a
-// request that timed out and an instrument the account is not entitled to stay
-// visible on the row, its failure and its access evidence, but the row reads
-// current. On 2026-11-21 one held option line with only TWS's model mark held
-// the required quote source limited for a whole daemon run.
+// not to the source: one instrument failing does not mark the data sources
+// as unhealthy. An untyped line, a request that timed out and an instrument
+// the account is not entitled to stay visible on the row, its failure and its
+// access evidence, but the row reads current. One held option line with only
+// TWS's model mark once held the required quote source limited for a whole
+// daemon run.
 func TestDataHealthOneInstrumentProblemStaysOnTheInstrument(t *testing.T) {
 	now := time.Now()
 	for _, tc := range []struct {

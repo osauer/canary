@@ -150,9 +150,9 @@ func TestOCAMembershipSurvivesJournalReplay(t *testing.T) {
 }
 
 // A sale that joins Canary's own stop's group does not count that stop
-// against the held line for the cap exemptions (owner decision 2026-10-22
-// 15:26 CEST): the broker reduces the stop by the sale's fill. An
-// ungrouped stop, a second stop and a hand sale still count.
+// against the held line for the cap exemptions: the broker reduces the stop
+// by the sale's fill. An ungrouped stop, a second stop and a hand sale still
+// count.
 func TestProtectiveExitInventoryLeavesOutTheLinkedStop(t *testing.T) {
 	t.Parallel()
 	now := time.Now()

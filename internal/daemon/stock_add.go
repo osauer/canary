@@ -627,7 +627,7 @@ type stockAddJudgedRefKey struct{}
 // stagedCommitments adds the cash each waiting staged buy commits, as a
 // working buy commits it: quantity x limit x multiplier and the broker's
 // commission bound from its review. A buy without a recorded bound (staged
-// by a build before 2026-12-15 21:13 CET) leaves its currency's commitments
+// by an older build) leaves its currency's commitments
 // unknown, as a working buy without one does.
 func stagedCommitments(c *cashSweepCommitments, staged []rpc.StagedOrder) {
 	for _, o := range staged {
@@ -981,7 +981,7 @@ func stockAddHeldStocks(input *risk.StockAddInput, pos *rpc.PositionsResult, con
 		}
 		// A holding the broker reports as terminal and values at zero carries
 		// no exposure (defunctHolding, the shared verdict): it neither blocks
-		// an Add nor counts (owner review 2026-10-23 18:40 CEST).
+		// an Add nor counts.
 		if defunctHolding(stock) {
 			continue
 		}

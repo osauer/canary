@@ -30,11 +30,9 @@ func termRowLost(r *RegimeSnapshotResult) {
 	r.VIXTermStructure.Ratio = nil
 }
 
-// A dark stress witness beside a weak co-sign reads early_warning. Owner
-// ruling 2026-11-18 14:47 CET: asked "When a real stress input is dark and
-// weak readings are yellow or red, what should Regime say?", the owner
-// answered "Early warning", which keeps the operator decision of 2026-08-11
-// that unknown cash evidence never softens a live warning. The headline is
+// A dark stress witness beside a weak co-sign reads early_warning, which
+// keeps the rule that unknown cash evidence never softens a live warning.
+// The headline is
 // the Watch headline for a signal that warns without confirming, the tone is
 // watch, and the opener names the unavailable witness. A witness on its own
 // typed not-due schedule is not dark, a healthy panel with co-signs red stays
@@ -134,7 +132,7 @@ func TestRegimeWitnessStaysEligibleThroughItsNotDueWindow(t *testing.T) {
 			t.Errorf("a latched term inversion stayed eligible while %s", class)
 		}
 	}
-	// A co-sign keeps its latch the same way since 2026-11-22: gamma before
+	// A co-sign keeps its latch the same way: gamma before
 	// the day's first compute is not due, and that gap must not drop a
 	// confirmed stress. Whether it confirms still depends on a standing
 	// witness beside it.

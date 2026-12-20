@@ -823,7 +823,7 @@ func rulesEarningsSourceHealth(infos []rpc.EarningsInfo, now time.Time) (rpc.Sou
 			degraded = true
 			notes = append(notes, info.Symbol+": "+nonEmptyString(info.Reason, nonEmptyString(info.Status, "not_observed")))
 		} else if !resolved && definitive {
-			// Operator policy (2026-08-03): the primary vendor's definitive
+			// Policy: the primary vendor's definitive
 			// no-date or unsupported verdict is accepted, and an unentitled
 			// secondary provider is nonexistent for this decision. The gap is
 			// disclosed per name in the notes; the health status stays ok so a
@@ -884,7 +884,7 @@ func rulesEarningsSourceHealth(infos []rpc.EarningsInfo, now time.Time) (rpc.Sou
 // earningsSingleSourceDefinitive reports that the primary provider answered
 // definitively and no second opinion exists to contradict it: either no
 // secondary provider is configured, or the configured one is permanently
-// unentitled — which operator policy (2026-08-03) treats as nonexistent. A
+// unentitled — which policy treats as nonexistent. A
 // secondary source that is merely down still withholds the verdict, so a
 // temporary outage of an entitled feed cannot be laundered into a definitive
 // answer.
@@ -1878,7 +1878,7 @@ func netExposureSide(r risk.RuleRow) string {
 }
 
 // draftNetExposureSide is the side an opening or adding order pushes the
-// book's net exposure (owner, 2026-10-27 17:24 CET): a stock or call bought
+// book's net exposure: a stock or call bought
 // and a put sold add long, a stock or call sold and a put bought add short.
 // A bill or bond never enters rule 15's measure and pushes no side. Close
 // and reduce never reach here.
@@ -1987,8 +1987,7 @@ func rulebookPreviewWarnings(res *rpc.RulesResult, draft rpc.OrderDraft, positio
 	if r, ok := breached(risk.RuleOptionLinePremium); ok && isBuy && isOption && offends(r) {
 		out = append(out, warn(r, fmt.Sprintf("%s already holds an option line over the premium cap; this adds premium.", sym)))
 	}
-	// Rules 3 and 15 hold the orders that work against them (owner,
-	// 2026-10-27 17:24 CET; amendment 17 read every buy). Rule 3 warns a buy
+	// Rules 3 and 15 hold the orders that work against them. Rule 3 warns a buy
 	// that adds option premium; rule 15 warns an opening or adding order,
 	// bought or sold, that pushes the side it flags.
 	if r, ok := breached(risk.RuleCashSellOnly); ok && isBuy && isOption {

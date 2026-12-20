@@ -12,8 +12,8 @@ import (
 )
 
 // IBKR allows a client two account-summary subscriptions and refuses a third
-// with code 322. The daemon has many readers of the account, and on 2026-11-11
-// and 2026-11-12, while the terminal answered late, three overlapped 28 times.
+// with code 322. The daemon has many readers of the account, and over two
+// days, while the terminal answered late, three overlapped 28 times.
 // A third read waits for a slot; it never reaches the wire as a third
 // subscription.
 func TestAccountSummaryThirdReadWaitsForASlot(t *testing.T) {

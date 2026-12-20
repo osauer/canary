@@ -19,7 +19,7 @@ import (
 // 3,000 index shares lose 15,000 in the fall and one contract offsets 2,700,
 // so with two contracts already working three more reach neutral, not five.
 // Sized on the held book alone, the plan offered a sale placement refuses
-// past neutral (review of 2026-10-29).
+// past neutral.
 func TestReduceHedgePlanCountsWorkingHedgeSales(t *testing.T) {
 	working := func(s *Server, qty float64) {
 		s.openOrderInventoryForTest = func(context.Context, bool) (ibkr.OpenOrderSnapshot, brokerStateScope, error) {
@@ -97,10 +97,10 @@ func hedgeFallWith(t *testing.T, s *Server, sold map[int]float64) float64 {
 	return v.Stresses.IndexLossBase
 }
 
-// A cut still working when the hedge is sized (review of Desk 70929f97,
-// 2026-11-06): 100 calls sized alone take several contracts, and with 75 of
-// them sold those contracts stand past neutral until the buy-back of a breach.
-// The plan sizes on the book as it reads once the working sale fills.
+// A cut still working when the hedge is sized (review of Desk 70929f97):
+// 100 calls sized alone take several contracts, and with 75 of them sold
+// those contracts stand past neutral until the buy-back of a breach. The
+// plan sizes on the book as it reads once the working sale fills.
 func TestReduceHedgePlanCountsAWorkingSaleOfCalls(t *testing.T) {
 	const perContract = 2700.0
 	s := hedgeOrderServer(t, 25, hedgeTestCalls(9201, 100))

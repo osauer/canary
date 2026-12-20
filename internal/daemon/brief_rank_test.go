@@ -58,8 +58,8 @@ func allReadyStates(status string) map[string]string {
 	return out
 }
 
-// Owner decision 2026-09-26: attention rows first with capital (the drawdown
-// tier) and the latch leading, then degraded, unavailable and ok rows.
+// Attention rows first with capital (the drawdown tier) and the latch
+// leading, then degraded, unavailable and ok rows.
 func TestBriefReadyRankedFollowsTheOwnersSeverityOrder(t *testing.T) {
 	states := allReadyStates(rpc.BriefStatusOK)
 	states[rpc.BriefReadyRowRegime] = rpc.BriefStatusDegraded

@@ -60,7 +60,7 @@ func isolatedTestEnv(t *testing.T, canaryBin string) []string {
 // script that notes the stack directory of each run (its CANARY_SOCKET's
 // directory) and runs the real binary. A leak check reads its own stacks
 // from it, never a glob of /tmp, where another session's demo may be
-// running (the check failed on one on 2026-12-17).
+// running (the check once failed on one).
 type stackRecorder struct {
 	bin, notes string
 }

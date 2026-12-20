@@ -21,10 +21,7 @@ import (
 	ibkrlib "github.com/osauer/canary/v4/pkg/ibkr"
 )
 
-// Currency leveling (internal-docs/design/currency-leveling.md; owner
-// decisions 2026-10-05 21:28 and 22:02 CEST, settings settled 2026-10-06
-// 05:44–06:15 CEST, the several-currency plan confirmed 2026-10-06 07:11
-// CEST, "all six confirmed").
+// Currency leveling (internal-docs/design/currency-leveling.md).
 //
 // From the broker ledger's trade-date cash, a currency below minus
 // trigger_base (at the ledger rate) is a loan worth repaying. Loans are taken

@@ -11,7 +11,7 @@
 //
 // The recorder is a reader. It never prepares, previews or sends an order,
 // and no setting, schedule or row can reach an order path. It needs no switch
-// to run (owner decision 2026-10-18 09:01 CEST): it records what holdings and
+// to run: it records what holdings and
 // registered strategies declare, so with nothing declared and no option held
 // a due session creates no file and sends nothing. The setting
 // chains.recorder.enabled is the owner's off switch (unset runs, false

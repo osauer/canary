@@ -63,8 +63,8 @@ func TestSimulatedTWSPreparationKeepsTheBooksCashRows(t *testing.T) {
 	// cash rows before it installs its snapshot, so one can install after the
 	// count was read, and a preparation then carries its rows instead of the
 	// planted ones: an attempt counts only when every snapshot served carries
-	// the planted snapshot's cash rows (2026-12-17: by the count alone it
-	// failed about one run in twelve).
+	// the planted snapshot's cash rows (by the count alone it failed about one
+	// run in twelve).
 	kept := false
 	for range 6 {
 		stop, ok := d.synaStop()

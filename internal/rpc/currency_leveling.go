@@ -10,11 +10,9 @@ import (
 	"github.com/osauer/canary/v4/pkg/canaryrpc"
 )
 
-// Currency leveling (internal-docs/design/currency-leveling.md; owner
-// decisions 2026-10-05 21:28 and 22:02 CEST, settings settled 2026-10-06
-// 05:44–06:15 CEST, the several-currency plan confirmed 2026-10-06 07:11
-// CEST). A currency whose trade-date cash is negative is a margin loan IBKR
-// never repays on its own. Leveling repays each loan beyond the band back to
+// Currency leveling (internal-docs/design/currency-leveling.md). A currency
+// whose trade-date cash is negative is a margin loan IBKR never repays on its
+// own. Leveling repays each loan beyond the band back to
 // between zero and a small cushion, never more, from the currencies whose
 // cash earns least, and only from one that earns less than the loan costs, at
 // the interest rates measured from the broker's daily statements. A
@@ -302,8 +300,7 @@ func CloneOrderFXTerms(in *OrderFXTerms) *OrderFXTerms {
 }
 
 // Bundle methods: one approval for the several conversions that repay one
-// loan (owner answer 2026-10-06 06:38 CEST, "Several sources ... but one
-// approval"). prepare_bundle previews every conversion and retains them
+// loan. prepare_bundle previews every conversion and retains them
 // together; submit_bundle checks every retained conversion again, then sends
 // them in order and stops at the first refusal. Like the prepared-proposal
 // methods they are private CLI/RPC handoffs, not part of the MCP API.

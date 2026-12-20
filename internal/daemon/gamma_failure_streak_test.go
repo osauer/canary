@@ -19,9 +19,8 @@ import (
 // A gamma retry streak warns once: the first failing run writes one prewarm
 // line per class with the expiry count folded in and the cause kept, repeats
 // stay in debug, and the first success writes the one recovery line. A
-// failure during a backend-link outage logs at debug and opens no streak.
-// Owner instruction (Oliver, in chat, 2026-10-13 09:04 CEST): dependents of
-// an owned outage log through the owner.
+// failure during a backend-link outage logs at debug and opens no streak:
+// dependents of an owned outage log through the owner.
 func TestGammaPrewarmFailureStreakWarnsOnce(t *testing.T) {
 	var buf bytes.Buffer
 	now := time.Date(2026, 10, 12, 14, 0, 0, 0, time.UTC)

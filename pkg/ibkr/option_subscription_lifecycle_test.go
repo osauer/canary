@@ -245,7 +245,7 @@ func TestOptionReleaseRemovesRoutingBeforeAdmittingSuccessor(t *testing.T) {
 // The daemon redials on a new Connector and stops the old one. An option read
 // parked on the old connection's full line pool belongs to that session: no
 // line of an ended session is ever released, so the read must end with it.
-// On 2026-11-18 the dealer-gamma refresh, whose context carries no deadline,
+// Once the dealer-gamma refresh, whose context carries no deadline,
 // was parked there when the 16:30:48 redial replaced the connector, and no
 // gamma was computed until the daemon restarted at 18:16.
 func TestOptionReadWaitingForALineEndsWithItsSession(t *testing.T) {

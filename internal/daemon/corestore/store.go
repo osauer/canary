@@ -44,9 +44,9 @@ const defaultBusyTimeout = 5 * time.Second
 
 // walSizeLimit caps the WAL file left behind once a checkpoint resets it.
 // SQLite's default (-1) rewinds the WAL but keeps the file at its largest
-// size, so one large transaction pinned a 140 MB WAL until restart
-// (2026-10-30). 64 MiB keeps routine state-document churn from shrinking and
-// regrowing the file on every reset; it bounds disk only, never content.
+// size, so one large transaction pinned a 140 MB WAL until restart. 64 MiB
+// keeps routine state-document churn from shrinking and regrowing the file on
+// every reset; it bounds disk only, never content.
 const walSizeLimit = 64 << 20
 
 // Store is the daemon-owned authoritative handle. Its database handle is
@@ -597,7 +597,7 @@ func (s *Store) criticalMutationLocked(ctx context.Context, fn func(*sql.Tx) err
 	// A latched store refuses before queueing for writeMu, which the recovery
 	// proof holds while it runs: a writer queued behind it waited out the
 	// proof, and a broker-evidence commit kept IBKR's order frames waiting
-	// with it (2026-11-24). The check under the lock below stays authoritative
+	// with it. The check under the lock below stays authoritative
 	// for a latch that lands while this writer waits.
 	if !s.Health().Ready {
 		return nil, ErrBlocked
@@ -618,7 +618,7 @@ func (s *Store) criticalMutationLocked(ctx context.Context, fn func(*sql.Tx) err
 	// connection the transaction already holds. It used to be read after the
 	// commit through the pool, whose one connection the commit had just handed
 	// to a waiting reader; under machine load that wait passed its deadline and
-	// latched writes for a commit that was durable (2026-11-24 11:28, 22m48s).
+	// latched writes for a commit that was durable.
 	//
 	// The in-transaction read is the committed head: the connection holds the
 	// file's exclusive lock and writeMu, so nothing else can write between this
@@ -709,7 +709,7 @@ func (s *Store) LatchDamaged(code string, cause error) {
 // and returns err unchanged. A mutation latches on its own failure; a read that
 // meets a damaged page is the same evidence. Left Ready, the store kept taking
 // writes into a damaged table while the reader only marked its own feature
-// unavailable (2026-11-03: three calendar rows on cross-linked pages, a lost
+// unavailable (once: three calendar rows on cross-linked pages, a lost
 // proposal write, then a daemon that refused to start). Callers must not hold
 // writeMu, since the observer runs here.
 func (s *Store) latchCorruptRead(err error) error {
@@ -723,8 +723,8 @@ func (s *Store) latchCorruptRead(err error) error {
 // It reports whether this call changed the store's health: Ready to blocked,
 // or a recoverable latch made permanent. A permanent cause that arrives while
 // the head-watermark latch waits for its proof replaces it; dropped, the proof
-// reopened writes over it (2026-11-14: an outside opener seen during that
-// latch was forgotten five seconds later).
+// reopened writes over it (once, an outside opener seen during that latch
+// was forgotten five seconds later).
 func (s *Store) latchHealth(code string) bool {
 	s.healthMu.Lock()
 	defer s.healthMu.Unlock()

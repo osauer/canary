@@ -14,12 +14,9 @@ import (
 
 // currencyLevelingWrittenDefaults are the values the template and policy
 // ensure write into the file: off by default, the owner switches their own
-// file on (owner decisions 2026-10-05 21:28 CEST and 2026-10-06 06:10 CEST);
-// band 10,000, cushion 250, limit within 2 bp of the mid (owner decisions
-// 2026-10-06 05:47–05:50 CEST); a conversion pays back within 30 days (owner
-// decision 2026-10-06 07:11 CEST, "all six confirmed"). They are never read
-// at runtime: a number missing from the file holds leveling at
-// needs_your_number.
+// file on; band 10,000, cushion 250, limit within 2 bp of the mid; a
+// conversion pays back within 30 days. They are never read at runtime: a
+// number missing from the file holds leveling at needs_your_number.
 var currencyLevelingWrittenDefaults = []cashSweepWrittenDefault{
 	{"enabled", "false"},
 	{"trigger_base", "10000.0"},

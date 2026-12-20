@@ -249,7 +249,7 @@ fi
 #    too, also as 12.3k and 123k. A published line is judged on whole units
 #    only, so that neither a market move nor a change beside it fails it:
 #    the rounded spellings judge the lines a change adds or rewrites, not
-#    the files it touches (owner, 2026-12-19 16:42 CET). A moved file's
+#    the files it touches. A moved file's
 #    lines and a re-aligned line are not added. A spelling needs three
 #    significant digits, an ungrouped one five digits, and must stand as a
 #    whole number. Only path and line leave the script.

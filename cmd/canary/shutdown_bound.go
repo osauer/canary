@@ -20,8 +20,8 @@ const daemonShutdownGrace = 10 * time.Second
 // first call arms it; later calls do nothing. When the grace passes with
 // the process still alive, hung runs: the daemon says why, writes its
 // goroutines to the crash stream and exits, so it never keeps its pid and
-// instance lock without serving (2026-11-17: a teardown step waited
-// without end on a connection lock, and nothing could replace the daemon).
+// instance lock without serving (a teardown step once waited without end
+// on a connection lock, and nothing could replace the daemon).
 func shutdownBound(grace time.Duration, hung func()) func() {
 	var once sync.Once
 	return func() {

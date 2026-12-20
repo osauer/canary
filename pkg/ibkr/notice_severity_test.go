@@ -220,7 +220,7 @@ func timestampedSystemNotice(id int64, at time.Time, code int, message string) [
 	return []string{strconv.Itoa(msgSystemNotification), string(payload)}
 }
 
-// The 2026-10-07 shape: a held-line quote draws a 354 while an unrelated
+// A shape seen live: a held-line quote draws a 354 while an unrelated
 // farm is broken, or within the settle window after one recovered. The line
 // warns, and the gap is remembered and exported for the daemon, so the next
 // probe is INFO; the absence verdict stays vetoed, since a bounce-window
@@ -360,7 +360,7 @@ func TestDelayedFallback354RemembersTheGapWithoutAnAbsence(t *testing.T) {
 	}
 }
 
-// The live shape of 2026-10-08 to 2026-10-12: a short probe releases its line
+// A shape seen live over several days: a short probe releases its line
 // before the broker's 354 lands, and an option line has no subscription key.
 // Every one of those lines warned and none was remembered, so each repeat
 // warned again and the daemon recorded an empty document. The second refusal

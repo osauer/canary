@@ -43,7 +43,7 @@ if [[ ! "$SMOKE_CLIENT_ID" =~ ^[0-9]+$ ]] || (( SMOKE_CLIENT_ID < 1 || SMOKE_CLI
 fi
 BREADTH_CLIENT_ID=$((SMOKE_CLIENT_ID + 1))
 # 60s default. The option-chain probe can take ~30s when 22 legs
-# need contract resolution from a cold cache (observed 2026-05-18:
+# need contract resolution from a cold cache.
 PER_CMD_TIMEOUT="${CANARY_SMOKE_TIMEOUT:-60}"
 
 # 1. Gateway-presence probe. Default posture matches test/integration:
@@ -111,7 +111,8 @@ export CANARY_SOCKET="$SOCKET"
 export CANARY_LOG="$LOG"
 export CANARY_CONFIG="$CONFIG"
 # Isolated trading state: marks, journals, and tokens must not touch the
-# in operator state failed the v1.15.0 release smoke, 2026-07-08).
+# operator's state (state shared with the operator failed the v1.15.0
+# release smoke).
 export XDG_STATE_HOME="$SMOKE_DIR/state"
 export XDG_CACHE_HOME="$SMOKE_DIR/cache"
 export IBKR_WIRE_INTERCEPTOR=1
@@ -264,8 +265,8 @@ if [[ "${CANARY_SMOKE_FAST:-0}" == "1" ]]; then
 fi
 
 # Settle the primary-client startup computes before the heavy interactive
-# reads — the posture release-smoke adopted after the 2026-08-03 v2.7.0
-# release fire burned 480s+60s waiting on it and every read then passed
+# reads, the posture release-smoke adopted after the v2.7.0 release burned
+# 480s+60s waiting on them; every read then passed.
 wire_smoke_status_provider() {
     local output_var="$1"
     local status_json=""

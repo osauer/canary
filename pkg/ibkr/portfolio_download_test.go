@@ -56,7 +56,7 @@ func captureProjection(t *testing.T, connector *Connector) PortfolioProjectionBi
 	return projection
 }
 
-// TestReconnectShortPortfolioDownloadIsNotCurrent replays 2026-09-23: TWS,
+// TestReconnectShortPortfolioDownloadIsNotCurrent replays a live episode: TWS,
 // seconds after its own login, answered a new session's subscription with two
 // of seven rows and a genuine accountDownloadEnd, while the same stream's gross
 // position value already covered the whole book. The daemon reports
@@ -174,8 +174,8 @@ func TestShortPortfolioDownloadResubscribesWhileRowsAreRetained(t *testing.T) {
 	}
 }
 
-// TestSelfHealKeepsTheShortGenerationUntilRowsFootIt replays 2026-11-20
-// 23:45 to 2026-11-21 03:25: after the nightly TWS restart a download ended
+// TestSelfHealKeepsTheShortGenerationUntilRowsFootIt replays a live night of
+// 3h40m: after the nightly TWS restart a download ended
 // with no rows, the self-heal resubscribed every 30 seconds, one download
 // ended short, and TWS then answered none of the 434 resubscribes with an end
 // marker while it kept sending portfolio rows. Each resubscribe emptied the
@@ -222,8 +222,8 @@ func TestSelfHealKeepsTheShortGenerationUntilRowsFootIt(t *testing.T) {
 	}
 }
 
-// TestHeldPortfolioBookIsOneEpisode replays 2026-11-19 23:45 to 2026-11-20
-// 05:18: after the nightly TWS restart the stream carried the gross position
+// TestHeldPortfolioBookIsOneEpisode replays a live night of five and a half
+// hours: after the nightly TWS restart the stream carried the gross position
 // value, a download ended with no rows, and the 30-second resubscribe ran 660
 // times with a warning each, none of which said whether IBKR answered. The
 // hold is now one episode: a warning when the repair starts, one once it has
@@ -356,11 +356,11 @@ func TestPortfolioFootingDoesNotTakeTheUnitRateForARate(t *testing.T) {
 	})
 }
 
-// TestHeldBookRepairEndsTheLiveSubscriptionFirst replays 2026-11-24 12:52:
+// TestHeldBookRepairEndsTheLiveSubscriptionFirst replays a live episode:
 // TWS, logged in a minute earlier, answered the reconnected session's
 // subscription with account values and an end marker but no rows. Every
 // repair repeated the subscribe on the live subscription, which TWS does not
-// answer (2026-11-21: 439 repeats, no row, no end marker), so the book stayed
+// answer (one night: 439 repeats, no row, no end marker), so the book stayed
 // held until a restart's new socket downloaded it at once. A repair ends the
 // subscription before it subscribes again.
 func TestHeldBookRepairEndsTheLiveSubscriptionFirst(t *testing.T) {

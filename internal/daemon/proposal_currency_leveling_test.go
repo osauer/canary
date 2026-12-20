@@ -545,7 +545,7 @@ func TestCurrencyLevelingPolicyValidation(t *testing.T) {
 }
 
 // policy ensure writes payback_days into a table that lacks it, leaving every
-// value the owner wrote as it was (owner decision 2026-10-06 07:11 CEST).
+// value the owner wrote as it was.
 func TestCurrencyLevelingEnsureWritesPaybackDays(t *testing.T) {
 	file := pcProtectionHead + "\n[cash.leveling]\nenabled = true\ntrigger_base = 12000.0\ncushion_base = 250.0\nmax_slippage_bp = 2.0\n"
 	before, _, err := parseProtectionPolicy([]byte(file))

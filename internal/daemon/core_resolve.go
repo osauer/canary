@@ -24,19 +24,18 @@ import (
 	ibkrlib "github.com/osauer/canary/v4/pkg/ibkr"
 )
 
-// A strategy's contract (internal-docs/design/core-sleeve.md, "Instrument
-// and series"; every register entry since the evaluator). The policy names
-// the fund and its currency; IBKR's contract record names the rest (owner
-// decision 2026-10-18 08:06 CEST). The daemon asks IBKR for every line it
-// lists under the ISIN in that currency and uses the one it answers: the
-// series is read for that contract id with IBKR's symbol on the listing's
-// primary exchange, and sessions, freshness and the decision day are judged
-// on that exchange's calendar. It holds, naming every candidate, when IBKR
-// lists more than one line, and holds when the line differs from the one
-// the strategy last used; in both cases the owner chooses by writing
-// con_id. A written con_id must be one of the ISIN's lines, and a written
-// exchange a venue IBKR lists it on. One pin per instrument request, so
-// the core and every later entry are resolved alike.
+// A strategy's contract (internal-docs/design/core-sleeve.md, "Instrument and
+// series"; every register entry since the evaluator). The policy names the
+// fund and its currency; IBKR's contract record names the rest. The daemon
+// asks IBKR for every line it lists under the ISIN in that currency and uses
+// the one it answers: the series is read for that contract id with IBKR's
+// symbol on the listing's primary exchange, and sessions, freshness and the
+// decision day are judged on that exchange's calendar. It holds, naming every
+// candidate, when IBKR lists more than one line, and holds when the line
+// differs from the one the strategy last used; in both cases the owner
+// chooses by writing con_id. A written con_id must be one of the ISIN's
+// lines, and a written exchange a venue IBKR lists it on. One pin per
+// instrument request, so the core and every later entry are resolved alike.
 
 const (
 	// coreResolveFormTimeout bounds one contract-details form.
@@ -542,7 +541,7 @@ func (s *Server) registerFundLines(ctx context.Context) map[string]string {
 func mandateConLegID(conID int) string { return fmt.Sprintf("con:%d", conID) }
 
 // coreContractIDs are the contracts protection's automatic sales leave out
-// (owner decision D5, 2026-10-18 08:06 CEST): the core's line in use and
+// (owner decision D5): the core's line in use and
 // the one it last used. The mandate's forced reduction and the owner's own
 // orders still reach them.
 func (s *Server) coreContractIDs(ctx context.Context) []int {

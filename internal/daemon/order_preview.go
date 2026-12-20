@@ -871,8 +871,8 @@ func (s *Server) fetchPreviewQuote(ctx context.Context, contract rpc.ContractPar
 // previewPricesFromSides reports a draft priced from the bid and ask alone
 // (bounded-limit or patient-limit): its quote is judged by when both sides arrived, never by
 // the last trade, which for a thinly traded option is hours old while its
-// market is live (2026-11-03 19:22 CET: every pre-authorised cut refused
-// quote_stale).
+// market is live (judged by the last trade, every pre-authorised cut once
+// refused quote_stale).
 func previewPricesFromSides(p rpc.OrderPreviewParams) bool {
 	if p.Bounded != nil || strings.EqualFold(strings.TrimSpace(p.Strategy), rpc.OrderStrategyBoundedLimit) {
 		return true
@@ -1026,8 +1026,8 @@ func previewIBKRContract(contract rpc.ContractParams) *ibkrlib.Contract {
 	if ibkrlib.IsBillOrBond(secType) {
 		// A bill or bond is ordered by contract id alone; no listing fields ride
 		// along, not even the symbol. IBKR's bond details carry none, and the
-		// CUSIP a quote uses as its symbol conflicts with IBKR's own (error 478,
-		// live 2026-10-07: "requested symbol 91282CRM5, in contract US-T").
+		// CUSIP a quote uses as its symbol conflicts with IBKR's own (error 478:
+		// "requested symbol 91282CRM5, in contract US-T").
 		return &ibkrlib.Contract{ConID: contract.ConID, SecType: secType, Exchange: exchange, Currency: currency}
 	}
 	out := &ibkrlib.Contract{
@@ -1866,8 +1866,8 @@ func liveTwoSidedQuote(quote rpc.OrderQuoteSnapshot, useCase string) (bid, ask f
 	return *quote.Bid, *quote.Ask, nil
 }
 
-// allowanceLimitPrice prices an allowance-limit draft from the live quote
-// (owner decision 2026-10-22 15:26 CEST): Pct below the bid for a sale,
+// allowanceLimitPrice prices an allowance-limit draft from the live quote:
+// Pct below the bid for a sale,
 // above the ask for a purchase, rounded on the tick grid toward the touch
 // so the limit never goes beyond the allowance; an option goes at least
 // one tick beyond the touch. The limit is a worst price: a marketable limit

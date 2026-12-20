@@ -108,8 +108,8 @@ func TestCashSweepAdvisoryNeverMutatesOrRenewsPreview(t *testing.T) {
 	}
 }
 
-// A negative estimate is no longer advisory: the buy is blocked (owner
-// decision 2026-10-23 13:16 CEST), and the preview still shows the estimate.
+// A negative estimate is no longer advisory: the buy is blocked, and the
+// preview still shows the estimate.
 func TestCashSweepNegativeBenefitBlocksThroughActualProposalPreview(t *testing.T) {
 	rig := newSweepPreviewRig(t, time.Date(2026, 9, 30, 14, 0, 0, 0, time.UTC))
 	s := rig.row.CashSweep

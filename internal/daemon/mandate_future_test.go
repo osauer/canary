@@ -21,12 +21,12 @@ func mandateReductionFuture(conID int, contracts, mark float64) rpc.PositionView
 		Quantity: contracts, Multiplier: 5, Mark: mark, FXRate: new(0.9), DataType: rpc.MarketDataLive}
 }
 
-// A held Micro S&P future is the mandate's own MES FUT line (owner decisions
-// 2026-10-28 13:17 and 20:07 CET), no longer a security type the mandate does
-// not model: 3,000 index shares lose 15,000 in a 10% fall, two short
-// contracts at 6,000 × 5 × 0.9 gain 5,400, so the book loses 9,600 and
-// gains 9,600 in the rise. The hedge's loss in that rise spends loss room
-// (5,400 under index_hedge_base), and the line is never listed as unstopped.
+// A held Micro S&P future is the mandate's own MES FUT line, no longer a
+// security type the mandate does not model: 3,000 index shares lose 15,000
+// in a 10% fall, two short contracts at 6,000 × 5 × 0.9 gain 5,400, so the
+// book loses 9,600 and gains 9,600 in the rise. The hedge's loss in that
+// rise spends loss room (5,400 under index_hedge_base), and the line is
+// never listed as unstopped.
 func TestMandateHeldIndexFutureCountsInTheBook(t *testing.T) {
 	pos := mandateReductionBook(mandateReductionStock("SPY", 9101, 3000, 50), mandateReductionFuture(750001, -2, 6000))
 	legs, notModelled, fxNow, reasons := mandateLegsFromPositions(pos, "EUR", mandateTestNow)

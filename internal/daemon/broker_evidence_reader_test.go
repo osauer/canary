@@ -37,7 +37,7 @@ const readerFrameBound = 300 * time.Millisecond
 // frontier within a small bound, and the account-summary path (the
 // publication write side, WithBrokerEvidenceMutation) is not held either.
 // The commit still lands, since its evidence was current when it was checked.
-// On 2026-11-24 a commit held the reader this way for 19.5 s.
+// A commit once held the reader this way for 19.5 s.
 func TestSlowAlertCommitDoesNotHoldTheBrokerReader(t *testing.T) {
 	for _, tc := range []struct {
 		name  string

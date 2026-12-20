@@ -275,7 +275,7 @@ type SymbolChoice struct {
 // order) and the research list (in order), de-duplicated with every source
 // named, and splits off everything past MaxSymbols.
 //
-// Before 2026-10-18 it merged the explicit list (in order) with held option
+// It used to merge the explicit list (in order) with held option
 // underlyings (alphabetically), de-duplicated, and splits off everything past
 // MaxSymbols.
 func ResolveSymbols(held []string, declared []SymbolChoice, explicit []string) (selected, skipped []SymbolChoice) {

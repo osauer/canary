@@ -99,9 +99,9 @@ func TestRulebookPolicyBadOrRemovedFileKeepsThePolicyInForce(t *testing.T) {
 
 // The CLI edit writes only the keys that differ from the baseline, raises the
 // version, keeps the file private and writes nothing when a value is invalid.
-// A first edit starts from Canary's complete template (owner decision
-// 2026-09-26: the file, never a compiled baseline, is what runs), changes only
-// the keys it names, and refuses anything the daemon would refuse.
+// A first edit starts from Canary's complete template (the file, never a
+// compiled baseline, is what runs), changes only the keys it names, and
+// refuses anything the daemon would refuse.
 func TestEditRulebookPolicyStartsFromTheTemplateAndRefusesInvalidValues(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "policies", "rulebook-policy.toml")
 	edit, err := EditRulebookPolicy(path, []string{"fx_exposure_watch_pct=70", "modes.winner_trim=track", "single_name_act_pct=40"}, nil, false)
@@ -148,8 +148,8 @@ func TestEditRulebookPolicyStartsFromTheTemplateAndRefusesInvalidValues(t *testi
 }
 
 // An edit changes only the lines it names: every comment, every other value
-// and a trailing note on the edited line stay byte for byte (owner decision
-// 2026-09-26: Canary edits the file the owner reads and annotates in place).
+// and a trailing note on the edited line stay byte for byte (Canary edits
+// the file the owner reads and annotates in place).
 func TestEditRulebookPolicyEditsInPlaceKeepingComments(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "rulebook-policy.toml")
 	original := `# My limits, reviewed with my adviser.
@@ -352,10 +352,9 @@ func TestRulebookCacheRefusesAVerdictFromASupersededPolicy(t *testing.T) {
 
 // Retired keys never void the limits the owner set beside them: until
 // v3.11.1 canary policy default rulebook wrote cash_sell_only_pct, and since
-// amendment 17 (2026-09-30) cash_reserve_min_pct and the top-level
-// net_exposure_*_pct are retired too. The file loads, each key is ignored,
-// and the status says which and why; the regime tables' net_exposure_*_pct
-// are live limits.
+// amendment 17 cash_reserve_min_pct and the top-level net_exposure_*_pct are
+// retired too. The file loads, each key is ignored, and the status says
+// which and why; the regime tables' net_exposure_*_pct are live limits.
 func TestRulebookPolicyFileWithARetiredKeyKeepsTheOwnersLimits(t *testing.T) {
 	m, path, _ := rulebookTestManager(t)
 	writeRulebookTestFile(t, path, "policy_id = \"rulebook-owner\"\npolicy_version = 4\nfx_exposure_watch_pct = 70\ncash_reserve_min_pct = 70\nnet_exposure_watch_pct = 90\n\n[regime_calm]\ncash_sell_only_pct = -25\nnet_exposure_act_pct = 140\n")
@@ -459,8 +458,8 @@ func TestDefaultRulebookPolicyTOMLCarriesNoRetiredKey(t *testing.T) {
 			t.Fatalf("default file lacks %q:\n%s", want, data)
 		}
 	}
-	// The cap is the same in every set by default (reviewer decision
-	// 2026-09-30 10:12 CEST); only the budget for new buying tightens.
+	// The cap is the same in every set by default; only the budget for new
+	// buying tightens.
 	if n := strings.Count(string(data), "premium_budget_act_pct = 35.0\n"); n != 3 {
 		t.Fatalf("premium_budget_act_pct = 35.0 appears %d times, want once per regime set:\n%s", n, data)
 	}

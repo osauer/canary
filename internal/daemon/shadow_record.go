@@ -21,8 +21,8 @@ import (
 	"github.com/osauer/canary/v4/internal/rpc"
 )
 
-// The shadow record (internal-docs/design/strategy-register.md, section 3;
-// owner decision 2026-10-18 09:01 CEST: "shadow on the production path"). A
+// The shadow record (internal-docs/design/strategy-register.md, section 3):
+// shadow runs on the production path. A
 // strategy in shadow runs its own verdict code on a paper position, the
 // shadow holding, which starts at zero and moves only by the record's own
 // simulated fills. Its decisions, intents and fills are append-only events

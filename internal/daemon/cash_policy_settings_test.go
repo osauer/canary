@@ -581,8 +581,8 @@ func TestCashPolicyRefusesAnOriginThatIsNotAllowed(t *testing.T) {
 	}
 }
 
-// Owner question 1 (2026-10-06 15:31 CEST): every save carries a
-// confirmation reference; nothing is written without one.
+// Owner question 1: every save carries a confirmation reference; nothing is
+// written without one.
 func TestCashPolicyApplyNeedsAConfirmationReferenceOnEverySave(t *testing.T) {
 	s, path, _ := cashPolicyServer(t, cashPolicyTestFile)
 	before := readFile(t, path)
@@ -601,12 +601,10 @@ func TestCashPolicyApplyNeedsAConfirmationReferenceOnEverySave(t *testing.T) {
 	}
 }
 
-// Owner question 1 (2026-10-06 15:31 CEST: "Cache the decision for 5 or 10
-// minutes, if not serious concerns"), with the window in the file (review
-// finding C2, 2026-10-06 16:56 CEST): a save may rely on an earlier save the
-// device confirmed, unless it lets more reach the broker, inside the window
-// Canary works out itself from its receipt and [cash] confirmation_window in
-// force at the relying save.
+// Owner question 1, with the window in the file (review finding C2): a save
+// may rely on an earlier save the device confirmed, unless it lets more reach
+// the broker, inside the window Canary works out itself from its receipt and
+// [cash] confirmation_window in force at the relying save.
 func TestCashPolicySaveMayRelyOnAnEarlierDeviceConfirmation(t *testing.T) {
 	s, path, core := cashPolicyServer(t, cashPolicyTestFile)
 	first := cashPolicySave(t, s, map[string]any{"cash.leveling.cushion_base": 300}, "desk-cash-policy-FIRST")
@@ -712,10 +710,10 @@ func TestCashPolicyScopeLeavesPreAuthorisationAndBillListsInTheFile(t *testing.T
 	}
 }
 
-// Owner question 3 (2026-10-06 15:31 CEST): while the file pre-authorises
-// the sweep, a save may switch it on and move it to active; the first
-// consequence says that the daemon then sends the orders itself, after the
-// veto window, and the cap in force.
+// Owner question 3: while the file pre-authorises the sweep, a save may
+// switch it on and move it to active; the first consequence says that the
+// daemon then sends the orders itself, after the veto window, and the cap in
+// force.
 func TestCashPolicyRaisingAPreAuthorisedSweepSaysTheDaemonSendsFirst(t *testing.T) {
 	file := strings.Replace(cashPolicyTestFile, "[cash]\n", "[cash]\npre_authorised = [\"cash_sweep\"]\n", 1)
 	file = strings.Replace(file, "enabled = true\nmode = \"shadow\"", "enabled = false\nmode = \"shadow\"", 1)
@@ -1048,11 +1046,11 @@ func TestCashPolicyFindingsReachTheOrderEntryOffRows(t *testing.T) {
 	}
 }
 
-// Settings review item 4 (2026-10-07): the no_buy_while_borrowed fact is the
-// sweep's own borrowing test (cashSweepBorrowingFor), not a copy of it: the
-// lower of trade-date and settled cash counts, unknown cash holds, and the
-// words say what pauses the buys. The sentences for the rule switched off and
-// for an unknown ledger stay.
+// Settings review item 4: the no_buy_while_borrowed fact is the sweep's own
+// borrowing test (cashSweepBorrowingFor), not a copy of it: the lower of
+// trade-date and settled cash counts, unknown cash holds, and the words say
+// what pauses the buys. The sentences for the rule switched off and for an
+// unknown ledger stay.
 func TestCashPolicyBorrowedFactIsTheSweepsOwnTest(t *testing.T) {
 	for _, c := range []struct {
 		name string
@@ -1075,8 +1073,8 @@ func TestCashPolicyBorrowedFactIsTheSweepsOwnTest(t *testing.T) {
 			b.sweep.Ledger["GBP"] = cashSweepLedgerRow{ExchangeRate: 1.15}
 		}, "Bill buys paused: GBP cash can't be read."},
 		// A currency holding a classified equivalent without a ledger row is
-		// unknown to the sweep (review finding 7, 2026-10-07): the fact lists
-		// the planner's currencies, holdings included, not the ledger's alone.
+		// unknown to the sweep (review finding 7): the fact lists the
+		// planner's currencies, holdings included, not the ledger's alone.
 		{"equivalents held in a currency without a ledger row", cashPolicyTestFile, func(b *cashPolicyBook) {
 			b.sweep.Ledger["USD"] = cashSweepLedgerRow{Observed: true, TradeDate: 6000, ExchangeRate: 0.8}
 			b.cash["USD"] = 6000
@@ -1116,8 +1114,8 @@ func TestCashPolicyPaybackFactIsTodaysPlan(t *testing.T) {
 	}
 }
 
-// Settings review item 1 (2026-10-07): the order-cap rows speak of the order
-// cap and the switch in the screen's words, the cap in whole units.
+// Settings review item 1: the order-cap rows speak of the order cap and the
+// switch in the screen's words, the cap in whole units.
 func TestCashPolicyOrderCapRowsSayWhatTheSwitchDoes(t *testing.T) {
 	s, _, _ := cashPolicyServer(t, cashPolicyTestFile)
 	snap := cashPolicyGet(t, s)
@@ -1158,9 +1156,9 @@ func TestCashPolicyAheadMessageNamesTheNextReread(t *testing.T) {
 	}
 }
 
-// Settings review item 3 (2026-10-07): a sweep currency with no bills listed
-// and no usable ETF has nothing to buy; the finding reaches the sweep's
-// switch in the screen's words and names every such currency.
+// Settings review item 3: a sweep currency with no bills listed and no
+// usable ETF has nothing to buy; the finding reaches the sweep's switch in
+// the screen's words and names every such currency.
 func TestCashPolicyNothingToBuyReachesTheSweepSwitch(t *testing.T) {
 	s, _, _ := cashPolicyServer(t, cashPolicyTestFile)
 	snap := cashPolicyGet(t, s)
@@ -1175,10 +1173,10 @@ func TestCashPolicyNothingToBuyReachesTheSweepSwitch(t *testing.T) {
 	}
 }
 
-// Review finding C1 (2026-10-06 16:56 CEST): a number written where the file
-// had none is always a consequence, worded as what then happens. A sweep that
-// is pre-authorised, on and active but lacks a number holds; writing it lets
-// the daemon send orders, so a relying save is refused.
+// Review finding C1: a number written where the file had none is always a
+// consequence, worded as what then happens. A sweep that is pre-authorised,
+// on and active but lacks a number holds; writing it lets the daemon send
+// orders, so a relying save is refused.
 func TestCashPolicyWritingANumberTheFileLackedIsAConsequence(t *testing.T) {
 	preAuthorised := strings.Replace(cashPolicyTestFile, "[cash]\n", "[cash]\npre_authorised = [\"cash_sweep\"]\n", 1)
 	preAuthorised = strings.Replace(preAuthorised, "enabled = true\nmode = \"shadow\"", "enabled = true\nmode = \"active\"", 1)
@@ -1243,9 +1241,9 @@ func TestCashPolicyWritingANumberTheFileLackedIsAConsequence(t *testing.T) {
 	}
 }
 
-// Review finding C3 (2026-10-06 16:56 CEST): a size that depends on NLV or
-// the order cap in force says what it comes to at today's NLV, and why when
-// that does not change today; the save stays a widening either way.
+// Review finding C3: a size that depends on NLV or the order cap in force
+// says what it comes to at today's NLV, and why when that does not change
+// today; the save stays a widening either way.
 func TestCashPolicySizesSayWhatChangesAtTodaysNLV(t *testing.T) {
 	// The synthetic NLV is 200,000 and the order cap in force 25,000.
 	for _, c := range []struct {
@@ -1288,8 +1286,8 @@ func TestCashPolicySizesSayWhatChangesAtTodaysNLV(t *testing.T) {
 	}
 }
 
-// Review finding C2 (2026-10-06 16:56 CEST): the window is [cash]
-// confirmation_window, read from the file only and shown read-only.
+// Review finding C2: the window is [cash] confirmation_window, read from the
+// file only and shown read-only.
 func TestCashPolicyConfirmationWindowComesFromTheFile(t *testing.T) {
 	s, _, _ := cashPolicyServer(t, cashPolicyTestFile)
 	snap := cashPolicyGet(t, s)
@@ -1347,7 +1345,7 @@ func TestProtectionMigrationWritesTheConfirmationWindow(t *testing.T) {
 			}
 			text := string(out)
 			if after.Cash.ConfirmationWindow != "10m" || after.PolicyVersion != before.PolicyVersion+1 ||
-				!strings.Contains(text, "Owner decision 2026-10-06 15:31\n# CEST: \"Cache the decision for 5 or 10 minutes, if not serious concerns\".\nconfirmation_window = \"10m\"  # written by Canary v9.9.9") {
+				!strings.Contains(text, "# device, and \"0s\" asks it for every save.\nconfirmation_window = \"10m\"  # written by Canary v9.9.9") {
 				t.Fatalf("%s: %v\n%s", name, changes, text)
 			}
 			if name == "a new [cash]" && strings.Index(text, "[cash]\n") > strings.Index(text, "# Cash management, as the owner keeps it.") {

@@ -40,8 +40,8 @@ const (
 	CodeConfirmationUnverifiable = "confirmation_unverifiable"
 )
 
-// Preset ids policy.cash.get derives from the files' values (owner decisions
-// 2026-10-07 08:30 CEST). Nothing is stored as a label: a desk whose five
+// Preset ids policy.cash.get derives from the files' values. Nothing is
+// stored as a label: a desk whose five
 // covered keys match a preset's table reads that preset, any other reads
 // custom.
 const (
@@ -101,8 +101,8 @@ const (
 	CashPolicySectionLeveling = "leveling"
 	CashPolicySectionSweep    = "sweep"
 	// CashPolicySectionOrderLimits is the risk constitution's [order_limits]
-	// table, the second file these methods edit (owner decision 2026-10-07
-	// 08:33 CEST): the order cap's floor and share of NLV and the option
+	// table, the second file these methods edit: the order cap's floor and
+	// share of NLV and the option
 	// contracts per order. Every change to it needs the owner's device,
 	// verified by Canary, in both directions.
 	CashPolicySectionOrderLimits = "order_limits"

@@ -197,8 +197,8 @@ func TestOutboundSessionRevocationRejectsSendersStartingBeforeTransportLock(t *t
 
 // A paused transport resumes only when the same Connection reconnects, and
 // the daemon redials on a new one. A history read admitted to the session
-// that ended must fail unsent, not wait for that resume: on 2026-10-27 one
-// such read held the breadth refresh open past TWS's restart.
+// that ended must fail unsent, not wait for that resume: once, one such read
+// held the breadth refresh open past TWS's restart.
 func TestSenderQueuedBehindAPausedTransportEndsWithItsSession(t *testing.T) {
 	cfg := &ConnectionConfig{Host: "127.0.0.1", Port: 7497, ClientID: 42, Account: "DU7654321"}
 	conn := NewConnection(cfg)

@@ -9,7 +9,7 @@ import (
 )
 
 // The monitor's rule set is the one the scheduled log monitor pinned before
-// it moved here (internal/cmd/log-monitor, 2026-10-07): every row is byte for byte
+// it moved here (internal/cmd/log-monitor): every row is byte for byte
 // what the monitor still expects.
 func TestMonitorRedactsOrderReferencesInFreeText(t *testing.T) {
 	r := Monitor(Holdings{})

@@ -10,12 +10,12 @@ import (
 )
 
 // A save the database does not hold leaves the store one revision ahead of
-// it (live 2026-10-29 21:30 CET, after a daemon crash and a double start;
-// again 2026-11-02 19:57 CET, ten hours before the file failed its startup
-// check). Reloading and saving on, as b8964f6a did, kept writing into a
-// store that had lost committed pages. A lost save now latches the
-// authority fail-closed: the change is dropped, the failure warns once, and
-// no later save lands until a restart re-checks the file.
+// it (seen live twice: after a daemon crash and a double start, and ten
+// hours before the file failed its startup check). Reloading and saving on,
+// as b8964f6a did, kept writing into a store that had lost committed pages.
+// A lost save now latches the authority fail-closed: the change is dropped,
+// the failure warns once, and no later save lands until a restart re-checks
+// the file.
 func TestRiskCapitalLostSaveLatchesTheAuthority(t *testing.T) {
 	st, c, now := recoveryStore(t)
 	var warnings []string

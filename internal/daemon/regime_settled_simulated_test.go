@@ -13,8 +13,8 @@ import (
 
 // While the simulator holds a session open, the last completed session is
 // still settled: its daily bar is kept, at any hour and on a weekend. The
-// start check read "history stale" for eight minutes on 2026-11-28 because
-// the simulated window answered for every earlier day too.
+// start check once read "history stale" for eight minutes because the
+// simulated window answered for every earlier day too.
 func TestTheLastCloseStaysSettledUnderASimulatedOpenSession(t *testing.T) {
 	t.Cleanup(marketcal.ClearSimulatedSessions)
 	ny, err := time.LoadLocation("America/New_York")

@@ -41,8 +41,7 @@ func TestMandatePartialStopsCountCoveredLoss(t *testing.T) {
 // rebuilt after the fill counts: the sale takes the uncovered shares first,
 // so selling them leaves the stop's loss whole. Spread over the line, the
 // covered loss fell with every share sold, and the plan and the forced
-// reduction thought 50 unstopped shares sold took 500 off (review of
-// 2026-10-29).
+// reduction thought 50 unstopped shares sold took 500 off.
 func TestMandatePartialStopsSellTheUncoveredSharesFirst(t *testing.T) {
 	for _, tc := range []struct {
 		name           string

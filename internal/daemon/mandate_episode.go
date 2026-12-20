@@ -15,8 +15,8 @@ import (
 	"github.com/osauer/canary/v4/internal/rpc"
 )
 
-// The mandate's breach episodes and the hold on Fully armed (build B5, owner
-// 2026-10-31: one loss ladder). The reduction opens an episode at the second
+// The mandate's breach episodes and the hold on Fully armed (build B5: one
+// loss ladder). The reduction opens an episode at the second
 // consecutive reduce verdict and ends it when the loss measure is back within
 // the loss room (mandate_reduction.go). The arming hold needs to know whether
 // a breach has happened since the owner confirmed full scope, so the last

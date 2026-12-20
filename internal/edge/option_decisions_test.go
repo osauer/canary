@@ -202,7 +202,7 @@ func TestStockVerdictDoesNotFallBackToOneSession(t *testing.T) {
 // Profit grades the position, and a price read after a trade grades
 // nothing. The position below was bought at 2 and sold out at 3; the broker
 // booked +20 for it. Closing quotes read after the sale put the contract at
-// 9, which until 2026-11-19 turned the final sale from helped to hurt. The
+// 9, which would turn the final sale from helped to hurt. The
 // quotes change no grade and no verdict, and the scores they fill say they
 // rest on a quote.
 func TestFetchedClosesChangeNoOptionGrade(t *testing.T) {
@@ -323,9 +323,9 @@ func holidayWeekBars() (bars map[int64][]DailyBar, context map[string][]DailyBar
 // Five sessions after a US option's sale are five US trading days. The sale
 // is on Friday 2026-11-20; the US sessions after it are the 23rd, 24th, 25th,
 // 27th and 30th, because Thanksgiving (the 26th) has none. A stock listed in
-// Europe traded on the 26th, and until 2026-11-20 its close made that day a
-// session for every option of the account: the fifth session landed on the
-// 27th and the score read that day's quote.
+// Europe traded on the 26th; were its close to make that day a session for
+// every option of the account, the fifth session would land on the 27th and
+// the score would read that day's quote.
 func TestOptionHorizonCountsSessionsOfTheOptionsOwnMarket(t *testing.T) {
 	bars, context := holidayWeekBars()
 	result, err := Analyze(Input{AsOf: day("2026-12-10"), WindowDays: 90, BaseCurrency: "EUR", Statements: []flexstmt.Statement{holidayWeekStatement("CBOE")}, Bars: bars, ContextBars: context})

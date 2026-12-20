@@ -8,7 +8,7 @@ import "math"
 // The replay (strategy-evaluator.md §9): the rule run over the month-ends
 // of a stored daily series, as the lab's backtest runs it over its own, so
 // the two tables can be compared decision by decision. It is the "did we
-// build the right thing" check the owner asked for on 2026-10-19: the
+// build the right thing" check the owner asked for: the
 // parity fixture proves the arithmetic on synthetic closes; the replay
 // proves the daemon's data, calendar and rule make the decisions the lab's
 // backtest records for the same spec on real month-ends. The paper path

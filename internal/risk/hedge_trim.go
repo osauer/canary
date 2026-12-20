@@ -10,13 +10,13 @@ import (
 	"time"
 )
 
-// The hedge trim (owner decision 2026-11-14 05:45 CET, "Trim card for my
-// tap") is rule 12's own remedy. When the forced reduction has sold the calls,
-// the index puts stay: the reduction never sells one. They can then be worth
-// more than everything they protect. Once their short delta passes the
-// over-hedge line, overhedge_multiple times the band top, the plan names the
-// sale that returns it to the band top. It only ever proposes: the row waits
-// for the owner's device, and no bucket that may be pre-authorised carries it.
+// The hedge trim is rule 12's own remedy. When the forced reduction has sold
+// the calls, the index puts stay: the reduction never sells one. They can then
+// be worth more than everything they protect. Once their short delta passes
+// the over-hedge line, overhedge_multiple times the band top, the plan names
+// the sale that returns it to the band top. It only ever proposes: the row
+// waits for the owner's device, and no bucket that may be pre-authorised
+// carries it.
 
 // HedgeTrimPlan is the sale of index puts that returns protection to the
 // top of rule 12's band.
@@ -121,7 +121,7 @@ func indexPutShorts(legs []LegInput) []float64 {
 // is not whole: an unhealthy positions read, a name whose exposure or deltas
 // are incomplete, or a hedge-listed long put without its delta, price or
 // exchange rate. A long line missing from the sum makes the puts read
-// over-hedged (2026-11-04), so an unmeasured book sells no protection. For
+// over-hedged, so an unmeasured book sells no protection. For
 // the same reason a book with no long exposure at all gets no plan, as rule
 // 12 is not evaluated on one: a read that lost its long lines must not offer
 // every put.
@@ -189,8 +189,8 @@ func (l HedgeLine) RoomBase() float64 {
 }
 
 // AssessHedgeTrim is PlanHedgeTrim with the reason there is no plan, which
-// the mandate's loss measure needs (owner decision 2026-11-14 09:45 CET,
-// "Count them, fail closed"): puts with no long book left count whole, and a
+// the mandate's loss measure needs (count them, fail closed): puts with no
+// long book left count whole, and a
 // put the trim cannot measure makes the verdict unknown.
 func AssessHedgeTrim(in RuleInputs, pol RulebookPolicy) HedgeTrimAssessment {
 	c := newRuleContext(in, pol)

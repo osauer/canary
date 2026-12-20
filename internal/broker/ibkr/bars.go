@@ -43,8 +43,8 @@ type chartReader interface {
 // ChartBars reads a chart window through exact session-bound resolution.
 // A read IBKR refuses for want of a market data permission is repeated in
 // delayed mode, where IBKR serves the exchange's bars to an account without
-// its subscription (owner, 2026-10-31: no Xetra subscription; the trend
-// fund's line and sizing read its delayed closes). The retry runs only while
+// its subscription (the account has no Xetra subscription; the trend fund's
+// line and sizing read its delayed closes). The retry runs only while
 // the session that refused is still current; a changed session returns the
 // unavailable error as the daemon did before the retry moved here.
 func (a *Adapter) ChartBars(ctx context.Context, in broker.Instrument, days int, interval string, timeout time.Duration) (broker.BarSeries, error) {

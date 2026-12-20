@@ -488,7 +488,7 @@ const fetchErrorSampleSize = 5
 // logFetchErrors collapses per-symbol fetch failures into one line per
 // distinct cause. A single dead bulk connector fails every planned name
 // with the identical error, and logging that per symbol produced 188
-// WARN lines per tick — 3002 across the 2026-08-03 outage, which is how
+// WARN lines per tick — 3002 across one outage, which is how
 // a seven-hour breadth stall stayed invisible in the daemon log. The
 // bounded sample keeps genuinely per-symbol causes (a delisted ticker,
 // one pacing violation) diagnosable without the fan-out.
@@ -607,7 +607,7 @@ func (e *Engine) execute(ctx context.Context, plan []fetchPlan, windows map[stri
 			// forming bar. It is not a close, and stored it would put the
 			// window a day past the session being measured: every member
 			// then fails Compute's session match (coverage 0/503 for seven
-			// hours on 2026-12-04), and the intraday price would stand as
+			// hours once), and the intraday price would stand as
 			// that day's close once the session rolled.
 			completed := CompletedSessionKey(e.clock())
 			bars = slices.DeleteFunc(bars, func(b Bar) bool { return b.Date > completed })

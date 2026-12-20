@@ -14,8 +14,8 @@ import (
 	"github.com/osauer/canary/v4/internal/rpc"
 )
 
-// An unfilled mandate cut steps toward the bid (owner decision 2026-11-17
-// 09:33 CET; internal-docs/design/mandate-risk-budget.md).
+// An unfilled mandate cut steps toward the bid
+// (internal-docs/design/mandate-risk-budget.md).
 //
 // A cut the pre-authorised scheduler placed is a day limit that used to rest
 // where it was priced: halfway to the bid, at the bid, or at the mid. In a
@@ -252,7 +252,7 @@ func (e *proposalEngine) mandateCutSnapshotUnconfirmed(snap rpc.TradeProposalSna
 
 // mandateCutChangedByHand reports a modify of the order that the scheduler
 // did not issue. The order is then the owner's and keeps the limit it was
-// given (owner, 2026-10-22 15:26 CEST). A change made in TWS itself leaves
+// given. A change made in TWS itself leaves
 // no such event and is not seen here.
 func mandateCutChangedByHand(events map[string][]rpc.OrderEvent, orderRef string) bool {
 	for _, rows := range events {

@@ -9,8 +9,8 @@ import (
 )
 
 // Broker cash interest rates, read from the Flex statement's "Interest
-// Details (Tiers)" section (owner decision 2026-10-11 14:07 CEST: cash credit
-// and debit rates are the broker's live rates; an entered number is a bug).
+// Details (Tiers)" section: cash credit and debit rates are the broker's live
+// rates; an entered number is a bug.
 // IBKR resets its benchmark once per business day, so the latest value date
 // is the live rate. A currency with no row for a side (never held, or never
 // borrowed), no statement carrying the section, or a latest value date older

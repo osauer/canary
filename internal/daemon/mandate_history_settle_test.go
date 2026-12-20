@@ -12,13 +12,13 @@ import (
 	"github.com/osauer/canary/v4/internal/rpc"
 )
 
-// A daily bar read while the closing auction still runs is not a close. On
-// 2026-10-30 the core's London line was read 40 seconds after the scheduled
-// close, the last continuous print was kept as the month-end close, the
-// month was frozen on it, and the next session's read of the auction close
-// held the month with core_target_drift. The store keeps a session's bar
-// only from a read taken coreDecisionAfter past its scheduled close, and
-// reads again then.
+// A daily bar read while the closing auction still runs is not a close. The
+// core's London line was once read 40 seconds after the scheduled close, the
+// last continuous print was kept as the month-end close, the month was
+// frozen on it, and the next session's read of the auction close held the
+// month with core_target_drift. The store keeps a session's bar only from a
+// read taken coreDecisionAfter past its scheduled close, and reads again
+// then.
 func TestMandateHistoryKeepsNoCloseReadDuringTheClosingAuction(t *testing.T) {
 	const provisional, final = 101.0, 101.5
 	closeAt := time.Date(2026, 10, 30, 16, 30, 0, 0, time.UTC) // 16:30 London

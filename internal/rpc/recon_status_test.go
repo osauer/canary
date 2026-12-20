@@ -5,7 +5,7 @@ package rpc
 
 import "testing"
 
-// The two evaluation reasons added on 2026-10-18 are valid only under the
+// The two evaluation reasons are valid only under the
 // state each belongs to: a stale report needs attention, a pending
 // evaluation waits.
 func TestValidateReconAutomationStatusEvaluationReasons(t *testing.T) {

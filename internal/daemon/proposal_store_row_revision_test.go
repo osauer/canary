@@ -12,10 +12,10 @@ import (
 	"github.com/osauer/canary/v4/internal/rpc"
 )
 
-// A refreshed snapshot persists with rows at their own revisions. On
-// 2026-10-06 the installed daemon could not save any refresh for 25 minutes
-// because the store still demanded every row equal the list revision, and
-// kept serving the pre-restart snapshot.
+// A refreshed snapshot persists with rows at their own revisions. An
+// installed daemon once could not save any refresh for 25 minutes because
+// the store still demanded every row equal the list revision, and kept
+// serving the pre-restart snapshot.
 func TestProposalStorePersistsRowsAtTheirOwnRevisions(t *testing.T) {
 	now := cashSweepTestNow()
 	snap := rpc.TradeProposalSnapshot{Kind: rpc.TradeProposalSnapshotKind, SchemaVersion: rpc.TradeProposalSnapshotSchemaVersion, AsOf: now,

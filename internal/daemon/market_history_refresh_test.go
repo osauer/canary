@@ -495,9 +495,9 @@ func TestMarketHistoryRefreshPausesQuietlyOnAnInactiveContract(t *testing.T) {
 
 // Daemon shutdown cancels the worker's own context mid-read. That read was
 // abandoned, not failed: no WARN promising a next attempt that never comes
-// (one at every restart on 2026-10-07) and no backoff recorded. A read that
-// ends on its own deadline, or a coalesced interactive read cancelled by its
-// caller while the worker lives on, still fails and warns as before.
+// (one at every restart) and no backoff recorded. A read that ends on its
+// own deadline, or a coalesced interactive read cancelled by its caller
+// while the worker lives on, still fails and warns as before.
 func TestMarketHistoryRefreshShutdownIsNoOutcome(t *testing.T) {
 	for _, tc := range []struct {
 		name     string

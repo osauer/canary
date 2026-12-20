@@ -12,10 +12,10 @@ import (
 )
 
 // EarningsEvent is one issuer earnings date a provider published, kept after
-// the day. The earnings cache forgets a date the moment it elapses, so without
-// this record every look after a print read "no date published" as if the
-// print had never been known (two held names, 2026-10-29). A withdrawn event is
-// a future date the same provider later pulled; it is kept, never deleted.
+// the day. The earnings cache forgets a date the moment it elapses, so
+// without this record every look after a print read "no date published" as if
+// the print had never been known. A withdrawn event is a future date the same
+// provider later pulled; it is kept, never deleted.
 type EarningsEvent struct {
 	Symbol string
 	// Date is the US Eastern calendar date, YYYY-MM-DD.

@@ -14,8 +14,8 @@ import (
 // and lands where a number was expected, and the gateway answers with a
 // request-parse error that quotes what it saw — "MART" for SMART, "BOE" for
 // CBOE, or a NumberFormatException naming a word. That echo, and only that
-// echo, is the parser-misalignment signature. (Until 2026-10-04 any notice
-// whose text merely contained those letters was flagged, so an ordinary
+// echo, is the parser-misalignment signature. (Formerly any notice whose
+// text merely contained those letters was flagged, so an ordinary
 // "HMDS query returned no data: AAPL@SMART Trades" logged at ERROR.)
 
 // parseFaultCodes are the gateway's "could not read or validate the request"

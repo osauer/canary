@@ -10,9 +10,9 @@ import (
 	"github.com/osauer/canary/v4/internal/rpc"
 )
 
-// A sweep buy that earns nothing over the cash it replaces is blocked (owner
-// decision 2026-10-23 13:16 CEST); a positive estimate below min_net_gain
-// stays advisory, and an unavailable estimate never blocks.
+// A sweep buy that earns nothing over the cash it replaces is blocked; a
+// positive estimate below min_net_gain stays advisory, and an unavailable
+// estimate never blocks.
 func TestCashSweepBuyMustEarnMoreThanCash(t *testing.T) {
 	prop, preview := sweepFeePreview(30000, 990, 1)
 	prop.CashSweep.MinTranche = 0

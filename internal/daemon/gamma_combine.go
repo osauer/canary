@@ -296,14 +296,14 @@ var runGammaUnderlyingPhase = runUnderlyingPhase
 // (gammaOneSidedFallbackUsableForCombined), and a SPY-phase backend-link
 // loss fails the job without trying SPX.
 //
-// Degradation is a data-availability verdict, so it is forbidden when
-// the combined job's own context is dead: then the phase error is our
-// cancellation (daemon shutdown or a force() supersede), and degrading
-// would hand spawnJob a half-fetched "success" that gets promoted and
-// persisted as the session-final result. Observed 2026-06-10: the
-// post-release daemon shutdown cancelled the SPX phase mid-fetch, the
-// SPY-only context_only result was persisted at 21:56:23, and every
-// daemon start the next day reloaded it as 5/6-ranked regime evidence.
+// Degradation is a data-availability verdict, so it is forbidden when the
+// combined job's own context is dead: then the phase error is our
+// cancellation (daemon shutdown or a force() supersede), and degrading would
+// hand spawnJob a half-fetched "success" that gets promoted and persisted as
+// the session-final result. Observed once: a post-release daemon shutdown
+// cancelled the SPX phase mid-fetch, the SPY-only context_only result was
+// persisted, and every daemon start the next day reloaded it as 5/6-ranked
+// regime evidence.
 func computeGammaCombined(
 	bgCtx context.Context,
 	s *Server,
@@ -648,7 +648,7 @@ func runUnderlyingPhaseOnce(
 			stopping = func() bool { return serverCtx.Err() != nil }
 		}
 	}
-	// 23/5 mixed-mark policy (Owner decision 2026-12-09 07:06 CET, Change 16):
+	// 23/5 mixed-mark policy:
 	// when a forced gamma run executes with US options closed, anchor spot on
 	// the last options-session price Canary holds so spot and closed-session
 	// volatilities come from the same session rather than a live night stock print.

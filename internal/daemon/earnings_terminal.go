@@ -149,11 +149,11 @@ func newEarningsTerminalStore(importPath string) *earningsTerminalStore {
 // loads the retained SQLite authority (or creates an explicit empty v1
 // document). A malformed, future-version or tampered retained authority fails
 // startup: that is daemon.db integrity. A configured import that cannot be
-// read, is malformed or would roll the authority back never does (owner
-// decision 2026-09-26): the retained committed revision stays in force, or an
-// explicit empty one when none exists, so rules 6-8 are assessed without any
-// terminal classification rather than passing on its absence, and the import
-// error is kept for the status and rules policy surfaces.
+// read, is malformed or would roll the authority back never does: the
+// retained committed revision stays in force, or an explicit empty one when
+// none exists, so rules 6-8 are assessed without any terminal classification
+// rather than passing on its absence, and the import error is kept for the
+// status and rules policy surfaces.
 func (s *earningsTerminalStore) UseCoreStore(ctx context.Context, store *corestore.Store, now time.Time) error {
 	if s == nil || store == nil {
 		return errors.New("earnings terminal authority is unavailable")

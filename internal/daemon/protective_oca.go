@@ -14,9 +14,9 @@ import (
 	ibkrlib "github.com/osauer/canary/v4/pkg/ibkr"
 )
 
-// One-cancels-all beside Canary's own stop (owner decision 2026-10-12 19:55
-// CEST, which admits a sale of at most the confirmed long position whatever
-// else is working, and the residual-risk fix recorded in
+// One-cancels-all beside Canary's own stop (the order gate admits a sale of
+// at most the confirmed long position whatever else is working, and the
+// residual-risk fix recorded in
 // internal-docs/design/protective-stop-guard.md, "One-cancels-all").
 //
 // Two orders Canary itself placed or admitted must never sell the same

@@ -162,7 +162,7 @@ type CashPolicySnapshot struct {
 	// seconds: how long after a save the owner's device confirmed a further
 	// save from the same Desk console session may rely on that confirmation,
 	// when it lets no more reach the broker; 0 means every save asks the
-	// device. It is file-only (owner decision 2026-10-06 15:31 CEST), and
+	// device. It is file-only, and
 	// Confirmation is Canary's sentence for it.
 	ConfirmationWindowSeconds int64  `json:"confirmation_window_seconds"`
 	Confirmation              string `json:"confirmation"`
@@ -205,8 +205,8 @@ type CashPolicySnapshot struct {
 // unpadded base64url. The terms are the request's own.
 //
 // A save may instead rely on an earlier save the owner's device confirmed in
-// the same Desk console session, when it lets no more reach the broker (owner
-// decision 2026-10-06 15:31 CEST): ConfirmedBy names the earlier save's
+// the same Desk console session, when it lets no more reach the broker:
+// ConfirmedBy names the earlier save's
 // request id, Credential is the earlier save's credential and Envelope Desk's
 // record of the reliance. Canary works out the window itself: the earlier
 // save's receipt time plus [cash] confirmation_window in force now. It

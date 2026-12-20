@@ -30,7 +30,7 @@ const (
 
 // IBKR security types of a government bill or bond line. The TWS API lists
 // Treasury bills as BILL and notes and bonds as BOND; a US bill asked as
-// BOND finds no line (live read 2026-09-30).
+// BOND finds no line (seen live).
 const (
 	SecTypeBill = "BILL"
 	SecTypeBond = "BOND"
@@ -325,7 +325,7 @@ func (f bondWireForm) attempt() BondLookupAttempt {
 // asked first the way IBKR documents a bond, as the contract's symbol (the
 // type, SMART, the currency, nothing else), then by secIdType/secId, then
 // by symbol with no exchange, each only when the one before found no line.
-// The live reads of 2026-09-30 found the symbol form ending without a line
+// Live reads found the symbol form ending without a line
 // and the secIdType form answered with code 200 for outstanding US bills
 // asked as BOND and as BILL (F3, F4).
 func (r BondContractRequest) wireForms() ([]bondWireForm, error) {
@@ -815,8 +815,7 @@ func (c *Connector) bondContractDetailsOnce(ctx context.Context, binding Connect
 }
 
 // bondFactorNoticeCode is the notice IBKR sends with the contract details
-// of a factor-priced line (live read 2026-10-06 of an inflation-linked
-// Bund: "Warning: DBRI product is trading on the basis of currency price
+// of a factor-priced line (seen live on an inflation-linked Bund: "Warning: DBRI product is trading on the basis of currency price
 // with factor").
 const bondFactorNoticeCode = 2130
 

@@ -51,8 +51,8 @@ run_shell_case() {
   echo "ok   $name ($want)"
 }
 
-# Retained read-only surfaces; free-form preview returned 2026-08-14 as an
-# allow (tokenized draft + WhatIf, never transmits).
+# Retained read-only surfaces; free-form preview is an allow (tokenized
+# draft + WhatIf, never transmits).
 run_cli_case read-status canary allow status --json
 run_cli_case read-regime canary allow regime --json
 run_cli_case read-stress canary allow stress --json

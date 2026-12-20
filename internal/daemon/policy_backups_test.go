@@ -11,9 +11,9 @@ import (
 	"time"
 )
 
-// Owner decision 2026-10-29: the newest five Canary-stamped backups and every
-// one younger than thirty days stay; older ones beyond the five go; files
-// without a Canary stamp are not Canary's to remove.
+// The newest five Canary-stamped backups and every one younger than thirty
+// days stay; older ones beyond the five go; files without a Canary stamp are
+// not Canary's to remove.
 func TestPrunePolicyBackupsKeepsNewestFiveAndEverythingYoung(t *testing.T) {
 	dir := t.TempDir()
 	policy := filepath.Join(dir, "protection-policy.toml")

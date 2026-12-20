@@ -14,8 +14,8 @@ import (
 )
 
 // lockNameBook holds a stock with calls written on it, a second name, and
-// nothing of a third name a lock still names (the live list on 2026-10-27
-// kept a contract a roll had left behind).
+// nothing of a third name a lock still names (a live list once kept a
+// contract a roll had left behind).
 func lockNameBook(callConID int) *rpc.PositionsResult {
 	return reduceTestPortfolio([]rpc.PositionView{
 		{Symbol: "SYNL", SecType: "STOCK", ConID: 801, Currency: "USD", Quantity: 100, Mark: 50},
@@ -28,7 +28,7 @@ func lockNameBook(callConID int) *rpc.PositionsResult {
 // A lock placed from the stock's contract keeps the name: the reduce plan
 // sells neither the shares nor the calls, before and after the calls roll
 // into a new contract, and a lock on a name not held keeps nothing and is
-// served as not held (owner, 2026-10-28 06:41 CET).
+// served as not held.
 func TestHoldingLockCoversEveryContractOfTheName(t *testing.T) {
 	locks := rpc.HoldingLocks{Locks: []rpc.HoldingLock{
 		{ConID: 801, Symbol: "SYNL", Role: rpc.HoldingLockRoleCore},
@@ -105,7 +105,7 @@ func TestHoldingLockByNameHoldsTheAutomaticSweeps(t *testing.T) {
 	}
 }
 
-// A list saved before 2026-10-28 held one entry per contract, ordered by
+// A list saved by an earlier build held one entry per contract, ordered by
 // contract, with the shares and the calls of a name under two roles. It
 // still reads, folded to one lock per name; it is never unreadable.
 func TestHoldingLocksLegacyListFoldsByName(t *testing.T) {

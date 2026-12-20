@@ -26,7 +26,7 @@ import (
 	"github.com/osauer/canary/v4/internal/rpc/api"
 )
 
-// Queued authorisations (owner decisions #26–#31, 2026-09-28; see
+// Queued authorisations (owner decisions #26–#31; see
 // internal-docs/design/queued-authorisations.md).
 //
 // A queued authorisation carries one owner-signed reduction to the next
@@ -381,8 +381,8 @@ type queuedAuthStore struct {
 	// stopped being a live intent: sent, ended or expired. The rows it held
 	// back were judged while it waited and say so until the proposal engine
 	// judges them again; the engine wakes for that at once, as it does on
-	// arming, not a cadence later beside a queue mark that already says sent
-	// (a trailing stop, 2026-11-30 19:03 CET). A hold keeps the intent
+	// arming, not a cadence later beside a queue mark that already says sent.
+	// A hold keeps the intent
 	// live, so a refused send never wakes it into a retry loop.
 	settled func()
 }

@@ -15,9 +15,9 @@ import (
 	"github.com/osauer/canary/v4/internal/rpc"
 )
 
-// budgetTestPolicy enables the governor with the caps the product manager set
-// on 2026-09-21 (40% total, 15% per line) unless a test overrides them. The
-// option-exit bucket stays at the embedded default (disabled, no standing
+// budgetTestPolicy enables the governor with the product manager's caps
+// (40% total, 15% per line) unless a test overrides them. The option-exit
+// bucket stays at the embedded default (disabled, no standing
 // classification), which is the state a desk that never enabled option exits
 // runs in — the governor must still find protection legs.
 func budgetTestPolicy(mode string, totalPct, perLinePct float64) protectionPolicy {

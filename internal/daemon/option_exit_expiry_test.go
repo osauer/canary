@@ -15,13 +15,11 @@ import (
 	"github.com/osauer/canary/v4/internal/rpc"
 )
 
-// Owner decisions of 2026-09-28:
-//   - "Option exits in the last 14 days: the loss exit keeps working until
-//     expiry, and a new proposal closes in-the-money long options before
-//     expiry, so nothing is exercised by accident. The profit trail keeps its
-//     14-day floor."
-//   - "Profit trail on single options: keep it armed from the peak, carrying a
-//     high-water mark the way units do."
+// Option exits in the last 14 days: the loss exit keeps working until
+// expiry, and a new proposal closes in-the-money long options before expiry,
+// so nothing is exercised by accident. The profit trail keeps its 14-day
+// floor. The profit trail on single options stays armed from the peak,
+// carrying a high-water mark the way units do.
 
 // expiryCallFixture holds one standing directional long call on an ordinary
 // underlying (two contracts, strike 100, cost 1.00 per share) beside a long

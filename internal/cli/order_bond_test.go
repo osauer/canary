@@ -72,7 +72,7 @@ func TestOrderPreviewBondFormSendsIdentifierAndFace(t *testing.T) {
 }
 
 // A limit the policy does not write reads "not set" with what it refuses,
-// never 0 (desk settings review, 2026-10-07).
+// never 0.
 func TestUnsetOrderLimitsReadNotSet(t *testing.T) {
 	st := goldenSettings()
 	st.Trading.Limits.MaxOptionContracts = rpc.SettingsInt{Access: rpc.SettingsAccessRead, Source: rpc.SettingsSourcePolicy, Unset: true}

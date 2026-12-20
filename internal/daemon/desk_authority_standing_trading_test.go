@@ -131,9 +131,9 @@ func TestAutomaticStagedRefusalsKeepDuplicateFence(t *testing.T) {
 	}
 }
 
-// The owner's rule (2026-11-04 20:17 CET): Canary does not sell by itself
-// unless it was armed. The policy list says which buckets may go; only the
-// device-confirmed standing authority says Canary may act at all.
+// Canary does not sell by itself unless it was armed. The policy list says
+// which buckets may go; only the device-confirmed standing authority says
+// Canary may act at all.
 func TestAutomaticDisarmedPreAuthorisedRowNeverReachesTheBroker(t *testing.T) {
 	t.Parallel()
 	rig := newAutomaticTradingRig(t, automaticTrailingStopAuthority)
@@ -200,7 +200,7 @@ func TestAutomaticArmingStartsAFullWindow(t *testing.T) {
 
 // A disarm and a new arming between two scheduler passes leave the record
 // waiting with its old clock, and the new arming still starts a full window
-// (independent review, 2026-11-05: one order went out at once on the rearm).
+// (an independent review saw one order go out at once on the rearm).
 func TestAutomaticRearmBetweenCyclesStartsAFullWindow(t *testing.T) {
 	t.Parallel()
 	rig := newAutomaticTradingRig(t, automaticTrailingStopAuthority)

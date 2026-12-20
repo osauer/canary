@@ -68,7 +68,7 @@ server.listen(0, '127.0.0.1', () => {
 });
 // The EXIT trap stops this server. The timer is only a backstop for a test
 // that was killed hard, so it must outlast the slowest run: at 15 s it ended
-// the server mid-test on a loaded hosted runner (2026-12-17, three red runs).
+// the server mid-test on a loaded hosted runner (three red runs).
 setTimeout(() => process.exit(0), 600000).unref();
 NODE
 server_pid=$!

@@ -11,7 +11,7 @@ import (
 	"time"
 )
 
-// Issuer concentration tests (amendment 15, owner decisions 2026-09-26).
+// Issuer concentration tests (amendment 15).
 // Every book is synthetic: NLV 100,000 in base currency, FX 1, so a loss in
 // base reads directly as a percentage.
 
@@ -516,7 +516,7 @@ func TestConcentrationWatchesNeverAct(t *testing.T) {
 	}
 }
 
-// Owner decision 2026-09-26: rule 18 alerts by default, so a worst-case loss
+// Rule 18 alerts by default, so a worst-case loss
 // beyond the remaining risk capital can open an alert episode; rules 16 and
 // 17 are tracked. All three stay watch-only.
 func TestConcentrationWatchDefaultModes(t *testing.T) {

@@ -13,7 +13,7 @@ import (
 // (twssim decodes by IB Gateway 10.50's PlaceOrderRequest, Contract and
 // Order). A stock limit arrives whole. An option's multiplier does not:
 // Contract.7 is a double at the broker, and the encoder writes it as a
-// string, so the broker's parser drops it (frame audit 2026-11-22). This test
+// string, so the broker's parser drops it (found in a frame audit). This test
 // records what the broker receives today; the encoder fix on branch
 // frame-fixes turns its option expectation around.
 func TestPlaceOrderFramesAsTheBrokerReadsThem(t *testing.T) {

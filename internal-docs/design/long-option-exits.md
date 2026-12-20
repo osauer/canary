@@ -1,7 +1,6 @@
 # Long-option exits: protect, harvest, time
 
-The requirements for running a long option once it is held, written
-2026-10-24 08:05 CEST at the owner's instruction. They state what must be
+The requirements for running a long option once it is held. They state what must be
 true, not how. For anyone building an exit rule; the identifiers are cited
 from outside this repository, so keep them.
 Current mechanics: [option-exit-policy.md](option-exit-policy.md).
@@ -13,23 +12,23 @@ cover control and verification.
 
 | ID | Requirement | Canary today |
 |---|---|---|
-| LO-P1 | An exit fires when the stock breaks the idea (a level on the underlying, or the event that was the thesis), not when the option's price wobbles. | Partly: the owner can sign a cut level on the stock in an exit plan for one session (owner 2026-11-25: "Two 5-minute closes"; [queued-authorisations.md](queued-authorisations.md)). No rule proposes one. |
+| LO-P1 | An exit fires when the stock breaks the idea (a level on the underlying, or the event that was the thesis), not when the option's price wobbles. | Partly: the owner can sign a cut level on the stock in an exit plan for one session (two five-minute closes; [queued-authorisations.md](queued-authorisations.md)). No rule proposes one. |
 | LO-P2 | A last-resort loss on the premium backs it up. | Built: full close at the Rulebook loss line, on owner approval or pre-authorised (LO-C1). |
 | LO-P3 | A protect exit sells with a patient limit inside the spread, never at market. | Partly: closes are patient limits; the rule-driven profit trail is a broker `TRAIL LIMIT`. |
-| LO-P4 | Adding to a long option that is down more than 40% from its cost waits a cooling-off until the next session and shows the loss so far and the days left; it cannot be sent in the moment. No purpose is asked. (Owner 2026-10-24 08:33 CEST: 40%, cooling-off rather than a hard stop.) | Not built. |
+| LO-P4 | Adding to a long option that is down more than 40% from its cost waits a cooling-off until the next session and shows the loss so far and the days left; it cannot be sent in the moment. No purpose is asked. | Not built. |
 
-Not adopted: a shared premium limit for names that move together (owner
-2026-10-24 08:33 CEST: the co-movement is likely a passing phase). It stays
+Not adopted: a shared premium limit for names that move together (the
+co-movement is likely a passing phase). It stays
 visible as each name's share of risk on the mandate.
 
 ## Harvest: keep winners, take risk off
 
 | ID | Requirement | Canary today |
 |---|---|---|
-| LO-H1 | A winner that grows past its share of the risk budget (premium per name over 15% of NLV, Rulebook `option_name_act_pct`) is trimmed back to it; the rest stays on. | Partly: the cap refuses option buys on the name (`mandate_premium`, owner 2026-10-23 18:22 CEST) unless the owner's one-shot override stands, and book-level budget reductions exist. No per-name trim. |
-| LO-H2 | After a large gain, enough is sold to recover the cost; the rest runs. | Partly: `recover_cost_gain_pct` (default 100) is in `[buckets.trailing_stop.options]` and the replay reads it (owner 2026-10-24 08:55 CEST). The exit is not built; every exit is a full close. |
-| LO-H3 | A winner can be rolled up or out: sell it, buy a further strike or later expiry, keep the direction with less money at risk. The new leg reuses Add's discovery, pricing and sizing; the old leg uses the exit; both go as one combo order at a net price, and the order gates judge the roll by its net change, not as a fresh addition. (Owner 2026-10-24 08:44 CEST.) | Not built. A combo route closes multi-leg units; none closes and opens. |
-| LO-H4 | Any trail follows the stock and scales to how much the stock moves, so one big option day does not stop the position out. | Partly: an owner-signed exit plan trails a held long call on its stock, for one session or carried over (2026-11-24), at the owner's percent. Scaling to the stock's range is not built: `stock_trail_range_multiple` (default 2.5) is read by the replay only, and the rule-driven trail is still on the premium. |
+| LO-H1 | A winner that grows past its share of the risk budget (premium per name over 15% of NLV, Rulebook `option_name_act_pct`) is trimmed back to it; the rest stays on. | Partly: the cap refuses option buys on the name (`mandate_premium`) unless the owner's one-shot override stands, and book-level budget reductions exist. No per-name trim. |
+| LO-H2 | After a large gain, enough is sold to recover the cost; the rest runs. | Partly: `recover_cost_gain_pct` (default 100) is in `[buckets.trailing_stop.options]` and the replay reads it. The exit is not built; every exit is a full close. |
+| LO-H3 | A winner can be rolled up or out: sell it, buy a further strike or later expiry, keep the direction with less money at risk. The new leg reuses Add's discovery, pricing and sizing; the old leg uses the exit; both go as one combo order at a net price, and the order gates judge the roll by its net change, not as a fresh addition. | Not built. A combo route closes multi-leg units; none closes and opens. |
+| LO-H4 | Any trail follows the stock and scales to how much the stock moves, so one big option day does not stop the position out. | Partly: an owner-signed exit plan trails a held long call on its stock, for one session or carried over, at the owner's percent. Scaling to the stock's range is not built: `stock_trail_range_multiple` (default 2.5) is read by the replay only, and the rule-driven trail is still on the premium. |
 
 ## Time: never let decay or expiry decide
 
@@ -52,15 +51,14 @@ visible as each name's share of risk on the mandate.
 |---|---|---|
 | LO-V1 | Before a rule acts without the owner, it is replayed on the owner's own option trades and compared with what the owner did, net of spread and fees, every price marked as recorded or modelled. | Built: `canary edge replay` (read-only) replays the rule sets and each rule alone. Not built: overlay runs (the owner's exits kept, the rule acting when it fires first) and parameter ranges. |
 
-The replay gives the same answer later without the gateway (owner request,
-2026-10-25 16:34 CET): it reads retained history before the broker and keeps
+The replay gives the same answer later without the gateway: it reads retained history before the broker and keeps
 what it used. A name whose history does not span its days leaves every run,
 is listed with the reason, and marks the result `incomplete`. Sources and
 their order: `internal/daemon/replay_history.go`.
 
 ## Open
 
-No rule is decided. The 2026-10 replay of the owner's long options (its
+No rule is decided. An earlier replay of the owner's long options (its
 verdicts are in Git history) found LO-H1 and LO-T1 candidates, LO-P2 the
 costliest and LO-H4 unproven out of sample. Rerun the overlay backtest on the
 current build before deciding any rule.

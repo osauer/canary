@@ -135,9 +135,9 @@ func outsideHoursRefused(err error) bool {
 	return false
 }
 
-// Halts matter whenever stocks can trade: at night since 2026-12-06, and in
-// the minutes before a night session, when corporate-action halts are
-// declared. Before, only 04:00 to 20:00 was watched.
+// Halts matter whenever stocks can trade: at night, and in the minutes
+// before a night session, when corporate-action halts are declared. Before,
+// only 04:00 to 20:00 was watched.
 func TestTradingHaltsWatchedFollowsTheTradeDay(t *testing.T) {
 	for at, want := range map[string]bool{
 		"2026-12-07 22:00": true,  // night

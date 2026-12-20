@@ -7,7 +7,7 @@ import "testing"
 
 // IBKR accepts a day count only up to a year of daily bars; a longer span is
 // asked for in years, rounded up, so a 400-day or three-year lookback is a
-// valid request (ruled out as the scorecard's history failure, 2026-10-18).
+// valid request (ruled out as the cause of the scorecard's history failure).
 func TestHistoricalDurationBeyondAYearIsAskedInYears(t *testing.T) {
 	t.Parallel()
 	for _, tc := range []struct {

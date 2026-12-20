@@ -292,10 +292,10 @@ func TestRetainedFlexColdCancelledScanPreservesCompletedFiles(t *testing.T) {
 }
 
 // A backfill fetch compares the incoming report's generation with what is
-// already retained. That comparison must reuse the parsed statements: on the
-// live store (496 files, 392 MB, 2026-12-12) it parsed every retained file
-// twice per fetch, about a minute of CPU each, for every day the backfill
-// asked for after a restart.
+// already retained. That comparison must reuse the parsed statements: on a
+// live store of 496 files and 392 MB it parsed every retained file twice per
+// fetch, about a minute of CPU each, for every day the backfill asked for
+// after a restart.
 func TestHistoricalFetchDoesNotReparseRetainedStatements(t *testing.T) {
 	t.Setenv("XDG_STATE_HOME", t.TempDir())
 	srv := &Server{cfg: &config.Resolved{Flex: config.Flex{Enabled: true, QueryID: "synthetic-query"}}}

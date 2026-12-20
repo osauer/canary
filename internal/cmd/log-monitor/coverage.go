@@ -97,7 +97,7 @@ func trackFamilies(a *analysis, scanned *scannedLog, now time.Time) history {
 	changed := map[string]bool{}
 	starts := scanned.cursor.Starts
 	// A cursor reset replays lines the previous cursor had already counted.
-	// Adding them again doubled every replayed day (2026-10-02 showed 3,380
+	// Adding them again doubled every replayed day (one day showed 3,380
 	// code-300 notices for 1,690 lines); rebuild those days from the replay
 	// instead so a day's bucket always reflects one pass over its lines.
 	if scanned.offsetReset {

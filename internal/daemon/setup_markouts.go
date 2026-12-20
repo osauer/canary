@@ -14,7 +14,7 @@ import (
 	"github.com/osauer/canary/v4/internal/rpc"
 )
 
-// Entry markouts (owner decision 2026-10-04): a displayed quote marked
+// Entry markouts: a displayed quote marked
 // against an actual fill at t30 (30 regular-session minutes after it) and
 // next_close, every result kind entry_diagnostic. It is not a fill, a paper
 // portfolio, realised profit or accounting. A target is captured only on a

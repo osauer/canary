@@ -14,11 +14,11 @@ import (
 )
 
 // A daemon rolled back onto a store a later build wrote must start. A later
-// build may measure a row on another input (HYG on its settled close, owner
-// decision 2026-11-24 18:26 CET), so the streak's last value and the decision
-// line it stored differ from what this build derives from the same snapshot.
-// On 2026-11-27 the start check showed v3.46.2 refusing such a store with
-// "regime decision projection content mismatch". Synthetic values only.
+// build may measure a row on another input (HYG on its settled close), so
+// the streak's last value and the decision line it stored differ from what
+// this build derives from the same snapshot. The start check once showed
+// v3.46.2 refusing such a store with "regime decision projection content
+// mismatch". Synthetic values only.
 
 func laterBuildSnapshot(t *testing.T) (*rpc.RegimeSnapshotResult, regimeSnapshotPublication) {
 	t.Helper()

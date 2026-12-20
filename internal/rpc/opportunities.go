@@ -357,13 +357,12 @@ const (
 	// mode they are listed and journaled but never previewable or submittable.
 	TradeProposalBucketBudgetReduction = "budget_reduction"
 	// TradeProposalBucketMandateReduction is the forced reduction of the
-	// mandate risk budget (owner decision 2026-10-14 06:26 CEST, "Protection
-	// that acts"): on a budget breach, one reduce-only batch sized back to
-	// budget, largest risk contributor first, every row NeverSkipVeto. Rows
-	// exist whenever the risk constitution carries [mandate] and the verdict
-	// reads reduce, or over on two consecutive fresh verdicts; the daemon
-	// places them only when the owner lists mandate_reduction under
-	// [authority].pre_authorised.
+	// mandate risk budget, protection that acts: on a budget breach, one
+	// reduce-only batch sized back to budget, largest risk contributor first,
+	// every row NeverSkipVeto. Rows exist whenever the risk constitution
+	// carries [mandate] and the verdict reads reduce, or over on two
+	// consecutive fresh verdicts; the daemon places them only when the owner
+	// lists mandate_reduction under [authority].pre_authorised.
 	TradeProposalBucketMandateReduction = "mandate_reduction"
 	// TradeProposalBucketCoreRebalance is the core sleeve's monthly row
 	// (internal-docs/design/core-sleeve.md, phase 2): one buy, sell or
@@ -612,9 +611,8 @@ type TradeProposalBudgetStatus struct {
 	ExcludedLegs   int    `json:"excluded_legs"`
 	Rows           int    `json:"rows"`
 	BaseCurrency   string `json:"base_currency,omitempty"`
-	// ShadowReason is empty: since the review gate's removal (owner
-	// decision 2026-09-30 12:35 CEST) Mode alone explains Shadow. It stays
-	// for readers of the earlier contract.
+	// ShadowReason is empty: with the review gate removed, Mode alone
+	// explains Shadow. It stays for readers of the earlier contract.
 	ShadowReason string `json:"shadow_reason,omitempty"`
 	// RulebookReview names, under basis rulebook, the review state of the
 	// Rulebook policy the governor sells against (BudgetRulebook*). It is
@@ -622,8 +620,8 @@ type TradeProposalBudgetStatus struct {
 	// carries the matching detail line unless the state is reviewed.
 	RulebookReview string `json:"rulebook_review,omitempty"`
 	// Candidates are the lines the total pass sells from, in its order, at
-	// most three; Plan is every order the measurement needs across cycles
-	// (amendment 2026-09-30). RankingWithoutRulebook says no current
+	// most three; Plan is every order the measurement needs across cycles.
+	// RankingWithoutRulebook says no current
 	// Rulebook result was held, so no line was credited with relief.
 	Candidates             []TradeProposalBudgetCandidate `json:"candidates,omitempty"`
 	Plan                   []TradeProposalBudgetPlanOrder `json:"plan,omitempty"`
@@ -634,8 +632,8 @@ type TradeProposalBudgetStatus struct {
 // file in force, read cleanly, without Canary's review marker (reviewed);
 // the file still carries Canary's defaults (unreviewed); no file, so the
 // compiled baseline applies (no_file); the file on disk is not the one in
-// force (drift); or it could not be read (error). Advisory since owner
-// decision 2026-09-30 12:35 CEST: none of them holds the governor back.
+// force (drift); or it could not be read (error). They are advisory: none of
+// them holds the governor back.
 const (
 	BudgetRulebookReviewed   = "reviewed"
 	BudgetRulebookUnreviewed = "unreviewed"
@@ -717,8 +715,7 @@ const (
 	MandatePhaseGap = "gap"
 	// MandatePhasePremium: the premium at risk left, cheapest relief first
 	// (the most of the loss measure per unit of value given up), until the
-	// loss measure fits the loss room (owner
-	// 2026-10-27 19:50 CET and 2026-11-03 10:51 CET).
+	// loss measure fits the loss room.
 	MandatePhasePremium = "premium"
 	// MandatePhaseHedge: the buy-back of a held index hedge that has passed
 	// neutral as what it hedged went; it keeps its own veto clock, outside the
@@ -1220,7 +1217,7 @@ type TradeProposalCore struct {
 	// holds (a data hold, the kill rule) and only the sale to zero its
 	// frozen month wants is served. "For your review" means the owner's, on
 	// the device: the standing mandate never sends such a row, and the
-	// submit path refuses it under the mandate (owner, 2026-10-19).
+	// submit path refuses it under the mandate.
 	OwnerReview bool `json:"owner_review,omitempty"`
 }
 
@@ -1671,8 +1668,8 @@ type TradeProposalReduceTerms struct {
 	PriceBound       TradeProposalReducePriceBound `json:"price_bound"`
 }
 
-// TradeProposalReducePriceBound is the worst price a reduction trades at
-// (owner decision 2026-10-22 15:26 CEST): the limit sits AllowancePct beyond
+// TradeProposalReducePriceBound is the worst price a reduction trades at:
+// the limit sits AllowancePct beyond
 // the touch it was priced from (Side "bid" for a sale, "ask" for a
 // purchase), and a tokened submit refuses to send it when the current bid
 // is already below it (a sale) or the ask above it (a purchase). A market
@@ -1765,7 +1762,7 @@ type TradeProposalReducePortfolioParams struct {
 	// of a sweep: each named row becomes a leg at its own size, and the
 	// index loss is the book with every named row filled (mode "proposals").
 	// A console prices exactly the rows it would send, which no sweep scope
-	// and no snapshot total can name (owner, 2026-10-28 06:41 CET). Mode,
+	// and no snapshot total can name. Mode,
 	// Sectors, MinBeta and Percent do not apply.
 	ProposalKeys []string `json:"proposal_keys,omitempty"`
 }
@@ -1779,8 +1776,7 @@ const (
 	ReduceModeProposals = "proposals"
 	// ReduceModeHedge is a plan that sells Micro E-mini S&P 500 futures,
 	// the front quarterly contract, until a 10% index fall leaves the whole
-	// book about even, in whole contracts rounded toward less hedge (owner
-	// decisions 2026-10-28 13:17 CET: instrument MES, size to neutral).
+	// book about even, in whole contracts rounded toward less hedge.
 	// A preview (not PlanOnly) prices the leg through the order path and
 	// carries its signed token, submitted as a basket's tokens are; placing
 	// needs [mandate.index_hedge] max_contracts. Percent, Sectors and MinBeta
@@ -1854,8 +1850,8 @@ type TradeProposalReduceUntouchedPosition struct {
 // IndexLoss is the mandate's index stress (the index falls IndexShockPct
 // and every name follows with its beta, options repriced) on the book now
 // and with a set of orders filled, in the account base currency, and its
-// other side: the index rising IndexRisePct, the same shock (owner,
-// 2026-10-28 13:13 CET: a plan is scored on both sides). A negative loss is
+// other side: the index rising IndexRisePct, the same shock, so a plan is
+// scored on both sides. A negative loss is
 // a gain. The before and after figures are nil, with the unknown field
 // saying why, when the mandate cannot measure the book or price the
 // orders. The same shape serves the portfolio reduce plan (its top-level
@@ -1876,8 +1872,8 @@ type IndexLoss struct {
 // PlanLossMeasure is the mandate's loss measure (premium at
 // risk on every bought option plus the cash loss to every armed share stop)
 // on the book now and with a plan's orders filled, against the loss room
-// the mandate still allows, in the account base currency (owner, 2026-10-28
-// 13:13 CET: a plan is scored against the loss limit). Locked lines count
+// the mandate still allows, in the account base currency: a plan is scored
+// against the loss limit. Locked lines count
 // and are never traded. The three figures are nil, with
 // LossMeasureUnknown saying why, when the mandate cannot measure the book,
 // its loss room or the orders.
@@ -1949,7 +1945,7 @@ type TradeProposalReducePortfolioResult struct {
 	// and the date. HedgeNotNeeded is set while a hedge is held and the book
 	// without it reads within the mandate; HedgeNotNeededMessage says so
 	// with the loss measure. Both are for the owner, who rolls and unwinds
-	// by hand (owner decision 2026-10-28 20:07 CET); nothing acts on them.
+	// by hand; nothing acts on them.
 	RollDue               bool   `json:"roll_due,omitempty"`
 	RollDueMessage        string `json:"roll_due_message,omitempty"`
 	HedgeNotNeeded        bool   `json:"hedge_not_needed,omitempty"`
@@ -1958,8 +1954,8 @@ type TradeProposalReducePortfolioResult struct {
 	// legs fill at current Greeks/prices. Nil means unavailable, not zero.
 	NetDollarDeltaAfter *float64 `json:"net_dollar_delta_after,omitempty"`
 	// UntouchedPositions, on a net preview, names every held contract the
-	// eligible orders leave unchanged and why, locked lines included (owner,
-	// 2026-10-19). An empty list is a complete review with none; null means
+	// eligible orders leave unchanged and why, locked lines included. An
+	// empty list is a complete review with none; null means
 	// this response carries no such projection (a scoped sweep reports Kept).
 	UntouchedPositions []TradeProposalReduceUntouchedPosition `json:"untouched_positions"`
 }

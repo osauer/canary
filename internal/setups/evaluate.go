@@ -19,7 +19,7 @@
 //     slot is zero-filled, and an opening price never stands in for a prior
 //     close. An early-close session has no reading.
 //   - Outside the session a live read answers with the last closed session
-//     and no setup is live (owner, 2026-10-29 21:41 CET).
+//     and no setup is live.
 //   - A historical reconstruction rebuilds a past clock from history
 //     acquired now. It never certifies what was available then and must
 //     never enter the current delivery path.

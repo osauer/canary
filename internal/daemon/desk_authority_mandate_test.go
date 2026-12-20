@@ -17,8 +17,7 @@ import (
 
 // Each breach episode of the mandate's loss room holds a full mandate at
 // protection, and it stays held after the episode ends until the owner
-// confirms full again on a device (owner decision 2026-10-10 07:51 CEST for
-// the brake; the hold reads the mandate since 2026-10-31, build B5).
+// confirms full again on a device (the hold reads the mandate, build B5).
 // Protection keeps running.
 func TestDeskAuthorityMandateBreachHoldsFullUntilReconfirmed(t *testing.T) {
 	s, _, _ := cashPolicyServer(t, cashPolicyTestFile)
@@ -127,8 +126,8 @@ func TestDeskAuthorityMandateBreachHoldsFullUntilReconfirmed(t *testing.T) {
 }
 
 // Preparing Fully armed during a breach is refused before the device is asked
-// to sign (2026-11-06: the refusal came only after the signature, so the owner
-// would confirm a review the daemon was certain to refuse). Protection stays
+// to sign (when the refusal came only after the signature, the owner would
+// confirm a review the daemon was certain to refuse). Protection stays
 // available throughout, and a verdict that cannot be read refuses as confirm does.
 func TestDeskAuthorityPrepareFullRefusedWhileMandateBreached(t *testing.T) {
 	s, _, _ := cashPolicyServer(t, cashPolicyTestFile)

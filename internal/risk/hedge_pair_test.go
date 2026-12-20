@@ -54,8 +54,7 @@ func TestHedgeTrimMeasuresThePair(t *testing.T) {
 }
 
 // Protection premium counts in the premium budget and in the book's premium
-// at risk, with its share named (owner decision 2026-10-27 19:52 CET, "Count
-// it", restored 2026-12-06 12:29 CET after 331bfba2 had taken it out).
+// at risk, with its share named.
 func TestPremiumBudgetCountsProtection(t *testing.T) {
 	in := premiumInputs(RegimeBucketCalm, false)
 	r := rowByID(t, EvaluateRulebook(in, limitsAllModes(RuleModeAlert)), RuleCashSellOnly)

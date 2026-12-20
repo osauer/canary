@@ -125,8 +125,8 @@ func TestProtectionPutAddsNothingToAShortCallsUpGap(t *testing.T) {
 
 // An order for a hedge put adds a leg with no Protection mark (the daemon
 // marks held lines only). Its underlying is on the hedge list, so the up-gap
-// leaves it out as it will once the put is held; from 2026-12-09 the preview
-// read it as an upside loser and could breach on protection being bought.
+// leaves it out as it will once the put is held; otherwise the preview reads
+// it as an upside loser and could breach on protection being bought.
 func TestOrderedHedgePutDoesNotBreachTheUpGap(t *testing.T) {
 	for _, tc := range upGapCases {
 		t.Run(tc.name, func(t *testing.T) {

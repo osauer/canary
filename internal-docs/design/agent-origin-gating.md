@@ -4,8 +4,8 @@ Every broker write carries an origin that says who asked. For anyone adding a
 write path or an adapter. The public statement is [SECURITY.md](../../SECURITY.md).
 
 - Origin is audit metadata. It grants nothing and blocks nothing by itself:
-  since 2026-06-20 agent-origin paper and live writes pass the same gate as
-  human writes. The typed live acknowledgement was removed 2026-06-11.
+  agent-origin paper and live writes pass the same gate as human writes.
+  There is no typed live acknowledgement.
 - The gate is the daemon's one write check (`authorizeBrokerWriteTransaction`):
   trading build, mode, connected gateway, pinned account and client id, a
   single-use WhatIf-accepted preview token where one applies, a writable
@@ -22,7 +22,7 @@ write path or an adapter. The public statement is [SECURITY.md](../../SECURITY.m
   can only restrict; no variable or flag yields `human-tty`.
 - `trading.freeze` and the TWS order control switch change only from a human
   terminal, in every mode (`settingsOriginRefusal`). The trading-limit
-  settings writes were retired 2026-10-05 20:28 CEST: the limits live in the
+  settings writes are retired: the limits live in the
   risk constitution's `[order_limits]`, and the floor override is a
   human-only `canary policy override`.
 - Cancel passes the freeze, because it only reduces risk; its origin is

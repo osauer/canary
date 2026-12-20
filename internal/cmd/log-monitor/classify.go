@@ -201,8 +201,8 @@ func classifyDaemon(scanned scannedLog, cfg engineConfig, seed *cluster, lastBui
 				if family == "broker_code_200_no_definition" || family == "broker_code_354" {
 					// A definition failure or a refused market-data line is
 					// about one contract; name it so a recurring miss can be
-					// traced without the raw log. Owner instruction (Oliver,
-					// 2026-10-12 06:40 CEST): code 354 names its contract too.
+					// traced without the raw log. Code 354 names its contract
+					// too.
 					message += " (" + noticeContractLabel(trimmed) + ")"
 				}
 				candidates = append(candidates, lineEntry(trimmed, level, "broker_read_notice", family, message))

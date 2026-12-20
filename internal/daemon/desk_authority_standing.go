@@ -11,8 +11,8 @@ import (
 	"github.com/osauer/canary/v4/internal/rpc"
 )
 
-// Standing authority for the daemon's own sends (owner, 2026-11-04 20:17 CET:
-// Canary must not sell by itself unless armed). The protection policy lists
+// Standing authority for the daemon's own sends: Canary must not sell by
+// itself unless armed. The protection policy lists
 // which buckets may go; the device-confirmed standing authority says whether
 // Canary may act at all. Protection or Fully armed both allow it, a breach
 // holding Fully armed at Protection included. It stands across restarts and

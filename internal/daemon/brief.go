@@ -343,9 +343,9 @@ func briefReadyRows(ready rpc.BriefReadySection) []briefReadyRow {
 	return rows
 }
 
-// briefReadyRanked orders the Ready rows by severity (owner decision
-// 2026-09-26): attention, degraded, unavailable, ok. The sort is stable, so
-// capital and the latch lead whichever group they fall in.
+// briefReadyRanked orders the Ready rows by severity: attention, degraded,
+// unavailable, ok. The sort is stable, so capital and the latch lead
+// whichever group they fall in.
 func briefReadyRanked(ready rpc.BriefReadySection) []string {
 	rows := briefReadyRows(ready)
 	slices.SortStableFunc(rows, func(a, b briefReadyRow) int {
@@ -375,7 +375,7 @@ func briefRankWeight(status string) int {
 }
 
 // briefAttentionOrder is the one severity order across the Ready rows and the
-// Rulebook (owner decision 2026-09-26): the drawdown tier, the latch, alert
+// Rulebook: the drawdown tier, the latch, alert
 // rules at act in the Rulebook's ranked order, then every other Ready row at
 // attention. Only rows needing attention appear, and the result is never nil
 // so the wire always carries a list.
@@ -1198,7 +1198,7 @@ func composeBriefRisk(policy *rpc.RiskPolicyResult, constitution *risk.Constitut
 	briefCapitalRowFigures(&out.Capital, policy, constitution)
 	// The capital status derives from the values it shows: a breached tier or
 	// a fully consumed budget can never render ok, whatever produced it. The
-	// shadow and advisory enforcement classes were retired on 2026-10-09, so
+	// shadow and advisory enforcement classes are retired, so
 	// the block copy always states the refusal.
 	blockDetail := "drawdown block tier is breached; risk-adding orders are refused until it clears, and reductions, closes, cancels and hedges stay open"
 	switch {

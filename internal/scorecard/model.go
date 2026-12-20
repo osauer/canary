@@ -57,39 +57,37 @@ const (
 
 	// EstablishedEValue, EstablishedUnits, EstablishedWeeks,
 	// EstablishedPosterior, FutileEValue and FutileUnits are the gate
-	// thresholds proposed on 2026-10-19 for the owner's decision
-	// (decision-scorecard.md, "Power"): established at an anytime-valid 5%
-	// (E ≥ 20) with at least 60 effective name-week units over at least 26
-	// entry weeks and a posterior of 97.5% that the score is positive;
-	// futile when the no-information likelihood ratio against FutilityScore
-	// reaches 20 over at least 60 effective units.
+	// thresholds proposed for the owner's decision (decision-scorecard.md,
+	// "Power"): established at an anytime-valid 5% (E ≥ 20) with at least 60
+	// effective name-week units over at least 26 entry weeks and a posterior
+	// of 97.5% that the score is positive; futile when the no-information
+	// likelihood ratio against FutilityScore reaches 20 over at least 60
+	// effective units.
 	EstablishedEValue    = 20.0
 	EstablishedUnits     = 60.0
 	EstablishedWeeks     = 26
 	EstablishedPosterior = 0.975
 	FutileEValue         = 20.0
 	FutileUnits          = 60.0
-	// FutilityScore is the smallest directional score worth a risk
-	// allocation: 0.05 is a good selector (Grinold and Kahn), and the
-	// statistician's memo of 2026-10-18 puts the owner's allocation at
-	// 0.02 to 0.05.
+	// FutilityScore is the smallest directional score worth a risk allocation:
+	// 0.05 is a good selector (Grinold and Kahn), and the statistician's memo
+	// puts the owner's allocation at 0.02 to 0.05.
 	FutilityScore = 0.05
 
 	// PlaceboReplicates sign-shuffles the units; PlaceboMaxRate is the share
 	// of shuffles that may reach the statistical bar before the gate holds.
-	// PlaceboMaxStandardisedSD bounds the standard deviation of the
-	// shuffled sums against the null covariance: under no information each
-	// unit's z has unit variance, so the shuffled sum has about the variance
-	// the covariance states and the ratio reads about 1 (below it when the
-	// covariance is conservative). A ratio above the bound says the
-	// magnitudes are larger than the null allows, the e-value and the
-	// posterior both read an understated noise, and the stream is not
-	// established however loud it is. The rate alone let a null understated
-	// by about 1.9× pass (the e-value bar sits near 3σ, so 5% of shuffles
-	// reach it only once the sd nears 1.9). 1.2 leaves room for the sampling
-	// noise of the ratio at the sample gate (sd about 0.1 at 60 units) and
-	// for fat-tailed residuals; proposed 2026-10-19 with the other gate
-	// thresholds, for the owner's decision.
+	// PlaceboMaxStandardisedSD bounds the standard deviation of the shuffled
+	// sums against the null covariance: under no information each unit's z has
+	// unit variance, so the shuffled sum has about the variance the covariance
+	// states and the ratio reads about 1 (below it when the covariance is
+	// conservative). A ratio above the bound says the magnitudes are larger
+	// than the null allows, the e-value and the posterior both read an
+	// understated noise, and the stream is not established however loud it is.
+	// The rate alone let a null understated by about 1.9× pass (the e-value
+	// bar sits near 3σ, so 5% of shuffles reach it only once the sd nears
+	// 1.9). 1.2 leaves room for the sampling noise of the ratio at the sample
+	// gate (sd about 0.1 at 60 units) and for fat-tailed residuals; proposed
+	// with the other gate thresholds, for the owner's decision.
 	PlaceboReplicates        = 200
 	PlaceboMaxRate           = 0.05
 	PlaceboMaxStandardisedSD = 1.2
@@ -476,7 +474,7 @@ func decisionID(d Decision) string {
 	// The sleeve is an attribute, not identity: a fill keeps its id when
 	// later lineage reclassifies it. The execution time enters as the
 	// statement's own wall clock (flexstmt.StatementLocation), the value the
-	// ids of 2026-10-14 were hashed from when the parser still read it as
+	// first ids were hashed from when the parser still read it as
 	// UTC; the ledger is append-only, so the id must not move with the
 	// parser's zone.
 	for _, value := range []string{strconv.FormatInt(d.ConID, 10), d.ExecutedAt.In(flexstmt.StatementLocation()).Format("2006-01-02T15:04:05.999999999") + "Z", d.Side, d.Action, strconv.FormatFloat(d.Quantity, 'g', -1, 64), strings.Join(d.Lineage.RecordIDs, ",")} {

@@ -370,7 +370,7 @@ type Server struct {
 	// gammaGrids persists the last successful classed expiry/strike grid
 	// per underlying so the gamma compute can ride out sec-def farm
 	// outages on a recent prior grid instead of losing the SPX canonical
-	// signal for the session (observed 2026-06-09, IBKR code 2157).
+	// signal for the session (IBKR code 2157).
 	gammaGrids *expiryGridStore
 	// gammaStreaks holds one failure streak per gamma log key (string to
 	// *logepisode.State); see gammaServerLog.
@@ -426,8 +426,8 @@ type Server struct {
 	// postConnectSetup on every primary (re)connect, and
 	// breadthGatewayConnector on each of the ~503 fetches in a refresh
 	// tick. A sync.Once used to stand in for this, which made the bulk
-	// connector a once-per-PROCESS resource: the 2026-08-03 23:45 TWS
-	// socket drop killed cid=16, the primary reconnected 26 s later,
+	// connector a once-per-PROCESS resource: a TWS socket drop killed
+	// cid=16, the primary reconnected 26 s later,
 	// and breadth then served "no gateway connector" for every name
 	// until the daemon was restarted 7 h later. Guarded by s.mu.
 	breadthConnectInFlight      bool
@@ -993,14 +993,14 @@ type Options struct {
 	// ConfigIssues names the parts of config.toml the daemon could not read;
 	// each runs on Canary's default and is reported, never fatal.
 	ConfigIssues []config.Issue
-	// EnsurePolicyFiles writes missing policy files from Canary's templates and
-	// migrates existing ones in place once the instance lock is held (owner
-	// decision 2026-09-26). Only the real daemon entry point sets it, so a test
-	// server never touches a home directory.
+	// EnsurePolicyFiles writes missing policy files from Canary's templates
+	// and migrates existing ones in place once the instance lock is held.
+	// Only the real daemon entry point sets it, so a test server never
+	// touches a home directory.
 	EnsurePolicyFiles bool
 	// ShutdownStarted is called once the serving loop has ended, before any
 	// teardown step runs. The daemon entry point bounds the teardown from
-	// there: on 2026-11-17 a teardown step waited without end on a lock the
+	// there: once a teardown step waited without end on a lock the
 	// connection held, the process kept its pid and instance lock with no
 	// socket, and canary restart could not take over.
 	ShutdownStarted func()
@@ -1017,7 +1017,7 @@ type Options struct {
 // synthetic regime curves for the demo. It is an environment value and not an
 // Options field because canary-sim must also compile against the previous
 // release's daemon: the store-compatibility gate lays this tree's canary-sim
-// over that release, and a field it lacks stops the build (2026-12-17).
+// over that release, and a field it lacks stops the build.
 const envSimPreset = "CANARY_SIM_PRESET"
 
 // New constructs a Server with the supplied options.
@@ -1285,8 +1285,8 @@ func (s *Server) installContractStore() {
 // acquires the single-instance flock, so every autospawn race loser
 // builds a full Server; an eager read here made each loser re-read
 // the members cache and append its own "loaded N members from cache"
-// INFO line to the shared daemon log (2026-06-09: ~10 interleaved
-// lines per spawn burst, same mechanism as the gamma persisted-cache
+// INFO line to the shared daemon log (~10 interleaved lines per spawn
+// burst, same mechanism as the gamma persisted-cache
 // fix). The winning daemon logs the source exactly once, on first
 // breadth use, so a human triaging breadth values can still confirm
 // which list is in play.
@@ -1310,9 +1310,9 @@ func (s *Server) installBreadthEngine() {
 // through breadthConnectWarnf, which joins the gateway's incident while the
 // primary session is not ready and is otherwise the lane's own episode, and a
 // dial that succeeds kicks the scheduler with nothing to report. The engine's
-// lines for the same outage were duplicates: on 2026-10-07 "bulk connector is
-// not ready" and "historical session changed during read" warned at 23:47:00,
-// two minutes after TWS's 23:45 restart.
+// lines for the same outage were duplicates: "bulk connector is not ready"
+// and "historical session changed during read" both warned two minutes after
+// a TWS restart.
 func (s *Server) breadthConnectionOutage(err error) bool {
 	if !errors.Is(err, ibkrlib.ErrIBKRUnavailable) {
 		return false
@@ -1664,8 +1664,8 @@ func (s *Server) breadthConnectFlow(ctx context.Context, primaryEp discover.Endp
 	}
 
 	// Start runs under the budget and returns before the attempt is judged:
-	// Stop does nothing while Start is still connecting. Until 2026-12-01 the
-	// flow gave up on a slow dial without waiting, the dial seated a session
+	// Stop does nothing while Start is still connecting. A flow that gave up
+	// on a slow dial without waiting let the dial seat a session
 	// on the lane's client id that nothing owned, and every later dial was
 	// refused with 326 until the daemon restarted.
 	startCtx, cancelStart := context.WithTimeout(ctx, breadthClientStartBudget)
@@ -2537,7 +2537,7 @@ func (s *Server) connectWithFailover(ctx context.Context, primary discover.Endpo
 				// The scheduled view stays published across candidates. Inventory
 				// only widens the declaration, so the last view is never quieter
 				// than the new session's; clearing it here made every failed dial
-				// log at WARN (all night on 2026-10-05).
+				// log at WARN all night.
 				if s.withConnectorEvidencePublication(expected, real, func() {
 					s.endpoint = cand
 					s.lastConnectError = ""
@@ -2900,7 +2900,7 @@ func (s *Server) postConnectSetup(a connectAttempter, ep discover.Endpoint) {
 	// be the aggregate "All" (or a multi-account list); those are not
 	// account codes — TWS rejects them with error 321 and the portfolio
 	// stream never starts, leaving positions empty for the entire daemon
-	// lifetime (observed 2026-06-11). Prefer a concrete session account,
+	// lifetime. Prefer a concrete session account,
 	// then the concrete scope account (config pin), then let the
 	// connector resolve its bound code.
 	account := strings.TrimSpace(ep.Account)
@@ -3049,8 +3049,8 @@ func (s *Server) postConnectSetup(a connectAttempter, ep discover.Endpoint) {
 	// session is handshaken and RequestAccountUpdates (above) has started
 	// the portfolio stream. Without this a reconnect after an outage
 	// leaves the protection panel serving the stale snapshot until the
-	// backed-off timer fires (observed 2026-06-12: gateway back at 10:53,
-	// panel recovered 10:59:15). Ordered last so the kicked refresh races
+	// backed-off timer fires (a gateway back at 10:53 left the panel stale
+	// until 10:59:15). Ordered last so the kicked refresh races
 	// as little of the post-handshake setup as possible; the engine's
 	// positions_pending guard covers the residual window where the
 	// portfolio burst hasn't landed yet.
@@ -3239,7 +3239,7 @@ func (s *Server) prewarmRegimeSymbols() {
 //
 // A Gateway that accepted the API connection and answered while the session
 // did not start gets what it sent as the hint. The silent-listener checklist
-// blamed the Gateway's settings all evening on 2026-10-19 while the Gateway
+// once blamed the Gateway's settings all evening while the Gateway
 // sent thirteen startup messages and the ten-message startup read failed.
 func (s *Server) handshakeWatchdog(ctx context.Context, a connectAttempter, delay time.Duration, ep discover.Endpoint) {
 	select {
@@ -3285,7 +3285,7 @@ const (
 // handler that finds the connector down calls triggerReconnect, and a dead
 // gateway refuses the dial instantly, so without this gate a multi-hour
 // outage retries as fast as callers poll (~2.6/s → 66,900 attempts over a 7h
-// outage, observed 2026-07-08, each emitting an identical connect-failure
+// outage, each emitting an identical connect-failure
 // line). Mirrors gammaRetryBackoff. The d <= 0 branch guards shift overflow
 // on absurd streaks.
 func reconnectBackoff(streak int) time.Duration {
@@ -3430,8 +3430,8 @@ func (s *Server) reconnectFlow(ctx context.Context) {
 	// closes it; both follow the duty schedule. The wire layer logs the loss
 	// at debug (ManagedConnectionLogging). A backend failover is announced by
 	// the connector (1100), and a session the answer-path supervisor dropped
-	// was announced there. Until 2026-10-08 the wire layer warned three times
-	// per client instead, off duty included, and no incident line existed.
+	// was announced there. The wire layer no longer warns three times per
+	// client, off duty included, without an incident line.
 	if old != nil && !old.IsReady() && s.postConnectSetupDone.Load() {
 		if cause := old.SessionLossCause(); !errors.Is(cause, errAnswerPathRedial) {
 			detail := "IBKR API session lost"

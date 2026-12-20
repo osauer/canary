@@ -241,8 +241,8 @@ func (s *Server) historyReadiness(connected bool, farms []ibkrlib.DataFarmStatus
 }
 
 // historyStallReadiness adds what no farm notice reports: a Gateway that
-// accepts history requests and answers none. On 2026-09-28 the farms read
-// healthy while the Mini's Gateway held every history query for hours.
+// accepts history requests and answers none. The farms have read healthy
+// while the Mini's Gateway held every history query for hours.
 func historyStallReadiness(readiness farmReadiness, since time.Time, stalled bool) farmReadiness {
 	if !stalled || readiness.status == "unavailable" {
 		return readiness

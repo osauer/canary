@@ -1794,8 +1794,7 @@ type RegimeHYGSPYDivergence struct {
 	// HYGClose and SPYClose are the latest settled daily closes, both of
 	// session CloseSession, and SPYClose52WHigh SPY's highest high over the
 	// 252 settled sessions to it. The band, its entry and its exit are
-	// judged on these alone (owner decision 2026-11-24 18:26 CET, "Yes,
-	// closes only"): HYGClose against HYG50DMA, SPYClose against 97% of
+	// judged on these alone: HYGClose against HYG50DMA, SPYClose against 97% of
 	// SPYClose52WHigh. HYGPrice, SPYPrice and SPY52WHigh are the live
 	// quotes, shown for information.
 	HYGClose        *float64 `json:"hyg_close,omitempty"`
@@ -3696,7 +3695,7 @@ type OrderPreviewParams struct {
 	Stage bool `json:"stage,omitempty"`
 	// HandPlaced is daemon-internal: the order.preview handler sets it for an
 	// order the owner places by hand, which is never allowed to take the
-	// cover from a short option (owner decision 2026-12-06 15:12 CET). The
+	// cover from a short option. The
 	// daemon's own previews leave it false. No RPC caller can set it.
 	HandPlaced bool `json:"-"`
 	// ResolvedStrategy is daemon-internal. External RPC callers can identify a
@@ -3946,7 +3945,7 @@ type StagedOrder struct {
 	Currency string `json:"currency,omitempty"`
 	// ConID is the broker's contract ID of the stock or option. The fields
 	// after it describe a staged option (sec_type OPT) and are absent for a
-	// stock. Added 2026-12-15 (single-leg option staging): additive, the
+	// stock. They were added with single-leg option staging: additive, the
 	// document version is unchanged.
 	ConID        int     `json:"con_id,omitempty"`
 	SecType      string  `json:"sec_type,omitempty"`

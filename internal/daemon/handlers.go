@@ -263,7 +263,7 @@ func (s *Server) buildAccountSummaryWithAuthority(ctx context.Context, observe b
 			// key empty and the flow check without the mark shortcut. The
 			// cache is judged at the clock of this read, not at the
 			// snapshot's parse time: a frame that lands during the read's
-			// own waits is evidence, not the future (refuter, 2026-10-19).
+			// own waits is evidence, not the future.
 			var valuation *rpc.ReconRuntimeValuation
 			if positions, health, err := s.readOrderIntegrityCachedPositions(ctx); err == nil && cachedPositionsMatchBrokerScope(positions, scope) && classifyPortfolioStreamHealth(scope, health, s.nowUTC()) == orderIntegrityHealthCurrent {
 				pnl.PositionsKey = mandatePositionsKey(positions)
@@ -275,7 +275,7 @@ func (s *Server) buildAccountSummaryWithAuthority(ctx context.Context, observe b
 					valuation = captureReconValuation(raw, positions, res.AsOf, s.reconFX.quotes(ctx, raw, s.nowUTC(), s.fetchReconFXQuote))
 				}
 			}
-			// 23/5 mixed-mark policy (Owner decision 2026-12-09 07:06 CET):
+			// 23/5 mixed-mark policy:
 			// advance ratcheting peaks only while the US options session is open;
 			// the drawdown brake latch itself remains live 24/7.
 			if firstDailyObservation := s.riskCapital.observeWithValuationAndSession(res.NetLiquidation, pnl, res.AsOf, pol, capitalScope, recoveryAllowed, valuation, optionSessionOpen(res.AsOf)); firstDailyObservation {
@@ -2109,7 +2109,7 @@ func positionDollarDelta(row rpc.PositionView, isOption bool) (float64, bool) {
 	}
 	if positionIsFuture(row) {
 		// A future's dollar delta is its contract value: quantity × price ×
-		// multiplier (owner decisions 2026-10-28, the index hedge).
+		// multiplier (the index hedge).
 		if row.Multiplier <= 0 {
 			return 0, false
 		}
@@ -2391,9 +2391,8 @@ func normaliseStockQuoteContract(in rpc.ContractParams) (ibkrlib.Contract, rpc.C
 		}
 	case "uk", "london", "lse":
 		// The London line (the core's fund on LSEETF, core_rebalance.go
-		// coreContractMarket): its row names market "uk", and until
-		// 2026-10-18 every preview of it was refused here as unsupported,
-		// found by the first behavioural test of the core's buy.
+		// coreContractMarket): its row names market "uk"; without this case
+		// every preview of it was refused here as unsupported.
 		if currency == "" {
 			currency = "GBP"
 		}
@@ -2801,7 +2800,7 @@ func quoteNeedsHistoricalContext(q *rpc.Quote, market marketcal.Market) bool {
 // quoteHistoryMarket names the calendar whose daily bars a quote needs, if
 // any. A US cash index has no session calendar of its own, but outside the
 // US equity session IBKR's close tick on it is that day's own close, so its
-// change read zero (VIX 0.00% on 2026-10-27). Its regular close and the close
+// change read zero (VIX 0.00%). Its regular close and the close
 // before it then come from the daily bars, dated by the US equity close, as
 // an ETF's do. Inside the session its quote is current and needs none.
 func quoteHistoryMarket(q *rpc.Quote, market marketcal.Market, hasSessionMarket bool) (marketcal.Market, bool) {
@@ -3480,7 +3479,7 @@ const quoteBurstSettle = 250 * time.Millisecond
 // quoteBurst decides when a quote read holds the broker's quote rather than
 // the start of it. The broker sends bid, ask and last as separate messages,
 // so a read that stops at the first price takes a lone bid as the price
-// while the last trade is a moment behind it (2026-11-19: an Add read
+// while the last trade is a moment behind it (an Add read once
 // returned 109.99 "bid" with ask 110.01 and last 110 already on the wire).
 //
 // A complete quote is settled at once. Anything less waits quoteBurstSettle,
@@ -3890,9 +3889,9 @@ func (s *Server) statusHealthSnapshot() *rpc.HealthResult {
 		// postConnectSetup's synchronous prewarm sentinel-setting. A
 		// status RPC landing in the brief window between c.ready=true
 		// and postConnectSetup's tail would otherwise see Connected=true
-		// with an empty BackgroundTasks list — the symptom the user
-		// reported on 2026-05-21 (gamma + regime missing on the first
-		// status, present on the second). The latch is one-way: once
+		// with an empty BackgroundTasks list — a symptom users have
+		// reported (gamma + regime missing on the first status, present on
+		// the second). The latch is one-way: once
 		// postConnectSetup completes once, the daemon never re-enters
 		// "starting up" state from the user's point of view, even
 		// across reconnects (the prewarm Once guards mean reconnect
@@ -4144,11 +4143,11 @@ func (s *Server) terminalEvidenceSubsystemHealth() (rpc.SubsystemHealth, bool) {
 // breadthSubsystemHealth reports the breadth lane against the connection
 // breadth actually uses. The gateway-derived status this row used to carry
 // came from the PRIMARY connector, and breadth's ~503-name fan-out rides a
-// second one (see Server.breadthConnector): on 2026-08-03 the bulk socket
-// died, the primary recovered 26 s later, and this row read "ready" for the
-// seven hours breadth published nothing. gatewayStatus still wins when the
-// primary is down — a dead primary is the larger fact and the bulk lane
-// cannot outlive it.
+// second one (see Server.breadthConnector): once the bulk socket died, the
+// primary recovered 26 s later, and this row read "ready" for the seven hours
+// breadth published nothing. gatewayStatus still wins when the primary is
+// down — a dead primary is the larger fact and the bulk lane cannot outlive
+// it.
 func (s *Server) breadthSubsystemHealth(gatewayStatus string) rpc.SubsystemHealth {
 	sub := rpc.SubsystemHealth{Name: "breadth", Status: gatewayStatus}
 	if gatewayStatus == "ready" {

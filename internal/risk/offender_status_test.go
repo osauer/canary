@@ -20,7 +20,7 @@ func offenderStatuses(row RuleRow) map[string]string {
 	return out
 }
 
-// Coordinator decision 2026-09-26: every offender of a rule with watch and
+// Every offender of a rule with watch and
 // act levels carries its own band, measured against its own limits, so a
 // second offender between the levels reads watch while the row reads act.
 func TestEachOffenderCarriesItsOwnBand(t *testing.T) {

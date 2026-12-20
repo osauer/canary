@@ -26,7 +26,7 @@ import (
 // always stored. The daily Flex report covers the year to date, and copying
 // every unchanged row once per file made the version tables the largest
 // unbounded grower in daemon.db. Which later files repeated a row stays in
-// the retained XML. Owner instruction 2026-10-30 10:24 CET: "ok go for B1".
+// the retained XML.
 func (s *Store) ReplaceStatementProjection(ctx context.Context, scopeKey string, files []StatementFileRecord, days []StatementEquityDayRecord, records, recordVersions []StatementRecord) error {
 	if err := validateKey("scope key", scopeKey, 512); err != nil {
 		return err
@@ -144,11 +144,10 @@ VALUES(?,?,?,?,?,?,?,?) ON CONFLICT(scope_key,file_key,sha256) DO NOTHING`, scop
 		}
 		// A year-to-date report repeats every unchanged row, so nearly all
 		// offered versions are already held. One statement per offered row
-		// kept the writer lock for 20 to 40 s on 463 retained files
-		// (2026-12-02 to 12-05), with alert commits and the order journal
-		// waiting behind it. Each table's held identities are read once and
-		// only rows outside them reach an insert, whose own NOT EXISTS check
-		// stays the authority.
+		// kept the writer lock for 20 to 40 s on 463 retained files, with
+		// alert commits and the order journal waiting behind it. Each table's
+		// held identities are read once and only rows outside them reach an
+		// insert, whose own NOT EXISTS check stays the authority.
 		heldDays, err := heldVersionsTx(ctx, tx, scopeKey, statementVersionDedupTables[0])
 		if err != nil {
 			return err
@@ -449,7 +448,7 @@ func reconcileCurrentTx(ctx context.Context, tx *sql.Tx, scopeKey string, table 
 			// referencing row when an UPDATE names a referenced column, even
 			// with its value unchanged: restamping the ingest time of 452
 			// inventory rows with their digest in the SET list took 10 s
-			// under the writer lock (2026-12-13).
+			// under the writer lock.
 			var set []string
 			var args []any
 			for i, column := range table.values {

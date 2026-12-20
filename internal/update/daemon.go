@@ -218,8 +218,8 @@ func KillDaemon(pid int, timeout time.Duration) error {
 
 // noteStopRequest appends one line to the daemon log naming who asks the
 // daemon to stop, before the signal goes out. A graceful stop leaves no line
-// of its own, so the stop at 2026-11-03 06:51:29 CET that exposed a damaged
-// authority could not be attributed. Best-effort: it never creates the log
+// of its own, so a stop that once exposed a damaged authority could not be
+// attributed. Best-effort: it never creates the log
 // and never delays the stop.
 func noteStopRequest(pid int, signal string) {
 	path := dial.DefaultLogPath()

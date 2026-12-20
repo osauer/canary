@@ -16,7 +16,7 @@ import (
 	"github.com/osauer/canary/v4/internal/rpc"
 )
 
-// The exposure view (owner decision 2026-10-23 18:22 CEST): the book through
+// The exposure view: the book through
 // the greeks for the operator to watch, and the premium at risk per name and
 // for the book, which the premium gate judges option additions against. It
 // reads the same positions as the verdict and the betas the verdict
@@ -146,7 +146,7 @@ func mandateExposureName(g rpc.PositionGroup, base string, betas map[string]mand
 	var stockSpot float64
 	// A holding the broker reports as terminal and values at zero carries no
 	// exposure (defunctHolding, the shared verdict): it is not a row and does
-	// not blank the book (owner review 2026-10-23 22:15 CEST).
+	// not blank the book.
 	if st := g.Stock; st != nil && st.Quantity != 0 && !defunctHolding(*st) {
 		row.Legs++
 		desc := st.Symbol + " shares"

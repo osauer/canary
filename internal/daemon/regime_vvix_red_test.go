@@ -70,11 +70,10 @@ func regimeVotes(t *testing.T, days []regimeHistoryDay, first int) map[int]*rpc.
 	return out
 }
 
-// The VVIX row turns red at 120 and leaves red below 115 (owner decision
-// 2026-11-18 12:59 CET; it was 110 and 105). A red on its first session is at
-// the gate's day-one depth, so it is eligible at once, and an eligible
-// witness red stands. A red that exit hysteresis holds between 115 and 120
-// keeps its eligibility and keeps standing until it is released.
+// The VVIX row turns red at 120 and leaves red below 115. A red on its first
+// session is at the gate's day-one depth, so it is eligible at once, and an
+// eligible witness red stands. A red that exit hysteresis holds between 115
+// and 120 keeps its eligibility and keeps standing until it is released.
 func TestVVIXRedLineAt120(t *testing.T) {
 	const first = 8
 	timeline := func(yenRed bool) map[int]*rpc.RegimeSnapshotResult {

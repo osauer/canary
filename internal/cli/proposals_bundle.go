@@ -18,8 +18,8 @@ import (
 	"github.com/osauer/canary/v4/internal/rpc/api"
 )
 
-// A leveling repayment is approved once for all its conversions (owner
-// answer 2026-10-06 18:00 CEST: the repayment card only). Three commands
+// A leveling repayment is approved once for all its conversions, on the
+// repayment card only. Three commands
 // carry it between a backend such as Desk and the daemon, as prepare,
 // prepared-status and queue arm do for one proposal:
 //

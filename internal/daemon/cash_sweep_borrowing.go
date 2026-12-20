@@ -11,15 +11,15 @@ import (
 	"github.com/osauer/canary/v4/internal/rpc"
 )
 
-// No bill buys while any currency is borrowed (owner decision 2026-10-05
-// 21:24 CEST). The sweep judges each currency alone and never converts, so on
-// 2026-10-05 it proposed a EUR bill buy while the account paid USD margin
-// interest far above the bill's yield. With no_buy_while_borrowed = true,
-// every invest row in every currency holds while any currency's cash is
-// negative beyond CashSweepBorrowedToleranceUnits, or while some currency's
-// cash is unknown (the sweep cannot prove nothing is borrowed). Redemptions
-// are not held: selling a bill to cover cash still helps. Canary does not
-// convert; the owner repays by converting or depositing.
+// No bill buys while any currency is borrowed. The sweep judges each currency
+// alone and never converts, so without this rule it proposed a EUR bill buy
+// while the account paid USD margin interest far above the bill's yield. With
+// no_buy_while_borrowed = true, every invest row in every currency holds
+// while any currency's cash is negative beyond
+// CashSweepBorrowedToleranceUnits, or while some currency's cash is unknown
+// (the sweep cannot prove nothing is borrowed). Redemptions are not held:
+// selling a bill to cover cash still helps. Canary does not convert; the
+// owner repays by converting or depositing.
 
 // cashSweepBorrowingFor reads every currency the sweep lists (every ledger
 // currency, every currency holding an equivalent) from the same ledger the

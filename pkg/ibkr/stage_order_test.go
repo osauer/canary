@@ -91,8 +91,7 @@ func TestHeldFrameCheckRefusesTransmitAndWhatIf(t *testing.T) {
 	}
 }
 
-// One option contract is staged held (owner instruction 2026-12-15 20:51
-// CET, "Single-leg now"): the frame carries the option's identity in the
+// One option contract is staged held: the frame carries the option's identity in the
 // fields IBKR's own Contract.proto numbers (conId 1, secType 3,
 // lastTradeDateOrContractMonth 4, strike 5, right 6, multiplier 7,
 // tradingClass 12), no comboLegs (20), and neither transmit (Order.proto 66)

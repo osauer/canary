@@ -20,9 +20,9 @@ import (
 )
 
 // The owner sleeve's drawdown stop (mandate-risk-budget.md, "The forced
-// reduction"; the owner's delegation of 2026-10-18 21:41 CEST, the agent's
-// setting: 25% of the sleeve's own high-water mark, reduce-only to half the
-// sleeve's risk), witnessed on synthetic books.
+// reduction"; the owner delegated the setting to the agent: 25% of the
+// sleeve's own high-water mark, reduce-only to half the sleeve's risk),
+// witnessed on synthetic books.
 
 // Without owner_stop_pct nothing changes: no stop on the verdict, no state
 // in the capital document, and a within verdict never counts toward the

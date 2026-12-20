@@ -153,8 +153,8 @@ func (c *Connection) previewOrderWhatIfForEpoch(ctx context.Context, order *IBKR
 	defer c.UnregisterHandler(msgOpenOrder, openOrderHandlerID)
 	// Every frame that names the order is recorded, so a WhatIf that times out
 	// says what IBKR did send: a notice the handlers count as informational,
-	// or an openOrder they could not read (a bond WhatIf timed out live on
-	// 2026-10-07 with nothing in the log).
+	// or an openOrder they could not read (a bond WhatIf once timed out live
+	// with nothing in the log).
 	trace := &whatIfFrameTrace{}
 	releaseTap := c.tapInboundFrames(func(fields []string, receiptEpoch uint64) {
 		if expectedEpoch != nil && receiptEpoch != *expectedEpoch {

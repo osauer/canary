@@ -155,8 +155,7 @@ func waitForOpenDReady(t *testing.T, s dualStack) rpc.HealthResult {
 	}
 }
 
-// The owner's ask of 2026-11-04 16:03 CET and the multi-broker review: an
-// IBKR-shaped daemon and an OpenD daemon run at the same time with separate XDG
+// An IBKR-shaped daemon and an OpenD daemon run at the same time with separate XDG
 // roots and sockets. Neither sees the other's state, socket or policy files, each
 // names its own broker and account, a client of the two sockets sees distinct
 // fields, and a down OpenD socket under the OpenD stack's environment autospawns an

@@ -5,19 +5,17 @@ package mandate
 
 import "time"
 
-// The owner sleeve's drawdown stop (internal-docs/design/mandate-risk-budget.md,
-// "Risk allocations" and "The forced reduction"; the owner's delegation of
-// 2026-10-18 21:41 CEST, "Need your judgement, be on the aggressive side",
-// and the agent's setting: the stop is 25% of the owner sleeve's own
-// high-water mark, acting reduce-only to half the sleeve's risk, with the
-// whole book's 30% maximum loss unchanged as the backstop; reviewed when the
-// scorecard holds 100 entry weeks). The daemon keeps the sleeve's equity-like
-// measure and its high-water mark (mandate_sleeve_stop.go); this package only
-// carries the state into the evaluation and reads the sleeve's use against
-// the stop's target, so the sizer and the gate judge one verdict.
+// The owner sleeve's drawdown stop
+// (internal-docs/design/mandate-risk-budget.md, "Risk allocations" and "The
+// forced reduction"): the stop is 25% of the owner sleeve's own high-water
+// mark, acting reduce-only to half the sleeve's risk, with the whole book's
+// 30% maximum loss unchanged as the backstop, reviewed when the scorecard
+// holds 100 entry weeks. The daemon keeps the sleeve's equity-like measure and
+// its high-water mark (mandate_sleeve_stop.go); this package only carries the
+// state into the evaluation and reads the sleeve's use against the stop's
+// target, so the sizer and the gate judge one verdict.
 //
-// The stop releases with hysteresis (2026-10-18 22:00 WEST, after the quality
-// loop showed the stop ratcheting): engaged at the stop, it holds its pinned
+// The stop releases with hysteresis: engaged at the stop, it holds its pinned
 // target while the drawdown stays within SleeveStopReleaseBand points under
 // the stop and releases only below that band. Without the band a drawdown
 // oscillating around the stop released and re-engaged on alternate readings,

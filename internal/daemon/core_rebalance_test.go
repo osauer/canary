@@ -191,10 +191,10 @@ func TestCoreRowHoldsInsideTheBandAndBelowTheMinimum(t *testing.T) {
 }
 
 // A standing reduction of the line serves the buy blocked, never open (an
-// open breach episode did too until 2026-10-19; a sleeve inside its
-// allocation now adds while the reduction runs); the typed exception admits
-// only the row's own buy within its sized quantity near the decision close,
-// and a core sale stays an ordinary reduction.
+// open breach episode once did too; a sleeve inside its allocation now adds
+// while the reduction runs); the typed exception admits only the row's own
+// buy within its sized quantity near the decision close, and a core sale
+// stays an ordinary reduction.
 func TestCoreRowServesBuysBlockedBesideReductionsAndWorkingOrders(t *testing.T) {
 	pos := mandateTestPositions(100)
 	srv, engine := coreRowServer(t, testCoreConstitution(), pos, 0.25, coreDecisionNow)
@@ -308,7 +308,7 @@ func TestCoreWindowSkipsSessionsTheUSIsClosed(t *testing.T) {
 		t.Fatalf("Xetra, October 2026: %v", got)
 	}
 	// Xetra's second segment (IBIS2, the trend fund's EUR line) quotes on
-	// the Xetra calendar; before 2026-10-19 it fell through to the US one.
+	// the Xetra calendar; it once fell through to the US one.
 	if market := quoteMarketForStockContract(rpc.ContractParams{Symbol: "SYNX", SecType: "STK", Exchange: "SMART", PrimaryExch: "IBIS2", Currency: "EUR"}); market != marketcal.MarketDEXetra {
 		t.Fatalf("an IBIS2 line quotes on %s", market)
 	}
@@ -336,10 +336,10 @@ func TestScorecardSleeveResolverKeepsCoreFillsInTheCoreSleeve(t *testing.T) {
 }
 
 // The month's record follows the row the window serves: a decision first
-// recorded as "no buy" (here below the minimum order; until 2026-10-19 the
-// verdict reading reduce) is re-recorded when a later refresh inside the
-// window serves the buy, with its key, so `canary core` reads the row's
-// outcome; a refresh that changes nothing re-records nothing.
+// recorded as "no buy" (here below the minimum order; formerly the verdict
+// reading reduce) is re-recorded when a later refresh inside the window
+// serves the buy, with its key, so `canary core` reads the row's outcome; a
+// refresh that changes nothing re-records nothing.
 func TestCoreDecisionRecordFollowsTheRowServedLaterInTheWindow(t *testing.T) {
 	pos := withIBCF(mandateTestPositions(100), 100, 100)
 	c := testCoreConstitution()

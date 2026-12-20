@@ -261,7 +261,7 @@ func TestExactSessionBondQuoteAsksForNoGenericTicks(t *testing.T) {
 
 // A bill or bond is ordered by contract id alone. IBKR's bond contract
 // details carry no symbol, and a CUSIP sent as the symbol conflicts with
-// IBKR's own (error 478, live 2026-10-07: "requested symbol 91282CRM5, in
+// IBKR's own (error 478, seen live: "requested symbol 91282CRM5, in
 // contract US-T"), so an empty symbol passes for a bond with a contract id
 // and for nothing else.
 func TestValidateOrderAdmitsABondByContractIDWithoutSymbol(t *testing.T) {

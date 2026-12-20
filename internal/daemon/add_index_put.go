@@ -14,8 +14,8 @@ import (
 )
 
 // A put on a Rulebook hedge symbol is index protection for the whole long
-// book, not cover for shares held (owner, 2026-11-24 07:00 CET: buying SPY
-// puts must work from Add; the owner holds no SPY shares). The order gates
+// book, not cover for shares held: buying SPY puts must work from Add
+// without SPY shares held. The order gates
 // already pass it as a hedge entry (riskAddingOrder). Add sizes it against
 // rule 12's own over-hedge line (risk.HedgeLine, the line the hedge trim
 // sells back from and the loss measure counts past), so Add never offers

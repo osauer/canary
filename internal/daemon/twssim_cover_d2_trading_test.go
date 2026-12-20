@@ -82,8 +82,8 @@ func TestSimulatedTWSFullyCoveredStockGetsNoStop(t *testing.T) {
 }
 
 // D2b2. SYNA held on two stock lines of 100 shares, one sold call: either
-// line could be the cover, so neither gets a stop. Before 2026-12-13 each
-// line counted the other as the cover and both got a stop for all 100.
+// line could be the cover, so neither gets a stop. Each line once counted
+// the other as the cover and both got a stop for all 100.
 func TestSimulatedTWSTwoLinesOfOneSymbolBothKeepTheCover(t *testing.T) {
 	book, _, _ := coverBook(t, 100, 0)
 	const secondLine = 900901

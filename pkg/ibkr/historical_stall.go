@@ -14,7 +14,7 @@ import (
 // wire because the Gateway has stopped answering history on this session.
 var ErrHistoricalServiceStalled = errors.New("the Gateway is not answering historical data requests")
 
-// Stall thresholds, set by the owner on 2026-09-28.
+// Stall thresholds, set by the owner.
 const (
 	// historicalStallRequests unanswered requests spanning at least
 	// historicalStallSpan from the first one's send declare a stall.
@@ -27,8 +27,8 @@ const (
 	historicalStallProbeEvery = 5 * time.Minute
 )
 
-// historicalStall tracks whether the Gateway still answers history. On
-// 2026-09-28 the Mini's Gateway accepted every history request from 06:31
+// historicalStall tracks whether the Gateway still answers history. Once
+// the Mini's Gateway accepted every history request from 06:31
 // and answered none; each cancel drew "query cancelled", so it held the
 // queries. Every chart series kept sending its own doomed request, about 130
 // an hour, and nothing said the Gateway needed a restart. Earlier episodes

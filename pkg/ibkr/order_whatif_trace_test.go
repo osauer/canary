@@ -13,8 +13,8 @@ import (
 )
 
 // A WhatIf that times out says what IBKR sent for the order: an openOrder
-// the reader could not match, or nothing at all (a bond WhatIf timed out live
-// on 2026-10-07 with nothing in the log).
+// the reader could not match, or nothing at all (a bond WhatIf once timed out
+// live with nothing in the log).
 func TestWhatIfTimeoutNamesTheFramesIBKRSent(t *testing.T) {
 	run := func(inject func(*Connection)) OrderWhatIfResult {
 		conn := NewConnection(DefaultConfig())

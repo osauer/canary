@@ -191,7 +191,7 @@ func expiryWindowPolicy() OptionExitPolicy {
 	return pol
 }
 
-// Owner decision 2026-09-28: the loss exit keeps working until expiry. Below
+// The loss exit keeps working until expiry. Below
 // the 14-day floor a long option at or below the loss line still gets its
 // loss exit, up to and including expiry day, and it needs no underlying price.
 // Only an expired contract has no exit left.
@@ -243,7 +243,7 @@ func TestEvaluateOptionExitProfitTrailKeepsItsMinimumDTE(t *testing.T) {
 	}
 }
 
-// Owner decision 2026-09-28: a new proposal closes in-the-money long options
+// A new proposal closes in-the-money long options
 // before expiry, so nothing is exercised by accident. It reads moneyness from
 // the fresh underlying price inside the Rulebook's expiry window; the loss exit
 // wins where both apply.
@@ -279,7 +279,7 @@ func TestEvaluateOptionExitExpiryClose(t *testing.T) {
 	}
 }
 
-// Owner decision 2026-09-28: the single-option profit trail stays armed from
+// The single-option profit trail stays armed from
 // its peak, carrying a high-water mark the way units do. The trail and its
 // stop are measured from the high water; a bid already through the stop is a
 // close now; a changed cost basis or quantity starts the trail again.

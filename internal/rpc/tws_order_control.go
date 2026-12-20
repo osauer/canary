@@ -21,8 +21,8 @@ import (
 // Side effect, by TWS design: the order is an API order from then on.
 //
 // It is available only when trading.tws_order_control.enabled is on; on the
-// live account also only after a paper proof (owner decision "TWS B",
-// 2026-10-11 19:36 CEST). Every ordinary broker-write gate applies.
+// live account also only after a paper proof. Every ordinary broker-write
+// gate applies.
 const (
 	MethodOrderTWSCancel = "order.tws_cancel"
 	MethodOrderTWSModify = "order.tws_modify"

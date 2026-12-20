@@ -163,12 +163,11 @@ func (s *Server) feedDataHealth(id string, now time.Time) rpc.DataSourceHealth {
 	row.Availability = "available"
 	// One instrument's failure beside a working feed stays on the
 	// instrument: the row reads current and names it. Only a failure of the
-	// service itself, or nothing received at all, marks the source (owner
-	// instruction 2026-11-21 08:38 CET).
+	// service itself, or nothing received at all, marks the source.
 	// The service vouches for itself by answering any request within the
 	// observation window around the failure, dated by when Canary checked:
 	// a shut market's tick clocks are old, and dating by them would make one
-	// failing line flap the row (Fable review 2026-11-21).
+	// failing line flap the row.
 	instrumentFailed := failed && success && !serviceFailed && !lastSuccess.Before(lastFailure.Add(-quoteHealthObservationValidity))
 	if failed && !instrumentFailed {
 		row.State, row.Receiving = "unavailable", "Service request failed"
@@ -261,7 +260,7 @@ func feedFailureIsServiceWide(f *rpc.SourceFailure) bool {
 // feedFailureStageServiceStalled marks a request the connector refused under
 // its declared history stall. It is kept under its own key, so an ordinary
 // timeout (the stall's own probe) cannot overwrite it, and a history success
-// clears it: an answer proves the stall over (Fable review 2026-11-21).
+// clears it: an answer proves the stall over.
 const feedFailureStageServiceStalled = "history_service_stalled"
 
 func maxTime(a, b time.Time) time.Time {

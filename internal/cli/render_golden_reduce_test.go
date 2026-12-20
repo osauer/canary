@@ -129,8 +129,7 @@ func goldenReducePortfolioPlanLongs() rpc.TradeProposalReducePortfolioResult {
 
 // goldenReducePortfolioPlanHedge sells five Micro S&P contracts to neutral:
 // the fall's loss falls to under one contract's offset, the rise's gain by
-// as much, and the hedge's loss in the rise spends loss room (owner
-// decision 2026-10-28 20:07 CET).
+// as much, and the hedge's loss in the rise spends loss room.
 func goldenReducePortfolioPlanHedge() rpc.TradeProposalReducePortfolioResult {
 	contract := rpc.ContractParams{ConID: 750001, Symbol: "MES", SecType: "FUT", Exchange: "CME", Currency: "USD", Expiry: "20261218", LocalSymbol: "MESZ6", TradingClass: "MES", Multiplier: 5}
 	return rpc.TradeProposalReducePortfolioResult{Mode: rpc.ReduceModeHedge, PlanOnly: true, BaseCurrency: "EUR", AsOf: goldenAt, LegCount: 1, TotalNotional: 180000,

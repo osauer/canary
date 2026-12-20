@@ -325,7 +325,7 @@ const (
 // retiredRulebookKey reports whether key is one an owner file may still carry
 // although no rule reads it: cash_sell_only_pct in a regime set, which
 // canary policy default rulebook wrote until v3.11.1; earnings_stale_days;
-// and, since amendment 17 (2026-09-30), the top-level cash_reserve_min_pct,
+// and, since amendment 17, the top-level cash_reserve_min_pct,
 // net_exposure_watch_pct and net_exposure_act_pct. Loading ignores it and
 // says so, set refuses it, and any edit removes it. The regime tables'
 // net_exposure_* keys are live and never retired.

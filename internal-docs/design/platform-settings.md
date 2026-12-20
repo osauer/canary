@@ -16,7 +16,7 @@ state surface. The document's version is `platformSettingsDocVersion` in
   `canary settings set --help` are generated from it.
 - TOML, config and the build own the gateway endpoint, account, client id,
   trading enablement and trading mode. None is writable here.
-- `trading.limits.*` is retired (owner decision 2026-10-05): the order limits
+- `trading.limits.*` is retired: the order limits
   are the risk constitution's `[order_limits]`
   ([risk-policy.md](risk-policy.md), "Order limits"). A stored override still
   decodes and is never read; setting one is refused.
@@ -35,7 +35,7 @@ state surface. The document's version is `platformSettingsDocVersion` in
   Unknown fields and read-only writes return 400. `null` clears an override.
   `PATCH /api/settings` refuses any `trading` key: those are CLI only.
 - The daemon judges each key of a patch by its class and the write's origin,
-  deny by default (2026-10-18; [strategy-register.md](strategy-register.md),
+  deny by default ([strategy-register.md](strategy-register.md),
   "Settings: classes the daemon enforces"). One refused key refuses the patch.
 
 | Class | Keys | Origins accepted |
@@ -67,8 +67,8 @@ state surface. The document's version is `platformSettingsDocVersion` in
 - The order staging switch is not a platform setting. It lives in the
   staging state document with the staged orders and the account staging is
   tied to, is on by default, and is switched by `staging.set` from any
-  origin: `canary staging on|off` or the MCP tool `canary_staging` (owner
-  instruction 2026-12-15 09:39 CET; [order-staging.md](order-staging.md)).
+  origin: `canary staging on|off` or the MCP tool `canary_staging`
+  ([order-staging.md](order-staging.md)).
   It carries no limit: the staging caps are `[order_limits]` keys.
 
 ## Cash sweep ordering
@@ -89,8 +89,7 @@ reused with other terms is refused.
 
 `policy.cash.get`, `policy.cash.check` and `policy.cash.apply` let Desk's
 Settings screen edit the protection policy's `[cash.leveling]` and
-`[cash.sweep]` keys and, since 2026-10-07 (owner decisions 08:30 and 08:33
-CEST), the risk constitution's `[order_limits]`. They are in no catalogue: not
+`[cash.sweep]` keys and the risk constitution's `[order_limits]`. They are in no catalogue: not
 MCP, not the CLI, not an agent grant.
 
 - Check validates a draft and writes nothing. Apply takes the checked terms
@@ -98,8 +97,7 @@ MCP, not the CLI, not an agent grant.
 - A cap change needs the owner's device confirmation, which Canary verifies
   itself against the constitution's `[desk_device]`; otherwise the save fails
   `confirmation_unverifiable`.
-- A reference may rely on an earlier save (`confirmed_by`; owner decision
-  2026-10-06 15:31 CEST) only for a save with no consequence at the broker, by
+- A reference may rely on an earlier save (`confirmed_by`) only for a save with no consequence at the broker, by
   the same credential, itself freshly confirmed on the device (never a chain
   of reliances), inside `[cash] confirmation_window`. `"0s"` refuses
   every reliance.

@@ -166,7 +166,7 @@ func TestKnownNoiseExplosionBecomesOneSignal(t *testing.T) {
 	}
 }
 
-// Reproduces the 2026-08-13 night shape: a 3,000-line escalating retry loop,
+// Reproduces a night shape seen live: a 3,000-line escalating retry loop,
 // dozens of paired connectivity warnings, and a spread of one-off warnings.
 // The flap is one incident, the loop one family, the one-offs one family:
 // three rows where the line-shape counter kept ten signals and cut 22.
@@ -201,7 +201,7 @@ func TestEscalatingLoopIsOneFamilyAndFlapIsOneIncident(t *testing.T) {
 }
 
 // Suppressed rows are keyed by family: a code-354 notice cut by the cap
-// never sits under a code-200 sample (2026-10-12).
+// never sits under a code-200 sample.
 func TestSuppressedRowsAreKeyedByFamily(t *testing.T) {
 	var lines []string
 	for range 5 {
@@ -240,7 +240,7 @@ func TestSuppressedRowsAreKeyedByFamily(t *testing.T) {
 	}
 }
 
-// The 2026-10-07 WhatIf timeout names the broker order it waited for in free
+// A WhatIf timeout seen live names the broker order it waited for in free
 // text, which the key=value redaction never saw; the report passed it on.
 // Broker order references are redacted wherever a message is emitted, and
 // ordinary words and positions stay readable.
@@ -328,7 +328,7 @@ func writeTestFile(t *testing.T, path, contents string) {
 	}
 }
 
-// Reproduces 2026-09-25: 172 gamma prewarm failures, each carrying its own
+// Reproduces a live run: 172 gamma prewarm failures, each carrying its own
 // expiry, elapsed time and progress counters, were 172 singletons. Values
 // that vary per attempt collapse into one sample per family; codes that tell
 // broker errors apart do not.

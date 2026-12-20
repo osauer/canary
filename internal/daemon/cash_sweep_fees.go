@@ -16,7 +16,7 @@ import (
 // explicitly reports it. When the broker sends a commission in the cash
 // currency and no min/max envelope at all (a fixed-rate fee, as for EUR
 // bills), that commission is the bound; the caller still checks principal
-// plus fee against free cash (owner, 2026-10-23 12:56 CEST). A worse real
+// plus fee against free cash. A worse real
 // fee leaves the currency that much under its kept cash, never in debt
 // beyond it.
 func cashSweepFeeUpper(preview *rpc.OrderPreviewResult, currency string) (float64, bool) {

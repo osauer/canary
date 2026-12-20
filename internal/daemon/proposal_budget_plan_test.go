@@ -15,9 +15,9 @@ import (
 	"github.com/osauer/canary/v4/internal/rpc"
 )
 
-// Amendment 2026-09-30 (budget governor): the advisory Rulebook review state
-// (the review gate of 09:10 was removed at 12:35), the ranking by what a sale
-// fixes, and the whole plan on the status and every row.
+// The budget governor amendment: the advisory Rulebook review state (no
+// review gate), the ranking by what a sale fixes, and the whole plan on the
+// status and every row.
 
 // budgetPlanLeg is a discretionary call (strike 100, 20 a share, 2,000 a
 // contract) whose underlying price sets its time value: at 90 the premium is
@@ -137,11 +137,11 @@ func budgetRowsFollowTheMode(t *testing.T, st *rpc.TradeProposalBudgetStatus, ro
 	}
 }
 
-// Owner decision 2026-09-30 12:35 CEST ("no shadow, armed. Human need to
-// approve anyway."): the review gate of 09:10 is gone. An unreviewed Rulebook
-// policy file no longer holds an active rulebook basis in shadow: the rows
-// are ordinary proposals that preview, the queue and the pre-authorisation
-// scheduler accept, and each names the review state in one advisory line.
+// Armed, not shadow, since a person approves anyway: there is no review
+// gate. An unreviewed Rulebook policy file no longer holds an active
+// rulebook basis in shadow: the rows are ordinary proposals that preview,
+// the queue and the pre-authorisation scheduler accept, and each names the
+// review state in one advisory line.
 func TestBudgetRulebookReviewIsAdvisory(t *testing.T) {
 	now := optionExitTestTime()
 	input := budgetPlanInput()

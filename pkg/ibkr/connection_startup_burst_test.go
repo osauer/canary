@@ -73,7 +73,7 @@ func serveStartup(t *testing.T, scripts ...func(s *twsGatewaySession)) net.Liste
 // startupBurst is what IB Gateway sends after START_API with "Download open
 // orders on connection" on: an openOrder and an orderStatus per open order,
 // openOrderEnd, managedAccounts and nextValidId, then the farm-status
-// notices, in the order IB Gateway 10.50 sent them on 2026-10-19.
+// notices, in the order IB Gateway 10.50 sent them.
 // withNextValidID false leaves nextValidId out.
 func startupBurst(orders int, withNextValidID bool) func(*twsGatewaySession) {
 	return func(s *twsGatewaySession) {
@@ -100,8 +100,8 @@ func startupTestConnection(ln net.Listener, retries int) *Connection {
 // A Gateway that downloads open orders on connection sends two messages per
 // open order and openOrderEnd before managedAccounts and nextValidId. Startup
 // read at most ten messages, so from four open orders on nextValidId fell
-// past the cap and every connect failed: the live daemon after five GTC
-// trailing stops on 2026-10-19 (nextValidId thirteenth). Startup reads until
+// past the cap and every connect failed, as the live daemon's did after five
+// GTC trailing stops (nextValidId thirteenth). Startup reads until
 // nextValidId, and every open order in the burst reaches the order handlers.
 // Three and four are the old cap's last pass and first failure.
 func TestConnectWithOpenOrdersInTheStartupBurst(t *testing.T) {
@@ -285,7 +285,7 @@ func TestStartupEndsAtClientIDInUse(t *testing.T) {
 
 // A Gateway that sends nextValidId but no managedAccounts still connects at
 // once: after nextValidId the wait for the accounts is a short grace, as the
-// one-second startup read before 2026-10-19 was, not the whole budget. The
+// earlier one-second startup read was, not the whole budget. The
 // whole budget made every connect against such a Gateway (the daemon's test
 // fakes) wait five seconds.
 func TestStartupWithoutManagedAccountsWaitsOnlyAGrace(t *testing.T) {
@@ -304,7 +304,7 @@ func TestStartupWithoutManagedAccountsWaitsOnlyAGrace(t *testing.T) {
 
 // managedAccounts later than the grace after nextValidId still reaches the
 // connection, through the reader after Connect has returned: the window the
-// one-second startup read before 2026-10-19 gave, kept on purpose. The
+// earlier one-second startup read gave, kept on purpose. The
 // daemon still waits for the account itself when its configuration names
 // one (tryOneHandshake).
 func TestManagedAccountsAfterTheGraceArriveThroughTheReader(t *testing.T) {
@@ -341,10 +341,9 @@ func (c slowDoneContext) Done() <-chan struct{} {
 
 // The connect's context bounds the dial and the handshake, not the session
 // they open: the daemon cancels it as soon as Connect returns
-// (tryOneHandshake). Until 2026-12-19 the goroutine that aborts a slow
-// handshake, when it reached its select only after that cancel, found both
-// the cancel and its own stop signal ready and closed the new socket half
-// the time. A loaded `make check` showed it as a primary session lost a
+// (tryOneHandshake). The goroutine that aborts a slow handshake, when it
+// reached its select only after that cancel, used to find both the cancel
+// and its own stop signal ready and closed the new socket half the time. A loaded `make check` showed it as a primary session lost a
 // moment after it was seated, read as "dropped under a broker write".
 func TestALateCancelOfTheConnectContextKeepsTheSession(t *testing.T) {
 	ln := serveStartup(t, startupBurst(0, true))
@@ -368,8 +367,8 @@ func TestALateCancelOfTheConnectContextKeepsTheSession(t *testing.T) {
 
 // Connect returns nil only for a session that stays: a context that ends in
 // Connect's last steps, once the session has started and before the call
-// returns, is the same late cancel and closes nothing. Until 2026-12-19 it
-// closed the socket behind a Connect that still returned nil.
+// returns, is the same late cancel and closes nothing. It used to close the
+// socket behind a Connect that still returned nil.
 func TestACancelInConnectsLastStepsKeepsTheSession(t *testing.T) {
 	ln := serveStartup(t, startupBurst(0, true))
 	for i := range 3 {

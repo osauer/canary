@@ -127,8 +127,7 @@ func TestCLIInvocationTimingDeclaresCataloguedMethods(t *testing.T) {
 }
 
 // The repayment commands wait longer than the daemon allows a bundle: a CLI
-// that gave up at 60 s left a send running that its caller read as finished
-// (review B1, 2026-10-06).
+// that gave up at 60 s left a send running that its caller read as finished.
 func TestCLIBundleCommandsOutliveTheDaemon(t *testing.T) {
 	t.Parallel()
 	for _, c := range []struct{ arg, method string }{

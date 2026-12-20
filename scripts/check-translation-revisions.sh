@@ -5,8 +5,8 @@
 # Every translation's source-revision must be a git blob: the hash of the
 # English file it follows (git hash-object). A commit hash has the same shape,
 # so the generator's format check passes it, and the page then renders as
-# behind its English source for good; git tells the two apart. On 2026-11-07
-# a commit hash marked the current Traditional Chinese Hong Kong and Singapore
+# behind its English source for good; git tells the two apart. Once a
+# commit hash marked the current Traditional Chinese Hong Kong and Singapore
 # guide as behind.
 
 set -eu

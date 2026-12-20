@@ -13,7 +13,7 @@ import (
 )
 
 // An option row without a volatility is priced at the one its own mark
-// implies, tagged so the evaluator can tell (owner, 2026-10-28 08:51 CET).
+// implies, tagged so the evaluator can tell.
 func TestMandateFallbackIVInvertsTheMark(t *testing.T) {
 	const years, spot, strike = 0.25, 100.0, 105.0
 	price := mandate.OptionPrice(true, spot, strike, years, 0.42)

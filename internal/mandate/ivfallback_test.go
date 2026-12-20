@@ -9,7 +9,7 @@ import (
 	"testing"
 )
 
-// proposedFallback is the table proposed on 2026-10-28: bands 65, 15 and 8,
+// proposedFallback is the proposed table: bands 65, 15 and 8,
 // tiers 5 and 20 percent of the loss room.
 func proposedFallback() *IVFallback {
 	return &IVFallback{ShortBandPct: 65, MonthBandPct: 15, LongBandPct: 8, MeasuredPct: 5, RangePct: 20}
@@ -25,8 +25,8 @@ func fallbackBook(t *testing.T, years float64, source string) Input {
 }
 
 // One option priced on its mark's volatility no longer blinds the book once
-// the owner has written [mandate.iv_fallback] (owner, 2026-10-28 08:51
-// CET); without the table it reads unknown, as before.
+// the owner has written [mandate.iv_fallback]; without the table it reads
+// unknown, as before.
 func TestFallbackVolatilityCountsOnlyUnderTheOwnersTable(t *testing.T) {
 	live := Evaluate(fallbackBook(t, 0.3, ""))
 	if live.Status == StatusUnknown || live.Stresses == nil || live.IVFallback != nil {
@@ -99,7 +99,7 @@ func TestFallbackVolatilityBandAndTiers(t *testing.T) {
 // At the maximum loss the room is zero, so no width fits a share of it, and
 // one option without its own volatility blinded the verdict, the reduction and
 // the hedge at once. The book is over its room at both edges, so the band
-// cannot change the answer and the verdict stands (owner, 2026-11-07 07:33 CET).
+// cannot change the answer and the verdict stands.
 func TestFallbackVolatilityAtZeroRoomKeepsTheVerdictBothEdgesGive(t *testing.T) {
 	in := fallbackBook(t, 5.0/365, IVSourceMark)
 	in.Policy.IVFallback = proposedFallback()
@@ -158,7 +158,7 @@ func TestFallbackTierAtAndAboveZeroRoom(t *testing.T) {
 
 // Just above zero the stall was the same: a tiny room read the width as many
 // times the room and went unknown, so the hold would flicker as the book moved
-// (owner, 2026-11-07 08:03 CET). A loss inside the room is still judged on width.
+// A loss inside the room is still judged on width.
 func TestFallbackVolatilityOverASmallRoomKeepsTheVerdict(t *testing.T) {
 	in := fallbackBook(t, 5.0/365, IVSourceMark)
 	in.Policy.IVFallback = proposedFallback()

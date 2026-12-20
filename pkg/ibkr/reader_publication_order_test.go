@@ -10,7 +10,7 @@ import (
 )
 
 // The lock order is publication, then the inbound lease, then evidence
-// (docs/docs/internals/display-stream.md). On 2026-11-17 the live daemon hung
+// (docs/docs/internals/display-stream.md). Once the live daemon hung
 // for four and a half hours because the reader took them the other way round
 // for order frames: it held the inbound lease while its order-status handler
 // asked for the publication read side, an account read held that read side

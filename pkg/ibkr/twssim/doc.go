@@ -40,9 +40,9 @@
 //	child order (parentId) waits PreSubmitted, then works   assumed
 //	transmit=false order held, unanswered, until a child    assumed
 //	  with transmit=true transmits the pair
-//	transmit=false order in no open-order read; listed as   observed (paper,
-//	  Submitted under the client ID once a person transmits   2026-12-15); the
-//	  it in TWS (TransmitHeld)                                unasked push assumed
+//	transmit=false order in no open-order read; listed as   observed (paper);
+//	  Submitted under the client ID once a person transmits   the unasked push
+//	  it in TWS (TransmitHeld)                                assumed
 //	DAY order sent while the session is closed rests        assumed
 //	  PreSubmitted; Submitted and fillable at the open
 //	child rejected: parent left untransmitted at the broker assumed
@@ -59,11 +59,11 @@
 //	every scripted Fault (reject 201/442, reject after ack, assumed
 //	  PreSubmitted, partial, silent, drop, error 110/103/200/354/10089,
 //	  and the cancel faults below)
-//	an order whose price is off the contract's grid (the     observed (paper,
-//	  limit, the stop, a trail's starting stop; minTick in     2026-12-16) for an
-//	  the order's currency, the HKEX table for an SEHK line)  option limit on
-//	  refused with 110 on WhatIf and on place                 WhatIf; the other
-//	                                                          prices assumed
+//	an order whose price is off the contract's grid (the     observed (paper)
+//	  limit, the stop, a trail's starting stop; minTick in     for an option
+//	  the order's currency, the HKEX table for an SEHK line)  limit on WhatIf;
+//	  refused with 110 on WhatIf and on place                 the other prices
+//	                                                          assumed
 //	an order type or time in force IBKR's API does not name  names from
 //	  (OrderType.java, Types.TimeInForce) refused: 387         OrderType.java and
 //	  "Unsupported order type ...", 201 "Invalid time in       Types.java; codes

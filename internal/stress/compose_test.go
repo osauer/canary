@@ -83,7 +83,7 @@ func TestStressSnapshotDeadlineCoversComposeReads(t *testing.T) {
 // TestOnlyTheDaemonEvaluates keeps every verdict in one process. A reader
 // that composes or computes one runs the logic it was compiled with, and a
 // pinned reader (Desk compiles the exported client) then disagrees with the
-// installed daemon after every judgement fix (2026-10-05). Readers fetch the
+// installed daemon after every judgement fix. Readers fetch the
 // daemon's result; only the daemon, the packages that define the
 // evaluations, and the offline regime lab call them.
 func TestOnlyTheDaemonEvaluates(t *testing.T) {

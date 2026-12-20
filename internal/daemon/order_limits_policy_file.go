@@ -15,39 +15,36 @@ import (
 	"github.com/osauer/canary/v4/internal/risk"
 )
 
-// Writing [order_limits] (owner decision 2026-10-05 19:56 CEST). The four
-// per-order gates move from config.toml [trading] into the constitution.
-// The ensure step (daemon start, canary policy ensure) writes the table from
-// today's effective values: each key
+// Writing [order_limits]. The four per-order gates move from config.toml
+// [trading] into the constitution. The ensure step (daemon start, canary
+// policy ensure) writes the table from today's effective values: each key
 // config.toml sets, else the compiled value [trading] used to fall back to,
-// plus the new scaled-cap keys and the bond maturity limit (owner decision
-// 2026-10-06 20:17 CEST). The compiled numbers below exist solely to be
-// written into the file; the trading gate reads the file only.
+// plus the new scaled-cap keys and the bond maturity limit. The compiled
+// numbers below exist solely to be written into the file; the trading gate
+// reads the file only.
 
 // Compiled order-limit values, for writing only. They are also the Balanced
-// preset by construction (cash_policy_presets.go): owner decision 2026-10-07
-// 08:30 CEST ("Balanced is Canary's defaults", share of NLV 10%, option
-// contracts 10) moved the share from 5.0 and the contracts from 5. A file
-// that already writes its own values keeps them until the owner applies a
-// preset; only a file that lacks the key, or a new file, gets these.
+// preset by construction (cash_policy_presets.go): share of NLV 10%, option
+// contracts 10. A file that already writes its own values keeps them until
+// the owner applies a preset; only a file that lacks the key, or a new file,
+// gets these.
 const (
 	orderLimitsWriteFloorBase   = 10000.0
-	orderLimitsWritePctNLV      = 10.0 // owner decision 2026-10-07 08:30 CEST; was 5.0
+	orderLimitsWritePctNLV      = 10.0
 	orderLimitsWriteCeilingBase = 100000.0
-	orderLimitsWriteOptionQty   = 10 // owner decision 2026-10-07 08:30 CEST; was 5
+	orderLimitsWriteOptionQty   = 10
 	// orderLimitsWriteBondMaturityYears is the owner's answer to decision B2
-	// of internal-docs/design/bond-orders.md (2026-10-06 20:17 CEST, "30
-	// years"): the longest maturity a bond or bill buy may have.
+	// of internal-docs/design/bond-orders.md: the longest maturity a bond or
+	// bill buy may have.
 	orderLimitsWriteBondMaturityYears = 30
 	// orderLimitsWriteReduceAllowancePct and
-	// orderLimitsWriteReduceOptionAllowancePct are the owner's allowances for
-	// a percent reduction (2026-10-22 15:26 CEST, "stocks and ETFs 1.0%
-	// below the bid, options 5% below the bid (at least one tick)").
+	// orderLimitsWriteReduceOptionAllowancePct are the allowances for a
+	// percent reduction: stocks and ETFs 1.0% below the bid, options 5% below
+	// the bid (at least one tick).
 	orderLimitsWriteReduceAllowancePct       = 1.0
 	orderLimitsWriteReduceOptionAllowancePct = 5.0
-	// orderLimitsWriteStagedWaiting and orderLimitsWriteStagedPerDay are the
-	// owner's caps on orders staged untransmitted in TWS (2026-12-15 09:43
-	// CET, "5 waiting, 20 a day").
+	// orderLimitsWriteStagedWaiting and orderLimitsWriteStagedPerDay cap the
+	// orders staged untransmitted in TWS: 5 waiting, 20 a day.
 	orderLimitsWriteStagedWaiting = 5
 	orderLimitsWriteStagedPerDay  = 20
 )
@@ -67,11 +64,11 @@ func orderLimitsWriteValues(src config.Trading, srcRead bool) []orderLimitsWrite
 		compiled = "Canary's compiled default; config.toml could not be read for %s"
 	}
 	fromConfig := "config.toml [trading].%s"
-	decided := "owner decision 2026-10-05 19:56 CEST"
-	pctDecided := decided + "; 10% since the owner decision 2026-10-07 08:30 CEST (the Balanced preset)"
-	bondDecided := "owner decision 2026-10-06 20:17 CEST"
-	reduceDecided := "owner decision 2026-10-22 15:26 CEST"
-	stagedDecided := "owner decision 2026-12-15 09:43 CET"
+	decided := "Canary's default"
+	pctDecided := decided + " (the Balanced preset)"
+	bondDecided := decided
+	reduceDecided := decided
+	stagedDecided := decided
 
 	floor, floorFrom := orderLimitsWriteFloorBase, fmt.Sprintf(compiled, "max_notional")
 	if v := src.MaxNotional; v != nil && *v > 0 && !math.IsInf(*v, 0) && !math.IsNaN(*v) {
@@ -110,7 +107,7 @@ func orderLimitsWriteValues(src config.Trading, srcRead bool) []orderLimitsWrite
 
 // orderLimitsTableComment heads a newly written [order_limits] table.
 var orderLimitsTableComment = []string{
-	"# Per-order limits (owner decision 2026-10-05 19:56 CEST), moved here from",
+	"# Per-order limits, moved here from",
 	"# config.toml [trading]. The notional cap in force scales with the book:",
 	"#   min(max_order_ceiling_base, max(max_order_floor_base, max_order_pct_nlv % of NLV)),",
 	"# and is the floor whenever NLV cannot be read. Amounts are in the account",

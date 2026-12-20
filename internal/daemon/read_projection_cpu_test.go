@@ -150,7 +150,7 @@ func TestEdgeHealthWarmReadsAvoidPublicationDecode(t *testing.T) {
 
 // A reader that wants only the order list must not pay for the journal's
 // length: on the live journal the per-call copy of every event was where
-// half the daemon's busy threads stood in debugger snapshots (2026-12-08).
+// half the daemon's busy threads stood in debugger snapshots.
 func TestOrderListReadsDoNotGrowWithEventHistory(t *testing.T) {
 	s, ev := healthJournalFixture(t)
 	read := func() float64 {

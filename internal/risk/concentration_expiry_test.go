@@ -9,7 +9,7 @@ import (
 	"testing"
 )
 
-// Hedge credit by expiry (owner decision 2026-12-06 20:48 CET): a counted
+// Hedge credit by expiry: a counted
 // long option offsets stock and the short options that expire no later than
 // it, never a short option that expires later. Once the long has expired the
 // later short stands alone, so its loss is not netted away today.

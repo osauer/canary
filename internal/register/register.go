@@ -2,10 +2,10 @@
 // SPDX-License-Identifier: MIT
 
 // Package register is the compiled side of the strategy register
-// (internal-docs/design/strategy-register.md; owner decision 2026-10-18
-// 09:01 CEST: "one register for all machine strategies, the ladder stage in
-// Canary's risk policy, shadow on the production path, and strategies
-// declaring the data Canary collects"). The policy side is
+// (internal-docs/design/strategy-register.md): one register for all machine
+// strategies, the ladder stage in Canary's risk policy, shadow on the
+// production path, and strategies declaring the data Canary collects. The
+// policy side is
 // risk.ConstitutionMandate.Register(): one owner-written entry per machine
 // strategy. This package lists the rules this Canary carries and resolves
 // each entry's effective stage and the part of its risk allocation it
@@ -195,8 +195,8 @@ func (r Resolved) Reserves() bool { return r.State == StateLive && r.ReservedPct
 // Resolve gives each entry its effective state against the compiled rules.
 // An entry holds on an unwritten key, a rule this Canary does not carry, a
 // written spec hash that is not the rule's, or a rule in the other form. A
-// live stage runs live: no entry written live runs as anything else (owner,
-// 2026-10-18 21:05 CEST: "we NEVER want shadow"), and a policy writing one
+// live stage runs live: no entry written live runs as anything else, never
+// as shadow, and a policy writing one
 // live on a rule without rows is refused at load (Refusals). Only a
 // live entry reserves its allocation, at its scale.
 func Resolve(entries []risk.StrategyEntry, rules []Rule) []Resolved {
@@ -332,8 +332,8 @@ func Refusals(entries []risk.StrategyEntry, rules []Rule) []string {
 		if e.Stage == risk.StageLive && e.KillDrawdownK != nil && *e.KillDrawdownK >= KillBoundMax {
 			// The bound is in units of the sleeve fully invested at its
 			// stage (stageCapital): at 1 K or more the kill rule fires only
-			// once the whole invested sleeve is lost, which is no kill rule
-			// (review, 2026-10-19). An unwritten bound holds the entry
+			// once the whole invested sleeve is lost, which is no kill
+			// rule. An unwritten bound holds the entry
 			// instead, as any unwritten key does.
 			out = append(out, fmt.Sprintf("%s is written live with kill_drawdown_k = %g: a bound of %g K or more is the whole sleeve invested at its stage, so the kill rule cannot fire before the sleeve is gone; write a bound below %g", table, *e.KillDrawdownK, KillBoundMax, KillBoundMax))
 		}

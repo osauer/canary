@@ -10,8 +10,8 @@ import (
 
 // BroadIndexInstrument is one instrument the index gap shock applies to: a
 // fund or an index over hundreds of companies, which no single company's
-// news can gap by a one-name stress (owner decision D4, 2026-10-14: "12%
-// for broad index funds"; internal-docs/design/core-sleeve.md). A line
+// news can gap by a one-name stress (12% for broad index funds;
+// internal-docs/design/core-sleeve.md). A line
 // matches by its ISIN where the daemon knows it (a contract IBKR listed
 // under the ISIN, Input.LineISINs), else by its broker symbol and its
 // currency together: a position row carries no ISIN, and one fund trades
@@ -57,7 +57,7 @@ var BroadIndexInstruments = []BroadIndexInstrument{
 }
 
 // MicroSP500Future is the underlying key of a Micro E-mini S&P 500 future
-// line (the index hedge, owner decision 2026-10-28 13:17 CET). A future is a
+// line (the index hedge). A future is a
 // linear line on the index: a stock-kind leg at its contract multiplier,
 // spot the future's price, moved by SPY's returns (ReturnsProxies) and
 // stressed by the index gap. The key carries " FUT" so no share symbol can
@@ -112,14 +112,13 @@ type ReturnsProxy struct {
 	Why    string
 }
 
-// ReturnsProxies is the fixed list (core sleeve design review S5,
-// 2026-10-14). IBCF holds the S&P 500 hedged to EUR at fund level, so in
-// EUR it moves with the index's local-currency return and carries no USD
-// leg; its own close at 17:30 CET (Xetra, and London's EUR line at 16:30
-// London) is four and a half hours before the US close every other US
-// line is measured at, which would understate its correlation with them.
-// SPY's returns put it on the book's clock. Every EUR listing of the fund
-// matches by ISIN.
+// ReturnsProxies is the fixed list (core sleeve design review S5). IBCF holds
+// the S&P 500 hedged to EUR at fund level, so in EUR it moves with the index's
+// local-currency return and carries no USD leg; its own close at 17:30 CET
+// (Xetra, and London's EUR line at 16:30 London) is four and a half hours
+// before the US close every other US line is measured at, which would
+// understate its correlation with them. SPY's returns put it on the book's
+// clock. Every EUR listing of the fund matches by ISIN.
 var ReturnsProxies = []ReturnsProxy{
 	{Symbol: "IBCF", Currency: "EUR", ISIN: "IE00B3ZW0K18", Series: IndexSymbol, Why: "EUR-hedged S&P 500 fund: SPY's local-currency returns, on the US close"},
 	{Symbol: MicroSP500Future, Currency: "USD", Series: IndexSymbol, Why: "S&P 500 future: SPY's returns on the US close; its dated contracts roll, so no one contract's closes span the window"},

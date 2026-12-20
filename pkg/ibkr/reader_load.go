@@ -16,7 +16,7 @@ import (
 // One goroutine reads the socket and processes every frame before it reads
 // the next (readMessages). When answers arrive late, two causes look alike
 // from outside: the terminal sends late, or this reader is behind on the
-// frames already sent. On 2026-11-11 and 2026-11-12 answers ran one to four
+// frames already sent. Over two days answers ran one to four
 // minutes late for hours and the log could not tell which. readerLoad keeps
 // the reader's own share of the time: how much of it went to processing
 // frames, how many there were and of which message. A reader that mostly
@@ -57,7 +57,7 @@ type ReaderLoad struct {
 	// counted in Busy.
 	Running time.Duration
 	// Top are the inbound message ids the reader spent the most time on. Time,
-	// not count, ranks them: on 2026-11-19 the commonest frames were ticks,
+	// not count, ranks them: in one stall the commonest frames were ticks,
 	// and the count could not say which frames the reader was waiting in.
 	Top []ReaderLoadMessage
 }

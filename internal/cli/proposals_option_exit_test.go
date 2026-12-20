@@ -33,10 +33,9 @@ func TestFormatProposalOptionExitKeepsMechanismsExplicit(t *testing.T) {
 	}
 }
 
-// Owner decisions of 2026-09-28: an in-the-money long option is closed in the
-// Rulebook's expiry window, and a single option's profit trail keeps its high
-// water. Each mechanism names its order; a held row does not claim missing
-// evidence.
+// An in-the-money long option is closed in the Rulebook's expiry window,
+// and a single option's profit trail keeps its high water. Each mechanism
+// names its order; a held row does not claim missing evidence.
 func TestFormatProposalOptionExitNamesExpiryCloseTakeAndHeldTrail(t *testing.T) {
 	underlying, gain := 105.0, 20.0
 	expiry := formatProposalOptionExit(&rpc.TradeProposalOptionExit{

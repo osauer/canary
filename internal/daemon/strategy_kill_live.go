@@ -21,26 +21,25 @@ import (
 
 // The kill rule's drawdown test for a live entry (strategy-evaluator.md §3:
 // "the live measurement (the sleeve's own fills) comes with the first rule
-// that sends"; built 2026-10-19). A live entry keeps no shadow record, so
-// its drawdown is measured on its own fills: at each decision close the
-// sleeve's equity is the cash its own fills moved plus the units they left
-// times the decision close, kept once per decision and scope in the
-// daemon's event log (scope strategy/<id>/<account>|<mode>|<conid>, never
-// read by an order path; liveMarkBinding). The drawdown is
-// the fall from the running peak in units of the stage's capital, K at the
-// stage (stageCapital): S / 0.15 times the stage's scale, S the sleeve's
-// risk allocation in money at that decision, as on the shadow record. Units
-// the owner sells by hand leave the measure alone: it reads the entry's own
-// trading, not the line's holding. The core is the exception (refuter,
-// 2026-10-19): every unit of its line is the core's whoever bought it
-// (placement), and its shadow record is not written while it is live, so
-// its sleeve is the line's holding, marked at each decision close, each
-// change of holding taken at the previous mark's close (the decision close
-// the rule acted on, the paper convention) and the first mark adopting the
-// holding at its own close (coreSleeveFills): between decisions the
-// sleeve's P&L is the holding times the move of the close, s0's test (a)
-// on the sleeve. Marks that cannot be read hold the entry: a kill rule
-// that cannot be measured is no kill rule (refuter round 3).
+// that sends"). A live entry keeps no shadow record, so its drawdown is
+// measured on its own fills: at each decision close the sleeve's equity is
+// the cash its own fills moved plus the units they left times the decision
+// close, kept once per decision and scope in the daemon's event log (scope
+// strategy/<id>/<account>|<mode>|<conid>, never read by an order path;
+// liveMarkBinding). The drawdown is the fall from the running peak in units
+// of the stage's capital, K at the stage (stageCapital): S / 0.15 times the
+// stage's scale, S the sleeve's risk allocation in money at that decision, as
+// on the shadow record. Units the owner sells by hand leave the measure
+// alone: it reads the entry's own trading, not the line's holding. The core
+// is the exception: every unit of its line is the core's whoever bought it
+// (placement), and its shadow record is not written while it is live, so its
+// sleeve is the line's holding, marked at each decision close, each change of
+// holding taken at the previous mark's close (the decision close the rule
+// acted on, the paper convention) and the first mark adopting the holding at
+// its own close (coreSleeveFills): between decisions the sleeve's P&L is the
+// holding times the move of the close, s0's test (a) on the sleeve. Marks
+// that cannot be read hold the entry: a kill rule that cannot be measured is
+// no kill rule (refuter round 3).
 
 const (
 	liveMarkType  = "strategy.mark.v2"
@@ -85,11 +84,11 @@ type liveMark struct {
 // volatility floor (the notional of a fully invested sleeve, core-sleeve.md
 // §1), times the stage's scale, since the stage trades scale_pct of that
 // notional (core.SizeTarget). The lab writes its bound in units of a fully
-// invested sleeve ("0.35 K is a 35% fall of a fully invested sleeve"), so
-// it is measured against what the stage invests: against the full
-// allocation a stage of 25 does not trade, a 0.35 K bound was a loss of
-// 140% of the invested amount and could not fire in time (review,
-// 2026-10-19). Zero while nothing is invested, and the reading is skipped.
+// invested sleeve ("0.35 K is a 35% fall of a fully invested sleeve"), so it
+// is measured against what the stage invests: against the full allocation a
+// stage of 25 does not trade, a 0.35 K bound was a loss of 140% of the
+// invested amount and could not fire in time. Zero while nothing is invested,
+// and the reading is skipped.
 func stageCapital(sleeveBudget, scalePct float64) float64 {
 	if !(sleeveBudget > 0) || !(scalePct > 0) {
 		return 0

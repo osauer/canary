@@ -13,7 +13,7 @@ import (
 // rows with their statuses, for the rebuild in front of a preparation of
 // another row. Computing them asks the broker for bill lines, quotes and the
 // currency ledger, which took 4 to 13 s of a preparation that needs none of
-// it (measured 2026-12-14); the rows a preparation leaves in the book are
+// it; the rows a preparation leaves in the book are
 // the ones the last full rebuild put there.
 //
 // It reports false, and the rebuild computes them, when the caller is not a

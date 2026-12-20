@@ -218,7 +218,7 @@ func TestConstitutionMigrationWritesOrderLimitsFromConfig(t *testing.T) {
 	joined := strings.Join(changes, "\n")
 	for _, want := range []string{"max_order_floor_base = 12000.0 (config.toml [trading].max_notional)", "raise policy_version 5 -> 6",
 		"allow_option_sell_to_open = false (Canary's compiled default; config.toml [trading] does not set allow_option_sell_to_open)",
-		"write [order_limits].max_bond_maturity_years = 30 (owner decision 2026-10-06 20:17 CEST)"} {
+		"write [order_limits].max_bond_maturity_years = 30 (Canary's default)"} {
 		if !strings.Contains(joined, want) {
 			t.Fatalf("changes lack %q:\n%s", want, joined)
 		}
@@ -250,8 +250,8 @@ func TestConstitutionMigrationWritesOrderLimitsFromConfig(t *testing.T) {
 }
 
 // A table complete before the reduce allowances existed gains exactly the
-// owner's two (2026-10-22 15:26 CEST: 1% for stocks and ETFs, 5% for
-// options) and a higher policy_version; every key it wrote keeps its value.
+// owner's two (1% for stocks and ETFs, 5% for options) and a higher
+// policy_version; every key it wrote keeps its value.
 func TestConstitutionMigrationAddsOnlyTheReduceAllowances(t *testing.T) {
 	without := strings.Replace(testOrderLimitsTOML, "reduce_allowance_pct = 1.0\nreduce_option_allowance_pct = 5.0\n", "", 1)
 	if without == testOrderLimitsTOML {
@@ -266,15 +266,15 @@ func TestConstitutionMigrationAddsOnlyTheReduceAllowances(t *testing.T) {
 	if c.PolicyVersion != 6 || len(o.MissingKeys()) != 0 || *o.ReduceAllowancePct != 1 || *o.ReduceOptionAllowancePct != 5 || *o.MaxOrderFloorBase != 10000 || !*o.AllowStockShort {
 		t.Fatalf("migrated to v%d %+v", c.PolicyVersion, o)
 	}
-	if len(changes) != 3 || changes[0] != "write [order_limits].reduce_allowance_pct = 1.0 (owner decision 2026-10-22 15:26 CEST)" ||
-		changes[1] != "write [order_limits].reduce_option_allowance_pct = 5.0 (owner decision 2026-10-22 15:26 CEST)" {
+	if len(changes) != 3 || changes[0] != "write [order_limits].reduce_allowance_pct = 1.0 (Canary's default)" ||
+		changes[1] != "write [order_limits].reduce_option_allowance_pct = 5.0 (Canary's default)" {
 		t.Fatalf("changes = %q, want only the two allowances and the version raise", changes)
 	}
 }
 
 // A table complete before the bond maturity limit existed gains only that
-// key, with the owner's B2 value (2026-10-06 20:17 CEST, "30 years"), and a
-// higher policy_version; every key it wrote keeps its value.
+// key, with the owner's B2 value (30 years), and a higher policy_version;
+// every key it wrote keeps its value.
 func TestConstitutionMigrationAddsOnlyTheBondMaturityLimit(t *testing.T) {
 	sixKeys := orderLimitsMigrationConstitution + strings.Replace(testOrderLimitsTOML, "max_bond_maturity_years = 30\n", "", 1)
 	out, changes, _, err := migrateConstitutionPolicyFileFrom(config.Trading{MaxNotional: new(12000.0)}, true, true)([]byte(sixKeys), "test")
@@ -286,10 +286,10 @@ func TestConstitutionMigrationAddsOnlyTheBondMaturityLimit(t *testing.T) {
 	if c.PolicyVersion != 6 || len(o.MissingKeys()) != 0 || *o.MaxBondMaturityYears != 30 || *o.MaxOrderFloorBase != 10000 || !*o.AllowStockShort {
 		t.Fatalf("migrated to v%d %+v", c.PolicyVersion, o)
 	}
-	if len(changes) != 2 || changes[0] != "write [order_limits].max_bond_maturity_years = 30 (owner decision 2026-10-06 20:17 CEST)" {
+	if len(changes) != 2 || changes[0] != "write [order_limits].max_bond_maturity_years = 30 (Canary's default)" {
 		t.Fatalf("changes = %q, want only the bond maturity key and the version raise", changes)
 	}
-	if !strings.Contains(string(out), "max_bond_maturity_years = 30  # owner decision 2026-10-06 20:17 CEST") {
+	if !strings.Contains(string(out), "max_bond_maturity_years = 30  # Canary's default") {
 		t.Fatalf("the written key lacks its provenance:\n%s", out)
 	}
 	if orderLimitsPreserved(&risk.ConstitutionOrderLimits{MaxBondMaturityYears: new(20)}, o) {
@@ -337,8 +337,7 @@ func TestEnsureMigratesOrderLimitsWithBackupAndVersionBump(t *testing.T) {
 
 // Daemon start applies each file's migration itself, after a backup: an
 // upgraded install gains [order_limits] and an enabled sweep's new keys
-// without anyone running a plan, and the second start changes nothing
-// (owner instruction 2026-10-06 06:33 CEST).
+// without anyone running a plan, and the second start changes nothing.
 func TestDaemonStartWritesTheDefaultsAnUpgradeLacks(t *testing.T) {
 	dir := t.TempDir()
 	constitution := filepath.Join(dir, "risk-policy.toml")

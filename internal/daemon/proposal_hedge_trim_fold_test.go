@@ -41,10 +41,10 @@ func hedgeTrimFoldUntouched(t *testing.T, what string, rows ...rpc.TradeProposal
 	}
 }
 
-// Owner instruction 2026-11-17 21:22 CET: one put was offered twice, the
-// budget governor and the protection trim each asking to sell the same seven
-// contracts. A row that asks for no more than the trim folds into it: one
-// card, both reasons, the larger size and never the sum.
+// One put must not be offered twice, by the budget governor and the
+// protection trim each asking to sell the same seven contracts. A row that
+// asks for no more than the trim folds into it: one card, both reasons, the
+// larger size and never the sum.
 func TestHedgeTrimFoldsABudgetRowOfTheSameSize(t *testing.T) {
 	for _, order := range [][]string{
 		{rpc.TradeProposalBucketBudgetReduction, rpc.TradeProposalBucketRiskReduction},
@@ -94,9 +94,9 @@ func TestHedgeTrimFoldsSmallerAndEqualRows(t *testing.T) {
 }
 
 // Against a row that asks for more than its own order the trim stays its own
-// card (owner decision 2026-11-14): the larger row would leave the owner one
-// choice, selling more protection than the band asks. The other rows merge as
-// if the trim were not there.
+// card: the larger row would leave the owner one choice, selling more
+// protection than the band asks. The other rows merge as if the trim were not
+// there.
 func TestHedgeTrimStaysItsOwnCardBesideALargerRow(t *testing.T) {
 	rows := []rpc.TradeProposal{hedgeTrimFoldLossExit(10), hedgeTrimFoldRow(rpc.TradeProposalBucketRiskReduction, 7, rpc.OrderTypeLMT)}
 	mergeSameContractProposals(rows, nil)

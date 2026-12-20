@@ -59,8 +59,8 @@ type regimeSeriesCache struct {
 	now            func() time.Time
 	// failures remembers the open fetch failure per series. The publisher is
 	// asked again only when its backoff lapses, not on every regime read
-	// (about every four minutes: FRED was asked 30 times an hour while it
-	// refused on 2026-12-19, Treasury 300 times on 2026-12-02/03), and the
+	// (about every four minutes: FRED was once asked 30 times an hour while
+	// it refused, Treasury 300 times in two days), and the
 	// log warns when a failure opens or its text changes and bookends the
 	// recovery with the attempt count.
 	failures map[string]regimeSeriesFailure

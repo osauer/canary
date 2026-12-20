@@ -53,7 +53,6 @@ const (
 
 	// alertDeliveryIdlePersistInterval bounds atomic state.json rewrites when
 	// 1-minute alert candidate polls carry no material state change.
-	// Owner instruction 2026-12-09 07:06 CET.
 	alertDeliveryIdlePersistInterval = 10 * time.Minute
 	AlertDeliveryHealthClassFuse     = "push_fuse_tripped"
 
@@ -849,7 +848,7 @@ func (s *Store) applyAlertSnapshotLocked(data *alertDeliveryData, snapshot rpc.A
 			// the unobserved recovery instead of refusing the snapshot: a
 			// refusal here was permanent, because the producer keeps
 			// presenting the reopened occurrence, and it blinded intake for
-			// every source (2026-08-15 onward).
+			// every source from then on.
 			endUnobservedAlertRecovery(current, candidate)
 		}
 		occurrence, err := s.newAlertDeliveryOccurrenceLocked(data, snapshot.AuthorityScope, candidate)

@@ -207,9 +207,9 @@ const previewBondNegativeYieldCode = "bond_negative_yield"
 // still pays, 100 at redemption plus its coupon for the years left. Coupon
 // net of accrued interest is taken to accrue evenly, so the test is exact at
 // a coupon date and close between them. TWS's own negative yield-to-worst
-// confirmation is bypassed for API orders (owner decision 2026-10-07 19:39
-// CEST), so Canary makes the check for every bond buy, cash sweep bills
-// included. A bill without a coupon reads coupon zero.
+// confirmation is bypassed for API orders, so Canary makes the check for
+// every bond buy, cash sweep bills included. A bill without a coupon reads
+// coupon zero.
 func bondBuyYieldRefusal(price float64, terms *rpc.OrderBondTerms, now time.Time) error {
 	if terms == nil {
 		return nil

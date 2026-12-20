@@ -36,9 +36,9 @@ func refusingEarningsServer(t *testing.T, refuse *atomic.Bool, requests *atomic.
 }
 
 // A source that refuses every request is asked less often the longer it
-// refuses: from 2026-12-17 the daemon asked Nasdaq every 15 minutes for 36
-// hours. The first answer ends the streak, and a later refusal starts again
-// at the base retry.
+// refuses: the daemon once asked Nasdaq every 15 minutes for 36 hours. The
+// first answer ends the streak, and a later refusal starts again at the base
+// retry.
 func TestEarningsRefusedProviderBacksOff(t *testing.T) {
 	t.Parallel()
 	var refuse atomic.Bool

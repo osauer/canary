@@ -13,8 +13,7 @@ package main
 //
 // OpenCC is the pure-Go port github.com/longbridgeapp/opencc, pinned in this
 // module's go.mod with its dictionaries embedded, so the build needs no
-// binary on PATH. Owner decision 2026-11-04 12:34 CET: ship Simplified
-// generated from Traditional from the first publication.
+// binary on PATH. Simplified ships generated from Traditional.
 
 import (
 	"strings"

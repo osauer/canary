@@ -13,9 +13,8 @@ into the protection policy file.
   calls protection, or an option covering a stock position. A hedge-listed
   long put (Rulebook `hedge_symbols`) follows its measured whole-book role:
   protection is never selected, an unmeasured put is left out and counted,
-  and one measured as directional is a line like any other (owner,
-  2026-11-14 06:18 CET, "No, measured role";
-  [option-exit-policy.md](option-exit-policy.md)). Its sale is never
+  and one measured as directional is a line like any other
+  ([option-exit-policy.md](option-exit-policy.md)). Its sale is never
   automatic and its preview measures the role again.
 - A leg of a multi-leg unit is measured but never trimmed alone
   (`strategy_workflow_required`). A stale mark blocks its order
@@ -34,36 +33,29 @@ into the protection policy file.
 
 ## Owner decisions
 
-- 2026-09-21, D1: "the risk constitution's floor and declared risk capital
-  stand as written". D3: "Reduce-only automation: Canary places the protective
-  orders it already proposes: GTC trailing stops on uncovered stock and ETF
-  lines, option loss exits, and, while the brake is latched, reductions back
-  to budget. Phone notice first, thirty-minute veto, then it runs." (Built as
-  the pre-authorised buckets.) D4: the owner asked for
-  an options mandate "a bit more aggressive" than proposed, which the product
-  manager set as "total premium at risk at most 40% of the declared risk
+- D1: the risk constitution's floor and declared risk capital stand as
+  written. D3: reduce-only automation. Canary places the protective orders it
+  already proposes: GTC trailing stops on uncovered stock and ETF lines, option
+  loss exits, and, while the brake is latched, reductions back to budget, with
+  a phone notice first and a thirty-minute veto (built as the pre-authorised
+  buckets). D4: total premium at risk at most 40% of the declared risk
   capital, at most 15% per line. These caps are proposals the owner confirms
-  by writing them into the policy file; the code carries no default that
-  acts." Keys:
-  `premium_at_risk_pct_of_risk_capital`, `per_line_pct_of_risk_capital`.
+  by writing them into the policy file; the code carries no default that acts.
+  Keys: `premium_at_risk_pct_of_risk_capital`, `per_line_pct_of_risk_capital`.
   The proposal's third number, 20% new premium per calendar month, is not
   built.
 - Shipping a release that contains the governor is not approval to activate
   it: activation is the owner writing the table and the mode.
-- 2026-09-23: exposure is limited relative to cash at all times, not only
-  after a drawdown (`basis = "rulebook"`).
-- 2026-09-30 09:10 CEST, "GO – I love it. Build 1-3": the ranking below.
-  Largest loss first is exit discipline, not a way to choose what to sell.
-- 2026-09-30, Rulebook amendment 17: the cash reserve is retired; the total
-  pass reads the Rulebook's premium budget.
-- 2026-09-30 12:35 CEST: "no shadow, armed. Human need to approve anyway. Do
-  all follow-ups." It restates 2026-09-28 ("armed instead of shadow … human
-  has to approve trades anyways") and removes the review gate of 09:10 and its
-  fail-closed extension (reviewer, 10:52). The configured `mode` is the only
-  switch.
-- 2026-09-30 13:18 CEST (reviewer): the stress-open delay covers
-  discretionary-scale rows only.
-- 2026-11-14 06:36 CET: an order is also sized with the order gate's own test.
+- Exposure is limited relative to cash at all times, not only after a
+  drawdown (`basis = "rulebook"`).
+- Lines are chosen by the ranking below. Largest loss first is exit
+  discipline, not a way to choose what to sell.
+- Rulebook amendment 17: the cash reserve is retired; the total pass reads the
+  Rulebook's premium budget.
+- The configured `mode` is the only switch; no separate review gate stands
+  beside it, because a human approves the trades anyway.
+- The stress-open delay covers discretionary-scale rows only.
+- An order is also sized with the order gate's own test.
 
 ## Basis
 

@@ -65,8 +65,8 @@ func TestResolveStages(t *testing.T) {
 	}
 }
 
-// No entry written live runs as anything else (owner, 2026-10-18 21:05
-// CEST: "we NEVER want shadow"): a rule this build serves no rows for holds
+// No entry written live runs as anything else, never as shadow: a rule this
+// build serves no rows for holds
 // the entry, named, and Refusals refuses the file before it loads. The
 // first build's fallback ran it as shadow and said "this build sends no
 // orders"; it is gone.
@@ -250,11 +250,11 @@ func TestResolveParameterisedHolds(t *testing.T) {
 	}
 }
 
-// Two strategies on one fund line refuse the file (refuter finding F3,
-// 2026-10-19): an entry naming the core's compiled fund while the core's
-// keys are unwritten served a strategy_rebalance row beside the core's on
-// the same contract, each counting the other's units as its own; two entries
-// pinning one con_id are refused alike.
+// Two strategies on one fund line refuse the file: an entry naming the core's
+// compiled fund while the core's keys are unwritten served a
+// strategy_rebalance row beside the core's on the same contract, each counting
+// the other's units as its own; two entries pinning one con_id are refused
+// alike.
 func TestTwoStrategiesOnOneFundLineRefuseTheFile(t *testing.T) {
 	c := coreEntry(risk.StageLive, core.SpecHash, 25)
 	onCore := timedEntry()
@@ -277,7 +277,7 @@ func TestTwoStrategiesOnOneFundLineRefuseTheFile(t *testing.T) {
 // or more (the whole sleeve invested at its stage) the kill rule fires only
 // once the sleeve is gone, and the file is refused; shadow, which sends
 // nothing, is not refused. An unwritten bound holds the entry in the daemon
-// (strategy_target.go), never the file (review, 2026-10-19).
+// (strategy_target.go), never the file.
 func TestLiveEntryWhoseKillRuleCannotFireRefusesTheFile(t *testing.T) {
 	for _, tc := range []struct {
 		name    string

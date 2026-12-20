@@ -10,11 +10,11 @@ import (
 )
 
 // TestCashSweepEURBillUnitMatchesBrokerWhatIf pins the EUR bill unit to the
-// broker's own figures (proof step 7, 2026-10-23): a German Bubill line read
-// min_size 1, and WhatIf previews of 50, 5,000 and 50,000 units each moved
-// the initial margin by 2.5% of units × 1,000 EUR, with the equity change of a
-// 1,000-fold order. One unit is 1,000 EUR of face, as for US bills; a sweep of
-// 50,000 EUR face is 50 units. Figures here are synthetic at those ratios.
+// broker's own figures (proof step 7): a German Bubill line read min_size 1,
+// and WhatIf previews of 50, 5,000 and 50,000 units each moved the initial
+// margin by 2.5% of units × 1,000 EUR, with the equity change of a 1,000-fold
+// order. One unit is 1,000 EUR of face, as for US bills; a sweep of 50,000
+// EUR face is 50 units. Figures here are synthetic at those ratios.
 func TestCashSweepEURBillUnitMatchesBrokerWhatIf(t *testing.T) {
 	const brokerFacePerUnit, margin, face, price = 1000.0, 0.025, 50000.0, 99.7
 	for _, instrument := range []string{cashSweepInstrumentDEBubill, cashSweepInstrumentFRBTF} {

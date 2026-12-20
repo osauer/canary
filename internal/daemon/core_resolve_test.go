@@ -89,12 +89,11 @@ func TestCoreResolveListsEveryListing(t *testing.T) {
 	}
 }
 
-// The core's contract comes from IBKR's record for the ISIN in the
-// policy's currency (owner decision 2026-10-18): asked by ISIN with no
-// venue and no symbol, the one line IBKR lists is used, its series asked
-// by contract id with IBKR's symbol on the listing's primary exchange
-// (routed there, never SMART) and judged on that exchange's calendar. The
-// resolution is kept; the contract is remembered.
+// The core's contract comes from IBKR's record for the ISIN in the policy's
+// currency: asked by ISIN with no venue and no symbol, the one line IBKR
+// lists is used, its series asked by contract id with IBKR's symbol on the
+// listing's primary exchange (routed there, never SMART) and judged on that
+// exchange's calendar. The resolution is kept; the contract is remembered.
 func TestCoreContractFromIBKRsRecordForTheISIN(t *testing.T) {
 	c := testCoreConstitution()
 	srv, _ := mandateTestServer(t, c)
@@ -208,7 +207,7 @@ func TestCoreContractHoldsOnWhatItCannotUse(t *testing.T) {
 		t.Fatalf("no calendar: %+v %q", k, hold)
 	}
 	// A written exchange must be one IBKR lists the line on; IBIS for the
-	// London line is the policy of 2026-10-16.
+	// London line is what an earlier policy wrote.
 	c.Mandate.Core.ConID = new(9031)
 	c.Mandate.Core.Exchange = "IBIS"
 	if k, hold := resolve([]ibkrlib.Listing{london}, nil); k != nil || !strings.Contains(hold, "the policy names exchange IBIS, and IBKR does not list contract 9031 IXSE (class EXXT) on LSEETF there") {

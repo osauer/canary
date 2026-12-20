@@ -15,8 +15,8 @@ import (
 )
 
 // Interest rates for currency leveling (internal-docs/design/currency-leveling.md,
-// "Several currencies"; owner decision 2026-10-06 07:11 CEST: rates come from
-// the broker's own statements, there are no rate settings). The daily Flex
+// "Several currencies"): rates come from the broker's own statements; there
+// are no rate settings. The daily Flex
 // statements Canary already keeps for currency reporting carry, per currency,
 // the interest accrued that day and the settled cash it accrued on. A loan
 // rate is measured over days the currency was borrowed, a cash rate over days

@@ -52,8 +52,8 @@ func (r *automaticTestRig) disarmStanding() {
 }
 
 // A reduction row's veto clock carried over a blocked spell does not outlive
-// an arming: the first arming on 2026-11-04's book found superseded records
-// whose clocks had run out, and none of them may send without a fresh window.
+// an arming: an arming on a live book found superseded records whose clocks
+// had run out, and none of them may send without a fresh window.
 func TestMandateClockFromBeforeArmingIsNotInherited(t *testing.T) {
 	t.Parallel()
 	rig := newAutomaticTestRig(t, automaticMandateAuthority)

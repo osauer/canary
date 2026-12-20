@@ -576,8 +576,7 @@ func (in ForwardCountInput) countOptionBuys(changes []Change, include func(Chang
 		}
 		// The unit is the position and the week. Buying a contract again
 		// after it was closed out opens a new position and is a new
-		// decision, so it is counted again in the same week (owner ruling
-		// 2026-11-22 07:34 CET).
+		// decision, so it is counted again in the same week.
 		key := position + ":" + week
 		if position == "" {
 			key = c.ID

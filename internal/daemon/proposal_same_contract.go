@@ -17,9 +17,8 @@ import (
 	ibkrlib "github.com/osauer/canary/v4/pkg/ibkr"
 )
 
-// One actionable proposal per exact contract and side (owner report
-// 2026-09-28: "the reduction of one call pops up twice, for different
-// reasons but same action"). Several buckets can each ask to sell one
+// One actionable proposal per exact contract and side, so one reduction never
+// shows twice for different reasons. Several buckets can each ask to sell one
 // contract: a loss exit and theta hygiene both close a near-expiry call deep
 // in loss, and the budget governor and the issuer trim both cut one line.
 // Approving both sent two orders, and together they sold the sum of both
@@ -28,12 +27,12 @@ import (
 // The merge keeps one row per contract and side and carries every reason on
 // it (Covers). Its size is the largest single requirement, never the sum:
 // each immediate reduction asks to sell at least its own quantity now, so the
-// largest meets them all. The owner settled two exceptions on 2026-09-28:
+// largest meets them all. Two exceptions:
 //   - An immediate sale goes before a trailing stop, whatever the sizes. The
 //     stop is conditional and would hide the trim; it re-proposes for what
-//     is left once the sale fills or is cancelled. Exception, owner
-//     2026-10-19 16:50 WEST: an unapproved stock sale no longer covers
-//     a stock stop; both remain available for review.
+//     is left once the sale fills or is cancelled. Exception: an
+//     unapproved stock sale does not cover a stock stop; both remain
+//     available for review.
 //   - A pre-authorised row Canary will still place is never covered by a
 //     row that needs approval. Unless it already meets the larger
 //     requirement, Canary places it beside the row the owner approves, and
@@ -124,8 +123,7 @@ func sameContractMergeable(p rpc.TradeProposal) bool {
 	// A strategy row served for the owner's review (the entry holds; the
 	// sale to zero its frozen month wants) is the owner's alone: it must
 	// not stand for a forced reduction of the line, which the mandate may
-	// send on its own, or the de-risking would wait on a human (refuter,
-	// 2026-10-19).
+	// send on its own, or the de-risking would wait on a human.
 	if p.Core != nil && p.Core.OwnerReview {
 		return false
 	}
@@ -147,9 +145,8 @@ func sameContractMergeable(p rpc.TradeProposal) bool {
 //
 // That reason does not reach a row asking for no more than the trim does:
 // approving either sells the same contracts, and two cards offered one sale
-// twice (owner instruction 2026-11-17 21:22 CET, "fix all issues you
-// diagnosed", after the budget governor and the trim each offered the same
-// sale of one put). So the trim joins when the group holds an immediate sale
+// twice (the budget governor and the trim each offered the same sale of one
+// put). So the trim joins when the group holds an immediate sale
 // and none of them is larger than the trim's order. It then carries the
 // group whatever the precedence, an exit of its own size included: the card
 // left is the trim, sized at the larger requirement, and the trim's bucket is
@@ -336,9 +333,9 @@ func mergeSameContractProposalsLatched(proposals []rpc.TradeProposal, channel fu
 		}
 		for _, i := range manual {
 			if i != m {
-				// Owner, 2026-10-19 16:50 WEST: an unapproved sale must
-				// not suppress stock protection. Keep both choices; actual
-				// working orders and unconfirmed sends still fence dispatch.
+				// An unapproved sale must not suppress stock protection. Keep
+				// both choices; actual working orders and unconfirmed sends
+				// still fence dispatch.
 				if !sameContractStanding(proposals[m]) && sameContractStanding(proposals[i]) &&
 					sameContractSecFamily(nonEmptyString(proposals[i].Contract.SecType, proposals[i].SecType)) == "STK" {
 					continue
@@ -656,7 +653,7 @@ func (e *proposalEngine) liveIntentBlockers(p rpc.TradeProposal) []rpc.TradingBl
 
 // proposalDuplicateOrderIsCanaryReduction reports a working immediate sale
 // Canary proposed for the same position and side. A trailing stop waits for
-// it (owner decision 2026-09-28) and re-proposes for what is left once the
+// it and re-proposes for what is left once the
 // sale fills or is cancelled, instead of standing oversized beside it.
 func proposalDuplicateOrderIsCanaryReduction(v rpc.OrderView, p rpc.TradeProposal) bool {
 	return v.Open && strings.EqualFold(v.Action, p.Action) && strings.EqualFold(v.Source, proposalOrderSource) &&

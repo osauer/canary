@@ -282,11 +282,10 @@ func TestCashSweepReadinessReadsTheBillSession(t *testing.T) {
 	}
 }
 
-// cash_sweep is pre-authorised under its own [cash] authority (owner
-// decision 2026-10-06 06:08 CEST): a sweep row maps to it, a file written
-// before the move that lists it in [authority] still reads as the [cash]
-// entry, and its notice has its own copy with no "now" variant, since a sweep
-// row always waits the full window.
+// cash_sweep is pre-authorised under its own [cash] authority: a sweep row
+// maps to it, a file written before the move that lists it in [authority]
+// still reads as the [cash] entry, and its notice has its own copy with no
+// "now" variant, since a sweep row always waits the full window.
 func TestCashSweepPreAuthorisedVocabulary(t *testing.T) {
 	if validPreAuthorisedBucket("cash_sweep") || automaticBucketFor(rpc.TradeProposal{Bucket: rpc.TradeProposalBucketCashSweep}) != preAuthorisedBucketCashSweep {
 		t.Fatal("cash_sweep is in the protection vocabulary, or its rows do not map to it")
@@ -534,14 +533,13 @@ func TestOrderPreviewAdmitsBondOnlyForASweepRow(t *testing.T) {
 	}
 }
 
-// A wrong face unit is caught by the broker's own figure (reviewer decisions
-// 2026-09-30 15:25 and 15:45 CEST): a WhatIf whose initial-margin change,
-// divided by the order's value at the assumed unit, falls outside [0.005,
-// 1.2] refuses the preview with bill_unit_mismatch naming both figures, the
-// unit and both bounds; the instrument's rows stay blocked, and no submit
-// passes, until a preview checks clean. A bill margined at one percent
-// (0.01) and a cash account (1.0) pass; a 1,000-fold unit error either way
-// is refused in both.
+// A wrong face unit is caught by the broker's own figure: a WhatIf whose
+// initial-margin change, divided by the order's value at the assumed unit,
+// falls outside [0.005, 1.2] refuses the preview with bill_unit_mismatch
+// naming both figures, the unit and both bounds; the instrument's rows stay
+// blocked, and no submit passes, until a preview checks clean. A bill
+// margined at one percent (0.01) and a cash account (1.0) pass; a 1,000-fold
+// unit error either way is refused in both.
 func TestCashSweepBillUnitMismatch(t *testing.T) {
 	now := time.Date(2026, 9, 30, 14, 0, 0, 0, time.UTC)
 	rig := newSweepPreviewRig(t, now)

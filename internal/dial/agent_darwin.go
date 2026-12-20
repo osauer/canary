@@ -31,12 +31,11 @@ import (
 // not leave background processes behind. A daemon started by fork and exec is
 // in its starter's coalition whatever session it is given, so a daemon
 // started from an app, or from a terminal inside one, died with it and left
-// no line in its log (2026-11-22). Only launchd starts a process outside the
+// no line in its log. Only launchd starts a process outside the
 // starter's coalition. So the default daemon runs as a per-user launchd
 // agent: `canary restart` installs it, and every start goes through it while
 // it names this binary and this environment. Anything else keeps the direct
-// start. Owner instruction 2026-11-22 09:13 CET: build it; starting at login
-// is fine.
+// start. Starting at login is fine.
 //
 //   - canary restart installs and loads the agent for the binary it
 //     restarts; canary update and make restart-daemon run it. Nothing else

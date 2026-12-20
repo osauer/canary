@@ -2,8 +2,9 @@
 
 One page per contract an agent must read before changing the code it names:
 the guarantees, refusals and prohibitions, who owns the state, where each
-policy number lives, and the owner's dated decisions. What the code can say
-lives next to it, in package and type comments; history lives in Git.
+policy number lives, and the owner's decisions, stated as rules without who
+decided them when. What the code can say lives next to it, in package and
+type comments; history and provenance live in Git.
 
 - Code and tests say what Canary does. A page that disagrees with tested
   behaviour is wrong: fix the page in the same change.

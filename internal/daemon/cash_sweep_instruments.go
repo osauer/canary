@@ -45,7 +45,7 @@ type cashSweepInstrumentConvention struct {
 //   - us_tbill: IBKR counts US Treasuries in bonds of 1,000 USD face and
 //     quotes them per 100 of face; they trade 08:00–17:00 New York time.
 //   - de_bubill, fr_btf: IBKR counts EUR bills in bonds of 1,000 EUR face,
-//     as US bills, and quotes them per 100 of face. Proven 2026-10-23 for a
+//     as US bills, and quotes them per 100 of face. Proven for a
 //     Bubill (proof step 7): its line read min_size 1, and WhatIfs of 50,
 //     5,000 and 50,000 units moved the initial margin by 2.5% of units ×
 //     1,000 EUR; the face_1 assumption had drafted a 50,000 EUR sweep as

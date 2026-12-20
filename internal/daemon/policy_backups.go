@@ -14,7 +14,7 @@ import (
 	"time"
 )
 
-// Owner decision 2026-10-29 10:59 CET: beside each policy file Canary keeps
+// Beside each policy file Canary keeps
 // the newest five backups it wrote plus every backup younger than thirty
 // days, and removes the rest once a daemon start has succeeded. A backup is
 // recognised by the label and UTC stamp Canary's writers put in its name;

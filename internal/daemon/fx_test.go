@@ -179,9 +179,9 @@ func TestFXPeriodsAndHistoricalExposure(t *testing.T) {
 
 // IBKR re-serves a report it generated earlier when it is asked again soon
 // after. A copy Canary already holds is that report, not stale evidence, even
-// when newer reports of other ranges arrived since: on 2026-12-13 a manual
-// refresh got back the morning's daily report, was refused as older than the
-// FX backfill's single-day reports fetched two minutes after it, and turned a
+// when newer reports of other ranges arrived since: a manual refresh once got
+// back the morning's daily report, was refused as older than the FX
+// backfill's single-day reports fetched two minutes after it, and turned a
 // current statement status into a half-hourly retry saying the report was
 // not published. A different, older generation is still refused.
 func TestFlexRetentionAcceptsAReservedHeldCopy(t *testing.T) {
@@ -360,9 +360,9 @@ func TestFXCanonicalNAVAndCurrencyFailures(t *testing.T) {
 // A day whose own single-day report cannot be used is not requested again by
 // the automatic backfill, nor are its neighbours on its account: the broker
 // sends the same content, and only a restart-scoped list ended the loop
-// (2026-12-13: nine days requested at every daemon start). The owner's
-// backfill still retries them, and a day that lacks a report or whose figure
-// a newer generation can cure is still requested.
+// (nine days were requested at every daemon start). The owner's backfill
+// still retries them, and a day that lacks a report or whose figure a newer
+// generation can cure is still requested.
 func TestFXBackfillLeavesUnusableReportsToTheOwner(t *testing.T) {
 	now := time.Date(2026, 1, 9, 12, 0, 0, 0, time.UTC)
 	dates := []string{"2025-12-31", "2026-01-01", "2026-01-02", "2026-01-05", "2026-01-06", "2026-01-07", "2026-01-08"}

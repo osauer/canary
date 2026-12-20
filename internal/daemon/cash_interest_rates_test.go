@@ -247,8 +247,8 @@ func TestCashInterestRateReadsOnlyAnAvailableNonnegativeRate(t *testing.T) {
 // A negative trade-date balance that has not settled pays no interest yet:
 // the broker charges on settled cash, so the debit side names the day the
 // settlement schedule first shows the settled balance below zero instead of
-// calling a days-old rate stale (2026-12-13: a USD loan from a trade on
-// Friday read "rate unavailable" until it settled on Monday).
+// calling a days-old rate stale (a USD loan from a trade on Friday read
+// "rate unavailable" until it settled on Monday).
 func TestCashInterestDebitIsNotChargedUntilTheLoanSettles(t *testing.T) {
 	rows, seen := cashInterestTiersFrom(cashInterestFixtureStatements(t))
 	sunday := time.Date(2026, 10, 18, 9, 0, 0, 0, time.UTC)

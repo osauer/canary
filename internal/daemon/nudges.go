@@ -870,7 +870,7 @@ func (s *Server) composeNudgesSnapshotContextWithAuthority(ctx context.Context, 
 				// statement is the confirmation, the capital state has already
 				// credited the flow, and the journal remembers it permanently.
 				// The daily brief's capital-events row carries the awareness.
-				// Operator decision 2026-08-11: nothing the authority already
+				// Nothing the authority already
 				// proved may stand as a pending confirmation, however briefly.
 				result.SourceHealth.ConfirmedFlow = setHealth(rpc.NudgeInputStatusOK, rpc.NudgeHealthReasonNone)
 			}

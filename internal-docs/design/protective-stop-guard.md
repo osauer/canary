@@ -8,23 +8,19 @@ time in force of a protective trailing stop.
 
 ## Owner decisions
 
-- 2026-10-05 17:36 CEST, "exempt with the guard": a broker-side stop sized to
+- A broker-side stop sized to
   a long stock position passes the notional cap, and a guard keeps Canary's
   stops within the position. The cap lives in the risk constitution's
-  `[order_limits]` (2026-10-05 19:56 CEST). The delta-reducing exit exemption
-  of 2026-10-07 08:13 CEST ([risk-policy.md](risk-policy.md)) stands beside
+  `[order_limits]`. The delta-reducing exit exemption
+  ([risk-policy.md](risk-policy.md)) stands beside
   this one; an order passes the cap when either applies.
-- 2026-10-12 19:55 CEST: "if my confirmed (through API) position size is 70,
-  one must be able to sell 70. [...] If someone sells at the same time through
-  TWS, that's unfortunate and should be restricted outside of Desk." A sale of
-  at most the confirmed long position of its exact contract is admitted, for
+- A sale of at most the confirmed long position of its exact contract is admitted, for
   any instrument and order type, whatever else is working and whether or not
   the open-order inventory can be read. Only an order that opens or flips a
-  short needs `allow_stock_short` or `allow_option_sell_to_open`. This
-  replaced the narrower admission of 2026-10-10 07:28 CEST ("Admit them").
-- 2026-10-12 20:53 CEST: two orders Canary placed or admitted must never
+  short needs `allow_stock_short` or `allow_option_sell_to_open`.
+- Two orders Canary placed or admitted must never
   double-sell. A hand order in TWS is the owner's.
-- 2026-10-20 08:00 CEST: the socket an order was placed through is not part of
+- The socket an order was placed through is not part of
   its identity. An open order with the current account, mode and client id is
   changed through TWS or IB Gateway alike.
 
@@ -94,8 +90,7 @@ Also cited as "One-cancels-all beside Canary's own stop".
 
 - While the daemon is down, and for the 30 to 60 s between a hand sale and the
   guard's second pass, a triggered stop can sell shares no longer held. A hand
-  sale in TWS beside a Canary stop or sale can sell the line twice (owner,
-  2026-10-12 19:55 CEST).
+  sale in TWS beside a Canary stop or sale can sell the line twice.
 - A stop placed before groups existed is shrunk before its first Canary sale
   is sent, which lowers protection while that sale works. A sale whose stop
   change is unconfirmed is refused while the stop stays smaller.
@@ -104,8 +99,7 @@ Also cited as "One-cancels-all beside Canary's own stop".
 
 ## Trailing stop time in force
 
-Which orders may be good-till-cancelled and who decides (design of
-2026-08-12).
+Which orders may be good-till-cancelled and who decides.
 
 - The protection policy owns the choice: `[buckets.trailing_stop] tif` is
   `"DAY"` (the default) or `"GTC"`. A DAY stop dies at each session close and

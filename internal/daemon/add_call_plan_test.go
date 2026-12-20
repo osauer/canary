@@ -65,8 +65,8 @@ func TestCallSizingRejectsUnknownFeesAndChangedContract(t *testing.T) {
 }
 
 // A plan sizes within the option cap in force, never past it into a refusal
-// (owner review 2026-10-23 16:50 CEST: $10k sized 17 calls against a cap of
-// 5), and says the cap held it; rounding never lifts it past the cap.
+// ($10k once sized 17 calls against a cap of 5), and says the cap held it;
+// rounding never lifts it past the cap.
 func TestCallPlanSizesWithinTheOptionCap(t *testing.T) {
 	for _, tc := range []struct {
 		name    string

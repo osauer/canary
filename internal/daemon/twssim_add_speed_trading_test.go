@@ -15,7 +15,7 @@ import (
 
 // addSpeedDefinitionDelay is how long the simulated broker takes over each
 // contract lookup and option-chain answer in the speed scenario: the low end
-// of the one to three seconds a horizon the broker took on 2026-11-24.
+// of the one to three seconds a horizon the broker has taken.
 const addSpeedDefinitionDelay = time.Second
 
 // addLookups counts the contract and option-chain lookups the daemon sent.

@@ -14,13 +14,13 @@ import (
 )
 
 // TWS's 23:45 restart lands inside the breadth refresh that starts at 22:35.
-// On 2026-10-01, 10-02, 10-06 and 10-07 a read went out on the bulk lane just
-// before TWS ended both sessions; nothing ended that read, so the refresh
-// waited out its two-minute budget and only then logged, at WARN and after
-// the gateway incident had closed, that the lane was not ready, that six
-// reads saw the session change and that a seventh found no connector. The
-// refresh must end with the session, and the lane outage is its connect
-// path's to report, not the engine's.
+// On several nights a read went out on the bulk lane just before TWS ended
+// both sessions; nothing ended that read, so the refresh waited out its
+// two-minute budget and only then logged, at WARN and after the gateway
+// incident had closed, that the lane was not ready, that six reads saw the
+// session change and that a seventh found no connector. The refresh must end
+// with the session, and the lane outage is its connect path's to report, not
+// the engine's.
 func TestTWSRestartEndsBreadthRefreshWithTheSession(t *testing.T) {
 	f := startFakeTWS(t)
 	s, out := sessionLossServer(t, f, "2026-10-07T18:00:00Z") // on duty: a warning would show
@@ -38,7 +38,7 @@ func TestTWSRestartEndsBreadthRefreshWithTheSession(t *testing.T) {
 	defer cancel()
 	go s.breadth.Run(ctx)
 	// The fake never answers: both workers' reads are out, the third name
-	// waits for a worker, as a seventh name did behind six reads on 2026-10-07.
+	// waits for a worker, as a seventh name did behind six reads live.
 	for deadline := time.Now().Add(5 * time.Second); lane.AnswerPath(time.Now()).InFlight < 2; time.Sleep(5 * time.Millisecond) {
 		if time.Now().After(deadline) {
 			t.Fatal("the refresh's reads never reached the gateway")

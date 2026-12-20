@@ -10,8 +10,8 @@ import (
 	"github.com/osauer/canary/v4/internal/rpc"
 )
 
-// Desk says "roll due" from ten days before a held contract's expiry
-// (owner decision 2026-10-28 20:07 CET). The test clock is 2026-10-14.
+// Desk says "roll due" from ten days before a held contract's expiry. The
+// test clock is 2026-10-14.
 func TestIndexHedgeRollDueFromTenDaysBeforeExpiry(t *testing.T) {
 	for _, tc := range []struct {
 		expiry string

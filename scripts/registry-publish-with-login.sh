@@ -14,8 +14,8 @@ auto_login="${MCP_REGISTRY_AUTO_LOGIN:-1}"
 login_method="${MCP_REGISTRY_LOGIN_METHOD:-github}"
 server_name="io.github.osauer/canary"
 # The registry serves a new version only once its read side catches up with the
-# write: at once for v3.18.0, about three minutes after publish for v3.18.1
-# (2026-10-06), which a 40-second check reported as a failed publication. Wait
+# write: at once for v3.18.0, about three minutes after publish for v3.18.1,
+# which a 40-second check reported as a failed publication. Wait
 # as long as registry-publish-verify-first.sh does.
 verify_interval_seconds=15
 verify_wait_seconds=420

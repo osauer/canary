@@ -405,7 +405,7 @@ func orderHistoryLimitations() []string {
 // look at an order's events. loadOrderViews hands each caller its own copy of
 // every stored event of every order; on the live journal that copy, made on
 // each brief, positions read, proposal refresh and alert heartbeat, was where
-// half the daemon's busy threads stood in debugger snapshots (2026-12-08).
+// half the daemon's busy threads stood in debugger snapshots.
 func (s *Server) loadOrderViewList() ([]rpc.OrderView, error) {
 	projection, err := s.loadOrderReadProjection()
 	if err != nil {
@@ -1349,7 +1349,7 @@ func mergeOrderJournalEventIntoView(view *rpc.OrderView, ev orderJournalEvent) {
 		view.BypassPreview = true
 	}
 	// A combination's contract is the BAG it was sent as: once the row is
-	// one, no later callback renames it. Journals written before 2026-12-06
+	// one, no later callback renames it. Older journals
 	// hold acknowledgements and statuses stamped with a leg's contract.
 	if !orderViewIsCombination(*view) {
 		mergeOrderJournalContractIntoView(view, ev)

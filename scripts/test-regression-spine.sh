@@ -63,7 +63,7 @@ while IFS=$'\t' read -r id fix mutation_patch package test_name expected_failure
 		exit 1
 	fi
 	# The test must sit in the named package itself: a recursive search let a
-	# parent directory answer for a package that had moved (2026-12-19).
+	# parent directory answer for a package that had moved.
 	if ! grep -qs "func $test_name(" "$repo_root/${package#./}"/*_test.go; then
 		echo "regression-spine: current suite is missing $test_name" >&2
 		exit 1

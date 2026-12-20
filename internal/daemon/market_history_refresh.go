@@ -112,7 +112,7 @@ func (s *Server) startMarketHistoryRefresh(ctx context.Context) {
 // and VIX series, every thirty seconds) comes round every tick however long
 // the paced reads of the others take. Walking all series once per sweep in
 // key order let a sweep of sixty-odd paced reads run past twenty minutes, and
-// a series late in the key order waited all of it (2026-11-24: SPX and SPY 23
+// a series late in the key order waited all of it (SPX and SPY once stood 23
 // minutes unrefreshed in an open session). The other series share what the
 // pacing leaves, oldest turn first; a request for one reads it on demand.
 func (s *Server) refreshMarketHistoryDue(ctx context.Context, request func(context.Context, rpc.MarketHistoryParams) (*rpc.MarketHistoryResult, error)) {
@@ -231,7 +231,7 @@ func (s *Server) refreshMarketHistoryInterest(ctx context.Context, key string, r
 	if err != nil && !verdict && !errors.Is(err, ibkrlib.ErrHistoricalServiceStalled) && !(errors.Is(err, context.DeadlineExceeded) && s.historicalBarFarmOutage()) {
 		// An unavailable broker is one incident with its own owner (see
 		// logGatewayDependency); a followed series joins it instead of
-		// warning every cycle (30 lines per symbol across the 2026-10-03 night).
+		// warning every cycle (30 lines per symbol across one night).
 		if errors.Is(err, ibkrlib.ErrIBKRUnavailable) && s.logGatewayDependency("history refresh requires the broker; recorded history remains available") {
 			return
 		}

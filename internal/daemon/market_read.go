@@ -243,7 +243,7 @@ func (s *Server) readMarket(ctx context.Context) (*rpc.MarketReadResult, error) 
 			r := s.retainedHistory(ctx, p)
 			// The first bar is the open's fallback where the quote names
 			// none. A leader nothing else charts had no bars at all, so
-			// its gap went unread all session (2026-11-25). In the session
+			// its gap went unread all session. In the session
 			// a series without that bar is read once in the background; it
 			// is not followed, the first bar being all the read needs.
 			if state == rpc.MarketReadOpen && marketReadFirstBar(r, c.Symbol, session) == nil {

@@ -233,7 +233,7 @@ func (b *Book) optionChain(underConID int, symbol string) (tradingClass string, 
 // The third is nine weeks and not eight: at 57 and 58 days the 55 call on a
 // 50 underlying has a delta under 0.25, below the 60-day call band, so from
 // Tuesday to Thursday the simulated market offered no 60-day call and
-// four order scenarios failed (seen 2026-12-17, a Thursday).
+// four order scenarios failed (seen on a Thursday).
 func OptionExpiries(now time.Time) []string {
 	day := now.UTC().Truncate(24 * time.Hour)
 	short := day.AddDate(0, 0, 1)

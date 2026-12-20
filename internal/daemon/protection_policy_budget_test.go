@@ -158,9 +158,9 @@ max_order_notional = 10000.0
 	}
 }
 
-// Owner decision 2026-09-26: a number only the owner can choose that is not
-// written yet switches the governor off with "needs your number"; it no longer
-// fails the whole protection file (which would freeze every other bucket).
+// A number only the owner can choose that is not written yet switches the
+// governor off with "needs your number"; it no longer fails the whole
+// protection file (which would freeze every other bucket).
 func TestBudgetReductionWithoutTheOwnersNumbersSwitchesItselfOff(t *testing.T) {
 	p := defaultProtectionPolicy()
 	p.Buckets.BudgetReduction = &protectionBudgetPolicy{Enabled: true}

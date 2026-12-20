@@ -39,9 +39,9 @@ func brokerPermissionRig(t *testing.T, answer func() rpc.OrderWhatIfResult) (*Se
 	return s, &calls, &now
 }
 
-// The owner's decision of 2026-10-29 07:14 CET: Canary learns the futures
-// permission from a daily WhatIf, refuses an opening futures order the
-// broker showed not permitted, and says so in the trading status.
+// Canary learns the futures permission from a daily WhatIf, refuses an
+// opening futures order the broker showed not permitted, and says so in the
+// trading status.
 func TestFuturesPermissionCheckShowsNotEnabledAndRefusesTheHedge(t *testing.T) {
 	refusal := "Order rejected - reason: YOUR ACCOUNT HAS NO TRADING PERMISSIONS FOR THIS INSTRUMENT"
 	s, calls, now := brokerPermissionRig(t, func() rpc.OrderWhatIfResult {
@@ -148,9 +148,8 @@ func TestBrokerPermissionsSurviveARestart(t *testing.T) {
 }
 
 // A check that gets no broker answer used to return without a word: no log
-// line, no detail, futures read "not checked yet" for good (live install
-// 2026-10-29 07:32 CET, two checks, nothing shown). It now says why in the
-// status and is retried at the next pass.
+// line, no detail, futures read "not checked yet" for good. It now says why
+// in the status and is retried at the next pass.
 func TestFuturesCheckWithoutAnAnswerSaysWhy(t *testing.T) {
 	answer := rpc.OrderWhatIfResult{Status: rpc.OrderWhatIfStatusUnavailable, Message: "Broker WhatIf did not return an accepted preview."}
 	s, calls, now := brokerPermissionRig(t, func() rpc.OrderWhatIfResult { return answer })
@@ -183,7 +182,7 @@ func TestFuturesCheckWithoutAnAnswerSaysWhy(t *testing.T) {
 // that names no permission: the broker weighed the order, so the denial is no
 // longer confirmed, and the hedge's own preview may ask again. Kept, it
 // refused every hedge before the broker, and a check the broker keeps
-// refusing on price could never lift it (review of 2026-10-29).
+// refusing on price could never lift it.
 func TestFuturesDenialLiftsWhenTheCheckIsRefusedForAnotherReason(t *testing.T) {
 	answer := rpc.OrderWhatIfResult{Status: rpc.OrderWhatIfStatusRejected, Available: true, Message: "YOUR ACCOUNT HAS NO TRADING PERMISSIONS FOR THIS INSTRUMENT"}
 	s, _, now := brokerPermissionRig(t, func() rpc.OrderWhatIfResult { return answer })

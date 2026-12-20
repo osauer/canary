@@ -26,8 +26,8 @@ type Policy struct {
 	Version string `json:"version"`
 
 	// Margin headroom is not a stress threshold: the stress read takes rule
-	// 19's measure, verdict and bands from the Rulebook policy (amendment 19,
-	// reviewer decision 2026-09-30 13:18 CEST): watch is a watch, act an act.
+	// 19's measure, verdict and bands from the Rulebook policy (amendment
+	// 19): watch is a watch, act an act.
 	// The retired cushion watch 35, act 20, urgent 10 and target 25 have no
 	// replacement here.
 
@@ -42,14 +42,13 @@ type Policy struct {
 
 	// Net exposure is not a stress threshold: the stress read takes rule 15's
 	// measure, regime-banded verdict and bands from the Rulebook policy
-	// (amendment 16, owner decision 2026-09-26): watch is a watch, act an act,
-	// and an act under the confirmed regime set urgent (amendment 17, owner
-	// decision 2026-09-30). The retired net-delta watch 125, stress act 80 and
-	// stress urgent 125 have no replacement here.
+	// (amendment 16): watch is a watch, act an act, and an act under the
+	// confirmed regime set urgent (amendment 17). The retired net-delta watch
+	// 125, stress act 80 and stress urgent 125 have no replacement here.
 
 	// Single-name concentration is not a stress threshold: the stress read
 	// takes rule 1's issuer cap and rule 16's delta-swing watch from the
-	// Rulebook policy (amendment 15, owner decision 2026-09-26).
+	// Rulebook policy (amendment 15).
 
 	OptionGreeksMinCoveragePct float64 `json:"option_greeks_min_coverage_pct"`
 

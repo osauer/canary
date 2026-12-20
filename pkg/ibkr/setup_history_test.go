@@ -91,8 +91,8 @@ func TestSetupHistoryWirePreservesExactIdentityAndCutoff(t *testing.T) {
 
 // IBKR answers "30 D" with 30 trading days, more than the window's calendar
 // span holds and more than ChartMaxBars. The read accepts the answer and keeps
-// only the window. On 30 November 2026 it refused it (series_size_limit) and
-// every watched stock lost its reading.
+// only the window. It used to refuse it (series_size_limit), and every
+// watched stock lost its reading.
 func TestSetupHistoryAcceptsTradingDaysAndKeepsTheWindow(t *testing.T) {
 	c, conn, out, _ := newMissTestConnector(t)
 	c.mu.Lock()

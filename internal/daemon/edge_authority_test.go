@@ -248,8 +248,8 @@ func TestEdgeFlexAcquisitionResumesDurablyOnePacedChunkAtATime(t *testing.T) {
 
 // IBKR serves a cached generation for a historical range it already built. A
 // chunk re-requested after a newer daily report is still evidence of its own
-// range, as in historical FX backfill (live, 2026-10-23: chunk 0 generated
-// 00:27:51 was refused against the 00:33:43 daily report, every 30 minutes).
+// range, as in historical FX backfill (seen live: chunk 0 generated 00:27:51
+// was refused against the 00:33:43 daily report, every 30 minutes).
 func TestEdgeFlexChunkAcceptsCachedGenerationOfItsOwnRange(t *testing.T) {
 	t.Setenv("XDG_STATE_HOME", t.TempDir())
 	store, err := corestore.Open(t.Context(), corestore.Options{Path: filepath.Join(privateTestDir(t), "daemon.db")})

@@ -31,13 +31,13 @@ const (
 // figure the label is none and carries the reason. A price move within the
 // decision's own costs, in either direction, is no difference.
 //
-// An option decision has no verdict. Profit grades the position (owner,
-// 2026-11-19 06:45 CET), and the price after an option trade is collected
-// only to build sell-or-hold rules; so the closed position carries the one
-// grade (OptionCycle.Grade) and each fill states its facts (PositionOutcome).
-// Until 2026-11-19 the verdict fell back from five sessions to one and then
-// to the position, so the first read of option closes after a sale changed
-// the word on decisions that had not changed.
+// An option decision has no verdict. Profit grades the position, and the
+// price after an option trade is collected only to build sell-or-hold rules;
+// so the closed position carries the one grade (OptionCycle.Grade) and each
+// fill states its facts (PositionOutcome). A verdict that fell back from five
+// sessions to one and then to the position would change the word on
+// decisions that had not changed, at the first read of option closes after a
+// sale.
 type Verdict struct {
 	Label      string   `json:"label"`
 	Basis      string   `json:"basis,omitempty"`

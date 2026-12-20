@@ -48,18 +48,17 @@ type protectionPolicy struct {
 	Cash protectionCashPolicy `toml:"cash" json:"cash,omitzero"`
 }
 
-// Cash management (owner decision 2026-10-06 06:08 CEST, "Now, on this
-// branch": both move together and protection becomes strictly
-// close-or-reduce). The cash sweep and currency leveling buy bills and
-// convert currencies; neither protects a position, so they live in their own
-// [cash] section with their own authority. A cash row's order is admitted by
-// its own typed bounds (a sweep bill, a leveling conversion), never as an
-// exception to authority.close_reduce_only. One veto window,
-// [authority] veto_window, serves every pre-authorised row.
+// Cash management: protection is strictly close-or-reduce. The cash sweep and
+// currency leveling buy bills and convert currencies; neither protects a
+// position, so they live in their own [cash] section with their own
+// authority. A cash row's order is admitted by its own typed bounds (a sweep
+// bill, a leveling conversion), never as an exception to
+// authority.close_reduce_only. One veto window, [authority] veto_window,
+// serves every pre-authorised row.
 type protectionCashPolicy struct {
 	// PreAuthorised lists the cash buckets whose unblocked rows the daemon places itself after recording an alert and the full veto window: only cash_sweep, the sweep's bill buys and redemptions, each held to the sweep's order cap in force. currency_leveling is never pre-authorised. Empty by default. It takes effect only while Protection or Fully armed stands.
 	PreAuthorised []string `toml:"pre_authorised" json:"pre_authorised,omitempty"`
-	// ConfirmationWindow is how long, after you confirm a cash settings save from Desk on your passkey or companion, a further save from the same Desk console session may rely on that confirmation instead of asking your device again, as a duration (Canary writes "10m"; "0s" or no value always asks your device); a save that lets more reach the broker always asks your device. Read from this file only: Desk shows it and cannot change it. Canary writes "10m" (owner decision 2026-10-06 15:31 CEST).
+	// ConfirmationWindow is how long, after you confirm a cash settings save from Desk on your passkey or companion, a further save from the same Desk console session may rely on that confirmation instead of asking your device again, as a duration (Canary writes "10m"; "0s" or no value always asks your device); a save that lets more reach the broker always asks your device. Read from this file only: Desk shows it and cannot change it. Canary writes "10m".
 	ConfirmationWindow string `toml:"confirmation_window" json:"confirmation_window,omitempty"`
 	// Sweep is the cash sweep, [cash.sweep]; an absent table is off.
 	Sweep *protectionCashSweepPolicy `toml:"sweep" json:"sweep,omitempty"`
@@ -74,16 +73,15 @@ type protectionPolicyAuthority struct {
 	AutoSubmit bool `toml:"auto_submit" json:"auto_submit"`
 	// PreAuthorised lists the protection buckets whose unblocked proposals
 	// the daemon places itself after recording an alert and the veto window
-	// (owner decision D3, 2026-09-21). It takes effect only while Protection
-	// or Fully armed stands, signed once on a paired device; with nothing
-	// armed the rows wait for you (owner, 2026-11-04). Closed vocabulary: trailing_stop,
-	// option_loss_exit, option_profit_trail, budget_reduction,
-	// mandate_reduction (the mandate's forced reduction back to its risk
-	// budget, owner decision 2026-10-14 06:26 CEST). The cash
-	// sweep's pre-authorisation lives in [cash] pre_authorised; a file
-	// written before cash management moved there may still list cash_sweep
-	// here, which is read as the [cash] entry. Empty by default, so nothing
-	// submits itself until the owner lists a bucket and bumps policy_version.
+	// (owner decision D3). It takes effect only while Protection or Fully
+	// armed stands, signed once on a paired device; with nothing armed the
+	// rows wait for you. Closed vocabulary: trailing_stop, option_loss_exit,
+	// option_profit_trail, budget_reduction, mandate_reduction (the mandate's
+	// forced reduction back to its risk budget). The cash sweep's
+	// pre-authorisation lives in [cash] pre_authorised; a file written before
+	// cash management moved there may still list cash_sweep here, which is
+	// read as the [cash] entry. Empty by default, so nothing submits itself
+	// until the owner lists a bucket and bumps policy_version.
 	PreAuthorised []string `toml:"pre_authorised" json:"pre_authorised,omitempty"`
 	// VetoWindow is how long a pre-authorised proposal waits between its
 	// notice and its submission; default 30m, minimum 5m. A latched
@@ -145,10 +143,9 @@ func (p protectionPolicy) preAuthorised(bucket string) bool {
 }
 
 // cashConfirmationWindowWritten is the confirmation_window Canary writes into
-// [cash]: the owner's answer to the cash settings design's question 1
-// (2026-10-06 15:31 CEST, "Cache the decision for 5 or 10 minutes, if not
-// serious concerns"). It is never read at runtime: the window in force is the
-// file's, and a file without one asks the device for every save.
+// [cash]: the owner's answer to the cash settings design's question 1. It is
+// never read at runtime: the window in force is the file's, and a file
+// without one asks the device for every save.
 const cashConfirmationWindowWritten = "10m"
 
 // confirmationWindow is [cash] confirmation_window in force: how long a cash
@@ -192,8 +189,8 @@ type protectionPolicyBuckets struct {
 // long option premium to a declared share of the risk constitution's declared
 // risk capital, and only while the constitution's drawdown block tier is
 // latched or breached under an advisory or stronger enforcement class. The
-// caps have no embedded default: the owner writes them (decision D4,
-// 2026-09-21; internal-docs/design/budget-governor.md).
+// caps have no embedded default: the owner writes them (decision D4;
+// internal-docs/design/budget-governor.md).
 type protectionBudgetPolicy struct {
 	// Enabled turns the premium budget governor on (default false; the table is only a commented placeholder in the file Canary writes).
 	Enabled bool `toml:"enabled" json:"enabled"`
@@ -890,8 +887,8 @@ func validateBudgetPolicy(prefix string, p *protectionBudgetPolicy) error {
 		return fmt.Errorf("%s.mode %q is invalid; use shadow or active", prefix, p.Mode)
 	}
 	// A number the owner has not written yet (zero) is not an error: the
-	// governor switches itself off and says it needs that number (owner
-	// decision 2026-09-26). A written number must still be well formed.
+	// governor switches itself off and says it needs that number. A written
+	// number must still be well formed.
 	switch strings.ToLower(strings.TrimSpace(p.Basis)) {
 	case "", rpc.BudgetBasisDeclaredRiskCapital:
 	case rpc.BudgetBasisRulebook:
@@ -1072,7 +1069,7 @@ func protectionPolicyStatus(p protectionPolicy, status, source, message string, 
 	// A drifted or unreadable file pauses only what would act on its own:
 	// pre-authorised submission. Reduce-only proposals keep flowing from the
 	// policy in force and stay previewable and submittable by hand, so a broken
-	// file never blocks an exit or a trim (owner decision 2026-09-26).
+	// file never blocks an exit or a trim.
 	return rpc.ProtectionPolicyStatus{
 		Kind:                 protectionPolicyKind,
 		Status:               status,
@@ -1140,12 +1137,12 @@ func nonEmptyString(v, fallback string) string {
 
 // The cash sweep (internal-docs/design/cash-sweep.md), [cash.sweep], puts
 // idle cash to work in bills of the same currency and never converts (owner
-// decisions S1–S6, 2026-09-30). Its rows buy under the [cash] authority: a
-// bill order is admitted by the sweep's typed bounds in
-// proposal_cash_sweep.go (decision O1), not by close/reduce. Every sizing number (reserve, order
-// bounds, keep_cash) is read from the file only; Canary's values exist solely
-// for policy ensure to write (owner decision 2026-10-05 18:35 CEST). Only the
-// instrument declaration and maturity ladder keep compiled defaults.
+// decisions S1–S6). Its rows buy under the [cash] authority: a bill order is
+// admitted by the sweep's typed bounds in proposal_cash_sweep.go (decision
+// O1), not by close/reduce. Every sizing number (reserve, order bounds,
+// keep_cash) is read from the file only; Canary's values exist solely for
+// policy ensure to write. Only the instrument declaration and maturity
+// ladder keep compiled defaults.
 type protectionCashSweepPolicy struct {
 	// CurrencyPriority orders eligible native-currency proposals only. Writing
 	// it opts into the calibrated reserve design; it cannot enable FX conversion.
@@ -1167,15 +1164,15 @@ type protectionCashSweepPolicy struct {
 	ReserveFloorBase *float64 `toml:"reserve_floor_base" json:"reserve_floor_base,omitempty"`
 	// ReservePctNLV is the share of net liquidation value, in percent, kept as cash (see reserve_floor_base). Read from this file only: until it is written the sweep holds at needs_your_number (policy ensure writes 10.0).
 	ReservePctNLV *float64 `toml:"reserve_pct_nlv" json:"reserve_pct_nlv,omitempty"`
-	// OrderStepBase is the money grid, in base currency, every sweep order is sized on: a buy rounds its amount down to a whole step and a redemption rounds its target up, so the quantity changes only when free cash crosses a step, not with every move of net liquidation value that the reserve and the order cap follow (0 means no grid). Read from this file only: until it is written the sweep holds at needs_your_number (policy ensure writes 1000.0; owner decision 2026-10-06 08:22 CEST).
+	// OrderStepBase is the money grid, in base currency, every sweep order is sized on: a buy rounds its amount down to a whole step and a redemption rounds its target up, so the quantity changes only when free cash crosses a step, not with every move of net liquidation value that the reserve and the order cap follow (0 means no grid). Read from this file only: until it is written the sweep holds at needs_your_number (policy ensure writes 1000.0).
 	OrderStepBase *float64 `toml:"order_step_base" json:"order_step_base,omitempty"`
 	// KeepCash is the settlement float kept in every currency's own unit, unless a currency table writes its own keep_cash; it applies on top of the reserve's own floor. Read from this file only: a sweep currency with neither value holds at needs_your_number (policy ensure writes 5000.0).
 	KeepCash *float64 `toml:"keep_cash" json:"keep_cash,omitempty"`
 	// BillsExemptFromTradingMaxNotional lets a same-currency sweep bill order (BILL or BOND buy or redemption, no conversion) pass the order cap in force of the risk constitution's [order_limits], but only up to the sweep's own order cap in force; anything else keeps the order cap. Absent means false, so the order cap applies (policy ensure writes true).
 	BillsExemptFromTradingMaxNotional *bool `toml:"bills_exempt_from_trading_max_notional" json:"bills_exempt_from_trading_max_notional,omitempty"`
-	// NoBuyWhileBorrowed holds every sweep buy, in every currency, while any currency's cash balance is negative (a margin loan) or a currency's cash is unknown; redemptions still sell. Canary never converts, so the owner repays by converting or depositing. Read from this file only: until it is written the sweep holds at needs_your_number (policy ensure writes true; owner decision 2026-10-05 21:24 CEST).
+	// NoBuyWhileBorrowed holds every sweep buy, in every currency, while any currency's cash balance is negative (a margin loan) or a currency's cash is unknown; redemptions still sell. Canary never converts, so the owner repays by converting or depositing. Read from this file only: until it is written the sweep holds at needs_your_number (policy ensure writes true).
 	NoBuyWhileBorrowed *bool `toml:"no_buy_while_borrowed" json:"no_buy_while_borrowed,omitempty"`
-	// BuyStockOnBorrowedCurrency lets a stock add in a currency the account holds too little of, or none, borrow the shortfall in that currency, while the account's own free cash in every currency, converted at the ledger rates, still covers the purchase after each currency's float, open purchases and the account reserve; the order carries a warning naming the borrowed amount, which you confirm with it, and a debit other cash covers no longer holds the next add. Canary never converts: IBKR charges interest on the debit until you convert. Absent means false: a stock add pays only from its own currency's cash, as before (owner decision 2026-11-23 06:15 CET: "yes, allow on borrowed currency").
+	// BuyStockOnBorrowedCurrency lets a stock add in a currency the account holds too little of, or none, borrow the shortfall in that currency, while the account's own free cash in every currency, converted at the ledger rates, still covers the purchase after each currency's float, open purchases and the account reserve; the order carries a warning naming the borrowed amount, which you confirm with it, and a debit other cash covers no longer holds the next add. Canary never converts: IBKR charges interest on the debit until you convert. Absent means false: a stock add pays only from its own currency's cash.
 	BuyStockOnBorrowedCurrency *bool `toml:"buy_stock_on_borrowed_currency" json:"buy_stock_on_borrowed_currency,omitempty"`
 	// MinNetGain is an advisory benchmark for incremental purchase gain in base currency through maturity. Below-benchmark or unavailable benefit never blocks or resizes an order; zero omits the benchmark.
 	MinNetGain float64 `toml:"min_net_gain" json:"min_net_gain"`
@@ -1198,7 +1195,7 @@ type protectionCashSweepCurrency struct {
 	KeepCash *float64 `toml:"keep_cash" json:"keep_cash,omitempty"`
 	// MinTranche is retired in favour of min_order_notional and kept readable: when written it still raises this currency's smallest buy, in its own unit; absent, it adds nothing.
 	MinTranche *float64 `toml:"min_tranche" json:"min_tranche,omitempty"`
-	// CashInterestRateUpper is retired and no longer read (owner decision 2026-10-11 14:07 CEST): the sweep's cash rate is the broker's own, from the Flex statement's Interest Details (Tiers) section. Kept readable so an older file still loads; `canary policy check` names it.
+	// CashInterestRateUpper is retired and no longer read: the sweep's cash rate is the broker's own, from the Flex statement's Interest Details (Tiers) section. Kept readable so an older file still loads; `canary policy check` names it.
 	CashInterestRateUpper *float64 `toml:"cash_interest_rate_upper" json:"cash_interest_rate_upper,omitempty"`
 	// CashInterestValidThrough is retired with cash_interest_rate_upper and no longer read; kept readable so an older file still loads.
 	CashInterestValidThrough policyDate `toml:"cash_interest_valid_through" json:"cash_interest_valid_through,omitempty"`
@@ -1219,16 +1216,13 @@ type protectionCashSweepCurrency struct {
 }
 
 // Currency leveling (internal-docs/design/currency-leveling.md),
-// [cash.leveling]. Owner decisions 2026-10-05 21:28 and 22:02 CEST, the
-// settings walk-through of 2026-10-06 05:44–06:15 CEST and the
-// several-currency plan confirmed 2026-10-06 07:11 CEST: off by default,
-// every row live once on (no shadow mode), six settings; interest rates come
-// from the broker's statements, not from this file. Every number is read from
-// the policy file only; Canary's values exist solely for policy ensure to
-// write them, and a missing one holds every currency at needs_your_number.
-// One loan's conversions together are held to the order cap in force
-// ([order_limits]). Pre-authorisation is out of scope: [cash] pre_authorised
-// refuses currency_leveling.
+// [cash.leveling]: off by default, every row live once on (no shadow mode),
+// six settings; interest rates come from the broker's statements, not from
+// this file. Every number is read from the policy file only; Canary's values
+// exist solely for policy ensure to write them, and a missing one holds every
+// currency at needs_your_number. One loan's conversions together are held to
+// the order cap in force ([order_limits]). Pre-authorisation is out of scope:
+// [cash] pre_authorised refuses currency_leveling.
 type protectionCurrencyLevelingPolicy struct {
 	// Enabled turns currency leveling on (default false; policy ensure writes the table with enabled = false): each currency borrowed beyond trigger_base then gets a proposal you approve, never one sent on its own.
 	Enabled bool `toml:"enabled" json:"enabled"`
@@ -1336,9 +1330,8 @@ func (p *protectionCashSweepPolicy) enabled() bool {
 // missingNumbers lists the bucket-level numbers an enabled sweep still needs
 // from the owner; every currency holds until they are written.
 //
-// Every sizing number is read from the file only (owner decision
-// 2026-10-05 18:35 CEST): Canary's compiled values exist solely for policy
-// ensure to write them (cashSweepWrittenDefaults).
+// Every sizing number is read from the file only: Canary's compiled values
+// exist solely for policy ensure to write them (cashSweepWrittenDefaults).
 func (p *protectionCashSweepPolicy) missingNumbers() []string {
 	if !p.enabled() {
 		return nil
@@ -1402,22 +1395,19 @@ type cashSweepWrittenDefault struct {
 	key, value string
 }
 
-// cashSweepWrittenDefaults are the owner-approved values (2026-10-05
-// 18:35 CEST; no_buy_while_borrowed 21:24 CEST; order_step_base 2026-10-06
-// 08:22 CEST) ensure materialises into an existing [cash.sweep].
+// cashSweepWrittenDefaults are the owner-approved values ensure materialises
+// into an existing [cash.sweep].
 var cashSweepWrittenDefaults = []cashSweepWrittenDefault{
 	{"max_order_notional", "50000.0"},
 	{"max_order_pct_nlv", "10.0"},
 	{"min_order_notional", "20000.0"},
 	{"reserve_floor_base", "10000.0"},
 	{"reserve_pct_nlv", "10.0"},
-	// Owner decision 2026-10-06 08:22 CEST: size every sweep order on a
-	// 1,000 base-currency grid.
+	// Size every sweep order on a 1,000 base-currency grid.
 	{"order_step_base", "1000.0"},
 	{"keep_cash", "5000.0"},
 	{"bills_exempt_from_trading_max_notional", "true"},
-	// Owner decision 2026-10-05 21:24 CEST: no bill buys while any currency
-	// is borrowed.
+	// No bill buys while any currency is borrowed.
 	{"no_buy_while_borrowed", "true"},
 }
 

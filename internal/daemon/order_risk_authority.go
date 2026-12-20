@@ -168,8 +168,8 @@ func (s *Server) resolvePreviewOrderContractLot(ctx context.Context, authority *
 
 // orderContractResolutionError is the refusal of a failed exact-contract
 // lookup. A broker that did not answer in time is a retryable timeout, never
-// disabled trading (a slow gateway after a restart read as "trading
-// disabled" on 2026-10-23); any other failure still refuses as disabled.
+// disabled trading (a slow gateway after a restart once read as "trading
+// disabled"); any other failure still refuses as disabled.
 func orderContractResolutionError(err error) error {
 	if errors.Is(err, context.DeadlineExceeded) || errors.Is(err, ibkrlib.ErrContractDetailsTimeout) {
 		return &orderContractLookupTimeoutError{cause: err}
@@ -194,7 +194,7 @@ func (e *orderContractLookupTimeoutError) Unwrap() error { return e.cause }
 // portfolioStreamReceiptMaxAge) and every row is in scope. A stale or
 // incomplete projection refuses here, in plain words, so the held-long exit
 // admission in validateOrderRiskAuthority only ever sees a confirmed
-// position (owner decision 2026-10-12 19:55 CEST: "confirmed (through API)").
+// position, confirmed through the API.
 func confirmedPositionProjection(scope brokerStateScope, projection ibkrlib.PortfolioProjectionBinding, now time.Time) error {
 	if health := classifyPortfolioStreamHealth(scope, projection.Health, now); health != orderIntegrityHealthCurrent {
 		return fmt.Errorf("%w: current account-scoped portfolio evidence is %s; refresh and preview again", ErrTradingDisabled, health)
@@ -563,10 +563,10 @@ func canonicalOrderFXContract(contractCurrency, baseCurrency string) (rpc.Contra
 }
 
 // orderFXReadPairs are the HKD and SGD pairs a rate is read from, as IDEALPRO
-// lists them (read live 2026-11-07 18:42 CET, each direction of
-// HKD and SGD against the majors and each other; every other pair drew code 200,
-// NZD and CHF against both, CAD against SGD). They price an order against its
-// cap. They are not pairs Canary converts: that stays orderFXBasePriority.
+// lists them (read live, each direction of HKD and SGD against the majors and
+// each other; every other pair drew code 200, NZD and CHF against both, CAD
+// against SGD). They price an order against its cap. They are not pairs
+// Canary converts: that stays orderFXBasePriority.
 var orderFXReadPairs = map[string]struct{}{
 	"EUR.HKD": {}, "GBP.HKD": {}, "AUD.HKD": {}, "USD.HKD": {}, "CAD.HKD": {}, "HKD.JPY": {},
 	"EUR.SGD": {}, "GBP.SGD": {}, "AUD.SGD": {}, "USD.SGD": {}, "SGD.JPY": {},
@@ -667,11 +667,11 @@ func validateOrderRiskAuthority(limits risk.OrderLimitsInForce, draft rpc.OrderD
 		return fmt.Errorf("order base notional does not match typed FX evidence")
 	}
 	// A close or reduction that lowers the absolute net delta of its
-	// underlying passes the option-contract cap and the notional cap (owner
-	// decision 2026-10-07 08:13 CEST; the rule, its measurement and what
-	// still bounds it: delta_reduction.go). An unknown or stale delta never
-	// exempts, nor does an order that with the other working orders in its
-	// direction would exceed the held line, and the refusal then says why.
+	// underlying passes the option-contract cap and the notional cap (the
+	// rule, its measurement and what still bounds it: delta_reduction.go). An
+	// unknown or stale delta never exempts, nor does an order that with the
+	// other working orders in its direction would exceed the held line, and
+	// the refusal then says why.
 	deltaExempt, deltaWhy := deltaReducingExit(draft, position, delta, exit)
 	// A future is the index hedge or its close, or nothing; one that passes
 	// its rule is exempt from the notional cap (index_hedge_order.go).
@@ -687,12 +687,12 @@ func validateOrderRiskAuthority(limits risk.OrderLimitsInForce, draft rpc.OrderD
 	}
 	// A protective stock exit that sells at most the long position, with no
 	// competing working sell, passes both the notional cap and the
-	// apparent-exit short re-read (owner decision 2026-10-05 17:36 CEST).
+	// apparent-exit short re-read.
 	protectiveExit := protectiveStockExitExempt(draft, position, exit)
 	// A same-currency cash sweep bill order passes the notional cap only up
 	// to the sweep's own cap in force, when the protection policy writes
-	// bills_exempt_from_trading_max_notional (owner decision 2026-10-05
-	// 18:35 CEST); every other order keeps the order cap in force.
+	// bills_exempt_from_trading_max_notional; every other order keeps the
+	// order cap in force.
 	sweepBill := cashSweepTradingCapExempt(draft, position, notional)
 	if notional.BaseNotional > limits.CapBase && !protectiveExit && !sweepBill && !deltaExempt && !futureExempt {
 		if exit.CoverRefusal != "" && protectiveStockExitCandidate(draft, position) {
@@ -718,8 +718,8 @@ func validateOrderRiskAuthority(limits risk.OrderLimitsInForce, draft rpc.OrderD
 		return fmt.Errorf("a bond order that opens or flips a short position is not supported")
 	}
 	if ibkrlib.IsBillOrBond(draft.Contract.SecType) && strings.EqualFold(draft.Action, rpc.OrderActionBuy) {
-		// A bond buy matures within [order_limits].max_bond_maturity_years
-		// (owner decision 2026-10-06 20:17 CEST); a sale is never limited.
+		// A bond buy matures within [order_limits].max_bond_maturity_years;
+		// a sale is never limited.
 		if draft.Bond == nil {
 			return fmt.Errorf("a bond buy carries no bond terms, so its maturity cannot be checked")
 		}
@@ -731,20 +731,16 @@ func validateOrderRiskAuthority(limits risk.OrderLimitsInForce, draft rpc.OrderD
 			return err
 		}
 	}
-	// Held-long exit admission (owner decision 2026-10-12 19:55 CEST: "if my
-	// confirmed (through API) position size is 70, one must be able to sell
-	// 70. Everything else is bollocks. If someone sells at the same time
-	// through TWS, that's unfortunate and should be restricted outside of
-	// Desk"). A sell of at most the confirmed long position of its exact
-	// contract (position.Before, from the projection confirmedPositionProjection
-	// admitted) is the close or reduction its effect says, for a stock, ETF,
-	// option, bill or bond alike; other working sells, Canary's own
-	// protective stop and hand orders in TWS included, do not block it. Only
-	// an order that opens or flips a short needs the permission below. This
-	// supersedes the apparent-exit re-read as a short open (incomplete
-	// manual-order visibility) and the narrower stock-only admission under the
-	// open-order inventory of 2026-10-10 07:28 CEST (2f871699). The order cap
-	// above and every other gate still apply.
+	// Held-long exit admission. A sell of at most the confirmed long position
+	// of its exact contract (position.Before, from the projection
+	// confirmedPositionProjection admitted) is the close or reduction its
+	// effect says, for a stock, ETF, option, bill or bond alike; other
+	// working sells, Canary's own protective stop and hand orders in TWS
+	// included, do not block it. Only an order that opens or flips a short
+	// needs the permission below. This supersedes the apparent-exit re-read
+	// as a short open (incomplete manual-order visibility) and an earlier,
+	// narrower stock-only admission. The order cap above and every other gate
+	// still apply.
 	switch {
 	case isStockLikeRiskSecType(draft.Contract.SecType) && stockShortOrFlip(position.Effect) && !limits.AllowStockShort:
 		return fmt.Errorf("stock short/flip requires [order_limits].allow_stock_short = true")
@@ -960,8 +956,8 @@ func (s *Server) bindPreviewOrderRiskAuthority(ctx context.Context, binding *bro
 			return fmt.Errorf("%w: equity Add policy now applies; preview again", ErrTradingDisabled)
 		}
 		// A staging review attaches the Add review as a placing review does
-		// (order_preview.go), so the stage step admits it on the same evidence;
-		// until 2026-12-15 it refused every staged stock buy on a policy with
+		// (order_preview.go), so the stage step admits it on the same evidence
+		// rather than refusing every staged stock buy on a policy with
 		// stock-entry admission (TestStagedStockBuyUnderStockEntryAdmission).
 		if payload.Scope != rpc.OrderTokenScopePlace && payload.Scope != rpc.OrderTokenScopeProtectedAdd && payload.Scope != rpc.OrderTokenScopeStage {
 			return fmt.Errorf("%w: Add modification needs a new review", ErrTradingDisabled)

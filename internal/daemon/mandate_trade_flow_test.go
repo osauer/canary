@@ -17,9 +17,9 @@ import (
 // A covering statement clears a hold even when the first reading after it
 // drifts near zero in the new broker day: the two P&L bases of such a
 // reading differ by a previous figure inside the band, which cannot hide a
-// flow. On 2026-11-03 06:57 UTC such drift moved the ambiguity past the
-// 2026-11-02 statement that had just been reconciled, and every morning
-// would have done the same to the statement of the day before.
+// flow. Such drift once moved the ambiguity past the previous day's
+// statement that had just been reconciled, and every morning would have
+// done the same to the statement of the day before.
 func TestMandateHeldFlowNearZeroDriftKeepsTheCoveringStatement(t *testing.T) {
 	st := newTestRiskCapitalStore(t)
 	clock := time.Date(2026, 11, 2, 14, 0, 0, 0, time.UTC)
@@ -46,8 +46,8 @@ func TestMandateHeldFlowNearZeroDriftKeepsTheCoveringStatement(t *testing.T) {
 // Trades move cash into positions and back. When the broker's executions
 // carry the whole cash and quantity change between two readings, the
 // equity move is the marks' and the trades', never money, whatever the
-// daily P&L figure says: on 2026-11-02 the owner's hand trades in TWS while
-// the daemon was away held every mandate reduction from 15:44 UTC on. The
+// daily P&L figure says: the owner's hand trades in TWS while the daemon was
+// away once held every mandate reduction for the rest of the day. The
 // executions arrived a poll after the raising reading, so the hold clears
 // on them then. A deposit beside a purchase and a transfer in kind stay
 // held.

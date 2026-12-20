@@ -16,8 +16,7 @@ import (
 // at its value (15,000 over a 10,000 cost), a short call and a protection put
 // that stay outside the budget, and a stock line small enough that rule 15
 // stays quiet. Premium at risk: 27,000 outside protection, 32,000 = 32% of
-// NLV with the protection put counted (owner, 2026-10-27 19:52 CET: "Count
-// it").
+// NLV with the protection put counted.
 func premiumBook() []NameInput {
 	losing := limitsLongCall("AAA", 60, 8000)
 	losing.CostBasisBase = new(12000.0)
@@ -41,11 +40,10 @@ func premiumInputs(stage string, carried bool) RuleInputs {
 	return in
 }
 
-// Rule 3 is the premium budget (amendment 17): premium at risk over NLV,
-// the per-leg figure of rule 2, every bought option counted, protection
-// included (owner decision 2026-10-27 19:52 CET; until then
-// protection was left out), against the regime set's watch and act levels,
-// with available funds as context only. The protection share is disclosed.
+// Rule 3 is the premium budget (amendment 17): premium at risk over NLV, the
+// per-leg figure of rule 2, every bought option counted, protection included,
+// against the regime set's watch and act levels, with available funds as
+// context only. The protection share is disclosed.
 func TestPremiumBudgetMeasuresPremiumAtRiskProtectionIncluded(t *testing.T) {
 	pol := limitsAllModes(RuleModeAlert)
 	ev := EvaluateRulebook(premiumInputs(RegimeBucketCalm, false), pol)
@@ -74,11 +72,11 @@ func TestPremiumBudgetMeasuresPremiumAtRiskProtectionIncluded(t *testing.T) {
 	}
 }
 
-// Each regime set carries its own budget for new buying (the watch level);
-// the cap (the act level) is the same in every set by default, so a rise in
-// volatility alone moves a book from pass to watch but never to act (reviewer
-// decision 2026-09-30 10:12 CEST). A carried stage keeps the worse of its set
-// and calm, and a never-seen stage reads calm. The row names the set.
+// Each regime set carries its own budget for new buying (the watch level); the
+// cap (the act level) is the same in every set by default, so a rise in
+// volatility alone moves a book from pass to watch but never to act. A carried
+// stage keeps the worse of its set and calm, and a never-seen stage reads
+// calm. The row names the set.
 func TestPremiumBudgetFollowsTheRegimeSet(t *testing.T) {
 	pol := limitsAllModes(RuleModeAlert)
 	for _, c := range []struct {
@@ -164,8 +162,7 @@ func TestPremiumBudgetNeverPassesOnMissingInputs(t *testing.T) {
 		t.Fatalf("no long option: %+v (sell-only %+v)", r, ev.SellOnly)
 	}
 
-	// Protection alone counts at its premium (owner, 2026-10-27 19:52 CET:
-	// "Count it"; until then it read 0%): 20,000 of 100,000, under the
+	// Protection alone counts at its premium: 20,000 of 100,000, under the
 	// calm budget.
 	in = limitsInputs()
 	in.Names = limitsProtection(30, 20000)

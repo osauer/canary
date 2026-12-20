@@ -50,12 +50,11 @@ func hedgePlan(t *testing.T, s *Server, p rpc.TradeProposalReducePortfolioParams
 }
 
 // The index hedge sells whole Micro S&P contracts until a 10% fall leaves
-// the book about even, rounded toward less hedge (owner decisions
-// 2026-10-28 13:17 CET): 3,000 index shares lose 15,000 in the fall, one
-// contract at 6,000 × 5 × 0.9 offsets 2,700, so five leave 1,500. The plan
-// is scored as a sweep is: the rise gains less by as much, the hedge's loss
-// in the rise (5 × 10% × 6,000 × 5 × 0.9 = 13,500) spends loss room (owner
-// decision 2026-10-28 20:07 CET), and the cost is half the spread.
+// the book about even, rounded toward less hedge: 3,000 index shares lose
+// 15,000 in the fall, one contract at 6,000 × 5 × 0.9 offsets 2,700, so five
+// leave 1,500. The plan is scored as a sweep is: the rise gains less by as
+// much, the hedge's loss in the rise (5 × 10% × 6,000 × 5 × 0.9 = 13,500)
+// spends loss room, and the cost is half the spread.
 func TestReduceHedgePlanSellsToNeutral(t *testing.T) {
 	s := hedgeServer(t, mandateReductionStock("SPY", 9101, 3000, 50))
 	res := hedgePlan(t, s, rpc.TradeProposalReducePortfolioParams{PlanOnly: true})
@@ -130,9 +129,8 @@ func TestReduceHedgePlanRefusals(t *testing.T) {
 // (indexHedgeProjectedRiskRefusal). Each contract's 2,700 rise loss spends
 // room, so with room for three and a half more the plan sells three of the
 // five to neutral and says why. With SPY's gap cap already breached the
-// hedge nets against SPY in the index gap (owner decision "1. A",
-// 2026-10-30 09:41 CET), so the plan sells all five to neutral and cures
-// the breach.
+// hedge nets against SPY in the index gap (owner decision "1. A"), so the
+// plan sells all five to neutral and cures the breach.
 func TestReduceHedgePlanStaysWithinWhatPlacementAdmits(t *testing.T) {
 	s := hedgeServer(t, mandateReductionStock("SPY", 9101, 3000, 50))
 	in, _ := s.reduceMandateInput(t.Context())

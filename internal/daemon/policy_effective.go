@@ -468,11 +468,11 @@ func protectionSection(in policyEffectiveInputs) rpc.PolicyEffectiveSection {
 			if needs[row.Key] {
 				row.Source = rpc.PolicySourceNeedsYourNumber
 			}
-			// The sweep reads its sizing numbers from the file only (reserve
-			// design, 2026-10-05): an unwritten one is not written, never a
-			// default, and min_tranche is retired in favour of
-			// min_order_notional. Instruments, maturities and the ladder keep
-			// their compiled per-currency declaration.
+			// The sweep reads its sizing numbers from the file only: an
+			// unwritten one is not written, never a default, and min_tranche
+			// is retired in favour of min_order_notional. Instruments,
+			// maturities and the ladder keep their compiled per-currency
+			// declaration.
 			if strings.HasPrefix(g.ID, "cash.sweep") && !defined[row.Key] {
 				switch {
 				case leaf == "min_tranche":
@@ -526,7 +526,7 @@ func orderCapInForceLimit(l risk.OrderLimitsInForce) risk.ConstitutionLimit {
 }
 
 // retiredTradingGates are the config.toml [trading] keys that moved to the
-// constitution's [order_limits] (owner decision 2026-10-05 19:56 CEST).
+// constitution's [order_limits].
 var retiredTradingGates = []struct{ config, policy string }{
 	{"max_notional", "max_order_floor_base"},
 	{"max_option_contracts", "max_option_contracts"},

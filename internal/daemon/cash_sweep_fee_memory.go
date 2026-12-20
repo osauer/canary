@@ -33,11 +33,11 @@ func (r cashSweepFeeRate) plausible() bool {
 
 // cashSweepFeeMemory keeps, per currency and bill instrument, the broker fee
 // per unit of face from the last accepted WhatIf of a sweep buy, so the next
-// cycle's bill selection weighs the fee before any preview (owner decision
-// 2026-10-23 16:30 CEST). The rates are evidence kept in daemon.db, so a
-// restart remembers them and a sweep that loses after the fee stays unlisted;
-// every preview still checks the exact fee. With no rate observed, selection
-// ranks without a fee and the preview's floor blocks a loss.
+// cycle's bill selection weighs the fee before any preview. The rates are
+// evidence kept in daemon.db, so a restart remembers them and a sweep that
+// loses after the fee stays unlisted; every preview still checks the exact
+// fee. With no rate observed, selection ranks without a fee and the preview's
+// floor blocks a loss.
 type cashSweepFeeMemory struct {
 	mu       sync.Mutex
 	core     *corestore.Store

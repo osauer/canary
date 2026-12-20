@@ -68,7 +68,7 @@ func (c *planClock) read(trail string, price float64, from time.Time) {
 // now: a scenario that moves the clock to lead before it never moves it back.
 // Taking the next end whatever the hour put the target behind the plan's
 // start in a period's last minutes, and the trail then went unread until the
-// wall clock caught up (2026-12-17: 100 s, and a period end crossed unread).
+// wall clock caught up (100 s, and a period end crossed unread).
 func (c *planClock) periodEndAfter(lead time.Duration) time.Time {
 	const period = queuedCutPeriodMinutes * time.Minute
 	return c.now().Add(lead).Truncate(period).Add(period)
@@ -148,7 +148,7 @@ func TestSimulatedTWSCutPlanADipDoesNotSell(t *testing.T) {
 	d, opt, c, trail := planCutDesk(t)
 	// The dip sits a minute inside a period. On the bare wall clock it could
 	// fall in a period's last seconds and be that period's close, which
-	// counts (2026-12-19 10:05:00 CET: one close counted, a release stopped).
+	// counts (one close counted, a release stopped).
 	c.to(c.periodEndAfter(time.Minute).Add(-time.Minute))
 	d.sim.Book().SetPrice(planSYNA, 48.60)
 	c.read(trail, 48.60, c.now().Add(-time.Second))

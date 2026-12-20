@@ -254,11 +254,11 @@ func TestStockAddAdmissionExplanationPreservesApprovalSource(t *testing.T) {
 	}
 }
 
-// Rules 3 and 15 hold a stock add only when it works against them (owner,
-// 2026-10-27 17:24 CET): a stock buy adds no option premium, so rule 3 never
-// holds it, and on a net-short book it brings net exposure back toward zero,
-// so rule 15 lets it through until the book would sit further from zero than
-// before. On a net-long book the same buy adds to the side rule 15 flags.
+// Rules 3 and 15 hold a stock add only when it works against them: a stock buy
+// adds no option premium, so rule 3 never holds it, and on a net-short book it
+// brings net exposure back toward zero, so rule 15 lets it through until the
+// book would sit further from zero than before. On a net-long book the same
+// buy adds to the side rule 15 flags.
 func TestStockAddIsHeldOnlyWhenItMovesNetExposureAwayFromZero(t *testing.T) {
 	book := func(delta float64) StockAddInput {
 		in := stockAddFixture()

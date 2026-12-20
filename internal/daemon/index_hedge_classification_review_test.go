@@ -11,7 +11,7 @@ import (
 )
 
 // The latched drawdown brake leaves a hedge to neutral open, though it spends
-// loss room (owner, 2026-11-06 14:23 CET), and still refuses one past neutral.
+// loss room, and still refuses one past neutral.
 func TestIndexHedgeToNeutralPassesTheDrawdownBrakeAndPastItDoesNot(t *testing.T) {
 	s, st, _, _ := brakeTestServer(t)
 	keepMandateEvaluationAt(t, s, mandateReductionBook(mandateReductionStock("SPY", 9101, 3000, 50)), 0.5)

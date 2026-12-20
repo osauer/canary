@@ -65,8 +65,8 @@ func TestAuthorityHeadMovingForwardDoesNotLatch(t *testing.T) {
 	}
 }
 
-// The log has to say which document lost its write: on 2026-11-06 it named
-// only the revisions, and the document had to be found from the file.
+// The log has to say which document lost its write: naming only the
+// revisions left the document to be found from the file.
 func TestLostWriteNamesTheDocument(t *testing.T) {
 	ctx := context.Background()
 	s := openObservedStore(t)

@@ -129,8 +129,8 @@ type DeskExecutionSubmitResult struct {
 
 // DeskExecutionBatchTerms are what the owner confirms on the device: the
 // account scope and every item in send order, each with its previewed order.
-// Send order is reductions, then protection, then additions (owner decision
-// for manual batches, 2026-10-09 19:20 CEST); within a class, the order the
+// Send order is reductions, then protection, then additions; within a class,
+// the order the
 // proposals were named. The terms are compact JSON in this field order;
 // TermsDigest is "sha256:" and the hex SHA-256 of those exact bytes.
 type DeskExecutionBatchTerms struct {

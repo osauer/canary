@@ -36,8 +36,8 @@ const (
 	gammaBlockConcentrationPct   = 90.0
 	// Skew-fit R² bars. Below the preferred bar the gate still passes
 	// with a disclosing reason — median R² is amplitude-relative and
-	// tracks intraday smile noise (2026-06-11: 0.60-0.68 all morning,
-	// 0.96 by midday, on constant leg coverage), so a sub-preferred
+	// tracks intraday smile noise (one session read 0.60-0.68 all
+	// morning, 0.96 by midday, on constant leg coverage), so a sub-preferred
 	// median is disclosure-worthy but not rank-blocking. Below the
 	// block bar the fitted curves the sweep repriced with are bad
 	// enough to hard-block ranking. Both bars are heuristic pending

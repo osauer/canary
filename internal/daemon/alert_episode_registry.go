@@ -22,25 +22,25 @@ import (
 	"github.com/osauer/canary/v4/internal/rpc"
 )
 
-// Alert production (in force since the owner's decision of 2026-07-22).
+// Alert production.
 // daemon.db is the only authority for source evaluations, Regime
 // publications, alert episodes, occurrence identity and lifecycle; the app
 // owns the inbox and delivery (internal/app/alerts). Account and broker mode
 // are bound into an opaque scope; raw account, order, symbol, target and
 // subscription identities never appear in public output. An alert grants no
 // trading authority, and the daemon never sends a push. A recorded daemon
-// alert means registry publication only (owner note, 2026-09-22: phone
-// delivery may come to belong to another app such as Desk).
+// alert means registry publication only (phone delivery may come to belong
+// to another app such as Desk).
 //
 // A producer source is covered only when it can express both an active fact
 // and a trustworthy negative. A failed required Stress source makes the
 // result unknown, never a clear; Stress's wire source stays canary because
 // the value keys retained records. Regime opens only from producer-qualified
-// stress states. Rulebook coverage is per rule (operator decision 2026-08-03
-// 11:24 CEST): a degraded input un-covers only the rules resting on it,
-// disclosed as uncovered_rules. Manual TWS orders and unmatched API orders
-// are reported as outside authority, never adopted. Startup, expected
-// not_due and disabled services are not Data Health outages.
+// stress states. Rulebook coverage is per rule: a degraded input un-covers
+// only the rules resting on it, disclosed as uncovered_rules. Manual TWS
+// orders and unmatched API orders are reported as outside authority, never
+// adopted. Startup, expected not_due and disabled services are not Data
+// Health outages.
 
 const (
 	alertEpisodeRegistryDocumentVersion = 4
@@ -59,7 +59,6 @@ const (
 	// loops produce unchanged idle heartbeats. Episode transitions and source
 	// state changes persist immediately; idle heartbeat timestamps and duplicate
 	// counters stay in memory and flush on this slower cadence.
-	// Owner instruction 2026-12-09 07:06 CET.
 	alertEpisodeIdlePersistInterval = 5 * time.Minute
 )
 
@@ -409,7 +408,7 @@ func (r *alertEpisodeRegistry) RecordInputDisposition(ctx context.Context, autho
 		}
 		// Keep duplicate-input commissioning counters in memory so idle polling
 		// never triggers a SQLite write; they flush on the next material write
-		// or heartbeat. Owner instruction 2026-12-09 07:06 CET.
+		// or heartbeat.
 		if disposition == alertShadowDispositionDuplicate && r.revision > 0 {
 			r.document = next
 			return nil

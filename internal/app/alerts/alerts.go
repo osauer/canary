@@ -163,10 +163,10 @@ type transportReadiness struct {
 
 // alertPushFuseMax and alertPushFuseWindow form the runaway fuse: a guard
 // against software malfunction (a flapping producer, a dispatch loop), never
-// an alarm-policy cap. Distinct real events always deliver below this rate —
-// operator decision 2026-08-11: four or five important events in a day must
-// all arrive. When the fuse trips, delivery pauses and the tripped class is
-// published in delivery health, so the suppression itself is loud.
+// an alarm-policy cap. Distinct real events always deliver below this rate:
+// four or five important events in a day must all arrive. When the fuse
+// trips, delivery pauses and the tripped class is published in delivery
+// health, so the suppression itself is loud.
 const (
 	alertPushFuseMax    = 12
 	alertPushFuseWindow = 24 * time.Hour

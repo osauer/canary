@@ -22,24 +22,22 @@ import (
 	"github.com/osauer/canary/v4/internal/rpc/api"
 )
 
-// One approval for a loan repaid from several currencies (owner answer
-// 2026-10-06 06:38 CEST, "Several sources ... but one approval"; confirmed
-// 2026-10-06 07:11 CEST). prepare_bundle prepares every conversion of a
-// served bundle through the ordinary prepare path and retains them together
-// behind one private reference, with the exact terms the owner confirms and
-// their digest. submit_bundle is allowed once per reference: it refuses terms
-// other than the retained ones, records the submission, runs every
-// conversion's full prepared-submit check first, with nothing sent, then
-// sends them in order, cheapest payer first, and stops at the first
-// conversion that is not sent. Every conversion is reported in send order
-// with what became of it: sent, refused (Canary refused it, so it did not
-// reach the broker), not_sent (never attempted) or unknown (it may have
+// One approval for a loan repaid from several currencies. prepare_bundle
+// prepares every conversion of a served bundle through the ordinary prepare
+// path and retains them together behind one private reference, with the exact
+// terms the owner confirms and their digest. submit_bundle is allowed once
+// per reference: it refuses terms other than the retained ones, records the
+// submission, runs every conversion's full prepared-submit check first, with
+// nothing sent, then sends them in order, cheapest payer first, and stops at
+// the first conversion that is not sent. Every conversion is reported in send
+// order with what became of it: sent, refused (Canary refused it, so it did
+// not reach the broker), not_sent (never attempted) or unknown (it may have
 // reached the broker). A partly sent bundle is safe: each conversion stays
-// within its own allotment and share of the target, nothing resends the
-// rest, and the next cycle plans what remains once the ledger shows the
-// fills. prepared_bundle_status reads the same outcomes back from Canary's
-// records. The bundle never widens a gate: each conversion is still one
-// order under every check a single prepared submit runs.
+// within its own allotment and share of the target, nothing resends the rest,
+// and the next cycle plans what remains once the ledger shows the fills.
+// prepared_bundle_status reads the same outcomes back from Canary's records.
+// The bundle never widens a gate: each conversion is still one order under
+// every check a single prepared submit runs.
 
 const (
 	preparedBundleKind   = "prepared_leveling_bundle_v1"

@@ -12,7 +12,7 @@ diff --git a/internal/app/state/alert_delivery.go b/internal/app/state/alert_del
 -			// the unobserved recovery instead of refusing the snapshot: a
 -			// refusal here was permanent, because the producer keeps
 -			// presenting the reopened occurrence, and it blinded intake for
--			// every source (2026-08-15 onward).
+-			// every source from then on.
 -			endUnobservedAlertRecovery(current, candidate)
 +			return fmt.Errorf("%w: active opening changed occurrence key without escalation", ErrAlertDeliveryInvalidTransition)
  		}

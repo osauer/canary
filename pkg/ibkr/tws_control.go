@@ -15,7 +15,7 @@ import (
 )
 
 // TWS order control is the one path on which Canary touches an order placed
-// by hand in TWS (owner decision "TWS B", 2026-10-11 19:36 CEST). It opens a
+// by hand in TWS. It opens a
 // separate, short-lived connection as client id 0, the only client TWS lets
 // bind its manual orders, binds them with reqOpenOrders, finds the exact
 // order by its permanent id and the terms the owner reviewed, cancels or

@@ -13,8 +13,7 @@ import (
 )
 
 // The check proves the history service itself when no chart read has, so a
-// restart or a quiet stretch does not leave it "Not checked" (owner
-// instruction 2026-11-21 14:05 CET).
+// restart or a quiet stretch does not leave it "Not checked".
 func TestHistorySourceCheckProvesAnUncheckedService(t *testing.T) {
 	now := time.Date(2026, 11, 21, 13, 0, 0, 0, time.UTC) // a Saturday
 	s := &Server{now: func() time.Time { return now }}

@@ -33,8 +33,7 @@ import (
 // version-3 plan lasts that session; a version-4 plan carries over sessions,
 // to the end of its signed validity and never past the option's last trading
 // day, watching only inside the regular session of both the option and the
-// stock (owner, 2026-11-24 07:00 CET: "exit function refined with a GTC or x
-// days validity to be able to carry over").
+// stock.
 //
 // The plan is two ordinary single-send records linked by a plan id, so the
 // executor's state machine, its holds and its restart recovery apply to each
@@ -57,7 +56,7 @@ const (
 	// trail, a zero trail percent would put the stop at the stock's high.
 	queuedPlanCutTermsVersion = 5
 	// queuedCutCloses and queuedCutPeriodMinutes are the owner's rule for a
-	// cut (2026-11-25: "Two 5-minute closes"); they are signed in the terms.
+	// cut: two 5-minute closes; they are signed in the terms.
 	queuedCutCloses        = 2
 	queuedCutPeriodMinutes = 5
 	// queuedCutCloseWithin is how near a period's end its last usable read

@@ -49,7 +49,7 @@ var inboundCaptures = map[string]func(*Connector, ConnectorSessionBinding){
 // hold the lease while it waits for evidence: every inbound frame needs that
 // lease, ticks included, so the reader stopped for as long as the evidence
 // holder ran. The account captures run on every account summary. The
-// tick-led reader stall at the 2026-11-19 US open fits this, by inference: the
+// tick-led reader stall seen at one US open fits this, by inference: the
 // log names neither the frames the reader waited in nor the evidence holder.
 // Order, error, notice and account-summary frames still wait out a long
 // commit by design.

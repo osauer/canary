@@ -38,7 +38,7 @@ func testLiveTrendConstitution() *risk.Constitution {
 	e := c.Mandate.Strategies[trendFundID]
 	e.Stage, e.Sleeve, e.RiskAllocationPct = risk.StageLive, trendLiveSleeve, new(4.0)
 	if e.KillDrawdownK == nil {
-		e.KillDrawdownK = new(0.35) // a live entry needs its kill bound written (2026-10-19)
+		e.KillDrawdownK = new(0.35) // a live entry needs its kill bound written
 	}
 	return c
 }
@@ -245,13 +245,12 @@ func withPositions(t *testing.T, srv *Server, pos *rpc.PositionsResult) *mandate
 	return input
 }
 
-// Placement by lineage (mandate-risk-budget.md, "Placement", rules 1 to 5;
-// 2026-10-19): units of the line the owner bought
-// stay the owner's, the entry's are what its own fills left, a line both
-// hold is split into two legs, a hand sale beyond the owner's units takes
-// the entry's, and the entry holds while the owner holds any of its line.
-// The first build reserved the whole line on the first fill and adopted the
-// owner's units.
+// Placement by lineage (mandate-risk-budget.md, "Placement", rules 1 to 5):
+// units of the line the owner bought stay the owner's, the entry's are what
+// its own fills left, a line both hold is split into two legs, a hand sale
+// beyond the owner's units takes the entry's, and the entry holds while the
+// owner holds any of its line. The first build reserved the whole line on
+// the first fill and adopted the owner's units.
 func TestStrategyLineIsPlacedByLineage(t *testing.T) {
 	base := mandateTestPositions(100)
 	srv, engine := liveTrendServer(t, testLiveTrendConstitution(), withSYNF(base, 500, 90), coreDecisionNow)
@@ -482,8 +481,8 @@ func appendTestLiveMark(t *testing.T, srv *Server, m liveMark) {
 
 // A held line on Xetra's second segment (IBIS2, the trend fund's EUR line)
 // is a German line on every row built from the position: market de, its
-// venue kept as the primary exchange, routed SMART; before 2026-10-19 only
-// IBIS was, so a reduction of an IBIS2 line quoted on the US calendar.
+// venue kept as the primary exchange, routed SMART; once only IBIS was, so
+// a reduction of an IBIS2 line quoted on the US calendar.
 func TestProposalContractFromAnIBIS2Position(t *testing.T) {
 	c := proposalContractFromPosition(rpc.PositionView{Symbol: "SYNX", SecType: rpc.SecTypeStock, ConID: 9041, Exchange: "IBIS2", Currency: "EUR", Quantity: 10, Multiplier: 1}, "STK")
 	if c.Market != "de" || c.PrimaryExch != "IBIS2" || c.Exchange != "SMART" || c.Currency != "EUR" || quoteMarketForStockContract(c) != marketcal.MarketDEXetra {
@@ -546,12 +545,12 @@ func signalTrendServer(t *testing.T, ownSessions int, withRate bool) *Server {
 	return srv
 }
 
-// The trend is the fund's, not one share class's (strategy-evaluator.md §7,
-// 2026-10-19): while the traded class's own closes do not fill the window,
-// the month is measured on the older class's series, in the currency it is
-// measured in, and sized, limit-checked and marked on the traded line's own
-// close; a missing rate holds the entry, named; once the traded class's
-// closes fill the window they take over.
+// The trend is the fund's, not one share class's (strategy-evaluator.md §7):
+// while the traded class's own closes do not fill the window, the month is
+// measured on the older class's series, in the currency it is measured in,
+// and sized, limit-checked and marked on the traded line's own close; a
+// missing rate holds the entry, named; once the traded class's closes fill
+// the window they take over.
 func TestStrategyMeasuresOnItsSignalSeriesUntilItsOwnFillsTheWindow(t *testing.T) {
 	srv := signalTrendServer(t, 100, true)
 	res := liveTrendTarget(t, srv)

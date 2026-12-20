@@ -45,8 +45,7 @@ is sent. The standard build does serve previews: `canary order preview`, once
 `[trading].mode` is paper or live, asks the gateway for a what-if evaluation,
 which IBKR answers without creating an order, and journals the preview
 locally; it and the proposal and opportunity previews mint tokens that only a
-trading build can submit (preview kept in the standard build by owner
-decision, 2026-10-20 13:30 CEST). MCP has no tool that mints a token a
+trading build can submit. MCP has no tool that mints a token a
 trading build can submit, and no execution tool, in either build (see
 [README, Safety](README.md#safety)).
 

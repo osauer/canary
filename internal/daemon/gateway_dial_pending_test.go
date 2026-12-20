@@ -16,10 +16,10 @@ import (
 	ibkrlib "github.com/osauer/canary/v4/pkg/ibkr"
 )
 
-// Each daemon start on 2026-10-05 logged five to seven "IBKR connection
-// unavailable" chart warnings in the instant before its first connect. A
-// pending dial owns that outcome: it connects, or logGatewayUnavailable
-// reports the failure.
+// Each daemon start once logged five to seven "IBKR connection unavailable"
+// chart warnings in the instant before its first connect. A pending dial
+// owns that outcome: it connects, or logGatewayUnavailable reports the
+// failure.
 func TestGatewayDependencyJoinsAPendingDial(t *testing.T) {
 	var buf bytes.Buffer
 	s := &Server{logger: NewLogger(&buf, "debug")}
@@ -44,8 +44,8 @@ func TestGatewayDependencyJoinsAPendingDial(t *testing.T) {
 }
 
 // Inside an announced bar-farm outage each timed-out history read logged its
-// own WARN (about 50 within one ushmds break on 2026-10-05); it now joins the
-// farm's announcement. Other causes, and timeouts outside one, still warn.
+// own WARN (about 50 within one ushmds break); it now joins the farm's
+// announcement. Other causes, and timeouts outside one, still warn.
 func TestHistoryTimeoutsJoinAnAnnouncedBarFarmOutage(t *testing.T) {
 	var buf bytes.Buffer
 	s := &Server{logger: NewLogger(&buf, "warn")}

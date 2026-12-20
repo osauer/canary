@@ -120,9 +120,8 @@ func TestCurrencyLevelingBundleOneApproval(t *testing.T) {
 		t.Fatalf("first order = %+v, want the CHF conversion (BUY USD.CHF) first", first)
 	}
 	// The reference is single-use: a second send is refused as consumed, so
-	// the owner is never told that a sent repayment was not sent (defect 3,
-	// verified 2026-10-06 17:55 CEST: it answered bundle_conversion_refused,
-	// "nothing was sent").
+	// the owner is never told that a sent repayment was not sent (defect 3:
+	// it answered bundle_conversion_refused, "nothing was sent").
 	again := submitBundle(t, rig, prepared, bundle)
 	if again.Accepted || broker.count() != 2 || !hasBlockerCode(again.Blockers, "prepared_reference_consumed") ||
 		strings.Contains(firstBlockerMessage(again.Blockers), "nothing was sent") {
@@ -153,11 +152,11 @@ func placeAnswers(rig *automaticTestRig, broker *brokerCallLog, answers ...error
 	}
 }
 
-// Defect 1 (verified 2026-10-06 17:55 CEST): a conversion whose transmit
-// returned an error may have reached the broker. It was reported as refused
-// (bundle_partly_sent, "was refused"): preparedSubmitPlace turned any place
-// error into submit_failed and SubmitBundle called that conversion the
-// refused one. Its outcome is unknown, and the bundle's too.
+// Defect 1: a conversion whose transmit returned an error may have reached
+// the broker. It was reported as refused (bundle_partly_sent, "was
+// refused"): preparedSubmitPlace turned any place error into submit_failed
+// and SubmitBundle called that conversion the refused one. Its outcome is
+// unknown, and the bundle's too.
 func TestCurrencyLevelingBundleTransportFailureIsUnknownNotRefused(t *testing.T) {
 	rig, _, bundle, broker, _ := levelingBundleRig(t)
 	prepared, err := rig.engine.PrepareBundle(t.Context(), rpc.TradeProposalPrepareBundleParams{BundleID: bundle.ID, Revision: bundle.Revision})
@@ -175,9 +174,8 @@ func TestCurrencyLevelingBundleTransportFailureIsUnknownNotRefused(t *testing.T)
 	}
 }
 
-// Defect 2 (verified 2026-10-06 17:55 CEST): when the first conversion is
-// refused while placing, nothing was sent; the bundle read
-// bundle_partly_sent, "the 0 before it were sent".
+// Defect 2: when the first conversion is refused while placing, nothing was
+// sent; the bundle read bundle_partly_sent, "the 0 before it were sent".
 func TestCurrencyLevelingBundleFirstRefusalWhilePlacingSendsNothing(t *testing.T) {
 	rig, _, bundle, broker, _ := levelingBundleRig(t)
 	prepared, err := rig.engine.PrepareBundle(t.Context(), rpc.TradeProposalPrepareBundleParams{BundleID: bundle.ID, Revision: bundle.Revision})
@@ -531,7 +529,7 @@ func submitBundleRaw(rig *automaticTestRig, params rpc.TradeProposalSubmitBundle
 // A submission waiting for the broker write lock is already recorded: a
 // status read while it waits says it is being sent, never prepared, a second
 // request is refused as consumed without waiting, and the conversions go out
-// only once the lock is free (review B1, 2026-10-06).
+// only once the lock is free (review B1).
 func TestCurrencyLevelingBundleStatusWhileWaitingForTheBrokerLock(t *testing.T) {
 	rig, _, bundle, broker, _ := levelingBundleRig(t)
 	prepared := prepareBundle(t, rig, bundle)
@@ -578,7 +576,7 @@ func TestCurrencyLevelingBundleStatusWhileWaitingForTheBrokerLock(t *testing.T) 
 
 // A reference already submitted answers consumed with no outcome, whatever
 // else the request names: another terms digest or revision never reads as
-// "nothing was sent" for a bundle that was sent (review M1, 2026-10-06).
+// "nothing was sent" for a bundle that was sent (review M1).
 func TestCurrencyLevelingBundleConsumedWinsOverOtherTerms(t *testing.T) {
 	rig, _, bundle, _, _ := levelingBundleRig(t)
 	prepared := prepareBundle(t, rig, bundle)
@@ -600,7 +598,7 @@ func TestCurrencyLevelingBundleConsumedWinsOverOtherTerms(t *testing.T) {
 }
 
 // A reference Canary cannot read leaves the outcome to the status read: it
-// never answers not_sent for a bundle it cannot see (review M1, 2026-10-06).
+// never answers not_sent for a bundle it cannot see (review M1).
 func TestCurrencyLevelingBundleUnreadableReferenceHasNoOutcome(t *testing.T) {
 	rig, _, bundle, _, _ := levelingBundleRig(t)
 	prepared := prepareBundle(t, rig, bundle)
@@ -612,7 +610,7 @@ func TestCurrencyLevelingBundleUnreadableReferenceHasNoOutcome(t *testing.T) {
 }
 
 // The terms say the repaid currency never ends above the cushion, so the
-// cushion rounds up, never to the nearest cent below it (review 2026-10-06).
+// cushion rounds up, never to the nearest cent below it.
 func TestCurrencyLevelingCushionRoundsUp(t *testing.T) {
 	exact := 250 / 0.854715 // 292.4924… USD
 	if got := levelingCushion(250, 0.854715); got != 292.50 || got < exact {

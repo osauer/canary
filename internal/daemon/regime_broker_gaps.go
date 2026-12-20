@@ -55,9 +55,8 @@ func (g *regimeGaps) refusal(sym string) error {
 }
 
 // regimeGapRows says, for each input a broker may refuse, which row it feeds,
-// what kind of data it is and the row's name for a reader.
-//
-// Wording approved by the owner on 2026-11-12 05:09 CET.
+// what kind of data it is and the row's name for a reader. The wording is
+// owner-approved.
 var regimeGapRows = map[string]struct{ scope, kind, row string }{
 	"VIX":            {"vix_term_structure", "index quotes", "VIX term structure"},
 	"VIX3M":          {"vix_term_structure", "index quotes", "VIX term structure"},

@@ -214,7 +214,7 @@ func cashSweepOrderTerms(prop rpc.TradeProposal) *rpc.OrderBondTerms {
 }
 
 // closeReduceOnlyException is the one exception to authority.close_reduce_only
-// (owner decision O1, 2026-09-30): a cash_sweep buy that opens or increases
+// (owner decision O1): a cash_sweep buy that opens or increases
 // the row's own resolved bill, a vocabulary instrument of the row's currency,
 // for no more whole units than the free cash it was planned against. It is
 // typed so it cannot widen by accident: every other bucket, action,
@@ -363,8 +363,8 @@ func cashSweepBondAdmitted(prop rpc.TradeProposal, preview *rpc.OrderPreviewResu
 }
 
 // The band the WhatIf's initial-margin change ÷ an invest order's expected
-// value must lie in before the assumed quantity unit is accepted (reviewer
-// decisions 2026-09-30 15:25 and 15:45 CEST; assumption A9). The account is
+// value must lie in before the assumed quantity unit is accepted (assumption
+// A9). The account is
 // a margin account: a bill margined at one percent reads about 0.01, a cash
 // account about 1.0, and a 1,000-fold unit error near 10 or near 0.00001.
 const (

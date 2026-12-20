@@ -92,10 +92,10 @@ func TestStrategyAddCoveredFollowsTheSpreadRule(t *testing.T) {
 	}
 }
 
-// Owner, 2026-11-22: the strategy is added as one order and judged as one.
-// A covered add needs no sell-to-open permission and its cap reads the net
-// premium at the limit; an add that sells an option nothing in the order
-// caps needs the permission; the per-leg contract cap holds for both.
+// The strategy is added as one order and judged as one. A covered add needs
+// no sell-to-open permission and its cap reads the net premium at the limit;
+// an add that sells an option nothing in the order caps needs the
+// permission; the per-leg contract cap holds for both.
 func TestStrategyAddOrderLimitsJudgeTheWholeOrder(t *testing.T) {
 	limits := testOrderLimits(10000)
 	spread := []addLeg{{11, "P", 145, "", 1}, {12, "P", 135, "", -1}}
@@ -242,9 +242,8 @@ func strategyAddCreditSpread(units int) rpc.OrderDraft {
 	return strategyAddTestDraft("SYNA", "USD", units, 2, -3, addLeg{addCreditLong, "P", 85, "", 1}, addLeg{addCreditShort, "P", 95, "", -1})
 }
 
-// The owner's case (2026-11-22 12:13 CET): "If the combined order (the
-// strategy) adds protection, but by selling the put I reduce the price, it
-// should not be blocked." On a book over its loss room, where every addition
+// A combined order that adds protection is not blocked because selling the
+// put lowers its price. On a book over its loss room, where every addition
 // is refused, units added to a put spread on the hedge symbol stay open as
 // the single put does; a credit spread added there is refused as any
 // addition is; and a covered spread off the hedge list is judged by the

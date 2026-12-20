@@ -148,7 +148,7 @@ func (s *Server) acceptHoldingLocks(ctx context.Context, requestID string, saved
 			if err := decodeStrictPlatformSettingsJSON(doc.JSON, &data); err != nil || data.Version != 1 || doc.Revision <= 0 {
 				return fmt.Errorf("invalid holding locks document")
 			}
-			// A list saved before 2026-10-28 named one contract per lock and
+			// A list saved by an older build named one contract per lock and
 			// was ordered by contract; normalizing it folds the entries of
 			// one name into one lock on the underlying. The migration is at
 			// read, every read; the next save that changes the list writes

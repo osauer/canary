@@ -16,15 +16,14 @@ import (
 	"github.com/osauer/canary/v4/internal/rpc"
 )
 
-// Allocations (internal-docs/design/mandate-risk-budget.md, "Risk allocations";
-// owner decision 2026-10-18 08:06 CEST: "give the machine its own seat
-// (replacing D1 and largest-contributor-first)"). The machine's allocation is
+// Allocations (internal-docs/design/mandate-risk-budget.md, "Risk
+// allocations"): the machine has its own seat. The machine's allocation is
 // only as big as what it actually runs: each machine sleeve's stage times its
 // allocation. The owner has the rest. Each position stays in the sleeve of
-// whoever opened it, and the core's pinned contract is reserved to the core. The
-// additions gate refuses an order that takes its own sleeve over its allocation,
-// on top of every whole-book check; the forced reduction cuts the sleeve
-// furthest over its allocation first.
+// whoever opened it, and the core's pinned contract is reserved to the core.
+// The additions gate refuses an order that takes its own sleeve over its
+// allocation, on top of every whole-book check; the forced reduction cuts the
+// sleeve furthest over its allocation first.
 
 // registerRules is the compiled rule catalogue as this daemon runs it
 // (internal-docs/design/strategy-register.md).
@@ -173,7 +172,7 @@ func registerAllocation(r register.Resolved, holdsPositions bool) mandate.Machin
 // mandateCoreContracts are the core's contracts, reserved to the core
 // whoever buys them: the line IBKR lists under the core's ISIN and the one
 // the core last used (core_resolve.go, since the policy names only the
-// fund and its currency, owner decision 2026-10-18 08:06 CEST), and a
+// fund and its currency), and a
 // written [mandate.core] con_id. None before the first resolution with no
 // con_id written; the core then runs nothing, so it has no allocation to keep,
 // and a holding is adopted once the contract is known.
@@ -213,7 +212,7 @@ func mandateSleeveName(sleeve string) string {
 
 // mandateOverBudgetHolds says why a book over budget holds an order of
 // sleeve, or "" when the sleeve may keep adding inside its own risk
-// allocation (owner, 2026-10-18 15:31 CEST): not at the maximum loss, where
+// allocation: not at the maximum loss, where
 // the book goes to its hedges, and not while the sleeve is over its own
 // allocation or its allocation cannot be measured.
 func mandateOverBudgetHolds(v *mandate.Verdict, sleeve, ccy string) string {
@@ -231,8 +230,8 @@ func mandateOverBudgetHolds(v *mandate.Verdict, sleeve, ccy string) string {
 }
 
 // mandateVerdictHolds judges a risk-adding order of sleeve on the standing
-// verdict, one reading for the order gate and the strategy decision step
-// (review, 2026-10-19), so the two never disagree: within the budget it
+// verdict, one reading for the order gate and the strategy decision step,
+// so the two never disagree: within the budget it
 // passes; over it (over, reduce) it passes while the sleeve adds inside its
 // own risk allocation (mandateOverBudgetHolds), and overBudget then says the
 // whole-book budget check does not bind the order; an unknown verdict, or

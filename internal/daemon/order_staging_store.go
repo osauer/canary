@@ -22,8 +22,8 @@ const (
 	// switch, the account staging is tied to and the staged orders.
 	orderStagingKind       = "order_staging"
 	orderStagingDocVersion = 1
-	// orderStagingWindow is the window both staging caps count within (owner
-	// decision 2026-12-15 09:43 CET, "5 waiting, 20 a day"). A staged order
+	// orderStagingWindow is the window both staging caps count within. A staged
+	// order
 	// older than it no longer counts as waiting: TWS does not report an
 	// untransmitted order, so Canary cannot tell a line that still waits from
 	// one the person deleted.
@@ -36,9 +36,8 @@ const (
 	orderStagingKeep = 1200
 )
 
-// orderStagingData is the stored document. Staging is on unless Disabled
-// (owner decision 2026-12-15 09:39 CET: on from the start, switchable from
-// the CLI and from MCP).
+// orderStagingData is the stored document. Staging is on unless Disabled:
+// on from the start, switchable from the CLI and from MCP.
 type orderStagingData struct {
 	Version    int       `json:"version"`
 	Disabled   bool      `json:"disabled,omitempty"`
@@ -46,8 +45,7 @@ type orderStagingData struct {
 	SwitchedBy string    `json:"switched_by,omitempty"`
 	// PinAccount is the account staging is tied to when config.toml does not
 	// enable trading: the account of the broker session at the first staged
-	// order, or at the last time staging was turned on (owner decision
-	// 2026-12-15 11:48 CET, the account pin stays, set once on first use).
+	// order, or at the last time staging was turned on; the pin stays once set.
 	PinAccount string            `json:"pin_account,omitempty"`
 	PinnedAt   time.Time         `json:"pinned_at,omitzero"`
 	PinnedBy   string            `json:"pinned_by,omitempty"`
@@ -99,7 +97,7 @@ func (d orderStagingData) ordersForAccount(account string) []rpc.StagedOrder {
 // waitingFor returns the order that waits inside the window on an
 // underlying: the stock, or an option's underlying, in a currency, on the
 // account (an order staged on another account, the daemon since switched
-// between sessions, is not this account's; 2026-12-16 07:52 CET). A staged
+// between sessions, is not this account's). A staged
 // option and a staged stock order on one name share the key
 // (errStagedSameUnderlying).
 func (d orderStagingData) waitingFor(symbol, currency, account string, now time.Time) (rpc.StagedOrder, bool) {

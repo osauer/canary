@@ -16,7 +16,7 @@ import (
 )
 
 // A broken config.toml stops the daemon only when the account-identity pins
-// cannot be read (owner decision 2026-09-26). Everything else that cannot be
+// cannot be read. Everything else that cannot be
 // read runs on Canary's default for that part and is reported, so a typo in
 // an unrelated section never blocks exits, trims or reads.
 

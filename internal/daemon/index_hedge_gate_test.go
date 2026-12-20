@@ -32,9 +32,8 @@ func hedgeSale(qty int) rpc.OrderDraft {
 
 // A SELL of the index future is a reduction for the drawdown brake and the
 // mandate gate when, on the kept book with the order, the 10% fall's loss is
-// lower and not below zero and the 10% rise does not start to lose (owner,
-// 2026-11-06 14:23 CET, replacing the loss-room and gap tests of 2026-10-28 20:07 CET;
-// owner decision "1. A", 2026-10-30 09:41 CET).
+// lower and not below zero and the 10% rise does not start to lose (owner
+// decision "1. A").
 // 3,000 index shares lose 15,000 in the fall; a contract offsets 2,700.
 func TestIndexHedgeSaleIsAReductionOnlyTowardNeutral(t *testing.T) {
 	open := rpc.OrderPositionImpact{Before: 0, After: -5, Effect: rpc.OrderPositionEffectOpenShort}

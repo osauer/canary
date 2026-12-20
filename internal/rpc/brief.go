@@ -222,7 +222,7 @@ type BriefRiskSection struct {
 
 // BriefConfigRow reports the parts of config.toml the daemon could not read.
 // Each runs on Canary's default; only unreadable account-identity pins stop
-// the daemon (owner decision 2026-09-26). The row is absent while every part
+// the daemon. The row is absent while every part
 // reads.
 type BriefConfigRow struct {
 	BriefRowState
@@ -481,10 +481,10 @@ type BriefReadySection struct {
 	// Ranked lists every row key present on this section (the BriefReadyRow*
 	// JSON names) in Canary's severity order, so a consumer that decodes the
 	// section as a map renders it in this order and never sorts it itself.
-	// Attention rows come first, then degraded, unavailable and ok rows
-	// (owner decision 2026-09-26); a status this build does not know ranks
-	// with degraded. Capital (the drawdown tier) and then the latch lead
-	// their status group; other ties keep section order. market_events ranks
+	// Attention rows come first, then degraded, unavailable and ok rows;
+	// a status this build does not know ranks with degraded. Capital (the
+	// drawdown tier) and then the latch lead their status group; other ties
+	// keep section order. market_events ranks
 	// by its worst event row and monthly_pulse by its rollup state.
 	Ranked []string `json:"ranked"`
 	// Cash is cash and cash equivalents per currency, present while the cash
@@ -579,7 +579,7 @@ type BriefResult struct {
 	Review           BriefReviewSection `json:"review"`
 	Ready            BriefReadySection  `json:"ready"`
 	// AttentionOrder is Canary's one severity order across the Ready rows and
-	// the Rulebook (owner decision 2026-09-26), listing only what needs
+	// the Rulebook, listing only what needs
 	// attention: "ready.capital" (the drawdown tier), then "ready.latch", then
 	// "rules.<id>" for each alert-mode rule at act in the Rulebook's ranked
 	// order, then every other Ready row at attention in Ready.Ranked order.
@@ -1226,7 +1226,7 @@ const (
 	// clean report extends nothing until a fresher one lands
 	// (attention_required). ReconEvaluationReasonEvaluationPending: the
 	// report is clean and not yet extended; Detail says what extends it
-	// (waiting). Both read evaluation_failed before 2026-10-18.
+	// (waiting). Both read evaluation_failed in older builds.
 	ReconEvaluationReasonReportStale       = "report_stale"
 	ReconEvaluationReasonEvaluationPending = "evaluation_pending"
 )
@@ -1444,8 +1444,8 @@ type ReconFetchStatus struct {
 // ReconEvaluationStatus reports what happened after the broker report was
 // acquired. It intentionally does not expose report ids, amounts, or policy
 // thresholds. Detail names the cause in words under the same rule, so a
-// failed or waiting evaluation says what holds it (2026-10-18: before, every
-// hold the evaluator knew read as the bare evaluation_failed).
+// failed or waiting evaluation says what holds it, not a bare
+// evaluation_failed.
 type ReconEvaluationStatus struct {
 	State  string `json:"state"`
 	Reason string `json:"reason,omitempty"`

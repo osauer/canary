@@ -14,12 +14,12 @@ import (
 )
 
 // The statement check's local re-projection is local work, never an HTTP
-// round trip: on 2026-11-24 05:33 UTC it ran out of the 30-second HTTP
-// timeout it borrowed, failed as projection_failed with no line in the log
-// (the daemon logs at WARN, the failure at INFO) and waited the download's
-// 30 minutes to try again. The projection now has the whole check's budget;
-// a failure is a warning naming its class and time, and a local failure is
-// retried on the check loop's own cadence.
+// round trip: it once ran out of the 30-second HTTP timeout it borrowed,
+// failed as projection_failed with no line in the log (the daemon logs at
+// WARN, the failure at INFO) and waited the download's 30 minutes to try
+// again. The projection now has the whole check's budget; a failure is a
+// warning naming its class and time, and a local failure is retried on the
+// check loop's own cadence.
 func TestStatementProjectionHasALocalBudgetAndAFailureIsSeen(t *testing.T) {
 	now := berlinTestTime(t, 2026, 11, 24, 6, 33)
 	s, _ := newFlexScheduleTestServer(t, &now)
@@ -64,8 +64,7 @@ func TestStatementProjectionHasALocalBudgetAndAFailureIsSeen(t *testing.T) {
 
 // The FX backfill spaces its retries while one failure lasts and warns when
 // it starts, when its reason changes and when it recovers, never on every
-// attempt: a Flex outage on 2026-11-24 wrote 870 identical warnings a
-// minute apart.
+// attempt: one Flex outage wrote 870 identical warnings a minute apart.
 func TestFXBackfillBacksOffAndWarnsOnChange(t *testing.T) {
 	var b fxBackoff
 	var delays []time.Duration

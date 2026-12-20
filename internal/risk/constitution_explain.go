@@ -122,7 +122,7 @@ func ConstitutionLimits(c *Constitution) []ConstitutionLimit {
 		get("drawdown.release", release, relSrc,
 			"How a latched brake clears. manual (default): only canary policy reset-drawdown, which rebases the peak. automatic: also when fresh, verified drawdown falls below the block threshold, keeping the peak and loss history. Missing or stale evidence never releases it.", "advisory"),
 		get("drawdown.block_enforcement", enfc, enfSrc,
-			"Enforcement class of the block tier: hard, the only class since 2026-10-09 (an engaged brake is a block). Stale capital evidence refuses risk-adding orders too. The shadow and advisory classes are retired.", "structural"),
+			"Enforcement class of the block tier: hard, the only class (an engaged brake is a block). Stale capital evidence refuses risk-adding orders too. The shadow and advisory classes are retired.", "structural"),
 		get("override.max_duration_hours", ovhVal, ovhSrc,
 			"Longest lifetime of a one-shot override. Overrides are human-only, name one control, require a reason, are journaled with the policy fingerprint, and expire on their own.", "advisory"),
 	}

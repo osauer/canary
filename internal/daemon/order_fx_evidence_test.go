@@ -10,8 +10,7 @@ import (
 
 // The rate behind a cross-currency order's limit check comes from the pair the
 // broker lists, written the way it lists it. These are the HKD and SGD pairs
-// IDEALPRO answered for on 2026-11-07, with each currency on either side of the
-// order.
+// IDEALPRO answered for, with each currency on either side of the order.
 func TestOrderFXEvidenceAsksForTheListedPair(t *testing.T) {
 	for _, tc := range []struct {
 		contract, base, symbol, currency string

@@ -11,9 +11,9 @@ import (
 	"github.com/osauer/canary/v4/internal/rpc"
 )
 
-// No bill buys while any currency is borrowed (owner decision 2026-10-05
-// 21:24 CEST). The fixtures mirror the live case with synthetic numbers: EUR
-// cash 60,000 and USD cash −20,000 on a 200,000 EUR book.
+// No bill buys while any currency is borrowed. The fixtures mirror the live
+// case with synthetic numbers: EUR cash 60,000 and USD cash −20,000 on a
+// 200,000 EUR book.
 
 func borrowedSweepInput(cash map[string]float64) cashSweepInput {
 	return sizedSweepInput(200000, cash)

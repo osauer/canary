@@ -13,8 +13,8 @@ import (
 // Every refresh restamps the ingest time of all inventory rows. The update
 // named the file digest too, unchanged, and SQLite then searched every row
 // that references the file: 10 s under the writer lock for each new report on
-// 452 files (2026-12-13). Restamping must cost far less than storing the
-// projection did, and must still land on every file.
+// 452 files. Restamping must cost far less than storing the projection did,
+// and must still land on every file.
 func TestStatementProjectionRestampDoesNotSearchReferencingRows(t *testing.T) {
 	store, _ := openTestStore(t)
 	ctx := t.Context()

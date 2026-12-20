@@ -11,12 +11,12 @@ stage.
 
 ## Decision
 
-Owner, 2026-10-18 09:01 CEST: "Accept the four review fixes: one register for
-all machine strategies, the ladder stage in Canary's risk policy, shadow on the
-production path, and strategies declaring the data Canary collects."
+There is one register for all machine strategies, the ladder stage lives in
+Canary's risk policy, shadow runs on the production path, and strategies
+declare the data Canary collects.
 
 No machine strategy adds risk, or reserves risk budget, without an entry the
-owner wrote. Owner, 2026-10-18 21:05 CEST: "we NEVER want shadow". Shadow is the
+owner wrote. Shadow is the
 state of an entry not yet written live, never a required step.
 
 ## 1. The register
@@ -85,7 +85,7 @@ Phase 3 (Option B) binds the arming to a digest of every entry's keys and the
 core's and overlay's allocations. An edit of any of them withdraws the standing
 mandate for strategy buys until the owner confirms again (`deskRegisterDigest`).
 Sales, reductions and protection still go, except a row served for the owner's
-review, which the standing mandate never sends (owner, 2026-10-19).
+review, which the standing mandate never sends.
 
 ## 3. Shadow on the production path
 

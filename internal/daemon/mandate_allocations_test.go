@@ -19,8 +19,8 @@ import (
 	"github.com/osauer/canary/v4/internal/rpc"
 )
 
-// Allocations (internal-docs/design/mandate-risk-budget.md, "Risk allocations"; owner
-// decision 2026-10-18 08:06 CEST), witnessed on synthetic books.
+// Allocations (internal-docs/design/mandate-risk-budget.md, "Risk
+// allocations"), witnessed on synthetic books.
 
 // The machine's allocation is only as big as what it runs: a core in shadow
 // reserves nothing, and the owner has the whole budget; a live core, whose
@@ -198,10 +198,10 @@ func TestMandateGatePlacesTheCoreFundWithTheCore(t *testing.T) {
 }
 
 // An option buy the evaluator cannot price was once bounded by its sleeve's
-// allocation; since the owner's decision of 2026-10-23 18:22 CEST it is
-// judged by the premium limits, and the allocation bound is its warning:
-// the owner's allocation, smaller than the budget once the core runs, is
-// named on the preview, and the per-name premium cap refuses the buy.
+// allocation; it is now judged by the premium limits, and the allocation
+// bound is its warning: the owner's allocation, smaller than the budget once
+// the core runs, is named on the preview, and the per-name premium cap
+// refuses the buy.
 func TestMandateGateBoundsAnUnpricedOptionBuyByItsAllocation(t *testing.T) {
 	c := testCoreConstitution()
 	c.Mandate.Core.Stage = risk.StageLive
@@ -249,12 +249,11 @@ func mandateAllocationedFixture(t *testing.T, pos *rpc.PositionsResult, ratio fl
 	return mandateReductionVerdict(book, 2)
 }
 
-// The reduction is ordered by premium at risk per name, whatever the sleeve
-// (owner decision 2026-10-27 19:50 CET; until then the sleeve
-// furthest over its allocation was cut first, owner 2026-10-18 08:06 CEST):
-// here the core's fund holds the largest loss to its stop and goes first,
-// inside its allocation or not, then the owner's lines by theirs. The sleeve
-// is still carried on every row and plan order.
+// The reduction is ordered by premium at risk per name, whatever the sleeve,
+// not by which sleeve is furthest over its allocation: here the core's fund
+// holds the largest loss to its stop and goes first, inside its allocation
+// or not, then the owner's lines by theirs. The sleeve is still carried on
+// every row and plan order.
 func TestMandateReductionCutsTheLargestPremiumAtRiskWhateverTheSleeve(t *testing.T) {
 	pos := mandateReductionBook(mandateReductionStock("SYNA", 8101, 900, 100), mandateReductionStock("SYNB", 8102, 300, 100), mandateReductionStock("IBCF", 8103, 1100, 100))
 	for _, coreAllocation := range []float64{0, 0.9} {
@@ -339,11 +338,9 @@ func TestMandateReductionAllocationsNeverStopShort(t *testing.T) {
 	}
 }
 
-// Owner decision 2026-10-18 15:31 CEST, to "Should a sleeve inside its own
-// allocation keep adding while another sleeve is over its own?": "yes, it
-// should. unless you advise differently". The book over budget no longer
-// stops a sleeve inside its own allocation: here the core adds while the
-// owner's sleeve is far over its own. The owner's sleeve over its
+// A sleeve inside its own allocation keeps adding while another sleeve is
+// over its own: the book over budget no longer stops it. Here the core adds
+// while the owner's sleeve is far over its own. The owner's sleeve over its
 // allocation still adds nothing, and the core still stops at its own.
 func TestMandateGateLetsASleeveInsideItsAllocationAddWhileAnotherIsOver(t *testing.T) {
 	srv := coreTestServer(t, testCoreConstitution(), mandateTestPositions(3000), 0.25)

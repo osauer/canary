@@ -12,13 +12,12 @@ import (
 )
 
 // A daemon of this build starts on a store the build before closes-only
-// wrote (owner decision 2026-11-24 18:26 CET). That build persisted a
-// HYG/SPY snapshot with no hyg_close and derived the streak's last value and
-// the decision journal's value and depth from hyg_price. Start-up reconcile
-// re-derives both from the persisted snapshot and refuses the start on any
-// difference, so this build must derive the same content from that
-// snapshot. The 2026-11-24 19:12 CET install failed exactly here. Synthetic
-// prices only.
+// wrote. That build persisted a HYG/SPY snapshot with no hyg_close and
+// derived the streak's last value and the decision journal's value and
+// depth from hyg_price. Start-up reconcile re-derives both from the
+// persisted snapshot and refuses the start on any difference, so this build
+// must derive the same content from that snapshot. An install once failed
+// exactly here. Synthetic prices only.
 func TestRegimeStartsOnAStoreWrittenBeforeClosesOnly(t *testing.T) {
 	ny := newYorkLocation()
 	asOf := time.Date(2026, 3, 18, 11, 0, 0, 0, ny)

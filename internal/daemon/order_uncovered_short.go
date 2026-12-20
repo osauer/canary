@@ -23,28 +23,24 @@ const previewUncoveredShortCode = "uncovered_short_option"
 // option held against a sold one, or of the shares under sold calls (or the
 // buy-back of short shares under sold puts).
 //
-// Owner decision 2026-12-06 15:12 CET, on an outside review's finding that a
-// hand-placed order could leg out of a defined-risk spread: "yes" to "have
-// Canary refuse it". It goes further than the decision of 2026-10-07 09:51
-// CEST ("Keep the cap"), which only withheld the delta-reducing exemption
-// from such an order, so one under the cap went out. That rule stays as it
-// is for every path; this one is asked only for an order the owner places
+// A hand-placed order could otherwise leg out of a defined-risk spread. The
+// cap rule only withholds the delta-reducing exemption from such an order,
+// so one under the cap would go out. That rule stays as it is for every
+// path; this one is asked only for an order the owner places
 // by hand (handleOrderPreview), at preview and again when it is sent or
 // modified. The proposal book holds strategy legs itself
 // (holdStrategyLegs), and the mandate's forced reduction, the protective
 // stops, the owner queue and the exit plans are not judged here.
 //
-// Cover is counted as the cap rule counts it (uncoveredShares): a long
-// option covers a short one of the same right that expires no later, shares
-// cover calls. It reads quantities, right and expiry only, so a book with no
-// Greeks is judged the same. What an order opens is not this rule's: a sale
-// that opens a short option is left to the rules that already judge it. A
-// combo is judged by the strategy path. Every other working order on the
-// underlying that takes cover away counts as filled (owner decision
-// 2026-12-06 20:48 CET); open orders that cannot be read ask for a new
-// preview. Positions that are not current, or
-// not this account's, cannot show the cover, and the order waits for a
-// current read.
+// Cover is counted as the cap rule counts it (uncoveredShares): a long option
+// covers a short one of the same right that expires no later, shares cover
+// calls. It reads quantities, right and expiry only, so a book with no Greeks
+// is judged the same. What an order opens is not this rule's: a sale that
+// opens a short option is left to the rules that already judge it. A combo is
+// judged by the strategy path. Every other working order on the underlying
+// that takes cover away counts as filled; open orders that cannot be read ask
+// for a new preview. Positions that are not current, or not this account's,
+// cannot show the cover, and the order waits for a current read.
 func uncoveredShortBlocker(pos *rpc.PositionsResult, scope brokerStateScope, draft rpc.OrderDraft, inv protectiveExitInventory) *rpc.TradingBlocker {
 	underlying := normSym(draft.Contract.Symbol)
 	option := strings.EqualFold(strings.TrimSpace(draft.Contract.SecType), "OPT")
@@ -149,12 +145,12 @@ func underlyingCover(pos *rpc.PositionsResult, underlying string) deltaCoverage 
 // sold calls no long call covers, short shares under sold puts. Zero when
 // the book holds none.
 //
-// A symbol held on several stock lines (a dual listing): each line holds
-// back the full number the options need, up to its own size (owner decision
-// 2026-12-13 15:43 CET). Until then each line took the others as the cover
-// and held back only the rest, so 100 and 100 shares under one sold call
-// held back nothing on either line. Across the lines this holds back more
-// than the options need; no pair of stops can leave one uncovered.
+// A symbol held on several stock lines (a dual listing): each line holds back
+// the full number the options need, up to its own size. Were each line to
+// take the others as the cover and hold back only the rest, 100 and 100
+// shares under one sold call would hold back nothing on either line. Across
+// the lines this holds back more than the options need; no pair of stops can
+// leave one uncovered.
 func sharesCoveringShortOptions(pos *rpc.PositionsResult, row rpc.PositionView) float64 {
 	cover := underlyingCover(pos, normSym(row.Symbol))
 	if cover.Shares[row.ConID] == 0 {
@@ -167,7 +163,7 @@ func sharesCoveringShortOptions(pos *rpc.PositionsResult, row rpc.PositionView) 
 	}
 	// In shares, not contracts: short legs of one right can differ in their
 	// multiplier, and a contract count converted back at one of them (the
-	// largest, from eb55d9c9 on 2026-12-09) overstated the shares needed.
+	// largest) overstated the shares needed.
 	callShares, putShares, _, _ := cover.uncoveredShareCounts(flat)
 	need := 0.0
 	if row.Quantity > 0 {
@@ -211,8 +207,8 @@ func (s *Server) uncoveredShortRefusal(ctx context.Context, status rpc.TradingSt
 		orders = snapshot.Orders
 	}
 	// Sold calls working at the broker or waiting staged on the underlying
-	// need the shares as held ones do (owner instruction 2026-12-16 06:51
-	// CET); what waits cannot be read, the order waits too.
+	// need the shares as held ones do; when what waits cannot be read, the
+	// order waits too.
 	staged, err := s.waitingStagedOrders(scope, draft.OrderRef, stagedOrderListedRefs(orders, journal.views))
 	if err != nil {
 		b := rpc.TradingBlocker{Code: previewUncoveredShortCode, Message: "Canary cannot tell whether this order takes the cover from a short option: " + err.Error() + "; preview again",

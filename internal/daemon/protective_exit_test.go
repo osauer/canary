@@ -60,8 +60,7 @@ func TestProtectiveStockExitExemptionBoundary(t *testing.T) {
 		{name: "whole-position trailing stop passes both gates", draft: protectiveExitTestDraft("STK", rpc.OrderTypeTRAIL, 4000),
 			position: protectiveExitTestPosition(4000, rpc.OrderActionSell, 4000), notional: 30000, inv: current},
 		// A stop that would take the cover from a short option keeps the
-		// cap (owner decision 2026-12-06 20:48 CET); one that only shrinks
-		// a working stop is never held back.
+		// cap; one that only shrinks a working stop is never held back.
 		{name: "whole-position stop on shares under sold calls keeps the cap", draft: protectiveExitTestDraft("STK", rpc.OrderTypeTRAIL, 4000),
 			position: protectiveExitTestPosition(4000, rpc.OrderActionSell, 4000), notional: 30000,
 			inv:     protectiveExitInventory{Current: true, CoverRefusal: "this sale would leave 40 short calls on SYN uncovered"},
@@ -79,9 +78,8 @@ func TestProtectiveStockExitExemptionBoundary(t *testing.T) {
 			position: protectiveExitTestPosition(4000, rpc.OrderActionSell, 4000), notional: 30000, inv: current, wantErr: "order cap in force 12,000 EUR (5% of NLV 240,000 EUR"},
 		// A sale of at most the confirmed long position, of any order type,
 		// is admitted whatever else is working and whether or not the
-		// open-order inventory can be read (owner decision 2026-10-12 19:55
-		// CEST; TestHeldLongExitAdmission). Only a sale above the position
-		// needs allow_stock_short.
+		// open-order inventory can be read (TestHeldLongExitAdmission). Only
+		// a sale above the position needs allow_stock_short.
 		{name: "small limit sell of a held long passes", draft: protectiveExitTestDraft("STK", rpc.OrderTypeLMT, 10),
 			position: protectiveExitTestPosition(4000, rpc.OrderActionSell, 10), notional: 75, inv: current},
 		{name: "limit sell beside a competing sell beyond the position is admitted", draft: protectiveExitTestDraft("STK", rpc.OrderTypeLMT, 100),
@@ -138,15 +136,15 @@ func TestProtectiveStockExitExemptionBoundary(t *testing.T) {
 	}
 }
 
-// Owner decision 2026-10-12 19:55 CEST: "if my confirmed (through API)
-// position size is 70, one must be able to sell 70." A sell of at most the
-// confirmed long position of its exact contract is admitted for a stock,
-// ETF, option, bill or bond, whatever else is working on it, Canary's own
-// full-position stop and hand orders in TWS included, and whether or not the
-// open-order inventory can be read. A sale above the position, a flat-position
-// sell and a short open keep allow_stock_short and allow_option_sell_to_open.
-// The notional cap (12,000 EUR here) and the option contract cap still apply:
-// the table lifts the contract cap to isolate the admission.
+// If the confirmed position size is 70, one must be able to sell 70. A sell
+// of at most the confirmed long position of its exact contract is admitted
+// for a stock, ETF, option, bill or bond, whatever else is working on it,
+// Canary's own full-position stop and hand orders in TWS included, and
+// whether or not the open-order inventory can be read. A sale above the
+// position, a flat-position sell and a short open keep allow_stock_short and
+// allow_option_sell_to_open. The notional cap (12,000 EUR here) and the
+// option contract cap still apply: the table lifts the contract cap to
+// isolate the admission.
 func TestHeldLongExitAdmission(t *testing.T) {
 	t.Parallel()
 	call := func(orderType string, qty int) rpc.OrderDraft {

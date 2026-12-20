@@ -293,9 +293,9 @@ func TestMarketReadLeaderStates(t *testing.T) {
 }
 
 // A company under the prior session's low is under it whatever it opened
-// at: the state needs the last price and that low, never the open. On
-// 2026-11-25 six of ten leaders had no opening price and read as unjudged
-// while they traded under their lows, and the count said "4 of 4".
+// at: the state needs the last price and that low, never the open. Six of
+// ten leaders once had no opening price and read as unjudged while they
+// traded under their lows, and the count said "4 of 4".
 func TestMarketReadLeaderBelowPriorLowNeedsNoOpen(t *testing.T) {
 	row := rpc.MarketReadLeader{PriorClose: new(100.0), PriorLow: new(98.0), Last: new(97.0),
 		StateUnavailable: "session open not quoted and no intraday bar retained"}
@@ -625,10 +625,10 @@ func TestMarketReadGapThatHoldsIsNotContinuation(t *testing.T) {
 }
 
 // An index trading at the line where a gap counts as added to does not swap
-// gap_holds and a breakout tag bar by bar (the session of 2026-11-30: the S&P
-// 500 opened above the prior range, closed either side of that line all day,
-// and breakout_thin_volume began five times, twice for one bar). The session
-// has added to its gap once two closes in a row stand past the line, and has
+// gap_holds and a breakout tag bar by bar (in one session the S&P 500 opened
+// above the prior range, closed either side of that line all day, and
+// breakout_thin_volume began five times, twice for one bar). The session has
+// added to its gap once two closes in a row stand past the line, and has
 // given that back once two in a row stand inside it.
 func TestMarketReadGapAdvanceNeedsTwoClosesEitherWay(t *testing.T) {
 	// The prior session closed at 95 with a high of 100; this one opens at

@@ -58,12 +58,11 @@ func confirmDeskOverride(t *testing.T, s *Server, terms, digest string, c rpc.Ca
 	return s.handleDeskOverrideConfirm(t.Context(), rawParams(t, rpc.DeskOverrideConfirmParams{Terms: terms, Digest: digest, Confirmation: c}))
 }
 
-// The owner's one-click override from Desk's console (owner, 2026-10-29
-// 15:31 CET: "one-click: yes, ok"): Canary grants mandate.vol_target_pct on
-// a device signature it verifies itself against the key pinned in
-// [desk_device], journals it as granted from the console, and grants
-// nothing without that proof, for no other control, and never on an origin
-// claim.
+// The owner's one-click override from Desk's console: Canary grants
+// mandate.vol_target_pct on a device signature it verifies itself against the
+// key pinned in [desk_device], journals it as granted from the console, and
+// grants nothing without that proof, for no other control, and never on an
+// origin claim.
 func TestDeskOverrideNeedsTheOwnersDeviceForTheVolatilityTargetOnly(t *testing.T) {
 	s, st, device := deskOverrideServer(t)
 	scope := s.currentBrokerStateScope()

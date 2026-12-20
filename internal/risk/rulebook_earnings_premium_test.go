@@ -12,7 +12,7 @@ import (
 )
 
 // Rule 8 read pass for a held name with a perfect date while premium
-// was added two and three sessions before the 2026-10-29 print: it freezes
+// was added two and three sessions before an earnings print: it freezes
 // only an issuer at rule 1's watch level. Rule 20 acts on any premium at
 // risk inside the window, whatever the issuer's size.
 func TestEarningsPremiumFreezeActsOnAnyPremiumInsideTheWindow(t *testing.T) {

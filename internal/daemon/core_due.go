@@ -19,9 +19,8 @@ import (
 // default send, the preview, the prepared path and the submit hold it with
 // one blocker, and the standing-mandate controller refuses it before
 // journaling and sends at its first ready read; the owner's hand is told the
-// same. Until 2026-10-18 readiness read ready five minutes after the London
-// open, hours before the US open, and nothing enforced the due time (the
-// quality loop, 2026-10-18 23:00 CEST; built at the integrator's ask).
+// same. Without it readiness read ready five minutes after the London open,
+// hours before the US open, and nothing enforced the due time.
 
 const (
 	// coreDueAfterUSOpen is how long after the US cash open the row is due:

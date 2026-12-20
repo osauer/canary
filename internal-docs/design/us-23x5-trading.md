@@ -11,7 +11,7 @@ migration plan it replaced are in Git (`git log -- internal-docs/design/us-23x5-
   (night, pre-market, regular, after-hours, pause) and its trade date. The
   calendar contract carries both to every reader; each stock's own hours come
   from the broker's contract details.
-- **No night orders** (owner decision 1, 2026-12-06 11:31 CET). An order
+- **No night orders** (owner decision 1). An order
   flagged for outside regular hours is sent only while the phase is
   pre-market, regular or after-hours, never at night, in the pause, on a
   weekend or a holiday; trailing stops refuse the flag, because IBKR does not

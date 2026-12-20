@@ -25,9 +25,9 @@ import (
 	"github.com/osauer/canary/v4/internal/rpc"
 )
 
-// Risk presets over two files (owner decisions 2026-10-07 08:30 and 08:33
-// CEST): the derivation, the receipts and the restore, the consequences, the
-// device verification and the two-file write. Every number is synthetic.
+// Risk presets over two files: the derivation, the receipts and the restore,
+// the consequences, the device verification and the two-file write. Every
+// number is synthetic.
 
 // cashPolicyTestConstitution is a constitution at Balanced's order limits.
 const cashPolicyTestConstitution = `kind = "canary.risk_policy"
@@ -183,8 +183,7 @@ func presetChanges(id string) map[string]any {
 }
 
 // Acceptance 1: Balanced is Canary's defaults by construction, and the table
-// carries the owner's numbers of 2026-10-07 08:30 CEST. The ceiling is
-// covered by no preset.
+// carries the owner's numbers. The ceiling is covered by no preset.
 func TestCashPolicyBalancedIsCanarysDefaultsAndTheTableIsTheOwners(t *testing.T) {
 	tables := cashPolicyPresetTables()
 	if len(tables) != 1 || tables[0].revision != "2026-10-07" {

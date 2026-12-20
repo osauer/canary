@@ -453,10 +453,10 @@ func reportingFlexFixture(from, to string) []byte {
 // IBKR's Flex service answers code 1025 on Saturdays, New York date: from
 // 00:10 to about 02:10 on 17 Oct, 7 Nov and 14 Nov 2026, past 03:30 on
 // 21 Nov (daemon log, across the DST change). On a Saturday it is scheduled
-// maintenance Canary retries by itself, not an action for the owner, and data
-// health counts it as an expected delay. The same code at 12:00 on a Monday
-// stays action required (TestReportingStatusPublishesOnlyTypedBrokerAndManifestDiagnostics).
-// Owner instruction 2026-11-21 07:39 CET.
+// maintenance Canary retries by itself, not an action for the owner, and
+// data health counts it as an expected delay. The same code at 12:00 on a
+// Monday stays action required
+// (TestReportingStatusPublishesOnlyTypedBrokerAndManifestDiagnostics).
 func TestReportingStatusReadsSaturdayFlex1025AsMaintenance(t *testing.T) {
 	stateHome := t.TempDir()
 	t.Setenv("XDG_STATE_HOME", stateHome)

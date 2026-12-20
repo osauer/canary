@@ -277,7 +277,7 @@ func (s *Server) populateStreaksWithStore(res *rpc.RegimeSnapshotResult, streaks
 		// has lost its link to IBKR — nothing about the market is known to
 		// have moved, and recomputing from whichever partial inputs survived
 		// turns a known unknown into a false reading. Measured over the
-		// fortnight to 2026-08-04, substituting daily closes for a missing
+		// a fortnight, substituting daily closes for a missing
 		// SPY tick would have banded yellow where the live tape read red in
 		// 94 of 131 cycles, always understating credit stress. So hold the
 		// last measured band instead. The row keeps its own error status, so
@@ -367,8 +367,7 @@ func (s *Server) regimeContentionMessage() string {
 // history fetch queued behind breadth's cold-start fan-out, since the
 // pre-collapse FetchHistoricalDailyBars didn't honour parent ctx). The CLI
 // then timed out at its own 60 s budget and the user saw
-// "regime: context deadline exceeded" — the symptom reported on
-// 2026-05-19 that motivated v0.27.6.
+// "regime: context deadline exceeded" — the symptom that motivated v0.27.6.
 //
 // Lingering goroutines exit cleanly: the buffered results channel
 // (cap equals fetcher count) accepts late sends without blocking; the late values are
@@ -1172,7 +1171,7 @@ func fetchRegimeVolOfVol(ctx context.Context, deps *regimeDeps) rpc.RegimeVolOfV
 	return out
 }
 
-var hygSpyNotes = "HYG (high-yield corporate bond ETF) vs SPY context. Spec thresholds: green when HYG is above its 50-day SMA; yellow when HYG breaks below its 50-day SMA; red when HYG is below its 50-day SMA while SPY remains within 3% of its 52-week high. Use the row's streak.sessions to distinguish an early one-session divergence from a sustained 5+ session credit downtrend. Observation window 2-4 weeks; single-day moves are noise. Confirmation gate: a red is eligible only when HYG is at least 0.25% below the 50DMA for 2 sessions (or 1.0% below day one); the band is judged on settled daily closes only (owner decision 2026-11-24 18:26 CET): HYG's latest settled close (hyg_close) against the mean of the 50 settled closes to it, and SPY's close of the same session (spy_close) against its highest high over the 252 settled sessions to it (spy_close_52w_high); a bar of a session not yet settled is never read, by the regime gate's own rule. hyg_price, spy_price and spy_52w_high are the live quotes, shown and never banded. When the live HYG spot is unavailable the row is marked stale. On official non-trading dates the SPY day-change fields are pinned to the official daily closes of the last two completed sessions (spy_change_basis names them), so a closed-date header shows the last completed session's true change, never a drifted weekend anchor. Exit rule: once red, the row stays red until HYG closes at or above its 50-day average, even after SPY falls more than 3% from its high (red_held says so; streak.since is the session the red began). The 50-day average and the close are the mandate regime gate's credit reading's, on the same settled bars; the gate reads above only when strictly above and flips only after two closes agree, so its since date can trail hyg_50dma_run.since by a session." + regimeRoleNote(rpc.RegimeIndicatorHYGSPY)
+var hygSpyNotes = "HYG (high-yield corporate bond ETF) vs SPY context. Spec thresholds: green when HYG is above its 50-day SMA; yellow when HYG breaks below its 50-day SMA; red when HYG is below its 50-day SMA while SPY remains within 3% of its 52-week high. Use the row's streak.sessions to distinguish an early one-session divergence from a sustained 5+ session credit downtrend. Observation window 2-4 weeks; single-day moves are noise. Confirmation gate: a red is eligible only when HYG is at least 0.25% below the 50DMA for 2 sessions (or 1.0% below day one); the band is judged on settled daily closes only: HYG's latest settled close (hyg_close) against the mean of the 50 settled closes to it, and SPY's close of the same session (spy_close) against its highest high over the 252 settled sessions to it (spy_close_52w_high); a bar of a session not yet settled is never read, by the regime gate's own rule. hyg_price, spy_price and spy_52w_high are the live quotes, shown and never banded. When the live HYG spot is unavailable the row is marked stale. On official non-trading dates the SPY day-change fields are pinned to the official daily closes of the last two completed sessions (spy_change_basis names them), so a closed-date header shows the last completed session's true change, never a drifted weekend anchor. Exit rule: once red, the row stays red until HYG closes at or above its 50-day average, even after SPY falls more than 3% from its high (red_held says so; streak.since is the session the red began). The 50-day average and the close are the mandate regime gate's credit reading's, on the same settled bars; the gate reads above only when strictly above and flips only after two closes agree, so its since date can trail hyg_50dma_run.since by a session." + regimeRoleNote(rpc.RegimeIndicatorHYGSPY)
 
 // HYGLookbackDays is the calendar-day window passed to the HMDS
 // history fetch. The 50-day SMA needs only the newest 50 bars; the
@@ -1213,7 +1212,7 @@ func fetchRegimeHYGSPY(ctx context.Context, deps *regimeDeps) rpc.RegimeHYGSPYDi
 	// subscribe captures alongside the price triple, so the dashboard
 	// header carries "SPY 530.42 +1.20 (+0.23%)" without a separate
 	// quote call. Closed dates: pin to official closes (see the
-	// closed-date pinning block above) — the 2026-07-19 header showed
+	// closed-date pinning block above) — a closed-date header once showed
 	// SPY +0.00% beside VIX +12.19% after the SPY anchor rolled forward
 	// alone.
 	if state, reason, _ := rpc.TapeSessionFor(now); state == rpc.TapeSessionClosedDate {
@@ -1292,7 +1291,7 @@ func fetchRegimeHYGSPY(ctx context.Context, deps *regimeDeps) rpc.RegimeHYGSPYDi
 
 	// Outside the regular US equity session the served HYG price is the
 	// latest official daily close, never a thin pre/post-market print —
-	// the 2026-06-12 incident classified a credit red off a 7 bps
+	// a thin print once classified a credit red off a 7 bps
 	// pre-open wobble. The settled close is the newest cadence-fresh
 	// observation off-hours, so a row with a spot tick stays status ok.
 	// The close also keeps the row bandable when the spot tick is missing
@@ -1320,10 +1319,9 @@ func fetchRegimeHYGSPY(ctx context.Context, deps *regimeDeps) rpc.RegimeHYGSPYDi
 		}
 	}
 
-	// The band is judged on settled closes only (owner decision 2026-11-24
-	// 18:26 CET, "Yes, closes only"): HYG's latest settled close against the
-	// average of the 50 settled closes to it, and SPY's close of the same
-	// session against its 252-session high. The live quotes above are shown,
+	// The band is judged on settled closes only: HYG's latest settled close
+	// against the average of the 50 settled closes to it, and SPY's close of
+	// the same session against its 252-session high. The live quotes above are shown,
 	// never banded.
 	if len(bars) > 0 && bars[len(bars)-1].Close > 0 {
 		last := bars[len(bars)-1]
@@ -1691,9 +1689,8 @@ func fetchRegimeGamma(ctx context.Context, s *Server) rpc.RegimeGammaZero {
 		// compute from a prior NY TRADING DATE is overdue — status stale,
 		// band still visible for awareness, never confirmation-eligible.
 		// A Friday-evening compute read on Saturday stays fresh: no newer
-		// observation can exist until Monday. This closes the 2026-06-12
-		// path where a 22:19-prior-evening cache confirmed
-		// "contemporaneous" stress.
+		// observation can exist until Monday. This closes the path where a
+		// 22:19-prior-evening cache confirmed "contemporaneous" stress.
 		if envelope.Result != nil && !envelope.Result.AsOf.IsZero() &&
 			nyTradingSessionKey(nyTime(envelope.Result.AsOf)) != nyTradingSessionKey(nyDateNow()) {
 			out.Status = rpc.RegimeStatusStale
@@ -1862,12 +1859,10 @@ func warnDeps(d *regimeDeps, format string, args ...any) {
 // regimeDependencyWarnf is the production logWarnf. A regime input that fails
 // while the gateway outage owner holds an incident (transport loss, pending
 // dial, backend-link loss and its restore settle) is that outage's symptom:
-// it logs at debug through logGatewayDependency and warns otherwise. On
-// 2026-10-12, 3 of 4 regime dependency warnings landed within 10 s of a
-// backend-link loss the connector had already announced.
-//
-// Owner instruction (Oliver, in chat, 2026-10-13 09:04 CEST): dependents of
-// an owned outage log through the owner.
+// it logs at debug through logGatewayDependency and warns otherwise: 3 of 4
+// regime dependency warnings once landed within 10 s of a backend-link loss
+// the connector had already announced. Dependents of an owned outage log
+// through the owner.
 func (s *Server) regimeDependencyWarnf(format string, args ...any) {
 	if s.logGatewayDependency(fmt.Sprintf(format, args...)) || s.logger == nil {
 		return

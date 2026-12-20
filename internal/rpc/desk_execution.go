@@ -18,7 +18,7 @@ import (
 // receipts are the same machinery. Every item is sent on its own: a refusal
 // never holds the others, and nothing is all-or-nothing.
 //
-// Served since 2026-10-18: capabilities, lookup and submit with the automatic
+// Served: capabilities, lookup and submit with the automatic
 // authorisation (the standing mandate); the manual batch is still contract
 // only. A daemon that does not list a method in DeskExecutionCapabilities is
 // unavailable to Desk for it, never a silent fallback to another write path.

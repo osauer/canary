@@ -10,14 +10,14 @@ import (
 )
 
 // A missing implied volatility on one option no longer has to blind the
-// whole book (owner, 2026-10-28 08:51 CET). The daemon prices such a leg at
+// whole book. The daemon prices such a leg at
 // the volatility its own mark implies (IVSourceMark). The evaluator accepts
 // that leg only under the owner's [mandate.iv_fallback] table: it runs the
 // book at both edges of an uncertainty band per leg, sized by time to
 // expiry, and judges the width of the S&P-fall range against the loss room.
 // Without the table such a leg is unknown, as before. With the loss over the
 // room, or no room at all, the width cannot change the answer, so only the
-// verdict at both edges decides (owner, 2026-11-07 07:33 and 08:03 CET).
+// verdict at both edges decides.
 
 // IVSourceMark marks an option leg priced at the volatility implied by its
 // own mark because the position row carried none.
@@ -32,7 +32,7 @@ const (
 
 // Expiry classes of the band, in days to expiry: under a week the IV of a
 // weekly moves most between sessions, past a month least (measured on the
-// recorded chains, 2026-10-28). The bounds define the classes the owner's
+// recorded chains). The bounds define the classes the owner's
 // three band numbers apply to.
 const (
 	ivShortDays = 8
@@ -187,7 +187,7 @@ func (f *IVFallback) tier(widthDecides bool, share float64, sameAtEdges bool) (t
 
 // HedgeFallBase is the S&P-fall loss a hedge may offset: with an option on a
 // fallback volatility the edge that loses less, so no end of the band leaves
-// the hedge past neutral (owner, 2026-11-07 07:33 CET). What it leaves unhedged
+// the hedge past neutral. What it leaves unhedged
 // the next plan sells once the option has its own volatility. It reads
 // v.Stresses, which an unknown verdict does not carry.
 func (v Verdict) HedgeFallBase() float64 {

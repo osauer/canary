@@ -3,17 +3,15 @@
 Canary writes one reviewed order to TWS with the transmit flag off. It waits
 there as an untransmitted line until a person presses Transmit or deletes it.
 For anyone touching `order.stage`, `staging.status`, `staging.set`, the
-stage-only sender or the two MCP staging tools. Owner instructions
-2026-12-15: 08:24 CET (stage in TWS, a person transmits there), 09:39 CET (in
-the standard build, switched on, with an on/off switch in the CLI and MCP),
-09:43 CET (caps of 5 waiting and 20 a day, in the policy file), 11:48 CET
-(the account tie is set once, at first use), 20:51 CET ("Single-leg now",
-asked whether the assistant may stage option orders: one option contract per
-order, limit, day, buy or sell, every existing gate unchanged, sell-to-open
-only where the policy allows it; spreads and rolls planned, not built). The
-domain review of the same day added: only a person at a terminal moves the
-tie, a review ties nothing, one order per instrument waits, and
-`staging.clear`.
+stage-only sender or the two MCP staging tools. Canary stages in TWS and a
+person transmits there. Staging is in the standard build, switched on, with
+an on/off switch in the CLI and MCP; its caps of 5 waiting and 20 a day are
+in the policy file; the account tie is set once, at first use. The assistant
+may stage option orders: one option contract per order, limit, day, buy or
+sell, every existing gate unchanged, sell-to-open only where the policy
+allows it; spreads and rolls are planned, not built. Only a person at a
+terminal moves the tie, a review ties nothing, one order per instrument
+waits, and `staging.clear` exists.
 
 Code: `pkg/ibkr/stage_order.go`, `internal/daemon/order_staging.go`,
 `internal/daemon/order_staging_store.go`, `internal/cli/staging.go`,
@@ -26,8 +24,8 @@ Code: `pkg/ibkr/stage_order.go`, `internal/daemon/order_staging.go`,
   an encoder that never sets `transmit` or `whatIf` (Order.proto fields 66
   and 65), and `requireHeldPlaceOrderFrame` refuses a frame that carries
   either before it is written. It always takes a fresh order ID.
-- **Two shapes.** A stock or ETF (`STK`), or one option contract (`OPT`,
-  since 2026-12-15 20:51 CET), bought or sold, `LMT` with an explicit price,
+- **Two shapes.** A stock or ETF (`STK`), or one option contract (`OPT`),
+  bought or sold, `LMT` with an explicit price,
   `DAY`, regular hours, standing alone. Refused: combinations (`BAG`) and
   rolls, trail, attached stop, entry link, strategy group, bond, FX,
   futures, adaptive priority, OCA group, a price Canary picks (bounded or
@@ -70,8 +68,7 @@ Code: `pkg/ibkr/stage_order.go`, `internal/daemon/order_staging.go`,
   staged order has nobody to acknowledge them. Under stock-entry admission
   (`position_add.admission_contract`) the bind admits a staged stock buy's Add under the `stage` scope as it
   does under the placing scopes.
-- **Undeclared capital warns.** Owner instruction 2026-12-15 17:00 CET
-  ("Warn, don't refuse"): a staged risk-adding order on a policy that
+- **Undeclared capital warns.** A staged risk-adding order on a policy that
   declares no risk capital carries the warning `capital_not_declared`
   instead of the drawdown brake's refusal, at the review, at admission and
   at the final send check (`riskPolicyBrakeFor`). A placed order is refused
@@ -95,8 +92,7 @@ Code: `pkg/ibkr/stage_order.go`, `internal/daemon/order_staging.go`,
   names what waits ("AAA 2030-01-18 100 C (BUY 1)"). The key is this
   account's: an order staged on another account (the daemon switched
   between a paper and a live session on one state) blocks nothing here
-  (owner instruction 2026-12-16 07:52 CET; `waitingFor` filters by the
-  broker scope's account as `waitingStagedOrders` does). Symbol and
+  (`waitingFor` filters by the broker scope's account as `waitingStagedOrders` does). Symbol and
   currency stay the key: two listings in different currencies are
   different contracts, and the cover rule counts a pending sold call by its
   symbol whatever the currency. The two caps still count every recorded
@@ -116,8 +112,7 @@ Code: `pkg/ibkr/stage_order.go`, `internal/daemon/order_staging.go`,
   working one does (`stagedCommitments`, `stagedOrderEvents`); and the
   protective-put cover (`pendingPutCover`), where a waiting put buy uses
   cover and a waiting share sale removes it. Stock-entry admission and the
-  cash sweep's own plan share `commitmentsWithStaged` (owner instruction
-  2026-12-16 07:52 CET for the sweep): waiting buys commit cost and
+  cash sweep's own plan share `commitmentsWithStaged`: waiting buys commit cost and
   commission bound per currency, transmitted ones are valued once from the
   record's bound, and an unreadable record leaves commitments unknown, so
   the sweep holds with its reason. The cover rule counts pending sold calls
@@ -133,8 +128,7 @@ Code: `pkg/ibkr/stage_order.go`, `internal/daemon/order_staging.go`,
   in the record before its frame), and an order the broker or the journal
   already lists by its reference is counted there, once. An unreadable
   record leaves the waiting premium unknown, so an option buy is refused
-  while it lasts (decided 2026-12-15 21:13 CET: the premium gate fails
-  closed); nothing else changes.
+  while it lasts (the premium gate fails closed); nothing else changes.
 - **A transmitted staged buy.** Once a person transmits a staged buy,
   stock-entry admission counts the working buy from its staging record's
   commission bound (`fee_upper`): its remainder at its limit plus the whole
@@ -156,13 +150,13 @@ Code: `pkg/ibkr/stage_order.go`, `internal/daemon/order_staging.go`,
 
 ## Position effect
 
-Decided on the owner's instruction of 2026-12-16 06:51 CET. An order a
+An order a
 person or an assistant starts by a command is refused on an underlying while
 a staged order waits on it (`handPlacedStagedRefusal`, in `previewOrder` and
 again in `bindPreviewOrderRiskAuthority`, so an order staged between review
 and send is caught; code `staged_order_waiting`). That covers every
 `order.preview` that is not a stage review, the owner queue's hand-authored
-orders, and since 2026-12-16 07:52 CET every `strategies` order, judged on
+orders, every `strategies` order, judged on
 each leg's underlying, and every manual `reduce`, single or portfolio, where
 only the leg on that underlying is refused. The refusal names the waiting
 line and says to transmit or delete it in TWS, or run `canary staging
@@ -253,9 +247,8 @@ would trip both.
   waits: while a `[mandate]` is active every option buy, placed or staged,
   is refused (its premium cannot be measured); under stock-entry admission
   every stock Add is held (its pending purchases are unknown); and no put
-  reads as protection of held shares, so the gates judge it as an addition
-  (decided 2026-12-15 21:13 CET for the premium, 21:43 CET for the others,
-  at the coordinator's instruction). Nothing else.
+  reads as protection of held shares, so the gates judge it as an addition.
+  Nothing else.
 - The record is written before the frame. A definite non-send removes it; an
   uncertain send keeps it and the caller is told to look in TWS before
   staging again.
@@ -321,9 +314,8 @@ would trip both.
   `canary_reporting_setup` these are the three MCP tools that do not only
   read.
 - The app has no staging screen (`internal/app/web` carries no staging call).
-- Owner, 2026-12-15 18:01 CET ("Ack, the new wording is fine"): the public
-  pages no longer call the assistant side read-only, and no longer describe
-  order drafting as something only IBKR's connector does.
+- The public pages do not call the assistant side read-only, and do not
+  describe order drafting as something only IBKR's connector does.
 
 ## Rollback and gates
 
@@ -332,8 +324,7 @@ would trip both.
   backup beside the file (`risk-policy.toml.bak-<release>-<time>`); a
   rollback restores it. That release starts and serves on a store that
   holds the `order_staging` document.
-- Owner, 2026-12-15 18:11 CET: the full simulator tier is a development
-  tool, not a landing gate. The simulated daemon always runs with a
+- The full simulator tier is a development tool, not a landing gate. The simulated daemon always runs with a
   `[trading]` table, so no scenario covers the default configuration; the
   account tie at first use is proven by unit tests to the sender seam.
 - proof pending: first live staged order, first live staged option, and the
@@ -343,7 +334,7 @@ would trip both.
 
 - The exit inventories do not read the staging record (see "Contract"
   above).
-- P3, seen on paper TWS 2026-12-16: a large option chain's first read can
+- P3, seen on paper TWS: a large option chain's first read can
   time out (`chainPrewarmTimeout`) and the answer gives no hint to read
   again.
 - P3: a line the person discarded in TWS ends as "refused by the broker

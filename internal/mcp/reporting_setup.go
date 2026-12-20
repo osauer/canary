@@ -24,17 +24,17 @@ import (
 	"github.com/osauer/canary/v4/internal/rpc"
 )
 
-// Owner decision 2026-12-13 11:11 CET: allow MCP hosts (such as Claude Desktop)
-// to launch Canary's ephemeral local-browser reporting setup window without
-// requiring Terminal. This tool accepts no credentials, touches no broker
-// state, and writes no configuration itself; only the human's direct
-// submission in the loopback browser validates and updates local Flex config.
+// MCP hosts (such as Claude Desktop) may launch Canary's ephemeral
+// local-browser reporting setup window without requiring Terminal. This
+// tool accepts no credentials, touches no broker state, and writes no
+// configuration itself; only the human's direct submission in the loopback
+// browser validates and updates local Flex config.
 var reportingSetupTool = Tool{
 	Name:         "canary_reporting_setup",
 	Title:        "Open Canary IBKR Statement Setup",
 	ReadOnlyHint: new(false),
-	// Owner instruction 2026-12-18 19:54 CET: every non-read-only tool states
-	// destructiveHint false. This one opens a local page and writes nothing.
+	// Every non-read-only tool states destructiveHint false. This one opens a
+	// local page and writes nothing.
 	DestructiveHint: new(false),
 	DaemonOptional:  true,
 	RPCMethods:      []string{rpc.MethodReportingStatus},

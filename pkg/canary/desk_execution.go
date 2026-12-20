@@ -117,8 +117,8 @@ func ValidateAutomaticOrder(items []DeskExecutionItem) error {
 	return rpc.ValidateAutomaticOrder(items)
 }
 
-// SubmitDeskExecution sends items under exactly one authorisation. Since
-// 2026-10-18 the daemon serves the automatic authorisation: the standing
+// SubmitDeskExecution sends items under exactly one authorisation. The
+// daemon serves the automatic authorisation: the standing
 // mandate the owner confirmed on a device, presented by Desk's controller
 // with its private capability, generation and preferences hash. Every item is
 // journaled before dispatch and answered with its own receipt; a retry of a

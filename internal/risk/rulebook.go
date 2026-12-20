@@ -103,7 +103,7 @@ const (
 	// premium at risk on a held name inside the earnings window. Rule 8
 	// freezes only an issuer already at rule 1's watch level, so with a
 	// perfect date it read pass while premium on a held name was added
-	// two and three sessions before the 2026-10-29 print. Any premium at
+	// two and three sessions before an earnings print. Any premium at
 	// risk within earnings_freeze_sessions of the date acts.
 	RuleEarningsPremiumFreeze = "earnings_premium_freeze"
 )
@@ -215,14 +215,14 @@ type RuleRow struct {
 	SellOnly bool `json:"sell_only,omitempty"`
 }
 
-// RuleSellOnly is the result-level hold fact (amendment 17): active while
-// rule 3 (premium budget) or rule 15 (net exposure) is at watch or act,
-// naming those rules in rulebook order. Since amendment 20 (owner,
-// 2026-10-27 17:24 CET) neither holds every buy: rule 3 holds buys that add
-// option premium, rule 15 opening or adding orders that push the side it
-// flags; closes and reductions are never held. Advisory by construction:
-// order previews warn the orders that work against it, and nothing about
-// submit eligibility changes. The field keeps its name for its readers.
+// RuleSellOnly is the result-level hold fact (amendment 17): active while rule
+// 3 (premium budget) or rule 15 (net exposure) is at watch or act, naming
+// those rules in rulebook order. Since amendment 20 neither holds every buy:
+// rule 3 holds buys that add option premium, rule 15 opening or adding orders
+// that push the side it flags; closes and reductions are never held. Advisory
+// by construction: order previews warn the orders that work against it, and
+// nothing about submit eligibility changes. The field keeps its name for its
+// readers.
 type RuleSellOnly struct {
 	Active bool     `json:"active"`
 	Rules  []string `json:"rules,omitempty"`
@@ -564,7 +564,7 @@ func (r *RuleRow) setBands(watch, act float64) {
 
 // bandStatus is the one comparison of every two-band rule whose reading grows
 // worse as it rises: a reading at or above a band's limit is in that band
-// (owner decision 2026-09-26, at or above for both watch and act).
+// (at or above for both watch and act).
 func bandStatus(observed, watch, act float64) string {
 	switch {
 	case observed >= act:
@@ -886,11 +886,8 @@ func (c *ruleContext) optionLinePremium() RuleRow {
 // levels. The stable id cash_sell_only is kept for history and alerts. On a
 // book of long options without a margin loan or short options, the former
 // available-funds reserve read the same constraint the other way round and
-// relaxed as the calls lost, so this measures the premium directly.
-// Protection legs count at their premium like every other bought option
-// (owner decision 2026-10-27 19:52 CET, "Count it"). Commit 331bfba2 of
-// 2026-11-22 took them out with no instruction on record; the owner restored
-// the decision on 2026-12-06 12:29 CET ("yes, restore it"). Their share is
+// relaxed as the calls lost, so this measures the premium directly. Protection
+// legs count at their premium like every other bought option. Their share is
 // disclosed in a note; rule 2's hedge tier and rule 12 still govern the
 // hedge's own band.
 func (c *ruleContext) premiumBudget() RuleRow {
@@ -950,7 +947,7 @@ func (c *ruleContext) premiumBudget() RuleRow {
 	}
 	row.Offenders = offenders
 	if hedgeTotal > 0 {
-		row.Notes = append(row.Notes, fmt.Sprintf("of which protection premium %.1f%% of NLV, counted in this budget since 2026-10-27 (rule 2 hedge tier / rule 12 govern the hedge's own band)", round1(pct(hedgeTotal, c.nlv))))
+		row.Notes = append(row.Notes, fmt.Sprintf("of which protection premium %.1f%% of NLV, counted in this budget (rule 2 hedge tier / rule 12 govern the hedge's own band)", round1(pct(hedgeTotal, c.nlv))))
 	}
 	// Context only: on a long-premium book without a margin loan, available
 	// funds are roughly NLV less this premium, so the owner sees both.
@@ -1057,7 +1054,7 @@ func (c *ruleContext) expiryRunway() RuleRow {
 	}
 	watchDTE, actDTE := c.pol.RunwayWatchDTE, c.pol.RunwayActDTE
 	// The runway counts down: fewer days is worse. It triggers when it
-	// reaches a limit (owner decision 2026-09-26, amendment 14): watch at
+	// reaches a limit (amendment 14): watch at
 	// watchDTE days or fewer, act at actDTE days or fewer.
 	row.setBands(float64(watchDTE), float64(actDTE))
 	var offenders, exempt []RuleOffender
@@ -2004,7 +2001,7 @@ func (c *ruleContext) hedgeIntegrity() RuleRow {
 		// A range, not a rising pair: both edges belong to the range, the
 		// watch limit is the edge on the ratio's side, and act sits above
 		// the over-hedge multiple of the top. The owner's at-or-above
-		// decision (2026-09-26) is not applied to these edges, which also
+		// decision is not applied to these edges, which also
 		// bound the protection/directional classification.
 		edge := minB
 		if ratio > maxB {
@@ -2364,7 +2361,7 @@ func ruleModeWeight(mode string) int {
 }
 
 // worseRunway folds one offending leg into the row's status: a leg at the
-// act horizon or inside it acts (owner decision 2026-09-26, at or within).
+// act horizon or inside it acts (at or within).
 func worseRunway(current string, dte, actDTE int) string {
 	if dte <= actDTE {
 		return RuleStatusAct

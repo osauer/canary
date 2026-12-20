@@ -44,10 +44,10 @@ func quietScheduleServer(t *testing.T, out *lockedBuffer) *Server {
 
 // A Gateway that accepted the API connection and answered is up with its
 // socket enabled: the watchdog and the attempt's verdict say what it sent,
-// at WARN whatever the logging schedule declares. On 2026-10-19 the watchdog
-// blamed the Gateway's settings while it sent thirteen startup messages and
-// the attempt's own error stayed in the debug log. A silent listener keeps
-// the checklist and the schedule.
+// at WARN whatever the logging schedule declares. The watchdog once blamed
+// the Gateway's settings while it sent thirteen startup messages and the
+// attempt's own error stayed in the debug log. A silent listener keeps the
+// checklist and the schedule.
 func TestSessionStartFailureIsTheVerdictAtWarn(t *testing.T) {
 	ep := discover.Endpoint{Host: "127.0.0.1", Port: 4001, ClientID: 15, PortOrigin: discover.OriginPinned}
 	startErr := errors.New("ibkr start api failure: nextValidId not received during startup after 13 messages within 5s")

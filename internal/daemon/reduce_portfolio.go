@@ -95,11 +95,10 @@ func netPortfolioDollarDelta(pos *rpc.PositionsResult) (net float64, complete bo
 	return net, complete
 }
 
-// defunctHolding is a stock the broker reports as having no market
-// (terminal non-reporting) and values at zero: it carries no exposure, so it
-// neither blocks the book's reduction nor is reduced (review 2026-10-22,
-// owner instruction 17:45 CEST). A zero mark without that verdict is still
-// unknown exposure and blocks.
+// defunctHolding is a stock the broker reports as having no market (terminal
+// non-reporting) and values at zero: it carries no exposure, so it neither
+// blocks the book's reduction nor is reduced. A zero mark without that
+// verdict is still unknown exposure and blocks.
 func defunctHolding(row rpc.PositionView) bool {
 	return positionWireSecType(row.SecType) != "OPT" && row.QuoteExpectation == rpc.QuoteExpectationNone &&
 		row.QuoteExpectationReason == rpc.QuoteExpectationReasonTerminal && row.MarketValue == 0 && (row.MarketValueBase == nil || *row.MarketValueBase == 0)
@@ -284,7 +283,7 @@ func (s *Server) reduceLegPrepare(ctx context.Context, c reduceSweepCandidate, t
 		return leg, nil
 	}
 	// A leg never sells beyond what Canary's own working orders leave of the
-	// line (review 2026-10-22, finding 2).
+	// line.
 	qty := c.qty
 	if reduceEligible(c.row) {
 		action := rpc.OrderActionSell

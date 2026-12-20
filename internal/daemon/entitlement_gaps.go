@@ -14,23 +14,23 @@ import (
 
 // The connector keeps a warned entitlement gap (code 354) at INFO for a day
 // and hands that memory to its successor on a reconnect. A daemon restart
-// dropped it, so every start warned once more per missing subscription: NDX
-// after each of six starts on 2026-10-06. The daemon records the gaps when a
+// dropped it, so every start warned once more per missing subscription (NDX
+// after each of six starts in one day). The daemon records the gaps when a
 // connector retires and seeds the first connector of the next process.
 //
-// Owner decision (Oliver, 2026-10-08 07:15 CEST): a code-354 "market data not
+// A code-354 "market data not
 // subscribed" notice warns once per subscription key per 24 h; repeats inside
 // the window log at INFO, remembered across reconnects and daemon restarts.
-// This replaces the 2026-10-03 rule that warned again after every daemon
-// start. Documents written before then may hold one exact-session key per
+// It replaces an older rule that warned again after every daemon start.
+// Documents written under it may hold one exact-session key per
 // order preview ("…|EXACT:<seq>"); loading merges them into one gap per
 // instrument (MarketDataMemory.WithEntitlementGaps normalises the keys).
 //
-// Owner instruction (Oliver, 2026-10-12 06:40 CEST): the rule must hold for
-// every refused line. The connector now keys a gap by the instrument the
-// request named ("NDX IND USD"), not by a subscription key that a released
-// probe or an option line never had. Keys recorded before then match no new
-// notice and lapse within the day: one more warning per gap, once.
+// The rule holds for every refused line. The connector keys a gap by the
+// instrument the request named ("NDX IND USD"), not by a subscription key
+// that a released probe or an option line never had. Keys recorded by older
+// builds match no new notice and lapse within the day: one more warning per
+// gap, once.
 const (
 	entitlementGapScope = "market-data"
 	entitlementGapKind  = "entitlement_gaps"

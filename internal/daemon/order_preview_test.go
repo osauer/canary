@@ -741,7 +741,7 @@ func newPlatformSettingsTestServer(t *testing.T, tr config.Trading) *Server {
 
 // An unreadable policy file pauses only what would act on its own: the
 // defaults keep generating reduce-only proposals and no blocker gates manual
-// preview or submit (owner decision 2026-09-26: never block risk reduction).
+// preview or submit (risk reduction is never blocked).
 func TestProtectionPolicyInvalidFilePausesAutomationOnly(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "policy.toml")
 	writePolicy(t, path, 2, -1)

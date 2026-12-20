@@ -90,8 +90,7 @@ func TestHYGSpotMissWarnsOnlyDuringRTH(t *testing.T) {
 // The regime's dependency warnings go through the gateway outage owner: the
 // RTH spot miss during a backend-link loss, or in the settle after its
 // restore, logs at debug; once the link has settled it warns again.
-// Owner instruction (Oliver, in chat, 2026-10-13 09:04 CEST): dependents of
-// an owned outage log through the owner.
+// Dependents of an owned outage log through the owner.
 func TestRegimeDependencyWarningJoinsTheOwnedOutage(t *testing.T) {
 	ny, err := time.LoadLocation("America/New_York")
 	if err != nil {

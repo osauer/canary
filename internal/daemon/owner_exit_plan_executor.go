@@ -768,9 +768,8 @@ func trailWideFloor(mid, maxSpreadPct float64) float64 {
 
 // trailSaleBound is the bounded limit of a fired trail's attempt at step.
 //
-// Once the exit line is crossed the sale always works an order (owner,
-// 2026-11-24 10:01 CET, asked whether a crossed line meeting a quote wider
-// than 25% should still rest at the mid: "Yes, rest at mid"). Inside the
+// Once the exit line is crossed the sale always works an order, even on a
+// quote wider than 25%, where it rests at the mid. Inside the
 // signed spread limit the steps are the mid, halfway to the bid, the bid.
 // On a wider quote the first attempt rests at the mid, and the steps go down
 // no further than trailWideFloor: mid × (1 − limit/200), the bid a quote

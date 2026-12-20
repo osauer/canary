@@ -18,8 +18,7 @@
 #                                    scripts/layout/moves.tsv moved it; no
 #                                    Markdown check reads those files, and a
 #                                    stale path there fails only where the
-#                                    target runs (2026-12-19: the hosted app
-#                                    render job)
+#                                    target runs (the hosted app render job)
 #
 # All read the index (`git ls-files`), so a staged move counts before it is
 # committed. Run from anywhere inside the repository.

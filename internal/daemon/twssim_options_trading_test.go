@@ -223,12 +223,12 @@ func TestSimulatedTWSOptionPutEntry(t *testing.T) {
 	})
 }
 
-// Index put entry (owner, 2026-11-24 07:00 CET: "buying SPY puts" from Add
-// with no SPY shares held): a book long SYNA shares and calls and holding no
-// SYNX (the simulator's hedge-listed index fund at 600) plans a SYNX put
-// within rule 12's over-hedge line, then previews, places and fills it
-// through the RPCs Desk's Add sheet uses. The plan's size passes the gates
-// at preview and place, and the frame is a plain opening LMT DAY put.
+// Index put entry (buying SPY puts from Add with no SPY shares held): a book
+// long SYNA shares and calls and holding no SYNX (the simulator's
+// hedge-listed index fund at 600) plans a SYNX put within rule 12's
+// over-hedge line, then previews, places and fills it through the RPCs
+// Desk's Add sheet uses. The plan's size passes the gates at preview and
+// place, and the frame is a plain opening LMT DAY put.
 func TestSimulatedTWSOptionIndexPutEntry(t *testing.T) {
 	now := time.Now()
 	book := simOptionsBook(t)

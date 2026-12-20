@@ -16,39 +16,34 @@ import (
 	ibkrlib "github.com/osauer/canary/v4/pkg/ibkr"
 )
 
-// Delta-reducing exit exemption (owner decision 2026-10-07 08:13 CEST:
-// "tighter order cap must not block exits if they reduce delta"; the open
-// questions decided 2026-10-07 09:51 CEST, "Both" and "Keep the cap", and
-// 2026-10-07 12:28 CEST, "Yes, pass" for unattended exits and "Expires no
-// earlier" for what covers a short option).
+// Delta-reducing exit exemption: a tighter order cap must not block exits
+// that reduce delta.
 //
 // The rule, stated once here and in internal-docs/design/risk-policy.md: an
 // order passes the notional cap and the option-contract cap of [order_limits]
 // when it reduces delta: it only closes or shrinks an existing position (it
 // never opens a position, never adds to one, never flips to the other side),
 // and it lowers both the absolute net delta of its underlying and the
-// absolute net delta of the whole book ("Both"), measured with the same
-// position deltas the daemon's risk verdicts use (positionDollarDelta ×
-// positionBaseRate: shares × mark for a stock, delta × contracts ×
-// multiplier × model spot for an option, in base currency, as rule 15's net
-// exposure and the portfolio reduce sweep read them). If any delta the test
-// needs is unknown or stale, the order does not qualify and the cap applies
-// (fail closed); bills, bonds and conversions carry no equity delta and
-// count as zero, and so does a stock row Canary marks stale only because it
-// is a zero-value row. An exit that would leave a short option uncovered
-// keeps the cap ("Keep the cap", the principle of Canary's own option
-// combos: never leave a short leg uncovered): after the order, the
-// underlying's short calls need long shares or long calls and its short puts
-// need short shares or long puts, and an exit that takes that cover away
-// does not qualify. A hand-placed order that would do so is refused outright
-// since 2026-12-06 (order_uncovered_short.go). The order and every other working order in its
-// direction on the same contract must together stay within the held line,
-// read from the broker's complete open-order inventory; without that
-// inventory the cap applies too, so two exits of one line cannot both pass
-// and together flip it.
+// absolute net delta of the whole book, measured with the same position
+// deltas the daemon's risk verdicts use (positionDollarDelta ×
+// positionBaseRate: shares × mark for a stock, delta × contracts × multiplier
+// × model spot for an option, in base currency, as rule 15's net exposure and
+// the portfolio reduce sweep read them). If any delta the test needs is
+// unknown or stale, the order does not qualify and the cap applies (fail
+// closed); bills, bonds and conversions carry no equity delta and count as
+// zero, and so does a stock row Canary marks stale only because it is a
+// zero-value row. An exit that would leave a short option uncovered keeps the
+// cap (the principle of Canary's own option combos: never leave a short leg
+// uncovered): after the order, the underlying's short calls need long shares
+// or long calls and its short puts need short shares or long puts, and an
+// exit that takes that cover away does not qualify. A hand-placed order that
+// would do so is refused outright (order_uncovered_short.go). The order and
+// every other working order in its direction on the same contract must
+// together stay within the held line, read from the broker's complete
+// open-order inventory; without that inventory the cap applies too, so two
+// exits of one line cannot both pass and together flip it.
 //
-// Protection is left out of the book (owner decision 2026-11-13 12:27 CET,
-// "Leave protection out"; it amends "Both" of 2026-10-07 09:51 CEST): the
+// Protection is left out of the book: the
 // book's net delta is measured without the hedge-listed long puts
 // (mandateHedgePut, the lines the mandate's loss measure leaves out too),
 // unless the order sells one of them, which is judged against the whole
@@ -85,8 +80,7 @@ import (
 // the owner ahead of time; a bucket listed in the protection policy's
 // [authority] pre_authorised (trailing_stop, option_loss_exit,
 // option_profit_trail, budget_reduction, mandate_reduction) is sent by the daemon after a notice
-// and the veto window with no per-order approval, and the owner decided
-// (2026-10-07 12:28 CEST, "Yes, pass") that such a bucket's option exit
+// and the veto window with no per-order approval, and such a bucket's option exit
 // passes the caps in one order, unattended, when it meets every exit
 // condition above; the protective stop guard only shrinks or cancels
 // Canary's own stock stops. What remains is the price impact of one large
@@ -115,8 +109,7 @@ type deltaCoverLeg struct {
 }
 
 // deltaCoverage is the underlying's shares and option lines for the
-// short-leg coverage rule (owner decision 2026-10-07 09:51 CEST, "Keep the
-// cap").
+// short-leg coverage rule.
 type deltaCoverage struct {
 	// Shares is the underlying's net stock quantity, by ConID, so a sale of
 	// one of several stock rows changes the right one.
@@ -293,9 +286,8 @@ func deltaLegBase(row rpc.PositionView, isOption bool, baseCcy string) (float64,
 // indexFutureDeltaBase measures a held index future, the one future Canary
 // trades and models (the hedge of index-hedge.md), as a line of the book: its
 // contract value in base currency, the delta the mandate and the reduce plan
-// read (owner decision 2026-11-14 05:45 CET, "Measure it, same test"; until
-// then the row left the book unmeasured, so one hedge contract held every
-// forced cut to the option contract cap). ok is false for any other row; why
+// read (left unmeasured, one hedge contract would hold every forced cut to
+// the option contract cap). ok is false for any other row; why
 // says what is missing when the future cannot be measured. An order on the
 // future itself is not judged here: the hedge's sale and its buy-back have
 // their own admission.
@@ -316,7 +308,7 @@ func indexFutureDeltaBase(row rpc.PositionView, baseCcy string) (base float64, w
 // A held index future counts in the book at its contract value. Any line
 // that cannot be measured leaves the evidence not current, saying which
 // line. The book leaves pol's protection puts out unless the order sells one
-// (owner decision 2026-11-13 12:27 CET, in the rule above).
+// (the rule above).
 func measureDeltaReduction(pos *rpc.PositionsResult, scope brokerStateScope, draft rpc.OrderDraft, pol risk.RulebookPolicy) deltaReductionEvidence {
 	underlying := strings.ToUpper(strings.TrimSpace(draft.Contract.Symbol))
 	ev := deltaReductionEvidence{Underlying: underlying, Legs: map[int]deltaReductionLeg{}, Cover: deltaCoverage{Shares: map[int]float64{}}}
@@ -377,7 +369,7 @@ func measureDeltaReduction(pos *rpc.PositionsResult, scope brokerStateScope, dra
 	}
 	for _, row := range pos.Stocks {
 		if ibkrlib.IsBillOrBond(row.SecType) || strings.EqualFold(strings.TrimSpace(row.SecType), "CASH") {
-			continue // bills, bonds and conversions carry no equity delta (owner decision 2026-10-07 09:51 CEST)
+			continue // bills, bonds and conversions carry no equity delta
 		}
 		if !rpc.PositionQuotesAsStock(row) {
 			if row.Quantity == 0 {
@@ -521,8 +513,7 @@ type deltaCoverLine struct {
 
 // uncoveredShares is the share-equivalent of the short lines no long line
 // or share covers. A long option covers a short option of the same right
-// only if it expires on or after the short one's expiry (owner decision
-// 2026-10-07 12:28 CEST, "Expires no earlier"); strike does not matter, a
+// only if it expires on or after the short one's expiry; strike does not matter, a
 // near-dated long in a calendar does not count, and a long with no known
 // expiry covers nothing. The latest-expiring short takes its cover first,
 // since a long that covers it covers every earlier short too; shares cover
@@ -802,8 +793,8 @@ func (s *Server) captureDeltaReductionEvidence(ctx context.Context, status rpc.T
 // sizes exits ahead of the send: would this sale or buy-back pass the
 // option-contract cap as a delta-reducing exit, once the orders the cycle
 // has already sized are filled? The forced reduction sizes by it, so a row
-// is never larger than the gate admits (2026-11-03: a cut sized past the
-// cap was refused at every send) and never held to the contract cap where
+// is never larger than the gate admits (a cut sized past the cap is refused
+// at every send) and never held to the contract cap where
 // the gate would lift it. A nil plan, positions that are not current and
 // any line without a delta admit nothing, and the contract cap then holds.
 type deltaExitPlan struct {

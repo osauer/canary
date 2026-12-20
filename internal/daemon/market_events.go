@@ -170,16 +170,15 @@ type marketEventCache struct {
 	haltsFreshFor             time.Duration
 	now                       func() time.Time
 
-	// shortableAbsent remembers symbols whose shortable tick (236) did
-	// not arrive within a full poll budget. Non-US listings never
-	// deliver the tick, so without this memory every market-events
-	// snapshot re-burns marketEventsBorrowPollBudget per dead symbol.
-	// The memory expires after marketEventsShortableAbsentRetry: the
-	// original whole-NY-session scope turned a legitimately quiet
-	// pre-market probe into "Borrow Unknown" for the entire trading day
-	// (observed 2026-06-11 — all six held US names stayed unknown
-	// through RTH). A gateway/farm reconnect still clears the map
-	// early via clearShortableAbsence from postConnectSetup.
+	// shortableAbsent remembers symbols whose shortable tick (236) did not
+	// arrive within a full poll budget. Non-US listings never deliver the
+	// tick, so without this memory every market-events snapshot re-burns
+	// marketEventsBorrowPollBudget per dead symbol. The memory expires after
+	// marketEventsShortableAbsentRetry: the original whole-NY-session scope
+	// turned a legitimately quiet pre-market probe into "Borrow Unknown" for
+	// the entire trading day (once all six held US names stayed unknown
+	// through RTH). A gateway/farm reconnect still clears the map early via
+	// clearShortableAbsence from postConnectSetup.
 	shortableAbsent   map[string]time.Time // symbol → when observed absent
 	shortableBinding  ibkrlib.ConnectorSessionBinding
 	shortableReceipts map[string]marketEventBorrowInventoryRecord

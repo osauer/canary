@@ -9,9 +9,8 @@ import (
 )
 
 // The index hedge sells Micro E-mini S&P 500 futures, and Canary checks the
-// futures permission with a WhatIf of one contract (owner decisions
-// 2026-10-28 and 2026-10-29). The encoder refused every future, so both
-// failed inside Canary before reaching IBKR (live 2026-10-29 07:53 CET:
+// futures permission with a WhatIf of one contract. The encoder refused
+// every future, so both failed inside Canary before reaching IBKR (seen live:
 // "protobuf placeOrder does not support secType=\"FUT\""). A future now
 // encodes as a limit for the day in regular hours on its exact contract;
 // every other futures shape is refused before the wire.

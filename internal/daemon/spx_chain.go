@@ -35,7 +35,7 @@ type expiryStrikesClassedFetcher interface {
 // gammaExpiriesFetchTimeout bounds the reqSecDefOptParams round trip.
 // The SPX classed response (~36 dates × SPX+SPXW × thousands of
 // strikes) streams in over tens of seconds under a sluggish sec-def
-// farm — measured 2026-06-10 pre-market: 30.3 s end to end via `ibkr
+// farm — measured pre-market: 30.3 s end to end via `ibkr
 // chain SPX`, which runs the same call under MethodChainExpiries' 50 s
 // unary budget and succeeded while the gamma path's previous 30 s
 // timeout expired ~0.3 s short and reported "SPX skipped" for the

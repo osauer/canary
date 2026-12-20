@@ -19,10 +19,10 @@ import (
 	"github.com/osauer/canary/v4/internal/rpc"
 )
 
-// A config.toml part the daemon cannot read never stops it (owner decision
-// 2026-09-26): the daemon serves, and status, the brief and the data-health
-// alert name the part. A bad maintenance-window schedule, which used to stop
-// startup, is one such part.
+// A config.toml part the daemon cannot read never stops it: the daemon
+// serves, and status, the brief and the data-health alert name the part. A
+// bad maintenance-window schedule, which used to stop startup, is one such
+// part.
 func TestDaemonStartsOnAnUnreadableConfigPartAndReportsIt(t *testing.T) {
 	dir := shortTempDir(t)
 	t.Setenv("XDG_STATE_HOME", dir)

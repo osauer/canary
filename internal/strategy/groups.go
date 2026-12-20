@@ -23,11 +23,10 @@
 //   - A held contract quantity is allocated at most once; any remainder is a
 //     standalone line.
 //   - Several plausible decompositions are ambiguous, and the package never
-//     picks the one with the lowest risk number (same-direction legs: a
-//     decision of 2026-09-18). An ambiguous set is still evaluated as one
-//     unit for exits, but it has no combination route and its legs take no
-//     single-contract proposals. A covered call is described, not actionable
-//     as a unit.
+//     picks the one with the lowest risk number (same-direction legs). An
+//     ambiguous set is still evaluated as one unit for exits, but it has no
+//     combination route and its legs take no single-contract proposals. A
+//     covered call is described, not actionable as a unit.
 //   - Assignment, exercise, expiry or an outside trade changes the book. A
 //     recorded group whose legs no longer form whole units reads
 //     review_required and is not actionable; while the order journal cannot

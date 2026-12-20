@@ -45,7 +45,7 @@ const regimeDecisionHeartbeat = time.Hour
 // this build or the one before it unable to start. A change to what a line
 // renders from the same snapshot advances the version. Version 6 measures
 // the HYG/SPY row's value and depth on HYG's settled close where the snapshot
-// carries one (owner decision 2026-11-24 18:26 CET).
+// carries one.
 const regimeDecisionLineVersion = 6
 
 // regimeDecisionLine is the v1 event payload: enough raw measurement,

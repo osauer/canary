@@ -341,10 +341,9 @@ func TestShortStockUpsideGapAndIndexStress(t *testing.T) {
 	}
 }
 
-// The index rise is the fall's other side (owner, 2026-10-28 13:13 CET): the
-// same IndexShockPct up through each name's beta, every leg revalued. The
-// index itself moves by exactly the shock; a short call loses more in the
-// rise than it gains in the fall.
+// The index rise is the fall's other side: the same IndexShockPct up through
+// each name's beta, every leg revalued. The index itself moves by exactly the
+// shock; a short call loses more in the rise than it gains in the fall.
 func TestIndexRiseRevaluesEveryLeg(t *testing.T) {
 	index := Leg{ID: "1", Symbol: IndexSymbol, Underlying: IndexSymbol, Kind: KindStock, Quantity: 100, Multiplier: 1, Currency: "EUR", Spot: 50}
 	v := Evaluate(testInput(t, []Leg{index}))
@@ -388,11 +387,10 @@ func TestRiskRatioEncodesAtZeroBudget(t *testing.T) {
 	}
 }
 
-// A Micro S&P future is a linear line on the index (the index hedge, owner
-// decision 2026-10-28 13:17 CET): SPY's returns give it a beta of 1, it
-// takes the index gap, a 10% fall gains a short exactly the shock on its
-// contract value, and its loss in the 10% rise spends loss room (owner
-// decision 2026-10-28 20:07 CET), so it is never listed as unstopped.
+// A Micro S&P future is a linear line on the index (the index hedge): SPY's
+// returns give it a beta of 1, it takes the index gap, a 10% fall gains a
+// short exactly the shock on its contract value, and its loss in the 10% rise
+// spends loss room, so it is never listed as unstopped.
 func TestMicroSP500FutureIsALinearIndexLine(t *testing.T) {
 	short := Leg{ID: "con:9", Symbol: "MESZ6", Underlying: MicroSP500Future, Kind: KindStock, Quantity: -2, Multiplier: 5, Currency: "USD", Spot: 6000}
 	v := Evaluate(testInput(t, []Leg{short}))

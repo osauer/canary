@@ -16,8 +16,7 @@ import (
 
 // brakeTestServer is a preview server whose risk policy is an approved
 // constitution with order limits, and whose capital store the test latches
-// or leaves within the limit (owner decision 2026-10-09 18:46 CEST: an
-// engaged brake is a block).
+// or leaves within the limit (an engaged brake is a block).
 func brakeTestServer(t *testing.T) (*Server, *riskCapitalStore, *risk.Constitution, time.Time) {
 	t.Helper()
 	now := time.Date(2026, 10, 9, 15, 0, 0, 0, time.UTC)
@@ -67,8 +66,8 @@ func TestDrawdownBrakeRefusesRiskAddingOrders(t *testing.T) {
 		t.Fatalf("admission under a latched brake: %v, want a trading-disabled refusal", err)
 	}
 	// A bill purchase passes: it moves cash into a cash-like line, and the
-	// sweep that proposes it must be sendable under the brake (owner,
-	// 2026-11-17 16:08 CET). A bond stays refused, as at the mandate gate.
+	// sweep that proposes it must be sendable under the brake. A bond stays
+	// refused, as at the mandate gate.
 	bill := rpc.OrderDraft{Action: rpc.OrderActionBuy, Quantity: 10000, Contract: rpc.ContractParams{ConID: 9003, Symbol: "SYNT", SecType: "BILL", Currency: "EUR"}}
 	if err := srv.riskPolicyBrakeError(bill, rpc.OrderPositionImpact{Before: 0, After: 10000, Effect: rpc.OrderPositionEffectOpen}); err != nil {
 		t.Fatalf("bill buy under a latched brake: %v, want allowed", err)
@@ -134,8 +133,7 @@ func TestDrawdownBrakeFailsClosedOnStaleEvidence(t *testing.T) {
 
 // Missing capital evidence refuses a risk-adding order too: with no usable
 // equity reading the tier is unknown, never ok, and the brake cannot be shown
-// released (owner decision 2026-10-09: stale or missing evidence counts as
-// engaged).
+// released (stale or missing evidence counts as engaged).
 func TestDrawdownBrakeFailsClosedOnMissingEvidence(t *testing.T) {
 	srv, _, _, _ := brakeTestServer(t)
 	draft := rpc.OrderDraft{Action: rpc.OrderActionBuy, Quantity: 100, Contract: rpc.ContractParams{Symbol: "SYN", SecType: "STK", Currency: "EUR"}}
@@ -153,7 +151,7 @@ func TestConstitutionRejectsRetiredEnforcementClasses(t *testing.T) {
 	for _, class := range []string{risk.EnforcementShadow, risk.EnforcementAdvisory} {
 		c := testConstitutionV3()
 		c.Drawdown.BlockEnforcement = class
-		if err := c.Validate(); err == nil || !strings.Contains(err.Error(), "retired on 2026-10-09") {
+		if err := c.Validate(); err == nil || !strings.Contains(err.Error(), "is retired:") {
 			t.Fatalf("%s: %v, want the retired-class refusal", class, err)
 		}
 	}
@@ -170,10 +168,10 @@ func TestConstitutionRejectsRetiredEnforcementClasses(t *testing.T) {
 }
 
 // A staged buy on a policy that never declared risk capital is warned, not
-// refused (owner, 2026-12-15 17:00 CET): the order waits in TWS for a
-// person's Transmit, and a new install has no capital to measure against.
-// A placed order stays refused, and so does a staged one once capital is
-// declared and the brake is latched or its evidence is stale or missing.
+// refused: the order waits in TWS for a person's Transmit, and a new install
+// has no capital to measure against. A placed order stays refused, and so
+// does a staged one once capital is declared and the brake is latched or its
+// evidence is stale or missing.
 func TestStagedBuyWithoutDeclaredCapitalIsWarnedNotRefused(t *testing.T) {
 	draft := rpc.OrderDraft{Action: rpc.OrderActionBuy, Quantity: 100, Contract: rpc.ContractParams{Symbol: "SYN", SecType: "STK", Currency: "EUR"}}
 	open := rpc.OrderPositionImpact{Before: 0, After: 100, Effect: rpc.OrderPositionEffectOpen}

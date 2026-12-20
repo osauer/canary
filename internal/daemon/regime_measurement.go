@@ -20,9 +20,9 @@ func regimeHistoryCurrent(bars []ibkrlib.HistoricalBar, now time.Time) bool {
 }
 
 // The row is judged on settled daily closes, so its clock is the session of
-// those closes (owner decision 2026-11-24 18:26 CET, "Yes, closes only"); the
-// live quotes carry their own times in their qualities. A current quote
-// cannot freshen a stale SMA or annual-high baseline in the source summary.
+// those closes; the live quotes carry their own times in their qualities. A
+// current quote cannot freshen a stale SMA or annual-high baseline in the
+// source summary.
 func hygSPYRowAsOf(now time.Time, r rpc.RegimeHYGSPYDivergence) *rpc.RegimeAsOfSummary {
 	out := gatewayAsOf(now, r.Status, r.HYGDataType, "IBKR HYG/SPY quotes plus HMDS daily bars", r.HYGQuality, r.HYG50DMAQuality, r.SPYQuality, r.SPY52WHighQuality)
 	if r.CloseSession != "" && (r.Status == rpc.RegimeStatusOK || r.Status == rpc.RegimeStatusStale) {

@@ -248,12 +248,11 @@ func nyfedCalendarPage(month time.Time, releases map[int]string) string {
 	return b.String()
 }
 
-// The New York Fed backup failed as a whole from 2026-09-24 when its chained
-// October page printed one release time inside the link text. The reader now
-// keeps that release, skips an entry in no known shape, and the retained
-// calendar must persist the count, reload with its batch and disclose the
-// omission in the source detail and health row without entering the success
-// envelope.
+// The New York Fed backup once failed as a whole when its chained page
+// printed one release time inside the link text. The reader now keeps that
+// release, skips an entry in no known shape, and the retained calendar must
+// persist the count, reload with its batch and disclose the omission in the
+// source detail and health row without entering the success envelope.
 func TestMacroNYFedCalendarWithSkippedEntrySurvivesRestart(t *testing.T) {
 	store := openMarketTestCoreStore(t)
 	now := time.Date(2026, 9, 24, 15, 28, 0, 0, time.UTC)

@@ -329,12 +329,12 @@ func stockAddNetExposureBefore(in StockAddInput) RuleRow {
 	return RuleRow{}
 }
 
-// stockAddWorksAgainst reports whether a post-trade row can hold the add
-// (owner, 2026-10-27 17:24 CET). Rule 3 budgets option premium, which a stock
-// buy never adds. Rule 15 holds only an add that leaves net exposure further
-// from zero than the book stands now; on a net-short book a stock buy brings
-// it back until it would overshoot. Without a measured row before and after,
-// the add is held as before: a gap never acquits.
+// stockAddWorksAgainst reports whether a post-trade row can hold the add. Rule
+// 3 budgets option premium, which a stock buy never adds. Rule 15 holds only
+// an add that leaves net exposure further from zero than the book stands now;
+// on a net-short book a stock buy brings it back until it would overshoot.
+// Without a measured row before and after, the add is held as before: a gap
+// never acquits.
 func stockAddWorksAgainst(row, before RuleRow) bool {
 	switch row.ID {
 	case RuleCashSellOnly:

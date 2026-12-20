@@ -60,7 +60,7 @@ func waitForPendingContractDetails(t *testing.T, c *Connector) int {
 
 // A broker code-200 answer ("No security definition has been found") must
 // suppress further wire resolution for the symbol until the backoff expires —
-// the exact loop observed 2026-08-13, where one delisted held symbol produced
+// the exact loop observed live, where one delisted held symbol produced
 // thousands of full-rate retries because farm impairment vetoed the inactive
 // mark.
 func TestFetchContractDetailsDefinitionMissGatesWireRequests(t *testing.T) {

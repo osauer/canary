@@ -14,15 +14,14 @@ import (
 	"github.com/osauer/canary/v4/internal/rpc"
 )
 
-// Risk presets (owner decisions 2026-10-07 08:30 and 08:33 CEST, from
-// output/presets/2026-10-07-presets-design-final.md in Desk): Cautious,
-// Balanced and Aggressive size five keys across two files, the reserve pair
-// of [cash.sweep] and three of the constitution's [order_limits]. A preset
-// sizes; it never switches a feature on, never permits a short or a
-// sell-to-open, never moves the 100,000 ceiling or a pre-authorisation.
-// Nothing is stored as a label: policy.cash.get derives the stance from the
-// values in the files, key by key, so Custom is any override of a covered
-// key, and a fresh desk at Canary's defaults reads Balanced without a save.
+// Risk presets: Cautious, Balanced and Aggressive size five keys across two
+// files, the reserve pair of [cash.sweep] and three of the constitution's
+// [order_limits]. A preset sizes; it never switches a feature on, never
+// permits a short or a sell-to-open, never moves the 100,000 ceiling or a
+// pre-authorisation. Nothing is stored as a label: policy.cash.get derives
+// the stance from the values in the files, key by key, so Custom is any
+// override of a covered key, and a fresh desk at Canary's defaults reads
+// Balanced without a save.
 //
 // Balanced is Canary's defaults by construction: it reads the sweep's written
 // defaults (cashSweepWrittenDefaults) and the compiled order-limit values
@@ -57,10 +56,10 @@ type cashPolicyPresetDef struct {
 	values               map[string]any
 }
 
-// cashPolicyPresetTable is one dated table of the three presets. When an
-// owner decision changes a number, the earlier table stays below the new one
-// so a desk on the earlier values reads "Balanced (values of <date>)", never
-// Custom, after an upgrade.
+// cashPolicyPresetTable is one dated table of the three presets. When a
+// number changes, the earlier table stays below the new one so a desk on the
+// earlier values reads "Balanced (values of <date>)", never Custom, after an
+// upgrade.
 type cashPolicyPresetTable struct {
 	revision string
 	presets  []cashPolicyPresetDef
@@ -121,14 +120,14 @@ func cashPolicyCoveredValues(st cashPolicyState) map[string]any {
 	return out
 }
 
-// cashPolicyStance derives the preset from the covered values: the stance
-// is the first table, current first, whose values every written covered key
+// cashPolicyStance derives the preset from the covered values: the stance is
+// the first table, current first, whose values every written covered key
 // matches by value (15 and 15.0 are equal). While the sweep writes neither
 // reserve key the stance follows the order caps alone and the note says the
-// sweep is not set up yet (owner decision 2026-10-07 08:30 CEST: a fresh
-// start reads Balanced). An unwritten order-limit key reads Custom with a
-// note: every order preview is refused until it is written. notes are
-// appended to the note, each a sentence about where the values were read.
+// sweep is not set up yet, so a fresh start reads Balanced. An unwritten
+// order-limit key reads Custom with a note: every order preview is refused
+// until it is written. notes are appended to the note, each a sentence about
+// where the values were read.
 func cashPolicyStance(tables []cashPolicyPresetTable, values map[string]any, notes ...string) rpc.CashPolicyPreset {
 	out := rpc.CashPolicyPreset{ID: rpc.CashPolicyPresetCustom, Label: "Custom", Explainer: "Your own values.", Revision: cashPolicyPresetRevision}
 	var parts []string

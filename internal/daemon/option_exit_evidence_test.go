@@ -100,8 +100,8 @@ func TestOptionExitCompleteEvidenceClearsOnlyEconomicBlocker(t *testing.T) {
 		"intent":   func(_ *rpc.PositionView, intent, _ *bool) { *intent = false },
 		"group":    func(_ *rpc.PositionView, _, standalone *bool) { *standalone = false },
 		"quantity": func(r *rpc.PositionView, _, _ *bool) { r.Quantity = 1.5 },
-		// The loss exit runs up to and including expiry day (owner decision
-		// 2026-09-28); only an expired contract has no exit left.
+		// The loss exit runs up to and including expiry day; only an expired
+		// contract has no exit left.
 		"expired":       func(r *rpc.PositionView, _, _ *bool) { r.Expiry = now.AddDate(0, 0, -1).Format("20060102") },
 		"delayed_price": func(r *rpc.PositionView, _, _ *bool) { r.DataType = rpc.MarketDataDelayed },
 		"wide_spread":   func(r *rpc.PositionView, _, _ *bool) { r.OptionAsk = new(1.0) },
@@ -382,10 +382,10 @@ func TestOptionExitGenerateUsesExactEconomicEvidence(t *testing.T) {
 	}
 }
 
-// On 22 Sep 2026 option exit rows asked the owner to "refresh during the
-// listed-options session with live two-sided quotes" while the session was
-// open and the broker connection kept dropping: a failed read and a missing
-// market produced the same three blockers.
+// Option exit rows once asked the owner to "refresh during the listed-options
+// session with live two-sided quotes" while the session was open and the
+// broker connection kept dropping: a failed read and a missing market
+// produced the same three blockers.
 func TestOptionExitFailedQuoteReadLeadsWithItsCause(t *testing.T) {
 	for _, tc := range []struct {
 		name, code string

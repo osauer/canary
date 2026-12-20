@@ -39,10 +39,10 @@ func strategyOpenImpact(units int) rpc.OrderPositionImpact {
 	return rpc.OrderPositionImpact{Before: 0, After: float64(units), Effect: rpc.OrderPositionEffectOpen}
 }
 
-// Owner, 2026-11-24 07:19 CET: "Yes, spreads only". An open is a debit
-// vertical and nothing wider: a credit spread, a ratio, a calendar or
-// diagonal, mixed rights, a naked sale and a debit at or above the strike
-// width are refused with a sentence the owner reads.
+// Spreads only: an open is a debit vertical and nothing wider. A credit
+// spread, a ratio, a calendar or diagonal, mixed rights, a naked sale and a
+// debit at or above the strike width are refused with a sentence the owner
+// reads.
 func TestStrategyOpenIsADebitVerticalOnly(t *testing.T) {
 	cases := []struct {
 		name  string

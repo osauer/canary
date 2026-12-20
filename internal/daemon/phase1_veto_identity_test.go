@@ -218,8 +218,8 @@ func TestConditionalVetoRejectsRenewedSameRevisionBeforeOldDeadline(t *testing.T
 }
 
 // A transient blocker that comes and goes within the breach keeps the
-// window the owner was notified of (2026-11-03 carry rule): the notice and
-// its deadline are unchanged, so the owner's veto of it stops the row.
+// window the owner was notified of (the carry rule): the notice and its
+// deadline are unchanged, so the owner's veto of it stops the row.
 func TestConditionalVetoHoldsAcrossATransientBlock(t *testing.T) {
 	rig := newAutomaticTestRig(t, automaticMandateAuthority)
 	prop := rig.mandateProposal(automaticTestStockRow(), 20, 1, 1)

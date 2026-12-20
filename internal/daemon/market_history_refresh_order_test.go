@@ -14,11 +14,11 @@ import (
 
 // A series a reader keeps asking for is refreshed ahead of series nobody has
 // asked for in hours, however many are followed and however long each paced
-// read takes. On 2026-11-24 the worker walked its sixty-odd series in key
-// order once per sweep while paced reads stretched the sweep past twenty
-// minutes, so SPX and SPY, late in the key order and read by market.read
-// every thirty seconds, went 23 minutes unrefreshed while VIX, early in it,
-// stayed current. Synthetic series; the clock is the test's.
+// read takes. The worker once walked its sixty-odd series in key order once
+// per sweep while paced reads stretched the sweep past twenty minutes, so
+// SPX and SPY, late in the key order and read by market.read every thirty
+// seconds, went 23 minutes unrefreshed while VIX, early in it, stayed
+// current. Synthetic series; the clock is the test's.
 func TestMarketHistoryRefreshServesTheSeriesBeingReadFirst(t *testing.T) {
 	now := time.Date(2026, 9, 23, 15, 0, 0, 0, time.UTC)
 	s := &Server{now: func() time.Time { return now }}

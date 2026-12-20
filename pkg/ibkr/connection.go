@@ -55,7 +55,7 @@ const (
 	defaultStartupReadBudget = 5 * time.Second
 	// startupAccountsGrace bounds the wait for managedAccounts once
 	// nextValidId is in. IB Gateway sends the accounts first; the grace keeps
-	// the one-second window the startup read had before 2026-10-19 for one
+	// the one-second window the earlier startup read had for one
 	// that sends them after, without spending the whole budget on a Gateway
 	// that never does.
 	startupAccountsGrace = time.Second
@@ -653,7 +653,7 @@ type reqAliasEntry struct {
 	// conID is the exact identity the request carried, zero for a
 	// symbol-only lookup. A "no security definition" for a zero conID is a
 	// discovery miss the requester classifies; for a known conID it is a
-	// stale identity (the cached OKE conId of 2026-09-28) and stays loud.
+	// stale identity (a cached OKE conId, seen live) and stays loud.
 	conID int
 	// callerClassifiesMiss marks a request sent under
 	// WithDefinitionMissClassified: its requester records a "no security
@@ -725,8 +725,8 @@ type noticeLogContext struct {
 	// never registered by the backend, so their teardown cancels draw code
 	// 300 ("Can't find EId") for every leg: a consequence of the outage the
 	// connector already warned about once, not a verdict, so those echoes stay
-	// in debug logs while the break holds (1,681 WARN lines in 80 minutes on
-	// 2026-10-02).
+	// in debug logs while the break holds (1,681 WARN lines in 80 minutes in
+	// one break).
 	backendLinkDown func() bool
 	// backendLinkUnsettled reports a broken link or one restored less than
 	// BackendRestoreSettle ago. TWS answers the requests a loss cut with code
@@ -1223,7 +1223,7 @@ func (c *Connection) Connect(ctx context.Context) error {
 		// server.connectWithFailover), so at Error this single line floods
 		// ibkr-daemon.log on every demand-driven reconnect cycle while the
 		// gateway is down — 66,900 identical "connection refused" lines over a
-		// 7h outage, observed 2026-07-08. The real 326 collision above stays at
+		// 7h outage. The real 326 collision above stays at
 		// Error; the daemon paces the retries themselves via reconnectBackoff.
 		connectLogger.Debugf("Connection failed with non-client ID error: %v", err)
 		return err
@@ -1294,9 +1294,9 @@ func (c *Connection) connectAttempt(ctx context.Context, useTLS bool, outboundEp
 	// The context bounds the handshake, not the session it opens: a cancel
 	// closes the socket only until the session has started, where stop takes
 	// the socket from it for good. Callers cancel the context the moment
-	// Connect returns. Until 2026-12-19 a watcher goroutine that had not yet
-	// reached its select by then saw both its stop signal and the cancel
-	// ready, and half the time closed the new session's socket.
+	// Connect returns. A watcher goroutine that had not yet reached its select
+	// by then used to see both its stop signal and the cancel ready, and half
+	// the time closed the new session's socket.
 	var cancelOnce sync.Once
 	stop := func() bool { return true }
 	if ctx != nil {
@@ -2158,7 +2158,7 @@ func (c *Connection) startAPI() error {
 	// open orders on connection" on, the burst opens with an openOrder and an
 	// orderStatus per open order and openOrderEnd, then managedAccounts and
 	// nextValidId, so its length grows with the open orders. Every message
-	// read is processed: the open orders are wanted. Until 2026-10-19 the read
+	// read is processed: the open orders are wanted. An earlier read
 	// stopped after ten messages, and four open orders pushed nextValidId past
 	// it. Only time spent waiting on the wire counts against the budget, not
 	// the handlers' work on each message.
@@ -2427,8 +2427,8 @@ func (c *Connection) processMessageAtEpoch(msgBytes []byte, epoch uint64) {
 	case msgOpenOrder, msgOrderStatus, msgExecDetails, msgTickOptionComputation:
 		// The Connector's handlers for these frames publish under the
 		// publication read side, so it is taken here, ahead of the inbound
-		// lease. Taken inside the handler it inverted the order, and on
-		// 2026-11-17 an order status, an account read and the reconnect's
+		// lease. Taken inside the handler it inverted the order, and once
+		// an order status, an account read and the reconnect's
 		// publication held each other for four and a half hours.
 		if c.messageAfterInitialEpochCheck != nil {
 			c.messageAfterInitialEpochCheck(msgID)
@@ -2540,7 +2540,7 @@ func (c *Connection) processMessageAtEpoch(msgBytes []byte, epoch uint64) {
 		c.handleAccountSummaryUnderBrokerScopeLease(fields)
 	case msgAccountSummaryEnd:
 		// Wire-cadence event: at Info this line alone dominated the log
-		// (~9% of volume observed 2026-06-11).
+		// (~9% of the observed volume).
 		portfolioLogger.Debugf("Account summary sync complete")
 		c.signalSummaryEnd(fields)
 		// Legacy shared signal for WaitForAccountSummaryEnd callers
@@ -2562,7 +2562,7 @@ func (c *Connection) processMessageAtEpoch(msgBytes []byte, epoch uint64) {
 		if len(fields) > 2 {
 			// Wire-cadence event, streamed continuously while account
 			// updates are subscribed; at Info it was 75% of all daemon
-			// log volume (observed 2026-06-11).
+			// log volume (observed live).
 			portfolioLogger.Debugf("Account update time: %s", fields[2])
 		}
 		c.portfolioProjectionMu.Lock()
@@ -3059,7 +3059,7 @@ var closedMarketDataAdmission = func() chan struct{} {
 // its holder or, on a Connection that reconnects, wholesale at the reconnect
 // (invalidateUnstampedObservationAuthority). The daemon redials on a new
 // Connection instead, so the old pool is never drained and a request parked
-// on it would wait for as long as its context lives: on 2026-11-18 the
+// on it would wait for as long as its context lives: once the
 // dealer-gamma refresh, whose context has no deadline, was parked on a full
 // pool when the 16:30:48 redial replaced the connection, and no gamma was
 // computed until the daemon restarted. It is the line pool's counterpart of
@@ -4226,8 +4226,8 @@ func (c *Connection) handleSystemNotificationAtEpoch(fields []string, epoch uint
 	indicativeDisclaimer := note.code == 2129
 	definitionProbe := note.code == 200 && (aliasEntry.secType == "OPT" || aliasEntry.secType == "CASH")
 	// A symbol-only stock lookup that IBKR cannot resolve is a discovery miss
-	// (screen candidates, warrants and units among them: 37 lines on the
-	// morning of 2026-10-04); the requester already classifies it. Only a
+	// (screen candidates, warrants and units among them: 37 lines in one
+	// morning); the requester already classifies it. Only a
 	// known conID that stops resolving is an operator-grade warning.
 	symbolLookupMiss := note.code == 200 && aliasEntry.secType == "STK" && aliasEntry.conID == 0 && aliasEntry.symbol != ""
 	// A requester that marked its context records the verdict itself.
@@ -4235,7 +4235,7 @@ func (c *Connection) handleSystemNotificationAtEpoch(fields []string, epoch uint
 	upperMsg := strings.ToUpper(note.message)
 	// Echoes of the connector's own actions carry no new information: 300
 	// answers a cancel for a ticker the gateway no longer holds (1,690 lines
-	// on 2026-10-02 while TWS was connected but not serving), and 162 "query
+	// once while TWS was connected but not serving), and 162 "query
 	// cancelled" acknowledges the cancel the requester sent on its own
 	// timeout, which the requester has already reported. 162 "no data" is
 	// a verdict the requester records per contract.
@@ -4248,11 +4248,10 @@ func (c *Connection) handleSystemNotificationAtEpoch(fields []string, epoch uint
 	}
 	// A code 200 inside a backend-link outage, or within its restore settle,
 	// is a dependent of the outage the connector announced once (1100/2110):
-	// a dozen IND, FUT and BILL misses warned within 5 s of each loss on
-	// 2026-10-12. Outside an outage a code 200 for a known conID keeps its
-	// warning: that is a stale identity, not an echo.
-	// Owner instruction (Oliver, in chat, 2026-10-13 09:04 CEST): dependents
-	// of an owned outage log through the owner.
+	// a dozen IND, FUT and BILL misses warned within 5 s of each loss. Outside
+	// an outage a code 200 for a known conID keeps its warning: that is a
+	// stale identity, not an echo. Dependents of an owned outage log through
+	// the owner.
 	outageMiss := note.code == 200 && noticeCtx.backendLinkUnsettled != nil && noticeCtx.backendLinkUnsettled()
 	if outageMiss && noticeCtx.backendLinkDown != nil && noticeCtx.backendLinkDown() {
 		c.suppressedDefinitionMisses.Add(1)
@@ -6156,8 +6155,8 @@ func (r ReportedOwnOrder) matches(change *OrderChangeIdentity) bool {
 // observeReportedOwnOrderAtEpoch records an open order the broker reports for
 // this connection's client ID, with its permanent ID and account, so a change
 // of it may claim its ID below the frontier. With open orders downloaded on
-// connection the broker reports every one a previous process placed; on
-// 2026-10-20 the daemon could not resize its own stops after moving from TWS
+// connection the broker reports every one a previous process placed; once
+// the daemon could not resize its own stops after moving from TWS
 // to IB Gateway because only orders this process placed counted as owned.
 //
 // Only exact reports count: a transmitted order (permanent ID set) of this
@@ -7632,7 +7631,7 @@ const (
 // so a cancel that missed its window was never tried again: the Gateway kept
 // streaming the line, its pool slot stayed held, and each such line was gone
 // until the next redial. Lines nobody reads then fill the pool and their ticks
-// keep the reader busy. On 2026-11-12, 17 and 18 the full pool held 45 to 71
+// keep the reader busy. On three days the full pool held 45 to 71
 // option lines; the log could not say how many were orphans. The slot stays
 // held while the cancel
 // is owed, because the Gateway still counts the line. A reconnect on this
@@ -8146,9 +8145,9 @@ func (c *Connection) RequestAccountUpdates(account string) error {
 
 // RefreshAccountUpdates ends the account-updates subscription and starts it
 // again, for a self-heal. TWS does not answer a subscribe on a live
-// subscription with a download: after its nightly restart on 2026-11-21 it
-// sent no row and no end marker to the first 21 repeats, and the book stayed
-// held for 3h40m; on 2026-11-24 the repeats got nothing for seven minutes
+// subscription with a download: after one nightly restart it sent no row
+// and no end marker to the first 21 repeats, and the book stayed held for
+// 3h40m; another time the repeats got nothing for seven minutes
 // until a restart's new socket downloaded the whole book at once.
 // While a generation for the same account and broker session is still
 // staging, its rows and short marker stay, so rows TWS sends late still
@@ -8344,8 +8343,8 @@ var errOutboundSessionEnded = errors.New("broker session ended while the send wa
 // withSessionTransport is withTransport for a send admitted while the
 // outbound session generation was admitted's. A paused transport resumes
 // only when this Connection reconnects, and the daemon redials on a new
-// Connection, so a sender of an ended generation would wait forever: on
-// 2026-10-27 one such history read held the breadth refresh open past the
+// Connection, so a sender of an ended generation would wait forever: once
+// one such history read held the breadth refresh open past the
 // session loss. It fails unsent instead; its request id belonged to the ended
 // session's namespace anyway. A pause within the admitted generation (a
 // handshake not yet activated) is still waited out.

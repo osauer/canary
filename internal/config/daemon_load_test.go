@@ -44,9 +44,9 @@ func requirePins(t *testing.T, cfg *Config) {
 	}
 }
 
-// A broken non-account part never stops the daemon (owner decision
-// 2026-09-26): the pins are read, the broken part is left at Canary's
-// default and named, and every readable value elsewhere stays.
+// A broken non-account part never stops the daemon: the pins are read, the
+// broken part is left at Canary's default and named, and every readable
+// value elsewhere stays.
 func TestLoadForDaemonStartsOnABrokenNonAccountPart(t *testing.T) {
 	cases := []struct {
 		name  string

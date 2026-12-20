@@ -87,7 +87,7 @@ func (s *Server) withStableBrokerEvidence(binding daemonBrokerEvidenceBinding, c
 //     one of newer evidence.
 //
 // What it no longer does: hold the reader while the commit waits for the
-// alert producer and writes the store. On 2026-11-24 that hold reached
+// alert producer and writes the store. That hold once reached
 // 19.5 s, and every order, error, notice and account frame on the socket
 // waited behind it. Worst case now: a frame accepted between the check and
 // the durable write is newer than the judgment being written, and the
@@ -661,7 +661,7 @@ func acquireInstanceLock(socketPath string) (*instanceLock, error) {
 
 // TryInstanceLock takes the daemon's instance lock for a tool that writes
 // the policy files out of process, so such a write never races a running
-// daemon's reread of a file or a save from Desk (design 2026-10-07 §7.2);
+// daemon's reread of a file or a save from Desk;
 // release gives it back. ErrAlreadyRunning says a daemon holds it. The tool
 // is:
 //

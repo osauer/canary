@@ -24,8 +24,8 @@ func refusedSeriesCache(t *testing.T, dir string, clock *time.Time) *regimeSerie
 }
 
 // A publisher that refuses is asked again on the shared refusal backoff, not
-// on every regime read. FRED refused the two credit series from 2026-12-19
-// 06:45 CET and was asked about 30 times an hour for both.
+// on every regime read. When FRED refused the two credit series it was asked
+// about 30 times an hour for both.
 func TestRegimeSeriesCacheBacksOffARefusingPublisher(t *testing.T) {
 	clock := time.Date(2026, 12, 19, 6, 45, 0, 0, time.UTC)
 	dir := t.TempDir()

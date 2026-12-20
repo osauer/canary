@@ -361,8 +361,8 @@ func TestOrderRiskAuthorityChecksBondBuyMaturity(t *testing.T) {
 		t.Fatalf("a sale was limited by maturity: %v", err)
 	}
 	// A sale of at most the held face is admitted whatever else is working
-	// on the line and without the open-order list (owner decision 2026-10-12
-	// 19:55 CEST); only a sale above the face is refused, as a short.
+	// on the line and without the open-order list; only a sale above the
+	// face is refused, as a short.
 	if err := validateOrderRiskAuthority(limits, sale, reduce, auth, "EUR", protectiveExitInventory{}, deltaReductionEvidence{}); err != nil {
 		t.Fatalf("a sale without the open-order list was refused: %v", err)
 	}
@@ -421,8 +421,7 @@ func TestBondOrderByIdentifierRemembersAFactorPricedLine(t *testing.T) {
 }
 
 // A sale of at most the held face is admitted beside every other working
-// sale of the line (owner decision 2026-10-12 19:55 CEST); the broker's open
-// orders no longer bound it.
+// sale of the line; the broker's open orders no longer bound it.
 func TestBondOrderByIdentifierSaleIsAdmittedBesideWorkingSales(t *testing.T) {
 	rig := newBondRequestRig(t)
 	id := syntheticISIN(t, "XS000SYN010")
@@ -442,9 +441,9 @@ func TestBondOrderByIdentifierSaleIsAdmittedBesideWorkingSales(t *testing.T) {
 	}
 }
 
-// Owner decision 2026-10-07 08:27 CEST: while risk-policy.toml does not write
-// max_bond_maturity_years, bond buys are refused and every other order is
-// judged as usual; an exit or a stop is never blocked by it.
+// While risk-policy.toml does not write max_bond_maturity_years, bond buys
+// are refused and every other order is judged as usual; an exit or a stop is
+// never blocked by it.
 func TestMissingBondMaturityKeyRefusesBondBuysOnly(t *testing.T) {
 	rig := newBondRequestRig(t)
 	bund := syntheticISIN(t, "DE000SYN000")
@@ -468,9 +467,9 @@ func TestMissingBondMaturityKeyRefusesBondBuysOnly(t *testing.T) {
 	}
 }
 
-// IBKR's bond frames carry no symbol (live read 2026-10-07: every preview
-// failed with "contract symbol is required for market data"). The order's
-// contract falls back to the CUSIP, then the ISIN, as the sweep's does.
+// IBKR's bond frames carry no symbol (a live read saw every preview fail
+// with "contract symbol is required for market data"). The order's contract
+// falls back to the CUSIP, then the ISIN, as the sweep's does.
 func TestBondOrderByIdentifierQuotesALineWithoutSymbol(t *testing.T) {
 	rig := newBondRequestRig(t)
 	cusip := syntheticCUSIP(t, "91282CZZ")
@@ -507,9 +506,9 @@ func TestBondOrderContractGoesByContractIDAlone(t *testing.T) {
 
 // The quote of a bill or bond keeps its CUSIP or ISIN as the symbol: Canary's
 // market data keys a subscription by symbol, and IBKR accepted the CUSIP with
-// the contract id (live 2026-10-07). Only the order goes by contract id alone;
-// dropping the symbol from the quote too refused every bond preview ("contract
-// symbol is required for market data", live 13:26 CEST on 3644bf05).
+// the contract id (seen live). Only the order goes by contract id alone;
+// dropping the symbol from the quote too refused every bond preview
+// ("contract symbol is required for market data", live on 3644bf05).
 func TestBondQuoteContractKeepsItsSymbol(t *testing.T) {
 	bond := rpc.ContractParams{ConID: 928489461, Symbol: "91282CRM5", SecType: "BOND", Exchange: "SMART", Currency: "USD"}
 	if q := previewIBKRQuoteContract(bond); q.Symbol != "91282CRM5" || q.ConID != 928489461 || q.SecType != "BOND" || q.Exchange != "SMART" || q.Currency != "USD" {
@@ -524,9 +523,8 @@ func TestBondQuoteContractKeepsItsSymbol(t *testing.T) {
 	}
 }
 
-// TWS's negative yield-to-worst confirmation is bypassed for API orders
-// (owner decision 2026-10-07 19:39 CEST); Canary refuses a buy priced at or
-// above what the bond still pays.
+// TWS's negative yield-to-worst confirmation is bypassed for API orders;
+// Canary refuses a buy priced at or above what the bond still pays.
 func TestBondBuyYieldRefusal(t *testing.T) {
 	now := time.Date(2026, 10, 7, 12, 0, 0, 0, time.UTC)
 	terms := func(maturity string, coupon *float64) *rpc.OrderBondTerms {

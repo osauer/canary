@@ -879,7 +879,7 @@ const goldenMandateLossSentence = "the loss measure 83,000 EUR (premium at risk 
 
 // goldenMandateExposure is the reduce verdict with the exposure view, the
 // options gate reading the premium limits and an active override of the
-// volatility budget (owner decision 2026-10-23 18:22 CEST).
+// volatility budget.
 func goldenMandateExposure() rpc.MandateRiskResult {
 	res := goldenMandate(mandate.StatusReduce)
 	nlv, beta := 300000.0, 1.12
@@ -946,8 +946,7 @@ func goldenMandateNoRoom() rpc.MandateRiskResult {
 
 // goldenMandateIndexHedge is the within verdict with SPY hedged by a
 // short Micro S&P future: the index gap moves both together, so each row
-// carries the group's net figures (owner decision "1. A", 2026-10-30 09:41
-// CET).
+// carries the group's net figures.
 func goldenMandateIndexHedge() rpc.MandateRiskResult {
 	res := goldenMandate(mandate.StatusWithin)
 	v := res.Verdict
@@ -1017,7 +1016,7 @@ func goldenMandateProposals() rpc.TradeProposalSnapshot {
 // goldenMandateUnknown is a verdict the evidence cannot establish: one
 // series stale, one option without IV.
 // goldenMandateIVFallback is a measured verdict with one option priced on
-// the volatility its mark implies (owner, 2026-10-28 08:51 CET).
+// the volatility its mark implies.
 func goldenMandateIVFallback() rpc.MandateRiskResult {
 	res := goldenMandate(mandate.StatusWithin)
 	ratio := 0.012
@@ -1271,7 +1270,7 @@ func goldenProposalsIndexLoss() rpc.TradeProposalSnapshot {
 }
 
 // goldenSweepBorrowed is a sweep whose EUR buy holds because USD is
-// borrowed (no_buy_while_borrowed, 2026-10-05 21:24 CEST).
+// borrowed (no_buy_while_borrowed).
 func goldenSweepBorrowed() rpc.TradeProposalSnapshot {
 	msg := "USD is borrowed: −20,000 USD; bill buys wait until it is repaid"
 	blocker := rpc.TradingBlocker{Code: rpc.CashSweepBlockerCurrencyBorrowed, Message: msg,
@@ -1681,8 +1680,8 @@ func goldenStagingReview() rpc.OrderPreviewResult {
 	}
 }
 
-// goldenStagedOption is a waiting staged call (owner instruction 2026-12-15
-// 20:51 CET, "Single-leg now"), synthetic underlying.
+// goldenStagedOption is a waiting staged single-leg call on a synthetic
+// underlying.
 func goldenStagedOptionRecord(age time.Duration, state, status string) rpc.StagedOrder {
 	return rpc.StagedOrder{OrderRef: "canary-SYNTHB-opt", OrderID: 102, ClientID: 15, Account: "DU1234567", Mode: "paper",
 		Action: "BUY", Quantity: 2, Symbol: "SYNTHB", Currency: "USD", SecType: "OPT", ConID: 9001, Expiry: "20300118", Strike: 100, Right: "C",

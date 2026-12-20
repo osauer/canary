@@ -20,8 +20,8 @@ import (
 	"github.com/osauer/canary/v4/internal/rpc"
 )
 
-// Owner decision 2026-09-26: every template Canary writes is its own code
-// defaults, byte for byte in effect, and opens with the review marker.
+// Every template Canary writes is its own code defaults, byte for byte in
+// effect, and opens with the review marker.
 func TestPolicyTemplatesAreCanaryDefaults(t *testing.T) {
 	rb := RulebookPolicyTemplate("v9.9.9")
 	read, err := parseRulebookPolicy(rb)
@@ -122,8 +122,8 @@ func TestRulebookTemplateCoversEveryPolicyKey(t *testing.T) {
 	}
 }
 
-// Owner decision 2026-09-26: rule 18 (loss budget) alerts by default and
-// rules 16 and 17 track; all three stay watch-only.
+// Rule 18 (loss budget) alerts by default and rules 16 and 17 track; all
+// three stay watch-only.
 func TestRulebookTemplateModesFollowTheOwnersDecision(t *testing.T) {
 	read, err := parseRulebookPolicy(RulebookPolicyTemplate("v9.9.9"))
 	if err != nil {
@@ -153,8 +153,8 @@ func TestProtectionAndConstitutionTemplatesShowEveryKey(t *testing.T) {
 	}{
 		// min_tranche is retired in favour of min_order_notional, and
 		// cash_interest_rate_upper with cash_interest_valid_through in favour
-		// of the broker's own rate from the Flex statement (2026-10-11):
-		// readable in an old file, never shown or written.
+		// of the broker's own rate from the Flex statement: readable in an old
+		// file, never shown or written.
 		"protection":   {reflect.TypeFor[protectionPolicy](), ProtectionPolicyTemplate("v9.9.9"), map[string]bool{"min_tranche": true, "cash_interest_rate_upper": true, "cash_interest_valid_through": true}},
 		"constitution": {reflect.TypeFor[risk.Constitution](), ConstitutionPolicyTemplate("v9.9.9"), map[string]bool{"cadence": true}},
 	} {
@@ -446,8 +446,8 @@ func TestEnsurePolicyFilesUpgradesAnOwnerLikeSet(t *testing.T) {
 	}
 	migrated := readPolicyTestFile(t, set.Protection)
 	after, _, err := parseProtectionPolicy(migrated)
-	// The one setting ensure adds is the currency leveling table, off (owner
-	// decisions 2026-10-05 21:28 and 22:02 CEST), which raises policy_version.
+	// The one setting ensure adds is the currency leveling table, off, which
+	// raises policy_version.
 	if err != nil || protectionMaterialisationKey(before) != protectionMaterialisationKey(after) || before.Cash.Leveling != nil ||
 		after.Cash.Leveling == nil || after.Cash.Leveling.enabled() || after.PolicyVersion != before.PolicyVersion+1 {
 		t.Fatal("conversion changed settings")

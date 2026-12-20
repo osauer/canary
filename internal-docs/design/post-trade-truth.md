@@ -46,8 +46,6 @@ Code: `internal/flexstmt` (pure parser), `internal/daemon/flex_fetch.go`,
 
 ## Decisions
 
-Operator, 2026-07-13:
-
 1. Ingestion is a Flex Web Service pull by the daemon, chosen over a file
    drop.
 2. Cadence is daily.
@@ -64,17 +62,17 @@ The tolerances (amount tolerance with a floor, date window in business days,
 maximum statement age) live only in the operator's `risk-policy.toml` under
 `[recon]`. Fetch retry and backoff are code constants.
 
-2026-07-18, risk-policy v3: statement-confirmed flows are the authoritative
+Statement-confirmed flows are the authoritative
 `cumFlows` input and matched declarations are a provisional bridge for the
 fetch lag. A clean, fresh report whose equity check is inside
 `recon.max_equity_divergence_pct` extends the reconcile clock automatically,
 journaled as origin `daemon-auto` with the report id. A statement flow with no
 declaration is the non-exception category `confirmed`.
 
-Owner, 2026-10-22 13:56 CEST: compare equity on the same valuation and FX
-basis, retain the evidence, and keep policy limits unchanged.
+Equity is compared on the same valuation and FX basis and the evidence is
+retained; the comparison leaves policy limits unchanged.
 
-Accepted residual risk (operator, 2026-07-13): a standing broker-history
+Accepted residual risk: a standing broker-history
 credential exists on disk; a parser gap on a real statement can stall
 reconciliation until fixed; the daily fetch adds a network dependency whose
 failure shows as staleness.

@@ -57,11 +57,10 @@ func protectionTestDraft(row rpc.PositionView, qty int) (rpc.OrderDraft, rpc.Ord
 }
 
 // A sale of a bought call passes the caps although the index puts make the
-// whole book lean short: the book's delta is measured without its protection
-// (owner decision 2026-11-13 12:27 CET). Counted in, the sale raised the
-// whole book's absolute delta and kept the cap, which is the reading a
-// policy with no hedge list still gives. A sale of the protection itself is
-// judged against the whole book, as before the decision.
+// whole book lean short: the book's delta is measured without its
+// protection. Counted in, the sale raised the whole book's absolute delta and
+// kept the cap, which is the reading a policy with no hedge list still
+// gives. A sale of the protection itself is judged against the whole book.
 func TestDeltaExitLeavesProtectionOutOfTheBook(t *testing.T) {
 	t.Parallel()
 	pol := risk.DefaultRulebookPolicy()
@@ -116,10 +115,10 @@ func TestDeltaExitLeavesProtectionOutOfTheBook(t *testing.T) {
 // The forced reduction sizes an option cut with the order gate's own test:
 // by the money caps where the gate passes the sale as a delta-reducing exit,
 // by the contract cap where it does not, so no row is larger than the gate
-// admits (2026-11-03: a cut past the cap was refused at every send) and none
-// is held to 5 contracts where the gate would lift the cap (2026-11-13: a
-// large cut planned as one order for every five contracts). The planner's
-// row is sent through the gate on the same positions.
+// admits (a cut past the cap was refused at every send) and none is held to
+// 5 contracts where the gate would lift the cap (a large cut planned as one
+// order for every five contracts). The planner's row is sent through the
+// gate on the same positions.
 func TestMandateCycleQuantityFollowsTheOrderGate(t *testing.T) {
 	t.Parallel()
 	pol := risk.DefaultRulebookPolicy()

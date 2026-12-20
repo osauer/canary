@@ -32,14 +32,14 @@ import (
 const coreTestConID = 9030
 
 // testCoreConstitution names the fund by ISIN and currency only, as the
-// owner's decision of 2026-10-18 has the policy do.
+// policy does.
 func testCoreConstitution() *risk.Constitution {
 	c := testMandateConstitution()
 	c.Mandate.Core = &risk.ConstitutionMandateCore{Rule: core.RuleID, ISIN: core.ISIN, Currency: core.Currency,
 		ScalePct: new(100.0), BandPct: new(10.0), MinOrderBase: new(2500.0), MaxValuePct: new(40.0),
 		// Live in the register, so the core reserves its allocation and
 		// sizes its buys inside it; a live entry needs its kill bound
-		// written (2026-10-19).
+		// written.
 		SpecHash: core.SpecHash, Stage: risk.StageLive, KillDrawdownK: new(0.35)}
 	c.Mandate.IndexGapShockPct = new(12.0) // the owner's D4
 	c.Capital.BaseCurrency = "EUR"
@@ -336,10 +336,9 @@ func TestCoreTargetFrozenMonthDriftAndCeiling(t *testing.T) {
 }
 
 // Trend off with a holding sells every share, the band and the minimum
-// notwithstanding; a mandate verdict over budget leaves the core's buy
-// sized inside its own allocation (owner, 2026-10-18 15:31 CEST; until
-// 2026-10-19 it blocked the buy) and sales open; a holding inside the band
-// does nothing.
+// notwithstanding; a mandate verdict over budget leaves the core's buy sized
+// inside its own allocation and sales open; a holding inside the band does
+// nothing.
 func TestCoreTargetTrendOffSellsAllAndOverBudgetBuysInsideTheAllocation(t *testing.T) {
 	c := testCoreConstitution()
 	srv := coreTestServer(t, c, withIBCF(mandateTestPositions(100), 10, 60), -0.6)

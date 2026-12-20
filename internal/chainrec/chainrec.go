@@ -50,8 +50,8 @@ const (
 
 // DefaultSymbols is the research list in force while the setting is unset:
 // none. The recorder records what holdings and registered strategies
-// declare (internal-docs/design/strategy-register.md, section 4; owner
-// decision 2026-10-18 09:01 CEST); SPX, SPY and QQQ were the default for s1,
+// declare (internal-docs/design/strategy-register.md, section 4); SPX, SPY
+// and QQQ were the default for s1,
 // which was dropped. XSP cannot be listed: the gateway layer routes XSP as a
 // stock, so its chain cannot be discovered until it is classified as an
 // index.
@@ -123,8 +123,8 @@ const (
 const (
 	SourceExplicit = "explicit"
 	SourceHeld     = "held"
-	// SourceBoth is how runs before 2026-10-18 named an explicit and held
-	// symbol; a symbol several sources declare now names them all joined
+	// SourceBoth is how older runs named an explicit and held symbol; a
+	// symbol several sources declare now names them all joined
 	// by "+" in priority order.
 	SourceBoth = "explicit+held"
 	// SourceStrategyPrefix names a registered strategy's declaration,

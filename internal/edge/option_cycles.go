@@ -65,7 +65,7 @@ const (
 
 // optionCycleGrade grades a completed position by the sign of the broker's
 // realized result for all of its executions, costs included, and by nothing
-// else. Profit grades the position (owner, 2026-11-19 06:45 CET): a price
+// else. Profit grades the position: a price
 // read after a trade never enters, so a grade cannot change when a later
 // close is fetched. A position closed by exercise or assignment has no
 // grade, because the broker books the option leg alone and the value moved

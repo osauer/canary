@@ -20,34 +20,37 @@ import (
 	"github.com/osauer/canary/v4/internal/risk"
 )
 
-// The owner's decision of 2026-10-29 07:06 CET: an install with an active
-// [mandate] gains the volatility fallback and the index hedge's contract cap
-// at daemon start, so an option without its own volatility no longer blinds
-// the verdict and the Reduce hedge can be placed when the trader asks for
-// it. The values are the proposals of 2026-10-28 (bands from one week of
-// recorded chains; 25 contracts, the owner's number of 20:07 CET). Canary
-// writes each table once, and a table the owner deletes after it stays
-// deleted: the hedge table's presence is the permission to place a hedge.
-// The once is daemon state (stateKindMandateDefaults), recorded at the first
-// start that sees the file with an active [mandate], whether it wrote a table
-// or found both written by the owner. The closing note a write leaves in the
-// file is kept for the reader and still honoured, but it cannot be the
-// record alone: a file whose tables the owner wrote never gets one, and a
-// comment is the owner's to delete.
+// An install with an active [mandate] gains the volatility fallback and the
+// index hedge's contract cap at daemon start, so an option without its own
+// volatility no longer blinds the verdict and the Reduce hedge can be placed
+// when the trader asks for it. The bands come from one week of recorded
+// chains; the hedge cap is 25 contracts. Canary writes each table once, and a
+// table the owner deletes after it stays deleted: the hedge table's presence
+// is the permission to place a hedge. The once is daemon state
+// (stateKindMandateDefaults), recorded at the first start that sees the file
+// with an active [mandate], whether it wrote a table or found both written by
+// the owner. The closing note a write leaves in the file is kept for the
+// reader and still honoured, but it cannot be the record alone: a file whose
+// tables the owner wrote never gets one, and a comment is the owner's to
+// delete.
 //
-// The owner's decisions of 2026-11-03 13:29 CET are the second batch:
-// [mandate.regime_gate] and [mandate.reduction], written once in the same
-// way and recorded under their own key, so a table of the first batch the
-// owner deleted is never written again by the second.
+// The second batch is [mandate.regime_gate] and [mandate.reduction], written
+// once in the same way and recorded under their own key, so a table of the
+// first batch the owner deleted is never written again by the second.
 //
-// The owner's decision of 2026-11-17 09:33 CET is the third: the two numbers
-// that step an unfilled cut toward the bid join [mandate.reduction] where the
-// file writes that table. They are keys of a later decision in a table of an
-// earlier one, so the batch adds each key the table lacks and never the
-// table: one the owner deleted stays deleted, and a key the owner commented
-// out stays out.
+// The third: the two numbers that step an unfilled cut toward the bid join
+// [mandate.reduction] where the file writes that table. They are keys of a
+// later batch in a table of an earlier one, so the batch adds each key the
+// table lacks and never the table: one the owner deleted stays deleted, and
+// a key the owner commented out stays out.
+//
+// Each batch's source is the comment Canary writes beside its keys and must
+// differ from every other batch's, because the migration trailer finds a
+// batch by it. The notes and batch keys keep their dates: the note is a
+// marker read back from existing files and the key names the daemon's record,
+// so changing either would write a batch twice.
 const (
-	mandateDefaultsSource = "owner decision 2026-10-29 07:06 CET"
+	mandateDefaultsSource = "Canary's mandate default"
 	mandateDefaultsNote   = "mandate defaults of 2026-10-29 written once"
 
 	stateKindMandateDefaults = "mandate_defaults"
@@ -61,7 +64,7 @@ type mandateDefaultTable struct {
 	into bool
 }
 
-// mandateDefaultsBatch is one owner decision's tables. key names the batch
+// mandateDefaultsBatch is one batch of default tables. key names the batch
 // in the daemon's record ("" is the first, recorded under the path alone).
 type mandateDefaultsBatch struct {
 	key, source, note string
@@ -73,11 +76,11 @@ var mandateDefaultBatches = []mandateDefaultsBatch{
 		{table: "mandate.iv_fallback", keys: [][2]string{{"short_band_pct", "65.0"}, {"month_band_pct", "15.0"}, {"long_band_pct", "8.0"}, {"measured_pct", "5.0"}, {"range_pct", "20.0"}}},
 		{table: "mandate.index_hedge", keys: [][2]string{{"max_contracts", "25"}}},
 	}},
-	{"2026-11-03", "owner decision 2026-11-03 13:29 CET", "mandate defaults of 2026-11-03 written once", []mandateDefaultTable{
+	{"2026-11-03", "Canary's mandate default, regime gate and reduction", "mandate defaults of 2026-11-03 written once", []mandateDefaultTable{
 		{table: "mandate.regime_gate", keys: [][2]string{{"breadth_min_pct", "50.0"}, {"half_scale_pct", "50.0"}, {"stale_after_sessions", "1"}, {"confirm_closes", "2"}}},
 		{table: "mandate.reduction", keys: [][2]string{{"cheap_leg_give_pct_of_loss", "2.0"}}},
 	}},
-	{"2026-11-17", "owner decision 2026-11-17 09:33 CET", "mandate defaults of 2026-11-17 written once", []mandateDefaultTable{
+	{"2026-11-17", "Canary's mandate default, unfilled cut steps", "mandate defaults of 2026-11-17 written once", []mandateDefaultTable{
 		{table: "mandate.reduction", keys: [][2]string{{"unfilled_step_after_minutes", "10"}, {"unfilled_steps", "2"}}, into: true},
 	}},
 }

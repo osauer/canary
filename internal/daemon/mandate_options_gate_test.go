@@ -16,11 +16,11 @@ import (
 	"github.com/osauer/canary/v4/internal/rpc"
 )
 
-// Owner decision 2026-10-23 18:22 CEST: an option buy adds risk within the
-// premium limits, never within the volatility budget. On a book far over
-// the budget a stock buy stays refused, an option buy inside the premium
-// limits passes with the verdict as its warning, and a short option opened
-// to sell stays on the volatility gate.
+// An option buy adds risk within the premium limits, never within the
+// volatility budget. On a book far over the budget a stock buy stays
+// refused, an option buy inside the premium limits passes with the verdict
+// as its warning, and a short option opened to sell stays on the volatility
+// gate.
 func TestMandateOptionAdditionsJudgedByPremiumNotVolatility(t *testing.T) {
 	srv, res := mandateTestOverLossServer(t)
 	if res.Gate == nil || !res.Gate.RefusesAdditions {
@@ -75,8 +75,7 @@ func mandateTestLongOptionBook(t *testing.T, srv *Server, calls float64) *rpc.Po
 // The book's premium at risk is capped by the premium budget's act level of
 // the regime set in force (35% by default): a buy that would take the book
 // past it is refused naming the figure, the budget and the room; the
-// protection put counts in the budget at its premium (owner, 2026-10-27
-// 19:52 CET: "Count it") and its share is named.
+// protection put counts in the budget at its premium and its share is named.
 func TestMandatePremiumGateCapsTheBook(t *testing.T) {
 	srv, _ := mandateTestServer(t, testMandateConstitution())
 	seedMandateHistory(t, srv, 0)
@@ -95,9 +94,8 @@ func TestMandatePremiumGateCapsTheBook(t *testing.T) {
 	}
 	// The loss measure reads the calls at today's value, over the 69,000 EUR
 	// loss room, so the verdict reads reduce; the hedge put is protection,
-	// named beside the measure at its value and left out of it (owner,
-	// 2026-11-13 05:00 CET), while the premium budget above still counts it
-	// at the price paid.
+	// named beside the measure at its value and left out of it, while the
+	// premium budget above still counts it at the price paid.
 	if v := res.Verdict; v.Status != mandate.StatusReduce || v.Loss == nil || math.Abs(v.Loss.PremiumBase-100000) > 1e-6 || math.Abs(v.Loss.TotalBase-100000) > 1e-6 || math.Abs(v.Loss.ProtectionBase-3000) > 1e-6 {
 		t.Fatalf("verdict %s loss %+v", res.Verdict.Status, res.Verdict.Loss)
 	}
@@ -274,8 +272,8 @@ func TestRulebookMigrationWritesTheOptionNameCap(t *testing.T) {
 	if err != nil || len(after.missing) != 0 || after.policy.OptionNameActPct != 15 || after.policy.EffectiveFingerprintKey() != before.policy.EffectiveFingerprintKey() {
 		t.Fatalf("migrated: err %v missing %v", err, after.missing)
 	}
-	if !strings.Contains(string(out), "option_name_act_pct = 15") || !strings.Contains(string(out), "2026-10-23 18:22 CEST") {
-		t.Fatalf("the key and its provenance are not written:\n%s", out)
+	if !strings.Contains(string(out), "option_name_act_pct = 15") || !strings.Contains(string(out), "Option additions — premium at risk per name") {
+		t.Fatalf("the key and its heading are not written:\n%s", out)
 	}
 	for _, bad := range []string{"option_name_act_pct = -1", "option_name_act_pct = 1001"} {
 		if _, err := parseRulebookPolicy([]byte(strings.Replace(string(out), "option_name_act_pct = 15", bad, 1))); err == nil {
@@ -286,8 +284,7 @@ func TestRulebookMigrationWritesTheOptionNameCap(t *testing.T) {
 
 // A put bought to protect shares the book holds is a hedge entry, as an
 // index put on the hedge list is: it lowers the loss in a fall, so the
-// premium limits and the additions gate never refuse it (owner, 2026-10-29
-// 14:28 CET: "I'm not allowed to buy protective puts"). Protection covers
+// premium limits and the additions gate never refuse it. Protection covers
 // at most the shares held; a put beyond them, or on a name not held long,
 // is a bet on a fall and stays an option addition.
 func TestMandateProtectivePutOnHeldSharesStaysOpen(t *testing.T) {
@@ -325,10 +322,9 @@ func TestMandateProtectivePutOnHeldSharesStaysOpen(t *testing.T) {
 }
 
 // The owner's one-shot override lifts the premium limits for the owner's
-// own option buys as it lifts the volatility budget (owner, 2026-10-29
-// 14:28 CET: "I always need to be able to stay in control"). The maximum
-// loss, the owner sleeve's stop, the order caps, the device confirmation
-// and the override's expiry still bind.
+// own option buys as it lifts the volatility budget, so the owner can always
+// stay in control. The maximum loss, the owner sleeve's stop, the order
+// caps, the device confirmation and the override's expiry still bind.
 func TestMandateOverrideLiftsThePremiumLimits(t *testing.T) {
 	c := testMandateConstitution()
 	c.Override.MaxDurationHours = new(24)

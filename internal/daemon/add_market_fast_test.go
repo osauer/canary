@@ -90,7 +90,7 @@ func TestAddDiscoveryRunsAllFourHorizonsAtOnce(t *testing.T) {
 
 func sortedStrikes(s []float64) []float64 { return slices.Sorted(slices.Values(s)) }
 
-// Owner, 2026-10-22 20:34 CEST: lower call delta for longer expiries.
+// Lower call delta for longer expiries.
 func TestAddDeltaBandsFollowDaysToExpiry(t *testing.T) {
 	for _, tc := range []struct {
 		dte      int
@@ -183,7 +183,7 @@ func TestAddCappedHorizonAimsWithTheStockVolatility(t *testing.T) {
 
 // Without a stock volatility the first round starts at spot; when nothing
 // there is in range, the options' own volatility aims the second (seen live
-// 2026-10-22 21:03 CEST on a 30-day row).
+// on a 30-day row).
 func TestAddSecondRoundAimsWithTheOptionVolatility(t *testing.T) {
 	p := newAddPool(29, map[float64]float64{320: .57, 322.5: .54, 325: .515, 327.5: .49, 330: .465})
 	row, _, err := selectAddCallAimed(context.Background(), testCallSide, 322.6, 0, 29, p.quote, p.near)

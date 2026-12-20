@@ -347,17 +347,14 @@ func (g gammaLogf) recovered(key string) {
 
 // gammaServerLog is the daemon's gamma logger. The gamma refresh retries a
 // failed compute every gammaErrorRetryTTL (escalating), and each attempt
-// repeated its whole block of prewarm, combine and abort warnings: on
-// 2026-10-12, 42 prewarm lines were 7 runs of 6 expiries. A failure streak
-// now warns once, on its first failure (one prewarm line per class, the
+// repeated its whole block of prewarm, combine and abort warnings (42
+// prewarm lines in one day were 7 runs of 6 expiries). A failure streak
+// warns once, on its first failure (one prewarm line per class, the
 // expiry count folded in, with the error that names the cause); repeats log
 // at debug, and the first success writes one WARN that pairs the opening
 // line. A failure during an incident the gateway outage owner holds is that
 // outage's symptom: it logs at debug through logGatewayDependency and opens
-// no streak.
-//
-// Owner instruction (Oliver, in chat, 2026-10-13 09:04 CEST): dependents of
-// an owned outage log through the owner.
+// no streak. Dependents of an owned outage log through the owner.
 type gammaServerLog struct{ s *Server }
 
 func (g gammaServerLog) Infof(format string, args ...any) {
@@ -782,7 +779,7 @@ func computeGammaZeroFor(
 		sym, params.WorkerCount, params.ExpiryCount, params.StrikeWidthPct, params.SweepRangePct)
 
 	// 1. Underlying spot snapshot.
-	// 23/5 mixed-mark policy (Owner decision 2026-12-09 07:06 CET, Change 16):
+	// 23/5 mixed-mark policy:
 	// when a forced gamma run executes while the US options session is shut,
 	// prefer the last options-session spot held by Canary so spot and frozen
 	// closed-session volatilities align to the same session.
@@ -885,7 +882,7 @@ func computeGammaZeroFor(
 	// Keep the connection's current market-data mode. The ordinary path is
 	// type 2 (frozen-aware); the single retry after a typed RTH 354 holds a
 	// type-3 lease around this whole fan-out.
-	// Verified 2026-05-21: the live chain read for SPY (chain.fetch) works
+	// Verified live: the live chain read for SPY (chain.fetch) works
 	// off-hours via the same handleOptionComputation routing the gamma
 	// fan-out depends on — both run under type=2 and the chain read reliably
 	// gets model ticks per leg.

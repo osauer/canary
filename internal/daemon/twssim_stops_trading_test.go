@@ -133,11 +133,11 @@ func TestSimulatedTWSTrailingLimitRestsThenFills(t *testing.T) {
 }
 
 // A limit off the contract's price grid is refused by the broker's own
-// check at the WhatIf (110, as paper TWS answered for an option on
-// 2026-12-16), so nothing is previewed as sendable and nothing reaches the
-// wire: SYNA's grid is one cent (an add), an SEHK line's the HKEX spread
-// table, 0.05 between 20 and 100 (an explicit-limit order). The broker's
-// 110 reaches the daemon; what the owner reads is logged.
+// check at the WhatIf (110, as paper TWS answered for an option), so
+// nothing is previewed as sendable and nothing reaches the wire: SYNA's grid
+// is one cent (an add), an SEHK line's the HKEX spread table, 0.05 between
+// 20 and 100 (an explicit-limit order). The broker's 110 reaches the daemon;
+// what the owner reads is logged.
 func TestSimulatedTWSBrokerRefusesAPriceOffItsGrid(t *testing.T) {
 	d := startSimDesk(t, twssim.Options{}, true)
 	refused := func(what string, preview rpc.OrderPreviewResult, rerr *rpc.Error, before int) {

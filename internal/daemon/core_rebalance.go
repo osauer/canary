@@ -19,8 +19,8 @@ import (
 )
 
 // The core sleeve's monthly rows (internal-docs/design/core-sleeve.md, phase
-// 2, option A; owner decision 2026-10-14: the owner confirms each row on a
-// device first, automatic submission comes later). While [mandate.core] is
+// 2, option A: the owner confirms each row on a device first, automatic
+// submission comes later). While [mandate.core] is
 // live in the strategy register, each month's decision becomes at most one
 // core_rebalance proposal row: the rule's buy, sell or sale to zero of the
 // core's contract, sized by core_target.go (the frozen target lowered to
@@ -61,9 +61,9 @@ type coreRowInput struct {
 	ScalePct float64
 	Scope    brokerStateScope
 	// ReductionStands says a mandate_reduction row of the core's contract
-	// stands this generation: no core buy beside it. (An open breach
-	// episode held buys too until 2026-10-19; a sleeve inside its
-	// allocation now adds while the reduction runs, as the gate admits.)
+	// stands this generation: no core buy beside it. An open breach episode
+	// does not hold buys: a sleeve inside its allocation adds while the
+	// reduction runs, as the gate admits.
 	ReductionStands bool
 	// Entry is the register entry the row is for; its zero value (and the
 	// core's own entry) is the core.
@@ -460,10 +460,9 @@ func (e *proposalEngine) coreRebalanceProposals(ctx context.Context, policy prot
 	}
 	if plan.Kind == core.ActionBuy && in.ReductionStands {
 		// A buy beside a reduction of its own line never goes. An open
-		// breach episode no longer blocks it (until 2026-10-19 it did): a
-		// sleeve inside its allocation adds while the forced reduction
-		// cuts the sleeve furthest over its own (owner, 2026-10-18 15:31
-		// CEST), and the decision step judges the buy by its sleeve as the
+		// breach episode does not block it: a sleeve inside its allocation
+		// adds while the forced reduction cuts the sleeve furthest over its
+		// own, and the decision step judges the buy by its sleeve as the
 		// gate does.
 		what, line := "core buy", "the core's line"
 		if !in.isCore() {
@@ -536,7 +535,7 @@ func coreRow(policy protectionPolicy, status rpc.ProtectionPolicyStatus, sources
 	}
 	if plan.Hold {
 		// For your review means your review: the standing mandate never
-		// sends a row served while the entry holds (owner, 2026-10-19).
+		// sends a row served while the entry holds.
 		confirm = "this row goes to you for review: you confirm it on your device, and the standing mandate never sends it; nothing else sends it, and it is never pre-authorised"
 	}
 	reason := fmt.Sprintf("%s, decision %s (%s, target %s, %s held): %s %s for the %s session, a DAY limit at the live mid; %s",
@@ -768,7 +767,7 @@ func coreDecisionChanged(recorded, next *coreDecisionRow) bool {
 // carries the time it was re-recorded, and a send between the engine serving
 // the row and that re-record (the controller sends at the first ready read,
 // the record follows on the strategy cadence a minute later) must still
-// count (quality loop, 2026-10-18).
+// count.
 func (s *Server) coreDecisionSubmitted(f *coreFrozenTarget, scope string) bool {
 	e := s.tradeProposals
 	if e == nil || e.store == nil || f == nil || f.Row == nil || f.Row.RowKey == "" {

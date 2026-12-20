@@ -15,7 +15,7 @@ import (
 )
 
 // The minimum is a whole buy in base; a redemption restores cash and is
-// never held to it (owner decision 2026-10-05 18:35 CEST): it sells the gap.
+// never held to it: it sells the gap.
 func TestCashSweepMinimumIsAWholeBuyInBaseAndNeverHoldsARedemption(t *testing.T) {
 	policy := cashSweepTestPolicy(rpc.CashSweepModeActive, 100000)
 	policy.Cash.Sweep.MinOrderNotional = new(10000.0)

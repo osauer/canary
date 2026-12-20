@@ -16,8 +16,8 @@ import (
 )
 
 // A hand-placed sale of the long leg of a spread, small enough that no cap
-// binds, used to go out and leave the short leg uncovered (the 2026-10-07
-// rule only kept the cap on). It is refused at the preview; the same order
+// binds, used to go out and leave the short leg uncovered (the earlier rule
+// only kept the cap on). It is refused at the preview; the same order
 // previewed by the daemon for one of its own paths is not this rule's; and
 // a sale previewed while it took no cover is refused at the send when a
 // short leg has appeared since.

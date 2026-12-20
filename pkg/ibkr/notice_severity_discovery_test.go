@@ -108,7 +108,7 @@ func TestDefinitionMissSeverityDependsOnConID(t *testing.T) {
 }
 
 // A currency pair's notice names the whole pair: "EUR CASH" alone could be
-// any of the account's EUR.* pairs, so a refusal on 2026-10-07 could not be
+// any of the account's EUR.* pairs, so a live refusal could not be
 // tied to the one an order preview needed.
 func TestCashNoticeNamesThePair(t *testing.T) {
 	buf := captureConnectorLogs(t)
@@ -124,8 +124,7 @@ func TestCashNoticeNamesThePair(t *testing.T) {
 // the outage's echo whatever the security type: debug, counted on the
 // restore bookend. After the settle an index miss warns again, and a
 // cached-conID miss keeps its stale-identity warning.
-// Owner instruction (Oliver, in chat, 2026-10-13 09:04 CEST): dependents of
-// an owned outage log through the owner.
+// Dependents of an owned outage log through the owner.
 func TestDefinitionMissDuringBackendOutageStaysInDebug(t *testing.T) {
 	buf := captureConnectorLogs(t)
 	c := NewConnector(&ConnectorConfig{})

@@ -12,9 +12,9 @@ import (
 
 // An option's closes are read by its contract id alone, as hourly midpoint
 // bars folded to each New York day's last one. Hourly TRADES bars went
-// unanswered on thin contracts (live, 2026-11-19), so the request must ask
+// unanswered on thin contracts (seen live), so the request must ask
 // for MIDPOINT. IBKR has no end-of-day bars for an option
-// on its smart route (live, 2026-11-19: "No data of type EODChart is
+// on its smart route (seen live: "No data of type EODChart is
 // available for the exchange 'BEST' and the security type 'Option'"), so the
 // request must not ask for "1 day". It carries the option's own id and
 // security type and no symbol, whatever the caller put in the symbol field

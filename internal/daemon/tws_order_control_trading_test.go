@@ -266,11 +266,11 @@ func TestTWSOrderControlOrdersOpenShowsEligibility(t *testing.T) {
 	}
 }
 
-// The owner's decision of 2026-12-06 11:31 CET: no night orders, and a change
-// that keeps one working counts. A change to an order placed by hand in TWS
-// with the outside-regular-hours mark is refused while US stocks are in the
-// night session, and nothing reaches the wire; the cancel still runs, and so
-// does a change in the day session or to an order without the mark.
+// No night orders, and a change that keeps one working counts. A change to
+// an order placed by hand in TWS with the outside-regular-hours mark is
+// refused while US stocks are in the night session, and nothing reaches the
+// wire; the cancel still runs, and so does a change in the day session or to
+// an order without the mark.
 func TestTWSOrderControlModifyHonoursTheNightRule(t *testing.T) {
 	change := func(t *testing.T, phase marketcal.Phase, marked bool, action string) (*twsControlRig, *rpc.OrderTWSControlResult) {
 		t.Helper()

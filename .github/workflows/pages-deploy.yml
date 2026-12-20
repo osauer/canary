@@ -9,7 +9,7 @@ concurrency:
   cancel-in-progress: true
 
 # Two jobs on purpose. As one job, the deploy step listed the run's artifacts
-# in the same second the upload was finalised; on 2026-11-19 it found none
+# in the same second the upload was finalised; once it found none
 # and failed, and a re-run then uploaded a second artifact of the same name,
 # which the deploy step refuses. The release waits for this workflow, so that
 # stopped a release fire. Apart, the deploy job starts only after the build

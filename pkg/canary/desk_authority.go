@@ -36,8 +36,9 @@ type DeskAuthorityControlParams = canaryrpc.DeskAuthorityControlParams
 // DeskAuthorityStatus is the persisted and effective authority.
 type DeskAuthorityStatus = canaryrpc.DeskAuthorityStatus
 
-// DeskAuthority reads the mandate's effective state, including a hold by the
-// a breach of the mandate's loss room (HeldBy; before 2026-10-31 the drawdown brake).
+// DeskAuthority reads the mandate's effective state, including a hold by a
+// breach of the mandate's loss room (HeldBy; in older records the drawdown
+// brake).
 func (c *Client) DeskAuthority(ctx context.Context) (*DeskAuthorityStatus, error) {
 	var out DeskAuthorityStatus
 	if err := rpc.Call(ctx, rpc.CallerFunc(c.callPrivate), api.DeskAuthorityStatus, rpc.NoParams{}, &out); err != nil {
@@ -75,7 +76,7 @@ func (c *Client) ControlDeskAuthority(ctx context.Context, in DeskAuthorityContr
 	return &out, nil
 }
 
-// Desk's one-click mandate override (owner, 2026-10-29 15:31 CET): Canary
+// Desk's one-click mandate override: Canary
 // prepares exact terms for an override of mandate.vol_target_pct only, and
 // grants it once the owner's device signature over Desk's review of them
 // verifies against the key pinned in [desk_device]. No origin claim grants

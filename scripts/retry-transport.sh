@@ -8,7 +8,7 @@
 # the command's own verdict and is returned at once, so a refused document or a
 # bad checksum is never retried into a pass.
 #
-# Added 2026-12-17 07:29 CET: the v3.55.1 registry publication failed on one
+# Why it exists: the v3.55.1 registry publication failed on one
 # TLS handshake timeout from `mcp-publisher validate`, with the release already
 # public, and passed unchanged on a manual re-run.
 #

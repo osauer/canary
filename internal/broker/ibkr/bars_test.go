@@ -42,7 +42,7 @@ func (f *delayedChartFake) BeginDelayedHistoricalData(context.Context) (func(), 
 // A history read IBKR refuses for want of a market data permission is read
 // again under a delayed lease, which is released whatever the answer; a
 // refusal of the delayed read too, or no lease, returns the original refusal
-// (owner, 2026-10-31: no Xetra subscription). Moved from the daemon with the
+// (the account has no Xetra subscription). Moved from the daemon with the
 // retry in WP2; the assertions are the daemon's.
 func TestHistoryRefusedForPermissionReadsDelayed(t *testing.T) {
 	refused := &ibkrlib.HistoricalRequestError{Code: 162, Message: "Historical Market Data Service error message:No market data permissions for IBIS2 STK"}

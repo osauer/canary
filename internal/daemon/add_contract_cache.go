@@ -14,7 +14,7 @@ import (
 
 // addContractCache keeps the broker's answers to the lookups option
 // discovery (add market, strategy spreads) repeats: an exact contract's
-// resolution and an underlying's option chain. On 2026-11-24 each expiry
+// resolution and an underlying's option chain. Uncached, each expiry once
 // spent 1.2 to 3.4 s looking up contracts, and the Add sheet repeats the same
 // lookups on every open and every refresh. Identities only: no price is kept,
 // and every quote is read fresh with its own clock.

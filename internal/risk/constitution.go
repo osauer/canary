@@ -30,16 +30,16 @@ const (
 )
 
 // EnforcementHard marks a pre-trade gate: the order limits refuse an order
-// preview outright, and since 2026-10-09 18:46 CEST (owner decision: an
-// engaged brake is a block) it is the block tier's one enforcement class: a
-// latched or breached block tier refuses every risk-adding order, and so
-// does stale capital evidence, because the brake cannot be shown released.
-// The shadow and advisory classes of phases 1–3 are retired; a file that
-// still names one is refused, so a brake is never read as observation.
+// preview outright, and, because an engaged brake is a block, it is the block
+// tier's one enforcement class: a latched or breached block tier refuses every
+// risk-adding order, and so does stale capital evidence, because the brake
+// cannot be shown released. The shadow and advisory classes of phases 1–3 are
+// retired; a file that still names one is refused, so a brake is never read as
+// observation.
 const (
 	EnforcementHard     = "hard"
-	EnforcementShadow   = "shadow"   // retired 2026-10-09; refused by validation
-	EnforcementAdvisory = "advisory" // retired 2026-10-09; refused by validation
+	EnforcementShadow   = "shadow"   // retired; refused by validation
+	EnforcementAdvisory = "advisory" // retired; refused by validation
 )
 
 // DrawdownReleaseManual and DrawdownReleaseAutomatic are the values of
@@ -68,21 +68,20 @@ type Constitution struct {
 	PositionAdd *StockAddPolicy `toml:"position_add" json:"position_add,omitempty"`
 	// PortfolioPlan supplies advisory targets only; it grants no order authority.
 	PortfolioPlan *PortfolioPlanPolicy `toml:"portfolio_plan" json:"portfolio_plan,omitempty"`
-	// OrderLimits holds the per-order gates (owner decision 2026-10-05
-	// 19:56 CEST). A pointer, so a policy without the table keeps its
-	// fingerprint; absent means every order preview is refused.
+	// OrderLimits holds the per-order gates. A pointer, so a policy without
+	// the table keeps its fingerprint; absent means every order preview is
+	// refused.
 	OrderLimits *ConstitutionOrderLimits `toml:"order_limits" json:"order_limits,omitempty"`
 	// DeskDevice pins the owner's device credential Desk enrolled, so Canary
 	// verifies a Desk save's device confirmation itself before it changes
-	// [order_limits] (owner decision 2026-10-07 08:33 CEST; daemon
-	// cash_policy_device.go). The owner writes it once, by hand, from the
-	// key Desk shows; it is the trust anchor, so it is in the fingerprint
-	// and a change to it is a revision. A pointer: absent keeps every
-	// existing fingerprint.
+	// [order_limits] (daemon cash_policy_device.go). The owner writes it once,
+	// by hand, from the key Desk shows; it is the trust anchor, so it is in
+	// the fingerprint and a change to it is a revision. A pointer: absent
+	// keeps every existing fingerprint.
 	DeskDevice *ConstitutionDeskDevice `toml:"desk_device" json:"desk_device,omitempty"`
 	// Mandate is the owner's maximum loss and volatility budget on the risk
-	// base (owner decisions 2026-10-14; mandate.go). A pointer: absent keeps
-	// every existing fingerprint and the mandate gate is inactive.
+	// base (mandate.go). A pointer: absent keeps every existing fingerprint
+	// and the mandate gate is inactive.
 	Mandate *ConstitutionMandate `toml:"mandate" json:"mandate,omitempty"`
 }
 
@@ -245,10 +244,10 @@ type ConstitutionCadence struct {
 }
 
 // ConstitutionNudgeCadence carries optional overrides for cadence-driven
-// nudges. Both fields default in code (operator decision 2026-08-03: the
-// desk clock and warning horizon are operating cadence, not risk policy):
-// an absent Timezone means the machine's local timezone, an absent
-// ReconcileWarningDays means DefaultReconcileWarningDays.
+// nudges. Both fields default in code (the desk clock and warning horizon are
+// operating cadence, not risk policy): an absent Timezone means the machine's
+// local timezone, an absent ReconcileWarningDays means
+// DefaultReconcileWarningDays.
 type ConstitutionNudgeCadence struct {
 	Timezone             *string `toml:"timezone" json:"timezone"`
 	ReconcileWarningDays *int    `toml:"reconcile_warning_days" json:"reconcile_warning_days"`
@@ -263,7 +262,7 @@ type ConstitutionMonthlyCadence struct {
 	NudgeAtLocal *string `toml:"nudge_at_local" json:"nudge_at_local"`
 }
 
-// Cadence defaults (operator-accepted 2026-08-03): every cadence key
+// Cadence defaults: every cadence key
 // defaults in code so a policy file never needs the exact key phrases; an
 // authored key is an override, never approval material.
 const (
@@ -383,7 +382,7 @@ func (c Constitution) Validate() error {
 	switch c.Drawdown.BlockEnforcement {
 	case "", EnforcementHard:
 	case EnforcementShadow, EnforcementAdvisory:
-		return fmt.Errorf("drawdown.block_enforcement %q was retired on 2026-10-09: the brake is a block; write \"hard\" or remove the key", c.Drawdown.BlockEnforcement)
+		return fmt.Errorf("drawdown.block_enforcement %q is retired: the brake is a block; write \"hard\" or remove the key", c.Drawdown.BlockEnforcement)
 	default:
 		return fmt.Errorf("drawdown.block_enforcement %q is invalid; the only class is hard", c.Drawdown.BlockEnforcement)
 	}
@@ -536,7 +535,7 @@ func (c *Constitution) ReleasesAutomatically() bool {
 
 // SignoffRequired reports whether a sibling-policy version change needs an
 // operator pin update in [inventory] before governance evidence counts as
-// clean. Default false (operator decision 2026-08-14): on a single-trader
+// clean. Default false: on a single-trader
 // desk the sibling file edit is itself the human act, and a second signature
 // is ritual; pins stay informational. Regulated desks opt back in with
 // require_signoff = true.
@@ -601,7 +600,7 @@ func (c Constitution) UnapprovedKeys() []string {
 	out = append(out, c.Mandate.UnapprovedKeys()...)
 	// cadence.* keys are deliberately not approval material: the timezone
 	// reads from the machine and every other cadence value defaults in code;
-	// authored keys are overrides (operator decision, 2026-08-03). Invalid
+	// authored keys are overrides. Invalid
 	// overrides fail Validate, never this list.
 	return out
 }

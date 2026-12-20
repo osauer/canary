@@ -12,7 +12,7 @@ import (
 )
 
 // What names an order is its mode, account and client id; the socket it was
-// placed through is not a gate (owner, 2026-10-20 08:00 CEST).
+// placed through is not a gate.
 func TestValidateOrderViewMatchesGateNamesTheOrderByModeAccountAndClient(t *testing.T) {
 	t.Parallel()
 	status := rpc.TradingStatus{Mode: "live", Account: "U1234567", ClientID: 15, Endpoint: "127.0.0.1:4001"}

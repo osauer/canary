@@ -11,11 +11,10 @@ import (
 	"strings"
 )
 
-// The strategy register (internal-docs/design/strategy-register.md; owner
-// decision 2026-10-18 09:01 CEST: "Accept the four review fixes: one
+// The strategy register (internal-docs/design/strategy-register.md): one
 // register for all machine strategies, the ladder stage in Canary's risk
 // policy, shadow on the production path, and strategies declaring the data
-// Canary collects."). Every machine strategy is one owner-written entry:
+// Canary collects. Every machine strategy is one owner-written entry:
 // [mandate.core] is the first, kept under its name, and every later one is a
 // [mandate.strategies.<id>] table. Code reads Register(), never the tables.
 
@@ -73,7 +72,7 @@ type ConstitutionMandateStrategy struct {
 	// capital K, as the lab's design run writes it; optional, and unwritten
 	// the kill rule cannot fire (strategy-evaluator.md §3).
 	KillDrawdownK *float64 `toml:"kill_drawdown_k" json:"kill_drawdown_k,omitempty"`
-	// The signal series, optional (strategy-evaluator.md §7, 2026-10-19):
+	// The signal series, optional (strategy-evaluator.md §7):
 	// another listed share class of the same fund whose daily closes the
 	// signal and the volatility are read on while the traded line's own
 	// closes do not yet fill the evaluator's window, by ISIN and the

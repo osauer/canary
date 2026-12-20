@@ -19,9 +19,9 @@ import (
 // an agent, or a write that names no origin, may change only the collection
 // settings; the owner's settings (the protection control, the collection off
 // switches, the preferences) take a human terminal or the paired console;
-// the safety controls a human terminal only. Until 2026-10-18 an agent could
-// write every key but trading.*, the hook's refusal stepped round with a
-// flag before the verb.
+// the safety controls a human terminal only. An agent once could write every
+// key but trading.*, the hook's refusal stepped round with a flag before the
+// verb.
 func TestPlatformSettingsClassesByOrigin(t *testing.T) {
 	t.Parallel()
 	patches := map[string]string{
