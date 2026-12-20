@@ -2,6 +2,36 @@
 
 All notable changes to this project are documented here. The project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html), and release entries follow [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) categories (Added / Changed / Deprecated / Removed / Fixed / Security).
 
+## v4.0.1 — 2026-12-20 18:05 CET
+
+### What's new
+
+- This release closes gaps in the checks that keep an AI assistant from changing your Rulebook limits or running a broker command you did not ask for. Update if an assistant has shell access to Canary through Claude Code or Codex. The release changes none of your limits, and no order could get past the daemon's own checks, before this release or after it.
+
+### Security
+
+- `canary rules policy set` and `canary rules policy reset` changed your Rulebook limits for any caller, so an assistant with shell access could loosen a limit. Both now run only from an interactive terminal; run by an assistant, or without a terminal on standard input (a pipe, a scheduled job), they refuse and write nothing. Reading the limits with `canary rules policy` is unchanged. If an assistant has had shell access, compare `canary rules policy` with the limits you set.
+- The check that the Claude Code plugin runs before an assistant's shell command could be passed by a broker command with a help word elsewhere on the line, with no spaces around `;` or `&&`, with a backslash or a variable inside a word, with a single-dash flag, fed through `xargs`, or on a very long line. The check now judges each command the shell would run and refuses a line it cannot read. An assistant's write command must now be the only command on the line, with no variable, environment prefix or wrapper such as `timeout`; such lines passed before and are now refused. Nothing else you relied on changed for orders: the daemon's authorisation, preview, journal and freeze checks applied to every order throughout.
+
+### Changed
+
+- `canary rules policy set` and `canary rules policy reset` run by an assistant or without a terminal are refused with a message that says where to run them. Before, they wrote the policy file.
+- The permissions the Claude Code skill and the example settings suggest now allow six `canary rules` read patterns: five exact commands and `canary rules history` with its flags. Before, they allowed every command starting with `canary rules`; if you copied `Bash(canary rules*)` into your own settings, replace it with the list in `examples/canary.settings.json`.
+- In a build without broker writes, with `trading.tws_order_control.enabled` on, `canary settings` reports TWS order control as unavailable on a paper account as well as a live one, and `canary orders open` no longer offers to cancel or change orders entered in TWS. Before, paper read as available although that build cannot send the request.
+- A release on an older version line no longer becomes GitHub's latest release, and publishes to npm under `latest-v<major>` so that `latest` stays on the newest line.
+
+### Fixed
+
+- `canary data health` could show credit or funding as current while one of the two series behind the row had gone more than a day without an answer; the row now reports the worse of the two. Outside trading hours it now also reports when Cboe refuses the VIX3M close.
+- A "refresh blocked" warning for proposals or opportunities could be logged after the refresh had already recovered.
+- `canary update` could offer a release candidate that GitHub did not mark as a prerelease; a version with a prerelease suffix is now never offered.
+- The npm launcher failed to start when its cache held a broken link; it now repairs the cache.
+- `Connection.Connect` in `pkg/ibkr` panicked on a nil context; it now treats one as `context.Background`.
+- The Go documentation for `pkg/canary` shows the value of each constant instead of a reference to another package.
+- The MCP server card described most tools with out-of-date text; it now carries the descriptions the server itself gives.
+- The command on the releases page that rewrites a Go program's imports from v3 to v4 failed on file names with spaces and could treat the start of one file as part of the previous file's import block.
+- Public pages were out of date: the Go page said to import the root package and now names `github.com/osauer/canary/v4/pkg/canary`; `canary update` was said to follow the latest tag and stays on your installed major version; the Claude Desktop bundle was called signed; order staging did not say it needs TWS; and the description of IBKR's hosted connector now covers its order drafting and Autonomous Trading mode.
+
 ## v4.0.0 — 2026-12-20 11:10 CET
 
 ### What's new
