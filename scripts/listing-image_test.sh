@@ -53,6 +53,23 @@ fi
 grep -qF "no initialize result" <<<"$out" || fail "probe said: $out"
 grep -qF "starting" <<<"$out" || fail "probe hid the server's stderr: $out"
 
+# The same when the server is gone before the probe writes its requests,
+# whether or not the caller ignores SIGPIPE (hosted runners do): a copy of
+# the probe that waits before writing still reports the missing answer.
+awk '{ print } /^exec 3>"\$work\/in"$/ { print "sleep 1" }' "$probe" >"$test_root/late-probe.sh"
+[ "$(grep -c '^sleep 1$' "$test_root/late-probe.sh")" -eq 1 ] || fail "could not delay the probe's write"
+for sigpipe in default ignored; do
+	if out="$(
+		[ "$sigpipe" = default ] || trap '' PIPE
+		MCP_PROBE_TIMEOUT=5 bash "$test_root/late-probe.sh" sh -c 'echo starting >&2; exit 3' 2>&1
+	)"; then
+		fail "probe passed a server that exited before the requests (SIGPIPE $sigpipe): $out"
+	fi
+	grep -qF "no initialize result" <<<"$out" || fail "probe lost its diagnosis (SIGPIPE $sigpipe): $out"
+	grep -qF "starting" <<<"$out" || fail "probe hid the server's stderr (SIGPIPE $sigpipe): $out"
+	! grep -qF "jsonrpc" <<<"$out" || fail "probe printed its own requests (SIGPIPE $sigpipe): $out"
+done
+
 # A stand-in docker: `info` fails unless DOCKER_UP is set, `build` reads its
 # context, `run` records its arguments and starts the stub server.
 mkdir -p "$test_root/bin"

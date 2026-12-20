@@ -34,10 +34,16 @@ server_pid=$!
 # Hold stdin open until both answers arrive: a server may stop at end of
 # input before it answers the last request.
 exec 3>"$work/in"
-printf '%s\n' \
-	'{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-06-18","capabilities":{},"clientInfo":{"name":"canary-mcp-probe","version":"0"}}}' \
-	'{"jsonrpc":"2.0","method":"notifications/initialized"}' \
-	'{"jsonrpc":"2.0","id":2,"method":"tools/list","params":{}}' >&3
+# A server that has already exited takes no requests. That is not this
+# script's failure: the checks below report the missing answers and show
+# the server's stderr.
+(
+	exec >&3 2>/dev/null
+	printf '%s\n' \
+		'{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-06-18","capabilities":{},"clientInfo":{"name":"canary-mcp-probe","version":"0"}}}' \
+		'{"jsonrpc":"2.0","method":"notifications/initialized"}' \
+		'{"jsonrpc":"2.0","id":2,"method":"tools/list","params":{}}'
+) || true
 
 # answer prints the first response with the given id. A line that is not
 # JSON is skipped, so a stray log line cannot hide an answer.
