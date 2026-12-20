@@ -1,3 +1,6 @@
+// Copyright (c) 2026 Oliver Sauer
+// SPDX-License-Identifier: MIT
+
 // Public-symbol synthetic observations for rendered Regime coverage.
 export function withRegimeInsights(snapshot, asOf) {
   snapshot.regime = {

@@ -2,10 +2,13 @@
 # Copyright (c) 2026 Oliver Sauer
 # SPDX-License-Identifier: MIT
 
-# Every hand-written Go, shell and JavaScript file starts with the copyright
-# and licence lines, so a file copied on its own still carries the notice the
-# MIT licence asks a copier to keep. Generated files, test fixtures and the
-# code generated from the vendored OpenD definitions are not ours to mark.
+# Every hand-written source file starts with the copyright and licence lines,
+# so a file copied on its own still carries the notice the MIT licence asks a
+# copier to keep: Go, shell, JavaScript and Node modules, Python, CSS, the
+# app's HTML, the Makefile and extensionless executable scripts, each in its
+# own comment form. Generated files, test fixtures, the code generated from
+# the vendored OpenD definitions and the published site pages under docs/
+# (content the site generator and its checks own) are not marked here.
 #
 #   scripts/check-license-headers.sh         list files without the header, exit 1
 #   scripts/check-license-headers.sh --fix   add it to those files
@@ -18,13 +21,23 @@ spdx='SPDX-License-Identifier: MIT'
 fix=0
 [ "${1:-}" = "--fix" ] && fix=1
 
+# covered lists the tracked files the notice applies to, one per line.
+covered() {
+	git ls-files '*.go' '*.sh' '*.js' '*.mjs' '*.py' '*.css' '*.html' 'Makefile'
+	# Extensionless executables that start with a shebang (scripts/pre-commit).
+	git ls-files -s | awk '$1 == "100755" { print $4 }' | while IFS= read -r f; do
+		case "${f##*/}" in *.*) continue ;; esac
+		[ -f "$f" ] && head -c 2 "$f" | grep -q '^#!' && printf '%s\n' "$f"
+	done
+}
+
 missing=0
-for f in $(git ls-files '*.go' '*.sh' '*.js'); do
+for f in $(covered | sort -u); do
 	[ -f "$f" ] || continue
 	case "$f" in
-	testdata/* | */testdata/* | pkg/futu/internal/pb/*) continue ;;
+	testdata/* | */testdata/* | pkg/futu/internal/pb/* | docs/*) continue ;;
 	esac
-	if head -n 5 "$f" | grep -q '^// Code generated .* DO NOT EDIT'; then
+	if head -n 5 "$f" | grep -q 'Code generated .* DO NOT EDIT'; then
 		continue
 	fi
 	if head -n 3 "$f" | grep -qF "$holder" && head -n 3 "$f" | grep -qF "$spdx"; then
@@ -36,13 +49,15 @@ for f in $(git ls-files '*.go' '*.sh' '*.js'); do
 		continue
 	fi
 	case "$f" in
-	*.sh) c='#' ;;
-	*) c='//' ;;
+	*.go | *.js | *.mjs) first="// $holder" second="// $spdx" ;;
+	*.css) first="/* $holder" second="   $spdx */" ;;
+	*.html) first="<!-- $holder" second="     $spdx -->" ;;
+	*) first="# $holder" second="# $spdx" ;;
 	esac
 	tmp=$(mktemp)
-	awk -v c="$c" -v holder="$holder" -v spdx="$spdx" '
-		function header() { print c " " holder; print c " " spdx; pending = 1 }
-		NR == 1 && /^#!/ { print; header(); next }
+	awk -v first="$first" -v second="$second" '
+		function header() { print first; print second; pending = 1 }
+		NR == 1 && (/^#!/ || tolower($0) ~ /^<!doctype/) { print; header(); next }
 		NR == 1 { header() }
 		pending { if ($0 != "") print ""; pending = 0 }
 		{ print }

@@ -1,3 +1,6 @@
+// Copyright (c) 2026 Oliver Sauer
+// SPDX-License-Identifier: MIT
+
 // Fictional contracts, shares and fees only. No owner portfolio data.
 function lendingFixture() {
   return {

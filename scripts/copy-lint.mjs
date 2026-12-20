@@ -1,4 +1,7 @@
 #!/usr/bin/env node
+// Copyright (c) 2026 Oliver Sauer
+// SPDX-License-Identifier: MIT
+
 // Public-copy lint over rendered HTML (the built site, not the sources).
 //
 //   node scripts/copy-lint.mjs [--rebaseline] [--skip <path-part>]...

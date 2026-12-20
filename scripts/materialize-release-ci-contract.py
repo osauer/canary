@@ -1,4 +1,6 @@
 #!/usr/bin/env python3
+# Copyright (c) 2026 Oliver Sauer
+# SPDX-License-Identifier: MIT
 
 """Materialize and verify the CI contract owned by an immutable release tag."""
 

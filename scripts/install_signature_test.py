@@ -1,4 +1,7 @@
 #!/usr/bin/env python3
+# Copyright (c) 2026 Oliver Sauer
+# SPDX-License-Identifier: MIT
+
 """Exercise the installer's actual verifier with ephemeral, synthetic GPG keys."""
 import os
 import pathlib

@@ -1,4 +1,6 @@
 #!/usr/bin/env python3
+# Copyright (c) 2026 Oliver Sauer
+# SPDX-License-Identifier: MIT
 
 """Copy one regular file from an immutable release tag to a safe local path."""
 

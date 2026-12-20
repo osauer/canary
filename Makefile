@@ -1,3 +1,6 @@
+# Copyright (c) 2026 Oliver Sauer
+# SPDX-License-Identifier: MIT
+
 .DEFAULT_GOAL := help
 
 # `--match='v*'` excludes the `canary--vX.Y.Z` plugin tags created by
@@ -446,7 +449,8 @@ product-identity-check: ## Reject retired product/module/site/CLI/MCP identities
 	@./scripts/check-product-identity_test.sh
 
 .PHONY: license-headers-check
-license-headers-check: ## Every hand-written Go, shell and JavaScript file carries the copyright and SPDX lines
+license-headers-check: ## Every hand-written source file (Go, shell, JS, Python, CSS, app HTML, Makefile, scripts) carries the copyright and SPDX lines
+	@./scripts/check-license-headers_test.sh >/dev/null
 	@./scripts/check-license-headers.sh
 
 go-dependencies-check: ## Enforce the minimal product module and tidy isolated build-tool modules

@@ -1,3 +1,6 @@
+// Copyright (c) 2026 Oliver Sauer
+// SPDX-License-Identifier: MIT
+
 // Structural gate for every docs/ HTML page, hand-authored ones included.
 // The generated pages have a byte-exact parity check; hand-authored pages had
 // nothing, and a missing brace in an inline <style> block ships invisibly —

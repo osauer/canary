@@ -1,3 +1,6 @@
+// Copyright (c) 2026 Oliver Sauer
+// SPDX-License-Identifier: MIT
+
 // Synthetic UI evidence. These values exercise presentation, not the engine's
 // arithmetic (which has independent hand-calculated Go fixtures).
 export function withEdgeLearning(result) {

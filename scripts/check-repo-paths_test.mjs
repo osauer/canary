@@ -132,3 +132,23 @@ test("the generated v3 to v4 import map is skipped, and only it", (t) => {
   const named = check(root).problems.map((p) => p.replace(/ -> .*/, ""));
   assert.deepEqual(named, ["docs/docs/start/install.md: code internal/update/missing.asc"]);
 });
+
+test("a nested Markdown page, a Go comment and the Codex rules are checked too", (t) => {
+  const root = fixture(t);
+  const write = (file, body) => {
+    mkdirSync(dirname(join(root, file)), { recursive: true });
+    writeFileSync(join(root, file), body);
+  };
+  write("internal-docs/design/kept.md", "# Kept\n");
+  write("internal/flex/AGENTS.md", "Follow the [root rules](../README.md).\n");
+  write("internal/flex/doc.go", "// Package flex follows internal-docs/design/kept.md and internal-docs/design/gone.md.\npackage flex\n");
+  write(".codex/rules/canary.rules", '# justification cites docs/docs/operate/gone.md\nprefix_rule(pattern = ["x"])\n');
+  write("internal/flex/flex_test.go", "// A fixture names internal-docs/design/fixture-only.md on purpose.\npackage flex\n");
+  execFileSync("git", ["-C", root, "add", "."]);
+  const { problems } = check(root);
+  assert.deepEqual(problems.sort(), [
+    ".codex/rules/canary.rules: code docs/docs/operate/gone.md -> docs/docs/operate/gone.md is not in the tree",
+    "internal/flex/AGENTS.md: link ../README.md -> internal/README.md is not in the tree",
+    "internal/flex/doc.go: code internal-docs/design/gone.md -> internal-docs/design/gone.md is not in the tree",
+  ].sort());
+});

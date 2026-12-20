@@ -1,4 +1,7 @@
 #!/usr/bin/env node
+// Copyright (c) 2026 Oliver Sauer
+// SPDX-License-Identifier: MIT
+
 // Refresh the public card after its real-app synthetic screenshot:
 // node scripts/app-browser-smoke.mjs --round4-synthetic --edge-screenshot docs/social/canary-app-edge.png
 // node scripts/render-social-preview.mjs

@@ -1,4 +1,7 @@
 #!/usr/bin/env python3
+# Copyright (c) 2026 Oliver Sauer
+# SPDX-License-Identifier: MIT
+
 """Read-only checks to run on a real moomoo Singapore or Hong Kong login.
 
 Run it with `canary` on PATH and a daemon set to [broker] kind = "opend". It prints

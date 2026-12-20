@@ -1,3 +1,6 @@
+// Copyright (c) 2026 Oliver Sauer
+// SPDX-License-Identifier: MIT
+
 // lib-app-browser.mjs — helpers shared by the Playwright-driven app
 // scripts (currently app-browser-smoke.mjs): CLI arg parsing,
 // Playwright resolution across runtimes, and `canary app` pairing.

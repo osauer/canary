@@ -1,4 +1,7 @@
 #!/usr/bin/env node
+// Copyright (c) 2026 Oliver Sauer
+// SPDX-License-Identifier: MIT
+
 import { withRegimeInsights } from "../internal/app/web/test/regime-insight-fixture.mjs";
 import { withEdgeLearning } from "../internal/app/web/test/edge-learning-fixture.mjs";
 import { marketTapeFixture } from "../internal/app/web/test/market-tape-fixture.mjs";

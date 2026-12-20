@@ -25,19 +25,24 @@ import { execFileSync } from "node:child_process";
 import { readFileSync, existsSync } from "node:fs";
 import path from "node:path";
 
-export const SOURCES = ["README.md", "AGENTS.md", "install.sh", "docs", "npm", "claude-plugin", ".agents", "internal-docs"];
+export const SOURCES = ["README.md", "AGENTS.md", "install.sh", "docs", "npm", "claude-plugin", ".agents", ".codex", ".github", "internal-docs"];
+
+// Beyond SOURCES, every tracked Markdown page is checked wherever it sits
+// (internal/app/web/AGENTS.md lost its links in the v4 move unnoticed), and
+// every Go file for the Markdown pages its comments and strings cite.
 
 // Files that name paths on purpose before they exist, with the reason.
-export const EXEMPT = new Map([]);
+export const EXEMPT = new Map([
+  ["CHANGELOG.md", "release history names each path as it was when that release shipped"],
+]);
 
 // References that name a path outside today's tree on purpose, with the
 // reason. Keyed by the naming file and the resolved target.
 export const EXEMPT_REFS = [
-  ["internal-docs/design/broker-opend.md", "internal-docs/reviews", "a directory as it stood at commit 5ca14221, named as history"],
-  ["internal-docs/design/broker-opend.md", "docs/canary-opend-buildout-handoff-20261111.md", "a file in Desk's repository, not this one"],
   ["internal-docs/design/localisation.md", "docs/docs/zh-hans", "the generated Simplified tree, which must never be tracked"],
   ["internal-docs/design/localisation.md", "internal/i18n", "a proposed package; product translation is not built"],
   ["docs/docs/reference/releases.md", "module major v3, but go.mod declares v4", "the release history names the /v3 module of v3.38.0 to v3.57"],
+  ["pkg/canary/doc.go", "module major v3, but go.mod declares v4", "the package doc names the v3 module path a program moves from"],
   ["docs/llms-full.txt", "module major v3, but go.mod declares v4", "the v3.38 release note and the module history name the /v3 path"],
 ];
 
@@ -46,9 +51,9 @@ export const EXEMPT_REFS = [
 // move missed fails instead of dropping out of the check.
 export const RETIRED_ROOTS = ["canarytest", "hooks", "settings", "skills", "web"];
 
-const BARE = /\.(sh|mjs|js|ts|json|toml|ya?ml)$/i;
+const BARE = /\.(sh|mjs|js|ts|json|toml|ya?ml|rules)$/i;
 
-const TEXT = /\.(md|markdown|html|txt|json|sh|mjs|js|ts|yml|yaml|toml)$/i;
+const TEXT = /\.(md|markdown|html|txt|json|sh|mjs|js|ts|yml|yaml|toml|rules|go)$/i;
 const PLACEHOLDER = /[*<>{}$[\]|]|\.\.\.\//;
 
 export function tracked(root) {
@@ -169,6 +174,14 @@ export function references(file, text, ctx) {
     }
   }
 
+  if (/\.go$/i.test(file)) {
+    // Go comments and strings cite design pages and handbook pages; a page
+    // that moves or goes must take its citations with it.
+    for (const match of text.matchAll(/(?<![\w./-])((?:internal-docs|docs\/docs)\/[A-Za-z0-9_./-]*\.md)\b/g)) {
+      add("code", match[1], path.posix.normalize(clean(match[1])));
+    }
+  }
+
   if (isMarkdown) {
     for (const match of text.matchAll(/(`+)([^`]+?)\1/g)) {
       for (const word of match[2].split(/\s+/)) {
@@ -228,7 +241,10 @@ export function check(root) {
   const problems = [];
   let count = 0;
   for (const file of [...tree.files].sort()) {
-    const inSource = SOURCES.some((source) => file === source || file.startsWith(`${source}/`));
+    const inSource =
+      SOURCES.some((source) => file === source || file.startsWith(`${source}/`)) ||
+      /\.(md|markdown)$/i.test(file) ||
+      (/\.go$/i.test(file) && !/_test\.go$/.test(file) && !/(^|\/)testdata\//.test(file));
     if (!inSource || !TEXT.test(file) || EXEMPT.has(file)) {
       continue;
     }

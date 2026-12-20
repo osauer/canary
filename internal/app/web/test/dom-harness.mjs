@@ -1,3 +1,6 @@
+// Copyright (c) 2026 Oliver Sauer
+// SPDX-License-Identifier: MIT
+
 import { readFile } from "node:fs/promises";
 
 const indexHTML = await readFile(new URL("../index.html", import.meta.url), "utf8");

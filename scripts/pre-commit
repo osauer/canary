@@ -1,4 +1,7 @@
 #!/bin/sh
+# Copyright (c) 2026 Oliver Sauer
+# SPDX-License-Identifier: MIT
+
 # Git pre-commit hook: run the account-data gate on exactly what is being
 # committed. The gate reads the index, so `make check` before `git add`
 # never sees new edits; at commit time the index is the commit. Every

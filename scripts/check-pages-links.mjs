@@ -1,3 +1,6 @@
+// Copyright (c) 2026 Oliver Sauer
+// SPDX-License-Identifier: MIT
+
 import { readdir, readFile, stat } from "node:fs/promises";
 import path from "node:path";
 

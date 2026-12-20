@@ -1,4 +1,6 @@
 #!/usr/bin/env node
+// Copyright (c) 2026 Oliver Sauer
+// SPDX-License-Identifier: MIT
 
 // Deterministic, dependency-free renderer for the public architecture diagrams.
 // Visual tokens mirror docs/shared.css so the diagrams read as part of the site.
