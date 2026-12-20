@@ -97,7 +97,7 @@ func renderBondsTable(env *Env, out io.Writer, rows []rpc.PositionBond) {
 }
 
 // renderBondRisk prints the held bonds' rate risk and issuers
-// (internal-docs/design/bond-risk.md, phase 1): per line its issuer, class,
+// (internal-docs/design/bond-orders.md, phase 1): per line its issuer, class,
 // yield, duration, DV01 and loss if yields rise one point, then the book's
 // sums and every line the sums miss. Measurement only.
 func renderBondRisk(env *Env, out io.Writer, rows []rpc.PositionBond, book *risk.BondBook) {
@@ -175,7 +175,7 @@ var bondYieldBasisWords = map[string]string{
 }
 
 // renderBondFacts prints the console's per-line facts
-// (internal-docs/design/bond-risk.md, "Bill and bond facts"): per bill or
+// (internal-docs/design/bond-orders.md, "Bill and bond facts"): per bill or
 // bond the price it trades at and where it was read, its yield on a named
 // basis, the change since the prior close, the value change for a 25 bp rise
 // and the loss per basis point, and what it pays at maturity; beneath each

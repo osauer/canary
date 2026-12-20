@@ -13,7 +13,7 @@ import (
 	"github.com/osauer/canary/v4/internal/rpc"
 )
 
-// The held book (bond-risk.md, phase 1): a Treasury measured from
+// The held book (bond-orders.md, phase 1): a Treasury measured from
 // TreasuryDirect's coupon and maturity at its mark, a bill without issuer
 // evidence measured as a zero, and every line it cannot measure named.
 func TestMeasureBondPositions(t *testing.T) {

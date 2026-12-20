@@ -5,7 +5,6 @@ trend filter is on, sized to its sleeve's risk allocation. The core is its first
 instance. Read this before changing `internal/core`,
 `internal/daemon/strategy_*.go` or the entry keys in `internal/risk/register.go`.
 
-State, checked against the code 2026-12-06 10:07 CET: §1 to §10 are built.
 Strategy one's screen (§11) computes plans and sends nothing. Code cites the
 section numbers; they stay fixed.
 
@@ -104,8 +103,6 @@ uv run lab replay-compare s0_core_sleeve ~/core-replay.json   # the spec's line
 uv run lab replay-table s0_core_sleeve --symbol IUSE.L --out /tmp/iuse.json && \
   uv run lab replay-compare s0_core_sleeve ~/core-replay.json --lab /tmp/iuse.json   # the traded line
 ```
-
-First run, 2026-10-19: the rule agrees; three data findings.
 
 - Open for the owner: the lab spec names the Xetra line, the daemon trades the
   London line, and the target differs by up to 4%. Either the spec names London

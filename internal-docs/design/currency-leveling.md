@@ -2,14 +2,12 @@
 
 Currency leveling proposes FX conversions that repay a currency the account
 has borrowed. This page is for anyone changing the planner, its order path or
-the bundle commands Desk calls. State at 2026-12-06 10:05 CET: built and on
-main since v3.19.0 (branches `currency-auto-level` and `cash-settings` are
-merged), off by default. The repository holds no record of a first live
-conversion, so assumptions A1 to A7 remain proof pending.
+the bundle commands Desk calls. Off by default. Assumptions A1 to A7 are
+`proof pending: first live conversion`.
 
 Code: `internal/daemon/proposal_currency_leveling*.go`,
-`currency_leveling_*.go`, `internal/rpc/currency_leveling.go`. The record
-follows `.agents/docs/risk-policy-contract.md`.
+`currency_leveling_*.go`, `internal/rpc/currency_leveling.go`. Authority and
+policy rules are in the root [AGENTS.md](../../AGENTS.md).
 
 ## Contract
 

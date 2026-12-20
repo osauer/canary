@@ -1,6 +1,6 @@
 # Regime dashboard contract
 
-Updated: 2026-12-06 11:15 CET
+Updated: 2026-12-20 08:46 CET
 
 The daemon's Regime engine reads broad-market stress as one of seven stages:
 `quiet`, `early_warning`, `confirmed_stress`, `panic`, `stabilization`,
@@ -145,6 +145,23 @@ class of its rows.
   `lifecycle.governors[]`. The stage becomes `data_quality` when two clusters
   are affected, when the defect belongs to no cluster, or when it sits in the
   evidence the current stage rests on.
+- A cluster's class is derived from its rows and is never the primitive: a
+  consumer asks about the reading it uses. The VIX day-change arms need the
+  VIX leg only; the term ratio, and with it the term-inversion tape co-sign,
+  needs VIX3M too.
+- A VVIX close on its dated `not_due` schedule is bounded by its next due
+  time, not by `max_age_seconds`.
+- The blank floor of two (operator, 2026-07-31; `RegimeCurrencyBlankFloor`,
+  `internal/rpc/lifecycle.go`) counts impaired clusters as well as defective
+  ones, the stricter reading. While a dark-witness warning is open only
+  witness clusters count toward it.
+- A gamma blocked on open interest, model source or coverage is a defect;
+  only a cadence-only block is excused. While gamma is `pending` readiness
+  stays `ready` with the pending row disclosed (operator, 2026-07-31).
+- The other decided numbers live beside their code: gamma's 30-minute grace
+  in `gammaPublicationWindow` (`internal/daemon/gamma_handler.go`), the VIX3M
+  carry's 1% and 15 minutes in `vix3mCarryMaxVIXMovePct` and
+  `vix3mCarryMaxAge` (`internal/daemon/regime_indicators.go`).
 
 ## Confirmation eligibility and severity governance
 
@@ -230,7 +247,9 @@ Applied after stage selection and disclosed in `lifecycle.governors[]`:
    `confirmed_stress` becomes watch.
 2. If a confirming cluster's source health is stale, partial or degraded,
    severity caps at watch. An unrelated dead feed does not mute a fresh
-   confirmation. A panic on a current SPY print is exempt from both caps.
+   confirmation. A cluster holding its confirmation through its own `not_due`
+   window caps severity only when fewer than two current clusters confirm
+   (since 2026-11-22). A panic on a current SPY print is exempt from both caps.
 3. When equity volatility, funding and cash credit are all eligible red and
    standing, a confirmed stress reads act and sends a push alert, also on a
    flat market and without a tape co-sign (owner, 2026-11-18 16:56 CET).
@@ -313,7 +332,12 @@ values, bands, depths, streaks, freshness, eligibility, cluster tallies, the
 lifecycle decision and governors. Events dedupe on the semantic fingerprint
 with an hourly heartbeat. Each carries `currency_policy`
 (`regime-currency-v1` from 2026-07-31); a replay partitions on it and never
-blends days from either side of a change. `canary settings set regime.journal.enabled=false`
+blends days from either side of a change. Events without the field predate
+2026-07-31. `RegimeCurrencyPolicyVersion` (`internal/rpc/history_index.go`)
+is bumped on every change to how a class is assigned or consumed; at startup
+a stored decision line from another policy or line version is bound by
+publication identity, not compared byte for byte, so an upgrade still starts.
+`canary settings set regime.journal.enabled=false`
 turns collection off.
 
 The band and gate thresholds are heuristics. A threshold set drops

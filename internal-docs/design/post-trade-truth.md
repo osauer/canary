@@ -1,11 +1,8 @@
 # Post-trade truth (phase 3a): Flex ingestion and reconciliation
 
 The daemon fetches IBKR Flex statements daily and reconciles the declared
-capital ledger against them. This page is the post-trade authority contract
-named by [the harness guide](../guides/trading-harness-development.md),
-beside [risk-policy.md](risk-policy.md). State at 2026-12-06 10:05 CET: built
-and live since 2026-07-13; statement flows authoritative since risk-policy v3
-(2026-07-18). The operator's procedure is in
+capital ledger against them. This page is the post-trade authority contract,
+beside [risk-policy.md](risk-policy.md). The operator's procedure is in
 `docs/docs/operate/daily-desk.md`.
 
 Code: `internal/flexstmt` (pure parser), `internal/daemon/flex_fetch.go`,

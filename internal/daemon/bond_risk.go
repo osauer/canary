@@ -14,7 +14,7 @@ import (
 	ibkrlib "github.com/osauer/canary/v4/pkg/ibkr"
 )
 
-// Bond risk of the held book (internal-docs/design/bond-risk.md, phase 1).
+// Bond risk of the held book (internal-docs/design/bond-orders.md, phase 1).
 // Each classified bill or bond is measured at its mark: the issuer evidence
 // a buy is admitted by (bond_evidence.go) supplies issuer, class, coupon and
 // maturity; risk.MeasureBond derives yield, duration and the loss on a

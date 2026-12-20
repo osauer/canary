@@ -3,6 +3,35 @@
 
 // Package strategy reconstructs conservative option-strategy groups from
 // exact current position identities.
+//
+// TWS reports positions as single contracts. A strategy group gives a
+// multi-leg option position one durable identity, so its loss, alerts,
+// reductions and exit are handled as one unit. The daemon owns the groups and
+// keeps no registry: each positions read rebuilds them from the current book
+// with this package and lays Canary's own strategy order records over the
+// result. The CLI and apps render groups and never construct a group or a
+// combination order.
+//
+// Grouping authority runs in order: Canary order lineage, then this
+// package's reconstruction when exactly one decomposition exists, then
+// standalone lines.
+//
+//   - A group carries an id, a revision, exact contract ids, signed leg
+//     ratios and quantities, its source (canary_lineage or inferred) and a
+//     fingerprint of the positions it was read from. An operation names the
+//     id and the revision it expects.
+//   - A held contract quantity is allocated at most once; any remainder is a
+//     standalone line.
+//   - Several plausible decompositions are ambiguous, and the package never
+//     picks the one with the lowest risk number (same-direction legs: a
+//     decision of 2026-09-18). An ambiguous set is still evaluated as one
+//     unit for exits, but it has no combination route and its legs take no
+//     single-contract proposals. A covered call is described, not actionable
+//     as a unit.
+//   - Assignment, exercise, expiry or an outside trade changes the book. A
+//     recorded group whose legs no longer form whole units reads
+//     review_required and is not actionable; while the order journal cannot
+//     be read no group is.
 package strategy
 
 import (

@@ -6,8 +6,7 @@ that room or cannot be measured, and it cuts the book back on a breach. Read
 this before changing `internal/mandate`, `internal/risk/mandate.go` or
 `internal/daemon/mandate_*.go`.
 
-State, checked against the code 2026-12-06 10:07 CET: built. Inactive until the
-owner writes `[mandate]` into `risk-policy.toml`. The forced reduction places
+Inactive until the owner writes `[mandate]` into `risk-policy.toml`. The forced reduction places
 nothing by itself until `mandate_reduction` is listed under
 `[authority].pre_authorised`. `[mandate]` has no default. Beside a written
 `[mandate]`, daemon start writes four sub-tables once, each on a dated owner
@@ -332,7 +331,7 @@ Owner, 2026-10-23 18:22 CEST.
 - The reduction never sells those puts; the verdict reads `reduce` until the
   owner trims (rule 12's trim, owner's device only, 2026-11-14 05:45 CET).
 - Protection premium is not counted in the premium budget, the per-name cap
-  or the option buy gate since 2026-11-22 12:40 CET (commit `331bfba2`); it is
+  or the option buy gate since 2026-11-22 12:40 CET; it is
   shown beside the figure. From 2026-10-27 ("Count it") until then it counted.
   A put with no long book to protect, or past twice the widest band, is a
   directional short and counts.

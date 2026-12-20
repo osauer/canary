@@ -51,8 +51,8 @@ func runChains(ctx context.Context, env *Env, args []string) int {
 	return 0
 }
 
-// chainCSVHeader is the export's column contract (data dictionary:
-// internal-docs/design/option-chain-recorder.md). Empty cells were not
+// chainCSVHeader is the export's column contract, the recorder's data
+// dictionary with the schema in internal/chainrec. Empty cells were not
 // observed; they are never zero-filled.
 var chainCSVHeader = []string{"run_id", "session_date", "symbol", "trading_class", "expiry", "expiry_slot", "strike", "right",
 	"status", "detail", "con_id", "bid", "ask", "last", "bid_size", "ask_size", "volume", "open_interest", "iv", "delta", "gamma",

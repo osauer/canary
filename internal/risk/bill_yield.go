@@ -10,7 +10,7 @@ import (
 	"time"
 )
 
-// Bill facts (internal-docs/design/bond-risk.md, "Bill and bond facts"):
+// Bill facts (internal-docs/design/bond-orders.md, "Bill and bond facts"):
 // the simple money-market yield of a zero-coupon bill from its price per 100
 // of face and its days to maturity, the price at a yield, and the split of a
 // bill's gain since purchase into carry, rates and spread. Pure arithmetic:

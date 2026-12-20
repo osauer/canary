@@ -5,9 +5,8 @@ held while a monthly trend filter is on, sized to the core's risk allocation.
 Read this before changing `internal/core`, `internal/daemon/core_*.go` or the
 `[mandate.core]` schema.
 
-State, checked against the code 2026-12-06 10:07 CET: phases 1 to 3 are built,
-Desk's half included (Desk `automatic_live.go`). Canary serves each month's
-decision as one proposal row, bucket `core_rebalance`, sent by the owner's
+Phases 1 to 3 are built, Desk's half included (Desk `automatic_live.go`).
+Canary serves each month's decision as one proposal row, bucket `core_rebalance`, sent by the owner's
 device confirmation (option A) or by Desk's controller under the standing
 mandate (option B: a buy needs Fully armed, a sale goes under Protection too).
 The FX rule of section 4 is not built. Whether the core runs live is the
@@ -18,7 +17,7 @@ no alpha; no Sharpe, IC or e-value tests it (review S1).
 
 ## Design review
 
-The review of 2026-10-14, by the labels code cites.
+Labels from the review of 2026-10-14, which code cites.
 
 - **B1.** At its cap the core would breach the one-name gap cap. Answer: D4, and
   a buy keeps the core's gap at most at 0.95 of its cap.
@@ -161,7 +160,7 @@ strategies must be live"). `desk.execution.submit` with authority `automatic`
 Items by number: 13, one admission for funds across manual, automatic and
 pre-authorised work, is not built. 16 to 18 (Desk's adapters, controller and
 device arming) are built in Desk. 19, Adaptive, stays at D2's plain limit. 20,
-recovery witnesses with a simulated daemon, was not verified here.
+recovery witnesses with a simulated daemon, is not proven.
 
 ## 3. The mandate
 
@@ -186,7 +185,8 @@ recovery witnesses with a simulated daemon, was not verified here.
 - **Controls.** The brake, Freeze, MANUAL and Disarm stop core buys and cancel
   nothing. An Auto lock on the fund stops core sales too. Under option B a
   brake engagement holds a full mandate at Protection until the owner confirms
-  full again on a device (`desk-automatic-authority.md`).
+  full again on a device ([desk-execution.md](desk-execution.md), "Automatic
+  authority").
 - **Protection (D5).** The core's contract is outside the daemon's
   pre-authorised protection sales (`automaticBucket`); the forced reduction
   still covers it. `desk.execution.submit` carries no such check for a

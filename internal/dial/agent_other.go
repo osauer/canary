@@ -7,9 +7,11 @@ package dial
 
 import "context"
 
-// The launchd agent is macOS only. Elsewhere a daemon in its own session
-// survives the terminal that started it; see
-// internal-docs/design/daemon-lifetime.md for what is not covered on Linux.
+// The launchd agent is macOS only (agent_darwin.go). Elsewhere a daemon in
+// its own session (setsid) survives the terminal that started it, but a
+// starter inside a systemd unit that kills its control group takes the
+// daemon with it. Starting with systemd-run --user is reasoned, not built or
+// tested.
 
 // RunningUnderDaemonAgent reports whether a supervisor started this process
 // as the daemon agent. Only macOS has one.

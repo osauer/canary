@@ -223,7 +223,7 @@ type PositionBond struct {
 	MarketValue        float64   `json:"market_value_ccy"`
 	// Reason says why an unresolved row could not be classified.
 	Reason string `json:"reason,omitempty"`
-	// Bond risk at the mark (internal-docs/design/bond-risk.md, phase 1):
+	// Bond risk at the mark (internal-docs/design/bond-orders.md, phase 1):
 	// the issuer evidence, the yield and modified duration, and in the
 	// account base the market value, the value of a 0.01-point move (DV01)
 	// and the loss on a one-point rise in yields. Nil while unmeasured, and

@@ -643,7 +643,7 @@ func goldenEdge(offset, limit int) rpc.EdgeResult {
 }
 
 // goldenBondFacts is a synthetic held bill book with the console's facts
-// (bond-risk.md, "Bill and bond facts"): a US bill bought through Canary
+// (bond-orders.md, "Bill and bond facts"): a US bill bought through Canary
 // with its gain split and no spread, a French bill against a German
 // benchmark whose spread part runs from a later record, and a bill bought
 // elsewhere whose quote is still on its way.
@@ -1523,7 +1523,7 @@ func goldenBrief(narrative bool) rpc.BriefResult {
 	return res
 }
 
-// goldenBondRisk is a synthetic held bond book (bond-risk.md, phase 1): a
+// goldenBondRisk is a synthetic held bond book (bond-orders.md, phase 1): a
 // measured government note, a measured corporate, and a line the sums miss.
 func goldenBondRisk() ([]rpc.PositionBond, *risk.BondBook) {
 	bonds := []rpc.PositionBond{

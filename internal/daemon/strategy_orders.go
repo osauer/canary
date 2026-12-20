@@ -18,6 +18,28 @@ import (
 	positionstrategy "github.com/osauer/canary/v4/internal/strategy"
 )
 
+// Strategy group orders. The grouping and who owns it are in the strategy
+// package doc; the add and open gates are in strategy_add.go.
+//
+//   - Every operation is one IBKR BAG DAY limit order. Canary never falls
+//     back to a sequence of single-leg orders. Only combinations under the
+//     guaranteed-route policy (guaranteedUSOptionComboLeg) can be previewed
+//     or submitted.
+//   - close reverses every remaining leg in the group's ratio. reduce takes
+//     whole strategy units; an operation that would distort a leg ratio is
+//     refused.
+//   - A preview token binds the whole draft (the group's id, revision and
+//     position fingerprint, every leg), the account, mode and client, the
+//     portfolio and trading-control generations, the quote and the WhatIf.
+//     Submit refuses it when any bound value changed. A token is evidence,
+//     not authority.
+//   - A combination may fill fewer units than asked; that is valid while the
+//     legs keep their ratio. Repricing needs a fresh preview. A roll done in
+//     TWS is observed as a position change.
+//   - The default sold strike's rule numbers live in the opportunity policy's
+//     [add].spread table; a file without it uses Canary's default, marked
+//     canary_default.
+
 func (s *Server) handleStrategyPreview(ctx context.Context, req *rpc.Request) (*rpc.OrderPreviewResult, error) {
 	var p rpc.StrategyPreviewParams
 	if err := decodeFor(api.StrategyPreview, req.Params, &p); err != nil {

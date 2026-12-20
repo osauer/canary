@@ -35,7 +35,41 @@ import (
 // starter's coalition. So the default daemon runs as a per-user launchd
 // agent: `canary restart` installs it, and every start goes through it while
 // it names this binary and this environment. Anything else keeps the direct
-// start. Design: internal-docs/design/daemon-lifetime.md.
+// start. Owner instruction 2026-11-22 09:13 CET: build it; starting at login
+// is fine.
+//
+//   - canary restart installs and loads the agent for the binary it
+//     restarts; canary update and make restart-daemon run it. Nothing else
+//     installs it.
+//   - Any other start uses the agent only when it is installed for this
+//     binary and this scope: the four XDG_* roots, CANARY_CONFIG, CANARY_LOG
+//     and CANARY_SPX_MEMBERS_AUTO_REFRESH. Otherwise the start is direct.
+//   - A development build, a test with its own HOME or socket, and a login
+//     without a GUI session never touch launchd. The agent is bound to the
+//     socket a caller actually starts: a unit test once unloaded the live
+//     agent.
+//   - One agent per user. A restart in another scope leaves it alone, starts
+//     directly and says so.
+//   - Under the agent the daemon ends every exit it chooses with status 0 and
+//     checks the operator's stop intent before it starts, because launchd
+//     restarts the job after a signal or a non-zero status and starts it at
+//     login. A deterministic panic at start is therefore restarted for as
+//     long as it lasts, and a killed daemon comes back.
+//   - A restart unloads the agent on its socket and waits until launchd lets
+//     go (QuiesceDaemonAgent) before its start budget begins.
+//   - canary daemon --remove-agent unloads the agent and deletes the file. It
+//     refuses while the daemon runs; stopping is canary stop, which guards a
+//     working order.
+//   - The job runs as ProcessType Interactive. As Background the daemon took
+//     2m15s to start serving instead of half a minute.
+//   - A client that embeds an older Canary starts the daemon directly, inside
+//     its own coalition.
+//
+// Rejected, so nobody retries them: setsid, a double fork and the private
+// disclaim attribute (all leave the daemon in the starter's coalition,
+// measured); launchctl submit (unloaded with the app); a watchdog (dies in
+// the same coalition); and passing the startup reservation on a token file
+// (two races).
 
 // daemonAgentEnv marks a daemon launchd started; its value is "launchd".
 // docgen:env CANARY_DAEMON_SUPERVISOR | Set to `launchd` by the daemon's macOS launchd agent, never by hand. It tells the daemon that launchd started it, so it ends with status 0 when it refuses to start and honours a stop before it starts.

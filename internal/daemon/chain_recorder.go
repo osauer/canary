@@ -22,9 +22,9 @@ import (
 	ibkrlib "github.com/osauer/canary/v4/pkg/ibkr"
 )
 
-// The option-chain recorder (internal-docs/design/option-chain-recorder.md)
-// is off by default. While off it opens no file and sends nothing; the loop
-// below only reads the setting.
+// The option-chain recorder (contract: the chainrec package doc) runs unless
+// the owner switched it off. While off, or with nothing declared, it opens no
+// file and sends nothing; the loop below only reads the setting.
 const (
 	chainRecorderTick = 30 * time.Second
 	// chainRecorderGatewayGrace is how long a due run waits for the gateway

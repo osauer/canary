@@ -2,8 +2,8 @@
 
 The daemon's writable runtime preferences: who owns them, who may change which
 key, and what a write records. Read before changing a settings, config or
-state surface. State: document version 6 (`platformSettingsDocVersion`,
-`internal/daemon/platform_settings.go`), checked 2026-12-06 09:56 CET.
+state surface. The document's version is `platformSettingsDocVersion` in
+`internal/daemon/platform_settings.go`.
 
 ## Ownership
 
@@ -22,7 +22,7 @@ state surface. State: document version 6 (`platformSettingsDocVersion`,
   decodes and is never read; setting one is refused.
 - Not settings: reviewed terminal earnings evidence
   ([trading-rulebook.md](trading-rulebook.md)), the owner
-  [watchlist](watchlist.md), and market-data entitlements (never stored).
+  watchlist (`internal/daemon/watchlist.go`), and market-data entitlements (never stored).
 - A document that carries a block newer than the decoder's version is refused,
   so a rollback never reads a newer preference as an old one.
 

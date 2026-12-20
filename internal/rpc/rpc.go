@@ -1545,7 +1545,7 @@ type RegimeFreshness struct {
 
 // Regime freshness values compare a row with its native publication cadence.
 // Only fresh is confirmation-eligible; the rest are context or defect
-// (internal-docs/design/regime-input-currency.md).
+// (docs/docs/internals/regime-dashboard.md, "How inputs report currency").
 //
 //   - fresh    — a current observation under the row's own cadence.
 //   - not_due  — the source's publication window is closed, so no newer
@@ -2475,7 +2475,7 @@ type PositionsResult struct {
 	// this section adds the classification and is keyed by con_id.
 	Bonds []PositionBond `json:"bonds,omitempty"`
 	// BondRisk sums the held bonds' value, rate risk and issuers
-	// (internal-docs/design/bond-risk.md, phase 1); nil when none is held.
+	// (internal-docs/design/bond-orders.md, phase 1); nil when none is held.
 	BondRisk *risk.BondBook `json:"bond_risk,omitempty"`
 }
 

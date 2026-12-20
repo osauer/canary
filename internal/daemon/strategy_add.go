@@ -66,7 +66,9 @@ import (
 // needs no sell-to-open permission because the order caps it; a credit
 // spread, a ratio, a calendar or diagonal and a naked sale are refused
 // whatever [order_limits].allow_option_sell_to_open says. What it can lose
-// is the debit paid, bounded as a covered add's is above.
+// is the debit paid, bounded as a covered add's is above. Once held, a sold
+// leg the bought one no longer covers goes to review, and the loss measure
+// counts the vertical at what the pair can still lose (risk.SpreadPairs).
 
 // strategyAdd returns the group of an order that adds units of a held
 // strategy or opens a debit vertical from flat, or nil for every other

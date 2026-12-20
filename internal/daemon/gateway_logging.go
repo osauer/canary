@@ -9,6 +9,37 @@ import (
 	ibkrlib "github.com/osauer/canary/v4/pkg/ibkr"
 )
 
+// Bounded connection diagnostics: an outage logs one warning, a reminder
+// every fifteen minutes and a recovery line, not a warning per symptom.
+// These rules change log severity only; retries, trading gates, data health
+// and typed status are unaffected.
+//
+//   - The daemon owns one in-memory connection incident. The first
+//     observation warns, later details log at debug, and a completed
+//     connection closes it with a warning.
+//   - A dependent symptom (a history, proposal, opportunity, gamma or breadth
+//     refresh failing only because the gateway is unavailable) may join an
+//     open incident and can never open one. Independent defects keep their
+//     warnings. A session the daemon drops on purpose opens no incident.
+//   - P&L silence has its own incident. Only a frame for the current account
+//     subscription closes it; a reconnect or rebuild attempt cannot claim
+//     recovery. P&L recovery carries its originating connection and epoch,
+//     so a retired session's recovery cannot rebuild a successor's
+//     subscriptions.
+//   - The authority store's fail-closed latch is announced once at WARN
+//     through corestore.Options.HealthObserver, saying whether it can recover
+//     or needs a restart; dependent write failures join at debug until the
+//     recovery line (core_store_logging.go, Logger.Warnf).
+//   - Each incident is fixed timestamps, a counter and a mutex
+//     (logepisode.State). The log path makes no database, network or
+//     calendar call and keeps no per-symbol state.
+//   - Stderr goes to the crash log beside the log (dial.CrashLogPath), so a
+//     panic or goroutine dump cannot bury the log stream; the log monitor
+//     reports new content there as one ERROR signal.
+//   - The [daemon] log_* keys in the startup TOML own diagnostic scheduling
+//     (config.Daemon); they are not runtime settings. Unknown scope and a
+//     missing calendar view always warn.
+
 // logGatewayUnavailable is the single warning owner for failed connection
 // attempts and their unavailable-dependent reads. Detailed current evidence
 // remains in status; retries remain visible with debug logging.

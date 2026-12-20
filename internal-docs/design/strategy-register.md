@@ -6,8 +6,8 @@ implements, its sleeve, its risk allocation and its stage. Read this before
 changing `internal/register`, `internal/risk/register.go` or the settings
 classes.
 
-State, checked against the code 2026-12-06 10:07 CET: built; both compiled rules
-send rows. No agent writes an entry, a promotion or a stage.
+Both compiled rules send rows. No agent writes an entry, a promotion or a
+stage.
 
 ## Decision
 

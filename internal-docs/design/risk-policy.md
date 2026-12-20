@@ -6,8 +6,7 @@ judges orders and drawdown against it. This page is for anyone changing a gate,
 a key or a reader of `canary policy`. The owner-facing guide is
 [docs/docs/understand/risk-policy.md](../../docs/docs/understand/risk-policy.md).
 
-State, checked against the code 2026-12-06 10:13 CET: built. Four parts of this
-file refuse orders: `[order_limits]` (`order_risk_limit`, since 2026-10-05),
+Four parts of this file refuse orders: `[order_limits]` (`order_risk_limit`, since 2026-10-05),
 the drawdown brake's block tier (`drawdown_brake`, since 2026-10-09), the
 optional `[mandate]` (`mandate_budget`, `mandate_premium`;
 [mandate-risk-budget.md](mandate-risk-budget.md)) and the optional
@@ -197,7 +196,7 @@ code is `internal/daemon/delta_reduction.go`.
   of the same right only if it expires on or after it ("Expires no earlier",
   2026-10-07 12:28 CEST). Closing a spread as one combo passes.
 - **Stops and working orders respect the cover** (owner decision 2026-12-06
-  20:48 CET, "yes to both", on an outside review; written 2026-12-06 21:04 CET). Three parts,
+  20:48 CET, "yes to both", on an outside review). Three parts,
   all on the cover count above (`deltaCoverage`):
   a stock trailing-stop proposal is sized on the shares that cover no short
   option, and a line covered whole gets a blocked row
@@ -263,9 +262,8 @@ code is `internal/daemon/delta_reduction.go`.
   Its writes are human-only and the read view is CLI-first; only the
   read-only `canary_policy_check` is exposed (`internal/mcp/tools.go`).
 - `canary policy preset`.
-- Recorded as deferred in 2026-07 and not re-verified on 2026-12-06: push
-  alerts for the constitution, automated reports (phase 4) and capital
-  allocation responses (phase 5).
+- Push alerts for the constitution, automated reports (phase 4) and capital
+  allocation responses (phase 5), deferred in 2026-07.
 
 ## Rollback
 

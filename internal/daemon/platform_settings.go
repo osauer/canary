@@ -67,9 +67,9 @@ type platformSettingsData struct {
 }
 
 // platformChainsSettingsData holds the option-chain recorder's preferences
-// (internal-docs/design/option-chain-recorder.md). Enabled nil or false is
-// off; Symbols nil is the default explicit list, an empty list records held
-// option underlyings only.
+// (the chainrec package doc). Enabled nil runs and false is the owner's off
+// switch; Symbols nil is the default research list, an empty list records
+// held option underlyings and declared chains only.
 type platformChainsSettingsData struct {
 	Recorder platformChainRecorderSettingsData `json:"recorder"`
 }

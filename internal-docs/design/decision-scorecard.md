@@ -6,9 +6,8 @@ that a sleeve's trades carry information. It is a daemon-owned verdict
 bands, never a single badge. Read this before changing `internal/scorecard` or
 `internal/daemon/scorecard_*.go`.
 
-State, checked against the code 2026-12-06 10:07 CET: built. The gate thresholds
-are proposals of 2026-10-19 compiled in `internal/scorecard/model.go`; the owner
-has not decided them.
+The gate thresholds are proposals of 2026-10-19 compiled in
+`internal/scorecard/model.go`; the owner has not decided them.
 
 ## Owner decisions
 
@@ -77,7 +76,7 @@ Horizons are 5, 10 and 21 sessions; 10 is primary.
 - **Realised against implied** and **wrapper** (options): unknown where no mark,
   closing fill or option event values the option.
 - **Slippage.** The half-spread paid, from the quote retained at the fill
-  (`fill-quotes.md`), matched by execution id, then by contract and time within
+  (`internal/daemon/fill_quotes.go`), matched by execution id, then by contract and time within
   five minutes. One record never counts for two decisions. A fill before
   `scorecard.FillQuoteCaptureSince` has no quote and never will.
 

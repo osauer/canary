@@ -793,7 +793,8 @@ var RegimeClusterNames = []string{"vol", "credit", "funding", "fx", "gamma", "br
 const RegimeVerdictFloor = 3
 
 // RegimeCurrencyPolicyVersion identifies the input-currency policy a decision
-// event was produced under (internal-docs/design/regime-input-currency.md).
+// event was produced under (docs/docs/internals/regime-dashboard.md, "How
+// inputs report currency").
 // Behaviour changes in how inputs report currency alter the daily fingerprint
 // sequence, so the calibration corpus has to be partitionable: a backtest must
 // never blend days either side of a cutover. Bump on every change to how a
@@ -1024,7 +1025,7 @@ func EvaluateRegimeEligibility(in RegimeEligibilityInput) *RegimeEligibility {
 	out := &RegimeEligibility{}
 	// Currency is an allowlist on fresh, never a denylist of known-bad classes:
 	// a class added later must fail closed until its authority is decided
-	// (internal-docs/design/regime-input-currency.md).
+	// (docs/docs/internals/regime-dashboard.md, "How inputs report currency").
 	if !in.Fresh || !RegimeCurrencyMayConfirm(in.FreshnessClass) {
 		// A row that earned eligibility in its window keeps it through its
 		// own not-due window: no newer observation can exist, so the close
@@ -2237,7 +2238,7 @@ type StressPortfolioSummary struct {
 	// MarginHeadroom is the Rulebook's rule 19 reading the stress read used
 	// for its margin row and margin_cushion_low signal, with rule 19's bands.
 	MarginHeadroom *StressMarginHeadroom `json:"margin_headroom,omitempty"`
-	// BondRisk is the held bonds' book (bond-risk.md, phase 1) the "Rates
+	// BondRisk is the held bonds' book (bond-orders.md, phase 1) the "Rates
 	// and credit" row reads; nil when no bond is held.
 	BondRisk *risk.BondBook `json:"bond_risk,omitempty"`
 	// GrossExcludingBondsPctNLV is the broker's gross position value less the

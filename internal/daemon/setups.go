@@ -20,6 +20,16 @@ import (
 	ibkrlib "github.com/osauer/canary/v4/pkg/ibkr"
 )
 
+// Setup evaluations share IBKR's historical-request budget, 60 per ten
+// minutes across the daemon (pkg/ibkr/ratelimiter.go). The current session is
+// read at most once per contract per completed bar; a baseline costs one
+// request per contract each morning; a failed baseline read is remembered
+// for 15 minutes. Twenty watched names polled once per bar use 40 of the 60.
+// Baselines live in memory: a restart discards them, and a correction that
+// arrives after a session's read is not discovered while that session stays
+// in the window. canary setups coverage shows the cost per contract and
+// session; it is operational evidence, not a signal.
+
 // setupBarSource is the broker surface a setup evaluation reads: the seam's
 // session, instrument resolution and session bars. The broker adapter
 // implements it; daemon tests replace it.

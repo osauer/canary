@@ -47,7 +47,7 @@ type OrderBondTerms struct {
 	// price: one year of coupon on the face, in the contract's currency. The
 	// order's value for the order cap includes it.
 	AccruedBound float64 `json:"accrued_bound,omitempty"`
-	// A buy's rate risk at its limit price (bond-risk.md, phase 1): yield to
+	// A buy's rate risk at its limit price (bond-orders.md, phase 1): yield to
 	// maturity in percent, modified duration in years, and the loss in the
 	// contract's currency on a one-point rise in yields. Nil when the bond
 	// cannot be measured (a sweep bill carries no coupon here).

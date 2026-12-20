@@ -4,11 +4,7 @@
 port that speaks the TWS API at server version 203. The real daemon, its IBKR
 connector and its wire codec run against it. `cmd/canary-sim` runs that daemon
 as a process, so the real `canary` CLI and Desk can drive it. Read before
-writing a scenario or changing the order path. State: built; updated
-2026-12-18 08:11 CET (the broker checks orders, answers cancels with
-faults, works stops and one-cancels-all groups, and breaks its link; the
-tier runs in the gates, with harness assertions and clock and session
-helpers).
+writing a scenario or changing the order path.
 
 ## What it proves, and what it cannot
 
@@ -28,10 +24,9 @@ It does not prove that real TWS accepts a frame or answers as modelled:
   while closed, the combination execution shape, untransmitted parents held
   silently, every scripted fault, the error codes of its order checks, stop
   elections and one-cancels-all. Observed on a paper account (server
-  version 203, 2026-12-15) and not assumed: an order sent with transmit off
-  is in no open-order read, and after a person transmits it in TWS it is
-  listed as Submitted under the client's ID. Still assumed: that TWS also
-  pushes those reports unasked.
+  version 203) and not assumed: an order sent with transmit off is in no
+  open-order read, and after a person transmits it in TWS it is listed as
+  Submitted under the client's ID, with the reports pushed unasked.
 - What has no TWS source is seeded and named in
   `internal/daemon/simulation.go`: the regime's public series, a calm regime
   latch, and one reconcile event.
@@ -116,9 +111,9 @@ canary-sim ctl -dir D position 910603 1 700   # the SYNX 535 put, 64-70 days out
 ```
 
   The put's delta grows with its days to expiry, so the protection is 31.7
-  to 33.4 percent of gross long over the week (`indexProtectedBook` in
-  `internal/daemon` says how). With 600 SYNA it passed 35 percent on a
-  Friday.
+  to 33.4 percent of gross long over the week
+  (`twssim.IndexProtectedBook` in `pkg/ibkr/twssim` builds this book and
+  says how). With 600 SYNA it passed 35 percent on a Friday.
 
 ## A book file
 
@@ -150,7 +145,12 @@ invented figures).
 
 ## Turnkey showcase demo
 
-`canary-sim` also exposes turnkey ephemeral modes backed by `twssim.ShowcaseBook`, `SimulatorShowcase` non-flat regime curves, open `us_equity` and `us_options` sessions, and a seeded synthetic Flex statement in `$XDG_STATE_HOME/ibkr/statements/flex-showcase.xml`:
+`canary-sim` also has turnkey ephemeral modes on its showcase preset: the
+book is `twssim.ShowcaseBook`, the regime's non-flat synthetic series come
+from `simulatedShowcaseRegimeSources` (`internal/daemon/simulation.go`, read
+when `CANARY_SIM_PRESET=showcase`, which `canary-sim` sets), the
+`us_equity` and `us_options` sessions are open, and a synthetic Flex
+statement is seeded in `$XDG_STATE_HOME/ibkr/statements/flex-showcase.xml`:
 
 ```sh
 go run ./cmd/canary-sim demo [--json]       # run a showcase CLI tour and clean up
@@ -158,7 +158,12 @@ go run ./cmd/canary-sim exec <args...>      # run one canary command (brief, rul
 go run ./cmd/canary-sim mcp [--profile ...] # bridge stdio to `canary mcp` with quiet daemon logs
 ```
 
-Every turnkey subcommand creates a temporary stack under `/tmp/canary-demo-*`, waits until the first simulator session, rulebook evaluation, regime snapshot, Edge publication, and proposals are ready, runs the real `canary` CLI (`CANARY_BIN`, sibling/repo `bin/canary`, `PATH`, or `./cmd/canary`), and removes the temporary directory on exit. `canary-sim -preset showcase` starts the long-lived server with the same showcase book and evidence.
+Every turnkey subcommand creates a temporary stack under `/tmp/canary-demo-*`,
+waits until the first simulator session, rulebook evaluation, regime
+snapshot, Edge publication and proposals are ready, runs the real `canary`
+CLI (`CANARY_BIN`, sibling/repo `bin/canary`, `PATH`, or `./cmd/canary`), and
+removes the temporary directory on exit. `canary-sim -preset showcase`
+starts the long-lived server with the same showcase book and evidence.
 
 ## Writing a scenario
 
@@ -266,7 +271,7 @@ sends something the broker would refuse is told so, not filled:
   one it names that the simulator does not work;
 - a price off the contract's grid: the limit, the stop, a trail's starting
   stop, on the minimum tick in the order's currency or the HKEX spread table
-  (110; paper TWS refused an option limit so at review on 2026-12-16);
+  (110, as paper TWS refuses an option limit off its tick at review);
 - a placeOrder on the id of an order that has ended (104 filled, 103
   cancelled or rejected); on a working order's id it is a modify.
 
@@ -286,11 +291,10 @@ state. An order pending a cancel still works and can fill.
   side, and each scenario, or each subtest that starts its own daemon, runs
   in the first copy that claims it (`requireSimTier`). A scenario must keep
   its state to itself (its own daemon, simulator and temporary
-  directories); the simulated calendar and clock are per process. The tier
-  took 62 s for 142 scenarios on 2026-12-18; its floor is the slowest
-  scenario.
+  directories); the simulated calendar and clock are per process. The
+  tier's floor is its slowest scenario.
 - Full gates wait for each other: `make check`, `make test` and `make
   test-sim`, from any worktree, take one machine-wide lock
   (`scripts/with-gate-lock.sh`); a second gate names the holder and waits,
-  since two side by side failed timed scenarios (2026-12-18).
+  because two side by side fail timed scenarios.
 - `pkg/ibkr/twssim` has its own engine tests on a bare TCP client.

@@ -3,19 +3,14 @@
 The decisions behind the Regime read: which reds may confirm stress, how
 severity is capped, what the decision corpus must keep, and what is still
 open. For anyone changing a regime threshold, gate, stage rule or the
-decision events. Built and live; every threshold set is still
-`pending_backtest`. Checked against the code 2026-12-06 09:56 CET.
+decision events. Every threshold set is still `pending_backtest`.
 
 The reader-facing contract (rows, bands, stage triggers, headline table) is
 [regime-dashboard.md](../../docs/docs/internals/regime-dashboard.md). Input
-currency is [regime-input-currency.md](regime-input-currency.md). This file
+currency is its section "How inputs report currency". This file
 keeps what those and the code do not: the decisions, their dates, the
 evidence they rest on and the open questions. Part numbers are cited from
 code; do not renumber.
-
-The mechanism exists because of 2026-06-12: a 7 bp HYG break one session old
-and a prior-evening gamma result confirmed each other into "Broad stress
-regime / act" against a green tape.
 
 ## Part 1: Eligibility
 
@@ -161,7 +156,8 @@ stage's evidence is still eligible.
 
 ## Part 3: Currency
 
-Replaced on 2026-07-31 by [regime-input-currency.md](regime-input-currency.md).
+Replaced on 2026-07-31 by "How inputs report currency" in
+[regime-dashboard.md](../../docs/docs/internals/regime-dashboard.md).
 The served age bounds per cluster are `RegimeSourceMaxAgeSeconds`
 (`internal/rpc/lifecycle.go`). Served rows carry no ticking age field: the
 app hashes the monitor result to detect change, so clients derive age from
@@ -210,26 +206,17 @@ raw fallback (Part 1).
 - Every gate, co-sign level and age bound stays a code constant until its set
   is promoted. A user-tunable gate would make the corpus incomparable.
 
-## Part 7: Shadow scoring experiment (2026-08-06)
+## Part 7: Stale lanes overnight
 
-A continuous strength score ran beside the stage machine and was removed
-(decision-line versions 3 and 4 carried it). Its 10.5-hour window held 12
-distinct states and no red-band event, so it could not decide whether a score
-should replace bands and gates. Deciding that needs at least two independent
-stress episodes plus a calm baseline, which is months. Readings under
-different model ids must not be pooled. Compare models on severity, not on
-stage names: every disagreement in the window had the same served severity.
-
-Open question it raised: overnight, with five or six clusters ranked and
-current, should stale lanes elsewhere suppress the verdict or only qualify
-it? Not decided.
+Open question: overnight, with five or six clusters ranked and current,
+should stale lanes elsewhere suppress the verdict or only qualify it? Not
+decided. Readings under different model ids must not be pooled; compare
+models on severity, not on stage names.
 
 ## Part 8: Roles, the VVIX line, witness health (2026-11-18)
 
 Owner instruction 2026-11-18 08:29 CET: a Regime warning on every trading day
-is wrong and needs a fix tested against history. No trading day had read
-`quiet` since 2026-10-06, because any red opened a warning and the HYG proxy
-was red most days.
+is wrong and needs a fix tested against history.
 
 ### Stress witnesses and co-signs
 
@@ -252,27 +239,12 @@ was red most days.
   the level alone opens nothing by itself; a witness at yellow opens
   `three_yellows` when three clusters are at yellow or worse.
 
-Replay finding of 2026-11-18 (`TestRegimeHistoryReplay`, daily closes kept
-outside Git, 1,003 sessions from 2022-11-17; outcome is SPY's lowest close in
-the next 20 sessions):
-
-| Condition | Share of sessions | Low 5% or more below | 8% or more below |
-|---|---|---|---|
-| All sessions | 100% | 12% | 3% |
-| VIX/VIX3M ≥ 1.00 | 5% | 33% | 14% |
-| HY OAS wider by 0.5 pp over 20 observations | 5% of 752 | 44% | 35% |
-| VVIX ≥ 110 / ≥ 120 | 12% / 5% | 19% / 21% | 5% / 5% |
-| HYG proxy red | 30% | 9% | 0% |
-| USD/JPY red | 13% | 14% | 1% |
-| Breadth red | 23% of 204 | 20% | 0% |
-
-The proxy was red on 30% of sessions and the market did no worse after it
-than after any other. With the change, `quiet` went from 47% to 78% of
-sessions and `early_warning` from 40% to 13%; none of the 314 sessions that
-stopped warning was followed by an 8% low. Limits: gamma has no history,
-breadth covers 204 sessions, the widening evidence is 36 sessions in three
-market episodes, and the replay votes once a session at noon so it sees no
-intraday outage.
+The roles rest on a replay of daily closes since 2022-11 (kept outside Git):
+the HYG proxy was red on 30% of sessions and the market did no worse after it
+than after any other session, while the witnesses (term inversion, cash
+credit widening) preceded deep lows far more often than the base rate. The
+replay has no gamma history, short breadth history, and votes once a session
+at noon, so it sees no intraday outage.
 
 What still bounds a day only co-signs foresaw: every witness warns from its
 first red session, the tape arms open a warning the same day, and the

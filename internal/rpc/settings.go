@@ -108,7 +108,8 @@ type RegimeJournalSettings struct {
 }
 
 // PlatformStressSettings holds the portfolio-stress evidence-collection
-// runtime preference (internal-docs/design/history-index.md).
+// runtime preference; its owner and change rules are in
+// internal-docs/design/platform-settings.md.
 type PlatformStressSettings struct {
 	Journal StressJournalSettings `json:"journal"`
 }

@@ -4,10 +4,9 @@ The index hedge is a short position in the Micro E-mini S&P 500 future (MES),
 sized so that a 10% S&P fall changes the book by about zero. Read this before
 changing `internal/daemon/index_hedge_*.go` or how the mandate treats a future.
 
-State, checked against the code 2026-12-06 10:07 CET: built. Placing a hedge
-needs `[mandate.index_hedge] max_contracts` in `risk-policy.toml` and the
-futures permission at IBKR. Proof pending: the first live hedge sized beside a
-working cut.
+Placing a hedge needs `[mandate.index_hedge] max_contracts` in
+`risk-policy.toml` and the futures permission at IBKR. Proof pending: the
+first live hedge sized beside a working cut.
 
 ## Decisions
 
@@ -82,9 +81,8 @@ working cut.
 
 ## At the maximum loss
 
-At zero loss room every hedge sale used to be refused, so the hedge could not
-be put on when the book needed it most. The rules below replace the loss-measure and gap tests for
-the sale. The measure itself is unchanged: a hedged book still counts the rise
+The rules below replace the loss-measure and gap tests for the sale, so the
+hedge can be put on at zero loss room, when the book needs it most. The measure itself is unchanged: a hedged book still counts the rise
 loss.
 
 - **The sale** (`indexHedgeSaleRefusal`). The 10% fall's loss is lower and not
@@ -120,5 +118,4 @@ loss.
 - Grant the futures permission at IBKR (Settings, Trading Permissions, Futures,
   United States, CME).
 - Prove the path live: a WhatIf of the hedge sale on the live session, on the
-  owner's instruction, before the first real hedge. Not verified here whether
-  this has been done.
+  owner's instruction, before the first real hedge.

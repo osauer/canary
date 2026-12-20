@@ -14,6 +14,16 @@ import (
 	"github.com/osauer/canary/v4/internal/rpc"
 )
 
+// Entry markouts (owner decision 2026-10-04): a displayed quote marked
+// against an actual fill at t30 (30 regular-session minutes after it) and
+// next_close, every result kind entry_diagnostic. It is not a fill, a paper
+// portfolio, realised profit or accounting. A target is captured only on a
+// live, two-sided, uncrossed quote at most 60 seconds old with displayed size
+// at least the fill quantity, a buy marked at the bid and a sale at the ask;
+// otherwise it is missing with the first failing reason, never a zero, a
+// midpoint or a later quote backdated. Commission is excluded, and stock and
+// option captures are never aggregated.
+
 const (
 	setupMarkoutRegularMinutes = 30 * time.Minute
 	// setupMarkoutSessionSearch bounds calendar walks; a longer exchange

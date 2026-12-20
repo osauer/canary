@@ -20,7 +20,7 @@ import (
 	ibkrlib "github.com/osauer/canary/v4/pkg/ibkr"
 )
 
-// Bill and bond facts for the console (internal-docs/design/bond-risk.md,
+// Bill and bond facts for the console (internal-docs/design/bond-orders.md,
 // "Bill and bond facts"). For every classified bill or bond the positions
 // read states, in the line's currency: the price it trades at (the quote's
 // bid, else the broker's mark) and its yield on a named basis; the yield's

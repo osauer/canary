@@ -2,9 +2,8 @@
 
 The governor turns long option premium above a budget into close-or-reduce
 proposals, chosen by rule. For anyone changing
-`internal/daemon/proposal_budget.go` or `[buckets.budget_reduction]`. State
-2026-12-06 09:56 CET: built and merged to main (Canary 5ca14221). The bucket
-is absent from the embedded default and off until the owner writes its table
+`internal/daemon/proposal_budget.go` or `[buckets.budget_reduction]`. The
+bucket is absent from the embedded default and off until the owner writes its table
 into the protection policy file.
 
 ## Contract

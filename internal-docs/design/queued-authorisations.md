@@ -2,9 +2,9 @@
 
 A queued authorisation is one order the owner signed that Canary holds and
 sends itself inside a signed window, after every gate a manual submit passes.
-For anyone changing the queue, its terms or Desk's review of them. State on
-2026-12-06 10:13 CET: terms versions 1 to 5 are built (`proposal_queue.go`,
-`owner_order_queue.go`, `owner_exit_plan.go` and their executors).
+For anyone changing the queue, its terms or Desk's review of them. Terms
+versions 1 to 5: `proposal_queue.go`, `owner_order_queue.go`,
+`owner_exit_plan.go` and their executors.
 
 The clock only chooses when to send; the owner's signature is the authority
 (owner decisions #26–#31, 2026-09-28). If Canary or the Gateway is down,
@@ -161,8 +161,7 @@ beneath. Built on his instruction of 2026-11-28 18:39 CET.
   the count again. The plan's own count sells; `market.read`'s `cut` is a
   reading only.
 - A cut plan lasts one session and is refused with a validity. A build that
-  does not know a terms version never executes the record. Scenarios:
-  `TestSimulatedTWSCutPlan*`.
+  does not know a terms version never executes the record.
 
 ## Execution
 

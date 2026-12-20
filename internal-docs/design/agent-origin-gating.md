@@ -1,8 +1,7 @@
 # Agent-origin gating for broker writes
 
 Every broker write carries an origin that says who asked. For anyone adding a
-write path or an adapter. Built; checked against the code 2026-12-06 10:05
-CET. The public statement is [SECURITY.md](../../SECURITY.md).
+write path or an adapter. The public statement is [SECURITY.md](../../SECURITY.md).
 
 - Origin is audit metadata. It grants nothing and blocks nothing by itself:
   since 2026-06-20 agent-origin paper and live writes pass the same gate as

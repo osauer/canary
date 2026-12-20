@@ -151,7 +151,7 @@ const (
 var Horizons = [...]int{5, PrimaryHorizon, MaxHorizon}
 
 // FillQuoteCaptureSince is the day the daemon began retaining a quote at
-// every fill (fill-quotes.md). A fill before it has no quote and never will;
+// every fill (internal/daemon/fill_quotes.go). A fill before it has no quote and never will;
 // a later fill without one was not observed by the daemon.
 var FillQuoteCaptureSince = time.Date(2026, 10, 18, 0, 0, 0, 0, time.UTC)
 

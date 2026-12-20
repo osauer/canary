@@ -17,6 +17,31 @@ import (
 	"github.com/osauer/canary/v4/internal/rpc"
 )
 
+// The owner watchlist: one ordered list of at most 20 distinct USD SMART
+// stock underlyings, a version-1 watchlist state document in daemon.db.
+// Canary owns it; Desk consumes it and keeps no authoritative copy.
+//
+//   - The list is a preference. It never authorises a trade or changes risk
+//     policy. Reading or editing it needs no gateway connection, quote or
+//     contract lookup.
+//   - con_id 0 means unresolved owner input. A positive id is never silently
+//     replaced; adding an existing symbol with a different identity fails.
+//   - Revision 0 means never written and never triggers an implicit seed or
+//     import; the first accepted mutation creates revision 1, even for an
+//     empty list. Missing or corrupt storage returns an error, never an
+//     apparently pristine list.
+//   - Replace, add and remove need expected_revision and an immutable
+//     request_id; the document and its receipt are saved in one transaction.
+//     Replaying a request id with its original terms returns the current list
+//     with replay true, so an old retry never reapplies an old list; reusing
+//     it with changed terms fails with watchlist_conflict. After a timeout the
+//     outcome is unknown: retry the same request id. A newer revision on
+//     reread proves neither conflict nor non-application.
+//   - The CLI performs one compare-and-swap and never retries a write
+//     silently. MCP has no watchlist mutation.
+//   - Desk's migration may copy a legacy Desk list only with expected
+//     revision 0. Any accepted list, an intentional empty one included, wins.
+
 const stateKindWatchlist = "watchlist"
 const watchlistReceiptType = "watchlist_saved"
 

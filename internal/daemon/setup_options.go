@@ -19,6 +19,14 @@ import (
 	ibkr "github.com/osauer/canary/v4/pkg/ibkr"
 )
 
+// Standard-call discovery for a setup: owner-selected reads, not
+// recommendations or order previews. Only the SMART standard class with
+// multiplier 100 is accepted; there is no guessed strike grid, and an
+// ambiguous identity fails visibly. The strike list carries no prices
+// (owner, 2026-10-03): pricing it would hold up to 21 option lines for
+// prices the order preview reads again. The exact selected call returns one
+// dated quote (owner, 2026-10-04; rule in setupOptionQuote).
+
 func (s *Server) handleSetupOptions(ctx context.Context, req *rpc.Request) (*rpc.SetupOptionsResult, error) {
 	var p rpc.SetupOptionsParams
 	if err := decodeFor(api.SetupsOptions, req.Params, &p); err != nil {

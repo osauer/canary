@@ -3,7 +3,7 @@
 The requirements for running a long option once it is held, written
 2026-10-24 08:05 CEST at the owner's instruction. They state what must be
 true, not how. For anyone building an exit rule; the identifiers are cited
-from outside this repository, so keep them. Canary state checked 2026-12-06 09:56 CET at 5ca14221.
+from outside this repository, so keep them.
 Current mechanics: [option-exit-policy.md](option-exit-policy.md).
 
 An exit has one of three jobs: protect, harvest or time. Two further groups
@@ -14,7 +14,7 @@ cover control and verification.
 | ID | Requirement | Canary today |
 |---|---|---|
 | LO-P1 | An exit fires when the stock breaks the idea (a level on the underlying, or the event that was the thesis), not when the option's price wobbles. | Partly: the owner can sign a cut level on the stock in an exit plan for one session (owner 2026-11-25: "Two 5-minute closes"; [queued-authorisations.md](queued-authorisations.md)). No rule proposes one. |
-| LO-P2 | A last-resort loss on the premium backs it up. | Built: full close at the Rulebook loss line, on owner approval or pre-authorised (LO-C1). The mechanism needs refining (Findings). |
+| LO-P2 | A last-resort loss on the premium backs it up. | Built: full close at the Rulebook loss line, on owner approval or pre-authorised (LO-C1). |
 | LO-P3 | A protect exit sells with a patient limit inside the spread, never at market. | Partly: closes are patient limits; the rule-driven profit trail is a broker `TRAIL LIMIT`. |
 | LO-P4 | Adding to a long option that is down more than 40% from its cost waits a cooling-off until the next session and shows the loss so far and the days left; it cannot be sent in the moment. No purpose is asked. (Owner 2026-10-24 08:33 CEST: 40%, cooling-off rather than a hard stop.) | Not built. |
 
@@ -58,18 +58,9 @@ what it used. A name whose history does not span its days leaves every run,
 is listed with the reason, and marks the result `incomplete`. Sources and
 their order: `internal/daemon/replay_history.go`.
 
-## Findings (2026-10-24 and 25)
+## Open
 
-Replay of the owner's long options, 2025-11-25 to 2026-10-23, recorded
-prices; single-rule runs replace all the owner's exits. No rule is decided.
-
-- LO-H1 trim to cap: the only rule that stays within the book. Candidate.
-- LO-H2 recover cost: near the owner's result only by letting option value
-  grow well past NLV. Test beside the owner's exits, not instead of them.
-- LO-T1 expiry close: helped where it fired. Candidate.
-- LO-P2 premium loss exit: the costliest rule; no setting from 40 to 90% of
-  cost, or from the high, won in both periods. Refine toward LO-P1.
-- LO-H4 stock trail: the best value (2.5 × ATR20) failed out of sample.
-  Unproven.
-- Next: rerun the overlay backtest on the current build before deciding any
-  rule.
+No rule is decided. The 2026-10 replay of the owner's long options (its
+verdicts are in Git history) found LO-H1 and LO-T1 candidates, LO-P2 the
+costliest and LO-H4 unproven out of sample. Rerun the overlay backtest on the
+current build before deciding any rule.

@@ -12,15 +12,16 @@ import (
 )
 
 // Fixed v1 plan. Only the switch and the explicit symbol list are settings;
-// these numbers are the recorder's contract and change with the design note.
+// these numbers are the recorder's contract and change with the package doc.
 const (
 	// StrikeWindowPct bounds selected strikes to spot ± 20 %.
 	StrikeWindowPct = 0.20
 	// MaxStrikesPerExpiry caps strikes per expiry; each strike records a call
 	// and a put.
 	MaxStrikesPerExpiry = 40
-	// MaxSymbols caps underlyings per run: explicit symbols first, then held
-	// underlyings alphabetically. The rest are recorded as skipped.
+	// MaxSymbols caps underlyings per run in ResolveSymbols' order: held
+	// option underlyings, declared chains, then the research list. The rest
+	// are recorded as skipped.
 	MaxSymbols = 12
 	// SnapshotLead is how long before the regular close a run starts.
 	SnapshotLead = 30 * time.Minute

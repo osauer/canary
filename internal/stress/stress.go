@@ -1438,7 +1438,8 @@ func stressExposureRow(p StressPortfolioSummary, m StressMarketSummary) StressRo
 		gross, stressPolicy.GrossExposureWatchPct, stressNetExposureEvidence(p.NetExposure), grossDelta, stressPolicy.GrossDeltaWatchPct)
 	if p.GrossExcludingBondsPctNLV != nil {
 		// Shown only: the gross figure above includes held bonds, and whether
-		// they count toward it is an open owner decision (bond-risk.md).
+		// they count toward it is an open owner decision (bond-orders.md,
+		// "Awaiting owner decisions").
 		evidence += fmt.Sprintf("; gross without bonds %.0f%% NLV", *p.GrossExcludingBondsPctNLV)
 	}
 	// Disclosure is unconditional; only the pass verdict below is conditional.
@@ -4036,7 +4037,7 @@ func groupThousands(s string) string {
 }
 
 // stressRatesCreditRow states the held bonds' rate and issuer risk
-// (internal-docs/design/bond-risk.md, phase 1): the loss if yields rise one
+// (internal-docs/design/bond-orders.md, phase 1): the loss if yields rise one
 // point, the non-government share and the largest issuer. Measurement only:
 // it always observes, because no bond limit is set yet. Absent without bonds.
 func stressRatesCreditRow(p StressPortfolioSummary) (StressRow, bool) {

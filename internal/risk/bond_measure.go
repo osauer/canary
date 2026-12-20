@@ -12,7 +12,7 @@ import (
 	"time"
 )
 
-// Bond measures (internal-docs/design/bond-risk.md, phase 1): the yield,
+// Bond measures (internal-docs/design/bond-orders.md, phase 1): the yield,
 // modified duration and loss on a parallel rise in yields of one bill or
 // bond, from its clean price per 100, annual coupon and maturity, and the
 // book's sums. Measurement only: no threshold reads these yet.

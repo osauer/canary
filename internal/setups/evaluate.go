@@ -2,6 +2,30 @@
 // SPDX-License-Identifier: MIT
 
 // Package setups evaluates a fixed entry-observation template without I/O.
+//
+// The template is the intraday volume turn for one owner-selected US stock:
+// completed five-minute regular-session volume against the mean of the same
+// slot in earlier sessions of the same length, confirmed by price. It is
+// read-only: no setting, risk policy, notification or order changes, and
+// there is no MCP tool. Desk owns the playbook, the delivery record and the
+// owner's settings.
+//
+//   - The spec's revision is mandatory. Its parameters are unvalidated
+//     observation defaults, not a tested signal.
+//   - A spike confirms when its bar, or a following bar in the response
+//     window, closes at least as high as the completed close before it. A
+//     later decline invalidates the event for good.
+//   - Missing bars, an incomplete baseline or stale data give unavailable. No
+//     slot is zero-filled, and an opening price never stands in for a prior
+//     close. An early-close session has no reading.
+//   - Outside the session a live read answers with the last closed session
+//     and no setup is live (owner, 2026-10-29 21:41 CET).
+//   - A historical reconstruction rebuilds a past clock from history
+//     acquired now. It never certifies what was available then and must
+//     never enter the current delivery path.
+//   - The setup match is independent of policy; policy_checked is always
+//     false. The volume is IBKR trade volume and the ratio makes no claim
+//     about buying pressure.
 package setups
 
 import (

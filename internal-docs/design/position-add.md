@@ -3,7 +3,7 @@
 The position-add contract: how `canary add` sizes and reviews a stock
 purchase, a protected stock entry or a long option. For anyone changing
 `internal/risk/stock_add.go` (sizing), the daemon's Add code or Desk's Add
-screen. State 2026-12-06 09:56 CET: built, checked at Canary 5ca14221.
+screen.
 
 ## Contract
 

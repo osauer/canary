@@ -505,7 +505,7 @@ func (a coreContractCacheAuthority) LoadContractCache() ([]byte, bool, error) {
 // decision rests on it. Writing the whole cache into the immutable ledger once
 // a minute put 5.1 GB of unread snapshots in daemon.db, and because every boot
 // re-hashes the ledger before opening the socket, that cost was paid as startup
-// latency. See internal-docs/design/authority-contract-cache-bloat.md.
+// latency. The ledger's prohibitions are in the corestore package doc.
 func (a coreContractCacheAuthority) SaveContractCache(payload []byte, _ time.Time) error {
 	return saveMarketDocument(context.Background(), a.store, contractAuthorityScope, contractStateKind, payload)
 }

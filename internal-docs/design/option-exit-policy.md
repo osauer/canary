@@ -2,10 +2,9 @@
 
 How Canary proposes exits for held long options: a loss exit, an expiry close
 and a profit trail. For anyone changing the proposal engine, the option-exit
-evaluator or the protection policy. State 2026-12-06 09:56 CET: built and
-released (Canary 5ca14221); off by default
-(`[buckets.trailing_stop.options] enabled`). The requirements behind these mechanics are
-in [long-option-exits.md](long-option-exits.md).
+evaluator or the protection policy. Off by default
+(`[buckets.trailing_stop.options] enabled`). The requirements behind these
+mechanics are in [long-option-exits.md](long-option-exits.md).
 
 ## Contract
 
@@ -40,7 +39,8 @@ in [long-option-exits.md](long-option-exits.md).
   carried high water; a bid at or through that stop, with the locked gain
   kept, becomes a `profit_take`, a full DAY patient-limit close.
 - The option trail is DAY only; the stock bucket's GTC never flows into it
-  ([protection-trailing-stop-tif.md](protection-trailing-stop-tif.md)).
+  ([protective-stop-guard.md](protective-stop-guard.md), "Trailing stop time
+  in force").
 - `waiting` means collection was deferred in a known closed session; a quote
   read that fails in an open session is blocked.
 
@@ -97,8 +97,9 @@ overrides no confirmed strategy lineage, guaranteed combo or other gate.
   placed automatically, and neither is a unit exit or a sale of a
   hedge-listed put. An automatic send also needs the device-confirmed
   standing authority (`automatic_trading_disarmed` without it) and waits the
-  veto window unless the drawdown brake is latched. Desk submits a reviewed proposal through
-  [prepared-proposals.md](prepared-proposals.md), never as a rebuilt order.
+  veto window unless the drawdown brake is latched. Desk submits a reviewed
+  proposal as described in [desk-execution.md](desk-execution.md), "Prepared
+  proposals", never as a rebuilt order.
 
 ## Residual risk accepted and open items
 
@@ -110,6 +111,7 @@ overrides no confirmed strategy lineage, guaranteed combo or other gate.
   a daemon restart or a change of cost basis or quantity drops it, so it does
   not survive the overnight close. Carrying it through closed sessions needs
   an owner decision.
-- Open as recorded in 2026-09: the owner has not approved a standing
-  execution mandate for option exits, and a read-only check in a live regular session (entitlement,
-  collection time on a large book, liquidity) is not recorded as done.
+- The owner has not approved a standing execution mandate for option
+  exits.
+- Proof pending: a read-only run in a live regular session (entitlement,
+  collection time on a large book, liquidity).

@@ -6,8 +6,7 @@ option premium, earnings mismatch, hedge sizing, margin headroom. This page is
 for anyone changing a rule, a threshold or a reader of the result. The public
 description is [docs/docs/understand/rulebook.md](../../docs/docs/understand/rulebook.md).
 
-State, checked against the code 2026-12-06 10:13 CET: built and running. The compiled
-baseline is `rulebook-v5` (Version 5, fingerprint projection `rulebook-fp-v8`,
+The compiled baseline is `rulebook-v5` (Version 5, fingerprint projection `rulebook-fp-v8`,
 `internal/risk/rulebook_policy.go`); the owner's `rulebook-policy.toml`
 overrides any subset of it.
 
@@ -247,8 +246,8 @@ Go comments cite these numbers. Each line is the decision in force.
     `cash_sell_only` kept); its watch tightens by regime and its act is 35 in
     every set by default (reviewer decision 10:12 CEST), so a rise in
     volatility alone forces no sale. Protection premium counted from
-    2026-10-27 19:52 CET (owner: "Count it") until 2026-11-22 12:40 CET
-    (commit `331bfba2`); since then it is shown beside the budget, not counted. R2 `cash_reserve_min_pct`
+    2026-10-27 19:52 CET (owner: "Count it") until 2026-11-22 12:40 CET;
+    since then it is shown beside the budget, not counted. R2 `cash_reserve_min_pct`
     retired. R3 sell-only is a result-level fact. R4 rule 15's bands become
     regime-conditional; mode stays track. R5 a long book with no protection
     reads rule 12 at 0% coverage, `watch`, reason `unhedged`.
@@ -284,26 +283,17 @@ Go comments cite these numbers. Each line is the decision in force.
     finding): hedge credit follows expiry. A long option that earns hedge
     credit offsets stock and the short options that expire no later than it,
     never a short option that expires later; an unknown expiry on either
-    side offsets nothing. Before, every leg of an issuer was netted in one
-    sum, so a 30-day long put cancelled a 365-day short put that it leaves
-    standing alone eleven months of the year. The credit on stock is
-    unchanged. It is the rule the order cap already applies to short legs
+    side offsets nothing. The credit on stock is unchanged. It is the rule the order cap already applies to short legs
     ("Expires no earlier", 2026-10-07 12:28 CEST). Rules 1, 8, 17 and 18,
     the issuer trim and the stock-add sizing read the one netting
     (`internal/risk/concentration.go`, `netByExpiry`). An issuer with no
     short option outliving a long nets exactly as before.
 
-    Build's reading, not the owner's decision: rule 16 is left as it was. It
-    sums each line's present dollar delta, a figure for today in which no
-    hedge credit is given or withheld, so a 30-day long put's delta still
-    nets against a 365-day short put's there. The review that led to the
-    decision listed rule 16 among the rules covered; whether the delta
+    Build's reading, not the owner's decision: rule 16 still sums each
+    line's present dollar delta without netting by expiry. Whether the delta
     swing should also net by expiry is open.
 
 ## Not built
-
-Carried from earlier revisions; the first two were not re-verified on
-2026-12-06.
 
 - A regime-aware preview warning on selling a hedge wing (rule 12).
 - Carried-forward greeks off-session. Before the open, legs without a live

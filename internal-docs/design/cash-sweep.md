@@ -2,14 +2,13 @@
 
 The cash sweep proposes one bill buy when a currency holds idle cash and one
 bill sale when its cash falls below the float. This page is for anyone
-changing the sweep or its order path. State at 2026-12-06 10:05 CET: built and
-on main since v3.15.0 (merge `a0cfeb4c`); the funding-weighted reserve is built
+changing the sweep or its order path. The funding-weighted reserve is built
 but not commissioned; the ETF fallback is not built.
 
 Code: `internal/daemon/proposal_cash_sweep.go`, `cash_sweep_*.go`,
 `order_preview_bond.go`, `internal/rpc/cash_sweep.go`, `pkg/ibkr/bond*.go`,
-`internal/risk/cash_sweep_*.go`. The record follows
-`.agents/docs/risk-policy-contract.md`.
+`internal/risk/cash_sweep_*.go`. Authority and policy rules are in the root
+[AGENTS.md](../../AGENTS.md).
 
 ## Contract
 
@@ -158,8 +157,7 @@ cannot supply it. Do not ask for a general permission to activate.
 ## Phase B
 
 Phase B is the broker half: bill and bond contract details, quotes, held-bill
-classification, bill selection and the order path. It landed with merge
-`a0cfeb4c`.
+classification, bill selection and the order path.
 
 - USD bill universe: TreasuryDirect's public bill list, read daily, kept in
   daemon.db (`cash_sweep_us_bill_universe_v1`), served up to 48 hours.
@@ -183,6 +181,7 @@ classification, bill selection and the order path. It landed with merge
   expected value must lie in [0.005, 1.2]. Outside it the preview reads
   `bill_unit_mismatch` and latches the instrument until a clean preview. The
   latch is daemon memory.
+- A stale bill quote or mark blocks the row (`fresh_bill_quote_required`).
 - An order working for the same bill and side, or one sent and not yet
   acknowledged, holds the preview.
 - A pre-authorised row is due at the session open plus five minutes, after the
@@ -213,30 +212,9 @@ Each is an assumption to verify, never a fact. Constants are in
 - A10: US bills are secType `BILL`; other bills are asked as BILL, then BOND,
   and the row records which resolved.
 
-## Post-install proof
+## Broker findings
 
-The proof is read-only apart from one WhatIf; nothing is submitted. Record
-only public bill identifiers, never an account id, balance or order reference.
-
-1. `canary market --symbol <CUSIP> --type BILL --json` for a US bill 28–91
-   days out: one BILL line with a live quote. Passed 2026-09-30.
-2. The same for one listed bill of every other declared currency; record
-   `sec_type`. Bubill resolved as BILL (F5).
-3. `canary positions --json`: every held bill or bond is in `bonds` with class
-   and maturity, none `unresolved`.
-4. `canary account --json`: `settled_cash_schedule` reads `admitted` per
-   currency. Answered 2026-10-02 (F2).
-5. Outside the session a row reads `market_closed` or
-   `fresh_bill_quote_required`.
-6. `canary proposals preview KEY REVISION` for one invest row: accepted, a
-   WhatIf verdict, margin ratio near 0.01. Do not submit.
-7. `min_size`, `size_increment` and `min_tick` from step 1 equal the draft's.
-   Done for the Bubill (F5).
-8. The row's `cash_sweep.session.source` is `liquid_hours` or `trading_hours`.
-
-Steps 3, 5, 6 and 7 for USD, and 8, have no recorded result in the repository.
-
-Findings:
+Broker behaviour observed live, which the code relies on.
 
 - F1 (2026-09-30): a US bill asked by `secIdType` CUSIP reads IBKR code 200.
   The identifier is asked as the symbol first.
@@ -257,6 +235,9 @@ Findings:
 
 ## Not built or open
 
+- `proof pending: first USD invest-row preview on a live session` (a WhatIf
+  verdict with a margin ratio near 0.01, the line's size rules equal to the
+  draft's, `cash_sweep.session.source` from the broker's hours).
 - ETF fallback: no ETF resolution by contract id. A failed bill search keeps
   cash and retries.
 - A spread limit for bills: no policy number exists; one needs an owner

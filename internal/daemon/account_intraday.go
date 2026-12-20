@@ -22,10 +22,26 @@ import (
 	"github.com/osauer/canary/v4/internal/rpc"
 )
 
-// The intraday account value (internal-docs/design/account-intraday.md):
-// one net-liquidation sample per five-minute bucket of each US-equity
-// session, the current and the previous session retained per broker scope.
-// Display evidence only; nothing here feeds a decision.
+// The intraday account value: one net-liquidation sample per five-minute
+// bucket of each US-equity session, the current and the previous session
+// retained per broker scope, so a reader can draw the session's path.
+//
+// The series is display evidence only. It feeds no decision, risk-capital
+// figure, Rulebook input or order path. The daemon owns it; adapters read.
+//
+//   - A sample comes only from a fresh account read (provenance request,
+//     never the cached fallback) with a finite positive value, a proven base
+//     currency and a concrete, unchanged broker scope.
+//   - Nothing is interpolated or carried forward. An empty bucket stays
+//     empty, and a sample in another currency than the session's is dropped.
+//   - Scopes are opaque broker-scope fingerprints; the state document holds
+//     no account identity.
+//   - account.intraday returns the current scope's sessions, newest first.
+//     opening_value is present only when the first point falls in the first
+//     bucket. An empty sessions list means nothing recorded yet, not a flat
+//     line.
+//   - Readers break the line where two points are more than two buckets
+//     apart and label a session that is not today's by its date.
 
 const (
 	accountIntradayStateKind = "account_intraday"
