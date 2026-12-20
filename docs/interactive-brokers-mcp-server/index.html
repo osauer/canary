@@ -767,8 +767,9 @@
         </div>
         <p><a class="button primary" href="https://github.com/osauer/canary/releases/latest/download/canary.mcpb">Download MCPB for Claude Desktop</a></p>
         <p>Open the <code>.mcpb</code> file with Claude Desktop, drag it into the app or install it from its settings. You need IB Gateway 10.37+ or TWS running locally and an IBKR Pro account with TWS API access.</p>
-        <p>Use TWS when the desktop platform is already part of your workflow, and IB Gateway when you want a lighter, headless API process. The tools are the same in both cases. Only the local IBKR process behind the API socket changes.</p>
+        <p>Use TWS when the desktop platform is already part of your workflow, and IB Gateway when you want a lighter, headless API process. The read tools are the same in both cases. Staging an order needs TWS, because IB Gateway has no order window to transmit it from.</p>
         <p>For Claude Code, install the plugin or add the server directly with <code>claude mcp add canary -- /ABSOLUTE/PATH/TO/canary mcp</code>. <a href="../docs/start/hosts.html">Hosts</a> covers Claude Desktop, Claude Code, Cursor, Zed and any other stdio host.</p>
+        <p>Any other stdio MCP host can launch <code>npx -y @osauer/canary-mcp</code> with Node 20 or newer. It downloads the standard binary, checks its release signature and keeps it for next time (macOS, Linux and WSL).</p>
         <p>Live reads work as soon as IB Gateway or TWS is running. For statement-backed tools (performance, Edge, reconciliation and FX), run <code>canary setup reporting</code> or ask Claude to set up Canary broker reporting; <a href="../docs/start/reporting.html">Set up broker reporting</a> has the steps.</p>
       </div>
       <div class="terminal">
@@ -905,7 +906,7 @@ canary setup reporting   # optional: IBKR statements for performance, Edge and F
         </article>
         <article class="card">
           <h3>How does Canary differ from IBKR’s official MCP connector?</h3>
-          <p>IBKR’s official connector provides hosted cloud access to your account. Canary runs locally against IB Gateway or TWS and adds a continuous risk engine: rulebook checks, mandate risk budget, market regime and breadth sensors, Flex reconciliation, FX attribution, Edge reviews and grouped option strategies, all behind an MCP boundary with no tool that sends an order.</p>
+          <p>Interactive Brokers’ official connector gives AI hosts cloud access to your account for direct queries and order drafts that you submit at IBKR. In IBKR Autonomous Trading, a separate mode that eligible clients set up, the AI places orders itself with cash you set aside for it. Canary runs locally on your own machine against IB Gateway or TWS and adds a continuous risk and research engine: rulebook checks, a whole-book risk budget, market regime and S&amp;P 500 breadth sensors, Flex statement reconciliation, FX contribution, Edge trade reviews, borrowing and FINRA short-interest screens, and grouped option strategies, all behind an MCP boundary with no tool that sends an order.</p>
         </article>
       </div>
     </section>

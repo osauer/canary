@@ -16,6 +16,7 @@ Both ship with in-process test servers (`pkg/ibkr/twssim` and `pkg/canarytest`) 
 | `github.com/osauer/canary/v4/pkg/ibkr` | Clean-room Go TWS/IB Gateway wire-protocol client (`Connector` and low-level `Connection`). Wire transport only — no policy, authorisation or order journal. |
 | `github.com/osauer/canary/v4/pkg/ibkr/twssim` | Loopback TCP TWS simulator speaking server version 203. Answers handshakes, account streams, positions, contract lookups, quotes, option chains, daily bars, WhatIf previews, single-leg and `BAG` orders, and scripted broker faults. |
 | `github.com/osauer/canary/v4/pkg/canary` | Go client (`package canary`) for a running local Canary daemon over Unix socket, exposing the read catalogue without an MCP subprocess. |
+| `github.com/osauer/canary/v4/pkg/canaryrpc` | Request and result types of the daemon methods `package canary` calls. The daemon checks the same types, so a value means the same on both sides of the socket. The types grant no authority. |
 | `github.com/osauer/canary/v4/pkg/canarytest` | Fake Canary daemon on a temporary Unix socket (`canarytest.Serve(t)`) for unit tests of Go applications built on `package canary`. |
 
 ## Install
@@ -100,7 +101,11 @@ func TestAccountSummaryAgainstSim(t *testing.T) {
 
 ## 3. Query a running Canary daemon (`package canary`)
 
+Import `github.com/osauer/canary/v4/pkg/canary`; the request and result types it exchanges are declared in `pkg/canaryrpc`.
+
 ```go
+import "github.com/osauer/canary/v4/pkg/canary"
+
 client := canary.New(canary.Options{})
 raw, err := client.Call(ctx, "canary_brief", nil)
 if err != nil {
@@ -138,7 +143,7 @@ Go callers generally choose between three patterns when connecting to Trader Wor
 - `pkg/ibkr` on pkg.go.dev: https://pkg.go.dev/github.com/osauer/canary/v4/pkg/ibkr
 - `pkg/ibkr/twssim` on pkg.go.dev: https://pkg.go.dev/github.com/osauer/canary/v4/pkg/ibkr/twssim
 - Architecture: https://osauer.dev/canary/docs/internals/architecture.html
-- Daemon protocol: https://osauer.dev/canary/docs/internals/protocol.html
+- TWS wire protocol (what `pkg/ibkr` covers and its order and exercise gates): https://osauer.dev/canary/docs/internals/protocol.html
 - Interactive Brokers MCP server guide: https://osauer.dev/canary/interactive-brokers-mcp-server/
 - GitHub repository: https://github.com/osauer/canary
 

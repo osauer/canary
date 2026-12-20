@@ -169,18 +169,22 @@ These packages of the v3 module moved under `internal/` and have no v4
 import path (each below `github.com/osauer/canary/v3/`): `cmd/opend-sim`, `cmd/wire-assert`, `scripts/account-data`, `scripts/app-log-audit`, `scripts/check-mcp-server-card`, `scripts/docgen/broker-coverage`, `scripts/docgen/cli-ref`, `scripts/docgen/config-ref`, `scripts/docgen/edge-flex`, `scripts/docgen/mcp-tools`, `scripts/go-doc-audit`, `scripts/log-monitor`, `scripts/refresh-fund-sectors`, `scripts/refresh-spx-members`, `scripts/release-ci-wait`, `scripts/release-registry-server`, `scripts/release-sign-ed25519`, `scripts/store-compat`, `web/app`.
 
 To rewrite a program's imports, run this from its module root, then build
-it and run its tests:
+it and run its tests. The command rewrites every import path under
+`github.com/osauer/canary/v3/` wherever it appears in a Go file, comments
+and strings included, to the path this table gives it, or, for the packages
+above, to a v4 path that does not exist. It rewrites the bare
+`github.com/osauer/canary/v3` only in import lines.
 
 ```sh
-perl -pi -e 's{github\.com/osauer/canary/v3/canarytest/policyfile\b}{github.com/osauer/canary/v4/pkg/canarytest/policyfile}g; s{github\.com/osauer/canary/v3/canarytest\b}{github.com/osauer/canary/v4/pkg/canarytest}g; $i = 1 if /^import\s*\(/; $i = 0 if /^\)/; s{^(\s*(?:import\s+)?(?:[\w.]+\s+)?)"github\.com/osauer/canary/v3"(?=\s*(?://.*)?$)}{$1"github.com/osauer/canary/v4/pkg/canary"} if $i || /^\s*import\s/; s{github\.com/osauer/canary/v3/}{github.com/osauer/canary/v4/}g' $(git ls-files '*.go')
+git ls-files -z '*.go' | xargs -0 -r perl -pi -e 's{github\.com/osauer/canary/v3/canarytest/policyfile\b}{github.com/osauer/canary/v4/pkg/canarytest/policyfile}g; s{github\.com/osauer/canary/v3/canarytest\b}{github.com/osauer/canary/v4/pkg/canarytest}g; $i = 1 if m{^import\s*\(\s*(?://.*|/\*.*)?$}; $i = 0 if /^\)/; s{^(\s*(?:import\s*\(?\s*)?(?:[\w.]+\s+)?)(["`])github\.com/osauer/canary/v3\2(?=\s*\)?\s*(?://.*|/\*.*)?$)}{$1$2github.com/osauer/canary/v4/pkg/canary$2} if $i || /^\s*import\b/; s{github\.com/osauer/canary/v3/}{github.com/osauer/canary/v4/}g; $i = 0 if eof'
 go get github.com/osauer/canary/v4@v4.0.0
 go mod tidy
 ```
 
 <!-- importer-map:end -->
 
-The command needs git, perl and a POSIX shell (on Windows, Git Bash or WSL),
-and rewrites only the Go files Git tracks, so add new files first. Afterwards
+The command needs git, perl, xargs and a POSIX shell (on Windows, Git Bash
+or WSL), and rewrites only the Go files Git tracks, so add new files first. Afterwards
 `git grep -n 'osauer/canary/v3'` should list only the strings you mean to
 keep; an import it still lists was written in a form the command does not
 know, and Go would otherwise build the program against both versions. Change any

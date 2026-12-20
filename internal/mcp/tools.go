@@ -975,8 +975,8 @@ var ExcludedCLI = map[string]string{
 	"update":    "binary-management verb (replaces the canary binary from GitHub releases); not a daemon RPC, must stay user-triggered for trust-boundary reasons",
 	"restart":   "local process-management verb (signals daemon processes); useful for humans and scripts, but not a broker-data MCP tool",
 	"stop":      "local process-management verb (stops the daemon and app the caller is talking through); a tool call that ends order tracking and phone alerts belongs to the human at the terminal",
-	"policy":    "risk-constitution surface deferred from MCP in phase 1 (internal-docs/design/risk-policy.md): its writes are human-only governance acts the daemon rejects from agents, and the read view ships CLI-first; revisit after the phase-2 manual cadence. The read-only plausibility check (policy check) is exposed as canary_policy_check",
-	"recon":     "post-trade reconciliation surface deferred from MCP in phase 3a (internal-docs/design/post-trade-truth.md): dismiss/sign-off are human-only governance acts and the read view ships CLI-first, same posture as `policy`; revisit together with it",
+	"policy":    "risk-constitution surface: its writes are human-only governance acts the daemon rejects from agents, and its read view is CLI-only. The read-only plausibility check (policy check) is exposed as canary_policy_check",
+	"recon":     "post-trade reconciliation surface: dismiss and sign-off are human-only governance acts, and its read view is CLI-only, as for `policy`",
 }
 
 func schemaObject(props map[string]json.RawMessage, required []string) json.RawMessage {

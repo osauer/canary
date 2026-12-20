@@ -247,7 +247,7 @@ canary lending fees --con-id 900901 --limit 25 --json
 
 The contract id is fictional. Reads use retained statements and start no
 download. The statement sections to add are in
-[Set up broker reporting](../start/reporting.md#optional-stock-lending).
+[Set up broker reporting](../start/reporting.md#sections-to-include).
 
 ## Lending and short-interest research
 

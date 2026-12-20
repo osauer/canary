@@ -253,6 +253,14 @@ var pages = []pageSpec{
 		Status:      statusPublished,
 	},
 	{
+		Source:      "docs/docs/operate/cash-ledger.md",
+		Section:     "operate",
+		NavTitle:    "Settlement evidence for the cash sweep",
+		Summary:     "Why a currency in the cash sweep reads settlement_unknown, which sources prove its settled cash, and how to clear it.",
+		Description: "How Canary proves settled cash per currency for the cash sweep: the TWS settlement schedule, the optional IBKR Web API ledger, the Flex baseline estimate, and the other holds on a bill order.",
+		Status:      statusPublished,
+	},
+	{
 		Source:      "docs/docs/operate/reconciliation.md",
 		Section:     "operate",
 		NavTitle:    "Reconciliation",
@@ -431,6 +439,14 @@ var pages = []pageSpec{
 		Description: "Design and invalidation semantics for the daemon's persistent dealer zero-gamma cache.",
 		Status:      statusPublished,
 		Legacy:      []string{"docs/design/gamma-zero-cache-persistence.html"},
+	},
+	{
+		Source:      "docs/docs/internals/display-stream.md",
+		Section:     "internals",
+		NavTitle:    "Continuous display stream",
+		Summary:     "The frame contract of canary market --watch --json, the connector's lock order, and how the stream shuts down.",
+		Description: "Contract of Canary's read-only display stream: frame and freshness rules, client and instrument limits, the connector's lock order, and subscription ownership and shutdown.",
+		Status:      statusPublished,
 	},
 	{
 		Source:      "docs/docs/internals/packaging.md",

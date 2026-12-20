@@ -88,7 +88,11 @@ def block():
         f"import path (each below `{V3}/`): " + ", ".join(f"`{d}`" for d in sorted(gone)) + ".",
         "",
         "To rewrite a program's imports, run this from its module root, then build",
-        "it and run its tests:",
+        "it and run its tests. The command rewrites every import path under",
+        "`github.com/osauer/canary/v3/` wherever it appears in a Go file, comments",
+        "and strings included, to the path this table gives it, or, for the packages",
+        "above, to a v4 path that does not exist. It rewrites the bare",
+        "`github.com/osauer/canary/v3` only in import lines.",
         "",
         "```sh",
         rewrite_command(moves),
@@ -110,20 +114,28 @@ def rewrite_command(moves):
             continue
         if old_dir == ".":
             # The bare module path is a package only in an import line: inside
-            # an import block, or after import, with an optional name (an
-            # alias, _ or .) and an optional trailing comment. Elsewhere a
-            # quoted module path names the module (go list -m, a go.mod
-            # pattern), not the client, so the command leaves it for the
-            # reader to change by hand, as the page says.
-            subs.append("$i = 1 if /^import\\s*\\(/; $i = 0 if /^\\)/")
+            # an import block, or after import (with or without a one-line
+            # parenthesis), with an optional name (an alias, _ or .), in
+            # either string quote, and with an optional trailing comment.
+            # Elsewhere a quoted module path names the module (go list -m, a
+            # go.mod pattern), not the client, so the command leaves it for
+            # the reader to change by hand, as the page says. $i marks an
+            # open import block: only a line that opens one sets it, and it
+            # is cleared where the block closes and at the end of every file,
+            # so it never reaches code after the imports or another file.
+            subs.append("$i = 1 if m{^import\\s*\\(\\s*(?://.*|/\\*.*)?$}; $i = 0 if /^\\)/")
             subs.append(
-                f's{{^(\\s*(?:import\\s+)?(?:[\\w.]+\\s+)?)"{esc(V3)}"(?=\\s*(?://.*)?$)}}'
-                f'{{$1"{V4}/{new_dir}"}} if $i || /^\\s*import\\s/'
+                f's{{^(\\s*(?:import\\s*\\(?\\s*)?(?:[\\w.]+\\s+)?)(["`]){esc(V3)}\\2(?=\\s*\\)?\\s*(?://.*|/\\*.*)?$)}}'
+                f'{{$1$2{V4}/{new_dir}$2}} if $i || /^\\s*import\\b/'
             )
         else:
             subs.append(f"s{{{esc(V3)}/{esc(old_dir)}\\b}}{{{V4}/{new_dir}}}g")
     subs.append(f"s{{{esc(V3)}/}}{{{V4}/}}g")
-    return "perl -pi -e '" + "; ".join(subs) + "' $(git ls-files '*.go')"
+    subs.append("$i = 0 if eof")
+    # xargs -0 keeps paths with spaces whole, and -r (a no-op on BSD and
+    # macOS, which never run the command on empty input) keeps GNU xargs from
+    # starting perl on stdin when the module has no Go files.
+    return "git ls-files -z '*.go' | xargs -0 -r perl -pi -e '" + "; ".join(subs) + "'"
 
 
 def esc(s):

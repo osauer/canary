@@ -601,7 +601,7 @@ https://osauer.dev/canary/docs/operate/protection.html
 
 ## Install and version lines
 
-Product v3 installs from signed release assets:
+Canary installs from signed release assets:
 
 ```sh
 curl -fsSL https://raw.githubusercontent.com/osauer/canary/main/install.sh | sh
@@ -616,8 +616,10 @@ gets the client at the release its daemon runs,
 release. The `/v2` path ends at v2.8.5. Use the installer or signed release
 assets for the binary.
 
-The updater stays within the installed product major. Stable v2 maintenance is
-cut from `release/2.x`; product v3 and later are cut from `main`.
+The updater stays within the installed product major. v4 releases are cut from
+`main`. v3 and v2 receive safety, security, data-loss and broker-compatibility
+fixes: v2 maintenance is cut from `release/2.x`, and a v3 fix from a branch cut
+at the last v3 tag.
 
 ## MCP tools
 

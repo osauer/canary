@@ -42,7 +42,7 @@ The group column is the heading a command appears under in `canary --help`: Desk
 | [`canary scorecard`](#canary-scorecard) | Desk | Score past decisions per strategy against the underlying's own history, with sequential evidence and gates | `read-only` | yes |
 | [`canary short-interest`](#canary-short-interest) | Desk | Screen FINRA short positions across US equities | `read-only` | yes |
 | [`canary lending`](#canary-lending) | Desk | Read lending income, borrowing fees and stock market context | `read-only` | yes |
-| [`canary rules`](#canary-rules) | Desk | Advisory daily trading rule checklist, hardest breach first, against limits you can set | `read-only` | yes |
+| [`canary rules`](#canary-rules) | Desk | Advisory daily trading rule checklist, hardest breach first, against limits you can set | `confirm` | yes |
 | [`canary policy`](#canary-policy) | Desk | Every policy and setting in force, capital/drawdown state, plausibility check, overrides (human-only writes) | `confirm` | CLI only |
 | [`canary recon`](#canary-recon) | Desk | Post-trade reconciliation: broker statement flows vs the declared capital ledger | `confirm` | CLI only |
 | [`canary reporting`](#canary-reporting) | Desk | IBKR statement reporting status, performance series and execution costs for Recon and Edge | `read-only` | yes |
@@ -765,7 +765,7 @@ Subcommands: `fees`, `rates`, `screen`, `market`.
 
 Advisory daily trading rule checklist, hardest breach first, against limits you can set.
 
-Guard `read-only`. Also available as an MCP tool.
+Guard `read-only`, with `confirm` subcommands. Also available as an MCP tool.
 
 ```text
 canary rules [--all] [--symbol SYM] [--json]
@@ -775,7 +775,14 @@ canary rules policy set KEY=VALUE… [--file PATH]
 canary rules policy reset KEY…|--all [--file PATH]
 ```
 
-Subcommands: `history`, `policy`.
+**Subcommands**
+
+| Subcommand | Guard |
+|------------|-------|
+| `history` | `read-only` |
+| `policy` | `read-only` |
+| `policy set` | `confirm` |
+| `policy reset` | `confirm` |
 
 **Flags**
 
@@ -794,7 +801,7 @@ Subcommands: `history`, `policy`.
 
 Every policy and setting in force, capital/drawdown state, plausibility check, overrides (human-only writes).
 
-Guard `read-only`, with `confirm` subcommands. CLI only, with no MCP tool: risk-constitution surface deferred from MCP in phase 1 (internal-docs/design/risk-policy.md): its writes are human-only governance acts the daemon rejects from agents, and the read view ships CLI-first; revisit after the phase-2 manual cadence. The read-only plausibility check (policy check) is exposed as canary_policy_check.
+Guard `read-only`, with `confirm` subcommands. CLI only, with no MCP tool: risk-constitution surface: its writes are human-only governance acts the daemon rejects from agents, and its read view is CLI-only. The read-only plausibility check (policy check) is exposed as canary_policy_check.
 
 ```text
 canary policy show [SECTION] [--explain] [--json]
@@ -845,7 +852,7 @@ canary policy ensure [--dry-run|--apply-plan FILE] [--config PATH] [--json]
 
 Post-trade reconciliation: broker statement flows vs the declared capital ledger.
 
-Guard `read-only`, with `confirm` subcommands. CLI only, with no MCP tool: post-trade reconciliation surface deferred from MCP in phase 3a (internal-docs/design/post-trade-truth.md): dismiss/sign-off are human-only governance acts and the read view ships CLI-first, same posture as `policy`; revisit together with it.
+Guard `read-only`, with `confirm` subcommands. CLI only, with no MCP tool: post-trade reconciliation surface: dismiss and sign-off are human-only governance acts, and its read view is CLI-only, as for `policy`.
 
 ```text
 canary recon show [--refresh] [--json]

@@ -93,7 +93,7 @@
             "name": "How does Canary differ from IBKR's official MCP connector?",
             "acceptedAnswer": {
               "@type": "Answer",
-              "text": "IBKR's hosted connector exposes direct broker access through the cloud. Canary runs locally against IB Gateway or TWS and adds a continuous risk engine: rulebook checks, whole-book risk budget, market regime and breadth sensors, Flex reconciliation, FX attribution, Edge reviews and grouped option strategies, all behind an MCP boundary with no tool that sends an order."
+              "text": "IBKR's hosted connector gives an assistant your account data through the cloud and can draft orders that you submit at IBKR; in its separate Autonomous Trading mode, for eligible accounts, the assistant places orders itself with cash you set aside. Canary runs locally against IB Gateway or TWS and adds a continuous risk engine: rulebook checks, whole-book risk budget, market regime and breadth sensors, Flex reconciliation, FX attribution, Edge reviews and grouped option strategies, all behind an MCP boundary with no tool that sends an order."
             }
           },
           {
@@ -264,7 +264,7 @@
       </article>
     </section>
     <div class="wrap release-bar" role="region" aria-label="Releases">
-      <p><b>Signed releases</b>Shipped regularly on GitHub; Homebrew and <code>canary update</code> track the latest tag.</p>
+      <p><b>Signed releases</b>Shipped regularly on GitHub. Homebrew tracks the newest release; <code>canary update</code> installs the newest release on your installed major version.</p>
       <div class="release-links">
         <a class="text-link" href="https://github.com/osauer/canary/releases/latest">Latest release notes<span class="arrow" aria-hidden="true">→</span></a>
         <a class="text-link" href="https://github.com/osauer/canary/blob/main/CHANGELOG.md">Changelog<span class="arrow" aria-hidden="true">→</span></a>
@@ -327,7 +327,7 @@ canary setup reporting
         <h3>Can Canary submit orders?</h3>
         <p>Yes, through the optional trading build and its approval checks. Standard downloads cannot send an order, and no MCP tool can in any build. See the <a href="docs/operate/orders.html">order guide</a>.</p>
         <h3>How does Canary differ from IBKR’s official MCP connector?</h3>
-        <p>IBKR’s hosted connector exposes direct broker access through the cloud. Canary runs locally against IB Gateway or TWS and adds a continuous risk engine: your rulebook, whole-book risk budget, market regime and breadth sensors, Flex reconciliation, FX attribution, Edge reviews and grouped option strategies, all behind an MCP boundary with no tool that sends an order. See <a href="interactive-brokers-mcp-server/#vs-ibkr-mcp">Canary vs IBKR’s MCP connector</a>.</p>
+        <p>IBKR’s hosted connector gives an assistant your account data through the cloud and can draft orders that you submit at IBKR; in its separate Autonomous Trading mode, for eligible accounts, the assistant places orders itself with cash you set aside. Canary runs locally against IB Gateway or TWS and adds a continuous risk engine: rulebook checks, whole-book risk budget, market regime and breadth sensors, Flex reconciliation, FX attribution, Edge reviews and grouped option strategies, all behind an MCP boundary with no tool that sends an order. See <a href="interactive-brokers-mcp-server/#vs-ibkr-mcp">Canary vs IBKR’s MCP connector</a>.</p>
         <h3>Does Canary work with an IBKR account in Hong Kong or Singapore?</h3>
         <p>Yes. You connect the same way whichever IBKR company holds your account, and the brief, exchange calendars and currencies follow what you hold. See the <a href="docs/start/ibkr-hong-kong-singapore.html">Hong Kong and Singapore guide</a>. Claude may not be offered where you are: in November 2026 Anthropic’s <a href="https://www.anthropic.com/supported-countries">list of supported regions</a> did not include Hong Kong, Macau or mainland China. The CLI and paired app work without it, and other MCP hosts can use the same tools with a model that is available where you are.</p>
         <h3>Which TWS or IB Gateway settings does Canary need?</h3>

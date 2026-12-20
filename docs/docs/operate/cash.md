@@ -123,8 +123,9 @@ All figures are in the account's base currency at the broker's ledger rate.
 Each buy preview estimates what the bill earns over leaving the cash at the
 broker: face value at maturity, less the purchase price, less the broker's
 maximum commission, less the interest the cash would have earned. The
-interest rate is the broker's own, read from your Flex statement
-([Optional cash interest rates](../start/reporting.md#optional-cash-interest-rates)).
+interest rate is the broker's own, read from your Flex statement (the optional
+**Interest Details (Tiers)** section in
+[Set up broker reporting](../start/reporting.md#sections-to-include)).
 
 - An estimate of zero or less refuses the buy with `cash_sweep_no_net_gain`.
 - An estimate Canary cannot calculate reads `unavailable` and does not hold

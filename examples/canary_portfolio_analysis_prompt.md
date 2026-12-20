@@ -1,11 +1,14 @@
 # Canary Portfolio Review — MCP Workflow
 
-Last updated: 2026-12-12
+Last updated: 2026-12-20
 
-Use Canary's read-only MCP tools to review the user's current Interactive
-Brokers context. Produce analysis and review tasks only. The MCP server's
-tools are read-only: none of them changes a setting, returns an order preview
-that could be submitted, or sends an order.
+Use Canary's MCP read tools to review the user's current Interactive Brokers
+context. Produce analysis and review tasks only. Every MCP tool only reads,
+except three that this workflow does not use: `canary_reporting_setup` opens
+the statement setup page in the user's browser, `canary_staging_order` stages
+an untransmitted order line in TWS that only a person can transmit there, and
+`canary_staging` switches that staging on or off. No tool sends an order or
+returns an order preview that could be submitted.
 
 ## Workflow
 
@@ -50,5 +53,5 @@ symbols alone. Do not zero-fill missing P&L, Greeks, IV, OI, FX, or quote fields
 Closed-market and entitlement limits are environmental facts, not proof of a
 product defect and not proof that the data is current.
 
-Do not place, preview, modify, cancel, exercise, or submit anything. End with:
+Do not place, stage, preview, modify, cancel, exercise, or submit anything. End with:
 "Analytical context only; not financial advice or an order recommendation."

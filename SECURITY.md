@@ -28,7 +28,7 @@ v4 is the current line and receives every fix. v3 and v2 receive safety,
 security, data-loss and broker-compatibility fixes; v2 maintenance releases
 are cut from `release/2.x`, and every applicable fix is forward-ported to
 `main`. The [release policy](docs/docs/reference/releases.md#which-versions-are-supported)
-says how a supported line is retired.
+states which lines are supported and how `canary update` stays on yours.
 
 ## Scope
 

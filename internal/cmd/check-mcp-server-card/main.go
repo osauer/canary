@@ -2,7 +2,10 @@
 // SPDX-License-Identifier: MIT
 
 // Check-mcp-server-card verifies that public MCP discovery metadata
-// exposes exactly the canonical runtime tool names and input schemas.
+// exposes exactly the canonical runtime tools: their names, descriptions and
+// input schemas. Directories and clients describe the server from the card,
+// so its text is the runtime text, written by -write and never kept from an
+// earlier card.
 package main
 
 import (
@@ -10,7 +13,9 @@ import (
 	"encoding/json"
 	"flag"
 	"fmt"
+	"maps"
 	"os"
+	"slices"
 
 	"github.com/osauer/canary/v4/internal/mcp"
 )
@@ -85,20 +90,7 @@ func main() {
 		fail("parse %s: %v", *path, err)
 	}
 	if *write {
-		descriptions := make(map[string]string, len(card.Tools))
-		for _, tool := range card.Tools {
-			descriptions[tool.Name] = tool.Description
-		}
-		card.Tools = make([]cardTool, 0, len(mcp.Tools))
-		for _, tool := range mcp.Tools {
-			description := descriptions[tool.Name]
-			if description == "" {
-				description = tool.Description
-			}
-			card.Tools = append(card.Tools, cardTool{
-				Name: tool.Name, Description: description, InputSchema: tool.JSONSchema,
-			})
-		}
+		card.Tools = runtimeTools(mcp.Tools)
 		body, err := json.MarshalIndent(card, "", "  ")
 		if err != nil {
 			fail("render %s: %v", *path, err)
@@ -109,40 +101,62 @@ func main() {
 		}
 		return
 	}
-	actual := make(map[string]json.RawMessage, len(card.Tools))
-	problems := 0
-	problems += checkServerInfoVersion(*path, *canonical, card.ServerInfo)
-	for _, tool := range card.Tools {
-		if _, exists := actual[tool.Name]; exists {
-			fmt.Fprintf(os.Stderr, "mcp-server-card-check: %s: duplicate tool %q\n", *path, tool.Name)
-			problems++
+	problems := checkServerInfoVersion(*path, *canonical, card.ServerInfo)
+	if tools := toolProblems(card.Tools, mcp.Tools); len(tools) > 0 {
+		for _, problem := range tools {
+			fmt.Fprintf(os.Stderr, "mcp-server-card-check: %s: %s\n", *path, problem)
 		}
-		actual[tool.Name] = tool.InputSchema
-	}
-	if len(actual) != len(mcp.Tools) {
-		fmt.Fprintf(os.Stderr, "mcp-server-card-check: %s: has %d unique tools; runtime registry has %d\n", *path, len(actual), len(mcp.Tools))
-		problems++
-	}
-	for _, tool := range mcp.Tools {
-		got, ok := actual[tool.Name]
-		if !ok {
-			fmt.Fprintf(os.Stderr, "mcp-server-card-check: %s: missing runtime tool %q\n", *path, tool.Name)
-			problems++
-			continue
-		}
-		if !jsonEqual(got, tool.JSONSchema) {
-			fmt.Fprintf(os.Stderr, "mcp-server-card-check: %s: input schema for %q differs from runtime registry\n", *path, tool.Name)
-			problems++
-		}
-		delete(actual, tool.Name)
-	}
-	for name := range actual {
-		fmt.Fprintf(os.Stderr, "mcp-server-card-check: %s: advertises unknown tool %q\n", *path, name)
-		problems++
+		fmt.Fprintf(os.Stderr, "                       run `make docs-regen` to rewrite the card's tools from the runtime registry\n")
+		problems += len(tools)
 	}
 	if problems > 0 {
 		os.Exit(1)
 	}
+}
+
+// runtimeTools is the card's tool array: every runtime tool, in registry
+// order, with the description and input schema the default profile serves.
+func runtimeTools(tools []mcp.Tool) []cardTool {
+	out := make([]cardTool, 0, len(tools))
+	for _, tool := range tools {
+		out = append(out, cardTool{Name: tool.Name, Description: tool.Description, InputSchema: tool.JSONSchema})
+	}
+	return out
+}
+
+// toolProblems lists every way the card's tools differ from the runtime
+// registry: a duplicate, missing or unknown tool, a different description or
+// a different input schema.
+func toolProblems(card []cardTool, tools []mcp.Tool) []string {
+	var problems []string
+	actual := make(map[string]cardTool, len(card))
+	for _, tool := range card {
+		if _, exists := actual[tool.Name]; exists {
+			problems = append(problems, fmt.Sprintf("duplicate tool %q", tool.Name))
+		}
+		actual[tool.Name] = tool
+	}
+	if len(actual) != len(tools) {
+		problems = append(problems, fmt.Sprintf("has %d unique tools; runtime registry has %d", len(actual), len(tools)))
+	}
+	for _, tool := range tools {
+		got, ok := actual[tool.Name]
+		if !ok {
+			problems = append(problems, fmt.Sprintf("missing runtime tool %q", tool.Name))
+			continue
+		}
+		if got.Description != tool.Description {
+			problems = append(problems, fmt.Sprintf("description for %q differs from runtime registry", tool.Name))
+		}
+		if !jsonEqual(got.InputSchema, tool.JSONSchema) {
+			problems = append(problems, fmt.Sprintf("input schema for %q differs from runtime registry", tool.Name))
+		}
+		delete(actual, tool.Name)
+	}
+	for _, name := range slices.Sorted(maps.Keys(actual)) {
+		problems = append(problems, fmt.Sprintf("advertises unknown tool %q", name))
+	}
+	return problems
 }
 
 func jsonEqual(a, b []byte) bool {

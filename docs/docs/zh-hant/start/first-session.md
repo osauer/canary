@@ -1,6 +1,6 @@
 ---
 translation-of: docs/docs/start/first-session.md
-source-revision: 33e84b0c5ea3d331f8eaf8ecdfae9d8a8f7070f2
+source-revision: c570175d80c6865904676e67af801f72d3847d59
 nav-title: 首次使用
 summary: 有指引的半小時：讀取帳戶、執行簡報、查看規則手冊，並解讀回傳的內容。
 description: Canary 首次使用的七步導覽：閘道健康、帳戶、持倉、每日簡報、規則手冊與政策讀取、指定代號的技術分析，以及透過代理進行相同的讀取。
@@ -8,7 +8,7 @@ description: Canary 首次使用的七步導覽：閘道健康、帳戶、持倉
 
 # 首次使用 {#your-first-session}
 
-更新：2026-12-15 12:46 CET
+更新：2026-12-17 09:23 CET
 
 讀完本頁，你已把 Canary 的主要讀取指令各執行一次，並知道每個答案的意思。這裏每個指令都只會讀取。Canary 必須已安裝，而 IB Gateway 或 TWS 正在運行：[安裝與首次運行](install.md)。範例中的數值均為虛構。
 
@@ -122,11 +122,11 @@ MCP 工具只會讀取，只有三個例外：`canary_reporting_setup` 會在你
 
 ## 免 TWS 試用（合成示範） {#try-without-tws-synthetic-demo}
 
-如果你尚未安裝 IB Gateway 或 TWS，可以在佔位帳戶 `U1234567` 上執行隔離的 TWS 模擬器。它會在 `/tmp/canary-demo-*` 啟動，絕不會讀取 `~/.config/ibkr` 或 `~/.local/state/ibkr`，並在結束時移除暫存目錄。以下指令需要 Go 工具鏈，其中前三項還需在[程式庫](https://github.com/osauer/canary)的本機複本中執行；模擬器不包含在已安裝的執行檔中。它顯示的所有數字皆為虛構，包括 SPY、VIX 等真實代號的價格：
+如果你尚未安裝 IB Gateway 或 TWS，可以用虛構帳戶 `U1234567`，讓 Canary 連接模擬經紀商運行。示範會在 `/tmp/canary-demo-*` 啟動，絕不會讀取 `~/.config/ibkr` 或 `~/.local/state/ibkr`，並在結束時移除暫存目錄。以下指令需要 Go 工具鏈，其中前三項還需在[程式庫](https://github.com/osauer/canary)的本機複本中執行；模擬器不包含在已安裝的執行檔中。它顯示的所有數字皆為虛構，包括 SPY、VIX 等真實代號的價格：
 
 ```sh
 go run ./cmd/canary-sim demo          # 導覽 brief、positions、rules、proposals、regime、edge、recon
-go run ./cmd/canary-sim exec brief    # 對示範持倉執行單一 CLI 指令
+go run ./cmd/canary-sim exec brief    # 對模擬帳戶執行單一 CLI 指令
 go run ./cmd/canary-sim exec rules --json
 ```
 

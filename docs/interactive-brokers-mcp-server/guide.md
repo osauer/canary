@@ -28,7 +28,7 @@ Every figure carries its source and age. Unavailable, stale or delayed inputs re
 
 ## What it does not expose
 
-- No MCP tool for transmitting, modifying, cancelling or exercising broker orders. Staging an order in TWS for you to transmit is the one order tool.
+- No MCP tool for transmitting, modifying, cancelling or exercising broker orders. Staging an order in TWS for you to transmit is the one order tool; IB Gateway has no order window, so staging refuses it.
 - No MCP tool for changing risk limits or policy files.
 - No remote broker proxy or hosted service holding broker credentials.
 - No Python bridge or IBKR jar dependency for the bundled binary.
@@ -63,6 +63,8 @@ Provide the absolute path to `canary` (`exec` does not expand `~`):
   }
 }
 ```
+
+Without an installed binary, any stdio MCP host can launch `npx -y @osauer/canary-mcp` with Node 20 or newer. It downloads the standard binary, checks its release signature and keeps it for next time (macOS, Linux and WSL).
 
 ## Canary vs IBKR's official MCP connector
 

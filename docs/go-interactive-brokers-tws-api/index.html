@@ -195,6 +195,10 @@
           <td>Go client (<code>package canary</code>) for a running Canary daemon. Executes the read catalogue that <code>canary mcp</code> serves over the local Unix socket, without an MCP subprocess in between.</td>
         </tr>
         <tr>
+          <td><a href="https://pkg.go.dev/github.com/osauer/canary/v4/pkg/canaryrpc"><code>github.com/osauer/canary/v4/pkg/canaryrpc</code></a></td>
+          <td>Request and result types of the daemon methods <code>package canary</code> calls. The daemon checks the same types, so a value means the same on both sides of the socket. The types grant no authority.</td>
+        </tr>
+        <tr>
           <td><a href="https://pkg.go.dev/github.com/osauer/canary/v4/pkg/canarytest"><code>github.com/osauer/canary/v4/pkg/canarytest</code></a></td>
           <td>Fake Canary daemon on a temporary Unix socket (<code>canarytest.Serve(t)</code>) for unit tests of Go applications built on <code>package canary</code>.</td>
         </tr>
@@ -273,8 +277,10 @@ func run(ctx context.Context) error {
     <p><code>twssim</code> decodes <code>placeOrder</code> and <code>cancelOrder</code> against the IB Gateway 10.50 protocol-buffer schema, records every client frame on <code>sim.Recorder()</code>, and supports scripted error faults (such as order rejections, delayed definitions, closed sessions and dropped sockets).</p>
 
     <h2 id="daemon-client">3. Query a running Canary daemon (<code>package canary</code>)</h2>
-    <p>When Canary is already running beside IB Gateway on the host, importing the root package lets a Go tool read reconciled portfolio risk, rulebook checks, market regime, Activity Flex attribution and daily briefs without opening a second TWS client ID:</p>
-    <pre><code>client := canary.New(canary.Options{})
+    <p>When Canary is already running beside IB Gateway on the host, importing <code>github.com/osauer/canary/v4/pkg/canary</code> lets a Go tool read reconciled portfolio risk, rulebook checks, market regime, Activity Flex attribution and daily briefs without opening a second TWS client ID. The request and result types it exchanges are declared in <code>pkg/canaryrpc</code>:</p>
+    <pre><code>import "github.com/osauer/canary/v4/pkg/canary"
+
+client := canary.New(canary.Options{})
 raw, err := client.Call(ctx, "canary_brief", nil)
 if err != nil {
 	return err
@@ -357,7 +363,7 @@ fmt.Printf("%s\n", raw)</code></pre>
       <li><a href="https://pkg.go.dev/github.com/osauer/canary/v4/pkg/ibkr"><code>pkg/ibkr</code> on pkg.go.dev</a> — full type and method documentation.</li>
       <li><a href="https://pkg.go.dev/github.com/osauer/canary/v4/pkg/ibkr/twssim"><code>pkg/ibkr/twssim</code> on pkg.go.dev</a> — loopback TWS simulator reference and modelled assumptions.</li>
       <li><a href="../docs/internals/architecture.html">Canary architecture</a> — how the daemon, risk engine, RPC boundary and adapters fit together.</li>
-      <li><a href="../docs/internals/protocol.html">Daemon protocol</a> — local Unix-socket RPC framing behind <code>package canary</code>.</li>
+      <li><a href="../docs/internals/protocol.html">TWS wire protocol</a> — what <code>pkg/ibkr</code> covers and its order and exercise gates.</li>
       <li><a href="../interactive-brokers-mcp-server/">Interactive Brokers MCP server</a> — using the same local engine from Claude Desktop, Claude Code, Cursor or Zed.</li>
     </ul>
   </main>

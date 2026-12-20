@@ -32,8 +32,11 @@ mode = "paper"
 # ~/.config/ibkr/policies/risk-policy.toml, under [order_limits]:
 # max_order_floor_base, max_order_pct_nlv, max_order_ceiling_base,
 # max_option_contracts, allow_stock_short, allow_option_sell_to_open,
-# max_bond_maturity_years, reduce_allowance_pct and
-# reduce_option_allowance_pct.
+# max_bond_maturity_years, reduce_allowance_pct,
+# reduce_option_allowance_pct, max_staged_waiting and max_staged_per_day.
+# The last two cap the orders Canary stages in TWS for you to transmit there:
+# how many may wait untransmitted at once, and how many may be staged in any
+# 24 hours.
 # Canary writes that file with the table when it is missing; review the values
 # with `canary policy show order_limits`. A risk-policy.toml written before
 # the table existed gains it at the next daemon start, after a backup, from
@@ -42,7 +45,8 @@ mode = "paper"
 # every order preview is refused with order_risk_limit. A missing
 # max_bond_maturity_years refuses bond buys only. A missing
 # reduce_allowance_pct or reduce_option_allowance_pct refuses only orders
-# that reduce a position by a percentage.
+# that reduce a position by a percentage. A missing max_staged_waiting or
+# max_staged_per_day refuses staging only.
 #
 # max_notional, max_option_contracts, allow_stock_short and
 # allow_option_sell_to_open under [trading] are retired: that one migration

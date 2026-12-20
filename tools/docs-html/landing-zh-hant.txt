@@ -135,8 +135,8 @@ zh: 版本發佈
 en: Signed releases
 zh: 已簽署版本
 
-en: Shipped regularly on GitHub; Homebrew and <code>canary update</code> track the latest tag.
-zh: 於 GitHub 定期發佈；Homebrew 及 <code>canary update</code> 會跟隨最新標籤。
+en: Shipped regularly on GitHub. Homebrew tracks the newest release; <code>canary update</code> installs the newest release on your installed major version.
+zh: 於 GitHub 定期發佈。Homebrew 會跟隨最新發行版；<code>canary update</code> 安裝與你已安裝版本同一主版本的最新發行版。
 
 en: Latest release notes
 zh: 最新發行說明
@@ -189,8 +189,8 @@ zh: 可以，透過選用的交易版本及其審批檢查。標準下載版本�
 en: How does Canary differ from IBKR’s official MCP connector?
 zh: Canary 與 IBKR 官方 MCP 連接器有何不同？
 
-en: IBKR’s hosted connector exposes direct broker access through the cloud. Canary runs locally against IB Gateway or TWS and adds a continuous risk engine: your rulebook, whole-book risk budget, market regime and breadth sensors, Flex reconciliation, FX attribution, Edge reviews and grouped option strategies, all behind an MCP boundary with no tool that sends an order. See <a href="interactive-brokers-mcp-server/#vs-ibkr-mcp">Canary vs IBKR’s MCP connector</a>.
-zh: IBKR 的託管連接器透過雲端直接存取券商帳戶。Canary 則在本機連接 IB Gateway 或 TWS，並加入持續運行的風險引擎：你的規則手冊、整體風險預算、市況階段與市場廣度感測器、Flex 結單對帳、匯率影響歸因、Edge 檢討及期權策略分組，全部置於一道 MCP 邊界之後，當中沒有任何工具可以發送訂單。見<a href="interactive-brokers-mcp-server/#vs-ibkr-mcp">Canary 與 IBKR MCP 連接器比較</a>。
+en: IBKR’s hosted connector gives an assistant your account data through the cloud and can draft orders that you submit at IBKR; in its separate Autonomous Trading mode, for eligible accounts, the assistant places orders itself with cash you set aside. Canary runs locally against IB Gateway or TWS and adds a continuous risk engine: rulebook checks, whole-book risk budget, market regime and breadth sensors, Flex reconciliation, FX attribution, Edge reviews and grouped option strategies, all behind an MCP boundary with no tool that sends an order. See <a href="interactive-brokers-mcp-server/#vs-ibkr-mcp">Canary vs IBKR’s MCP connector</a>.
+zh: IBKR 的託管連接器透過雲端把你的帳戶數據交給助理，並可草擬訂單，由你在 IBKR 提交；合資格的帳戶可另設自主交易模式（Autonomous Trading），讓助理用你預留的現金自行落單。Canary 則在本機連接 IB Gateway 或 TWS，並加入持續運行的風險引擎：規則手冊檢查、整體風險預算、市況階段與市場廣度感測器、Flex 結單對帳、匯率影響歸因、Edge 檢討及期權策略分組，全部置於一道 MCP 邊界之後，當中沒有任何工具可以發送訂單。見<a href="interactive-brokers-mcp-server/#vs-ibkr-mcp">Canary 與 IBKR MCP 連接器比較</a>。
 
 en: Which TWS or IB Gateway settings does Canary need?
 zh: Canary 需要哪些 TWS 或 IB Gateway 設定？
