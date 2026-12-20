@@ -150,12 +150,8 @@ Local main holds the v4 layout and the module path
 maps every path that moved. A branch cut from the v3 line merges local main
 before it lands. v3 gets only safety, security, data-loss and
 broker-compatibility fixes; `make release`
-refuses a v3 version here, so after v4.0.0 a v3 fix needs a `release/3.x`
-branch cut at the last v3 tag.
-
-- Until v4.0.0 is released, main is pushed for nothing else: a push
-  publishes a README and a site that tell readers to install a v4 that does
-  not exist yet. Delete this line with the release.
+refuses a v3 version here, so a v3 fix needs a `release/3.x` branch cut at
+the last v3 tag.
 
 ## Releases and publication
 
