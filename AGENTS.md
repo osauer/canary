@@ -139,8 +139,8 @@ The session that creates a worktree removes it in the same session, once its
 branch is on local main or its install is verified: `git worktree remove
 <dir>` (never `--force`), then `git branch -d <branch>`; `-D` only after `git
 cherry main <branch>` shows the work on main. Leave other sessions' worktrees
-alone. Local scratch is `_tmp/`, which Go's
-package walk skips.
+alone. Scratch, notes, archives and
+backups live outside the checkout, never in the repository directory.
 
 ## Main is the v4 line
 
