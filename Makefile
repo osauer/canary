@@ -57,8 +57,9 @@ CODEX_DIR  ?= $(HOME)/.codex
 CODEX_SKILL_DIR ?= $(CODEX_DIR)/skills/canary
 SKILL_SRC  ?= claude-plugin/skills/canary
 
-# v2 remains the maintained N-1 line while v3 develops and stabilizes. Every
-# other major releases from main; callers cannot retarget this pinned variable.
+# v2 maintenance releases come from release/2.x; the go.mod major releases
+# from main, and make release refuses any other major. A v3 fix after v4.0.0
+# needs a release/3.x line here. Callers cannot retarget this pinned variable.
 MAIN_BRANCH ?= $(if $(filter v2.%,$(RELEASE_VERSION)),release/2.x,main)
 RELEASE_SOURCE_MODE ?= controller
 RELEASE_CI_POLL ?= 15s
@@ -362,7 +363,7 @@ define gate-stamp
 endef
 
 # Compatibility spelling retained for older contributor and agent workflows.
-# The reduced v3 tree has one canonical repository gate.
+# The repository has one canonical gate.
 commit-check: check ## Compatibility alias for the canonical repository gate
 
 # Binding pre-commit gate: agent config/hooks + formatting + go vet +

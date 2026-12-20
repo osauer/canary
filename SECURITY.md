@@ -24,13 +24,11 @@ Canary is a private project, not a funded program. Responses are best-effort, an
 
 ## Supported versions
 
-The current product major and its maintained N-1 line receive security fixes.
-v3 and later release from `main`, while v2 maintenance releases are cut from
-`release/2.x`. N-1 accepts only safety, security,
-data-loss, and broker-compatibility fixes, and every applicable fix is
-forward-ported to `main`. Retiring N-1 requires the overlap, maintenance-release,
-migration, rollback, and explicit-decision evidence documented in the
-[release policy](docs/docs/reference/releases.md#which-versions-are-supported).
+v4 is the current line and receives every fix. v3 and v2 receive safety,
+security, data-loss and broker-compatibility fixes; v2 maintenance releases
+are cut from `release/2.x`, and every applicable fix is forward-ported to
+`main`. The [release policy](docs/docs/reference/releases.md#which-versions-are-supported)
+says how a supported line is retired.
 
 ## Scope
 
