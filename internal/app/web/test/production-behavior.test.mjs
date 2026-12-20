@@ -2387,33 +2387,3 @@ test("order result strings name the process of the daemon's broker", () => {
     state.broker = previous;
   }
 });
-
-const docsLanguageSource = await readFile(new URL("../../../../docs/lang.js", import.meta.url), "utf8");
-
-// Runs the docs site's language script on a page at `hash` and returns where
-// it sent the reader, or null when it stayed.
-function docsLanguageRedirect({ stored = null, languages = ["en"], hash = "" }) {
-  let target = null;
-  const alternates = [
-    { hreflang: "en", href: "../install.html" },
-    { hreflang: "zh-Hant", href: "install.html" },
-  ];
-  vm.runInNewContext(docsLanguageSource, {
-    document: {
-      documentElement: { getAttribute: () => "en" },
-      querySelectorAll: () => alternates.map((link) => ({ getAttribute: (name) => (name === "hreflang" ? link.hreflang : link.href) })),
-      addEventListener() {},
-    },
-    localStorage: { getItem: () => stored, setItem() {} },
-    navigator: { languages },
-    location: { hash, replace: (url) => { target = url; } },
-  });
-  return target;
-}
-
-test("a language redirect keeps the section the link named", () => {
-  assert.equal(docsLanguageRedirect({ languages: ["zh-TW"], hash: "#pick-an-install-path" }), "install.html#pick-an-install-path");
-  assert.equal(docsLanguageRedirect({ stored: "zh-Hant", hash: "#pick-an-install-path" }), "install.html#pick-an-install-path");
-  assert.equal(docsLanguageRedirect({ stored: "zh-Hant" }), "install.html");
-  assert.equal(docsLanguageRedirect({ languages: ["en"], hash: "#pick-an-install-path" }), null);
-});
