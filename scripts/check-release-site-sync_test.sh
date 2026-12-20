@@ -24,14 +24,11 @@ fail() {
 seed_docs() {
 	root="$1"
 	canonical="$2"
-	wellknown="$3"
-	card="$4"
-	template="$5"
+	card="$3"
+	template="$4"
 	mkdir -p "$root/docs/.well-known/mcp" "$root/.github/ISSUE_TEMPLATE"
 	printf '{\n  "name": "ibkr",\n  "version": "%s"\n}\n' "$canonical" \
 		> "$root/docs/mcp-server.json"
-	printf '{\n  "name": "ibkr",\n  "version": "%s"\n}\n' "$wellknown" \
-		> "$root/docs/.well-known/mcp/server.json"
 	printf '{\n  "serverInfo": {\n    "version": "%s"\n  }\n}\n' "$card" \
 		> "$root/docs/.well-known/mcp/server-card.json"
 	printf '      placeholder: "%s"\n' "$template" \
@@ -42,17 +39,16 @@ seed_docs() {
 # git state — the early return fires after the stamp loop, not before it.
 ok="$test_root/ok"
 mkdir -p "$ok"
-seed_docs "$ok" 2.3.1 2.3.1 2.3.1 v2.3.1
+seed_docs "$ok" 2.3.1 2.3.1 v2.3.1
 (cd "$ok" && "$script" v2.3.1 >/dev/null) \
 	|| fail "a patch release with matching discovery stamps should pass"
 
 # The v2.3.1 regression itself, once per file so the loop cannot silently
-for stale_file in canonical wellknown card template; do
+for stale_file in canonical card template; do
 	case "$stale_file" in
-		canonical) versions="2.3.0 2.3.1 2.3.1 v2.3.1" ;;
-		wellknown) versions="2.3.1 2.3.0 2.3.1 v2.3.1" ;;
-		card) versions="2.3.1 2.3.1 2.3.0 v2.3.1" ;;
-		template) versions="2.3.1 2.3.1 2.3.1 v2.3.0" ;;
+		canonical) versions="2.3.0 2.3.1 v2.3.1" ;;
+		card) versions="2.3.1 2.3.0 v2.3.1" ;;
+		template) versions="2.3.1 2.3.1 v2.3.0" ;;
 	esac
 	# shellcheck disable=SC2086 # deliberate split into three positional args
 	stale="$test_root/stale-$stale_file"
@@ -73,10 +69,6 @@ for stale_file in canonical wellknown card template; do
 				fail "a stale card hint still points at a generator that never writes it"
 			fi
 			;;
-		wellknown)
-			grep -q 'docs-regen' "$test_root/hint-$stale_file" \
-				|| fail "a stale generated copy should be fixed by docs-regen"
-			;;
 		canonical)
 			grep -q 'canonical' "$test_root/hint-$stale_file" \
 				|| fail "a stale canonical stamp should say it is the canonical one"
@@ -94,7 +86,7 @@ done
 # The issue template ships on every release, so a stale placeholder must fail
 stale_minor="$test_root/stale-minor-template"
 mkdir -p "$stale_minor"
-seed_docs "$stale_minor" 2.4.0 2.4.0 2.4.0 v2.3.1
+seed_docs "$stale_minor" 2.4.0 2.4.0 v2.3.1
 if (cd "$stale_minor" && "$script" v2.4.0 >/dev/null 2>&1); then
 	fail "a minor release passed with a stale issue-template placeholder"
 fi
@@ -116,14 +108,12 @@ fi
 seed_site() {
 	root="$1"
 	llms_minor="$2"
-	seed_docs "$root" 2.4.0 2.4.0 2.4.0 v2.4.0
+	seed_docs "$root" 2.4.0 2.4.0 v2.4.0
 	mkdir -p "$root/docs/interactive-brokers-mcp-server"
 	for page in docs/index.html docs/interactive-brokers-mcp-server/index.html; do
 		printf '{"softwareVersion": "2.4.0"}\n' > "$root/$page"
 	done
-	for llms in docs/llms.txt docs/llms-full.txt; do
-		printf '# Canary\n\nUpdated: 2026-01-01\n\nVersion %s adds a thing.\n' "$llms_minor" > "$root/$llms"
-	done
+	printf '# Canary\n\nUpdated: 2026-01-01\n\nVersion %s adds a thing.\n' "$llms_minor" > "$root/docs/llms.txt"
 	git -C "$root" init -q
 	git -C "$root" add -A
 	git -C "$root" -c user.name=test -c user.email=test@example.invalid \

@@ -11,8 +11,8 @@
 # don't start with `.` or `_`: an old scratch probe under tmp/ once failed
 # the gate for code that was never part of the tree. This keeps Go's
 # own matching (build tags, testdata, nested modules) and drops only what
-# .gitignore or .git/info/exclude hides; gofmt-check and go-doc-audit already
-# scope to the same `git ls-files` set.
+# .gitignore or .git/info/exclude hides; gofmt-check already scopes to the same
+# `git ls-files` set.
 
 set -euo pipefail
 

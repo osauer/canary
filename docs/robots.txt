@@ -2,4 +2,3 @@ User-agent: *
 Allow: /canary/
 Sitemap: https://osauer.dev/canary/sitemap.xml
 LLMs: https://osauer.dev/canary/llms.txt
-LLMs: https://osauer.dev/canary/llms-full.txt

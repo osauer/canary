@@ -4,8 +4,7 @@ Canary is a daemon, CLI and MCP server for one IBKR account. The daemon owns
 broker state, `internal/risk` owns risk semantics, `internal/rpc` owns the
 contracts between surfaces. CLI, MCP and the app are adapters; none owns
 broker, risk or order state. The [architecture page](docs/docs/internals/architecture.md)
-maps processes, packages, data flows and the order path; `scripts/layout/root.tsv`
-and `public.tsv` say in one line what each root entry and public package is.
+maps processes, packages, data flows and the order path.
 
 - Desk: the owner's separate console, a client that drives Canary over RPC.
 - Operator machine: the owner's computer, where the live daemon and account
@@ -33,8 +32,7 @@ the read-only [canary-harness](.agents/skills/canary-harness/SKILL.md) skill.
 - Freeze, limit and policy changes happen only on the owner's instruction in
   the current turn. Carry the change out. This repository is public: its
   files and commit messages state the rule and why in product terms, never
-  who decided it, when, or how the work was run (`make check` refuses dated
-  decisions in tracked files). Never weaken a guardrail or invent a
+  who decided it, when, or how the work was run. Never weaken a guardrail or invent a
   threshold without an explicit owner decision; code implements a versioned
   owner decision and never creates one. Mark an undecided choice
   `unapproved`, never fill it with a default. Automate routine sign-off chores; keep these boundaries.
@@ -91,8 +89,8 @@ the read-only [canary-harness](.agents/skills/canary-harness/SKILL.md) skill.
 - Mid-iteration Go checks: `make check-fast` (`gofmt`, `vet`,
   `staticcheck`, cached non-daemon tests).
 - Before a commit: `make check`. A Go or runtime change: `make test`, which
-  includes `check`. Markdown only: `make account-data-check
-  product-identity-check` plus the documentation gates the change touches.
+  includes `check`. Markdown only: `make account-data-check` plus the
+  documentation gates the change touches.
 - A new order shape, or a change to what Canary sends the broker: a scenario
   in the simulator tier ([simulator guide](internal-docs/guides/tws-simulator.md)),
   run by name. `make check` and `make test` run the scoped tier
@@ -145,9 +143,7 @@ backups live outside the checkout, never in the repository directory.
 ## Main is the v4 line
 
 Local main holds the v4 layout and the module path
-`github.com/osauer/canary/v4`; `scripts/check-layout.sh` and
-`scripts/layout/` hold the layout contract, and `scripts/layout/moves.tsv`
-maps every path that moved. A branch cut from the v3 line merges local main
+`github.com/osauer/canary/v4`. A branch cut from the v3 line merges local main
 before it lands. v3 gets only safety, security, data-loss and
 broker-compatibility fixes; `make release`
 refuses a v3 version here, so a v3 fix needs a `release/3.x` branch cut at

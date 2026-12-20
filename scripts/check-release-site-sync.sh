@@ -60,18 +60,15 @@ plain=${version#v}
 # written by nothing — `-write` round-trips serverInfo as opaque bytes — so the
 # old shared hint sent whoever hit the card to run a generator that could not
 # produce the stamp, and the gate failed again with the identical message.
-for f in docs/mcp-server.json docs/.well-known/mcp/server.json docs/.well-known/mcp/server-card.json; do
+for f in docs/mcp-server.json docs/.well-known/mcp/server-card.json; do
   if ! grep -q "\"version\": \"$plain\"" "$f"; then
     echo "release-site-check: $f version is not $plain" >&2
     case "$f" in
     docs/mcp-server.json)
-      echo "                    bump \"version\" in $f — it is the canonical stamp the others follow" >&2
+      echo "                    bump \"version\" in $f — it is the canonical stamp (pages-build copies it to .well-known/mcp/server.json)" >&2
       ;;
     docs/.well-known/mcp/server-card.json)
       echo "                    edit \"serverInfo\".\"version\" in $f by hand; no generator writes it" >&2
-      ;;
-    *)
-      echo "                    bump docs/mcp-server.json, then run \`make docs-regen\` to refresh this copy" >&2
       ;;
     esac
     exit 1
@@ -122,15 +119,12 @@ if ! grep -q "\"softwareVersion\": \"$plain\"" docs/interactive-brokers-mcp-serv
   exit 1
 fi
 
-# The llms files open with a paragraph on what this minor version adds, under
-# their Updated: date. v3.11.0 shipped both still describing 3.10 because no
-# gate read them.
-for llms in docs/llms.txt docs/llms-full.txt; do
-  if ! grep -q "^Version $major\.$minor " "$llms"; then
-    echo "release-site-check: $llms does not describe version $major.$minor" >&2
-    echo "                    update its Updated: date and opening \"Version $major.$minor\" paragraph for this non-patch release" >&2
-    exit 1
-  fi
-done
+# docs/llms.txt opens with a paragraph on what this minor version adds, under
+# its Updated: date.
+if ! grep -q "^Version $major\.$minor " docs/llms.txt; then
+  echo "release-site-check: docs/llms.txt does not describe version $major.$minor" >&2
+  echo "                    update its Updated: date and opening \"Version $major.$minor\" paragraph for this non-patch release" >&2
+  exit 1
+fi
 
 echo "release-site-check: $version requires and has a pushed osauer.dev/canary docs update"

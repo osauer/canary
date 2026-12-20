@@ -540,9 +540,8 @@ func TestRebaseLandingLinks(t *testing.T) {
 	}
 }
 
-// The layout guard (scripts/check-layout.sh pinned) reads a pinned heading's
-// id from -anchors, so the ids it lists must be the ids the built page
-// carries, automatic and attribute-set alike.
+// Keep -anchors aligned with the ids the built page carries, automatic and
+// attribute-set alike.
 func TestAnchorsMatchRenderedHeadings(t *testing.T) {
 	site := renderSite(t)
 	root, err := filepath.Abs("../..")

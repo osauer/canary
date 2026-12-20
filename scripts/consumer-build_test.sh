@@ -27,7 +27,7 @@ write() {
 }
 
 run() {
-	(cd "$test_root" && CONSUMER_MODULE=example.test/lib/v2 "$builder" 2>&1)
+	(cd "$test_root" && CONSUMER_MODULE=example.test/lib/v2 CONSUMER_PACKAGES="pkg/a pkg/a/b" "$builder" 2>&1)
 }
 
 expect_fail() {
@@ -46,7 +46,6 @@ commit() {
 go_version="$(go env GOVERSION | sed 's/^go//')"
 write go.mod $'module example.test/lib/v2\n\ngo '"$go_version"
 write go.sum ''
-write scripts/layout/public.tsv $'# kind\tdirectory\treason\npackage\tpkg/a\tfirst\npackage\tpkg/a/b\tsecond'
 write pkg/a/a.go $'package a\n\n// A is exported.\nconst A = 1'
 write pkg/a/b/b.go $'package b\n\nimport "example.test/lib/v2/pkg/a"\n\n// B is exported.\nconst B = a.A'
 git -C "$test_root" init -q
@@ -56,7 +55,7 @@ out="$(run)" || fail "a conforming module failed:"$'\n'"$out"
 grep -qF "importing 2 packages of example.test/lib/v2 builds" <<<"$out" || fail "unexpected output: $out"
 
 # The consumer asks for a major the commit does not declare.
-out="$(cd "$test_root" && CONSUMER_MODULE=example.test/lib/v3 "$builder" 2>&1)" && fail "a v3 consumer built against a v2 module"
+out="$(cd "$test_root" && CONSUMER_MODULE=example.test/lib/v3 CONSUMER_PACKAGES="pkg/a pkg/a/b" "$builder" 2>&1)" && fail "a v3 consumer built against a v2 module"
 grep -qF "declares module example.test/lib/v2, the consumer requires example.test/lib/v3" <<<"$out" || fail "wrong major failed without saying so: $out"
 
 # A listed package that is not in the commit.

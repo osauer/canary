@@ -106,20 +106,20 @@ if [ -f "$icon" ]; then
 	[ "$(wc -c < "$icon" | tr -d ' ')" -lt 2097152 ] || fail ".claude-plugin/icon.png must be under 2 MB"
 	# The directory screens the printable bytes of an image for shell
 	# patterns and warned of a download-and-run command in a compressed
-	# icon, whose bytes are arbitrary. scripts/plugin-icon.py writes the
-	# pixels uncompressed as palette indices outside the printable range, so
-	# the only readable text in the file is its chunk names.
+	# icon, whose bytes are arbitrary. The checked-in icon stores pixels
+	# uncompressed as palette indices outside the printable range, so the
+	# only readable text in the file is its chunk names.
 	while IFS= read -r run; do
 		case "$run" in
 		IHDR | PLTE | IDAT | IEND) ;;
-		*) fail ".claude-plugin/icon.png has readable text \"$run\" (run make plugin-icon)" ;;
+		*) fail ".claude-plugin/icon.png has readable text \"$run\"" ;;
 		esac
 	done < <(LC_ALL=C tr -c '\40-\176' '\n' < "$icon" | awk 'length >= 4' | sort -u | head -5)
 	# The same holds with every printable byte of the file joined up.
 	# sed reads to the end: head would close the pipe early and, under
 	# pipefail, turn this check off exactly when there are many hits.
 	if joined="$(LC_ALL=C tr -cd '\40-\176' < "$icon" | { grep -oiE 'curl|wget|fetch|irm|iwr|iex|http|ftp|bash|zsh|\|[[:space:]]*sh' || true; } | sed -n '1,3p')" && [ -n "$joined" ]; then
-		fail ".claude-plugin/icon.png's printable bytes spell: $(tr '\n' ' ' <<<"$joined")(run make plugin-icon)"
+		fail ".claude-plugin/icon.png's printable bytes spell: $(tr '\n' ' ' <<<"$joined")"
 	fi
 else
 	fail ".claude-plugin/icon.png is missing (the listing icon)"

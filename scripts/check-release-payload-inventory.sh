@@ -6,9 +6,8 @@
 # inventory the release contract fixes: one read-only and one trading archive
 # per canonical target, two MCPB names, and two signatures over SHA256SUMS
 # covering exactly those ten payloads and nothing else.
-# The matrix below is a constant, deliberately not read from RELEASE_TARGETS.
-# caller cannot move. check-release-boundary.sh pins this literal against the
-# Makefile's RELEASE_TARGETS so the two can never drift apart.
+# The matrix below is a constant, deliberately not read from RELEASE_TARGETS,
+# so a caller cannot weaken the expected payload set.
 
 set -euo pipefail
 

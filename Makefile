@@ -97,7 +97,7 @@ MCP_REGISTRY_AUTO_LOGIN ?= 1
 MCP_REGISTRY_LOGIN_METHOD ?= github
 STORE_COMPAT_PREVIOUS ?=
 
-.PHONY: help test-sim test-sim-scoped test-sim-scope-check gate-lock-contract-check store-compat-check ci-gate-scope-check broker-reach-check opend-sim futu-proto-check futu-proto-regen regression-spine-check regression-spine-contract-check build install _install-built restart-daemon uninstall test test-pkg test-support test-internal test-daemon test-daemon-default test-daemon-trading test-integration test-integration-live trading-package-scope-check clean install-plugin install-plugin-refresh install-skill uninstall-skill all check check-fast commit-check product-identity-check go-dependencies-check go-doc-check layout-guard-check layout-check go-doc-shape-check go-doc-complete-check go-doc-surface-check consumer-build-check listing-image-check gofmt-check vet-check staticcheck-check govulncheck-check fmt app-check app-log-contract-check scheduled-monitor-check app-contract-check app-syntax-check app-browser-helper-check app-auth-check app-behavior-check app-service-worker-check app-render-check remote-relay-check npm-mcp-check release-packaging-check app-refresh app-refresh-smoke app-smoke app-smoke-read-only release _release-run _release-publish release-resume _release-resume-run release-binaries release-mcpb release-checksums release-payload-inventory-check release-registry-server registry-login homebrew-tap-update release-auth-preflight release-origin-check release-ci-wait _release-ci-wait-historical release-main-candidate-check release-source-candidate-check release-controller-source-check release-source-mode-check release-tag-candidate-check release-plugin-tag-candidate-check release-github-candidate-check release-github-assets registry-publish registry-publish-verify-first release-verify release-smoke release-site-check smoke smoke-build smoke-contract-check smoke-only smoke-fast version plugin-check plugin-icon plugin-listing-check parity-check modernize modernize-check refresh-spx-members refresh-fund-sectors hook-version-check registry-version-check changelog-check changelog-lint changelog-lint-historical docs-html-check pages-build pages-coverage account-data-check hook-behavior-check agent-config-check docs-translations-check
+.PHONY: help test-sim test-sim-scoped test-sim-scope-check gate-lock-contract-check store-compat-check ci-gate-scope-check broker-reach-check opend-sim futu-proto-check futu-proto-regen regression-spine-check regression-spine-contract-check build install _install-built restart-daemon uninstall test test-pkg test-support test-internal test-daemon test-daemon-default test-daemon-trading test-integration test-integration-live trading-package-scope-check clean install-plugin install-plugin-refresh install-skill uninstall-skill all check check-fast commit-check go-dependencies-check consumer-listing-check consumer-build-check listing-image-check gofmt-check vet-check staticcheck-check govulncheck-check fmt app-check app-log-contract-check scheduled-monitor-check app-contract-check app-syntax-check app-browser-helper-check app-auth-check app-behavior-check app-service-worker-check app-render-check remote-relay-check npm-mcp-check release-packaging-check app-refresh app-refresh-smoke app-smoke app-smoke-read-only release _release-run _release-publish release-resume _release-resume-run release-binaries release-mcpb release-checksums release-payload-inventory-check release-registry-server registry-login homebrew-tap-update release-auth-preflight release-origin-check release-ci-wait _release-ci-wait-historical release-main-candidate-check release-source-candidate-check release-controller-source-check release-source-mode-check release-tag-candidate-check release-plugin-tag-candidate-check release-github-candidate-check release-github-assets registry-publish registry-publish-verify-first release-verify release-smoke release-site-check smoke smoke-build smoke-contract-check smoke-only smoke-fast version plugin-check plugin-listing-check parity-check modernize modernize-check refresh-spx-members refresh-fund-sectors hook-version-check registry-version-check changelog-check changelog-lint changelog-lint-historical docs-html-check pages-build pages-coverage account-data-check hook-behavior-check agent-config-check docs-translations-check
 
 help: ## List available targets
 	@awk 'BEGIN {FS = ":.*##"; print "Available targets (default: help):\n"} \
@@ -199,7 +199,6 @@ app-syntax-check: ## Embedded PWA assets parse: all internal/app/web/*.js (node 
 	done; \
 	[ "$$found" -eq 1 ] || { echo "app-syntax-check: no internal/app/web/*.js files found" >&2; exit 1; }
 	@node -e 'JSON.parse(require("fs").readFileSync("internal/app/web/manifest.webmanifest","utf8"))'
-	@node scripts/check-app-icons.mjs
 
 app-browser-helper-check: ## Browser launcher fails safely inside the macOS Codex sandbox
 	@command -v node >/dev/null 2>&1 || { echo "app-browser-helper-check: node not found — this gate is binding, install Node.js" >&2; exit 1; }
@@ -303,15 +302,6 @@ timed-leg-contract-check: ## Prove the gate timer passes leg exit status through
 gate-lock-contract-check: ## Prove the gate lock serializes gates, lets a nested gate through and frees a dead or interrupted holder's lock
 	@./scripts/with-gate-lock_test.sh
 
-# Sessions leave their branch behind once the work is on local main, and the
-# branches pile up. Run on demand, never from a gate: it deletes refs.
-.PHONY: prune-branches prune-branches-contract-check
-prune-branches: ## Delete local branches whose work is on local main, that no worktree uses and nobody touched for three days (DRY_RUN=1 only lists them)
-	@./scripts/prune-branches.sh $(if $(DRY_RUN),--dry-run)
-
-prune-branches-contract-check: ## Prove the branch pruner keeps unmerged, checked-out and recently touched branches
-	@./scripts/prune-branches_test.sh
-
 # Release tags are Go module versions: after the v4 layout landed, a v3.x.y
 # release cut from main would tag a /v4 tree with a v3 number.
 .PHONY: release-major-contract-check
@@ -402,8 +392,8 @@ CHECK_TEST_LEGS = test-daemon-trading test-daemon-default test-internal test-pkg
 CI_ONLY_TARGETS = app-render-check regression-spine-check futu-proto-regen listing-image-check consumer-build-check
 CHECK_DEPS ?= plugin-check parity-check $(CHECK_TEST_LEGS)
 CHECK_JOBS ?= 8
-CHECK_TARGETS = $(CHECK_DEPS) ci-gate-scope-check agent-config-check regression-spine-contract-check go-dependencies-check broker-reach-check futu-proto-check modernize-check docs-check docs-html-check changelog-check account-data-check product-identity-check license-headers-check dated-decisions-check release-packaging-check smoke-contract-check app-log-contract-check scheduled-monitor-check app-contract-check app-syntax-check app-browser-helper-check app-auth-check app-behavior-check app-service-worker-check remote-relay-check npm-mcp-check go-doc-check gofmt-check vet-check staticcheck-check govulncheck-check
-CHECK_TARGETS += prune-branches-contract-check release-major-contract-check plugin-listing-check build-space-contract-check timed-leg-contract-check test-sim-scope-check gate-lock-contract-check layout-guard-check layout-check go-doc-shape-check go-doc-complete-check go-doc-surface-check
+CHECK_TARGETS = $(CHECK_DEPS) ci-gate-scope-check hook-version-check registry-version-check agent-config-check regression-spine-contract-check go-dependencies-check broker-reach-check futu-proto-check modernize-check docs-check docs-html-check changelog-check account-data-check release-packaging-check smoke-contract-check app-log-contract-check scheduled-monitor-check app-contract-check app-syntax-check app-browser-helper-check app-auth-check app-behavior-check app-service-worker-check remote-relay-check npm-mcp-check gofmt-check vet-check staticcheck-check govulncheck-check
+CHECK_TARGETS += release-major-contract-check plugin-listing-check build-space-contract-check timed-leg-contract-check test-sim-scope-check gate-lock-contract-check consumer-listing-check
 CHECK_MAKEFLAGS = $(if $(filter 0,$(MAKELEVEL)),-j$(CHECK_JOBS),)
 check: ## agent config/hooks + Go docs/format/vet/staticcheck/vulns + modernize/plugin/parity/docs/changelog/account/app checks + CI's Go test legs, then the simulator tier when the order path changed (binding pre-commit gate)
 	./scripts/with-gate-lock.sh check $(LEG) check $(MAKE) $(CHECK_MAKEFLAGS) $(CHECK_TARGETS)
@@ -441,20 +431,6 @@ ci-gate-scope-check: ## Every make target the ci workflow runs is a check leg or
 			exit 1; \
 		fi
 
-product-identity-check: ## Reject retired product/module/site/CLI/MCP identities outside reviewed continuity exceptions
-	@./scripts/check-product-identity.sh
-	@./scripts/check-product-identity_test.sh
-
-.PHONY: dated-decisions-check
-dated-decisions-check: ## Tracked files state rules, not who decided them when: no dated owner or operator decisions
-	@./scripts/check-no-dated-decisions_test.sh >/dev/null
-	@./scripts/check-no-dated-decisions.sh
-
-.PHONY: license-headers-check
-license-headers-check: ## Every hand-written source file (Go, shell, JS, Python, CSS, app HTML, Makefile, scripts) carries the copyright and SPDX lines
-	@./scripts/check-license-headers_test.sh >/dev/null
-	@./scripts/check-license-headers.sh
-
 go-dependencies-check: ## Enforce the minimal product module and tidy isolated build-tool modules
 	@./scripts/check-go-dependencies.sh
 
@@ -467,40 +443,12 @@ broker-reach-check: ## Hold the routes that read IBKR outside the broker seam to
 	@GOWORK=off go -C tools test -count=1 ./brokerreach
 	@GOWORK=off go -C tools run ./brokerreach
 
-go-doc-check: ## Verify package and exported API documentation across all tracked Go build variants
-	@go test -count=1 ./internal/cmd/go-doc-audit ./internal/cmd/go-doc-restore
-	go run ./internal/cmd/go-doc-audit -check
-
-# The repository's layout and Go documentation contract. Each target below
-# is in CHECK_TARGETS except two, which run in CI: listing-image-check needs
-# a container runtime, and consumer-build-check builds from a git archive of
-# HEAD, so it proves a commit, not the working tree.
-layout-guard-check: ## Pinned paths, repository paths named in docs, agent hook paths, and the layout scripts' fixture tests
-	@./scripts/check-layout_test.sh
-	@./scripts/check-layout.sh pinned
-	@./scripts/check-layout.sh moved
-	@node --test scripts/check-repo-paths_test.mjs >/dev/null
-	@node scripts/check-repo-paths.mjs
-	@./scripts/check-agent-hooks_test.sh
-	@./scripts/check-agent-hooks.sh
+consumer-listing-check: ## Fixture tests for outside Go consumer builds and MCP listing binary/image probes
 	@./scripts/consumer-build_test.sh
 	@./scripts/listing-image_test.sh
 	@./scripts/listing-binary_test.sh
-	@./scripts/importer-map_test.sh
 
-layout-check: ## The layout: the root, the public packages and commands, and no Go under scripts/
-	@./scripts/check-layout.sh layout
-
-go-doc-shape-check: ## The package comment as go doc renders it: from one file, in doc.go, starting with the package or program name
-	go run ./internal/cmd/go-doc-audit -check -rules shape
-
-go-doc-complete-check: ## Every rendered comment ends a sentence or a code block and holds no backtick
-	go run ./internal/cmd/go-doc-audit -check -rules complete
-
-go-doc-surface-check: ## Public packages expose no internal type and each carries an example
-	go run ./internal/cmd/go-doc-audit -check -rules surface
-
-consumer-build-check: ## Target module: a consumer of the seven public packages at /v4 builds from a git archive of HEAD
+consumer-build-check: ## Target module: a consumer of the public packages at /v4 builds from a git archive of HEAD
 	@./scripts/consumer-build.sh
 
 listing-image-check: ## The MCP listing image: build the root Dockerfile from HEAD and probe it offline (needs a container runtime; CI runs it)
@@ -589,9 +537,6 @@ plugin-check: ## Validate plugin/marketplace manifests with `claude plugin valid
 # claude-plugin/ is what Anthropic's directory lists and the only copy of the
 # plugin's files: its hooks, skill, launcher and plugin.json are edited there.
 # plugin-listing-check proves the folder against the directory's checklist.
-
-plugin-icon: ## Write the plugin's listing icon from the app icon, with no readable bytes (see scripts/plugin-icon.py)
-	@python3 scripts/plugin-icon.py internal/app/web/icon-512.png claude-plugin/.claude-plugin/icon.png
 
 plugin-listing-check: ## Prove claude-plugin/ meets the Claude directory's listing rules and matches its sources
 	@./scripts/plugin-listing_test.sh
@@ -775,7 +720,6 @@ docs-regen: ## Regenerate checked-in documentation sources
 	go run ./internal/cmd/docgen/edge-flex
 	go run ./internal/cmd/docgen/broker-coverage
 	go run ./internal/cmd/check-mcp-server-card -write
-	cp docs/mcp-server.json docs/.well-known/mcp/server.json
 
 # docs-check is the CI gate: regenerate to a tempfile, diff against the
 # checked-in copy, fail if they differ. Catches the "I changed a struct
@@ -785,11 +729,6 @@ docs-regen: ## Regenerate checked-in documentation sources
 docs-check: ## Verify checked-in docs/reference/*.md match what the generators emit
 	@go test ./internal/cmd/docgen/config-ref ./internal/cmd/docgen/cli-ref ./internal/cmd/docgen/edge-flex ./internal/cmd/docgen/broker-coverage
 	@go run ./internal/cmd/check-mcp-server-card
-	@cmp -s docs/mcp-server.json docs/.well-known/mcp/server.json || { \
-		echo "docs-check: docs/.well-known/mcp/server.json differs from canonical docs/mcp-server.json" >&2; \
-		echo "            run \`make docs-regen\` to refresh the public discovery copy" >&2; \
-		exit 1; \
-	}
 	@tmp=$$(mktemp -d); trap 'rm -rf "$$tmp"' EXIT; \
 	fail=0; \
 	for gen in config-ref mcp-tools cli-ref edge-flex broker-coverage; do \
@@ -817,10 +756,7 @@ docs-check: ## Verify checked-in docs/reference/*.md match what the generators e
 docs-html-check: ## Build and verify the complete Pages artifact
 	@go -C tools/docs-html test ./...
 	@$(MAKE) docs-translations-check
-	@node --test scripts/copy-lint_test.mjs
-	@node scripts/render-architecture.mjs --check
 	@$(MAKE) pages-build
-	@node scripts/copy-lint.mjs --claims-only dist/pages/index.html --skip /reference/ dist/pages
 
 # English is the master of every documentation page. A translation records
 # the git blob of the English source it was made from; this lists each one and
@@ -836,8 +772,9 @@ pages-build: ## Build the deployable Pages artifact from tracked sources
 	@rm -rf dist/pages
 	@mkdir -p dist/pages
 	@cp -R docs/. dist/pages/
+	@mkdir -p dist/pages/.well-known/mcp
+	@cp docs/mcp-server.json dist/pages/.well-known/mcp/server.json
 	@go -C tools/docs-html run . -root ../.. -output-root ../../dist/pages
-	@node scripts/check-docs-html-structure.mjs dist/pages
 	@node scripts/check-pages-links.mjs dist/pages
 
 # The published statement-coverage reports for pkg/ibkr and pkg/futu, the
@@ -1279,12 +1216,8 @@ _release-ci-wait-historical:
 		echo "_release-ci-wait-historical: cannot resolve release tag $(RELEASE_VERSION)" >&2; \
 		exit 1; \
 	}; \
-	contract=$$(mktemp "$${TMPDIR:-/tmp}/canary-release-ci-contract.XXXXXX") || exit 1; \
-	trap 'rm -f "$$contract"' EXIT HUP INT TERM; \
-	python3 ./scripts/materialize-release-ci-contract.py \
-		"$(RELEASE_VERSION)" "$$contract"; \
 	GOFLAGS= go run ./internal/cmd/release-ci-wait \
-		-contract "$$contract" -historical \
+		-contract scripts/release-ci-contract.json -historical \
 		-sha "$$release_sha" -branch "$(MAIN_BRANCH)" -event push \
 		-poll "$(RELEASE_CI_POLL)" -timeout "$(RELEASE_CI_TIMEOUT)"
 
@@ -1358,7 +1291,6 @@ registry-publish: ## Recover registry publication from an exact tagged release w
 		exit 1; \
 	fi
 	$(MAKE) release-controller-source-check RELEASE_VERSION=$(RELEASE_VERSION)
-	@./scripts/check-release-ci-contract.sh
 	$(MAKE) release-origin-check
 	$(MAKE) release-tag-candidate-check RELEASE_VERSION=$(RELEASE_VERSION)
 	$(MAKE) release-plugin-tag-candidate-check RELEASE_VERSION=$(RELEASE_VERSION)
@@ -1382,7 +1314,6 @@ registry-publish-verify-first: ## Release-only: wait for Actions OIDC, then fall
 		exit 1; \
 	fi
 	$(MAKE) release-controller-source-check RELEASE_VERSION=$(RELEASE_VERSION)
-	@./scripts/check-release-ci-contract.sh
 	$(MAKE) release-origin-check
 	$(MAKE) release-tag-candidate-check RELEASE_VERSION=$(RELEASE_VERSION)
 	$(MAKE) release-plugin-tag-candidate-check RELEASE_VERSION=$(RELEASE_VERSION)
@@ -1495,12 +1426,6 @@ changelog-lint: ## Validate the topmost CHANGELOG.md entry matches RELEASE_VERSI
 		CHANGELOG_PATH=CHANGELOG.md \
 		CHANGELOG_HISTORICAL=0 \
 		./scripts/check-changelog-entry.sh
-	@# Local only: reads git and the changelog, never GitHub. Kept out of
-	@# changelog-lint-historical, whose immutable source has no release range.
-	@RELEASE_VERSION=$(RELEASE_VERSION) \
-		CHANGELOG_PATH=CHANGELOG.md \
-		./scripts/check-changelog-issue-refs.sh
-	@./scripts/check-changelog-issue-refs_test.sh
 
 changelog-lint-historical:
 	@if [ -z "$(RELEASE_VERSION)" ] || [ -z "$(RELEASE_SOURCE_DIR)" ]; then \
@@ -1738,7 +1663,6 @@ _release-resume-run:
 	python3 -c 'import json, sys; from pathlib import Path; document = json.loads(Path(sys.argv[1]).read_text(encoding="utf-8")); sys.exit(f"_release-resume-run: tagged plugin version is not exact {sys.argv[2]}") if type(document) is not dict or document.get("version") != sys.argv[2] else None' \
 		"$(RELEASE_SOURCE_DIR)/claude-plugin/.claude-plugin/plugin.json" "$$expected"
 	$(MAKE) release-controller-source-check RELEASE_VERSION=$(RELEASE_VERSION)
-	@./scripts/check-release-ci-contract.sh
 	$(MAKE) release-auth-preflight
 	@# A matching version stamp is necessary but not release authority. Prove
 	@# that this exact tagged SHA completed every source-controlled

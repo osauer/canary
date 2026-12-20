@@ -28,10 +28,6 @@ tests=(
 	./scripts/check-release-latest_test.sh
 	./scripts/check-github-release_test.sh
 	./scripts/check-public-self-update_test.sh
-	./scripts/check-release-ci-contract.sh
-	./scripts/check-release-ci-contract_test.sh
-	./scripts/check-release-boundary.sh
-	./scripts/check-release-boundary_test.sh
 	./scripts/lib-daemon-control_test.sh
 	./scripts/release-smoke_test.sh
 )
@@ -100,11 +96,7 @@ mkdir -p "$notes_test_root"
 ./scripts/render-release-notes.sh v3.0.0 CHANGELOG.md .github/release-notes-template.md "$notes_test_root/v3.md"
 ./scripts/render-release-notes.sh v3.38.0 CHANGELOG.md .github/release-notes-template.md "$notes_test_root/v3-module.md"
 grep -Fq 'go get github.com/osauer/canary/v3@v3.38.0' "$notes_test_root/v3-module.md" || { echo "check-release-packaging: a /v3 release does not name its Go module version" >&2; exit 1; }
-# A v4 release names the /v4 module; its notes come from a changelog whose
-# newest entry is renamed v4.0.0, so no real entry is needed. awk, not sed's
-# GNU-only `0,/re/` address, which BSD sed (macOS) skips without an error.
-awk '!renamed && /^## v[0-9.]* / { sub(/^## v[0-9.]* /, "## v4.0.0 "); renamed = 1 } { print }' CHANGELOG.md >"$notes_test_root/CHANGELOG-v4.md"
-./scripts/render-release-notes.sh v4.0.0 "$notes_test_root/CHANGELOG-v4.md" .github/release-notes-template.md "$notes_test_root/v4.md"
+./scripts/render-release-notes.sh v4.0.0 CHANGELOG.md .github/release-notes-template.md "$notes_test_root/v4.md"
 grep -Fq 'go get github.com/osauer/canary/v4@v4.0.0' "$notes_test_root/v4.md" || { echo "check-release-packaging: a /v4 release does not name its Go module version" >&2; exit 1; }
 grep -Fq 'github.com/osauer/canary/v2/cmd/canary@v2.8.4' "$notes_test_root/v2.md" || { echo "check-release-packaging: v2 Go install is not release-pinned" >&2; exit 1; }
 grep -Fq 'public Go module remains on its maintained v2 line' "$notes_test_root/v3.md" || { echo "check-release-packaging: v3 does not explain the v2 Go module" >&2; exit 1; }

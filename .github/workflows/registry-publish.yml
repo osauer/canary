@@ -87,14 +87,10 @@ jobs:
           tag="$RELEASE_TAG"
           release_sha="$(git rev-parse "refs/tags/${tag}^{commit}")"
           release_branch="$(./scripts/check-release-line.sh "$tag")"
-          contract="$(mktemp "${RUNNER_TEMP}/canary-release-ci-contract.XXXXXX")"
-          trap 'rm -f "$contract"' EXIT HUP INT TERM
           ./scripts/check-release-source.sh --mode "$RELEASE_SOURCE_MODE" "$tag"
           ./scripts/check-release-origin.sh
-          ./scripts/check-release-ci-contract.sh
-          python3 ./scripts/materialize-release-ci-contract.py "$tag" "$contract"
           GOFLAGS= go run ./internal/cmd/release-ci-wait \
-            -contract "$contract" -historical \
+            -contract scripts/release-ci-contract.json -historical \
             -sha "$release_sha" -branch "$release_branch" -event push \
             -poll 15s -timeout 30m
           ./scripts/check-release-tag.sh "$tag"

@@ -58,7 +58,6 @@ Local Go daemon, stdio MCP server (`canary mcp`), JSON CLI (`canary`), paired ap
 - **Claude Desktop `.mcpb` setup guide:** https://osauer.dev/canary/claude-desktop-interactive-brokers/
 - **Go TWS API library (`pkg/ibkr` & `twssim`) guide:** https://osauer.dev/canary/go-interactive-brokers-tws-api/ (Markdown: https://osauer.dev/canary/go-interactive-brokers-tws-api/guide.md)
 - **Go package docs (`pkg.go.dev`):** https://pkg.go.dev/github.com/osauer/canary/v4/pkg/ibkr
-- **Full context (complete tool list, CLI inventory & release history):** https://osauer.dev/canary/llms-full.txt
 - **Repository:** https://github.com/osauer/canary
 
 ## How Canary compares with alternatives
@@ -154,7 +153,7 @@ cover a sold option out of every reduce, refuses a night change to a TWS
 order marked for outside regular hours, holds drawdown peaks while US options
 are closed, and upgrades the store on first start in a way v3.51.0 and
 earlier cannot open. Canary is built with Go 1.27.5. Earlier releases are in
-https://osauer.dev/canary/llms-full.txt.
+https://github.com/osauer/canary/blob/main/CHANGELOG.md.
 
 ## What not to claim, project status and disclaimers
 

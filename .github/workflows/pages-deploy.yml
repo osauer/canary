@@ -6,7 +6,7 @@ on:
 
 concurrency:
   group: pages-deploy
-  cancel-in-progress: true
+  cancel-in-progress: false
 
 # Two jobs on purpose. As one job, the deploy step listed the run's artifacts
 # in the same second the upload was finalised; once it found none
@@ -61,10 +61,7 @@ jobs:
           with urllib.request.urlopen("https://osauer.dev/canary/sitemap.xml", timeout=15) as r:
               xml = ET.fromstring(r.read())
           urls = [u.findtext(ns + "loc").strip() for u in xml.findall(ns + "url") if u.findtext(ns + "loc")]
-          urls.extend([
-              "https://osauer.dev/canary/llms.txt",
-              "https://osauer.dev/canary/llms-full.txt",
-          ])
+          urls.append("https://osauer.dev/canary/llms.txt")
           # The Markdown twins of the pages are not in the sitemap; llms.txt
           # lists every one, so a new twin needs no edit here.
           with urllib.request.urlopen("https://osauer.dev/canary/llms.txt", timeout=15) as r:

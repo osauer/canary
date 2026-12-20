@@ -17,7 +17,7 @@
 // Description, and Layout "architecture" for a section index), run make
 // pages-build and inspect dist/pages, add the URL to docs/sitemap.xml with
 // an honest lastmod, and, if an agent should find the page, add it to
-// docs/llms.txt and docs/llms-full.txt and move their Updated stamps. A page
+// docs/llms.txt and move its Updated stamp. A page
 // planned but not written enters the manifest as statusPlanned and shows on
 // the index as not written yet, with no HTML, URL or sitemap entry.
 //

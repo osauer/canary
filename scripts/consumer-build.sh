@@ -13,8 +13,7 @@
 #   CONSUMER_MODULE    module path the consumer requires
 #                      (default github.com/osauer/canary/v4)
 #   CONSUMER_PACKAGES  package directories to import, "." for the module
-#                      root (default: the package rows of
-#                      scripts/layout/public.tsv)
+#                      root (default: the 8 public packages under pkg/)
 #
 # The build is offline (GOPROXY=off, GOWORK=off): it reads only the module
 # cache, so a missing dependency fails here instead of being fetched.
@@ -27,7 +26,7 @@ module="${CONSUMER_MODULE:-github.com/osauer/canary/v4}"
 if [ -n "${CONSUMER_PACKAGES:-}" ]; then
 	packages="$CONSUMER_PACKAGES"
 else
-	packages="$(awk -F '\t' '/^#/ || NF == 0 { next } $1 == "package" { print $2 }' "$repo_root/scripts/layout/public.tsv")"
+	packages="pkg/canary pkg/canarytest pkg/canarytest/policyfile pkg/canaryrpc pkg/futu pkg/futu/futusim pkg/ibkr pkg/ibkr/twssim"
 fi
 commit="$(git -C "$repo_root" rev-parse --short "$ref^{commit}")"
 
