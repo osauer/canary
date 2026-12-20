@@ -88,6 +88,9 @@ type proposalEngine struct {
 	refreshFailStreak int
 	refreshFailSince  time.Time
 	refreshFailCodes  []string
+	// refreshFailWarned records that the streak was warned, so its end is
+	// warned too and the warn-level log shows both ends.
+	refreshFailWarned bool
 	trailVolCache     map[string]cachedStockTrailVolatility
 	// levelingPairs caches currency leveling's resolved IDEALPRO pairs
 	// (contract id and tick) for the daemon's life; a pair's contract id
@@ -510,17 +513,22 @@ func (e *proposalEngine) refreshServed(ctx context.Context, show bool, preparing
 // one warn per failed attempt: Run's backoff (refreshBackoff) paces those at
 // 30s/1m/2m/… doubling up to proposalRefreshBackoffCap, so a persistent outage
 // logs once per escalation and then once per cap (15m), not once per poll. One
-// info line closes the streak when a refresh finally lands.
+// line closes the streak when a refresh finally lands, at warn when the
+// streak warned.
 func (e *proposalEngine) noteRefreshOutcome(snap rpc.TradeProposalSnapshot, err error) {
 	failed := err != nil || proposalRefreshTransient(snap)
 	now := e.clock()
 	e.mu.Lock()
 	if !failed {
-		streak, since := e.refreshFailStreak, e.refreshFailSince
-		e.refreshFailStreak, e.refreshFailSince, e.refreshFailCodes = 0, time.Time{}, nil
+		streak, since, warned := e.refreshFailStreak, e.refreshFailSince, e.refreshFailWarned
+		e.refreshFailStreak, e.refreshFailSince, e.refreshFailCodes, e.refreshFailWarned = 0, time.Time{}, nil, false
 		e.mu.Unlock()
 		if streak >= proposalRefreshWarnStreak && e.server != nil {
-			e.server.infof("trade proposals: refresh recovered after %d blocked attempts over %s", streak, now.Sub(since).Round(time.Second))
+			logf := e.server.infof
+			if warned {
+				logf = e.server.warnf
+			}
+			logf("trade proposals: refresh recovered after %d blocked attempts over %s", streak, now.Sub(since).Round(time.Second))
 		}
 		return
 	}
@@ -537,6 +545,9 @@ func (e *proposalEngine) noteRefreshOutcome(snap rpc.TradeProposalSnapshot, err 
 	if len(codes) == 1 && codes[0] == "account_unavailable" && e.server.logGatewayDependency("account refresh blocked") {
 		return
 	}
+	e.mu.Lock()
+	e.refreshFailWarned = true
+	e.mu.Unlock()
 	e.server.warnf("trade proposals: refresh blocked %d consecutive times over %s (codes: %s); serving snapshot as_of %s (%s old)",
 		streak, now.Sub(since).Round(time.Second), strings.Join(codes, ","),
 		snap.AsOf.Format(time.RFC3339), now.Sub(snap.AsOf).Round(time.Second))

@@ -514,13 +514,13 @@ func TestMacroFailureSurfacesOnsetAndTypedCause(t *testing.T) {
 	if row := macroHealthRow(t, s, spec.ID, now); row.Failure != nil || row.State != "current" || strings.Contains(row.Detail, "failed refresh") {
 		t.Fatalf("recovery kept a failure: %+v", row)
 	}
-	if out := logs.String(); strings.Count(out, "level=WARN") != 1 || strings.Count(out, "level=INFO") != 1 || !strings.Contains(out, "macro source bls-calendar recovered after 5 failed refreshes since "+onset.Format(time.RFC3339)) {
+	if out := logs.String(); strings.Count(out, "level=WARN") != 2 || !strings.Contains(out, "macro source bls-calendar recovered after 5 failed refreshes since "+onset.Format(time.RFC3339)) {
 		t.Fatalf("recovery was not logged exactly once:\n%s", out)
 	}
 
 	status, body = http.StatusServiceUnavailable, "maintenance"
 	attempt(rpc.SourceFailure{Code: rpc.SourceFailureProtocolRejected, Stage: rpc.SourceFailureStagePublicSourceRequest, Retryable: true}, "1 failed refresh", automatic)
-	if strings.Count(logs.String(), "level=WARN") != 2 {
+	if strings.Count(logs.String(), "level=WARN") != 3 {
 		t.Fatal("a new failure streak was not logged")
 	}
 }

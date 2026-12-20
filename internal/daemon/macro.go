@@ -176,13 +176,14 @@ func (s *Server) refreshMacroSource(ctx context.Context, c *macroCache, spec mac
 	c.mu.Lock()
 	c.records[spec.ID] = row
 	c.mu.Unlock()
-	// Log streak transitions only; repeated attempts are visible in health.
+	// Log streak transitions only, both at warn so the daemon's log shows
+	// both ends; repeated attempts are visible in health.
 	switch {
 	case err != nil && failedBefore == 0:
 		s.warnf("macro source %s refresh failed (%s at %s, retryable=%t); next attempt %s: %s",
 			spec.ID, row.Failure.Code, row.Failure.Stage, row.Failure.Retryable, row.Source.NextAttempt.Format(time.RFC3339), row.Source.Detail)
 	case err == nil && failedBefore > 0:
-		s.infof("macro source %s recovered after %d failed refreshes since %s", spec.ID, failedBefore, failingSince.Format(time.RFC3339))
+		s.warnf("macro source %s recovered after %d failed refreshes since %s", spec.ID, failedBefore, failingSince.Format(time.RFC3339))
 	}
 }
 
