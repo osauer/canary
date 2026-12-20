@@ -1,99 +1,127 @@
 # Strategy evaluator
 
-One evaluator runs every entry of the strategy register: one fund, held while a
-trend filter is on, sized to its sleeve's risk allocation. The core is its first
-instance. Read this before changing `internal/core`,
-`internal/daemon/strategy_*.go` or the entry keys in `internal/risk/register.go`.
+One evaluator runs every entry of the
+[strategy register](strategy-register.md). Each entry is one fund, held while
+a trend filter is on and sized to its sleeve's risk allocation
+([Risk allocations](mandate-risk-budget.md#risk-allocations)). The core
+([core-sleeve.md](core-sleeve.md)) is the first entry it runs.
 
-Strategy one's screen (§11) computes plans and sends nothing. Code cites the
-section numbers; they stay fixed.
+Strategy one's screen (§11) computes plans and sends nothing.
+
+The code is in `internal/core` and `internal/daemon/strategy_*.go`. The entry
+keys are in `internal/risk/register.go`.
+Code comments cite the sections below by number, so the numbering is fixed.
 
 ## 1. What the evaluator runs
 
-`internal/core` is pure arithmetic. `strategy_target.go` runs it per entry and
-serves the `core.target` shape, so the gate, the forced reduction, the shadow
-record and Desk's controller read one number per strategy. `core-ibcf-v1` has
-its instrument, signal and spec hash compiled. `timed-holding-v1` takes them
-from the entry. The sizing and windows are in `core-sleeve.md` §1.
+`internal/core` is pure arithmetic. `strategy_target.go` runs it for each entry
+and serves the result in the `core.target` shape. So the gate, the forced
+reduction, the shadow record and Desk's controller all read one number per
+strategy.
+
+`core-ibcf-v1` has its instrument, signal and spec hash compiled in.
+`timed-holding-v1` takes them from the entry. The sizing and the windows are in
+`core-sleeve.md` §1.
 
 ## 2. The entry
 
-The owner writes it. A `timed-holding-v1` entry needs the register's keys plus
-`isin`, `currency`, `signal`, `band_pct`, `min_order_base`, `max_value_pct`;
-optional `con_id`, `exchange`, `kill_drawdown_k` and the signal series of §7. A
-missing key holds the entry, named `mandate.strategies.<id>.<key> unwritten`.
+The owner writes the entry. A `timed-holding-v1` entry needs the register's
+keys plus `isin`, `currency`, `signal`, `band_pct`, `min_order_base` and
+`max_value_pct`. Optional keys are `con_id`, `exchange`, `kill_drawdown_k` and
+the signal series of §7.
+
+A missing key holds the entry. The hold names the key as
+`mandate.strategies.<id>.<key> unwritten`.
 
 ## 3. The signal library and the kill rule
 
-- `trend-sma10m` is the only signal. A second filter is a new library entry with
-  its own lab fixture.
-- The kill rule is the lab spec's drawdown test in units of K, marked at each
-  decision; no other test of the spec is measured. K is the sleeve's capital
-  at its stage (`stageCapital`), so a bound means the same fall at every scale.
-- `kill_drawdown_k` unwritten: a shadow entry runs and says so; a live entry
-  holds, the core included. A live bound of 1 K or more refuses the file.
-- Past the bound the strategy holds before the month is frozen: buys stop, only
-  a sale to zero the month wants is served, for the owner's review, and the
-  owner suspends with `stage = "suspended"`.
-- A live entry is marked on its own fills (`strategy_kill_live.go`); a hand
-  trade is not one. The live core is marked on its line's whole holding.
-- A mark belongs to one account, mode, strategy and contract. Another scope's
-  mark never counts. Unreadable marks or an unresolved account hold a live
-  entry; it never reads "measured, not breached".
-- Marks of v3.25.4 and earlier (`strategy.mark.v1`) count for no scope.
+An entry's `signal` names a trend filter from the library. The kill rule holds
+a strategy once its drawdown passes its bound.
+
+- `trend-sma10m` is the only signal. A second filter is a new library entry,
+  with its own lab fixture.
+- K is the sleeve's capital at its stage (`stageCapital`). So a bound means
+  the same fall at every scale.
+- The kill rule is the lab spec's drawdown test, in units of K, marked at each
+  decision. No other test of the spec is measured.
+- With `kill_drawdown_k` unwritten, a shadow entry (evaluated and recorded
+  without acting) runs and says so. A live entry holds, the core included.
+- A live bound of 1 K or more refuses the policy file.
+- Past the bound, the strategy holds before the month is frozen. Buys stop.
+  Only a sale to zero that the month wants is served, for the owner's review.
+  The owner suspends the strategy with `stage = "suspended"`.
+- A live entry is marked on its own fills (`strategy_kill_live.go`). A hand
+  trade is not one of its fills. The live core is marked on its line's whole
+  holding.
+- A mark belongs to one account, mode, strategy and contract. A mark from
+  another scope never counts.
+- Unreadable marks, or an unresolved account, hold a live entry. It never reads
+  "measured, not breached".
+- Marks from v3.25.4 and earlier (`strategy.mark.v1`) count for no scope.
 
 ## 4. Parity with the lab
 
-The lab's synthetic fixture (`internal/core/testdata/`) names no instrument, so
-it proves the filter and sizing for every entry on `trend-sma10m`
-(`TestParityFixturePinnedToTheSpec`). For `timed-holding-v1` the entry's
-`spec_hash` is the owner's citation; Canary checks only its shape.
+The lab's synthetic fixture (`internal/core/testdata/`) names no instrument. So
+it proves the filter and the sizing for every entry on `trend-sma10m`
+(`TestParityFixturePinnedToTheSpec`). For `timed-holding-v1`, the owner
+writes the entry's `spec_hash` to cite the lab spec, and Canary checks only
+its format.
 
 ## 5. Where the evaluator stops
 
-- An entry trades in the account's base currency only; another currency holds
+- An entry trades in the account's base currency only. Another currency holds
   it. FX sizing and funding by conversion are not built.
-- A move beyond 8% needs the instrument's returns proxy to corroborate it.
-  Only SPY is read as a proxy: an instrument with no proxy, or with another
-  one, holds the month on such a move.
+- A move beyond 8% needs the instrument's returns proxy to corroborate it. Only
+  SPY is read as a proxy. An instrument with no proxy, or with another one,
+  holds the month on such a move.
 - An entry's holding is what placement puts in its sleeve
-  (`mandate-risk-budget.md`, "Placement"). While the owner holds units of its
-  line, or the order journal cannot be read, a live or suspended entry holds.
-- The daemon's pre-authorised protection sales leave out a line an entry holds
-  alone (`mandateReservedIDs`). The forced reduction still covers it. The
-  check is not on Desk's automatic path (`core-sleeve.md` §3).
+  (`mandate-risk-budget.md`, "Placement"). A live or suspended entry holds while
+  the owner holds units of its line, or while the order journal cannot be read.
+- The daemon's pre-authorised protection sales leave out a line that an entry
+  holds alone (`mandateReservedIDs`). The forced reduction still covers it.
+  This check is not on Desk's automatic path (`core-sleeve.md` §3).
 
 ## 6. Surfaces
 
 `strategy.target`, `canary strategy ID [--refresh] [--json]` and
-`canary_strategy` serve any entry's verdict as `canary core` serves the core's.
+`canary_strategy` serve any entry's verdict, the way `canary core` serves the
+core's.
 
 ## 7. The second entry and the signal series
 
-The owner delegated these to the integrating session. The numbers live in `[mandate.strategies.s6-trend]`.
+The choices in this section are not owner decisions: the owner left them to
+an agent. Their numbers live in `[mandate.strategies.s6-trend]`.
 
-- The fund is a managed-futures fund in its EUR-hedged class, chosen over a line
-  that would need FX sizing. The lab spec is `s6_trend_fund`, no edge claim.
-  Its kill bound was set a priori by that session, not by a lab run.
-- An entry may name a signal series apart from its traded line (`signal_isin`,
-  `signal_currency`, `signal_in`; `strategy_signal.go`): an older class of the
-  same fund. The month is measured on it until the traded line's own closes fill
-  the window. The target, limit and kill rule use the traded line's close.
+- The fund is a managed-futures fund in its EUR-hedged class. It was chosen
+  over a line that would need FX sizing. Its lab spec is `s6_trend_fund`, which
+  makes no edge claim. Its kill bound was set in advance by that agent, not
+  by a lab run.
+- An entry may name a signal series apart from its traded line: an older class
+  of the same fund (`signal_isin`, `signal_currency`, `signal_in`;
+  `strategy_signal.go`).
+- The month is measured on the signal series until the traded line's own closes
+  fill the window. The target, the limit and the kill rule use the traded
+  line's close.
 - A signal line, series or rate that is missing or stale holds the entry.
-  Nothing falls back. "Same fund" is the owner's citation, not Canary's check.
+  Nothing falls back.
+- That the older class is the same fund rests on the owner's citation;
+  Canary does not check it.
 
 ## 8. Verification
 
-Synthetic data only. `TestOnlyTheDaemonEvaluates` (`internal/stress`) lists the
-`internal/core` and `register` functions only the daemon may call.
+Verification uses synthetic data only. `TestOnlyTheDaemonEvaluates`
+(`internal/stress`) lists the `internal/core` and `register` functions that
+only the daemon may call.
 
 ## 9. The replay
 
 The replay checks the rule on the daemon's own history against the lab's
-backtest. It is read-only: nothing is frozen,
-recorded or sent. Run it monthly, after the month's first session and before
-the row is sent; the lab's `replay-compare` exits 1 on a disagreement (the
-lab's tool, not checked here). The JSON stays outside Git.
+backtest. It is read-only: nothing is frozen, recorded or sent. The JSON stays
+outside Git.
+
+Run it monthly, after the month's first session and before the row is sent.
+The lab's `replay-compare` exits 1 on a disagreement. That is the lab's tool,
+and nothing here checks it.
 
 ```sh
 canary strategy core --replay 2021-10-01 $(date +%Y-%m-%d) --json > ~/core-replay.json
@@ -108,39 +136,48 @@ uv run lab replay-table s0_core_sleeve --symbol IUSE.L --out /tmp/iuse.json && \
   or the policy pins the exchange.
 - IBKR's close on the thin London line can sit 1 to 2% from other sources. The
   8% guard does not see it.
-- IBKR had no bar for one 2025 session. Before the embedded calendar's
-  coverage the evaluator reads the series' own dates and cannot name a missing
-  session; from 2026 it holds the month.
+- IBKR had no bar for one 2025 session. Before the embedded calendar's coverage
+  begins, the evaluator reads the series' own dates and cannot name a missing
+  session. From 2026 it holds the month.
 
-Terms: the spec carries no minimum order; the policy writes `min_order_base`.
+On order terms, the spec carries no minimum order. The policy writes
+`min_order_base`.
 
 ## 10. The regime gate
 
-Code: `internal/core/regime_gate.go`,
-`internal/daemon/regime_gate.go`. Numbers: `[mandate.regime_gate]`, written once
-at daemon start as a defaults batch. Absent or half-written, the gate reads off.
+The regime gate turns three market readings into a scale.
 
-- Three readings on the latest settled US close: SPY above its ten-month mean,
-  S&P 500 breadth above `breadth_min_pct`, HYG above its 50-close mean.
-- Three on: scale 100. Two: `half_scale_pct`. Fewer: off, no new entries and no
-  adds; open positions are left to their stops.
+The code is in `internal/core/regime_gate.go` and
+`internal/daemon/regime_gate.go`. Its numbers are in `[mandate.regime_gate]`,
+written once at daemon start as a defaults batch. If that table is absent or
+half-written, the gate reads off.
+
+- The three readings are taken on the latest settled US close: SPY above its
+  ten-month mean, S&P 500 breadth above `breadth_min_pct`, and HYG above its
+  50-close mean.
+- The number of readings that are on sets the gate:
+  - three on: scale 100;
+  - two: `half_scale_pct`;
+  - fewer: off, which means no new entries and no adds. Open positions are
+    left to their stops.
 - A reading flips only after `confirm_closes` closes agree. A stale or missing
-  reading counts off.
-- It is served on the mandate result and read by strategy one's screen (§11)
-  only; no register rule reads it. The core and the second entry are not
-  scaled, and the owner sleeve is never scaled.
+  reading counts as off.
+- The gate is served on the mandate result and read only by strategy one's
+  screen (§11). No register rule reads it. The core and the second entry are
+  not scaled, and the owner sleeve is never scaled.
 
 ## 11. Strategy one's screen
 
-Rule `strong-names-v1`
-(`internal/core/strong_names.go`), served as `strategy.one` (`canary
-strategy-one`, `canary_strategy_one`).
+Strategy one's screen is rule `strong-names-v1`
+(`internal/core/strong_names.go`). It is served as `strategy.one`, through
+`canary strategy-one` and `canary_strategy_one`. The screen sizes plans and
+proposes, previews and sends nothing.
 
-- Its numbers are compiled; a change is a new rule and lab spec version
+- Its numbers are compiled. A change is a new rule and a new lab spec version
   (`s7_strong_names`).
 - No register entry names the rule, and the loader refuses a zero allocation.
-  The screen sizes plans and proposes, previews and sends nothing. The rule is
-  not in the register's catalogue (`register.Catalogue`), so an entry naming it
-  would hold as not compiled: an allocation alone sends nothing.
+  The rule is not in the register's catalogue (`register.Catalogue`), so an
+  entry naming it would hold as not compiled. An allocation alone sends
+  nothing.
 - Not built: the trailing stop, which needs a live sleeve's entry record; the
   five-session judgement of an add; names outside the S&P 500.

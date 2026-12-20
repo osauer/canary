@@ -1,116 +1,163 @@
 # Directional option exit policy
 
-How Canary proposes exits for held long options: a loss exit, an expiry close
-and a profit trail. For anyone changing the proposal engine, the option-exit
-evaluator or the protection policy. Off by default
-(`[buckets.trailing_stop.options] enabled`). The requirements behind these
-mechanics are in [long-option-exits.md](long-option-exits.md).
+Canary proposes exits for the long options it holds. There are three: a loss
+exit, an expiry close and a profit trail. Each one reaches the owner as a
+proposal.
+
+The feature is off by default (`[buckets.trailing_stop.options] enabled`). It
+lives in the proposal engine, the option-exit evaluator and the protection
+policy. The requirements behind it are in
+[long-option-exits.md](long-option-exits.md).
 
 ## Contract
 
-- Every row is a proposal. Proposal, preview and token are evidence, never
-  permission: a sale needs the owner's confirmation of the exact order, or a
-  pre-authorisation of its kind (Decisions and change control), and passes
-  every existing account, mode, freeze, journal and broker-write gate.
-  This policy is not protection coverage.
-- Every nonzero held option is evaluated. A protection leg gets no exit row
-  and is recorded as a hedge. Any other option that cannot be judged gets a
-  blocked review row with a typed blocker and a next step; it never reads as
-  a 0% return.
-- Missing, stale, delayed or one-sided evidence blocks. It is never zero and
-  never a pass.
-- V1 is long-only, whole contracts; `allow_short_profit_trail` stays false.
-  One proposal per leg, in this order: loss exit, expiry close, profit trail.
+- Every row is a proposal. A proposal, a preview and a token are evidence,
+  never permission.
+- A sale needs the owner's confirmation of the exact order, or a
+  pre-authorisation of its kind (see Decisions and change control). It must
+  also pass every existing account, mode, freeze, journal and broker-write
+  gate.
+- This policy is not protection coverage.
+- Every held option with a nonzero quantity is evaluated. A protection leg gets
+  no exit row and is recorded as a hedge.
+- Any other option that cannot be judged gets a blocked review row, with a
+  typed blocker and a next step. It never reads as a 0% return.
+- Missing, stale, delayed or one-sided evidence blocks. It is never treated as
+  zero and never as a pass.
+- V1 is long-only and works in whole contracts. `allow_short_profit_trail`
+  stays false.
+- Each leg gets one proposal, chosen in this order: loss exit, expiry close,
+  profit trail.
 
 | Exit | Fires when | Order | Number lives in |
 |---|---|---|---|
-| Loss exit (`option_loss_exit`) | premium loss reaches the Rulebook act line, up to and including expiry day | full close, DAY patient limit | Rulebook `exit_act_loss_pct` (default 60; watch `exit_watch_loss_pct`, 40) |
-| Expiry close (`option_expiry_close`) | a standalone long option is in the money (at the money is not) at or inside the Rulebook's expiry act level | full close, DAY patient limit | Rulebook `runway_act_dte` (default 7) |
-| Profit trail (`trailing_stop`) | gain reaches the arming line, or a high-water mark is carried, with at least `min_dte` days left | full-quantity `TRAIL LIMIT`, DAY, native percentage trail | `[buckets.trailing_stop.options]`: `profit_arm_gain_pct` 50, `default_pct` 30 within `min_pct` 20 and `max_pct` 50, `min_trail_abs` 0.10, `spread_multiple` 2, `locked_gain_pct` 5, `min_dte` 14 |
+| Loss exit (`option_loss_exit`) | The premium loss reaches the Rulebook act line. This holds up to and including expiry day. | Full close, DAY patient limit | Rulebook `exit_act_loss_pct` (default 60; watch `exit_watch_loss_pct`, 40) |
+| Expiry close (`option_expiry_close`) | A standalone long option is in the money (at the money does not count) at or inside the Rulebook's expiry act level. | Full close, DAY patient limit | Rulebook `runway_act_dte` (default 7) |
+| Profit trail (`trailing_stop`) | The gain reaches the arming line, or a high-water mark is carried, with at least `min_dte` days left. | Full-quantity `TRAIL LIMIT`, DAY, native percentage trail | `[buckets.trailing_stop.options]`: `profit_arm_gain_pct` 50, `default_pct` 30 within `min_pct` 20 and `max_pct` 50, `min_trail_abs` 0.10, `spread_multiple` 2, `locked_gain_pct` 5, `min_dte` 14 |
 
-- Every exit needs the regular options session, a live fresh two-sided quote
-  bound to the exact contract, a spread within `max_spread_pct_of_mid` (25), a
-  positive cost basis and a known expiry that has not passed. The price is the
-  live bid against the broker's average cost.
-- The loss exit is not a resting stop and promises no exit through a gap.
-  There is no regime or VIX multiplier: no replay evidence calibrates one.
-- The rounded initial trail stop must keep `locked_gain_pct` over cost, or the
-  row is blocked. The trail measures from the higher of the fresh bid and the
-  carried high water; a bid at or through that stop, with the locked gain
-  kept, becomes a `profit_take`, a full DAY patient-limit close.
-- The option trail is DAY only; the stock bucket's GTC never flows into it
-  ([protective-stop-guard.md](protective-stop-guard.md), "Trailing stop time
-  in force").
-- `waiting` means collection was deferred in a known closed session; a quote
-  read that fails in an open session is blocked.
+A patient limit is a limit order priced inside the spread, never at market
+([long-option-exits.md](long-option-exits.md), LO-P3).
+
+Every exit needs all of these:
+
+- the regular options session;
+- a live, fresh, two-sided quote bound to the exact contract;
+- a spread within `max_spread_pct_of_mid` (25);
+- a positive cost basis;
+- a known expiry that has not passed.
+
+The price used is the live bid, measured against the broker's average cost.
+
+- The loss exit is not a resting stop. It promises no exit through a gap.
+- There is no regime or VIX multiplier, because no replay evidence calibrates
+  one.
+- The initial trail stop, after rounding, must keep `locked_gain_pct` over
+  cost. If it does not, the row is blocked.
+- The trail measures from the higher of the fresh bid and the carried high
+  water (the high-water mark: the highest value per share since the trail
+  armed). If the bid reaches or passes that stop while the locked gain is
+  kept, the row becomes a `profit_take`: a full close with a DAY patient limit.
+- The option trail is DAY only. The stock bucket's GTC setting never flows
+  into it ([protective-stop-guard.md](protective-stop-guard.md), "Trailing
+  stop time in force").
+- `waiting` means collection was put off because the session is known to be
+  closed. A quote read that fails in an open session is blocked.
 
 ## Purpose: directional or hedge
 
-Purpose is derived, not declared; the owner rejected
-per-contract declarations as the way to settle it.
+An option's purpose is directional or hedge. Canary works out the purpose;
+it is not declared. Not settling it with per-contract declarations is the
+owner's choice.
 
-- Legs of one right pointing the same way are standalone; only
-  opposite-signed legs form a spread.
-- `default_long_calls_directional` classifies ungrouped long calls and long
-  puts that are not hedge-listed. A long call is a hedge only where it can
-  cover a short stock, a long put only where it can cover a long stock: its
-  own underlying, or for a hedge-listed symbol any such stock in the book.
+- Legs of one right that point the same way are standalone. Only legs of
+  opposite sign form a spread.
+- A hedge-listed option is one on a symbol in the Rulebook's
+  `hedge_symbols` list. `default_long_calls_directional` classifies
+  ungrouped long calls and long puts that are not hedge-listed.
+- A long call is a hedge only where it can cover a short stock position. A long
+  put is a hedge only where it can cover a long stock position. The stock is
+  the option's own underlying or, for a hedge-listed symbol, any such stock in
+  the book.
 - `default_index_puts_protection` keeps hedge-listed long puts as protection
-  until a complete current measurement of the whole book says `directional`.
-  Borderline or unmeasurable evidence stays a hedge. There is no rule by name.
-- The preview follows the measured role too. No sale of a hedge-listed put is automatic.
-- The measurement needs fresh exact-contract model evidence for every option,
-  live stock prices and explicit FX for the complete book in one unchanged
-  position scope, and lives 20 seconds. An incomplete long book is never read
-  as "no long book". Preview and submit measure again.
-- An exact `directional_intents` record takes precedence where present. None
-  is required or renewed automatically; an expired or conflicting one blocks.
+  until a complete, current measurement of the whole book says `directional`.
+  Borderline or unmeasurable evidence leaves them as a hedge. No rule decides
+  by name.
+- The preview follows the measured role too. No sale of a hedge-listed put is
+  automatic.
+
+The measurement needs, for the complete book in one unchanged position scope:
+fresh model evidence for every option's exact contract, live stock prices and
+explicit FX. A measurement lives 20 seconds. An incomplete long book is never
+read as "no long book". Preview and submit measure again.
+
+An exact `directional_intents` record takes precedence where one exists. None
+is required, and none is renewed automatically. An expired or conflicting
+record blocks.
 
 ## Multi-leg units
 
-A strategy or an ambiguous underlying is one unit: net premium paid against
-net close value, the same loss line, and a trail Canary manages from the
-unit's high water. A unit that paid no net premium is blocked for review
-(`unit_long_premium_required`). It closes through `canary strategies close` or as one combo;
-the single-leg path refuses it (`strategy_workflow_required`). Units get no
-expiry close. `independent_exit = true` on both exact long legs of an inferred
-pair of opposite rights exit-manages each leg alone; it
-overrides no confirmed strategy lineage, guaranteed combo or other gate.
+A strategy, or an ambiguous underlying, is treated as one unit.
+Canary compares the net premium paid with the net close value, applies the same
+loss line, and manages a trail from the unit's high water.
+
+- A unit that paid no net premium is blocked for review
+  (`unit_long_premium_required`).
+- A unit closes through `canary strategies close` or as one combo. The
+  single-leg path refuses it (`strategy_workflow_required`).
+- Units get no expiry close.
+- Setting `independent_exit = true` on both exact long legs of an inferred pair
+  of opposite rights makes Canary manage each leg's exit alone. It overrides no
+  confirmed strategy lineage, guaranteed combo or other gate.
 
 ## Decisions and change control
 
-- Separate loss and profit mechanisms, conservative
-  hedge classification, no automatic submission, and the numbers above.
-- The native percentage trail with an explicit
+These are decided:
+
+- Separate mechanisms for loss and profit, a conservative hedge
+  classification, and the numbers above.
+- No automatic submission unless the owner lists `option_loss_exit` or
+  `option_profit_trail` under `[authority].pre_authorised` and arms the
+  standing authority on a device. Neither is listed by default. (See
+  "Automatic sends" below.)
+- The profit trail is the native percentage trail, with an explicit
   `limit_offset_abs = 0.05`. The loader refuses to enable option exits while
   that key is inherited or omitted.
-- The loss exit keeps working until expiry, and a new proposal closes
+- The loss exit keeps working until expiry. The expiry close closes
   in-the-money long options before expiry, so nothing is exercised by
-  accident. The profit trail keeps its 14-day floor and stays armed from the
+  accident.
+- The profit trail has a 14-day floor (`min_dte`). It stays armed from the
   peak, carrying a high-water mark the way units do.
-- Only the owner changes a threshold, order shape, guardrail or intent record,
-  each with a higher protection `policy_version`. Roll back by disabling the
-  table; orders already at the broker keep working.
+
+Changing and rolling back:
+
+- Only the owner changes a threshold, order shape, guardrail or intent record.
+  Each change needs a higher protection `policy_version`.
+- To roll back, disable the table. Orders already at the broker keep working.
+
+Automatic sends:
+
 - `option_loss_exit` and `option_profit_trail` may be listed under
-  `[authority].pre_authorised`; the expiry close and the profit take are never
-  placed automatically, and neither is a unit exit or a sale of a
-  hedge-listed put. An automatic send also needs the device-confirmed
-  standing authority (`automatic_trading_disarmed` without it) and waits the
-  veto window unless the drawdown brake is latched. Desk submits a reviewed
-  proposal as described in [desk-execution.md](desk-execution.md), "Prepared
-  proposals", never as a rebuilt order.
+  `[authority].pre_authorised`.
+- The expiry close and the profit take are never placed automatically. Nor is
+  a unit exit, or a sale of a hedge-listed put.
+- An automatic send also needs the device-confirmed standing authority.
+  Without it, the result is `automatic_trading_disarmed`.
+- An automatic send waits out the veto window (`[authority] veto_window`,
+  the time the owner has to stop it), unless the drawdown brake is latched.
+- Desk submits a reviewed proposal as described in
+  [desk-execution.md](desk-execution.md), "Prepared proposals". It never
+  submits it as a rebuilt order.
 
 ## Residual risk accepted and open items
 
-- A DAY close can stay unfilled and cannot cap an overnight move; a triggered
-  `TRAIL LIMIT` can stay unfilled; an unfilled expiry close can still leave an
-  option to be exercised. A book-evidence failure blocks every expiry close of
-  that refresh.
-- The high water lives in the published proposal row. An unmeasured refresh,
-  a daemon restart or a change of cost basis or quantity drops it, so it does
-  not survive the overnight close. Carrying it through closed sessions needs
-  an owner decision.
-- The owner has not approved a standing execution mandate for option
-  exits.
-- Proof pending: a read-only run in a live regular session (entitlement,
-  collection time on a large book, liquidity).
+- A DAY close can stay unfilled, and it cannot cap an overnight move.
+- A triggered `TRAIL LIMIT` can stay unfilled.
+- An unfilled expiry close can still leave an option to be exercised.
+- When the book evidence fails, every expiry close in that refresh is blocked.
+- The high water lives in the published proposal row. An unmeasured refresh, a
+  daemon restart, or a change of cost basis or quantity drops it. It therefore
+  does not survive the overnight close. Carrying it through closed sessions
+  needs an owner decision.
+- The owner has not approved a standing execution mandate for option exits.
+- Proof pending: a read-only run in a live regular session, to check
+  entitlement, collection time on a large book, and liquidity.

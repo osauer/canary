@@ -1,214 +1,313 @@
 # Futu OpenD as a second broker
 
-The contract for reading a Futu or moomoo account through OpenD, Futu's local
-gateway, beside IBKR. For anyone who changes `internal/broker`, `pkg/futu`, the
-daemon's OpenD paths or the order path that will follow. The read path ships as
-experimental; no order can leave through OpenD. Per-capability behaviour is in
-the generated [broker-coverage.md](broker-coverage.md); the user page is
+Canary can read a Futu or moomoo account beside an IBKR one. It does this
+through OpenD, Futu's local gateway. The read path ships as experimental, and
+no order can leave through OpenD.
+
+This page sets out how a daemon is tied to one broker, how broker-neutral
+reads are kept apart from IBKR's, what the Futu client refuses, and how
+trading on OpenD is designed but not built. The code is in `internal/broker`
+(the read seam: broker-neutral read types and interfaces), `pkg/futu` (the
+OpenD client) and the daemon's OpenD paths. The generated
+[broker-coverage.md](broker-coverage.md) shows what each capability does on
+each broker. The user page is
 [moomoo-opend.md](../../docs/docs/start/moomoo-opend.md).
 
 ## One broker per daemon
 
-- `[broker] kind` selects `ibkr` (default) or `opend` at start; a daemon holds
-  one broker and one order path. Two brokers are two daemons, each with its
-  own config file, socket, `HOME` and XDG roots (most durable paths and the
-  four policy files follow the XDG roots, so the socket alone isolates
-  nothing). Every client of a second daemon carries its environment: a CLI
-  call that finds no socket starts a daemon with no flags, i.e. the operator's
-  IBKR configuration. The `ibkr` socket, lock and state namespace stays under
-  both kinds.
-- Under `opend` the daemon never opens the IBKR API socket nor dials an IBKR
-  host; the gate is the broker kind, not a nil connector, because a reconnect
-  probes the four IBKR ports before any connector exists.
-- The daemon owns the session, observed state and every write gate. Broker
-  writes stay behind the agent-origin gated CLI with an explicit instruction
-  for that transaction in the current turn; nothing here adds a write path, an
-  MCP write tool or an app route. The preview token is never submit
-  eligibility. `[trading].mode` is the owner's declaration, checked against the
-  broker-reported environment before a write. Broker free text (`retMsg`) is
-  quoted, never decides. `HealthResult.Broker` is stable; Desk binds it as the
-  order route.
+A daemon talks to one broker. `[broker] kind` picks it at start: `ibkr`, the
+default, or `opend`. The daemon then holds that one broker and one order path.
+
+Two brokers need two daemons. Each has its own config file, socket, `HOME` and
+XDG roots. The socket alone isolates nothing, because most durable paths and
+the four policy files follow the XDG roots.
+
+Every client of a second daemon must carry that daemon's environment. A CLI
+call that finds no socket starts a daemon with no flags, which means the
+operator's IBKR configuration.
+
+The `ibkr` socket, lock and state namespace stays under both kinds.
+
+Under `opend`, the daemon never opens the IBKR API socket and never dials an
+IBKR host. The broker kind is what gates this, not a nil connector: a
+reconnect probes the four IBKR ports before any connector exists.
+
+The daemon owns the session, the observed state and every write gate:
+
+- Broker writes stay behind the agent-origin gated CLI, with an explicit
+  instruction for that transaction in the current turn.
+- Nothing here adds a write path, an MCP write tool or an app route.
+- The preview token is never submit eligibility.
+- `[trading].mode` is the owner's declaration. Before a write it is checked
+  against the environment the broker reports.
+- Broker free text (`retMsg`) is quoted and never decides anything.
+- `HealthResult.Broker` is stable. Desk (the owner's separate console) uses
+  it as the route of each order.
 
 ## The read seam and state scope
 
-- `internal/broker` holds broker-neutral types and read interfaces: no I/O,
-  policy or state, no import of `pkg/ibkr`, `pkg/futu` or `internal/rpc`.
-  Adapters: `internal/broker/ibkr`, `internal/broker/opend`. The seam covers
-  reads only; an OpenD order path gets its own narrow write interface beside
-  `brokerWriteTransactionBinding`.
-- Nil means unavailable, never zero; every result carries `as_of`, data type
-  and source health. A session binding is `{Kind, Generation, Epoch}` (the
-  generation counts connectors, since an epoch repeats across a rebuild); a
-  zero binding is never current.
-- The IBKR path changes no behaviour: `pkg/ibkr` and the IBKR goldens stay
-  byte-identical except the broker leg of `Capabilities`.
-- A route that still reaches the IBKR connector outside the seam is listed in
-  `internal/daemon/testdata/direct-ibkr-reads.txt`; the list only shrinks, and a
-  listed route is not served on OpenD unless
+`internal/broker` is the read seam. It holds broker-neutral types and read
+interfaces. It has no I/O, policy or state, and it imports none of `pkg/ibkr`,
+`pkg/futu` or `internal/rpc`. Each broker has an adapter:
+`internal/broker/ibkr` and `internal/broker/opend`.
+
+The seam covers reads only. An OpenD order path gets its own narrow write
+interface beside `brokerWriteTransactionBinding`.
+
+Nil means unavailable, never zero. Every
+result carries `as_of`, its data type and source health.
+
+A session binding is `{Kind, Generation, Epoch}`. The generation counts
+connectors, because an epoch repeats across a rebuild. A zero binding is never
+current.
+
+The IBKR path changes no behaviour. `pkg/ibkr` and the IBKR goldens (the
+stored expected outputs the tests compare against) stay byte-identical,
+except the broker leg of `Capabilities`.
+
+Some routes still reach the IBKR connector outside the seam. They are held in
+check like this:
+
+- Each one is listed in `internal/daemon/testdata/direct-ibkr-reads.txt`. The
+  list only shrinks.
+- A listed route is not served on OpenD unless
   `TestDirectIBKRReadsAreNotServedOnOpenD` names it a dual path.
-  `make broker-reach-check` fails both ways. No new process-wide broker switch
-  (`s.opend != nil`) is added.
-- Scoped state is keyed by `brokerStateScope{Kind, Account, Mode}`. The zero
-  kind means `ibkr` and is never written, so every IBKR key, fingerprint and
-  signed term keeps its bytes. A non-IBKR kind goes inside the account field,
-  never before a family prefix (readers parse by prefix); bodies and typed
-  terms carry an `omitempty` `broker` field. Helpers serve any non-`ibkr` kind.
-  `TestIBKRScopeBytesAreUnchanged` pins the IBKR bytes and fails if one account
-  under two kinds gives the same bytes.
+- `make broker-reach-check` fails both ways.
+- No new process-wide broker switch (`s.opend != nil`) is added.
+
+Scoped state is keyed by `brokerStateScope{Kind, Account, Mode}`. The key
+rules leave IBKR's stored bytes as they were:
+
+- The zero kind means `ibkr` and is never written. So every IBKR key,
+  fingerprint and signed term keeps its bytes.
+- A non-IBKR kind goes inside the account field, never before a family prefix,
+  because readers parse by prefix.
+- Bodies and typed terms carry an `omitempty` `broker` field.
+- The helpers serve any kind other than `ibkr`.
+- `TestIBKRScopeBytesAreUnchanged` pins the IBKR bytes. It also fails if one
+  account under two kinds gives the same bytes.
 
 ## `pkg/futu` and the account pin
 
-- A clean-room client of OpenD's TCP protocol; no protobuf type leaves it. No
-  encryption: an OpenD with an RSA key refuses, and loopback is the trust
-  boundary. Every inbound frame's SHA-1 is checked (a mismatch drops the
-  session); received frames, never sends, keep the session alive. Below
-  `MinServerVersion` (`pkg/futu/session.go`) is refused.
-- Pacing is refused locally from the one table in `pkg/futu/limits.go` (each
-  number with its source and read date); it bounds Canary's own spend, while
-  OpenD-wide quotas are learned from OpenD's answers. Quote budgeting has no
-  setting and no policy number. `test-pkg` holds `./pkg/futu` coverage at the
-  80 percent `Makefile` floor.
-- The connector is built with its account and stamps every trade header; no
-  method takes an account or environment. `[opend] account` is optional:
-  without it the login's one real account binds for the connector's life; none
-  or several is refused and listed by `canary status`; a simulated account is
-  used only when named.
-- `trdEnv` is never configured: it is read from the account list, trade-class
-  requests fail typed until then, and a list that drops the account or changes
-  its `trdEnv` drops the session. `paper` needs simulate, `live` real; blockers
-  keep their IBKR codes (`paper_endpoint_unconfirmed`,
-  `live_endpoint_unconfirmed`, `gateway_account_mismatch`). A real account of a
-  firm with no known base currency refuses its funds (`ErrUnknownFirm`).
+`pkg/futu` is a clean-room client of OpenD's TCP protocol. No protobuf type
+leaves the package.
+
+- There is no encryption. An OpenD with an RSA key refuses, and loopback is
+  the trust boundary.
+- The SHA-1 of every inbound frame is checked. A mismatch drops the session.
+- Received frames keep the session alive; sends never do.
+- A server below `MinServerVersion` (`pkg/futu/session.go`) is refused.
+
+Canary refuses requests over the pacing limits locally, from the one table in
+`pkg/futu/limits.go`. Each number there carries its source and the date it was
+read. The table bounds Canary's own spend. Quotas across the whole of OpenD
+are learned from OpenD's answers. Quote budgeting has no setting and no policy
+number.
+
+`make test-pkg` fails when statement coverage of `./pkg/futu` falls below
+the 80 percent floor in the `Makefile`.
+
+The connector is built with its account and stamps it on every trade header.
+No method takes an account or an environment. `[opend] account` is optional:
+
+- Without it, the login's one real account is used for the connector's
+  whole life.
+- A login with no real account, or with several, is refused, and
+  `canary status` lists the accounts.
+- A simulated account is used only when it is named.
+
+`trdEnv`, OpenD's trading environment (real or simulate), is never
+configured. It is read from the account list, and trade-class requests fail
+with a typed error until then. If a later list drops the account or changes
+its `trdEnv`, the session drops.
+
+`paper` needs the simulate environment and `live` needs the real one. The
+blockers keep their IBKR codes: `paper_endpoint_unconfirmed`,
+`live_endpoint_unconfirmed` and `gateway_account_mismatch`.
+
+A real account at a firm with no known base currency has its funds refused
+(`ErrUnknownFirm`).
 
 ## Prohibitions
 
 - Canary never holds the trading password and never sends the unlock request
-  (protocol 2005); the owner unlocks in OpenD by hand. The unlock definition is
-  never vendored (`futu-proto-check` refuses it;
-  `TestNoEncoderCanWriteTheTradeUnlock`).
-- Under `opend` write authorisation refuses every origin with
-  `broker_writes_not_served` until the trading build-out removes it.
+  (protocol 2005). The owner unlocks trading in OpenD by hand.
+- The unlock definition is never vendored. `futu-proto-check` refuses it, and
+  `TestNoEncoderCanWriteTheTradeUnlock` guards it too.
+- Under `opend`, write authorisation refuses every origin with
+  `broker_writes_not_served`. This stays until the trading build-out removes
+  it.
 - `[opend] port` and `opend-sim -listen` refuse IBKR's API ports.
-- `make restart-daemon` is never run for OpenD work (it restarts the operator's
-  IBKR daemon). `make smoke` proves nothing about OpenD; an OpenD change is
-  proven by `make test` and `scripts/opend-witness.sh` against
-  `make opend-sim`.
-- An IBKR-only source reads `not_applicable` ("IBKR only"), never `stale`, and
-  a figure resting on it is absent with its reason, not zero; its id prefix
-  goes in `dataHealthIBKROnly` (`internal/daemon/broker_opend_surfaces.go`).
-- An identity of another broker, or one disagreeing with the contract's
-  `con_id` or symbol, is refused; a method that takes no identity refuses one.
-- Simulator fixtures are not conformance evidence. A real capture goes into
-  `pkg/futu/testdata/frames/` as `opend_<case>.hex`, and a disagreement is
-  fixed on the simulator side. The simulator reads nothing from its machine
-  (no config, no XDG roots, no clock unless `-clock now`).
-- At every landing and release: OpenD is never bundled or redistributed; no
-  real market data in the repository, site, fixtures, goldens or public output;
-  no moomoo or Futu logos, and the not-endorsed line stays; Canary is not sold
-  on this path (the cited licence is non-commercial; a change goes to the owner
-  first); the user enters the transaction password in OpenD; vendored
-  definitions stay Apache-2.0 with `LICENSE` and `NOTICE` (source and hash).
+- `make restart-daemon` is never run for OpenD work, because it restarts the
+  operator's IBKR daemon.
+- `make smoke` proves nothing about OpenD. An OpenD change is proven by
+  `make test` and by `scripts/opend-witness.sh` against `make opend-sim`.
+- A source that only IBKR has reads `not_applicable` ("IBKR only"), never
+  `stale`. A figure that rests on it is absent with its reason, not zero. The
+  source's id prefix goes in `dataHealthIBKROnly`
+  (`internal/daemon/broker_opend_surfaces.go`).
+- An identity from another broker is refused, and so is one that disagrees
+  with the contract's `con_id` or symbol. A method that takes no identity
+  refuses one.
+- Simulator fixtures are not conformance evidence. A capture from a real
+  OpenD goes into `pkg/futu/testdata/frames/` as `opend_<case>.hex`. When the
+  two disagree, the simulator side is fixed.
+- The simulator reads nothing from its machine: no config, no XDG roots, and
+  no clock unless it runs with `-clock now`.
+
+These hold at every landing and every release:
+
+- OpenD is never bundled or redistributed.
+- No real market data goes into the repository, the site, fixtures, goldens or
+  public output.
+- There are no moomoo or Futu logos, and the not-endorsed line stays.
+- Canary is not sold on this path. A non-commercial licence was cited but
+  its agreement has not been found (below), so a change goes to the owner
+  first.
+- The user enters the transaction password in OpenD.
+- Vendored definitions stay Apache-2.0, with `LICENSE` and `NOTICE` (source
+  and hash).
 
 ## Identity and vendored definitions
 
-- `rpc.InstrumentID` (`internal/rpc/instrument.go`) is the additive
-  broker-neutral identity; `con_id` stays IBKR's, and OpenD rows carry only
-  `instrument`. A stock nets across brokers by `Symbol` with
-  `InstrumentID.Venue` (`JoinKey`), never by `ID`. `quote.snapshot`,
-  `market.history` and `add.plan` accept an identity, rewritten to plain
-  contract fields by the dispatcher.
-- Definitions are vendored byte-identical under `pkg/futu/internal/pb/proto/`
-  with generated Go committed. `make futu-proto-check` binds them to
-  `pkg/futu/internal/pb/MANIFEST` but cannot prove the generated code came from them; only a
-  regeneration does (`make futu-proto-regen`, named in the commit body). CI
-  job `futu-proto` regenerates with a checksum-pinned `protoc` and is pinned in
-  the release CI contract.
+`rpc.InstrumentID` (`internal/rpc/instrument.go`) is a broker-neutral
+instrument identity, added beside the existing fields. `con_id` stays IBKR's.
+OpenD rows carry only `instrument`.
+
+A stock nets across brokers by `Symbol` together with `InstrumentID.Venue`
+(`JoinKey`), never by `ID`. `quote.snapshot`, `market.history` and `add.plan`
+accept an identity, and the dispatcher rewrites it to plain contract fields.
+
+OpenD's protocol definitions are vendored byte-identical under
+`pkg/futu/internal/pb/proto/`, and the generated Go is committed.
+`make futu-proto-check` checks the definitions against
+`pkg/futu/internal/pb/MANIFEST`. It cannot prove that the generated code came
+from them; only a regeneration does. A regeneration runs
+`make futu-proto-regen` and is named in the commit body. The CI job
+`futu-proto` regenerates with a checksum-pinned `protoc`, and that job is
+pinned in the release CI contract.
 
 ## Trading on OpenD: designed, not built
 
-The only copy of the design. It waits for the owner's decision and a paper
-account and is proven on the simulator first. Existing pieces:
-`ErrTradingDisabled`, the two protocol ids (`pkg/futu/limits.go`), the uncalled
-`Connector.MaxQuantities`.
+This section is the only copy of the design. Trading on OpenD waits for the
+owner's decision and a paper account. It is proven on the simulator first.
+A few pieces exist already: `ErrTradingDisabled`, the two protocol ids in
+`pkg/futu/limits.go`, and `Connector.MaxQuantities`, which nothing calls yet.
 
-- **Switch and paper proof.** As TWS order control
-  ([platform-settings.md](platform-settings.md)): `trading.opend.enabled`
-  (class `safety`, human terminal only, off by default, advances the
-  trading-control generation) and the daemon's read-only
-  `trading.opend.paper_proven_at`, written once when a paper order request ends
+- **Switch and paper proof.** These work as TWS order control does
+  ([platform-settings.md](platform-settings.md)). The switch is
+  `trading.opend.enabled`. It is class `safety`, changed at a human terminal
+  only and off by default, and it advances the trading-control generation.
+  Beside it the daemon keeps `trading.opend.paper_proven_at`, which is
+  read-only. The daemon writes it once, when a paper order request ends
   confirmed or pending. A real account accepts a write only with both.
-- **Write binding.** Captures connector generation, `connID` and scope at
-  authorisation and revalidates all three right before broker I/O.
-- **The lock gates nothing.** OpenD has no lock read or unlock event; OpenD's
-  refusal is the typed outcome `broker_locked` (`retMsg` quoted, "unlock
-  trading in OpenD, then preview and place again"), until its `errCode` is
-  known "OpenD refused: <retMsg>". Canary keeps only a surface observation from
-  OpenD's answers, in a `Trading unlock` status row.
-- **Preview.** The broker leg is `Trd_GetMaxTrdQtys`: `accepted` within the
-  side's maximum, `rejected` above, `unavailable` when refused (never a pass).
-  `RequiredForSubmit` stays true.
-- **Wire.** `Trd_PlaceOrder` and `Trd_ModifyOrder` behind the `trading` tag,
-  `ErrTradingDisabled` before a frame otherwise; their tagged tests get a
-  `test-pkg` line outside `TRADING_PKG_TESTS`, so
+- **Write binding.** At authorisation it captures the connector generation,
+  `connID` and the scope. It checks all three again right before broker I/O.
+- **The lock gates nothing.** The lock here is OpenD's trading lock, which
+  the owner unlocks by hand. OpenD has no lock read and no unlock event.
+  OpenD's refusal is the typed outcome `broker_locked`, with `retMsg` quoted
+  and the advice "unlock trading in OpenD, then preview and place again".
+  Until its `errCode` is known, it reads "OpenD refused: <retMsg>". Canary
+  keeps only a surface observation from OpenD's answers, in a
+  `Trading unlock` status row.
+- **Preview.** The broker leg of a preview is `Trd_GetMaxTrdQtys`. It is
+  `accepted` within the side's maximum, `rejected` above it and `unavailable`
+  when refused. Unavailable is never a pass. `RequiredForSubmit` stays true.
+- **Wire.** `Trd_PlaceOrder` and `Trd_ModifyOrder` sit behind the `trading`
+  tag. Without the tag, they return `ErrTradingDisabled` before a frame. Their
+  tagged tests get a `test-pkg` line outside `TRADING_PKG_TESTS`, so
   `trading-package-scope-check` stays exact. Every order request carries
   `Common.PacketID`.
-- **Before the first write:** mode-by-IBKR-rule readers (`fill_quotes.go`) and
-  kindless scopes (`proposal_prepared.go`) go through the scope constructor and
-  `orderJournalRouteIdentity` gains the kind; `broker` joins Desk's and the
-  companion's signed-term allowlists for `rpc.QueuedAuthTerms`; an implied FX
-  rate stops being sizing authority at each reader (position base values,
-  rulebook, mandate and reduction measures, `add.plan`, `portfolio.plan`,
-  protection proposals).
+- **Before the first write.** These change first:
+  - Readers that take the mode by the IBKR rule (`fill_quotes.go`) and scopes
+    without a kind (`proposal_prepared.go`) go through the scope constructor.
+  - `orderJournalRouteIdentity` gains the kind.
+  - `broker` joins the signed-term allowlists of Desk and the companion for
+    `rpc.QueuedAuthTerms`.
+  - An implied FX rate stops being sizing authority at each reader: position
+    base values, the rulebook, the mandate and reduction measures,
+    `add.plan`, `portfolio.plan` and protection proposals.
 
-Also not built: portfolio allocation on OpenD, the remaining seam moves
-(technical analysis, market tape, quotes and positions handlers, order sending
-last), and Edge, statement reporting and reconciliation under OpenD.
+Also not built: portfolio allocation on OpenD; the remaining seam moves
+(technical analysis, market tape, the quotes and positions handlers, and order
+sending last); and Edge, statement reporting and reconciliation under OpenD.
 
 ## Owner decisions
 
+The owner has settled these:
+
 - Futu OpenD is the second broker.
-- One daemon per broker, aggregation and routing in Desk; the route is a term of every Desk order; a cross-book measure waits for a real Futu book.
-- Two daemons side by side with separate state; one account under two kinds never gives the same key bytes.
-- `google.golang.org/protobuf` is accepted as a direct dependency, with CI's checksum-pinned `protoc`.
+- Each broker has its own daemon, and Desk does the aggregation and routing.
+  The route is a term of every Desk order. A measure across books waits for a
+  real Futu book.
+- Two daemons run side by side with separate state. One account under two
+  kinds never gives the same key bytes.
+- `google.golang.org/protobuf` is accepted as a direct dependency, with CI's
+  checksum-pinned `protoc`.
 - The additive instrument identity is accepted.
 - A lost OpenD session names OpenD.
-- Non-stock holdings are listed apart at OpenD's value, and the book reads incomplete.
+- Holdings that are not stocks are listed apart, at OpenD's value, and the
+  book reads incomplete.
 - Experimental moomoo ships from v3.35.0.
-- Each row of what OpenD supplies is settled before a capability is built on it.
-- The regime runs on OpenD; a missing input is named in the reader's words.
-- Capabilities move behind the seam one per checkpoint, cheapest first, order sending last; one needing data OpenD lacks stays refused and names the gap.
-- One process serves one broker, with its own store, rules and mandate; none merges books; the cross-account view is Desk's and the Canary CLI never shows a sum.
+- Each row of what OpenD supplies is settled before a capability is built on
+  it.
+- The regime runs on OpenD. A missing input is named in the reader's words.
+- Capabilities move behind the seam one per checkpoint, cheapest first, with
+  order sending last. A capability that needs data OpenD lacks stays refused
+  and names the gap.
+- One process serves one broker, with its own store, rules and mandate. No
+  process merges books. The view across accounts is Desk's, and the Canary CLI
+  never shows a sum.
 
-Awaiting the owner: trading on OpenD; whether the OpenAPI agreement permits
-Canary (the cited non-commercial licence agreement was not found); the FX
-rate's source (an implied rate stands in, else a holding reads not measured);
-Edge and reconciliation absent with the gap named (proposed, no ack); whether
-an OpenD regime may rank on fewer rows or take VIX and USD/JPY publicly (VIX,
-USD/JPY and gamma are always missing, so by `RegimeCurrencyBlankFloor` it
-publishes under "Market state
-undefined — data incomplete"); OpenD labels (source count, "Not on OpenD",
-breadth, the stress card); the handbook's "Broker seam" edit (public writing);
-a permanent second daemon; the Futu book as a sleeve or its own mandate; one
-freeze, mode switch and device key or two; history follow for OpenD rows; a
-plate-to-sector map.
+Still waiting for the owner:
 
-Known limits: `market: hk` works on `quote.snapshot` only; an unanalysed holding
-shows in portfolio detail, not Positions, and the rulebook does not name it; a
-streaming line has no bid or ask; SPY is `AMEX` in OpenD and expected `ARCA` in
-IBKR, so they would not join.
+- Trading on OpenD.
+- Whether the OpenAPI agreement permits Canary. The cited non-commercial
+  licence agreement was not found.
+- The source of the FX rate. An implied rate stands in; failing that, a
+  holding reads not measured.
+- Edge and reconciliation staying absent with the gap named. This is
+  proposed, not yet accepted.
+- Whether an OpenD regime may rank on fewer rows, or take VIX and USD/JPY
+  publicly. VIX, USD/JPY and gamma are always missing, so by
+  `RegimeCurrencyBlankFloor` it publishes under "Market state undefined — data
+  incomplete".
+- OpenD labels: the source count, "Not on OpenD", breadth and the stress card.
+- The handbook's "Broker seam" edit (public writing).
+- A permanent second daemon.
+- The Futu book as a sleeve or as its own mandate.
+- One freeze, mode switch and device key, or two.
+- History follow for OpenD rows.
+- A plate-to-sector map.
 
-Proof pending: everything past one read-only check on a real OpenD (login,
-account list, quote rights, HK and US quotes, history window): real holdings,
-funds and fills, the implied rate, multi-market funds currency and position
-multipliers, Singapore quote rights, `MinServerVersion` as a floor, the RSA
-refusal, and the IBKR path through the seam on a live Gateway.
-`scripts/opend-real-login-check.py` runs them on a real login without printing
-account figures.
+Known limits:
+
+- `market: hk` works on `quote.snapshot` only.
+- An unanalysed holding shows in portfolio detail, not in Positions, and the
+  rulebook does not name it.
+- A streaming line has no bid or ask.
+- SPY is `AMEX` in OpenD and expected as `ARCA` in IBKR, so the two would not
+  join.
+
+Proof pending: a real OpenD has had one read-only check, covering login, the
+account list, quote rights, HK and US quotes and the history window.
+Everything past it is unproven:
+
+- real holdings, funds and fills;
+- the implied rate;
+- the funds currency across several markets, and position multipliers;
+- Singapore quote rights;
+- `MinServerVersion` as a floor;
+- the RSA refusal;
+- the IBKR path through the seam on a live Gateway.
+
+`scripts/opend-real-login-check.py` runs these on a real login without
+printing account figures.
 
 ## Running a second daemon
 
-One environment for the daemon and every CLI call, and the worktree binary by
-path, never `canary` from `PATH`:
+Use one environment for the daemon and for every CLI call. Run the worktree
+binary by path, never `canary` from `PATH`:
 
 ```sh
 export HOME=<dir>/home XDG_CONFIG_HOME=<dir>/config XDG_STATE_HOME=<dir>/state \
@@ -218,7 +317,9 @@ export HOME=<dir>/home XDG_CONFIG_HOME=<dir>/config XDG_STATE_HOME=<dir>/state \
 bin/canary daemon --foreground --config "$CANARY_CONFIG" --socket "$CANARY_SOCKET"
 ```
 
-A regression-spine patch re-based after a change is a safety-test change: run
-the spine on the previous revision first and re-base in the same commit. After a
-landing that touches the seam, run `make regression-spine-check` by hand on
-local main (it mutates HEAD).
+The regression spine reintroduces selected old bugs as patches and proves
+that the current tests catch them. Re-basing a regression-spine patch after a
+change counts as a change to a safety test. Run the spine on the previous
+revision first, and re-base in the same commit. After a landing that touches
+the seam, run `make regression-spine-check` by hand on local main. It
+mutates HEAD.
