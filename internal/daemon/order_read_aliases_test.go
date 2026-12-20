@@ -115,24 +115,33 @@ func syntheticOrderJournalEvent(base time.Time, i int) orderJournalEvent {
 	return ev
 }
 
-// fastestOf is the shortest of reps timings of f, after a collection, so a
-// busy machine slows a measurement down without changing the comparison.
-func fastestOf(reps int, f func()) time.Duration {
-	best := time.Duration(math.MaxInt64)
-	for range reps {
+// fastestAlternating times a and b alternately, reps times each after a
+// collection, and returns the fastest timing of each. Alternating keeps the
+// two in the same stretch of machine load, so a busy machine slows both and
+// leaves their ratio alone; timed one after the other, a gate's parallel race
+// shards once loaded only the second phase and turned a ratio of 4.1 into
+// 13.9. The fastest of each filters a spike that hits single runs.
+func fastestAlternating(reps int, a, b func()) (ta, tb time.Duration) {
+	ta, tb = time.Duration(math.MaxInt64), time.Duration(math.MaxInt64)
+	timed := func(f func()) time.Duration {
 		runtime.GC()
 		start := time.Now()
 		f()
-		best = min(best, time.Since(start))
+		return time.Since(start)
 	}
-	return best
+	for range reps {
+		ta = min(ta, timed(a))
+		tb = min(tb, timed(b))
+	}
+	return ta, tb
 }
 
-// The alias pass and the projection build are linear in the journal. The
-// build is timed at two sizes in the same process, so the comparison holds
-// on any machine: four times the events cost about four times as much, and
-// at most eight. A pass quadratic in the journal costs sixteen times as much
-// (the old alias pass, kept above as the reference, took seconds at 50,000).
+// linearBound is the largest cost ratio a linear pass may show at four
+// times the input: a linear pass costs about four times as much, a pass
+// quadratic in the journal about sixteen.
+const linearBound = 8
+
+// The alias pass and the projection build are linear in the journal.
 func TestOrderJournalProjectionBuildIsLinear(t *testing.T) {
 	const small, large = 12500, 50000
 	build := func(events []orderJournalEvent) func() {
@@ -144,13 +153,27 @@ func TestOrderJournalProjectionBuildIsLinear(t *testing.T) {
 		}
 	}
 	smallEvents, largeEvents := syntheticOrderJournal(small), syntheticOrderJournal(large)
-	tSmall := fastestOf(3, build(smallEvents))
-	tLarge := fastestOf(3, build(largeEvents))
+	tSmall, tLarge := fastestAlternating(5, build(smallEvents), build(largeEvents))
 	ratio := float64(tLarge) / float64(tSmall)
-	if ratio > 8 {
+	if ratio > linearBound {
 		t.Fatalf("four times the journal cost %.1f times as much to build (%s at %d events, %s at %d): not linear", ratio, tSmall, small, tLarge, large)
 	}
 	t.Logf("build: %s at %d events, %s at %d (x%.1f)", tSmall, small, tLarge, large, ratio)
+}
+
+// The measurement above still tells a quadratic pass from a linear one: the
+// alias pass it replaced exceeds the bound at four times the journal.
+func TestLinearityBoundCatchesTheQuadraticAliasPass(t *testing.T) {
+	const small, large = 2000, 8000
+	smallEvents, largeEvents := syntheticOrderJournal(small), syntheticOrderJournal(large)
+	tSmall, tLarge := fastestAlternating(3,
+		func() { _ = orderJournalKeyAliasesQuadratic(smallEvents) },
+		func() { _ = orderJournalKeyAliasesQuadratic(largeEvents) })
+	ratio := float64(tLarge) / float64(tSmall)
+	if ratio <= linearBound {
+		t.Fatalf("the quadratic reference cost only %.1f times as much at four times the journal (%s at %d, %s at %d); the bound %d would not catch it", ratio, tSmall, small, tLarge, large, linearBound)
+	}
+	t.Logf("quadratic reference: %s at %d events, %s at %d (x%.1f)", tSmall, small, tLarge, large, ratio)
 }
 
 // The read cache decodes only what was appended since its last read, and the
@@ -314,9 +337,8 @@ func TestOrderReadStateAppendIsFast(t *testing.T) {
 	base := time.Date(2026, 11, 1, 14, 0, 0, 0, time.UTC)
 	events := syntheticOrderJournal(n)
 	var state *orderReadState
-	whole := fastestOf(3, func() { state = newOrderReadState(events) })
 	const appends = 32
-	perAppend := fastestOf(3, func() {
+	whole, batch := fastestAlternating(5, func() { state = newOrderReadState(events) }, func() {
 		st := state
 		for i := range appends {
 			next, ok := st.apply([]orderJournalEvent{syntheticOrderJournalEvent(base, n-10+i%10)})
@@ -325,7 +347,8 @@ func TestOrderReadStateAppendIsFast(t *testing.T) {
 			}
 			st = next
 		}
-	}) / appends
+	})
+	perAppend := batch / appends
 	if perAppend*10 > whole {
 		t.Fatalf("an append took %s against %s for a whole fold of %d events: it is not folding in place", perAppend, whole, n)
 	}
