@@ -9,8 +9,10 @@ margin headroom. Its verdicts are advisory. The public description is
 Canary compiles in a default set of thresholds, the baseline `rulebook-v5`
 (Version 5), in `internal/risk/rulebook_policy.go`. The owner's
 `rulebook-policy.toml` overrides any subset of it. Every result carries a
-fingerprint, a hash of the full policy in force (projection
-`rulebook-fp-v8`), so a reader can tell which thresholds produced it.
+fingerprint, a hash of the full policy in force, so a reader can tell which
+thresholds produced it. The fingerprint's projection version is
+`rulebook-fp-v8` (`RulebookPolicyFingerprintVersion`, in
+`internal/rpc/brief.go`).
 
 ## Contract
 
@@ -169,8 +171,10 @@ These four rules need each issuer's next earnings date.
   differ, the result is `conflicting_sources`. Parsers are strict: an
   ambiguity is a typed unknown, never a guessed date.
 - **Date history.** Every published date is kept as an `earnings_events` row
-  and never deleted. A date that has passed reads `reported`, and the rules
-  stay `unknown` until a next date is published.
+  and never deleted. A provider that still shows a passed date answers
+  `no_date_published` for that fetch (amendment 8). The name then reads
+  `reported`, from the kept date, and the rules stay `unknown` until a next
+  date is published (`applyEarningsEvents`).
 - **Exemptions.** An exempt holding is `not_evaluated` or listed in `Exempt`,
   never `pass`. Three things exempt a holding:
   - a security type with no issuer earnings by nature (index, future, fund,
@@ -238,7 +242,8 @@ Go comments cite these numbers, so they never change. Each item states a
 rule in force today.
 
 1. Earnings dates come from Nasdaq plus a manual override. An unknown date
-   renders as `unknown`.
+   renders as `unknown`. Amendment 5 adds the WSH feed, and amendment 23
+   keeps the override off every product surface.
 2. Enforcement is advisory, plus preview warnings. There is no hard block.
 3. The app shows a card with a drill-in, not a tab.
 4. The agent hook allowlists read-only `canary rules` and `canary orders`.
@@ -250,7 +255,9 @@ rule in force today.
    holding.
 8. Nonissuer security types are classified before any provider poll. An
    unentitled WSH subscription does not exist for any decision. A fetched
-   date that has already passed is `no_date_published`.
+   date that has already passed is `no_date_published` for that provider's
+   answer. The name's own status reads `reported` from the kept date (see
+   Earnings rules).
 9. Rule modes are `off | track | alert`. Rules 9-11 default to off, rule 14
    to track, and rules 6 and 8 to track.
 10. An index put is protection only against a gross-long book and below the

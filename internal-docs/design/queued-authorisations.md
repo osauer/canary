@@ -31,7 +31,7 @@ terms come in versions 1 to 5. The code is in `proposal_queue.go`,
   - the reference is missing or forged;
   - the record is no longer prepared, or cannot be read;
   - the account or mode differs;
-  - proposal submit is disabled;
+  - proposal submit is disabled, for version 1 terms only;
   - another live intent exists for the same contract and side (see "One
     live intent per contract and side" below);
   - a pre-authorised record exists for the row
@@ -207,7 +207,8 @@ closes under it. The stop level beneath it sells at once.
   A failed refresh holds, even when an older snapshot is at hand.
 - **Cancels** end the record:
   - a changed position, row, row terms, policy or account;
-  - a disabled fast path (proposal submit switched off);
+  - a disabled fast path (proposal submit switched off), for version 1
+    terms only;
   - a rejected WhatIf (IBKR's dry run of an order's margin and commission);
   - a draft outside the signed terms;
   - the owner's cancel;

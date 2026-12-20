@@ -153,9 +153,14 @@ How the cap is read and applied:
 - The numbers are read from the file only. Compiled values exist to be written
   into the file by `canary policy ensure`. A key already written is
   never changed.
-- A missing key, table or constitution refuses every order preview with
-  `order_risk_limit`, naming the key. This is the one control where absence
-  fails closed.
+- A missing table or constitution refuses every order preview with
+  `order_risk_limit`. So does a missing key, naming it, except the five
+  below. This is the one control where absence fails closed.
+- Five keys judge one kind of order, so their absence refuses only that
+  kind (`MissingKeysForEveryOrder`). A missing `max_bond_maturity_years`
+  refuses bond and bill buys. A missing reduction allowance refuses percent
+  reductions. A missing staging cap refuses staging. None of them blocks an
+  exit, a stop or any other order.
 - NLV (net liquidation value) is the last current reading of the selected
   account in base currency, at most 15 minutes old. A reading that is older,
   missing, from another account or in another currency binds the floor: the
@@ -259,8 +264,8 @@ A tighter order cap must not block exits that reduce delta. The code is
   prepared, judged on every share held. Protection already armed is left as
   it is.
 - **A hand-placed order never uncovers a short option**. The cap rule above
-  let such an order out when it was under the cap. This rule closes that
-  gap: an order the owner places through `order.preview` is refused if it
+  judges size only, so it passes such an order when it is under the cap.
+  This rule closes that gap: an order the owner places through `order.preview` is refused if it
   would leave more short options of a right uncovered than before. It is
   refused at preview and again at the send or the modify (`uncovered_short_option`,
   `internal/daemon/order_uncovered_short.go`). This applies whatever its size,

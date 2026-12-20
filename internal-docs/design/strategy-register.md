@@ -7,8 +7,10 @@ spec that rule implements, the strategy's sleeve (its part of the book for
 risk accounting), its risk allocation and its stage: `shadow`, `live` or
 `suspended` (section 2).
 
-Both compiled rules serve proposal rows, the order proposals the owner
-confirms or Desk sends. No agent writes an entry, a promotion or a stage.
+Both rules in the catalogue (below) serve proposal rows, the order
+proposals the owner confirms or Desk sends. Strategy one's screen,
+`strong-names-v1`, is not in the catalogue and sends nothing
+([strategy-evaluator.md](strategy-evaluator.md) §11). No agent writes an entry, a promotion or a stage.
 
 The code is in `internal/register` and `internal/risk/register.go`. This page
 also covers the settings classes the daemon enforces.

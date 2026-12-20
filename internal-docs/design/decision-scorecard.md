@@ -174,7 +174,8 @@ effective units. Only breadth changes that.
 
 The first gate's keys are still served beside the new ones: `clusters`,
 `mean_z`, `p_ic_above_*`, `clusters_to_establish`, `gates.clusters` and the
-per-horizon `slippage_bp`. They were to go one release after v3.24.
+per-horizon `slippage_bp`. They are deprecated and still served. Removing
+them changes the served output and needs the owner's ack.
 
 ## Surfaces
 

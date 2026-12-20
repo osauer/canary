@@ -117,10 +117,9 @@ confirmation for each one. The `desk.authority.*` methods are dispatched, and
 
 ### A breach of the mandate holds full scope
 
-After a loss brake, automatic additions come back only through a review. There
-is one loss ladder, the mandate's. The brake that counts is a breach of the
-mandate, not the brake the `[capital]` drawdown ladder holds
-([risk-policy.md](risk-policy.md)).
+After a loss brake, automatic additions come back only through a review.
+The hold reads a breach of the mandate, not the latch of the `[capital]`
+drawdown ladder ([risk-policy.md](risk-policy.md); `readDeskAuthority`).
 
 - A breach episode holds a full mandate at protection (`held_by:
   "mandate_breach"`). It stays there until the owner confirms full again on a
@@ -128,8 +127,10 @@ mandate, not the brake the `[capital]` drawdown ladder holds
   verdict cannot be measured.
 - The breach is stored before the snapshot is published. A breach that
   happens while Desk is offline therefore stays held after a restart.
-- Protection and reductions keep running. Manual trading follows the
-  `[capital]` ladder's brake alone.
+- Protection and reductions keep running. The hold never touches manual
+  trading.
+- The `[capital]` drawdown brake and the mandate's gate still judge every
+  risk-adding order at the order gate, manual or automatic.
 
 ## Prepared proposals
 

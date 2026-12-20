@@ -124,10 +124,9 @@ canary-sim ctl -dir D options SYNX 520 535 560
 canary-sim ctl -dir D position 910603 1 700   # the SYNX 535 put, 64-70 days out
 ```
 
-The put's delta grows with its days to expiry, so the protection is 31.7 to
-33.4 percent of gross long over the week. `twssim.IndexProtectedBook` in
-`pkg/ibkr/twssim` builds this book and says how. With 600 SYNA it passed 35
-percent on a Friday.
+`twssim.IndexProtectedBook` in `pkg/ibkr/twssim` builds this book and says
+how. A test pins it inside rule 12's calm band (25 to 35 percent) on every
+hour of two weeks.
 
 ## A book file
 

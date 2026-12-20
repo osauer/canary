@@ -23,7 +23,8 @@ A few rules hold throughout:
 - Only a person at a terminal moves the account tie.
 - Reviewing an order, the check that comes before staging, never sets the
   account tie.
-- Only one order per instrument waits at a time.
+- Only one order per underlying waits at a time. The underlying is the
+  stock, or an option's underlying, in one currency.
 - A person can clear the count of waiting orders with `staging.clear`
   (below, "Caps").
 
@@ -133,7 +134,7 @@ code is in `pkg/ibkr/stage_order.go`, `internal/daemon/order_staging.go`,
     [risk-policy.md](risk-policy.md).)
 
   Without declared capital, a staged buy is still bounded by the order
-  limits, the two staging caps, one waiting order per instrument, the
+  limits, the two staging caps, one waiting order per underlying, the
   broker's WhatIf and the person's Transmit.
 - **TWS only.** IB Gateway has no order window to transmit from. Staging
   through it is refused, and so is staging through OpenD. Gateway is
@@ -163,8 +164,9 @@ code is in `pkg/ibkr/stage_order.go`, `internal/daemon/order_staging.go`,
   are different contracts, and the cover rule counts a pending sold call by
   its symbol whatever the currency.
 
-  The two caps still count every recorded order, whatever its account. That
-  is conservative: they never count fewer orders than wait. Orders a person
+  The two caps count by account too (`counts`). An order staged on another
+  account counts against neither cap. When TWS names no single account, the
+  caps count every recorded order. Orders a person
   or an assistant places are judged against the key too (below, "Position
   effect").
 - **What a waiting staged order counts against.** One helper,
@@ -288,8 +290,8 @@ The two caps are `max_staged_waiting` and `max_staged_per_day`, in
 
 | Key | What it counts | Written at start if missing | Allowed range |
 | --- | --- | --- | --- |
-| `max_staged_waiting` | Orders staged in the last 24 hours that are still `waiting` | 5 | 1 to 100 |
-| `max_staged_per_day` | Orders staged in the last 24 hours | 20 | 1 to 1000 |
+| `max_staged_waiting` | This account's orders staged in the last 24 hours that are still `waiting` | 5 | 1 to 100 |
+| `max_staged_per_day` | This account's orders staged in the last 24 hours | 20 | 1 to 1000 |
 
 The daemon writes the missing keys at start, with the decision time, through
 the existing policy migration. A missing key refuses staging and nothing

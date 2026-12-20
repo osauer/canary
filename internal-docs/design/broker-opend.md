@@ -161,8 +161,9 @@ These hold at every landing and every release:
 - No real market data goes into the repository, the site, fixtures, goldens or
   public output.
 - There are no moomoo or Futu logos, and the not-endorsed line stays.
-- Canary is not sold on this path. The cited licence is non-commercial, and a
-  change goes to the owner first.
+- Canary is not sold on this path. A non-commercial licence was cited but
+  its agreement has not been found (below), so a change goes to the owner
+  first.
 - The user enters the transaction password in OpenD.
 - Vendored definitions stay Apache-2.0, with `LICENSE` and `NOTICE` (source
   and hash).

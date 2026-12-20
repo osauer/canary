@@ -224,12 +224,13 @@ By item number:
 
 ## 4. The FX rule
 
-Not built. USD exposure stays under 20% of NAV.
+Not built. No code reads it. The proposed rule would keep USD exposure under
+20% of NAV:
 
 - Over 20% of net liquidation on two daily readings, with free USD cash: one
   conversion row toward a proposed 15% target, for the owner to confirm. Option
-  B never sends a conversion. New USD bill buys hold while exposure is over the
-  cap.
+  B would never send a conversion. New USD bill buys would hold while exposure
+  is over the cap.
 - Over 20% from USD securities alone: reported only (D3).
 - The proposed home is `[cash.currency_cap]`. The target and the two-reading
   debounce are proposals the owner has not written.

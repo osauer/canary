@@ -39,9 +39,10 @@ Code: `internal/flexstmt` (a pure parser), `internal/daemon/flex_fetch.go`,
 
 - Reconciling and every resolution verb are for people only.
 - A dismissal carries the report id.
-- Reconciliation ("recon") is deferred from MCP. Signing off and
-  dismissing are acts only a person performs, and the read view is CLI-first
-  (`canary recon`).
+- MCP only reads reconciliation ("recon") status, through
+  `canary_recon_status`. It cannot reconcile, sign off or dismiss.
+- Signing off and dismissing are acts only a person performs, through the
+  CLI (`canary recon`).
 
 ### The Flex token
 
@@ -94,15 +95,19 @@ business days and the maximum statement age. Fetch retry and backoff are code
 constants.
 
 Flows confirmed by a statement are the authoritative `cumFlows` input (the
-running total of money moved in and out of the account). Matched declarations
-stand in for them until the statement arrives. The reconcile clock counts the
+running total of money moved in and out of the account). Declarations stand
+in for them after the statement's coverage ends (`effectiveFlowsLocked`).
+This holds under statement reconciliation: a schema 2 policy file, or a
+schema 1 file at `policy_version` 3 or later. On an older file, `cumFlows`
+is the declared flows alone. The reconcile clock counts the
 days since the last reconciliation, against the limit
 `capital.max_unreconciled_days`
 ([reconciliation](../../docs/docs/operate/reconciliation.md)). A clean, fresh
 report whose equity check is inside `recon.max_equity_divergence_pct` extends
 the reconcile clock automatically. That extension is journaled with origin
-`daemon-auto` and the report id. A statement flow with no declaration falls in
-the category `confirmed`, which is not an exception.
+`daemon-auto` and the report id. Under statement reconciliation, a statement
+flow with no declaration falls in the category `confirmed`, which is not an
+exception.
 
 Equity is compared on the same valuation and FX basis, and the evidence is
 kept. The comparison leaves policy limits unchanged.
@@ -129,8 +134,8 @@ never invents a date. Edge uses the same credential and request lane.
   date within the window.
 - The categories are `matched`, `confirmed`, `ledger_only`,
   `amount_mismatch`, `date_mismatch` and `uncategorized`.
-- Under risk-policy v2, an undeclared flow is the exception
-  `missing_from_ledger`.
+- Without statement reconciliation (`policy_version` 2 or earlier), an
+  undeclared flow is the exception `missing_from_ledger`.
 - Dividends, withholding, interest, fees and corporate actions are left out
   of flow matching by type. So a loss declared as a withdrawal shows up as
   `ledger_only`.
