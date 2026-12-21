@@ -2,6 +2,20 @@
 
 All notable changes to this project are documented here. The project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html), and release entries follow [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) categories (Added / Changed / Deprecated / Removed / Fixed / Security).
 
+## v4.1.0 — 2026-12-21 07:30 CET
+
+### What's new
+
+- The Claude Code PreToolUse safety hook now runs inside the compiled `canary` binary (`internal/agentguard`) instead of a 1,562-line Bash parser, and no longer requires `jq` to be installed. The plugin's shell script is now a 70-line fail-closed wrapper that hands inspection to `canary` and refuses to run if an older binary is installed.
+- Claude Code and Codex agent permission files (`.codex/rules/canary.rules`, `examples/canary.settings.json`, and `claude-plugin/skills/canary/SKILL.md`) are now generated from the CLI command catalogue so newly added read-only commands and human-only write guards stay in sync across hosts.
+- Trading rules, limits, SQLite storage, and order checks behave as in v4.0.3.
+
+### Changed
+
+- The Claude Code PreToolUse safety hook (`claude-plugin/hooks/canary-pre-tool-use.sh`) now delegates command-line inspection, wrapper/shell unwrapping, and broker-status checks to the compiled `canary` binary (`internal/agentguard`), removing the `jq` dependency and cutting the shell wrapper from 1,562 lines to 70 lines.
+- Example Claude Code permissions (`examples/canary.settings.json`), the Claude Code skill's `allowed-tools` list (`claude-plugin/skills/canary/SKILL.md`), and the Codex execpolicy rules (`.codex/rules/canary.rules`) are now generated from `internal/cli.Catalog()` by `internal/cmd/docgen/agent-policy` and verified by `make docs-check`. Read-only surfaces such as `canary portfolio`, `canary market`, `canary chains`, `canary setups`, `canary macro`, `canary mandate`, `canary core`, `canary strategy`, `canary strategy-one`, `canary scorecard`, `canary policy check`, `canary recon status|backtest|equity`, `canary staging status`, and `canary app status|devices` are now included in the read allowlists, while human-only writes (`canary policy capital-event|override|reset-drawdown|correct-peak`, `canary recon dismiss`, `canary opportunities reconcile-exercise`, `canary settings set`) are listed explicitly in the Claude Code deny list.
+- Internal daemon subsystems (`briefview`, `earnings`, `alertshadow`, and `regimecore`) are now separated into dedicated packages under `internal/daemon/`, and `daemon.Server` groups its domain runtime state and 80 test-only hooks into dedicated sub-structs without changing the daemon wire protocol, SQLite schema, or broker-safety boundaries.
+
 ## v4.0.3 — 2026-12-20 21:25 CET
 
 ### What's new

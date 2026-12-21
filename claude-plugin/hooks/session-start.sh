@@ -37,7 +37,7 @@ bin_semver=$(printf '%s' "$bin_raw" | sed -E 's/^v//; s/-[0-9]+-g[a-f0-9]+(-dirt
 # hook-version-check (in `make check` and release) fails when it drifts from
 # the plugin manifest. The hook reads no manifest itself: Anthropic's plugin
 # directory refuses a hook that points at a program's configuration file.
-plugin_semver="4.0.0"
+plugin_semver="4.1.0"
 
 bin_mm=$(printf '%s' "$bin_semver" | awk -F. 'NF>=2 {print $1 "." $2}')
 plg_mm=$(printf '%s' "$plugin_semver" | awk -F. 'NF>=2 {print $1 "." $2}')
