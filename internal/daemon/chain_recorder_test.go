@@ -26,7 +26,7 @@ func newChainRecorderTestServer(t *testing.T) *Server {
 	t.Helper()
 	srv := newPlatformSettingsTestServer(t, config.Trading{})
 	srv.logger = NewLogger(io.Discard, "warn")
-	srv.coreStorePath = filepath.Join(t.TempDir(), "state", "daemon.db")
+	srv.storage.coreStorePath = filepath.Join(t.TempDir(), "state", "daemon.db")
 	return srv
 }
 
@@ -51,7 +51,7 @@ func setChainRecorder(t *testing.T, srv *Server, recorder string) error {
 // keeps it off.
 func TestChainRecorderRunsOnDeclarationsWithoutASwitch(t *testing.T) {
 	srv := newChainRecorderTestServer(t)
-	settings := chainRecorderSettingsFrom(srv.platformSettings.snapshot())
+	settings := chainRecorderSettingsFrom(srv.policies.platformSettings.snapshot())
 	if !settings.Enabled || len(settings.Symbols) != 0 || len(chainrec.DefaultSymbols) != 0 {
 		t.Fatalf("default settings = %+v, want on with no research names", settings)
 	}
@@ -69,7 +69,7 @@ func TestChainRecorderRunsOnDeclarationsWithoutASwitch(t *testing.T) {
 	if _, err := os.Stat(filepath.Dir(srv.chainRecorderStorePath())); !errors.Is(err, os.ErrNotExist) {
 		t.Fatalf("a recorder with nothing to record touched the state directory: %v", err)
 	}
-	view := chainRecorderPlatformSettings(srv.platformSettings.snapshot())
+	view := chainRecorderPlatformSettings(srv.policies.platformSettings.snapshot())
 	if !view.Recorder.Enabled.Value || view.Recorder.Enabled.Access != rpc.SettingsAccessWrite || len(view.Recorder.Symbols.Value) != 0 {
 		t.Fatalf("settings view = %+v", view)
 	}
@@ -92,7 +92,7 @@ func TestChainRecorderPlanCarriesTheDeclarations(t *testing.T) {
 	if got := srv.registerChainDeclarations(); len(got) != 0 {
 		t.Fatalf("the core declares no chain, got %+v", got)
 	}
-	plan := srv.chainRecorderPlan(srv.platformSettings.snapshot())
+	plan := srv.chainRecorderPlan(srv.policies.platformSettings.snapshot())
 	if !plan.Enabled || len(plan.Declared) != 0 {
 		t.Fatalf("plan %+v", plan)
 	}
@@ -103,7 +103,7 @@ func TestChainRecorderSettingsPatch(t *testing.T) {
 	if err := setChainRecorder(t, srv, `{"enabled":true,"symbols":["spx","SYNA","spx"]}`); err != nil {
 		t.Fatal(err)
 	}
-	got := chainRecorderSettingsFrom(srv.platformSettings.snapshot())
+	got := chainRecorderSettingsFrom(srv.policies.platformSettings.snapshot())
 	if !got.Enabled || !slices.Equal(got.Symbols, []string{"SPX", "SYNA"}) {
 		t.Fatalf("settings = %+v", got)
 	}
@@ -113,10 +113,10 @@ func TestChainRecorderSettingsPatch(t *testing.T) {
 	if err := setChainRecorder(t, srv, `{"symbols":[]}`); err != nil {
 		t.Fatal(err)
 	}
-	if got := chainRecorderSettingsFrom(srv.platformSettings.snapshot()); got.Symbols == nil || len(got.Symbols) != 0 {
+	if got := chainRecorderSettingsFrom(srv.policies.platformSettings.snapshot()); got.Symbols == nil || len(got.Symbols) != 0 {
 		t.Fatalf("an empty list must record held underlyings only, got %+v", got.Symbols)
 	}
-	reloaded, err := newPlatformSettingsStore(srv.platformSettings.path)
+	reloaded, err := newPlatformSettingsStore(srv.policies.platformSettings.path)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -127,7 +127,7 @@ func TestChainRecorderSettingsPatch(t *testing.T) {
 	if err := setChainRecorder(t, srv, `{"enabled":null,"symbols":null}`); err != nil {
 		t.Fatal(err)
 	}
-	if got := chainRecorderSettingsFrom(srv.platformSettings.snapshot()); !got.Enabled || !slices.Equal(got.Symbols, chainrec.DefaultSymbols) {
+	if got := chainRecorderSettingsFrom(srv.policies.platformSettings.snapshot()); !got.Enabled || !slices.Equal(got.Symbols, chainrec.DefaultSymbols) {
 		t.Fatalf("null must restore the defaults, got %+v", got)
 	}
 }

@@ -135,7 +135,7 @@ func opendEndpoint(cfg *config.Resolved) discover.Endpoint {
 // poll, and keeps the last connect's verdict in the words the status surface
 // shows.
 func (s *Server) runOpenDSession(ctx context.Context) {
-	conn := s.opend.Connector()
+	conn := s.opendBroker.opend.Connector()
 	conn.Start(ctx)
 	defer conn.Stop()
 	tick := time.NewTicker(opendStatusPoll)
@@ -177,13 +177,13 @@ func (s *Server) refreshOpenDReads(ctx context.Context) {
 // the process list is read only when the verdict changes.
 func (s *Server) recordOpenDVerdict(ctx context.Context, conn *futu.Connector, ep discover.Endpoint) {
 	health := conn.Health()
-	wasReady := s.opendWasReady.Load()
-	s.opendWasReady.Store(health.Ready)
+	wasReady := s.opendBroker.opendWasReady.Load()
+	s.opendBroker.opendWasReady.Store(health.Ready)
 	if health.Ready && !wasReady {
-		s.postConnectSetupDone.Store(true)
+		s.gateway.postConnectSetupDone.Store(true)
 		s.wakeRegimeRefreshOnBrokerReady()
 		s.mu.Lock()
-		s.lastConnectError = ""
+		s.gateway.lastConnectError = ""
 		s.mu.Unlock()
 		if _, err := conn.RefreshLoad(ctx); err != nil {
 			s.logger.Debugf("opend: quota read: %v", err)
@@ -196,15 +196,15 @@ func (s *Server) recordOpenDVerdict(ctx context.Context, conn *futu.Connector, e
 		return
 	}
 	if !health.Ready && wasReady {
-		s.postConnectSetupDone.Store(false)
+		s.gateway.postConnectSetupDone.Store(false)
 	}
-	phase, _ := s.opendVerdictPhase.Swap(string(health.Phase)).(string)
+	phase, _ := s.opendBroker.opendVerdictPhase.Swap(string(health.Phase)).(string)
 	verdictText := opendVerdict(ctx, health, ep, phase != string(health.Phase))
 	if verdictText == "" {
 		return
 	}
 	s.mu.Lock()
-	s.lastConnectError = verdictText
+	s.gateway.lastConnectError = verdictText
 	s.mu.Unlock()
 }
 
@@ -250,14 +250,14 @@ func opendVerdict(ctx context.Context, health futu.Health, ep discover.Endpoint,
 // opendAccountSummary serves the account read from OpenD's funds.
 func (s *Server) opendAccountSummary(ctx context.Context) (*rpc.AccountResult, accountSummaryAuthority, error) {
 	scope := s.currentBrokerStateScope()
-	binding, ok := s.opend.Capture()
+	binding, ok := s.opendBroker.opend.Capture()
 	if !ok {
 		return nil, accountSummaryAuthority{}, s.sessionUnavailableError()
 	}
 	if !brokerScopeConcrete(scope) {
 		return nil, accountSummaryAuthority{}, errors.New("account summary requires OpenD's account list to settle the account")
 	}
-	snapshot, err := s.readAccountSnapshot(ctx, s.opend)
+	snapshot, err := s.readAccountSnapshot(ctx, s.opendBroker.opend)
 	if err != nil {
 		return nil, accountSummaryAuthority{}, err
 	}
@@ -299,19 +299,19 @@ func (s *Server) opendAccountSummary(ctx context.Context) (*rpc.AccountResult, a
 		annotateLedgerCash(res, raw.CurrencyLedger, raw.Raw)
 	}
 	res.Authority = accountResultDataAuthority(scope, raw, snapshot.provenance, res)
-	current := s.opend.Current(binding) && sameBrokerScope(scope, s.currentBrokerStateScope())
+	current := s.opendBroker.opend.Current(binding) && sameBrokerScope(scope, s.currentBrokerStateScope())
 	authority = finalizeAccountSummarySession(res, authority, current)
-	s.observeAccountRPC(res, s.opend, binding)
+	s.observeAccountRPC(res, s.opendBroker.opend, binding)
 	return res, authority, nil
 }
 
 // opendPositions serves the positions read from OpenD's position list.
 func (s *Server) opendPositions(ctx context.Context, p rpc.PositionsListParams, portfolioHealth *ibkrlib.PortfolioStreamHealth, expectedScope brokerStateScope) (*rpc.PositionsResult, error) {
-	binding, ok := s.opend.Capture()
+	binding, ok := s.opendBroker.opend.Capture()
 	if !ok {
 		return nil, s.sessionUnavailableError()
 	}
-	positions, receipt, err := s.opend.Positions()
+	positions, receipt, err := s.opendBroker.opend.Positions()
 	if err != nil {
 		return nil, err
 	}
@@ -335,7 +335,7 @@ func (s *Server) opendPositions(ctx context.Context, p rpc.PositionsListParams, 
 	}
 	marks, fromBatch := s.opendMarks(ctx, codes)
 	if wantSym == "" {
-		s.opendBudget.recordMarks(len(codes), len(fromBatch))
+		s.opendBroker.opendBudget.recordMarks(len(codes), len(fromBatch))
 	}
 	for _, pos := range positions {
 		in := pos.Instrument
@@ -397,7 +397,7 @@ func (s *Server) opendPositions(ctx context.Context, p rpc.PositionsListParams, 
 	var netLiquidationBase *float64
 	var ledger map[string]broker.CurrencyLedger
 	refresh, cancel := context.WithTimeout(ctx, 3*time.Second)
-	snapshot, snapErr := s.readAccountSnapshot(refresh, s.opend)
+	snapshot, snapErr := s.readAccountSnapshot(refresh, s.opendBroker.opend)
 	cancel()
 	if raw := snapshot.raw; snapErr == nil && raw != nil {
 		baseCcy = normCcy(raw.BaseCurrency)
@@ -415,14 +415,14 @@ func (s *Server) opendPositions(ctx context.Context, p rpc.PositionsListParams, 
 	res.Authority = positionsResultDataAuthority(expectedScope, health, completedAt)
 	res.Authority.PortfolioComplete = wantSym == "" && strings.TrimSpace(p.Type) == "" && len(res.NotServed) == 0 && currentPortfolioAuthority(res.Authority)
 	authorityScope := expectedScope
-	if !s.opend.Current(binding) || !sameBrokerScope(expectedScope, s.currentBrokerStateScope()) {
+	if !s.opendBroker.opend.Current(binding) || !sameBrokerScope(expectedScope, s.currentBrokerStateScope()) {
 		authorityScope = brokerStateScope{}
 		res.Authority.Availability = rpc.AccountDataUnavailable
 		res.Authority.Freshness = rpc.AccountDataFreshnessUnknown
 		res.Authority.Reason = rpc.AccountDataReasonSessionChanged
 	}
 	res.AsOf = positionsResultAuthorityAsOf(authorityScope, health, completedAt)
-	s.observeAccountRPC(res, s.opend, binding)
+	s.observeAccountRPC(res, s.opendBroker.opend, binding)
 	return res, nil
 }
 
@@ -431,23 +431,23 @@ func (s *Server) opendPositions(ctx context.Context, p rpc.PositionsListParams, 
 func (s *Server) opendQuote(ctx context.Context, p rpc.QuoteSnapshotParams) (*rpc.Quote, error) {
 	quote, binding, err := s.readOpenDQuote(ctx, p)
 	if !binding.IsZero() {
-		s.recordFeedHealth(projectQuoteSource(quote, err, s.orderNow()), s.opend, binding)
+		s.recordFeedHealth(projectQuoteSource(quote, err, s.orderNow()), s.opendBroker.opend, binding)
 	}
 	return quote, err
 }
 
 func (s *Server) readOpenDQuote(ctx context.Context, p rpc.QuoteSnapshotParams) (*rpc.Quote, broker.SessionBinding, error) {
-	binding, ok := s.opend.Capture()
+	binding, ok := s.opendBroker.opend.Capture()
 	if !ok {
 		return nil, broker.SessionBinding{}, s.sessionUnavailableError()
 	}
-	code, err := s.opend.CodeFor(instrumentOfContract(p.Contract))
+	code, err := s.opendBroker.opend.CodeFor(instrumentOfContract(p.Contract))
 	if err != nil {
 		return nil, binding, err
 	}
-	line := s.opend.Snapshot()[code]
+	line := s.opendBroker.opend.Snapshot()[code]
 	if line == nil {
-		read, err := s.opend.ReadSnapshots(ctx, []string{code})
+		read, err := s.opendBroker.opend.ReadSnapshots(ctx, []string{code})
 		if err != nil {
 			return nil, binding, err
 		}
@@ -456,7 +456,7 @@ func (s *Server) readOpenDQuote(ctx context.Context, p rpc.QuoteSnapshotParams) 
 	if line == nil {
 		return nil, binding, fmt.Errorf("OpenD has no quote for %s", code)
 	}
-	if !s.opend.Current(binding) {
+	if !s.opendBroker.opend.Current(binding) {
 		return nil, broker.SessionBinding{}, s.sessionUnavailableError()
 	}
 	return rpcQuoteOf(p.Contract, line), binding, nil

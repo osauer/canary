@@ -135,8 +135,8 @@ func setupCoverageState(r *rpc.SetupResult) string {
 }
 
 func (s *Server) setupCoverageStore() setupCoverageStore {
-	if s.setupCoverage.storeForTest != nil {
-		return s.setupCoverage.storeForTest
+	if s.setups.setupCoverage.storeForTest != nil {
+		return s.setups.setupCoverage.storeForTest
 	}
 	if s.coreStore != nil {
 		return s.coreStore
@@ -148,7 +148,7 @@ func (s *Server) setupCoverageStore() setupCoverageStore {
 // makes sure a background flusher will write it. It never blocks on I/O.
 func (s *Server) recordSetupCoverage(ev setupCoverageEvent) {
 	store := s.setupCoverageStore()
-	if s.setupCoverage.record(ev, store != nil) {
+	if s.setups.setupCoverage.record(ev, store != nil) {
 		go s.flushSetupCoverage(store)
 	}
 }
@@ -280,7 +280,7 @@ func decodeSetupCoverage(doc corestore.StateDocument, date string) *setupCoverag
 
 // flushSetupCoverage writes changed sessions until none are left.
 func (s *Server) flushSetupCoverage(store setupCoverageStore) {
-	c := &s.setupCoverage
+	c := &s.setups.setupCoverage
 	for {
 		c.mu.Lock()
 		dates := slices.Sorted(maps.Keys(c.dirty))
@@ -360,7 +360,7 @@ func (c *setupCoverageRecorder) loadLocked(ctx context.Context, store setupCover
 }
 
 func (s *Server) noteSetupCoverageWrite(date string, err error) {
-	c := &s.setupCoverage
+	c := &s.setups.setupCoverage
 	c.mu.Lock()
 	was := c.failing
 	c.failing = err != nil
@@ -380,7 +380,7 @@ func (s *Server) noteSetupCoverageWrite(date string, err error) {
 // left before daemon.db closes. It is bounded: coverage never holds up
 // shutdown for long.
 func (s *Server) drainSetupCoverage() {
-	c := &s.setupCoverage
+	c := &s.setups.setupCoverage
 	c.mu.Lock()
 	c.closed = true
 	flushing, done := c.flushing, c.flushDone
@@ -466,7 +466,7 @@ func (s *Server) handleSetupsCoverage(ctx context.Context, req *rpc.Request) (*r
 	}
 	now := s.setupClock()
 	store := s.setupCoverageStore()
-	sessions, err := s.setupCoverage.retained(ctx, store)
+	sessions, err := s.setups.setupCoverage.retained(ctx, store)
 	if err != nil {
 		return nil, err
 	}
@@ -477,7 +477,7 @@ func (s *Server) handleSetupsCoverage(ctx context.Context, req *rpc.Request) (*r
 	if out.SessionDate == "" {
 		return out, nil
 	}
-	sess, err := s.setupCoverage.snapshot(ctx, store, out.SessionDate)
+	sess, err := s.setups.setupCoverage.snapshot(ctx, store, out.SessionDate)
 	if err != nil || sess == nil {
 		return out, err
 	}

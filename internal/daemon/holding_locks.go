@@ -183,10 +183,10 @@ func (s *Server) handleHoldingLocksReplace(ctx context.Context, req *rpc.Request
 	}
 	// A successful lock save orders after any in-flight broker transaction.
 	// The next bulk or automatic reduction must therefore read the new list.
-	s.brokerWriteMu.Lock()
-	defer s.brokerWriteMu.Unlock()
-	s.holdingLocksMu.Lock()
-	defer s.holdingLocksMu.Unlock()
+	s.brokerWrites.brokerWriteMu.Lock()
+	defer s.brokerWrites.brokerWriteMu.Unlock()
+	s.storage.holdingLocksMu.Lock()
+	defer s.storage.holdingLocksMu.Unlock()
 	if s.coreStore == nil || !s.coreStore.Health().Ready {
 		return nil, fmt.Errorf("holding locks durability unavailable")
 	}

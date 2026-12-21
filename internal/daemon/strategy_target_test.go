@@ -122,7 +122,7 @@ func TestStrategyEntryRunsEndToEndInShadow(t *testing.T) {
 		t.Fatal(err)
 	}
 	book := srv.evaluateMandate(t.Context(), false)
-	keptRes, keptIn, keptAt, keptFP := srv.mandateVerdicts.current()
+	keptRes, keptIn, keptAt, keptFP := srv.engines.mandateVerdicts.current()
 	for range 3 {
 		srv.refreshStrategies(t.Context())
 	}
@@ -146,7 +146,7 @@ func TestStrategyEntryRunsEndToEndInShadow(t *testing.T) {
 	if coreRecords := coreShadowRecords(t, srv); len(coreRecords) != 3 || coreRecords[0].Strategy != risk.CoreStrategyID {
 		t.Fatalf("the core's own records %+v", coreRecords)
 	}
-	if res, inp, at, fp := srv.mandateVerdicts.current(); res != keptRes || inp != keptIn || at != keptAt || fp != keptFP {
+	if res, inp, at, fp := srv.engines.mandateVerdicts.current(); res != keptRes || inp != keptIn || at != keptAt || fp != keptFP {
 		t.Fatal("the shadow's hypothetical book reached the kept verdict")
 	}
 	// The sleeve's allocation sized the target: 4% of the budget base over
@@ -203,7 +203,7 @@ func TestStrategyEntryRunsEndToEndInShadow(t *testing.T) {
 func TestStrategyTargetNamesAnUnknownCapitalOnce(t *testing.T) {
 	c := testCoreConstitution()
 	srv := coreTestServer(t, c, mandateTestPositions(100), 0.25)
-	st := srv.riskCapital
+	st := srv.policies.riskCapital
 	st.mu.Lock()
 	m := st.state.Mandate
 	m.FlowSuspect = &mandateFlowSuspect{At: mandateTestNow.Add(-time.Minute), Base: mandateFlowBase{At: mandateTestNow.Add(-3 * time.Minute), EquityBase: 280000},

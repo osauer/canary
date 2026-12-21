@@ -298,11 +298,11 @@ func TestCashSweepHeldBillMissingMaturityBlocksCurrency(t *testing.T) {
 			line := synthBondLine(8401, synthCUSIP35, "USD", cashSweepDay(now).AddDate(0, 0, 35))
 			line.Maturity = raw
 			s := &Server{}
-			s.cashSweepB.dir = &bondDirectory{fetch: bondFetchOf(func(context.Context, ibkrlib.BondContractRequest) ([]ibkrlib.BondContractDetails, error) {
+			s.accounts.cashSweepB.dir = &bondDirectory{fetch: bondFetchOf(func(context.Context, ibkrlib.BondContractRequest) ([]ibkrlib.BondContractDetails, error) {
 				return []ibkrlib.BondContractDetails{line}, nil
 			})}
 			// A fresh public date must not overwrite malformed broker evidence.
-			s.cashSweepB.universe = &billUniverse{record: treasuryBillUniverseRecord{FetchedAt: now.Add(-time.Hour), Bills: usBillSource(now).bills}}
+			s.accounts.cashSweepB.universe = &billUniverse{record: treasuryBillUniverseRecord{FetchedAt: now.Add(-time.Hour), Bills: usBillSource(now).bills}}
 			rows := []rpc.PositionView{{Symbol: "SYNTH", SecType: "BILL", ConID: 8401, Currency: "USD", Quantity: 5, MarketValue: 4975}}
 			pos := &rpc.PositionsResult{Stocks: rows, Bonds: s.classifyBondPositions(context.Background(), rows, now)}
 			if len(pos.Bonds) != 1 || pos.Bonds[0].Class != rpc.BondClassUnresolved || pos.Bonds[0].Maturity != "" {
@@ -856,7 +856,7 @@ func TestClassifyBondPositions(t *testing.T) {
 		7403: synthBondLine(7403, synthDEBill, "EUR", day.AddDate(0, 0, 100)),
 	}
 	s := &Server{}
-	s.cashSweepB.dir = &bondDirectory{fetch: bondFetchOf(func(_ context.Context, r ibkrlib.BondContractRequest) ([]ibkrlib.BondContractDetails, error) {
+	s.accounts.cashSweepB.dir = &bondDirectory{fetch: bondFetchOf(func(_ context.Context, r ibkrlib.BondContractRequest) ([]ibkrlib.BondContractDetails, error) {
 		if line, ok := lines[r.ConID]; ok {
 			return []ibkrlib.BondContractDetails{line}, nil
 		}
@@ -1142,7 +1142,7 @@ func TestCashSweepBillSourceSelection(t *testing.T) {
 		t.Fatal("the server's own source is not the default")
 	}
 	fake := &fakeBillSource{}
-	s.cashSweepB.source = fake
+	s.accounts.cashSweepB.source = fake
 	if got := (&proposalEngine{server: s}).cashSweepBillSourceFor(); got != cashSweepBillSource(fake) {
 		t.Fatal("the override is ignored")
 	}

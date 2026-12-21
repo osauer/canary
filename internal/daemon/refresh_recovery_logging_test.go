@@ -66,7 +66,7 @@ func TestBlockedRefreshStreakEndIsLoggedAtTheLevelItStarted(t *testing.T) {
 
 			buf.Reset()
 			s = &Server{logger: NewLogger(&buf, "warn"), now: now}
-			s.gatewayLog.Observe(at)
+			s.gateway.gatewayLog.Observe(at)
 			for range proposalRefreshWarnStreak {
 				feed.note(s, now, gatewayOnly)
 				at = at.Add(time.Minute)

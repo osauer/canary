@@ -33,7 +33,7 @@ func TestCashCommitmentBondEngineReadsUnacknowledgedJournal(t *testing.T) {
 	srv := newOrderPreviewTestServer(t, config.Trading{Mode: config.TradingModePaper, MaxNotional: new(1e6)})
 	srv.now = func() time.Time { return evidence.Now }
 	event.Endpoint, event.ClientID = "127.0.0.1:4002", 31
-	if err := srv.orderJournal.Append(event); err != nil {
+	if err := srv.orders.orderJournal.Append(event); err != nil {
 		t.Fatal(err)
 	}
 	srv.testSeams.openOrderInventoryForTest = func(context.Context, bool) (ibkrlib.OpenOrderSnapshot, brokerStateScope, error) {

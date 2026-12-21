@@ -165,8 +165,8 @@ func TestOwnerQueueFinalAuthorityChecksSignedWindowAndCancellation(t *testing.T)
 	q := prepareOwnerTrim(t, rig, 2, 24.99)
 	rig.queueArm(q)
 	r := rig.queued(q.Queue.Terms.QueueID)
-	rig.server.queuedGrant.Store(&queuedWriteGrant{QueueID: r.Terms.QueueID, Key: r.Terms.Key, Bucket: r.Terms.Bucket})
-	defer rig.server.queuedGrant.Store(nil)
+	rig.server.brokerWrites.queuedGrant.Store(&queuedWriteGrant{QueueID: r.Terms.QueueID, Key: r.Terms.Key, Bucket: r.Terms.Bucket})
+	defer rig.server.brokerWrites.queuedGrant.Store(nil)
 	for _, at := range []time.Time{r.Terms.NotBefore.Add(-time.Nanosecond), r.Terms.NotAfter, r.Terms.NotAfter.Add(time.Second)} {
 		rig.now = at
 		if len(rig.server.daemonOwnerQueuedOriginBlockers()) == 0 {
@@ -247,12 +247,12 @@ func TestOwnerQueueBuyAndAddUseFreshCapacity(t *testing.T) {
 				s := rig.server
 				in := stockAddTestInput()
 				in.CurrentQuantity = before
-				s.rulebookPolicies = &rulebookPolicyManager{active: in.Rulebook, status: rpc.RulebookPolicyStatus{Status: "active"}}
+				s.policies.rulebookPolicies = &rulebookPolicyManager{active: in.Rulebook, status: rpc.RulebookPolicyStatus{Status: "active"}}
 				s.testSeams.stockAddEvidenceForTest = func(_ context.Context, p rpc.AddParams) (stockAddEvidence, error) {
 					copy := in
 					copy.Requested = p.Quantity
 					copy.Price = p.LimitPrice
-					return stockAddEvidence{input: copy, contract: p.Contract, review: rpc.AddReview{PolicyFingerprint: s.riskPolicies.active.FingerprintKey(), RulebookFingerprint: in.Rulebook.FingerprintKey(), CashPolicyFingerprint: fingerprintProtectionPolicy(s.protectionPolicies.active).Key, AsOf: s.orderNow()}}, nil
+					return stockAddEvidence{input: copy, contract: p.Contract, review: rpc.AddReview{PolicyFingerprint: s.policies.riskPolicies.active.FingerprintKey(), RulebookFingerprint: in.Rulebook.FingerprintKey(), CashPolicyFingerprint: fingerprintProtectionPolicy(s.policies.protectionPolicies.active).Key, AsOf: s.orderNow()}}, nil
 				}
 				s.testSeams.orderPreviewWhatIf = func(context.Context, rpc.OrderDraft) (rpc.OrderWhatIfResult, error) {
 					return stockAddTestWhatIf(5), nil
@@ -300,8 +300,8 @@ func TestOwnerQueueCapacityExemptionIsScopedAndKeepsUncertainty(t *testing.T) {
 	rig.queueArm(q)
 	r := rig.queued(q.Queue.Terms.QueueID)
 	a := &ownerQueueAdmission{QueueID: r.Terms.QueueID, ConID: 101, Quantity: 2, Cap: price}
-	s.queuedGrant.Store(&queuedWriteGrant{QueueID: r.Terms.QueueID, Key: r.Terms.Key, Bucket: r.Terms.Bucket})
-	defer s.queuedGrant.Store(nil)
+	s.brokerWrites.queuedGrant.Store(&queuedWriteGrant{QueueID: r.Terms.QueueID, Key: r.Terms.Key, Bucket: r.Terms.Bucket})
+	defer s.brokerWrites.queuedGrant.Store(nil)
 	if !s.stockAddQueuedInstruction(scope) {
 		t.Fatal("manual sizing inherited executor grant")
 	}
@@ -386,7 +386,7 @@ func TestFullPositionStopResizesThroughBrokerPath(t *testing.T) {
 			ack.Remaining = 100 - filled
 			ack.Filled = filled
 			ack.At = rig.now
-			if err := rig.server.orderJournal.Append(ack); err != nil {
+			if err := rig.server.orders.orderJournal.Append(ack); err != nil {
 				t.Fatal(err)
 			}
 			o := broker.orders[0]

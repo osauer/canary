@@ -57,10 +57,10 @@ func (s *Server) handleDeskOverridePrepare(_ context.Context, req *rpc.Request) 
 	if strings.TrimSpace(in.Control) != risk.MandateAdditionsOverrideControl {
 		return rpc.DeskOverridePrepared{}, errDeskOverrideControl
 	}
-	if s.riskPolicies == nil || s.riskCapital == nil {
+	if s.policies.riskPolicies == nil || s.policies.riskCapital == nil {
 		return rpc.DeskOverridePrepared{}, errBadRequest("the risk policy is unavailable, so no override can be granted")
 	}
-	control, reason, err := validateOverride(rpc.OverrideParams{Control: in.Control, Reason: in.Reason, Hours: in.Hours}, s.riskPolicies.snapshot().policy)
+	control, reason, err := validateOverride(rpc.OverrideParams{Control: in.Control, Reason: in.Reason, Hours: in.Hours}, s.policies.riskPolicies.snapshot().policy)
 	if err != nil {
 		return rpc.DeskOverridePrepared{}, errBadRequest(err.Error())
 	}
@@ -94,10 +94,10 @@ func (s *Server) handleDeskOverrideConfirm(_ context.Context, req *rpc.Request) 
 	if terms.Control != risk.MandateAdditionsOverrideControl {
 		return nil, errDeskOverrideControl
 	}
-	if s.riskPolicies == nil || s.riskCapital == nil {
+	if s.policies.riskPolicies == nil || s.policies.riskCapital == nil {
 		return nil, errBadRequest("the risk policy is unavailable, so no override can be granted")
 	}
-	c := s.riskPolicies.snapshot().policy
+	c := s.policies.riskPolicies.snapshot().policy
 	keys, why := cashPolicyDeviceKeys(c)
 	if why != "" {
 		return nil, &rpc.Error{Code: rpc.CodeConfirmationUnverifiable, Message: why + " No override was granted."}
@@ -114,12 +114,12 @@ func (s *Server) handleDeskOverrideConfirm(_ context.Context, req *rpc.Request) 
 	g := consoleOverrideGrant{termsID: terms.ID, deskActionID: in.Confirmation.DeskActionID, verified: verified}
 	if now := s.nowUTC(); !now.Before(terms.ConfirmBefore) || terms.ConfirmBefore.After(now.Add(deskOverrideConfirmWindow)) {
 		// A retry of terms that already granted answers with that grant.
-		if rec, ok := s.riskCapital.consoleOverrideByTerms(scope, g.termsID); ok {
+		if rec, ok := s.policies.riskCapital.consoleOverrideByTerms(scope, g.termsID); ok {
 			return deskOverrideResult(rec, true), nil
 		}
 		return nil, errBadRequest("the override's confirmation window passed; review it again")
 	}
-	rec, replay, err := s.riskCapital.GrantConsoleOverrideForScope(p, c, scope, g)
+	rec, replay, err := s.policies.riskCapital.GrantConsoleOverrideForScope(p, c, scope, g)
 	if err != nil {
 		return nil, errBadRequest(err.Error())
 	}

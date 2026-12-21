@@ -32,7 +32,7 @@ func TestDataHealthInstrumentAbsenceDoesNotCreateOrDegradeSource(t *testing.T) {
 	if after := s.feedDataHealth(quoteSourceID, now); !reflect.DeepEqual(before, after) || after.State != "current" {
 		t.Fatalf("instrument absence changed source: %+v", after)
 	}
-	if len(s.dataHealth.observations) != 1 || len(s.dataHealth.feedObservations[quoteSourceID]) != 1 {
+	if len(s.marketCaches.dataHealth.observations) != 1 || len(s.marketCaches.dataHealth.feedObservations[quoteSourceID]) != 1 {
 		t.Fatal("health retained per-instrument state")
 	}
 	rows, _ := s.collectDataHealth(now)
@@ -45,7 +45,7 @@ func TestDataHealthInstrumentAbsenceDoesNotCreateOrDegradeSource(t *testing.T) {
 	if strings.Contains(string(raw), "SYNTHETIC_") {
 		t.Fatal("instrument identity escaped into health report")
 	}
-	if len(s.marketData.interest) == 0 {
+	if len(s.marketCaches.marketData.interest) == 0 {
 		t.Fatal("source fix removed the actual chart owner's interests")
 	}
 }
@@ -240,7 +240,7 @@ func TestDataHealthDeniedQuoteShellKeepsSourceRestriction(t *testing.T) {
 	row := projectQuoteSource(&rpc.Quote{}, nil, now)
 	row.Access = &rpc.DataAccessObservation{Code: 200, ObservedAt: now}
 	s.recordFeedHealth(row, nil, broker.SessionBinding{})
-	if len(s.dataHealth.feedObservations) != 0 {
+	if len(s.marketCaches.dataHealth.feedObservations) != 0 {
 		t.Fatal("contract refusal became a source problem")
 	}
 	row.Access = &rpc.DataAccessObservation{Code: 354, Reason: "not_subscribed", ObservedAt: now}
@@ -260,7 +260,7 @@ func TestDataHealthDiscardsLegacyInstrumentDiagnostics(t *testing.T) {
 		t.Fatal(err)
 	}
 	s.loadDataHealthHistory()
-	if len(s.dataHealth.observations) != 1 {
+	if len(s.marketCaches.dataHealth.observations) != 1 {
 		t.Fatal("legacy instrument health was restored")
 	}
 	s.recordDataHealth(rpc.DataSourceHealth{ID: "quote:legacy"}, nil, broker.SessionBinding{}, false)

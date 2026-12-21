@@ -598,8 +598,8 @@ func declare(t *testing.T, s *Server, typ string, amount float64, effectiveAt st
 			t.Fatal(err)
 		}
 	}
-	if _, err := s.riskCapital.ApplyCapitalEventForPolicy(rpc.CapitalEventParams{Type: typ, AmountBase: amount, EffectiveAt: eff}, rpc.OrderOriginHumanTTY,
-		s.riskPolicies.snapshot().policy); err != nil {
+	if _, err := s.policies.riskCapital.ApplyCapitalEventForPolicy(rpc.CapitalEventParams{Type: typ, AmountBase: amount, EffectiveAt: eff}, rpc.OrderOriginHumanTTY,
+		s.policies.riskPolicies.snapshot().policy); err != nil {
 		t.Fatal(err)
 	}
 }
@@ -607,10 +607,10 @@ func declare(t *testing.T, s *Server, typ string, amount float64, effectiveAt st
 func recentGenerated() string { return time.Now().UTC().Format("20060102") + ";060000" }
 
 func seedReconRuntime(s *Server, genesis time.Time) {
-	s.riskCapital.mu.Lock()
-	defer s.riskCapital.mu.Unlock()
-	s.riskCapital.state.GenesisAt = genesis
-	s.riskCapital.state.Seeded = true
+	s.policies.riskCapital.mu.Lock()
+	defer s.policies.riskCapital.mu.Unlock()
+	s.policies.riskCapital.state.GenesisAt = genesis
+	s.policies.riskCapital.state.Seeded = true
 }
 
 func TestReconFiltersSiblingAccountsBeforeMerge(t *testing.T) {
@@ -1043,13 +1043,13 @@ func TestDrawdownLatchStatementReplayDecidesProvisionalLatch(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			s := newReconV3TestServer(t)
-			pol := s.riskPolicies.snapshot().policy
+			pol := s.policies.riskPolicies.snapshot().policy
 			scope := brokerStateScope{Account: "U1234567", Mode: rpc.AccountModeLive}
 			now := time.Now()
-			reconcileNow(t, s.riskCapital)
-			s.riskCapital.Observe(260000, now.Add(-90*time.Minute), pol, scope, true)
-			s.riskCapital.Observe(240000, now.Add(-60*time.Minute), pol, scope, true)
-			rep := s.riskCapital.Report(pol, nil, scope)
+			reconcileNow(t, s.policies.riskCapital)
+			s.policies.riskCapital.Observe(260000, now.Add(-90*time.Minute), pol, scope, true)
+			s.policies.riskCapital.Observe(240000, now.Add(-60*time.Minute), pol, scope, true)
+			rep := s.policies.riskCapital.Report(pol, nil, scope)
 			if !rep.BlockLatched || !rep.LatchProvisional {
 				t.Fatalf("latched=%v provisional=%v, want a provisional latch", rep.BlockLatched, rep.LatchProvisional)
 			}
@@ -1057,7 +1057,7 @@ func TestDrawdownLatchStatementReplayDecidesProvisionalLatch(t *testing.T) {
 			writeFlexFixture(t, "flex-latch.xml", recentGenerated(), day, day, tc.body)
 			s.evaluateRiskPolicyV3Reconciliation()
 
-			rep = s.riskCapital.Report(pol, nil, scope)
+			rep = s.policies.riskCapital.Report(pol, nil, scope)
 			if tc.dissolved {
 				if rep.BlockLatched || rep.LatchProvisional {
 					t.Fatalf("withdrawal-explained latch did not dissolve: %+v", rep)
@@ -1074,10 +1074,12 @@ func newRiskPolicyTestServer(t *testing.T, policyTOML string) *Server {
 	m, _ := newTestRiskPolicyManager(t, policyTOML)
 	t.Setenv("XDG_STATE_HOME", t.TempDir())
 	s := &Server{
-		now:          time.Now,
-		riskPolicies: m,
-		riskCapital:  &riskCapitalStore{now: time.Now},
-		endpoint:     discover.Endpoint{Port: 7496, Account: "U1234567"},
+		now:      time.Now,
+		endpoint: discover.Endpoint{Port: 7496, Account: "U1234567"},
+		policies: policyRuntime{
+			riskPolicies: m,
+			riskCapital:  &riskCapitalStore{now: time.Now},
+		},
 	}
 	return s
 }

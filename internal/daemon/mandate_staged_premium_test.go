@@ -22,7 +22,7 @@ import (
 // and never count the order being judged twice.
 func TestMandatePremiumCountsWaitingStagedOptionBuys(t *testing.T) {
 	s, _ := mandateTestOverLossServer(t)
-	result, input, _, _ := s.mandateVerdicts.current()
+	result, input, _, _ := s.engines.mandateVerdicts.current()
 	exposure := *result.Exposure
 	exposure.Names = nil
 	exposure.Book.PremiumAtRiskBase = new(104000.0)
@@ -36,7 +36,7 @@ func TestMandatePremiumCountsWaitingStagedOptionBuys(t *testing.T) {
 	waiting := rpc.StagedOrder{OrderRef: "staged-synb", OrderID: 501, Account: scope.Account, Mode: scope.Mode, Action: "BUY", Quantity: 1,
 		Symbol: "SYNB", Currency: "EUR", SecType: "OPT", ConID: 9010, Expiry: "20300118", Strike: 100, Right: "C", Multiplier: 100,
 		LimitPrice: 8, TIF: "DAY", StagedAt: now.Add(-time.Hour), State: rpc.StagedOrderWaiting}
-	s.orderStaging = &orderStagingStore{data: orderStagingData{Version: orderStagingDocVersion, Orders: []rpc.StagedOrder{waiting}}}
+	s.orders.orderStaging = &orderStagingStore{data: orderStagingData{Version: orderStagingDocVersion, Orders: []rpc.StagedOrder{waiting}}}
 	draft := rpc.OrderDraft{Action: "BUY", OrderRef: "next", Quantity: 1, OrderType: "LMT", LimitPrice: 8, Contract: rpc.ContractParams{ConID: 9009, Symbol: "SYNA", SecType: "OPT", Currency: "EUR", Multiplier: 100}}
 
 	// The book: 104,000 held, 800 waiting on SYNB and 800 for this order is
@@ -70,7 +70,7 @@ func TestMandatePremiumCountsWaitingStagedOptionBuys(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			o, d := waiting, draft
 			tc.mutate(&o, &d)
-			s.orderStaging = &orderStagingStore{data: orderStagingData{Version: orderStagingDocVersion, Orders: []rpc.StagedOrder{o}}}
+			s.orders.orderStaging = &orderStagingStore{data: orderStagingData{Version: orderStagingDocVersion, Orders: []rpc.StagedOrder{o}}}
 			got, err := s.mandatePendingPremium(d, input, &exposure, "EUR")
 			if err != nil || math.Abs(got["SYNB"]-tc.want) > 1e-8 {
 				t.Fatalf("pending = %v, %v; want %g on SYNB", got, err, tc.want)
@@ -82,7 +82,7 @@ func TestMandatePremiumCountsWaitingStagedOptionBuys(t *testing.T) {
 	// without a rate the premium cannot be measured: refused, never passed.
 	usd := waiting
 	usd.Currency = "USD"
-	s.orderStaging = &orderStagingStore{data: orderStagingData{Version: orderStagingDocVersion, Orders: []rpc.StagedOrder{usd}}}
+	s.orders.orderStaging = &orderStagingStore{data: orderStagingData{Version: orderStagingDocVersion, Orders: []rpc.StagedOrder{usd}}}
 	rate, known := input.FXNow["USD"]
 	got, err := s.mandatePendingPremium(draft, input, &exposure, "EUR")
 	switch {
@@ -98,7 +98,7 @@ func TestMandatePremiumCountsWaitingStagedOptionBuys(t *testing.T) {
 
 	// A record Canary cannot read leaves the waiting premium unknown: an
 	// option buy is refused, not judged without it.
-	s.orderStaging = &orderStagingStore{unreadable: errTestUnreadableStaging}
+	s.orders.orderStaging = &orderStagingStore{unreadable: errTestUnreadableStaging}
 	if _, err := s.mandatePendingPremium(draft, input, &exposure, "EUR"); err == nil || !strings.Contains(err.Error(), "staged") {
 		t.Fatalf("an unreadable staging record: %v, want the premium unmeasured", err)
 	}
@@ -121,7 +121,7 @@ func TestMandateBudgetGateHoldsWaitingStagedPremium(t *testing.T) {
 	}
 	call := rpc.OrderDraft{Action: rpc.OrderActionBuy, OrderRef: "placed-syna", Quantity: 2, LimitPrice: 8, OrderType: "LMT",
 		Contract: rpc.ContractParams{Symbol: "SYNA", SecType: "OPT", Currency: "USD", Right: "C", Strike: 100, Expiry: "20300118", Multiplier: 100}}
-	srv.orderStaging = &orderStagingStore{}
+	srv.orders.orderStaging = &orderStagingStore{}
 	if blocker := srv.mandateBudgetGate(call, mandateOpen); blocker != nil && blocker.Code == rpc.MandatePremiumBlockerCode {
 		t.Fatalf("two calls with nothing staged: %+v, want inside the premium budget", blocker)
 	}
@@ -129,7 +129,7 @@ func TestMandateBudgetGateHoldsWaitingStagedPremium(t *testing.T) {
 	staged := rpc.StagedOrder{OrderRef: "staged-sync", OrderID: 77, Account: scope.Account, Mode: scope.Mode, Action: "BUY", Quantity: 1,
 		Symbol: "SYNC", Currency: "USD", SecType: "OPT", ConID: 9020, Expiry: "20300118", Strike: 50, Right: "C", Multiplier: 100,
 		LimitPrice: 8, TIF: "DAY", StagedAt: srv.orderNow().Add(-time.Minute), State: rpc.StagedOrderWaiting}
-	srv.orderStaging = &orderStagingStore{data: orderStagingData{Version: orderStagingDocVersion, Orders: []rpc.StagedOrder{staged}}}
+	srv.orders.orderStaging = &orderStagingStore{data: orderStagingData{Version: orderStagingDocVersion, Orders: []rpc.StagedOrder{staged}}}
 	blocker := srv.mandateBudgetGate(call, mandateOpen)
 	if blocker == nil || blocker.Code != rpc.MandatePremiumBlockerCode || !strings.Contains(blocker.Message, "book's premium at risk would be") {
 		t.Fatalf("two calls beside a waiting staged call: %+v, want the premium budget's refusal", blocker)
@@ -155,7 +155,7 @@ func TestProtectivePutCountsWaitingStagedOrders(t *testing.T) {
 	srv.testSeams.openOrderInventoryForTest = func(context.Context, bool) (ibkr.OpenOrderSnapshot, brokerStateScope, error) {
 		return ibkr.OpenOrderSnapshot{Complete: true, AsOf: srv.orderNow()}, srv.currentBrokerStateScope(), nil
 	}
-	srv.orderStaging = &orderStagingStore{}
+	srv.orders.orderStaging = &orderStagingStore{}
 	put := rpc.OrderDraft{Action: rpc.OrderActionBuy, OrderRef: "placed-put", Quantity: 1, LimitPrice: 3, OrderType: "LMT",
 		Contract: rpc.ContractParams{Symbol: "SYNB", SecType: "OPT", Currency: "EUR", Right: "P", Strike: 75, Expiry: "20300118", Multiplier: 100}}
 	if !srv.protectivePut(put) {
@@ -165,7 +165,7 @@ func TestProtectivePutCountsWaitingStagedOrders(t *testing.T) {
 	waiting := func(o rpc.StagedOrder) {
 		o.OrderRef, o.OrderID, o.Account, o.Mode, o.Symbol, o.Currency = "staged-synb", 88, scope.Account, scope.Mode, "SYNB", "EUR"
 		o.TIF, o.StagedAt, o.State = "DAY", srv.orderNow().Add(-time.Minute), rpc.StagedOrderWaiting
-		srv.orderStaging = &orderStagingStore{data: orderStagingData{Version: orderStagingDocVersion, Orders: []rpc.StagedOrder{o}}}
+		srv.orders.orderStaging = &orderStagingStore{data: orderStagingData{Version: orderStagingDocVersion, Orders: []rpc.StagedOrder{o}}}
 	}
 	for name, o := range map[string]rpc.StagedOrder{
 		"a waiting staged put buy": {Action: "BUY", Quantity: 1, LimitPrice: 3, SecType: "OPT", ConID: 9030, Expiry: "20300118", Strike: 70, Right: "P", Multiplier: 100},
@@ -183,7 +183,7 @@ func TestProtectivePutCountsWaitingStagedOrders(t *testing.T) {
 	if !srv.protectivePut(self) {
 		t.Fatal("the staged put at its own send check counted itself")
 	}
-	srv.orderStaging = &orderStagingStore{unreadable: errTestUnreadableStaging}
+	srv.orders.orderStaging = &orderStagingStore{unreadable: errTestUnreadableStaging}
 	if srv.protectivePut(put) {
 		t.Fatal("an unreadable staging record left a put protective")
 	}

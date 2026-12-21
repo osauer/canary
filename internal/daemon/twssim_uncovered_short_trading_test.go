@@ -55,7 +55,7 @@ func synbLongPut(b *twssim.Book, exps []string) int {
 func TestSimulatedTWSQueuedHandSaleNeverUncoversAShortOption(t *testing.T) {
 	d, long, _ := saleDeskWithSpread(t, 15, 40*time.Second, synbLongPut)
 	long.Symbol, long.TradingClass = "SYNB", "SYNB"
-	e := d.srv.tradeProposals
+	e := d.srv.engines.tradeProposals
 	scope := e.currentScope()
 	floor := 1.0
 	q, err := e.QueuePrepare(t.Context(), rpc.TradeProposalQueuePrepareParams{OwnerOrder: true, AccountID: scope.Account, AccountMode: scope.Mode,

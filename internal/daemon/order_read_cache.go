@@ -41,10 +41,10 @@ type orderReadProjection struct {
 }
 
 func (s *Server) loadOrderReadProjection() (*orderReadProjection, error) {
-	if s == nil || s.orderJournal == nil {
+	if s == nil || s.orders.orderJournal == nil {
 		return nil, fmt.Errorf("%w: order journal is unavailable", ErrTradingDisabled)
 	}
-	c := &s.orderReads
+	c := &s.orders.orderReads
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	ctx := context.Background()
@@ -52,7 +52,7 @@ func (s *Server) loadOrderReadProjection() (*orderReadProjection, error) {
 		if attempt > 0 {
 			time.Sleep(orderJournalHeadSettle)
 		}
-		store, err := s.orderJournal.coreStore()
+		store, err := s.orders.orderJournal.coreStore()
 		if err != nil {
 			return nil, err
 		}
@@ -73,14 +73,14 @@ func (s *Server) loadOrderReadProjection() (*orderReadProjection, error) {
 			if incremental {
 				// The journal is append-only within one authority epoch.
 				var seq int64
-				added, seq, err = s.orderJournal.loadEventsAfter(c.eventsSeq)
+				added, seq, err = s.orders.orderJournal.loadEventsAfter(c.eventsSeq)
 				if err != nil {
 					return nil, err
 				}
 				events = append(c.events, added...)
 				c.events, c.eventsSeq = events, seq
 			} else {
-				all, seq, err := s.orderJournal.loadEventsAfter(0)
+				all, seq, err := s.orders.orderJournal.loadEventsAfter(0)
 				if err != nil {
 					return nil, err
 				}
@@ -91,7 +91,7 @@ func (s *Server) loadOrderReadProjection() (*orderReadProjection, error) {
 			if err != nil {
 				return nil, err
 			}
-			current, err := s.orderJournal.coreStore()
+			current, err := s.orders.orderJournal.coreStore()
 			if err != nil {
 				return nil, err
 			}

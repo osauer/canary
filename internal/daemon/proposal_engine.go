@@ -224,13 +224,13 @@ func (s *Server) installProposalEngine() {
 		now:       s.now,
 		ignored:   map[string]struct{}{},
 	}
-	if s.simulator {
+	if s.sim.simulator {
 		// A simulated daemon's executor runs on the simulator's clock, which
 		// a scenario advances instead of waiting real minutes (simulation.go).
 		e.now, e.passDone = marketcal.SimulatedNow, marketcal.NoteSimulatedExecutorPass
 	}
 	e.startedAt = e.clock()
-	s.tradeProposals = e
+	s.engines.tradeProposals = e
 }
 
 // proposalRefreshRetryBase is the first quick-retry delay after a refresh
@@ -617,7 +617,7 @@ func (e *proposalEngine) refreshFor(ctx context.Context, show bool, preparing st
 		}
 		return snap, nil
 	}
-	policy, policyStatus := e.server.protectionPolicies.Active()
+	policy, policyStatus := e.server.policies.protectionPolicies.Active()
 	if policyStatus.Status == rpc.ProtectionPolicyStatusDrift || policyStatus.Status == rpc.ProtectionPolicyStatusError {
 		// A drifted or unreadable file never blocks risk reduction: the
 		// policy in force keeps generating reduce-only proposals below, and
@@ -2870,8 +2870,8 @@ func (e *proposalEngine) submit(ctx context.Context, p rpc.TradeProposalSubmitPa
 		return rpc.TradeProposalSubmitResult{Proposal: prop, Preview: sanitizeProposalPreviewForProposal(preview, prop), PreviewTokenID: preview.PreviewTokenID, Blockers: blockers, AsOf: now}, nil
 	}
 	e.appendEvent(proposalEventForProposal("submitted", prop, now, preview.PreviewTokenID, place.OrderRef, "proposal submitted through preview-backed fast path"))
-	if e.server.proposalOutcomes != nil {
-		if err := e.server.proposalOutcomes.AppendMark(proposalOutcomeSubmitted(prop, preview, place, now)); err != nil {
+	if e.server.engines.proposalOutcomes != nil {
+		if err := e.server.engines.proposalOutcomes.AppendMark(proposalOutcomeSubmitted(prop, preview, place, now)); err != nil {
 			e.server.warnf("trade proposal outcomes: append submitted mark: %v", err)
 		}
 	}
@@ -3742,8 +3742,8 @@ func (e *proposalEngine) installSnapshot(snap rpc.TradeProposalSnapshot, show bo
 		// The producer records every breach, even while no Desk reader is
 		// running. Keep the latch and publication ordered with authority reads:
 		// a failed receipt cannot publish a newer within view and forget a hold.
-		e.server.mandateEpisode.mu.Lock()
-		defer e.server.mandateEpisode.mu.Unlock()
+		e.server.engines.mandateEpisode.mu.Lock()
+		defer e.server.engines.mandateEpisode.mu.Unlock()
 		e.mu.Lock()
 		previous := rpc.CloneMandateStatus(e.snapshot.MandateReduction)
 		e.mu.Unlock()
@@ -3807,8 +3807,8 @@ func (e *proposalEngine) installSnapshot(snap rpc.TradeProposalSnapshot, show bo
 	}
 	e.replaceSnapshot(snap)
 	for _, prop := range snap.Proposals {
-		if (newRevision || newMarkDate) && e.server != nil && e.server.proposalOutcomes != nil {
-			if err := e.server.proposalOutcomes.AppendMark(proposalOutcomeMarked(prop, snap.AsOf)); err != nil {
+		if (newRevision || newMarkDate) && e.server != nil && e.server.engines.proposalOutcomes != nil {
+			if err := e.server.engines.proposalOutcomes.AppendMark(proposalOutcomeMarked(prop, snap.AsOf)); err != nil {
 				e.server.warnf("trade proposal outcomes: append daily mark: %v", err)
 			}
 		}
@@ -4416,11 +4416,11 @@ func (s *Server) handleAutoTradeStatus() *rpc.AutoTradeStatus {
 func (s *Server) handleTradeProposalsSnapshot(req *rpc.Request) *rpc.TradeProposalSnapshot {
 	var p rpc.TradeProposalSnapshotParams
 	_ = decodeFor(api.TradeProposalsSnapshot, req.Params, &p)
-	if s.tradeProposals == nil {
+	if s.engines.tradeProposals == nil {
 		snap := emptyProposalSnapshot(s.orderNow())
 		return &snap
 	}
-	snap := s.tradeProposals.Snapshot(p.Show)
+	snap := s.engines.tradeProposals.Snapshot(p.Show)
 	rpc.CompactCashSweepDecisionHistory(&snap)
 	return &snap
 }
@@ -4430,11 +4430,11 @@ func (s *Server) handleTradeProposalsRefresh(ctx context.Context, req *rpc.Reque
 	if err := decodeFor(api.TradeProposalsRefresh, req.Params, &p); err != nil {
 		return nil, err
 	}
-	if s.tradeProposals == nil {
+	if s.engines.tradeProposals == nil {
 		snap := emptyProposalSnapshot(s.orderNow())
 		return &snap, nil
 	}
-	snap, err := s.tradeProposals.Refresh(ctx, p.Show)
+	snap, err := s.engines.tradeProposals.Refresh(ctx, p.Show)
 	rpc.CompactCashSweepDecisionHistory(&snap)
 	return &snap, err
 }
@@ -4444,10 +4444,10 @@ func (s *Server) handleTradeProposalsPreview(ctx context.Context, req *rpc.Reque
 	if err := decodeFor(api.TradeProposalsPreview, req.Params, &p); err != nil {
 		return nil, err
 	}
-	if s.tradeProposals == nil {
+	if s.engines.tradeProposals == nil {
 		return &rpc.TradeProposalPreviewResult{Accepted: false, AsOf: s.orderNow(), Blockers: []rpc.TradingBlocker{{Code: "proposal_engine_unavailable", Message: "proposal engine is unavailable"}}}, nil
 	}
-	res, err := s.tradeProposals.Preview(ctx, p)
+	res, err := s.engines.tradeProposals.Preview(ctx, p)
 	return &res, err
 }
 
@@ -4456,22 +4456,22 @@ func (s *Server) handleTradeProposalsSubmit(ctx context.Context, req *rpc.Reques
 	if err := decodeFor(api.TradeProposalsSubmit, req.Params, &p); err != nil {
 		return nil, err
 	}
-	if s.tradeProposals == nil {
+	if s.engines.tradeProposals == nil {
 		return &rpc.TradeProposalSubmitResult{Accepted: false, AsOf: s.orderNow(), Blockers: []rpc.TradingBlocker{{Code: "proposal_engine_unavailable", Message: "proposal engine is unavailable"}}}, nil
 	}
-	s.brokerWriteMu.Lock()
-	defer s.brokerWriteMu.Unlock()
-	res, err := s.tradeProposals.Submit(ctx, p)
+	s.brokerWrites.brokerWriteMu.Lock()
+	defer s.brokerWrites.brokerWriteMu.Unlock()
+	res, err := s.engines.tradeProposals.Submit(ctx, p)
 	return &res, err
 }
 
 func (s *Server) handleTradeProposalsIgnore(req *rpc.Request) *rpc.TradeProposalIgnoreResult {
 	var p rpc.TradeProposalIgnoreParams
 	_ = decodeFor(api.TradeProposalsIgnore, req.Params, &p)
-	if s.tradeProposals == nil {
+	if s.engines.tradeProposals == nil {
 		return &rpc.TradeProposalIgnoreResult{Accepted: false, Key: p.Key, Revision: p.Revision, Message: "proposal engine is unavailable", AsOf: s.orderNow()}
 	}
-	res := s.tradeProposals.Ignore(p)
+	res := s.engines.tradeProposals.Ignore(p)
 	return &res
 }
 
@@ -4483,8 +4483,8 @@ func (s *Server) autoTradeStatus() rpc.AutoTradeStatus {
 	s.mu.Unlock()
 	trading := s.tradingStatus(ep)
 	policy := rpc.ProtectionPolicyStatus{Status: rpc.ProtectionPolicyStatusDisabled}
-	if s.protectionPolicies != nil {
-		policy = s.protectionPolicies.Status()
+	if s.policies.protectionPolicies != nil {
+		policy = s.policies.protectionPolicies.Status()
 	}
 	out := rpc.AutoTradeStatus{
 		Kind:             "ibkr.auto_trade_status",
@@ -4497,18 +4497,18 @@ func (s *Server) autoTradeStatus() rpc.AutoTradeStatus {
 		ProposalCadence:  cfg.ProposalCadenceDuration().String(),
 		Policy:           policy,
 	}
-	if s.tradeProposals != nil {
-		if active, ok, disarmed := s.tradeProposals.automaticPolicyAuthority(); ok {
+	if s.engines.tradeProposals != nil {
+		if active, ok, disarmed := s.engines.tradeProposals.automaticPolicyAuthority(); ok {
 			out.PreAuthorised = append(append([]string(nil), active.Authority.PreAuthorised...), active.Cash.PreAuthorised...)
 			out.VetoWindow = active.Authority.vetoWindow().String()
 			if disarmed != nil {
-				listed, _ := s.protectionPolicies.Active()
+				listed, _ := s.policies.protectionPolicies.Active()
 				out.PreAuthorisedDisarmed = append(append([]string(nil), listed.Authority.PreAuthorised...), listed.Cash.PreAuthorised...)
 			}
 		}
-		scope := s.tradeProposals.currentScope()
-		out.AutomaticPending = s.tradeProposals.automaticPendingCount(scope)
-		out.AutomaticDeferred = s.tradeProposals.automaticDeferredCount(scope)
+		scope := s.engines.tradeProposals.currentScope()
+		out.AutomaticPending = s.engines.tradeProposals.automaticPendingCount(scope)
+		out.AutomaticDeferred = s.engines.tradeProposals.automaticDeferredCount(scope)
 	}
 	if !out.ProposalsEnabled {
 		out.Blockers = append(out.Blockers, rpc.TradingBlocker{Code: "proposals_disabled", Message: "manual proposals are disabled by config"})

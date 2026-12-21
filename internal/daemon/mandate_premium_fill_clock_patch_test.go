@@ -22,7 +22,7 @@ func TestPremiumFillClockSeparatesNewFillFromRepeatedCallback(t *testing.T) {
 			exposure.AsOf = s.orderNow().Add(-time.Minute)
 			scope := s.currentBrokerStateScope()
 			seed := orderJournalEvent{Type: orderJournalEventBrokerAcknowledged, At: s.orderNow().Add(-2 * time.Minute), OrderRef: "part-filled", PreviewTokenID: "seed", ReservedOrderID: 1001, PermID: 90001, ClientID: 31, Endpoint: "127.0.0.1:4002", Account: scope.Account, Mode: scope.Mode, Symbol: "SYNA", SecType: "OPT", ConID: 9009, Currency: "EUR", Multiplier: 100, Action: "BUY", OrderType: "LMT", LimitPrice: 8, Quantity: 3, Filled: 1, Remaining: 2, Status: "Submitted"}
-			if err := s.orderJournal.Append(seed); err != nil {
+			if err := s.orders.orderJournal.Append(seed); err != nil {
 				t.Fatal(err)
 			}
 			echo := seed
@@ -33,7 +33,7 @@ func TestPremiumFillClockSeparatesNewFillFromRepeatedCallback(t *testing.T) {
 				echo.Filled = 2
 				echo.Remaining = 1
 			}
-			if err := s.orderJournal.Append(echo); err != nil {
+			if err := s.orders.orderJournal.Append(echo); err != nil {
 				t.Fatal(err)
 			}
 			s.testSeams.openOrderInventoryForTest = func(context.Context, bool) (ibkr.OpenOrderSnapshot, brokerStateScope, error) {

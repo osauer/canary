@@ -27,7 +27,7 @@ func TestPartialModifyKeepsReviewedRemainingQuantity(t *testing.T) {
 	e.Filled = 20
 	e.Remaining = 80
 	e.Status = "Submitted"
-	if err := r.srv.orderJournal.Append(e); err != nil {
+	if err := r.srv.orders.orderJournal.Append(e); err != nil {
 		t.Fatal(err)
 	}
 	original := r.srv.testSeams.openOrderInventoryForTest
@@ -98,7 +98,7 @@ func TestPartialModifyRejectsFillDuringRiskBinding(t *testing.T) {
 			event := orderJournalEventFromView(view, orderJournalEventStatusUpdated, r.now.Add(time.Millisecond))
 			event.Filled = 1
 			event.Remaining = view.Quantity - 1
-			if err := r.srv.orderJournal.Append(event); err != nil {
+			if err := r.srv.orders.orderJournal.Append(event); err != nil {
 				return rpc.OrderPositionImpact{}, err
 			}
 		}

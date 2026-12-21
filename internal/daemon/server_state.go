@@ -9,6 +9,9 @@ import (
 	"time"
 
 	"github.com/osauer/canary/v4/internal/breadth/spx"
+	brokerOpenD "github.com/osauer/canary/v4/internal/broker/opend"
+	"github.com/osauer/canary/v4/internal/config"
+	"github.com/osauer/canary/v4/internal/discover"
 	"github.com/osauer/canary/v4/internal/logepisode"
 	"github.com/osauer/canary/v4/internal/rpc"
 	ibkrlib "github.com/osauer/canary/v4/pkg/ibkr"
@@ -304,4 +307,433 @@ type rulesRuntime struct {
 	rulesRegimeKickAt      time.Time
 	rulesRegimeKickBusy    atomic.Bool
 	rulebookRefreshLoopWG  sync.WaitGroup
+}
+
+type gatewayRuntime struct {
+	gatewayDiagnosticsMu sync.Mutex
+	// gatewaySetup is the session's last settings read, for the status row.
+	gatewaySetup gatewaySetupStore
+	// marketDataMemory carries the retired connector's entitlement memory to its
+	// successor so a reconnect does not re-probe a known gap at warning level.
+	// Guarded by mu.
+	marketDataMemory ibkrlib.MarketDataMemory
+	// entitlementGapsLoaded is set once loadEntitlementGaps has run. Guarded by mu.
+	entitlementGapsLoaded bool
+	lastConnectError      string
+	gatewayLog            logepisode.State
+	gatewaySchedule       gatewaySchedule
+	// gatewaySessionNotStarted holds the open gateway incident at attention
+	// once a Gateway answered without its session starting.
+	gatewaySessionNotStarted atomic.Bool
+	// farmTransitions writes each data-farm transition once across the
+	// primary and bulk lanes, which both receive every TWS farm notice.
+	farmTransitions ibkrlib.FarmTransitionLog
+	// lastEndpointResolvedSig avoids repeating unchanged endpoint diagnostics.
+	lastEndpointResolvedSig string
+	// lastHandshakeFailedPort is the discovered port whose listener accepted
+	// TCP but never completed the IBKR handshake in the most recent connect
+	// cycle: an app at its login screen after the other app took the one
+	// login. The next rediscovery tries it last so a healthy alternate is not
+	// kept waiting behind its handshake budget. Zero once a handshake succeeds.
+	lastHandshakeFailedPort int
+	// lastMultiListenerSig dedupes the one-time warning that two local IBKR
+	// API listeners answered the probe.
+	lastMultiListenerSig string
+	// lastPortRejection is the listener that accepted TCP and ended the
+	// connection before the API handshake in the most recent connect cycle:
+	// the evidence behind the port_rejecting status phase. It is current
+	// only while lastConnectError still equals lastPortRejectionHint; a
+	// verdict of any other kind, or a cleared error, supersedes it without
+	// touching these fields, and a completed handshake clears them.
+	lastPortRejection     *discover.RejectedListener
+	lastPortRejectionHint string
+	// connectInFlight is true while a connect attempt (initial or reconnect)
+	// is running its handshake. triggerReconnect refuses to fire while this
+	// is set so a stream of `canary status` calls during a wedged-gateway
+	// recovery doesn't pile up parallel connect goroutines.
+	connectInFlight bool
+	// reconnectFailStreak / lastReconnectAttemptAt drive the reconnect
+	// backoff (reconnectAllowed / reconnectBackoff). The streak counts
+	// consecutive failed reconnect cycles; it is bumped in reconnectFlow on
+	// a failed cycle and reset to 0 by postConnectSetup on a successful
+	// handshake. lastReconnectAttemptAt is stamped when triggerReconnect
+	// claims the in-flight slot (start of attempt). Both guarded by s.mu.
+	reconnectFailStreak    int
+	lastReconnectAttemptAt time.Time
+	// gatewayApp classifies a refused local dial by the IBKR app process
+	// list and paces the reconnect gate accordingly (gateway_app_watch.go).
+	gatewayApp gatewayAppWatch
+	// maintenanceWindows is the parsed broker reset schedule applied to
+	// every connector this server constructs; see resolveMaintenanceWindows.
+	maintenanceWindows []ibkrlib.MaintenanceWindow
+	gatewayRestart     gatewayRestartMonitor
+	// reviewedTerminalHeld is the last held-stock set that matched reviewed
+	// terminal evidence exactly, carried to each new connector so it never
+	// probes those stocks after a reconnect. See reviewed_terminal_holdings.go.
+	reviewedTerminalMu    sync.Mutex
+	reviewedTerminalHeld  map[string]ibkrlib.ReviewedTerminalStock
+	reviewedTerminalKnown bool
+	// answerPath remembers, per connection lane, when a history stall was
+	// last redialled.
+	answerPath answerPathSupervisor
+	// postConnectSetupDone latches true at the end of the first
+	// successful postConnectSetup. Gates the Connected field of
+	// handleStatusHealth so an `canary status` that lands between
+	// `c.ready=true` (set asynchronously by the connection read loop
+	// in pkg/ibkr) and postConnectSetup finishing its synchronous
+	// prewarm sentinel-setting reports Connected=false (the CLI keeps
+	// polling) rather than Connected=true with empty BackgroundTasks.
+	// Without this latch, the FIRST status after restart could miss
+	// the imminent gamma-zero / breadth-spx / regime-prewarm work —
+	// the daemon is technically handshaken but not yet ready to
+	// publish its full background-task surface.
+	//
+	// Latched true once and not reset on reconnect: subsequent
+	// reconnects reuse the same prewarm machinery (Once-guarded), so
+	// the daemon never re-enters a "starting up" state from the
+	// user's point of view. A daemon panic during postConnectSetup
+	// crashes the process (no recover at that level), so the flag
+	// never stays false forever in practice.
+	postConnectSetupDone atomic.Bool
+	// attempterFactory builds a connectAttempter for a candidate endpoint
+	// during the failover loop. Production uses buildAttempter (which
+	// wraps newConnector). Tests override this to inject a fake that
+	// decides per-port whether the handshake "succeeds." Set by New;
+	// callers that construct *Server directly (legacy tests) get a nil
+	// factory and must either assign it themselves or only exercise
+	// code paths that don't connect.
+	attempterFactory func(discover.Endpoint) connectAttempter
+}
+
+type opendRuntime struct {
+	// opend is the daemon's broker under kind opend, nil under IBKR. It is set at
+	// construction and never replaced: the client redials on its own.
+	opend             *brokerOpenD.Adapter
+	opendWasReady     atomic.Bool
+	opendVerdictPhase atomic.Value
+	opendBudget       opendLineBudget
+}
+
+type brokerWriteRuntime struct {
+	// deskAuthorityMu fences controller changes against the final broker byte.
+	deskAuthorityMu sync.RWMutex
+	// deskExecutionMu serializes the execution journal's check-then-append.
+	deskExecutionMu sync.Mutex
+	// brokerWriteMu serializes the check-then-act sections of every broker
+	// write entry point (proposal submit and order place/modify). These are
+	// seconds-long, low-frequency operations;
+	// serialization is the correctness tool against double-submit TOCTOU
+	// races, not a throughput concern. Cancel stays outside so a protective
+	// cancel is never queued behind a longer placement flow.
+	brokerWriteMu sync.Mutex
+	// automaticGrant names the one proposal the pre-authorised scheduler is
+	// submitting right now; it is set and cleared under brokerWriteMu and is
+	// what lets the write gate accept the daemon-preauthorised origin.
+	automaticGrant atomic.Pointer[automaticWriteGrant]
+	// deskExecutionGrant names the one proposal Desk's controller is sending
+	// under the standing mandate right now, with the mandate's fence; set and
+	// cleared under brokerWriteMu, it lets the write gate accept the
+	// desk-automatic origin (desk_execution_submit.go).
+	deskExecutionGrant atomic.Pointer[deskExecutionGrant]
+	// queuedGrant names the one queued authorisation the executor is sending
+	// right now, under brokerWriteMu; it lets the write gate accept the
+	// daemon-owner-queued origin.
+	queuedGrant atomic.Pointer[queuedWriteGrant]
+	// protectiveStopGuardGrant names the one order the protective stop guard
+	// is cancelling or shrinking right now, under brokerWriteMu; it lets the
+	// write gate accept the daemon-protective-guard origin for that order.
+	protectiveStopGuardGrant atomic.Pointer[protectiveStopGuardWriteGrant]
+	// protectiveStopGuardMu guards protectiveStopGuard, the guard's settle
+	// clock and once-per-reason log memory.
+	protectiveStopGuardMu sync.Mutex
+	protectiveStopGuard   protectiveStopGuardState
+	// reduceDedupeMu guards reduceDedupe, the short-TTL replay cache keyed by
+	// a reduce submit's request_ref, so a double-tap or client retry replays
+	// the recorded result and never sends a reduction or a basket twice.
+	reduceDedupeMu sync.Mutex
+	reduceDedupe   map[string]reduceDedupeEntry
+}
+
+type orderRuntime struct {
+	// brokerPermissions keeps IBKR's trading permission per product class
+	// as the broker's previews showed it (broker_permissions.go).
+	brokerPermissions        brokerPermissionStore
+	orderLifecycleHandlersMu sync.Mutex
+	orderLifecycleHandlers   map[*ibkrlib.Connector]*orderLifecycleJournalBinding
+	// orderEndpointLogged remembers, per order and socket, that the daemon
+	// has said it manages an order through another socket than the one it
+	// was placed through (logOrderEndpointDifference).
+	orderEndpointLogged sync.Map
+	// orderLifecyclePersistenceFailures advances whenever a broker lifecycle
+	// callback could not be committed to daemon authority. While uncertain is
+	// set, journal-derived Protection and Order Integrity negatives fail
+	// closed. Only a complete, stable broker reconciliation may clear it.
+	orderLifecyclePersistenceFailures  atomic.Uint64
+	orderLifecyclePersistenceUncertain atomic.Bool
+	// orderJournal is the durable audit log for order intents and broker
+	// lifecycle events. It is installed before order writes exist so status
+	// and later handlers share one state primitive.
+	orderJournal *orderJournalStore
+	orderReads   orderReadCache
+	// strategyLineage is a read-through cache of durable submitted group
+	// drafts. Position polling uses it to detect broken leg ratios without
+	// rereading the complete order journal on every refresh.
+	strategyLineageMu                sync.Mutex
+	strategyLineageLoaded            bool
+	strategyLineage                  map[string]rpc.StrategyOrderDraft
+	openOrderSnapshotProtocolTimeout time.Duration
+	// orderReconcileLoopStarted gates the standing reconcile sweep to one
+	// goroutine per Server lifetime across reconnect-driven
+	// postConnectSetup re-runs.
+	orderReconcileLoopStarted sync.Once
+	// orderStaging owns the staging switch, the account staging is tied to
+	// and the staged orders (order_staging.go).
+	orderStaging *orderStagingStore
+	// orderLimitsNLV is the latest current account reading the order cap
+	// in force scales with ([order_limits], order_limits.go).
+	orderLimitsNLV orderLimitsNLVState
+	// orderTokens signs preview tokens. Tokens are local intent artifacts;
+	// they are not broker orders and cannot submit anything until a separate
+	// gated place handler exists.
+	orderTokens *orderTokenSigner
+	// decisions appends proposal preview, prepare and submit decisions to
+	// events.jsonl beside daemon.db; nil records nothing.
+	decisions *decisionLog
+}
+
+type marketCacheRuntime struct {
+	marketTapeCollecting atomic.Bool
+	// chainRecorder is the option-chain recorder's store and run state; it
+	// stays idle unless chains.recorder.enabled is set.
+	chainRecorder           chainRecorderRuntime
+	marketTapeArchiveFailed atomic.Bool
+	// marketRead answers market.read callers from one recent read.
+	marketRead    marketReadCache
+	dataHealth    dataHealthState
+	marketData    marketDataCache
+	lendingMarket lendingMarketCache
+	shortInterest shortInterestCache
+	// minTickByConID caches broker-reported minimum price increments per
+	// contract (see resolveContractMinTick).
+	minTickMu      sync.Mutex
+	minTickByConID map[int]float64
+	// fxRates keeps last-known-good BASE-per-CCY exchange rates so one
+	// failed FX snapshot quote cannot strip base-currency decoration from
+	// a single positions/account response (see
+	// repairCurrencyLedgerFXRatesCached in fx_cache.go).
+	fxRates *fxRateCache
+	// reconFX holds live quotes for the reconciliation sample; see recon_fx_quote.go.
+	reconFX reconFXQuoteCache
+	// addContracts keeps option discovery's contract and chain lookups for
+	// the trading day (add_contract_cache.go).
+	addContracts addContractCache
+	// subs owns refcounted market-data subscriptions shared between the
+	// streaming quote handler, the snapshot quote handler, and any MCP
+	// resource subscribers. Initialized in New (depends only on Server's
+	// own pointer for the connector lookup).
+	subs *subManager
+	// expiryIVCache memoises per-(symbol, expiry) ATM IV so a fresh
+	// chain read for SYM (chain.go) reuses results from earlier calls
+	// within the TTL window. The first call pays the per-expiry
+	// subscribe cost; subsequent calls are near-instant.
+	expiryIVs *expiryIVCache
+	// quoteLiquidity memoises 20-day average volume / dollar volume derived
+	// from daily bars. Quote/watch can poll frequently, so this keeps the
+	// hard liquidity gate cheap after the first snapshot.
+	quoteLiquidity *quoteLiquidityCache
+	// quoteHistory memoises the daily bars behind closed-market quote context
+	// per contract until the market's next close.
+	quoteHistory *quoteHistoryCache
+	// marketDataWitnessAt is the last successful broker price observation.
+	// It lets status distinguish a missing informational farm notice from a
+	// failed quote path without treating the witness as durable entitlement.
+	marketDataWitnessAt atomic.Int64
+	// prevCloses memoises per-symbol previous-session close (tick 9)
+	// so the positions handler can render daily-change deltas without
+	// re-subscribing on every invocation. The first `canary positions`
+	// call after daemon startup pre-warms; later calls are instant.
+	prevCloses *prevCloseCache
+	// optionStockQuotes keeps the last off-hours price the positions read
+	// took for each option-only underlying (option_value_at_stock.go).
+	optionStockQuotes optionStockQuoteCache
+	// classifications memoises the broker's business classification of
+	// held stock contracts for one connector session.
+	classifications *classificationCache[ibkrlib.ConnectorSessionBinding]
+	// greeks memoises per-option model-computation Greeks so the
+	// positions handler doesn't re-subscribe to each option leg on
+	// every invocation. Short TTL (60 s) because Greeks shift with
+	// spot, but long enough to make back-to-back calls free.
+	greeks *greeksCache
+	// contractStore persists symbol→conID resolutions across daemon
+	// restarts. IBKR caps reqContractDetails at ~50 per 10 minutes
+	// per ACCOUNT (the per-clientID isolation breadthConnector enables
+	// doesn't help here — the cap is upstream); every restart that
+	// re-resolves the 503 SPX members from scratch pays that bucket
+	// over and over. The store loads at postConnectSetup and seeds
+	// both connectors, saves every minute + on Stop. Reconstitution
+	// is handled via a members-hash field on the file: stale members
+	// get pruned at load when the current member list differs from
+	// the cached one. nil only on the rare path where
+	// DefaultContractStoreDir returns an error (no HOME / XDG_CACHE
+	// set) — the daemon continues without persistence in that case.
+	contractStore *ibkrlib.ContractStore
+	// contractCacheLoaded records what Load() returned so both
+	// connectors can be seeded from the same set without double disk
+	// reads. Written once in postConnectSetup before the primary
+	// connector ready signal, read by breadthConnectFlow (through
+	// seedConnectorFromCache) when the bulk lane comes up. nil before load, possibly empty map after.
+	contractCacheLoaded map[string]ibkrlib.ContractDetailsLite
+	// contractCacheSaveStarted gates the background save loop to
+	// exactly once per Server lifetime, mirroring breadthStarted.
+	// postConnectSetup re-runs on each
+	// reconnect; without the Once a second postConnectSetup would
+	// spawn a duplicate save goroutine racing the first.
+	contractCacheSaveStarted sync.Once
+	marketEvents             *marketEventCache
+}
+
+type accountRuntime struct {
+	// accountSnapshots owns the short-lived, request-authored account summary
+	// shared by Rulebook, Stress, brief, app, and CLI reads. Its zero value is
+	// ready for use; connector session and broker scope are part of every key.
+	accountSnapshots accountSnapshotAuthority
+	cashLedger       cashLedgerAuthority
+	// dailyPnLObservations keeps an observed same-session feed failure visible
+	// after the close until a newer valid frame proves recovery.
+	dailyPnLObservations dailyPnLObservationAuthority
+	// fillQuotes retains the quote at every fill Canary places or observes and
+	// polls the account's executions; nil until daemon.db is bound.
+	fillQuotes *fillQuoteRuntime
+	// dailyPnLCloseCaptures pins each scope's account Daily P&L at the
+	// official close, the only figure that may serve as the last completed
+	// session's result.
+	dailyPnLCloseCaptures dailyPnLCloseCaptureAuthority
+	// accountIntraday records each session's net liquidation for display.
+	accountIntraday accountIntradayAuthority
+	// pushDeliveryProof retains the app host's latest Web Push delivery
+	// proof; the daemon itself never sends a push.
+	pushDeliveryProof pushDeliveryProofAuthority
+	// cashSweepB is the cash sweep's read-only bond support: the bond
+	// directory and TreasuryDirect's bill list (bond_directory.go).
+	cashSweepB cashSweepBonds
+	// cashPolicyCache keeps the cash settings facts' live inputs briefly;
+	// cashPolicyBookForTest replaces them.
+	cashPolicyCache cashPolicyBookCache
+}
+
+type policyRuntime struct {
+	// platformSettings persists daemon-owned runtime preferences. Gateway,
+	// account, trading mode, and build capability stay config/build owned;
+	// this store only carries settings the operator may edit at runtime.
+	platformSettings    *platformSettingsStore
+	protectionPolicies  *protectionPolicyManager
+	rulebookPolicies    *rulebookPolicyManager
+	opportunityPolicies *opportunityPolicyManager
+	// riskPolicies loads the operator's risk constitution
+	// (risk-policy.toml); riskCapital owns the cash-flow-adjusted peak,
+	// drawdown latch, capital events, overrides, and cadence records.
+	// Advisory/shadow end to end in v1: neither may reach broker-write
+	// authorization.
+	riskPolicies *riskPolicyManager
+	riskCapital  *riskCapitalStore
+	// nudges owns only opaque governance occurrence state. Eligibility remains
+	// a pure projection over risk/recon/capital/pin authorities.
+	nudges *nudgeStateStore
+	// ensurePolicyFiles runs the policy-file ensure step at Start.
+	ensurePolicyFiles bool
+	// configIssues are the parts of config.toml that could not be read and
+	// run on Canary's defaults; configIssuesAt is when they were read.
+	configIssuesMu sync.Mutex
+	configIssues   []config.Issue
+	configIssuesAt time.Time
+}
+
+type engineRuntime struct {
+	// proposalOutcomes is the append-only measurement book for protection
+	// proposals. It records submitted/fill/mark evidence keyed to proposal
+	// identity and order-journal refs without storing raw preview tokens.
+	proposalOutcomes *proposalOutcomeStore
+	tradeProposals   *proposalEngine
+	opportunities    *opportunityEngine
+	// mandateHistory holds the decision-grade daily closes and
+	// mandateVerdicts the kept mandate verdict (mandate_history.go,
+	// mandate_verdict.go).
+	mandateHistory  mandateHistoryStore
+	mandateVerdicts mandateVerdictCache
+	// coreTargets keeps every registered strategy's frozen monthly decisions
+	// and contract pins (strategy_target.go, core_resolve.go).
+	coreTargets coreTargetStore
+	// reconMu serializes report-content mutations with report-backed human
+	// and automatic reconcile appends so a report id cannot race a new
+	// declaration or dismissal.
+	reconMu sync.Mutex
+	// reconEvaluations is the last report the automatic extension judged
+	// (recon_auto_extend.go).
+	reconEvaluations reconEvaluationRecord
+	// mandateStatus is when the mandate verdict's status last changed
+	// (mandate_status.go).
+	mandateStatus mandateStatusClock
+	// mandateEpisode keeps the last breach episode the reduction opened, for
+	// the arming hold (desk_authority.go).
+	mandateEpisode       mandateEpisodeClock
+	proposalsStarted     sync.Once
+	opportunitiesStarted sync.Once
+}
+
+type setupRuntime struct {
+	setupProfiles setupProfileCache
+	setupCoverage setupCoverageRecorder
+	// setupResolutions remembers exact setup underlyings per broker session.
+	setupResolutions setupResolutionCache
+	// setupMarkouts schedules and captures post-fill entry markouts for
+	// Canary-placed preview-path fills; nil until daemon.db is bound.
+	setupMarkouts *setupMarkoutRuntime
+}
+
+type earningsRuntime struct {
+	// earnings backs the trading rulebook's catalyst rules (6-8); LKG cache,
+	// async refresh only — never fetched on a snapshot or preview path.
+	earnings *earningsCache
+	// earningsTerminal is exact-contract, provenance-bound terminal issuer
+	// evidence loaded from daemon.db. An optional operator file can update the
+	// SQLite authority at startup; symbol text alone never grants an exemption.
+	earningsTerminal *earningsTerminalStore
+}
+
+type storageRuntime struct {
+	// coreStore is the daemon's sole live persistence authority. New resolves
+	// its path but never opens it: only the Start winner may touch daemon.db,
+	// after both the socket-specific instance lock and state-root persistence
+	// lock have been acquired.
+	macro            *macroCache
+	macroLoopWG      sync.WaitGroup
+	watchlistMu      sync.Mutex
+	holdingLocksMu   sync.Mutex
+	coreStorePath    string
+	coreStorePathErr error
+	// productionStateDatabase distinguishes the XDG authority from isolated
+	// test/offline databases. Only production enforces the v2-to-v3 bridge.
+	productionStateDatabase bool
+	disableMacroSources     bool
+	persistenceLock         *persistenceLock
+	// outsideOpeners names other processes holding daemon.db open
+	// (outside_sqlite_opener.go).
+	outsideOpeners     outsideOpenerWatch
+	authorityCloseOnce sync.Once
+	authorityCloseErr  error
+	retentionLoopWG    sync.WaitGroup
+}
+
+type displayRuntime struct {
+	displayMu       sync.Mutex
+	displayStopping bool
+	displayRuns     map[*displayRun]struct{}
+}
+
+type simulatorRuntime struct {
+	// simulator marks a daemon started for the TWS simulator (Options);
+	// simulatorReconcile records its one reconcile event.
+	simulator          bool
+	simulatorShowcase  bool
+	simulatorReconcile sync.Once
 }

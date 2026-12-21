@@ -58,11 +58,11 @@ func mandateOptionAddition(draft rpc.OrderDraft) bool {
 // budget's additions gate for the selected account, the latest-expiring one
 // when several are active, or nil.
 func (s *Server) mandateAdditionsOverride(now time.Time) *rpc.MandateOverrideView {
-	if s == nil || s.riskCapital == nil {
+	if s == nil || s.policies.riskCapital == nil {
 		return nil
 	}
 	var best *rpc.MandateOverrideView
-	for _, o := range s.riskCapital.OverridesSnapshotForScope(s.currentBrokerStateScope()) {
+	for _, o := range s.policies.riskCapital.OverridesSnapshotForScope(s.currentBrokerStateScope()) {
 		if !o.Active || o.Control != risk.MandateAdditionsOverrideControl || !now.Before(o.ExpiresAt) {
 			continue
 		}
@@ -109,7 +109,7 @@ func (s *Server) mandatePremiumGate(draft rpc.OrderDraft, result *rpc.MandateRis
 	// Holdings belong to the measured exposure, but owner limits and the
 	// regime set are mutable authority. Re-read them at every gate, including
 	// the final wire guard, without changing the cached exposure.
-	if s.rulebookPolicies.ownerFileUnreadable() {
+	if s.policies.rulebookPolicies.ownerFileUnreadable() {
 		return refuse("the Rulebook policy file cannot be read, so the premium limits in force are not yours.", "Fix the file `canary rules policy` names; option buys resume at the next reload.")
 	}
 	policy := s.rulebookPolicy()
@@ -206,7 +206,7 @@ func (s *Server) mandatePremiumGate(draft rpc.OrderDraft, result *rpc.MandateRis
 // it must never initiate broker I/O while holding the transport lock.
 func (s *Server) prepareMandatePremium(ctx context.Context, draft rpc.OrderDraft, position rpc.OrderPositionImpact) (*protectionOrderSnapshotBinding, error) {
 	combination := strategyAdd(draft)
-	if s == nil || s.riskPolicies == nil || s.riskCapital == nil || (!mandateOptionAddition(draft) && combination == nil) || isRiskReducing(position.Effect) || !s.riskPolicies.snapshot().policy.MandateActive() {
+	if s == nil || s.policies.riskPolicies == nil || s.policies.riskCapital == nil || (!mandateOptionAddition(draft) && combination == nil) || isRiskReducing(position.Effect) || !s.policies.riskPolicies.snapshot().policy.MandateActive() {
 		return nil, nil
 	}
 	putCover := strings.EqualFold(draft.Contract.Right, "P") && !s.rulebookPolicy().IsHedgeSymbol(draft.Contract.Symbol)

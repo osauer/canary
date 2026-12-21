@@ -20,8 +20,13 @@ func strategyLineTestBook(t *testing.T, longs float64) (*Server, *rpc.PositionsR
 	}
 	open := strategyOpenTestDraft("SYND", 1, 3, addLeg{7101, "C", 100, "20270115", 1}, addLeg{7102, "C", 110, "20270115", -1})
 	open.StrategyGroup.StrategyID = positionstrategy.StrategyID("SYND", 7101, 7102)
-	srv := &Server{orderJournal: &orderJournalStore{}, strategyLineageLoaded: true,
-		strategyLineage: map[string]rpc.StrategyOrderDraft{open.StrategyGroup.StrategyID: *open.StrategyGroup}}
+	srv := &Server{
+		orders: orderRuntime{
+			orderJournal:          &orderJournalStore{},
+			strategyLineageLoaded: true,
+			strategyLineage:       map[string]rpc.StrategyOrderDraft{open.StrategyGroup.StrategyID: *open.StrategyGroup},
+		},
+	}
 	options := []rpc.PositionView{row(7101, longs, 100), row(7102, -1, 110)}
 	groups, issues := positionstrategy.InferStrategies(nil, options)
 	groups, issues = srv.reconcileJournaledStrategyGroups(nil, options, groups, issues)

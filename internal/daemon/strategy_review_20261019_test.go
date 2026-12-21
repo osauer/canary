@@ -84,7 +84,7 @@ func appendRawLiveMark(t *testing.T, srv *Server, m liveMark) {
 	t.Helper()
 	res := &rpc.StrategyTargetResult{Decision: &rpc.CoreDecision{Decision: m.Session, Close: m.Close, FrozenAt: m.RecordedAt},
 		Sizing: &rpc.CoreSizingView{Current: core.Size{SleeveBudget: m.SleeveBudget}}, Instrument: &rpc.CoreInstrument{ConID: trendFundConID}}
-	r, _ := srv.resolvedStrategy(srv.riskPolicies.snapshot().policy, trendFundID)
+	r, _ := srv.resolvedStrategy(srv.policies.riskPolicies.snapshot().policy, trendFundID)
 	r.ScalePct = m.ScalePct // the writer keeps the entry's scale; an older one kept none
 	srv.testSeams.liveMarkFillsForTest = func() strategyFills { return strategyFills{Units: m.Units, Cash: m.Cash, Execs: 1} }
 	defer func() { srv.testSeams.liveMarkFillsForTest = nil }()
@@ -238,7 +238,7 @@ func TestHeldEntrysSaleToZeroIsTheOwnersToConfirm(t *testing.T) {
 func TestDeskExecutionSubmitRefusesARowForTheOwnersReview(t *testing.T) {
 	s, scope := deskExecutionTestServer(t)
 	e := notFoundEngine(s)
-	s.tradeProposals = e
+	s.engines.tradeProposals = e
 	s.testSeams.gatewayReadyForTrading = func() bool { return true }
 	row := rpc.TradeProposal{Key: "strategy_rebalance:syn", Revision: "r1", Bucket: rpc.TradeProposalBucketStrategyRebalance, Action: rpc.OrderActionSell, OrderType: rpc.OrderTypeLMT, PositionEffect: rpc.OrderPositionEffectClose,
 		Core: &rpc.TradeProposalCore{Session: "2026-10-01", Sleeve: "trend", Strategy: "s6-trend", Rule: "timed-holding-v1", Kind: core.ActionSellAll, OwnerReview: true, Terms: rpc.CoreRowTerms{Episode: "strategy:s6-trend:DU1234567:paper:2026-09"}}}

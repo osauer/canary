@@ -62,8 +62,8 @@ func validateAddSpreadPolicy(p addSpreadPolicy) error {
 // policy's [add].spread when written and valid, else Canary's default.
 func (s *Server) addSpreadRule() rpc.StrategySpreadRule {
 	p, source := defaultAddSpreadPolicy(), rpc.StrategySpreadRuleDefault
-	if s != nil && s.opportunityPolicies != nil {
-		if active, _ := s.opportunityPolicies.Active(); active.Add.Spread != nil && validateAddSpreadPolicy(*active.Add.Spread) == nil {
+	if s != nil && s.policies.opportunityPolicies != nil {
+		if active, _ := s.policies.opportunityPolicies.Active(); active.Add.Spread != nil && validateAddSpreadPolicy(*active.Add.Spread) == nil {
 			p, source = *active.Add.Spread, rpc.StrategySpreadRulePolicy
 		}
 	}
@@ -173,8 +173,8 @@ type addSide struct {
 
 func (s *Server) addSide(right string) addSide {
 	p := defaultOpportunityAddPolicy()
-	if s != nil && s.opportunityPolicies != nil {
-		if active, _ := s.opportunityPolicies.Active(); validateOpportunityAddPolicy(active.Add) == nil {
+	if s != nil && s.policies.opportunityPolicies != nil {
+		if active, _ := s.policies.opportunityPolicies.Active(); validateOpportunityAddPolicy(active.Add) == nil {
 			p = active.Add
 		}
 	}

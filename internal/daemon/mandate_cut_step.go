@@ -119,10 +119,10 @@ func (r automaticSubmissionRecord) stepDue(now time.Time, wait time.Duration, st
 
 // constitutionMandate is the [mandate] in force, or nil.
 func (e *proposalEngine) constitutionMandate() *risk.ConstitutionMandate {
-	if e == nil || e.server == nil || e.server.riskPolicies == nil {
+	if e == nil || e.server == nil || e.server.policies.riskPolicies == nil {
 		return nil
 	}
-	if c := e.server.riskPolicies.snapshot().policy; c != nil {
+	if c := e.server.policies.riskPolicies.snapshot().policy; c != nil {
 		return c.Mandate
 	}
 	return nil

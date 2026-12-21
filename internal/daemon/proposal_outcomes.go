@@ -76,7 +76,7 @@ func (s *Server) installProposalOutcomeStore() {
 		s.warnf("trade proposal outcomes: resolve state path: %v (outcome book disabled)", err)
 		return
 	}
-	s.proposalOutcomes = newProposalOutcomeStore(path)
+	s.engines.proposalOutcomes = newProposalOutcomeStore(path)
 }
 
 func (s *proposalOutcomeStore) AppendMark(mark proposalOutcomeMark) error {

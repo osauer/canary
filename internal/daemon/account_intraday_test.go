@@ -178,7 +178,7 @@ func TestAccountIntradayHandlerStates(t *testing.T) {
 	}
 	store := accountIntradayTestStore(t, filepath.Join(privateTestDir(t), "daemon.db"))
 	t.Cleanup(func() { _ = store.Close() })
-	if err := s.accountIntraday.bindCore(t.Context(), store); err != nil {
+	if err := s.accounts.accountIntraday.bindCore(t.Context(), store); err != nil {
 		t.Fatal(err)
 	}
 	res, err = s.handleAccountIntraday(t.Context(), req)
@@ -189,7 +189,7 @@ func TestAccountIntradayHandlerStates(t *testing.T) {
 		t.Fatalf("market session = %+v", res.MarketSession)
 	}
 	key := dailyPnLObservationSourceKey(dailyPnLScopeSource(s.currentBrokerStateScope()))
-	if _, err := s.accountIntraday.record(t.Context(), key, friday, "EUR", rpc.AccountIntradayPoint{At: friday.Open.Add(time.Minute), Value: 100}, now); err != nil {
+	if _, err := s.accounts.accountIntraday.record(t.Context(), key, friday, "EUR", rpc.AccountIntradayPoint{At: friday.Open.Add(time.Minute), Value: 100}, now); err != nil {
 		t.Fatal(err)
 	}
 	res, _ = s.handleAccountIntraday(t.Context(), req)

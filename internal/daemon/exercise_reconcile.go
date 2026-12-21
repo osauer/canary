@@ -169,8 +169,8 @@ func (s *Server) handleOpportunitiesReconcileExercise(ctx context.Context, req *
 	if strings.TrimSpace(p.RequestRef) == "" || strings.TrimSpace(p.Revision) == "" || strings.TrimSpace(p.EvidenceID) == "" || !p.ConfirmComplete {
 		return nil, errBadRequest("request, revision, evidence and explicit confirmation of complete resolution with no remainder pending are required")
 	}
-	s.brokerWriteMu.Lock()
-	defer s.brokerWriteMu.Unlock()
+	s.brokerWrites.brokerWriteMu.Lock()
+	defer s.brokerWrites.brokerWriteMu.Unlock()
 	scope := s.currentBrokerStateScope()
 	if !brokerScopeConcrete(scope) {
 		return nil, fmt.Errorf("current account and paper/live mode are required")

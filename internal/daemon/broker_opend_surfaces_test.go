@@ -116,7 +116,7 @@ func TestMethodsOnTheIBKRConnectorAreNotServedWhileOpenDIsUp(t *testing.T) {
 	}
 	sim.Close()
 	deadline := time.Now().Add(5 * time.Second)
-	for srv.opend.Connector().IsReady() && time.Now().Before(deadline) {
+	for srv.opendBroker.opend.Connector().IsReady() && time.Now().Before(deadline) {
 		time.Sleep(5 * time.Millisecond)
 	}
 	if got := srv.brokerLinkBlockerCode(); got != "gateway_unavailable" {
@@ -147,7 +147,7 @@ func TestMarketTapeCollectionDoesNotStartUnderOpenD(t *testing.T) {
 	if status.Status != "not_started" {
 		t.Errorf("tape archive under OpenD: %+v, want not started", status)
 	}
-	if srv.marketTapeCollecting.Load() {
+	if srv.marketCaches.marketTapeCollecting.Load() {
 		t.Error("a tape collection pass is running under OpenD")
 	}
 }
@@ -172,8 +172,8 @@ func TestOpenDHasNoWSHEarningsProvider(t *testing.T) {
 	sim := futusim.Start(t, futusim.Options{})
 	srv, stop := startOpenDServer(t, sim, opendTestAccount)
 	defer stop()
-	if srv.earnings.HasSecondaryProvider() {
-		t.Errorf("provider %q installed under OpenD", srv.earnings.SecondaryProvider())
+	if srv.earningsState.earnings.HasSecondaryProvider() {
+		t.Errorf("provider %q installed under OpenD", srv.earningsState.earnings.SecondaryProvider())
 	}
 }
 
@@ -349,10 +349,10 @@ func TestSeveralRealAccountsReachStatusAndNotTheLogWords(t *testing.T) {
 	srv, stop := startOpenDServer(t, sim, "")
 	defer stop()
 	deadline := time.Now().Add(5 * time.Second)
-	for len(srv.opend.Connector().Health().AccountChoices) != 2 && time.Now().Before(deadline) {
+	for len(srv.opendBroker.opend.Connector().Health().AccountChoices) != 2 && time.Now().Before(deadline) {
 		time.Sleep(10 * time.Millisecond)
 	}
-	health := srv.opend.Connector().Health()
+	health := srv.opendBroker.opend.Connector().Health()
 	words := opendUnscopedWords(health)
 	if strings.Contains(words, "2003456") || strings.Contains(words, "1000002") {
 		t.Errorf("the log words name an account: %s", words)

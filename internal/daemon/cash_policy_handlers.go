@@ -137,7 +137,7 @@ func (s *Server) readCashPolicy() (cashPolicyRead, error) {
 // readProtectionFile reads the protection policy file alone; revision is
 // its digest.
 func (s *Server) readProtectionFile() (cashPolicyRead, error) {
-	m := s.protectionPolicies
+	m := s.policies.protectionPolicies
 	if m == nil || strings.TrimSpace(m.path) == "" {
 		return cashPolicyRead{}, errBadRequest("no protection policy file is configured")
 	}
@@ -178,7 +178,7 @@ func (s *Server) readProtectionFile() (cashPolicyRead, error) {
 // and states it against the policy in force. Without a manager the order
 // limits are out of scope.
 func (s *Server) readConstitutionFile() cashPolicyConstitutionRead {
-	m := s.riskPolicies
+	m := s.policies.riskPolicies
 	if m == nil || strings.TrimSpace(m.path) == "" {
 		return cashPolicyConstitutionRead{}
 	}
@@ -243,7 +243,7 @@ func (s *Server) cashPolicyBook(ctx context.Context) cashPolicyBook {
 		return s.testSeams.cashPolicyBookForTest()
 	}
 	now := s.nowUTC()
-	c := &s.cashPolicyCache
+	c := &s.accounts.cashPolicyCache
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	if !c.at.IsZero() && now.Sub(c.at) >= 0 && now.Sub(c.at) < cashPolicyBookTTL {
@@ -258,7 +258,7 @@ func (s *Server) cashPolicyBook(ctx context.Context) cashPolicyBook {
 		// planner does; a failed positions read leaves them out, as there.
 		pos, _ := s.handlePositionsList(ctx, &rpc.Request{})
 		var bucket *protectionCashSweepPolicy
-		if m := s.protectionPolicies; m != nil {
+		if m := s.policies.protectionPolicies; m != nil {
 			active, _ := m.Active()
 			bucket = active.Cash.Sweep
 		}
@@ -287,7 +287,7 @@ func (s *Server) cashPolicyBook(ctx context.Context) cashPolicyBook {
 	} else {
 		b.orderCapReason = nonEmptyString(limits.Summary, "[order_limits] is incomplete")
 	}
-	if e := s.tradeProposals; e != nil {
+	if e := s.engines.tradeProposals; e != nil {
 		toBase := func(ccy string) (float64, bool) { r := b.fx[ccy]; return r, r > 0 }
 		b.rates, b.ratesThrough, b.ratesReason = e.currencyLevelingRates(ctx, s.currentBrokerStateScope(), toBase, now)
 		b.leveling = e.Snapshot(false).CurrencyLeveling
@@ -309,7 +309,7 @@ func (s *Server) cashPolicyFileSet(path string) PolicyFileSet {
 		set = PolicyFileSetFor(s.cfg)
 		set.Protection = path
 	}
-	if m := s.riskPolicies; m != nil && strings.TrimSpace(m.path) != "" {
+	if m := s.policies.riskPolicies; m != nil && strings.TrimSpace(m.path) != "" {
 		set.Constitution = m.path
 	}
 	return set
@@ -601,7 +601,7 @@ func (s *Server) handleCashPolicyApply(ctx context.Context, req *rpc.Request) (*
 	if c := in.Confirmation; c == nil || strings.TrimSpace(c.DeskActionID) == "" || strings.TrimSpace(c.Credential) == "" || strings.TrimSpace(c.Envelope) == "" {
 		return nil, &rpc.Error{Code: rpc.CodeConfirmationRequired, Message: "A save needs your confirmation on your device; nothing was written."}
 	}
-	m := s.protectionPolicies
+	m := s.policies.protectionPolicies
 	if m == nil || strings.TrimSpace(m.path) == "" {
 		return nil, errBadRequest("no protection policy file is configured")
 	}
@@ -622,7 +622,7 @@ func (s *Server) handleCashPolicyApply(ctx context.Context, req *rpc.Request) (*
 		Verified: receipt.Verified, Partial: receipt.Partial}
 	if receipt.Constitution != nil {
 		out.ConstitutionSavedVersion = receipt.Constitution.SavedVersion
-		if snap := s.riskPolicies.snapshot(); snap.policy == nil || snap.policy.PolicyVersion < receipt.Constitution.SavedVersion {
+		if snap := s.policies.riskPolicies.snapshot(); snap.policy == nil || snap.policy.PolicyVersion < receipt.Constitution.SavedVersion {
 			out.InForce = false
 		}
 	}
@@ -644,7 +644,7 @@ func (s *Server) handleCashPolicyApply(ctx context.Context, req *rpc.Request) (*
 // bytes would read as drift). A retried request with the same terms writes
 // nothing and answers with its receipt.
 func (s *Server) applyCashPolicy(ctx context.Context, m *protectionPolicyManager, in rpc.CashPolicyApplyRequest, terms cashPolicyTerms) (cashPolicyReceipt, bool, error) {
-	if rm := s.riskPolicies; rm != nil {
+	if rm := s.policies.riskPolicies; rm != nil {
 		rm.fileMu.Lock()
 		defer rm.fileMu.Unlock()
 	}
@@ -757,7 +757,7 @@ func (s *Server) applyCashPolicy(ctx context.Context, m *protectionPolicyManager
 		if err := writePrivateFile(r.con.path, conOut); err != nil {
 			return cashPolicyReceipt{}, false, fmt.Errorf("write %s: %w; nothing written", r.con.path, err)
 		}
-		s.riskPolicies.reloadHeld()
+		s.policies.riskPolicies.reloadHeld()
 		conData = conOut
 		receipt.Constitution = &cashPolicyConstitutionReceipt{FromVersion: r.con.file.PolicyVersion, SavedVersion: conAfter.PolicyVersion, WrittenRevision: cashPolicyDigest(conOut), Backup: backup}
 		receipt.Constitution.GovernanceEvent = s.journalOrderLimitsRevision(ctx, now, in, r.con.file, conAfter, caps, receipt)
@@ -877,8 +877,8 @@ func (s *Server) journalOrderLimitsRevision(ctx context.Context, now time.Time, 
 	}
 	var err error
 	switch {
-	case s.riskCapital != nil && s.riskCapital.core != nil:
-		err = s.riskCapital.RecordDeskGovernanceEvent(entry)
+	case s.policies.riskCapital != nil && s.policies.riskCapital.core != nil:
+		err = s.policies.riskCapital.RecordDeskGovernanceEvent(entry)
 	case s.coreStore != nil:
 		err = s.appendRiskPolicyEvent(ctx, now, entry)
 	default:

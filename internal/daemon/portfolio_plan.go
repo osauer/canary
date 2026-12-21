@@ -67,12 +67,12 @@ func portfolioPlanHold(out *rpc.PortfolioPlanResult, code, reason string) {
 // Bind the producer's decision policies and latched regime, not their reload
 // timestamps. Opting into portfolio planning creates no new active policy.
 func (s *Server) portfolioPlanningPolicyFingerprint(now time.Time) string {
-	mgr := s.riskPolicies.snapshot()
+	mgr := s.policies.riskPolicies.snapshot()
 	if mgr.policy == nil || mgr.policy.PortfolioPlan == nil {
 		return ""
 	}
 	rules, rs := s.activeRulebookPolicy()
-	_, ps := s.protectionPolicies.Active()
+	_, ps := s.policies.protectionPolicies.Active()
 	stage, carried := s.rulebookRegimeStage(rules, now)
 	raw, err := json.Marshal(struct {
 		Risk, Rulebook, Protection string
@@ -112,7 +112,7 @@ func (s *Server) handlePortfolioPlan(ctx context.Context, req *rpc.Request) (*rp
 	}
 	now := s.orderNow()
 	out := &rpc.PortfolioPlanResult{Kind: "ibkr.portfolio_plan", AsOf: now, State: "hold", Targets: []risk.PortfolioIntent{}, Reductions: []rpc.TradeProposal{}, Unassigned: []rpc.ContractParams{}, Blockers: []rpc.TradingBlocker{}}
-	mgr := s.riskPolicies.snapshot()
+	mgr := s.policies.riskPolicies.snapshot()
 	if mgr.policy == nil || mgr.policy.PortfolioPlan == nil {
 		portfolioPlanHold(out, "portfolio_policy_missing", "Portfolio target bands, priorities, entry regimes and price ceilings have not been specified.")
 		return out, nil
@@ -168,10 +168,10 @@ func (s *Server) handlePortfolioPlan(ctx context.Context, req *rpc.Request) (*rp
 		portfolioPlanHold(out, "portfolio_policy_invalid", err.Error())
 		return out, nil
 	}
-	snap := s.tradeProposals.snapshotForRead(false, false)
+	snap := s.engines.tradeProposals.snapshotForRead(false, false)
 	planningPolicy := s.portfolioPlanningPolicyFingerprint(now)
 	proposalFingerprint := portfolioPlanProposalFingerprint(snap)
-	_, protectionStatus := s.protectionPolicies.Active()
+	_, protectionStatus := s.policies.protectionPolicies.Active()
 	out.ProposalRevision, out.ProposalAsOf = snap.Revision, snap.AsOf
 	if !sameProposalPolicy(snap, protectionStatus) || !portfolioProposalEvidenceCurrent(snap, acct, pos, now, s.cfg.AutoTrade.WithDefaults().ProposalCadenceDuration(), planningPolicy) {
 		portfolioPlanHold(out, "portfolio_reductions_unavailable", "The reduction review must match this complete portfolio and broker session before a next action can be selected.")
@@ -181,11 +181,11 @@ func (s *Server) handlePortfolioPlan(ctx context.Context, req *rpc.Request) (*rp
 	// Fence every source again after bounded broker WhatIf reads. This result is
 	// observation only; preview and submission still re-read all their own gates.
 	watchAfter, watchErr := s.handleWatchlistList(ctx)
-	after := s.riskPolicies.snapshot()
+	after := s.policies.riskPolicies.snapshot()
 	rulebookAfter, rulebookStatusAfter := s.activeRulebookPolicy()
-	_, protectionStatusAfter := s.protectionPolicies.Active()
+	_, protectionStatusAfter := s.policies.protectionPolicies.Active()
 	stageAfter, carriedAfter := s.rulebookRegimeStage(rulebookAfter, s.orderNow())
-	snapAfter := s.tradeProposals.snapshotForRead(false, false)
+	snapAfter := s.engines.tradeProposals.snapshotForRead(false, false)
 	if proposalFingerprint == "" || portfolioPlanProposalFingerprint(snapAfter) != proposalFingerprint || s.portfolioPlanningPolicyFingerprint(s.orderNow()) != planningPolicy || !portfolioProposalEvidenceCurrent(snapAfter, acct, pos, s.orderNow(), s.cfg.AutoTrade.WithDefaults().ProposalCadenceDuration(), planningPolicy) {
 		portfolioPlanHold(out, "portfolio_proposals_changed", "The reduction or existing-instruction evidence changed or expired during planning; calculate again.")
 		return out, nil

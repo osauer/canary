@@ -151,7 +151,7 @@ func TestHistoryIdentityHeldStockBindsOptionUnderlying(t *testing.T) {
 	bad := *series
 	bad.Contract.ConID = 99999
 	bad.Key = bindMandateHistoryNeed(mandateHistoryNeed{Key: "u:SYNA", Contract: bad.Contract}).Key
-	srv.mandateHistory = mandateHistoryStore{}
+	srv.engines.mandateHistory = mandateHistoryStore{}
 	if err := srv.saveMandateSeries(t.Context(), &bad); err != nil {
 		t.Fatal(err)
 	}

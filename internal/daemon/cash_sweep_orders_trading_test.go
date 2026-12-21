@@ -88,7 +88,7 @@ func TestCashSweepPreAuthorisedBuySubmitsAfterTheWindowAndTheSession(t *testing.
 	if o.Action != rpc.OrderActionBuy || o.TotalQty != 55 || o.OrderType != rpc.OrderTypeLMT || o.TIF != rpc.OrderTIFDay || o.LmtPrice != 99.6 || o.OutsideRth {
 		t.Fatalf("broker order = %+v", o)
 	}
-	events, err := rig.server.orderJournal.LoadEvents(0)
+	events, err := rig.server.orders.orderJournal.LoadEvents(0)
 	if err != nil {
 		t.Fatal(err)
 	}

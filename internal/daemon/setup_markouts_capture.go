@@ -120,7 +120,7 @@ func (s *Server) setupMarkoutBrokerAuthority() (*orderPreviewBrokerAuthority, er
 // request-owned exact-session read used for option-exit evidence, waiting for
 // both sides and their displayed sizes within budget.
 func (s *Server) readSetupMarkoutQuote(ctx context.Context, contract rpc.ContractParams, budget time.Duration) (setupMarkoutQuote, error) {
-	if rt := s.setupMarkouts; rt != nil && rt.quote != nil {
+	if rt := s.setups.setupMarkouts; rt != nil && rt.quote != nil {
 		return rt.quote(ctx, contract, budget)
 	}
 	authority, err := s.setupMarkoutBrokerAuthority()
@@ -149,7 +149,7 @@ func (s *Server) readSetupMarkoutQuote(ctx context.Context, contract rpc.Contrac
 // off the worker loop; a target without a free line stays pending and is
 // recorded missing once its clock passes.
 func (s *Server) captureDueSetupMarkouts(ctx context.Context, now time.Time) {
-	rt := s.setupMarkouts
+	rt := s.setups.setupMarkouts
 	if rt == nil {
 		return
 	}
@@ -205,7 +205,7 @@ func (s *Server) captureSetupMarkoutGroup(ctx context.Context, group []rpc.Setup
 		}
 		resolved = append(resolved, applySetupMarkoutRule(t, q, now))
 	}
-	if err := s.setupMarkouts.store.resolve(ctx, resolved); err != nil {
+	if err := s.setups.setupMarkouts.store.resolve(ctx, resolved); err != nil {
 		s.warnf("setup markout capture: %v", err)
 	}
 }

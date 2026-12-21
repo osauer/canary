@@ -96,10 +96,10 @@ func (s *Server) installNudgeStateStore() {
 	if err != nil {
 		s.warnf("governance nudges: resolve state path: %v (durable one-shot facts unavailable)", err)
 	}
-	s.nudges = &nudgeStateStore{path: path, now: s.now}
-	if s.riskCapital != nil {
-		s.riskCapital.nudges = s.nudges
-		s.riskCapital.observeConfirmedFlows = s.observeConfirmedFlows
+	s.policies.nudges = &nudgeStateStore{path: path, now: s.now}
+	if s.policies.riskCapital != nil {
+		s.policies.riskCapital.nudges = s.policies.nudges
+		s.policies.riskCapital.observeConfirmedFlows = s.observeConfirmedFlows
 	}
 }
 
@@ -603,7 +603,7 @@ func (s *Server) nudgeAuthorityForPolicy(evaluation riskPolicyEvaluation, now ti
 // advisory check; coverage advances only under current healthy process-reminder evidence
 // and fresh, fully healthy broker-backed statement evidence.
 func (s *Server) observeConfirmedFlows(snapshot nudgeConfirmedFlowSnapshot) {
-	if s == nil || s.nudges == nil {
+	if s == nil || s.policies.nudges == nil {
 		return
 	}
 	now := time.Now().UTC()
@@ -617,7 +617,7 @@ func (s *Server) observeConfirmedFlows(snapshot nudgeConfirmedFlowSnapshot) {
 		snapshot.StatementAsOf.After(now) || reconReportStale(authority.policy, &rpc.ReconResult{StatementAsOf: snapshot.StatementAsOf}, now) {
 		return
 	}
-	_ = s.nudges.observeConfirmedFlows(snapshot)
+	_ = s.policies.nudges.observeConfirmedFlows(snapshot)
 }
 
 func confirmedFlowContentIdentity(row rpc.ReconException) string {
@@ -682,8 +682,8 @@ func (s *Server) composeNudgesSnapshotContextWithAuthority(ctx context.Context, 
 	authority := s.currentNudgeAuthority(now)
 	if shadowInput != nil {
 		storeHealth := setHealth(rpc.NudgeInputStatusUnavailable, rpc.NudgeHealthReasonSourceUnavailable)
-		if s != nil && s.nudges != nil {
-			if s.nudges.healthOK() {
+		if s != nil && s.policies.nudges != nil {
+			if s.policies.nudges.healthOK() {
 				storeHealth = setHealth(rpc.NudgeInputStatusOK, rpc.NudgeHealthReasonNone)
 			} else {
 				storeHealth = setHealth(rpc.NudgeInputStatusError, rpc.NudgeHealthReasonEvaluationError)
@@ -705,7 +705,7 @@ func (s *Server) composeNudgesSnapshotContextWithAuthority(ctx context.Context, 
 			result.SourceHealth.Pins = setHealth(rpc.NudgeInputStatusOK, rpc.NudgeHealthReasonNone)
 		}
 		capital := authority.report.Capital
-		if s.riskCapital != nil {
+		if s.policies.riskCapital != nil {
 			switch {
 			case capital.Tier == risk.CapitalTierUnapproved:
 				result.SourceHealth.Capital = setHealth(rpc.NudgeInputStatusUnapproved, rpc.NudgeHealthReasonPolicyUnapproved)
@@ -776,7 +776,7 @@ func (s *Server) composeNudgesSnapshotContextWithAuthority(ctx context.Context, 
 	}
 
 	capital := authority.report.Capital
-	if s.riskCapital != nil {
+	if s.policies.riskCapital != nil {
 		switch {
 		case capital.Tier == risk.CapitalTierUnapproved:
 			result.SourceHealth.Capital = setHealth(rpc.NudgeInputStatusUnapproved, rpc.NudgeHealthReasonPolicyUnapproved)
@@ -795,8 +795,8 @@ func (s *Server) composeNudgesSnapshotContextWithAuthority(ctx context.Context, 
 			}
 			result.Context.Drawdown = &rpc.NudgeDrawdownSummary{Tier: rpc.NudgeDrawdownTierBlock, ConsumedPct: capital.ConsumedPct}
 		}
-		if s.nudges != nil {
-			if candidate, count := s.nudges.shadowObservation(policyIdentity, latchEpisode, latchOpen); candidate != nil {
+		if s.policies.nudges != nil {
+			if candidate, count := s.policies.nudges.shadowObservation(policyIdentity, latchEpisode, latchOpen); candidate != nil {
 				result.Candidates = append(result.Candidates, rpcNudgeCandidate(candidate))
 				if result.Context == nil {
 					result.Context = &rpc.NudgeSnapshotContext{}
@@ -804,7 +804,7 @@ func (s *Server) composeNudgesSnapshotContextWithAuthority(ctx context.Context, 
 				result.Context.Shadow = &rpc.NudgeShadowSummary{Count: count}
 			}
 		}
-		clock := s.riskCapital.UnreconciledClockForScope(policy, now, authority.scope)
+		clock := s.policies.riskCapital.UnreconciledClockForScope(policy, now, authority.scope)
 		if authority.cadenceEligible && clock.Approved && !clock.Deadline.IsZero() {
 			if candidate := risk.EvaluateReconcileDue(risk.ReconcileDueInput{
 				Now: now, Deadline: clock.Deadline,
@@ -816,7 +816,7 @@ func (s *Server) composeNudgesSnapshotContextWithAuthority(ctx context.Context, 
 	}
 
 	var report *rpc.ReconResult
-	if s.riskCapital != nil {
+	if s.policies.riskCapital != nil {
 		var err error
 		report, err = s.buildReconReportContext(ctx)
 		if err != nil {
@@ -851,8 +851,8 @@ func (s *Server) composeNudgesSnapshotContextWithAuthority(ctx context.Context, 
 
 	if !authority.confirmedFlowEligible {
 		result.SourceHealth.ConfirmedFlow = setHealth(rpc.NudgeInputStatusInactive, rpc.NudgeHealthReasonProcessRemindersNotEnabled)
-	} else if s.nudges != nil && s.nudges.healthOK() {
-		coverage, _, established, err := s.nudges.confirmedSnapshotContext(ctx, currentConfirmed)
+	} else if s.policies.nudges != nil && s.policies.nudges.healthOK() {
+		coverage, _, established, err := s.policies.nudges.confirmedSnapshotContext(ctx, currentConfirmed)
 		if err != nil {
 			return rpc.NudgesSnapshotResult{}, err
 		}
@@ -875,7 +875,7 @@ func (s *Server) composeNudgesSnapshotContextWithAuthority(ctx context.Context, 
 				result.SourceHealth.ConfirmedFlow = setHealth(rpc.NudgeInputStatusOK, rpc.NudgeHealthReasonNone)
 			}
 		}
-	} else if s.nudges != nil {
+	} else if s.policies.nudges != nil {
 		result.SourceHealth.ConfirmedFlow = setHealth(rpc.NudgeInputStatusError, rpc.NudgeHealthReasonEvaluationError)
 	}
 

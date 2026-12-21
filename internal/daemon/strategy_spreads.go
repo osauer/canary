@@ -78,7 +78,7 @@ func (s *Server) handleStrategySpreads(ctx context.Context, req *rpc.Request) (*
 	}
 	// Hold the underlying's shared line while the broker computes option
 	// models, as add market does.
-	_, release, err := s.subs.HoldContract(ctx, under)
+	_, release, err := s.marketCaches.subs.HoldContract(ctx, under)
 	if err != nil {
 		return nil, err
 	}

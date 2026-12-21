@@ -62,7 +62,7 @@ func (s *Server) previewStrategyOrder(ctx context.Context, p rpc.StrategyPreview
 	if status.Blocked {
 		return nil, fmt.Errorf("%w: %s", ErrTradingDisabled, firstTradingBlockerMessage(status.Blockers))
 	}
-	if s.orderTokens == nil {
+	if s.orders.orderTokens == nil {
 		return nil, fmt.Errorf("%w: order preview token signer is unavailable", ErrTradingDisabled)
 	}
 
@@ -255,7 +255,7 @@ func (s *Server) previewStrategyOrder(ctx context.Context, p rpc.StrategyPreview
 	if err := s.handPlacedStagedRefusal(draft, rpc.OrderTokenScopeStrategy, 0); err != nil {
 		return nil, refusePreviewCode(stagedOrderWaitingCode, errBadRequest(err.Error()))
 	}
-	token, tokenID, expiresAt, err := s.orderTokens.mint(orderPreviewTokenPayload{
+	token, tokenID, expiresAt, err := s.orders.orderTokens.mint(orderPreviewTokenPayload{
 		Scope: rpc.OrderTokenScopeStrategy, Mode: status.Mode, Account: status.Account, Endpoint: status.Endpoint, ClientID: status.ClientID,
 		Draft: draft, Quote: quote, Position: position,
 		PortfolioGeneration: positionAuthority.Generation, PortfolioAccount: positionAuthority.Health.Account,
@@ -268,7 +268,7 @@ func (s *Server) previewStrategyOrder(ctx context.Context, p rpc.StrategyPreview
 		return nil, fmt.Errorf("%w: %v", ErrTradingDisabled, err)
 	}
 	event := strategyPreviewJournalEvent(draft, status, tokenID, now, whatIf)
-	if err := s.orderJournal.Append(event); err != nil {
+	if err := s.orders.orderJournal.Append(event); err != nil {
 		return nil, fmt.Errorf("%w: append preview journal: %v", ErrTradingDisabled, err)
 	}
 	warnings := append(gateWarnings, previewWhatIfWarnings(whatIf)...)
@@ -447,7 +447,7 @@ func guaranteedUSOptionComboLeg(contract rpc.ContractParams, timeZone string) bo
 // strategy for review; an open that never filled holds nothing sold and is
 // closed (currentKnownVerticalUnits).
 func (s *Server) reconcileJournaledStrategyGroups(stocks, options []rpc.PositionView, groups []rpc.PositionStrategy, issues []rpc.StrategyGroupingIssue) ([]rpc.PositionStrategy, []rpc.StrategyGroupingIssue) {
-	if s == nil || s.orderJournal == nil {
+	if s == nil || s.orders.orderJournal == nil {
 		return groups, issues
 	}
 	latest, err := s.strategyLineages()
@@ -570,23 +570,23 @@ func strategyFromLineage(stocks []rpc.PositionView, id string, known rpc.Strateg
 }
 
 func (s *Server) strategyLineages() (map[string]rpc.StrategyOrderDraft, error) {
-	s.strategyLineageMu.Lock()
-	defer s.strategyLineageMu.Unlock()
-	if !s.strategyLineageLoaded {
-		events, err := s.orderJournal.LoadEvents(0)
+	s.orders.strategyLineageMu.Lock()
+	defer s.orders.strategyLineageMu.Unlock()
+	if !s.orders.strategyLineageLoaded {
+		events, err := s.orders.orderJournal.LoadEvents(0)
 		if err != nil {
 			return nil, err
 		}
-		s.strategyLineage = make(map[string]rpc.StrategyOrderDraft)
+		s.orders.strategyLineage = make(map[string]rpc.StrategyOrderDraft)
 		for _, event := range events {
 			if event.Type == orderJournalEventSendAttempted && event.StrategyGroup != nil && event.StrategyGroup.StrategyID != "" && len(event.StrategyGroup.Legs) >= 2 {
-				s.strategyLineage[event.StrategyGroup.StrategyID] = *event.StrategyGroup
+				s.orders.strategyLineage[event.StrategyGroup.StrategyID] = *event.StrategyGroup
 			}
 		}
-		s.strategyLineageLoaded = true
+		s.orders.strategyLineageLoaded = true
 	}
-	out := make(map[string]rpc.StrategyOrderDraft, len(s.strategyLineage))
-	maps.Copy(out, s.strategyLineage)
+	out := make(map[string]rpc.StrategyOrderDraft, len(s.orders.strategyLineage))
+	maps.Copy(out, s.orders.strategyLineage)
 	return out, nil
 }
 
@@ -594,12 +594,12 @@ func (s *Server) rememberStrategyLineage(group *rpc.StrategyOrderDraft) {
 	if s == nil || group == nil || group.StrategyID == "" || len(group.Legs) < 2 {
 		return
 	}
-	s.strategyLineageMu.Lock()
-	defer s.strategyLineageMu.Unlock()
-	if s.strategyLineage == nil {
-		s.strategyLineage = make(map[string]rpc.StrategyOrderDraft)
+	s.orders.strategyLineageMu.Lock()
+	defer s.orders.strategyLineageMu.Unlock()
+	if s.orders.strategyLineage == nil {
+		s.orders.strategyLineage = make(map[string]rpc.StrategyOrderDraft)
 	}
-	s.strategyLineage[group.StrategyID] = *group
+	s.orders.strategyLineage[group.StrategyID] = *group
 	// If the cache was not loaded yet, leave the flag false so restart history
 	// is merged before this process serves the first position reconciliation.
 }

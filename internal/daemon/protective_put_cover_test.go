@@ -123,7 +123,7 @@ func TestProtectivePutCoverCommitments(t *testing.T) {
 				event := orderJournalEventForDraft(prior, orderJournalEventBrokerAcknowledged, s.currentTradingStatus(), "checked-token", 2001, s.orderNow())
 				event.Remaining, event.Status = 1, "Submitted"
 				order.ClientID = event.ClientID
-				if err := s.orderJournal.Append(event); err != nil {
+				if err := s.orders.orderJournal.Append(event); err != nil {
 					t.Fatal(err)
 				}
 				if name == "authenticated replacement" {
@@ -167,7 +167,7 @@ func TestProtectivePutRechecksCoverAtWire(t *testing.T) {
 		other.OrderRef = "other-cover"
 		event := orderJournalEventForDraft(other, orderJournalEventSendAttempted, s.currentTradingStatus(), "other-token", 1002, s.orderNow())
 		event.SendState = orderSendStateUncertainSend
-		if err := s.orderJournal.Append(event); err != nil {
+		if err := s.orders.orderJournal.Append(event); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -208,7 +208,7 @@ func TestProtectivePutRequiresReflectedFills(t *testing.T) {
 					}}}, scope, nil
 				}
 			}
-			if err := s.orderJournal.Append(event); err != nil {
+			if err := s.orders.orderJournal.Append(event); err != nil {
 				t.Fatal(err)
 			}
 			s.testSeams.reduceFillSnapshotForTest = func(context.Context, time.Duration) ([]*ibkr.RawPosition, error) {
@@ -226,8 +226,8 @@ func TestProtectivePutRequiresReflectedFills(t *testing.T) {
 
 func TestProtectivePutKeepsOnlyUnreservedCoverOpenUnderBrake(t *testing.T) {
 	s, p := protectivePutTestServer(t)
-	c := s.riskPolicies.snapshot().policy
-	s.riskCapital.Observe(240000, s.orderNow().Add(-time.Minute), c, testLiveObserveScope, true)
+	c := s.policies.riskPolicies.snapshot().policy
+	s.policies.riskCapital.Observe(240000, s.orderNow().Add(-time.Minute), c, testLiveObserveScope, true)
 	call := rpc.OrderDraft{Action: "BUY", Quantity: 1, Contract: p.Contract}
 	call.Contract.Right = "C"
 	if blocker, _ := s.riskPolicyBrake(call, mandateOpen); blocker == nil || blocker.Code != drawdownBrakeCode {
@@ -241,7 +241,7 @@ func TestProtectivePutKeepsOnlyUnreservedCoverOpenUnderBrake(t *testing.T) {
 	other.OrderRef = "already-protected"
 	event := orderJournalEventForDraft(other, orderJournalEventSendAttempted, s.currentTradingStatus(), "other-token", 1002, s.orderNow())
 	event.SendState = orderSendStateUncertainSend
-	if err := s.orderJournal.Append(event); err != nil {
+	if err := s.orders.orderJournal.Append(event); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := s.previewOrder(t.Context(), p); err == nil || !strings.Contains(err.Error(), "Drawdown brake") {
@@ -272,7 +272,7 @@ func TestProtectivePutModificationExcludesOnlyItsOwnReservation(t *testing.T) {
 	draft := rpc.OrderDraft{Contract: p.Contract, OrderRef: "held-protection", Action: "BUY", Quantity: 1, OrderType: "LMT", LimitPrice: 4, TIF: "DAY", OpenClose: "O"}
 	event := orderJournalEventForDraft(draft, orderJournalEventBrokerAcknowledged, s.currentTradingStatus(), "original-token", 1002, s.orderNow().Add(-time.Minute))
 	event.Remaining, event.Status, event.SendState = 1, "Submitted", orderSendStateBrokerAcknowledged
-	if err := s.orderJournal.Append(event); err != nil {
+	if err := s.orders.orderJournal.Append(event); err != nil {
 		t.Fatal(err)
 	}
 	s.testSeams.openOrderInventoryForTest = func(context.Context, bool) (ibkr.OpenOrderSnapshot, brokerStateScope, error) {

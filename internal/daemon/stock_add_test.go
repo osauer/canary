@@ -33,13 +33,13 @@ func stockAddTestWhatIf(fee float64) rpc.OrderWhatIfResult {
 func stockAddTestServer(t *testing.T) (*Server, *risk.StockAddInput) {
 	s := newOrderPreviewTestServer(t, config.Trading{Mode: config.TradingModePaper})
 	in := stockAddTestInput()
-	s.rulebookPolicies = &rulebookPolicyManager{active: in.Rulebook, status: rpc.RulebookPolicyStatus{Status: "active"}}
-	s.protectionPolicies = &protectionPolicyManager{active: defaultProtectionPolicy(), status: rpc.ProtectionPolicyStatus{Status: "active"}}
+	s.policies.rulebookPolicies = &rulebookPolicyManager{active: in.Rulebook, status: rpc.RulebookPolicyStatus{Status: "active"}}
+	s.policies.protectionPolicies = &protectionPolicyManager{active: defaultProtectionPolicy(), status: rpc.ProtectionPolicyStatus{Status: "active"}}
 	s.testSeams.stockAddEvidenceForTest = func(_ context.Context, p rpc.AddParams) (stockAddEvidence, error) {
 		copy := in
 		copy.Requested = p.Quantity
 		copy.Price = p.LimitPrice
-		return stockAddEvidence{input: copy, contract: p.Contract, review: rpc.AddReview{PolicyFingerprint: s.riskPolicies.active.FingerprintKey(), RulebookFingerprint: in.Rulebook.FingerprintKey(), CashPolicyFingerprint: fingerprintProtectionPolicy(s.protectionPolicies.active).Key, AsOf: s.orderNow()}}, nil
+		return stockAddEvidence{input: copy, contract: p.Contract, review: rpc.AddReview{PolicyFingerprint: s.policies.riskPolicies.active.FingerprintKey(), RulebookFingerprint: in.Rulebook.FingerprintKey(), CashPolicyFingerprint: fingerprintProtectionPolicy(s.policies.protectionPolicies.active).Key, AsOf: s.orderNow()}}, nil
 	}
 	s.testSeams.orderPreviewWhatIf = func(context.Context, rpc.OrderDraft) (rpc.OrderWhatIfResult, error) {
 		return stockAddTestWhatIf(5), nil
@@ -66,7 +66,7 @@ func TestStockAddPlanUsesExactFeesAndMintsNoToken(t *testing.T) {
 	if strings.Contains(string(raw), "preview_token") {
 		t.Fatal("planning minted execution authority")
 	}
-	events, err := s.orderJournal.LoadEvents(0)
+	events, err := s.orders.orderJournal.LoadEvents(0)
 	if err != nil || len(events) != 0 {
 		t.Fatalf("planning reserved money or wrote an order: %v %v", events, err)
 	}
@@ -115,7 +115,7 @@ func TestStockAddPreviewBindsReviewAndRefusesInventedPosition(t *testing.T) {
 	if out.Draft.Add == nil || out.Draft.Quantity != 3 || out.Draft.Add.Plan.Before != 0 || out.PreviewToken == "" {
 		t.Fatalf("%+v", out)
 	}
-	payload, err := s.orderTokens.verify(out.PreviewToken)
+	payload, err := s.orders.orderTokens.verify(out.PreviewToken)
 	if err != nil || payload.Draft.Add == nil {
 		t.Fatalf("unsigned Add evidence: %v", err)
 	}
@@ -204,11 +204,11 @@ func TestStockAddPolicyOptInCannotBeBypassedByGenericPreview(t *testing.T) {
 	if s.stockAddRequired(draft, position) {
 		t.Fatal("legacy policy changed on installation")
 	}
-	s.riskPolicies.active.PositionAdd = &risk.StockAddPolicy{MaxStockPctNLV: new(60.), MaxUnderlyingStockPctNLV: new(10.)}
+	s.policies.riskPolicies.active.PositionAdd = &risk.StockAddPolicy{MaxStockPctNLV: new(60.), MaxUnderlyingStockPctNLV: new(10.)}
 	if s.stockAddRequired(draft, position) {
 		t.Fatal("allocation values silently activated trading admission")
 	}
-	s.riskPolicies.active.PositionAdd.AdmissionContract = risk.StockAddAdmissionV1
+	s.policies.riskPolicies.active.PositionAdd.AdmissionContract = risk.StockAddAdmissionV1
 	if !s.stockAddRequired(draft, position) {
 		t.Fatal("ordinary stock order bypasses active Add policy")
 	}
@@ -217,7 +217,7 @@ func TestStockAddPolicyOptInCannotBeBypassedByGenericPreview(t *testing.T) {
 		t.Fatal("Add trapped a reduction")
 	}
 	draft.Add = &rpc.AddReview{}
-	s.riskPolicies.active.PositionAdd = nil
+	s.policies.riskPolicies.active.PositionAdd = nil
 	if !s.stockAddRequired(draft, position) {
 		t.Fatal("removing policy bypasses an existing Add token")
 	}

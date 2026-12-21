@@ -18,7 +18,7 @@ import (
 func appendHedgeAuthorityFill(t *testing.T, s *Server, conID int, qty float64) {
 	t.Helper()
 	scope := s.currentBrokerStateScope()
-	if err := s.orderJournal.Append(orderJournalEvent{Type: orderJournalEventSendAttempted, At: s.orderNow(), OrderRef: "synthetic-filled-hedge", PreviewTokenID: "synthetic-filled-token", ReservedOrderID: 301, Account: scope.Account, Mode: scope.Mode, ClientID: 31, Endpoint: "127.0.0.1:4002", ConID: conID, Symbol: "MES", SecType: "FUT", Currency: "USD", Multiplier: 5, Expiry: "20270319", Action: rpc.OrderActionSell, OrderType: rpc.OrderTypeLMT, LimitPrice: 6000, Quantity: qty, Filled: qty, Status: "Filled", Source: hedgeOrderSource}); err != nil {
+	if err := s.orders.orderJournal.Append(orderJournalEvent{Type: orderJournalEventSendAttempted, At: s.orderNow(), OrderRef: "synthetic-filled-hedge", PreviewTokenID: "synthetic-filled-token", ReservedOrderID: 301, Account: scope.Account, Mode: scope.Mode, ClientID: 31, Endpoint: "127.0.0.1:4002", ConID: conID, Symbol: "MES", SecType: "FUT", Currency: "USD", Multiplier: 5, Expiry: "20270319", Action: rpc.OrderActionSell, OrderType: rpc.OrderTypeLMT, LimitPrice: 6000, Quantity: qty, Filled: qty, Status: "Filled", Source: hedgeOrderSource}); err != nil {
 		t.Fatal(err)
 	}
 }
@@ -79,7 +79,7 @@ func TestIndexHedgeAuthorityRechecksCapAndLifecycleAtWire(t *testing.T) {
 			token := hedgeAuthorityToken(t, s)
 			s.testSeams.orderWriteBeforeBrokerSend = func() {
 				if change == "cap" {
-					s.riskPolicies.active.Mandate.IndexHedge.MaxContracts = new(4)
+					s.policies.riskPolicies.active.Mandate.IndexHedge.MaxContracts = new(4)
 				} else {
 					generation++
 				}
@@ -127,7 +127,7 @@ func TestIndexHedgeAuthorityUnknownFutureBAGCannotFreeCapacity(t *testing.T) {
 			scope := s.currentBrokerStateScope()
 			c := hedgeSale(1).Contract
 			ev := orderJournalEvent{Type: orderJournalEventSendAttempted, At: s.orderNow(), OrderRef: "synthetic-bag", PreviewTokenID: "synthetic-bag-token", ReservedOrderID: 301, Account: scope.Account, Mode: scope.Mode, ClientID: 31, Endpoint: "127.0.0.1:4002", Symbol: "MES", SecType: "BAG", Currency: "USD", Action: action, OrderType: "LMT", LimitPrice: 1, Quantity: 2, Remaining: 2, Status: "Submitted", StrategyGroup: &rpc.StrategyOrderDraft{Legs: []rpc.StrategyOrderLeg{{Contract: c, Ratio: ratio, Action: rpc.OrderActionBuy}}}}
-			if err := s.orderJournal.Append(ev); err != nil {
+			if err := s.orders.orderJournal.Append(ev); err != nil {
 				t.Fatal(err)
 			}
 			_, err := s.placeOrder(t.Context(), rpc.OrderPlaceParams{PreviewToken: token})
@@ -158,7 +158,7 @@ func TestIndexHedgeAuthorityPartialFillCountsOnlyRemainingOnce(t *testing.T) {
 	s := hedgeOrderServer(t, 25, mandateReductionStock("SPY", 9101, 3000, 50), mandateReductionFuture(hedgeTestConID, -2, 6000))
 	r := newHedgeSendRig(t, s)
 	scope := s.currentBrokerStateScope()
-	if err := s.orderJournal.Append(orderJournalEvent{Type: orderJournalEventSendAttempted, At: s.orderNow(), OrderRef: "synthetic-partial", PreviewTokenID: "synthetic-partial-token", ReservedOrderID: 301, Account: scope.Account, Mode: scope.Mode, ClientID: 31, Endpoint: "127.0.0.1:4002", ConID: hedgeTestConID, Symbol: "MES", SecType: "FUT", Currency: "USD", Multiplier: 5, Expiry: "20261218", Action: "SELL", OrderType: "LMT", LimitPrice: 6000, Quantity: 3, Filled: 2, Remaining: 1, Status: "Submitted", Source: hedgeOrderSource}); err != nil {
+	if err := s.orders.orderJournal.Append(orderJournalEvent{Type: orderJournalEventSendAttempted, At: s.orderNow(), OrderRef: "synthetic-partial", PreviewTokenID: "synthetic-partial-token", ReservedOrderID: 301, Account: scope.Account, Mode: scope.Mode, ClientID: 31, Endpoint: "127.0.0.1:4002", ConID: hedgeTestConID, Symbol: "MES", SecType: "FUT", Currency: "USD", Multiplier: 5, Expiry: "20261218", Action: "SELL", OrderType: "LMT", LimitPrice: 6000, Quantity: 3, Filled: 2, Remaining: 1, Status: "Submitted", Source: hedgeOrderSource}); err != nil {
 		t.Fatal(err)
 	}
 	// The broker order row still has the older cumulative fill; journaled
@@ -182,7 +182,7 @@ func TestIndexHedgeAuthorityUncertainOtherMonthRemainsReserved(t *testing.T) {
 	r := newHedgeSendRig(t, s)
 	token := hedgeAuthorityToken(t, s)
 	scope := s.currentBrokerStateScope()
-	if err := s.orderJournal.Append(orderJournalEvent{Type: orderJournalEventSendAttempted, At: s.orderNow(), OrderRef: "synthetic-uncertain", PreviewTokenID: "synthetic-uncertain-token", ReservedOrderID: 301, Account: scope.Account, Mode: scope.Mode, ClientID: 31, Endpoint: "127.0.0.1:4002", ConID: hedgeTestConID + 1, Symbol: "MES", SecType: "FUT", Currency: "USD", Multiplier: 5, Expiry: "20270319", Action: "SELL", OrderType: "LMT", LimitPrice: 6000, Quantity: 25, SendState: orderSendStateUncertainSend, Source: hedgeOrderSource}); err != nil {
+	if err := s.orders.orderJournal.Append(orderJournalEvent{Type: orderJournalEventSendAttempted, At: s.orderNow(), OrderRef: "synthetic-uncertain", PreviewTokenID: "synthetic-uncertain-token", ReservedOrderID: 301, Account: scope.Account, Mode: scope.Mode, ClientID: 31, Endpoint: "127.0.0.1:4002", ConID: hedgeTestConID + 1, Symbol: "MES", SecType: "FUT", Currency: "USD", Multiplier: 5, Expiry: "20270319", Action: "SELL", OrderType: "LMT", LimitPrice: 6000, Quantity: 25, SendState: orderSendStateUncertainSend, Source: hedgeOrderSource}); err != nil {
 		t.Fatal(err)
 	}
 	_, err := s.placeOrder(t.Context(), rpc.OrderPlaceParams{PreviewToken: token})

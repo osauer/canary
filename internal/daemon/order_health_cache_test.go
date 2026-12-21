@@ -30,7 +30,7 @@ func healthJournalFixture(t *testing.T) (*Server, orderJournalEvent) {
 		row.At = row.At.Add(time.Duration(i) * time.Millisecond)
 		events = append(events, row)
 	}
-	if err := s.orderJournal.AppendAll(events); err != nil {
+	if err := s.orders.orderJournal.AppendAll(events); err != nil {
 		t.Fatal(err)
 	}
 	return s, ev
@@ -93,7 +93,7 @@ func TestHealthOrderJournalRechecksScopeExpiryAndNewEvents(t *testing.T) {
 	s.cfg.Gateway.Account = ev.Account
 	check(1, 1)
 	ev.TIF, ev.At = "DAY", ev.At.Add(time.Second)
-	if err := s.orderJournal.Append(ev); err != nil {
+	if err := s.orders.orderJournal.Append(ev); err != nil {
 		t.Fatal(err)
 	}
 	check(1, 1)
@@ -104,7 +104,7 @@ func TestHealthOrderJournalRechecksScopeExpiryAndNewEvents(t *testing.T) {
 	s.now = func() time.Time { return now }
 	check(1, 1)
 	ev.At, ev.Status, ev.Remaining, ev.Filled = ev.At.Add(time.Minute), "Filled", 0, ev.Quantity
-	if err := s.orderJournal.Append(ev); err != nil {
+	if err := s.orders.orderJournal.Append(ev); err != nil {
 		t.Fatal(err)
 	}
 	check(0, 0)
@@ -126,11 +126,11 @@ func TestHealthOrderJournalConcurrentReadsAndAuthorityReplacement(t *testing.T) 
 		})
 	}
 	wg.Wait()
-	s.orderJournal = newTestOrderJournalStore(t, filepath.Join(t.TempDir(), "replacement.jsonl"))
+	s.orders.orderJournal = newTestOrderJournalStore(t, filepath.Join(t.TempDir(), "replacement.jsonl"))
 	if summary, err := s.orderJournalSummary(); err != nil || summary.OpenOrders != 0 || summary.LastEvent != "" {
 		t.Fatalf("replacement authority reused old history: %+v err=%v", summary, err)
 	}
-	store, err := s.orderJournal.coreStore()
+	store, err := s.orders.orderJournal.coreStore()
 	if err != nil {
 		t.Fatal(err)
 	}

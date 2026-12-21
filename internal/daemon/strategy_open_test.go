@@ -300,8 +300,13 @@ func TestOpenedSpreadIsGroupedBesideOtherOptions(t *testing.T) {
 	}
 	open := strategyOpenTestDraft("SYNA", 1, 9, addLeg{465, "C", 465, "20270115", 1}, addLeg{500, "C", 500, "20270115", -1})
 	open.StrategyGroup.StrategyID = positionstrategy.StrategyID("SYNA", 465, 500)
-	srv := &Server{orderJournal: &orderJournalStore{}, strategyLineageLoaded: true,
-		strategyLineage: map[string]rpc.StrategyOrderDraft{open.StrategyGroup.StrategyID: *open.StrategyGroup}}
+	srv := &Server{
+		orders: orderRuntime{
+			orderJournal:          &orderJournalStore{},
+			strategyLineageLoaded: true,
+			strategyLineage:       map[string]rpc.StrategyOrderDraft{open.StrategyGroup.StrategyID: *open.StrategyGroup},
+		},
+	}
 	list := func(options []rpc.PositionView) ([]rpc.PositionStrategy, []rpc.StrategyGroupingIssue) {
 		groups, issues := positionstrategy.InferStrategies(nil, options)
 		return srv.reconcileJournaledStrategyGroups(nil, options, groups, issues)

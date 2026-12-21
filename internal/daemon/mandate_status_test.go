@@ -67,7 +67,7 @@ func TestMandateVerdictCarriesStatusSince(t *testing.T) {
 	if res := srv.evaluateMandate(t.Context(), false); !res.StatusSince.Equal(mandateTestNow) {
 		t.Fatalf("an unchanged status moved the clock to %s", res.StatusSince)
 	}
-	c := srv.riskPolicies.active
+	c := srv.policies.riskPolicies.active
 	session := mandateSessionDate(later)
 	pnl := 100.0
 	st.ObserveWithPnL(300000, mandatePnLReading{DailyBase: &pnl, Session: session}, later.Add(-90*time.Second), c, testLiveObserveScope, true)

@@ -301,12 +301,12 @@ func TestLegacyDiagnosticsLastSuccessNotRestoredWithoutReceipt(t *testing.T) {
 
 			// Restart: the authorities attach before diagnostics load.
 			s.installMarketEventCache()
-			if err := s.marketEvents.UseCoreStore(s.coreStore); err != nil {
+			if err := s.marketCaches.marketEvents.UseCoreStore(s.coreStore); err != nil {
 				t.Fatal(err)
 			}
 			s.loadDataHealthHistory()
 			// Outside the session the producer reports only its retained state.
-			_, health, _ := s.marketEvents.loadBorrowFees(t.Context())
+			_, health, _ := s.marketCaches.marketEvents.loadBorrowFees(t.Context())
 			s.observeEventHealth(rpc.MarketEventsResult{AsOf: now, SourceHealth: []rpc.SourceHealth{health}}, nil, broker.SessionBinding{})
 
 			if fee := eventHealthRow(t, s, "events:borrow_fee", now); !fee.LastSuccess.Equal(tc.wantBorrow) {

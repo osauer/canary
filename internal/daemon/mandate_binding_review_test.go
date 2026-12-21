@@ -86,7 +86,7 @@ func TestMandateOldEvaluationCannotReplaceSuccessorBook(t *testing.T) {
 		s.stopConnector()
 		fresh := mandateReductionFixture(t, mandateReductionBook(mandateReductionStock("SPY", 9101, 100, 50)), 0.5, 1000000, 0)
 		successor = fresh.Input
-		s.mandateVerdicts.set(fresh.Result, successor, s.nowUTC(), s.riskPolicies.snapshot().policy.FingerprintKey(), false, s.captureMandateBookBinding())
+		s.engines.mandateVerdicts.set(fresh.Result, successor, s.nowUTC(), s.policies.riskPolicies.snapshot().policy.FingerprintKey(), false, s.captureMandateBookBinding())
 		return mandateTestPositions(100), nil
 	}
 	res := s.evaluateMandate(t.Context(), false)

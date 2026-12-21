@@ -163,7 +163,7 @@ reconcile:
 				if err == nil {
 					var cacheKey string
 					var release func(context.Context)
-					cacheKey, release, err = s.subs.HoldContract(acquire, contract)
+					cacheKey, release, err = s.marketCaches.subs.HoldContract(acquire, contract)
 					if err == nil {
 						item.contract = contract
 						held[key] = displayHold{item: item, cacheKey: cacheKey, release: release, requiredContract: requiredContract, resolvedDay: time.Now().UTC().Format("20060102")}
@@ -278,7 +278,7 @@ func (s *Server) displayPnLRates(snapshot ibkr.DisplaySnapshot, scope rpc.Accoun
 		if p.Account != scope.AccountID || ccy == "" || ccy == normCcy(a.BaseCurrency) {
 			continue
 		}
-		if rate, age, ok := s.fxRates.get(a.BaseCurrency, ccy, fxCacheFreshWindow); ok && age >= 0 && displayNumber(rate) != nil {
+		if rate, age, ok := s.marketCaches.fxRates.get(a.BaseCurrency, ccy, fxCacheFreshWindow); ok && age >= 0 && displayNumber(rate) != nil {
 			rates[ccy] = rate
 		}
 	}
@@ -292,19 +292,24 @@ func (s *Server) handleDisplaySubscribe(parent context.Context, req *rpc.Request
 	defer recoverHandler(s.logger, enc, req)
 	ctx, cancel := context.WithCancel(parent)
 	run := &displayRun{cancel: cancel, done: make(chan struct{})}
-	s.displayMu.Lock()
-	if s.displayStopping || len(s.displayRuns) >= 4 {
-		s.displayMu.Unlock()
+	s.display.displayMu.Lock()
+	if s.display.displayStopping || len(s.display.displayRuns) >= 4 {
+		s.display.displayMu.Unlock()
 		cancel()
 		writeError(enc, req.ID, rpc.CodeBadRequest, "display reader limit or shutdown")
 		return
 	}
-	if s.displayRuns == nil {
-		s.displayRuns = map[*displayRun]struct{}{}
+	if s.display.displayRuns == nil {
+		s.display.displayRuns = map[*displayRun]struct{}{}
 	}
-	s.displayRuns[run] = struct{}{}
-	s.displayMu.Unlock()
-	defer func() { s.displayMu.Lock(); delete(s.displayRuns, run); close(run.done); s.displayMu.Unlock() }()
+	s.display.displayRuns[run] = struct{}{}
+	s.display.displayMu.Unlock()
+	defer func() {
+		s.display.displayMu.Lock()
+		delete(s.display.displayRuns, run)
+		close(run.done)
+		s.display.displayMu.Unlock()
+	}()
 
 	stop := context.AfterFunc(ctx, func() { _ = conn.Close() })
 	eof := make(chan struct{})
@@ -409,14 +414,14 @@ type displayRun struct {
 }
 
 func (s *Server) stopDisplay() {
-	s.displayMu.Lock()
-	s.displayStopping = true
-	runs := make([]*displayRun, 0, len(s.displayRuns))
-	for run := range s.displayRuns {
+	s.display.displayMu.Lock()
+	s.display.displayStopping = true
+	runs := make([]*displayRun, 0, len(s.display.displayRuns))
+	for run := range s.display.displayRuns {
 		run.cancel()
 		runs = append(runs, run)
 	}
-	s.displayMu.Unlock()
+	s.display.displayMu.Unlock()
 	for _, run := range runs {
 		<-run.done
 	}

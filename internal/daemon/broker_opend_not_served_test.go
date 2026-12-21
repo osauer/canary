@@ -70,7 +70,7 @@ func TestOpenDUpNeverAnswersGatewayUnavailable(t *testing.T) {
 	}
 	wg.Wait()
 
-	if !srv.opend.Connector().IsReady() {
+	if !srv.opendBroker.opend.Connector().IsReady() {
 		t.Fatal("the OpenD session dropped during the run, so the answers prove nothing")
 	}
 	for _, a := range answers {
@@ -88,7 +88,7 @@ func TestOpenDDownStillAnswersGatewayUnavailable(t *testing.T) {
 	waitOpenDReady(t, srv)
 	sim.Close()
 	deadline := time.Now().Add(5 * time.Second)
-	for srv.opend.Connector().IsReady() && time.Now().Before(deadline) {
+	for srv.opendBroker.opend.Connector().IsReady() && time.Now().Before(deadline) {
 		time.Sleep(5 * time.Millisecond)
 	}
 

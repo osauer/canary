@@ -70,16 +70,16 @@ func chainRecorderPlatformSettings(data platformSettingsData) rpc.PlatformChains
 }
 
 func (s *Server) chainRecorderStorePath() string {
-	if s == nil || s.coreStorePath == "" {
+	if s == nil || s.storage.coreStorePath == "" {
 		return ""
 	}
-	return filepath.Join(filepath.Dir(s.coreStorePath), chainrec.StoreFile)
+	return filepath.Join(filepath.Dir(s.storage.coreStorePath), chainrec.StoreFile)
 }
 
 // chainRecorderStoreHandle returns the open store. With create false it opens
 // only an existing file, so reading an unused recorder creates nothing.
 func (s *Server) chainRecorderStoreHandle(ctx context.Context, create bool) (*chainrec.Store, error) {
-	rt := &s.chainRecorder
+	rt := &s.marketCaches.chainRecorder
 	rt.mu.Lock()
 	defer rt.mu.Unlock()
 	if rt.store != nil {
@@ -104,7 +104,7 @@ func (s *Server) chainRecorderStoreHandle(ctx context.Context, create bool) (*ch
 }
 
 func (s *Server) closeChainRecorderStore() {
-	rt := &s.chainRecorder
+	rt := &s.marketCaches.chainRecorder
 	rt.mu.Lock()
 	defer rt.mu.Unlock()
 	if rt.store != nil {
@@ -135,7 +135,7 @@ func (s *Server) startChainRecorder(ctx context.Context) {
 // the slot is due and the session has no run yet. A session is recorded at
 // most once; a run cut short is never retried.
 func (s *Server) maybeRunChainRecorder(ctx context.Context, now time.Time) bool {
-	settings := chainRecorderSettingsFrom(s.platformSettings.snapshot())
+	settings := chainRecorderSettingsFrom(s.policies.platformSettings.snapshot())
 	if !settings.Enabled {
 		return false
 	}
@@ -156,7 +156,7 @@ func (s *Server) maybeRunChainRecorder(ctx context.Context, now time.Time) bool 
 	}
 	store, err := s.chainRecorderStoreHandle(ctx, true)
 	if err != nil {
-		rt := &s.chainRecorder
+		rt := &s.marketCaches.chainRecorder
 		rt.mu.Lock()
 		repeat := rt.openErr == err.Error()
 		rt.openErr = err.Error()
@@ -169,14 +169,14 @@ func (s *Server) maybeRunChainRecorder(ctx context.Context, now time.Time) bool 
 	if has, err := store.HasRun(ctx, slot.SessionDate); err != nil || has {
 		return false
 	}
-	if !s.chainRecorder.running.CompareAndSwap(false, true) {
+	if !s.marketCaches.chainRecorder.running.CompareAndSwap(false, true) {
 		return false
 	}
-	defer s.chainRecorder.running.Store(false)
-	defer s.chainRecorder.active.Store(0)
+	defer s.marketCaches.chainRecorder.running.Store(false)
+	defer s.marketCaches.chainRecorder.active.Store(0)
 	runner := &chainrec.Runner{
 		Broker: &chainRecorderBroker{s: s},
-		Sink:   &chainRecorderSink{Store: store, active: &s.chainRecorder.active},
+		Sink:   &chainRecorderSink{Store: store, active: &s.marketCaches.chainRecorder.active},
 		Days:   chainrec.NewUSEquityDays(marketcal.New()),
 		Logf:   s.logger.Warnf,
 	}
@@ -418,7 +418,7 @@ func (s *Server) handleChainsRecorded(ctx context.Context, req *rpc.Request) (*r
 		return nil, errBadRequest(err.Error())
 	}
 	now := time.Now()
-	data := s.platformSettings.snapshot()
+	data := s.policies.platformSettings.snapshot()
 	store, err := s.chainRecorderStoreHandle(ctx, false)
 	if err != nil {
 		return nil, fmt.Errorf("open option-chain store: %w", err)
@@ -431,14 +431,14 @@ func (s *Server) handleChainsRecorded(ctx context.Context, req *rpc.Request) (*r
 		ran = func(string) bool { return false }
 	}
 	res := &rpc.ChainsRecordedResult{Version: 1, AsOf: now.UTC(), Filter: p, Runs: []rpc.ChainRecorderRun{},
-		Recorder: chainRecorderState(s.chainRecorderPlan(data), data.Chains.Recorder.Symbols == nil, s.chainRecorder.running.Load(), now, ran)}
+		Recorder: chainRecorderState(s.chainRecorderPlan(data), data.Chains.Recorder.Symbols == nil, s.marketCaches.chainRecorder.running.Load(), now, ran)}
 	if store == nil {
 		return res, nil
 	}
 	if res.Store, err = store.Stats(ctx); err != nil {
 		return nil, err
 	}
-	runs, err := store.Runs(ctx, p, s.chainRecorder.active.Load())
+	runs, err := store.Runs(ctx, p, s.marketCaches.chainRecorder.active.Load())
 	if err != nil {
 		return nil, err
 	}
@@ -514,10 +514,10 @@ func (s *Server) chainRecorderPlan(data platformSettingsData) chainrec.Settings 
 // entry whose rule is compiled, in any stage, held or not, live strategies
 // first, then shadow, suspended and held ones, each named as its source.
 func (s *Server) registerChainDeclarations() []chainrec.SymbolChoice {
-	if s == nil || s.riskPolicies == nil {
+	if s == nil || s.policies.riskPolicies == nil {
 		return nil
 	}
-	resolved := s.resolvedRegister(s.riskPolicies.snapshot().policy)
+	resolved := s.resolvedRegister(s.policies.riskPolicies.snapshot().policy)
 	rank := map[register.State]int{register.StateLive: 0, register.StateShadow: 1, register.StateSuspended: 2, register.StateHold: 3}
 	slices.SortStableFunc(resolved, func(a, b register.Resolved) int { return rank[a.State] - rank[b.State] })
 	var out []chainrec.SymbolChoice

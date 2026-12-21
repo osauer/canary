@@ -34,7 +34,7 @@ func (s *Server) buildReconBacktest() *rpc.ReconBacktestResult {
 		FlowCounts: make(map[string]int),
 	}
 	var health []rpc.SourceHealth
-	pol := s.riskPolicies.snapshot().policy
+	pol := s.policies.riskPolicies.snapshot().policy
 	rc := reconPolicyOf(pol)
 	if rc == nil {
 		res.Status = rpc.ReconStatusUnapproved
@@ -100,7 +100,7 @@ func (s *Server) buildReconBacktest() *rpc.ReconBacktestResult {
 	res.EquityDays = len(merged.equityByDay)
 	res.PolicyFingerprint = &rpc.Fingerprint{Version: rpc.RiskConstitutionFingerprintVersion, Key: pol.FingerprintKey()}
 
-	ctx, err := s.riskCapital.ReplayContextForScope(scope)
+	ctx, err := s.policies.riskCapital.ReplayContextForScope(scope)
 	if err != nil {
 		res.Status = rpc.ReconStatusUnavailable
 		res.Message = "capital state is unavailable for the selected account"
@@ -113,7 +113,7 @@ func (s *Server) buildReconBacktest() *rpc.ReconBacktestResult {
 	for _, row := range baseline {
 		baselineByLine[row.LineID] = true
 	}
-	events, err := s.riskCapital.CapitalFlowEventsContextForScope(context.Background(), nil, scope)
+	events, err := s.policies.riskCapital.CapitalFlowEventsContextForScope(context.Background(), nil, scope)
 	if err != nil {
 		s.warnf("reconciliation backtest: capital event authority unavailable: %v", err)
 		res.Status = rpc.ReconStatusUnavailable
@@ -331,11 +331,11 @@ func earliestCapitalWarnAt() time.Time {
 }
 
 func (s *Server) earliestCapitalWarnAt(scope brokerStateScope) time.Time {
-	if s == nil || s.riskCapital == nil || s.riskCapital.core == nil {
+	if s == nil || s.policies.riskCapital == nil || s.policies.riskCapital.core == nil {
 		// Legacy unit/import helper only; Start binds core before runtime.
 		return earliestCapitalWarnAt()
 	}
-	payloads, err := s.riskCapital.GovernanceEventPayloadsForScope(context.Background(), scope)
+	payloads, err := s.policies.riskCapital.GovernanceEventPayloadsForScope(context.Background(), scope)
 	if err != nil {
 		return time.Time{}
 	}

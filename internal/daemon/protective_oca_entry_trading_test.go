@@ -22,7 +22,7 @@ func TestSaleDoesNotCancelHeldAttachedChild(t *testing.T) {
 			c := closeLinkContract(false)
 			parent := orderJournalEvent{At: r.now, Type: orderJournalEventBrokerAcknowledged, OrderRef: "synthetic-entry", PreviewTokenID: "synthetic-pair", ReservedOrderID: 1001, ClientID: 31, Account: "DU1234567", Endpoint: "127.0.0.1:4002", Mode: "paper", ConID: c.ConID, Symbol: c.Symbol, SecType: c.SecType, Exchange: c.Exchange, Currency: c.Currency, Action: "BUY", OrderType: "LMT", TIF: "DAY", Quantity: 70, Remaining: 70, LimitPrice: 100, AttachedStop: &rpc.AttachedStockStop{Price: 90}, Status: "Submitted", SendState: orderSendStateBrokerAcknowledged}
 			parent.Filled, parent.Remaining = filled, 70-filled
-			if err := r.srv.orderJournal.Append(parent); err != nil {
+			if err := r.srv.orders.orderJournal.Append(parent); err != nil {
 				t.Fatal(err)
 			}
 			child := parent
@@ -39,7 +39,7 @@ func TestSaleDoesNotCancelHeldAttachedChild(t *testing.T) {
 			child.EntryLink = &rpc.StockEntryLink{PairRef: parent.OrderRef, ParentRef: parent.OrderRef, ParentID: 1001, EntryQuantity: 70}
 			child.BrokerParentID = new(1001)
 			child.Status = "PreSubmitted"
-			if err := r.srv.orderJournal.Append(child); err != nil {
+			if err := r.srv.orders.orderJournal.Append(child); err != nil {
 				t.Fatal(err)
 			}
 			original := r.srv.testSeams.openOrderInventoryForTest

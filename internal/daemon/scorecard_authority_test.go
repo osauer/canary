@@ -347,13 +347,13 @@ func TestScorecardFillCostsMatchByExecutionIDThenByTime(t *testing.T) {
 		quoted("e-2", 900001, at.Add(30*time.Second), 1.28, 1.25, rpc.OrderActionBuy, 1),
 		quoted("e-3", 900002, at.Add(2*time.Minute), 10.40, 10.50, rpc.OrderActionSell, 100),
 	} {
-		if err := s.fillQuotes.append("DU1234567", rec); err != nil {
+		if err := s.accounts.fillQuotes.append("DU1234567", rec); err != nil {
 			t.Fatal(err)
 		}
 	}
 	unavailable := quoted("e-4", 900003, at, 5, 5, rpc.OrderActionBuy, 1)
 	unavailable.Quote = rpc.FillQuote{Status: rpc.FillQuoteUnavailable, Reason: "timeout"}
-	if err := s.fillQuotes.append("DU1234567", unavailable); err != nil {
+	if err := s.accounts.fillQuotes.append("DU1234567", unavailable); err != nil {
 		t.Fatal(err)
 	}
 	ledger := []scorecard.Decision{
@@ -414,7 +414,7 @@ func TestScorecardFillCostsMeetTheStatementClockInItsZone(t *testing.T) {
 		Contract: rpc.ContractParams{ConID: 900002, Symbol: "SYNX", SecType: "STK", Currency: "USD"}, Side: rpc.OrderActionBuy, Quantity: 100, Price: 10.40, ExecTime: instant, ObservedAt: instant,
 		Quote:        rpc.FillQuote{Status: rpc.FillQuoteQuoted, Bid: new(10.30), Ask: new(10.40), Mid: new(10.35), DataType: rpc.MarketDataLive, QuoteAt: instant.Add(2 * time.Second), GapMS: new(int64(2000))},
 		BaseCurrency: "EUR", FXRate: new(0.9)}
-	if err := s.fillQuotes.append("DU1234567", rec); err != nil {
+	if err := s.accounts.fillQuotes.append("DU1234567", rec); err != nil {
 		t.Fatal(err)
 	}
 	cost, ok := s.scorecardFillCosts(ledger)[ledger[0].ID]
@@ -435,7 +435,7 @@ func TestScorecardFillCostsBindARecordOnce(t *testing.T) {
 		Contract: rpc.ContractParams{ConID: 900001, Symbol: "SYNX", SecType: "OPT", Currency: "USD", Multiplier: 100}, Side: rpc.OrderActionBuy, Quantity: 2, Price: 1.30, ExecTime: at, ObservedAt: at,
 		Quote:        rpc.FillQuote{Status: rpc.FillQuoteQuoted, Bid: new(1.20), Ask: new(1.30), Mid: new(1.25), DataType: rpc.MarketDataLive, QuoteAt: at.Add(2 * time.Second), GapMS: new(int64(2000))},
 		BaseCurrency: "EUR", FXRate: new(0.9)}
-	if err := s.fillQuotes.append("DU1234567", rec); err != nil {
+	if err := s.accounts.fillQuotes.append("DU1234567", rec); err != nil {
 		t.Fatal(err)
 	}
 	claimed := scorecard.Decision{ID: "by-exec", ConID: 900001, ExecutedAt: at.Add(2 * time.Minute), Lineage: scorecard.Lineage{ExecutionIDs: []string{"e-1"}}}

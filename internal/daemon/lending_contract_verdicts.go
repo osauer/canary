@@ -51,7 +51,7 @@ func (c *lendingMarketCache) verdictUntil(conID int, now time.Time) (time.Time, 
 // store, or when the document cannot be read, the worker starts empty and the
 // per-session parking still bounds the asks.
 func (s *Server) loadLendingContractVerdicts() {
-	cache := &s.lendingMarket
+	cache := &s.marketCaches.lendingMarket
 	cache.mu.Lock()
 	loaded := cache.verdicts != nil
 	cache.mu.Unlock()
@@ -87,7 +87,7 @@ func (s *Server) persistLendingContractVerdicts(ctx context.Context, now time.Ti
 	if s.coreStore == nil {
 		return
 	}
-	cache := &s.lendingMarket
+	cache := &s.marketCaches.lendingMarket
 	cache.mu.Lock()
 	maps.DeleteFunc(cache.verdicts, func(_ int, at time.Time) bool { return !now.Before(at.Add(lendingContractVerdictMemory)) })
 	if extra := len(cache.verdicts) - lendingContractVerdictLimit; extra > 0 {

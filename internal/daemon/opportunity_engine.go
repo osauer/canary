@@ -97,7 +97,7 @@ func (s *Server) installOpportunityEngine() {
 		now:     s.now,
 		ignored: map[string]struct{}{},
 	}
-	s.opportunities = e
+	s.engines.opportunities = e
 }
 
 func (e *opportunityEngine) Run(ctx context.Context) {
@@ -306,7 +306,7 @@ func (e *opportunityEngine) refresh(ctx context.Context, show bool) (rpc.Opportu
 		}
 		return snap, nil
 	}
-	policy, policyStatus := e.server.opportunityPolicies.Active()
+	policy, policyStatus := e.server.policies.opportunityPolicies.Active()
 	policyBroken := policyStatus.Status == rpc.OpportunityPolicyStatusDrift || policyStatus.Status == rpc.OpportunityPolicyStatusError
 	if policyBroken {
 		// A drifted or unreadable file never blocks reads: the list is still
@@ -841,14 +841,14 @@ func (e *opportunityEngine) previewRevalidatedOpportunity(p rpc.OpportunityExerc
 		AsOf:           now,
 	}
 	if submitEligible {
-		if e.server == nil || e.server.orderTokens == nil {
+		if e.server == nil || e.server.orders.orderTokens == nil {
 			res.Accepted, res.SubmitEligible = false, false
 			res.TokenMinted = false
 			res.Blockers = appendTradingBlockerOnce(res.Blockers, rpc.TradingBlocker{Code: "exercise_preview_signer_unavailable", Message: "exercise preview signer is unavailable"})
 			return res
 		}
 		draft := exerciseOrderDraft(opp, qty, now)
-		token, tokenID, expiresAt, err := e.server.orderTokens.mint(orderPreviewTokenPayload{
+		token, tokenID, expiresAt, err := e.server.orders.orderTokens.mint(orderPreviewTokenPayload{
 			Scope:               rpc.OrderTokenScopeExercise,
 			Mode:                auth.Status.Mode,
 			Account:             auth.Status.Account,
@@ -1297,11 +1297,11 @@ func (s *Server) handleOpportunitiesStatus() *rpc.OpportunityStatus {
 func (s *Server) handleOpportunitiesSnapshot(req *rpc.Request) *rpc.OpportunitySnapshot {
 	var p rpc.OpportunitySnapshotParams
 	_ = decodeFor(api.OpportunitiesSnapshot, req.Params, &p)
-	if s.opportunities == nil {
+	if s.engines.opportunities == nil {
 		snap := emptyOpportunitySnapshot(s.orderNow())
 		return &snap
 	}
-	snap := s.opportunities.Snapshot(p.Show)
+	snap := s.engines.opportunities.Snapshot(p.Show)
 	return &snap
 }
 
@@ -1310,11 +1310,11 @@ func (s *Server) handleOpportunitiesRefresh(ctx context.Context, req *rpc.Reques
 	if err := decodeFor(api.OpportunitiesRefresh, req.Params, &p); err != nil {
 		return nil, err
 	}
-	if s.opportunities == nil {
+	if s.engines.opportunities == nil {
 		snap := emptyOpportunitySnapshot(s.orderNow())
 		return &snap, nil
 	}
-	snap, err := s.opportunities.Refresh(ctx, p.Show)
+	snap, err := s.engines.opportunities.Refresh(ctx, p.Show)
 	return &snap, err
 }
 
@@ -1323,10 +1323,10 @@ func (s *Server) handleOpportunitiesPreviewExercise(ctx context.Context, req *rp
 	if err := decodeFor(api.OpportunitiesPreviewExercise, req.Params, &p); err != nil {
 		return nil, err
 	}
-	if s.opportunities == nil {
+	if s.engines.opportunities == nil {
 		return &rpc.OpportunityExercisePreviewResult{Accepted: false, AsOf: s.orderNow(), Blockers: []rpc.TradingBlocker{{Code: "opportunity_engine_unavailable", Message: "opportunity engine is unavailable"}}}, nil
 	}
-	res, err := s.opportunities.Preview(ctx, p)
+	res, err := s.engines.opportunities.Preview(ctx, p)
 	return &res, err
 }
 
@@ -1335,22 +1335,22 @@ func (s *Server) handleOpportunitiesSubmitExercise(ctx context.Context, req *rpc
 	if err := decodeFor(api.OpportunitiesSubmitExercise, req.Params, &p); err != nil {
 		return nil, err
 	}
-	if s.opportunities == nil {
+	if s.engines.opportunities == nil {
 		return &rpc.OpportunityExerciseSubmitResult{Accepted: false, AsOf: s.orderNow(), Blockers: []rpc.TradingBlocker{{Code: "opportunity_engine_unavailable", Message: "opportunity engine is unavailable"}}}, nil
 	}
-	s.brokerWriteMu.Lock()
-	defer s.brokerWriteMu.Unlock()
-	res, err := s.opportunities.Submit(ctx, p)
+	s.brokerWrites.brokerWriteMu.Lock()
+	defer s.brokerWrites.brokerWriteMu.Unlock()
+	res, err := s.engines.opportunities.Submit(ctx, p)
 	return &res, err
 }
 
 func (s *Server) handleOpportunitiesIgnore(req *rpc.Request) *rpc.OpportunityIgnoreResult {
 	var p rpc.OpportunityIgnoreParams
 	_ = decodeFor(api.OpportunitiesIgnore, req.Params, &p)
-	if s.opportunities == nil {
+	if s.engines.opportunities == nil {
 		return &rpc.OpportunityIgnoreResult{Accepted: false, Key: p.Key, Revision: p.Revision, Message: "opportunity engine is unavailable", AsOf: s.orderNow()}
 	}
-	res := s.opportunities.Ignore(p)
+	res := s.engines.opportunities.Ignore(p)
 	return &res
 }
 
@@ -1362,8 +1362,8 @@ func (s *Server) opportunityStatus() rpc.OpportunityStatus {
 	s.mu.Unlock()
 	trading := s.tradingStatus(ep)
 	policy := rpc.OpportunityPolicyStatus{Status: rpc.OpportunityPolicyStatusDisabled}
-	if s.opportunityPolicies != nil {
-		policy = s.opportunityPolicies.Status()
+	if s.policies.opportunityPolicies != nil {
+		policy = s.policies.opportunityPolicies.Status()
 	}
 	out := rpc.OpportunityStatus{
 		Kind:           rpc.OpportunityStatusKind,

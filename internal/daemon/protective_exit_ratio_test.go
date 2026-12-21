@@ -36,7 +36,11 @@ func TestExitInventoryCountsComboLegRatios(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	srv := &Server{orderJournal: journal}
+	srv := &Server{
+		orders: orderRuntime{
+			orderJournal: journal,
+		},
+	}
 	inventory, ok := srv.journalOrderViewsForInventory()
 	if !ok {
 		t.Fatal("could not read synthetic combo journal")

@@ -102,7 +102,7 @@ type bondFactsInput struct {
 // bondFactsOrderViews loads the journal's order views once per read; a
 // journal that cannot be read leaves purchases to the broker's cost.
 func (s *Server) bondFactsOrderViews() ([]rpc.OrderView, map[string][]rpc.OrderEvent) {
-	if s.orderJournal == nil {
+	if s.orders.orderJournal == nil {
 		return nil, nil
 	}
 	views, events, err := s.loadOrderViews()
@@ -115,10 +115,10 @@ func (s *Server) bondFactsOrderViews() ([]rpc.OrderView, map[string][]rpc.OrderE
 // bondFactsPolicyISINs are the EUR bills the sweep policy names, the
 // benchmark candidates beyond the held book.
 func (s *Server) bondFactsPolicyISINs() []string {
-	if s.protectionPolicies == nil {
+	if s.policies.protectionPolicies == nil {
 		return nil
 	}
-	policy, _ := s.protectionPolicies.Active()
+	policy, _ := s.policies.protectionPolicies.Active()
 	bucket := policy.Cash.Sweep
 	if bucket == nil {
 		return nil

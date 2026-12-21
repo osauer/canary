@@ -20,14 +20,14 @@ type ownerQueueAdmission struct {
 // context identity travels with the preview's evidence into the first-byte
 // binding; a simultaneous manual preview never inherits a global grant.
 func (s *Server) ownerQueueAdmissionCurrent(scope brokerStateScope, a *ownerQueueAdmission) bool {
-	if a == nil || s.tradeProposals == nil {
+	if a == nil || s.engines.tradeProposals == nil {
 		return false
 	}
-	g := s.queuedGrant.Load()
+	g := s.brokerWrites.queuedGrant.Load()
 	if g == nil || g.QueueID != a.QueueID {
 		return false
 	}
-	r, ok := s.tradeProposals.queued.get(a.QueueID)
+	r, ok := s.engines.tradeProposals.queued.get(a.QueueID)
 	return ok && r.liveIntent() && !r.CancelRequested && sameBrokerScope(r.scope(), scope) && queuedRecordProblem(r) == "" &&
 		r.Terms.Version == 2 && !ownerQueueProtection(r.Terms) && r.Terms.Action == "BUY" && r.Terms.Contract.SecType == "STK" &&
 		r.Terms.Contract.ConID == a.ConID && r.Terms.MaxQuantity == a.Quantity && r.Terms.WorstPrice == a.Cap &&
@@ -35,12 +35,12 @@ func (s *Server) ownerQueueAdmissionCurrent(scope brokerStateScope, a *ownerQueu
 }
 
 func (s *Server) stockAddQueueRecords(scope brokerStateScope, a *ownerQueueAdmission) []queuedAuthRecord {
-	if s.tradeProposals == nil {
+	if s.engines.tradeProposals == nil {
 		return nil
 	}
 	// An exit plan only sells a held option line: it commits no cash and
 	// never holds a stock Add, though its trail lives all session.
-	records := slices.DeleteFunc(s.tradeProposals.queued.list(), func(r queuedAuthRecord) bool { return queuedPlanOf(r.Terms) != nil })
+	records := slices.DeleteFunc(s.engines.tradeProposals.queued.list(), func(r queuedAuthRecord) bool { return queuedPlanOf(r.Terms) != nil })
 	if !s.ownerQueueAdmissionCurrent(scope, a) {
 		return records
 	}

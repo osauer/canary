@@ -78,7 +78,7 @@ func TestAPIBoundaryMalformedPreviewsDoNotReachWhatIf(t *testing.T) {
 			if whatIfCalls != 0 {
 				t.Fatalf("invalid preview made %d WhatIf calls", whatIfCalls)
 			}
-			events, err := srv.orderJournal.LoadEvents(0)
+			events, err := srv.orders.orderJournal.LoadEvents(0)
 			if err != nil || len(events) != 0 {
 				t.Fatalf("invalid preview journal = %+v, err=%v", events, err)
 			}
@@ -121,12 +121,12 @@ func TestAPIBoundaryRejectsTokenDriftBeforeBrokerMutation(t *testing.T) {
 			if auth, _, err := srv.authorizeBrokerWriteTransaction("", false); !auth.Allowed || err != nil {
 				t.Fatalf("write authority precondition: allowed=%v err=%v blockers=%v", auth.Allowed, err, auth.Blockers)
 			}
-			payload, err := srv.orderTokens.verify(token)
+			payload, err := srv.orders.orderTokens.verify(token)
 			if err != nil {
 				t.Fatal(err)
 			}
 			tc.change(&payload)
-			token, _, _, err = srv.orderTokens.mint(payload)
+			token, _, _, err = srv.orders.orderTokens.mint(payload)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -141,7 +141,7 @@ func TestAPIBoundaryRejectsTokenDriftBeforeBrokerMutation(t *testing.T) {
 			if calls != 0 {
 				t.Fatalf("drifted token made %d broker mutation calls", calls)
 			}
-			events, err := srv.orderJournal.LoadEvents(0)
+			events, err := srv.orders.orderJournal.LoadEvents(0)
 			if err != nil || len(events) != 0 {
 				t.Fatalf("rejected place journal = %+v, err=%v", events, err)
 			}

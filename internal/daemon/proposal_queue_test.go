@@ -44,7 +44,7 @@ func newQueueTestRig(t *testing.T) *automaticTestRig {
 	useQueueCalendar(rig.server)
 	rig.server.testSeams.gatewayReadyForTrading = func() bool { return true }
 	// Classifying a working order needs the journal that knows its origin.
-	rig.server.orderJournal = newTestOrderJournalStore(t, filepath.Join(t.TempDir(), "order-journal.jsonl"))
+	rig.server.orders.orderJournal = newTestOrderJournalStore(t, filepath.Join(t.TempDir(), "order-journal.jsonl"))
 	return rig
 }
 
@@ -57,7 +57,7 @@ func (r *automaticTestRig) trimProposal(qty int) rpc.TradeProposal {
 
 func (r *automaticTestRig) reductionRow(bucket string, row rpc.PositionView, qty int) rpc.TradeProposal {
 	r.t.Helper()
-	policy, status := r.server.protectionPolicies.Active()
+	policy, status := r.server.policies.protectionPolicies.Active()
 	effect := rpc.OrderPositionEffectReduce
 	if float64(qty) >= math.Abs(row.Quantity) {
 		effect = rpc.OrderPositionEffectClose
@@ -218,7 +218,7 @@ func TestQueuedPrepareRefusesWhatItCannotCarry(t *testing.T) {
 			return rig.trimProposal(10)
 		}, "queue_not_offered"},
 		{"a frozen desk", func(rig *automaticTestRig) rpc.TradeProposal {
-			rig.server.platformSettings = frozenPlatformSettings()
+			rig.server.policies.platformSettings = frozenPlatformSettings()
 			return rig.trimProposal(10)
 		}, "queue_not_offered"},
 		{"proposal submit disabled", func(rig *automaticTestRig) rpc.TradeProposal {
@@ -469,7 +469,7 @@ func TestQueuedExecutorHoldsAndCancelsByCause(t *testing.T) {
 		code   string
 	}{
 		{"trading frozen", func(rig *automaticTestRig, _ rpc.TradeProposal) {
-			rig.server.platformSettings = frozenPlatformSettings()
+			rig.server.policies.platformSettings = frozenPlatformSettings()
 		}, rpc.QueuedAuthHeld, rpc.ReadinessTradingFrozen},
 		{"broker link down", func(rig *automaticTestRig, _ rpc.TradeProposal) {
 			rig.server.testSeams.gatewayReadyForTrading = func() bool { return false }

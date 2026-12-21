@@ -56,10 +56,14 @@ func TestDisplayRetiredReleaseCannotDestroyReplacement(t *testing.T) {
 }
 
 func TestDisplayShutdownWaitsForOwnedRuns(t *testing.T) {
-	s := &Server{displayRuns: map[*displayRun]struct{}{}}
+	s := &Server{
+		display: displayRuntime{
+			displayRuns: map[*displayRun]struct{}{},
+		},
+	}
 	ctx, cancel := context.WithCancel(context.Background())
 	run := &displayRun{cancel: cancel, done: make(chan struct{})}
-	s.displayRuns[run] = struct{}{}
+	s.display.displayRuns[run] = struct{}{}
 	returned := make(chan struct{})
 	go func() { s.stopDisplay(); close(returned) }()
 	<-ctx.Done()
@@ -74,7 +78,7 @@ func TestDisplayShutdownWaitsForOwnedRuns(t *testing.T) {
 	case <-time.After(time.Second):
 		t.Fatal("shutdown did not finish after join")
 	}
-	if !s.displayStopping {
+	if !s.display.displayStopping {
 		t.Fatal("shutdown still accepts streams")
 	}
 }
@@ -85,7 +89,11 @@ func TestDisplayUniverseHonoursReviewedTerminalStock(t *testing.T) {
 	const deadConID = 900201
 	record := earningsTerminalRecord{Contract: earningsTerminalContract{ConID: deadConID, Symbol: "SYNTHDEAD", SecType: "STK"}, Classification: earningsTerminalClassEquityCancelled,
 		EffectiveDate: "2026-08-01", VerifiedAt: terminalImportBase.Add(-time.Hour), RevalidateAfter: terminalImportBase.Add(24 * time.Hour)}
-	s := &Server{earningsTerminal: newTerminalStoreForTest(2, terminalImportBase, record)}
+	s := &Server{
+		earningsState: earningsRuntime{
+			earningsTerminal: newTerminalStoreForTest(2, terminalImportBase, record),
+		},
+	}
 	stock := ibkr.Contract{ConID: deadConID, Symbol: "SYNTHDEAD", SecType: "STK", Currency: "USD"}
 	snapshot := ibkr.DisplaySnapshot{Positions: []*ibkr.RawPosition{{Account: "U_SYNTHETIC", Contract: stock, Position: 1}}}
 	snapshot.Health.Account = "U_SYNTHETIC"

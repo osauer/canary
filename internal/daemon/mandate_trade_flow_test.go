@@ -199,7 +199,11 @@ func TestFillsBetweenIsWholeOnlyAfterACompletePollAndCapture(t *testing.T) {
 	if _, ok := rt.fillsBetween(scope, from, at, &orderPreviewBrokerAuthority{}); ok {
 		t.Fatal("a replacement broker authority inherited the old poll's proof")
 	}
-	s := &Server{fillQuotes: rt}
+	s := &Server{
+		accounts: accountRuntime{
+			fillQuotes: rt,
+		},
+	}
 	if _, ok := s.mandateFillsBetween(scope, from, at); ok {
 		t.Fatal("a disconnected broker session certified execution coverage")
 	}
@@ -269,16 +273,16 @@ func TestExecutionRecoveryRequiresCurrentSessionMasterClientEvidence(t *testing.
 	s := &Server{}
 	authority := &orderPreviewBrokerAuthority{connectorEpoch: 2}
 	diagnostic := ibkrlib.APIConfigDiagnostic{State: "observed", Settings: &ibkrlib.APISettings{MasterClientID: new(15)}}
-	s.gatewaySetup.set(1, diagnostic)
+	s.gateway.gatewaySetup.set(1, diagnostic)
 	if s.fillQuoteAllClients(authority, 15) {
 		t.Fatal("previous session's Master API setting granted coverage")
 	}
-	s.gatewaySetup.set(2, diagnostic)
+	s.gateway.gatewaySetup.set(2, diagnostic)
 	if !s.fillQuoteAllClients(authority, 15) || s.fillQuoteAllClients(authority, 16) {
 		t.Fatal("Master API evidence did not bind the exact client")
 	}
 	diagnostic.Settings.MasterClientID = nil
-	s.gatewaySetup.set(2, diagnostic)
+	s.gateway.gatewaySetup.set(2, diagnostic)
 	if s.fillQuoteAllClients(authority, 15) {
 		t.Fatal("missing Master API setting granted coverage")
 	}

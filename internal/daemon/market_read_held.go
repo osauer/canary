@@ -107,8 +107,8 @@ func (s *Server) acquireMarketReadHeld(ctx context.Context, reads broker.Reads, 
 func (s *Server) startMarketReadHeld(ctx context.Context, reads broker.Reads, leaders []rpc.ContractParams, holdings []marketReadHolding, truncated bool, reason string, wg *sync.WaitGroup, set func(func()), daily func(rpc.ContractParams, bool, func(*rpc.MarketHistoryResult)), src *marketReadSources) {
 	var keys []string
 	var lines map[string]*broker.Quote
-	if len(holdings) > 0 && reads != nil && s.subs != nil {
-		keys, lines = s.subs.heldKeys(), reads.Snapshot()
+	if len(holdings) > 0 && reads != nil && s.marketCaches.subs != nil {
+		keys, lines = s.marketCaches.subs.heldKeys(), reads.Snapshot()
 	}
 	held := make([]marketReadHeldSource, len(holdings))
 	for i, h := range holdings {

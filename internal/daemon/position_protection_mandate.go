@@ -14,10 +14,10 @@ import (
 // Neither an arbitrary existing stop nor a later holding inherits it.
 func (s *Server) fullPositionStopMandates(scope brokerStateScope, views []rpc.OrderView) map[string]bool {
 	out := map[string]bool{}
-	if s == nil || s.tradeProposals == nil {
+	if s == nil || s.engines.tradeProposals == nil {
 		return out
 	}
-	for _, r := range s.tradeProposals.queued.list() {
+	for _, r := range s.engines.tradeProposals.queued.list() {
 		if r.State == rpc.QueuedAuthSent && r.OrderRef != "" && ownerQueueProtection(r.Terms) && r.MandateEndedAt.IsZero() &&
 			!r.CancelRequested && sameBrokerScope(r.scope(), scope) && queuedRecordProblem(r) == "" {
 			for _, v := range views {
@@ -32,7 +32,7 @@ func (s *Server) fullPositionStopMandates(scope brokerStateScope, views []rpc.Or
 }
 
 func (s *Server) fullPositionResizeGranted(view rpc.OrderView, quantity int) bool {
-	g := s.protectiveStopGuardGrant.Load()
+	g := s.brokerWrites.protectiveStopGuardGrant.Load()
 	return g != nil && g.Kind == protectiveStopGuardResize && g.OrderRef == view.OrderRef && g.ReservedOrderID == view.ReservedOrderID &&
 		g.Quantity == quantity && g.Filled == view.Filled && s.fullPositionStopMandates(s.currentBrokerStateScope(), []rpc.OrderView{view})[view.OrderRef]
 }
@@ -43,7 +43,7 @@ func (s *Server) validateModifyDraft(view rpc.OrderView, draft rpc.OrderDraft) e
 	if !s.fullPositionResizeGranted(view, draft.Quantity) {
 		return validateModifyDraft(view, draft)
 	}
-	g := s.protectiveStopGuardGrant.Load()
+	g := s.brokerWrites.protectiveStopGuardGrant.Load()
 	if !trailSpecsEquivalent(g.Trail, draft.Trail) || view.Trail == nil || draft.Trail.InitialStopPrice < view.Trail.InitialStopPrice {
 		return errBadRequest("full-position resize must preserve the current trail")
 	}
@@ -61,7 +61,7 @@ func (s *Server) validateProtectiveModifyQuantity(view rpc.OrderView, draft rpc.
 	// brokerWriteMu. Preserve that bound rather than expanding to the whole
 	// holding. Normal position/inventory authority still reaches the wire guard.
 	if view.EntryLink != nil {
-		g := s.protectiveStopGuardGrant.Load()
+		g := s.brokerWrites.protectiveStopGuardGrant.Load()
 		if g != nil && g.Kind == protectiveStopGuardShrink && g.OrderRef == view.OrderRef && g.ReservedOrderID == view.ReservedOrderID && g.Quantity == draft.Quantity && g.Filled == view.Filled && g.Position == current && draft.Quantity > 0 && float64(draft.Quantity) <= current {
 			return validateModifyDraft(view, draft)
 		}

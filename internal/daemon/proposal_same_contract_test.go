@@ -346,7 +346,7 @@ func TestSameContractImmediateSaleGoesBeforeTrailingStop(t *testing.T) {
 	now := time.Date(2026, 7, 19, 15, 0, 0, 0, time.UTC)
 	for source, want := range map[string]bool{proposalOrderSource: true, "": false} {
 		srv := newOrderReconcileTestServer(t, now)
-		if err := srv.orderJournal.Append(orderJournalEvent{
+		if err := srv.orders.orderJournal.Append(orderJournalEvent{
 			At: now.Add(-time.Minute), Type: orderJournalEventBrokerAcknowledged, OrderRef: "synthetic-sale", ReservedOrderID: 82, ClientID: 15, PermID: 882,
 			Account: "DU1234567", Endpoint: "127.0.0.1:4001", Mode: "paper", Symbol: "SYNX", SecType: "STK", ConID: 880, Action: rpc.OrderActionSell,
 			OrderType: rpc.OrderTypeLMT, TIF: rpc.OrderTIFDay, Quantity: 30, Status: "Submitted", Remaining: 30, SendState: orderSendStateBrokerAcknowledged, Source: source,
@@ -500,7 +500,11 @@ func TestSameContractBriefCountsCoveredRowsApart(t *testing.T) {
 		t.Fatalf("counts = %+v", counts)
 	}
 	e := &proposalEngine{snapshot: rpc.TradeProposalSnapshot{Kind: rpc.TradeProposalSnapshotKind, Revision: "r1", Counts: counts}}
-	srv := &Server{tradeProposals: e}
+	srv := &Server{
+		engines: engineRuntime{
+			tradeProposals: e,
+		},
+	}
 	row := srv.briefReadyProposals()
 	if row.Actionable != 1 || row.Blocked != 1 || row.Covered != 1 || row.Total != 3 ||
 		row.Detail != "1 protection proposal(s) ready to act, 1 blocked; 1 more rule(s) covered by them" {

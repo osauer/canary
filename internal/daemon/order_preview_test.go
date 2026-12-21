@@ -31,16 +31,18 @@ func newTestServer(t *testing.T) *Server {
 	t.Helper()
 	cfg := &config.Resolved{Gateway: config.Gateway{Host: "127.0.0.1", Port: new(4001), ClientID: new(15)}}
 	s := &Server{
-		cfg:            cfg,
-		endpoint:       discover.Endpoint{Host: "127.0.0.1", Port: 4001, ClientID: 15, PortOrigin: discover.OriginPinned},
-		version:        "test",
-		streams:        map[string]context.CancelFunc{},
-		logger:         NewLogger(&bytes.Buffer{}, "error"),
-		expiryIVs:      newExpiryIVCache(),
-		quoteLiquidity: newQuoteLiquidityCache(),
-		prevCloses:     newPrevCloseCache(),
+		cfg:      cfg,
+		endpoint: discover.Endpoint{Host: "127.0.0.1", Port: 4001, ClientID: 15, PortOrigin: discover.OriginPinned},
+		version:  "test",
+		streams:  map[string]context.CancelFunc{},
+		logger:   NewLogger(&bytes.Buffer{}, "error"),
 		gamma: gammaRuntime{
 			zeroGamma: newGammaZeroCache(),
+		},
+		marketCaches: marketCacheRuntime{
+			expiryIVs:      newExpiryIVCache(),
+			quoteLiquidity: newQuoteLiquidityCache(),
+			prevCloses:     newPrevCloseCache(),
 		},
 	}
 	s.installSubs()
@@ -180,7 +182,7 @@ func TestConfirmPreviewTokenForPlaceRequiresAcceptedWhatIf(t *testing.T) {
 	if !errors.Is(err, ErrTradingDisabled) || !strings.Contains(err.Error(), "accepted broker WhatIf") {
 		t.Fatalf("confirmPreviewTokenForPlace err = %v, want accepted WhatIf blocker", err)
 	}
-	events, err := srv.orderJournal.LoadEvents(0)
+	events, err := srv.orders.orderJournal.LoadEvents(0)
 	if err != nil {
 		t.Fatalf("LoadEvents: %v", err)
 	}
@@ -209,7 +211,7 @@ func TestConfirmPreviewTokenForPlaceIsSingleUse(t *testing.T) {
 	if !errors.Is(err, ErrTradingDisabled) || !errors.Is(err, errOrderPreviewTokenAlreadyUsed) {
 		t.Fatalf("confirmPreviewTokenForPlace second use err = %v, want token-used blocker", err)
 	}
-	events, err := srv.orderJournal.LoadEvents(0)
+	events, err := srv.orders.orderJournal.LoadEvents(0)
 	if err != nil {
 		t.Fatalf("LoadEvents: %v", err)
 	}
@@ -301,14 +303,16 @@ func newOrderPreviewTestServerIn(t *testing.T, trading config.Trading, dir strin
 			Gateway: config.Gateway{Host: "127.0.0.1", Port: new(4002), ClientID: new(31), Account: "DU1234567"},
 			Trading: trading,
 		},
-		endpoint:     discover.Endpoint{Host: "127.0.0.1", Port: 4002, ClientID: 31, Account: "DU1234567", PortOrigin: discover.OriginPinned},
-		now:          func() time.Time { return now },
-		orderJournal: journal,
-		orderTokens:  signer,
-		coreStore:    authority,
+		endpoint:  discover.Endpoint{Host: "127.0.0.1", Port: 4002, ClientID: 31, Account: "DU1234567", PortOrigin: discover.OriginPinned},
+		now:       func() time.Time { return now },
+		coreStore: authority,
 		testSeams: serverTestSeams{
 			gatewayReadyForTrading:   func() bool { return true },
 			gatewayAccountForTrading: func() string { return "DU1234567" },
+		},
+		orders: orderRuntime{
+			orderJournal: journal,
+			orderTokens:  signer,
 		},
 	}
 	installTestOrderLimits(srv, limits)
@@ -353,7 +357,7 @@ func mintPreviewTokenForConfirmTest(t *testing.T, srv *Server, whatIf rpc.OrderW
 		Strategy:   rpc.OrderStrategyExplicitLimit,
 		OrderRef:   "ibkr-20260528-084500",
 	}
-	token, _, _, err := srv.orderTokens.mint(orderPreviewTokenPayload{
+	token, _, _, err := srv.orders.orderTokens.mint(orderPreviewTokenPayload{
 		Mode:     "paper",
 		Account:  "DU1234567",
 		Endpoint: "127.0.0.1:4002",
@@ -541,14 +545,14 @@ func TestOrderLifecycleReceiptFromUnpublishedConnectorLeavesJournalAndLatchesUnt
 	srv.connectorEpoch = 1
 	srv.mu.Unlock()
 	srv.registerOrderLifecycleJournal(connectorA)
-	srv.orderLifecycleHandlersMu.Lock()
-	bindingA := srv.orderLifecycleHandlers[connectorA]
-	srv.orderLifecycleHandlersMu.Unlock()
+	srv.orders.orderLifecycleHandlersMu.Lock()
+	bindingA := srv.orders.orderLifecycleHandlers[connectorA]
+	srv.orders.orderLifecycleHandlersMu.Unlock()
 	if bindingA == nil {
 		t.Fatal("missing lifecycle binding for Connector A")
 	}
 	handlerA := srv.boundOrderLifecycleHandler(connectorA, bindingA)
-	before, err := srv.orderJournal.AuthorityHead()
+	before, err := srv.orders.orderJournal.AuthorityHead()
 	if err != nil {
 		t.Fatalf("journal head before stale receipt: %v", err)
 	}
@@ -564,15 +568,15 @@ func TestOrderLifecycleReceiptFromUnpublishedConnectorLeavesJournalAndLatchesUnt
 		Type: ibkrlib.OrderLifecycleEventStatus, OrderID: 78, PermID: 701,
 		ClientID: 15, ClientIDPresent: true, Status: "Cancelled",
 	}})
-	after, err := srv.orderJournal.AuthorityHead()
+	after, err := srv.orders.orderJournal.AuthorityHead()
 	if err != nil {
 		t.Fatalf("journal head after stale receipt: %v", err)
 	}
 	if after.LastEventSeq != before.LastEventSeq {
 		t.Fatalf("stale Connector A receipt changed journal head %d -> %d", before.LastEventSeq, after.LastEventSeq)
 	}
-	if got := srv.orderLifecyclePersistenceFailures.Load(); got != 1 || !srv.orderLifecyclePersistenceUncertain.Load() {
-		t.Fatalf("stale receipt failures=%d latch=%v, want 1/true", got, srv.orderLifecyclePersistenceUncertain.Load())
+	if got := srv.orders.orderLifecyclePersistenceFailures.Load(); got != 1 || !srv.orders.orderLifecyclePersistenceUncertain.Load() {
+		t.Fatalf("stale receipt failures=%d latch=%v, want 1/true", got, srv.orders.orderLifecyclePersistenceUncertain.Load())
 	}
 
 	srv.testSeams.orderSnapshotFn = reconcileTestSnapshot(true)
@@ -586,7 +590,7 @@ func TestOrderLifecycleReceiptFromUnpublishedConnectorLeavesJournalAndLatchesUnt
 		return true, commit()
 	}
 	srv.reconcileOrderJournalWithBroker(context.Background())
-	if srv.orderLifecyclePersistenceUncertain.Load() {
+	if srv.orders.orderLifecyclePersistenceUncertain.Load() {
 		t.Fatal("stable complete reconcile from current Connector B did not clear lifecycle persistence latch")
 	}
 }
@@ -596,7 +600,7 @@ func newOrderReconcileTestServer(t *testing.T, now time.Time) *Server {
 	srv := newTestServer(t)
 	srv.cfg.Gateway.Account = "DU1234567"
 	srv.cfg.Trading.Mode = config.TradingModePaper
-	srv.orderJournal = newTestOrderJournalStore(t, filepath.Join(t.TempDir(), "order-journal.jsonl"))
+	srv.orders.orderJournal = newTestOrderJournalStore(t, filepath.Join(t.TempDir(), "order-journal.jsonl"))
 	srv.now = func() time.Time { return now }
 	return withTestOrderLimits(srv)
 }
@@ -623,7 +627,7 @@ func seedReconcileGhostRow(t *testing.T, srv *Server, ref string, permID int, at
 		Remaining:       20,
 		SendState:       orderSendStateBrokerAcknowledged,
 	}
-	if err := srv.orderJournal.Append(base); err != nil {
+	if err := srv.orders.orderJournal.Append(base); err != nil {
 		t.Fatalf("seed journal: %v", err)
 	}
 	for _, ev := range extra {
@@ -639,7 +643,7 @@ func seedReconcileGhostRow(t *testing.T, srv *Server, ref string, permID int, at
 		if ev.Mode == "" {
 			ev.Mode = base.Mode
 		}
-		if err := srv.orderJournal.Append(ev); err != nil {
+		if err := srv.orders.orderJournal.Append(ev); err != nil {
 			t.Fatalf("seed extra journal event: %v", err)
 		}
 	}
@@ -680,7 +684,7 @@ func TestReconcileHeadCASRejectsLateJournalMutation(t *testing.T) {
 	seedReconcileGhostRow(t, srv, "ghost-cas", 558, now.Add(-2*time.Hour))
 	srv.testSeams.orderSnapshotFn = reconcileTestSnapshot(true)
 	srv.testSeams.orderReconcileBeforeCommit = func() {
-		if err := srv.orderJournal.Append(orderJournalEvent{
+		if err := srv.orders.orderJournal.Append(orderJournalEvent{
 			At: now, Type: orderJournalEventStatusUpdated, OrderRef: "ghost-cas",
 			ReservedOrderID: 78, ClientID: 15, PermID: 558, Account: "DU1234567",
 			Endpoint: "127.0.0.1:4001", Mode: "paper", Status: "Submitted",
@@ -720,7 +724,7 @@ func TestPlatformSettingsTradingPatchOriginMatrix(t *testing.T) {
 					if err == nil || !strings.Contains(err.Error(), "terminal-only") {
 						t.Fatalf("trading patch err=%v, want terminal-only refusal", err)
 					}
-					if srv.tradingFrozen() || srv.platformSettings.tradingControlGeneration() != 0 {
+					if srv.tradingFrozen() || srv.policies.platformSettings.tradingControlGeneration() != 0 {
 						t.Fatal("refused origin mutated trading controls")
 					}
 					return
@@ -728,7 +732,7 @@ func TestPlatformSettingsTradingPatchOriginMatrix(t *testing.T) {
 				if err != nil {
 					t.Fatalf("human trading patch: %v", err)
 				}
-				if !srv.tradingFrozen() || srv.platformSettings.tradingControlGeneration() != 1 {
+				if !srv.tradingFrozen() || srv.policies.platformSettings.tradingControlGeneration() != 1 {
 					t.Fatal("human trading patch did not publish one control generation")
 				}
 			})
@@ -744,8 +748,10 @@ func newPlatformSettingsTestServer(t *testing.T, tr config.Trading) *Server {
 		t.Fatalf("newPlatformSettingsStore: %v", err)
 	}
 	return &Server{
-		cfg:              &config.Resolved{Trading: tr},
-		platformSettings: store,
+		cfg: &config.Resolved{Trading: tr},
+		policies: policyRuntime{
+			platformSettings: store,
+		},
 	}
 }
 

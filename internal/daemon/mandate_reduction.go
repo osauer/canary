@@ -139,11 +139,11 @@ func (e *proposalEngine) resolveMandateInput(ctx context.Context, policy protect
 // risk-policy manager reads inactive.
 func (e *proposalEngine) mandateReductionInput(ctx context.Context, policy protectionPolicy, pos *rpc.PositionsResult, scope brokerStateScope) mandateReductionInput {
 	in := mandateReductionInput{MaxOrderNotional: policy.Buckets.RiskReduction.MaxOrderNotional}
-	if e == nil || e.server == nil || e.server.riskPolicies == nil {
+	if e == nil || e.server == nil || e.server.policies.riskPolicies == nil {
 		return in
 	}
 	s := e.server
-	c := s.riskPolicies.snapshot().policy
+	c := s.policies.riskPolicies.snapshot().policy
 	if !c.MandateActive() {
 		return in
 	}
@@ -1978,16 +1978,16 @@ func mandateWaitsForBetterRank(rec automaticSubmissionRecord, records []automati
 // surface: the served batch, how many rows the daemon will place and until
 // when the veto runs.
 func (s *Server) mandateReductionView() *rpc.MandateReductionView {
-	if s == nil || s.tradeProposals == nil {
+	if s == nil || s.engines.tradeProposals == nil {
 		return nil
 	}
-	snap := s.tradeProposals.snapshotForRead(false, false)
+	snap := s.engines.tradeProposals.snapshotForRead(false, false)
 	st := snap.MandateReduction
 	if st == nil {
 		return nil
 	}
 	view := &rpc.MandateReductionView{State: st.State, Reason: st.Reason, Rows: st.Rows, Withdrawn: st.Withdrawn, Held: st.Held, HoldReason: st.HoldReason}
-	if policy, ok := s.tradeProposals.automaticPolicy(); ok {
+	if policy, ok := s.engines.tradeProposals.automaticPolicy(); ok {
 		view.PreAuthorised = policy.preAuthorised(preAuthorisedBucketMandateReduction)
 	}
 	for _, p := range snap.Proposals {
@@ -2059,8 +2059,8 @@ func (e *proposalEngine) mandateCheapLeg(ctx context.Context, prop rpc.TradeProp
 		return nil, ""
 	}
 	var m *risk.ConstitutionMandate
-	if e.server.riskPolicies != nil {
-		if c := e.server.riskPolicies.snapshot().policy; c != nil {
+	if e.server.policies.riskPolicies != nil {
+		if c := e.server.policies.riskPolicies.snapshot().policy; c != nil {
 			m = c.Mandate
 		}
 	}

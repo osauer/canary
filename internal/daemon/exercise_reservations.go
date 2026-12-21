@@ -78,10 +78,10 @@ func (s *Server) exerciseResolutions(ctx context.Context) (exerciseResolutionDoc
 }
 
 func (s *Server) pendingExercises(ctx context.Context, scope brokerStateScope) ([]pendingExerciseRecord, error) {
-	if s == nil || s.orderJournal == nil || !brokerScopeConcrete(scope) {
+	if s == nil || s.orders.orderJournal == nil || !brokerScopeConcrete(scope) {
 		return nil, fmt.Errorf("exercise reservation authority unavailable")
 	}
-	events, err := s.orderJournal.LoadEvents(0)
+	events, err := s.orders.orderJournal.LoadEvents(0)
 	if err != nil {
 		return nil, err
 	}

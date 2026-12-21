@@ -22,7 +22,15 @@ func TestDaemonStartHonorsStopBeforeOpeningAuthority(t *testing.T) {
 	if err := dial.InhibitAutostart(socket); err != nil {
 		t.Fatal(err)
 	}
-	s := &Server{now: time.Now, cfg: &config.Resolved{}, logger: NewLogger(io.Discard, "error"), socketPath: socket, coreStorePath: database}
+	s := &Server{
+		now:        time.Now,
+		cfg:        &config.Resolved{},
+		logger:     NewLogger(io.Discard, "error"),
+		socketPath: socket,
+		storage: storageRuntime{
+			coreStorePath: database,
+		},
+	}
 	if err := s.Start(t.Context()); !errors.Is(err, dial.ErrStopped) {
 		t.Fatalf("start: %v", err)
 	}

@@ -55,7 +55,7 @@ func TestLinesGoToTheBookThenTheRegimeAndTheRestAreSnapshots(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
 	defer cancel()
 	srv.refreshOpenDLines(ctx, []string{"HK.00001", "HK.00002", "HK.00003"})
-	lines := srv.opend.Connector().Lines()
+	lines := srv.opendBroker.opend.Connector().Lines()
 	for _, code := range []string{"HK.00001", "HK.00002", "HK.00003", "US.SPY", "US.QQQ"} {
 		if _, ok := lines[code]; !ok {
 			t.Errorf("no line for %s: %v", code, lines)
@@ -65,9 +65,9 @@ func TestLinesGoToTheBookThenTheRegimeAndTheRestAreSnapshots(t *testing.T) {
 		t.Fatalf("a line past the quota: %v", lines)
 	}
 	// The daemon's own session loop records into the budget too.
-	srv.opendBudget.mu.Lock()
-	reason := srv.opendBudget.reason
-	srv.opendBudget.mu.Unlock()
+	srv.opendBroker.opendBudget.mu.Lock()
+	reason := srv.opendBroker.opendBudget.reason
+	srv.opendBroker.opendBudget.mu.Unlock()
 	if reason == "" {
 		t.Fatal("the budget does not say why a wanted name has no line")
 	}
@@ -75,7 +75,7 @@ func TestLinesGoToTheBookThenTheRegimeAndTheRestAreSnapshots(t *testing.T) {
 	// A new holding takes a line: a regime name yields after its minimum hold.
 	book.Clock.Advance(futu.SubscriptionMinimumHold)
 	srv.refreshOpenDLines(ctx, []string{"HK.00001", "HK.00002", "HK.00003", "US.SPY", "US.HYG"})
-	lines = srv.opend.Connector().Lines()
+	lines = srv.opendBroker.opend.Connector().Lines()
 	if _, ok := lines["US.HYG"]; !ok {
 		t.Fatalf("the new holding has no line: %v", lines)
 	}
@@ -95,16 +95,16 @@ func TestARegimeLineInsideItsHoldWaitsForTheNextRefresh(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
 	defer cancel()
 	srv.refreshOpenDLines(ctx, []string{"HK.00001"})
-	if _, ok := srv.opend.Connector().Lines()["US.SPY"]; !ok {
-		t.Fatalf("lines %v", srv.opend.Connector().Lines())
+	if _, ok := srv.opendBroker.opend.Connector().Lines()["US.SPY"]; !ok {
+		t.Fatalf("lines %v", srv.opendBroker.opend.Connector().Lines())
 	}
 	srv.refreshOpenDLines(ctx, []string{"HK.00001", "US.QQQ"})
-	if _, ok := srv.opend.Connector().Lines()["US.SPY"]; !ok {
+	if _, ok := srv.opendBroker.opend.Connector().Lines()["US.SPY"]; !ok {
 		t.Fatal("a line was released inside its hold")
 	}
 	book.Clock.Advance(futu.SubscriptionMinimumHold)
 	srv.refreshOpenDLines(ctx, []string{"HK.00001", "US.QQQ"})
-	lines := srv.opend.Connector().Lines()
+	lines := srv.opendBroker.opend.Connector().Lines()
 	if _, ok := lines["US.QQQ"]; !ok {
 		t.Fatalf("the holding has no line after the hold: %v", lines)
 	}
@@ -126,16 +126,16 @@ func TestQuotaSpentElsewhereServesTheNameBySnapshot(t *testing.T) {
 	waitOpenDReady(t, srv)
 	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
 	defer cancel()
-	srv.opendBudget.record([]string{"HK.00001"}, "")
-	_, _, err := srv.opend.Subscribe(ctx, broker.Instrument{ID: "HK.00001"}, nil)
+	srv.opendBroker.opendBudget.record([]string{"HK.00001"}, "")
+	_, _, err := srv.opendBroker.opend.Subscribe(ctx, broker.Instrument{ID: "HK.00001"}, nil)
 	if !errors.Is(err, broker.ErrSnapshotOnly) || !errors.Is(err, futu.ErrQuotaExhausted) {
 		t.Fatalf("subscribe past the quota: %v", err)
 	}
-	srv.opendBudget.record(nil, "")
-	if _, _, err := srv.opend.Subscribe(ctx, broker.Instrument{ID: "HK.00002"}, nil); !errors.Is(err, broker.ErrSnapshotOnly) {
+	srv.opendBroker.opendBudget.record(nil, "")
+	if _, _, err := srv.opendBroker.opend.Subscribe(ctx, broker.Instrument{ID: "HK.00002"}, nil); !errors.Is(err, broker.ErrSnapshotOnly) {
 		t.Fatalf("a name outside the budget: %v", err)
 	}
-	_, release, err := srv.subs.HoldContract(ctx, ibkrlib.Contract{Symbol: "00002", SecType: "STK", Exchange: "SEHK", Currency: "HKD"})
+	_, release, err := srv.marketCaches.subs.HoldContract(ctx, ibkrlib.Contract{Symbol: "00002", SecType: "STK", Exchange: "SEHK", Currency: "HKD"})
 	if !errors.Is(err, broker.ErrSnapshotOnly) {
 		t.Fatalf("the manager's acquire: %v", err)
 	}
@@ -164,7 +164,7 @@ func TestSnapshotMarksAreNamedAndTheBriefCountsThem(t *testing.T) {
 	if len(positions.Stocks) != 130 {
 		t.Fatalf("%d rows", len(positions.Stocks))
 	}
-	if got := len(srv.opend.Connector().Lines()); got != 100 {
+	if got := len(srv.opendBroker.opend.Connector().Lines()); got != 100 {
 		t.Fatalf("%d lines, want the quota's 100", got)
 	}
 	streamed, batched := 0, 0
@@ -188,7 +188,7 @@ func TestSnapshotMarksAreNamedAndTheBriefCountsThem(t *testing.T) {
 	sim.Book().Clock.Advance(5 * time.Second)
 	sim.PushQuotes()
 	deadline := time.Now().Add(5 * time.Second)
-	for len(srv.opend.Snapshot()) < 100 && time.Now().Before(deadline) {
+	for len(srv.opendBroker.opend.Snapshot()) < 100 && time.Now().Before(deadline) {
 		time.Sleep(10 * time.Millisecond)
 	}
 	positions, err = srv.handlePositionsList(ctx, &rpc.Request{})
@@ -206,7 +206,7 @@ func TestSnapshotMarksAreNamedAndTheBriefCountsThem(t *testing.T) {
 	if batched != 30 || streamed != 100 {
 		t.Fatalf("second read: %d batched, %d streamed", batched, streamed)
 	}
-	if _, err := srv.opend.Connector().RefreshLoad(ctx); err != nil {
+	if _, err := srv.opendBroker.opend.Connector().RefreshLoad(ctx); err != nil {
 		t.Fatal(err)
 	}
 	if got := srv.opendQuoteSentence(); got != "30 of 130 quotes are snapshots; 100 of 100 subscriptions in use" {
@@ -264,7 +264,7 @@ func TestAMarketWithoutAQuoteRightIsNamedAndLeavesTheOthers(t *testing.T) {
 	defer stop()
 	waitOpenDReady(t, srv)
 	deadline := time.Now().Add(5 * time.Second)
-	for srv.opend.Connector().Health().QuoteRights["SG"] != "No" && time.Now().Before(deadline) {
+	for srv.opendBroker.opend.Connector().Health().QuoteRights["SG"] != "No" && time.Now().Before(deadline) {
 		time.Sleep(10 * time.Millisecond)
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)

@@ -56,7 +56,7 @@ func testAttachedStopGuardShrink(t *testing.T, original, filled, held, existing 
 		events = append(events, old)
 	}
 	for _, e := range events {
-		if err := r.srv.orderJournal.Append(e); err != nil {
+		if err := r.srv.orders.orderJournal.Append(e); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -79,7 +79,7 @@ func testAttachedStopGuardShrink(t *testing.T, original, filled, held, existing 
 
 	r.pass(t)
 	if len(r.modified) != 1 {
-		t.Fatalf("wanted one shrink: modified=%d decisions=%+v", len(r.modified), readDecisionLines(t, r.srv.decisions.path))
+		t.Fatalf("wanted one shrink: modified=%d decisions=%+v", len(r.modified), readDecisionLines(t, r.srv.orders.decisions.path))
 	}
 	o := r.modified[0]
 	if o.TotalQty != int(50+filled) || o.ParentID != 1001 || o.AuxPrice != 90 || o.OrderType != "STP" || o.TIF != "GTC" || o.TriggerMethod != 2 || o.OutsideRth {
@@ -90,7 +90,7 @@ func testAttachedStopGuardShrink(t *testing.T, original, filled, held, existing 
 	child.Quantity = 50 + filled
 	child.Remaining = 50
 	child.At = r.now
-	if err := r.srv.orderJournal.Append(child); err != nil {
+	if err := r.srv.orders.orderJournal.Append(child); err != nil {
 		t.Fatal(err)
 	}
 	views, _, err := r.srv.loadOrderViews()

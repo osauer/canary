@@ -157,7 +157,7 @@ func cashPolicyServerWithConstitution(t *testing.T, file, constitution string) (
 	if snap := m.snapshot(); snap.status != rpc.RiskPolicyStatusActive {
 		t.Fatalf("constitution did not load: %s %s", snap.status, snap.message)
 	}
-	s.riskPolicies = m
+	s.policies.riskPolicies = m
 	return s, path, conPath, core
 }
 
@@ -506,7 +506,7 @@ func TestCashPolicyTwoFileSaveReceiptsAndRestore(t *testing.T) {
 			if !strings.Contains(prot, "reserve_pct_nlv = 15.0  # set in Desk 2026-10-06 14:05 CEST from the Cautious preset, confirmed") || !strings.Contains(prot, "policy_version = 15") {
 				t.Fatalf("protection file:\n%s", prot)
 			}
-			if snap := s.riskPolicies.snapshot(); snap.policy == nil || snap.policy.PolicyVersion != 8 || *snap.policy.OrderLimits.MaxOptionContracts != 5 || snap.status != rpc.RiskPolicyStatusActive {
+			if snap := s.policies.riskPolicies.snapshot(); snap.policy == nil || snap.policy.PolicyVersion != 8 || *snap.policy.OrderLimits.MaxOptionContracts != 5 || snap.status != rpc.RiskPolicyStatusActive {
 				t.Fatalf("the risk manager did not adopt the save: %+v", snap)
 			}
 			events, err := core.LoadEvents(t.Context(), corestore.EventQuery{ScopeKey: daemonStateScope, Type: coreEventRiskPolicy})
@@ -560,7 +560,7 @@ func TestCashPolicyTwoFileSaveReceiptsAndRestore(t *testing.T) {
 			}
 			// A cash-only save with a signed envelope is verified too; one with
 			// the audit-only envelope still saves, unverified.
-			s.protectionPolicies.reload()
+			s.policies.protectionPolicies.reload()
 			out, err = cashPolicySaveAs(t, s, device, map[string]any{"cash.sweep.keep_cash": 4000}, "desk-cash-signed")
 			if err != nil || out.Verified != device.credential() || out.ConstitutionSavedVersion != 0 {
 				t.Fatalf("cash-only signed save %+v %v", out, err)
@@ -706,22 +706,22 @@ func TestCashPolicyTwoFileWriteFailures(t *testing.T) {
 		if err := os.WriteFile(conPath, []byte(moved), 0o600); err != nil {
 			t.Fatal(err)
 		}
-		s.riskPolicies.reload()
+		s.policies.riskPolicies.reload()
 		if _, err := cashPolicyApply(s, check.Terms, check.Digest, "desk-moved", device.confirm(t, "m1", check.Terms, cashPolicyTestReview(check)), ""); rpcCode(err) != rpc.CodeSettingsConflict || readFile(t, path) != before || readFile(t, conPath) != moved {
 			t.Fatalf("moved constitution: %v", err)
 		}
 	})
 	t.Run("the reread honours the file lock", func(t *testing.T) {
 		s, _, _, _ := cashPolicyServerWithConstitution(t, cashPolicyTestFile, cashPolicyTestConstitution)
-		s.riskPolicies.fileMu.Lock()
+		s.policies.riskPolicies.fileMu.Lock()
 		done := make(chan struct{})
-		go func() { s.riskPolicies.reload(); close(done) }()
+		go func() { s.policies.riskPolicies.reload(); close(done) }()
 		select {
 		case <-done:
 			t.Fatal("reload ran while the write held the lock")
 		case <-time.After(100 * time.Millisecond):
 		}
-		s.riskPolicies.fileMu.Unlock()
+		s.policies.riskPolicies.fileMu.Unlock()
 		select {
 		case <-done:
 		case <-time.After(5 * time.Second):

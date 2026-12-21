@@ -154,7 +154,7 @@ func (s *Server) recordStrategyShadow(ctx context.Context, res *rpc.StrategyTarg
 // the core's as the policy requests it, a later entry's as resolved.
 func (s *Server) requestedInstrument(r register.Resolved) register.Instrument {
 	if r.Entry.Form == risk.StrategyFormCore {
-		if c := s.riskPolicies.snapshot().policy; c != nil && c.Mandate != nil {
+		if c := s.policies.riskPolicies.snapshot().policy; c != nil && c.Mandate != nil {
 			return coreInstrument(c.Mandate.Core)
 		}
 	}
@@ -258,7 +258,7 @@ func (s *Server) shadowDecide(res *rpc.StrategyTargetResult, r register.Resolved
 		if want := res.Sizing.Target - held; want > 0 && price > 0 {
 			var reserved []int
 			if isCore {
-				reserved = s.mandateCoreContracts(context.Background(), s.riskPolicies.snapshot().policy)
+				reserved = s.mandateCoreContracts(context.Background(), s.policies.riskPolicies.snapshot().policy)
 			}
 			book := shadowBook(kept, k, e.Sleeve, reserved, held, price, r.ScalePct)
 			if !isCore {

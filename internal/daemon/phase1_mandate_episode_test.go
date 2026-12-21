@@ -18,7 +18,7 @@ func TestMandateHoldRemembersBreachWithoutAuthorityPolling(t *testing.T) {
 	s := phase1MandateEpisodeServer(t)
 	s.testSeams.mandateBreachForTest = nil
 	e := &proposalEngine{server: s, store: &proposalStore{core: s.coreStore}, scope: func() brokerStateScope { return testLiveObserveScope }}
-	s.tradeProposals = e
+	s.engines.tradeProposals = e
 	snapshot := func(revision, state, episode string) rpc.TradeProposalSnapshot {
 		return rpc.TradeProposalSnapshot{
 			Kind: rpc.TradeProposalSnapshotKind, SchemaVersion: rpc.TradeProposalSnapshotSchemaVersion,
@@ -34,7 +34,7 @@ func TestMandateHoldRemembersBreachWithoutAuthorityPolling(t *testing.T) {
 	if err := e.installSnapshot(snapshot("within", rpc.MandateReductionWithin, ""), false); err != nil {
 		t.Fatal(err)
 	}
-	s.mandateEpisode = mandateEpisodeClock{}
+	s.engines.mandateEpisode = mandateEpisodeClock{}
 	phase1RequireMandateHold(t, s)
 }
 
@@ -56,7 +56,7 @@ func TestMandateHoldRetriesUncommittedEpisode(t *testing.T) {
 	// must finish the pending receipt, not treat in-memory state as durable.
 	state, episode = rpc.MandateReductionWithin, ""
 	phase1RequireMandateHold(t, s)
-	s.mandateEpisode = mandateEpisodeClock{}
+	s.engines.mandateEpisode = mandateEpisodeClock{}
 	phase1RequireMandateHold(t, s)
 }
 

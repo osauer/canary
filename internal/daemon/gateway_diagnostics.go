@@ -67,10 +67,10 @@ func (s *Server) observeGatewaySetup(ctx context.Context) {
 // what the read saw; ok is false when there was no session to read or it
 // changed under the read.
 func (s *Server) readGatewaySetup(ctx context.Context) (ibkrlib.APIConfigDiagnostic, bool) {
-	if !s.gatewayDiagnosticsMu.TryLock() {
+	if !s.gateway.gatewayDiagnosticsMu.TryLock() {
 		return ibkrlib.APIConfigDiagnostic{State: "unavailable", Reason: "probe_in_progress"}, false
 	}
-	defer s.gatewayDiagnosticsMu.Unlock()
+	defer s.gateway.gatewayDiagnosticsMu.Unlock()
 	s.mu.Lock()
 	connector, epoch := s.connector, s.connectorEpoch
 	s.mu.Unlock()
@@ -88,7 +88,7 @@ func (s *Server) readGatewaySetup(ctx context.Context) (ibkrlib.APIConfigDiagnos
 	if !current || !connector.SessionReceiptCurrent(session) {
 		return ibkrlib.APIConfigDiagnostic{State: "unavailable", Reason: "session_changed"}, false
 	}
-	s.gatewaySetup.set(epoch, diagnostic)
+	s.gateway.gatewaySetup.set(epoch, diagnostic)
 	return diagnostic, true
 }
 
@@ -152,7 +152,7 @@ func (s *Server) gatewaySetupHealth(res *rpc.HealthResult) *rpc.GatewaySetupHeal
 	s.mu.Lock()
 	epoch, host := s.connectorEpoch, s.endpoint.Host
 	s.mu.Unlock()
-	diagnostic, ok := s.gatewaySetup.get(epoch)
+	diagnostic, ok := s.gateway.gatewaySetup.get(epoch)
 	if !ok {
 		return &rpc.GatewaySetupHealth{State: rpc.GatewaySetupUnknown, Reason: "not_read_yet"}
 	}

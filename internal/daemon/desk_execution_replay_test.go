@@ -10,7 +10,7 @@ import (
 
 func TestDeskExecutionReplayUnknownBlocksLaterAddition(t *testing.T) {
 	s, scope := deskExecutionTestServer(t)
-	s.tradeProposals = notFoundEngine(s)
+	s.engines.tradeProposals = notFoundEngine(s)
 	auth := installDeskMandate(t, s, scope, "full", true)
 	earlier := deskExecutionTestItem("unknown-reduction", "reduction-episode", "r1")
 	if _, refusal, err := s.recordDeskExecutionRequest(t.Context(), scope, earlier, "automatic:"+auth.ID); err != nil || refusal != nil {
@@ -34,7 +34,7 @@ func TestDeskExecutionReplayKeepsDurableOutcomeWhenBrokerDown(t *testing.T) {
 		t.Run(outcome, func(t *testing.T) {
 			s, scope := deskExecutionTestServer(t)
 			e := notFoundEngine(s)
-			s.tradeProposals = e
+			s.engines.tradeProposals = e
 			row := rpc.TradeProposal{Key: "core_rebalance:syn", Revision: "r1", Bucket: rpc.TradeProposalBucketCoreRebalance, Action: rpc.OrderActionBuy, OrderType: rpc.OrderTypeLMT, Core: &rpc.TradeProposalCore{Session: "2026-10-01", Sleeve: "core", Terms: rpc.CoreRowTerms{Episode: "core:DU1234567:paper:2026-09"}}}
 			e.snapshot = rpc.TradeProposalSnapshot{Kind: rpc.TradeProposalSnapshotKind, Revision: "r1", AccountID: scope.Account, AccountMode: scope.Mode, Proposals: []rpc.TradeProposal{row}}
 			auth := installDeskMandate(t, s, scope, "full", true)
@@ -64,7 +64,7 @@ func TestDeskExecutionReplayKeepsDurableOutcomeWhenBrokerDown(t *testing.T) {
 // attempt. A prior unknown fences only new additions, not durable receipts.
 func TestDeskExecutionReplayPreservesIdentityAndRecordedAdditions(t *testing.T) {
 	s, scope := deskExecutionTestServer(t)
-	s.tradeProposals = notFoundEngine(s)
+	s.engines.tradeProposals = notFoundEngine(s)
 	auth := installDeskMandate(t, s, scope, "full", true)
 	prior := deskExecutionTestItem("unknown-first", "ep-unknown", "r1")
 	accepted := deskExecutionStrategyItem("accepted-add", "ep-accepted", rpc.DeskClassAdd)
@@ -95,7 +95,7 @@ func TestDeskExecutionReplayPreservesIdentityAndRecordedAdditions(t *testing.T) 
 }
 func TestDeskExecutionUnreadableReplayIsUnknown(t *testing.T) {
 	s, scope := deskExecutionTestServer(t)
-	s.tradeProposals = notFoundEngine(s)
+	s.engines.tradeProposals = notFoundEngine(s)
 	auth := installDeskMandate(t, s, scope, "full", true)
 	authority, blocker, err := s.deskAutomaticAuthority(t.Context(), auth, scope)
 	if err != nil || blocker != nil {

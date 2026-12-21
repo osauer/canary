@@ -28,7 +28,7 @@ func TestHistoryReconciliationFailureAllowsTailAndLaterFullRecovery(t *testing.T
 	}
 	clock := first.AddDate(0, 0, 10)
 	s.now = func() time.Time { return clock }
-	s.marketData.interest = map[string]marketHistoryInterest{key: {Params: p, Until: clock.Add(24 * time.Hour)}}
+	s.marketCaches.marketData.interest = map[string]marketHistoryInterest{key: {Params: p, Until: clock.Add(24 * time.Hour)}}
 	fullCalls, tailCalls := 0, 0
 	fullWorks := false
 	fetch := func(_ context.Context, _ rpc.MarketHistoryParams, tail int, at time.Time) (*rpc.MarketHistoryResult, error) {
@@ -64,7 +64,7 @@ func TestHistoryReconciliationFailureAllowsTailAndLaterFullRecovery(t *testing.T
 	if fullCalls != 1 || tailCalls != 1 || !saved.Result.End.After(original.End) || !saved.FullReadAt.Equal(first) {
 		t.Fatalf("tail must advance without clearing full-read debt: full=%d tail=%d end=%s full_at=%s", fullCalls, tailCalls, saved.Result.End, saved.FullReadAt)
 	}
-	if item := s.marketData.interest[key]; item.Failures != 0 {
+	if item := s.marketCaches.marketData.interest[key]; item.Failures != 0 {
 		t.Fatalf("successful tail remained backed off: %+v", item)
 	}
 	got, err := request(t.Context(), p)

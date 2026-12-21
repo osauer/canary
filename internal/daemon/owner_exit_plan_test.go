@@ -497,7 +497,7 @@ func TestExitPlanStartInTerms(t *testing.T) {
 // window, waits on the open orders; a trail that has not fired does not.
 func TestSaleWaitsOnOpenOrders(t *testing.T) {
 	rig := newQueueTestRig(t)
-	rig.server.tradeProposals = rig.engine
+	rig.server.engines.tradeProposals = rig.engine
 	_, trail := exitPlanTestTerms()
 	trail.QueueID = "trail1"
 	digest, _ := queuedTermsDigest(trail)

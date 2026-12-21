@@ -48,7 +48,11 @@ func TestAddBandsAreWrittenToThePolicyFileAndReadBack(t *testing.T) {
 	}
 	m := newOpportunityPolicyManager(path, false, 0, nil)
 	m.reload()
-	s := &Server{opportunityPolicies: m}
+	s := &Server{
+		policies: policyRuntime{
+			opportunityPolicies: m,
+		},
+	}
 	if b := s.addSide("P").bandForDTE(90); b.Min != .15 || b.Max != .25 || b.Target != .2 {
 		t.Fatalf("the owner's put band was not used: %+v", b)
 	}
@@ -78,7 +82,11 @@ func TestAnUnusableAddBandKeepsTheDefaultsAndExercise(t *testing.T) {
 	}
 	m := newOpportunityPolicyManager(path, false, 0, nil)
 	m.reload()
-	if b := (&Server{opportunityPolicies: m}).addSide("P").bandForDTE(30); b.Min != .3 || b.Max != .4 {
+	if b := (&Server{
+		policies: policyRuntime{
+			opportunityPolicies: m,
+		},
+	}).addSide("P").bandForDTE(30); b.Min != .3 || b.Max != .4 {
 		t.Fatalf("unusable band served: %+v", b)
 	}
 }

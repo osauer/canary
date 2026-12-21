@@ -115,7 +115,7 @@ func (s *Server) withCheckedBrokerEvidence(binding daemonBrokerEvidenceBinding, 
 // the broker check is the instant both held. False with nil error means
 // either frontier drifted and commit was not called.
 func (s *Server) withCheckedBrokerAndOrderEvidence(binding daemonBrokerEvidenceBinding, orderJournal *orderJournalStore, expectedOrderHead int64, commit func() error) (bool, error) {
-	if s == nil || orderJournal == nil || orderJournal != s.orderJournal || expectedOrderHead < 0 || commit == nil {
+	if s == nil || orderJournal == nil || orderJournal != s.orders.orderJournal || expectedOrderHead < 0 || commit == nil {
 		return false, nil
 	}
 	return s.withCheckedEvidence(binding, orderJournal, expectedOrderHead, commit)
@@ -347,8 +347,8 @@ func scopeOfSeam(scope broker.Scope) brokerStateScope {
 
 // scopeSource is the daemon's one source of its scope: the broker instance's.
 func (s *Server) scopeSource() broker.Scoper {
-	if s.opend != nil {
-		return s.opend
+	if s.opendBroker.opend != nil {
+		return s.opendBroker.opend
 	}
 	return ibkrScope{s}
 }
@@ -357,8 +357,8 @@ func (s *Server) scopeSource() broker.Scoper {
 // yields, or the broker instance's under any other broker, which has no such
 // snapshot to read.
 func (s *Server) scopeFromSnapshot(configuredAccount, endpointAccount string, port int, connectedAccount string) brokerStateScope {
-	if s != nil && s.opend != nil {
-		return scopeOfSeam(s.opend.Scope())
+	if s != nil && s.opendBroker.opend != nil {
+		return scopeOfSeam(s.opendBroker.opend.Scope())
 	}
 	return brokerStateScopeFromSnapshot(configuredAccount, endpointAccount, port, connectedAccount)
 }

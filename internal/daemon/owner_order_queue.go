@@ -105,7 +105,7 @@ func (e *proposalEngine) prepareOwnerQueue(ctx context.Context, p rpc.TradePropo
 		out.Blockers = preparedBlocker(code, message)
 		return out, nil
 	}
-	if !e.queued.attached() || s == nil || s.protectionPolicies == nil {
+	if !e.queued.attached() || s == nil || s.policies.protectionPolicies == nil {
 		return block("queue_unavailable", "Queued authorisations are unavailable.")
 	}
 	scope := e.currentScope()
@@ -221,7 +221,7 @@ func (e *proposalEngine) prepareOwnerQueue(ctx context.Context, p rpc.TradePropo
 			return block(previewUncoveredShortCode, err.Error())
 		}
 	}
-	policy, status := s.protectionPolicies.Active()
+	policy, status := s.policies.protectionPolicies.Active()
 	bound := p.WorstPrice
 	if bound == 0 && order.LimitPrice != nil {
 		bound = *order.LimitPrice
@@ -369,7 +369,7 @@ func (e *proposalEngine) resolveOwnerQueue(ctx context.Context, rec queuedAuthRe
 	} else if current != t.PositionQuantity {
 		return p, nil, queuedReasonPositionChanged, "the position changed after confirmation; prepare the exact order again"
 	}
-	_, policy := e.server.protectionPolicies.Active()
+	_, policy := e.server.policies.protectionPolicies.Active()
 	// A trail that has fired sells on the terms the owner signed (their spread
 	// limit included): the line was crossed, and a policy edit since must not
 	// stop the exit. Before it fires, a changed policy holds it.

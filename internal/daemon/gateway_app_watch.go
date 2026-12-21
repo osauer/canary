@@ -202,8 +202,8 @@ func (s *Server) classifyClosedLocalPort(ctx context.Context, ep discover.Endpoi
 	if !isLoopbackHost(ep.Host) || ctx.Err() != nil {
 		return "", false
 	}
-	app, known := s.gatewayApp.verdict(ctx, s.gatewayLogClock())
-	w := &s.gatewayApp
+	app, known := s.gateway.gatewayApp.verdict(ctx, s.gatewayLogClock())
+	w := &s.gateway.gatewayApp
 	w.mu.Lock()
 	switch {
 	case !known:
@@ -233,7 +233,7 @@ func (s *Server) classifyClosedLocalPort(ctx context.Context, ep discover.Endpoi
 // one appears. It exits as soon as the classification ends (stop closes) or
 // ctx, the daemon's server context, ends.
 func (s *Server) runGatewayAppPoller(ctx context.Context, stop chan struct{}) {
-	w := &s.gatewayApp
+	w := &s.gateway.gatewayApp
 	defer func() {
 		// Release the poller slot unless the classification already did,
 		// or a later poller now owns it.
@@ -271,7 +271,7 @@ func (s *Server) runGatewayAppPoller(ctx context.Context, stop chan struct{}) {
 
 // pollGatewayApp is one poller step. It reports whether polling continues.
 func (s *Server) pollGatewayApp(ctx context.Context) bool {
-	w := &s.gatewayApp
+	w := &s.gateway.gatewayApp
 	w.mu.Lock()
 	if !w.absent {
 		w.mu.Unlock()

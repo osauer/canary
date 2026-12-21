@@ -21,8 +21,8 @@ func (s *Server) handleTradingStatus() *rpc.TradingStatus {
 	ep := s.endpoint
 	s.mu.Unlock()
 	status := s.tradingStatus(ep)
-	if s.opend == nil {
-		status.BrokerPermissions = s.brokerPermissions.view(s.currentBrokerStateScope())
+	if s.opendBroker.opend == nil {
+		status.BrokerPermissions = s.orders.brokerPermissions.view(s.currentBrokerStateScope())
 	}
 	return &status
 }
@@ -103,11 +103,11 @@ func (s *Server) tradingStatusFor(ep discover.Endpoint, includeWriteProjection, 
 		MCPTrading:     rpc.TradingMCPDisabled,
 		LiveOverride:   rpc.TradingLiveOverrideBlocked,
 	}
-	if s != nil && s.opend != nil {
+	if s != nil && s.opendBroker.opend != nil {
 		status.Broker = string(broker.KindOpenD)
 		status.Account = strings.TrimSpace(cfg.OpenD.Account)
 		status.AccountOrigin = originPinnedOrAuto(status.Account != "")
-		status.AccountMode = s.opend.Scope().Mode
+		status.AccountMode = s.opendBroker.opend.Scope().Mode
 		status.GatewayHost = cfg.OpenD.HostOrDefault()
 		status.GatewayPort = cfg.OpenD.PortOrDefault()
 		status.Endpoint = endpointString(status.GatewayHost, status.GatewayPort)
@@ -128,7 +128,7 @@ func (s *Server) tradingStatusFor(ep discover.Endpoint, includeWriteProjection, 
 		// Freeze engages in every mode, so it is reported before the
 		// disabled-mode return; one snapshot keeps the flag and its
 		// generation consistent with each other.
-		controls := s.platformSettings.snapshot()
+		controls := s.policies.platformSettings.snapshot()
 		status.Freeze = controls.Trading.Freeze != nil && *controls.Trading.Freeze
 		status.TradingControlGeneration = controls.TradingControlGeneration
 	}
@@ -158,9 +158,9 @@ func (s *Server) tradingStatusFor(ep discover.Endpoint, includeWriteProjection, 
 		status.OpenOrders = summary.OpenOrders
 		status.LastOrderEvent = summary.LastEvent
 	}
-	opend := s != nil && s.opend != nil
+	opend := s != nil && s.opendBroker.opend != nil
 	if opend {
-		if !s.opend.Connector().IsReady() {
+		if !s.opendBroker.opend.Connector().IsReady() {
 			add("gateway_unavailable", "order preview and broker writes require a connected OpenD session", "Run `canary status` and wait for OpenD to be ready.")
 		}
 	} else if !s.tradingGatewayReady() {
@@ -181,8 +181,8 @@ func (s *Server) tradingStatusFor(ep discover.Endpoint, includeWriteProjection, 
 		pin = strings.TrimSpace(cfg.OpenD.Account)
 		// The session's account list either reports the pin or it does not;
 		// OpenD assigns the connection itself, so there is no client id to pin.
-		if strings.TrimSpace(connectedAccount) == "" && s.opend.Connector().Health().Connected {
-			add("gateway_account_mismatch", opendUnscopedWords(s.opend.Connector().Health()), "Set [opend] account to an account OpenD lists.")
+		if strings.TrimSpace(connectedAccount) == "" && s.opendBroker.opend.Connector().Health().Connected {
+			add("gateway_account_mismatch", opendUnscopedWords(s.opendBroker.opend.Connector().Health()), "Set [opend] account to an account OpenD lists.")
 		}
 	} else if cfg.Gateway.Account == "" {
 		add("gateway_account_unpinned", "order submission requires a pinned account", "Set [gateway].account.")
@@ -364,13 +364,13 @@ func (s *Server) brokerAuthorization(status rpc.TradingStatus, includeControls, 
 	default:
 		add("invalid_mode", fmt.Sprintf("trading mode %q is invalid", status.Mode), "Set [trading].mode to disabled, paper, or live.")
 	}
-	if s != nil && s.opend != nil {
+	if s != nil && s.opendBroker.opend != nil {
 		add(brokerWritesNotServedCode, "Canary does not send orders through OpenD", "Place and manage orders in your Futu or moomoo app.")
 	}
 	if needPlacingBuild && !s.orderBrokerWritesEnabled() {
 		add("order_writes_unavailable", "order writes are unavailable in this build", "Rebuild the daemon with the trading write capability.")
 	}
-	if s == nil || s.orderJournal == nil {
+	if s == nil || s.orders.orderJournal == nil {
 		add("order_journal_unavailable", "order writes require a writable local order journal", "Fix the daemon state directory before enabling trading.")
 	}
 	if includeControls && s.tradingFrozen() {
@@ -509,8 +509,8 @@ func originPinnedOrDefault(pinned bool) string {
 // brokerAccountMode is the mode of the daemon's account under its broker: IBKR's
 // from the account's own prefix, any other broker's as the session reported it.
 func (s *Server) brokerAccountMode(account string) string {
-	if s != nil && s.opend != nil {
-		return s.opend.Scope().Mode
+	if s != nil && s.opendBroker.opend != nil {
+		return s.opendBroker.opend.Scope().Mode
 	}
 	return accountModeForStatus(0, account)
 }
@@ -534,7 +534,7 @@ func accountModeForStatus(port int, account string) string {
 }
 
 func (s *Server) orderJournalSummary() (orderJournalSummary, error) {
-	if s == nil || s.orderJournal == nil {
+	if s == nil || s.orders.orderJournal == nil {
 		return orderJournalSummary{}, fmt.Errorf("order journal is not configured")
 	}
 	views, lastEvent, err := s.orderHealthSnapshot()

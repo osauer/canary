@@ -97,7 +97,7 @@ func addTradingDate(now time.Time) string {
 func (s *Server) addResolveContract(ctx context.Context, c *ibkr.Connector, binding ibkr.ConnectorSessionBinding, requested ibkr.Contract, timeout time.Duration) (ibkr.ResolvedOrderContract, error) {
 	key := addContractKeyOf(requested)
 	now := time.Now()
-	a := &s.addContracts
+	a := &s.marketCaches.addContracts
 	a.mu.Lock()
 	a.currentLocked(c, now)
 	if r, ok := a.resolved[key]; ok && (!r.absent || now.Sub(r.at) < addListingFor) {
@@ -124,7 +124,7 @@ func (s *Server) addResolveContract(ctx context.Context, c *ibkr.Connector, bind
 func (s *Server) addOptionChain(ctx context.Context, c *ibkr.Connector, binding ibkr.ConnectorSessionBinding, under ibkr.Contract, timeout time.Duration) (map[string][]ibkr.ExpiryClassedStrikes, error) {
 	key := addContractKeyOf(under)
 	now := time.Now()
-	a := &s.addContracts
+	a := &s.marketCaches.addContracts
 	a.mu.Lock()
 	a.currentLocked(c, now)
 	if chain, ok := a.chains[key]; ok && now.Sub(chain.at) < addListingFor {

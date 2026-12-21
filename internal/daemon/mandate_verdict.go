@@ -154,7 +154,7 @@ func (s *Server) mandateBookBindingCurrent(binding daemonBrokerEvidenceBinding) 
 // broker frontier. A slow old evaluation cannot displace a successor's cache.
 func (s *Server) keepMandateVerdict(binding daemonBrokerEvidenceBinding, result *rpc.MandateRiskResult, input *mandate.Input, at time.Time, fingerprint string, scheduled bool) bool {
 	keep := func() error {
-		s.mandateVerdicts.set(result, input, at, fingerprint, scheduled, binding)
+		s.engines.mandateVerdicts.set(result, input, at, fingerprint, scheduled, binding)
 		return nil
 	}
 	if binding.connector != nil {
@@ -192,7 +192,7 @@ func (s *Server) keepMandateVerdict(binding daemonBrokerEvidenceBinding, result 
 // identity used by pure fixtures matches only that exact unconnected identity;
 // it never exempts a changed account, connector epoch or socket from validation.
 func (s *Server) keptMandateVerdict() mandateVerdictKept {
-	kept := s.mandateVerdicts.kept()
+	kept := s.engines.mandateVerdicts.kept()
 	if !s.mandateBookBindingCurrent(kept.binding) {
 		return mandateVerdictKept{}
 	}
@@ -249,12 +249,12 @@ func mandateInactiveResult(now time.Time, mgr riskPolicySnapshot) *rpc.MandateRi
 // refreshMandateVerdict re-evaluates on the background cadence; it never
 // reads the account, which the ordinary account reads keep observed.
 func (s *Server) refreshMandateVerdict(ctx context.Context) {
-	if s.riskPolicies == nil {
+	if s.policies.riskPolicies == nil {
 		return
 	}
-	c := s.riskPolicies.snapshot().policy
+	c := s.policies.riskPolicies.snapshot().policy
 	if !c.MandateActive() {
-		s.mandateVerdicts.set(nil, nil, time.Time{}, "", true, daemonBrokerEvidenceBinding{})
+		s.engines.mandateVerdicts.set(nil, nil, time.Time{}, "", true, daemonBrokerEvidenceBinding{})
 		return
 	}
 	s.refreshRegimeGate(ctx, c)
@@ -262,7 +262,7 @@ func (s *Server) refreshMandateVerdict(ctx context.Context) {
 	// read's evaluation does not move it: the forced reduction counts only
 	// scheduled verdicts.
 	if _, _, _, fp := s.currentMandateVerdict(); fp == c.FingerprintKey() {
-		if last := s.mandateVerdicts.lastScheduled(); !last.IsZero() && s.nowUTC().Sub(last) < mandateVerdictRefreshEvery {
+		if last := s.engines.mandateVerdicts.lastScheduled(); !last.IsZero() && s.nowUTC().Sub(last) < mandateVerdictRefreshEvery {
 			return
 		}
 	}
@@ -280,7 +280,7 @@ func (s *Server) handleMandateRisk(ctx context.Context, req *rpc.Request) (*rpc.
 		}
 	}
 	now := s.nowUTC()
-	mgr := s.riskPolicies.snapshot()
+	mgr := s.policies.riskPolicies.snapshot()
 	if !mgr.policy.MandateActive() {
 		return mandateInactiveResult(now, mgr), nil
 	}
@@ -302,11 +302,11 @@ func (s *Server) handleMandateRisk(ctx context.Context, req *rpc.Request) (*rpc.
 // read's evaluation. Without it, the evaluation is the scheduled one, the
 // only kind the forced reduction's streak counts.
 func (s *Server) evaluateMandate(ctx context.Context, refreshAccount bool) *rpc.MandateRiskResult {
-	mgr := s.riskPolicies.snapshot()
+	mgr := s.policies.riskPolicies.snapshot()
 	c := mgr.policy
 	if !c.MandateActive() {
 		res := mandateInactiveResult(s.nowUTC(), mgr)
-		s.mandateVerdicts.set(nil, nil, time.Time{}, "", !refreshAccount, daemonBrokerEvidenceBinding{})
+		s.engines.mandateVerdicts.set(nil, nil, time.Time{}, "", !refreshAccount, daemonBrokerEvidenceBinding{})
 		return res
 	}
 	if refreshAccount {
@@ -319,7 +319,7 @@ func (s *Server) evaluateMandate(ctx context.Context, refreshAccount bool) *rpc.
 	base := normCcy(c.Capital.BaseCurrency)
 	// The verdict's clock is read once the capital state is in hand, so it is
 	// never older than the equity observation it is judged on.
-	capital, _ := s.riskCapital.MandateCapitalForScope(c, scope, s.nowUTC())
+	capital, _ := s.policies.riskCapital.MandateCapitalForScope(c, scope, s.nowUTC())
 	now := s.nowUTC()
 	in := mandate.Input{Now: now, BaseCurrency: base, Policy: mandatePolicyNumbers(c), Capital: capital,
 		Series: map[string]mandate.Series{}, FX: map[string]mandate.Series{}, FXNow: map[string]float64{}}
@@ -352,7 +352,7 @@ func (s *Server) evaluateMandate(ctx context.Context, refreshAccount bool) *rpc.
 		in.ProtectionUnderlyings = rulebook.HedgeSymbols
 		// Protection the book has outgrown counts in the measure: the
 		// contracts rule 12's trim names (proposal_hedge_trim.go).
-		if engine := s.tradeProposals; engine != nil && capital.Known && capital.EquityBase > 0 {
+		if engine := s.engines.tradeProposals; engine != nil && capital.Known && capital.EquityBase > 0 {
 			acct := &rpc.AccountResult{NetLiquidation: capital.EquityBase, BaseCurrency: base}
 			a, pol, _ := engine.hedgeTrimAssessment(ctx, acct, pos, now)
 			if why := mandateApplyHedgeTrim(in.Legs, pos, a, pol); why != "" {
@@ -405,7 +405,7 @@ func (s *Server) evaluateMandate(ctx context.Context, refreshAccount bool) *rpc.
 	// the kept input carries it, so every evaluation sized or judged on this
 	// book (the forced reduction, the gate) reads the same stop.
 	if stopPct, ok := c.Mandate.OwnerStopPct(); ok {
-		stop := s.riskCapital.ObserveOwnerSleeveStop(c, scope, stopPct, capital, &verdict, in.Allocations, now)
+		stop := s.policies.riskCapital.ObserveOwnerSleeveStop(c, scope, stopPct, capital, &verdict, in.Allocations, now)
 		in.OwnerStop = &stop
 		mandate.ApplySleeveStop(&verdict, in.OwnerStop)
 	}
@@ -840,12 +840,12 @@ func (s *Server) mandateBudgetGate(draft rpc.OrderDraft, position rpc.OrderPosit
 // that lifts it. The preview carries the warning; admission and the wire
 // guard read the blocker alone.
 func (s *Server) mandateBudgetJudgement(draft rpc.OrderDraft, position rpc.OrderPositionImpact) (*rpc.TradingBlocker, *rpc.DataWarning) {
-	if s == nil || s.riskPolicies == nil || s.riskCapital == nil {
+	if s == nil || s.policies.riskPolicies == nil || s.policies.riskCapital == nil {
 		return nil, nil
 	}
 	const open = " Reductions, closes, cancels and hedges stay open."
 	const action = "Reduce or close instead, or wait for the verdict to read within; `canary mandate` has the measurement."
-	c := s.riskPolicies.snapshot().policy
+	c := s.policies.riskPolicies.snapshot().policy
 	// A machine sleeve's own order is a stock order of its own line, before
 	// any other test: neither the hedge pass (a put on a Rulebook hedge
 	// symbol) nor the unmeasured pass of a combination is ever a machine

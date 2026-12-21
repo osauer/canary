@@ -78,7 +78,7 @@ func TestMandatePendingPremiumRecheckedAtWire(t *testing.T) {
 		other.Quantity = 10
 		event := orderJournalEventForDraft(other, orderJournalEventSendAttempted, s.currentTradingStatus(), "other-token", 1002, s.orderNow())
 		event.SendState = orderSendStateUncertainSend
-		if err := s.orderJournal.Append(event); err != nil {
+		if err := s.orders.orderJournal.Append(event); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -119,12 +119,12 @@ func TestMandatePendingPremiumNewTimestampDoesNotProveFilledQuantity(t *testing.
 				s.testSeams.openOrderInventoryForTest = func(context.Context, bool) (ibkr.OpenOrderSnapshot, brokerStateScope, error) {
 					return ibkr.OpenOrderSnapshot{Complete: true, AsOf: s.orderNow(), Orders: []ibkr.OrderLifecycleEvent{{Type: ibkr.OrderLifecycleEventOpenOrder, OrderID: 1002, ClientID: 77, ClientIDPresent: true, Account: s.currentBrokerStateScope().Account, Symbol: "SYNA", SecType: "OPT", ConID: 9009, Currency: "EUR", Multiplier: 100, Action: "BUY", OrderType: "LMT", LimitPrice: 8, TotalQuantity: 6, Filled: 5, Remaining: 1, Status: "Submitted"}}}, s.currentBrokerStateScope(), nil
 				}
-			} else if err := s.orderJournal.Append(event); err != nil {
+			} else if err := s.orders.orderJournal.Append(event); err != nil {
 				t.Fatal(err)
 			}
 			// A valuation tick publishes a later time while quantity 9009 is still
 			// absent from the mandate's input. The correlated broker receipt has it.
-			result, input, _, _ := s.mandateVerdicts.current()
+			result, input, _, _ := s.engines.mandateVerdicts.current()
 			result.Exposure.AsOf = s.orderNow()
 			readPositions := s.testSeams.reduceFillSnapshotForTest
 			s.testSeams.reduceFillSnapshotForTest = func(ctx context.Context, timeout time.Duration) ([]*ibkr.RawPosition, error) {

@@ -113,9 +113,9 @@ func (s *Server) answerPaths(now time.Time) []rpc.ConnectionAnswerPath {
 
 func (s *Server) answerPathRow(name string, c *ibkrlib.Connector, now time.Time) rpc.ConnectionAnswerPath {
 	row := rpc.ConnectionAnswerPath{Lane: name, State: rpc.AnswerPathNoSession}
-	s.answerPath.mu.Lock()
-	row.RedialedAt = s.answerPath.lane(name).redialedAt
-	s.answerPath.mu.Unlock()
+	s.gateway.answerPath.mu.Lock()
+	row.RedialedAt = s.gateway.answerPath.lane(name).redialedAt
+	s.gateway.answerPath.mu.Unlock()
 	if c == nil || !c.IsReady() {
 		return row
 	}
@@ -160,9 +160,9 @@ func (s *Server) superviseAnswerPaths(now time.Time) {
 			continue
 		}
 		since, stalled := lane.c.HistoricalServiceStalled()
-		s.answerPath.mu.Lock()
-		redial, warnQuiet := answerPathRedial(s.answerPath.lane(lane.name), since, stalled, now)
-		s.answerPath.mu.Unlock()
+		s.gateway.answerPath.mu.Lock()
+		redial, warnQuiet := answerPathRedial(s.gateway.answerPath.lane(lane.name), since, stalled, now)
+		s.gateway.answerPath.mu.Unlock()
 		if warnQuiet {
 			s.warnf("IBKR Gateway still answers no historical data on the %s connection since %s, although it was redialled within the last hour; the Gateway needs a restart", lane.name, since.Format(time.TimeOnly))
 		}
@@ -224,19 +224,19 @@ func (s *Server) redialPoisonedOpenOrderSnapshot(c *ibkrlib.Connector, now time.
 		waitsFn = s.testSeams.saleWaitsFn
 	}
 	saleWaits := waitsFn(now)
-	s.answerPath.mu.Lock()
-	lane := s.answerPath.lane(rpc.AnswerPathLanePrimary)
+	s.gateway.answerPath.mu.Lock()
+	lane := s.gateway.answerPath.lane(rpc.AnswerPathLanePrimary)
 	if c == lane.snapshotDropped {
 		// A tick that read the session before the redial dropped it: the
 		// redialled connection is a different one, so nothing is said.
-		s.answerPath.mu.Unlock()
+		s.gateway.answerPath.mu.Unlock()
 		return
 	}
 	if link.Down || link.Broken {
 		say := !lane.snapshotOutageSaid
 		lane.snapshotOutageSaid = true
 		lane.snapshotOutageSeen = true
-		s.answerPath.mu.Unlock()
+		s.gateway.answerPath.mu.Unlock()
 		if say {
 			logf("open orders cannot be read while TWS has no connection to IBKR (lost at %s); Canary reads them again when it returns", localTimeOnly(link.ChangedAt))
 		}
@@ -255,33 +255,33 @@ func (s *Server) redialPoisonedOpenOrderSnapshot(c *ibkrlib.Connector, now time.
 		now.Sub(lane.snapshotRedialedAt) >= answerPathSaleRedialEvery && saleWaits
 	if waiting {
 		redialedAt := lane.snapshotRedialedAt
-		s.answerPath.mu.Unlock()
+		s.gateway.answerPath.mu.Unlock()
 		logf("IBKR Gateway's open-order snapshot is poisoned again on the connection redialled at %s; a sale waits on the open orders, so it is redialled again", localTimeOnly(redialedAt))
-		s.answerPath.mu.Lock()
+		s.gateway.answerPath.mu.Lock()
 	}
 	if !waiting && !restored && !lane.snapshotRedialedAt.IsZero() && now.Sub(lane.snapshotRedialedAt) < answerPathRedialQuiet {
 		warn := !lane.snapshotQuietWarned
 		lane.snapshotQuietWarned = true
 		redialedAt := lane.snapshotRedialedAt
-		s.answerPath.mu.Unlock()
+		s.gateway.answerPath.mu.Unlock()
 		if warn {
 			logf("IBKR Gateway's open-order snapshot is poisoned again on the connection redialled at %s; open orders cannot be read until the Gateway restarts", localTimeOnly(redialedAt))
 		}
 		return
 	}
-	s.answerPath.mu.Unlock()
-	if !s.brokerWriteMu.TryLock() {
+	s.gateway.answerPath.mu.Unlock()
+	if !s.brokerWrites.brokerWriteMu.TryLock() {
 		return // a broker write is in progress; the next check tries again
 	}
 	dropped := c.DropSession(fmt.Errorf("%w: open-order snapshot poisoned since %s", errAnswerPathRedial, since.Format(time.TimeOnly)))
-	s.brokerWriteMu.Unlock()
+	s.brokerWrites.brokerWriteMu.Unlock()
 	if !dropped {
 		return
 	}
-	s.answerPath.mu.Lock()
+	s.gateway.answerPath.mu.Lock()
 	lane.snapshotRedialedAt, lane.snapshotQuietWarned, lane.snapshotPoisonedAt, lane.snapshotDropped = now, false, since, c
 	lane.snapshotOutageSeen = false
-	s.answerPath.mu.Unlock()
+	s.gateway.answerPath.mu.Unlock()
 	logf("IBKR open-order snapshot poisoned at %s (%v); open orders cannot be read on this connection, so it is redialled", localTimeOnly(since), cause)
 	s.triggerReconnect()
 }
@@ -290,9 +290,9 @@ func (s *Server) redialPoisonedOpenOrderSnapshot(c *ibkrlib.Connector, now time.
 // session after a poison redial, closing the record the redial opened. The
 // dropped connector never counts, nor a session poisoned again.
 func (s *Server) noteOpenOrderSnapshotRecovered(c *ibkrlib.Connector, now time.Time) {
-	s.answerPath.mu.Lock()
-	defer s.answerPath.mu.Unlock()
-	lane := s.answerPath.lane(rpc.AnswerPathLanePrimary)
+	s.gateway.answerPath.mu.Lock()
+	defer s.gateway.answerPath.mu.Unlock()
+	lane := s.gateway.answerPath.lane(rpc.AnswerPathLanePrimary)
 	poisonedAt, redialedAt := lane.snapshotPoisonedAt, lane.snapshotRedialedAt
 	if poisonedAt.IsZero() || c == nil || c == lane.snapshotDropped {
 		return
@@ -347,24 +347,24 @@ func (s *Server) redialHeldPortfolio(c *ibkrlib.Connector, now time.Time) {
 	if link := linkFn(c); link.Down || link.Broken {
 		return
 	}
-	s.answerPath.mu.Lock()
-	lane := s.answerPath.lane(rpc.AnswerPathLanePrimary)
+	s.gateway.answerPath.mu.Lock()
+	lane := s.gateway.answerPath.lane(rpc.AnswerPathLanePrimary)
 	last := lane.portfolioRedialedAt
-	s.answerPath.mu.Unlock()
+	s.gateway.answerPath.mu.Unlock()
 	if !last.IsZero() && now.Sub(last) < portfolioHoldRedialEvery {
 		return
 	}
-	if !s.brokerWriteMu.TryLock() {
+	if !s.brokerWrites.brokerWriteMu.TryLock() {
 		return // a broker write is in progress; the next check tries again
 	}
 	dropped := c.DropSession(fmt.Errorf("%w: portfolio book held since %s", errAnswerPathRedial, localTimeOnly(hold.Since)))
-	s.brokerWriteMu.Unlock()
+	s.brokerWrites.brokerWriteMu.Unlock()
 	if !dropped {
 		return
 	}
-	s.answerPath.mu.Lock()
+	s.gateway.answerPath.mu.Lock()
 	lane.portfolioRedialedAt = now
-	s.answerPath.mu.Unlock()
+	s.gateway.answerPath.mu.Unlock()
 	s.warnf("IBKR has not sent the whole portfolio on this connection since %s although the account reports positions; %d repairs got no complete download, so the connection is redialled", localTimeOnly(hold.Since), hold.Repairs)
 	s.triggerReconnect()
 }
@@ -382,16 +382,16 @@ func (s *Server) redialStalledLane(name string, c *ibkrlib.Connector, since, now
 	reason := fmt.Errorf("%w: history unanswered since %s", errAnswerPathRedial, since.Format(time.TimeOnly))
 	switch name {
 	case rpc.AnswerPathLanePrimary:
-		if !s.brokerWriteMu.TryLock() {
+		if !s.brokerWrites.brokerWriteMu.TryLock() {
 			// A broker write is in progress; the next check tries again.
-			s.answerPath.mu.Lock()
-			s.answerPath.lane(name).redialedAt = time.Time{}
-			s.answerPath.mu.Unlock()
+			s.gateway.answerPath.mu.Lock()
+			s.gateway.answerPath.lane(name).redialedAt = time.Time{}
+			s.gateway.answerPath.mu.Unlock()
 			return
 		}
 		s.warnf("IBKR Gateway has answered no historical data on the %s connection for %s; redialling that connection", name, now.Sub(since).Round(time.Second))
 		dropped := c.DropSession(reason)
-		s.brokerWriteMu.Unlock()
+		s.brokerWrites.brokerWriteMu.Unlock()
 		if dropped {
 			s.triggerReconnect()
 		}
@@ -412,7 +412,7 @@ func (s *Server) redialStalledLane(name string, c *ibkrlib.Connector, since, now
 // open-order read: a fired exit-plan trail that has not sold, an armed queued
 // record inside its window, or a pre-authorised submission that is due.
 func (s *Server) saleWaitsOnOpenOrders(now time.Time) bool {
-	e := s.tradeProposals
+	e := s.engines.tradeProposals
 	if e == nil {
 		return false
 	}

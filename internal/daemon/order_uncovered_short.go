@@ -284,7 +284,7 @@ func (s *Server) positionsWithPendingSoldCalls(ctx context.Context, pos *rpc.Pos
 	}
 	journal, _ := s.journalOrderViewsForInventory()
 	var orders []ibkrlib.OrderLifecycleEvent
-	hasBroker := s.testSeams.openOrderInventoryForTest != nil || (s.opend == nil && s.brokerSession() != nil)
+	hasBroker := s.testSeams.openOrderInventoryForTest != nil || (s.opendBroker.opend == nil && s.brokerSession() != nil)
 	if book != nil {
 		if !book.read && hasBroker {
 			book.read = true

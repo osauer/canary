@@ -88,7 +88,7 @@ func TestReviewExerciseCannotIgnoreUnacknowledgedBuy(t *testing.T) {
 		return ibkrlib.OpenOrderSnapshot{Complete: true, AsOf: srv.orderNow()}, brokerStateScope{Account: "DU1234567", Mode: "paper"}, nil
 	}
 	opp := testOptionExerciseOpportunity()
-	if err := srv.orderJournal.Append(orderJournalEvent{At: srv.orderNow().Add(-time.Hour), Type: orderJournalEventSendAttempted, OrderRef: "pending-buy", PreviewTokenID: "pending-buy-token", ReservedOrderID: 1002, ClientID: 31, Account: "DU1234567", Endpoint: "127.0.0.1:4002", Mode: "paper", Symbol: opp.UnderlyingContract.Symbol, SecType: "STK", ConID: opp.UnderlyingContract.ConID, Currency: "USD", Action: rpc.OrderActionBuy, OrderType: rpc.OrderTypeLMT, Quantity: 100, SendState: orderSendStateSendAttempted}); err != nil {
+	if err := srv.orders.orderJournal.Append(orderJournalEvent{At: srv.orderNow().Add(-time.Hour), Type: orderJournalEventSendAttempted, OrderRef: "pending-buy", PreviewTokenID: "pending-buy-token", ReservedOrderID: 1002, ClientID: 31, Account: "DU1234567", Endpoint: "127.0.0.1:4002", Mode: "paper", Symbol: opp.UnderlyingContract.Symbol, SecType: "STK", ConID: opp.UnderlyingContract.ConID, Currency: "USD", Action: rpc.OrderActionBuy, OrderType: rpc.OrderTypeLMT, Quantity: 100, SendState: orderSendStateSendAttempted}); err != nil {
 		t.Fatal(err)
 	}
 	payload := testOptionExercisePayload(t, srv, opp, "exercise-versus-pending-buy")
@@ -134,7 +134,7 @@ func TestReviewExerciseCannotIgnoreFilledBuyBeforePortfolioUpdate(t *testing.T) 
 		return ibkrlib.OpenOrderSnapshot{Complete: true, AsOf: srv.orderNow()}, brokerStateScope{Account: "DU1234567", Mode: "paper"}, nil
 	}
 	opp := testOptionExerciseOpportunity()
-	if err := srv.orderJournal.Append(orderJournalEvent{At: srv.orderNow().Add(-time.Second), Type: orderJournalEventStatusUpdated, ReservedOrderID: 1002, ClientID: 31, Account: "DU1234567", Endpoint: "127.0.0.1:4002", Mode: "paper", Symbol: opp.UnderlyingContract.Symbol, SecType: "STK", ConID: opp.UnderlyingContract.ConID, Currency: "USD", Action: rpc.OrderActionBuy, OrderType: rpc.OrderTypeLMT, Quantity: 100, Filled: 100, Remaining: 0, Status: "Filled", SendState: orderSendStateBrokerAcknowledged}); err != nil {
+	if err := srv.orders.orderJournal.Append(orderJournalEvent{At: srv.orderNow().Add(-time.Second), Type: orderJournalEventStatusUpdated, ReservedOrderID: 1002, ClientID: 31, Account: "DU1234567", Endpoint: "127.0.0.1:4002", Mode: "paper", Symbol: opp.UnderlyingContract.Symbol, SecType: "STK", ConID: opp.UnderlyingContract.ConID, Currency: "USD", Action: rpc.OrderActionBuy, OrderType: rpc.OrderTypeLMT, Quantity: 100, Filled: 100, Remaining: 0, Status: "Filled", SendState: orderSendStateBrokerAcknowledged}); err != nil {
 		t.Fatal(err)
 	}
 	srv.testSeams.reduceFillSnapshotForTest = func(context.Context, time.Duration) ([]*ibkrlib.RawPosition, error) {

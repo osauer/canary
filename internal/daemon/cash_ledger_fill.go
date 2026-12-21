@@ -26,8 +26,8 @@ func (s *Server) cashLedgerFillCutoff(scope brokerStateScope) (time.Time, error)
 	if s == nil {
 		return time.Time{}, fmt.Errorf("%w: %w", errCashLedgerFillUnknown, ErrTradingDisabled)
 	}
-	failures := s.orderLifecyclePersistenceFailures.Load()
-	if s.orderLifecyclePersistenceUncertain.Load() {
+	failures := s.orders.orderLifecyclePersistenceFailures.Load()
+	if s.orders.orderLifecyclePersistenceUncertain.Load() {
 		return time.Time{}, errCashLedgerFillUnknown
 	}
 	views, events, err := s.loadOrderViews()
@@ -35,7 +35,7 @@ func (s *Server) cashLedgerFillCutoff(scope brokerStateScope) (time.Time, error)
 		return time.Time{}, fmt.Errorf("%w: %w", errCashLedgerFillUnknown, err)
 	}
 	cutoff, err := cashLedgerFillCutoffFrom(views, events, scope, s.orderNow())
-	if s.orderLifecyclePersistenceUncertain.Load() || s.orderLifecyclePersistenceFailures.Load() != failures {
+	if s.orders.orderLifecyclePersistenceUncertain.Load() || s.orders.orderLifecyclePersistenceFailures.Load() != failures {
 		return time.Time{}, errCashLedgerFillUnknown
 	}
 	return cutoff, err

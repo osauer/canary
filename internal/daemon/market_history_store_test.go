@@ -247,7 +247,7 @@ func TestMarketHistoryWorkerJoinsShutdown(t *testing.T) {
 	s.startMarketHistoryRefresh(ctx)
 	// Hold an in-flight publication at the persistence boundary. Shutdown
 	// must not return and allow its caller to close SQLite while it is held.
-	s.marketData.loopWG.Add(1)
+	s.marketCaches.marketData.loopWG.Add(1)
 	done := make(chan struct{})
 	go func() { s.stopServerContextAndWait(); close(done) }()
 	select {
@@ -255,7 +255,7 @@ func TestMarketHistoryWorkerJoinsShutdown(t *testing.T) {
 		t.Fatal("shutdown passed an in-flight history publication")
 	case <-time.After(20 * time.Millisecond):
 	}
-	s.marketData.loopWG.Done()
+	s.marketCaches.marketData.loopWG.Done()
 	select {
 	case <-done:
 	case <-time.After(time.Second):
@@ -590,7 +590,7 @@ func TestMarketHistoryFuturesReconciliationKeepsSessionsBeyondServedDepth(t *tes
 		if err != nil || stored == nil {
 			t.Fatalf("no recorded series: %v", err)
 		}
-		return s.marketData.interest[key], stored
+		return s.marketCaches.marketData.interest[key], stored
 	}
 
 	s.rememberMarketHistory(p)
@@ -636,7 +636,7 @@ func TestMarketHistoryRefusesAnExchangeInTheSymbol(t *testing.T) {
 			t.Fatalf("%q must be a bad request, got %v", symbol, err)
 		}
 	}
-	if n := len(s.marketData.interest); n != 0 {
+	if n := len(s.marketCaches.marketData.interest); n != 0 {
 		t.Fatalf("a refused symbol must not be followed by the refresh worker: %d interests", n)
 	}
 	for _, symbol := range []string{"BRK B", "brk b", "SPX"} {

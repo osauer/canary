@@ -202,8 +202,12 @@ func TestOvernightMixedMarkPolicyFreezesPeaksAndBlocksSizingWhileBrakeStaysLive(
 	}
 
 	// 4) Change 16: lastOptionsSessionSpot reads Canary's retained prior session price.
-	srv := &Server{prevCloses: newPrevCloseCache()}
-	srv.prevCloses.put("SPY", prevCloseEntry{value: 585.25}, nightTime)
+	srv := &Server{
+		marketCaches: marketCacheRuntime{
+			prevCloses: newPrevCloseCache(),
+		},
+	}
+	srv.marketCaches.prevCloses.put("SPY", prevCloseEntry{value: 585.25}, nightTime)
 	if got := srv.lastOptionsSessionSpot("SPY", nightTime); got != 585.25 {
 		t.Fatalf("lastOptionsSessionSpot = %.2f, want 585.25", got)
 	}

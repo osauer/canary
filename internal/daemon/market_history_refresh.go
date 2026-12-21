@@ -33,28 +33,28 @@ func (s *Server) rememberMarketHistory(p rpc.MarketHistoryParams) {
 	if err != nil {
 		return
 	}
-	s.marketData.mu.Lock()
-	if s.marketData.interest == nil {
-		s.marketData.interest = make(map[string]marketHistoryInterest)
+	s.marketCaches.marketData.mu.Lock()
+	if s.marketCaches.marketData.interest == nil {
+		s.marketCaches.marketData.interest = make(map[string]marketHistoryInterest)
 	}
 	now := time.Now()
-	for key, item := range s.marketData.interest {
+	for key, item := range s.marketCaches.marketData.interest {
 		if now.After(item.Until) {
-			delete(s.marketData.interest, key)
+			delete(s.marketCaches.marketData.interest, key)
 		}
 	}
-	item, exists := s.marketData.interest[key]
+	item, exists := s.marketCaches.marketData.interest[key]
 	var evicted string
 	var dropped marketHistoryInterest
-	if !exists && len(s.marketData.interest) >= marketHistoryInterestLimit {
+	if !exists && len(s.marketCaches.marketData.interest) >= marketHistoryInterestLimit {
 		// Follow the new series in place of the one asked for least
 		// recently. Refusing it left a shown chart unrefreshed in silence.
-		for other, candidate := range s.marketData.interest {
+		for other, candidate := range s.marketCaches.marketData.interest {
 			if evicted == "" || candidate.Until.Before(dropped.Until) || candidate.Until.Equal(dropped.Until) && other < evicted {
 				evicted, dropped = other, candidate
 			}
 		}
-		delete(s.marketData.interest, evicted)
+		delete(s.marketCaches.marketData.interest, evicted)
 	}
 	if !exists {
 		item.Params = normalized
@@ -66,8 +66,8 @@ func (s *Server) rememberMarketHistory(p rpc.MarketHistoryParams) {
 		item.Params = normalized
 	}
 	item.Until = now.Add(marketHistoryInterestFor)
-	s.marketData.interest[key] = item
-	s.marketData.mu.Unlock()
+	s.marketCaches.marketData.interest[key] = item
+	s.marketCaches.marketData.mu.Unlock()
 	if evicted != "" && s.logger != nil {
 		s.logger.Warnf("market history interest at its %d-series limit: stopped refreshing %s %s (key %s, last asked %s) to follow %s %s (key %s)", marketHistoryInterestLimit, dropped.Params.Contract.Symbol, dropped.Params.Range, evicted, dropped.Until.Add(-marketHistoryInterestFor).Format(time.DateTime), normalized.Contract.Symbol, normalized.Range, key)
 	}
@@ -91,7 +91,7 @@ const marketHistoryRefreshTick = 30 * time.Second
 const marketHistoryRefreshGrace = marketHistoryRefreshTick + marketHistoryRefreshWindow
 
 func (s *Server) startMarketHistoryRefresh(ctx context.Context) {
-	s.marketData.loopWG.Go(func() {
+	s.marketCaches.marketData.loopWG.Go(func() {
 		ticker := time.NewTicker(marketHistoryRefreshTick)
 		defer ticker.Stop()
 		for {
@@ -143,11 +143,11 @@ func (s *Server) nextMarketHistoryRefresh() (string, bool) {
 	if s.now != nil {
 		now = s.now()
 	}
-	s.marketData.mu.Lock()
-	defer s.marketData.mu.Unlock()
+	s.marketCaches.marketData.mu.Lock()
+	defer s.marketCaches.marketData.mu.Unlock()
 	var best string
 	var pick marketHistoryInterest
-	for key, item := range s.marketData.interest {
+	for key, item := range s.marketCaches.marketData.interest {
 		if now.After(item.Until) || now.Before(item.RetryAt) || now.Sub(item.TriedAt) < marketHistoryRefreshTick {
 			continue
 		}
@@ -161,7 +161,7 @@ func (s *Server) nextMarketHistoryRefresh() (string, bool) {
 		return "", false
 	}
 	pick.TriedAt = now
-	s.marketData.interest[best] = pick
+	s.marketCaches.marketData.interest[best] = pick
 	return best, true
 }
 
@@ -177,10 +177,10 @@ func (s *Server) refreshMarketHistoryInterest(ctx context.Context, key string, r
 	if s.now != nil {
 		now = s.now()
 	}
-	s.marketData.mu.Lock()
-	item, ok := s.marketData.interest[key]
-	miss, refused := s.marketData.definitionMisses[item.Params.Contract]
-	s.marketData.mu.Unlock()
+	s.marketCaches.marketData.mu.Lock()
+	item, ok := s.marketCaches.marketData.interest[key]
+	miss, refused := s.marketCaches.marketData.definitionMisses[item.Params.Contract]
+	s.marketCaches.marketData.mu.Unlock()
 	if !ok || now.After(item.Until) || now.Before(item.RetryAt) || refused && s.marketHistoryDefinitionMissHolds(miss, now) {
 		return
 	}
@@ -201,10 +201,10 @@ func (s *Server) refreshMarketHistoryInterest(ctx context.Context, key string, r
 		now = s.now()
 	}
 	verdict := marketHistoryVerdict(err)
-	s.marketData.mu.Lock()
+	s.marketCaches.marketData.mu.Lock()
 	// The series may have expired or been evicted during the read; it then
 	// stays gone rather than returning as an entry no request made.
-	current, followed := s.marketData.interest[key]
+	current, followed := s.marketCaches.marketData.interest[key]
 	failed := err != nil || result != nil && result.Cache != nil && result.Cache.RefreshFailed
 	recovered := followed && !failed && current.Failures > 0
 	if failed {
@@ -213,12 +213,12 @@ func (s *Server) refreshMarketHistoryInterest(ctx context.Context, key string, r
 	} else {
 		current.Failures = 0
 		current.RetryAt = time.Time{}
-		delete(s.marketData.definitionMisses, item.Params.Contract)
+		delete(s.marketCaches.marketData.definitionMisses, item.Params.Contract)
 	}
 	if followed {
-		s.marketData.interest[key] = current
+		s.marketCaches.marketData.interest[key] = current
 	}
-	s.marketData.mu.Unlock()
+	s.marketCaches.marketData.mu.Unlock()
 	if verdict {
 		s.rememberMarketHistoryDefinitionMiss(item.Params.Contract, now, err)
 	}
@@ -288,13 +288,13 @@ const marketHistoryDefinitionMissFloor = 30 * time.Minute
 // verdicts are dropped on the way, and the memory is bounded like interest.
 func (s *Server) rememberMarketHistoryDefinitionMiss(contract rpc.ContractParams, now time.Time, cause error) {
 	miss := s.newMarketHistoryDefinitionMiss(now)
-	s.marketData.mu.Lock()
-	if s.marketData.definitionMisses == nil {
-		s.marketData.definitionMisses = make(map[rpc.ContractParams]marketHistoryDefinitionMiss)
+	s.marketCaches.marketData.mu.Lock()
+	if s.marketCaches.marketData.definitionMisses == nil {
+		s.marketCaches.marketData.definitionMisses = make(map[rpc.ContractParams]marketHistoryDefinitionMiss)
 	}
-	misses := s.marketData.definitionMisses
+	misses := s.marketCaches.marketData.definitionMisses
 	if held, ok := misses[contract]; ok && s.marketHistoryDefinitionMissHolds(held, now) {
-		s.marketData.mu.Unlock()
+		s.marketCaches.marketData.mu.Unlock()
 		return
 	}
 	for other, held := range misses {
@@ -303,11 +303,11 @@ func (s *Server) rememberMarketHistoryDefinitionMiss(contract rpc.ContractParams
 		}
 	}
 	if len(misses) >= 64 {
-		s.marketData.mu.Unlock()
+		s.marketCaches.marketData.mu.Unlock()
 		return
 	}
 	misses[contract] = miss
-	s.marketData.mu.Unlock()
+	s.marketCaches.marketData.mu.Unlock()
 	if s.logger != nil {
 		s.logger.Warnf("market history refresh %s: %v; paused for the rest of this broker session and until at least %s (recorded history is still served)", contract.Symbol, cause, now.Add(marketHistoryDefinitionMissFloor).Format(time.TimeOnly))
 	}
@@ -316,9 +316,9 @@ func (s *Server) rememberMarketHistoryDefinitionMiss(contract rpc.ContractParams
 // clearMarketHistoryDefinitionMiss forgets a verdict the broker has since
 // contradicted with bars.
 func (s *Server) clearMarketHistoryDefinitionMiss(contract rpc.ContractParams) {
-	s.marketData.mu.Lock()
-	delete(s.marketData.definitionMisses, contract)
-	s.marketData.mu.Unlock()
+	s.marketCaches.marketData.mu.Lock()
+	delete(s.marketCaches.marketData.definitionMisses, contract)
+	s.marketCaches.marketData.mu.Unlock()
 }
 
 // marketHistoryDefinitionMissHolds reports whether a verdict still pauses a

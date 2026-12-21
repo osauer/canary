@@ -24,7 +24,7 @@ func TestIndexHedgeNotNeededKeepsExternalLongFuture(t *testing.T) {
 	}
 	v := mandate.Evaluate(*in)
 	result.Verdict = &v
-	s.mandateVerdicts.set(result, in, at, fp, false, s.captureMandateBookBinding())
+	s.engines.mandateVerdicts.set(result, in, at, fp, false, s.captureMandateBookBinding())
 	without := *in
 	without.Legs = nil
 	for _, l := range in.Legs {

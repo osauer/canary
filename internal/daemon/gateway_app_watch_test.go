@@ -67,11 +67,11 @@ func newAppWatchHarness(t *testing.T) *appWatchHarness {
 	h.known.Store(true)
 	h.s.logger = NewLogger(h.log, "info")
 	h.s.now = h.clock
-	h.s.gatewayApp.inspect = func(context.Context) (discover.IBKRApp, bool) {
+	h.s.gateway.gatewayApp.inspect = func(context.Context) (discover.IBKRApp, bool) {
 		h.lookups.Add(1)
 		return h.app.Load().(discover.IBKRApp), h.known.Load()
 	}
-	h.s.gatewayApp.tick = func(time.Duration) (<-chan time.Time, func()) { return h.ticks, func() {} }
+	h.s.gateway.gatewayApp.tick = func(time.Duration) (<-chan time.Time, func()) { return h.ticks, func() {} }
 	// t.Context ends before cleanups run: every poller must be gone by then.
 	t.Cleanup(func() { waitPollerGone(t, h.s) })
 	return h
@@ -80,7 +80,7 @@ func newAppWatchHarness(t *testing.T) *appWatchHarness {
 func waitPollerGone(t *testing.T, s *Server) {
 	t.Helper()
 	deadline := time.Now().Add(2 * time.Second)
-	for s.gatewayApp.polling() {
+	for s.gateway.gatewayApp.polling() {
 		if time.Now().After(deadline) {
 			t.Fatal("process poller still running")
 		}
@@ -110,13 +110,13 @@ func (h *appWatchHarness) refuse(t *testing.T, host string) string {
 
 func (h *appWatchHarness) fail(t *testing.T, host string, err error) string {
 	t.Helper()
-	h.s.attempterFactory = func(discover.Endpoint) connectAttempter { return &fakeAttempter{startErr: err} }
+	h.s.gateway.attempterFactory = func(discover.Endpoint) connectAttempter { return &fakeAttempter{startErr: err} }
 	h.s.connectWithFailover(t.Context(), discover.Endpoint{Host: host, Port: 4001, ClientID: 15, PortOrigin: discover.OriginPinned})
 	h.s.mu.Lock()
 	defer h.s.mu.Unlock()
-	h.s.reconnectFailStreak = 6
-	h.s.lastReconnectAttemptAt = h.clock()
-	return h.s.lastConnectError
+	h.s.gateway.reconnectFailStreak = 6
+	h.s.gateway.lastReconnectAttemptAt = h.clock()
+	return h.s.gateway.lastConnectError
 }
 
 func refusedDialErr(host string) error {
@@ -129,7 +129,7 @@ func (h *appWatchHarness) nextDialAfter() time.Duration {
 	h.s.mu.Lock()
 	defer h.s.mu.Unlock()
 	for d := time.Duration(0); d <= 5*time.Minute; d += time.Second {
-		if h.s.reconnectAllowed(h.s.lastReconnectAttemptAt.Add(d)) {
+		if h.s.reconnectAllowed(h.s.gateway.lastReconnectAttemptAt.Add(d)) {
 			return d
 		}
 	}
@@ -137,7 +137,7 @@ func (h *appWatchHarness) nextDialAfter() time.Duration {
 }
 
 func (h *appWatchHarness) absent() (absent, watching, appeared bool) {
-	w := &h.s.gatewayApp
+	w := &h.s.gateway.gatewayApp
 	w.mu.Lock()
 	defer w.mu.Unlock()
 	return w.absent, w.stop != nil, w.appeared
@@ -194,7 +194,7 @@ func TestAnIBKRAppThatAppearsIsDialledAtOnce(t *testing.T) {
 	h := newAppWatchHarness(t)
 	var dials atomic.Int32
 	h.refuse(t, "127.0.0.1")
-	h.s.attempterFactory = func(discover.Endpoint) connectAttempter {
+	h.s.gateway.attempterFactory = func(discover.Endpoint) connectAttempter {
 		dials.Add(1)
 		return &fakeAttempter{startErr: refusedDialErr("127.0.0.1")}
 	}
@@ -207,9 +207,9 @@ func TestAnIBKRAppThatAppearsIsDialledAtOnce(t *testing.T) {
 	// and leave the appearance tick with no receiver. Acknowledge the captured
 	// absent observation directly instead; no extra poll remains in flight.
 	inspected := make(chan discover.IBKRApp, 2)
-	h.s.gatewayApp.mu.Lock()
-	inspect := h.s.gatewayApp.inspect
-	h.s.gatewayApp.inspect = func(ctx context.Context) (discover.IBKRApp, bool) {
+	h.s.gateway.gatewayApp.mu.Lock()
+	inspect := h.s.gateway.gatewayApp.inspect
+	h.s.gateway.gatewayApp.inspect = func(ctx context.Context) (discover.IBKRApp, bool) {
 		app, known := inspect(ctx)
 		select {
 		case inspected <- app:
@@ -217,7 +217,7 @@ func TestAnIBKRAppThatAppearsIsDialledAtOnce(t *testing.T) {
 		}
 		return app, known
 	}
-	h.s.gatewayApp.mu.Unlock()
+	h.s.gateway.gatewayApp.mu.Unlock()
 	sendTick := func() {
 		t.Helper()
 		select {
@@ -262,7 +262,7 @@ func TestAnIBKRAppThatAppearsIsDialledAtOnce(t *testing.T) {
 	// The app is up but its port still refuses (it is logging in): back to
 	// the ordinary backoff, with the app-specific hint.
 	h.s.mu.Lock()
-	verdict := h.s.lastConnectError
+	verdict := h.s.gateway.lastConnectError
 	h.s.mu.Unlock()
 	if !strings.Contains(verdict, "IB Gateway is running (pid 4242) but its API port is closed") {
 		t.Fatalf("verdict after the app appeared: %q", verdict)
@@ -274,7 +274,7 @@ func waitConnectIdle(t *testing.T, s *Server) {
 	deadline := time.Now().Add(5 * time.Second)
 	for time.Now().Before(deadline) {
 		s.mu.Lock()
-		busy := s.connectInFlight
+		busy := s.gateway.connectInFlight
 		s.mu.Unlock()
 		if !busy {
 			return
@@ -380,7 +380,7 @@ func TestRefusedDialsReuseTheProcessVerdict(t *testing.T) {
 func TestAConnectedGatewayEndsTheNoAppClassification(t *testing.T) {
 	h := newAppWatchHarness(t)
 	h.refuse(t, "127.0.0.1")
-	h.s.attempterFactory = func(discover.Endpoint) connectAttempter { return &fakeAttempter{connectOk: true} }
+	h.s.gateway.attempterFactory = func(discover.Endpoint) connectAttempter { return &fakeAttempter{connectOk: true} }
 	h.s.connectWithFailover(t.Context(), discover.Endpoint{Host: "127.0.0.1", Port: 4001, ClientID: 15, PortOrigin: discover.OriginPinned})
 	if absent, _, _ := h.absent(); absent {
 		t.Fatal("still classified as no IBKR app after a completed handshake")
@@ -395,17 +395,17 @@ func TestAConnectedGatewayEndsTheNoAppClassification(t *testing.T) {
 func TestTheProcessPollerStopsWithTheClassificationAndTheServer(t *testing.T) {
 	h := newAppWatchHarness(t)
 	h.refuse(t, "127.0.0.1")
-	if !h.s.gatewayApp.polling() {
+	if !h.s.gateway.gatewayApp.polling() {
 		t.Fatal("no poller during an outage with no IBKR app")
 	}
-	h.s.gatewayApp.reset()
+	h.s.gateway.gatewayApp.reset()
 	waitPollerGone(t, h.s)
 
 	ctx, cancel := context.WithCancel(t.Context())
-	h.s.gatewayApp.mu.Lock()
-	h.s.gatewayApp.checkedAt = time.Time{}
-	h.s.gatewayApp.mu.Unlock()
-	if _, ok := h.s.classifyRefusedDial(ctx, discover.Endpoint{Host: "127.0.0.1", Port: 4001}, refusedDialErr("127.0.0.1")); !ok || !h.s.gatewayApp.polling() {
+	h.s.gateway.gatewayApp.mu.Lock()
+	h.s.gateway.gatewayApp.checkedAt = time.Time{}
+	h.s.gateway.gatewayApp.mu.Unlock()
+	if _, ok := h.s.classifyRefusedDial(ctx, discover.Endpoint{Host: "127.0.0.1", Port: 4001}, refusedDialErr("127.0.0.1")); !ok || !h.s.gateway.gatewayApp.polling() {
 		t.Fatal("no poller after the second classification")
 	}
 	cancel()

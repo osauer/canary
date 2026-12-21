@@ -168,8 +168,8 @@ func (s *Server) handleCoreResolve(ctx context.Context, req *rpc.Request) (*rpc.
 		}
 	}
 	var pinned *risk.ConstitutionMandateCore
-	if s.riskPolicies != nil {
-		if c := s.riskPolicies.snapshot().policy; c != nil && c.Mandate != nil {
+	if s.policies.riskPolicies != nil {
+		if c := s.policies.riskPolicies.snapshot().policy; c != nil && c.Mandate != nil {
 			pinned = c.Mandate.Core
 		}
 	}
@@ -275,7 +275,7 @@ func (s *Server) resolveInstrument(ctx context.Context, inst register.Instrument
 			s.logger.Warnf("%s's contract: %s; %s holds", name, next.hold, name)
 		}
 	}
-	st := &s.coreTargets
+	st := &s.engines.coreTargets
 	st.mu.Lock()
 	if st.pins == nil {
 		st.pins = map[string]corePin{}
@@ -287,7 +287,7 @@ func (s *Server) resolveInstrument(ctx context.Context, inst register.Instrument
 
 // pinOf is the last resolution of a request, or an empty pin.
 func (s *Server) pinOf(request string) corePin {
-	st := &s.coreTargets
+	st := &s.engines.coreTargets
 	st.mu.Lock()
 	defer st.mu.Unlock()
 	return st.pins[request]
@@ -387,7 +387,7 @@ func coreUsedScope(isin, ccy string) string {
 // loaded once from the database.
 func (s *Server) coreUsed(ctx context.Context, isin, ccy string) *coreContract {
 	key := isin + "|" + ccy
-	st := &s.coreTargets
+	st := &s.engines.coreTargets
 	st.mu.Lock()
 	defer st.mu.Unlock()
 	if st.used == nil {
@@ -417,7 +417,7 @@ func (s *Server) coreUsed(ctx context.Context, isin, ccy string) *coreContract {
 // for this process and says so.
 func (s *Server) rememberCore(ctx context.Context, k *coreContract) error {
 	key := k.ISIN + "|" + k.Currency
-	st := &s.coreTargets
+	st := &s.engines.coreTargets
 	st.mu.Lock()
 	defer st.mu.Unlock()
 	if st.used == nil {
@@ -447,10 +447,10 @@ func (s *Server) rememberCore(ctx context.Context, k *coreContract) error {
 // coreContractInUse is the core's line of its last resolution, nil while
 // the core holds on its contract or none was resolved.
 func (s *Server) coreContractInUse() *coreContract {
-	if s.riskPolicies == nil {
+	if s.policies.riskPolicies == nil {
 		return nil
 	}
-	c := s.riskPolicies.snapshot().policy
+	c := s.policies.riskPolicies.snapshot().policy
 	if c == nil || c.Mandate == nil || c.Mandate.Core == nil {
 		return nil
 	}
@@ -461,7 +461,7 @@ func (s *Server) coreContractInUse() *coreContract {
 // instrumentInUse is the line any strategy's last resolution uses for an
 // ISIN, nil while none does.
 func (s *Server) instrumentInUse(isin string) *coreContract {
-	st := &s.coreTargets
+	st := &s.engines.coreTargets
 	st.mu.Lock()
 	defer st.mu.Unlock()
 	for _, pin := range st.pins {
@@ -504,10 +504,10 @@ func (s *Server) instrumentPinState(inst register.Instrument) (contract *coreCon
 // index fund and moves it with its returns proxy (mandate.Input.LineISINs).
 // Nil while the register names no instrument.
 func (s *Server) registerFundLines(ctx context.Context) map[string]string {
-	if s == nil || s.riskPolicies == nil {
+	if s == nil || s.policies.riskPolicies == nil {
 		return nil
 	}
-	c := s.riskPolicies.snapshot().policy
+	c := s.policies.riskPolicies.snapshot().policy
 	if c == nil || c.Mandate == nil {
 		return nil
 	}
@@ -545,10 +545,10 @@ func mandateConLegID(conID int) string { return fmt.Sprintf("con:%d", conID) }
 // the one it last used. The mandate's forced reduction and the owner's own
 // orders still reach them.
 func (s *Server) coreContractIDs(ctx context.Context) []int {
-	if s == nil || s.riskPolicies == nil {
+	if s == nil || s.policies.riskPolicies == nil {
 		return nil
 	}
-	c := s.riskPolicies.snapshot().policy
+	c := s.policies.riskPolicies.snapshot().policy
 	if c == nil || c.Mandate == nil || c.Mandate.Core == nil {
 		return nil
 	}

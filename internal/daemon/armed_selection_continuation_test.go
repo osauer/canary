@@ -33,7 +33,7 @@ func armedSelectionSources(p *rpc.PositionsResult) rpc.TradeProposalSourceFinger
 // settled fill inside the same exposure buckets exercises the real identity.
 func armedSelectionInstall(t *testing.T, rig *automaticTestRig, p rpc.TradeProposal, src rpc.TradeProposalSourceFingerprints) rpc.TradeProposal {
 	t.Helper()
-	policy, status := rig.server.protectionPolicies.Active()
+	policy, status := rig.server.policies.protectionPolicies.Active()
 	previous := rig.engine.snapshotForRead(false, false)
 	p.Revision = rig.engine.rowRevision(status.EffectiveFingerprint, src, rig.scope, p, previous)
 	snap := rpc.TradeProposalSnapshot{Kind: rpc.TradeProposalSnapshotKind, SchemaVersion: rpc.TradeProposalSnapshotSchemaVersion, AsOf: rig.now,

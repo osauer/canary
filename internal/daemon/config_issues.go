@@ -24,11 +24,11 @@ func (s *Server) addConfigIssue(issue config.Issue) {
 	if s == nil {
 		return
 	}
-	s.configIssuesMu.Lock()
-	defer s.configIssuesMu.Unlock()
-	s.configIssues = append(s.configIssues, issue)
-	if s.configIssuesAt.IsZero() {
-		s.configIssuesAt = time.Now().UTC()
+	s.policies.configIssuesMu.Lock()
+	defer s.policies.configIssuesMu.Unlock()
+	s.policies.configIssues = append(s.policies.configIssues, issue)
+	if s.policies.configIssuesAt.IsZero() {
+		s.policies.configIssuesAt = time.Now().UTC()
 	}
 }
 
@@ -38,9 +38,9 @@ func (s *Server) configIssuesSnapshot() ([]config.Issue, time.Time) {
 	if s == nil {
 		return nil, time.Time{}
 	}
-	s.configIssuesMu.Lock()
-	defer s.configIssuesMu.Unlock()
-	return slices.Clone(s.configIssues), s.configIssuesAt
+	s.policies.configIssuesMu.Lock()
+	defer s.policies.configIssuesMu.Unlock()
+	return slices.Clone(s.policies.configIssues), s.policies.configIssuesAt
 }
 
 // configPausesAutomation reports whether a section that shapes pre-authorised

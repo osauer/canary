@@ -170,10 +170,10 @@ func (src sessionBillSource) held(ctx context.Context, conID int, ccy string, se
 	return lines, err
 }
 func (s *Server) heldGermanBinding(ctx context.Context, row rpc.PositionView, now time.Time) (cashSweepBillCandidate, error) {
-	if s.protectionPolicies == nil {
+	if s.policies.protectionPolicies == nil {
 		return cashSweepBillCandidate{}, fmt.Errorf("no German bill policy is active")
 	}
-	policy, _ := s.protectionPolicies.Active()
+	policy, _ := s.policies.protectionPolicies.Active()
 	bucket := policy.Cash.Sweep
 	if !bucket.enabled() {
 		return cashSweepBillCandidate{}, fmt.Errorf("cash sweep is disabled")

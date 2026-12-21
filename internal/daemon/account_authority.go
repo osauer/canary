@@ -218,7 +218,7 @@ func (s *Server) readAccountSnapshot(ctx context.Context, reader accountReader) 
 	}
 	s.mu.Unlock()
 
-	result, err := s.accountSnapshots.read(ctx, operationCtx, source, func(parent context.Context) (*broker.AccountSummary, broker.Provenance, error) {
+	result, err := s.accounts.accountSnapshots.read(ctx, operationCtx, source, func(parent context.Context) (*broker.AccountSummary, broker.Provenance, error) {
 		requestCtx, cancel := context.WithTimeout(parent, 8*time.Second)
 		defer cancel()
 		return reader.Summary(requestCtx, 8*time.Second)

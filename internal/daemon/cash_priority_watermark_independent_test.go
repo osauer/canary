@@ -31,7 +31,11 @@ func TestIndependentPriorityWatermarkFailureCannotConfirmReplay(t *testing.T) {
 	if err = store.bindCore(t.Context(), core); err != nil {
 		t.Fatal(err)
 	}
-	s := &Server{platformSettings: store}
+	s := &Server{
+		policies: policyRuntime{
+			platformSettings: store,
+		},
+	}
 	value := "balanced"
 	fail = true
 	if _, err = saveCashPreference(t, s, &value, 1, "watermark-failed"); err == nil {
@@ -63,7 +67,11 @@ func TestIndependentPriorityWatermarkFailureCannotConfirmReplay(t *testing.T) {
 	if err = recovered.bindCore(t.Context(), reopened); err != nil {
 		t.Fatal(err)
 	}
-	s = &Server{platformSettings: recovered}
+	s = &Server{
+		policies: policyRuntime{
+			platformSettings: recovered,
+		},
+	}
 	eur := "eur_first"
 	if _, err = saveCashPreference(t, s, &eur, 2, "after-explicit-reopen"); err != nil {
 		t.Fatal(err)

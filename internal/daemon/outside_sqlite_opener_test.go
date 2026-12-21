@@ -76,7 +76,13 @@ func openWatchedStore(t *testing.T) (*Server, *corestore.Store, string, *bytes.B
 	}
 	t.Cleanup(func() { _ = store.Close() })
 	var logs bytes.Buffer
-	s := &Server{coreStore: store, coreStorePath: path, logger: NewLogger(&logs, "warn")}
+	s := &Server{
+		coreStore: store,
+		logger:    NewLogger(&logs, "warn"),
+		storage: storageRuntime{
+			coreStorePath: path,
+		},
+	}
 	s.checkOutsideSQLiteOpeners(t.Context())
 	if logs.Len() != 0 || !store.Health().Ready {
 		t.Fatalf("own connection reported: %s %+v", logs.String(), store.Health())
@@ -168,7 +174,7 @@ func TestDaemonWritesNoAccountDataOutsideItsStore(t *testing.T) {
 	cacheHome := t.TempDir()
 	t.Setenv("XDG_CACHE_HOME", cacheHome)
 	s, scope, _ := flexCashSourceTestServer(t)
-	s.productionStateDatabase = true
+	s.storage.productionStateDatabase = true
 	raw := syntheticFlexCashSourceXML(scope.Account, "20260930", "20260930", "20261001;003000", "11000")
 	raw = bytes.Replace(raw, []byte("<EquitySummaryInBase>"), fmt.Appendf(nil,
 		`<OpenPositions><OpenPosition accountId="%s" assetCategory="STK" currency="USD" fxRateToBase="0.92" symbol="ZQXHELD" conid="123" reportDate="20260930" position="10" multiplier="1" markPrice="110" costBasisPrice="100" costBasisMoney="1000" fifoPnlUnrealized="100" side="Long" levelOfDetail="SUMMARY" /></OpenPositions><EquitySummaryInBase>`,

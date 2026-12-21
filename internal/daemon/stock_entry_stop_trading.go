@@ -62,7 +62,7 @@ func (s *Server) placeProtectedStockAdd(ctx context.Context, p rpc.OrderPlacePar
 		return nil, err
 	}
 	// One consumed token and both identities become durable before either frame.
-	if err := s.orderJournal.StagePreTransmit(payload.TokenID, payload.AuthorityEpoch, payload.SignerGeneration, childID, corestore.ActionPlace, coreOrderOrigin(p.Origin), events); err != nil {
+	if err := s.orders.orderJournal.StagePreTransmit(payload.TokenID, payload.AuthorityEpoch, payload.SignerGeneration, childID, corestore.ActionPlace, coreOrderOrigin(p.Origin), events); err != nil {
 		return nil, fmt.Errorf("%w: %w", ErrTradingDisabled, err)
 	}
 	order := previewIBKROrderForStatus(draft, status)
@@ -136,7 +136,7 @@ func (s *Server) submitBoundStockEntryStop(ctx context.Context, binding brokerWr
 // while trading is frozen; it is sent at most once per entry, since the
 // cancel request leaves the record pending_cancel.
 func (s *Server) withdrawUnprotectedEntries(ctx context.Context) {
-	if s == nil || ctx == nil || ctx.Err() != nil || s.orderJournal == nil || !s.orderBrokerWritesEnabled() {
+	if s == nil || ctx == nil || ctx.Err() != nil || s.orders.orderJournal == nil || !s.orderBrokerWritesEnabled() {
 		return
 	}
 	views, events, err := s.loadOrderViews()
@@ -155,8 +155,8 @@ func (s *Server) withdrawUnprotectedEntries(ctx context.Context) {
 }
 
 func (s *Server) withdrawUnprotectedEntry(ctx context.Context, parent rpc.OrderView) error {
-	s.brokerWriteMu.Lock()
-	defer s.brokerWriteMu.Unlock()
+	s.brokerWrites.brokerWriteMu.Lock()
+	defer s.brokerWrites.brokerWriteMu.Unlock()
 	views, events, err := s.loadOrderViews()
 	if err != nil {
 		return err
@@ -171,8 +171,8 @@ func (s *Server) withdrawUnprotectedEntry(ctx context.Context, parent rpc.OrderV
 	if !still {
 		return errors.New("the entry no longer waits for withdrawal")
 	}
-	s.protectiveStopGuardGrant.Store(&protectiveStopGuardWriteGrant{Kind: protectiveStopGuardCancel, OrderRef: parent.OrderRef, ReservedOrderID: parent.ReservedOrderID})
-	defer s.protectiveStopGuardGrant.Store(nil)
+	s.brokerWrites.protectiveStopGuardGrant.Store(&protectiveStopGuardWriteGrant{Kind: protectiveStopGuardCancel, OrderRef: parent.OrderRef, ReservedOrderID: parent.ReservedOrderID})
+	defer s.brokerWrites.protectiveStopGuardGrant.Store(nil)
 	_, err = s.cancelOrderForAction(ctx, rpc.OrderCancelParams{ID: parent.OrderRef, Origin: rpc.OrderOriginDaemonProtectiveGuard}, corestore.ActionCancel)
 	return err
 }

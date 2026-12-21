@@ -22,7 +22,7 @@ func keepMandateEvaluationAt(t *testing.T, s *Server, pos *rpc.PositionsResult, 
 		fixture.Input.FXNow = map[string]float64{}
 	}
 	fixture.Input.FXNow["USD"] = 0.9
-	s.mandateVerdicts.set(fixture.Result, fixture.Input, mandateTestNow, s.riskPolicies.snapshot().policy.FingerprintKey(), false, s.captureMandateBookBinding())
+	s.engines.mandateVerdicts.set(fixture.Result, fixture.Input, mandateTestNow, s.policies.riskPolicies.snapshot().policy.FingerprintKey(), false, s.captureMandateBookBinding())
 }
 
 func hedgeSale(qty int) rpc.OrderDraft {

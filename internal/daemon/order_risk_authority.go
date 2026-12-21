@@ -996,7 +996,7 @@ func (s *Server) bindPreviewOrderRiskAuthority(ctx context.Context, binding *bro
 }
 
 func (s *Server) ensureNoOtherOpenStrategyOrder(status rpc.TradingStatus, strategyID, currentOrderRef string) error {
-	events, err := s.orderJournal.LoadEvents(0)
+	events, err := s.orders.orderJournal.LoadEvents(0)
 	if err != nil {
 		return fmt.Errorf("%w: current order history is unavailable: %v", ErrTradingDisabled, err)
 	}

@@ -74,54 +74,54 @@ func (s *Server) bindAuthoritativeDaemonState(ctx context.Context, core *coresto
 		return fmt.Errorf("daemon SQLite authority is unavailable")
 	}
 	s.coreStore = core
-	if s.platformSettings == nil {
-		s.platformSettings = &platformSettingsStore{data: platformSettingsData{Version: platformSettingsDocVersion}}
+	if s.policies.platformSettings == nil {
+		s.policies.platformSettings = &platformSettingsStore{data: platformSettingsData{Version: platformSettingsDocVersion}}
 	}
-	if err := s.platformSettings.bindCore(ctx, core); err != nil {
+	if err := s.policies.platformSettings.bindCore(ctx, core); err != nil {
 		return err
 	}
-	if s.orderStaging == nil {
-		s.orderStaging = &orderStagingStore{}
+	if s.orders.orderStaging == nil {
+		s.orders.orderStaging = &orderStagingStore{}
 	}
-	if err := s.orderStaging.bindCore(ctx, core); err != nil {
+	if err := s.orders.orderStaging.bindCore(ctx, core); err != nil {
 		// A staging record this build cannot read stops staging, not the
 		// daemon: the switch is never guessed.
-		s.orderStaging.mu.Lock()
-		s.orderStaging.unreadable = err
-		s.orderStaging.mu.Unlock()
+		s.orders.orderStaging.mu.Lock()
+		s.orders.orderStaging.unreadable = err
+		s.orders.orderStaging.mu.Unlock()
 		s.warnf("order staging is unavailable: its stored record cannot be read: %v", err)
 	}
 
-	if s.riskCapital == nil {
-		s.riskCapital = &riskCapitalStore{now: s.now}
+	if s.policies.riskCapital == nil {
+		s.policies.riskCapital = &riskCapitalStore{now: s.now}
 	}
-	if err := s.riskCapital.bindCore(ctx, core); err != nil {
+	if err := s.policies.riskCapital.bindCore(ctx, core); err != nil {
 		return err
 	}
-	if s.nudges == nil {
-		s.nudges = &nudgeStateStore{now: s.now}
+	if s.policies.nudges == nil {
+		s.policies.nudges = &nudgeStateStore{now: s.now}
 	}
-	if err := s.nudges.bindCore(ctx, core); err != nil {
+	if err := s.policies.nudges.bindCore(ctx, core); err != nil {
 		return err
 	}
-	s.riskCapital.nudges = s.nudges
-	s.riskCapital.observeConfirmedFlows = s.observeConfirmedFlows
+	s.policies.riskCapital.nudges = s.policies.nudges
+	s.policies.riskCapital.observeConfirmedFlows = s.observeConfirmedFlows
 	if err := s.flex.flexFetch.bindCore(ctx, core); err != nil {
 		return err
 	}
-	if err := s.dailyPnLObservations.bindCore(ctx, core); err != nil {
+	if err := s.accounts.dailyPnLObservations.bindCore(ctx, core); err != nil {
 		return err
 	}
-	if err := s.dailyPnLCloseCaptures.bindCore(ctx, core); err != nil {
+	if err := s.accounts.dailyPnLCloseCaptures.bindCore(ctx, core); err != nil {
 		return err
 	}
-	if err := s.accountIntraday.bindCore(ctx, core); err != nil {
+	if err := s.accounts.accountIntraday.bindCore(ctx, core); err != nil {
 		return err
 	}
-	if err := s.brokerPermissions.bindCore(ctx, core); err != nil {
+	if err := s.orders.brokerPermissions.bindCore(ctx, core); err != nil {
 		return err
 	}
-	if err := s.pushDeliveryProof.bindCore(ctx, core); err != nil {
+	if err := s.accounts.pushDeliveryProof.bindCore(ctx, core); err != nil {
 		if !errors.Is(err, errPushDeliveryProofDiscarded) {
 			return err
 		}
@@ -134,19 +134,19 @@ func (s *Server) bindAuthoritativeDaemonState(ctx context.Context, core *coresto
 	if err != nil {
 		return err
 	}
-	s.setupMarkouts = newSetupMarkoutRuntime(markouts)
+	s.setups.setupMarkouts = newSetupMarkoutRuntime(markouts)
 	fillQuotes, err := bindFillQuoteRuntime(ctx, core)
 	if err != nil {
 		return err
 	}
-	s.fillQuotes = fillQuotes
+	s.accounts.fillQuotes = fillQuotes
 	if err := s.bindDecisionStores(ctx, core); err != nil {
 		return err
 	}
 	// Policy source remains operator TOML, but its status transitions are
 	// journaled only after the SQLite risk-capital authority is installed.
-	if s.riskPolicies != nil {
-		s.riskPolicies.reload()
+	if s.policies.riskPolicies != nil {
+		s.policies.riskPolicies.reload()
 	}
 	return nil
 }
@@ -158,18 +158,18 @@ func (s *Server) bindDecisionStores(ctx context.Context, core *corestore.Store) 
 	if s.regime.stressDecisions == nil {
 		s.regime.stressDecisions = &stressDecisionJournal{}
 	}
-	if s.proposalOutcomes == nil {
-		s.proposalOutcomes = &proposalOutcomeStore{}
+	if s.engines.proposalOutcomes == nil {
+		s.engines.proposalOutcomes = &proposalOutcomeStore{}
 	}
 	s.regime.regimeDecisions.core = core
 	s.regime.stressDecisions.core = core
-	s.proposalOutcomes.core = core
-	s.proposalOutcomes.mu.Lock()
-	keys, err := s.proposalOutcomes.loadOutcomeKeysLocked()
+	s.engines.proposalOutcomes.core = core
+	s.engines.proposalOutcomes.mu.Lock()
+	keys, err := s.engines.proposalOutcomes.loadOutcomeKeysLocked()
 	if err == nil {
-		s.proposalOutcomes.outcomeKeys = keys
+		s.engines.proposalOutcomes.outcomeKeys = keys
 	}
-	s.proposalOutcomes.mu.Unlock()
+	s.engines.proposalOutcomes.mu.Unlock()
 	if err != nil {
 		return fmt.Errorf("load proposal outcomes from SQLite: %w", err)
 	}

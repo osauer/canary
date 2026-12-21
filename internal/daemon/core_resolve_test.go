@@ -101,7 +101,7 @@ func TestCoreContractFromIBKRsRecordForTheISIN(t *testing.T) {
 	srv.testSeams.coreListingsForTest = fake.lookup
 	k := srv.coreResolve(t.Context(), c)
 	if k == nil {
-		t.Fatalf("no contract: %+v", srv.coreTargets.pins)
+		t.Fatalf("no contract: %+v", srv.engines.coreTargets.pins)
 	}
 	asked := fake.asked[0]
 	if asked.ISIN != core.ISIN || asked.Currency != core.Currency || asked.ConID != 0 || len(asked.Venues) != 0 || len(asked.Symbols) != 0 {
@@ -159,9 +159,9 @@ func TestCoreContractHoldsOnWhatItCannotUse(t *testing.T) {
 	resolve := func(listings []ibkrlib.Listing, err error) (*coreContract, string) {
 		t.Helper()
 		srv.testSeams.coreListingsForTest = (&coreFakeListings{listings: listings, err: err}).lookup
-		srv.coreTargets.mu.Lock()
-		srv.coreTargets.pins = nil
-		srv.coreTargets.mu.Unlock()
+		srv.engines.coreTargets.mu.Lock()
+		srv.engines.coreTargets.pins = nil
+		srv.engines.coreTargets.mu.Unlock()
 		k := srv.coreResolve(t.Context(), c)
 		_, hold, _, _ := srv.corePinState(c.Mandate.Core)
 		return k, hold
@@ -240,7 +240,7 @@ func TestCoreContractHoldsOnWhatItCannotUse(t *testing.T) {
 func TestCoreContractRememberedAcrossARestart(t *testing.T) {
 	c := testCoreConstitution()
 	srv := coreTestServer(t, c, mandateTestPositions(100), 0.25)
-	srv.coreTargets = coreTargetStore{}
+	srv.engines.coreTargets = coreTargetStore{}
 	other := coreTestLondonListing()
 	coreAnswer(t, srv, other)
 	if _, hold, _, _ := srv.corePinState(c.Mandate.Core); !strings.Contains(hold, "the core last used contract 9030 IBCF on IBIS") {

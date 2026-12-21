@@ -22,7 +22,7 @@ var opendNotServed = []string{"Edge", "reconciliation", "statement reporting", "
 
 // brokerCapabilities says what the daemon's broker can do.
 func (s *Server) brokerCapabilities() *rpc.BrokerCapabilities {
-	if s != nil && s.opend != nil {
+	if s != nil && s.opendBroker.opend != nil {
 		return &rpc.BrokerCapabilities{Broker: "opend", Preview: rpc.BrokerPreviewMaxQuantity, Unlock: "owner_in_opend", Statements: "none"}
 	}
 	return &rpc.BrokerCapabilities{Broker: "ibkr", Preview: rpc.BrokerPreviewWhatIf, Unlock: "not_required", Statements: "flex", Reconciliation: true, Edge: true}
@@ -30,7 +30,7 @@ func (s *Server) brokerCapabilities() *rpc.BrokerCapabilities {
 
 // opendHealth is OpenD's own state for the status rows.
 func (s *Server) opendHealth() *rpc.OpenDHealth {
-	conn := s.opend.Connector()
+	conn := s.opendBroker.opend.Connector()
 	h := conn.Health()
 	load := conn.Load()
 	out := &rpc.OpenDHealth{
@@ -70,10 +70,10 @@ func (s *Server) opendHealth() *rpc.OpenDHealth {
 // and never counts against the verdict; the session and the account rows read
 // OpenD's session and name OpenD as their provider.
 func (s *Server) opendDataHealth(rows []rpc.DataSourceHealth, scope string, now time.Time) ([]rpc.DataSourceHealth, string) {
-	if s.opend == nil {
+	if s.opendBroker.opend == nil {
 		return rows, scope
 	}
-	health := s.opend.Health()
+	health := s.opendBroker.opend.Health()
 	ready := health.Ready && !health.BackendDown
 	if ready {
 		scope = "current"
@@ -121,8 +121,8 @@ func dataHealthIBKROnly(id string) bool {
 // An OpenD daemon holds no connector that can send, so the check stays closed
 // with its session up, and then the session is not the reason.
 func (s *Server) brokerLinkNotReady() string {
-	if s.opend != nil {
-		if s.opend.Connector().IsReady() {
+	if s.opendBroker.opend != nil {
+		if s.opendBroker.opend.Connector().IsReady() {
 			return "Canary does not send orders through OpenD"
 		}
 		return "the broker link to OpenD is not ready"
@@ -136,7 +136,7 @@ const opendAccountEndingDigits = 4
 // brokerLinkBlockerCode is the readiness code that goes with brokerLinkNotReady:
 // an OpenD session that is up is not a gateway outage, and waiting will not clear it.
 func (s *Server) brokerLinkBlockerCode() string {
-	if s.opend != nil && s.opend.Connector().IsReady() {
+	if s.opendBroker.opend != nil && s.opendBroker.opend.Connector().IsReady() {
 		return brokerWritesNotServedCode
 	}
 	return "gateway_unavailable"
@@ -153,7 +153,7 @@ func brokerReconnectAction(scope brokerStateScope, then string) string {
 // underOpenD says the cash sweep and currency levelling are off: they size orders
 // from a ledger rate, and OpenD's rate is implied, not quoted.
 func (e *proposalEngine) underOpenD() bool {
-	return e != nil && e.server != nil && e.server.opend != nil
+	return e != nil && e.server != nil && e.server.opendBroker.opend != nil
 }
 
 // opendSubsystems lists the subsystems this broker has.

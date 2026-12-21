@@ -21,8 +21,8 @@ import (
 // step is still planned, so a sale or fill between the pass and the lock
 // never turns into a stale write.
 func (s *Server) protectiveStopGuardWrite(ctx context.Context, step protectiveStopGuardStep) error {
-	s.brokerWriteMu.Lock()
-	defer s.brokerWriteMu.Unlock()
+	s.brokerWrites.brokerWriteMu.Lock()
+	defer s.brokerWrites.brokerWriteMu.Unlock()
 	steps, paused := s.planProtectiveStopGuardPass(ctx, s.currentBrokerStateScope())
 	if paused != "" {
 		return errors.New(paused)
@@ -39,8 +39,8 @@ func (s *Server) protectiveStopGuardWrite(ctx context.Context, step protectiveSt
 		return errors.New("the step no longer applies to current evidence")
 	}
 	view := step.View
-	s.protectiveStopGuardGrant.Store(&protectiveStopGuardWriteGrant{Kind: step.Kind, OrderRef: view.OrderRef, ReservedOrderID: view.ReservedOrderID, Quantity: step.Target, Trail: cloneTrailSpec(view.Trail), Filled: view.Filled, Position: step.Position, Remaining: step.Remaining})
-	defer s.protectiveStopGuardGrant.Store(nil)
+	s.brokerWrites.protectiveStopGuardGrant.Store(&protectiveStopGuardWriteGrant{Kind: step.Kind, OrderRef: view.OrderRef, ReservedOrderID: view.ReservedOrderID, Quantity: step.Target, Trail: cloneTrailSpec(view.Trail), Filled: view.Filled, Position: step.Position, Remaining: step.Remaining})
+	defer s.brokerWrites.protectiveStopGuardGrant.Store(nil)
 	switch step.Kind {
 	case protectiveStopGuardCancel:
 		_, err := s.cancelOrderForAction(ctx, rpc.OrderCancelParams{ID: view.OrderRef, Origin: rpc.OrderOriginDaemonProtectiveGuard}, corestore.ActionCancel)

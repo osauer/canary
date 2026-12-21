@@ -30,7 +30,7 @@ func TestArmedAutomaticLockSafetyShrinkReachesBroker(t *testing.T) {
 	if got.OrderID != 1002 || got.TotalQty != 50 || got.OrderType != rpc.OrderTypeTRAIL || got.TIF != rpc.OrderTIFGTC || got.AuxPrice != 8.5 || got.TrailStopPrice != 90 {
 		t.Fatalf("safety shrink changed existing protection terms: %+v", got)
 	}
-	if r.srv.protectiveStopGuardGrant.Load() != nil {
+	if r.srv.brokerWrites.protectiveStopGuardGrant.Load() != nil {
 		t.Fatal("safety exception outlived its broker write")
 	}
 }
@@ -67,7 +67,7 @@ func TestArmedAutomaticLockFullPositionShrinkReachesBroker(t *testing.T) {
 			}
 			ack.Type, ack.SendState, ack.Status = orderJournalEventBrokerAcknowledged, orderSendStateBrokerAcknowledged, "Submitted"
 			ack.Remaining, ack.Filled, ack.At = 100-tc.filled, tc.filled, rig.now
-			if err := rig.server.orderJournal.Append(ack); err != nil {
+			if err := rig.server.orders.orderJournal.Append(ack); err != nil {
 				t.Fatal(err)
 			}
 			original := broker.orders[0]

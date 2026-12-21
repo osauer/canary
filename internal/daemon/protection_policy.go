@@ -394,7 +394,7 @@ func (s *Server) installProtectionPolicyManager() {
 	cfg := s.cfg.AutoTrade.WithDefaults()
 	pm := newProtectionPolicyManager(cfg.PolicyFile, cfg.HotReloadEnabled(), cfg.ReloadIntervalDuration(), s.now)
 	pm.reload()
-	s.protectionPolicies = pm
+	s.policies.protectionPolicies = pm
 }
 
 func newProtectionPolicyManager(path string, hotReload bool, interval time.Duration, now func() time.Time) *protectionPolicyManager {

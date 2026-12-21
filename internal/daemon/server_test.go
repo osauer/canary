@@ -234,11 +234,11 @@ func TestStartOpensSocketBeforeGatewayHandshake(t *testing.T) {
 		StateDatabasePath: filepath.Join(dir, "daemon.db"),
 	})
 
-	srv.orderJournal = newOrderJournalStore(filepath.Join(dir, "order-journal.jsonl"))
+	srv.orders.orderJournal = newOrderJournalStore(filepath.Join(dir, "order-journal.jsonl"))
 	acceptCheck := make(chan error, 1)
 	srv.testSeams.initialAcceptLoopStartedForTest = func() {
 		srv.mu.Lock()
-		inFlight := srv.connectInFlight
+		inFlight := srv.gateway.connectInFlight
 		srv.mu.Unlock()
 		if !inFlight {
 			acceptCheck <- errors.New("RPC accept loop exposed before initial connection claimed the in-flight gate")
@@ -247,7 +247,7 @@ func TestStartOpensSocketBeforeGatewayHandshake(t *testing.T) {
 		acceptCheck <- nil
 	}
 	startCheck := make(chan error, 1)
-	srv.attempterFactory = func(_ discover.Endpoint) connectAttempter {
+	srv.gateway.attempterFactory = func(_ discover.Endpoint) connectAttempter {
 		return &fakeAttempter{
 			blockUntilCtxDone: true,
 			startCheck: func() error {
@@ -364,7 +364,11 @@ func TestMajorBridgeAcceptsCompletedV2AndRejectsInterruptedV2(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = store.Close() })
-	s := &Server{productionStateDatabase: true}
+	s := &Server{
+		storage: storageRuntime{
+			productionStateDatabase: true,
+		},
+	}
 	write := func(status string, revision int64) {
 		t.Helper()
 		raw, _ := json.Marshal(map[string]any{"status": status, "created_at": time.Now().UTC()})

@@ -32,17 +32,22 @@ func TestExerciseReservationsSurviveReloadAndOnlyDefinitelyUnsentReleases(t *tes
 			s := newOrderPreviewTestServer(t, config.Trading{Mode: config.TradingModePaper})
 			scope := brokerStateScope{Account: "DU1234567", Mode: rpc.AccountModePaper}
 			event := orderJournalEvent{At: time.Now(), Type: orderJournalEventSendAttempted, Endpoint: "127.0.0.1:4002", ClientID: 31, Action: rpc.OpportunityActionExercise, Account: scope.Account, Mode: scope.Mode, PreviewTokenID: "token", OrderRef: "request", AttemptID: "attempt", ActionKind: corestore.ActionExercise}
-			if err := s.orderJournal.Append(event); err != nil {
+			if err := s.orders.orderJournal.Append(event); err != nil {
 				t.Fatal(err)
 			}
 			// A new server facade reads only durable journal/core authority, no process cache.
-			restarted := &Server{orderJournal: s.orderJournal, coreStore: s.coreStore}
+			restarted := &Server{
+				coreStore: s.coreStore,
+				orders: orderRuntime{
+					orderJournal: s.orders.orderJournal,
+				},
+			}
 			pending, err := restarted.pendingExercises(t.Context(), scope)
 			if err != nil || len(pending) != 1 {
 				t.Fatalf("restart pending=%v err=%v", pending, err)
 			}
 			event.Type = orderJournalEventSendCompleted
-			if err := s.orderJournal.Append(event); err != nil {
+			if err := s.orders.orderJournal.Append(event); err != nil {
 				t.Fatal(err)
 			}
 			pending, err = restarted.pendingExercises(t.Context(), scope)
@@ -51,7 +56,7 @@ func TestExerciseReservationsSurviveReloadAndOnlyDefinitelyUnsentReleases(t *tes
 			}
 			event.Type = orderJournalEventSendError
 			event.SendDisposition = disposition
-			if err := s.orderJournal.Append(event); err != nil {
+			if err := s.orders.orderJournal.Append(event); err != nil {
 				t.Fatal(err)
 			}
 			pending, err = restarted.pendingExercises(t.Context(), scope)
@@ -82,7 +87,7 @@ func TestExerciseReservationsRespectDirectionAndStrategyLegs(t *testing.T) {
 		t.Run(side, func(t *testing.T) {
 			s := newOrderPreviewTestServer(t, config.Trading{Mode: config.TradingModePaper})
 			event := orderJournalEvent{At: s.orderNow(), Type: orderJournalEventSendAttempted, ActionKind: corestore.ActionExercise, Action: rpc.OpportunityActionExercise, Account: "DU1234567", Mode: rpc.AccountModePaper, Endpoint: "127.0.0.1:4002", ClientID: 31, AttemptID: "direction", PreviewTokenID: "token", OrderRef: "request", ExerciseReservation: &exerciseReservation{Option: rpc.ContractParams{ConID: 101}, Underlying: rpc.ContractParams{ConID: 102}, UnderlyingAction: side}}
-			if err := s.orderJournal.Append(event); err != nil {
+			if err := s.orders.orderJournal.Append(event); err != nil {
 				t.Fatal(err)
 			}
 			opposite := rpc.OrderActionBuy

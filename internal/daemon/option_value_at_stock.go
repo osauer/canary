@@ -81,22 +81,22 @@ func (s *Server) rememberOptionStockQuote(key string, q rpc.Quote, now time.Time
 		return
 	}
 	quote, ok := optionStockQuoteFrom(q)
-	s.optionStockQuotes.mu.Lock()
-	defer s.optionStockQuotes.mu.Unlock()
+	s.marketCaches.optionStockQuotes.mu.Lock()
+	defer s.marketCaches.optionStockQuotes.mu.Unlock()
 	if !ok {
-		delete(s.optionStockQuotes.rows, key)
+		delete(s.marketCaches.optionStockQuotes.rows, key)
 		return
 	}
-	if s.optionStockQuotes.rows == nil {
-		s.optionStockQuotes.rows = map[string]optionStockQuoteEntry{}
+	if s.marketCaches.optionStockQuotes.rows == nil {
+		s.marketCaches.optionStockQuotes.rows = map[string]optionStockQuoteEntry{}
 	}
-	s.optionStockQuotes.rows[key] = optionStockQuoteEntry{quote: quote, readAt: now}
+	s.marketCaches.optionStockQuotes.rows[key] = optionStockQuoteEntry{quote: quote, readAt: now}
 }
 
 func (s *Server) optionStockQuoteFor(key string, now time.Time) (optionStockQuote, bool) {
-	s.optionStockQuotes.mu.Lock()
-	defer s.optionStockQuotes.mu.Unlock()
-	e, ok := s.optionStockQuotes.rows[key]
+	s.marketCaches.optionStockQuotes.mu.Lock()
+	defer s.marketCaches.optionStockQuotes.mu.Unlock()
+	e, ok := s.marketCaches.optionStockQuotes.rows[key]
 	if !ok || now.Sub(e.readAt) > optionStockQuoteMaxAge {
 		return optionStockQuote{}, false
 	}

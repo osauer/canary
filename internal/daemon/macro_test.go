@@ -37,7 +37,7 @@ func TestMacroHTTPRefreshRevisionOutageRecoveryAndRestart(t *testing.T) {
 	now := time.Date(2026, 9, 12, 12, 0, 0, 0, time.UTC)
 	s := &Server{coreStore: openMarketTestCoreStore(t), now: func() time.Time { return now }}
 	c := s.loadMacroSources()
-	s.macro = c
+	s.storage.macro = c
 	var spec macrosource.Spec
 	for _, candidate := range macrosource.Specs() {
 		if candidate.ID == "nyfed-calendar" {
@@ -87,7 +87,7 @@ func TestMacroHTTPRefreshRevisionOutageRecoveryAndRestart(t *testing.T) {
 	}
 	restored := s.loadMacroSources()
 	restored.client = client
-	s.macro = restored
+	s.storage.macro = restored
 	before := calls
 	s.refreshMacroSource(t.Context(), restored, spec)
 	if calls != before || restored.records[spec.ID].Batch.Events[0].ID != revised.Batch.Events[0].ID {
@@ -145,7 +145,7 @@ func TestMacroFailureRetainsEvidenceAcrossRestartAndNeverExtendsFreshness(t *tes
 	c := s.loadMacroSources()
 	fixture := &macroFixtureFetcher{}
 	c.client = fixture
-	s.macro = c
+	s.storage.macro = c
 	spec := beaMacroSpec(t)
 	s.refreshMacroSource(t.Context(), c, spec)
 	first := c.records[spec.ID]
@@ -160,8 +160,8 @@ func TestMacroFailureRetainsEvidenceAcrossRestartAndNeverExtendsFreshness(t *tes
 		t.Fatal("failed read replaced or refreshed last-good evidence")
 	}
 	restored := &Server{coreStore: store, now: func() time.Time { return now }}
-	restored.macro = restored.loadMacroSources()
-	row := restored.macro.records[spec.ID]
+	restored.storage.macro = restored.loadMacroSources()
+	row := restored.storage.macro.records[spec.ID]
 	if row.Source.Availability != "unavailable" || row.Batch.Events[0].ID != first.Batch.Events[0].ID {
 		t.Fatal("restart erased source failure or retained event")
 	}
@@ -246,12 +246,12 @@ func TestMacroRestoreRejectsCorruptProvenanceAndIsolatedStartsStayOffline(t *tes
 	for _, productionPath := range []bool{false, true} {
 		// Both isolated stores and the linker-configured hermetic CLI must load
 		// retained records without starting a network worker.
-		s.productionStateDatabase = productionPath
-		s.disableMacroSources = productionPath
+		s.storage.productionStateDatabase = productionPath
+		s.storage.disableMacroSources = productionPath
 		ctx, cancel := context.WithCancel(context.Background())
 		s.startMacroSources(ctx)
 		done := make(chan struct{})
-		go func() { s.macroLoopWG.Wait(); close(done) }()
+		go func() { s.storage.macroLoopWG.Wait(); close(done) }()
 		select {
 		case <-done:
 		case <-time.After(time.Second):
@@ -260,7 +260,7 @@ func TestMacroRestoreRejectsCorruptProvenanceAndIsolatedStartsStayOffline(t *tes
 			t.Fatal("offline daemon started a public source worker")
 		}
 		cancel()
-		if !s.macro.records[spec.ID].Source.LastAttempt.IsZero() {
+		if !s.storage.macro.records[spec.ID].Source.LastAttempt.IsZero() {
 			t.Fatal("offline daemon contacted an external source")
 		}
 	}
@@ -306,7 +306,7 @@ func TestMacroRequestedWindowFiltersBeforeResponseLimits(t *testing.T) {
 	}
 	row.Batch.Events = append(row.Batch.Events, rpc.MacroEvent{ID: "overnight-release", Date: "2026-09-11"})
 	c.records[spec.ID] = row
-	s.macro = c
+	s.storage.macro = c
 	raw, _ := json.Marshal(rpc.MacroSnapshotParams{WindowStart: "2026-09-11", WindowEnd: "2026-09-11"})
 	out, err := s.handleMacroRequest(rpc.Request{Params: raw})
 	if err != nil || len(out.Events) != 1 || out.Events[0].ID != "overnight-release" || out.Truncated {
@@ -325,7 +325,12 @@ func TestMacroRequestedWindowFiltersBeforeResponseLimits(t *testing.T) {
 
 func TestMacroBackupDoesNotHealPrimaryFailureAndCoverageExpires(t *testing.T) {
 	now := time.Date(2026, 9, 10, 19, 0, 0, 0, time.UTC)
-	s := &Server{now: func() time.Time { return now }, macro: &macroCache{records: map[string]macroRecord{}}}
+	s := &Server{
+		now: func() time.Time { return now },
+		storage: storageRuntime{
+			macro: &macroCache{records: map[string]macroRecord{}},
+		},
+	}
 	for _, spec := range macrosource.Specs() {
 		row := coldMacroRecord(spec)
 		row.Source.Availability = "available"
@@ -341,20 +346,20 @@ func TestMacroBackupDoesNotHealPrimaryFailureAndCoverageExpires(t *testing.T) {
 			row.Source.WindowEnd = "2026-09-30"
 			row.Batch.Events = []rpc.MacroEvent{{ID: "backup-release", SourceID: spec.ID, Date: "2026-09-11"}}
 		}
-		s.macro.records[spec.ID] = row
+		s.storage.macro.records[spec.ID] = row
 	}
 	out := s.macroSnapshotWindow("2026-09-11", "2026-09-11")
 	if out.CoverageStatus != "partial" || len(out.Events) != 1 || out.Events[0].SourceID != "nyfed-calendar" {
 		t.Fatal("backup healed the failed primary or discarded useful release")
 	}
-	row := s.macro.records["bls-calendar"]
+	row := s.storage.macro.records["bls-calendar"]
 	row.Source.Availability = "available"
 	row.Source.LastSuccess = now
-	s.macro.records["bls-calendar"] = row
+	s.storage.macro.records["bls-calendar"] = row
 	if s.macroSnapshotWindow("2026-09-30", "2026-10-01").CoverageStatus != "partial" {
 		t.Fatal("calendar claimed an unobserved next month")
 	}
-	now = s.macro.records["nyfed-calendar"].Source.ValidUntil
+	now = s.storage.macro.records["nyfed-calendar"].Source.ValidUntil
 	if s.macroSnapshotWindow("2026-09-11", "2026-09-11").CoverageStatus != "partial" {
 		t.Fatal("source coverage outlived evidence")
 	}
@@ -373,7 +378,12 @@ func TestMacroTruncationIdentifiesOmittedList(t *testing.T) {
 		{"event_bytes", 48, 0, 500, true, false},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			s := &Server{now: func() time.Time { return now }, macro: &macroCache{records: map[string]macroRecord{}}}
+			s := &Server{
+				now: func() time.Time { return now },
+				storage: storageRuntime{
+					macro: &macroCache{records: map[string]macroRecord{}},
+				},
+			}
 			for _, spec := range macrosource.Specs() {
 				row := coldMacroRecord(spec)
 				if spec.ID == "bea-calendar" {
@@ -386,7 +396,7 @@ func TestMacroTruncationIdentifiesOmittedList(t *testing.T) {
 						row.Batch.Publications = append(row.Batch.Publications, rpc.MacroPublication{ID: fmt.Sprintf("publication-%02d", i), Title: strings.Repeat("x", tc.titleBytes), SourceID: spec.ID, SourceURL: spec.URL, PublishedAt: now, RetrievedAt: now})
 					}
 				}
-				s.macro.records[spec.ID] = row
+				s.storage.macro.records[spec.ID] = row
 			}
 			out := s.macroSnapshotWindow("2026-09-11", "2026-09-11")
 			if out.EventsTruncated != tc.wantEvents || out.PublicationsTruncated != tc.wantPublications || out.Truncated != (out.EventsTruncated || out.PublicationsTruncated) {
@@ -450,13 +460,13 @@ func TestMacroFailureSurfacesOnsetAndTypedCause(t *testing.T) {
 		}
 		return &http.Response{StatusCode: status, Header: make(http.Header), Body: io.NopCloser(strings.NewReader(body)), Request: req}, nil
 	})
-	s.macro = s.loadMacroSources()
-	s.macro.client = client
-	s.refreshMacroSource(t.Context(), s.macro, spec)
+	s.storage.macro = s.loadMacroSources()
+	s.storage.macro.client = client
+	s.refreshMacroSource(t.Context(), s.storage.macro, spec)
 	attempt := func(want rpc.SourceFailure, streak string, action string) {
 		t.Helper()
-		now = s.macro.records[spec.ID].Source.NextAttempt
-		s.refreshMacroSource(t.Context(), s.macro, spec)
+		now = s.storage.macro.records[spec.ID].Source.NextAttempt
+		s.refreshMacroSource(t.Context(), s.storage.macro, spec)
 		want.FailedAt = now
 		row := macroHealthRow(t, s, spec.ID, now)
 		if row.Failure == nil || *row.Failure != want || !rpc.ValidSourceFailure(row.Failure) {
@@ -472,13 +482,13 @@ func TestMacroFailureSurfacesOnsetAndTypedCause(t *testing.T) {
 	const automatic, needsChange = "Canary refreshes this source automatically", "Canary keeps retrying, but this rejection needs a publisher or Canary change to clear"
 
 	status, body = http.StatusForbidden, denial
-	onset := s.macro.records[spec.ID].Source.NextAttempt
+	onset := s.storage.macro.records[spec.ID].Source.NextAttempt
 	policy := rpc.SourceFailure{Code: rpc.SourceFailureProtocolRejected, Stage: rpc.SourceFailureStagePublicSourceRequest, Retryable: false}
 	attempt(policy, "1 failed refresh", needsChange)
 	attempt(policy, "2 consecutive failed refreshes since "+onset.Format(time.RFC3339), needsChange)
 	attempt(policy, "3 consecutive failed refreshes since "+onset.Format(time.RFC3339), needsChange)
 	restarted := &Server{coreStore: store, now: func() time.Time { return now }}
-	restarted.macro = restarted.loadMacroSources()
+	restarted.storage.macro = restarted.loadMacroSources()
 	persisted := policy
 	persisted.FailedAt = now
 	if got := macroHealthRow(t, restarted, spec.ID, now).Failure; got == nil || *got != persisted {
@@ -499,18 +509,18 @@ func TestMacroFailureSurfacesOnsetAndTypedCause(t *testing.T) {
 
 	// Cause and snapshot are read under separate locks; a cause dated at
 	// another attempt than the row reports must not be shown as its failure.
-	current := s.macro.records[spec.ID]
+	current := s.storage.macro.records[spec.ID]
 	older := *current.Failure
 	older.FailedAt = onset
-	s.macro.records[spec.ID] = macroRecord{Source: current.Source, Batch: current.Batch, Failure: &older}
+	s.storage.macro.records[spec.ID] = macroRecord{Source: current.Source, Batch: current.Batch, Failure: &older}
 	if row := macroHealthRow(t, s, spec.ID, now); row.Failure != nil {
 		t.Fatalf("a cause from another attempt was reported as this row's failure: %+v", row.Failure)
 	}
-	s.macro.records[spec.ID] = current
+	s.storage.macro.records[spec.ID] = current
 
 	status, body = http.StatusOK, syntheticMacroICS
-	now = s.macro.records[spec.ID].Source.NextAttempt
-	s.refreshMacroSource(t.Context(), s.macro, spec)
+	now = s.storage.macro.records[spec.ID].Source.NextAttempt
+	s.refreshMacroSource(t.Context(), s.storage.macro, spec)
 	if row := macroHealthRow(t, s, spec.ID, now); row.Failure != nil || row.State != "current" || strings.Contains(row.Detail, "failed refresh") {
 		t.Fatalf("recovery kept a failure: %+v", row)
 	}
@@ -542,14 +552,14 @@ func TestMacroFailureScheduleFollowsRefreshAndCause(t *testing.T) {
 		t.Run(fmt.Sprintf("%s-%d", tc.source, tc.status), func(t *testing.T) {
 			now := time.Date(2026, 9, 24, 12, 0, 0, 0, time.UTC)
 			s := &Server{coreStore: openMarketTestCoreStore(t), now: func() time.Time { return now }}
-			s.macro = s.loadMacroSources()
+			s.storage.macro = s.loadMacroSources()
 			client := macrosource.NewClient()
 			client.HTTP.Transport = macroHTTPTransport(func(req *http.Request) (*http.Response, error) {
 				return &http.Response{StatusCode: tc.status, Header: make(http.Header), Body: io.NopCloser(strings.NewReader("unavailable")), Request: req}, nil
 			})
-			s.macro.client = client
-			s.refreshMacroSource(t.Context(), s.macro, macroSpecByID(t, tc.source))
-			if got := s.macro.records[tc.source].Source.NextAttempt.Sub(now); got != tc.want {
+			s.storage.macro.client = client
+			s.refreshMacroSource(t.Context(), s.storage.macro, macroSpecByID(t, tc.source))
+			if got := s.storage.macro.records[tc.source].Source.NextAttempt.Sub(now); got != tc.want {
 				t.Fatalf("next attempt after HTTP %d = +%s, want +%s", tc.status, got, tc.want)
 			}
 		})
@@ -576,20 +586,20 @@ func TestMacroBLSRefreshesHourlyWhileOtherSourcesKeepCadence(t *testing.T) {
 	start := time.Date(2026, 9, 24, 12, 0, 0, 0, time.UTC)
 	now := start
 	s := &Server{coreStore: store, now: func() time.Time { return now }}
-	s.macro = s.loadMacroSources()
+	s.storage.macro = s.loadMacroSources()
 	fetcher := &macroCountingFetcher{calls: map[string]int{}}
-	s.macro.client = fetcher
+	s.storage.macro.client = fetcher
 	specs := []macrosource.Spec{macroSpecByID(t, "bls-calendar"), macroSpecByID(t, "bea-calendar")}
 	for tick := range 13 {
 		now = start.Add(time.Duration(tick) * 5 * time.Minute)
 		for _, spec := range specs {
-			s.refreshMacroSource(t.Context(), s.macro, spec)
+			s.refreshMacroSource(t.Context(), s.storage.macro, spec)
 		}
 	}
 	if fetcher.calls["bls-calendar"] != 2 || fetcher.calls["bea-calendar"] != 13 {
 		t.Fatalf("reads over one hour of ticks = %v, want BLS 2 and BEA 13", fetcher.calls)
 	}
-	bls, bea := s.macro.records["bls-calendar"].Source, s.macro.records["bea-calendar"].Source
+	bls, bea := s.storage.macro.records["bls-calendar"].Source, s.storage.macro.records["bea-calendar"].Source
 	if bls.NextAttempt.Sub(bls.LastSuccess) != time.Hour || bls.ValidUntil.Sub(bls.LastSuccess) != 3*time.Hour {
 		t.Fatalf("BLS schedule next=%s valid=%s after success", bls.NextAttempt.Sub(bls.LastSuccess), bls.ValidUntil.Sub(bls.LastSuccess))
 	}
@@ -599,7 +609,7 @@ func TestMacroBLSRefreshesHourlyWhileOtherSourcesKeepCadence(t *testing.T) {
 	if restored := s.loadMacroSources().records["bls-calendar"]; restored.Source.Availability != "available" || !restored.Source.NextAttempt.Equal(bls.NextAttempt) {
 		t.Fatal("restart rejected the hourly schedule or renewed acquisition")
 	}
-	legacy := s.macro.records["bls-calendar"]
+	legacy := s.storage.macro.records["bls-calendar"]
 	legacy.Source.ValidUntil = legacy.Source.LastSuccess.Add(30 * time.Minute)
 	raw, _ := json.Marshal(legacy)
 	if err := saveMarketDocument(t.Context(), store, "public-macro:bls-calendar", macroStateKind, raw); err != nil {
@@ -648,18 +658,18 @@ func TestMacroConditionalRefreshKeepsBatchAcrossRestart(t *testing.T) {
 	start := time.Date(2026, 9, 24, 12, 0, 0, 0, time.UTC)
 	now := start
 	s := &Server{coreStore: store, now: func() time.Time { return now }}
-	s.macro = s.loadMacroSources()
-	s.macro.client = client
+	s.storage.macro = s.loadMacroSources()
+	s.storage.macro.client = client
 	spec := macroSpecByID(t, "bls-calendar")
-	s.refreshMacroSource(t.Context(), s.macro, spec)
-	first := s.macro.records[spec.ID]
+	s.refreshMacroSource(t.Context(), s.storage.macro, spec)
+	first := s.storage.macro.records[spec.ID]
 	if first.Source.Availability != "available" || first.Batch.ETag != firstTag || first.Batch.LastModified != modified {
 		t.Fatalf("validators were not retained with the batch: %+v", first.Batch)
 	}
 
 	now = first.Source.NextAttempt
-	s.refreshMacroSource(t.Context(), s.macro, spec)
-	renewed := s.macro.records[spec.ID]
+	s.refreshMacroSource(t.Context(), s.storage.macro, spec)
+	renewed := s.storage.macro.records[spec.ID]
 	if !renewed.Source.LastSuccess.Equal(now) || !renewed.Source.ValidUntil.Equal(now.Add(spec.Freshness)) || renewed.Batch.ETag != firstTag || renewed.Batch.Events[0].ID != first.Batch.Events[0].ID || !renewed.Batch.Events[0].RetrievedAt.Equal(now) {
 		t.Fatalf("304 did not renew the retained batch coherently: %+v", renewed.Source)
 	}
@@ -668,23 +678,23 @@ func TestMacroConditionalRefreshKeepsBatchAcrossRestart(t *testing.T) {
 	}
 
 	restarted := &Server{coreStore: store, now: func() time.Time { return now }}
-	restarted.macro = restarted.loadMacroSources()
-	restarted.macro.client = client
-	restored := restarted.macro.records[spec.ID]
+	restarted.storage.macro = restarted.loadMacroSources()
+	restarted.storage.macro.client = client
+	restored := restarted.storage.macro.records[spec.ID]
 	if restored.Source.Availability != "available" || restored.Batch.ETag != firstTag || !restored.Source.LastSuccess.Equal(now) {
 		t.Fatalf("restart discarded the revalidated record or its validators: %+v", restored.Source)
 	}
 	now = restored.Source.NextAttempt
-	restarted.refreshMacroSource(t.Context(), restarted.macro, spec)
-	if got := restarted.macro.records[spec.ID]; !got.Source.LastSuccess.Equal(now) || got.Batch.Events[0].ID != first.Batch.Events[0].ID {
+	restarted.refreshMacroSource(t.Context(), restarted.storage.macro, spec)
+	if got := restarted.storage.macro.records[spec.ID]; !got.Source.LastSuccess.Equal(now) || got.Batch.Events[0].ID != first.Batch.Events[0].ID {
 		t.Fatal("restored validators did not renew the batch")
 	}
 
 	mu.Lock()
 	content, tag = strings.Replace(syntheticMacroICS, "20260101T010000Z", "20260102T150000Z", 1), `"synthetic-v2"`
 	mu.Unlock()
-	now = restarted.macro.records[spec.ID].Source.NextAttempt
-	restarted.refreshMacroSource(t.Context(), restarted.macro, spec)
+	now = restarted.storage.macro.records[spec.ID].Source.NextAttempt
+	restarted.refreshMacroSource(t.Context(), restarted.storage.macro, spec)
 	revised := restarted.loadMacroSources().records[spec.ID]
 	if revised.Batch.ETag != `"synthetic-v2"` || len(revised.Batch.Events) != 1 || revised.Batch.Events[0].Date != "2026-01-02" || !revised.Source.LastSuccess.Equal(now) {
 		t.Fatalf("revised calendar did not replace the validated batch: %+v", revised.Batch)
@@ -723,20 +733,20 @@ func TestMacroSaveFailureLogsOnceAndKeepsCadence(t *testing.T) {
 		fetches++
 		return &http.Response{StatusCode: http.StatusOK, Header: make(http.Header), Body: io.NopCloser(strings.NewReader(syntheticMacroICS)), Request: req}, nil
 	})
-	s.macro = s.loadMacroSources()
-	s.macro.client = client
-	s.refreshMacroSource(t.Context(), s.macro, spec)
-	if fetches != 1 || s.macro.records[spec.ID].Source.Availability != "available" {
-		t.Fatalf("first refresh: fetches=%d record=%+v", fetches, s.macro.records[spec.ID].Source)
+	s.storage.macro = s.loadMacroSources()
+	s.storage.macro.client = client
+	s.refreshMacroSource(t.Context(), s.storage.macro, spec)
+	if fetches != 1 || s.storage.macro.records[spec.ID].Source.Availability != "available" {
+		t.Fatalf("first refresh: fetches=%d record=%+v", fetches, s.storage.macro.records[spec.ID].Source)
 	}
 	if err := store.Close(); err != nil {
 		t.Fatal(err)
 	}
 
 	for streak := range 2 {
-		now = s.macro.records[spec.ID].Source.NextAttempt
-		s.refreshMacroSource(t.Context(), s.macro, spec)
-		got := s.macro.records[spec.ID].Source
+		now = s.storage.macro.records[spec.ID].Source.NextAttempt
+		s.refreshMacroSource(t.Context(), s.storage.macro, spec)
+		got := s.storage.macro.records[spec.ID].Source
 		if got.Detail != macroPersistenceUnavailable {
 			t.Fatalf("attempt %d: detail=%q, want the persistence cause", streak, got.Detail)
 		}
@@ -744,7 +754,7 @@ func TestMacroSaveFailureLogsOnceAndKeepsCadence(t *testing.T) {
 			t.Fatalf("attempt %d: next attempt %s does not move past %s; the source would be refetched every tick", streak, got.NextAttempt, now)
 		}
 		before := fetches
-		s.refreshMacroSource(t.Context(), s.macro, spec)
+		s.refreshMacroSource(t.Context(), s.storage.macro, spec)
 		if fetches != before {
 			t.Fatalf("attempt %d: refetched before the next attempt time", streak)
 		}

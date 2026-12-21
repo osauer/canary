@@ -66,7 +66,7 @@ func (c protectionOrderSnapshotCache) fresh(s *Server, now time.Time) bool {
 	if c.succeededAt.IsZero() || c.succeededAt.After(now) || now.Sub(c.succeededAt.UTC()) > protectionOrderSnapshotRefreshEvery {
 		return false
 	}
-	return !s.simulator || s.timedNow().Sub(c.timedAt) <= protectionOrderSnapshotRefreshEvery
+	return !s.sim.simulator || s.timedNow().Sub(c.timedAt) <= protectionOrderSnapshotRefreshEvery
 }
 
 type protectionOrderSnapshotFlight struct {

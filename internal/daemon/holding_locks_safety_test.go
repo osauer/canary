@@ -14,11 +14,11 @@ import (
 
 func TestHoldingLocksAcknowledgementWaitsForBrokerTransaction(t *testing.T) {
 	s, _, _ := watchlistServer(t)
-	s.brokerWriteMu.Lock()
+	s.brokerWrites.brokerWriteMu.Lock()
 	released := false
 	defer func() {
 		if !released {
-			s.brokerWriteMu.Unlock()
+			s.brokerWrites.brokerWriteMu.Unlock()
 		}
 	}()
 	started, done := make(chan struct{}), make(chan error, 1)
@@ -33,7 +33,7 @@ func TestHoldingLocksAcknowledgementWaitsForBrokerTransaction(t *testing.T) {
 		t.Fatalf("lock was acknowledged during an in-flight broker transaction: %v", err)
 	case <-time.After(150 * time.Millisecond):
 	}
-	s.brokerWriteMu.Unlock()
+	s.brokerWrites.brokerWriteMu.Unlock()
 	released = true
 	select {
 	case err := <-done:
@@ -51,8 +51,8 @@ func TestHoldingLocksAcknowledgementWaitsForBrokerTransaction(t *testing.T) {
 
 func TestMandateReductionHoldsWhenHoldingLocksCannotBeRead(t *testing.T) {
 	s, core, _ := watchlistServer(t)
-	s.riskPolicies = newRiskPolicyManager("", time.Minute, nil)
-	s.riskPolicies.active = testMandateConstitution()
+	s.policies.riskPolicies = newRiskPolicyManager("", time.Minute, nil)
+	s.policies.riskPolicies.active = testMandateConstitution()
 	pos := mandateReductionBook(mandateReductionStock("SYNA", 9001, 3000, 100))
 	fixture := mandateReductionFixture(t, pos, 1.5, 1000000, mandateReductionOverReadings)
 	e := &proposalEngine{server: s}

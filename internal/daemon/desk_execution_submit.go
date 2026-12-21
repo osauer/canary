@@ -131,7 +131,7 @@ func (s *Server) deskAutomaticOriginBlockers() []rpc.TradingBlocker {
 	if s == nil {
 		return []rpc.TradingBlocker{{Code: "daemon_origin_unauthorised", Message: "desk-automatic writes require the daemon's Desk execution handler"}}
 	}
-	grant := s.deskExecutionGrant.Load()
+	grant := s.brokerWrites.deskExecutionGrant.Load()
 	if grant == nil {
 		return []rpc.TradingBlocker{{Code: "daemon_origin_unauthorised", Message: "desk-automatic writes are issued only by the daemon's Desk execution handler under a standing mandate; no submission is in progress", Action: "Confirm the row on your device instead."}}
 	}
@@ -149,7 +149,7 @@ func (e *proposalEngine) deskSubmitBlockers(prop rpc.TradeProposal, grant *deskE
 	if e == nil || e.server == nil || grant == nil {
 		return []rpc.TradingBlocker{{Code: "daemon_origin_unauthorised", Message: "desk-automatic submission requires the daemon's Desk execution handler"}}
 	}
-	if e.server.deskExecutionGrant.Load() != grant || grant.Key != prop.Key || grant.Revision != prop.Revision {
+	if e.server.brokerWrites.deskExecutionGrant.Load() != grant || grant.Key != prop.Key || grant.Revision != prop.Revision {
 		return []rpc.TradingBlocker{{Code: "daemon_origin_unauthorised", Message: "desk-automatic submission grant does not name this proposal key and revision", Action: "Confirm the row on your device instead."}}
 	}
 	if class := deskExecutionClass(prop); class == "" || class != grant.Class {
@@ -194,8 +194,8 @@ func (e *proposalEngine) deskSubmitBlockers(prop rpc.TradeProposal, grant *deskE
 // mismatch refuses every item with authority_changed before any journaling;
 // the wire guard re-reads the same record under the wire lock.
 func (s *Server) deskAutomaticAuthority(ctx context.Context, in rpc.DeskAutomaticAuthorization, scope brokerStateScope) (deskAuthorityRecord, *rpc.TradingBlocker, error) {
-	s.deskAuthorityMu.RLock()
-	defer s.deskAuthorityMu.RUnlock()
+	s.brokerWrites.deskAuthorityMu.RLock()
+	defer s.brokerWrites.deskAuthorityMu.RUnlock()
 	current, err := s.readDeskAuthority(ctx)
 	if err != nil {
 		return deskAuthorityRecord{}, nil, err
@@ -255,7 +255,7 @@ func (s *Server) handleDeskExecutionSubmit(ctx context.Context, req *rpc.Request
 	if err := rpc.ValidateAutomaticOrder(in.Items); err != nil {
 		return rpc.DeskExecutionSubmitResult{}, errBadRequest(err.Error())
 	}
-	if s.tradeProposals == nil {
+	if s.engines.tradeProposals == nil {
 		return rpc.DeskExecutionSubmitResult{}, errors.New("proposal engine is unavailable")
 	}
 	scope, err := s.deskExecutionScope()
@@ -388,7 +388,7 @@ func (s *Server) deskExecutionSubmitItem(ctx context.Context, scope brokerStateS
 // being journaled and consuming the episode, as the design's "refused before
 // journaling" requires.
 func (s *Server) deskExecutionStrategyNotReady(ctx context.Context, key, revision string) *rpc.TradingBlocker {
-	engine := s.tradeProposals
+	engine := s.engines.tradeProposals
 	if engine == nil {
 		return nil
 	}
@@ -420,17 +420,17 @@ func (s *Server) deskExecutionStrategyNotReady(ctx context.Context, key, revisio
 // proposal engine revalidates, previews and places the row exactly as a hand
 // submission would, and the order journal decides what the attempt proved.
 func (s *Server) deskExecutionAttempt(ctx context.Context, authority deskAuthorityRecord, item rpc.DeskExecutionItem, timeoutMs int) deskExecutionOutcomeRow {
-	s.brokerWriteMu.Lock()
-	defer s.brokerWriteMu.Unlock()
-	engine := s.tradeProposals
+	s.brokerWrites.brokerWriteMu.Lock()
+	defer s.brokerWrites.brokerWriteMu.Unlock()
+	engine := s.engines.tradeProposals
 	if engine == nil {
 		return deskExecutionOutcomeRow{Outcome: rpc.DeskOutcomeRefused, Blockers: []rpc.TradingBlocker{{Code: "proposal_engine_unavailable", Message: "proposal engine is unavailable"}}}
 	}
 	now := s.orderNow()
 	grant := &deskExecutionGrant{Key: item.Intent.Proposal.Key, Revision: item.Intent.Proposal.Revision, Class: item.Intent.Class, RegisterDigest: authority.RegisterDigest,
 		Fence: deskAuthorityFence{ID: authority.Terms.ID, Generation: authority.Generation, PreferencesHash: authority.PreferencesHash, AdaptivePriority: authority.AdaptivePriority, Action: deskFenceAction(item.Intent.Class), ValidUntil: now.Add(deskExecutionFenceWindow)}}
-	s.deskExecutionGrant.Store(grant)
-	defer s.deskExecutionGrant.Store(nil)
+	s.brokerWrites.deskExecutionGrant.Store(grant)
+	defer s.brokerWrites.deskExecutionGrant.Store(nil)
 	var placeErr error
 	res, err := engine.submit(ctx, rpc.TradeProposalSubmitParams{Key: grant.Key, Revision: grant.Revision, Origin: rpc.OrderOriginDeskAutomatic, TimeoutMs: timeoutMs},
 		proposalSubmitOptions{desk: grant, deskEpisode: item.EpisodeID, placeRefused: func(e error) { placeErr = e }})
@@ -459,10 +459,10 @@ func (s *Server) deskExecutionOutcomeOf(res rpc.TradeProposalSubmitResult, err, 
 	if len(blockers) == 0 {
 		blockers = []rpc.TradingBlocker{{Code: "submit_failed", Message: reason}}
 	}
-	if res.PreviewTokenID == "" || s.orderJournal == nil {
+	if res.PreviewTokenID == "" || s.orders.orderJournal == nil {
 		return deskExecutionOutcomeRow{Outcome: rpc.DeskOutcomeRefused, Blockers: blockers, Message: reason}
 	}
-	events, loadErr := s.orderJournal.LoadEvents(0)
+	events, loadErr := s.orders.orderJournal.LoadEvents(0)
 	if loadErr != nil {
 		return deskExecutionOutcomeRow{Outcome: rpc.DeskOutcomeUnknown, Blockers: blockers, Message: "the order journal cannot be read, so the send cannot be ruled out: " + loadErr.Error()}
 	}
@@ -482,10 +482,10 @@ func (s *Server) deskExecutionOutcomeOf(res rpc.TradeProposalSubmitResult, err, 
 // that adds an optional key keeps every standing arming), never the
 // register's derived fields. "" while no register is written.
 func (s *Server) deskRegisterDigest() string {
-	if s == nil || s.riskPolicies == nil {
+	if s == nil || s.policies.riskPolicies == nil {
 		return ""
 	}
-	c := s.riskPolicies.snapshot().policy
+	c := s.policies.riskPolicies.snapshot().policy
 	if c == nil || c.Mandate == nil || c.Mandate.Core == nil && len(c.Mandate.Strategies) == 0 {
 		return ""
 	}
@@ -508,10 +508,10 @@ func (s *Server) deskRegisterDigest() string {
 // the served row; nil while the row is not served (the attempt checks the
 // revalidated one).
 func (s *Server) deskExecutionRegisterChanged(authority deskAuthorityRecord, key string) *rpc.TradingBlocker {
-	if s == nil || s.tradeProposals == nil {
+	if s == nil || s.engines.tradeProposals == nil {
 		return nil
 	}
-	prop, ok := servedProposal(s.tradeProposals.snapshotForRead(false, false), key)
+	prop, ok := servedProposal(s.engines.tradeProposals.snapshotForRead(false, false), key)
 	if !ok {
 		return nil
 	}
@@ -521,10 +521,10 @@ func (s *Server) deskExecutionRegisterChanged(authority deskAuthorityRecord, key
 // deskExecutionOwnerReview is deskOwnerReviewBlocker before journaling, on
 // the served row; nil while the row is not served.
 func (s *Server) deskExecutionOwnerReview(key string) *rpc.TradingBlocker {
-	if s == nil || s.tradeProposals == nil {
+	if s == nil || s.engines.tradeProposals == nil {
 		return nil
 	}
-	prop, ok := servedProposal(s.tradeProposals.snapshotForRead(false, false), key)
+	prop, ok := servedProposal(s.engines.tradeProposals.snapshotForRead(false, false), key)
 	if !ok {
 		return nil
 	}

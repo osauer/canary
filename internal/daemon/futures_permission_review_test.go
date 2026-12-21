@@ -24,7 +24,7 @@ func TestFuturesPermissionReviewDoesNotLearnFromAClosingCheckAfterPositionChange
 	s.cfg.Gateway.Account = "DU1234567"
 	s.endpoint.Account = s.cfg.Gateway.Account
 	scope := s.currentBrokerStateScope()
-	if err := s.brokerPermissions.observe(t.Context(), scope, rpc.BrokerPermissionFutures, brokerPermissionSourcePreview,
+	if err := s.orders.brokerPermissions.observe(t.Context(), scope, rpc.BrokerPermissionFutures, brokerPermissionSourcePreview,
 		rpc.OrderWhatIfResult{Status: rpc.OrderWhatIfStatusRejected, Available: true, Message: "No trading permissions"}, now.Add(-time.Hour)); err != nil {
 		t.Fatal(err)
 	}
@@ -59,14 +59,14 @@ func TestFuturesPermissionReviewDoesNotLearnFromAClosingCheckAfterPositionChange
 	if s.checkBrokerPermissions(t.Context(), status) {
 		t.Error("a check with changed opening-position authority counted as answered")
 	}
-	if got := s.brokerPermissions.state(scope, rpc.BrokerPermissionFutures); got.State != rpc.BrokerPermissionNotEnabled {
+	if got := s.orders.brokerPermissions.state(scope, rpc.BrokerPermissionFutures); got.State != rpc.BrokerPermissionNotEnabled {
 		t.Fatalf("closing acceptance after portfolio generation changed replaced the opening-permission denial: %+v", got)
 	}
 	if s.checkBrokerPermissions(t.Context(), status) || calls != 1 {
 		t.Fatal("position drift retried before the existing retry interval")
 	}
 	*now = now.Add(brokerPermissionRetryAfter)
-	if !s.checkBrokerPermissions(t.Context(), status) || calls != 2 || s.brokerPermissions.state(scope, rpc.BrokerPermissionFutures).State != rpc.BrokerPermissionEnabled {
+	if !s.checkBrokerPermissions(t.Context(), status) || calls != 2 || s.orders.brokerPermissions.state(scope, rpc.BrokerPermissionFutures).State != rpc.BrokerPermissionEnabled {
 		t.Fatal("a stable opening sale did not recover permission on the next retry")
 	}
 }
@@ -83,7 +83,7 @@ func TestFuturesPermissionReviewOlderDailyReplyCannotEraseNewerDenial(t *testing
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = core.Close() })
-	if err := s.brokerPermissions.bindCore(t.Context(), core); err != nil {
+	if err := s.orders.brokerPermissions.bindCore(t.Context(), core); err != nil {
 		t.Fatal(err)
 	}
 	newerAt := now.Add(time.Second)
@@ -94,7 +94,7 @@ func TestFuturesPermissionReviewOlderDailyReplyCannotEraseNewerDenial(t *testing
 		return rpc.OrderWhatIfResult{Status: rpc.OrderWhatIfStatusAccepted, Available: true}, nil
 	}
 	s.checkBrokerPermissions(t.Context(), rpc.TradingStatus{Account: scope.Account, Mode: scope.Mode, CanPreview: true})
-	if got := s.brokerPermissions.state(scope, rpc.BrokerPermissionFutures); got.State != rpc.BrokerPermissionNotEnabled || !got.CheckedAt.Equal(newerAt) {
+	if got := s.orders.brokerPermissions.state(scope, rpc.BrokerPermissionFutures); got.State != rpc.BrokerPermissionNotEnabled || !got.CheckedAt.Equal(newerAt) {
 		t.Fatalf("an older daily request erased a newer opening-permission refusal: %+v", got)
 	}
 	var restarted brokerPermissionStore
@@ -128,7 +128,7 @@ func TestFuturesPermissionReviewCheckCannotCrossBrokerIdentity(t *testing.T) {
 			if s.checkBrokerPermissions(t.Context(), rpc.TradingStatus{Account: scope.Account, Mode: scope.Mode, CanPreview: true}) {
 				t.Fatal("a check crossing broker identity counted as answered")
 			}
-			for _, got := range []rpc.BrokerPermission{s.brokerPermissions.state(scope, rpc.BrokerPermissionFutures), s.brokerPermissions.state(s.currentBrokerStateScope(), rpc.BrokerPermissionFutures)} {
+			for _, got := range []rpc.BrokerPermission{s.orders.brokerPermissions.state(scope, rpc.BrokerPermissionFutures), s.orders.brokerPermissions.state(s.currentBrokerStateScope(), rpc.BrokerPermissionFutures)} {
 				if got.State == rpc.BrokerPermissionEnabled {
 					t.Fatalf("changed %s still learned opening permission: %+v", change, got)
 				}
@@ -177,7 +177,7 @@ func TestFuturesPermissionReviewRequiresCorrelatedOpeningPosition(t *testing.T) 
 				return rpc.OrderWhatIfResult{Status: rpc.OrderWhatIfStatusAccepted, Available: true}, nil
 			}
 			checked := s.checkBrokerPermissions(t.Context(), rpc.TradingStatus{Account: scope.Account, Mode: scope.Mode, CanPreview: true})
-			got := s.brokerPermissions.state(scope, rpc.BrokerPermissionFutures)
+			got := s.orders.brokerPermissions.state(scope, rpc.BrokerPermissionFutures)
 			if phase == "stable flat" || phase == "stable short" {
 				if !checked || got.State != rpc.BrokerPermissionEnabled || receipts != 1 || calls != 1 {
 					t.Fatalf("stable opening check failed: checked=%v state=%s receipts=%d WhatIfs=%d", checked, got.State, receipts, calls)
@@ -219,7 +219,7 @@ func TestFuturesPermissionReviewRequestedPreviewDoesNotLearnAfterPositionChange(
 			t.Fatalf("changed position unexpectedly sent: accepted=%v err=%v sends=%d", result != nil && result.Accepted, err, len(sent.sends()))
 		}
 	}
-	if got := s.brokerPermissions.state(s.currentBrokerStateScope(), rpc.BrokerPermissionFutures); got.State == rpc.BrokerPermissionEnabled {
+	if got := s.orders.brokerPermissions.state(s.currentBrokerStateScope(), rpc.BrokerPermissionFutures); got.State == rpc.BrokerPermissionEnabled {
 		t.Fatalf("requested WhatIf learned opening permission from a close after position changed: %+v", got)
 	}
 }
@@ -235,7 +235,7 @@ func TestFuturesPermissionReviewOlderRequestedPreviewCannotEraseNewerDenial(t *t
 		return rpc.OrderWhatIfResult{Status: rpc.OrderWhatIfStatusAccepted, Available: true}, nil
 	}
 	preview := hedgePlan(t, s, rpc.TradeProposalReducePortfolioParams{})
-	if got := s.brokerPermissions.state(scope, rpc.BrokerPermissionFutures); got.State != rpc.BrokerPermissionNotEnabled || !got.CheckedAt.Equal(newer) || preview.Accepted {
+	if got := s.orders.brokerPermissions.state(scope, rpc.BrokerPermissionFutures); got.State != rpc.BrokerPermissionNotEnabled || !got.CheckedAt.Equal(newer) || preview.Accepted {
 		t.Fatalf("older requested preview replaced newer permission evidence: state=%+v previewAccepted=%v", got, preview.Accepted)
 	}
 }

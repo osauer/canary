@@ -38,7 +38,7 @@ func quietScheduleServer(t *testing.T, out *lockedBuffer) *Server {
 	ctx, cancel := context.WithCancel(t.Context())
 	cancel()
 	s.startGatewaySchedule(ctx)
-	s.gatewaySchedule.wg.Wait()
+	s.gateway.gatewaySchedule.wg.Wait()
 	return s
 }
 
@@ -57,8 +57,8 @@ func TestSessionStartFailureIsTheVerdictAtWarn(t *testing.T) {
 		var out lockedBuffer
 		s := quietScheduleServer(t, &out)
 		s.handshakeWatchdog(t.Context(), &notStartedAttempter{messages: 13, err: startErr}, time.Millisecond, ep)
-		if s.lastConnectError != want {
-			t.Fatalf("watchdog hint = %q", s.lastConnectError)
+		if s.gateway.lastConnectError != want {
+			t.Fatalf("watchdog hint = %q", s.gateway.lastConnectError)
 		}
 		if lines := strings.Split(strings.TrimSpace(out.String()), "\n"); len(lines) != 1 || !strings.Contains(lines[0], "level=WARN") || !strings.Contains(lines[0], want) {
 			t.Fatalf("watchdog log:\n%s", out.String())
@@ -69,8 +69,8 @@ func TestSessionStartFailureIsTheVerdictAtWarn(t *testing.T) {
 		var out lockedBuffer
 		s := quietScheduleServer(t, &out)
 		s.handshakeWatchdog(t.Context(), &notStartedAttempter{messages: 0, err: startErr}, time.Millisecond, ep)
-		if !strings.Contains(s.lastConnectError, "not responding to TWS handshake") {
-			t.Fatalf("silent-listener hint = %q", s.lastConnectError)
+		if !strings.Contains(s.gateway.lastConnectError, "not responding to TWS handshake") {
+			t.Fatalf("silent-listener hint = %q", s.gateway.lastConnectError)
 		}
 		if logged := out.String(); strings.Contains(logged, "level=WARN") || !strings.Contains(logged, "level=INFO") {
 			t.Fatalf("off-duty silent listener not quiet:\n%s", logged)
@@ -85,7 +85,7 @@ func TestSessionStartFailureIsTheVerdictAtWarn(t *testing.T) {
 		s := quietScheduleServer(t, &out)
 		mixed := ep
 		mixed.Alternates = []int{7496}
-		s.attempterFactory = func(cand discover.Endpoint) connectAttempter {
+		s.gateway.attempterFactory = func(cand discover.Endpoint) connectAttempter {
 			if cand.Port == 4001 {
 				return &notStartedAttempter{messages: 13, err: startErr}
 			}
@@ -108,12 +108,12 @@ func TestSessionStartFailureIsTheVerdictAtWarn(t *testing.T) {
 	t.Run("attempt and exhaustion", func(t *testing.T) {
 		var out lockedBuffer
 		s := quietScheduleServer(t, &out)
-		s.attempterFactory = func(discover.Endpoint) connectAttempter {
+		s.gateway.attempterFactory = func(discover.Endpoint) connectAttempter {
 			return &notStartedAttempter{messages: 13, err: startErr}
 		}
 		s.connectWithFailover(t.Context(), ep)
-		if s.lastConnectError != want {
-			t.Fatalf("exhaustion verdict = %q", s.lastConnectError)
+		if s.gateway.lastConnectError != want {
+			t.Fatalf("exhaustion verdict = %q", s.gateway.lastConnectError)
 		}
 		logged := out.String()
 		if strings.Contains(logged, "Enable ActiveX") || !strings.Contains(logged, "level=WARN") || strings.Contains(logged, "level=INFO") {

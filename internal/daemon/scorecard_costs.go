@@ -32,7 +32,7 @@ const scorecardFillQuoteTolerance = 5 * time.Minute
 // is absent from the result, and the pure core names the reason from its
 // date.
 func (s *Server) scorecardFillCosts(ledger []scorecard.Decision) map[string]scorecard.FillCost {
-	if s == nil || s.fillQuotes == nil {
+	if s == nil || s.accounts.fillQuotes == nil {
 		return nil
 	}
 	out := map[string]scorecard.FillCost{}

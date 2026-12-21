@@ -44,7 +44,7 @@ type outsideOpenerWatch struct {
 }
 
 func (s *Server) startOutsideOpenerWatch(ctx context.Context) {
-	if s == nil || !s.productionStateDatabase {
+	if s == nil || !s.storage.productionStateDatabase {
 		return
 	}
 	s.removeRetiredMoneyFile()
@@ -83,10 +83,10 @@ func (s *Server) removeRetiredMoneyFile() {
 // daemon.db-shm. F_GETLK never reports this process's own locks, and the
 // daemon holds none on that file, so any holder is another process.
 func (s *Server) checkOutsideSQLiteOpeners(ctx context.Context) {
-	if s.coreStore == nil || s.coreStorePath == "" {
+	if s.coreStore == nil || s.storage.coreStorePath == "" {
 		return
 	}
-	w := &s.outsideOpeners
+	w := &s.storage.outsideOpeners
 	if w.warned == nil {
 		w.warned = map[int]bool{}
 	}
@@ -94,7 +94,7 @@ func (s *Server) checkOutsideSQLiteOpeners(ctx context.Context) {
 	if changed, err := s.coreStore.LogChanged(ctx); err == nil && changed != "" {
 		reason = "daemon.db-wal was " + changed
 	}
-	shmPath := s.coreStorePath + "-shm"
+	shmPath := s.storage.coreStorePath + "-shm"
 	if _, err := os.Lstat(shmPath); err == nil {
 		reason = cmp.Or(reason, "daemon.db-shm appeared")
 		s.nameIndexHolder(ctx, shmPath)
@@ -115,10 +115,10 @@ func (s *Server) nameIndexHolder(ctx context.Context, shmPath string) {
 	lockErr := syscall.FcntlFlock(f.Fd(), syscall.F_GETLK, &lock)
 	_ = f.Close()
 	pid := int(lock.Pid)
-	if lockErr != nil || lock.Type == syscall.F_UNLCK || pid <= 0 || s.outsideOpeners.warned[pid] {
+	if lockErr != nil || lock.Type == syscall.F_UNLCK || pid <= 0 || s.storage.outsideOpeners.warned[pid] {
 		return
 	}
-	s.outsideOpeners.warned[pid] = true
+	s.storage.outsideOpeners.warned[pid] = true
 	name := procinfo.Names(ctx, []int{pid})[pid]
 	s.warnf("daemon.db: another process (pid %d %s) has it open with SQLite; only the daemon may. Read account data through canary commands", pid, nonEmptyString(name, "unknown"))
 }

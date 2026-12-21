@@ -143,11 +143,19 @@ func startWithConstitution(t *testing.T, home, db string) string {
 	set := policyTestSet(t)
 	core := openTestCoreStore(t, db)
 	defer core.Close()
-	s := &Server{cfg: &config.Resolved{
-		Rulebook:      config.Rulebook{PolicyFile: set.Rulebook},
-		AutoTrade:     config.AutoTrade{PolicyFile: set.Protection},
-		Opportunities: config.Opportunities{PolicyFile: set.Opportunity},
-	}, ensurePolicyFiles: true, version: "v9.9.9", logger: NewLogger(&bytes.Buffer{}, "error"), coreStore: core}
+	s := &Server{
+		cfg: &config.Resolved{
+			Rulebook:      config.Rulebook{PolicyFile: set.Rulebook},
+			AutoTrade:     config.AutoTrade{PolicyFile: set.Protection},
+			Opportunities: config.Opportunities{PolicyFile: set.Opportunity},
+		},
+		version:   "v9.9.9",
+		logger:    NewLogger(&bytes.Buffer{}, "error"),
+		coreStore: core,
+		policies: policyRuntime{
+			ensurePolicyFiles: true,
+		},
+	}
 	s.ensurePolicyFilesOnStart()
 	return filepath.Join(home, ".config", "ibkr", "policies", "risk-policy.toml")
 }

@@ -158,7 +158,7 @@ type instrumentRow struct {
 
 // fillInstrumentIDs fills every collected row from its broker's identity.
 func (s *Server) fillInstrumentIDs(rows []instrumentRow) {
-	if s.opend == nil {
+	if s.opendBroker.opend == nil {
 		for _, row := range rows {
 			if row.conID > 0 {
 				row.set(rpc.NewInstrumentID(rpc.InstrumentBrokerIBKR, strconv.Itoa(row.conID), rpc.ListingVenue(row.primary, row.exchange), row.ccy))
@@ -176,7 +176,7 @@ func (s *Server) fillInstrumentIDs(rows []instrumentRow) {
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), instrumentIdentityTimeout)
 	defer cancel()
-	for i, listed := range s.opend.Listed(ctx, in) {
+	for i, listed := range s.opendBroker.opend.Listed(ctx, in) {
 		rows[i].set(rpc.NewInstrumentID(rpc.InstrumentBrokerOpenD, listed.ID, listed.Venue, listed.Currency))
 	}
 }

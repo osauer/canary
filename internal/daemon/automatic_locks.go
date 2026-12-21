@@ -103,7 +103,7 @@ func (s *Server) automaticWireLockBlockers(ctx context.Context, binding brokerWr
 	// under brokerWriteMu. Only a strict reduction is exempt; equal-sized or
 	// growing protection remains subject to the automatic exclusion.
 	if binding.origin == rpc.OrderOriginDaemonProtectiveGuard && binding.riskBound && binding.orderEndpoint != "" {
-		grant := s.protectiveStopGuardGrant.Load()
+		grant := s.brokerWrites.protectiveStopGuardGrant.Load()
 		if grant != nil && (grant.Kind == protectiveStopGuardShrink || grant.Kind == protectiveStopGuardResize) &&
 			grant.OrderRef != "" && grant.OrderRef == binding.riskDraft.OrderRef && grant.ReservedOrderID == binding.orderID &&
 			grant.Quantity > 0 && grant.Quantity == binding.riskDraft.Quantity && positiveFinite(grant.Remaining) && float64(grant.Quantity) < grant.Remaining {

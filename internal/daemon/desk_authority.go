@@ -126,8 +126,8 @@ func (s *Server) handleDeskAuthorityPrepare(ctx context.Context, req *rpc.Reques
 			return rpc.DeskAuthorityPrepared{}, errBadRequest(deskAuthorityFullHeldRefusal)
 		}
 	}
-	s.deskAuthorityMu.Lock()
-	defer s.deskAuthorityMu.Unlock()
+	s.brokerWrites.deskAuthorityMu.Lock()
+	defer s.brokerWrites.deskAuthorityMu.Unlock()
 	current, err := s.readDeskAuthority(ctx)
 	if err != nil {
 		return rpc.DeskAuthorityPrepared{}, err
@@ -177,8 +177,8 @@ func (s *Server) handleDeskAuthorityConfirm(ctx context.Context, req *rpc.Reques
 	if terms.MaximumScope == "full" && (engaged || !known) {
 		return rpc.DeskAuthorityStatus{}, errBadRequest(deskAuthorityFullHeldRefusal)
 	}
-	s.deskAuthorityMu.Lock()
-	defer s.deskAuthorityMu.Unlock()
+	s.brokerWrites.deskAuthorityMu.Lock()
+	defer s.brokerWrites.deskAuthorityMu.Unlock()
 	current, err := s.readDeskAuthority(ctx)
 	if err != nil {
 		return rpc.DeskAuthorityStatus{}, err
@@ -203,10 +203,10 @@ func (s *Server) handleDeskAuthorityConfirm(ctx context.Context, req *rpc.Reques
 	if !sameBrokerScope(recordScope(status.Broker, status.Account, status.Mode), recordScope(terms.Broker, terms.AccountID, terms.AccountMode)) {
 		return rpc.DeskAuthorityStatus{}, errBadRequest("the current account differs from the confirmed mandate")
 	}
-	if s.riskPolicies == nil {
+	if s.policies.riskPolicies == nil {
 		return rpc.DeskAuthorityStatus{}, errors.New("device verification policy is unavailable")
 	}
-	keys, why := cashPolicyDeviceKeys(s.riskPolicies.snapshot().policy)
+	keys, why := cashPolicyDeviceKeys(s.policies.riskPolicies.snapshot().policy)
 	if why != "" {
 		return rpc.DeskAuthorityStatus{}, errors.New(why)
 	}
@@ -222,8 +222,8 @@ func (s *Server) handleDeskAuthorityConfirm(ctx context.Context, req *rpc.Reques
 }
 
 func (s *Server) handleDeskAuthorityStatus(ctx context.Context) (rpc.DeskAuthorityStatus, error) {
-	s.deskAuthorityMu.Lock()
-	defer s.deskAuthorityMu.Unlock()
+	s.brokerWrites.deskAuthorityMu.Lock()
+	defer s.brokerWrites.deskAuthorityMu.Unlock()
 	row, err := s.readDeskAuthority(ctx)
 	return row.DeskAuthorityStatus, err
 }
@@ -233,8 +233,8 @@ func (s *Server) handleDeskAuthorityControl(ctx context.Context, req *rpc.Reques
 	if err := decodeDeskAuthority(req.Params, paramsFor(api.DeskAuthorityControl, &in)); err != nil {
 		return rpc.DeskAuthorityStatus{}, err
 	}
-	s.deskAuthorityMu.Lock()
-	defer s.deskAuthorityMu.Unlock()
+	s.brokerWrites.deskAuthorityMu.Lock()
+	defer s.brokerWrites.deskAuthorityMu.Unlock()
 	current, err := s.readDeskAuthority(ctx)
 	if err != nil {
 		return rpc.DeskAuthorityStatus{}, err

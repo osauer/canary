@@ -89,8 +89,8 @@ func syntheticRetainedHealthReport(t *testing.T) (*Server, rpc.DataHealthResult)
 	}
 	full.Sources, full.Offset, full.NextOffset, full.Complete = rows, 0, nil, true
 	s := &Server{now: func() time.Time { return now }}
-	s.dataHealth.latest = full
-	s.dataHealth.reports = map[string]rpc.DataHealthResult{full.Revision: full}
+	s.marketCaches.dataHealth.latest = full
+	s.marketCaches.dataHealth.reports = map[string]rpc.DataHealthResult{full.Revision: full}
 	return s, full
 }
 

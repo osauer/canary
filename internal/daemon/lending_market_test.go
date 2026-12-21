@@ -92,11 +92,11 @@ func TestLendingMarketIntradayAndFrozenFallback(t *testing.T) {
 func TestLendingMarketBoundedInterestIdentityAndExpiry(t *testing.T) {
 	c, _, now := lendingMarketFixture(t)
 	s := &Server{now: func() time.Time { return now }}
-	s.marketEvents = offlineMarketEventCache(&now)
-	s.marketEvents.borrowFees = marketEventBorrowFeeEntry{AsOf: now.Add(-38 * time.Hour), FetchedAt: now, Symbols: map[string]marketEventBorrowFeeRecord{"AAA": {Symbol: "AAA", ConID: "91001", Currency: "USD"}}}
-	s.lendingMarket.entries = map[string]lendingMarketEntry{}
+	s.marketCaches.marketEvents = offlineMarketEventCache(&now)
+	s.marketCaches.marketEvents.borrowFees = marketEventBorrowFeeEntry{AsOf: now.Add(-38 * time.Hour), FetchedAt: now, Symbols: map[string]marketEventBorrowFeeRecord{"AAA": {Symbol: "AAA", ConID: "91001", Currency: "USD"}}}
+	s.marketCaches.lendingMarket.entries = map[string]lendingMarketEntry{}
 	for i := range lendingMarketCapacity {
-		s.lendingMarket.entries[fmt.Sprint(i)] = lendingMarketEntry{until: now.Add(time.Minute)}
+		s.marketCaches.lendingMarket.entries[fmt.Sprint(i)] = lendingMarketEntry{until: now.Add(time.Minute)}
 	}
 	raw, _ := json.Marshal(rpc.LendingMarketParams{Symbols: []string{"AAA"}})
 	read := func() rpc.LendingMarketRow {
@@ -107,20 +107,20 @@ func TestLendingMarketBoundedInterestIdentityAndExpiry(t *testing.T) {
 		}
 		return r.Rows[0]
 	}
-	if r := read(); r.Status != "pending" || len(s.lendingMarket.entries) != lendingMarketCapacity {
+	if r := read(); r.Status != "pending" || len(s.marketCaches.lendingMarket.entries) != lendingMarketCapacity {
 		t.Fatal("capacity was not bounded")
 	}
-	s.lendingMarket.entries["0"] = lendingMarketEntry{until: now.Add(-time.Second)}
-	if r := read(); r.Status != "pending" || r.Contract != c || len(s.lendingMarket.entries) != lendingMarketCapacity {
+	s.marketCaches.lendingMarket.entries["0"] = lendingMarketEntry{until: now.Add(-time.Second)}
+	if r := read(); r.Status != "pending" || r.Contract != c || len(s.marketCaches.lendingMarket.entries) != lendingMarketCapacity {
 		t.Fatal("expired interest was not reclaimed")
 	}
-	s.lendingMarket.entries["AAA"] = lendingMarketEntry{contract: c, until: now.Add(time.Minute), row: rpc.LendingMarketRow{Status: "available", Price: new(20.0), ValidUntil: now.Add(-time.Second)}}
+	s.marketCaches.lendingMarket.entries["AAA"] = lendingMarketEntry{contract: c, until: now.Add(time.Minute), row: rpc.LendingMarketRow{Status: "available", Price: new(20.0), ValidUntil: now.Add(-time.Second)}}
 	if r := read(); r.Price != nil || r.Status != "pending" {
 		t.Fatal("expired financial fields served")
 	}
-	rec := s.marketEvents.borrowFees.Symbols["AAA"]
+	rec := s.marketCaches.marketEvents.borrowFees.Symbols["AAA"]
 	rec.ConID = "91002"
-	s.marketEvents.borrowFees.Symbols["AAA"] = rec
+	s.marketCaches.marketEvents.borrowFees.Symbols["AAA"] = rec
 	if r := read(); r.Contract.ConID != 91002 || r.Price != nil {
 		t.Fatal("contract identity change retained prior evidence")
 	}
@@ -128,7 +128,7 @@ func TestLendingMarketBoundedInterestIdentityAndExpiry(t *testing.T) {
 	cancel()
 	s.startLendingMarketRefresh(ctx)
 	done := make(chan struct{})
-	go func() { s.marketData.loopWG.Wait(); close(done) }()
+	go func() { s.marketCaches.marketData.loopWG.Wait(); close(done) }()
 	select {
 	case <-done:
 	case <-time.After(time.Second):
@@ -150,7 +150,7 @@ func TestLendingMarketParksAContractTheBrokerDoesNotKnow(t *testing.T) {
 	newServer := func() *Server {
 		s := &Server{coreStore: store, now: func() time.Time { return clock }}
 		s.testSeams.marketHistorySessionCurrentForTest = func(broker.SessionBinding) bool { return sessionCurrent }
-		s.lendingMarket.entries = map[string]lendingMarketEntry{"AAA": {contract: c, family: "lending", until: clock.Add(24 * time.Hour)}}
+		s.marketCaches.lendingMarket.entries = map[string]lendingMarketEntry{"AAA": {contract: c, family: "lending", until: clock.Add(24 * time.Hour)}}
 		return s
 	}
 	s := newServer()
@@ -161,7 +161,7 @@ func TestLendingMarketParksAContractTheBrokerDoesNotKnow(t *testing.T) {
 		return empty, empty, fmt.Errorf("chart: %w", ibkrlib.ErrContractNoDefinition)
 	}
 	visible := func() rpc.LendingMarketRow {
-		return lendingMarketVisible(s.lendingMarket.entries["AAA"], clock, lendingCompletedSession(clock))
+		return lendingMarketVisible(s.marketCaches.lendingMarket.entries["AAA"], clock, lendingCompletedSession(clock))
 	}
 	s.refreshLendingMarketOnce(t.Context(), read)
 	if row := visible(); reads != 1 || row.Status != "unavailable" || !strings.Contains(row.Detail, "does not recognise") {
@@ -186,7 +186,7 @@ func TestLendingMarketParksAContractTheBrokerDoesNotKnow(t *testing.T) {
 		t.Fatalf("asked again after a restart: reads=%d row=%+v", reads, row)
 	}
 	clock = now.Add(lendingContractVerdictMemory + time.Second)
-	s.lendingMarket.entries["AAA"] = lendingMarketEntry{contract: c, family: "lending", until: clock.Add(24 * time.Hour)}
+	s.marketCaches.lendingMarket.entries["AAA"] = lendingMarketEntry{contract: c, family: "lending", until: clock.Add(24 * time.Hour)}
 	s.refreshLendingMarketOnce(t.Context(), read)
 	if reads != 2 {
 		t.Fatalf("a lapsed verdict did not ask again: reads=%d", reads)
@@ -202,7 +202,7 @@ func TestLendingMarketVerdictWithoutConIDHoldsForTheSession(t *testing.T) {
 	s := &Server{now: func() time.Time { return clock }}
 	sessionCurrent := true
 	s.testSeams.marketHistorySessionCurrentForTest = func(broker.SessionBinding) bool { return sessionCurrent }
-	s.lendingMarket.entries = map[string]lendingMarketEntry{"AAA": {contract: c, family: "lending", until: now.Add(24 * time.Hour), focusFamily: "lending", focusUntil: now.Add(2 * time.Hour)}}
+	s.marketCaches.lendingMarket.entries = map[string]lendingMarketEntry{"AAA": {contract: c, family: "lending", until: now.Add(24 * time.Hour), focusFamily: "lending", focusUntil: now.Add(2 * time.Hour)}}
 	reads := 0
 	read := func(ctx context.Context, _ lendingMarketEntry) (rpc.LendingMarketRow, rpc.LendingMarketRow, error) {
 		reads++
@@ -217,8 +217,8 @@ func TestLendingMarketVerdictWithoutConIDHoldsForTheSession(t *testing.T) {
 	s.refreshLendingMarketOnce(t.Context(), read)
 	clock = clock.Add(marketHistoryDefinitionMissFloor + time.Second)
 	s.refreshLendingMarketOnce(t.Context(), read)
-	if reads != 1 || len(s.lendingMarket.verdicts) != 0 {
-		t.Fatalf("session verdict: reads=%d verdicts=%d", reads, len(s.lendingMarket.verdicts))
+	if reads != 1 || len(s.marketCaches.lendingMarket.verdicts) != 0 {
+		t.Fatalf("session verdict: reads=%d verdicts=%d", reads, len(s.marketCaches.lendingMarket.verdicts))
 	}
 	sessionCurrent = false
 	clock = clock.Add(marketHistoryDefinitionMissFloor + time.Second)

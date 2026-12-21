@@ -29,7 +29,7 @@ func newOrderStagingTestServer(t *testing.T) (*Server, *[]*ibkrlib.RawOrder) {
 	srv := newOrderPreviewTestServer(t, config.Trading{})
 	srv.cfg.Gateway = config.Gateway{Host: "127.0.0.1", Port: new(7497)}
 	srv.endpoint = discover.Endpoint{Host: "127.0.0.1", Port: 7497, ClientID: 15, Account: "DU1234567", PortOrigin: discover.OriginPinned}
-	srv.orderStaging = &orderStagingStore{}
+	srv.orders.orderStaging = &orderStagingStore{}
 	srv.testSeams.orderPreviewQuote = fixedPreviewQuote(100, 101)
 	srv.testSeams.orderPreviewPositionImpact = fixedPreviewPosition(0, 1, rpc.OrderPositionEffectOpen)
 	srv.testSeams.orderPreviewWhatIf = func(context.Context, rpc.OrderDraft) (rpc.OrderWhatIfResult, error) {
@@ -75,14 +75,14 @@ func TestStageOrderOnAFreshInstall(t *testing.T) {
 	if review.PreviewTokenScope != rpc.OrderTokenScopeStage || !review.SubmitEligible {
 		t.Fatalf("review scope = %q, eligible = %v; want a stage token", review.PreviewTokenScope, review.SubmitEligible)
 	}
-	if pin := srv.orderStaging.snapshot().PinAccount; pin != "" {
+	if pin := srv.orders.orderStaging.snapshot().PinAccount; pin != "" {
 		t.Fatalf("a review tied staging to %q; only staging an order may", pin)
 	}
 	res, err := srv.stageOrder(t.Context(), rpc.OrderStageParams{PreviewToken: review.PreviewToken, Origin: rpc.OrderOriginAgent})
 	if err != nil {
 		t.Fatalf("stage: %v", err)
 	}
-	if d := srv.orderStaging.snapshot(); d.PinAccount != "DU1234567" || d.PinnedBy != rpc.OrderOriginAgent {
+	if d := srv.orders.orderStaging.snapshot(); d.PinAccount != "DU1234567" || d.PinnedBy != rpc.OrderOriginAgent {
 		t.Fatalf("staging tied to %q by %q, want the connected account by the staging origin", d.PinAccount, d.PinnedBy)
 	}
 	if len(*sent) != 1 || !res.Staged || res.Order.OrderID != (*sent)[0].OrderID || res.Order.State != rpc.StagedOrderWaiting || res.Waiting != 1 {
@@ -161,10 +161,10 @@ func TestStageOrderHoldsThePolicyCaps(t *testing.T) {
 		t.Fatalf("third waiting order: %v, want the waiting cap", err)
 	}
 	// A person transmits the first: the broker reports it under its reference.
-	first := srv.orderStaging.snapshot().Orders[0]
+	first := srv.orders.orderStaging.snapshot().Orders[0]
 	srv.noteStagedOrderLifecycle(ibkrlib.OrderLifecycleEvent{Type: ibkrlib.OrderLifecycleEventOpenOrder, OrderID: first.OrderID,
 		ClientID: 15, ClientIDPresent: true, OrderRef: first.OrderRef, Status: "Submitted"}, "DU1234567")
-	if got := srv.orderStaging.snapshot().Orders[0]; got.State != rpc.StagedOrderTransmitted || got.BrokerStatus != "Submitted" {
+	if got := srv.orders.orderStaging.snapshot().Orders[0]; got.State != rpc.StagedOrderTransmitted || got.BrokerStatus != "Submitted" {
 		t.Fatalf("record after transmit = %+v", got)
 	}
 	if err := stage(); err != nil {
@@ -228,8 +228,8 @@ func TestStagingSwitch(t *testing.T) {
 func TestStageOrderRefusedWhileFrozen(t *testing.T) {
 	srv, sent := newOrderStagingTestServer(t)
 	review := stageReview(t, srv)
-	srv.platformSettings = &platformSettingsStore{data: platformSettingsData{Version: platformSettingsDocVersion}}
-	srv.platformSettings.data.Trading.Freeze = new(true)
+	srv.policies.platformSettings = &platformSettingsStore{data: platformSettingsData{Version: platformSettingsDocVersion}}
+	srv.policies.platformSettings.data.Trading.Freeze = new(true)
 	if _, err := srv.stageOrder(t.Context(), rpc.OrderStageParams{PreviewToken: review.PreviewToken}); !errors.Is(err, errTradingFrozen) {
 		t.Fatalf("stage while frozen: %v, want the freeze", err)
 	}
@@ -434,10 +434,10 @@ func TestStageOrderRecordFollowsTheSend(t *testing.T) {
 	if _, err := srv.stageOrder(t.Context(), rpc.OrderStageParams{PreviewToken: stageReview(t, srv).PreviewToken}); err == nil {
 		t.Fatal("an unsent order reported staged")
 	}
-	if n := len(srv.orderStaging.snapshot().Orders); n != 0 {
+	if n := len(srv.orders.orderStaging.snapshot().Orders); n != 0 {
 		t.Fatalf("%d records after a definite non-send", n)
 	}
-	if pin := srv.orderStaging.snapshot().PinAccount; pin != "" {
+	if pin := srv.orders.orderStaging.snapshot().PinAccount; pin != "" {
 		t.Fatalf("an order that was not sent left staging tied to %q", pin)
 	}
 	srv.testSeams.orderStageBroker = func(context.Context, *ibkrlib.Contract, *ibkrlib.RawOrder) error {
@@ -451,7 +451,7 @@ func TestStageOrderRecordFollowsTheSend(t *testing.T) {
 		t.Fatalf("an uncertain send: %v", err)
 	}
 	// The record keeps the claimed order ID, so a later broker report finds it.
-	if orders := srv.orderStaging.snapshot().Orders; len(orders) != 1 || orders[0].OrderID != 77 {
+	if orders := srv.orders.orderStaging.snapshot().Orders; len(orders) != 1 || orders[0].OrderID != 77 {
 		t.Fatalf("records after an uncertain send = %+v, want one with its order ID", orders)
 	}
 }
@@ -501,7 +501,7 @@ func TestStagingAccountTieIsThePersons(t *testing.T) {
 	if status, err := srv.setStaging(t.Context(), rpc.StagingSetParams{Enabled: true, Origin: rpc.OrderOriginAgent}); err != nil || status.Account != "DU1234567" || !strings.Contains(status.Refusal, "tied to another account") {
 		t.Fatalf("an assistant's switch-on: %+v, %v; the tie must stay", status, err)
 	}
-	if pin := srv.orderStaging.snapshot().PinAccount; pin != "DU1234567" {
+	if pin := srv.orders.orderStaging.snapshot().PinAccount; pin != "DU1234567" {
 		t.Fatalf("tie after an assistant's switch-on = %q", pin)
 	}
 	if status, err := srv.setStaging(t.Context(), rpc.StagingSetParams{Enabled: true, Origin: rpc.OrderOriginHumanTTY}); err != nil || status.Account != "U7654321" || status.Refusal != "" {
@@ -552,8 +552,8 @@ func TestStagedOrderRecordFollowsOnlyItsOwnReports(t *testing.T) {
 	if _, err := srv.stageOrder(t.Context(), rpc.OrderStageParams{PreviewToken: stageReview(t, srv).PreviewToken}); err != nil {
 		t.Fatalf("stage: %v", err)
 	}
-	rec := srv.orderStaging.snapshot().Orders[0]
-	state := func() rpc.StagedOrder { return srv.orderStaging.snapshot().Orders[0] }
+	rec := srv.orders.orderStaging.snapshot().Orders[0]
+	state := func() rpc.StagedOrder { return srv.orders.orderStaging.snapshot().Orders[0] }
 	open := ibkrlib.OrderLifecycleEvent{Type: ibkrlib.OrderLifecycleEventOpenOrder, OrderID: rec.OrderID, ClientID: 15, ClientIDPresent: true, OrderRef: rec.OrderRef, Status: "Submitted"}
 	status := ibkrlib.OrderLifecycleEvent{Type: ibkrlib.OrderLifecycleEventStatus, OrderID: rec.OrderID, ClientID: 15, ClientIDPresent: true, Status: "Filled", Filled: 1}
 
@@ -585,15 +585,15 @@ func TestStagedOrderRecordFollowsOnlyItsOwnReports(t *testing.T) {
 	if _, err := srv.stageOrder(t.Context(), rpc.OrderStageParams{PreviewToken: stageReviewOf(t, srv, "SYNTHC").PreviewToken}); err != nil {
 		t.Fatalf("stage: %v", err)
 	}
-	refused := srv.orderStaging.snapshot().Orders[1]
+	refused := srv.orders.orderStaging.snapshot().Orders[1]
 	refusal := ibkrlib.OrderLifecycleEvent{Type: ibkrlib.OrderLifecycleEventError, OrderID: refused.OrderID, ErrorCode: 201, Message: "broker prose"}
 	srv.noteStagedOrderLifecycle(refusal, "DU1234567")
-	if got := srv.orderStaging.snapshot().Orders[1]; got.State != rpc.StagedOrderWaiting {
+	if got := srv.orders.orderStaging.snapshot().Orders[1]; got.State != rpc.StagedOrderWaiting {
 		t.Fatalf("an error by ID alone moved a waiting record: %+v", got)
 	}
 	srv.noteStagedOrderLifecycle(ibkrlib.OrderLifecycleEvent{Type: ibkrlib.OrderLifecycleEventOpenOrder, OrderID: refused.OrderID, ClientID: 15, ClientIDPresent: true, OrderRef: refused.OrderRef, Status: "PreSubmitted"}, "DU1234567")
 	srv.noteStagedOrderLifecycle(ibkrlib.OrderLifecycleEvent{Type: ibkrlib.OrderLifecycleEventError, OrderID: refused.OrderID, ErrorCode: 201, Message: "broker prose"}, "DU1234567")
-	if got := srv.orderStaging.snapshot().Orders[1]; got.State != rpc.StagedOrderEnded || !strings.Contains(got.BrokerStatus, "code 201") || strings.Contains(got.BrokerStatus, "prose") {
+	if got := srv.orders.orderStaging.snapshot().Orders[1]; got.State != rpc.StagedOrderEnded || !strings.Contains(got.BrokerStatus, "code 201") || strings.Contains(got.BrokerStatus, "prose") {
 		t.Fatalf("after a refusal = %+v", got)
 	}
 
@@ -601,15 +601,15 @@ func TestStagedOrderRecordFollowsOnlyItsOwnReports(t *testing.T) {
 	if _, err := srv.stageOrder(t.Context(), rpc.OrderStageParams{PreviewToken: stageReviewOf(t, srv, "SYNTHD").PreviewToken}); err != nil {
 		t.Fatalf("stage: %v", err)
 	}
-	old := srv.orderStaging.snapshot().Orders[2]
-	if _, err := srv.orderStaging.update(t.Context(), func(d *orderStagingData) error {
+	old := srv.orders.orderStaging.snapshot().Orders[2]
+	if _, err := srv.orders.orderStaging.update(t.Context(), func(d *orderStagingData) error {
 		d.Orders[2].StagedAt = d.Orders[2].StagedAt.Add(-4 * 24 * time.Hour)
 		return nil
 	}); err != nil {
 		t.Fatal(err)
 	}
 	srv.noteStagedOrderLifecycle(ibkrlib.OrderLifecycleEvent{Type: ibkrlib.OrderLifecycleEventOpenOrder, OrderID: old.OrderID, ClientID: 15, ClientIDPresent: true, OrderRef: old.OrderRef, Status: "Submitted"}, "DU1234567")
-	if got := srv.orderStaging.snapshot().Orders[2]; got.State != rpc.StagedOrderWaiting {
+	if got := srv.orders.orderStaging.snapshot().Orders[2]; got.State != rpc.StagedOrderWaiting {
 		t.Fatalf("an aged-out record followed a report: %+v", got)
 	}
 }
@@ -617,7 +617,7 @@ func TestStagedOrderRecordFollowsOnlyItsOwnReports(t *testing.T) {
 // The switch, the tie and the staged orders survive a restart.
 func TestStagingRecordSurvivesARestart(t *testing.T) {
 	srv, _ := newOrderStagingTestServer(t)
-	if err := srv.orderStaging.bindCore(t.Context(), srv.coreStore); err != nil {
+	if err := srv.orders.orderStaging.bindCore(t.Context(), srv.coreStore); err != nil {
 		t.Fatalf("bind: %v", err)
 	}
 	if _, err := srv.stageOrder(t.Context(), rpc.OrderStageParams{PreviewToken: stageReview(t, srv).PreviewToken}); err != nil {
@@ -641,7 +641,7 @@ func TestStagingRecordSurvivesARestart(t *testing.T) {
 func TestStagingRefusedWhileTWSIsReadOnly(t *testing.T) {
 	srv, sent := newOrderStagingTestServer(t)
 	review := stageReview(t, srv)
-	srv.gatewaySetup.set(srv.connectorEpoch, ibkrlib.APIConfigDiagnostic{State: "observed", Settings: &ibkrlib.APISettings{ReadOnly: new(true)}})
+	srv.gateway.gatewaySetup.set(srv.connectorEpoch, ibkrlib.APIConfigDiagnostic{State: "observed", Settings: &ibkrlib.APISettings{ReadOnly: new(true)}})
 	if _, err := srv.stageOrder(t.Context(), rpc.OrderStageParams{PreviewToken: review.PreviewToken}); err == nil || !strings.Contains(err.Error(), "Read-Only API") {
 		t.Fatalf("staging while TWS is read-only: %v", err)
 	}
@@ -660,13 +660,13 @@ func TestStagingTiesOnlyOnAStagedOrder(t *testing.T) {
 	if _, err := srv.stageOrder(t.Context(), rpc.OrderStageParams{PreviewToken: "not-a-token", Origin: rpc.OrderOriginAgent}); err == nil {
 		t.Fatal("a junk token staged an order")
 	}
-	if pin := srv.orderStaging.snapshot().PinAccount; pin != "" {
+	if pin := srv.orders.orderStaging.snapshot().PinAccount; pin != "" {
 		t.Fatalf("a refused request tied staging to %q", pin)
 	}
 	review := stageReview(t, srv)
-	srv.orderStaging.mu.Lock()
-	srv.orderStaging.unreadable = errors.New("newer document version")
-	srv.orderStaging.mu.Unlock()
+	srv.orders.orderStaging.mu.Lock()
+	srv.orders.orderStaging.unreadable = errors.New("newer document version")
+	srv.orders.orderStaging.mu.Unlock()
 	if st := srv.stagingStatusView(); st.Enabled || st.Refusal == "" {
 		t.Fatalf("status on an unreadable record = %+v, want off with the reason", st)
 	}
@@ -689,12 +689,12 @@ func TestStagedRefusalAndIDFloor(t *testing.T) {
 	if _, err := srv.stageOrder(t.Context(), rpc.OrderStageParams{PreviewToken: stageReview(t, srv).PreviewToken}); err != nil {
 		t.Fatalf("stage: %v", err)
 	}
-	rec := srv.orderStaging.snapshot().Orders[0]
+	rec := srv.orders.orderStaging.snapshot().Orders[0]
 	if floor := srv.stagedOrderIDFloor(); floor != rec.OrderID {
 		t.Fatalf("order ID floor = %d, want the staged order's %d", floor, rec.OrderID)
 	}
 	srv.noteStagedOrderLifecycle(ibkrlib.OrderLifecycleEvent{Type: ibkrlib.OrderLifecycleEventError, Staged: true, OrderID: rec.OrderID, ErrorCode: 321}, "DU1234567")
-	if got := srv.orderStaging.snapshot().Orders[0]; got.State != rpc.StagedOrderEnded || !strings.Contains(got.BrokerStatus, "code 321") {
+	if got := srv.orders.orderStaging.snapshot().Orders[0]; got.State != rpc.StagedOrderEnded || !strings.Contains(got.BrokerStatus, "code 321") {
 		t.Fatalf("after the broker refused the held line = %+v", got)
 	}
 	if st := srv.stagingStatusView(); st.Waiting != 0 {
@@ -714,8 +714,8 @@ func TestStagedBuyWithoutDeclaredCapitalStagesWithAWarning(t *testing.T) {
 	c.Capital.BaseCurrency = "USD"
 	m := newRiskPolicyManager("", time.Minute, nil)
 	m.active, m.status, m.source = c, rpc.RiskPolicyStatusActive, "file"
-	srv.riskPolicies = m
-	srv.riskCapital = newTestRiskCapitalStore(t)
+	srv.policies.riskPolicies = m
+	srv.policies.riskCapital = newTestRiskCapitalStore(t)
 
 	review := stageReview(t, srv)
 	warned := false
@@ -749,7 +749,7 @@ func TestJournalFollowsATransmittedOrderWithoutATradingTable(t *testing.T) {
 	if _, err := srv.stageOrder(t.Context(), rpc.OrderStageParams{PreviewToken: stageReview(t, srv).PreviewToken}); err != nil {
 		t.Fatalf("stage: %v", err)
 	}
-	rec := srv.orderStaging.snapshot().Orders[0]
+	rec := srv.orders.orderStaging.snapshot().Orders[0]
 	openRows := func() []rpc.OrderView {
 		t.Helper()
 		views, _, err := srv.loadOrderViews()
@@ -775,7 +775,7 @@ func TestJournalFollowsATransmittedOrderWithoutATradingTable(t *testing.T) {
 	if rows := openRows(); len(rows) != 1 || rows[0].OrderRef != rec.OrderRef || rows[0].PermID != 7001 {
 		t.Fatalf("open rows after Transmit: %+v, want the staged order", rows)
 	}
-	if srv.orderLifecyclePersistenceUncertain.Load() {
+	if srv.orders.orderLifecyclePersistenceUncertain.Load() {
 		t.Fatal("a transmitted staged order left the journal uncertain")
 	}
 	filled := ibkrlib.OrderLifecycleEvent{Type: ibkrlib.OrderLifecycleEventStatus, OrderID: rec.OrderID, PermID: 7001, ClientID: 15, ClientIDPresent: true, Status: "Filled", Filled: 1}
@@ -825,8 +825,8 @@ func TestOrderIDFloorKeepsOldRecords(t *testing.T) {
 	if _, err := srv.stageOrder(t.Context(), rpc.OrderStageParams{PreviewToken: stageReview(t, srv).PreviewToken}); err != nil {
 		t.Fatalf("stage: %v", err)
 	}
-	id := srv.orderStaging.snapshot().Orders[0].OrderID
-	if _, err := srv.orderStaging.update(t.Context(), func(d *orderStagingData) error {
+	id := srv.orders.orderStaging.snapshot().Orders[0].OrderID
+	if _, err := srv.orders.orderStaging.update(t.Context(), func(d *orderStagingData) error {
 		d.Orders[0].StagedAt = d.Orders[0].StagedAt.Add(-30 * 24 * time.Hour)
 		return nil
 	}); err != nil {
@@ -843,9 +843,9 @@ func TestOrderIDFloorKeepsOldRecords(t *testing.T) {
 // placed Add does at place.
 func TestStagedStockBuyUnderStockEntryAdmission(t *testing.T) {
 	s, _ := stockAddTestServer(t)
-	s.riskPolicies.active.PositionAdd = &risk.StockAddPolicy{AdmissionContract: risk.StockAddAdmissionV1, MaxStockPctNLV: new(60.), MaxUnderlyingStockPctNLV: new(10.)}
+	s.policies.riskPolicies.active.PositionAdd = &risk.StockAddPolicy{AdmissionContract: risk.StockAddAdmissionV1, MaxStockPctNLV: new(60.), MaxUnderlyingStockPctNLV: new(10.)}
 	s.cfg.Gateway.Port, s.endpoint.Port = new(7497), 7497
-	s.orderStaging = &orderStagingStore{}
+	s.orders.orderStaging = &orderStagingStore{}
 	var sent []*ibkrlib.RawOrder
 	s.testSeams.orderStageBroker = func(_ context.Context, _ *ibkrlib.Contract, order *ibkrlib.RawOrder) error {
 		order.OrderID = 101 + len(sent)
@@ -875,7 +875,7 @@ func TestStagedStockBuyUnderStockEntryAdmission(t *testing.T) {
 // error, as its loader does: plain json.Unmarshal, no unknown-field check.
 func TestStagingRecordOptionFieldsAreAdditive(t *testing.T) {
 	srv, _, _ := stagingOptionServer(t)
-	if err := srv.orderStaging.bindCore(t.Context(), srv.coreStore); err != nil {
+	if err := srv.orders.orderStaging.bindCore(t.Context(), srv.coreStore); err != nil {
 		t.Fatalf("bind: %v", err)
 	}
 	review, err := stageOptionReview(srv, "buy", "SYNTHB", 100, "C", 1, 2.50)
@@ -968,7 +968,7 @@ func TestJournalFollowsATransmittedOptionWithoutATradingTable(t *testing.T) {
 	if _, err := srv.stageOrder(t.Context(), rpc.OrderStageParams{PreviewToken: review.PreviewToken}); err != nil {
 		t.Fatalf("stage option: %v", err)
 	}
-	rec := srv.orderStaging.snapshot().Orders[0]
+	rec := srv.orders.orderStaging.snapshot().Orders[0]
 	report := ibkrlib.OrderLifecycleEvent{Type: ibkrlib.OrderLifecycleEventOpenOrder, OrderID: rec.OrderID, PermID: 7101, ClientID: 15, ClientIDPresent: true,
 		Account: rec.Account, OrderRef: rec.OrderRef, Status: "Submitted", Symbol: rec.Symbol, SecType: "OPT", ConID: rec.ConID, Currency: "USD",
 		Expiry: rec.Expiry, Strike: rec.Strike, Right: rec.Right, Multiplier: rec.Multiplier, Action: "BUY", OrderType: "LMT", LimitPrice: rec.LimitPrice,
@@ -989,19 +989,19 @@ func TestJournalFollowsATransmittedOptionWithoutATradingTable(t *testing.T) {
 	if len(open) != 1 || open[0].OrderRef != rec.OrderRef || open[0].SecType != "OPT" || open[0].Multiplier != 100 || open[0].ConID != rec.ConID {
 		t.Fatalf("open rows after Transmit: %+v", open)
 	}
-	if got := srv.orderStaging.snapshot().Orders[0]; got.State != rpc.StagedOrderTransmitted {
+	if got := srv.orders.orderStaging.snapshot().Orders[0]; got.State != rpc.StagedOrderTransmitted {
 		t.Fatalf("record after Transmit = %+v", got)
 	}
 	partial := ibkrlib.OrderLifecycleEvent{Type: ibkrlib.OrderLifecycleEventStatus, OrderID: rec.OrderID, PermID: 7101, ClientID: 15, ClientIDPresent: true, Status: "Submitted", Filled: 1, Remaining: 1}
 	srv.appendOrderLifecycleEvent(partial)
-	if got := srv.orderStaging.snapshot().Orders[0]; got.State != rpc.StagedOrderTransmitted {
+	if got := srv.orders.orderStaging.snapshot().Orders[0]; got.State != rpc.StagedOrderTransmitted {
 		t.Fatalf("record after one of two contracts filled = %+v", got)
 	}
 	filled := ibkrlib.OrderLifecycleEvent{Type: ibkrlib.OrderLifecycleEventStatus, OrderID: rec.OrderID, PermID: 7101, ClientID: 15, ClientIDPresent: true, Status: "Filled", Filled: 2}
 	if !srv.appendOrderLifecycleEvent(filled) {
 		t.Fatal("the fill was not journalled")
 	}
-	if got := srv.orderStaging.snapshot().Orders[0]; got.State != rpc.StagedOrderFilled {
+	if got := srv.orders.orderStaging.snapshot().Orders[0]; got.State != rpc.StagedOrderFilled {
 		t.Fatalf("record after the fill = %+v", got)
 	}
 }
@@ -1020,7 +1020,7 @@ func TestWaitingStagedOrdersFilter(t *testing.T) {
 		}
 		return o
 	}
-	srv.orderStaging = &orderStagingStore{data: orderStagingData{Version: orderStagingDocVersion, Orders: []rpc.StagedOrder{
+	srv.orders.orderStaging = &orderStagingStore{data: orderStagingData{Version: orderStagingDocVersion, Orders: []rpc.StagedOrder{
 		rec("A", nil),
 		rec("B", func(o *rpc.StagedOrder) { o.State = rpc.StagedOrderTransmitted }),
 		rec("C", func(o *rpc.StagedOrder) { o.StagedAt = now.Add(-25 * time.Hour) }),
@@ -1036,7 +1036,7 @@ func TestWaitingStagedOrdersFilter(t *testing.T) {
 	if err != nil || len(got) != 1 || got[0].OrderRef != "A" {
 		t.Fatalf("waiting staged orders = %+v, %v; want only A", got, err)
 	}
-	srv.orderStaging = &orderStagingStore{unreadable: errTestUnreadableStaging}
+	srv.orders.orderStaging = &orderStagingStore{unreadable: errTestUnreadableStaging}
 	if _, err := srv.waitingStagedOrders(scope, "", nil); err == nil {
 		t.Fatal("an unreadable record read as nothing waiting")
 	}
@@ -1111,7 +1111,7 @@ func TestTransmittedStagedBuyCountsFromItsRecord(t *testing.T) {
 	other.OrderID, other.OrderRef, other.Symbol, other.ConID = 9, "hand", "SYNC", 103
 	events := []orderJournalEvent{{OrderRef: "s1"}, {OrderRef: "hand"}}
 	split := func(r rpc.StagedOrder, o ibkrlib.OrderLifecycleEvent) ([]ibkrlib.OrderLifecycleEvent, []stagedWorkingBuy, []orderJournalEvent) {
-		srv.orderStaging = &orderStagingStore{data: orderStagingData{Version: orderStagingDocVersion, Orders: []rpc.StagedOrder{r}}}
+		srv.orders.orderStaging = &orderStagingStore{data: orderStagingData{Version: orderStagingDocVersion, Orders: []rpc.StagedOrder{r}}}
 		return srv.transmittedStagedBuys([]ibkrlib.OrderLifecycleEvent{o, other}, events, scope, now)
 	}
 	rest, matched, kept := split(rec, working)
@@ -1176,7 +1176,7 @@ func TestTransmittedStagedBuyCountsFromItsRecord(t *testing.T) {
 	}
 	// A transmitted record is no longer waiting: stagedCommitments never
 	// counts it a second time.
-	srv.orderStaging = &orderStagingStore{data: orderStagingData{Version: orderStagingDocVersion, Orders: []rpc.StagedOrder{rec}}}
+	srv.orders.orderStaging = &orderStagingStore{data: orderStagingData{Version: orderStagingDocVersion, Orders: []rpc.StagedOrder{rec}}}
 	if w, err := srv.waitingStagedOrders(scope, "", nil); err != nil || len(w) != 0 {
 		t.Fatalf("a transmitted record read as waiting: %+v, %v", w, err)
 	}
@@ -1231,9 +1231,9 @@ func TestHandPlacedReviewRefusedWhileAStagedOrderWaits(t *testing.T) {
 				t.Fatalf("a review the daemon makes for itself: %v, want not judged by this rule", err)
 			}
 			// What waits cannot be read: the hand-placed review is refused.
-			srv.orderStaging.mu.Lock()
-			srv.orderStaging.unreadable = errTestUnreadableStaging
-			srv.orderStaging.mu.Unlock()
+			srv.orders.orderStaging.mu.Lock()
+			srv.orders.orderStaging.unreadable = errTestUnreadableStaging
+			srv.orders.orderStaging.mu.Unlock()
 			if _, err := sale(false, true); err == nil || !strings.Contains(err.Error(), "cannot be read") {
 				t.Fatalf("a hand-placed review on an unreadable staging record: %v, want refused", err)
 			}
@@ -1246,7 +1246,7 @@ func TestHandPlacedReviewRefusedWhileAStagedOrderWaits(t *testing.T) {
 // protected-add review, and a modification that raises the quantity, are.
 func TestHandPlacedStagedRefusalScopes(t *testing.T) {
 	srv, _ := newOrderStagingTestServer(t)
-	srv.orderStaging = &orderStagingStore{data: orderStagingData{Version: orderStagingDocVersion, Orders: []rpc.StagedOrder{{OrderRef: "w", Account: "DU1234567",
+	srv.orders.orderStaging = &orderStagingStore{data: orderStagingData{Version: orderStagingDocVersion, Orders: []rpc.StagedOrder{{OrderRef: "w", Account: "DU1234567",
 		Action: "SELL", Quantity: 100, Symbol: "SYNTHB", Currency: "USD", StagedAt: srv.orderNow().Add(-time.Minute), State: rpc.StagedOrderWaiting}}}}
 	draft := rpc.OrderDraft{Action: "SELL", Quantity: 50, Contract: rpc.ContractParams{Symbol: "SYNTHB", SecType: "STK", Currency: "USD"}}
 	for scope, want := range map[string]bool{rpc.OrderTokenScopePlace: true, rpc.OrderTokenScopeProtectedAdd: true, rpc.OrderTokenScopeStage: false} {
@@ -1293,17 +1293,17 @@ func TestShareSaleKeepsCoverForPendingSoldCalls(t *testing.T) {
 		return srv.uncoveredShortRefusal(t.Context(), status, sale, rpc.OrderPositionImpact{Before: 100, After: 0, Effect: rpc.OrderPositionEffectClose}, true, orderPreviewReplaceTarget{})
 	}
 	inventory()
-	srv.orderStaging = &orderStagingStore{}
+	srv.orders.orderStaging = &orderStagingStore{}
 	if err := judge(); err != nil {
 		t.Fatalf("a sale of shares no call needs: %v", err)
 	}
-	srv.orderStaging = &orderStagingStore{data: orderStagingData{Version: orderStagingDocVersion, Orders: []rpc.StagedOrder{{OrderRef: "w", OrderID: 9, Account: "DU1234567",
+	srv.orders.orderStaging = &orderStagingStore{data: orderStagingData{Version: orderStagingDocVersion, Orders: []rpc.StagedOrder{{OrderRef: "w", OrderID: 9, Account: "DU1234567",
 		Action: "SELL", Quantity: 1, Symbol: "SYNB", Currency: "EUR", SecType: "OPT", ConID: deltaTestShortCalls, Expiry: "20301220", Strike: 75, Right: "C", Multiplier: 100,
 		LimitPrice: 2, StagedAt: srv.orderNow().Add(-time.Minute), State: rpc.StagedOrderWaiting}}}}
 	if err := judge(); err == nil || !strings.Contains(err.Error(), "short call") {
 		t.Fatalf("the shares under a waiting staged sold call: %v, want refused", err)
 	}
-	srv.orderStaging = &orderStagingStore{}
+	srv.orders.orderStaging = &orderStagingStore{}
 	inventory(ibkrlib.OrderLifecycleEvent{Type: ibkrlib.OrderLifecycleEventOpenOrder, OrderID: 9, ClientIDPresent: true, Account: "DU1234567",
 		Symbol: "SYNB", SecType: "OPT", ConID: deltaTestShortCalls, Currency: "EUR", Right: "C", Strike: 75, Expiry: "20301220", Multiplier: 100,
 		Action: "SELL", OrderType: "LMT", LimitPrice: 2, TotalQuantity: 1, Remaining: 1, Status: "Submitted"})
@@ -1325,7 +1325,7 @@ func coverTestServer(t *testing.T) (*Server, func(n int) error, func(orders ...i
 	t.Helper()
 	srv := newOrderPreviewTestServer(t, config.Trading{Mode: config.TradingModePaper})
 	status := srv.tradingStatus(srv.endpoint)
-	srv.orderStaging = &orderStagingStore{}
+	srv.orders.orderStaging = &orderStagingStore{}
 	srv.testSeams.orderDeltaPositionsForTest = func(context.Context) (*rpc.PositionsResult, error) {
 		pos := deltaTestPositions()
 		pos.Stocks = []rpc.PositionView{{Symbol: "SYNB", SecType: rpc.SecTypeStock, ConID: deltaTestStock, Currency: "EUR", Quantity: 100, Multiplier: 1}}
@@ -1364,7 +1364,7 @@ func TestPendingSoldCallWithoutMultiplierNeedsAHundredShares(t *testing.T) {
 // refused.
 func TestCoverRuleSeesAStagedCallInAnotherCurrency(t *testing.T) {
 	srv, judge, _ := coverTestServer(t)
-	srv.orderStaging = &orderStagingStore{data: orderStagingData{Version: orderStagingDocVersion, Orders: []rpc.StagedOrder{{OrderRef: "w", OrderID: 9, Account: "DU1234567",
+	srv.orders.orderStaging = &orderStagingStore{data: orderStagingData{Version: orderStagingDocVersion, Orders: []rpc.StagedOrder{{OrderRef: "w", OrderID: 9, Account: "DU1234567",
 		Action: "SELL", Quantity: 1, Symbol: "SYNB", Currency: "USD", SecType: "OPT", ConID: deltaTestShortCalls, Expiry: "20301220", Strike: 75, Right: "C", Multiplier: 100,
 		LimitPrice: 2, StagedAt: srv.orderNow().Add(-time.Minute), State: rpc.StagedOrderWaiting}}}}
 	if err := judge(100); err == nil || !strings.Contains(err.Error(), "short call") {
@@ -1379,7 +1379,7 @@ func TestWaitingKeyIsThisAccounts(t *testing.T) {
 	srv, _ := placingStagingServer(t)
 	other := rpc.StagedOrder{OrderRef: "w", OrderID: 9, Account: "U7654321", Action: "SELL", Quantity: 100, Symbol: "SYNTHB", Currency: "USD",
 		LimitPrice: 100, StagedAt: srv.orderNow().Add(-time.Minute), State: rpc.StagedOrderWaiting}
-	srv.orderStaging = &orderStagingStore{data: orderStagingData{Version: orderStagingDocVersion, Orders: []rpc.StagedOrder{other}}}
+	srv.orders.orderStaging = &orderStagingStore{data: orderStagingData{Version: orderStagingDocVersion, Orders: []rpc.StagedOrder{other}}}
 	srv.testSeams.orderPreviewPositionImpact = fixedPreviewPosition(100, 0, rpc.OrderPositionEffectClose)
 	limit := 100.0
 	sale := rpc.OrderPreviewParams{Action: "sell", Contract: rpc.ContractParams{Symbol: "SYNTHB", SecType: "STK"}, Quantity: 100, LimitPrice: &limit, HandPlaced: true}
@@ -1421,7 +1421,7 @@ func TestCashSweepCountsStagedBuys(t *testing.T) {
 	option := rpc.StagedOrder{OrderRef: "s2", OrderID: 6, ClientID: 15, Account: scope.Account, Action: "BUY", Quantity: 2, Symbol: "SYNTHC", Currency: "USD",
 		ConID: 9001, SecType: "OPT", Expiry: "20300118", Strike: 100, Right: "C", Multiplier: 100, LimitPrice: 2.5, TIF: "DAY", FeeUpper: new(2.0),
 		StagedAt: now.Add(-time.Minute), State: rpc.StagedOrderWaiting}
-	srv.orderStaging = &orderStagingStore{data: orderStagingData{Version: orderStagingDocVersion, Orders: []rpc.StagedOrder{stock, option}}}
+	srv.orders.orderStaging = &orderStagingStore{data: orderStagingData{Version: orderStagingDocVersion, Orders: []rpc.StagedOrder{stock, option}}}
 	e := &proposalEngine{server: srv, now: srv.orderNow}
 	c := e.cashSweepCommitments(t.Context(), scope)
 	if !c.Known || len(c.Unknown) != 0 || c.ByCurrency["USD"] != 60*120+1+2*2.5*100+2 {
@@ -1430,7 +1430,7 @@ func TestCashSweepCountsStagedBuys(t *testing.T) {
 	// Transmitted: working at the broker with no journal send attempt;
 	// counted once from the record's bound.
 	stock.State = rpc.StagedOrderTransmitted
-	srv.orderStaging = &orderStagingStore{data: orderStagingData{Version: orderStagingDocVersion, Orders: []rpc.StagedOrder{stock}}}
+	srv.orders.orderStaging = &orderStagingStore{data: orderStagingData{Version: orderStagingDocVersion, Orders: []rpc.StagedOrder{stock}}}
 	inventory(ibkrlib.OrderLifecycleEvent{Type: ibkrlib.OrderLifecycleEventOpenOrder, OrderID: 5, ClientID: 15, ClientIDPresent: true, Account: scope.Account,
 		OrderRef: "s1", Symbol: "SYNTHB", SecType: "STK", ConID: 102, Currency: "USD", Action: "BUY", OrderType: "LMT", LimitPrice: 120, TIF: "DAY",
 		AlgoKnown: true, TotalQuantity: 60, Remaining: 60, Status: "Submitted"})
@@ -1438,7 +1438,7 @@ func TestCashSweepCountsStagedBuys(t *testing.T) {
 	if !c.Known || len(c.Unknown) != 0 || c.ByCurrency["USD"] != 60*120+1 {
 		t.Fatalf("commitments beside a transmitted staged buy = %+v, want 7,201 USD once", c)
 	}
-	srv.orderStaging = &orderStagingStore{unreadable: errTestUnreadableStaging}
+	srv.orders.orderStaging = &orderStagingStore{unreadable: errTestUnreadableStaging}
 	inventory()
 	if c = e.cashSweepCommitments(t.Context(), scope); c.Known && len(c.Unknown) == 0 && c.Reason == "" {
 		t.Fatalf("commitments on an unreadable staging record = %+v, want unknown", c)
@@ -1454,7 +1454,7 @@ func TestReduceRefusedWhileAStagedOrderWaits(t *testing.T) {
 	wait := func(o rpc.StagedOrder) {
 		o.OrderRef, o.OrderID, o.Account, o.Currency, o.TIF = "w", 9, scope.Account, "USD", "DAY"
 		o.StagedAt, o.State = srv.orderNow().Add(-time.Minute), rpc.StagedOrderWaiting
-		srv.orderStaging = &orderStagingStore{data: orderStagingData{Version: orderStagingDocVersion, Orders: []rpc.StagedOrder{o}}}
+		srv.orders.orderStaging = &orderStagingStore{data: orderStagingData{Version: orderStagingDocVersion, Orders: []rpc.StagedOrder{o}}}
 	}
 	for name, tc := range map[string]struct {
 		conID  int
@@ -1463,7 +1463,7 @@ func TestReduceRefusedWhileAStagedOrderWaits(t *testing.T) {
 		"stock":  {reduceTestStockConID, rpc.StagedOrder{Action: "SELL", Quantity: 100, Symbol: "SYN", LimitPrice: 25}},
 		"option": {reduceTestOptionConID, rpc.StagedOrder{Action: "SELL", Quantity: 2, Symbol: "SYN", SecType: "OPT", Expiry: "20301218", Strike: 30, Right: "C", Multiplier: 100, LimitPrice: 2.5}},
 	} {
-		srv.orderStaging = &orderStagingStore{}
+		srv.orders.orderStaging = &orderStagingStore{}
 		if res, err := srv.tradeProposalReducePreview(t.Context(), rpc.TradeProposalReduceParams{ConID: tc.conID, Percent: 50}); err != nil || !res.Accepted {
 			t.Fatalf("%s: a reduce with nothing staged: %+v %v", name, res, err)
 		}
@@ -1493,7 +1493,7 @@ func TestCurrencyLevelingCountsStagedBuys(t *testing.T) {
 		StagedAt: now.Add(-time.Minute), State: rpc.StagedOrderWaiting}
 	otherAccount := eurStock
 	otherAccount.OrderRef, otherAccount.Account = "l3", "U7654321"
-	srv.orderStaging = &orderStagingStore{data: orderStagingData{Version: orderStagingDocVersion, Orders: []rpc.StagedOrder{eurStock, eurOpt, otherAccount}}}
+	srv.orders.orderStaging = &orderStagingStore{data: orderStagingData{Version: orderStagingDocVersion, Orders: []rpc.StagedOrder{eurStock, eurOpt, otherAccount}}}
 	acct := &rpc.AccountResult{
 		AccountID:          scope.Account,
 		BaseCurrency:       "EUR",
@@ -1510,7 +1510,7 @@ func TestCurrencyLevelingCountsStagedBuys(t *testing.T) {
 	if len(in.CommittedUnknown) != 0 || in.Committed["EUR"] != wantEUR {
 		t.Fatalf("leveling committed = %+v unknown = %+v, want EUR=%g", in.Committed, in.CommittedUnknown, wantEUR)
 	}
-	srv.orderStaging = &orderStagingStore{unreadable: errTestUnreadableStaging}
+	srv.orders.orderStaging = &orderStagingStore{unreadable: errTestUnreadableStaging}
 	in = e.currencyLevelingInput(t.Context(), acct, scope, now)
 	if len(in.CommittedUnknown) == 0 {
 		t.Fatalf("leveling on an unreadable staging record left CommittedUnknown empty: %+v", in)
@@ -1567,7 +1567,7 @@ func TestReduceAndTrailingStopRespectPendingSoldCalls(t *testing.T) {
 	srv.testSeams.openOrderInventoryForTest = func(context.Context, bool) (ibkrlib.OpenOrderSnapshot, brokerStateScope, error) {
 		return ibkrlib.OpenOrderSnapshot{Complete: true, AsOf: srv.orderNow()}, scope, nil
 	}
-	srv.orderStaging = &orderStagingStore{data: orderStagingData{Version: orderStagingDocVersion, Orders: []rpc.StagedOrder{{
+	srv.orders.orderStaging = &orderStagingStore{data: orderStagingData{Version: orderStagingDocVersion, Orders: []rpc.StagedOrder{{
 		OrderRef: "st1", OrderID: 42, ClientID: 15, Account: scope.Account, Action: "SELL", Quantity: 1,
 		Symbol: "SYN", Currency: "USD", SecType: "OPT", ConID: 9902, Expiry: "20301220", Strike: 30, Right: "C", Multiplier: 100,
 		LimitPrice: 2.5, StagedAt: srv.orderNow().Add(-time.Minute), State: rpc.StagedOrderWaiting,
@@ -1580,7 +1580,7 @@ func TestReduceAndTrailingStopRespectPendingSoldCalls(t *testing.T) {
 		t.Fatalf("covered shares under waiting staged sold call = %g, want 100", covered)
 	}
 	// Unreadable staging store fails closed.
-	srv.orderStaging = &orderStagingStore{unreadable: errTestUnreadableStaging}
+	srv.orders.orderStaging = &orderStagingStore{unreadable: errTestUnreadableStaging}
 	if _, err := srv.positionsWithPendingSoldCalls(t.Context(), pos, scope, nil); err == nil {
 		t.Fatal("positionsWithPendingSoldCalls on unreadable staging record succeeded, want error")
 	}
@@ -1600,7 +1600,7 @@ func TestStagingCountsStatusAndClearAreAccountScoped(t *testing.T) {
 			LimitPrice: 10, StagedAt: now.Add(-time.Minute), State: rpc.StagedOrderWaiting,
 		})
 	}
-	srv.orderStaging = &orderStagingStore{data: orderStagingData{Version: orderStagingDocVersion, Orders: paperOrders}}
+	srv.orders.orderStaging = &orderStagingStore{data: orderStagingData{Version: orderStagingDocVersion, Orders: paperOrders}}
 	view := srv.stagingStatusView()
 	if view.Waiting != 0 || view.Today != 0 || len(view.Orders) != 0 {
 		t.Fatalf("status view leaked another account's orders: waiting=%d today=%d orders=%d", view.Waiting, view.Today, len(view.Orders))
@@ -1617,10 +1617,10 @@ func TestStagingCountsStatusAndClearAreAccountScoped(t *testing.T) {
 	if _, err := srv.clearStagedWaiting(t.Context(), rpc.StagingClearParams{Origin: rpc.OrderOriginHumanTTY}); err != nil {
 		t.Fatalf("clear: %v", err)
 	}
-	if w, _ := srv.orderStaging.snapshot().counts("DU1234567", now); w != 0 {
+	if w, _ := srv.orders.orderStaging.snapshot().counts("DU1234567", now); w != 0 {
 		t.Fatalf("DU1234567 waiting after clear = %d, want 0", w)
 	}
-	if w, _ := srv.orderStaging.snapshot().counts("U7654321", now); w != 5 {
+	if w, _ := srv.orders.orderStaging.snapshot().counts("U7654321", now); w != 5 {
 		t.Fatalf("U7654321 waiting after DU1234567 clear = %d, want 5", w)
 	}
 }

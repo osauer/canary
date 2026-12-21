@@ -56,7 +56,7 @@ func (s *Server) installRulebookPolicyManager() {
 	m := newRulebookPolicyManager(path, 30*time.Second, s.now)
 	m.onTransition = s.journalRulebookPolicyTransition
 	m.reload()
-	s.rulebookPolicies = m
+	s.policies.rulebookPolicies = m
 }
 
 func newRulebookPolicyManager(path string, interval time.Duration, now func() time.Time) *rulebookPolicyManager {
@@ -69,10 +69,10 @@ func newRulebookPolicyManager(path string, interval time.Duration, now func() ti
 // rulebookPolicy returns the Rulebook policy in force. A daemon without the
 // manager (tests, tools) runs the compiled baseline.
 func (s *Server) rulebookPolicy() risk.RulebookPolicy {
-	if s == nil || s.rulebookPolicies == nil {
+	if s == nil || s.policies.rulebookPolicies == nil {
 		return risk.DefaultRulebookPolicy()
 	}
-	p, _ := s.rulebookPolicies.Active()
+	p, _ := s.policies.rulebookPolicies.Active()
 	return p
 }
 
@@ -88,11 +88,11 @@ func (e *proposalEngine) rulebookPolicy() risk.RulebookPolicy {
 // activeRulebookPolicy returns the policy in force and its status from one
 // read, so a result never pairs thresholds with another policy's status.
 func (s *Server) activeRulebookPolicy() (risk.RulebookPolicy, rpc.RulebookPolicyStatus) {
-	if s == nil || s.rulebookPolicies == nil {
+	if s == nil || s.policies.rulebookPolicies == nil {
 		p := risk.DefaultRulebookPolicy()
 		return p, rulebookPolicyStatusFor(p, rpc.RulebookPolicyStatusDefault, rulebookPolicySourceDefault, "", nil, time.Time{})
 	}
-	return s.rulebookPolicies.Active()
+	return s.policies.rulebookPolicies.Active()
 }
 
 func (m *rulebookPolicyManager) Run(ctx context.Context, logf func(string, ...any)) {
@@ -403,7 +403,7 @@ func rulebookPolicyStatusFor(p risk.RulebookPolicy, status, source, path string,
 // journalRulebookPolicyTransition records which thresholds took effect, so a
 // verdict can be traced to the policy that produced it after the file moves on.
 func (s *Server) journalRulebookPolicyTransition(prev, next rpc.RulebookPolicyStatus) {
-	if s == nil || s.riskCapital == nil {
+	if s == nil || s.policies.riskCapital == nil {
 		return
 	}
 	entry := map[string]any{
@@ -416,5 +416,5 @@ func (s *Server) journalRulebookPolicyTransition(prev, next rpc.RulebookPolicySt
 	if next.Message != "" {
 		entry["message"] = next.Message
 	}
-	_ = s.riskCapital.RecordDeskGovernanceEvent(entry)
+	_ = s.policies.riskCapital.RecordDeskGovernanceEvent(entry)
 }

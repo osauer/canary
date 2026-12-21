@@ -83,8 +83,8 @@ func (s *Server) recordDeskExecutionRequest(ctx context.Context, scope brokerSta
 	if err := item.Validate(); err != nil {
 		return false, nil, errBadRequest(err.Error())
 	}
-	s.deskExecutionMu.Lock()
-	defer s.deskExecutionMu.Unlock()
+	s.brokerWrites.deskExecutionMu.Lock()
+	defer s.brokerWrites.deskExecutionMu.Unlock()
 	digest := rpc.DeskIntentDigest(item)
 	var existing deskExecutionRequestRow
 	found, err := s.deskExecutionEvent(ctx, deskExecutionKey(scope, "request", item.RequestID), &existing)

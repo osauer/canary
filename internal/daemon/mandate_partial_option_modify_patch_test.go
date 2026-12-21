@@ -20,7 +20,7 @@ func TestPostreleasePartialOptionBuyModify(t *testing.T) {
 	for _, lateFill := range []bool{false, true} {
 		t.Run(fmt.Sprint("lateFill=", lateFill), func(t *testing.T) {
 			s, _ := mandateTestOverLossServer(t)
-			result, input, _, _ := s.mandateVerdicts.current()
+			result, input, _, _ := s.engines.mandateVerdicts.current()
 			input.Legs = append(input.Legs, mandate.Leg{ID: "con:9009", Kind: mandate.KindOption, Symbol: "SYNA", Underlying: "SYNA", Currency: "EUR", Quantity: 5, Multiplier: 100, LossPerUnitBase: 800})
 			result.Exposure.Book.PremiumAtRiskBase = new(*result.Exposure.Book.PremiumAtRiskBase + 4000)
 			for i := range result.Exposure.Names {
@@ -35,7 +35,7 @@ func TestPostreleasePartialOptionBuyModify(t *testing.T) {
 			event.Remaining = 5
 			event.Status = "Submitted"
 			event.SendState = orderSendStateBrokerAcknowledged
-			if err := s.orderJournal.Append(event); err != nil {
+			if err := s.orders.orderJournal.Append(event); err != nil {
 				t.Fatal(err)
 			}
 			s.testSeams.orderPreviewPositionImpact = fixedPreviewPosition(5, 10, rpc.OrderPositionEffectIncrease)

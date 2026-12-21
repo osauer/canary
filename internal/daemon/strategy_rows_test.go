@@ -57,9 +57,9 @@ func liveTrendServer(t *testing.T, c *risk.Constitution, pos *rpc.PositionsResul
 	if err := srv.saveMandateSeries(t.Context(), series); err != nil {
 		t.Fatal(err)
 	}
-	srv.orderJournal = newTestOrderJournalStore(t, filepath.Join(t.TempDir(), "orders"))
+	srv.orders.orderJournal = newTestOrderJournalStore(t, filepath.Join(t.TempDir(), "orders"))
 	engine := &proposalEngine{server: srv, now: srv.now, queued: &queuedAuthStore{}, store: &proposalStore{}}
-	srv.tradeProposals = engine
+	srv.engines.tradeProposals = engine
 	measure(t, srv)
 	return srv, engine
 }
@@ -76,7 +76,7 @@ func measure(t *testing.T, srv *Server) {
 
 func liveTrendTarget(t *testing.T, srv *Server) *rpc.StrategyTargetResult {
 	t.Helper()
-	r, ok := srv.resolvedStrategy(srv.riskPolicies.snapshot().policy, trendFundID)
+	r, ok := srv.resolvedStrategy(srv.policies.riskPolicies.snapshot().policy, trendFundID)
 	if !ok {
 		t.Fatal("no trend-fund entry")
 	}
@@ -105,7 +105,7 @@ func strategyGeneration(t *testing.T, srv *Server, engine *proposalEngine, pos *
 func recordEntryFill(t *testing.T, srv *Server, ref, execID, side string, shares, price float64, at time.Time) {
 	t.Helper()
 	scope := srv.currentBrokerStateScope()
-	st := srv.tradeProposals.store
+	st := srv.engines.tradeProposals.store
 	st.mu.Lock()
 	st.events = append(st.events, proposalEvent{At: at, Type: "submitted", Key: "strategy_rebalance:synthetic", Bucket: rpc.TradeProposalBucketStrategyRebalance,
 		AccountID: scope.Account, AccountMode: scope.Mode, OrderRef: ref, Strategy: trendFundID, Sleeve: trendLiveSleeve, ConID: trendFundConID})
@@ -113,7 +113,7 @@ func recordEntryFill(t *testing.T, srv *Server, ref, execID, side string, shares
 	ev := originTestOrder(ref, 900+len(execID), at)
 	ev.Type, ev.Status, ev.ConID, ev.Symbol, ev.Action = orderJournalEventStatusUpdated, "Filled", trendFundConID, "SYNF", side
 	ev.ExecID, ev.ExecShares, ev.ExecSide, ev.LastFillPrice, ev.Filled = execID, shares, map[string]string{rpc.OrderActionBuy: "BOT", rpc.OrderActionSell: "SLD"}[side], price, shares
-	if err := srv.orderJournal.Append(ev); err != nil {
+	if err := srv.orders.orderJournal.Append(ev); err != nil {
 		t.Fatal(err)
 	}
 }
@@ -205,7 +205,7 @@ func TestStrategyRowOnTheDecisionDayBesideTheCore(t *testing.T) {
 		srv.refreshStrategies(t.Context())
 	}
 	scope := frozenScopeFor(func() register.Resolved {
-		r, _ := srv.resolvedStrategy(srv.riskPolicies.snapshot().policy, trendFundID)
+		r, _ := srv.resolvedStrategy(srv.policies.riskPolicies.snapshot().policy, trendFundID)
 		return r
 	}(), srv.currentBrokerStateScope(), trendFundConID)
 	if f := srv.coreFrozen(t.Context(), scope); f == nil || f.Row == nil || !f.Row.Served || f.Row.RowKey != p.Key || f.Row.Kind != core.ActionBuy || f.Row.Stage != "live" {
@@ -241,7 +241,7 @@ func withPositions(t *testing.T, srv *Server, pos *rpc.PositionsResult) *mandate
 	t.Helper()
 	srv.testSeams.mandatePositionsForTest = func(context.Context) (*rpc.PositionsResult, error) { return pos, nil }
 	measure(t, srv)
-	_, input, _, _ := srv.mandateVerdicts.current()
+	_, input, _, _ := srv.engines.mandateVerdicts.current()
 	return input
 }
 
@@ -339,7 +339,7 @@ func TestStrategyLineIsPlacedByLineage(t *testing.T) {
 	// the owner's, on a leg of its own; the entry's own row is the entry's;
 	// a strategy order that is not a stock order of its own line, a
 	// combination or a hedge put included, is refused before any pass.
-	_, input, _, _ = srv.mandateVerdicts.current()
+	_, input, _, _ = srv.engines.mandateVerdicts.current()
 	if sleeve, leg := mandateOrderPlacement(input.Allocations, hand, ""); sleeve != mandate.SleeveOwner || leg != line+":owner" {
 		t.Fatalf("F1: a hand buy of the entry's line placed %s on %q", sleeve, leg)
 	}
@@ -361,7 +361,7 @@ func TestStrategyLineIsPlacedByLineage(t *testing.T) {
 			t.Fatalf("F8: %s named as the entry's own passed: %+v", name, b)
 		}
 	}
-	resolver := scorecardSleeveResolver([]orderJournalEvent{{ExecID: "exec-trend-1", OrderRef: "synthetic-trend-1"}}, srv.tradeProposals.store.eventsSince(time.Time{}))
+	resolver := scorecardSleeveResolver([]orderJournalEvent{{ExecID: "exec-trend-1", OrderRef: "synthetic-trend-1"}}, srv.engines.tradeProposals.store.eventsSince(time.Time{}))
 	if got := resolver(edgecore.PositionChange{ExecutionIDs: []string{"exec-trend-1"}}); got.Name != trendLiveSleeve || got.StrategyRef != trendFundID || got.Origin != "proposal:strategy_rebalance" {
 		t.Fatalf("scorecard sleeve %+v", got)
 	}
@@ -384,7 +384,7 @@ func TestStrategyUnitsReadAfreshEachVerdict(t *testing.T) {
 		t.Fatalf("after the position updates: %+v", input.Allocations.Placed)
 	}
 	// The journal cannot be read: the entry holds and names it.
-	if err := srv.orderJournal.authority.Close(); err != nil {
+	if err := srv.orders.orderJournal.authority.Close(); err != nil {
 		t.Fatal(err)
 	}
 	if res := liveTrendTarget(t, srv); res.Status != rpc.CoreStatusHold || !slices.ContainsFunc(res.Reasons, func(r string) bool { return strings.Contains(r, "the order journal could not be read") }) {
@@ -414,14 +414,14 @@ func TestDeskExecutionRefusesStrategyRowsAfterARegisterEdit(t *testing.T) {
 	}
 	c := testLiveTrendConstitution()
 	c.Mandate.Strategies[trendFundID].ScalePct = new(50.0)
-	srv.riskPolicies.active = c
+	srv.policies.riskPolicies.active = c
 	if b := srv.deskExecutionRegisterChanged(armed, rows[0].Key); b == nil || b.Code != rpc.DeskBlockerAuthorityChanged || !strings.Contains(b.Message, "the strategy register changed since the mandate was armed") {
 		t.Fatalf("a re-sized entry's row under the old arming: %+v", b)
 	}
 	// Any key the evaluator reads binds the arming (R5): a raised value cap.
 	moved := testLiveTrendConstitution()
 	moved.Mandate.Strategies[trendFundID].MaxValuePct = new(80.0)
-	srv.riskPolicies.active = moved
+	srv.policies.riskPolicies.active = moved
 	if srv.deskRegisterBlocker(armed.RegisterDigest, rows[0]) == nil {
 		t.Fatal("R5: a raised value cap kept the arming")
 	}
@@ -432,7 +432,7 @@ func TestDeskExecutionRefusesStrategyRowsAfterARegisterEdit(t *testing.T) {
 	if srv.deskRegisterBlocker(armed.RegisterDigest, sale) != nil {
 		t.Fatal("R6: a strategy sale was refused for a register edit")
 	}
-	srv.riskPolicies.active = c
+	srv.policies.riskPolicies.active = c
 	if b := srv.deskExecutionRegisterChanged(deskAuthorityRecord{}, rows[0].Key); b == nil {
 		t.Fatal("an arming that names no register sent a strategy row")
 	}
@@ -471,7 +471,7 @@ func appendTestLiveMark(t *testing.T, srv *Server, m liveMark) {
 	t.Helper()
 	res := &rpc.StrategyTargetResult{Decision: &rpc.CoreDecision{Decision: m.Session, Close: m.Close, FrozenAt: m.RecordedAt},
 		Sizing: &rpc.CoreSizingView{Current: core.Size{SleeveBudget: m.SleeveBudget}}, Instrument: &rpc.CoreInstrument{ConID: trendFundConID}}
-	r, _ := srv.resolvedStrategy(srv.riskPolicies.snapshot().policy, trendFundID)
+	r, _ := srv.resolvedStrategy(srv.policies.riskPolicies.snapshot().policy, trendFundID)
 	// The writer reads the entry's own fills: journal them so the kept mark
 	// carries the units and cash under test.
 	srv.testSeams.liveMarkFillsForTest = func() strategyFills { return strategyFills{Units: m.Units, Cash: m.Cash, Execs: 1} }
@@ -539,8 +539,8 @@ func signalTrendServer(t *testing.T, ownSessions int, withRate bool) *Server {
 			t.Fatal(err)
 		}
 	}
-	srv.orderJournal = newTestOrderJournalStore(t, filepath.Join(t.TempDir(), "orders"))
-	srv.tradeProposals = &proposalEngine{server: srv, now: srv.now, queued: &queuedAuthStore{}, store: &proposalStore{}}
+	srv.orders.orderJournal = newTestOrderJournalStore(t, filepath.Join(t.TempDir(), "orders"))
+	srv.engines.tradeProposals = &proposalEngine{server: srv, now: srv.now, queued: &queuedAuthStore{}, store: &proposalStore{}}
 	measure(t, srv)
 	return srv
 }
@@ -572,7 +572,7 @@ func TestStrategyMeasuresOnItsSignalSeriesUntilItsOwnFillsTheWindow(t *testing.T
 	if want := int(math.Floor(res.Sizing.Current.Notional * 25 / 100 / ownClose)); res.Sizing.Current.TargetShares != want {
 		t.Fatalf("target %d shares, want %d on the traded close", res.Sizing.Current.TargetShares, want)
 	}
-	_, rows, _ := strategyGeneration(t, srv, srv.tradeProposals, mandateTestPositions(100))
+	_, rows, _ := strategyGeneration(t, srv, srv.engines.tradeProposals, mandateTestPositions(100))
 	if len(rows) != 1 || rows[0].Core.DecisionClose != ownClose {
 		t.Fatalf("rows %+v", rows)
 	}

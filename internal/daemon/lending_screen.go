@@ -22,12 +22,12 @@ func (s *Server) handleLendingScreen(ctx context.Context, req *rpc.Request) (*rp
 	if err != nil {
 		return nil, err
 	}
-	if s.marketEvents == nil {
+	if s.marketCaches.marketEvents == nil {
 		s.installMarketEventCache()
 	}
 	// Reuse the source refresh gate, session calendar, durable cache and backoff.
 	// No per-symbol broker requests or historical FEE_RATE fallback are made.
-	bulk, health, _ := s.marketEvents.loadBorrowFees(ctx)
+	bulk, health, _ := s.marketCaches.marketEvents.loadBorrowFees(ctx)
 	now := s.now().UTC()
 	result := lendingScreenCandidates(bulk, health, p, now)
 	if result.Status == "observed" {
@@ -40,9 +40,9 @@ func (s *Server) handleLendingScreen(ctx context.Context, req *rpc.Request) (*rp
 			symbols = append(symbols, r.Symbol)
 		}
 		market := s.lendingMarketRowsForFamily(bulk, health, symbols, now, "lending", symbols[:min(p.Limit, len(symbols))])
-		s.marketEvents.mu.Lock()
-		dates := mergeLendingBorrowDates(s.marketEvents.borrowingDates, bulk)
-		s.marketEvents.mu.Unlock()
+		s.marketCaches.marketEvents.mu.Lock()
+		dates := mergeLendingBorrowDates(s.marketCaches.marketEvents.borrowingDates, bulk)
+		s.marketCaches.marketEvents.mu.Unlock()
 		for i := range result.Rows {
 			result.Rows[i].Market = &market[i]
 			result.Rows[i].History = lendingFeeHistory(dates, result.Rows[i].Symbol, bulk.Symbols[result.Rows[i].Symbol].ConID, now)

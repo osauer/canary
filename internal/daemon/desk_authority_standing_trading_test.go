@@ -40,8 +40,8 @@ func TestAutomaticAuthorityChangeAfterStagingStartsFreshWindow(t *testing.T) {
 					t.Fatalf("authority change did not follow intent staging: %+v", rec)
 				}
 				rig.advance(time.Second)
-				rig.server.deskAuthorityMu.Lock()
-				defer rig.server.deskAuthorityMu.Unlock()
+				rig.server.brokerWrites.deskAuthorityMu.Lock()
+				defer rig.server.brokerWrites.deskAuthorityMu.Unlock()
 				rig.armStanding("protect")
 			}
 			rig.cycle()
@@ -260,8 +260,8 @@ func TestAutomaticDisarmReachesTheWireGate(t *testing.T) {
 	rig := newAutomaticTradingRig(t, automaticTrailingStopAuthority)
 	status := rig.server.currentTradingStatus()
 	rig.armStanding("protect")
-	rig.server.automaticGrant.Store(&automaticWriteGrant{Key: "k", Revision: "r", Bucket: preAuthorisedBucketTrailingStop, ArmedAt: rig.server.standingAuthorityConfirmedAt(t.Context())})
-	defer rig.server.automaticGrant.Store(nil)
+	rig.server.brokerWrites.automaticGrant.Store(&automaticWriteGrant{Key: "k", Revision: "r", Bucket: preAuthorisedBucketTrailingStop, ArmedAt: rig.server.standingAuthorityConfirmedAt(t.Context())})
+	defer rig.server.brokerWrites.automaticGrant.Store(nil)
 	if got := rig.server.standingAuthorityBlocker(t.Context(), rig.scope.Account, rig.scope.Mode); got != nil {
 		t.Fatalf("armed: %+v", got)
 	}

@@ -146,7 +146,7 @@ func (s *Server) daemonPreAuthorisedOriginBlockers(status rpc.TradingStatus) []r
 	if s == nil {
 		return []rpc.TradingBlocker{{Code: "daemon_origin_unauthorised", Message: "daemon-preauthorised writes require the daemon's own scheduler", Action: "Submit through `canary proposals submit` from a human terminal instead."}}
 	}
-	grant := s.automaticGrant.Load()
+	grant := s.brokerWrites.automaticGrant.Load()
 	if grant == nil {
 		return []rpc.TradingBlocker{{Code: "daemon_origin_unauthorised", Message: "daemon-preauthorised writes are issued only by the daemon's pre-authorised protection scheduler; no submission is in progress", Action: "Submit through `canary proposals submit` from a human terminal instead."}}
 	}
@@ -156,10 +156,10 @@ func (s *Server) daemonPreAuthorisedOriginBlockers(status rpc.TradingStatus) []r
 	if paused := s.configAutomationPausedBlocker(); paused != nil {
 		return []rpc.TradingBlocker{*paused}
 	}
-	if s.protectionPolicies == nil {
+	if s.policies.protectionPolicies == nil {
 		return []rpc.TradingBlocker{{Code: "bucket_not_pre_authorised", Message: "no protection policy is loaded, so no bucket is pre-authorised", Action: "List the bucket under [authority].pre_authorised and bump policy_version."}}
 	}
-	policy, active := s.protectionPolicies.Active()
+	policy, active := s.policies.protectionPolicies.Active()
 	if active.Status != rpc.ProtectionPolicyStatusActive && active.Status != rpc.ProtectionPolicyStatusDefault {
 		return []rpc.TradingBlocker{{Code: "policy_" + active.Status, Message: nonEmptyString(active.Message, "protection policy is not active"), Action: "Fix the protection policy file and bump policy_version."}}
 	}
@@ -266,7 +266,7 @@ func (s *Server) authorizeBrokerTransaction(origin string, cancel, stage bool) (
 	// Desk's controller writes carry the mandate's fence to the wire guard,
 	// which re-reads the mandate under the wire lock before the first byte.
 	if origin == rpc.OrderOriginDeskAutomatic {
-		grant := s.deskExecutionGrant.Load()
+		grant := s.brokerWrites.deskExecutionGrant.Load()
 		if grant == nil {
 			return auth, brokerWriteTransactionBinding{}, brokerWriteTransactionDriftError()
 		}
@@ -540,7 +540,7 @@ func (s *Server) brokerWireGuard(binding brokerWriteTransactionBinding, status r
 			}
 		}
 		if binding.orderID > 0 && binding.orderEventSeq > 0 {
-			latest, err := s.orderJournal.LatestOrderEventSeq(orderJournalEvent{
+			latest, err := s.orders.orderJournal.LatestOrderEventSeq(orderJournalEvent{
 				Endpoint: cmp.Or(binding.orderEndpoint, binding.endpoint), ClientID: binding.clientID,
 				Account: binding.scope.Account, Mode: binding.scope.Mode,
 				ReservedOrderID: binding.orderID,

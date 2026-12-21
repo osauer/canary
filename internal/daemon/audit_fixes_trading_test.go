@@ -20,7 +20,7 @@ func TestBrokerWireGuardReleaseBeforeGuardDoesNotLeakControlLock(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	srv.platformSettings = store
+	srv.policies.platformSettings = store
 	status := srv.currentTradingStatus()
 	_, gen, _, unlock := srv.lockEffectiveTradingControlSnapshot()
 	unlock()
@@ -35,10 +35,10 @@ func TestBrokerWireGuardReleaseBeforeGuardDoesNotLeakControlLock(t *testing.T) {
 		t.Fatal("guard() succeeded after release(); want refusal")
 	}
 	// If platformSettings.mu.RLock leaked, TryLock() returns false.
-	if !srv.platformSettings.mu.TryLock() {
+	if !srv.policies.platformSettings.mu.TryLock() {
 		t.Fatal("platformSettings.mu is still locked: brokerWireGuard leaked RLock after release")
 	}
-	srv.platformSettings.mu.Unlock()
+	srv.policies.platformSettings.mu.Unlock()
 }
 
 // Desk's device-confirmed path runs the CLI with no terminal, so its cancel and

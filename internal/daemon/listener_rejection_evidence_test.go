@@ -29,7 +29,7 @@ func TestPortRejectionEvidenceTravelsWithTheStatus(t *testing.T) {
 	}
 
 	s.mu.Lock()
-	s.lastConnectError = "gateway 127.0.0.1:4001 did not handshake within 25s"
+	s.gateway.lastConnectError = "gateway 127.0.0.1:4001 did not handshake within 25s"
 	s.mu.Unlock()
 	res = s.statusHealthSnapshot()
 	if res.GatewayPhase != rpc.GatewayPhasePortDown || res.PortRejection != nil {

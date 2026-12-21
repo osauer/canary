@@ -34,7 +34,11 @@ func TestIndependentPriorityCancelledAfterCommitReadHeals(t *testing.T) {
 	if err = p.bindCore(t.Context(), core); err != nil {
 		t.Fatal(err)
 	}
-	s := &Server{platformSettings: p}
+	s := &Server{
+		policies: policyRuntime{
+			platformSettings: p,
+		},
+	}
 	value := "balanced"
 	raw, _ := json.Marshal(rpc.SetCashSweepPriorityRequest{CurrencyPriority: &value, ExpectedRevision: 1, RequestID: "committed-lost-page"})
 	cancelAfterCommit = true

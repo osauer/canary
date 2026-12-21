@@ -180,7 +180,7 @@ func TestLinearityBoundCatchesTheQuadraticAliasPass(t *testing.T) {
 // projection it builds equals one built from the whole journal.
 func TestOrderReadCacheDecodesOnlyNewEvents(t *testing.T) {
 	srv := newTestServer(t)
-	srv.orderJournal = newTestOrderJournalStore(t, filepath.Join(t.TempDir(), "order-journal.jsonl"))
+	srv.orders.orderJournal = newTestOrderJournalStore(t, filepath.Join(t.TempDir(), "order-journal.jsonl"))
 	base := time.Date(2026, 11, 1, 14, 0, 0, 0, time.UTC)
 	add := func(from, to int) {
 		var batch []orderJournalEvent
@@ -197,7 +197,7 @@ func TestOrderReadCacheDecodesOnlyNewEvents(t *testing.T) {
 			}
 			batch = append(batch, ev)
 		}
-		if err := srv.orderJournal.AppendAll(batch); err != nil {
+		if err := srv.orders.orderJournal.AppendAll(batch); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -205,16 +205,16 @@ func TestOrderReadCacheDecodesOnlyNewEvents(t *testing.T) {
 	if _, _, err := srv.loadOrderViews(); err != nil {
 		t.Fatal(err)
 	}
-	first := srv.orderReads.eventsSeq
+	first := srv.orders.orderReads.eventsSeq
 	add(400, 410)
 	views, _, err := srv.loadOrderViews()
 	if err != nil {
 		t.Fatal(err)
 	}
-	if srv.orderReads.eventsSeq <= first || len(srv.orderReads.events) != 410 {
-		t.Fatalf("cache holds %d events through %d (was %d)", len(srv.orderReads.events), srv.orderReads.eventsSeq, first)
+	if srv.orders.orderReads.eventsSeq <= first || len(srv.orders.orderReads.events) != 410 {
+		t.Fatalf("cache holds %d events through %d (was %d)", len(srv.orders.orderReads.events), srv.orders.orderReads.eventsSeq, first)
 	}
-	all, err := srv.orderJournal.LoadEvents(0)
+	all, err := srv.orders.orderJournal.LoadEvents(0)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -240,7 +240,7 @@ func TestOrderReadCacheDecodesOnlyNewEvents(t *testing.T) {
 // inferredAt applies what viewsAt adds to a freshly built fold.
 func inferredAt(views []rpc.OrderView, srv *Server) []rpc.OrderView {
 	p := &orderReadProjection{views: views}
-	all, _ := srv.orderJournal.LoadEvents(0)
+	all, _ := srv.orders.orderJournal.LoadEvents(0)
 	p.eventsByKey = buildOrderEventsByKey(all)
 	return p.viewsAt(srv.orderNow())
 }

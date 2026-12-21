@@ -52,13 +52,13 @@ func newMarkoutTestServer(t *testing.T, dbPath string, clock *markoutTestClock) 
 	if err != nil {
 		t.Fatal(err)
 	}
-	s.setupMarkouts = newSetupMarkoutRuntime(store)
+	s.setups.setupMarkouts = newSetupMarkoutRuntime(store)
 	return s, core
 }
 
 func markoutsByKey(t *testing.T, s *Server) map[string]rpc.SetupMarkoutTarget {
 	t.Helper()
-	rows, _, err := s.setupMarkouts.store.list(t.Context(), setupMarkoutFilter{})
+	rows, _, err := s.setups.setupMarkouts.store.list(t.Context(), setupMarkoutFilter{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -207,7 +207,7 @@ func TestSetupMarkoutScheduleSurvivesRestartAndRecordsMissedTargets(t *testing.T
 	ev.At = clock.at // durable receipt one second after the broker fill
 	s.scheduleSetupMarkoutFill(t.Context(), ev)
 	s.scheduleSetupMarkoutFill(t.Context(), ev)
-	if pending := s.setupMarkouts.store.pending(); len(pending) != 2 {
+	if pending := s.setups.setupMarkouts.store.pending(); len(pending) != 2 {
 		t.Fatalf("pending = %d, want two horizons once", len(pending))
 	}
 	head, err := core.AuthorityHead(t.Context())
@@ -222,7 +222,7 @@ func TestSetupMarkoutScheduleSurvivesRestartAndRecordsMissedTargets(t *testing.T
 	// The daemon was down across the t30 target.
 	clock.at = markoutET(t, "2026-10-01 11:00")
 	restarted, _ := newMarkoutTestServer(t, dbPath, clock)
-	if pending := restarted.setupMarkouts.store.pending(); len(pending) != 2 {
+	if pending := restarted.setups.setupMarkouts.store.pending(); len(pending) != 2 {
 		t.Fatalf("restart lost the schedule: %d pending", len(pending))
 	}
 	restarted.sweepSetupMarkouts(t.Context(), clock.at)
@@ -239,7 +239,7 @@ func TestSetupMarkoutScheduleSurvivesRestartAndRecordsMissedTargets(t *testing.T
 	}
 	// Replaying the same execution never reopens a resolved target.
 	restarted.scheduleSetupMarkoutFill(t.Context(), ev)
-	if pending := restarted.setupMarkouts.store.pending(); len(pending) != 1 || pending[0].Horizon != rpc.SetupMarkoutHorizonNextClose {
+	if pending := restarted.setups.setupMarkouts.store.pending(); len(pending) != 1 || pending[0].Horizon != rpc.SetupMarkoutHorizonNextClose {
 		t.Fatalf("replay reopened a resolved target: %+v", pending)
 	}
 }
@@ -271,7 +271,7 @@ func TestSetupMarkoutBacklogIsBoundedOldestFirst(t *testing.T) {
 		clock.at = fillAt.Add(time.Duration(i) * time.Second)
 		s.scheduleSetupMarkoutFill(t.Context(), markoutFill(clock.at, fmt.Sprintf("ref-%03d", i), fmt.Sprintf("exec-%03d", i)))
 	}
-	if pending := s.setupMarkouts.store.pending(); len(pending) != setupMarkoutMaxPending {
+	if pending := s.setups.setupMarkouts.store.pending(); len(pending) != setupMarkoutMaxPending {
 		t.Fatalf("pending = %d, want bound %d", len(pending), setupMarkoutMaxPending)
 	}
 	rows := markoutsByKey(t, s)
@@ -291,11 +291,11 @@ func TestSetupMarkoutOfferNeverBlocksAndRescanRecoversFromTheJournal(t *testing.
 	fillAt := markoutET(t, "2026-10-01 10:00")
 	clock := &markoutTestClock{at: fillAt}
 	s, _ := newMarkoutTestServer(t, filepath.Join(dir, "daemon.db"), clock)
-	s.orderJournal = newTestOrderJournalStore(t, filepath.Join(dir, "order-journal.jsonl"))
+	s.orders.orderJournal = newTestOrderJournalStore(t, filepath.Join(dir, "order-journal.jsonl"))
 	for i := range setupMarkoutFillQueue + 3 {
 		ev := markoutFill(fillAt.Add(time.Duration(i)*time.Millisecond), fmt.Sprintf("ref-%03d", i), fmt.Sprintf("exec-%03d", i))
 		if i < 3 {
-			if err := s.orderJournal.Append(ev); err != nil {
+			if err := s.orders.orderJournal.Append(ev); err != nil {
 				t.Fatal(err)
 			}
 		}
@@ -307,12 +307,12 @@ func TestSetupMarkoutOfferNeverBlocksAndRescanRecoversFromTheJournal(t *testing.
 			t.Fatal("fill handling blocked on the markout queue")
 		}
 	}
-	if !s.setupMarkouts.rescan.Load() {
+	if !s.setups.setupMarkouts.rescan.Load() {
 		t.Fatal("queue overflow did not latch a journal rescan")
 	}
 	manual := markoutFill(fillAt, "ref-manual", "exec-manual")
 	manual.PreviewTokenID = ""
-	if err := s.orderJournal.Append(manual); err != nil {
+	if err := s.orders.orderJournal.Append(manual); err != nil {
 		t.Fatal(err)
 	}
 	s.rescanSetupMarkoutFills(t.Context())

@@ -141,10 +141,10 @@ func (s *Server) rulebookADV20(symbol, exchange, currency string, now time.Time)
 	if !ok {
 		return 0, false
 	}
-	if e, ok := s.quoteLiquidity.get(key, now); ok && e.status == "ok" && e.sampleDays >= 20 && e.avgVolume > 0 {
+	if e, ok := s.marketCaches.quoteLiquidity.get(key, now); ok && e.status == "ok" && e.sampleDays >= 20 && e.avgVolume > 0 {
 		return float64(e.avgVolume), true
 	}
-	if h, ok := s.quoteHistory.get(key, now); ok && h.err == nil {
+	if h, ok := s.marketCaches.quoteHistory.get(key, now); ok && h.err == nil {
 		liq := computeHistoricalLiquidity20D(completedDailyBars(h.bars, now))
 		if liq.sampleDays >= 20 && liq.avgVolume != nil && *liq.avgVolume > 0 {
 			return float64(*liq.avgVolume), true
@@ -289,7 +289,7 @@ func (s *Server) kickRulebookLiquidityWarm(ctx context.Context, targets []rulebo
 			if liq.sampleDays < 20 {
 				entry.status = "partial"
 			}
-			s.quoteLiquidity.put(j.key, entry, time.Now())
+			s.marketCaches.quoteLiquidity.put(j.key, entry, time.Now())
 		}
 	}(context.WithoutCancel(ctx))
 }
@@ -299,7 +299,7 @@ func (s *Server) kickRulebookLiquidityWarm(ctx context.Context, targets []rulebo
 // account's base currency. Every gap names the number or state that is
 // missing, so the row can say "needs your number" precisely.
 func (s *Server) rulebookRiskCapital(acct *rpc.AccountResult, acctErr error, baseCcy string, now time.Time) *risk.RiskCapitalInput {
-	if s == nil || s.riskPolicies == nil || s.riskCapital == nil {
+	if s == nil || s.policies.riskPolicies == nil || s.policies.riskCapital == nil {
 		return &risk.RiskCapitalInput{Missing: "the risk constitution in risk-policy.toml (none is loaded)"}
 	}
 	authority := s.acceptedRiskPolicy(now)

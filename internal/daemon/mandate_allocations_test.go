@@ -121,7 +121,7 @@ func TestMandateGateHoldsTheOwnerToTheOwnersAllocation(t *testing.T) {
 	}
 	// The first size that takes the owner over its allocation still fits the
 	// whole budget, so only the allocation refuses it.
-	_, kept, _, _ := srv.mandateVerdicts.current()
+	_, kept, _, _ := srv.engines.mandateVerdicts.current()
 	over := 0
 	for q := 10; q <= 5000 && over == 0; q += 10 {
 		book, _ := srv.mandateOrderBook(mandateBuy(q), kept, mandateTestNow)
@@ -211,7 +211,7 @@ func TestMandateGateBoundsAnUnpricedOptionBuyByItsAllocation(t *testing.T) {
 	option := rpc.OrderDraft{Action: rpc.OrderActionBuy, Quantity: 12, LimitPrice: 40, Contract: rpc.ContractParams{Symbol: "SYNA", SecType: "OPT", Currency: "USD", Right: "C", Strike: 50, Expiry: "20270115", Multiplier: 100}}
 	res := srv.evaluateMandate(t.Context(), false)
 	owner, _ := res.Verdict.Allocation(mandate.SleeveOwner)
-	_, kept, _, _ := srv.mandateVerdicts.current()
+	_, kept, _, _ := srv.engines.mandateVerdicts.current()
 	b, why := mandateLongOptionBound(option, *kept, res.Verdict)
 	if why != "" {
 		t.Fatal(why)
@@ -423,8 +423,8 @@ func TestMandateGateOverBudgetStillHolds(t *testing.T) {
 	t.Run("maximum loss", func(t *testing.T) {
 		c := testCoreConstitution()
 		srv := coreTestServer(t, c, mandateTestPositions(100), 0.25)
-		observeWithPnL(srv.riskCapital, c, 300000, 0, mandateTestNow.Add(-90*time.Second))
-		observeWithPnL(srv.riskCapital, c, 220000, -80000, mandateTestNow.Add(-time.Minute))
+		observeWithPnL(srv.policies.riskCapital, c, 300000, 0, mandateTestNow.Add(-90*time.Second))
+		observeWithPnL(srv.policies.riskCapital, c, 220000, -80000, mandateTestNow.Add(-time.Minute))
 		v := srv.evaluateMandate(t.Context(), false).Verdict
 		if coreLine, _ := v.Allocation(mandate.SleeveCore); v.Capital.Room != 0 || coreLine.Over {
 			t.Fatalf("fixture: room %g, core %+v", v.Capital.Room, coreLine)

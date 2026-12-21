@@ -82,10 +82,10 @@ func (s *Server) currentMandateCommitments() (ibkr.OpenOrderSnapshot, journalInv
 			return snapshot, journalInventory{}, nil, fmt.Errorf("current broker purchase commitments are unavailable")
 		}
 	}
-	if !protectionOrderSnapshotUsable(snapshot, s.orderNow()) || s.orderJournal == nil {
+	if !protectionOrderSnapshotUsable(snapshot, s.orderNow()) || s.orders.orderJournal == nil {
 		return snapshot, journalInventory{}, nil, fmt.Errorf("current broker or durable purchase commitments are unavailable")
 	}
-	events, err := s.orderJournal.LoadEvents(0)
+	events, err := s.orders.orderJournal.LoadEvents(0)
 	if err != nil {
 		return snapshot, journalInventory{}, nil, fmt.Errorf("durable purchase commitments are unavailable")
 	}

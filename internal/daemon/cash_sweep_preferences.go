@@ -66,21 +66,21 @@ func cashPriorityEffective(override *string, policy *protectionCashSweepPolicy) 
 }
 
 func (s *Server) platformCashSweepSettings(data platformSettingsData) rpc.PlatformCashSweepSettings {
-	policy, _ := s.protectionPolicies.Active()
+	policy, _ := s.policies.protectionPolicies.Active()
 	value, source := cashPriorityEffective(data.CashSweep.CurrencyPriority, policy.Cash.Sweep)
 	return rpc.PlatformCashSweepSettings{CurrencyPriority: settingsString(value, rpc.SettingsAccessWrite, source, "ordering only; reserve policy, cash readiness and execution authority are unchanged")}
 }
 
 func (s *Server) cashPreferencesLocked() rpc.CashSweepPreferences {
-	policy, _ := s.protectionPolicies.Active()
-	value, source := cashPriorityEffective(s.platformSettings.data.CashSweep.CurrencyPriority, policy.Cash.Sweep)
+	policy, _ := s.policies.protectionPolicies.Active()
+	value, source := cashPriorityEffective(s.policies.platformSettings.data.CashSweep.CurrencyPriority, policy.Cash.Sweep)
 	var configured *string
-	if s.platformSettings.data.CashSweep.CurrencyPriority != nil {
-		value := *s.platformSettings.data.CashSweep.CurrencyPriority
+	if s.policies.platformSettings.data.CashSweep.CurrencyPriority != nil {
+		value := *s.policies.platformSettings.data.CashSweep.CurrencyPriority
 		configured = &value
 	}
-	return rpc.CashSweepPreferences{Revision: s.platformSettings.revision, CurrencyPriority: configured,
-		EffectivePriority: value, Source: source, Writable: s.platformSettings.core != nil && s.platformSettings.core.Health().Ready, AsOf: s.orderNow()}
+	return rpc.CashSweepPreferences{Revision: s.policies.platformSettings.revision, CurrencyPriority: configured,
+		EffectivePriority: value, Source: source, Writable: s.policies.platformSettings.core != nil && s.policies.platformSettings.core.Health().Ready, AsOf: s.orderNow()}
 }
 
 func (s *Server) handleCashSweepPreferences() (*rpc.CashSweepPreferences, error) {
@@ -90,10 +90,10 @@ func (s *Server) handleCashSweepPreferences() (*rpc.CashSweepPreferences, error)
 }
 
 func (s *Server) handleCashSweepPreferencesContext(ctx context.Context) (*rpc.CashSweepPreferences, error) {
-	if s.platformSettings == nil {
+	if s.policies.platformSettings == nil {
 		return nil, errBadRequest("runtime settings unavailable")
 	}
-	store := s.platformSettings
+	store := s.policies.platformSettings
 	store.mu.Lock()
 	defer store.mu.Unlock()
 	if store.core != nil && store.core.Health().Ready {
@@ -140,7 +140,7 @@ func (s *Server) handleCashSweepPrioritySet(ctx context.Context, req *rpc.Reques
 	requestDigest := hex.EncodeToString(digest[:])
 	idHash := sha256.Sum256([]byte(in.RequestID))
 	eventKey := "cash-sweep-priority:" + hex.EncodeToString(idHash[:])
-	store := s.platformSettings
+	store := s.policies.platformSettings
 	if store == nil {
 		return nil, errBadRequest("runtime settings unavailable")
 	}
@@ -205,7 +205,7 @@ func (s *Server) handleCashSweepPrioritySet(ctx context.Context, req *rpc.Reques
 // The settings mutex is held by the caller. The authority write lock keeps a
 // different writer's watermark failure from racing publication of this view.
 func (s *Server) acceptCashPriorityLocked(ctx context.Context, requestID string, savedRevision int64, replay bool) (*rpc.CashSweepPreferences, error) {
-	store := s.platformSettings
+	store := s.policies.platformSettings
 	var out rpc.CashSweepPreferences
 	err := store.core.WithAcceptedStateDocument(ctx, daemonStateScope, stateKindPlatformSettings, func(doc corestore.StateDocument, found bool) error {
 		if found {

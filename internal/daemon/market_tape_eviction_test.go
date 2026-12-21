@@ -69,9 +69,9 @@ func TestInteractiveTapeAfterChartCacheEvictionKeepsTheEveningCapture(t *testing
 	}
 	// The bounded request path keeps completed reads for a minute; an
 	// interactive call hours later finds none of them.
-	s.marketData.mu.Lock()
-	s.marketData.history = nil
-	s.marketData.mu.Unlock()
+	s.marketCaches.marketData.mu.Lock()
+	s.marketCaches.marketData.history = nil
+	s.marketCaches.marketData.mu.Unlock()
 
 	now = now.Add(time.Hour)
 	result, err := s.handleMarketTape(t.Context(), &rpc.Request{Params: []byte(`{"sessions":5}`)})

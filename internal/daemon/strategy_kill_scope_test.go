@@ -51,7 +51,7 @@ func keepMark(t *testing.T, srv *Server, conID int, m liveMark) {
 	t.Helper()
 	res := &rpc.StrategyTargetResult{Decision: &rpc.CoreDecision{Decision: m.Session, Close: m.Close, FrozenAt: coreDecisionNow},
 		Sizing: &rpc.CoreSizingView{Current: core.Size{SleeveBudget: m.SleeveBudget}}, Instrument: &rpc.CoreInstrument{ConID: conID}}
-	r, _ := srv.resolvedStrategy(srv.riskPolicies.snapshot().policy, trendFundID)
+	r, _ := srv.resolvedStrategy(srv.policies.riskPolicies.snapshot().policy, trendFundID)
 	r.ScalePct = m.ScalePct
 	srv.testSeams.liveMarkFillsForTest = func() strategyFills { return strategyFills{Units: m.Units, Cash: m.Cash, Execs: 1} }
 	defer func() { srv.testSeams.liveMarkFillsForTest = nil }()
@@ -70,7 +70,7 @@ func selectAccount(srv *Server, account string) {
 
 func killTrendFund(t *testing.T, srv *Server, conID int) *rpc.KillView {
 	t.Helper()
-	r, _ := srv.resolvedStrategy(srv.riskPolicies.snapshot().policy, trendFundID)
+	r, _ := srv.resolvedStrategy(srv.policies.riskPolicies.snapshot().policy, trendFundID)
 	kill, err := srv.strategyKillLive(t.Context(), r, killSeptember, conID)
 	if err != nil {
 		t.Fatal(err)
@@ -278,7 +278,7 @@ func TestLiveKillHoldsWhileTheAccountIsUnresolved(t *testing.T) {
 		if brokerScopeConcrete(srv.currentBrokerStateScope()) {
 			t.Fatalf("fixture scope %+v is resolved", srv.currentBrokerStateScope())
 		}
-		r, _ := srv.resolvedStrategy(srv.riskPolicies.snapshot().policy, trendFundID)
+		r, _ := srv.resolvedStrategy(srv.policies.riskPolicies.snapshot().policy, trendFundID)
 		kill, err := srv.strategyKillLive(t.Context(), r, killSeptember, trendFundConID)
 		if !errors.Is(err, errLiveMarkScopeUnresolved) || kill != nil {
 			t.Fatalf("account %q: kill %+v err %v, want no verdict", account, kill, err)

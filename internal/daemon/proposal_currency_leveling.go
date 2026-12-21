@@ -771,7 +771,7 @@ func (e *proposalEngine) currencyLevelingInput(ctx context.Context, acct *rpc.Ac
 		return in
 	}
 	in.Working = currencyLevelingWorkingFrom(snapshot.Orders, scope)
-	events, err := e.server.orderJournal.LoadEvents(0)
+	events, err := e.server.orders.orderJournal.LoadEvents(0)
 	if err != nil {
 		in.CommittedUnknown = map[string]string{"": "durable working-order evidence is unavailable, so committed cash is unknown"}
 		return in

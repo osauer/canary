@@ -27,10 +27,10 @@ func brakeTestServer(t *testing.T) (*Server, *riskCapitalStore, *risk.Constituti
 	c.OrderLimits = testOrderLimitsTable(10000)
 	m := newRiskPolicyManager("", time.Minute, nil)
 	m.active, m.status, m.source = c, rpc.RiskPolicyStatusActive, "file"
-	srv.riskPolicies = m
+	srv.policies.riskPolicies = m
 	st := newTestRiskCapitalStore(t)
 	st.now = func() time.Time { return now }
-	srv.riskCapital = st
+	srv.policies.riskCapital = st
 	reconcileNow(t, st)
 	return srv, st, c, now
 }

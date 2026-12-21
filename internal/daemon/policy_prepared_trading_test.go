@@ -16,12 +16,12 @@ import (
 
 func TestPreparedProposalSurvivesCosmeticPolicyEditWithoutNewPreview(t *testing.T) {
 	rig, prepared, broker, previews := preparedTestRig(t)
-	path := rig.server.protectionPolicies.path
+	path := rig.server.policies.protectionPolicies.path
 	source := string(readPolicyTestFile(t, path))
 	source = strings.Replace(source, "ibkr.protection_policy", "canary.protection_policy", 1)
 	source = strings.Replace(source, "policy_version = 1", "policy_version = 50\nprofile = \"owner label\"", 1)
 	writePolicyTestFile(t, path, source)
-	rig.server.protectionPolicies.reload()
+	rig.server.policies.protectionPolicies.reload()
 	revision := rig.install(rig.stopProposal())
 	if revision != prepared.Proposal.Revision {
 		t.Fatal("cosmetic policy edit changed reviewed action revision")
@@ -39,12 +39,12 @@ func TestPreparedProposalSurvivesCosmeticPolicyEditWithoutNewPreview(t *testing.
 
 func TestPreparedProposalMaterialGrantChangeStillRequiresFreshReview(t *testing.T) {
 	rig, prepared, broker, previews := preparedTestRig(t)
-	path := rig.server.protectionPolicies.path
+	path := rig.server.policies.protectionPolicies.path
 	source := string(readPolicyTestFile(t, path))
 	source = strings.Replace(source, "policy_version = 1", "policy_version = 2", 1)
 	source = strings.Replace(source, "[authority]", "[authority]\npre_authorised = [\"trailing_stop\"]", 1)
 	writePolicyTestFile(t, path, source)
-	rig.server.protectionPolicies.reload()
+	rig.server.policies.protectionPolicies.reload()
 	if rig.install(rig.stopProposal()) == prepared.Proposal.Revision {
 		t.Fatal("a changed real grant was cosmetic")
 	}
@@ -73,7 +73,7 @@ func TestAutomaticSubmissionUsesRealGrantDespiteLaterRevisionOrReminderFailure(t
 			writePolicyTestFile(t, path, source)
 			manager := newRiskPolicyManager(path, time.Second, rig.server.now)
 			manager.reload()
-			rig.server.riskPolicies = manager
+			rig.server.policies.riskPolicies = manager
 			if broken {
 				manager.mu.Lock()
 				manager.status = rpc.RiskPolicyStatusError
@@ -105,7 +105,7 @@ func TestLegacyProposalUpgradePreservesWindowVetoAndConsumedSubmission(t *testin
 			rig := newAutomaticTradingRig(t, automaticTrailingStopAuthority)
 			broker := &brokerCallLog{}
 			broker.install(rig.server)
-			policy, status := rig.server.protectionPolicies.Active()
+			policy, status := rig.server.policies.protectionPolicies.Active()
 			prop := rig.stopProposal()
 			legacy := proposalRevision(status.Fingerprint, rpc.TradeProposalSourceFingerprints{}, rig.scope, []rpc.TradeProposal{prop})
 			prop.Revision = legacy
@@ -132,10 +132,10 @@ func TestLegacyProposalUpgradePreservesWindowVetoAndConsumedSubmission(t *testin
 			if got := rig.install(rig.stopProposal()); got != legacy {
 				t.Fatal("provably equivalent upgrade changed public revision")
 			}
-			path := rig.server.protectionPolicies.path
+			path := rig.server.policies.protectionPolicies.path
 			source := strings.Replace(string(readPolicyTestFile(t, path)), "policy_version = 1", "policy_version = 50\nprofile = \"cosmetic\"", 1)
 			writePolicyTestFile(t, path, source)
-			rig.server.protectionPolicies.reload()
+			rig.server.policies.protectionPolicies.reload()
 			rig.restart()
 			if got := rig.install(rig.stopProposal()); got != legacy {
 				t.Fatal("restart or cosmetic edit lost proven legacy mapping")

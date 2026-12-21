@@ -87,7 +87,7 @@ func (s *Server) handleAddMarket(ctx context.Context, req *rpc.Request) (*rpc.Ad
 	// cache; a private exact-session quote line would leave it waiting on a second
 	// subscription. Option quote/model evidence remains independently session-bound.
 	if session.mode != "unavailable" && (p.Discover || p.Selected != nil || len(p.Refresh) > 0 || p.Ladder != nil) {
-		_, release, err := s.subs.HoldContract(ctx, exact.Contract)
+		_, release, err := s.marketCaches.subs.HoldContract(ctx, exact.Contract)
 		if err != nil {
 			return nil, err
 		}

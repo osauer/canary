@@ -88,7 +88,7 @@ func TestGatewayScheduleQuietEpisodePromotesAndRecovers(t *testing.T) {
 	now := scheduleTime(t, "2026-09-14T13:29:00Z")
 	var out bytes.Buffer
 	s := &Server{cfg: &config.Resolved{Daemon: config.Daemon{LogCalendarMode: "scheduled"}}, logger: NewLogger(&out, "info"), now: func() time.Time { return now }}
-	s.gatewaySchedule.view.Store(compileGatewaySchedule(now, []marketcal.Market{marketcal.MarketUSEquity}, 0, 0, false))
+	s.gateway.gatewaySchedule.view.Store(compileGatewaySchedule(now, []marketcal.Market{marketcal.MarketUSEquity}, 0, 0, false))
 	s.logGatewayUnavailable("synthetic unavailable")
 	if strings.Contains(out.String(), "level=WARN") {
 		t.Fatal("quiet incident warned")
@@ -145,7 +145,7 @@ func TestGatewayScheduleWorkerShutdownAndConservativeDefault(t *testing.T) {
 		ctx, cancel := context.WithCancel(context.Background())
 		s.startGatewaySchedule(ctx)
 		cancel()
-		s.gatewaySchedule.wg.Wait()
+		s.gateway.gatewaySchedule.wg.Wait()
 		now := time.Now()
 		if mode == "" {
 			if !s.gatewayLogRequired(now, now) {
@@ -156,7 +156,7 @@ func TestGatewayScheduleWorkerShutdownAndConservativeDefault(t *testing.T) {
 		// The scheduled worker publishes the declaration's calendar before it
 		// waits on its ticker, and that calendar alone decides: no connector,
 		// session or inventory is needed for the decision.
-		if s.gatewaySchedule.view.Load() == nil {
+		if s.gateway.gatewaySchedule.view.Load() == nil {
 			t.Fatal("scheduled worker published no view before shutdown")
 		}
 		markets := s.cfg.Daemon.GatewayLogMarkets()
@@ -175,7 +175,7 @@ func TestGatewayScheduleWorkerShutdownAndConservativeDefault(t *testing.T) {
 func BenchmarkGatewayScheduleDecision(b *testing.B) {
 	now := time.Date(2026, 9, 19, 12, 0, 0, 0, time.UTC)
 	s := &Server{cfg: &config.Resolved{Daemon: config.Daemon{LogCalendarMode: "scheduled"}}}
-	s.gatewaySchedule.view.Store(compileGatewaySchedule(now, marketcal.AllMarkets(), 6*time.Hour, 4*time.Hour, false))
+	s.gateway.gatewaySchedule.view.Store(compileGatewaySchedule(now, marketcal.AllMarkets(), 6*time.Hour, 4*time.Hour, false))
 	b.ReportAllocs()
 	for b.Loop() {
 		s.gatewayLogRequired(now, now)
@@ -206,7 +206,7 @@ func TestGatewayScheduleQuietsWithoutInventoryEvidence(t *testing.T) {
 	now := scheduleTime(t, "2026-10-04T07:30:00Z") // Sunday 09:30 CEST
 	var out bytes.Buffer
 	s := &Server{cfg: &config.Resolved{Daemon: config.Daemon{LogCalendarMode: "scheduled"}}, logger: NewLogger(&out, "info"), now: func() time.Time { return now }}
-	s.gatewaySchedule.view.Store(compileGatewaySchedule(now, []marketcal.Market{marketcal.MarketUSEquity}, 2*time.Hour, 90*time.Minute, false))
+	s.gateway.gatewaySchedule.view.Store(compileGatewaySchedule(now, []marketcal.Market{marketcal.MarketUSEquity}, 2*time.Hour, 90*time.Minute, false))
 	s.logGatewayUnavailable("TWS accepts connections and resets them before the API handshake")
 	if !strings.Contains(out.String(), "level=INFO") || strings.Contains(out.String(), "level=WARN") {
 		t.Fatalf("off-duty outage without inventory not quiet: %s", out.String())
@@ -235,7 +235,7 @@ func TestGatewayScheduleQuietSurvivesTheDialLoop(t *testing.T) {
 	ctx, cancel := context.WithCancel(t.Context())
 	cancel()
 	s.startGatewaySchedule(ctx)
-	s.gatewaySchedule.wg.Wait()
+	s.gateway.gatewaySchedule.wg.Wait()
 	ep := discover.Endpoint{Host: "127.0.0.1", Port: port, ClientID: 93, PortOrigin: discover.OriginDiscovered}
 	for range 2 {
 		s.connectWithFailover(t.Context(), ep)
@@ -245,7 +245,7 @@ func TestGatewayScheduleQuietSurvivesTheDialLoop(t *testing.T) {
 	if strings.Count(logged, "Gateway unavailable") != 2 || strings.Contains(logged, "level=WARN") {
 		t.Fatalf("off-duty dial failures not quiet:\n%s", logged)
 	}
-	if s.gatewaySchedule.view.Load() == nil {
+	if s.gateway.gatewaySchedule.view.Load() == nil {
 		t.Fatal("dial loop cleared the published schedule")
 	}
 }

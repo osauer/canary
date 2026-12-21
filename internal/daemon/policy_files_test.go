@@ -665,24 +665,30 @@ func TestEnsurePolicyFilesOnStartReloadsTheManagers(t *testing.T) {
 		Opportunities: config.Opportunities{PolicyFile: set.Opportunity},
 	}
 	var logs bytes.Buffer
-	s := &Server{cfg: cfg, ensurePolicyFiles: true, version: "v9.9.9", logger: NewLogger(&logs, "debug"),
-		protectionPolicies:  newProtectionPolicyManager(set.Protection, false, time.Minute, time.Now),
-		rulebookPolicies:    newRulebookPolicyManager(set.Rulebook, time.Minute, time.Now),
-		opportunityPolicies: newOpportunityPolicyManager(set.Opportunity, false, time.Minute, time.Now),
+	s := &Server{
+		cfg:     cfg,
+		version: "v9.9.9",
+		logger:  NewLogger(&logs, "debug"),
+		policies: policyRuntime{
+			ensurePolicyFiles:   true,
+			protectionPolicies:  newProtectionPolicyManager(set.Protection, false, time.Minute, time.Now),
+			rulebookPolicies:    newRulebookPolicyManager(set.Rulebook, time.Minute, time.Now),
+			opportunityPolicies: newOpportunityPolicyManager(set.Opportunity, false, time.Minute, time.Now),
+		},
 	}
-	s.protectionPolicies.reload()
-	s.rulebookPolicies.reload()
-	if _, st := s.rulebookPolicies.Active(); st.Status != rpc.RulebookPolicyStatusDefault {
+	s.policies.protectionPolicies.reload()
+	s.policies.rulebookPolicies.reload()
+	if _, st := s.policies.rulebookPolicies.Active(); st.Status != rpc.RulebookPolicyStatusDefault {
 		t.Fatalf("before start: %+v", st)
 	}
 	s.ensurePolicyFilesOnStart()
-	if _, st := s.rulebookPolicies.Active(); st.Status != rpc.RulebookPolicyStatusActive || st.Review != rpc.PolicyReviewUnreviewed {
+	if _, st := s.policies.rulebookPolicies.Active(); st.Status != rpc.RulebookPolicyStatusActive || st.Review != rpc.PolicyReviewUnreviewed {
 		t.Fatalf("rulebook after start: %+v", st)
 	}
-	if _, st := s.protectionPolicies.Active(); st.Status != rpc.ProtectionPolicyStatusActive || st.Review != rpc.PolicyReviewUnreviewed {
+	if _, st := s.policies.protectionPolicies.Active(); st.Status != rpc.ProtectionPolicyStatusActive || st.Review != rpc.PolicyReviewUnreviewed {
 		t.Fatalf("protection after start: %+v", st)
 	}
-	if _, st := s.opportunityPolicies.Active(); st.Review != rpc.PolicyReviewUnreviewed {
+	if _, st := s.policies.opportunityPolicies.Active(); st.Review != rpc.PolicyReviewUnreviewed {
 		t.Fatalf("opportunity after start: %+v", st)
 	}
 	constitution := filepath.Join(home, ".config", "ibkr", "policies", "risk-policy.toml")
@@ -714,15 +720,20 @@ func TestPolicyFileStatusesNameReviewAndMissingNumbers(t *testing.T) {
 		AutoTrade:     config.AutoTrade{PolicyFile: set.Protection},
 		Opportunities: config.Opportunities{PolicyFile: set.Opportunity},
 	}
-	s := &Server{cfg: cfg, version: "v9.9.9", logger: NewLogger(&bytes.Buffer{}, "error"),
-		protectionPolicies:  newProtectionPolicyManager(set.Protection, false, time.Minute, time.Now),
-		rulebookPolicies:    newRulebookPolicyManager(set.Rulebook, time.Minute, time.Now),
-		opportunityPolicies: newOpportunityPolicyManager(set.Opportunity, false, time.Minute, time.Now),
+	s := &Server{
+		cfg:     cfg,
+		version: "v9.9.9",
+		logger:  NewLogger(&bytes.Buffer{}, "error"),
+		policies: policyRuntime{
+			protectionPolicies:  newProtectionPolicyManager(set.Protection, false, time.Minute, time.Now),
+			rulebookPolicies:    newRulebookPolicyManager(set.Rulebook, time.Minute, time.Now),
+			opportunityPolicies: newOpportunityPolicyManager(set.Opportunity, false, time.Minute, time.Now),
+		},
 	}
 	EnsurePolicyFiles(PolicyFileSet{Rulebook: set.Rulebook, Protection: set.Protection, Opportunity: set.Opportunity, Constitution: filepath.Join(home, ".config", "ibkr", "policies", "risk-policy.toml")}, EnsureOptions{Release: "v9.9.9"})
-	s.protectionPolicies.reload()
-	s.rulebookPolicies.reload()
-	s.opportunityPolicies.reload()
+	s.policies.protectionPolicies.reload()
+	s.policies.rulebookPolicies.reload()
+	s.policies.opportunityPolicies.reload()
 	rm := newRiskPolicyManager(riskPolicyDefaultPath(), time.Minute, time.Now)
 	rm.reload()
 	rows := map[string]rpc.PolicyFileStatus{}

@@ -92,7 +92,7 @@ func (s *Server) installOpportunityPolicyManager() {
 	cfg := s.cfg.Opportunities.WithDefaults()
 	pm := newOpportunityPolicyManager(cfg.PolicyFile, cfg.HotReloadEnabled(), cfg.ReloadIntervalDuration(), s.now)
 	pm.reload()
-	s.opportunityPolicies = pm
+	s.policies.opportunityPolicies = pm
 }
 
 func newOpportunityPolicyManager(path string, hotReload bool, interval time.Duration, now func() time.Time) *opportunityPolicyManager {

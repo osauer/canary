@@ -226,7 +226,7 @@ func TestDataHealthInventoryCannotOutliveBrokerSession(t *testing.T) {
 	}}
 	session := brokerIBKR.New(ibkr.NewConnector(&ibkr.ConnectorConfig{}), 1, nil)
 	s.observeEventHealth(result, session, broker.SessionBinding{})
-	observation := s.dataHealth.observations["events:borrow_inventory"]
+	observation := s.marketCaches.dataHealth.observations["events:borrow_inventory"]
 	if !observation.broker || observation.session != broker.Session(session) {
 		t.Fatal("inventory health lost acquisition session ownership")
 	}

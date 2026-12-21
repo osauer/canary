@@ -129,7 +129,7 @@ func coreTargetScope(scope string) string {
 }
 
 func (s *Server) coreFrozen(ctx context.Context, scope string) *coreFrozenTarget {
-	st := &s.coreTargets
+	st := &s.engines.coreTargets
 	st.mu.Lock()
 	defer st.mu.Unlock()
 	if st.frozen == nil {
@@ -154,7 +154,7 @@ func (s *Server) coreFrozen(ctx context.Context, scope string) *coreFrozenTarget
 // freezeCore keeps a month's decision; a failed write keeps it in memory
 // for this process and says so.
 func (s *Server) freezeCore(ctx context.Context, f *coreFrozenTarget) error {
-	st := &s.coreTargets
+	st := &s.engines.coreTargets
 	st.mu.Lock()
 	defer st.mu.Unlock()
 	if st.frozen == nil {
@@ -304,7 +304,7 @@ func (s *Server) handleCoreTarget(ctx context.Context, req *rpc.Request) (*rpc.C
 		}
 	}
 	now := s.nowUTC()
-	c := s.riskPolicies.snapshot().policy
+	c := s.policies.riskPolicies.snapshot().policy
 	if c == nil || c.Mandate == nil || c.Mandate.Core == nil {
 		return coreInactiveResult(now, c), nil
 	}
@@ -326,7 +326,7 @@ func (s *Server) handleStrategyTarget(ctx context.Context, req *rpc.Request) (*r
 		return nil, errBadRequest("strategy.target needs the strategy's id; `canary mandate` lists the register")
 	}
 	now := s.nowUTC()
-	c := s.riskPolicies.snapshot().policy
+	c := s.policies.riskPolicies.snapshot().policy
 	if id == risk.CoreStrategyID && (c == nil || c.Mandate == nil || c.Mandate.Core == nil) {
 		return coreInactiveResult(now, c), nil
 	}
@@ -382,10 +382,10 @@ func (s *Server) resolvedStrategy(c *risk.Constitution, id string) (register.Res
 // verdict, so a month is frozen at its first evaluation after the decision
 // close whether or not anyone reads it. It reads nothing from the broker.
 func (s *Server) refreshCoreTarget(ctx context.Context) {
-	if s.riskPolicies == nil {
+	if s.policies.riskPolicies == nil {
 		return
 	}
-	c := s.riskPolicies.snapshot().policy
+	c := s.policies.riskPolicies.snapshot().policy
 	r, ok := resolvedCore(s.resolvedRegister(c))
 	if !ok {
 		return
@@ -399,11 +399,11 @@ func (s *Server) refreshCoreTarget(ctx context.Context) {
 // after the verdict, so no entry ages the book's verdict (strategy-
 // register.md, section 4).
 func (s *Server) refreshStrategies(ctx context.Context) {
-	if s.riskPolicies == nil {
+	if s.policies.riskPolicies == nil {
 		return
 	}
 	s.refreshCoreTarget(ctx)
-	c := s.riskPolicies.snapshot().policy
+	c := s.policies.riskPolicies.snapshot().policy
 	for _, r := range s.resolvedRegister(c) {
 		if ctx.Err() != nil {
 			return
@@ -488,7 +488,7 @@ func strategyTable(e risk.StrategyEntry) string { return "[" + e.KeyPrefix + "]"
 // evaluateCoreTarget decides the core: evaluateStrategyTarget on the
 // register's first entry.
 func (s *Server) evaluateCoreTarget(ctx context.Context, now time.Time) *rpc.CoreTargetResult {
-	c := s.riskPolicies.snapshot().policy
+	c := s.policies.riskPolicies.snapshot().policy
 	r, ok := resolvedCore(s.resolvedRegister(c))
 	if !ok {
 		return coreInactiveResult(now, c)
@@ -500,7 +500,7 @@ func (s *Server) evaluateCoreTarget(ctx context.Context, now time.Time) *rpc.Cor
 // instrument's contract as IBKR lists it and its series. Anything the
 // decision lacks holds, and every hold is named.
 func (s *Server) evaluateStrategyTarget(ctx context.Context, now time.Time, r register.Resolved) *rpc.StrategyTargetResult {
-	c := s.riskPolicies.snapshot().policy
+	c := s.policies.riskPolicies.snapshot().policy
 	e := r.Entry
 	isCore := e.Form == risk.StrategyFormCore
 	if isCore && (c == nil || c.Mandate == nil || c.Mandate.Core == nil) {

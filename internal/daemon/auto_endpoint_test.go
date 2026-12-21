@@ -128,7 +128,7 @@ func TestAutoBackendFailoverTriesTWSBeforeStillListeningGateway(t *testing.T) {
 		t.Fatal("TWS alternate not selected")
 	}
 	var attempted []int
-	s.attempterFactory = func(ep discover.Endpoint) connectAttempter {
+	s.gateway.attempterFactory = func(ep discover.Endpoint) connectAttempter {
 		attempted = append(attempted, ep.Port)
 		return &fakeAttempter{startErr: errors.New("synthetic handshake failure")}
 	}
@@ -162,7 +162,7 @@ func TestAutoDiscoverySkipsWrongAccountAndBackendDownCandidates(t *testing.T) {
 			wrong := &fakeAttempter{connectOk: true, account: tc.account, backend: ibkrlib.BackendLinkReport{Down: tc.down}}
 			correct := &fakeAttempter{connectOk: true, account: "U1234567"}
 			var attempted []int
-			s.attempterFactory = func(ep discover.Endpoint) connectAttempter {
+			s.gateway.attempterFactory = func(ep discover.Endpoint) connectAttempter {
 				attempted = append(attempted, ep.Port)
 				if ep.Port == 4002 {
 					return wrong
@@ -294,7 +294,7 @@ func TestAutoBackendLossDrivesRediscoveryThroughGatewayRead(t *testing.T) {
 	defer func() { discover.Probe, discover.StandardPorts = oldProbe, oldPorts }()
 	var mu sync.Mutex
 	var attempted []int
-	s.attempterFactory = func(ep discover.Endpoint) connectAttempter {
+	s.gateway.attempterFactory = func(ep discover.Endpoint) connectAttempter {
 		mu.Lock()
 		attempted = append(attempted, ep.Port)
 		mu.Unlock()
@@ -306,7 +306,7 @@ func TestAutoBackendLossDrivesRediscoveryThroughGatewayRead(t *testing.T) {
 	deadline = time.Now().Add(10 * time.Second)
 	for time.Now().Before(deadline) {
 		s.mu.Lock()
-		running := s.connectInFlight
+		running := s.gateway.connectInFlight
 		s.mu.Unlock()
 		if !running {
 			break
@@ -314,7 +314,7 @@ func TestAutoBackendLossDrivesRediscoveryThroughGatewayRead(t *testing.T) {
 		time.Sleep(5 * time.Millisecond)
 	}
 	s.mu.Lock()
-	running := s.connectInFlight
+	running := s.gateway.connectInFlight
 	s.mu.Unlock()
 	if running {
 		t.Fatal("rediscovery did not finish")
@@ -345,7 +345,7 @@ func TestHandshakeFailedPortIsTriedLastOnNextReconnect(t *testing.T) {
 	s := newTestServer(t)
 	s.cfg.Gateway.Port = nil
 	var attempted []int
-	s.attempterFactory = func(ep discover.Endpoint) connectAttempter {
+	s.gateway.attempterFactory = func(ep discover.Endpoint) connectAttempter {
 		attempted = append(attempted, ep.Port)
 		if ep.Port == 4001 {
 			return &fakeAttempter{startErr: errors.New("gateway at login screen: no handshake")}
@@ -363,7 +363,7 @@ func TestHandshakeFailedPortIsTriedLastOnNextReconnect(t *testing.T) {
 	}
 	// Now the cycle exhausts every candidate: 4001 at the login screen, 7496 down.
 	attempted = nil
-	s.attempterFactory = func(ep discover.Endpoint) connectAttempter {
+	s.gateway.attempterFactory = func(ep discover.Endpoint) connectAttempter {
 		attempted = append(attempted, ep.Port)
 		return &fakeAttempter{startErr: errors.New("no handshake")}
 	}
@@ -379,7 +379,7 @@ func TestHandshakeFailedPortIsTriedLastOnNextReconnect(t *testing.T) {
 	}
 	// Record 4001 as the failed port and rediscover: 7496 now leads, 4001 last.
 	s.mu.Lock()
-	s.lastHandshakeFailedPort = 4001
+	s.gateway.lastHandshakeFailedPort = 4001
 	s.mu.Unlock()
 	if got := s.demoteHandshakeFailedPort(probe); got.Port != 7496 || !reflect.DeepEqual(got.Alternates, []int{4001}) {
 		t.Fatalf("failed port not demoted: %+v", got)

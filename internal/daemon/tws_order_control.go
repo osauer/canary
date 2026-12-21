@@ -77,10 +77,10 @@ type twsOrderControlAvailability struct {
 // live once enabled and proven on paper.
 func (s *Server) twsOrderControlAvailability(mode string) twsOrderControlAvailability {
 	out := twsOrderControlAvailability{Status: rpc.TWSOrderControlStatusOff}
-	if s == nil || s.platformSettings == nil {
+	if s == nil || s.policies.platformSettings == nil {
 		return out
 	}
-	ctl := s.platformSettings.snapshot().Trading.TWSOrderControl
+	ctl := s.policies.platformSettings.snapshot().Trading.TWSOrderControl
 	if ctl.Enabled != nil {
 		out.Enabled = *ctl.Enabled
 	}
@@ -165,8 +165,8 @@ func (s *Server) handleOrderTWSControl(ctx context.Context, req *rpc.Request, ac
 		return nil, errBadRequest(err.Error())
 	}
 	// One broker write at a time, and the client-0 slot is one.
-	s.brokerWriteMu.Lock()
-	defer s.brokerWriteMu.Unlock()
+	s.brokerWrites.brokerWriteMu.Lock()
+	defer s.brokerWrites.brokerWriteMu.Unlock()
 	return s.twsOrderControl(ctx, action, p)
 }
 
@@ -322,16 +322,16 @@ func (s *Server) twsOrderControlWireGuard(binding brokerWriteTransactionBinding,
 			if err := guard(); err != nil {
 				return err
 			}
-			if s.platformSettings == nil {
+			if s.policies.platformSettings == nil {
 				return fmt.Errorf("%w: manual order control unavailable", ErrTradingDisabled)
 			}
 			// The ordinary modify guard already holds this lease. Cancel bypasses
 			// freeze, so acquire its switch lease separately without a generation check.
 			if cancel {
-				s.platformSettings.mu.RLock()
-				unlockControl = s.platformSettings.mu.RUnlock
+				s.policies.platformSettings.mu.RLock()
+				unlockControl = s.policies.platformSettings.mu.RUnlock
 			}
-			ctl := s.platformSettings.data.Trading.TWSOrderControl
+			ctl := s.policies.platformSettings.data.Trading.TWSOrderControl
 			if ctl.Enabled == nil || !*ctl.Enabled || (status.Mode == rpc.AccountModeLive && (ctl.PaperProvenAt == nil || ctl.PaperProvenAt.IsZero())) {
 				return fmt.Errorf("%w: manual order control disabled or unproved", ErrTradingDisabled)
 			}
@@ -554,12 +554,12 @@ func (s *Server) recordTWSOrderControlOutcome(ctx context.Context, scope brokerS
 // outcome as trading.tws_order_control.paper_proven_at; later proofs leave
 // the first one standing.
 func (s *Server) recordTWSOrderControlPaperProof(ctx context.Context, origin string) (time.Time, error) {
-	if s.platformSettings == nil {
+	if s.policies.platformSettings == nil {
 		return time.Time{}, errors.New("runtime settings are unavailable")
 	}
 	now := s.orderNow().UTC()
 	var provenAt time.Time
-	err := s.platformSettings.updateWithAudit(ctx, now, origin, []string{"trading.tws_order_control.paper_proven_at"}, func(next *platformSettingsData) error {
+	err := s.policies.platformSettings.updateWithAudit(ctx, now, origin, []string{"trading.tws_order_control.paper_proven_at"}, func(next *platformSettingsData) error {
 		if next.Trading.TWSOrderControl.PaperProvenAt != nil {
 			provenAt = next.Trading.TWSOrderControl.PaperProvenAt.UTC()
 			return nil

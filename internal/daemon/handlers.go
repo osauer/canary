@@ -64,7 +64,7 @@ func (s *Server) buildAccountSummary(ctx context.Context, observe bool) (*rpc.Ac
 // buildAccountSummaryWithAuthority preserves display fallback while returning
 // typed provenance. Cached fallback is never fresh Rulebook evidence.
 func (s *Server) buildAccountSummaryWithAuthority(ctx context.Context, observe bool) (healthResult *rpc.AccountResult, healthAuthority accountSummaryAuthority, healthErr error) {
-	if s.opend != nil {
+	if s.opendBroker.opend != nil {
 		return s.opendAccountSummary(ctx)
 	}
 	c := s.gatewayConnector()
@@ -229,7 +229,7 @@ func (s *Server) buildAccountSummaryWithAuthority(ctx context.Context, observe b
 		pnlSessionKey = session.Date
 	}
 	pnlSource := dailyPnLScopeSource(scope)
-	pnlObservation, pnlObservationErr := s.dailyPnLObservations.observe(context.Background(), pnlSource, pnlSessionKey, pnlNow, pnlDue, snap, ok || !snap.AsOf.IsZero())
+	pnlObservation, pnlObservationErr := s.accounts.dailyPnLObservations.observe(context.Background(), pnlSource, pnlSessionKey, pnlNow, pnlDue, snap, ok || !snap.AsOf.IsZero())
 	if pnlObservationErr != nil {
 		s.logger.Warnf("Daily P&L observation authority degraded: %v", pnlObservationErr)
 	}
@@ -242,11 +242,11 @@ func (s *Server) buildAccountSummaryWithAuthority(ctx context.Context, observe b
 		res.Authority.BrokerReadSession = s.cashSweepReadSession(c, origin)
 	}
 	// Successful account reads feed the cash-flow-adjusted capital state.
-	if observe && s.riskCapital != nil && res.NetLiquidation > 0 {
+	if observe && s.policies.riskCapital != nil && res.NetLiquidation > 0 {
 		var pol *risk.Constitution
 		recoveryAllowed := false
-		if s.riskPolicies != nil {
-			current := s.riskPolicies.snapshot()
+		if s.policies.riskPolicies != nil {
+			current := s.policies.riskPolicies.snapshot()
 			pol = current.policy
 			recoveryAllowed = current.status == rpc.RiskPolicyStatusActive
 		}
@@ -268,24 +268,24 @@ func (s *Server) buildAccountSummaryWithAuthority(ctx context.Context, observe b
 			if positions, health, err := s.readOrderIntegrityCachedPositions(ctx); err == nil && cachedPositionsMatchBrokerScope(positions, scope) && classifyPortfolioStreamHealth(scope, health, s.nowUTC()) == orderIntegrityHealthCurrent {
 				pnl.PositionsKey = mandatePositionsKey(positions)
 				pnl.Quantities = mandateQuantities(positions)
-				if s.fillQuotes != nil {
+				if s.accounts.fillQuotes != nil {
 					pnl.Fills = func(from, to time.Time) ([]rpc.FillQuoteRecord, bool) { return s.mandateFillsBetween(scope, from, to) }
 				}
 				if currentPortfolioAuthority(res.Authority) && provenance == broker.ProvenanceRequest {
-					valuation = captureReconValuation(raw, positions, res.AsOf, s.reconFX.quotes(ctx, raw, s.nowUTC(), s.fetchReconFXQuote))
+					valuation = captureReconValuation(raw, positions, res.AsOf, s.marketCaches.reconFX.quotes(ctx, raw, s.nowUTC(), s.fetchReconFXQuote))
 				}
 			}
 			// 23/5 mixed-mark policy:
 			// advance ratcheting peaks only while the US options session is open;
 			// the drawdown brake latch itself remains live 24/7.
-			if firstDailyObservation := s.riskCapital.observeWithValuationAndSession(res.NetLiquidation, pnl, res.AsOf, pol, capitalScope, recoveryAllowed, valuation, optionSessionOpen(res.AsOf)); firstDailyObservation {
+			if firstDailyObservation := s.policies.riskCapital.observeWithValuationAndSession(res.NetLiquidation, pnl, res.AsOf, pol, capitalScope, recoveryAllowed, valuation, optionSessionOpen(res.AsOf)); firstDailyObservation {
 				// Re-evaluate when today's first runtime account observation arrives.
 				s.evaluateRiskPolicyV3Reconciliation()
 			}
 			// Account observation is the authority that can open the latch. A
 			// bounded post-latch Flex check belongs here, not on a read-only
 			// policy or Brief request. The fetch state suppresses repeats.
-			if open, _, latchedAt := s.riskCapital.NudgeLatchForScope(capitalScope); open {
+			if open, _, latchedAt := s.policies.riskCapital.NudgeLatchForScope(capitalScope); open {
 				s.maybeFetchFlexForLatch(context.Background(), latchedAt)
 			}
 		}
@@ -466,7 +466,7 @@ func (s *Server) handlePositionsListCapturedForScope(ctx context.Context, req *r
 	if err := decodeFor(api.PositionsList, req.Params, &p); err != nil {
 		return nil, err
 	}
-	if s.opend != nil {
+	if s.opendBroker.opend != nil {
 		return s.opendPositions(ctx, p, portfolioHealth, expectedScope)
 	}
 	c := s.gatewayConnector()
@@ -858,8 +858,8 @@ func (s *Server) prewarmStockQuoteSummaries(ctx context.Context, c *ibkrlib.Conn
 			p.QuoteExpectationReason = rpc.QuoteExpectationReasonTerminal
 		}
 		if !ok {
-			if s.prevCloses != nil {
-				s.prevCloses.put(prevCloseContractKey(j.contract), prevCloseEntry{}, time.Now())
+			if s.marketCaches.prevCloses != nil {
+				s.marketCaches.prevCloses.put(prevCloseContractKey(j.contract), prevCloseEntry{}, time.Now())
 			}
 			return
 		}
@@ -867,8 +867,8 @@ func (s *Server) prewarmStockQuoteSummaries(ctx context.Context, c *ibkrlib.Conn
 		if closeAnchor == nil {
 			closeAnchor = q.PrevClose
 		}
-		if closeAnchor != nil && s.prevCloses != nil {
-			s.prevCloses.put(prevCloseContractKey(j.contract), prevCloseEntry{value: *closeAnchor}, time.Now())
+		if closeAnchor != nil && s.marketCaches.prevCloses != nil {
+			s.marketCaches.prevCloses.put(prevCloseContractKey(j.contract), prevCloseEntry{value: *closeAnchor}, time.Now())
 		}
 		p := &stocks[j.index]
 		p.DataType = q.DataType
@@ -914,12 +914,12 @@ func (s *Server) prewarmStockQuoteSummaries(ctx context.Context, c *ibkrlib.Conn
 // It returns the matched stocks keyed by upper-case symbol, for the connector's
 // reviewed terminal set; it is nil when nothing matched.
 func (s *Server) markReviewedTerminalStocks(stocks []rpc.PositionView, now time.Time) (matched map[string]ibkrlib.ReviewedTerminalStock) {
-	if s == nil || s.earningsTerminal == nil {
+	if s == nil || s.earningsState.earningsTerminal == nil {
 		return nil
 	}
 	for i := range stocks {
 		p := &stocks[i]
-		match, found := s.earningsTerminal.TerminalEarningsFor(risk.NameInput{
+		match, found := s.earningsState.earningsTerminal.TerminalEarningsFor(risk.NameInput{
 			Symbol:       p.Symbol,
 			StockConID:   p.ConID,
 			StockSecType: p.SecType,
@@ -950,7 +950,7 @@ func (s *Server) markReviewedTerminalStocks(stocks []rpc.PositionView, now time.
 // is the only evidence allowed to mint QuoteExpectationNone. A probe that
 // merely times out or fails transiently is not terminal.
 func (s *Server) snapshotHeldStockQuote(ctx context.Context, c *ibkrlib.Connector, contract rpc.ContractParams, timeout time.Duration) (q rpc.Quote, ok, terminal bool) {
-	if s == nil || s.subs == nil {
+	if s == nil || s.marketCaches.subs == nil {
 		return rpc.Quote{}, false, false
 	}
 	routeContract, echoedContract, routedQuote, err := normaliseStockQuoteContract(contract)
@@ -963,7 +963,7 @@ func (s *Server) snapshotHeldStockQuote(ctx context.Context, c *ibkrlib.Connecto
 	pollKey := sym
 	var releaseSub func()
 	if routedQuote {
-		key, release, err := s.subs.HoldContract(ctx, routeContract)
+		key, release, err := s.marketCaches.subs.HoldContract(ctx, routeContract)
 		if err != nil {
 			return rpc.Quote{}, false, errors.Is(err, ibkrlib.ErrSymbolInactive)
 		}
@@ -974,7 +974,7 @@ func (s *Server) snapshotHeldStockQuote(ctx context.Context, c *ibkrlib.Connecto
 			release(cleanup)
 		}
 	} else {
-		release, err := s.subs.Hold(ctx, sym)
+		release, err := s.marketCaches.subs.Hold(ctx, sym)
 		if err != nil {
 			return rpc.Quote{}, false, errors.Is(err, ibkrlib.ErrSymbolInactive)
 		}
@@ -1454,9 +1454,9 @@ func (s *Server) fillDailyChange(stocks []rpc.PositionView) {
 		anchor := 0.0
 		if p.RegularClose != nil && *p.RegularClose > 0 {
 			anchor = *p.RegularClose
-		} else if s.prevCloses != nil {
+		} else if s.marketCaches.prevCloses != nil {
 			key := prevCloseContractKey(rpc.ContractParams{Symbol: p.Symbol, SecType: "STK", Currency: p.Currency})
-			if e, ok := s.prevCloses.get(key, now); key != "" && ok && positiveFinite(e.value) {
+			if e, ok := s.marketCaches.prevCloses.get(key, now); key != "" && ok && positiveFinite(e.value) {
 				anchor = e.value
 			}
 		}
@@ -1525,14 +1525,14 @@ func optionUnderlyingCloseContract(row rpc.PositionView) (rpc.ContractParams, st
 
 // fillOptionUnderlyingPrevClose copies the cached underlying regular close.
 func (s *Server) fillOptionUnderlyingPrevClose(options []rpc.PositionView) {
-	if s.prevCloses == nil {
+	if s.marketCaches.prevCloses == nil {
 		return
 	}
 	now := time.Now()
 	for i := range options {
 		p := &options[i]
 		_, key := optionUnderlyingCloseContract(*p)
-		e, ok := s.prevCloses.get(key, now)
+		e, ok := s.marketCaches.prevCloses.get(key, now)
 		if key == "" || !ok || !positiveFinite(e.value) {
 			continue
 		}
@@ -1547,7 +1547,7 @@ func (s *Server) fillOptionUnderlyingPrevClose(options []rpc.PositionView) {
 // establish why a broker model tick is missing or promise its recovery.
 // A failed read leaves the row unchanged.
 func (s *Server) prewarmOptionUnderlyingCloses(ctx context.Context, c *ibkrlib.Connector, stocks, options []rpc.PositionView) {
-	if s == nil || s.prevCloses == nil || len(options) == 0 || (c == nil && s.testSeams.optionUnderlyingCloseForTest == nil) {
+	if s == nil || s.marketCaches.prevCloses == nil || len(options) == 0 || (c == nil && s.testSeams.optionUnderlyingCloseForTest == nil) {
 		return
 	}
 	held := map[string]bool{}
@@ -1566,7 +1566,7 @@ func (s *Server) prewarmOptionUnderlyingCloses(ctx context.Context, c *ibkrlib.C
 			continue
 		}
 		held[key] = true
-		if _, cached := s.prevCloses.get(key, now); cached {
+		if _, cached := s.marketCaches.prevCloses.get(key, now); cached {
 			continue
 		}
 		jobs = append(jobs, contract)
@@ -1593,7 +1593,7 @@ func (s *Server) prewarmOptionUnderlyingCloses(ctx context.Context, c *ibkrlib.C
 			}
 		}
 		if ok && positiveFinite(value) {
-			s.prevCloses.put(prevCloseContractKey(contract), prevCloseEntry{value: value}, time.Now())
+			s.marketCaches.prevCloses.put(prevCloseContractKey(contract), prevCloseEntry{value: value}, time.Now())
 		}
 	})
 }
@@ -1606,7 +1606,7 @@ const optionGreeksBudget = 2500 * time.Millisecond
 
 // prewarmOptionGreeks dispatches bounded concurrent option-Greeks captures.
 func (s *Server) prewarmOptionGreeks(ctx context.Context, c *ibkrlib.Connector, options []rpc.PositionView) {
-	if s.greeks == nil || c == nil || len(options) == 0 {
+	if s.marketCaches.greeks == nil || c == nil || len(options) == 0 {
 		return
 	}
 	now := time.Now()
@@ -1625,7 +1625,7 @@ func (s *Server) prewarmOptionGreeks(ctx context.Context, c *ibkrlib.Connector, 
 			continue
 		}
 		seen[key] = true
-		if _, ok := s.greeks.get(key, now); ok {
+		if _, ok := s.marketCaches.greeks.get(key, now); ok {
 			continue
 		}
 		jobs = append(jobs, job{
@@ -1641,7 +1641,7 @@ func (s *Server) prewarmOptionGreeks(ctx context.Context, c *ibkrlib.Connector, 
 			return
 		}
 		entry := captureOptionGreeks(ctx, c, j.under, j.expiry, j.strike, j.right, optionGreeksBudget)
-		s.greeks.put(j.key, entry, time.Now())
+		s.marketCaches.greeks.put(j.key, entry, time.Now())
 	})
 }
 
@@ -1684,7 +1684,7 @@ func captureOptionGreeks(ctx context.Context, c *ibkrlib.Connector, under, expir
 // maps (populated by the prewarm subscription). Legs whose data is absent
 // keep nil pointers — never zero-substituted.
 func (s *Server) fillOptionGreeks(c *ibkrlib.Connector, options []rpc.PositionView) {
-	if s.greeks == nil {
+	if s.marketCaches.greeks == nil {
 		return
 	}
 	now := time.Now()
@@ -1694,7 +1694,7 @@ func (s *Server) fillOptionGreeks(c *ibkrlib.Connector, options []rpc.PositionVi
 		if key == "" {
 			continue
 		}
-		e, ok := s.greeks.get(key, now)
+		e, ok := s.marketCaches.greeks.get(key, now)
 		if ok && e.ok {
 			// e.ok is the cache's "captured tick" gate; per the wire
 			// contract on PositionView.Delta etc. ("never zero-substituted"),
@@ -2175,7 +2175,7 @@ func (s *Server) handleQuoteSnapshot(ctx context.Context, req *rpc.Request) (res
 	if p.Contract.Symbol == "" {
 		return nil, errBadRequest("contract.symbol required")
 	}
-	if s.opend != nil {
+	if s.opendBroker.opend != nil {
 		return s.opendQuote(ctx, p)
 	}
 	c := s.gatewayConnector()
@@ -2227,7 +2227,7 @@ func (s *Server) handleQuoteSnapshot(ctx context.Context, req *rpc.Request) (res
 	pollKey := sym
 	var releaseSub func()
 	if routedQuote {
-		key, release, err := s.subs.HoldContract(ctx, routeContract)
+		key, release, err := s.marketCaches.subs.HoldContract(ctx, routeContract)
 		if err != nil && !errors.Is(err, ibkrlib.ErrIBKRUnavailable) {
 			if shell := s.absentQuoteShell(q, err, sessionMarket, hasSessionMarket); shell != nil {
 				return shell, nil
@@ -2246,7 +2246,7 @@ func (s *Server) handleQuoteSnapshot(ctx context.Context, req *rpc.Request) (res
 		// an MCP subscriber) shares the same IBKR market-data line via the
 		// refcount. Without this, the snapshot's deferred unsubscribe used
 		// to cancel the watcher's sub mid-stream.
-		release, err := s.subs.Hold(ctx, sym)
+		release, err := s.marketCaches.subs.Hold(ctx, sym)
 		if err != nil && !errors.Is(err, ibkrlib.ErrIBKRUnavailable) {
 			if shell := s.absentQuoteShell(q, err, sessionMarket, hasSessionMarket); shell != nil {
 				return shell, nil
@@ -2452,7 +2452,7 @@ func (s *Server) handleOptionQuoteSnapshot(ctx context.Context, c *ibkrlib.Conne
 	// computation ticks are more reliable when the underlier is also
 	// subscribed, and the hold shares any concurrent stock quote/watch line.
 	releaseUnder := func() {}
-	if release, err := s.subs.Hold(ctx, sym); err == nil {
+	if release, err := s.marketCaches.subs.Hold(ctx, sym); err == nil {
 		releaseUnder = release
 	} else if errors.Is(err, ibkrlib.ErrIBKRUnavailable) {
 		return nil, err
@@ -2640,9 +2640,9 @@ func (s *Server) handleQuoteSubscribe(ctx context.Context, req *rpc.Request, enc
 	var frames <-chan rpc.Frame
 	var release func()
 	if routedQuote {
-		frames, release, err = s.subs.SubscribeContract(ctx, routeContract)
+		frames, release, err = s.marketCaches.subs.SubscribeContract(ctx, routeContract)
 	} else {
-		frames, release, err = s.subs.Subscribe(ctx, echoedContract.Symbol)
+		frames, release, err = s.marketCaches.subs.Subscribe(ctx, echoedContract.Symbol)
 	}
 	if err != nil {
 		if errors.Is(err, ibkrlib.ErrIBKRUnavailable) {
@@ -2847,11 +2847,11 @@ func (s *Server) fillQuoteHistoricalFallback(ctx context.Context, c *ibkrlib.Con
 // A failed read is kept too, briefly, so one refused symbol does not spend a
 // paced broker read on every quote request.
 func (s *Server) quoteHistoryBars(key quoteLiquidityKey, market marketcal.Market, now time.Time, fetch func() ([]ibkrlib.HistoricalBar, error)) ([]ibkrlib.HistoricalBar, error) {
-	if e, ok := s.quoteHistory.get(key, now); ok {
+	if e, ok := s.marketCaches.quoteHistory.get(key, now); ok {
 		return e.bars, e.err
 	}
 	bars, err := fetch()
-	s.quoteHistory.put(key, quoteHistoryEntry{bars: bars, fetched: now, until: quoteHistoryValidUntil(market, now), err: err}, now)
+	s.marketCaches.quoteHistory.put(key, quoteHistoryEntry{bars: bars, fetched: now, until: quoteHistoryValidUntil(market, now), err: err}, now)
 	return bars, err
 }
 
@@ -2915,7 +2915,7 @@ func (s *Server) fillQuoteLiquidity(ctx context.Context, c *ibkrlib.Connector, q
 		return
 	}
 	key := quoteLiquidityCacheKey(q)
-	if cached, ok := s.quoteLiquidity.get(key, time.Now()); ok {
+	if cached, ok := s.marketCaches.quoteLiquidity.get(key, time.Now()); ok {
 		applyQuoteLiquidityEntry(q, cached)
 		return
 	}
@@ -2924,7 +2924,7 @@ func (s *Server) fillQuoteLiquidity(ctx context.Context, c *ibkrlib.Connector, q
 		bars, err = s.fetchQuoteHistoricalBars(ctx, c, q, timeout, 45)
 		if err != nil {
 			entry := quoteLiquidityEntry{status: "unavailable"}
-			s.quoteLiquidity.put(key, entry, time.Now())
+			s.marketCaches.quoteLiquidity.put(key, entry, time.Now())
 			applyQuoteLiquidityEntry(q, entry)
 			if s.logger != nil {
 				s.logger.Debugf("quote liquidity %s: %v", q.Symbol, err)
@@ -2935,7 +2935,7 @@ func (s *Server) fillQuoteLiquidity(ctx context.Context, c *ibkrlib.Connector, q
 	liq := computeHistoricalLiquidity20D(bars)
 	if liq.sampleDays == 0 {
 		entry := quoteLiquidityEntry{status: "unavailable"}
-		s.quoteLiquidity.put(key, entry, time.Now())
+		s.marketCaches.quoteLiquidity.put(key, entry, time.Now())
 		applyQuoteLiquidityEntry(q, entry)
 		return
 	}
@@ -2959,7 +2959,7 @@ func (s *Server) fillQuoteLiquidity(ctx context.Context, c *ibkrlib.Connector, q
 			entry.asOf = marketCloseForHistoricalBar(market, last, q.AsOf)
 		}
 	}
-	s.quoteLiquidity.put(key, entry, time.Now())
+	s.marketCaches.quoteLiquidity.put(key, entry, time.Now())
 	applyQuoteLiquidityEntry(q, entry)
 }
 
@@ -3838,12 +3838,12 @@ func (s *Server) statusHealthSnapshot() *rpc.HealthResult {
 	s.mu.Lock()
 	ep := s.endpoint
 	c := s.connector
-	lastErr := s.lastConnectError
-	connectInFlight := s.connectInFlight
+	lastErr := s.gateway.lastConnectError
+	connectInFlight := s.gateway.connectInFlight
 	// The rejection is current only while it is still the published
 	// verdict; a later verdict of another kind supersedes it in place.
-	rejection := s.lastPortRejection
-	if rejection != nil && (lastErr == "" || lastErr != s.lastPortRejectionHint) {
+	rejection := s.gateway.lastPortRejection
+	if rejection != nil && (lastErr == "" || lastErr != s.gateway.lastPortRejectionHint) {
 		rejection = nil
 	}
 	s.mu.Unlock()
@@ -3865,7 +3865,7 @@ func (s *Server) statusHealthSnapshot() *rpc.HealthResult {
 	}
 	accountForMode := ep.Account
 	var farmStatuses []ibkrlib.DataFarmStatus
-	setupComplete := s.postConnectSetupDone.Load()
+	setupComplete := s.gateway.postConnectSetupDone.Load()
 	// The raw advertised value, kept local. Scope resolution below reasons about
 	// the session's whole inventory and must keep seeing it; only the serialized
 	// field is projected to one account, further down where the pin is known.
@@ -3932,10 +3932,10 @@ func (s *Server) statusHealthSnapshot() *rpc.HealthResult {
 			PID:   rejection.App.PID,
 		}
 	}
-	if s.opend != nil {
+	if s.opendBroker.opend != nil {
 		// OpenD's session in the same fields: what a surface reads as connected,
 		// account and server version means the same under either broker.
-		health := s.opend.Health()
+		health := s.opendBroker.opend.Health()
 		res.Broker = string(broker.KindOpenD)
 		advertisedAccount = health.Account
 		res.ConnectedAccount = health.Account
@@ -3945,7 +3945,7 @@ func (s *Server) statusHealthSnapshot() *rpc.HealthResult {
 		localConnected, apiReady, backendDown = health.Connected, health.Ready, health.BackendDown
 		setupComplete = health.Ready
 	}
-	if s.opend != nil {
+	if s.opendBroker.opend != nil {
 		res.OpenD = s.opendHealth()
 		res.GatewayAPI = nil
 	}
@@ -3960,8 +3960,8 @@ func (s *Server) statusHealthSnapshot() *rpc.HealthResult {
 		time.Since(s.startedAt),
 	)
 	res.AccountMode = accountModeForStatus(ep.Port, accountForMode)
-	if s.opend != nil {
-		res.AccountMode = s.opend.Scope().Mode
+	if s.opendBroker.opend != nil {
+		res.AccountMode = s.opendBroker.opend.Scope().Mode
 	}
 
 	// BackgroundTasks lists daemon-internal long-running computes
@@ -3977,10 +3977,10 @@ func (s *Server) statusHealthSnapshot() *rpc.HealthResult {
 	res.DataQuality = s.statusDataQuality()
 	res.Members = s.membersHealth()
 	res.Trading = *s.handleTradingStatus()
-	res.PushDelivery = s.pushDeliveryProof.current()
+	res.PushDelivery = s.accounts.pushDeliveryProof.current()
 	res.Executions = s.executionVisibilityHealth(ep)
 	res.GatewaySetup = s.gatewaySetupHealth(res)
-	if s.opend != nil {
+	if s.opendBroker.opend != nil {
 		res.GatewaySetup, res.Executions, res.AnswerPath = nil, nil, nil
 	}
 	configuredAccount := ""
@@ -4022,7 +4022,7 @@ func (s *Server) statusHealthSnapshot() *rpc.HealthResult {
 		report.Complete = false
 		res.DataHealth = &report
 	}
-	res.GatewayRestart = s.gatewayRestart.snapshot(observedAt, res)
+	res.GatewayRestart = s.gateway.gatewayRestart.snapshot(observedAt, res)
 	res.Strategies = s.strategyHealth()
 	res.Verdict = authoritativeHealthVerdict(res)
 	return res
@@ -4053,7 +4053,7 @@ func statusGatewayPhase(localConnected, apiReady, setupComplete, connectInFlight
 }
 
 func (s *Server) subsystemHealth(connected bool, farms []ibkrlib.DataFarmStatus) []rpc.SubsystemHealth {
-	if s.opend != nil {
+	if s.opendBroker.opend != nil {
 		return s.opendSubsystems(connected)
 	}
 	gatewayStatus := "ready"
@@ -4210,14 +4210,14 @@ func (s *Server) breadthSubsystemHealth(gatewayStatus string) rpc.SubsystemHealt
 // below proposalRefreshWarnStreak because the first refreshes after a
 // daemon start race the gateway connect by design.
 func (s *Server) proposalSubsystemHealth() (rpc.SubsystemHealth, bool) {
-	if s.tradeProposals == nil {
+	if s.engines.tradeProposals == nil {
 		return rpc.SubsystemHealth{}, false
 	}
 	if s.cfg != nil && !s.cfg.AutoTrade.WithDefaults().ProposalsEnabledResolved() {
 		return rpc.SubsystemHealth{Name: "proposals", Status: "disabled", Message: "manual protection proposals are disabled by config"}, true
 	}
 	sub := rpc.SubsystemHealth{Name: "proposals", Status: "ready"}
-	h := s.tradeProposals.RefreshHealth()
+	h := s.engines.tradeProposals.RefreshHealth()
 	if h.Streak >= proposalRefreshWarnStreak {
 		sub.Status = "degraded"
 		sub.Message = fmt.Sprintf("refresh blocked %d consecutive times since %s; serving snapshot as_of %s",
@@ -4229,15 +4229,15 @@ func (s *Server) proposalSubsystemHealth() (rpc.SubsystemHealth, bool) {
 }
 
 func (s *Server) opportunitySubsystemHealth() (rpc.SubsystemHealth, bool) {
-	if s.opportunities == nil {
+	if s.engines.opportunities == nil {
 		return rpc.SubsystemHealth{}, false
 	}
 	if s.cfg != nil && !s.cfg.Opportunities.WithDefaults().EnabledResolved() {
 		return rpc.SubsystemHealth{Name: "opportunities", Status: "disabled", Message: "opportunities are disabled by config"}, true
 	}
 	sub := rpc.SubsystemHealth{Name: "opportunities", Status: "ready"}
-	if s.opportunityPolicies != nil {
-		policy := s.opportunityPolicies.Status()
+	if s.policies.opportunityPolicies != nil {
+		policy := s.policies.opportunityPolicies.Status()
 		if policy.PolicyID != "" {
 			sub.Message = fmt.Sprintf("policy %s v%d %s %s", policy.PolicyID, policy.PolicyVersion, policy.Status, policy.Fingerprint.Key)
 		}
@@ -4247,7 +4247,7 @@ func (s *Server) opportunitySubsystemHealth() (rpc.SubsystemHealth, bool) {
 			sub.LastErrorAt = policy.LastCheckedAt
 		}
 	}
-	h := s.opportunities.RefreshHealth()
+	h := s.engines.opportunities.RefreshHealth()
 	if h.Streak >= proposalRefreshWarnStreak {
 		sub.Status = "degraded"
 		refreshMessage := fmt.Sprintf("refresh blocked %d consecutive times since %s; serving snapshot as_of %s",

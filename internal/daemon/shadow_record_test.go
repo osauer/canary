@@ -47,7 +47,7 @@ func coreShadowRecords(t *testing.T, srv *Server) []rpc.ShadowRecord {
 // untouched, and the core's own verdict still sends nothing.
 func TestCoreShadowRecordsDecisionIntentAndFillOnce(t *testing.T) {
 	srv := coreShadowServer(t, mandateTestPositions(100))
-	keptRes, keptIn, keptAt, keptFP := srv.mandateVerdicts.current()
+	keptRes, keptIn, keptAt, keptFP := srv.engines.mandateVerdicts.current()
 	for range 3 {
 		srv.refreshCoreTarget(t.Context())
 	}
@@ -67,7 +67,7 @@ func TestCoreShadowRecordsDecisionIntentAndFillOnce(t *testing.T) {
 	if fill == nil || records[2].Session != "2026-10-01" || fill.Quantity != in.Quantity || fill.Price != close || fill.HoldingAfter != in.Quantity || fill.Unobserved != "" {
 		t.Fatalf("fill %+v, want %d at the close %g", fill, in.Quantity, close)
 	}
-	if res, inp, at, fp := srv.mandateVerdicts.current(); res != keptRes || inp != keptIn || at != keptAt || fp != keptFP {
+	if res, inp, at, fp := srv.engines.mandateVerdicts.current(); res != keptRes || inp != keptIn || at != keptAt || fp != keptFP {
 		t.Fatal("the shadow's hypothetical book reached the kept verdict")
 	}
 	res := srv.evaluateCoreTarget(t.Context(), srv.nowUTC())

@@ -15,10 +15,10 @@ import (
 
 func TestIndexHedgeAuthorityPendingSalesCannotPassNeutral(t *testing.T) {
 	s := hedgeOrderServer(t, 25, mandateReductionStock("SPY", 9101, 3000, 50))
-	s.riskCapital = newTestRiskCapitalStore(t)
-	s.riskCapital.now = s.now
-	reconcileNow(t, s.riskCapital)
-	s.riskCapital.Observe(260000, mandateTestNow.Add(-time.Minute), s.riskPolicies.snapshot().policy, testLiveObserveScope, true)
+	s.policies.riskCapital = newTestRiskCapitalStore(t)
+	s.policies.riskCapital.now = s.now
+	reconcileNow(t, s.policies.riskCapital)
+	s.policies.riskCapital.Observe(260000, mandateTestNow.Add(-time.Minute), s.policies.riskPolicies.snapshot().policy, testLiveObserveScope, true)
 	seedMandateHistory(t, s, 0)
 	rig := newHedgeSendRig(t, s)
 	for i := range 2 {
@@ -62,10 +62,10 @@ func TestIndexHedgePlacementCountsAWorkingSaleOfAHeldLine(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			s := hedgeOrderServer(t, 25, mandateReductionStock("SPY", 9101, 3000, 50))
-			s.riskCapital = newTestRiskCapitalStore(t)
-			s.riskCapital.now = s.now
-			reconcileNow(t, s.riskCapital)
-			s.riskCapital.Observe(260000, mandateTestNow.Add(-time.Minute), s.riskPolicies.snapshot().policy, testLiveObserveScope, true)
+			s.policies.riskCapital = newTestRiskCapitalStore(t)
+			s.policies.riskCapital.now = s.now
+			reconcileNow(t, s.policies.riskCapital)
+			s.policies.riskCapital.Observe(260000, mandateTestNow.Add(-time.Minute), s.policies.riskPolicies.snapshot().policy, testLiveObserveScope, true)
 			seedMandateHistory(t, s, 0)
 			rig := newHedgeSendRig(t, s)
 			preview := hedgePlan(t, s, rpc.TradeProposalReducePortfolioParams{})

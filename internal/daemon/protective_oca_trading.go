@@ -111,9 +111,9 @@ func (s *Server) protectiveOCAStranded(status rpc.TradingStatus, link protective
 // confirm it. The error names what happened to the stop in plain words.
 func (s *Server) protectiveOCAStep(ctx context.Context, status rpc.TradingStatus, step protectiveStopGuardStep, draft rpc.OrderDraft) error {
 	view := step.View
-	s.protectiveStopGuardGrant.Store(&protectiveStopGuardWriteGrant{Kind: step.Kind, OrderRef: view.OrderRef, ReservedOrderID: view.ReservedOrderID,
+	s.brokerWrites.protectiveStopGuardGrant.Store(&protectiveStopGuardWriteGrant{Kind: step.Kind, OrderRef: view.OrderRef, ReservedOrderID: view.ReservedOrderID,
 		Quantity: step.Target, Trail: cloneTrailSpec(view.Trail), Filled: view.Filled})
-	defer s.protectiveStopGuardGrant.Store(nil)
+	defer s.brokerWrites.protectiveStopGuardGrant.Store(nil)
 	var err error
 	change := "a cancel"
 	switch step.Kind {
@@ -197,12 +197,12 @@ func (s *Server) awaitProtectiveOCAStep(ctx context.Context, step protectiveStop
 // log. kind is link, shrink, cancel or refuse; orderRef is the sale's for a
 // link or a refusal and the stop's for a shrink or cancel.
 func (s *Server) recordProtectiveOCADecision(kind, outcome string, status rpc.TradingStatus, orderRef, reason string) {
-	if s == nil || s.decisions == nil {
+	if s == nil || s.orders.decisions == nil {
 		return
 	}
 	ev := decisionEvent{TS: s.orderNow(), Svc: "canary", Event: "protective_oca." + kind, Outcome: outcome,
 		Mode: status.Mode, IDs: decisionIDs{OrderRef: orderRef}, Reason: boundedDecisionReason(reason)}
-	if err := s.decisions.append(ev); err != nil {
+	if err := s.orders.decisions.append(ev); err != nil {
 		s.warnf("protective OCA: append %s: %v", decisionLogFile, err)
 	}
 }

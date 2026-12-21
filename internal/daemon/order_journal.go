@@ -178,10 +178,10 @@ func (s *Server) initializeLockedOrderSigner() error {
 	if s == nil {
 		return fmt.Errorf("initialize locked order authority: unavailable server")
 	}
-	if s.orderTokens != nil {
+	if s.orders.orderTokens != nil {
 		return nil
 	}
-	path, err := orderTokenKeyPathForDatabase(s.coreStorePath)
+	path, err := orderTokenKeyPathForDatabase(s.storage.coreStorePath)
 	if err != nil {
 		return fmt.Errorf("resolve order preview token key: %w", err)
 	}
@@ -189,7 +189,7 @@ func (s *Server) initializeLockedOrderSigner() error {
 	if err != nil {
 		return fmt.Errorf("initialize order preview token signer: %w", err)
 	}
-	s.orderTokens = signer
+	s.orders.orderTokens = signer
 	return nil
 }
 
@@ -230,17 +230,17 @@ func (s *orderJournalStore) coreStore() (*corestore.Store, error) {
 // before RPC serving or broker connection. It also rotates token verification
 // into daemon.db's authority epoch/signer generation.
 func (s *Server) attachCoreOrderAuthority(ctx context.Context, store *corestore.Store) error {
-	if s == nil || store == nil || s.orderJournal == nil || s.orderTokens == nil {
+	if s == nil || store == nil || s.orders.orderJournal == nil || s.orders.orderTokens == nil {
 		return fmt.Errorf("order authority adapters are unavailable")
 	}
 	head, err := store.AuthorityHead(ctx)
 	if err != nil {
 		return fmt.Errorf("read order authority head: %w", err)
 	}
-	if err := s.orderTokens.bindAuthority(head.AuthorityEpoch, head.SignerGeneration); err != nil {
+	if err := s.orders.orderTokens.bindAuthority(head.AuthorityEpoch, head.SignerGeneration); err != nil {
 		return err
 	}
-	if err := s.orderJournal.UseCoreStore(store); err != nil {
+	if err := s.orders.orderJournal.UseCoreStore(store); err != nil {
 		return err
 	}
 	return nil

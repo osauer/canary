@@ -362,10 +362,10 @@ func newMarketEventCache(now func() time.Time) *marketEventCache {
 }
 
 func (s *Server) installMarketEventCache() {
-	s.marketEvents = newMarketEventCache(s.now)
-	s.marketEvents.logger = s.logger
-	s.marketEvents.noIBKRHosts = s.opend != nil
-	s.marketEvents.offline = s.simulator
+	s.marketCaches.marketEvents = newMarketEventCache(s.now)
+	s.marketCaches.marketEvents.logger = s.logger
+	s.marketCaches.marketEvents.noIBKRHosts = s.opendBroker.opend != nil
+	s.marketCaches.marketEvents.offline = s.sim.simulator
 }
 
 func (s *Server) handleMarketEventsSnapshot(ctx context.Context, req *rpc.Request) (*rpc.MarketEventsResult, error) {
@@ -390,27 +390,27 @@ func (s *Server) handleMarketEventsSnapshot(ctx context.Context, req *rpc.Reques
 // source health and returns its symbols. Callers pass the daemon's analysis
 // positions.
 func (s *Server) canonicalMarketEventSymbols(pos *rpc.PositionsResult) []string {
-	if s.marketEvents == nil {
+	if s.marketCaches.marketEvents == nil {
 		s.installMarketEventCache()
 	}
 	symbols, unquoted := rpc.MarketEventScope(pos)
 	symbols = normalizeMarketEventSymbols(symbols)
-	s.marketEvents.rememberCanonicalScope(symbols, normalizeMarketEventSymbols(unquoted), s.currentBrokerStateScope())
+	s.marketCaches.marketEvents.rememberCanonicalScope(symbols, normalizeMarketEventSymbols(unquoted), s.currentBrokerStateScope())
 	return symbols
 }
 
 func (s *Server) marketEventsForSymbols(ctx context.Context, symbols []string) rpc.MarketEventsResult {
-	if s.marketEvents == nil {
+	if s.marketCaches.marketEvents == nil {
 		s.installMarketEventCache()
 	}
 	symbols = normalizeMarketEventSymbols(symbols)
-	_, canonical := s.marketEvents.scopeFor(symbols, s.currentBrokerStateScope())
+	_, canonical := s.marketCaches.marketEvents.scopeFor(symbols, s.currentBrokerStateScope())
 	connector := s.gatewayConnector()
 	a := s.adapterFor(connector)
 	// Fence the whole acquisition. Capturing after it would attach a late
 	// old-session inventory result to a newly connected broker session.
 	binding, _ := a.Capture()
-	result := s.marketEvents.snapshot(ctx, symbols, s.subs, connector, s.currentBrokerStateScope)
+	result := s.marketCaches.marketEvents.snapshot(ctx, symbols, s.marketCaches.subs, connector, s.currentBrokerStateScope)
 	if canonical {
 		s.observeEventHealth(result, sessionOf(a), binding)
 	}

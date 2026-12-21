@@ -18,11 +18,11 @@ import (
 // instrument history and analytics stay with their existing acquisition owners.
 func (s *Server) startDataHealthChecks(ctx context.Context) {
 	s.loadDataHealthHistory()
-	s.dataHealth.mu.Lock()
-	s.dataHealth.wake = make(chan struct{}, 1)
-	wake := s.dataHealth.wake
-	s.dataHealth.mu.Unlock()
-	s.dataHealth.loopWG.Go(func() {
+	s.marketCaches.dataHealth.mu.Lock()
+	s.marketCaches.dataHealth.wake = make(chan struct{}, 1)
+	wake := s.marketCaches.dataHealth.wake
+	s.marketCaches.dataHealth.mu.Unlock()
+	s.marketCaches.dataHealth.loopWG.Go(func() {
 		ticker := time.NewTicker(30 * time.Second)
 		defer ticker.Stop()
 		var lastQuoteProbeAt time.Time
@@ -32,7 +32,7 @@ func (s *Server) startDataHealthChecks(ctx context.Context) {
 			case <-ctx.Done():
 				return
 			case <-ticker.C:
-				if !s.productionStateDatabase {
+				if !s.storage.productionStateDatabase {
 					continue
 				}
 			case <-wake:
@@ -45,10 +45,10 @@ func (s *Server) startDataHealthChecks(ctx context.Context) {
 			skipQuoteProbe := !manual && !lastQuoteProbeAt.IsZero() && now.Sub(lastQuoteProbeAt) >= 0 && now.Sub(lastQuoteProbeAt) < quoteHealthObservationValidity
 			var result rpc.DataCheckResult
 			if !skipQuoteProbe {
-				s.dataHealth.mu.Lock()
-				s.dataHealth.latest = rpc.DataHealthResult{}
-				s.dataHealth.checkResult = rpc.DataCheckResult{StartedAt: now, Running: true, Detail: "Checking due quote capabilities; other producers retain their schedules"}
-				s.dataHealth.mu.Unlock()
+				s.marketCaches.dataHealth.mu.Lock()
+				s.marketCaches.dataHealth.latest = rpc.DataHealthResult{}
+				s.marketCaches.dataHealth.checkResult = rpc.DataCheckResult{StartedAt: now, Running: true, Detail: "Checking due quote capabilities; other producers retain their schedules"}
+				s.marketCaches.dataHealth.mu.Unlock()
 				checkCtx, cancel := context.WithTimeout(ctx, 24*time.Second)
 				result = s.runDataHealthCheck(checkCtx)
 				cancel()
@@ -56,52 +56,52 @@ func (s *Server) startDataHealthChecks(ctx context.Context) {
 					lastQuoteProbeAt = s.orderNow()
 				}
 			}
-			if s.opend == nil && s.brokerReadyForChecks() {
+			if s.opendBroker.opend == nil && s.brokerReadyForChecks() {
 				s.checkHistorySource(ctx, s.fetchMarketHistoryDays)
 			}
 			persistCtx, persistCancel := context.WithTimeout(ctx, 2*time.Second)
 			s.persistDataHealthHistory(persistCtx)
 			persistCancel()
 			if !skipQuoteProbe {
-				s.dataHealth.mu.Lock()
-				s.dataHealth.checkResult = result
-				s.dataHealth.latest = rpc.DataHealthResult{}
-				s.dataHealth.mu.Unlock()
+				s.marketCaches.dataHealth.mu.Lock()
+				s.marketCaches.dataHealth.checkResult = result
+				s.marketCaches.dataHealth.latest = rpc.DataHealthResult{}
+				s.marketCaches.dataHealth.mu.Unlock()
 			}
 		}
 	})
 }
 
 func (s *Server) requestDataHealthCheck() (rpc.DataCheckResult, error) {
-	s.dataHealth.mu.Lock()
-	defer s.dataHealth.mu.Unlock()
-	if s.dataHealth.wake == nil {
+	s.marketCaches.dataHealth.mu.Lock()
+	defer s.marketCaches.dataHealth.mu.Unlock()
+	if s.marketCaches.dataHealth.wake == nil {
 		return rpc.DataCheckResult{}, errBadRequest("data check worker unavailable")
 	}
-	result := s.dataHealth.checkResult
+	result := s.marketCaches.dataHealth.checkResult
 	if !result.Running {
 		// A recently completed check is an explicit reuse, not an unbounded probe.
 		if !result.CompletedAt.IsZero() && s.orderNow().Sub(result.CompletedAt) < 30*time.Second {
 			return result, nil
 		}
 		select {
-		case s.dataHealth.wake <- struct{}{}:
+		case s.marketCaches.dataHealth.wake <- struct{}{}:
 		default:
 		}
 		result = rpc.DataCheckResult{StartedAt: s.orderNow(), Running: true, Detail: "Required-data check queued"}
-		s.dataHealth.checkResult = result
+		s.marketCaches.dataHealth.checkResult = result
 	}
 	return result, nil
 }
 
 func (s *Server) runDataHealthCheck(ctx context.Context) rpc.DataCheckResult {
-	if s.opend != nil {
+	if s.opendBroker.opend != nil {
 		return s.runOpenDDataCheck(ctx)
 	}
 	now := s.orderNow()
 	result := rpc.DataCheckResult{StartedAt: now, Detail: "Source checks reuse Canary quote observations and retry windows. Instrument coverage stays with quotes and charts; other sources retain their producer schedules."}
 	c := s.gatewayConnector()
-	if c == nil || !c.IsReady() || c.BackendLink().Down || !s.postConnectSetupDone.Load() {
+	if c == nil || !c.IsReady() || c.BackendLink().Down || !s.gateway.postConnectSetupDone.Load() {
 		result.Deferred = 1
 		result.Detail = "Broker connection unavailable; required checks deferred. No acquisition attempted."
 		result.CompletedAt = s.orderNow()
@@ -178,7 +178,7 @@ func (s *Server) runDataHealthCheck(ctx context.Context) rpc.DataCheckResult {
 // source check may read through.
 func (s *Server) brokerReadyForChecks() bool {
 	c := s.gatewayConnector()
-	return c != nil && c.IsReady() && !c.BackendLink().Down && s.postConnectSetupDone.Load()
+	return c != nil && c.IsReady() && !c.BackendLink().Down && s.gateway.postConnectSetupDone.Load()
 }
 
 // historyProbe is the chart the check reads to prove the history service:
@@ -200,12 +200,12 @@ func (s *Server) checkHistorySource(ctx context.Context, fetch func(context.Cont
 	if s.feedDataHealth(historySourceID, now).State != "unknown" {
 		return
 	}
-	s.dataHealth.mu.Lock()
-	recent := !s.dataHealth.historyProbedAt.IsZero() && now.Sub(s.dataHealth.historyProbedAt) < quoteHealthObservationValidity
+	s.marketCaches.dataHealth.mu.Lock()
+	recent := !s.marketCaches.dataHealth.historyProbedAt.IsZero() && now.Sub(s.marketCaches.dataHealth.historyProbedAt) < quoteHealthObservationValidity
 	if !recent {
-		s.dataHealth.historyProbedAt = now
+		s.marketCaches.dataHealth.historyProbedAt = now
 	}
-	s.dataHealth.mu.Unlock()
+	s.marketCaches.dataHealth.mu.Unlock()
 	if recent {
 		return
 	}

@@ -80,7 +80,7 @@ func (s *Server) buildReconReportWithSnapshotContext(ctx context.Context) (*rpc.
 		res.Automation = s.reconAutomationStatus(res, now)
 	}()
 	var health []rpc.SourceHealth
-	pol := s.riskPolicies.snapshot().policy
+	pol := s.policies.riskPolicies.snapshot().policy
 	rc := reconPolicyOf(pol)
 	if rc == nil {
 		res.Status = rpc.ReconStatusUnapproved
@@ -99,8 +99,8 @@ func (s *Server) buildReconReportWithSnapshotContext(ctx context.Context) (*rpc.
 		res.InputHealth = append(health, rpc.SourceHealth{Source: "account_scope", Status: "unavailable", Notes: []string{rpc.ReconReportReasonAuthorityUnavailable}})
 		return res, nil, nil
 	}
-	if s.riskCapital != nil {
-		res.LastAutoExtendReportID, res.LastAutoExtendedAt = s.riskCapital.LastAutoExtendForScope(scope)
+	if s.policies.riskCapital != nil {
+		res.LastAutoExtendReportID, res.LastAutoExtendedAt = s.policies.riskCapital.LastAutoExtendForScope(scope)
 	}
 
 	statements, problems, err := s.loadActiveRetainedFlexStatementsContext(ctx, func(stage string) error { return s.nudgeScanCheck(ctx, stage) })
@@ -159,7 +159,7 @@ func (s *Server) buildReconReportWithSnapshotContext(ctx context.Context) (*rpc.
 	res.CoverageFrom = merged.coverageFrom
 	res.CoverageTo = merged.coverageTo
 
-	replayCtx, err := s.riskCapital.ReplayContextForScope(scope)
+	replayCtx, err := s.policies.riskCapital.ReplayContextForScope(scope)
 	if err != nil {
 		res.Status = rpc.ReconStatusUnavailable
 		res.Message = "capital state is unavailable for the selected account"
@@ -168,7 +168,7 @@ func (s *Server) buildReconReportWithSnapshotContext(ctx context.Context) (*rpc.
 	}
 	res.GenesisAt = replayCtx.GenesisAt
 	matchableFlows, baseline := partitionReconBaselineFlows(merged.flows, replayCtx)
-	events, err := s.riskCapital.CapitalFlowEventsContextForScope(ctx, func(stage string) error { return s.nudgeScanCheck(ctx, stage) }, scope)
+	events, err := s.policies.riskCapital.CapitalFlowEventsContextForScope(ctx, func(stage string) error { return s.nudgeScanCheck(ctx, stage) }, scope)
 	if err != nil {
 		return nil, nil, err
 	}
@@ -588,7 +588,7 @@ func businessDaysApart(a, b time.Time) int {
 // applyReconDismissals folds journaled human dismissals into the exception
 // list. The journal is the source of truth; nothing else stores them.
 func (s *Server) applyReconDismissalsContext(ctx context.Context, exceptions []rpc.ReconException, checkpoint func(string) error, scope brokerStateScope) error {
-	if s == nil || s.riskCapital == nil || s.riskCapital.core == nil {
+	if s == nil || s.policies.riskCapital == nil || s.policies.riskCapital.core == nil {
 		// Legacy unit/import helper only; Start binds core before runtime.
 		return applyReconDismissalsContext(ctx, exceptions, checkpoint)
 	}
@@ -599,7 +599,7 @@ func (s *Server) applyReconDismissalsContext(ctx context.Context, exceptions []r
 	} else if err := ctx.Err(); err != nil {
 		return err
 	}
-	payloads, err := s.riskCapital.GovernanceEventPayloadsForScope(ctx, scope)
+	payloads, err := s.policies.riskCapital.GovernanceEventPayloadsForScope(ctx, scope)
 	if err != nil {
 		return err
 	}
@@ -685,10 +685,10 @@ func (s *Server) reconEquityCheck(merged retainedStatementMerge, scope brokerSta
 	}
 	// Never replace the latest statement with an older, more convenient pair.
 	check := &rpc.ReconEquityCheck{StatementDate: newest.ReportDate, StatementTotalBase: newest.TotalBase, Comparability: "runtime_basis_missing"}
-	if s.riskCapital == nil {
+	if s.policies.riskCapital == nil {
 		return check
 	}
-	ctx, err := s.riskCapital.ReplayContextForScope(scope)
+	ctx, err := s.policies.riskCapital.ReplayContextForScope(scope)
 	if err != nil {
 		return check
 	}
@@ -701,7 +701,7 @@ func (s *Server) reconEquityCheck(merged retainedStatementMerge, scope brokerSta
 		if newest.TotalBase != 0 {
 			check.RawDivergencePct = new((equity - newest.TotalBase) / math.Abs(newest.TotalBase) * 100)
 		}
-	} else if equity, asOf := s.riskCapital.LastEquityForScope(scope); equity > 0 {
+	} else if equity, asOf := s.policies.riskCapital.LastEquityForScope(scope); equity > 0 {
 		check.RuntimeEquityBase, check.RuntimeAsOf = &equity, asOf
 	}
 	return check

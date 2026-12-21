@@ -909,8 +909,12 @@ func TestCashSweepCashLikeRows(t *testing.T) {
 	}
 	// A server without the sweep enabled serves neither the row nor the
 	// evidence.
-	s := &Server{protectionPolicies: newProtectionPolicyManager("", false, 0, nil)}
-	s.protectionPolicies.reload()
+	s := &Server{
+		policies: policyRuntime{
+			protectionPolicies: newProtectionPolicyManager("", false, 0, nil),
+		},
+	}
+	s.policies.protectionPolicies.reload()
 	if s.briefCashRow(acct, pos, true) != nil || s.rulebookCashLike(acct, pos, true) != nil {
 		t.Fatal("cash-like figures served without the sweep")
 	}

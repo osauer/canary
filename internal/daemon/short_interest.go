@@ -52,14 +52,14 @@ func (s *Server) startShortInterestRefresh(ctx context.Context) {
 			file.Close()
 			now := s.now().UTC()
 			if err == nil && validShortInterestPublication(p, now) {
-				s.shortInterest.mu.Lock()
-				s.shortInterest.publication = p
-				s.shortInterest.retry = p.FetchedAt.Add(shortInterestRefreshEvery)
-				s.shortInterest.mu.Unlock()
+				s.marketCaches.shortInterest.mu.Lock()
+				s.marketCaches.shortInterest.publication = p
+				s.marketCaches.shortInterest.retry = p.FetchedAt.Add(shortInterestRefreshEvery)
+				s.marketCaches.shortInterest.mu.Unlock()
 			}
 		}
 	}
-	s.marketData.loopWG.Go(func() {
+	s.marketCaches.marketData.loopWG.Go(func() {
 		ticker := time.NewTicker(5 * time.Second)
 		defer ticker.Stop()
 		for {
@@ -77,7 +77,7 @@ func (s *Server) startShortInterestRefresh(ctx context.Context) {
 // looking and the retained publication's refresh interval has passed.
 func (s *Server) refreshShortInterestIfDue(ctx context.Context) {
 	now := s.now().UTC()
-	c := &s.shortInterest
+	c := &s.marketCaches.shortInterest
 	c.mu.Lock()
 	due := now.Before(c.until) && !now.Before(c.retry)
 	fetch := c.fetch
@@ -145,7 +145,7 @@ func (s *Server) handleShortInterestScreen(ctx context.Context, req *rpc.Request
 		return nil, err
 	}
 	now := s.now().UTC()
-	c := &s.shortInterest
+	c := &s.marketCaches.shortInterest
 	c.mu.Lock()
 	// A failure from an earlier demand says nothing about the attempt this
 	// reader is about to trigger; within one demand it stands until retried.
@@ -193,10 +193,10 @@ func (s *Server) handleShortInterestScreen(ctx context.Context, req *rpc.Request
 	}
 	// Prioritize the source ranking before shared bounded enrichment admission.
 	rpc.SortShortInterestRows(candidates, p)
-	if s.marketEvents == nil {
+	if s.marketCaches.marketEvents == nil {
 		s.installMarketEventCache()
 	}
-	bulk, health, _ := s.marketEvents.loadBorrowFees(ctx)
+	bulk, health, _ := s.marketCaches.marketEvents.loadBorrowFees(ctx)
 	symbols := make([]string, len(candidates))
 	for i, row := range candidates {
 		symbols[i] = row.Symbol

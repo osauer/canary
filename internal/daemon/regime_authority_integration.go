@@ -20,7 +20,7 @@ func (s *Server) regimeSnapshotTiming() (freshFor, refreshAhead, pollEvery time.
 	freshFor = regimeSnapshotFreshFor
 	refreshAhead = regimeSnapshotRefreshAhead
 	pollEvery = regimeSnapshotRefreshPoll
-	if s == nil || !s.simulator {
+	if s == nil || !s.sim.simulator {
 		return freshFor, refreshAhead, pollEvery
 	}
 	raw := strings.TrimSpace(os.Getenv(envSimRegimeFreshFor))
@@ -102,14 +102,14 @@ func (s *Server) stopServerContextAndWait() {
 	if cancel != nil {
 		cancel()
 	}
-	s.gatewaySchedule.wg.Wait()
-	s.macroLoopWG.Wait()
-	s.marketData.loopWG.Wait()
-	s.dataHealth.loopWG.Wait()
+	s.gateway.gatewaySchedule.wg.Wait()
+	s.storage.macroLoopWG.Wait()
+	s.marketCaches.marketData.loopWG.Wait()
+	s.marketCaches.dataHealth.loopWG.Wait()
 	s.regime.regimeRefreshLoopWG.Wait()
 	s.rules.rulebookRefreshLoopWG.Wait()
 	s.alerts.alertShadowLoopWG.Wait()
-	s.retentionLoopWG.Wait()
+	s.storage.retentionLoopWG.Wait()
 	s.regime.stressEvaluationLoopWG.Wait()
 	s.stopDataHealthAlertShadowWorker()
 	if cache != nil {
@@ -293,9 +293,9 @@ func (s *Server) regimeRefreshLoop(ctx context.Context, pollEvery time.Duration,
 // must not race cold-start discovery or create a reconnect loop of its own;
 // normal connection ownership will make the next poll eligible.
 func (s *Server) regimeRefreshGatewayReady() bool {
-	if s.opend != nil {
+	if s.opendBroker.opend != nil {
 		// OpenD reconnects on its own; reading its readiness starts nothing.
-		return s.opend.Connector().IsReady()
+		return s.opendBroker.opend.Connector().IsReady()
 	}
 	s.mu.Lock()
 	c := s.connector

@@ -312,14 +312,14 @@ func (s *Server) observeMarketDataWitness(at time.Time) {
 	if at.IsZero() {
 		at = time.Now()
 	}
-	s.marketDataWitnessAt.Store(at.UTC().UnixNano())
+	s.marketCaches.marketDataWitnessAt.Store(at.UTC().UnixNano())
 }
 
 func (s *Server) marketDataWitnessCurrent(now time.Time) bool {
 	if s == nil {
 		return false
 	}
-	nanos := s.marketDataWitnessAt.Load()
+	nanos := s.marketCaches.marketDataWitnessAt.Load()
 	if nanos <= 0 {
 		return false
 	}

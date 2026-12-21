@@ -50,14 +50,14 @@ func TestQueuedRowIsMarkedAndGatedForEveryOtherCaller(t *testing.T) {
 	if blockers := rig.engine.queuedIntentGateBlockers(trim, &rec); len(blockers) != 1 {
 		t.Fatalf("the record's own send passed without the executor's grant: %+v", blockers)
 	}
-	rig.server.queuedGrant.Store(&queuedWriteGrant{QueueID: id, Key: trim.Key, Bucket: trim.Bucket})
+	rig.server.brokerWrites.queuedGrant.Store(&queuedWriteGrant{QueueID: id, Key: trim.Key, Bucket: trim.Bucket})
 	if blockers := rig.engine.queuedIntentGateBlockers(trim, &rec); len(blockers) != 0 {
 		t.Fatalf("the executor's own send was refused: %+v", blockers)
 	}
 	if blockers := rig.engine.queuedIntentGateBlockers(trim, nil); len(blockers) != 1 {
 		t.Fatal("another caller passed while the executor held its grant")
 	}
-	rig.server.queuedGrant.Store(nil)
+	rig.server.brokerWrites.queuedGrant.Store(nil)
 
 	rig.installWith(func(snap *rpc.TradeProposalSnapshot) { snap.AccountID = "DU7654321" }, trim, theta)
 	for _, row := range rig.engine.Snapshot(false).Proposals {
@@ -364,7 +364,7 @@ func TestQueuedRowIsCountedQueuedNotActionable(t *testing.T) {
 	if r := snap.Proposals[0].Readiness; r == nil || r.Queueable {
 		t.Fatalf("a queued row is still offered a queue: %+v", r)
 	}
-	rig.server.tradeProposals = rig.engine
+	rig.server.engines.tradeProposals = rig.engine
 	row := rig.server.briefReadyProposals()
 	if row.Actionable != 0 || row.Queued != 1 || row.Blocked != 0 || row.Status == rpc.BriefStatusAttention || !strings.Contains(row.Detail, "1 queued for the open") {
 		t.Fatalf("brief row with the row queued = %+v", row)

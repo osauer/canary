@@ -41,12 +41,12 @@ func hedgeOrderServer(t *testing.T, maxContracts int, rows ...rpc.PositionView) 
 	if err := signer.bindAuthority(head.AuthorityEpoch, head.SignerGeneration); err != nil {
 		t.Fatal(err)
 	}
-	s.orderTokens = signer
+	s.orders.orderTokens = signer
 	if maxContracts > 0 {
-		s.riskPolicies.active.Mandate.IndexHedge = &risk.ConstitutionMandateIndexHedge{MaxContracts: new(maxContracts)}
+		s.policies.riskPolicies.active.Mandate.IndexHedge = &risk.ConstitutionMandateIndexHedge{MaxContracts: new(maxContracts)}
 		// The kept verdict is keyed to the policy it was measured under.
 		result, input, at, _ := s.currentMandateVerdict()
-		s.mandateVerdicts.set(result, input, at, s.riskPolicies.snapshot().policy.FingerprintKey(), false, s.captureMandateBookBinding())
+		s.engines.mandateVerdicts.set(result, input, at, s.policies.riskPolicies.snapshot().policy.FingerprintKey(), false, s.captureMandateBookBinding())
 	}
 	pos := mandateReductionBook(rows...)
 	pos.Authority = reduceTestPortfolio(nil, nil).Authority

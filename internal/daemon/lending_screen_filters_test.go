@@ -56,29 +56,29 @@ func TestLendingMarketAdmissionProgressAndFairness(t *testing.T) {
 	}
 	health := rpc.SourceHealth{Status: rpc.SourceStatusOK, RefreshState: rpc.SourceRefreshNotDue}
 	first := s.lendingMarketRows(bulk, health, symbols, now)
-	if len(first) != 400 || len(s.lendingMarket.entries) != 150 || first[399].Status != "pending" {
+	if len(first) != 400 || len(s.marketCaches.lendingMarket.entries) != 150 || first[399].Status != "pending" {
 		t.Fatal("unbounded admission or lost candidate")
 	}
-	for key, e := range s.lendingMarket.entries {
+	for key, e := range s.marketCaches.lendingMarket.entries {
 		e.attempted = now
 		e.retry = now.Add(5 * time.Minute)
-		s.lendingMarket.entries[key] = e
+		s.marketCaches.lendingMarket.entries[key] = e
 	}
 	s.lendingMarketRows(bulk, health, symbols, now)
-	if len(s.lendingMarket.entries) != 300 {
+	if len(s.marketCaches.lendingMarket.entries) != 300 {
 		t.Fatal("completed initial batch locked out later candidates")
 	}
 	// A separate family gets its turn even with a lending backlog.
-	e := s.lendingMarket.entries["X000"]
+	e := s.marketCaches.lendingMarket.entries["X000"]
 	e.family = "short_interest"
 	e.retry = time.Time{}
-	s.lendingMarket.entries["X000"] = e
-	s.lendingMarket.lastFamily = "lending"
-	symbol, _ := selectLendingMarket(&s.lendingMarket, now, "2026-10-02")
+	s.marketCaches.lendingMarket.entries["X000"] = e
+	s.marketCaches.lendingMarket.lastFamily = "lending"
+	symbol, _ := selectLendingMarket(&s.marketCaches.lendingMarket, now, "2026-10-02")
 	if symbol != "X000" {
 		t.Fatal("short interest starved")
 	}
-	symbol, selected := selectLendingMarket(&s.lendingMarket, now, "2026-10-02")
+	symbol, selected := selectLendingMarket(&s.marketCaches.lendingMarket, now, "2026-10-02")
 	if symbol != "X150" || !selected.attempted.IsZero() {
 		t.Fatal("new lending candidates starved behind retries")
 	}

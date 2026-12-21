@@ -68,7 +68,7 @@ func mandateTestServer(t *testing.T, c *risk.Constitution) (*Server, *riskCapita
 		return receipt, nil
 	}
 	st.now = srv.now
-	srv.riskPolicies.active = c
+	srv.policies.riskPolicies.active = c
 	st.Observe(300000, mandateTestNow.Add(-2*time.Minute), c, testLiveObserveScope, true)
 	// The premium limits are shares of the account's net liquidation value,
 	// read as the order limits read it.
@@ -306,7 +306,7 @@ func TestMandateScheduledVerdictCountsAnObservationLandingAsItStarts(t *testing.
 	if !res.Verdict.Capital.EquityAsOf.Equal(landed) || res.AsOf.Before(landed) {
 		t.Fatalf("equity as of %s, verdict as of %s; want the observation at %s and a verdict no earlier", res.Verdict.Capital.EquityAsOf, res.AsOf, landed)
 	}
-	if got := srv.mandateVerdicts.kept().overStreak; got != 1 {
+	if got := srv.engines.mandateVerdicts.kept().overStreak; got != 1 {
 		t.Fatalf("over streak %d, want the scheduled verdict counted", got)
 	}
 }
@@ -784,7 +784,7 @@ func TestMandateSuspectedFlowMakesTheVerdictUnknown(t *testing.T) {
 	if res := srv.evaluateMandate(t.Context(), false); res.Verdict.Status != mandate.StatusWithin {
 		t.Fatalf("baseline verdict %s %v", res.Verdict.Status, res.Verdict.Reasons)
 	}
-	c := srv.riskPolicies.active
+	c := srv.policies.riskPolicies.active
 	session := mandateSessionDate(mandateTestNow)
 	pnl := 100.0
 	st.ObserveWithPnL(300000, mandatePnLReading{DailyBase: &pnl, Session: session}, mandateTestNow.Add(-90*time.Second), c, testLiveObserveScope, true)
@@ -880,7 +880,7 @@ func TestMandateHistoryRefreshOncePerSessionAndFreshness(t *testing.T) {
 	if err := srv.saveMandateSeries(t.Context(), fresh); err != nil {
 		t.Fatal(err)
 	}
-	srv.mandateHistory = mandateHistoryStore{}
+	srv.engines.mandateHistory = mandateHistoryStore{}
 	if loaded := srv.mandateHistoryForNeed(t.Context(), need); loaded == nil || len(loaded.Closes) != mandateHistoryKeep || !loaded.FetchedAt.Equal(fresh.FetchedAt) {
 		t.Fatalf("reloaded series %+v", loaded)
 	}
@@ -923,7 +923,7 @@ func TestMandateGateRefusesAnAdditionThatBreachesAGapCap(t *testing.T) {
 		t.Fatalf("a buy over the gap cap: %+v", blocker)
 	}
 	// The volatility alone would admit it.
-	_, kept, _, _ := srv.mandateVerdicts.current()
+	_, kept, _, _ := srv.engines.mandateVerdicts.current()
 	book, missing := srv.mandateOrderBook(buy("SYNC", inside+20), kept, mandateTestNow)
 	leg, ok := mandateOrderLeg(buy("SYNC", inside+20), &book)
 	if len(missing) != 0 || !ok {
@@ -1077,7 +1077,7 @@ func TestMandateGateFailsClosedOnUnpricedOptions(t *testing.T) {
 	}
 	// A buy below intrinsic (strike 50 with SYNA at 100, limit 40): the IV
 	// does not solve, so the bound judges it.
-	if _, ok := mandateOrderLeg(option(rpc.OrderActionBuy, "C", 1, 50, 40), func() *mandate.Input { _, in, _, _ := srv.mandateVerdicts.current(); return in }()); ok {
+	if _, ok := mandateOrderLeg(option(rpc.OrderActionBuy, "C", 1, 50, 40), func() *mandate.Input { _, in, _, _ := srv.engines.mandateVerdicts.current(); return in }()); ok {
 		t.Fatal("fixture: the evaluator priced a call bought below intrinsic")
 	}
 	if blocker, warning := srv.mandateBudgetJudgement(option(rpc.OrderActionBuy, "C", 1, 50, 40), mandateOpen); blocker != nil || warning != nil {
@@ -1102,7 +1102,7 @@ func TestMandateGateFailsClosedOnUnpricedOptions(t *testing.T) {
 	}
 	// The bound is above the evaluator's own figure where both apply: a
 	// call the IV solves for, measured both ways.
-	_, kept, _, _ := srv.mandateVerdicts.current()
+	_, kept, _, _ := srv.engines.mandateVerdicts.current()
 	priced := option(rpc.OrderActionBuy, "C", 5, 100, 8)
 	book, _ := srv.mandateOrderBook(priced, kept, mandateTestNow)
 	leg, ok := mandateOrderLeg(priced, &book)
@@ -1110,7 +1110,7 @@ func TestMandateGateFailsClosedOnUnpricedOptions(t *testing.T) {
 		t.Fatal("fixture: a solvable call was not priced")
 	}
 	with := mandate.Evaluate(mandate.WithLeg(book, leg))
-	res, _, _, _ := srv.mandateVerdicts.current()
+	res, _, _, _ := srv.engines.mandateVerdicts.current()
 	b, why := mandateLongOptionBound(priced, book, res.Verdict)
 	if why != "" || b.riskAnnual < with.Risk.SDAnnualBase {
 		t.Fatalf("the bound %.0f (%s) is below the evaluator's %.0f", b.riskAnnual, why, with.Risk.SDAnnualBase)
@@ -1189,14 +1189,14 @@ func TestMandateGatePreviewPassesABillAndRefusesABond(t *testing.T) {
 	rig := newBondRequestRig(t)
 	c := testMandateConstitution()
 	c.Capital.BaseCurrency = "USD" // the rig's account base
-	rig.srv.riskPolicies.active = c
+	rig.srv.policies.riskPolicies.active = c
 	st := newTestRiskCapitalStore(t)
 	st.now = rig.srv.now
 	reconcileNow(t, st)
 	st.Observe(300000, rig.now.Add(-2*time.Minute), c, testLiveObserveScope, true)
-	rig.srv.riskCapital = st
+	rig.srv.policies.riskCapital = st
 	verdict := &mandate.Verdict{Status: mandate.StatusReduce, BaseCurrency: "USD"}
-	rig.srv.mandateVerdicts.set(&rpc.MandateRiskResult{AsOf: rig.now, Active: true, Verdict: verdict}, &mandate.Input{}, rig.now, c.FingerprintKey(), false, rig.srv.captureMandateBookBinding())
+	rig.srv.engines.mandateVerdicts.set(&rpc.MandateRiskResult{AsOf: rig.now, Active: true, Verdict: verdict}, &mandate.Input{}, rig.now, c.FingerprintKey(), false, rig.srv.captureMandateBookBinding())
 
 	billLine := synthBondLine(8201, synthCUSIP35, "USD", cashSweepDay(rig.now).AddDate(0, 0, 120))
 	rig.setLine(synthCUSIP35, billLine)
@@ -1444,7 +1444,7 @@ func TestPolicyCheckMandateFollowsTheConstitution(t *testing.T) {
 	if v := m.View(); v == nil || v.Known != m.Known || v.Room != m.Room || v.Samples != m.Samples || v.BaseCurrency != m.BaseCurrency {
 		t.Fatalf("view %+v of %+v", v, m)
 	}
-	srv.riskPolicies.active = testConstitutionV3()
+	srv.policies.riskPolicies.active = testConstitutionV3()
 	if got := srv.policyCheckMandate(mandateTestNow); got != nil {
 		t.Fatalf("figures without [mandate]: %+v", got)
 	}

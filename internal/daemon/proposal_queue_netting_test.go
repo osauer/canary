@@ -84,7 +84,7 @@ func stagedJournalOrder(t *testing.T, srv *Server, ref string, conID int, symbol
 	if sendState == orderSendStateBrokerAcknowledged {
 		typ = orderJournalEventBrokerAcknowledged
 	}
-	if err := srv.orderJournal.Append(orderJournalEvent{
+	if err := srv.orders.orderJournal.Append(orderJournalEvent{
 		At: at, Type: typ, OrderRef: ref, ReservedOrderID: 90 + conID%7, ClientID: 15, Account: "DU1234567", Endpoint: "127.0.0.1:4001",
 		Mode: rpc.AccountModeLive, Symbol: symbol, SecType: "OPT", ConID: conID, Action: action, OrderType: rpc.OrderTypeLMT,
 		TIF: rpc.OrderTIFDay, Quantity: 5, Remaining: 5, SendState: sendState, Source: proposalOrderSource,

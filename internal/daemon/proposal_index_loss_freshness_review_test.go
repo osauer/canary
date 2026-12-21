@@ -24,8 +24,8 @@ func TestMandateIndexLossInputExpires(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			s := indexLossServer(t, mandateReductionBook(mandateReductionStock("SPY", 9101, 100, 50)))
 			s.now = func() time.Time { return mandateTestNow }
-			result, input, _, fp := s.mandateVerdicts.current()
-			s.mandateVerdicts.set(result, input, tc.at, fp, false, s.captureMandateBookBinding())
+			result, input, _, fp := s.engines.mandateVerdicts.current()
+			s.engines.mandateVerdicts.set(result, input, tc.at, fp, false, s.captureMandateBookBinding())
 			got, _, why := s.mandateCurrentInput()
 			if (got != nil) != tc.available || (!tc.available && why == "") {
 				t.Fatalf("available=%t reason=%q; want available=%t and a reason when unavailable", got != nil, why, tc.available)
@@ -48,7 +48,7 @@ func TestProposalIndexLossCachedFiguresExpireWithoutEvaluation(t *testing.T) {
 	if snap.IndexLoss == nil || snap.IndexLoss.IndexLossBeforeBase == nil || snap.Proposals[0].IndexLoss == nil || snap.Proposals[0].IndexLoss.IndexLossAfterBase == nil {
 		t.Fatal("precondition: fresh evaluation must price the snapshot and row")
 	}
-	result, input, at, fp := s.mandateVerdicts.current()
+	result, input, at, fp := s.engines.mandateVerdicts.current()
 	now = now.Add(mandateVerdictMaxAge + time.Nanosecond)
 	e.decorateIndexLoss(&snap)
 	for _, figure := range []*rpc.IndexLoss{snap.IndexLoss, snap.Proposals[0].IndexLoss} {
@@ -56,7 +56,7 @@ func TestProposalIndexLossCachedFiguresExpireWithoutEvaluation(t *testing.T) {
 			t.Fatalf("expired cached figure = %+v; want no numbers and an explanation", figure)
 		}
 	}
-	keptResult, keptInput, keptAt, keptFP := s.mandateVerdicts.current()
+	keptResult, keptInput, keptAt, keptFP := s.engines.mandateVerdicts.current()
 	if keptResult != result || keptInput != input || keptAt != at || keptFP != fp {
 		t.Fatal("serving an expired figure must not replace the kept evaluation")
 	}

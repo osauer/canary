@@ -242,7 +242,7 @@ func (s *Server) maybeCaptureDailyPnLClose(ctx context.Context, source dailyPnLC
 		return
 	}
 	scopeSource := dailyPnLScopeSource(scope)
-	if s.dailyPnLCloseCaptures.capturedSession(scopeSource) == sess.Date {
+	if s.accounts.dailyPnLCloseCaptures.capturedSession(scopeSource) == sess.Date {
 		return
 	}
 	snap, hasFrame := source.AccountDailyPnL()
@@ -264,7 +264,7 @@ func (s *Server) maybeCaptureDailyPnLClose(ctx context.Context, source dailyPnLC
 		SessionClose: sess.Close.UTC(),
 		CapturedAt:   snap.AsOf.UTC(),
 	}
-	if err := s.dailyPnLCloseCaptures.capture(ctx, scopeSource, record); err != nil {
+	if err := s.accounts.dailyPnLCloseCaptures.capture(ctx, scopeSource, record); err != nil {
 		s.logger.Warnf("Daily P&L close capture for session %s failed: %v", sess.Date, err)
 		return
 	}

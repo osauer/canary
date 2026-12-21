@@ -19,13 +19,13 @@ import (
 func (s *Server) startMarketTapeCollection(ctx context.Context) {
 	// The tape joins on IBKR contract ids, so under OpenD each pass would spend
 	// history quota on names it then discards.
-	if s.coreStore == nil || s.opend != nil {
+	if s.coreStore == nil || s.opendBroker.opend != nil {
 		return
 	}
 	if _, err := updateTapeArchiveStatus(ctx, s.coreStore, time.Now(), false); err != nil {
-		s.marketTapeArchiveFailed.Store(true)
+		s.marketCaches.marketTapeArchiveFailed.Store(true)
 	}
-	s.marketData.loopWG.Go(func() {
+	s.marketCaches.marketData.loopWG.Go(func() {
 		ticker := time.NewTicker(10 * time.Minute)
 		defer ticker.Stop()
 		var lastAttempt time.Time
@@ -50,19 +50,19 @@ func (s *Server) startMarketTapeCollection(ctx context.Context) {
 }
 
 func (s *Server) collectMarketTape(ctx context.Context, read func(context.Context) (*rpc.MarketTapeResult, error)) bool {
-	s.marketTapeCollecting.Store(true)
-	defer s.marketTapeCollecting.Store(false)
+	s.marketCaches.marketTapeCollecting.Store(true)
+	defer s.marketCaches.marketTapeCollecting.Store(false)
 	readCtx, cancel := context.WithTimeout(ibkrlib.WithRequestPriority(ctx, ibkrlib.PriorityBackground), marketHistoryRefreshWindow)
 	defer cancel()
 	result, err := read(readCtx)
 	if err != nil || result == nil || result.Archive == nil || result.Archive.Status == "collection_failed" {
-		s.marketTapeArchiveFailed.Store(true)
+		s.marketCaches.marketTapeArchiveFailed.Store(true)
 		if s.logger != nil && ctx.Err() == nil {
 			s.logger.Warnf("market tape: archive collection failed; retrying on the next collection pass")
 		}
 		return false
 	}
-	s.marketTapeArchiveFailed.Store(false)
+	s.marketCaches.marketTapeArchiveFailed.Store(false)
 	if len(result.Sessions) == 0 {
 		return false
 	}

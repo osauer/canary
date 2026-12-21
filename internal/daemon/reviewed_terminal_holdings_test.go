@@ -22,7 +22,11 @@ func TestReviewedTerminalHoldingsSeedConnectorFromExactMatchOnly(t *testing.T) {
 	const deadConID = 900201
 	record := earningsTerminalRecord{Contract: earningsTerminalContract{ConID: deadConID, Symbol: "SYNTHDEAD", SecType: "STK"}, Classification: earningsTerminalClassEquityCancelled,
 		EffectiveDate: "2026-08-01", VerifiedAt: base.Add(-time.Hour), RevalidateAfter: base.Add(24 * time.Hour)}
-	s := &Server{earningsTerminal: newTerminalStoreForTest(2, base, record)}
+	s := &Server{
+		earningsState: earningsRuntime{
+			earningsTerminal: newTerminalStoreForTest(2, base, record),
+		},
+	}
 	newConnector := func() *ibkrlib.Connector {
 		c := ibkrlib.NewConnector(&ibkrlib.ConnectorConfig{})
 		t.Cleanup(func() { _ = c.Stop() })
@@ -90,17 +94,21 @@ func TestReviewedTerminalSeedRevalidatesExpiryAndRevocation(t *testing.T) {
 			if mode == "expired" {
 				record.RevalidateAfter = now.Add(-time.Hour)
 			}
-			s := &Server{earningsTerminal: newTerminalStoreForTest(1, now, record)}
+			s := &Server{
+				earningsState: earningsRuntime{
+					earningsTerminal: newTerminalStoreForTest(1, now, record),
+				},
+			}
 			held := s.markReviewedTerminalStocks([]rpc.PositionView{{Symbol: "SYNTHDEAD", ConID: id, SecType: "STK"}}, now.Add(-2*time.Hour))
 			if len(held) != 1 {
 				t.Fatal("fixture did not originally match")
 			}
 			s.publishReviewedTerminalHoldings(nil, held)
 			if mode == "revoked" {
-				s.earningsTerminal.DeleteConIDForTest(id)
+				s.earningsState.earningsTerminal.DeleteConIDForTest(id)
 			}
 			if mode == "changed_revision" {
-				s.earningsTerminal.BumpRevisionForTest()
+				s.earningsState.earningsTerminal.BumpRevisionForTest()
 			}
 			c := ibkrlib.NewConnector(&ibkrlib.ConnectorConfig{})
 			defer c.Stop()

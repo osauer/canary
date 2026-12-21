@@ -106,12 +106,12 @@ func TestOpportunityPolicyRepairedAfterBrokenStartIsAdopted(t *testing.T) {
 func TestBrokenProtectionPolicyNeverBlocksReduceOnlyWork(t *testing.T) {
 	rig := newAutomaticTestRig(t, `pre_authorised = ["trailing_stop"]`)
 	prop := rig.stopProposal()
-	path := rig.server.protectionPolicies.path
+	path := rig.server.policies.protectionPolicies.path
 	if err := os.WriteFile(path, []byte("kind = \"ibkr.protection_policy\"\nschema_version = 1\npolicy_id = \"protection-mvp\"\npolicy_version = 2\n[authority]\nclose_reduce_only = false\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	rig.server.protectionPolicies.reload()
-	st := rig.server.protectionPolicies.Status()
+	rig.server.policies.protectionPolicies.reload()
+	st := rig.server.policies.protectionPolicies.Status()
 	if st.Status != rpc.ProtectionPolicyStatusError || !st.AutomationPaused {
 		t.Fatalf("broken file status = %+v", st)
 	}

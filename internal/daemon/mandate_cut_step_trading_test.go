@@ -34,8 +34,8 @@ type cutStepRig struct {
 // into the constitution in force.
 func (r *automaticTestRig) writeCutSteps(after, steps *int, give *float64) {
 	c := &risk.Constitution{Mandate: &risk.ConstitutionMandate{}}
-	if r.server.riskPolicies != nil && r.server.riskPolicies.active != nil {
-		copied := *r.server.riskPolicies.active
+	if r.server.policies.riskPolicies != nil && r.server.policies.riskPolicies.active != nil {
+		copied := *r.server.policies.riskPolicies.active
 		c = &copied
 		m := risk.ConstitutionMandate{}
 		if c.Mandate != nil {
@@ -44,7 +44,7 @@ func (r *automaticTestRig) writeCutSteps(after, steps *int, give *float64) {
 		c.Mandate = &m
 	}
 	c.Mandate.Reduction = &risk.ConstitutionMandateReduction{CheapLegGivePctOfLoss: give, UnfilledStepAfterMinutes: after, UnfilledSteps: steps}
-	r.server.riskPolicies = &riskPolicyManager{active: c}
+	r.server.policies.riskPolicies = &riskPolicyManager{active: c}
 }
 
 // newCutStepRig places a 40-share mandate sale at 24.95 (24.90 bid, 25.10
@@ -73,7 +73,7 @@ func (r *cutStepRig) quotes() {
 		bid, ask, mid := r.bid, r.ask, (r.bid+r.ask)/2
 		return rpc.OrderQuoteSnapshot{Symbol: contract.Symbol, Bid: &bid, Ask: &ask, Midpoint: &mid, DataType: rpc.MarketDataLive, QuoteQuality: "firm"}, nil
 	}
-	r.server.fillQuotes = &fillQuoteRuntime{fx: func(context.Context, string) (string, *float64, string, string) {
+	r.server.accounts.fillQuotes = &fillQuoteRuntime{fx: func(context.Context, string) (string, *float64, string, string) {
 		return "EUR", r.fx, "test", ""
 	}}
 }
@@ -101,7 +101,7 @@ func (r *cutStepRig) report(filled float64) {
 	ev := orderJournalEventFromView(view, orderJournalEventBrokerAcknowledged, r.now)
 	ev.Status, ev.SendState = "Submitted", orderSendStateBrokerAcknowledged
 	ev.Filled, ev.Remaining = filled, view.Quantity-filled
-	if err := r.server.orderJournal.Append(ev); err != nil {
+	if err := r.server.orders.orderJournal.Append(ev); err != nil {
 		r.t.Fatalf("journal the broker's report: %v", err)
 	}
 }
@@ -310,10 +310,10 @@ func TestMandateCutStepNeedsTheStandingAuthority(t *testing.T) {
 	for name, change := range map[string]func(*cutStepRig){
 		"disarmed":       func(r *cutStepRig) { r.disarmStanding() },
 		"armed anew":     func(r *cutStepRig) { r.disarmStanding(); r.advance(time.Second); r.armStanding("protect") },
-		"trading frozen": func(r *cutStepRig) { r.server.platformSettings = frozenPlatformSettings() },
+		"trading frozen": func(r *cutStepRig) { r.server.policies.platformSettings = frozenPlatformSettings() },
 		"bucket no longer pre-authorised": func(r *cutStepRig) {
-			r.server.protectionPolicies = writePreAuthPolicy(r.t, preAuthPolicyTOML(automaticTrailingStopAuthority, 2))
-			r.server.protectionPolicies.reload()
+			r.server.policies.protectionPolicies = writePreAuthPolicy(r.t, preAuthPolicyTOML(automaticTrailingStopAuthority, 2))
+			r.server.policies.protectionPolicies.reload()
 		},
 	} {
 		r := newCutStepRig(t)
@@ -374,9 +374,9 @@ func TestMandateCutStepWaitsWhileConfigPausesAutomation(t *testing.T) {
 		t.Fatalf("a refused step was spent: %+v", r.rec().Step)
 	}
 	// The origin gate refuses it too, whoever asks.
-	r.server.automaticGrant.Store(&automaticWriteGrant{Key: r.prop.Key, Revision: r.revision, Bucket: r.rec().Bucket, ArmedAt: r.rec().ArmedAt})
+	r.server.brokerWrites.automaticGrant.Store(&automaticWriteGrant{Key: r.prop.Key, Revision: r.revision, Bucket: r.rec().Bucket, ArmedAt: r.rec().ArmedAt})
 	blockers := r.server.daemonPreAuthorisedOriginBlockers(r.server.currentTradingStatus())
-	r.server.automaticGrant.Store(nil)
+	r.server.brokerWrites.automaticGrant.Store(nil)
 	if len(blockers) != 1 || blockers[0].Code != "config_automation_paused" {
 		t.Fatalf("the origin gate admits a daemon write while automation is paused: %+v", blockers)
 	}
@@ -421,7 +421,7 @@ func TestMandateCutStepLeavesAnOrderTheOwnerChanged(t *testing.T) {
 	r := newCutStepRig(t)
 	ev := orderJournalEventFromView(r.view(), orderJournalEventModifyRequested, r.now)
 	ev.Status, ev.SendState, ev.LimitPrice, ev.Origin = "Submitted", orderSendStateBrokerAcknowledged, 25.05, rpc.OrderOriginHumanTTY
-	if err := r.server.orderJournal.Append(ev); err != nil {
+	if err := r.server.orders.orderJournal.Append(ev); err != nil {
 		t.Fatal(err)
 	}
 	if got := r.view().LimitPrice; got != 25.05 {
@@ -443,7 +443,7 @@ func TestMandateCutStepEndsWithTheOrder(t *testing.T) {
 	r := newCutStepRig(t)
 	ev := orderJournalEventFromView(r.view(), orderJournalEventBrokerAcknowledged, r.now)
 	ev.Status, ev.SendState, ev.Filled, ev.Remaining = "Filled", orderSendStateBrokerAcknowledged, 40, 0
-	if err := r.server.orderJournal.Append(ev); err != nil {
+	if err := r.server.orders.orderJournal.Append(ev); err != nil {
 		t.Fatal(err)
 	}
 	if r.view().Open {
@@ -481,7 +481,7 @@ func TestMandateCutStepIsSpentOnceUnlessProvenUnsent(t *testing.T) {
 	// The broker's next report shows the limit it still holds.
 	ev := orderJournalEventFromView(u.view(), orderJournalEventBrokerAcknowledged, u.now)
 	ev.Status, ev.SendState, ev.LimitPrice = "Submitted", orderSendStateBrokerAcknowledged, 24.95
-	if err := u.server.orderJournal.Append(ev); err != nil {
+	if err := u.server.orders.orderJournal.Append(ev); err != nil {
 		t.Fatal(err)
 	}
 	u.pass(time.Minute)
@@ -504,7 +504,7 @@ func TestDaemonPreAuthorisedModifyNeedsAStepGrantForThatOrder(t *testing.T) {
 		t.Fatalf("another origin is not this check's to refuse: %v", err)
 	}
 	grant := func(step *automaticStepGrant) {
-		r.server.automaticGrant.Store(&automaticWriteGrant{Key: r.prop.Key, Revision: r.revision, Bucket: rpc.TradeProposalBucketMandateReduction, Step: step})
+		r.server.brokerWrites.automaticGrant.Store(&automaticWriteGrant{Key: r.prop.Key, Revision: r.revision, Bucket: rpc.TradeProposalBucketMandateReduction, Step: step})
 	}
 	good := automaticStepGrant{OrderRef: view.OrderRef, ReservedOrderID: view.ReservedOrderID, Limit: 24.9, Floor: 18.75}
 	for name, tc := range map[string]struct {
@@ -532,7 +532,7 @@ func TestDaemonPreAuthorisedModifyNeedsAStepGrantForThatOrder(t *testing.T) {
 	if err := r.server.automaticStepGrantRefusesPlace(origin); err == nil {
 		t.Fatal("a step's grant admitted a placement")
 	}
-	r.server.automaticGrant.Store(nil)
+	r.server.brokerWrites.automaticGrant.Store(nil)
 	if err := r.server.automaticStepGrantCovers(origin, view, draft); err == nil {
 		t.Fatal("a modify with no grant was admitted")
 	}

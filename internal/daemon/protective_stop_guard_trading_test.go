@@ -62,8 +62,8 @@ func newStopGuardRigIn(t *testing.T, trading config.Trading, dir, placed string,
 	r := &stopGuardRig{srv: srv, now: time.Date(2026, 10, 5, 15, 40, 0, 0, time.UTC), position: 100, current: true}
 	r.broker.quantity = 100
 	srv.now = r.clock
-	srv.decisions = newDecisionLog(filepath.Join(t.TempDir(), "daemon.db"))
-	t.Cleanup(func() { _ = srv.decisions.Close() })
+	srv.orders.decisions = newDecisionLog(filepath.Join(t.TempDir(), "daemon.db"))
+	t.Cleanup(func() { _ = srv.orders.decisions.Close() })
 	if seed {
 		seedProtectiveTrailJournalPlacedThrough(t, srv, r.now, placed)
 	}
@@ -154,7 +154,7 @@ func (r *stopGuardRig) writes() (int, int) {
 
 func stopGuardJournalOrigin(t *testing.T, srv *Server, eventType string) (orderJournalEvent, bool) {
 	t.Helper()
-	events, err := srv.orderJournal.LoadEvents(0)
+	events, err := srv.orders.orderJournal.LoadEvents(0)
 	if err != nil {
 		t.Fatalf("LoadEvents: %v", err)
 	}
@@ -191,7 +191,7 @@ func TestProtectiveStopGuardShrinksOwnStopToThePosition(t *testing.T) {
 	if !ok || ev.Origin != rpc.OrderOriginDaemonProtectiveGuard || ev.Quantity != 50 {
 		t.Fatalf("journal modify = %+v (found %v), want the guard origin at 50", ev, ok)
 	}
-	if r.srv.protectiveStopGuardGrant.Load() != nil {
+	if r.srv.brokerWrites.protectiveStopGuardGrant.Load() != nil {
 		t.Fatal("grant outlived the write")
 	}
 }
@@ -201,7 +201,7 @@ func TestProtectiveStopGuardShrinksOwnStopToThePosition(t *testing.T) {
 func TestProtectiveStopGuardCancelsAtZeroEvenWhenFrozen(t *testing.T) {
 	t.Parallel()
 	r := newStopGuardRig(t, config.Trading{})
-	r.srv.platformSettings = frozenPlatformSettings()
+	r.srv.policies.platformSettings = frozenPlatformSettings()
 	r.set(0, true)
 	r.pass(t)
 	if m, c := r.writes(); m != 0 || c != 1 || r.cancelled[0] != 1002 {
@@ -241,13 +241,13 @@ func TestProtectiveStopGuardCancelsOwnStopAfterAFullCloseFills(t *testing.T) {
 func TestProtectiveStopGuardShrinkWaitsWhileFrozen(t *testing.T) {
 	t.Parallel()
 	r := newStopGuardRig(t, config.Trading{})
-	r.srv.platformSettings = frozenPlatformSettings()
+	r.srv.policies.platformSettings = frozenPlatformSettings()
 	r.set(50, true)
 	r.pass(t)
 	if m, c := r.writes(); m != 0 || c != 0 {
 		t.Fatalf("frozen shrink wrote %d modifies %d cancels, want none", m, c)
 	}
-	lines := readDecisionLines(t, r.srv.decisions.path)
+	lines := readDecisionLines(t, r.srv.orders.decisions.path)
 	if len(lines) != 1 || lines[0].Event != "protective_stop_guard.shrink" || lines[0].Outcome != protectiveStopGuardOutcomeBlocked {
 		t.Fatalf("decisions = %+v, want one blocked shrink", lines)
 	}
@@ -263,7 +263,7 @@ func TestProtectiveStopGuardRespectsTheKillSwitch(t *testing.T) {
 	if m, c := r.writes(); m != 0 || c != 0 {
 		t.Fatalf("disabled trading wrote %d modifies %d cancels, want none", m, c)
 	}
-	lines := readDecisionLines(t, r.srv.decisions.path)
+	lines := readDecisionLines(t, r.srv.orders.decisions.path)
 	if len(lines) != 1 || lines[0].Outcome != protectiveStopGuardOutcomeBlocked {
 		t.Fatalf("decisions = %+v, want one blocked cancel", lines)
 	}
@@ -307,7 +307,7 @@ func TestProtectiveStopGuardLeavesHandOrdersAlone(t *testing.T) {
 	if m, c := r.writes(); m != 0 || c != 0 {
 		t.Fatalf("guard wrote %d modifies %d cancels, want none: Canary's stop fits, the hand order is the owner's", m, c)
 	}
-	lines := readDecisionLines(t, r.srv.decisions.path)
+	lines := readDecisionLines(t, r.srv.orders.decisions.path)
 	if len(lines) != 1 || lines[0].Event != "protective_stop_guard.report" || lines[0].Outcome != protectiveStopGuardOutcomeReported {
 		t.Fatalf("decisions = %+v, want one report, logged once", lines)
 	}
@@ -321,11 +321,11 @@ func TestProtectiveStopGuardOriginNeedsAnExactGrant(t *testing.T) {
 	if _, err := r.srv.cancelOrder(t.Context(), rpc.OrderCancelParams{ID: "ord-prot", Origin: rpc.OrderOriginDaemonProtectiveGuard}); err == nil {
 		t.Fatal("guard-origin cancel without a grant was accepted")
 	}
-	r.srv.protectiveStopGuardGrant.Store(&protectiveStopGuardWriteGrant{Kind: protectiveStopGuardCancel, OrderRef: "other", ReservedOrderID: 9})
+	r.srv.brokerWrites.protectiveStopGuardGrant.Store(&protectiveStopGuardWriteGrant{Kind: protectiveStopGuardCancel, OrderRef: "other", ReservedOrderID: 9})
 	if _, err := r.srv.cancelOrder(t.Context(), rpc.OrderCancelParams{ID: "ord-prot", Origin: rpc.OrderOriginDaemonProtectiveGuard}); err == nil {
 		t.Fatal("guard-origin cancel under another order's grant was accepted")
 	}
-	r.srv.protectiveStopGuardGrant.Store(nil)
+	r.srv.brokerWrites.protectiveStopGuardGrant.Store(nil)
 	if _, c := r.writes(); c != 0 {
 		t.Fatalf("cancels = %d, want none", c)
 	}
@@ -356,7 +356,7 @@ func TestProtectiveStopGuardFollowsAStopPlacedThroughAnotherApp(t *testing.T) {
 	r.set(50, true)
 	r.pass(t)
 	if m, c := r.writes(); m != 1 || c != 0 {
-		t.Fatalf("writes = %d modifies %d cancels, want one shrink of the stop placed through TWS; decisions %+v", m, c, readDecisionLines(t, r.srv.decisions.path))
+		t.Fatalf("writes = %d modifies %d cancels, want one shrink of the stop placed through TWS; decisions %+v", m, c, readDecisionLines(t, r.srv.orders.decisions.path))
 	}
 	if sent := r.modified[0]; sent.OrderID != 1002 || sent.TotalQty != 50 {
 		t.Fatalf("modify = %+v, want order 1002 at 50 shares", sent)

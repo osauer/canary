@@ -108,7 +108,7 @@ func (s *Server) composeBrief(ctx context.Context) (*rpc.BriefResult, *rpc.Rules
 	// fingerprint and stays outside it — the identity hashes Review and Ready
 	// only, so revised prose can never invalidate the brief identity.
 	res.Narrative = composeBriefNarrative(res)
-	if s.opend != nil && res.Narrative != nil && res.Narrative.Overview != nil {
+	if s.opendBroker.opend != nil && res.Narrative != nil && res.Narrative.Overview != nil {
 		res.Narrative.Overview.Context = slices.DeleteFunc(res.Narrative.Overview.Context, func(line rpc.BriefParagraph) bool {
 			return len(line.Runs) > 0 && strings.HasPrefix(line.Runs[0].Text, "Held-name earnings")
 		})
@@ -177,9 +177,9 @@ func (s *Server) policyResultForEvaluation(acct *rpc.AccountResult, acctErr erro
 		obs = &risk.CapitalObservation{EquityBase: acct.NetLiquidation, AsOf: acct.AsOf}
 	}
 	scope := authority.scope
-	res.Capital = s.riskCapital.Report(authority.policy, obs, scope)
+	res.Capital = s.policies.riskCapital.Report(authority.policy, obs, scope)
 	res.Limits = risk.ConstitutionLimits(authority.policy)
-	res.Overrides = s.riskCapital.OverridesSnapshotForScope(scope)
+	res.Overrides = s.policies.riskCapital.OverridesSnapshotForScope(scope)
 	return res
 }
 
@@ -258,7 +258,7 @@ func (s *Server) composeBriefLastSession(now time.Time) rpc.BriefLastSessionRow 
 		row.BriefRowState = briefUnavailable("close captures bind to one concrete account and mode; the current broker scope names neither")
 		return row
 	}
-	capture, ok := s.dailyPnLCloseCaptures.captureFor(dailyPnLScopeSource(scope))
+	capture, ok := s.accounts.dailyPnLCloseCaptures.captureFor(dailyPnLScopeSource(scope))
 	if !ok || capture.SessionKey != date {
 		row.BriefRowState = briefUnavailable(fmt.Sprintf("not captured for %s — the daemon records this figure only while running and connected at the official close", date))
 		return row
@@ -491,10 +491,10 @@ func briefCapitalEvents(capital rpc.BriefCapitalRow, latch rpc.BriefLatchRow) rp
 // from the trade-proposal-outcomes journal. It is the one new derivation this
 // restructure adds; only counts and the covered day reach the wire.
 func (s *Server) briefProposals(_ time.Time) rpc.BriefProposalsRow {
-	if s == nil || s.proposalOutcomes == nil {
+	if s == nil || s.engines.proposalOutcomes == nil {
 		return rpc.BriefProposalsRow{BriefRowState: briefUnavailable("proposal outcome journal is unavailable")}
 	}
-	offered, acted, day, ok, err := s.proposalOutcomes.SessionSummary()
+	offered, acted, day, ok, err := s.engines.proposalOutcomes.SessionSummary()
 	if err != nil {
 		return rpc.BriefProposalsRow{BriefRowState: briefUnavailable("proposal outcome journal could not be read")}
 	}
@@ -516,10 +516,10 @@ func (s *Server) briefProposals(_ time.Time) rpc.BriefProposalsRow {
 // work is a decision the desk owes, so a non-zero actionable count is an
 // attention row — never an authorization: submission keeps every gate it has.
 func (s *Server) briefReadyProposals() rpc.BriefReadyProposalsRow {
-	if s == nil || s.tradeProposals == nil {
+	if s == nil || s.engines.tradeProposals == nil {
 		return rpc.BriefReadyProposalsRow{BriefRowState: briefUnavailable("protection proposal snapshot is unavailable")}
 	}
-	snap := s.tradeProposals.Snapshot(false)
+	snap := s.engines.tradeProposals.Snapshot(false)
 	total, actionable, covered, queued := snap.Counts.Total, snap.Counts.Actionable, snap.Counts.Covered, snap.Counts.Queued
 	// A covered row is another rule's reason on a proposal that is counted
 	// already: one order per contract and side, never a blocked second one.
@@ -1307,7 +1307,7 @@ func (s *Server) composeBriefProcessForAuthority(policy *rpc.RiskPolicyResult, c
 		capital := policy.Capital
 		out.Reconcile = rpc.BriefReconcileRow{BriefRowState: briefOK("reconcile evidence and shared constitution clock"),
 			LastReconciledAt: capital.LastReconciledAt, Source: capital.LastReconcileSource}
-		clock := s.riskCapital.UnreconciledClockForScope(constitution, now, authority.scope)
+		clock := s.policies.riskCapital.UnreconciledClockForScope(constitution, now, authority.scope)
 		if !clock.Approved {
 			out.Reconcile.BriefRowState = briefDegraded("capital.max_unreconciled_days is unapproved")
 		} else if capital.LastReconciledAt.IsZero() {

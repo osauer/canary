@@ -56,14 +56,14 @@ func (s *Server) logGatewayUnavailable(detail string) {
 // the attempt's own error stayed in the debug log while the Gateway answered
 // every attempt.
 func (s *Server) logGatewaySessionNotStarted(detail string) {
-	s.gatewaySessionNotStarted.Store(true)
+	s.gateway.gatewaySessionNotStarted.Store(true)
 	s.logGatewayFailure(detail)
 }
 
 func (s *Server) logGatewayFailure(detail string) {
 	now := s.gatewayLogClock()
-	required := s.gatewaySessionNotStarted.Load() || s.gatewayLogRequired(now, now)
-	warn, count, age := s.gatewayLog.ObserveAttention(now, required)
+	required := s.gateway.gatewaySessionNotStarted.Load() || s.gatewayLogRequired(now, now)
+	warn, count, age := s.gateway.gatewayLog.ObserveAttention(now, required)
 	if s.logger == nil {
 		return
 	}
@@ -80,8 +80,8 @@ func (s *Server) logGatewayFailure(detail string) {
 
 func (s *Server) logGatewayRecovered() {
 	now := s.gatewayLogClock()
-	count, age, attention := s.gatewayLog.RecoverAttention(now)
-	s.gatewaySessionNotStarted.Store(false)
+	count, age, attention := s.gateway.gatewayLog.RecoverAttention(now)
+	s.gateway.gatewaySessionNotStarted.Store(false)
 	if count > 0 && s.logger != nil {
 		log := s.logger.Warnf
 		if !attention && !s.gatewayLogRequired(now.Add(-age), now) {
@@ -114,7 +114,7 @@ func (s *Server) gatewayLogClock() time.Time {
 // from arbitrary text. Dependents of an owned outage log through the owner.
 func (s *Server) logGatewayDependency(detail string) bool {
 	switch {
-	case s.gatewayLog.Join():
+	case s.gateway.gatewayLog.Join():
 		if s.logger != nil && s.logger.debugEnabled() {
 			s.logger.Debugf("Gateway dependency unavailable: %s", detail)
 		}
@@ -140,7 +140,7 @@ func (s *Server) logGatewayDependency(detail string) bool {
 func (s *Server) gatewayDialPending() bool {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	return s.connectInFlight
+	return s.gateway.connectInFlight
 }
 
 // gatewaySessionEnded reports a published connector whose set-up session has
@@ -149,7 +149,7 @@ func (s *Server) gatewayDialPending() bool {
 // effect.
 func (s *Server) gatewaySessionEnded() bool {
 	health, held := s.sessionHealth()
-	return held && s.postConnectSetupDone.Load() && !health.Ready
+	return held && s.gateway.postConnectSetupDone.Load() && !health.Ready
 }
 
 // gatewaySessionReady reports a published connector with a live API session,

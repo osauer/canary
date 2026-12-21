@@ -171,8 +171,8 @@ func (s *Server) handleWatchlistMutation(ctx context.Context, req *rpc.Request) 
 	if err != nil {
 		return nil, err
 	}
-	s.watchlistMu.Lock()
-	defer s.watchlistMu.Unlock()
+	s.storage.watchlistMu.Lock()
+	defer s.storage.watchlistMu.Unlock()
 	if s.coreStore == nil || !s.coreStore.Health().Ready {
 		return nil, fmt.Errorf("watchlist durability unavailable")
 	}

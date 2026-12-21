@@ -20,9 +20,9 @@ import (
 )
 
 func (s *Server) observedDataHealth(id string, now time.Time) (rpc.DataSourceHealth, bool) {
-	s.dataHealth.mu.Lock()
-	o, ok := s.dataHealth.observations[id]
-	s.dataHealth.mu.Unlock()
+	s.marketCaches.dataHealth.mu.Lock()
+	o, ok := s.marketCaches.dataHealth.observations[id]
+	s.marketCaches.dataHealth.mu.Unlock()
 	if !ok {
 		return rpc.DataSourceHealth{}, false
 	}
@@ -72,9 +72,9 @@ func (s *Server) collectDataHealth(now time.Time) ([]rpc.DataSourceHealth, strin
 		connection.Action = "Canary reconnects automatically when the broker API is available"
 	}
 	rows = append(rows, connection)
-	s.dataHealth.mu.Lock()
-	historyUnavailable := s.dataHealth.historyUnavailable
-	s.dataHealth.mu.Unlock()
+	s.marketCaches.dataHealth.mu.Lock()
+	historyUnavailable := s.marketCaches.dataHealth.historyUnavailable
+	s.marketCaches.dataHealth.mu.Unlock()
 	if historyUnavailable {
 		row := unknownDataSource("diagnostic_history", "Source history", "Canary", "diagnostics", "Health chronology")
 		row.Detail = "Diagnostic history could not be retained; current producer observations remain separate."
@@ -166,7 +166,7 @@ func (s *Server) collectDataHealth(now time.Time) ([]rpc.DataSourceHealth, strin
 		row.Name, row.Provider, row.Kind = spec.name, spec.provider, "market_events"
 		rows = append(rows, row)
 	}
-	rows = append(rows, earningsDataHealth(s.earnings, now))
+	rows = append(rows, earningsDataHealth(s.earningsState.earnings, now))
 	if row := reportingDataHealth(s.handleReportingStatus, now); row != nil {
 		rows = append(rows, *row)
 	}
@@ -181,11 +181,11 @@ func (s *Server) collectDataHealth(now time.Time) ([]rpc.DataSourceHealth, strin
 			row.CheckedAt = now
 		}
 		s.recordDataHealth(*row, nil, broker.SessionBinding{}, false)
-		s.dataHealth.mu.Lock()
-		history := s.dataHealth.observations[row.ID].row
+		s.marketCaches.dataHealth.mu.Lock()
+		history := s.marketCaches.dataHealth.observations[row.ID].row
 		row.FirstObserved, row.LastSuccess = history.FirstObserved, history.LastSuccess
 		row.History, row.HistoryTruncated = slices.Clone(history.History), history.HistoryTruncated
-		s.dataHealth.mu.Unlock()
+		s.marketCaches.dataHealth.mu.Unlock()
 	}
 	return rows, scope
 }
@@ -471,7 +471,7 @@ func (s *Server) regimeDataHealth(now time.Time) []rpc.DataSourceHealth {
 // cannot join source rows from different revisions in a consumer's report.
 func (s *Server) handleDataHealth(p rpc.DataHealthParams) (rpc.DataHealthResult, error) {
 	now := s.orderNow()
-	state := &s.dataHealth
+	state := &s.marketCaches.dataHealth
 	state.mu.Lock()
 	var full rpc.DataHealthResult
 	if p.Revision != "" {

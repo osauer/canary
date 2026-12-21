@@ -40,7 +40,14 @@ func TestAssembleEarningsCarriesTheWindowVerdict(t *testing.T) {
 		}},
 		UpdatedAt: now,
 	})
-	s := &Server{earnings: cache, platformSettings: store}
+	s := &Server{
+		earningsState: earningsRuntime{
+			earnings: cache,
+		},
+		policies: policyRuntime{
+			platformSettings: store,
+		},
+	}
 	pol := risk.DefaultRulebookPolicy()
 	if pol.EarningsFreezeSessions != 3 {
 		t.Fatalf("test assumes the default three-session window, got %d", pol.EarningsFreezeSessions)

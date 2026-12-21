@@ -215,7 +215,7 @@ func TestReducePreviewReturnsTokenAndExactTerms(t *testing.T) {
 	if b := terms.PriceBound; b.Side != "bid" || b.AllowancePct != 1 || b.WorstPrice != terms.LimitPrice || !positiveFinite(b.Reference) || terms.LimitPrice >= b.Reference {
 		t.Fatalf("price bound = %+v, want the limit as the worst price, 1%% below the reviewed bid", b)
 	}
-	payload, err := srv.orderTokens.verify(res.PreviewToken)
+	payload, err := srv.orders.orderTokens.verify(res.PreviewToken)
 	if err != nil {
 		t.Fatalf("the preview's token does not verify: %v", err)
 	}
@@ -273,7 +273,7 @@ func TestReducePreviewOptionSendsPlainLimitAndSaysWhy(t *testing.T) {
 	if terms.Algo != "" || terms.AdaptivePriority != "" || terms.AlgoNote != reduceAdaptiveNote || terms.Quantity != 2 || terms.OrderType != rpc.OrderTypeLMT || terms.LimitPrice != 2.28 || terms.Contract.SecType != "OPT" {
 		t.Fatalf("option terms = %+v, want a plain LMT 2.28 (5%% below the 2.40 bid) for 2 contracts noting %q", terms, reduceAdaptiveNote)
 	}
-	payload, err := srv.orderTokens.verify(res.PreviewToken)
+	payload, err := srv.orders.orderTokens.verify(res.PreviewToken)
 	if err != nil || payload.Draft.AdaptivePriority != "" {
 		t.Fatalf("option token = %+v %v, want a plain-limit draft", payload.Draft, err)
 	}
@@ -304,7 +304,7 @@ func TestReducePortfolioPreviewReturnsTokenPerLeg(t *testing.T) {
 		if leg.PreviewToken == "" || leg.Terms == nil || leg.Terms.Quantity != leg.ReduceQuantity || leg.Terms.AdaptivePriority != "Normal" || leg.Terms.PreviewTokenID != leg.PreviewTokenID {
 			t.Fatalf("leg %s = %+v terms %+v, want its own token and terms", leg.Symbol, leg, leg.Terms)
 		}
-		if payload, err := srv.orderTokens.verify(leg.PreviewToken); err != nil || payload.Draft.Contract.ConID != leg.ConID || payload.Draft.Quantity != leg.ReduceQuantity {
+		if payload, err := srv.orders.orderTokens.verify(leg.PreviewToken); err != nil || payload.Draft.Contract.ConID != leg.ConID || payload.Draft.Quantity != leg.ReduceQuantity {
 			t.Fatalf("leg %s token = %+v %v, want its own draft", leg.Symbol, payload.Draft, err)
 		}
 	}

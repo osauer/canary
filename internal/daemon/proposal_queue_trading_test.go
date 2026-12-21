@@ -41,7 +41,7 @@ func newQueueTradingRig(t *testing.T) (*automaticTestRig, *brokerCallLog) {
 	if err := signer.bindAuthority(head.AuthorityEpoch, head.SignerGeneration); err != nil {
 		t.Fatal(err)
 	}
-	rig.server.orderTokens = signer
+	rig.server.orders.orderTokens = signer
 	useQueueCalendar(rig.server)
 	rig.server.testSeams.orderPreviewPositionImpact = func(_ context.Context, _ rpc.ContractParams, _ string, qty int) (rpc.OrderPositionImpact, error) {
 		after := 40 - float64(qty)
@@ -109,7 +109,7 @@ func TestQueuedSendsOnceInsideItsWindow(t *testing.T) {
 	if got := strings.Join(queuedEventTypes(rig.queuedEvents(id)), ","); got != strings.Join([]string{queuedEventPrepared, queuedEventArmed, queuedEventSending, queuedEventSent}, ",") {
 		t.Fatalf("events = %s", got)
 	}
-	if rig.server.queuedGrant.Load() != nil {
+	if rig.server.brokerWrites.queuedGrant.Load() != nil {
 		t.Fatal("the executor left its grant installed")
 	}
 	rig.install(prop)
@@ -272,7 +272,7 @@ func TestQueuedFreezeAtTheWireHoldsThenSendsOnce(t *testing.T) {
 	rig.server.testSeams.orderWriteBeforeBrokerSend = func() {
 		if armedFreeze {
 			armedFreeze = false
-			rig.server.platformSettings = frozenPlatformSettings()
+			rig.server.policies.platformSettings = frozenPlatformSettings()
 		}
 	}
 	rig.now = queueWindowOpen
@@ -288,7 +288,7 @@ func TestQueuedFreezeAtTheWireHoldsThenSendsOnce(t *testing.T) {
 	if broker.count() != 0 {
 		t.Fatal("sent while frozen")
 	}
-	rig.server.platformSettings = nil
+	rig.server.policies.platformSettings = nil
 	rig.advance(time.Minute)
 	rig.queueCycle()
 	rec = rig.queued(id)
@@ -434,10 +434,10 @@ func TestQueuedOriginNeedsTheExecutorsGrant(t *testing.T) {
 		}
 	}
 	refused("no grant")
-	rig.server.queuedGrant.Store(&queuedWriteGrant{QueueID: "unknown", Key: "k"})
+	rig.server.brokerWrites.queuedGrant.Store(&queuedWriteGrant{QueueID: "unknown", Key: "k"})
 	refused("a grant for no record")
 	rec := rig.queued(id)
-	rig.server.queuedGrant.Store(&queuedWriteGrant{QueueID: id, Key: rec.Terms.Key, Bucket: rec.Terms.Bucket})
+	rig.server.brokerWrites.queuedGrant.Store(&queuedWriteGrant{QueueID: id, Key: rec.Terms.Key, Bucket: rec.Terms.Bucket})
 	rig.now = rec.Terms.NotBefore
 	if blockers := rig.server.brokerWriteOriginBlockers(status, rpc.OrderOriginDaemonOwnerQueued); len(blockers) != 0 {
 		t.Fatalf("grant for an armed record: %+v", blockers)
@@ -446,7 +446,7 @@ func TestQueuedOriginNeedsTheExecutorsGrant(t *testing.T) {
 		t.Fatal(err)
 	}
 	refused("a grant for a cancelled record")
-	rig.server.queuedGrant.Store(nil)
+	rig.server.brokerWrites.queuedGrant.Store(nil)
 	for _, origin := range []string{rpc.OrderOriginHumanTTY, rpc.OrderOriginPairedDevice, rpc.OrderOriginAgent} {
 		if blockers := rig.server.brokerWriteOriginBlockers(status, origin); len(blockers) != 0 {
 			t.Fatalf("origin %q blockers = %+v", origin, blockers)
@@ -543,7 +543,7 @@ func TestQueuedFollowsTheOrderToItsFill(t *testing.T) {
 			status.At, status.Type, status.PermID, status.Status = rig.now.Add(time.Minute), orderJournalEventStatusUpdated, 9001, tc.status
 			status.Filled, status.Remaining, status.AvgFillPrice = tc.filled, 10-tc.filled, 24.95
 			status.AttemptID, status.ActionKind = "", ""
-			if err := rig.server.orderJournal.AppendAll([]orderJournalEvent{status}); err != nil {
+			if err := rig.server.orders.orderJournal.AppendAll([]orderJournalEvent{status}); err != nil {
 				t.Fatal(err)
 			}
 			rig.advance(2 * time.Minute)

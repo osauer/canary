@@ -68,7 +68,11 @@ func TestDisplayPnLCurrencyConversion(t *testing.T) {
 			if tc.change != nil {
 				tc.change(&snapshot, cache)
 			}
-			s := &Server{fxRates: cache}
+			s := &Server{
+				marketCaches: marketCacheRuntime{
+					fxRates: cache,
+				},
+			}
 			scope := rpc.AccountDataScope{AccountID: "U_SYNTHETIC", AccountMode: "paper"}
 			out := projectDisplay(snapshot, nil, scope, s.displayPnLRates(snapshot, scope))
 			if len(out.Positions) != 1 {

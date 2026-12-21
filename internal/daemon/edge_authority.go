@@ -180,7 +180,7 @@ func (s *Server) flexQueryConfigured() bool {
 }
 
 func (s *Server) simulatorLocalStatementsLoaded(ctx context.Context) bool {
-	if s == nil || !s.simulator || s.coreStore == nil {
+	if s == nil || !s.sim.simulator || s.coreStore == nil {
 		return false
 	}
 	scope := s.currentBrokerStateScope()
@@ -200,7 +200,7 @@ func (s *Server) rebuildEdgePublication(ctx context.Context) error {
 	configured := s.flexQueryConfigured()
 	scope := s.currentBrokerStateScope()
 	var simulatorProjected *edgeProjectionEvidence
-	if !configured && s.simulator && brokerScopeConcrete(scope) {
+	if !configured && s.sim.simulator && brokerScopeConcrete(scope) {
 		loadCtx, cancel := context.WithTimeout(ctx, edgeStatementLoadTimeout)
 		projected, err := s.loadEdgeProjectionEvidence(loadCtx, scope, edgeScopeFingerprint(scope))
 		cancel()

@@ -62,12 +62,12 @@ type strategyFills struct {
 // line holds the entry (fail closed).
 func (s *Server) strategyOwnFills(ctx context.Context, id string, conID int) strategyFills {
 	out := strategyFills{ByRef: map[string]float64{}}
-	if s == nil || s.tradeProposals == nil || s.tradeProposals.store == nil || s.orderJournal == nil || conID <= 0 {
+	if s == nil || s.engines.tradeProposals == nil || s.engines.tradeProposals.store == nil || s.orders.orderJournal == nil || conID <= 0 {
 		return out
 	}
 	scope := s.currentBrokerStateScope()
 	var refs []string
-	for _, ev := range s.tradeProposals.store.eventsSince(time.Time{}) {
+	for _, ev := range s.engines.tradeProposals.store.eventsSince(time.Time{}) {
 		if ev.Type != "submitted" || ev.Bucket != rpc.TradeProposalBucketStrategyRebalance || ev.Strategy != id || ev.ConID != conID || ev.OrderRef == "" {
 			continue
 		}
@@ -79,7 +79,7 @@ func (s *Server) strategyOwnFills(ctx context.Context, id string, conID int) str
 	if len(refs) == 0 {
 		return out
 	}
-	store, err := s.orderJournal.coreStore()
+	store, err := s.orders.orderJournal.coreStore()
 	if err != nil {
 		return strategyFills{ByRef: map[string]float64{}, Unread: true}
 	}
@@ -338,17 +338,17 @@ func mandateEntryByID(resolved []register.Resolved, id string) (register.Resolve
 // served generation. Cheap by construction: the resolved register and the
 // served snapshot, never an evaluation or a broker read.
 func (s *Server) strategyHealth() []rpc.StrategyHealth {
-	if s == nil || s.riskPolicies == nil {
+	if s == nil || s.policies.riskPolicies == nil {
 		return nil
 	}
-	c := s.riskPolicies.snapshot().policy
+	c := s.policies.riskPolicies.snapshot().policy
 	resolved := s.resolvedRegister(c)
 	if len(resolved) == 0 {
 		return nil
 	}
 	var snap rpc.TradeProposalSnapshot
-	if s.tradeProposals != nil {
-		snap = s.tradeProposals.snapshotForRead(false, false)
+	if s.engines.tradeProposals != nil {
+		snap = s.engines.tradeProposals.snapshotForRead(false, false)
 	}
 	statusOf := func(r register.Resolved) *rpc.TradeProposalCoreStatus {
 		if r.Entry.Form == risk.StrategyFormCore {
@@ -400,11 +400,11 @@ func (s *Server) strategyHealth() []rpc.StrategyHealth {
 // keeps for one of its lines, read by contract id; nil when no entry trades
 // the line or its series is missing, stale or short.
 func (s *Server) strategyLineSeries(conID int, now time.Time) *mandateHistorySeries {
-	if s == nil || s.riskPolicies == nil || conID <= 0 {
+	if s == nil || s.policies.riskPolicies == nil || conID <= 0 {
 		return nil
 	}
 	ctx := context.Background()
-	for _, r := range s.resolvedRegister(s.riskPolicies.snapshot().policy) {
+	for _, r := range s.resolvedRegister(s.policies.riskPolicies.snapshot().policy) {
 		if r.Entry.Form == risk.StrategyFormCore || !slices.Contains(s.strategyLines(ctx, r), conID) {
 			continue
 		}

@@ -51,10 +51,10 @@ func TestDeskExecutionSubmitSendsAServedRowOnceUnderTheMandate(t *testing.T) {
 	if broker.count() != 1 || !strings.EqualFold(broker.orders[0].Action, rpc.OrderActionSell) || broker.orders[0].TotalQty != 40 {
 		t.Fatalf("broker calls %d orders %+v", broker.count(), broker.orders)
 	}
-	if s.deskExecutionGrant.Load() != nil {
+	if s.brokerWrites.deskExecutionGrant.Load() != nil {
 		t.Fatal("grant left installed after the submission")
 	}
-	events, err := s.orderJournal.LoadEvents(0)
+	events, err := s.orders.orderJournal.LoadEvents(0)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -130,8 +130,8 @@ func TestDeskExecutionBindingCarriesTheFenceToTheWire(t *testing.T) {
 		t.Fatal(err)
 	}
 	fence := deskAuthorityFence{ID: full.ID, Generation: record.Generation, PreferencesHash: record.PreferencesHash, AdaptivePriority: record.AdaptivePriority, Action: "entry", ValidUntil: rig.now.Add(time.Minute)}
-	s.deskExecutionGrant.Store(&deskExecutionGrant{Key: "k", Revision: "r", Class: rpc.DeskClassAdd, Fence: fence})
-	defer s.deskExecutionGrant.Store(nil)
+	s.brokerWrites.deskExecutionGrant.Store(&deskExecutionGrant{Key: "k", Revision: "r", Class: rpc.DeskClassAdd, Fence: fence})
+	defer s.brokerWrites.deskExecutionGrant.Store(nil)
 	s.testSeams.orderWriteBindingForTest = func(rpc.TradingStatus) (*ibkrlib.Connector, uint64, ibkrlib.ConnectorSessionBinding, brokerStateScope) {
 		return nil, 0, ibkrlib.ConnectorSessionBinding{}, rig.scope
 	}
@@ -250,7 +250,7 @@ func TestDeskExecutionSubmitSendsTheCoreBuyUnderItsTypedException(t *testing.T) 
 	if broker.count() != 1 || !strings.EqualFold(broker.orders[0].Action, rpc.OrderActionBuy) || broker.orders[0].TotalQty != 10 {
 		t.Fatalf("broker calls %d orders %+v", broker.count(), broker.orders)
 	}
-	events, err := s.orderJournal.LoadEvents(0)
+	events, err := s.orders.orderJournal.LoadEvents(0)
 	if err != nil {
 		t.Fatal(err)
 	}

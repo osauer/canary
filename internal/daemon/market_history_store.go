@@ -129,7 +129,7 @@ func (s *Server) loadMarketHistory(ctx context.Context, key string) (*storedMark
 // OpenD has none, and its code stands in the normalised symbol and venue the
 // record's key is built from.
 func (s *Server) validStoredHistory(r rpc.MarketHistoryResult) error {
-	if (r.Contract.ConID <= 0 && s.opend == nil) || r.Contract.Currency == "" || r.AsOf.IsZero() || r.RequestedStart.IsZero() || r.End.After(r.AsOf.Add(time.Minute)) || len(r.Points) == 0 || len(r.Points) > 8000 {
+	if (r.Contract.ConID <= 0 && s.opendBroker.opend == nil) || r.Contract.Currency == "" || r.AsOf.IsZero() || r.RequestedStart.IsZero() || r.End.After(r.AsOf.Add(time.Minute)) || len(r.Points) == 0 || len(r.Points) > 8000 {
 		return errors.New("chart identity, observation or size invalid")
 	}
 	if r.PriceBasis != "TRADES" && r.PriceBasis != "MIDPOINT" {
@@ -349,20 +349,20 @@ func historyIncrementalDays(saved *storedMarketHistory, now time.Time) int {
 // launch a full retry. Failure leaves the last-good document and FullReadAt
 // untouched. Restart may try once again; no failure becomes a durable veto.
 func (s *Server) reserveHistoryReconciliation(key string, now time.Time) bool {
-	s.marketData.mu.Lock()
-	defer s.marketData.mu.Unlock()
-	if s.marketData.reconcileRetry == nil {
-		s.marketData.reconcileRetry = make(map[string]time.Time)
+	s.marketCaches.marketData.mu.Lock()
+	defer s.marketCaches.marketData.mu.Unlock()
+	if s.marketCaches.marketData.reconcileRetry == nil {
+		s.marketCaches.marketData.reconcileRetry = make(map[string]time.Time)
 	}
-	for key, retryAt := range s.marketData.reconcileRetry {
+	for key, retryAt := range s.marketCaches.marketData.reconcileRetry {
 		if !now.Before(retryAt) {
-			delete(s.marketData.reconcileRetry, key)
+			delete(s.marketCaches.marketData.reconcileRetry, key)
 		}
 	}
-	if _, reserved := s.marketData.reconcileRetry[key]; reserved || len(s.marketData.reconcileRetry) >= marketHistoryInterestLimit {
+	if _, reserved := s.marketCaches.marketData.reconcileRetry[key]; reserved || len(s.marketCaches.marketData.reconcileRetry) >= marketHistoryInterestLimit {
 		return false
 	}
-	s.marketData.reconcileRetry[key] = now.Add(15 * time.Minute)
+	s.marketCaches.marketData.reconcileRetry[key] = now.Add(15 * time.Minute)
 	return true
 }
 
@@ -491,8 +491,8 @@ func (s *Server) readRetainedHistory(ctx context.Context, key string, p rpc.Mark
 	}
 	// Different range requests may finish together. Re-read under this short
 	// lock so a shorter response cannot erase a concurrently retained long one.
-	s.marketData.storeMu.Lock()
-	defer s.marketData.storeMu.Unlock()
+	s.marketCaches.marketData.storeMu.Lock()
+	defer s.marketCaches.marketData.storeMu.Unlock()
 	latest, latestAt, err := s.loadMarketHistory(ctx, key)
 	if err != nil {
 		return nil, err

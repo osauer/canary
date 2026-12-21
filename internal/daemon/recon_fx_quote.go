@@ -119,7 +119,7 @@ func (c *reconFXQuoteCache) quotes(ctx context.Context, raw *broker.AccountSumma
 // the budget the display repair has on the same account read.
 func (s *Server) fetchReconFXQuote(ctx context.Context, currency, base string) (reconFXQuote, error) {
 	quote, err := s.readReconFXQuote(ctx, currency, base)
-	if pair := fxPairKey(base, currency); s.reconFX.availabilityChanged(pair, err == nil) {
+	if pair := fxPairKey(base, currency); s.marketCaches.reconFX.availabilityChanged(pair, err == nil) {
 		if err != nil {
 			s.infof("reconciliation fx quote %s: unavailable, today's reading waits for one: %v", pair, err)
 		} else {

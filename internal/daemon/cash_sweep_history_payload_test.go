@@ -52,7 +52,11 @@ func TestCashSweepHistorySnapshotFitsObserverWithoutLosingAudit(t *testing.T) {
 	if len(full) <= 128<<10 {
 		t.Fatalf("fixture no longer reproduces payload overflow: %d bytes", len(full))
 	}
-	s := &Server{tradeProposals: e}
+	s := &Server{
+		engines: engineRuntime{
+			tradeProposals: e,
+		},
+	}
 	got := s.handleTradeProposalsSnapshot(&rpc.Request{})
 	raw, err := json.Marshal(got)
 	if err != nil {

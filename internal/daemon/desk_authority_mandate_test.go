@@ -81,7 +81,7 @@ func TestDeskAuthorityMandateBreachHoldsFullUntilReconfirmed(t *testing.T) {
 	if got := status(); got.Scope != "protect" || got.HeldBy != rpc.DeskAuthorityHeldByMandate || fence("entry") == nil {
 		t.Fatalf("after the breach ended: %+v, want protect until confirmed again", got)
 	}
-	s.mandateEpisode = mandateEpisodeClock{}
+	s.engines.mandateEpisode = mandateEpisodeClock{}
 	if got := status(); got.Scope != "protect" || got.HeldBy != rpc.DeskAuthorityHeldByMandate {
 		t.Fatalf("after a restart: %+v, want the hold kept from the state document", got)
 	}

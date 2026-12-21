@@ -42,7 +42,14 @@ func newPolicyDirLayout(t *testing.T) *policyDirLayout {
 	}
 	t.Cleanup(func() { _ = store.Close() })
 	l := &policyDirLayout{log: &bytes.Buffer{}, set: PolicyFileSetFor(nil), ownerFiles: map[string][]byte{}}
-	l.s = &Server{coreStore: store, version: "v9.9.9", ensurePolicyFiles: true, logger: NewLogger(l.log, "warn")}
+	l.s = &Server{
+		coreStore: store,
+		version:   "v9.9.9",
+		logger:    NewLogger(l.log, "warn"),
+		policies: policyRuntime{
+			ensurePolicyFiles: true,
+		},
+	}
 	l.oldDir = filepath.Join(dir, "home", ".config", "ibkr", "policies")
 	if got := filepath.Dir(l.set.Constitution); got != filepath.Join(dir, "config", "ibkr", "policies") {
 		t.Fatalf("policy directory=%s, want it under the config root", got)

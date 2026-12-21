@@ -76,14 +76,14 @@ func (s *Server) recordFeedHealth(row rpc.DataSourceHealth, session broker.Sessi
 	if row.Access != nil {
 		key += ":restricted"
 	}
-	s.dataHealth.mu.Lock()
-	if s.dataHealth.feedObservations == nil {
-		s.dataHealth.feedObservations = map[string]map[string]dataHealthObservation{}
+	s.marketCaches.dataHealth.mu.Lock()
+	if s.marketCaches.dataHealth.feedObservations == nil {
+		s.marketCaches.dataHealth.feedObservations = map[string]map[string]dataHealthObservation{}
 	}
-	if s.dataHealth.feedObservations[row.ID] == nil {
-		s.dataHealth.feedObservations[row.ID] = map[string]dataHealthObservation{}
+	if s.marketCaches.dataHealth.feedObservations[row.ID] == nil {
+		s.marketCaches.dataHealth.feedObservations[row.ID] = map[string]dataHealthObservation{}
 	}
-	observations := s.dataHealth.feedObservations[row.ID]
+	observations := s.marketCaches.dataHealth.feedObservations[row.ID]
 	if row.Failure == nil && row.ID == historySourceID {
 		delete(observations, "failure:stalled")
 	}
@@ -92,19 +92,19 @@ func (s *Server) recordFeedHealth(row rpc.DataSourceHealth, session broker.Sessi
 	if !observations[key].row.CheckedAt.After(row.CheckedAt) {
 		observations[key] = dataHealthObservation{row: row, session: session, binding: binding, broker: session != nil}
 	}
-	s.dataHealth.mu.Unlock()
+	s.marketCaches.dataHealth.mu.Unlock()
 	// Persist only the source assessment, not the request or its contract.
 	s.recordDataHealth(s.feedDataHealth(row.ID, s.orderNow()), session, binding, session != nil)
 }
 
 func (s *Server) feedDataHealth(id string, now time.Time) rpc.DataSourceHealth {
-	s.dataHealth.mu.Lock()
+	s.marketCaches.dataHealth.mu.Lock()
 	var observations []dataHealthObservation
-	for _, observation := range s.dataHealth.feedObservations[id] {
+	for _, observation := range s.marketCaches.dataHealth.feedObservations[id] {
 		observations = append(observations, observation)
 	}
-	previous := s.dataHealth.observations[id].row
-	s.dataHealth.mu.Unlock()
+	previous := s.marketCaches.dataHealth.observations[id].row
+	s.marketCaches.dataHealth.mu.Unlock()
 	row := feedSource(id)
 	row.FirstObserved, row.LastSuccess, row.History = previous.FirstObserved, previous.LastSuccess, slices.Clone(previous.History)
 	row.HistoryTruncated = previous.HistoryTruncated

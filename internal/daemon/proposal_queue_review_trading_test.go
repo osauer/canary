@@ -56,7 +56,7 @@ func TestQueuedCancelDuringTheSendEndsCancelledWhenUnsent(t *testing.T) {
 		if err != nil {
 			t.Errorf("cancel during the send: %v", err)
 		}
-		rig.server.platformSettings = frozenPlatformSettings()
+		rig.server.policies.platformSettings = frozenPlatformSettings()
 	}
 	rig.now = queueWindowOpen
 	rig.queueCycle()
@@ -68,7 +68,7 @@ func TestQueuedCancelDuringTheSendEndsCancelledWhenUnsent(t *testing.T) {
 		t.Fatalf("after an unsent attempt with a cancel request: %d calls, record %+v", broker.count(), rec)
 	}
 	rig.server.testSeams.orderWriteBeforeBrokerSend = nil
-	rig.server.platformSettings = nil
+	rig.server.policies.platformSettings = nil
 	rig.advance(time.Minute)
 	rig.queueCycle()
 	if broker.count() != 0 {

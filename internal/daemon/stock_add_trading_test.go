@@ -50,7 +50,7 @@ func TestStockAddTradingRechecksBeforeSendingAndNeverResizes(t *testing.T) {
 				t.Fatalf("valid exact addition failed: %+v %v calls %d", result, err, sent)
 			}
 			if !change {
-				events, err := s.orderJournal.LoadEvents(0)
+				events, err := s.orders.orderJournal.LoadEvents(0)
 				if err != nil {
 					t.Fatal(err)
 				}
@@ -113,7 +113,7 @@ func TestStockAddWarningsRequireExplicitAcceptanceAndJournalIt(t *testing.T) {
 			s, in := stockAddTestServer(t)
 			in.Manual = true
 			in.Rulebook.SingleNameWatchPct, in.Rulebook.SingleNameActPct = .1, .2
-			s.rulebookPolicies.active = in.Rulebook
+			s.policies.rulebookPolicies.active = in.Rulebook
 			sent := 0
 			s.testSeams.orderReserveBrokerID = func(context.Context) (int, error) { return 1001, nil }
 			s.testSeams.orderPlaceBroker = func(context.Context, *ibkrlib.Contract, *ibkrlib.RawOrder) error { sent++; return nil }
@@ -137,7 +137,7 @@ func TestStockAddWarningsRequireExplicitAcceptanceAndJournalIt(t *testing.T) {
 			if err != nil || !result.Accepted || sent != 1 {
 				t.Fatalf("accepted warning refused: %+v %v sent=%d", result, err, sent)
 			}
-			events, err := s.orderJournal.LoadEvents(0)
+			events, err := s.orders.orderJournal.LoadEvents(0)
 			if err != nil {
 				t.Fatal(err)
 			}

@@ -119,7 +119,7 @@ func (s *Server) journalRegimeDecisionPublicationContext(ctx context.Context, re
 }
 
 func (s *Server) regimeJournalEnabled() bool {
-	return regimeJournalEnabledFrom(s.platformSettings.snapshot())
+	return regimeJournalEnabledFrom(s.policies.platformSettings.snapshot())
 }
 
 // append journals one deduped regime decision. Since phase 2 the mutex is

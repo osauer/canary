@@ -30,14 +30,14 @@ func (s *Server) lockDeskAuthorityForWire(ctx context.Context, fence *deskAuthor
 	if fence == nil {
 		return func() {}, nil
 	}
-	s.deskAuthorityMu.RLock()
+	s.brokerWrites.deskAuthorityMu.RLock()
 	fail := func() (func(), error) {
-		s.deskAuthorityMu.RUnlock()
+		s.brokerWrites.deskAuthorityMu.RUnlock()
 		return nil, fmt.Errorf("%w: automatic trading authority changed or expired before transmit", ErrTradingDisabled)
 	}
 	current, err := s.readDeskAuthority(ctx)
 	if err != nil {
-		s.deskAuthorityMu.RUnlock()
+		s.brokerWrites.deskAuthorityMu.RUnlock()
 		return nil, err
 	}
 	if current.Terms == nil || current.Terms.ID != fence.ID || current.Generation != fence.Generation || !current.Running || current.Scope == "off" ||
@@ -54,5 +54,5 @@ func (s *Server) lockDeskAuthorityForWire(ctx context.Context, fence *deskAuthor
 	default:
 		return fail()
 	}
-	return s.deskAuthorityMu.RUnlock, nil
+	return s.brokerWrites.deskAuthorityMu.RUnlock, nil
 }

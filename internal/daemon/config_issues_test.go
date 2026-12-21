@@ -34,10 +34,10 @@ func TestDaemonStartsOnAnUnreadableConfigPartAndReportsIt(t *testing.T) {
 		Logger: NewLogger(&bytes.Buffer{}, "error"), StateDatabasePath: filepath.Join(dir, "daemon.db"),
 		ConfigIssues: []config.Issue{{Key: "flex.enabled", Problem: "cannot be read; Canary's default is in force"}},
 	})
-	srv.orderJournal = newOrderJournalStore(filepath.Join(dir, "order-journal.jsonl"))
+	srv.orders.orderJournal = newOrderJournalStore(filepath.Join(dir, "order-journal.jsonl"))
 	serving := make(chan struct{}, 1)
 	srv.testSeams.initialAcceptLoopStartedForTest = func() { serving <- struct{}{} }
-	srv.attempterFactory = func(_ discover.Endpoint) connectAttempter { return &fakeAttempter{blockUntilCtxDone: true} }
+	srv.gateway.attempterFactory = func(_ discover.Endpoint) connectAttempter { return &fakeAttempter{blockUntilCtxDone: true} }
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
 	started := make(chan error, 1)

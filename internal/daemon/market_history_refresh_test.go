@@ -34,9 +34,9 @@ func TestMarketHistoryRefreshJoinsBrokerOutage(t *testing.T) {
 		return nil, fmt.Errorf("%w: TWS resets the handshake", ibkrlib.ErrIBKRUnavailable)
 	}
 	refresh := func() {
-		item := s.marketData.interest[key]
+		item := s.marketCaches.marketData.interest[key]
 		item.RetryAt = time.Time{}
-		s.marketData.interest[key] = item
+		s.marketCaches.marketData.interest[key] = item
 		s.refreshMarketHistoryInterest(t.Context(), key, unavailable)
 	}
 	s.logGatewayUnavailable("synthetic outage")
@@ -92,7 +92,7 @@ func TestMarketHistoryRefreshWaitsOnTheBackgroundLane(t *testing.T) {
 	if len(seen) != 1 || seen[0] < 3*time.Minute || seen[0] > marketHistoryRefreshWindow {
 		t.Fatalf("a refresh must outlast the pacing queue, not a thirty-second read: %v", seen)
 	}
-	if item := s.marketData.interest[key]; item.Failures != 1 || item.RetryAt.Before(time.Now().Add(50*time.Second)) {
+	if item := s.marketCaches.marketData.interest[key]; item.Failures != 1 || item.RetryAt.Before(time.Now().Add(50*time.Second)) {
 		t.Fatalf("first failure must back off a minute: %+v", item)
 	}
 	if !strings.Contains(log.String(), "market history refresh SPY 5Y: historical rate limit") {
@@ -102,18 +102,18 @@ func TestMarketHistoryRefreshWaitsOnTheBackgroundLane(t *testing.T) {
 	if len(seen) != 1 {
 		t.Fatal("a key in backoff must not be read again")
 	}
-	item := s.marketData.interest[key]
+	item := s.marketCaches.marketData.interest[key]
 	item.RetryAt = time.Time{}
-	s.marketData.interest[key] = item
+	s.marketCaches.marketData.interest[key] = item
 	s.refreshMarketHistoryInterest(t.Context(), key, request)
-	if item := s.marketData.interest[key]; len(seen) != 2 || item.Failures != 2 {
+	if item := s.marketCaches.marketData.interest[key]; len(seen) != 2 || item.Failures != 2 {
 		t.Fatalf("a refused refresh counts as a failure: %+v reads=%d", item, len(seen))
 	}
-	item = s.marketData.interest[key]
+	item = s.marketCaches.marketData.interest[key]
 	item.RetryAt = time.Time{}
-	s.marketData.interest[key] = item
+	s.marketCaches.marketData.interest[key] = item
 	s.refreshMarketHistoryInterest(t.Context(), key, request)
-	if item := s.marketData.interest[key]; len(seen) != 3 || item.Failures != 0 || !item.RetryAt.IsZero() {
+	if item := s.marketCaches.marketData.interest[key]; len(seen) != 3 || item.Failures != 0 || !item.RetryAt.IsZero() {
 		t.Fatalf("a successful refresh clears the streak: %+v", item)
 	}
 	if !strings.Contains(log.String(), "market history refresh SPY 5Y: recovered") {
@@ -149,8 +149,8 @@ func TestMarketHistoryRefreshRemembersTheBrokersDefinitionVerdict(t *testing.T) 
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, ok := s.marketData.interest[key]; !ok || len(s.marketData.interest) != 2 {
-		t.Fatalf("both ranges must be remembered under their own keys: %d", len(s.marketData.interest))
+	if _, ok := s.marketCaches.marketData.interest[key]; !ok || len(s.marketCaches.marketData.interest) != 2 {
+		t.Fatalf("both ranges must be remembered under their own keys: %d", len(s.marketCaches.marketData.interest))
 	}
 	reads := 0
 	answer := fmt.Errorf("contract details unresolved for SYNTH: %w", ibkrlib.ErrContractNoDefinition)
@@ -172,9 +172,9 @@ func TestMarketHistoryRefreshRemembersTheBrokersDefinitionVerdict(t *testing.T) 
 	}
 	verdicts := func() int { return strings.Count(log.String(), "no security definition for contract") }
 	retryNow := func(key string) {
-		item := s.marketData.interest[key]
+		item := s.marketCaches.marketData.interest[key]
 		item.RetryAt = time.Time{}
-		s.marketData.interest[key] = item
+		s.marketCaches.marketData.interest[key] = item
 	}
 
 	// Recorded bars exist for the daily series, so the store swallows the
@@ -186,7 +186,7 @@ func TestMarketHistoryRefreshRemembersTheBrokersDefinitionVerdict(t *testing.T) 
 	if !strings.Contains(log.String(), "market history refresh SYNTH: contract details unresolved for SYNTH: no security definition for contract; paused for the rest of this broker session and until at least "+clock.Add(30*time.Minute).Format(time.TimeOnly)) {
 		t.Fatalf("the verdict must name its symbol and floor: %q", log.String())
 	}
-	if miss, ok := s.marketData.definitionMisses[p.Contract]; !ok || !miss.At.Equal(clock) {
+	if miss, ok := s.marketCaches.marketData.definitionMisses[p.Contract]; !ok || !miss.At.Equal(clock) {
 		t.Fatalf("the verdict is remembered by contract: %+v %t", miss, ok)
 	}
 	// The intraday range of the same contract is not asked at all, and the
@@ -217,8 +217,8 @@ func TestMarketHistoryRefreshRemembersTheBrokersDefinitionVerdict(t *testing.T) 
 	clock = clock.Add(31 * time.Minute)
 	answer = nil
 	s.refreshMarketHistoryInterest(t.Context(), key, request)
-	if _, refused := s.marketData.definitionMisses[p.Contract]; reads != 3 || refused || s.marketData.interest[key].Failures != 0 {
-		t.Fatalf("a successful read must clear the verdict: reads=%d refused=%t %+v", reads, refused, s.marketData.interest[key])
+	if _, refused := s.marketCaches.marketData.definitionMisses[p.Contract]; reads != 3 || refused || s.marketCaches.marketData.interest[key].Failures != 0 {
+		t.Fatalf("a successful read must clear the verdict: reads=%d refused=%t %+v", reads, refused, s.marketCaches.marketData.interest[key])
 	}
 	if !strings.Contains(log.String(), "market history refresh SYNTH 1M: recovered") {
 		t.Fatalf("recovery must be logged: %q", log.String())
@@ -301,7 +301,7 @@ func TestMarketHistoryRefreshCarriesADelayedIndexThroughTheOpen(t *testing.T) {
 		clock = open.Add(after)
 		before := reads
 		s.refreshMarketHistoryInterest(t.Context(), key, request)
-		if item := s.marketData.interest[key]; reads != before+1 || item.Failures != 0 || !item.RetryAt.IsZero() {
+		if item := s.marketCaches.marketData.interest[key]; reads != before+1 || item.Failures != 0 || !item.RetryAt.IsZero() {
 			t.Fatalf("%s after the open: an answered read must keep the normal cadence: reads=%d failures=%d retry_at=%s", after, reads-before, item.Failures, item.RetryAt)
 		}
 		got := served()
@@ -366,25 +366,25 @@ func TestMarketHistoryInterestEvictsTheLeastRecentSeriesAtItsLimit(t *testing.T)
 	for i := range marketHistoryInterestLimit {
 		p, key := series(i)
 		s.rememberMarketHistory(p)
-		item := s.marketData.interest[key]
+		item := s.marketCaches.marketData.interest[key]
 		item.Until = now.Add(12*time.Hour + time.Duration(i)*time.Minute)
 		if i == 7 {
 			item.Until = now.Add(time.Hour) // asked for least recently
 		}
-		s.marketData.interest[key] = item
+		s.marketCaches.marketData.interest[key] = item
 	}
 	again, _ := series(0)
 	s.rememberMarketHistory(again)
-	if len(s.marketData.interest) != marketHistoryInterestLimit || log.Len() != 0 {
-		t.Fatalf("asking again for a followed series must evict nothing: %d %q", len(s.marketData.interest), log.String())
+	if len(s.marketCaches.marketData.interest) != marketHistoryInterestLimit || log.Len() != 0 {
+		t.Fatalf("asking again for a followed series must evict nothing: %d %q", len(s.marketCaches.marketData.interest), log.String())
 	}
 	_, least := series(7)
 	p, key := series(64)
 	s.rememberMarketHistory(p)
-	if _, kept := s.marketData.interest[least]; kept || len(s.marketData.interest) != marketHistoryInterestLimit {
-		t.Fatalf("the series asked for least recently must make room: kept=%t len=%d", kept, len(s.marketData.interest))
+	if _, kept := s.marketCaches.marketData.interest[least]; kept || len(s.marketCaches.marketData.interest) != marketHistoryInterestLimit {
+		t.Fatalf("the series asked for least recently must make room: kept=%t len=%d", kept, len(s.marketCaches.marketData.interest))
 	}
-	if _, followed := s.marketData.interest[key]; !followed {
+	if _, followed := s.marketCaches.marketData.interest[key]; !followed {
 		t.Fatal("the new series must be followed")
 	}
 	for _, want := range []string{"market history interest at its 64-series limit: stopped refreshing SYN07 1D (key " + least + ", last asked ", ") to follow SYN64 1D (key " + key + ")"} {
@@ -409,16 +409,16 @@ func TestMarketHistoryRefreshWritesNothingForASeriesDroppedMidRead(t *testing.T)
 			t.Fatal(err)
 		}
 		s.refreshMarketHistoryInterest(t.Context(), key, func(context.Context, rpc.MarketHistoryParams) (*rpc.MarketHistoryResult, error) {
-			s.marketData.mu.Lock()
-			delete(s.marketData.interest, key)
-			s.marketData.mu.Unlock()
+			s.marketCaches.marketData.mu.Lock()
+			delete(s.marketCaches.marketData.interest, key)
+			s.marketCaches.marketData.mu.Unlock()
 			if fail {
 				return nil, errors.New("historical rate limit: context deadline exceeded")
 			}
 			return &rpc.MarketHistoryResult{Cache: &rpc.MarketHistoryCache{Selected: "ibkr"}}, nil
 		})
-		if len(s.marketData.interest) != 0 {
-			t.Fatalf("fail=%t: a series dropped during its read came back: %+v", fail, s.marketData.interest)
+		if len(s.marketCaches.marketData.interest) != 0 {
+			t.Fatalf("fail=%t: a series dropped during its read came back: %+v", fail, s.marketCaches.marketData.interest)
 		}
 		if fail && !strings.Contains(log.String(), "market history refresh SPY 1D: historical rate limit: context deadline exceeded; no longer followed") {
 			t.Fatalf("a failed read of a dropped series must not promise another attempt: %q", log.String())
@@ -474,14 +474,14 @@ func TestMarketHistoryRefreshPausesQuietlyOnAnInactiveContract(t *testing.T) {
 	if served == nil || served.Cache == nil || !served.Cache.RefreshFailed || served.Cache.Selected != "cache" {
 		t.Fatalf("recorded history must still be served: %+v", served)
 	}
-	if _, ok := s.marketData.definitionMisses[p.Contract]; !ok {
+	if _, ok := s.marketCaches.marketData.definitionMisses[p.Contract]; !ok {
 		t.Fatal("the inactive refusal must be remembered by contract")
 	}
 	// Neither range of the paused contract is read again within the floor.
 	s.refreshMarketHistoryInterest(t.Context(), intradayKey, request)
-	item := s.marketData.interest[key]
+	item := s.marketCaches.marketData.interest[key]
 	item.RetryAt = time.Time{}
-	s.marketData.interest[key] = item
+	s.marketCaches.marketData.interest[key] = item
 	s.refreshMarketHistoryInterest(t.Context(), key, request)
 	if reads != 1 || pauses() != 1 {
 		t.Fatalf("a paused contract was read again: reads=%d pauses=%d", reads, pauses())
@@ -526,7 +526,7 @@ func TestMarketHistoryRefreshShutdownIsNoOutcome(t *testing.T) {
 				}
 				return nil, tc.err
 			})
-			item := s.marketData.interest[key]
+			item := s.marketCaches.marketData.interest[key]
 			if tc.warn == "" {
 				if log.Len() != 0 {
 					t.Fatalf("shutdown must not log a refresh outcome: %q", log.String())

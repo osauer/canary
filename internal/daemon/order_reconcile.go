@@ -52,7 +52,7 @@ const (
 // by reference when the broker holds it; one the complete snapshot still
 // does not contain is closed, so no record stays open forever.
 func (s *Server) reconcileOrderJournalWithBroker(ctx context.Context) {
-	if s == nil || s.orderJournal == nil {
+	if s == nil || s.orders.orderJournal == nil {
 		return
 	}
 	scope := s.currentBrokerStateScope()
@@ -77,7 +77,7 @@ func (s *Server) reconcileOrderJournalWithBroker(ctx context.Context) {
 		}
 		candidates = append(candidates, v)
 	}
-	persistenceUncertain := s.orderLifecyclePersistenceUncertain.Load()
+	persistenceUncertain := s.orders.orderLifecyclePersistenceUncertain.Load()
 	if len(candidates) == 0 && !persistenceUncertain {
 		return
 	}
@@ -89,7 +89,7 @@ func (s *Server) reconcileOrderJournalWithBroker(ctx context.Context) {
 	if connector != nil {
 		initialSession, _ = connector.CaptureSession()
 	}
-	failureStart := s.orderLifecyclePersistenceFailures.Load()
+	failureStart := s.orders.orderLifecyclePersistenceFailures.Load()
 	snap, err := s.snapshotOpenOrdersFrom(ctx, connector)
 	if err != nil && !snap.Complete {
 		s.warnf("order reconcile: open-order snapshot unavailable: %v", err)
@@ -141,11 +141,11 @@ func (s *Server) reconcileOrderJournalWithBroker(ctx context.Context) {
 	}
 	commit := func() error {
 		if len(events) > 0 {
-			if err := s.orderJournal.AppendAllAtHead(events, head); err != nil {
+			if err := s.orders.orderJournal.AppendAllAtHead(events, head); err != nil {
 				return err
 			}
 		} else {
-			currentHead, err := s.orderJournal.AuthorityHead()
+			currentHead, err := s.orders.orderJournal.AuthorityHead()
 			if err != nil {
 				return err
 			}
@@ -153,16 +153,16 @@ func (s *Server) reconcileOrderJournalWithBroker(ctx context.Context) {
 				return fmt.Errorf("order journal head changed from %d to %d", head, currentHead.LastEventSeq)
 			}
 		}
-		if persistenceUncertain && s.orderLifecyclePersistenceFailures.Load() == failureStart {
+		if persistenceUncertain && s.orders.orderLifecyclePersistenceFailures.Load() == failureStart {
 			if s.testSeams.orderReconcileBeforeLatchClear != nil {
 				s.testSeams.orderReconcileBeforeLatchClear()
 			}
-			s.orderLifecyclePersistenceUncertain.Store(false)
+			s.orders.orderLifecyclePersistenceUncertain.Store(false)
 			// A callback failure publishes generation first, then the latch. If
 			// it raced the clear above, the generation recheck restores the latch;
 			// if it starts afterward, its own Store(true) wins.
-			if s.orderLifecyclePersistenceFailures.Load() != failureStart {
-				s.orderLifecyclePersistenceUncertain.Store(true)
+			if s.orders.orderLifecyclePersistenceFailures.Load() != failureStart {
+				s.orders.orderLifecyclePersistenceUncertain.Store(true)
 			}
 		}
 		return nil
@@ -268,14 +268,14 @@ func (s *Server) readAtStableOrderHead(read func() error) (int64, error) {
 		if attempt > 0 {
 			time.Sleep(orderJournalHeadSettle)
 		}
-		before, err := s.orderJournal.AuthorityHead()
+		before, err := s.orders.orderJournal.AuthorityHead()
 		if err != nil {
 			return 0, err
 		}
 		if err := read(); err != nil {
 			return 0, err
 		}
-		after, err := s.orderJournal.AuthorityHead()
+		after, err := s.orders.orderJournal.AuthorityHead()
 		if err != nil {
 			return 0, err
 		}

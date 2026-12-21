@@ -606,7 +606,7 @@ func runUnderlyingPhaseOnce(
 	prog *atomic.Int32,
 	progressBase int32,
 ) (*rpc.GammaZeroComputed, error) {
-	release, err := s.subs.Hold(bgCtx, underlying)
+	release, err := s.marketCaches.subs.Hold(bgCtx, underlying)
 	if err != nil {
 		return nil, fmt.Errorf("hold %s underlying: %w", underlying, err)
 	}
@@ -676,8 +676,8 @@ func (s *Server) lastOptionsSessionSpot(underlying string, now time.Time) float6
 			return own.Result.SpotUnderlying
 		}
 	}
-	if s.prevCloses != nil {
-		if entry, ok := s.prevCloses.get(sym, now); ok && entry.value > 0 {
+	if s.marketCaches.prevCloses != nil {
+		if entry, ok := s.marketCaches.prevCloses.get(sym, now); ok && entry.value > 0 {
 			return entry.value
 		}
 	}

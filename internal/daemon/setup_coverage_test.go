@@ -140,9 +140,9 @@ func waitForSetupCoverageFlush(t *testing.T, s *Server) {
 	t.Helper()
 	deadline := time.Now().Add(10 * time.Second)
 	for {
-		s.setupCoverage.mu.Lock()
-		idle := !s.setupCoverage.flushing && len(s.setupCoverage.dirty) == 0
-		s.setupCoverage.mu.Unlock()
+		s.setups.setupCoverage.mu.Lock()
+		idle := !s.setups.setupCoverage.flushing && len(s.setups.setupCoverage.dirty) == 0
+		s.setups.setupCoverage.mu.Unlock()
 		if idle {
 			return
 		}
@@ -202,9 +202,9 @@ func TestSetupCoveragePersistsAndMergesAcrossRestart(t *testing.T) {
 	if out := readSetupCoverage(t, restarted, rpc.SetupCoverageParams{}); out.SessionDate != "2026-10-01" || len(out.Sessions) != 2 || out.Sessions[1] != "2026-09-30" {
 		t.Fatalf("sessions: %+v", out)
 	}
-	restarted.setupCoverage.mu.Lock()
-	inMemory := len(restarted.setupCoverage.sessions)
-	restarted.setupCoverage.mu.Unlock()
+	restarted.setups.setupCoverage.mu.Lock()
+	inMemory := len(restarted.setups.setupCoverage.sessions)
+	restarted.setups.setupCoverage.mu.Unlock()
 	if inMemory != 1 {
 		t.Fatalf("%d sessions kept in memory", inMemory)
 	}
@@ -249,7 +249,7 @@ func TestSetupCoverageWriteNeverDelaysAnEvaluation(t *testing.T) {
 	clock := &setupTestClock{t: time.Date(2026, 9, 30, 10, 17, 0, 0, ny)}
 	s := setupTestServer(newFakeSetupSource(), clock)
 	store := &blockingSetupCoverageStore{entered: make(chan struct{}, 1), release: make(chan struct{})}
-	s.setupCoverage.storeForTest = store
+	s.setups.setupCoverage.storeForTest = store
 	mustEvaluateSetup(t, s, "AAA", time.Time{})
 	within(t, store.entered, "the background coverage write")
 	// The flusher is parked inside daemon.db; evaluations still answer.
@@ -264,9 +264,9 @@ func TestSetupCoverageWriteNeverDelaysAnEvaluation(t *testing.T) {
 	}
 	close(store.release)
 	waitForSetupCoverageFlush(t, s)
-	s.setupCoverage.mu.Lock()
-	evaluations := s.setupCoverage.sessions["2026-09-30"].Contracts[0].Evaluations
-	s.setupCoverage.mu.Unlock()
+	s.setups.setupCoverage.mu.Lock()
+	evaluations := s.setups.setupCoverage.sessions["2026-09-30"].Contracts[0].Evaluations
+	s.setups.setupCoverage.mu.Unlock()
 	if evaluations != 3 {
 		t.Fatalf("evaluations = %d", evaluations)
 	}

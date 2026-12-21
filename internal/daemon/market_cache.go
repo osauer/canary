@@ -73,7 +73,7 @@ func (s *Server) marketHistoryRequest(ctx context.Context, p rpc.MarketHistoryPa
 	}
 	requestBytes, _ := json.Marshal(p)
 	requestKey := string(requestBytes)
-	cache := &s.marketData
+	cache := &s.marketCaches.marketData
 	cache.mu.Lock()
 	if cache.history == nil {
 		cache.history = map[string]*marketHistoryEntry{}

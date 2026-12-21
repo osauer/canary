@@ -410,7 +410,7 @@ func (s *Server) stockAddEvidence(ctx context.Context, p rpc.AddParams) (stockAd
 		return ev, err
 	}
 	ev := stockAddEvidence{queueAdmission: admission}
-	mgr := s.riskPolicies.snapshot()
+	mgr := s.policies.riskPolicies.snapshot()
 	if mgr.policy == nil {
 		return ev, &stockAddProblem{kind: "policy", message: "the existing risk policy is unavailable"}
 	}
@@ -421,7 +421,7 @@ func (s *Server) stockAddEvidence(ctx context.Context, p rpc.AddParams) (stockAd
 	if polStatus.Review == rpc.PolicyReviewUnreviewed || polStatus.Status != "active" {
 		return ev, &stockAddProblem{kind: "policy", message: "the Rulebook policy must be current and owner-reviewed"}
 	}
-	cashPolicy, cashStatus := s.protectionPolicies.Active()
+	cashPolicy, cashStatus := s.policies.protectionPolicies.Active()
 	if cashStatus.Status != "active" || cashStatus.Review == rpc.PolicyReviewUnreviewed {
 		return ev, &stockAddProblem{kind: "policy", message: "the cash reserve policy must be current and owner-reviewed"}
 	}
@@ -503,7 +503,7 @@ func (s *Server) stockAddEvidence(ctx context.Context, p rpc.AddParams) (stockAd
 	if !sameBrokerScope(scope, orderScope) {
 		return ev, fmt.Errorf("orders belong to another account session")
 	}
-	events, err := s.orderJournal.LoadEvents(0)
+	events, err := s.orders.orderJournal.LoadEvents(0)
 	if err != nil {
 		return ev, err
 	}
@@ -555,7 +555,7 @@ func (s *Server) stockAddEvidence(ctx context.Context, p rpc.AddParams) (stockAd
 	} else {
 		return ev, fmt.Errorf("current regime evidence is unavailable")
 	}
-	capital := s.riskCapital.Report(mgr.policy, &risk.CapitalObservation{EquityBase: acct.NetLiquidation, AsOf: acct.AsOf}, scope)
+	capital := s.policies.riskCapital.Report(mgr.policy, &risk.CapitalObservation{EquityBase: acct.NetLiquidation, AsOf: acct.AsOf}, scope)
 	if (!input.Manual && capital.Tier != risk.CapitalTierOK) || capital.EquityStale || capital.ReconcileStale {
 		return ev, fmt.Errorf("capital policy is not ready for new risk: %s", capital.Tier)
 	}
@@ -667,10 +667,10 @@ type stagedWorkingBuy struct {
 // line edited in TWS or transmitted on a later day stays with others, where its
 // fee commitment reads unknown.
 func (s *Server) transmittedStagedBuys(orders []ibkrlib.OrderLifecycleEvent, events []orderJournalEvent, scope brokerStateScope, now time.Time) ([]ibkrlib.OrderLifecycleEvent, []stagedWorkingBuy, []orderJournalEvent) {
-	if s == nil || s.orderStaging == nil || s.orderStaging.unreadableRefusal() != nil {
+	if s == nil || s.orders.orderStaging == nil || s.orders.orderStaging.unreadableRefusal() != nil {
 		return orders, nil, events
 	}
-	records := s.orderStaging.snapshot().Orders
+	records := s.orders.orderStaging.snapshot().Orders
 	var others []ibkrlib.OrderLifecycleEvent
 	var matched []stagedWorkingBuy
 	refs := map[string]bool{}
@@ -867,9 +867,9 @@ func (s *Server) stockAddEvidenceCurrent(ctx context.Context, ev *stockAddEviden
 }
 
 func (s *Server) stockAddPolicyCurrent(review rpc.AddReview) bool {
-	mgr := s.riskPolicies.snapshot()
+	mgr := s.policies.riskPolicies.snapshot()
 	pol, status := s.activeRulebookPolicy()
-	cash, cs := s.protectionPolicies.Active()
+	cash, cs := s.policies.protectionPolicies.Active()
 	if review.RegimeStage != "" {
 		// The stage's value decides, not when it was last republished.
 		stage, carried := s.rulebookRegimeStage(pol, s.orderNow())
@@ -881,7 +881,7 @@ func (s *Server) stockAddPolicyCurrent(review rpc.AddReview) bool {
 }
 
 func (s *Server) stockAddRequired(draft rpc.OrderDraft, position rpc.OrderPositionImpact) bool {
-	mgr := s.riskPolicies.snapshot()
+	mgr := s.policies.riskPolicies.snapshot()
 	return draft.Add != nil || (mgr.policy != nil && mgr.policy.PositionAdd != nil && mgr.policy.PositionAdd.AdmissionContract == risk.StockAddAdmissionV1 && draft.Contract.SecType == "STK" && draft.Action == rpc.OrderActionBuy && position.After > max(0, position.Before))
 }
 
@@ -947,7 +947,7 @@ func stockAddAccountFingerprint(broker *orderPreviewBrokerAuthority) string {
 }
 
 func (s *Server) stockAddQueuedInstruction(scope brokerStateScope, admissions ...*ownerQueueAdmission) bool {
-	if s.tradeProposals == nil {
+	if s.engines.tradeProposals == nil {
 		return false
 	}
 	var admission *ownerQueueAdmission

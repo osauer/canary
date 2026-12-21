@@ -71,7 +71,7 @@ func TestOperationalReconLegacyForeignUnitFXCannotEraseEquityDifference(t *testi
 			if check.Comparability == "comparable" || check.DivergencePct != nil || check.ComparedRuntimeBase != nil {
 				t.Errorf("unverified foreign unit FX manufactured a policy comparison: %+v", check)
 			}
-			pol := newReconV3TestServer(t).riskPolicies.snapshot().policy
+			pol := newReconV3TestServer(t).policies.riskPolicies.snapshot().policy
 			report := cleanReconReport(legacy.AsOf)
 			report.Equity = check
 			hold, held := autoExtendHoldFor(rpc.RiskPolicyStatusActive, pol, report, legacy.AsOf)

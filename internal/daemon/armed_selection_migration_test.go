@@ -15,7 +15,7 @@ func armedSelectionLegacyRecord(t *testing.T, rig *automaticTestRig, state strin
 	t.Helper()
 	book := armedSelectionBook(300)
 	p := rig.mandateProposal(book.Stocks[0], 100, 1, 1)
-	policy, status := rig.server.protectionPolicies.Active()
+	policy, status := rig.server.policies.protectionPolicies.Active()
 	sources := armedSelectionSources(book)
 	// The pre-upgrade identity binds only size/effect/session and semantic
 	// portfolio buckets; deliberately do not call the revised term builder.

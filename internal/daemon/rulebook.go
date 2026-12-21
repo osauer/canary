@@ -297,10 +297,10 @@ func cloneRulesResult(in *rpc.RulesResult) *rpc.RulesResult {
 // terminalEvidenceStatus reports the terminal-evidence authority rules 6-8
 // read and its startup import's outcome; nil when no store is installed.
 func (s *Server) terminalEvidenceStatus() *rpc.TerminalEvidenceStatus {
-	if s == nil || s.earningsTerminal == nil {
+	if s == nil || s.earningsState.earningsTerminal == nil {
 		return nil
 	}
-	status := s.earningsTerminal.ImportStatus()
+	status := s.earningsState.earningsTerminal.ImportStatus()
 	return &status
 }
 
@@ -329,10 +329,10 @@ func (s *Server) rulebookUnavailableResult(reason string) *rpc.RulesResult {
 
 // rulebookEnabled reads features.rulebook.enabled (runtime, default true).
 func (s *Server) rulebookEnabled() bool {
-	if s.platformSettings == nil {
+	if s.policies.platformSettings == nil {
 		return true
 	}
-	data := s.platformSettings.snapshot()
+	data := s.policies.platformSettings.snapshot()
 	if data.Features.Rulebook.Enabled != nil {
 		return *data.Features.Rulebook.Enabled
 	}
@@ -342,10 +342,10 @@ func (s *Server) rulebookEnabled() bool {
 // rulebookEarningsOverrides returns the operator's manual per-symbol
 // earnings dates ("YYYY-MM-DD" or "YYYY-MM-DDTamc"/"Tbmo"), uppercased keys.
 func (s *Server) rulebookEarningsOverrides() map[string]string {
-	if s.platformSettings == nil {
+	if s.policies.platformSettings == nil {
 		return nil
 	}
-	data := s.platformSettings.snapshot()
+	data := s.policies.platformSettings.snapshot()
 	if len(data.Features.Rulebook.EarningsOverrides) == 0 {
 		return nil
 	}
@@ -1244,14 +1244,14 @@ func (s *Server) assembleEarnings(ctx context.Context, names []risk.NameInput, p
 			}
 		}
 		view, observed := earningsResolutionView{}, false
-		if s.earnings != nil {
+		if s.earningsState.earnings != nil {
 			if len(n.Legs) == 0 {
-				view, observed = s.earnings.ResolutionForIdentity(sym, n.StockConID, n.StockSecType)
+				view, observed = s.earningsState.earnings.ResolutionForIdentity(sym, n.StockConID, n.StockSecType)
 			} else {
 				// Position groups do not carry each option leg's exact underlying
 				// ConID. A stock identity proof may therefore exempt only a
 				// stock-only name; mixed groups use ordinary provider evidence.
-				view, observed = s.earnings.Resolution(sym)
+				view, observed = s.earningsState.earnings.Resolution(sym)
 			}
 		}
 		if observed {
@@ -1261,7 +1261,7 @@ func (s *Server) assembleEarnings(ctx context.Context, names []risk.NameInput, p
 			info.Identity = view.Identity
 		}
 
-		if terminal, found := s.earningsTerminal.TerminalEarningsFor(n, now); found {
+		if terminal, found := s.earningsState.earningsTerminal.TerminalEarningsFor(n, now); found {
 			terminalInfo := terminal.Info
 			info.Terminal = &terminalInfo
 			switch {
@@ -1395,8 +1395,8 @@ func (s *Server) assembleEarnings(ctx context.Context, names []risk.NameInput, p
 		infos[i].Window = risk.EarningsWindow(e, pol.EarningsFreezeSessions)
 	}
 	// Async, bounded, off the snapshot path — this call returns immediately.
-	if allowRefresh && s.earnings != nil {
-		s.earnings.KickRefreshTargets(context.WithoutCancel(ctx), toFetch)
+	if allowRefresh && s.earningsState.earnings != nil {
+		s.earningsState.earnings.KickRefreshTargets(context.WithoutCancel(ctx), toFetch)
 	}
 	return earnings, infos
 }

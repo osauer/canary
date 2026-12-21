@@ -32,7 +32,7 @@ func TestOrderLimitsFailClosedAndIgnoreRetiredConfig(t *testing.T) {
 	now := time.Date(2026, 10, 5, 18, 0, 0, 0, time.UTC)
 	srv := newOrderReconcileTestServer(t, now)
 	srv.cfg.Trading.MaxNotional, srv.cfg.Trading.AllowStockShort = new(1e9), new(true)
-	srv.riskPolicies = nil
+	srv.policies.riskPolicies = nil
 	draft, open, notional := orderLimitsTestStockBuy(5000)
 
 	limits := srv.orderLimitsInForce("EUR")
@@ -107,7 +107,7 @@ func TestOrderLimitsInForceScalesWithTheAccountReading(t *testing.T) {
 	}
 	// Amounts stated in another currency than the account's refuse orders.
 	installTestOrderLimits(srv, testOrderLimitsTable(10000))
-	snap := srv.riskPolicies.snapshot()
+	snap := srv.policies.riskPolicies.snapshot()
 	snap.policy.Capital.BaseCurrency = "USD"
 	if l := srv.orderLimitsInForce("EUR"); l.Complete || !strings.Contains(l.Summary, "states its amounts in USD") {
 		t.Fatalf("currency mismatch = %+v, want incomplete", l)
@@ -120,19 +120,19 @@ func TestOrderLimitsInForceScalesWithTheAccountReading(t *testing.T) {
 func TestOrderLimitsFloorOverride(t *testing.T) {
 	now := time.Date(2026, 10, 5, 18, 0, 0, 0, time.UTC)
 	srv := newOrderReconcileTestServer(t, now)
-	srv.riskCapital = newTestRiskCapitalStore(t)
+	srv.policies.riskCapital = newTestRiskCapitalStore(t)
 	clock := now
-	srv.riskCapital.now = func() time.Time { return clock }
+	srv.policies.riskCapital.now = func() time.Time { return clock }
 	srv.now = func() time.Time { return clock }
 	installTestOrderLimits(srv, testOrderLimitsTable(10000))
-	policy := srv.riskPolicies.snapshot().policy
+	policy := srv.policies.riskPolicies.snapshot().policy
 	policy.Override.MaxDurationHours = new(24)
 
-	if _, err := srv.riskCapital.GrantOverride(rpc.OverrideParams{Control: "order_limits.allow_stock_short", Reason: "test", Hours: 2}, policy); err == nil ||
+	if _, err := srv.policies.riskCapital.GrantOverride(rpc.OverrideParams{Control: "order_limits.allow_stock_short", Reason: "test", Hours: 2}, policy); err == nil ||
 		!strings.Contains(err.Error(), "only order_limits.max_order_floor_base takes a one-shot override") {
 		t.Fatalf("an override of allow_stock_short: %v, want refused", err)
 	}
-	rec, err := srv.riskCapital.GrantOverride(rpc.OverrideParams{Control: risk.OrderLimitFloorOverrideControl, Reason: "one larger trim", Hours: 2}, policy)
+	rec, err := srv.policies.riskCapital.GrantOverride(rpc.OverrideParams{Control: risk.OrderLimitFloorOverrideControl, Reason: "one larger trim", Hours: 2}, policy)
 	if err != nil {
 		t.Fatal(err)
 	}

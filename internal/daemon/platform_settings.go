@@ -792,7 +792,7 @@ func (s *Server) applyPlatformSettingsPatch(ctx context.Context, patch map[strin
 	for key := range flat {
 		keys = append(keys, key)
 	}
-	return s.platformSettings.updateWithAudit(ctx, s.orderNow(), origin, keys, func(next *platformSettingsData) error {
+	return s.policies.platformSettings.updateWithAudit(ctx, s.orderNow(), origin, keys, func(next *platformSettingsData) error {
 		for key, raw := range flat {
 			if err := applySettingsKey(next, key, raw); err != nil {
 				return err
@@ -1054,7 +1054,7 @@ func validDisplayDateFormat(value string) bool {
 }
 
 func (s *Server) platformSettingsSnapshot(observed *platformSettingsObserved) rpc.PlatformSettings {
-	data := s.platformSettings.snapshot()
+	data := s.policies.platformSettings.snapshot()
 	autoTrade := config.AutoTrade{}.WithDefaults()
 	if s.cfg != nil {
 		autoTrade = s.cfg.AutoTrade.WithDefaults()
@@ -1225,7 +1225,7 @@ func (s *Server) effectiveTradingControlSnapshot() (config.Trading, uint64) {
 	if s.cfg != nil {
 		tr = s.cfg.Trading.WithDefaults()
 	}
-	return s.platformSettings.tradingControlSnapshot(tr)
+	return s.policies.platformSettings.tradingControlSnapshot(tr)
 }
 
 //lint:ignore U1000 Used by the trading-tagged physical write guard.
@@ -1237,7 +1237,7 @@ func (s *Server) lockEffectiveTradingControlSnapshot() (config.Trading, uint64, 
 	if s.cfg != nil {
 		tr = s.cfg.Trading.WithDefaults()
 	}
-	return s.platformSettings.lockTradingControlSnapshot(tr)
+	return s.policies.platformSettings.lockTradingControlSnapshot(tr)
 }
 
 func (s *Server) effectiveTradingConfig() config.Trading {
@@ -1246,7 +1246,7 @@ func (s *Server) effectiveTradingConfig() config.Trading {
 }
 
 func (s *Server) stockProtectionEnabled() bool {
-	data := s.platformSettings.snapshot()
+	data := s.policies.platformSettings.snapshot()
 	if data.Features.StockProtection.Enabled == nil {
 		return true
 	}
@@ -1259,7 +1259,7 @@ func (s *Server) tradingFrozen() bool {
 	if s == nil {
 		return false
 	}
-	data := s.platformSettings.snapshot()
+	data := s.policies.platformSettings.snapshot()
 	return data.Trading.Freeze != nil && *data.Trading.Freeze
 }
 

@@ -27,11 +27,11 @@ func validateProtectedAddScope(scope string, d rpc.OrderDraft) error {
 }
 
 func (s *Server) protectedAddMandateConflict(c rpc.ContractParams) bool {
-	if s.tradeProposals == nil {
+	if s.engines.tradeProposals == nil {
 		return false
 	}
 	scope := s.currentBrokerStateScope()
-	for _, r := range s.tradeProposals.queued.list() {
+	for _, r := range s.engines.tradeProposals.queued.list() {
 		if ownerQueueProtection(r.Terms) && sameBrokerScope(r.scope(), scope) && r.Terms.Contract.ConID == c.ConID && r.MandateEndedAt.IsZero() && !r.CancelRequested && (r.waiting() || r.State == rpc.QueuedAuthPrepared || r.State == rpc.QueuedAuthSent) {
 			return true
 		}

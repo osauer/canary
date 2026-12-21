@@ -153,10 +153,10 @@ func TestCashLedgerPlanningRechecksSettledScheduleAgainstFills(t *testing.T) {
 			if tc.foreignFill {
 				fill.Account = "DU7654321"
 			}
-			if err := srv.orderJournal.Append(fill); err != nil {
+			if err := srv.orders.orderJournal.Append(fill); err != nil {
 				t.Fatal(err)
 			}
-			srv.orderLifecyclePersistenceUncertain.Store(tc.uncertain)
+			srv.orders.orderLifecyclePersistenceUncertain.Store(tc.uncertain)
 			engine := &proposalEngine{server: srv, queued: &queuedAuthStore{}}
 			policy := cashSweepTestPolicy(rpc.CashSweepModeActive, 1e9)
 			in := engine.cashSweepInput(context.Background(), policy, acct, &rpc.PositionsResult{}, scope, now)
@@ -214,7 +214,7 @@ func TestCashLedgerPlanningOffsettingFillsRequireCurrentSchedule(t *testing.T) {
 						fill := originTestOrder("offsetting-"+side, 801+i, oldAt.Add(time.Duration(i+1)*time.Second))
 						fill.Type, fill.Status, fill.SendState = orderJournalEventStatusUpdated, "Filled", orderSendStateTerminal
 						fill.Action, fill.Quantity, fill.Filled, fill.LimitPrice = side, 10, 10, 5000
-						if err := srv.orderJournal.Append(fill); err != nil {
+						if err := srv.orders.orderJournal.Append(fill); err != nil {
 							t.Fatal(err)
 						}
 					}

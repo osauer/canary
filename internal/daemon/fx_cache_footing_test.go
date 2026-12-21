@@ -13,7 +13,11 @@ func TestPortfolioFootingRateComesFromTheStoreWithinItsAge(t *testing.T) {
 	cache := newFXRateCache()
 	cache.now = func() time.Time { return now }
 	cache.put("EUR", "USD", 0.8)
-	s := &Server{fxRates: cache}
+	s := &Server{
+		marketCaches: marketCacheRuntime{
+			fxRates: cache,
+		},
+	}
 
 	if rate, ok := s.portfolioFootingFXRate("EUR", "USD"); !ok || rate != 0.8 {
 		t.Fatalf("stored rate = %v, %v", rate, ok)

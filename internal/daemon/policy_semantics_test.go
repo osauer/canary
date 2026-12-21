@@ -37,9 +37,9 @@ func TestConstitutionRevisionsDoNotSelectCurrentReminderOrCapitalSemantics(t *te
 				t.Fatal("revision/format changed effective settings")
 			}
 			// File health affects reminders, not access to retained capital settings.
-			s.riskPolicies.mu.Lock()
-			s.riskPolicies.status = rpc.RiskPolicyStatusError
-			s.riskPolicies.mu.Unlock()
+			s.policies.riskPolicies.mu.Lock()
+			s.policies.riskPolicies.status = rpc.RiskPolicyStatusError
+			s.policies.riskPolicies.mu.Unlock()
 			if s.currentNudgeAuthority(time.Now()).eligible {
 				t.Fatal("bad file appeared healthy")
 			}

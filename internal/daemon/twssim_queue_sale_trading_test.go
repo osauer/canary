@@ -112,7 +112,7 @@ func saleCheapCall(floor float64) func(*twssim.Book, []string) int {
 // signed minimum price.
 func (d *simDesk) queueSale(contract rpc.ContractParams, qty int, floor float64) rpc.TradeProposalQueuePrepareResult {
 	d.t.Helper()
-	e := d.srv.tradeProposals
+	e := d.srv.engines.tradeProposals
 	scope := e.currentScope()
 	q, err := e.QueuePrepare(d.t.Context(), rpc.TradeProposalQueuePrepareParams{OwnerOrder: true, AccountID: scope.Account, AccountMode: scope.Mode,
 		Order: &rpc.OrderPreviewParams{Contract: contract, Action: "SELL", Quantity: qty, OrderType: "LMT", TIF: "DAY", LimitPrice: &floor}})

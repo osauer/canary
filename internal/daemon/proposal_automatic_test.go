@@ -93,14 +93,14 @@ func newAutomaticTestRig(t *testing.T, authority string) *automaticTestRig {
 	srv.coreStore = core
 	srv.now = func() time.Time { return rig.now }
 	rig.installInventory(srv)
-	srv.protectionPolicies = writePreAuthPolicy(t, preAuthPolicyTOML(authority, 1))
-	srv.protectionPolicies.reload()
-	if st := srv.protectionPolicies.Status(); st.Status != rpc.ProtectionPolicyStatusActive {
+	srv.policies.protectionPolicies = writePreAuthPolicy(t, preAuthPolicyTOML(authority, 1))
+	srv.policies.protectionPolicies.reload()
+	if st := srv.policies.protectionPolicies.Status(); st.Status != rpc.ProtectionPolicyStatusActive {
 		t.Fatalf("test policy status = %+v", st)
 	}
 	rig.server = srv
 	rig.engine = rig.newEngine()
-	srv.tradeProposals = rig.engine
+	srv.engines.tradeProposals = rig.engine
 	rig.armStanding("protect")
 	return rig
 }
@@ -136,7 +136,7 @@ func (r *automaticTestRig) newEngine() *proposalEngine {
 func (r *automaticTestRig) restart() {
 	r.t.Helper()
 	r.engine = r.newEngine()
-	r.server.tradeProposals = r.engine
+	r.server.engines.tradeProposals = r.engine
 }
 
 func (r *automaticTestRig) advance(d time.Duration) { r.now = r.now.Add(d) }
@@ -149,7 +149,7 @@ func automaticTestStockRow() rpc.PositionView {
 // generator so the key, bucket and order shape are the production ones.
 func (r *automaticTestRig) stopProposal() rpc.TradeProposal {
 	r.t.Helper()
-	policy, status := r.server.protectionPolicies.Active()
+	policy, status := r.server.policies.protectionPolicies.Active()
 	prop, ok := trailingStopStockProposal(policy, status, automaticTestStockRow(), rpc.TradeProposalSourceFingerprints{}, r.now, true, 0.01, 0)
 	if !ok {
 		r.t.Fatal("no trailing-stop proposal generated")
@@ -168,7 +168,7 @@ func (r *automaticTestRig) thetaProposal() rpc.TradeProposal {
 // quantities, the way a refresh would.
 func (r *automaticTestRig) install(props ...rpc.TradeProposal) string {
 	r.t.Helper()
-	policy, status := r.server.protectionPolicies.Active()
+	policy, status := r.server.policies.protectionPolicies.Active()
 	r.engine.mu.Lock()
 	previous := r.engine.snapshot
 	r.engine.mu.Unlock()
@@ -280,7 +280,7 @@ func TestAutomaticSettlingHoldDecidesWhetherTheSchedulerAttempts(t *testing.T) {
 	t.Parallel()
 	rig := newAutomaticTestRig(t, automaticTrailingStopAuthority)
 	// Classifying a working order needs the journal that knows its origin.
-	rig.server.orderJournal = newTestOrderJournalStore(t, filepath.Join(t.TempDir(), "order-journal.jsonl"))
+	rig.server.orders.orderJournal = newTestOrderJournalStore(t, filepath.Join(t.TempDir(), "order-journal.jsonl"))
 	prop := rig.stopProposal()
 	revision := rig.install(prop)
 	rig.cycle()
@@ -750,7 +750,7 @@ func TestAutomaticPolicyDriftSupersedesPending(t *testing.T) {
 	rig.cycle()
 	// The owner edits the file without a version bump: drift, nothing is
 	// pre-authorised, and the pending record is closed rather than acted on.
-	m := rig.server.protectionPolicies
+	m := rig.server.policies.protectionPolicies
 	if err := os.WriteFile(m.path, []byte(preAuthPolicyTOML(`pre_authorised = ["trailing_stop"]`+"\nveto_window = \"10m\"", 1)), 0o600); err != nil {
 		t.Fatal(err)
 	}

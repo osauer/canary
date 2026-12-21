@@ -335,7 +335,11 @@ func TestBudgetBasisRulebookRejectsDeclaredCaps(t *testing.T) {
 func TestRulebookCacheRefusesAVerdictFromASupersededPolicy(t *testing.T) {
 	m, path, _ := rulebookTestManager(t)
 	m.reload()
-	s := &Server{rulebookPolicies: m}
+	s := &Server{
+		policies: policyRuntime{
+			rulebookPolicies: m,
+		},
+	}
 	scope := brokerStateScope{Account: "U_SYNTHETIC", Mode: rpc.AccountModeLive}
 	now := time.Now().UTC()
 	fp := rpc.Fingerprint{Version: rpc.RulebookPolicyFingerprintVersion, Key: risk.DefaultRulebookPolicy().FingerprintKey()}

@@ -42,7 +42,14 @@ func TestAssembleEarningsReadsAnElapsedOverrideAsElapsed(t *testing.T) {
 		UpdatedAt: now,
 	})
 	cache.SetEventsForTest("ELAPSED", []earningsEvent{{Date: "2026-10-29", Source: earningsNasdaqProvider, FirstSeen: now.Add(-72 * time.Hour), LastSeen: now.Add(-48 * time.Hour)}})
-	s := &Server{earnings: cache, platformSettings: store}
+	s := &Server{
+		earningsState: earningsRuntime{
+			earnings: cache,
+		},
+		policies: policyRuntime{
+			platformSettings: store,
+		},
+	}
 
 	earnings, infos := s.assembleEarnings(t.Context(), []risk.NameInput{{Symbol: "ELAPSED"}, {Symbol: "TODAY"}}, risk.DefaultRulebookPolicy(), marketcal.NewWithClock(func() time.Time { return now }), now, false)
 	e := earnings["ELAPSED"]

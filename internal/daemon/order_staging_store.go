@@ -234,7 +234,7 @@ func (m *orderStagingStore) update(ctx context.Context, change func(*orderStagin
 // orderStatus carries no reference and is accepted only for an order an
 // openOrder has already identified.
 func (s *Server) noteStagedOrderLifecycle(ev ibkrlib.OrderLifecycleEvent, account string) (named bool) {
-	if s == nil || s.orderStaging == nil || ev.OrderID <= 0 {
+	if s == nil || s.orders.orderStaging == nil || ev.OrderID <= 0 {
 		return false
 	}
 	refusal := ev.Type == ibkrlib.OrderLifecycleEventError && stagedOrderErrorRefuses(ev.ErrorCode)
@@ -277,7 +277,7 @@ func (s *Server) noteStagedOrderLifecycle(ev ibkrlib.OrderLifecycleEvent, accoun
 		return rpc.StagedOrderTransmitted
 	}
 	found := false
-	for _, o := range s.orderStaging.snapshot().Orders {
+	for _, o := range s.orders.orderStaging.snapshot().Orders {
 		if !matches(o) {
 			continue
 		}
@@ -292,7 +292,7 @@ func (s *Server) noteStagedOrderLifecycle(ev ibkrlib.OrderLifecycleEvent, accoun
 	if !found {
 		return named
 	}
-	if _, err := s.orderStaging.update(context.Background(), func(d *orderStagingData) error {
+	if _, err := s.orders.orderStaging.update(context.Background(), func(d *orderStagingData) error {
 		for i, o := range d.Orders {
 			if !matches(o) || o.State == rpc.StagedOrderFilled || o.State == rpc.StagedOrderEnded {
 				continue
@@ -337,7 +337,7 @@ func (s *Server) recordStagedOrderID(orderRef string, orderID int) error {
 	if orderID <= 0 {
 		return nil
 	}
-	_, err := s.orderStaging.update(context.Background(), func(d *orderStagingData) error {
+	_, err := s.orders.orderStaging.update(context.Background(), func(d *orderStagingData) error {
 		for i, o := range d.Orders {
 			if o.OrderRef == orderRef {
 				d.Orders[i].OrderID = orderID
@@ -352,11 +352,11 @@ func (s *Server) recordStagedOrderID(orderRef string, orderID int) error {
 // holds. No age bound: nothing shows TWS drops a held line after a time, and
 // a floor that is higher than needed only leaves a gap in the IDs.
 func (s *Server) stagedOrderIDFloor() int {
-	if s == nil || s.orderStaging == nil {
+	if s == nil || s.orders.orderStaging == nil {
 		return 0
 	}
 	floor := 0
-	for _, o := range s.orderStaging.snapshot().Orders {
+	for _, o := range s.orders.orderStaging.snapshot().Orders {
 		floor = max(floor, o.OrderID)
 	}
 	return floor
@@ -373,16 +373,16 @@ func (s *Server) stagedOrderIDFloor() int {
 // this book's; one the scope cannot place is returned. An unreadable record
 // is an error: what waits is then unknown, and the caller fails closed.
 func (s *Server) waitingStagedOrders(scope brokerStateScope, exclude string, listed map[string]bool) ([]rpc.StagedOrder, error) {
-	if s == nil || s.orderStaging == nil {
+	if s == nil || s.orders.orderStaging == nil {
 		return nil, nil
 	}
-	if s.orderStaging.unreadableRefusal() != nil {
+	if s.orders.orderStaging.unreadableRefusal() != nil {
 		return nil, errors.New("the record of staged orders waiting in TWS cannot be read")
 	}
 	now := s.orderNow()
 	exclude = strings.TrimSpace(exclude)
 	var out []rpc.StagedOrder
-	for _, o := range s.orderStaging.snapshot().Orders {
+	for _, o := range s.orders.orderStaging.snapshot().Orders {
 		if o.State != rpc.StagedOrderWaiting || o.StagedAt.IsZero() || now.Sub(o.StagedAt) >= orderStagingWindow {
 			continue
 		}

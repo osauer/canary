@@ -69,10 +69,10 @@ func coreAnswer(t *testing.T, srv *Server, listings ...ibkrlib.Listing) *coreFak
 		fake.err = ibkrlib.ErrNoListing
 	}
 	srv.testSeams.coreListingsForTest = fake.lookup
-	srv.coreTargets.mu.Lock()
-	srv.coreTargets.pins = nil
-	srv.coreTargets.mu.Unlock()
-	srv.coreResolve(t.Context(), srv.riskPolicies.snapshot().policy)
+	srv.engines.coreTargets.mu.Lock()
+	srv.engines.coreTargets.pins = nil
+	srv.engines.coreTargets.mu.Unlock()
+	srv.coreResolve(t.Context(), srv.policies.riskPolicies.snapshot().policy)
 	return fake
 }
 
@@ -253,7 +253,7 @@ func TestCoreTargetBuyCutToTheGapCapMargin(t *testing.T) {
 		t.Fatalf("action %+v target %d", a, res.Sizing.Target)
 	}
 	price := res.Holding.Price
-	_, kept, _, _ := srv.mandateVerdicts.current()
+	_, kept, _, _ := srv.engines.mandateVerdicts.current()
 	capBase := mandate.GapCapBase(kept.Policy, kept.Capital)
 	if loss := float64(a.Quantity) * price * 0.24; loss > core.HeadroomFactor*capBase+1e-6 {
 		t.Fatalf("the cut buy's gap loses %.0f, over 95%% of the cap %.0f", loss, capBase)
@@ -283,7 +283,7 @@ func TestCoreHeadroomNeverBreaksTheBudget(t *testing.T) {
 		if res.Status != rpc.CoreStatusReady || res.Action.Kind != core.ActionBuy && res.Action.Kind != core.ActionWait {
 			t.Fatalf("book %d: %s %v %+v", i, res.Status, res.Reasons, res.Action)
 		}
-		_, kept, _, _ := srv.mandateVerdicts.current()
+		_, kept, _, _ := srv.engines.mandateVerdicts.current()
 		leg := mandate.Leg{ID: "con:9030", Symbol: core.Symbol, Underlying: core.Symbol, Kind: mandate.KindStock, Quantity: float64(res.Action.Quantity), Multiplier: 1, Currency: core.Currency, Spot: res.Holding.Price}
 		with := mandate.Evaluate(mandate.WithLeg(*kept, leg))
 		if with.Status != mandate.StatusWithin || with.Risk.SDAnnualBase > core.HeadroomFactor*with.Capital.BudgetAnnualSD+1e-6 {
@@ -306,7 +306,7 @@ func TestCoreTargetFrozenMonthDriftAndCeiling(t *testing.T) {
 	frozenAt, target := first.Decision.FrozenAt, first.Sizing.Target
 	// A restart: the frozen month is read back from the database, once the
 	// background lane has resolved the contract again.
-	srv.coreTargets = coreTargetStore{}
+	srv.engines.coreTargets = coreTargetStore{}
 	srv.now = func() time.Time { return mandateTestNow.Add(time.Hour) }
 	coreAnswer(t, srv, coreTestListing())
 	again := coreEvaluate(t, srv)
@@ -382,7 +382,7 @@ func TestCoreTargetHolds(t *testing.T) {
 			other.ConID = 9031
 			coreAnswer(t, s, coreTestListing(), other)
 		}, "no IBCF daily history yet; the desk reads it on IBIS"},
-		{"not resolved", func(_ *risk.Constitution, s *Server) { s.coreTargets.pins = nil }, "the core's contract is not resolved yet"},
+		{"not resolved", func(_ *risk.Constitution, s *Server) { s.engines.coreTargets.pins = nil }, "the core's contract is not resolved yet"},
 		{"stale series", func(_ *risk.Constitution, s *Server) {
 			series := *s.mandateHistorySeries(context.Background(), coreSeriesKey(coreTestConID))
 			series.Dates, series.Closes = series.Dates[:len(series.Dates)-3], series.Closes[:len(series.Closes)-3]
@@ -444,7 +444,7 @@ func TestCoreTargetAbsentChangesNothing(t *testing.T) {
 		t.Fatalf("inactive: %+v %v", res, err)
 	}
 	srv.refreshCoreTarget(t.Context())
-	if len(srv.coreTargets.frozen) != 0 {
+	if len(srv.engines.coreTargets.frozen) != 0 {
 		t.Fatal("an inactive core froze a month")
 	}
 	// The core series is judged fresh on the calendar its read named, the

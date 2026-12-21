@@ -151,7 +151,7 @@ func (s *Server) handleAlertDeliveryProof(ctx context.Context, req *rpc.Request)
 	if s.now != nil {
 		now = s.now().UTC()
 	}
-	res, err := s.pushDeliveryProof.record(ctx, proof, now)
+	res, err := s.accounts.pushDeliveryProof.record(ctx, proof, now)
 	if err != nil {
 		return nil, err
 	}

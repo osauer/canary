@@ -177,7 +177,7 @@ func sessionLossServerWith(t *testing.T, f *fakeTWS, at string, configure func(*
 	s.cfg.Daemon = config.Daemon{LogCalendarMode: "scheduled", LogMarkets: []string{"us_equity"}, LogBeforeOpenMinutes: new(120), LogAfterCloseMinutes: new(90)}
 	s.logger = NewLogger(out, "debug")
 	s.now = func() time.Time { return now }
-	s.gatewaySchedule.view.Store(compileGatewaySchedule(now, []marketcal.Market{marketcal.MarketUSEquity, marketcal.MarketUSOptions}, 2*time.Hour, 90*time.Minute, false))
+	s.gateway.gatewaySchedule.view.Store(compileGatewaySchedule(now, []marketcal.Market{marketcal.MarketUSEquity, marketcal.MarketUSOptions}, 2*time.Hour, 90*time.Minute, false))
 	if configure != nil {
 		configure(s)
 	}
@@ -187,7 +187,7 @@ func sessionLossServerWith(t *testing.T, f *fakeTWS, at string, configure func(*
 	}
 	s.endpoint = ep
 	s.connectWithFailover(t.Context(), ep)
-	if c := s.gatewayConnectorForTest(); c == nil || !c.IsReady() || !s.postConnectSetupDone.Load() {
+	if c := s.gatewayConnectorForTest(); c == nil || !c.IsReady() || !s.gateway.postConnectSetupDone.Load() {
 		t.Fatalf("initial session not ready:\n%s", out.String())
 	}
 	waitRegimePrewarm(t, s)
@@ -240,11 +240,11 @@ func waitSessionLost(t *testing.T, cs ...*ibkrlib.Connector) {
 func reconnectForTest(t *testing.T, s *Server) {
 	t.Helper()
 	s.mu.Lock()
-	s.connectInFlight = true
+	s.gateway.connectInFlight = true
 	s.mu.Unlock()
 	s.reconnectFlow(t.Context())
 	s.mu.Lock()
-	s.connectInFlight = false
+	s.gateway.connectInFlight = false
 	s.mu.Unlock()
 	if c := s.gatewayConnectorForTest(); c == nil || !c.IsReady() {
 		t.Fatal("reconnect did not seat a new session")
@@ -463,7 +463,7 @@ func TestBreadthConnectFailureFollowsDuty(t *testing.T) {
 			now := scheduleTime(t, tc.at)
 			out := &lockedBuffer{}
 			s := &Server{cfg: &config.Resolved{Daemon: config.Daemon{LogCalendarMode: "scheduled"}}, logger: NewLogger(out, "info"), now: func() time.Time { return now }}
-			s.gatewaySchedule.view.Store(compileGatewaySchedule(now, []marketcal.Market{marketcal.MarketUSEquity, marketcal.MarketUSOptions}, 2*time.Hour, 90*time.Minute, false))
+			s.gateway.gatewaySchedule.view.Store(compileGatewaySchedule(now, []marketcal.Market{marketcal.MarketUSEquity, marketcal.MarketUSOptions}, 2*time.Hour, 90*time.Minute, false))
 			s.breadthConnectWarnf("breadth bulk connector: not ready after Start (cid=%d); skipping", 16)
 			s.releaseBreadthConnect(false)
 			s.breadthConnectWarnf("breadth bulk connector: not ready after Start (cid=%d); skipping", 16)
@@ -491,13 +491,13 @@ func TestBreadthDialFailureBesideReadyPrimaryFollowsDuty(t *testing.T) {
 
 			f.rejecting.Store(true) // TWS turns the bulk lane's client away
 			s.mu.Lock()
-			s.connectInFlight = true // as inside postConnectSetup
+			s.gateway.connectInFlight = true // as inside postConnectSetup
 			s.breadthLane.breadthConnectInFlight = true
 			ep := s.endpoint
 			s.mu.Unlock()
 			s.breadthConnectFlow(t.Context(), ep)
 			s.mu.Lock()
-			s.connectInFlight = false
+			s.gateway.connectInFlight = false
 			s.mu.Unlock()
 
 			logged := settledLog(out, mark)
@@ -525,7 +525,7 @@ func TestBreadthFailureStartedOffDutyWarnsWhenDutyBegins(t *testing.T) {
 	now := scheduleTime(t, "2026-10-08T10:00:00Z") // Thu 12:00 CEST, before the US duty window
 	out := &lockedBuffer{}
 	s := &Server{cfg: &config.Resolved{Daemon: config.Daemon{LogCalendarMode: "scheduled"}}, logger: NewLogger(out, "debug"), now: func() time.Time { return now }}
-	s.gatewaySchedule.view.Store(compileGatewaySchedule(now, []marketcal.Market{marketcal.MarketUSEquity, marketcal.MarketUSOptions}, 2*time.Hour, 90*time.Minute, false))
+	s.gateway.gatewaySchedule.view.Store(compileGatewaySchedule(now, []marketcal.Market{marketcal.MarketUSEquity, marketcal.MarketUSOptions}, 2*time.Hour, 90*time.Minute, false))
 	fail := func() {
 		s.breadthConnectWarnf("breadth bulk connector: not ready after Start (cid=%d); skipping", 16)
 		s.releaseBreadthConnect(false)
@@ -574,9 +574,9 @@ func TestPoisonedOpenOrderSnapshotRedialsThePrimarySession(t *testing.T) {
 				return now.Add(-40 * time.Second), errors.New("synthetic: no openOrderEnd"), true
 			}
 
-			s.brokerWriteMu.Lock()
+			s.brokerWrites.brokerWriteMu.Lock()
 			s.redialPoisonedOpenOrderSnapshot(old, now)
-			s.brokerWriteMu.Unlock()
+			s.brokerWrites.brokerWriteMu.Unlock()
 			if !old.IsReady() {
 				t.Fatalf("the session was lost under a broker write: %v", old.SessionLossCause())
 			}
@@ -637,9 +637,9 @@ func TestPoisonedOpenOrderSnapshotWaitsForTheBackendLink(t *testing.T) {
 		return now.Add(-40 * time.Second), errors.New("synthetic: no openOrderEnd"), true
 	}
 	// An earlier redial stands inside its quiet hour.
-	s.answerPath.mu.Lock()
-	s.answerPath.lane(rpc.AnswerPathLanePrimary).snapshotRedialedAt = now.Add(-10 * time.Minute)
-	s.answerPath.mu.Unlock()
+	s.gateway.answerPath.mu.Lock()
+	s.gateway.answerPath.lane(rpc.AnswerPathLanePrimary).snapshotRedialedAt = now.Add(-10 * time.Minute)
+	s.gateway.answerPath.mu.Unlock()
 
 	link := ibkrlib.BackendLinkReport{Down: true, ChangedAt: now.Add(-time.Minute)}
 	s.testSeams.backendLinkFn = func(*ibkrlib.Connector) ibkrlib.BackendLinkReport { return link }
@@ -689,9 +689,9 @@ func TestPoisonedOpenOrderSnapshotOnASessionDialledDuringTheOutage(t *testing.T)
 	s.testSeams.snapshotPoisonedFn = func(*ibkrlib.Connector) (time.Time, error, bool) {
 		return now.Add(-40 * time.Second), errors.New("synthetic: no openOrderEnd"), true
 	}
-	s.answerPath.mu.Lock()
-	s.answerPath.lane(rpc.AnswerPathLanePrimary).snapshotRedialedAt = now.Add(-10 * time.Minute)
-	s.answerPath.mu.Unlock()
+	s.gateway.answerPath.mu.Lock()
+	s.gateway.answerPath.lane(rpc.AnswerPathLanePrimary).snapshotRedialedAt = now.Add(-10 * time.Minute)
+	s.gateway.answerPath.mu.Unlock()
 
 	link := ibkrlib.BackendLinkReport{Broken: true}
 	s.testSeams.backendLinkFn = func(*ibkrlib.Connector) ibkrlib.BackendLinkReport { return link }
@@ -734,7 +734,7 @@ func TestPoisonedSnapshotRecoversOnTheRedialledSession(t *testing.T) {
 	f.answerOpenOrders = func(session, nth int) bool { return session > 1 || nth == 1 }
 	s, out := sessionLossServerWith(t, f, "2026-10-07T18:00:00Z", func(s *Server) {
 		s.cfg.Gateway.Account = "DU1234567"
-		s.openOrderSnapshotProtocolTimeout = 200 * time.Millisecond
+		s.orders.openOrderSnapshotProtocolTimeout = 200 * time.Millisecond
 		s.now = time.Now // snapshot receipts carry real times
 	})
 	old := s.gatewayConnectorForTest()
@@ -783,7 +783,7 @@ func TestPoisonedSnapshotRecoversOnTheRedialledSession(t *testing.T) {
 	var fresh *ibkrlib.Connector
 	for {
 		s.mu.Lock()
-		fresh, inFlight := s.connector, s.connectInFlight
+		fresh, inFlight := s.connector, s.gateway.connectInFlight
 		s.mu.Unlock()
 		if fresh != nil && fresh != old && fresh.IsReady() && !inFlight {
 			break
@@ -906,9 +906,9 @@ func TestHeldPortfolioRedialsThePrimarySession(t *testing.T) {
 	s.testSeams.backendLinkFn = func(*ibkrlib.Connector) ibkrlib.BackendLinkReport { return ibkrlib.BackendLinkReport{Down: true} }
 	s.redialHeldPortfolio(old, now.Add(portfolioHoldRedialAfter))
 	s.testSeams.backendLinkFn = nil
-	s.brokerWriteMu.Lock()
+	s.brokerWrites.brokerWriteMu.Lock()
 	s.redialHeldPortfolio(old, now.Add(portfolioHoldRedialAfter))
-	s.brokerWriteMu.Unlock()
+	s.brokerWrites.brokerWriteMu.Unlock()
 	time.Sleep(50 * time.Millisecond)
 	if !old.IsReady() {
 		t.Fatal("redialled before the hold was due, without the IBKR link or under a broker write")

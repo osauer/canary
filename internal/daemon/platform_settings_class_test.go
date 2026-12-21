@@ -38,7 +38,7 @@ func TestPlatformSettingsClassesByOrigin(t *testing.T) {
 		for _, origin := range []string{"", rpc.OrderOriginAgent, rpc.OrderOriginHumanTTY, rpc.OrderOriginPairedDevice, "daemon-preauthorised"} {
 			t.Run(class+"/"+nonEmptyString(origin, "missing"), func(t *testing.T) {
 				srv := newPlatformSettingsTestServer(t, config.Trading{Mode: config.TradingModeLive})
-				before := srv.platformSettings.snapshot()
+				before := srv.policies.platformSettings.snapshot()
 				field := ""
 				if origin != "" {
 					field = `,"origin":"` + origin + `"`
@@ -47,7 +47,7 @@ func TestPlatformSettingsClassesByOrigin(t *testing.T) {
 				if want := slices.Contains(allowed[class], origin); want != (err == nil) {
 					t.Fatalf("%s write from %q: err = %v, want allowed %v", class, origin, err, want)
 				}
-				if err != nil && !reflect.DeepEqual(srv.platformSettings.snapshot(), before) {
+				if err != nil && !reflect.DeepEqual(srv.policies.platformSettings.snapshot(), before) {
 					t.Fatal("a refused write changed the settings")
 				}
 			})
@@ -58,7 +58,7 @@ func TestPlatformSettingsClassesByOrigin(t *testing.T) {
 	if _, err := srv.handleSettingsUpdate(context.Background(), &rpc.Request{Params: []byte(`{"chains":{"recorder":{"symbols":["SYNA"],"enabled":false}},"origin":"agent"}`)}); err == nil {
 		t.Fatal("an agent's mixed patch was accepted")
 	}
-	if got := chainRecorderSettingsFrom(srv.platformSettings.snapshot()); !slices.Equal(got.Symbols, chainrec.DefaultSymbols) {
+	if got := chainRecorderSettingsFrom(srv.policies.platformSettings.snapshot()); !slices.Equal(got.Symbols, chainrec.DefaultSymbols) {
 		t.Fatalf("the refused mixed patch wrote %+v", got)
 	}
 	// The registry gives every key a class the gate knows.

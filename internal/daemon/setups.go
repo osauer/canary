@@ -146,41 +146,41 @@ func (s *Server) evaluateSetup(ctx context.Context, p rpc.SetupEvaluateParams, n
 	ev.contract = base.Contract
 	rawKey, _ := json.Marshal(base.Contract)
 	contractKey := string(rawKey)
-	key := s.setupProfiles.rowKey(contractKey, current.Date, historical)
+	key := s.setups.setupProfiles.rowKey(contractKey, current.Date, historical)
 	// A cached profile is read without the gate. Cold collection is serialized
 	// so one watchlist cannot fan out into hundreds of HMDS reads; the
 	// underlying client retains its own pacing.
-	profile, observed, missing := s.setupProfiles.assemble(key, current.Date, prior)
+	profile, observed, missing := s.setups.setupProfiles.assemble(key, current.Date, prior)
 	if len(missing) > 0 {
 		// A remembered miss answers without a read until it expires.
-		if reason, ok := s.setupProfiles.miss(contractKey, current.Date, now); ok {
+		if reason, ok := s.setups.setupProfiles.miss(contractKey, current.Date, now); ok {
 			return unavailable("baseline_history_unavailable: " + reason), nil
 		}
-		if err := s.setupProfiles.lock(ctx); err != nil {
+		if err := s.setups.setupProfiles.lock(ctx); err != nil {
 			return unavailable("profile_acquisition_cancelled"), nil
 		}
 		// Another request may have filled the profile, or failed to, while
 		// this one waited.
-		profile, observed, missing = s.setupProfiles.assemble(key, current.Date, prior)
+		profile, observed, missing = s.setups.setupProfiles.assemble(key, current.Date, prior)
 		var reason string
 		if len(missing) > 0 {
-			reason, _ = s.setupProfiles.miss(contractKey, current.Date, s.setupClock())
+			reason, _ = s.setups.setupProfiles.miss(contractKey, current.Date, s.setupClock())
 		}
 		if len(missing) > 0 && reason == "" {
 			var e error
 			profile, observed, e = s.acquireSetupProfile(ctx, c, contract, key, current.Date, prior, missing)
 			switch {
 			case e == nil:
-				s.setupProfiles.clearMiss(contractKey, current.Date)
+				s.setups.setupProfiles.clearMiss(contractKey, current.Date)
 			case ctx.Err() != nil || !c.Current(binding):
 				// The caller's cancellation or a broker reconnect says nothing
 				// about the history; the next evaluation reads again.
 				reason = e.Error()
 			default:
-				reason = s.setupProfiles.rememberMiss(contractKey, current.Date, e.Error(), s.setupClock())
+				reason = s.setups.setupProfiles.rememberMiss(contractKey, current.Date, e.Error(), s.setupClock())
 			}
 		}
-		s.setupProfiles.unlock()
+		s.setups.setupProfiles.unlock()
 		if reason != "" {
 			return unavailable("baseline_history_unavailable: " + reason), nil
 		}
@@ -253,7 +253,7 @@ func (s *Server) acquireSetupProfile(ctx context.Context, c setupBarSource, cont
 			complete = append(complete, setupProfileSession{session: session, acquired: acquired})
 		}
 	}
-	prior, observed, still := s.setupProfiles.fill(key, session, window, complete)
+	prior, observed, still := s.setups.setupProfiles.fill(key, session, window, complete)
 	if readErr != nil {
 		return nil, time.Time{}, readErr
 	}

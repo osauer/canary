@@ -18,7 +18,11 @@ func TestReportingCostsRequiresConfirmedAccount(t *testing.T) {
 		"one": {Account: "SYNTHETIC_ACCOUNT_A", Record: recs[0]},
 		"two": {Account: "SYNTHETIC_ACCOUNT_B", Record: recs[1]},
 	}}
-	srv := &Server{fillQuotes: rt}
+	srv := &Server{
+		accounts: accountRuntime{
+			fillQuotes: rt,
+		},
+	}
 	res, err := srv.handleReportingCosts(t.Context(), &rpc.Request{Params: []byte(`{}`)})
 	if err == nil || res != nil {
 		t.Fatalf("unknown account must refuse report, got %+v, %v", res, err)
@@ -69,7 +73,7 @@ func TestCostsSurviveTradingAuthorityChangesAndReload(t *testing.T) {
 	for i, mode := range []string{"live", "disabled", ""} {
 		rec := fillQuoteTestRecords()[i]
 		rec.Mode = mode
-		if err := prior.fillQuotes.append("DU1234567", rec); err != nil {
+		if err := prior.accounts.fillQuotes.append("DU1234567", rec); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -78,7 +82,7 @@ func TestCostsSurviveTradingAuthorityChangesAndReload(t *testing.T) {
 		t.Fatal(err)
 	}
 	s := newOrderPreviewTestServer(t, config.Trading{Mode: config.TradingModeDisabled})
-	s.fillQuotes = rt
+	s.accounts.fillQuotes = rt
 	s.cfg.Gateway.Account = ""
 	s.endpoint.Account = ""
 	s.testSeams.gatewayAccountForTrading = func() string { return "DU1234567" }

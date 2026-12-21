@@ -67,7 +67,7 @@ func (s *Server) submitOptionExercise(ctx context.Context, payload orderPreviewT
 	if err := s.requireBrokerWriteTransactionCurrent(binding); err != nil {
 		return err
 	}
-	if err := s.orderJournal.StagePreTransmit(payload.TokenID, payload.AuthorityEpoch, payload.SignerGeneration, 0, corestore.ActionExercise, coreOrderOrigin(origin), []orderJournalEvent{confirm, attempt}); err != nil {
+	if err := s.orders.orderJournal.StagePreTransmit(payload.TokenID, payload.AuthorityEpoch, payload.SignerGeneration, 0, corestore.ActionExercise, coreOrderOrigin(origin), []orderJournalEvent{confirm, attempt}); err != nil {
 		return fmt.Errorf("%w: stage option exercise: %w", ErrTradingDisabled, err)
 	}
 	req := ibkrlib.OptionExerciseRequest{

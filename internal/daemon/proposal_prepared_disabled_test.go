@@ -16,7 +16,7 @@ func TestPreparedProposalCannotSubmitFromReadOnlyBuild(t *testing.T) {
 	srv := newOrderPreviewTestServer(t, config.Trading{Mode: config.TradingModePaper})
 	engine := &proposalEngine{server: srv, now: srv.now}
 	token := mintPreviewTokenForConfirmTest(t, srv, rpc.OrderWhatIfResult{Status: rpc.OrderWhatIfStatusAccepted, Available: true})
-	payload, err := srv.orderTokens.verify(token)
+	payload, err := srv.orders.orderTokens.verify(token)
 	if err != nil {
 		t.Fatal(err)
 	}

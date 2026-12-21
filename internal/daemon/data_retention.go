@@ -25,10 +25,10 @@ const (
 )
 
 func (s *Server) startDataRetentionLoop(ctx context.Context) {
-	if s == nil || ctx == nil || ctx.Err() != nil || !s.productionStateDatabase || s.coreStore == nil {
+	if s == nil || ctx == nil || ctx.Err() != nil || !s.storage.productionStateDatabase || s.coreStore == nil {
 		return
 	}
-	s.retentionLoopWG.Go(func() {
+	s.storage.retentionLoopWG.Go(func() {
 		s.runDataRetentionPass(ctx, s.now())
 		ticker := time.NewTicker(retentionSweepEvery)
 		defer ticker.Stop()

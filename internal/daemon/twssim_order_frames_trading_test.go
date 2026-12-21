@@ -42,7 +42,7 @@ func TestSimulatedTWSOrderFramesStayFastOnALargeJournal(t *testing.T) {
 		}
 		batch = append(batch, ev)
 		if len(batch) == 1000 {
-			if err := d.srv.orderJournal.AppendAll(batch); err != nil {
+			if err := d.srv.orders.orderJournal.AppendAll(batch); err != nil {
 				t.Fatal(err)
 			}
 			batch = nil
@@ -102,7 +102,7 @@ func TestSimulatedTWSOrderFramesStayFastOnALargeJournal(t *testing.T) {
 	// nothing, and holds exactly the sixteen working orders set up. The
 	// snapshot carries an event per frame it collected, so orders are counted
 	// by identity.
-	deadline := d.srv.openOrderSnapshotProtocolTimeout
+	deadline := d.srv.orders.openOrderSnapshotProtocolTimeout
 	if deadline == 0 {
 		deadline = ibkrlib.DefaultOpenOrderSnapshotTimeout
 	}

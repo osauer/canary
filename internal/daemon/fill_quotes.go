@@ -411,7 +411,7 @@ func (rt *fillQuoteRuntime) fillsBetween(scope brokerStateScope, from, to time.T
 // mandateFillsBetween rejects a poll from a departed physical broker session,
 // even when its account and mode still match after a reconnect.
 func (s *Server) mandateFillsBetween(scope brokerStateScope, from, to time.Time) ([]rpc.FillQuoteRecord, bool) {
-	rt := s.fillQuotes
+	rt := s.accounts.fillQuotes
 	if rt == nil {
 		return nil, false
 	}
@@ -520,7 +520,7 @@ func (s *Server) fillQuoteAllClients(authority *orderPreviewBrokerAuthority, cli
 	if authority == nil {
 		return false
 	}
-	diagnostic, ok := s.gatewaySetup.get(authority.connectorEpoch)
+	diagnostic, ok := s.gateway.gatewaySetup.get(authority.connectorEpoch)
 	return ok && diagnostic.State == "observed" && diagnostic.Settings != nil &&
 		diagnostic.Settings.MasterClientID != nil && *diagnostic.Settings.MasterClientID == clientID
 }
@@ -528,12 +528,12 @@ func (s *Server) fillQuoteAllClients(authority *orderPreviewBrokerAuthority, cli
 // FillQuoteByExecID returns the retained quote for one execution. It is the
 // lookup the scorecard can use in place of its no_fill_quote reason.
 func (s *Server) FillQuoteByExecID(execID string) (rpc.FillQuoteRecord, bool) {
-	if s == nil || s.fillQuotes == nil {
+	if s == nil || s.accounts.fillQuotes == nil {
 		return rpc.FillQuoteRecord{}, false
 	}
-	s.fillQuotes.mu.Lock()
-	defer s.fillQuotes.mu.Unlock()
-	stored, ok := s.fillQuotes.records[strings.TrimSpace(execID)]
+	s.accounts.fillQuotes.mu.Lock()
+	defer s.accounts.fillQuotes.mu.Unlock()
+	stored, ok := s.accounts.fillQuotes.records[strings.TrimSpace(execID)]
 	return stored.Record, ok
 }
 
@@ -541,14 +541,14 @@ func (s *Server) FillQuoteByExecID(execID string) (rpc.FillQuoteRecord, bool) {
 // execution time is closest to at, within tolerance, skipping the execution
 // ids in exclude (records another match already claimed).
 func (s *Server) FillQuoteNear(conID int, at time.Time, tolerance time.Duration, exclude map[string]bool) (rpc.FillQuoteRecord, bool) {
-	if s == nil || s.fillQuotes == nil || conID <= 0 || at.IsZero() || tolerance < 0 {
+	if s == nil || s.accounts.fillQuotes == nil || conID <= 0 || at.IsZero() || tolerance < 0 {
 		return rpc.FillQuoteRecord{}, false
 	}
-	s.fillQuotes.mu.Lock()
-	defer s.fillQuotes.mu.Unlock()
+	s.accounts.fillQuotes.mu.Lock()
+	defer s.accounts.fillQuotes.mu.Unlock()
 	var best rpc.FillQuoteRecord
 	found := false
-	for _, stored := range s.fillQuotes.records {
+	for _, stored := range s.accounts.fillQuotes.records {
 		rec := stored.Record
 		if rec.Contract.ConID != conID || rec.ExecTime.IsZero() || exclude[rec.ExecID] {
 			continue
@@ -618,14 +618,14 @@ func fillQuoteSidesReason(bid, ask *float64) string {
 // (order reference or preview token) is a Canary fill; any other execution
 // reaching this client's callback was placed elsewhere.
 func (s *Server) offerFillQuoteCapture(ev orderJournalEvent) {
-	if s == nil || s.fillQuotes == nil || !fillQuoteEligibleJournalEvent(ev) {
+	if s == nil || s.accounts.fillQuotes == nil || !fillQuoteEligibleJournalEvent(ev) {
 		return
 	}
 	source := rpc.FillQuoteSourceBroker
 	if strings.TrimSpace(ev.OrderRef) != "" || strings.TrimSpace(ev.PreviewTokenID) != "" {
 		source = rpc.FillQuoteSourceCanary
 	}
-	s.fillQuotes.enqueue(fillQuoteFillFromJournal(ev, source))
+	s.accounts.fillQuotes.enqueue(fillQuoteFillFromJournal(ev, source))
 }
 
 func fillQuoteEligibleJournalEvent(ev orderJournalEvent) bool {
@@ -725,7 +725,7 @@ func fillQuoteExecTime(raw string, receipt time.Time) (time.Time, string) {
 // runFillQuoteLoop captures queued fills every second and polls the account's
 // executions every minute while the broker session is up.
 func (s *Server) runFillQuoteLoop(ctx context.Context) {
-	if s == nil || s.fillQuotes == nil {
+	if s == nil || s.accounts.fillQuotes == nil {
 		return
 	}
 	sweep := time.NewTicker(fillQuoteSweepEvery)
@@ -746,9 +746,9 @@ func (s *Server) runFillQuoteLoop(ctx context.Context) {
 }
 
 func (s *Server) captureQueuedFillQuotes(ctx context.Context) {
-	s.fillQuotes.retryCaptured()
+	s.accounts.fillQuotes.retryCaptured()
 	for ctx.Err() == nil {
-		f, ok := s.fillQuotes.pop()
+		f, ok := s.accounts.fillQuotes.pop()
 		if !ok {
 			return
 		}
@@ -769,7 +769,7 @@ func (s *Server) fillQuoteAccountStatus(ep discover.Endpoint) rpc.TradingStatus 
 // every one not yet retained. Which clients' executions come back is TWS's
 // decision; the report says what has been proven.
 func (s *Server) pollAccountExecutions(ctx context.Context) {
-	rt := s.fillQuotes
+	rt := s.accounts.fillQuotes
 	if rt == nil {
 		return
 	}
@@ -824,7 +824,7 @@ func (rt *fillQuoteRuntime) markBackfilled(scope brokerStateScope, clientID int,
 // backfill that did not complete is owed again next poll; an empty complete
 // answer (a server that returns nothing for the field) settles it.
 func (s *Server) pollExecutionsFrom(ctx context.Context, status rpc.TradingStatus, epoch uint64, fetch fillQuoteFetch, outcome fillQuotePoll) {
-	rt := s.fillQuotes
+	rt := s.accounts.fillQuotes
 	now := outcome.at
 	authority := outcome.authority
 	pollCtx, cancel := context.WithTimeout(ibkrlib.WithRequestPriority(ctx, ibkrlib.PriorityBackground), fillQuotePollBudget)
@@ -895,7 +895,7 @@ func (s *Server) captureFillQuote(ctx context.Context, f fillQuoteFill) {
 	started := s.orderNow()
 	if f.backfilled {
 		rec.Quote = rpc.FillQuote{Status: rpc.FillQuoteUnavailable, Reason: fillQuoteReasonBackfilled, ReadStartedAt: started.UTC(), ReadAt: started.UTC()}
-		if err := s.fillQuotes.append(f.account, rec); err != nil {
+		if err := s.accounts.fillQuotes.append(f.account, rec); err != nil {
 			s.warnf("fill quote %s: %v", rec.ExecID, err)
 		}
 		return
@@ -903,13 +903,13 @@ func (s *Server) captureFillQuote(ctx context.Context, f fillQuoteFill) {
 	read, err := s.readFillQuote(ctx, rec.Contract)
 	rec.Quote = fillQuoteFromRead(read, err, rec.ExecTime, started, s.orderNow())
 	rec.BaseCurrency, rec.FXRate, rec.FXSource, rec.FXReason = s.fillQuoteFX(ctx, rec.Contract.Currency)
-	if err := s.fillQuotes.append(f.account, rec); err != nil {
+	if err := s.accounts.fillQuotes.append(f.account, rec); err != nil {
 		s.warnf("fill quote %s: %v", rec.ExecID, err)
 	}
 }
 
 func (s *Server) readFillQuote(ctx context.Context, contract rpc.ContractParams) (fillQuoteRead, error) {
-	if rt := s.fillQuotes; rt != nil && rt.quote != nil {
+	if rt := s.accounts.fillQuotes; rt != nil && rt.quote != nil {
 		return rt.quote(ctx, contract, fillQuoteReadBudget)
 	}
 	if contract.ConID <= 0 {
@@ -977,7 +977,7 @@ func fillQuoteFromRead(read fillQuoteRead, err error, eventAt, started, finished
 // rate at this moment: a fresh cached rate, else a live read, else the last
 // known rate within the cache lifetime.
 func (s *Server) fillQuoteFX(ctx context.Context, currency string) (base string, rate *float64, source, reason string) {
-	if rt := s.fillQuotes; rt != nil && rt.fx != nil {
+	if rt := s.accounts.fillQuotes; rt != nil && rt.fx != nil {
 		return rt.fx(ctx, currency)
 	}
 	ccy := normCcy(currency)
@@ -998,8 +998,8 @@ func (s *Server) fillQuoteFX(ctx context.Context, currency string) (base string,
 	if base == ccy {
 		return base, new(1.0), "same_currency", ""
 	}
-	if s.fxRates != nil {
-		if r, _, ok := s.fxRates.get(base, ccy, fxCacheFreshWindow); ok {
+	if s.marketCaches.fxRates != nil {
+		if r, _, ok := s.marketCaches.fxRates.get(base, ccy, fxCacheFreshWindow); ok {
 			return base, &r, "cache", ""
 		}
 	}
@@ -1007,14 +1007,14 @@ func (s *Server) fillQuoteFX(ctx context.Context, currency string) (base string,
 		fxCtx, cancel := context.WithTimeout(ibkrlib.WithRequestPriority(ctx, ibkrlib.PriorityBackground), fillQuoteFXBudget)
 		defer cancel()
 		if r, ok := resolveBasePerCurrencyFXRate(fxCtx, c, base, ccy, fillQuoteFXBudget); ok && r > 0 {
-			if s.fxRates != nil {
-				s.fxRates.put(base, ccy, r)
+			if s.marketCaches.fxRates != nil {
+				s.marketCaches.fxRates.put(base, ccy, r)
 			}
 			return base, &r, "live", ""
 		}
 	}
-	if s.fxRates != nil {
-		if r, _, ok := s.fxRates.get(base, ccy, fxCacheTTL); ok {
+	if s.marketCaches.fxRates != nil {
+		if r, _, ok := s.marketCaches.fxRates.get(base, ccy, fxCacheTTL); ok {
 			return base, &r, "cache_stale", ""
 		}
 	}
@@ -1044,9 +1044,9 @@ func (s *Server) handleReportingCosts(_ context.Context, req *rpc.Request) (*rpc
 	var records []rpc.FillQuoteRecord
 	var poll fillQuotePoll
 	polling := false
-	if s.fillQuotes != nil {
-		records = s.fillQuotes.list(status.Account, status.Mode)
-		poll = s.fillQuotes.pollFor(status)
+	if s.accounts.fillQuotes != nil {
+		records = s.accounts.fillQuotes.list(status.Account, status.Mode)
+		poll = s.accounts.fillQuotes.pollFor(status)
 		polling = true
 	}
 	result := buildReportingCosts(records, p.Month, status.Mode, status.ClientID, poll, polling, now)
@@ -1169,11 +1169,11 @@ func executionVisibility(clientID int, poll fillQuotePoll) rpc.ExecutionVisibili
 // executionVisibilityHealth is the `canary status` row, read from the same
 // poll state the costs report reads; nil while the store is not bound.
 func (s *Server) executionVisibilityHealth(ep discover.Endpoint) *rpc.ExecutionVisibilityHealth {
-	if s == nil || s.fillQuotes == nil {
+	if s == nil || s.accounts.fillQuotes == nil {
 		return nil
 	}
 	status := s.fillQuoteAccountStatus(ep)
-	v := executionVisibility(status.ClientID, s.fillQuotes.pollFor(status))
+	v := executionVisibility(status.ClientID, s.accounts.fillQuotes.pollFor(status))
 	return &v
 }
 

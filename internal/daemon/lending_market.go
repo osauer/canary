@@ -60,10 +60,10 @@ func (s *Server) handleLendingMarket(ctx context.Context, req *rpc.Request) (*rp
 	if err != nil {
 		return nil, err
 	}
-	if s.marketEvents == nil {
+	if s.marketCaches.marketEvents == nil {
 		s.installMarketEventCache()
 	}
-	bulk, health, _ := s.marketEvents.loadBorrowFees(ctx)
+	bulk, health, _ := s.marketCaches.marketEvents.loadBorrowFees(ctx)
 	now := s.now().UTC()
 	rows := s.lendingMarketRowsForFamily(bulk, health, symbols, now, "named")
 	return &rpc.LendingMarketResult{Kind: "lending_market", Symbols: symbols, Rows: rows}, nil
@@ -78,7 +78,7 @@ func (s *Server) lendingMarketRows(bulk marketEventBorrowFeeEntry, health rpc.So
 func (s *Server) lendingMarketRowsForFamily(bulk marketEventBorrowFeeEntry, health rpc.SourceHealth, symbols []string, now time.Time, family string, displayed ...[]string) []rpc.LendingMarketRow {
 	usable := borrowFeeFTPPolicyUsable(health) && !bulk.AsOf.IsZero() && !bulk.FetchedAt.IsZero() && !bulk.FetchedAt.After(now) && !bulk.AsOf.After(bulk.FetchedAt) && now.Sub(bulk.AsOf) <= 96*time.Hour
 	out := make([]rpc.LendingMarketRow, 0, len(symbols))
-	cache := &s.lendingMarket
+	cache := &s.marketCaches.lendingMarket
 	cache.mu.Lock()
 	defer cache.mu.Unlock()
 	if cache.entries == nil {
@@ -286,7 +286,7 @@ func lendingForegroundTier(e lendingMarketEntry, lastDay string) int {
 
 // One joined, background-priority worker; no fan-out from a screen read.
 func (s *Server) startLendingMarketRefresh(ctx context.Context) {
-	s.marketData.loopWG.Go(func() {
+	s.marketCaches.marketData.loopWG.Go(func() {
 		ticker := time.NewTicker(2 * time.Second)
 		defer ticker.Stop()
 		for {
@@ -312,7 +312,7 @@ type lendingMarketReader func(context.Context, lendingMarketEntry) (rpc.LendingM
 func (s *Server) refreshLendingMarketOnce(ctx context.Context, read lendingMarketReader) {
 	s.loadLendingContractVerdicts()
 	now := s.now().UTC()
-	cache := &s.lendingMarket
+	cache := &s.marketCaches.lendingMarket
 	cache.mu.Lock()
 	symbol, selected := selectLendingMarket(cache, now, lendingCompletedSession(now))
 	verdictUntil, disowned := cache.verdictUntil(selected.contract.ConID, now)

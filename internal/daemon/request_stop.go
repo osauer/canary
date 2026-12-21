@@ -21,13 +21,13 @@ func (s *Server) handleTradeProposalsRequestStop(ctx context.Context, req *rpc.R
 	if err := decodeFor(api.TradeProposalsRequestStop, req.Params, &p); err != nil {
 		return nil, err
 	}
-	if s.tradeProposals == nil {
+	if s.engines.tradeProposals == nil {
 		return &rpc.TradeProposalRequestStopResult{
 			AsOf:     s.orderNow(),
 			Blockers: []rpc.TradingBlocker{{Code: "proposal_engine_unavailable", Message: "proposal engine is unavailable"}},
 		}, nil
 	}
-	res, err := s.tradeProposals.RequestStop(ctx, p)
+	res, err := s.engines.tradeProposals.RequestStop(ctx, p)
 	return &res, err
 }
 
@@ -56,8 +56,8 @@ func (e *proposalEngine) RequestStop(ctx context.Context, p rpc.TradeProposalReq
 		out.Blockers = blockers
 		return out, nil
 	}
-	if e.server.protectionPolicies != nil {
-		policy, policyStatus := e.server.protectionPolicies.Active()
+	if e.server.policies.protectionPolicies != nil {
+		policy, policyStatus := e.server.policies.protectionPolicies.Active()
 		if policyStatus.Status == rpc.ProtectionPolicyStatusActive || policyStatus.Status == rpc.ProtectionPolicyStatusDefault {
 			if !policy.Buckets.TrailingStop.Enabled || !policy.Buckets.TrailingStop.StockETF.Enabled {
 				out.Blockers = []rpc.TradingBlocker{{

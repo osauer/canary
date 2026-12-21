@@ -423,8 +423,8 @@ func (e *proposalEngine) SubmitBundle(ctx context.Context, p rpc.TradeProposalSu
 	// waits, a status read finds it submitted and being sent, never prepared,
 	// and a second request is refused as consumed.
 	if e.server != nil {
-		e.server.brokerWriteMu.Lock()
-		defer e.server.brokerWriteMu.Unlock()
+		e.server.brokerWrites.brokerWriteMu.Lock()
+		defer e.server.brokerWrites.brokerWriteMu.Unlock()
 	}
 	finish := func(blockers []rpc.TradingBlocker) (rpc.TradeProposalSubmitBundleResult, error) {
 		out.Legs, out.Blockers, out.AsOf = legs, blockers, e.clock()
@@ -584,10 +584,10 @@ func (e *proposalEngine) bundleLegOutcome(leg rpc.TradeProposalSubmitResult, pla
 	if placeErr == nil && leg.Accepted && leg.Place != nil {
 		return rpc.BundleOutcomeSent
 	}
-	if e.server == nil || e.server.orderJournal == nil {
+	if e.server == nil || e.server.orders.orderJournal == nil {
 		return rpc.BundleOutcomeUnknown
 	}
-	journal, err := e.server.orderJournal.LoadEvents(0)
+	journal, err := e.server.orders.orderJournal.LoadEvents(0)
 	if err != nil {
 		return rpc.BundleOutcomeUnknown
 	}
@@ -666,8 +666,8 @@ func (e *proposalEngine) PreparedBundleStatus(ctx context.Context, reference str
 	out.ExpiresAt, out.SubmittedAt = record.ExpiresAt, record.SubmittedAt
 	var journal []orderJournalEvent
 	journalErr := errors.New("order journal is unavailable")
-	if e.server != nil && e.server.orderJournal != nil {
-		journal, journalErr = e.server.orderJournal.LoadEvents(0)
+	if e.server != nil && e.server.orders.orderJournal != nil {
+		journal, journalErr = e.server.orders.orderJournal.LoadEvents(0)
 	}
 	outcomes := make([]string, 0, len(record.Keys))
 	for i, id := range record.Preparations {
@@ -719,10 +719,10 @@ func (s *Server) handleTradeProposalsPrepareBundle(ctx context.Context, req *rpc
 	if err := decodeFor(api.TradeProposalsPrepareBundle, req.Params, &p); err != nil {
 		return nil, err
 	}
-	if s.tradeProposals == nil {
+	if s.engines.tradeProposals == nil {
 		return &rpc.TradeProposalPrepareBundleResult{AsOf: s.orderNow(), Blockers: preparedBlocker("proposal_engine_unavailable", "Proposal engine is unavailable.")}, nil
 	}
-	out, err := s.tradeProposals.PrepareBundle(ctx, p)
+	out, err := s.engines.tradeProposals.PrepareBundle(ctx, p)
 	return &out, err
 }
 
@@ -731,11 +731,11 @@ func (s *Server) handleTradeProposalsSubmitBundle(ctx context.Context, req *rpc.
 	if err := decodeFor(api.TradeProposalsSubmitBundle, req.Params, &p); err != nil {
 		return nil, err
 	}
-	if s.tradeProposals == nil {
+	if s.engines.tradeProposals == nil {
 		return &rpc.TradeProposalSubmitBundleResult{AsOf: s.orderNow(), Blockers: preparedBlocker("proposal_engine_unavailable", "Proposal engine is unavailable.")}, nil
 	}
 	// SubmitBundle records the submission, then takes brokerWriteMu itself.
-	out, err := s.tradeProposals.SubmitBundle(ctx, p)
+	out, err := s.engines.tradeProposals.SubmitBundle(ctx, p)
 	return &out, err
 }
 
@@ -744,9 +744,9 @@ func (s *Server) handleTradeProposalsPreparedBundleStatus(ctx context.Context, r
 	if err := decodeFor(api.TradeProposalsPreparedBundleStatus, req.Params, &p); err != nil {
 		return nil, err
 	}
-	if s.tradeProposals == nil {
+	if s.engines.tradeProposals == nil {
 		return &rpc.TradeProposalPreparedBundleStatusResult{AsOf: s.orderNow(), Blockers: preparedBlocker("proposal_engine_unavailable", "Proposal engine is unavailable.")}, nil
 	}
-	out, err := s.tradeProposals.PreparedBundleStatus(ctx, p.BundleRef)
+	out, err := s.engines.tradeProposals.PreparedBundleStatus(ctx, p.BundleRef)
 	return &out, err
 }

@@ -14,7 +14,11 @@ import (
 )
 
 func TestQuoteHistoryBarsAreReadOncePerContractUntilTheNextClose(t *testing.T) {
-	s := &Server{quoteHistory: newQuoteHistoryCache()}
+	s := &Server{
+		marketCaches: marketCacheRuntime{
+			quoteHistory: newQuoteHistoryCache(),
+		},
+	}
 	saturday := time.Date(2026, 9, 19, 14, 0, 0, 0, time.UTC)
 	reads := 0
 	fetch := func() ([]ibkr.HistoricalBar, error) {
@@ -67,7 +71,11 @@ func TestQuoteHistoryBarsAreReadOncePerContractUntilTheNextClose(t *testing.T) {
 }
 
 func TestQuoteHistoryKeepsAFailedReadBrieflyAndWorksWithoutACache(t *testing.T) {
-	s := &Server{quoteHistory: newQuoteHistoryCache()}
+	s := &Server{
+		marketCaches: marketCacheRuntime{
+			quoteHistory: newQuoteHistoryCache(),
+		},
+	}
 	now := time.Date(2026, 9, 19, 14, 0, 0, 0, time.UTC)
 	reads := 0
 	refused := errors.New("historical rate limit: context deadline exceeded")
@@ -98,7 +106,11 @@ func TestQuoteHistoryKeepsAFailedReadBrieflyAndWorksWithoutACache(t *testing.T) 
 // connector's longest re-resolution backoff, so a delisted holding is not
 // asked for on every five-minute cycle.
 func TestQuoteHistoryKeepsTheBrokersDefinitionVerdictLonger(t *testing.T) {
-	s := &Server{quoteHistory: newQuoteHistoryCache()}
+	s := &Server{
+		marketCaches: marketCacheRuntime{
+			quoteHistory: newQuoteHistoryCache(),
+		},
+	}
 	now := time.Date(2026, 9, 19, 14, 0, 0, 0, time.UTC)
 	reads := 0
 	verdict := fmt.Errorf("contract details unresolved for SYNTHQ: %w", ibkr.ErrContractNoDefinition)

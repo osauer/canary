@@ -35,7 +35,11 @@ func cashPreferenceServer(t *testing.T) (*Server, *corestore.Store) {
 	if err = settings.bindCore(t.Context(), core); err != nil {
 		t.Fatal(err)
 	}
-	return &Server{platformSettings: settings}, core
+	return &Server{
+		policies: policyRuntime{
+			platformSettings: settings,
+		},
+	}, core
 }
 
 func saveCashPreference(t *testing.T, s *Server, priority *string, revision int64, id string) (*rpc.CashSweepPreferences, error) {
@@ -53,7 +57,7 @@ func TestCashSweepPreferencesStrictV3UpgradeAndNoEagerWrite(t *testing.T) {
 	if doc.Revision != 1 || !bytes.Equal(doc.JSON, []byte(oldCashPreferenceSettings)) {
 		t.Fatal("binding eagerly rewrote old settings")
 	}
-	if got := s.platformSettings.snapshot(); got.Version != platformSettingsDocVersion || got.TradingControlGeneration != 9 || got.Trading.Freeze == nil || !*got.Trading.Freeze || *got.Display.DateFormat != "eu" {
+	if got := s.policies.platformSettings.snapshot(); got.Version != platformSettingsDocVersion || got.TradingControlGeneration != 9 || got.Trading.Freeze == nil || !*got.Trading.Freeze || *got.Display.DateFormat != "eu" {
 		t.Fatalf("upgrade lost controls: %+v", got)
 	}
 	for _, raw := range []string{
@@ -73,7 +77,7 @@ func TestCashSweepPreferencesStrictV3UpgradeAndNoEagerWrite(t *testing.T) {
 
 func TestCashSweepPriorityCASImmutableReceiptNoOpAndReplayCurrent(t *testing.T) {
 	s, core := cashPreferenceServer(t)
-	original := s.platformSettings.snapshot()
+	original := s.policies.platformSettings.snapshot()
 	balanced, eur := "balanced", "eur_first"
 	first, err := saveCashPreference(t, s, &balanced, 1, "first")
 	if err != nil || first.Revision != 2 || first.SavedRevision != 2 || first.RequestID != "first" {
@@ -83,7 +87,7 @@ func TestCashSweepPriorityCASImmutableReceiptNoOpAndReplayCurrent(t *testing.T) 
 	if got, _ := s.handleCashSweepPreferences(); *got.CurrencyPriority != "balanced" {
 		t.Fatal("response aliased runtime settings")
 	}
-	next := s.platformSettings.snapshot()
+	next := s.policies.platformSettings.snapshot()
 	next.Version = original.Version
 	next.CashSweep = original.CashSweep
 	if !reflect.DeepEqual(next, original) {
@@ -233,7 +237,11 @@ func TestCashSweepPreferencesAbsentStateReceiptAndCancelledRead(t *testing.T) {
 	// Synthetic pre-document shape for the revision-zero receipt contract.
 	// Production bindCore separately requires completed cutover bootstrap.
 	settings := &platformSettingsStore{core: core, data: platformSettingsData{Version: platformSettingsDocVersion}}
-	s := &Server{platformSettings: settings}
+	s := &Server{
+		policies: policyRuntime{
+			platformSettings: settings,
+		},
+	}
 	initial, err := s.handleCashSweepPreferences()
 	if err != nil || initial.Revision != 0 || !initial.Writable || initial.EffectivePriority != "usd_first" {
 		t.Fatalf("fresh accepted default: %+v %v", initial, err)

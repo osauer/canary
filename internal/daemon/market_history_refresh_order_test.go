@@ -22,14 +22,14 @@ import (
 func TestMarketHistoryRefreshServesTheSeriesBeingReadFirst(t *testing.T) {
 	now := time.Date(2026, 9, 23, 15, 0, 0, 0, time.UTC)
 	s := &Server{now: func() time.Time { return now }}
-	s.marketData.interest = map[string]marketHistoryInterest{}
+	s.marketCaches.marketData.interest = map[string]marketHistoryInterest{}
 	follow := func(symbol string, asked time.Time) string {
 		p := rpc.MarketHistoryParams{Contract: rpc.ContractParams{Symbol: symbol, SecType: "STK", Exchange: "SMART", Currency: "USD"}, Range: "1D"}
 		key, normalized, err := marketHistoryIdentity(p)
 		if err != nil {
 			t.Fatal(err)
 		}
-		s.marketData.interest[key] = marketHistoryInterest{Params: normalized, Until: asked.Add(marketHistoryInterestFor)}
+		s.marketCaches.marketData.interest[key] = marketHistoryInterest{Params: normalized, Until: asked.Add(marketHistoryInterestFor)}
 		return key
 	}
 	for i := range 20 {
@@ -43,9 +43,9 @@ func TestMarketHistoryRefreshServesTheSeriesBeingReadFirst(t *testing.T) {
 		calls = append(calls, p.Contract.Symbol)
 		now = now.Add(20 * time.Second) // one paced read
 		// market.read asks for its series again on its next read.
-		item := s.marketData.interest[read]
+		item := s.marketCaches.marketData.interest[read]
 		item.Until = now.Add(marketHistoryInterestFor)
-		s.marketData.interest[read] = item
+		s.marketCaches.marketData.interest[read] = item
 		if len(calls) == 60 {
 			cancel()
 		}

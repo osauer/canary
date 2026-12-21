@@ -28,12 +28,10 @@ import (
 	"github.com/osauer/canary/v4/internal/breadth/spx"
 	"github.com/osauer/canary/v4/internal/broker"
 	brokerIBKR "github.com/osauer/canary/v4/internal/broker/ibkr"
-	brokerOpenD "github.com/osauer/canary/v4/internal/broker/opend"
 	"github.com/osauer/canary/v4/internal/config"
 	"github.com/osauer/canary/v4/internal/daemon/corestore"
 	"github.com/osauer/canary/v4/internal/dial"
 	"github.com/osauer/canary/v4/internal/discover"
-	"github.com/osauer/canary/v4/internal/logepisode"
 	"github.com/osauer/canary/v4/internal/marketcal"
 	"github.com/osauer/canary/v4/internal/rpc"
 )
@@ -79,392 +77,25 @@ type Server struct {
 	// routes is the unary method table, built on first dispatch (routes.go).
 	routesOnce sync.Once
 	routes     map[string]route
-
-	gatewayDiagnosticsMu sync.Mutex
-	// gatewaySetup is the session's last settings read, for the status row.
-	gatewaySetup gatewaySetupStore
-	// deskAuthorityMu fences controller changes against the final broker byte.
-	deskAuthorityMu sync.RWMutex
-	// deskExecutionMu serializes the execution journal's check-then-append.
-	deskExecutionMu      sync.Mutex
-	marketTapeCollecting atomic.Bool
-	// chainRecorder is the option-chain recorder's store and run state; it
-	// stays idle unless chains.recorder.enabled is set.
-	chainRecorder           chainRecorderRuntime
-	marketTapeArchiveFailed atomic.Bool
-	// marketRead answers market.read callers from one recent read.
-	marketRead marketReadCache
-
-	dataHealth    dataHealthState
-	marketData    marketDataCache
-	lendingMarket lendingMarketCache
-	shortInterest shortInterestCache
-	setupProfiles setupProfileCache
-	setupCoverage setupCoverageRecorder
-	cfg           *config.Resolved
-	// opend is the daemon's broker under kind opend, nil under IBKR. It is set at
-	// construction and never replaced: the client redials on its own.
-	opend             *brokerOpenD.Adapter
-	opendWasReady     atomic.Bool
-	opendVerdictPhase atomic.Value
-	opendBudget       opendLineBudget
-	socketPath        string
-	startedAt         time.Time
-	version           string
-	now               func() time.Time
-	// setupResolutions remembers exact setup underlyings per broker session.
-	setupResolutions setupResolutionCache
-	// marketDataMemory carries the retired connector's entitlement memory to its
-	// successor so a reconnect does not re-probe a known gap at warning level.
-	// Guarded by mu.
-	marketDataMemory ibkrlib.MarketDataMemory
-	// entitlementGapsLoaded is set once loadEntitlementGaps has run. Guarded by mu.
-	entitlementGapsLoaded bool
-
-	// brokerWriteMu serializes the check-then-act sections of every broker
-	// write entry point (proposal submit and order place/modify). These are
-	// seconds-long, low-frequency operations;
-	// serialization is the correctness tool against double-submit TOCTOU
-	// races, not a throughput concern. Cancel stays outside so a protective
-	// cancel is never queued behind a longer placement flow.
-	brokerWriteMu sync.Mutex
-	// automaticGrant names the one proposal the pre-authorised scheduler is
-	// submitting right now; it is set and cleared under brokerWriteMu and is
-	// what lets the write gate accept the daemon-preauthorised origin.
-	automaticGrant atomic.Pointer[automaticWriteGrant]
-	// deskExecutionGrant names the one proposal Desk's controller is sending
-	// under the standing mandate right now, with the mandate's fence; set and
-	// cleared under brokerWriteMu, it lets the write gate accept the
-	// desk-automatic origin (desk_execution_submit.go).
-	deskExecutionGrant atomic.Pointer[deskExecutionGrant]
-	// queuedGrant names the one queued authorisation the executor is sending
-	// right now, under brokerWriteMu; it lets the write gate accept the
-	// daemon-owner-queued origin.
-	queuedGrant atomic.Pointer[queuedWriteGrant]
-	// protectiveStopGuardGrant names the one order the protective stop guard
-	// is cancelling or shrinking right now, under brokerWriteMu; it lets the
-	// write gate accept the daemon-protective-guard origin for that order.
-	protectiveStopGuardGrant atomic.Pointer[protectiveStopGuardWriteGrant]
-	// protectiveStopGuardMu guards protectiveStopGuard, the guard's settle
-	// clock and once-per-reason log memory.
-	protectiveStopGuardMu sync.Mutex
-	protectiveStopGuard   protectiveStopGuardState
-
-	// reduceDedupeMu guards reduceDedupe, the short-TTL replay cache keyed by
-	// a reduce submit's request_ref, so a double-tap or client retry replays
-	// the recorded result and never sends a reduction or a basket twice.
-	reduceDedupeMu sync.Mutex
-	reduceDedupe   map[string]reduceDedupeEntry
-
-	// minTickByConID caches broker-reported minimum price increments per
-	// contract (see resolveContractMinTick).
-	minTickMu      sync.Mutex
-	minTickByConID map[int]float64
-
-	// fxRates keeps last-known-good BASE-per-CCY exchange rates so one
-	// failed FX snapshot quote cannot strip base-currency decoration from
-	// a single positions/account response (see
-	// repairCurrencyLedgerFXRatesCached in fx_cache.go).
-	fxRates *fxRateCache
-	// reconFX holds live quotes for the reconciliation sample; see recon_fx_quote.go.
-	reconFX reconFXQuoteCache
-
-	// accountSnapshots owns the short-lived, request-authored account summary
-	// shared by Rulebook, Stress, brief, app, and CLI reads. Its zero value is
-	// ready for use; connector session and broker scope are part of every key.
-	accountSnapshots accountSnapshotAuthority
-	cashLedger       cashLedgerAuthority
-	// dailyPnLObservations keeps an observed same-session feed failure visible
-	// after the close until a newer valid frame proves recovery.
-	dailyPnLObservations dailyPnLObservationAuthority
-	// setupMarkouts schedules and captures post-fill entry markouts for
-	// Canary-placed preview-path fills; nil until daemon.db is bound.
-	setupMarkouts *setupMarkoutRuntime
-	// fillQuotes retains the quote at every fill Canary places or observes and
-	// polls the account's executions; nil until daemon.db is bound.
-	fillQuotes *fillQuoteRuntime
-	// dailyPnLCloseCaptures pins each scope's account Daily P&L at the
-	// official close, the only figure that may serve as the last completed
-	// session's result.
-	dailyPnLCloseCaptures dailyPnLCloseCaptureAuthority
-	// accountIntraday records each session's net liquidation for display.
-	accountIntraday accountIntradayAuthority
-	// brokerPermissions keeps IBKR's trading permission per product class
-	// as the broker's previews showed it (broker_permissions.go).
-	brokerPermissions brokerPermissionStore
-	// pushDeliveryProof retains the app host's latest Web Push delivery
-	// proof; the daemon itself never sends a push.
-	pushDeliveryProof pushDeliveryProofAuthority
-
-	listener net.Listener
-
-	mu               sync.Mutex
-	endpoint         discover.Endpoint // post-discovery, fully concrete; mutated on reconnect (issue: AUTO rediscover)
-	connector        *ibkrlib.Connector
-	streams          map[string]context.CancelFunc
-	lastConnectError string
-	gatewayLog       logepisode.State
-	gatewaySchedule  gatewaySchedule
-	// gatewaySessionNotStarted holds the open gateway incident at attention
-	// once a Gateway answered without its session starting.
-	gatewaySessionNotStarted atomic.Bool
-	// farmTransitions writes each data-farm transition once across the
-	// primary and bulk lanes, which both receive every TWS farm notice.
-	farmTransitions ibkrlib.FarmTransitionLog
-	// lastEndpointResolvedSig avoids repeating unchanged endpoint diagnostics.
-	lastEndpointResolvedSig string
-	// lastHandshakeFailedPort is the discovered port whose listener accepted
-	// TCP but never completed the IBKR handshake in the most recent connect
-	// cycle: an app at its login screen after the other app took the one
-	// login. The next rediscovery tries it last so a healthy alternate is not
-	// kept waiting behind its handshake budget. Zero once a handshake succeeds.
-	lastHandshakeFailedPort int
-	// lastMultiListenerSig dedupes the one-time warning that two local IBKR
-	// API listeners answered the probe.
-	lastMultiListenerSig string
-	// lastPortRejection is the listener that accepted TCP and ended the
-	// connection before the API handshake in the most recent connect cycle:
-	// the evidence behind the port_rejecting status phase. It is current
-	// only while lastConnectError still equals lastPortRejectionHint; a
-	// verdict of any other kind, or a cleared error, supersedes it without
-	// touching these fields, and a completed handshake clears them.
-	lastPortRejection     *discover.RejectedListener
-	lastPortRejectionHint string
-
-	// connectInFlight is true while a connect attempt (initial or reconnect)
-	// is running its handshake. triggerReconnect refuses to fire while this
-	// is set so a stream of `canary status` calls during a wedged-gateway
-	// recovery doesn't pile up parallel connect goroutines.
-	connectInFlight bool
-	// reconnectFailStreak / lastReconnectAttemptAt drive the reconnect
-	// backoff (reconnectAllowed / reconnectBackoff). The streak counts
-	// consecutive failed reconnect cycles; it is bumped in reconnectFlow on
-	// a failed cycle and reset to 0 by postConnectSetup on a successful
-	// handshake. lastReconnectAttemptAt is stamped when triggerReconnect
-	// claims the in-flight slot (start of attempt). Both guarded by s.mu.
-	reconnectFailStreak    int
-	lastReconnectAttemptAt time.Time
-	// gatewayApp classifies a refused local dial by the IBKR app process
-	// list and paces the reconnect gate accordingly (gateway_app_watch.go).
-	gatewayApp gatewayAppWatch
+	cfg        *config.Resolved
+	socketPath string
+	startedAt  time.Time
+	version    string
+	now        func() time.Time
+	listener   net.Listener
+	mu         sync.Mutex
+	endpoint   discover.Endpoint // post-discovery, fully concrete; mutated on reconnect (issue: AUTO rediscover)
+	connector  *ibkrlib.Connector
+	streams    map[string]context.CancelFunc
 	// serverCtx is captured at Start time so handlers can launch
 	// reconnect goroutines whose lifetime tracks the daemon, not the
 	// short-lived request ctx that triggered the rediscover.
 	serverCtx    context.Context
 	serverCancel context.CancelFunc
-	// addContracts keeps option discovery's contract and chain lookups for
-	// the trading day (add_contract_cache.go).
-	addContracts addContractCache
-
-	orderLifecycleHandlersMu sync.Mutex
-	orderLifecycleHandlers   map[*ibkrlib.Connector]*orderLifecycleJournalBinding
-	// orderEndpointLogged remembers, per order and socket, that the daemon
-	// has said it manages an order through another socket than the one it
-	// was placed through (logOrderEndpointDifference).
-	orderEndpointLogged sync.Map
-	// orderLifecyclePersistenceFailures advances whenever a broker lifecycle
-	// callback could not be committed to daemon authority. While uncertain is
-	// set, journal-derived Protection and Order Integrity negatives fail
-	// closed. Only a complete, stable broker reconciliation may clear it.
-	orderLifecyclePersistenceFailures  atomic.Uint64
-	orderLifecyclePersistenceUncertain atomic.Bool
-
-	idleTimer   *time.Timer
-	idleStop    chan struct{}
-	activeConns int
-
-	// subs owns refcounted market-data subscriptions shared between the
-	// streaming quote handler, the snapshot quote handler, and any MCP
-	// resource subscribers. Initialized in New (depends only on Server's
-	// own pointer for the connector lookup).
-	subs            *subManager
-	displayMu       sync.Mutex
-	displayStopping bool
-	displayRuns     map[*displayRun]struct{}
-
-	// expiryIVCache memoises per-(symbol, expiry) ATM IV so a fresh
-	// chain read for SYM (chain.go) reuses results from earlier calls
-	// within the TTL window. The first call pays the per-expiry
-	// subscribe cost; subsequent calls are near-instant.
-	expiryIVs *expiryIVCache
-
-	// quoteLiquidity memoises 20-day average volume / dollar volume derived
-	// from daily bars. Quote/watch can poll frequently, so this keeps the
-	// hard liquidity gate cheap after the first snapshot.
-	quoteLiquidity *quoteLiquidityCache
-	// quoteHistory memoises the daily bars behind closed-market quote context
-	// per contract until the market's next close.
-	quoteHistory *quoteHistoryCache
-	// marketDataWitnessAt is the last successful broker price observation.
-	// It lets status distinguish a missing informational farm notice from a
-	// failed quote path without treating the witness as durable entitlement.
-	marketDataWitnessAt atomic.Int64
-
-	// prevCloses memoises per-symbol previous-session close (tick 9)
-	// so the positions handler can render daily-change deltas without
-	// re-subscribing on every invocation. The first `canary positions`
-	// call after daemon startup pre-warms; later calls are instant.
-	prevCloses *prevCloseCache
-	// optionStockQuotes keeps the last off-hours price the positions read
-	// took for each option-only underlying (option_value_at_stock.go).
-	optionStockQuotes optionStockQuoteCache
-
-	// classifications memoises the broker's business classification of
-	// held stock contracts for one connector session.
-	classifications *classificationCache[ibkrlib.ConnectorSessionBinding]
-
-	// greeks memoises per-option model-computation Greeks so the
-	// positions handler doesn't re-subscribe to each option leg on
-	// every invocation. Short TTL (60 s) because Greeks shift with
-	// spot, but long enough to make back-to-back calls free.
-	greeks *greeksCache
-	// maintenanceWindows is the parsed broker reset schedule applied to
-	// every connector this server constructs; see resolveMaintenanceWindows.
-	maintenanceWindows []ibkrlib.MaintenanceWindow
-	gatewayRestart     gatewayRestartMonitor
-
-	// contractStore persists symbol→conID resolutions across daemon
-	// restarts. IBKR caps reqContractDetails at ~50 per 10 minutes
-	// per ACCOUNT (the per-clientID isolation breadthConnector enables
-	// doesn't help here — the cap is upstream); every restart that
-	// re-resolves the 503 SPX members from scratch pays that bucket
-	// over and over. The store loads at postConnectSetup and seeds
-	// both connectors, saves every minute + on Stop. Reconstitution
-	// is handled via a members-hash field on the file: stale members
-	// get pruned at load when the current member list differs from
-	// the cached one. nil only on the rare path where
-	// DefaultContractStoreDir returns an error (no HOME / XDG_CACHE
-	// set) — the daemon continues without persistence in that case.
-	contractStore *ibkrlib.ContractStore
-	// contractCacheLoaded records what Load() returned so both
-	// connectors can be seeded from the same set without double disk
-	// reads. Written once in postConnectSetup before the primary
-	// connector ready signal, read by breadthConnectFlow (through
-	// seedConnectorFromCache) when the bulk lane comes up. nil before load, possibly empty map after.
-	contractCacheLoaded map[string]ibkrlib.ContractDetailsLite
-	// contractCacheSaveStarted gates the background save loop to
-	// exactly once per Server lifetime, mirroring breadthStarted.
-	// postConnectSetup re-runs on each
-	// reconnect; without the Once a second postConnectSetup would
-	// spawn a duplicate save goroutine racing the first.
-	contractCacheSaveStarted sync.Once
-
-	// coreStore is the daemon's sole live persistence authority. New resolves
-	// its path but never opens it: only the Start winner may touch daemon.db,
-	// after both the socket-specific instance lock and state-root persistence
-	// lock have been acquired.
-	macro            *macroCache
-	macroLoopWG      sync.WaitGroup
-	coreStore        *corestore.Store
-	watchlistMu      sync.Mutex
-	holdingLocksMu   sync.Mutex
-	coreStorePath    string
-	coreStorePathErr error
-	// productionStateDatabase distinguishes the XDG authority from isolated
-	// test/offline databases. Only production enforces the v2-to-v3 bridge.
-	productionStateDatabase bool
-	disableMacroSources     bool
-	persistenceLock         *persistenceLock
-	// outsideOpeners names other processes holding daemon.db open
-	// (outside_sqlite_opener.go).
-	outsideOpeners     outsideOpenerWatch
-	authorityCloseOnce sync.Once
-	authorityCloseErr  error
-
-	// cashSweepB is the cash sweep's read-only bond support: the bond
-	// directory and TreasuryDirect's bill list (bond_directory.go).
-	cashSweepB cashSweepBonds
-
-	// orderJournal is the durable audit log for order intents and broker
-	// lifecycle events. It is installed before order writes exist so status
-	// and later handlers share one state primitive.
-	orderJournal *orderJournalStore
-	orderReads   orderReadCache
-	// strategyLineage is a read-through cache of durable submitted group
-	// drafts. Position polling uses it to detect broken leg ratios without
-	// rereading the complete order journal on every refresh.
-	strategyLineageMu                sync.Mutex
-	strategyLineageLoaded            bool
-	strategyLineage                  map[string]rpc.StrategyOrderDraft
-	openOrderSnapshotProtocolTimeout time.Duration
-	// cashPolicyCache keeps the cash settings facts' live inputs briefly;
-	// cashPolicyBookForTest replaces them.
-	cashPolicyCache cashPolicyBookCache
-	// simulator marks a daemon started for the TWS simulator (Options);
-	// simulatorReconcile records its one reconcile event.
-	simulator          bool
-	simulatorShowcase  bool
-	simulatorReconcile sync.Once
-	// orderReconcileLoopStarted gates the standing reconcile sweep to one
-	// goroutine per Server lifetime across reconnect-driven
-	// postConnectSetup re-runs.
-	orderReconcileLoopStarted sync.Once
-	// proposalOutcomes is the append-only measurement book for protection
-	// proposals. It records submitted/fill/mark evidence keyed to proposal
-	// identity and order-journal refs without storing raw preview tokens.
-	proposalOutcomes *proposalOutcomeStore
-	// platformSettings persists daemon-owned runtime preferences. Gateway,
-	// account, trading mode, and build capability stay config/build owned;
-	// this store only carries settings the operator may edit at runtime.
-	platformSettings *platformSettingsStore
-	// orderStaging owns the staging switch, the account staging is tied to
-	// and the staged orders (order_staging.go).
-	orderStaging        *orderStagingStore
-	protectionPolicies  *protectionPolicyManager
-	rulebookPolicies    *rulebookPolicyManager
-	tradeProposals      *proposalEngine
-	opportunityPolicies *opportunityPolicyManager
-	opportunities       *opportunityEngine
-	marketEvents        *marketEventCache
-	// riskPolicies loads the operator's risk constitution
-	// (risk-policy.toml); riskCapital owns the cash-flow-adjusted peak,
-	// drawdown latch, capital events, overrides, and cadence records.
-	// Advisory/shadow end to end in v1: neither may reach broker-write
-	// authorization.
-	riskPolicies *riskPolicyManager
-	riskCapital  *riskCapitalStore
-	// mandateHistory holds the decision-grade daily closes and
-	// mandateVerdicts the kept mandate verdict (mandate_history.go,
-	// mandate_verdict.go).
-	mandateHistory  mandateHistoryStore
-	mandateVerdicts mandateVerdictCache
-	// coreTargets keeps every registered strategy's frozen monthly decisions
-	// and contract pins (strategy_target.go, core_resolve.go).
-	coreTargets coreTargetStore
-	// orderLimitsNLV is the latest current account reading the order cap
-	// in force scales with ([order_limits], order_limits.go).
-	orderLimitsNLV orderLimitsNLVState
-	// nudges owns only opaque governance occurrence state. Eligibility remains
-	// a pure projection over risk/recon/capital/pin authorities.
-	nudges *nudgeStateStore
-	// reconMu serializes report-content mutations with report-backed human
-	// and automatic reconcile appends so a report id cannot race a new
-	// declaration or dismissal.
-	reconMu sync.Mutex
-	// reconEvaluations is the last report the automatic extension judged
-	// (recon_auto_extend.go).
-	reconEvaluations reconEvaluationRecord
-	// mandateStatus is when the mandate verdict's status last changed
-	// (mandate_status.go).
-	mandateStatus mandateStatusClock
-	// mandateEpisode keeps the last breach episode the reduction opened, for
-	// the arming hold (desk_authority.go).
-	mandateEpisode mandateEpisodeClock
-	// earnings backs the trading rulebook's catalyst rules (6-8); LKG cache,
-	// async refresh only — never fetched on a snapshot or preview path.
-	earnings *earningsCache
-	// earningsTerminal is exact-contract, provenance-bound terminal issuer
-	// evidence loaded from daemon.db. An optional operator file can update the
-	// SQLite authority at startup; symbol text alone never grants an exemption.
-	earningsTerminal *earningsTerminalStore
-	// reviewedTerminalHeld is the last held-stock set that matched reviewed
-	// terminal evidence exactly, carried to each new connector so it never
-	// probes those stocks after a reconnect. See reviewed_terminal_holdings.go.
-	reviewedTerminalMu    sync.Mutex
-	reviewedTerminalHeld  map[string]ibkrlib.ReviewedTerminalStock
-	reviewedTerminalKnown bool
-	// ensurePolicyFiles runs the policy-file ensure step at Start.
-	ensurePolicyFiles bool
+	idleTimer    *time.Timer
+	idleStop     chan struct{}
+	activeConns  int
+	coreStore    *corestore.Store
 	// shutdownStarted is Options.ShutdownStarted.
 	shutdownStarted func()
 	// connectorEpoch changes whenever the daemon publishes or removes the
@@ -475,64 +106,13 @@ type Server struct {
 	// per connector, built on first use by brokerReads and replaced when the
 	// connector is; brokerGeneration counts the adapters built, so a binding
 	// of an earlier adapter is never current on a later one.
-	brokerAdapter        *brokerIBKR.Adapter
-	brokerGeneration     uint64
-	proposalsStarted     sync.Once
-	opportunitiesStarted sync.Once
-	// orderTokens signs preview tokens. Tokens are local intent artifacts;
-	// they are not broker orders and cannot submit anything until a separate
-	// gated place handler exists.
-	orderTokens *orderTokenSigner
-	// decisions appends proposal preview, prepare and submit decisions to
-	// events.jsonl beside daemon.db; nil records nothing.
-	decisions *decisionLog
-	// answerPath remembers, per connection lane, when a history stall was
-	// last redialled.
-	answerPath      answerPathSupervisor
-	retentionLoopWG sync.WaitGroup
-	// postConnectSetupDone latches true at the end of the first
-	// successful postConnectSetup. Gates the Connected field of
-	// handleStatusHealth so an `canary status` that lands between
-	// `c.ready=true` (set asynchronously by the connection read loop
-	// in pkg/ibkr) and postConnectSetup finishing its synchronous
-	// prewarm sentinel-setting reports Connected=false (the CLI keeps
-	// polling) rather than Connected=true with empty BackgroundTasks.
-	// Without this latch, the FIRST status after restart could miss
-	// the imminent gamma-zero / breadth-spx / regime-prewarm work —
-	// the daemon is technically handshaken but not yet ready to
-	// publish its full background-task surface.
-	//
-	// Latched true once and not reset on reconnect: subsequent
-	// reconnects reuse the same prewarm machinery (Once-guarded), so
-	// the daemon never re-enters a "starting up" state from the
-	// user's point of view. A daemon panic during postConnectSetup
-	// crashes the process (no recover at that level), so the flag
-	// never stays false forever in practice.
-	postConnectSetupDone atomic.Bool
-
-	lock *instanceLock
-
-	// configIssues are the parts of config.toml that could not be read and
-	// run on Canary's defaults; configIssuesAt is when they were read.
-	configIssuesMu sync.Mutex
-	configIssues   []config.Issue
-	configIssuesAt time.Time
-
-	logger *Logger
-
-	// attempterFactory builds a connectAttempter for a candidate endpoint
-	// during the failover loop. Production uses buildAttempter (which
-	// wraps newConnector). Tests override this to inject a fake that
-	// decides per-port whether the handshake "succeeds." Set by New;
-	// callers that construct *Server directly (legacy tests) get a nil
-	// factory and must either assign it themselves or only exercise
-	// code paths that don't connect.
-	attempterFactory func(discover.Endpoint) connectAttempter
-
+	brokerAdapter    *brokerIBKR.Adapter
+	brokerGeneration uint64
+	lock             *instanceLock
+	logger           *Logger
 	// testSeams quarantines all daemon test-only hooks and injection seams.
 	// Production always leaves every field zero/nil.
 	testSeams serverTestSeams
-
 	// Domain runtime sub-structs (defined in server_state.go).
 	gamma       gammaRuntime
 	breadthLane breadthRuntime
@@ -541,6 +121,20 @@ type Server struct {
 	flex        flexRuntime
 	regime      regimeRuntime
 	rules       rulesRuntime
+
+	gateway       gatewayRuntime
+	opendBroker   opendRuntime
+	brokerWrites  brokerWriteRuntime
+	orders        orderRuntime
+	marketCaches  marketCacheRuntime
+	accounts      accountRuntime
+	policies      policyRuntime
+	engines       engineRuntime
+	setups        setupRuntime
+	earningsState earningsRuntime
+	storage       storageRuntime
+	display       displayRuntime
+	sim           simulatorRuntime
 }
 
 // Options configures a Server.
@@ -591,45 +185,55 @@ func New(opts Options) *Server {
 		opts.Logger = NewLogger(os.Stderr, opts.Config.Daemon.LogLevel)
 	}
 	s := &Server{
-		configIssues:        append([]config.Issue(nil), opts.ConfigIssues...),
-		configIssuesAt:      time.Now().UTC(),
-		ensurePolicyFiles:   opts.EnsurePolicyFiles,
-		shutdownStarted:     opts.ShutdownStarted,
-		disableMacroSources: opts.DisableMacroSources || opts.Simulator,
-		simulator:           opts.Simulator,
-		simulatorShowcase:   opts.Simulator && strings.TrimSpace(os.Getenv(envSimPreset)) == "showcase",
-		cfg:                 disableIBKRHosts(opts.Config),
-		opend:               newOpenDBroker(opts.Config, opts.Version),
-		socketPath:          opts.SocketPath,
-		version:             opts.Version,
-		now:                 time.Now,
-		streams:             map[string]context.CancelFunc{},
-		idleStop:            make(chan struct{}),
-		logger:              opts.Logger,
-		expiryIVs:           newExpiryIVCache(),
-		quoteLiquidity:      newQuoteLiquidityCache(),
-		quoteHistory:        newQuoteHistoryCache(),
-		prevCloses:          newPrevCloseCache(),
-		classifications:     newClassificationCache[ibkrlib.ConnectorSessionBinding](),
-		greeks:              newGreeksCache(),
-		fxRates:             newFXRateCache(),
+		shutdownStarted: opts.ShutdownStarted,
+		cfg:             disableIBKRHosts(opts.Config),
+		socketPath:      opts.SocketPath,
+		version:         opts.Version,
+		now:             time.Now,
+		streams:         map[string]context.CancelFunc{},
+		idleStop:        make(chan struct{}),
+		logger:          opts.Logger,
 		gamma: gammaRuntime{
 			zeroGamma: newGammaZeroCache(),
 		},
+		policies: policyRuntime{
+			configIssues:      append([]config.Issue(nil), opts.ConfigIssues...),
+			configIssuesAt:    time.Now().UTC(),
+			ensurePolicyFiles: opts.EnsurePolicyFiles,
+		},
+		storage: storageRuntime{
+			disableMacroSources: opts.DisableMacroSources || opts.Simulator,
+		},
+		sim: simulatorRuntime{
+			simulator:         opts.Simulator,
+			simulatorShowcase: opts.Simulator && strings.TrimSpace(os.Getenv(envSimPreset)) == "showcase",
+		},
+		opendBroker: opendRuntime{
+			opend: newOpenDBroker(opts.Config, opts.Version),
+		},
+		marketCaches: marketCacheRuntime{
+			expiryIVs:       newExpiryIVCache(),
+			quoteLiquidity:  newQuoteLiquidityCache(),
+			quoteHistory:    newQuoteHistoryCache(),
+			prevCloses:      newPrevCloseCache(),
+			classifications: newClassificationCache[ibkrlib.ConnectorSessionBinding](),
+			greeks:          newGreeksCache(),
+			fxRates:         newFXRateCache(),
+		},
 	}
 	if opts.StateDatabasePath != "" {
-		s.coreStorePath = opts.StateDatabasePath
+		s.storage.coreStorePath = opts.StateDatabasePath
 	} else {
-		s.coreStorePath, s.coreStorePathErr = defaultDaemonDatabasePath()
-		s.productionStateDatabase = true
+		s.storage.coreStorePath, s.storage.coreStorePathErr = defaultDaemonDatabasePath()
+		s.storage.productionStateDatabase = true
 	}
-	if s.coreStorePathErr == nil {
-		s.decisions = newDecisionLog(s.coreStorePath)
+	if s.storage.coreStorePathErr == nil {
+		s.orders.decisions = newDecisionLog(s.storage.coreStorePath)
 	}
-	if s.opend != nil {
-		s.opend.SetLineBudget(s.opendBudget.allowed)
+	if s.opendBroker.opend != nil {
+		s.opendBroker.opend.SetLineBudget(s.opendBroker.opendBudget.allowed)
 	}
-	s.attempterFactory = s.buildAttempter
+	s.gateway.attempterFactory = s.buildAttempter
 	s.installSubs()
 	s.installBreadthEngine()
 	s.installMembersRefresher()
@@ -670,7 +274,7 @@ func (s *Server) installFXRateCache() {
 		s.logger.Warnf("fx rate cache: resolve dir: %v (persistence disabled)", err)
 		return
 	}
-	s.fxRates = newFXRateCacheWithStoreCold(newFXRateStore(dir), time.Now, s.logger)
+	s.marketCaches.fxRates = newFXRateCacheWithStoreCold(newFXRateStore(dir), time.Now, s.logger)
 }
 
 // installEarningsCache installs the legacy codec path cold for the same
@@ -684,7 +288,7 @@ func (s *Server) installEarningsCache() {
 	cache := newEarningsCacheCold(dir, s.logger.Warnf, s.logger.Debugf)
 	// The WSH feed comes through the IBKR connector; under OpenD each held name
 	// would warn of a gateway outage on every read.
-	if s.opend == nil {
+	if s.opendBroker.opend == nil {
 		if err := cache.SetSecondaryProvider(earningsWSHProvider, s.fetchWSHEarningsProvider); err != nil {
 			s.logger.Warnf("earnings cache: install IBKR WSH provider: %v", err)
 		}
@@ -693,12 +297,12 @@ func (s *Server) installEarningsCache() {
 	if err := cache.SetIdentityFetcher(s.fetchEarningsIdentity); err != nil {
 		s.logger.Warnf("earnings cache: install broker identity reader: %v", err)
 	}
-	if s.simulator {
+	if s.sim.simulator {
 		// A simulated daemon asks no public earnings site; the loopback
 		// discard port refuses at once.
 		cache.SetFetchURL(simulatorOfflineURL + "/%s")
 	}
-	s.earnings = cache
+	s.earningsState.earnings = cache
 }
 
 func (s *Server) installEarningsTerminalStore() {
@@ -706,7 +310,7 @@ func (s *Server) installEarningsTerminalStore() {
 	if s.cfg != nil {
 		path = s.cfg.Rulebook.TerminalEvidenceFile
 	}
-	s.earningsTerminal = newEarningsTerminalStore(path)
+	s.earningsState.earningsTerminal = newEarningsTerminalStore(path)
 }
 
 // installGammaZeroCache replaces the bootstrap in-memory gamma cache
@@ -761,7 +365,7 @@ func (s *Server) installOrderJournalStore() {
 		s.warnf("order journal: resolve state path: %v (order audit disabled)", err)
 		return
 	}
-	s.orderJournal = newOrderJournalStore(path)
+	s.orders.orderJournal = newOrderJournalStore(path)
 }
 
 func (s *Server) installPlatformSettingsStore() {
@@ -774,7 +378,7 @@ func (s *Server) installPlatformSettingsStore() {
 	// legacy path for the explicit cutover only; never read it here. The Start
 	// winner imports it into an unpublished daemon.db, then bindCore publishes
 	// the authoritative value.
-	s.platformSettings = &platformSettingsStore{path: path, data: platformSettingsData{Version: platformSettingsDocVersion}}
+	s.policies.platformSettings = &platformSettingsStore{path: path, data: platformSettingsData{Version: platformSettingsDocVersion}}
 }
 
 func (s *Server) installRegimeSeriesCache() {
@@ -793,7 +397,7 @@ func (s *Server) installRegimeHistoryCache() {
 		return
 	}
 	s.regime.regimeHistory = newRegimeHistoryCache(dir, s.warnf)
-	s.regime.regimeHistory.SetOpenD(s.opend != nil)
+	s.regime.regimeHistory.SetOpenD(s.opendBroker.opend != nil)
 }
 
 // infof / warnf are nil-safe wrappers around s.logger. The tests that
@@ -829,7 +433,7 @@ func (s *Server) installContractStore() {
 		s.logger.Warnf("contract cache: resolve dir: %v (persistence disabled)", err)
 		return
 	}
-	s.contractStore = ibkrlib.NewContractStore(dir)
+	s.marketCaches.contractStore = ibkrlib.NewContractStore(dir)
 }
 
 // installBreadthEngine builds the SPX 50-DMA breadth engine and
@@ -972,7 +576,7 @@ func (s *Server) resolveBreadthMembers() []string {
 // postConnectSetup so the refresher's goroutine lifetime tracks
 // serverCtx.
 func (s *Server) installMembersRefresher() {
-	if s.breadthLane.breadth == nil || s.simulator {
+	if s.breadthLane.breadth == nil || s.sim.simulator {
 		return // a simulated daemon reads the embedded members list only
 	}
 	cachePath, err := spx.MembersDefaultPath()
@@ -1042,7 +646,7 @@ func (s *Server) installMembersRefresher() {
 // historical sweep off the lane that serves interactive RPCs; failing
 // the tick is the correct outcome when the bulk lane is down.
 func (s *Server) breadthGatewayConnector() *ibkrlib.Connector {
-	if s.opend != nil {
+	if s.opendBroker.opend != nil {
 		return nil
 	}
 	s.mu.Lock()
@@ -1079,7 +683,7 @@ func (s *Server) claimBreadthConnect() bool {
 	}
 	now := s.now()
 	if s.breadthLane.breadthConnectFailStreak > 0 &&
-		now.Sub(s.breadthLane.lastBreadthConnectAttemptAt) < s.gatewayApp.quietPeriod(s.breadthLane.breadthConnectFailStreak) {
+		now.Sub(s.breadthLane.lastBreadthConnectAttemptAt) < s.gateway.gatewayApp.quietPeriod(s.breadthLane.breadthConnectFailStreak) {
 		return false
 	}
 	s.breadthLane.breadthConnectInFlight = true
@@ -1173,7 +777,7 @@ func (s *Server) breadthConnectWarnf(format string, args ...any) {
 // on 7496, the bulk lane has to follow it or it dials a dead port
 // forever.
 func (s *Server) triggerBreadthConnect() bool {
-	if s.opend != nil {
+	if s.opendBroker.opend != nil {
 		// The breadth lane is an IBKR connector of its own; the engine stays built
 		// for its store, and under another broker it never gets a connection.
 		return false
@@ -1319,17 +923,17 @@ const contractCacheSaveInterval = 60 * time.Second
 // No-op when contractStore is nil; a missing SQLite document starts cold
 // with an empty loaded map.
 func (s *Server) seedFromContractStore(c *ibkrlib.Connector) {
-	if s.contractStore == nil || c == nil {
+	if s.marketCaches.contractStore == nil || c == nil {
 		return
 	}
-	loaded, savedHash, err := s.contractStore.Load()
+	loaded, savedHash, err := s.marketCaches.contractStore.Load()
 	if err != nil {
 		s.logger.Warnf("contract cache: load: %v (will start cold)", err)
 		return
 	}
 	if loaded == nil {
 		s.logger.Infof("contract cache: no daemon.db state yet, starting cold")
-		s.contractCacheLoaded = map[string]ibkrlib.ContractDetailsLite{}
+		s.marketCaches.contractCacheLoaded = map[string]ibkrlib.ContractDetailsLite{}
 		return
 	}
 	members, _ := spx.MemberList()
@@ -1342,7 +946,7 @@ func (s *Server) seedFromContractStore(c *ibkrlib.Connector) {
 		loaded = pruneNonMembers(loaded, members)
 		s.logger.Infof("contract cache: SPX members hash changed (%s → %s); pruned to %d current-member entries", savedHash, currentHash, len(loaded))
 	}
-	s.contractCacheLoaded = loaded
+	s.marketCaches.contractCacheLoaded = loaded
 	// A bulk lane that outlived the old primary may hold retirements the
 	// store does not show yet (the save runs once a minute); take them
 	// before seeding so the new primary does not seed a retired conID.
@@ -1367,7 +971,7 @@ func (s *Server) seedFromContractStore(c *ibkrlib.Connector) {
 	// today's NY session. Pre-seeds the connector's optionContractCache
 	// so the next gamma prewarm finds most strikes already resolved
 	// and avoids the 40s-per-fan-out round-trip cost on warm restarts.
-	if opts, err := s.contractStore.LoadOptions(); err != nil {
+	if opts, err := s.marketCaches.contractStore.LoadOptions(); err != nil {
 		s.logger.Warnf("contract cache: load options: %v", err)
 	} else if seededOpts := c.SeedOptionContracts(opts); seededOpts > 0 {
 		s.logger.Infof("contract cache: seeded %d option entries from daemon.db", seededOpts)
@@ -1380,7 +984,7 @@ func (s *Server) seedFromContractStore(c *ibkrlib.Connector) {
 // lanes see the same seed set. No-op if seedFromContractStore hasn't
 // run yet (primary connector failed to come up) or if c is nil.
 func (s *Server) seedConnectorFromCache(c *ibkrlib.Connector) {
-	if c == nil || len(s.contractCacheLoaded) == 0 {
+	if c == nil || len(s.marketCaches.contractCacheLoaded) == 0 {
 		return
 	}
 	// The loaded map is the store as it was at the primary's last connect;
@@ -1394,7 +998,7 @@ func (s *Server) seedConnectorFromCache(c *ibkrlib.Connector) {
 		}
 	}
 	seeded := 0
-	for sym, detail := range s.contractCacheLoaded {
+	for sym, detail := range s.marketCaches.contractCacheLoaded {
 		if c.SeedContractDetails(sym, detail) {
 			seeded++
 		}
@@ -1429,7 +1033,7 @@ func (s *Server) contractCacheSaveLoop(ctx context.Context) {
 // tick retries. Safe to call when ContractStore is nil or when
 // neither connector is up (no-op).
 func (s *Server) saveContractCache() {
-	if s.contractStore == nil {
+	if s.marketCaches.contractStore == nil {
 		return
 	}
 	// The bulk lane is listed first so the primary lane wins a conflict: the
@@ -1468,7 +1072,7 @@ func (s *Server) saveContractCache() {
 	}
 	members, _ := spx.MemberList()
 	hash := ibkrlib.MembersHash(members)
-	if err := s.contractStore.SaveRetainingOptions(merged, options, hash); err != nil {
+	if err := s.marketCaches.contractStore.SaveRetainingOptions(merged, options, hash); err != nil {
 		s.logger.Warnf("contract cache: save: %v", err)
 	}
 }
@@ -1521,7 +1125,7 @@ func pruneNonMembers(loaded map[string]ibkrlib.ContractDetailsLite, members []st
 // gatewayConnector on each call so a daemon-side reconnect is observed
 // without re-registering the manager.
 func (s *Server) installSubs() {
-	s.subs = newSubManager(func() marketQuotes {
+	s.marketCaches.subs = newSubManager(func() marketQuotes {
 		a := s.brokerReads()
 		if a == nil {
 			return nil
@@ -1536,12 +1140,12 @@ func (s *Server) installSubs() {
 // the first fatal error encountered. Returns ErrAlreadyRunning (without
 // touching the gateway) if another Canary daemon holds the instance lock.
 func (s *Server) Start(ctx context.Context) error {
-	if s.simulator {
+	if s.sim.simulator {
 		if err := checkSimulatorConfig(s.cfg); err != nil {
 			return err
 		}
 		if s.testSeams.regimeSourcesForTest == nil {
-			if s.simulatorShowcase {
+			if s.sim.simulatorShowcase {
 				s.testSeams.regimeSourcesForTest = new(simulatedShowcaseRegimeSources())
 			} else {
 				s.testSeams.regimeSourcesForTest = new(simulatedRegimeSources())
@@ -1576,7 +1180,7 @@ func (s *Server) Start(ctx context.Context) error {
 	// window. Unlogged it is a silent gap in which a reader — human or the
 	// waiting CLI — cannot tell a working daemon from a wedged one.
 	authorityStartedAt := time.Now()
-	if info, err := os.Stat(s.coreStorePath); err == nil {
+	if info, err := os.Stat(s.storage.coreStorePath); err == nil {
 		s.logger.Infof("daemon authority: verifying %d MiB before opening the socket", info.Size()>>20)
 	}
 	if err := s.openCoreStore(ctx); err != nil {
@@ -1632,7 +1236,7 @@ func (s *Server) Start(ctx context.Context) error {
 		ep   discover.Endpoint
 		derr error
 	)
-	if s.opend != nil {
+	if s.opendBroker.opend != nil {
 		// No IBKR discovery or connect: the client dials OpenD and no other port.
 		ep = opendEndpoint(s.cfg)
 	} else {
@@ -1641,7 +1245,7 @@ func (s *Server) Start(ctx context.Context) error {
 	s.mu.Lock()
 	s.endpoint = ep
 	if derr != nil {
-		s.lastConnectError = derr.Error()
+		s.gateway.lastConnectError = derr.Error()
 	}
 	s.mu.Unlock()
 	if derr != nil {
@@ -1687,9 +1291,9 @@ func (s *Server) Start(ctx context.Context) error {
 	// an immediately queued status request otherwise sees no ready connector
 	// and no attempt in flight, starts reconnectFlow, and races the initial
 	// handshake with a second socket using the same client ID.
-	if derr == nil && s.opend == nil {
+	if derr == nil && s.opendBroker.opend == nil {
 		s.mu.Lock()
-		s.connectInFlight = true
+		s.gateway.connectInFlight = true
 		s.mu.Unlock()
 	}
 	// The canonical Rulebook refresh may immediately need the gateway. Start
@@ -1718,22 +1322,22 @@ func (s *Server) Start(ctx context.Context) error {
 	if s.testSeams.initialAcceptLoopStartedForTest != nil {
 		s.testSeams.initialAcceptLoopStartedForTest()
 	}
-	if s.opend != nil {
+	if s.opendBroker.opend != nil {
 		go s.runOpenDSession(serverCtx)
 	} else if derr == nil {
 		go s.runConnectAttempt(serverCtx, ep)
 	}
-	if s.protectionPolicies != nil {
-		go s.protectionPolicies.Run(serverCtx, s.logger.Infof)
+	if s.policies.protectionPolicies != nil {
+		go s.policies.protectionPolicies.Run(serverCtx, s.logger.Infof)
 	}
-	if s.rulebookPolicies != nil {
-		go s.rulebookPolicies.Run(serverCtx, s.logger.Infof)
+	if s.policies.rulebookPolicies != nil {
+		go s.policies.rulebookPolicies.Run(serverCtx, s.logger.Infof)
 	}
-	if s.opportunityPolicies != nil {
-		go s.opportunityPolicies.Run(serverCtx, s.logger.Infof)
+	if s.policies.opportunityPolicies != nil {
+		go s.policies.opportunityPolicies.Run(serverCtx, s.logger.Infof)
 	}
-	if s.riskPolicies != nil {
-		go s.riskPolicies.Run(serverCtx, s.logger.Infof)
+	if s.policies.riskPolicies != nil {
+		go s.policies.riskPolicies.Run(serverCtx, s.logger.Infof)
 	}
 	go s.runFlexFetchLoop(serverCtx)
 	go s.runSetupMarkoutLoop(serverCtx)
@@ -1742,20 +1346,20 @@ func (s *Server) Start(ctx context.Context) error {
 	s.startScorecardWorker(serverCtx)
 	s.startFXWorker(serverCtx)
 	s.startStressEvaluationLoop(serverCtx)
-	if s.tradeProposals != nil {
-		s.proposalsStarted.Do(func() {
-			go s.tradeProposals.Run(serverCtx)
-			if s.simulator {
+	if s.engines.tradeProposals != nil {
+		s.engines.proposalsStarted.Do(func() {
+			go s.engines.tradeProposals.Run(serverCtx)
+			if s.sim.simulator {
 				// An advance of the simulated clock ends the executor's
 				// wall-clock wait at once (simulation.go).
-				stop := marketcal.OnSimulatedClockAdvance(s.tradeProposals.Kick)
+				stop := marketcal.OnSimulatedClockAdvance(s.engines.tradeProposals.Kick)
 				context.AfterFunc(serverCtx, stop)
 			}
 		})
 	}
-	if s.opportunities != nil {
-		s.opportunitiesStarted.Do(func() {
-			go s.opportunities.Run(serverCtx)
+	if s.engines.opportunities != nil {
+		s.engines.opportunitiesStarted.Do(func() {
+			go s.engines.opportunities.Run(serverCtx)
 		})
 	}
 	// Breadth scheduler launches from postConnectSetup behind a
@@ -1811,8 +1415,8 @@ func (s *Server) Stop() {
 	// down: emits a daemon_shutdown error frame, lets the consumer render
 	// a clean message, and unsubscribes the IBKR market-data lines so the
 	// gateway doesn't carry zombie subs across daemon restarts.
-	if s.subs != nil {
-		s.subs.Close()
+	if s.marketCaches.subs != nil {
+		s.marketCaches.subs.Close()
 	}
 	s.mu.Lock()
 	for _, c := range s.streams {
@@ -1915,7 +1519,7 @@ func sessionStartVerdict(a connectAttempter, ep discover.Endpoint) string {
 // fallback enabled so the SDK retries the alternate mode if the primary
 // gets no handshake response.
 func (s *Server) newConnector(ep discover.Endpoint) (*ibkrlib.Connector, error) {
-	if s.opend != nil {
+	if s.opendBroker.opend != nil {
 		return nil, errNoIBKRConnector
 	}
 	conn := ibkrlib.DefaultConfig()
@@ -1935,16 +1539,16 @@ func (s *Server) newConnector(ep discover.Endpoint) (*ibkrlib.Connector, error) 
 	cc := &ibkrlib.ConnectorConfig{
 		PreferredClientID:        ep.ClientID,
 		BaseConfig:               conn,
-		OpenOrderSnapshotTimeout: s.openOrderSnapshotProtocolTimeout,
+		OpenOrderSnapshotTimeout: s.orders.openOrderSnapshotProtocolTimeout,
 	}
 	connector := ibkrlib.NewConnector(cc)
 	// No order ID at or under a staged order's: a second placeOrder on a
 	// line that waits in TWS would change or transmit it.
 	connector.RaiseOrderIDFloor(s.stagedOrderIDFloor())
-	connector.SetBackendMaintenanceWindows(s.maintenanceWindows)
-	connector.SetFarmTransitionLog(&s.farmTransitions)
-	connector.SetBackendSessionOpen(func(at time.Time) bool { return s.gatewaySchedule.view.Load().required(at, at) })
-	if s.simulator {
+	connector.SetBackendMaintenanceWindows(s.gateway.maintenanceWindows)
+	connector.SetFarmTransitionLog(&s.gateway.farmTransitions)
+	connector.SetBackendSessionOpen(func(at time.Time) bool { return s.gateway.gatewaySchedule.view.Load().required(at, at) })
+	if s.sim.simulator {
 		// The portfolio repair's pacing follows the simulator's clock.
 		connector.SetAccountUpdatesClock(marketcal.SimulatedNow)
 	}
@@ -1963,7 +1567,7 @@ func (s *Server) resolveMaintenanceWindows() error {
 		if err != nil {
 			return fmt.Errorf("default broker maintenance windows: %w", err)
 		}
-		s.maintenanceWindows = windows
+		s.gateway.maintenanceWindows = windows
 		return nil
 	}
 	windows, err := ibkrlib.ParseMaintenanceWindows(s.cfg.Gateway.MaintenanceWindows)
@@ -1975,7 +1579,7 @@ func (s *Server) resolveMaintenanceWindows() error {
 			return fmt.Errorf("default broker maintenance windows: %w", err)
 		}
 	}
-	s.maintenanceWindows = windows
+	s.gateway.maintenanceWindows = windows
 	return nil
 }
 
@@ -2020,8 +1624,8 @@ func (s *Server) runConnectAttempt(ctx context.Context, primary discover.Endpoin
 	defer func() {
 		s.mu.Lock()
 		connected := s.connector != nil && s.connector.IsReady()
-		s.lastReconnectAttemptAt = s.now()
-		s.connectInFlight = false
+		s.gateway.lastReconnectAttemptAt = s.now()
+		s.gateway.connectInFlight = false
 		s.mu.Unlock()
 		s.noteReconnectOutcome(ctx, connected)
 	}()
@@ -2048,7 +1652,7 @@ func (s *Server) runConnectAttempt(ctx context.Context, primary discover.Endpoin
 // case can exceed `canary status`'s 25s budget, in which case the next
 // status call surfaces the verdict.
 func (s *Server) connectWithFailover(ctx context.Context, primary discover.Endpoint) {
-	factory := s.attempterFactory
+	factory := s.gateway.attempterFactory
 	if factory == nil {
 		// Direct &Server{} construction (legacy tests) leaves the field
 		// unset. Default to the production wrapper so the loop is
@@ -2094,7 +1698,7 @@ func (s *Server) connectWithFailover(ctx context.Context, primary discover.Endpo
 		if real, ok := a.(*ibkrlib.Connector); ok {
 			s.loadEntitlementGaps()
 			s.mu.Lock()
-			memory := s.marketDataMemory
+			memory := s.gateway.marketDataMemory
 			s.mu.Unlock()
 			real.InheritMarketDataMemory(memory)
 			for {
@@ -2107,7 +1711,7 @@ func (s *Server) connectWithFailover(ctx context.Context, primary discover.Endpo
 				// log at WARN all night.
 				if s.withConnectorEvidencePublication(expected, real, func() {
 					s.endpoint = cand
-					s.lastConnectError = ""
+					s.gateway.lastConnectError = ""
 					s.connector = real
 					s.connectorEpoch++
 				}) {
@@ -2119,14 +1723,14 @@ func (s *Server) connectWithFailover(ctx context.Context, primary discover.Endpo
 		} else {
 			s.mu.Lock()
 			s.endpoint = cand
-			s.lastConnectError = ""
+			s.gateway.lastConnectError = ""
 			s.mu.Unlock()
 		}
 
 		connected, rejection, refusal := s.tryOneHandshake(ctx, a, cand)
 		if connected {
 			s.mu.Lock()
-			s.lastHandshakeFailedPort = 0
+			s.gateway.lastHandshakeFailedPort = 0
 			s.mu.Unlock()
 			s.postConnectSetup(a, cand)
 			return
@@ -2142,7 +1746,7 @@ func (s *Server) connectWithFailover(ctx context.Context, primary discover.Endpo
 		}
 		if cand.PortOrigin == discover.OriginDiscovered {
 			s.mu.Lock()
-			s.lastHandshakeFailedPort = cand.Port
+			s.gateway.lastHandshakeFailedPort = cand.Port
 			s.mu.Unlock()
 		}
 
@@ -2202,13 +1806,13 @@ func (s *Server) connectWithFailover(ctx context.Context, primary discover.Endpo
 	if len(refusals) != len(candidates) {
 		// Something listened, or a failure was not an explained refusal: no
 		// earlier reading of the process list may stretch the next dial.
-		s.gatewayApp.reset()
+		s.gateway.gatewayApp.reset()
 	}
 	s.mu.Lock()
-	s.lastConnectError = hint
+	s.gateway.lastConnectError = hint
 	if rejection != nil {
-		s.lastPortRejection = rejection
-		s.lastPortRejectionHint = hint
+		s.gateway.lastPortRejection = rejection
+		s.gateway.lastPortRejectionHint = hint
 	}
 	s.mu.Unlock()
 	if sessionNotStarted {
@@ -2250,7 +1854,7 @@ func (s *Server) tryOneHandshake(ctx context.Context, a connectAttempter, ep dis
 		hint := fmt.Sprintf("gateway %s:%d did not handshake within %s; check IB Gateway is running and 'Enable ActiveX and Socket Clients' is on",
 			ep.Host, ep.Port, perCandidateConnectBudget)
 		s.mu.Lock()
-		s.lastConnectError = hint
+		s.gateway.lastConnectError = hint
 		s.mu.Unlock()
 		s.logGatewayUnavailable(hint)
 		return false, nil, ""
@@ -2261,7 +1865,7 @@ func (s *Server) tryOneHandshake(ctx context.Context, a connectAttempter, ep dis
 		hint := fmt.Sprintf("gateway %s:%d did not handshake within %s; check IB Gateway is running and 'Enable ActiveX and Socket Clients' is on",
 			ep.Host, ep.Port, perCandidateConnectBudget)
 		s.mu.Lock()
-		s.lastConnectError = hint
+		s.gateway.lastConnectError = hint
 		s.mu.Unlock()
 		s.logGatewayUnavailable(hint)
 		return false, nil, ""
@@ -2274,9 +1878,9 @@ func (s *Server) tryOneHandshake(ctx context.Context, a connectAttempter, ep dis
 			hint, refusal = classified, classified
 		}
 		s.mu.Lock()
-		s.lastConnectError = hint
+		s.gateway.lastConnectError = hint
 		if isRejected {
-			s.lastPortRejection, s.lastPortRejectionHint = rejection, hint
+			s.gateway.lastPortRejection, s.gateway.lastPortRejectionHint = rejection, hint
 		}
 		s.mu.Unlock()
 		s.logGatewayUnavailable(hint)
@@ -2306,9 +1910,9 @@ func (s *Server) tryOneHandshake(ctx context.Context, a connectAttempter, ep dis
 				ep.Host, ep.Port)
 		}
 		s.mu.Lock()
-		s.lastConnectError = hint
+		s.gateway.lastConnectError = hint
 		if isRejected {
-			s.lastPortRejection, s.lastPortRejectionHint = rejection, hint
+			s.gateway.lastPortRejection, s.gateway.lastPortRejectionHint = rejection, hint
 		}
 		s.mu.Unlock()
 		if notStarted != "" {
@@ -2332,7 +1936,7 @@ func (s *Server) tryOneHandshake(ctx context.Context, a connectAttempter, ep dis
 		}
 		if strings.EqualFold(strings.TrimSpace(a.AccountID()), "All") || accountMismatchesConnected(ep.Account, a.AccountID()) {
 			s.mu.Lock()
-			s.lastConnectError = "API session does not confirm the configured account"
+			s.gateway.lastConnectError = "API session does not confirm the configured account"
 			s.mu.Unlock()
 			return false, nil, ""
 		}
@@ -2389,7 +1993,7 @@ func rejectingPorts(ep discover.Endpoint) []int {
 // A daemon serving OpenD never has one, whether or not OpenD is up, so there the
 // read is one this broker does not serve.
 func (s *Server) gatewayUnavailableError() error {
-	if s.opend != nil {
+	if s.opendBroker.opend != nil {
 		return errIBKROnly
 	}
 	return s.sessionUnavailableError()
@@ -2399,7 +2003,7 @@ func (s *Server) gatewayUnavailableError() error {
 // session: an outage of whichever broker the daemon serves.
 func (s *Server) sessionUnavailableError() error {
 	s.mu.Lock()
-	lastErr := strings.TrimSpace(s.lastConnectError)
+	lastErr := strings.TrimSpace(s.gateway.lastConnectError)
 	s.mu.Unlock()
 	return s.brokerUnavailable(lastErr)
 }
@@ -2408,7 +2012,7 @@ func (s *Server) sessionUnavailableError() error {
 // gateway the reader must look at.
 func (s *Server) brokerUnavailable(detail string) error {
 	base := ibkrlib.ErrIBKRUnavailable
-	if s.opend != nil {
+	if s.opendBroker.opend != nil {
 		base = errOpenDUnavailable
 	}
 	if detail == "" {
@@ -2423,13 +2027,13 @@ func (s *Server) brokerUnavailable(detail string) error {
 // streaming mark/value/P&L decoration on positions is degraded.
 func (s *Server) postConnectSetup(a connectAttempter, ep discover.Endpoint) {
 	s.mu.Lock()
-	s.lastConnectError = ""
-	s.lastPortRejection, s.lastPortRejectionHint = nil, ""
+	s.gateway.lastConnectError = ""
+	s.gateway.lastPortRejection, s.gateway.lastPortRejectionHint = nil, ""
 	// A completed handshake ends the outage: clear the reconnect backoff so a
 	// later drop reconnects immediately instead of inheriting an escalated
 	// quiet period (same reasoning as the gamma resetRetryBackoff below).
-	s.reconnectFailStreak = 0
-	s.gatewayApp.reset()
+	s.gateway.reconnectFailStreak = 0
+	s.gateway.gatewayApp.reset()
 	s.mu.Unlock()
 	s.logGatewayRecovered()
 	s.logger.Infof("Connected to IB Gateway %s:%d (clientID=%d, tls=%v)",
@@ -2453,8 +2057,8 @@ func (s *Server) postConnectSetup(a connectAttempter, ep discover.Endpoint) {
 	// re-probes every held symbol. Same reasoning for the gamma retry
 	// backoff: a farm outage ends with a reconnect, so the first compute
 	// after one shouldn't sit out an escalated quiet period.
-	if s.marketEvents != nil {
-		s.marketEvents.clearShortableAbsence()
+	if s.marketCaches.marketEvents != nil {
+		s.marketCaches.marketEvents.clearShortableAbsence()
 	}
 	if s.gamma.zeroGamma != nil {
 		s.gamma.zeroGamma.resetRetryBackoff()
@@ -2516,7 +2120,7 @@ func (s *Server) postConnectSetup(a connectAttempter, ep discover.Endpoint) {
 				s.reconcileOrderJournalWithBroker(ctx)
 			}
 		}(s.serverCtx)
-		s.orderReconcileLoopStarted.Do(func() {
+		s.orders.orderReconcileLoopStarted.Do(func() {
 			go s.runOrderReconcileLoop(s.serverCtx)
 		})
 	}
@@ -2525,8 +2129,8 @@ func (s *Server) postConnectSetup(a connectAttempter, ep discover.Endpoint) {
 	// so reconnect-driven postConnectSetup re-runs don't multiply the
 	// goroutine. The loop runs for the daemon's lifetime, picking up
 	// new resolutions from both connectors every minute.
-	if s.contractStore != nil && s.serverCtx != nil {
-		s.contractCacheSaveStarted.Do(func() {
+	if s.marketCaches.contractStore != nil && s.serverCtx != nil {
+		s.marketCaches.contractCacheSaveStarted.Do(func() {
 			go s.contractCacheSaveLoop(s.serverCtx)
 		})
 	}
@@ -2621,9 +2225,9 @@ func (s *Server) postConnectSetup(a connectAttempter, ep discover.Endpoint) {
 	// as little of the post-handshake setup as possible; the engine's
 	// positions_pending guard covers the residual window where the
 	// portfolio burst hasn't landed yet.
-	s.tradeProposals.Kick()
-	if s.opportunities != nil {
-		s.opportunities.Kick()
+	s.engines.tradeProposals.Kick()
+	if s.engines.opportunities != nil {
+		s.engines.opportunities.Kick()
 	}
 
 	// Latch the postConnectSetup-done barrier. handleStatusHealth gates
@@ -2633,7 +2237,7 @@ func (s *Server) postConnectSetup(a connectAttempter, ep discover.Endpoint) {
 	// finishing reports Connected=false — the CLI keeps polling and the
 	// first user-visible response shows the full background-task list.
 	s.seedSimulatedEvidence()
-	s.postConnectSetupDone.Store(true)
+	s.gateway.postConnectSetupDone.Store(true)
 	s.wakeRegimeRefreshOnBrokerReady()
 	// The evaluator starts before the gateway handshake so daemon startup never
 	// depends on an app process. Wake it now that account and portfolio streams
@@ -2826,8 +2430,8 @@ func (s *Server) handshakeWatchdog(ctx context.Context, a connectAttempter, dela
 		)
 	}
 	s.mu.Lock()
-	if s.lastConnectError == "" {
-		s.lastConnectError = hint
+	if s.gateway.lastConnectError == "" {
+		s.gateway.lastConnectError = hint
 	}
 	s.mu.Unlock()
 	if notStarted {
@@ -2873,10 +2477,10 @@ func reconnectBackoff(streak int) time.Duration {
 // slow handshake already counts as its own quiet period. Caller must hold
 // s.mu. Mirrors gammaSlot.retryAllowed.
 func (s *Server) reconnectAllowed(now time.Time) bool {
-	if s.reconnectFailStreak == 0 {
+	if s.gateway.reconnectFailStreak == 0 {
 		return true
 	}
-	return now.Sub(s.lastReconnectAttemptAt) >= s.gatewayApp.quietPeriod(s.reconnectFailStreak)
+	return now.Sub(s.gateway.lastReconnectAttemptAt) >= s.gateway.gatewayApp.quietPeriod(s.gateway.reconnectFailStreak)
 }
 
 // triggerReconnect launches a rediscover+reconnect attempt in a
@@ -2900,13 +2504,13 @@ func (s *Server) reconnectAllowed(now time.Time) bool {
 // LastError != "") treats the recovery attempt as "in flight" and waits
 // for a verdict — exactly the same UX as the initial connect path.
 func (s *Server) triggerReconnect() bool {
-	if s.opend != nil {
+	if s.opendBroker.opend != nil {
 		// The one gate for all six callers: reconnectFlow probes the IBKR ports
 		// before any connector exists, so it must never start under another broker.
 		return false
 	}
 	s.mu.Lock()
-	if s.connectInFlight {
+	if s.gateway.connectInFlight {
 		s.mu.Unlock()
 		return false
 	}
@@ -2938,17 +2542,17 @@ func (s *Server) triggerReconnect() bool {
 		s.mu.Unlock()
 		return false
 	}
-	s.connectInFlight = true
-	s.lastReconnectAttemptAt = now
-	s.lastConnectError = ""
-	s.gatewayApp.consumeAppeared()
+	s.gateway.connectInFlight = true
+	s.gateway.lastReconnectAttemptAt = now
+	s.gateway.lastConnectError = ""
+	s.gateway.gatewayApp.consumeAppeared()
 	ctx := s.serverCtx
 	s.mu.Unlock()
 
 	go func() {
 		defer func() {
 			s.mu.Lock()
-			s.connectInFlight = false
+			s.gateway.connectInFlight = false
 			s.mu.Unlock()
 		}()
 		s.reconnectFlow(ctx)
@@ -2999,7 +2603,7 @@ func (s *Server) reconnectFlow(ctx context.Context) {
 	// the connector (1100), and a session the answer-path supervisor dropped
 	// was announced there. The wire layer no longer warns three times per
 	// client, off duty included, without an incident line.
-	if old != nil && !old.IsReady() && s.postConnectSetupDone.Load() {
+	if old != nil && !old.IsReady() && s.gateway.postConnectSetupDone.Load() {
 		if cause := old.SessionLossCause(); !errors.Is(cause, errAnswerPathRedial) {
 			detail := "IBKR API session lost"
 			if cause != nil {
@@ -3015,7 +2619,7 @@ func (s *Server) reconnectFlow(ctx context.Context) {
 	if old != nil {
 		memory := old.ExportMarketDataMemory()
 		s.mu.Lock()
-		s.marketDataMemory = memory
+		s.gateway.marketDataMemory = memory
 		s.mu.Unlock()
 		s.persistEntitlementGaps(memory)
 		if err := old.Stop(); err != nil {
@@ -3039,7 +2643,7 @@ func (s *Server) reconnectFlow(ctx context.Context) {
 	s.mu.Lock()
 	s.endpoint = ep
 	if derr != nil {
-		s.lastConnectError = derr.Error()
+		s.gateway.lastConnectError = derr.Error()
 	}
 	// Dedupe the "endpoint resolved" INFO: with a pinned port this resolves to
 	// the same endpoint every reconnect cycle, so log once per changed endpoint
@@ -3047,8 +2651,8 @@ func (s *Server) reconnectFlow(ctx context.Context) {
 	// so the log decision can't race a concurrent reconnect.
 	endpointChanged := false
 	if derr == nil {
-		endpointChanged = s.lastEndpointResolvedSig != endpointSig
-		s.lastEndpointResolvedSig = endpointSig
+		endpointChanged = s.gateway.lastEndpointResolvedSig != endpointSig
+		s.gateway.lastEndpointResolvedSig = endpointSig
 	}
 	s.mu.Unlock()
 	if derr != nil {
@@ -3086,7 +2690,7 @@ func (s *Server) reconnectFlow(ctx context.Context) {
 // handshake budget. A pinned port and a sole listener are left alone.
 func (s *Server) demoteHandshakeFailedPort(ep discover.Endpoint) discover.Endpoint {
 	s.mu.Lock()
-	failed := s.lastHandshakeFailedPort
+	failed := s.gateway.lastHandshakeFailedPort
 	s.mu.Unlock()
 	if failed == 0 {
 		return ep
@@ -3105,15 +2709,15 @@ func (s *Server) noteMultipleListeners(ep discover.Endpoint) (string, bool) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if ep.PortOrigin != discover.OriginDiscovered || len(ep.Alternates) == 0 {
-		s.lastMultiListenerSig = ""
+		s.gateway.lastMultiListenerSig = ""
 		return "", false
 	}
 	ports := append([]int{ep.Port}, ep.Alternates...)
 	sig := fmt.Sprintf("%s %v", ep.Host, ports)
-	if sig == s.lastMultiListenerSig {
+	if sig == s.gateway.lastMultiListenerSig {
 		return "", false
 	}
-	s.lastMultiListenerSig = sig
+	s.gateway.lastMultiListenerSig = sig
 	return fmt.Sprintf("Two IBKR API listeners on %s (ports %v): IBKR allows one login per user, so one app holds the session and the other is waiting at its login screen. Trying %d first and the rest on handshake failure; quit the app you are not using to avoid a handshake wait on every reconnect.", ep.Host, ports, ep.Port), true
 }
 
@@ -3127,7 +2731,7 @@ func (s *Server) noteReconnectOutcome(ctx context.Context, connected bool) {
 		return
 	}
 	s.mu.Lock()
-	s.reconnectFailStreak++
+	s.gateway.reconnectFailStreak++
 	s.mu.Unlock()
 }
 
@@ -3144,7 +2748,7 @@ func (s *Server) stopConnector() {
 		// does not re-probe them at warning level.
 		memory := c.ExportMarketDataMemory()
 		s.mu.Lock()
-		s.marketDataMemory = memory
+		s.gateway.marketDataMemory = memory
 		s.mu.Unlock()
 		s.persistEntitlementGaps(memory)
 	}
@@ -3174,7 +2778,7 @@ func (s *Server) stopConnector() {
 // is what closes the AUTO-discovery hole where the daemon would stay
 // pinned to a stale port after the user moved between Gateway and TWS.
 func (s *Server) gatewayConnector() *ibkrlib.Connector {
-	if s.opend != nil {
+	if s.opendBroker.opend != nil {
 		return nil
 	}
 	s.mu.Lock()
@@ -3198,11 +2802,11 @@ func (s *Server) gatewayConnector() *ibkrlib.Connector {
 // s.connector directly; a rebuilt connector gets a new adapter with the
 // next generation, so a binding of the old one is never current on it.
 func (s *Server) brokerReads() broker.Reads {
-	if s.opend != nil {
-		if !s.opend.Connector().IsReady() {
+	if s.opendBroker.opend != nil {
+		if !s.opendBroker.opend.Connector().IsReady() {
 			return nil
 		}
-		return s.opend
+		return s.opendBroker.opend
 	}
 	c := s.gatewayConnector()
 	if c == nil {
@@ -3215,8 +2819,8 @@ func (s *Server) brokerReads() broker.Reads {
 // ready or not, and never arms a reconnect: for a caller that only asks how
 // the session stands. It is nil while no IBKR connector is published.
 func (s *Server) brokerSession() broker.Session {
-	if s.opend != nil {
-		return s.opend
+	if s.opendBroker.opend != nil {
+		return s.opendBroker.opend
 	}
 	s.mu.Lock()
 	c := s.connector
@@ -3636,10 +3240,10 @@ func (s *Server) runIdleWatcher(ctx context.Context) {
 // minutes — both can outlive a CLI invocation that triggered them.
 func (s *Server) backgroundTasks() []rpc.BackgroundTaskStatus {
 	tasks := []rpc.BackgroundTaskStatus{}
-	if s.marketTapeCollecting.Load() {
+	if s.marketCaches.marketTapeCollecting.Load() {
 		tasks = append(tasks, rpc.BackgroundTaskStatus{Name: "market-tape", Status: "archiving"})
 	}
-	if s.chainRecorder.running.Load() {
+	if s.marketCaches.chainRecorder.running.Load() {
 		tasks = append(tasks, rpc.BackgroundTaskStatus{Name: "chain-recorder", Status: "recording"})
 	}
 	if s.breadthLane.breadth != nil && s.breadthLane.breadth.IsBusy() {

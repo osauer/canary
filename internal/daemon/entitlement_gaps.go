@@ -47,8 +47,8 @@ type entitlementGapDoc struct {
 // warning per gap, never a lost quote, since the connector re-probes either way.
 func (s *Server) loadEntitlementGaps() {
 	s.mu.Lock()
-	loaded := s.entitlementGapsLoaded
-	s.entitlementGapsLoaded = true
+	loaded := s.gateway.entitlementGapsLoaded
+	s.gateway.entitlementGapsLoaded = true
 	s.mu.Unlock()
 	if loaded || s.coreStore == nil {
 		return
@@ -68,7 +68,7 @@ func (s *Server) loadEntitlementGaps() {
 		return
 	}
 	s.mu.Lock()
-	s.marketDataMemory = s.marketDataMemory.WithEntitlementGaps(doc.Gaps)
+	s.gateway.marketDataMemory = s.gateway.marketDataMemory.WithEntitlementGaps(doc.Gaps)
 	s.mu.Unlock()
 }
 

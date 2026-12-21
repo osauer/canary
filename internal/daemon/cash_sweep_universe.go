@@ -234,10 +234,10 @@ func (s *Server) billUniverse() *billUniverse {
 // cashSweepWantsUSBills reports whether the policy in force sweeps USD into
 // bills, the only reason to read TreasuryDirect.
 func (s *Server) cashSweepWantsUSBills() bool {
-	if s == nil || s.protectionPolicies == nil {
+	if s == nil || s.policies.protectionPolicies == nil {
 		return false
 	}
-	policy, _ := s.protectionPolicies.Active()
+	policy, _ := s.policies.protectionPolicies.Active()
 	bucket := policy.Cash.Sweep
 	return bucket.enabled() && slices.Contains(bucket.currency("USD").Instruments, cashSweepInstrumentUSTBill)
 }
@@ -247,7 +247,7 @@ func (s *Server) cashSweepWantsUSBills() bool {
 // the network reader (the macro sources' seam).
 func (s *Server) startCashSweepBillUniverse(ctx context.Context) {
 	u := s.billUniverse()
-	if !s.productionStateDatabase || s.disableMacroSources {
+	if !s.storage.productionStateDatabase || s.storage.disableMacroSources {
 		return
 	}
 	persist := func(ctx context.Context, rec treasuryBillUniverseRecord) error {
@@ -257,7 +257,7 @@ func (s *Server) startCashSweepBillUniverse(ctx context.Context) {
 		}
 		return saveMarketDocument(ctx, s.coreStore, treasuryBillUniverseScope, treasuryBillUniverseKind, raw)
 	}
-	s.macroLoopWG.Go(func() {
+	s.storage.macroLoopWG.Go(func() {
 		ticker := time.NewTicker(treasuryBillUniverseRetry)
 		defer ticker.Stop()
 		for {

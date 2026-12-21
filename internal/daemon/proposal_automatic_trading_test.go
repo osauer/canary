@@ -38,9 +38,9 @@ func newAutomaticTradingRig(t *testing.T, authority string) *automaticTestRig {
 	rig := &automaticTestRig{t: t, core: srv.coreStore, now: srv.orderNow(), scope: brokerStateScope{Account: "DU1234567", Mode: "paper"}}
 	srv.now = func() time.Time { return rig.now }
 	rig.installInventory(srv)
-	srv.protectionPolicies = writePreAuthPolicy(t, preAuthPolicyTOML(authority, 1))
-	srv.protectionPolicies.reload()
-	if st := srv.protectionPolicies.Status(); st.Status != rpc.ProtectionPolicyStatusActive {
+	srv.policies.protectionPolicies = writePreAuthPolicy(t, preAuthPolicyTOML(authority, 1))
+	srv.policies.protectionPolicies.reload()
+	if st := srv.policies.protectionPolicies.Status(); st.Status != rpc.ProtectionPolicyStatusActive {
 		t.Fatalf("test policy status = %+v", st)
 	}
 	srv.testSeams.orderPreviewQuote = func(_ context.Context, contract rpc.ContractParams, _ time.Duration) (rpc.OrderQuoteSnapshot, error) {
@@ -56,7 +56,7 @@ func newAutomaticTradingRig(t *testing.T, authority string) *automaticTestRig {
 	srv.testSeams.orderReserveBrokerID = func(context.Context) (int, error) { nextID++; return nextID, nil }
 	rig.server = srv
 	rig.engine = rig.newEngine()
-	srv.tradeProposals = rig.engine
+	srv.engines.tradeProposals = rig.engine
 	rig.armStanding("protect")
 	return rig
 }
@@ -83,7 +83,7 @@ func (l *brokerCallLog) count() int {
 
 func journalEventsForToken(t *testing.T, srv *Server, tokenID string) []orderJournalEvent {
 	t.Helper()
-	events, err := srv.orderJournal.LoadEvents(0)
+	events, err := srv.orders.orderJournal.LoadEvents(0)
 	if err != nil {
 		t.Fatalf("LoadEvents: %v", err)
 	}
@@ -151,7 +151,7 @@ func TestAutomaticPreAuthorisedBucketSubmitsExactlyOncePerKeyAndRevision(t *test
 	if a := rig.engine.Snapshot(false).Proposals[0].Automatic; a == nil || a.State != rpc.TradeProposalAutomaticSubmitted || a.OrderReference != rec.OrderRef {
 		t.Fatalf("served automatic after submission = %+v", a)
 	}
-	if rig.server.automaticGrant.Load() != nil {
+	if rig.server.brokerWrites.automaticGrant.Load() != nil {
 		t.Fatal("write grant left installed after the submission")
 	}
 }
@@ -179,7 +179,7 @@ func TestAutomaticLatchedBrakeSubmitsWithoutWaiting(t *testing.T) {
 // a frozen desk and returns the proposal and revision.
 func deferUnderFreeze(t *testing.T, rig *automaticTestRig) (rpc.TradeProposal, string) {
 	t.Helper()
-	rig.server.platformSettings = frozenPlatformSettings()
+	rig.server.policies.platformSettings = frozenPlatformSettings()
 	prop := rig.stopProposal()
 	revision := rig.install(prop)
 	rig.cycle()
@@ -228,7 +228,7 @@ func TestAutomaticFreezeDefersAndSubmitsOnceAfterTheFreezeLifts(t *testing.T) {
 		t.Fatalf("frozen scheduler retried: calls=%d attempts=%d->%d", broker.count(), attempts, rig.revalidations)
 	}
 	// The freeze lifts while the revision is current: exactly one order.
-	rig.server.platformSettings = nil
+	rig.server.policies.platformSettings = nil
 	rig.cycle()
 	if broker.count() != 1 {
 		t.Fatalf("broker calls after the freeze lifted = %d, want 1; record = %+v", broker.count(), rig.record(prop.Key, revision))
@@ -267,7 +267,7 @@ func TestAutomaticFreezeAfterAdmissionDefersWithTheAttemptProvenUnsent(t *testin
 	rig.server.testSeams.orderWriteBeforeBrokerSend = func() {
 		if armed {
 			armed = false
-			rig.server.platformSettings = frozenPlatformSettings()
+			rig.server.policies.platformSettings = frozenPlatformSettings()
 		}
 	}
 	rig.cycle()
@@ -278,7 +278,7 @@ func TestAutomaticFreezeAfterAdmissionDefersWithTheAttemptProvenUnsent(t *testin
 	if rec.State != rpc.TradeProposalAutomaticDeferred || rig.eventCount(prop.Key, revision, automaticEventSubmitting) != 1 {
 		t.Fatalf("record after a late freeze = %+v", rec)
 	}
-	events, err := rig.server.orderJournal.LoadEvents(0)
+	events, err := rig.server.orders.orderJournal.LoadEvents(0)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -294,7 +294,7 @@ func TestAutomaticFreezeAfterAdmissionDefersWithTheAttemptProvenUnsent(t *testin
 	if spent == "" {
 		t.Fatal("the refused attempt left no journaled send error")
 	}
-	rig.server.platformSettings = nil
+	rig.server.policies.platformSettings = nil
 	rig.advance(automaticDeferRetry)
 	rig.cycle()
 	if broker.count() != 1 {
@@ -328,7 +328,7 @@ func TestTradingFreezeRefusalIsTypedAtEveryPreSendGate(t *testing.T) {
 	if err != nil {
 		t.Fatalf("admission on a ready desk: %v", err)
 	}
-	rig.server.platformSettings = frozenPlatformSettings()
+	rig.server.policies.platformSettings = frozenPlatformSettings()
 	guard, release := rig.server.brokerWireGuard(binding, rig.server.currentTradingStatus(), false)
 	defer release()
 	if err := guard(); !errors.Is(err, errTradingFrozen) {
@@ -360,7 +360,7 @@ func TestAutomaticRevisionChangeWhileDeferredSupersedes(t *testing.T) {
 	if fresh := rig.record(prop.Key, second); fresh.State != rpc.TradeProposalAutomaticPending || !fresh.SubmitAt.Equal(rig.now.Add(30*time.Minute)) {
 		t.Fatalf("new revision record = %+v, want a fresh window", fresh)
 	}
-	rig.server.platformSettings = nil
+	rig.server.policies.platformSettings = nil
 	rig.advance(10 * time.Minute)
 	rig.cycle()
 	if broker.count() != 0 {
@@ -383,7 +383,7 @@ func TestAutomaticVetoWorksWhileDeferred(t *testing.T) {
 	if err != nil || !res.Accepted || res.State != rpc.TradeProposalAutomaticVetoed || res.Revision != revision {
 		t.Fatalf("veto while deferred = %+v err = %v", res, err)
 	}
-	rig.server.platformSettings = nil
+	rig.server.policies.platformSettings = nil
 	rig.advance(time.Hour)
 	rig.cycle()
 	if broker.count() != 0 {
@@ -408,7 +408,7 @@ func seedWorkingJournalOrder(t *testing.T, srv *Server, ref string, reservedID, 
 	attempt.SendState, attempt.Origin = orderSendStateSendAttempted, origin
 	ack := base
 	ack.Type, ack.PermID, ack.Status, ack.Remaining, ack.SendState = orderJournalEventBrokerAcknowledged, permID, "Submitted", 3, orderSendStateBrokerAcknowledged
-	if err := srv.orderJournal.AppendAll([]orderJournalEvent{attempt, ack}); err != nil {
+	if err := srv.orders.orderJournal.AppendAll([]orderJournalEvent{attempt, ack}); err != nil {
 		t.Fatalf("seed working order %s: %v", ref, err)
 	}
 }
@@ -533,7 +533,7 @@ func TestAutomaticSettlingIgnoresStandingOrdersButNotNewOrModifiedOnes(t *testin
 					Action: rpc.OrderActionSell, OrderType: rpc.OrderTypeLMT, TIF: rpc.OrderTIFGTC, Quantity: 3, LimitPrice: 51,
 					AttemptID: "modify-standing-terminal", ActionKind: corestore.ActionModify, Origin: rpc.OrderOriginHumanTTY,
 				}
-				if err := rig.server.orderJournal.Append(modify); err != nil {
+				if err := rig.server.orders.orderJournal.Append(modify); err != nil {
 					t.Fatalf("journal the modify: %v", err)
 				}
 			},
@@ -675,13 +675,13 @@ func TestAutomaticOriginIsAcceptedOnlyUnderAGrantForAListedBucket(t *testing.T) 
 		t.Fatal("daemon origin authorised without a grant")
 	}
 	// A grant for a bucket the policy does not list is refused too.
-	rig.server.automaticGrant.Store(&automaticWriteGrant{Key: "k", Revision: "r", Bucket: preAuthorisedBucketTrailingStop})
+	rig.server.brokerWrites.automaticGrant.Store(&automaticWriteGrant{Key: "k", Revision: "r", Bucket: preAuthorisedBucketTrailingStop})
 	if blockers := rig.server.brokerWriteOriginBlockers(status, rpc.OrderOriginDaemonPreAuthorised); len(blockers) != 1 || blockers[0].Code != "bucket_not_pre_authorised" {
 		t.Fatalf("origin blockers for unlisted bucket = %+v", blockers)
 	}
 	// A grant for the listed bucket passes the origin gate; the other
 	// gates are untouched by the origin.
-	rig.server.automaticGrant.Store(&automaticWriteGrant{Key: "k", Revision: "r", Bucket: preAuthorisedBucketOptionLossExit, ArmedAt: rig.server.standingAuthorityConfirmedAt(t.Context())})
+	rig.server.brokerWrites.automaticGrant.Store(&automaticWriteGrant{Key: "k", Revision: "r", Bucket: preAuthorisedBucketOptionLossExit, ArmedAt: rig.server.standingAuthorityConfirmedAt(t.Context())})
 	if blockers := rig.server.brokerWriteOriginBlockers(status, rpc.OrderOriginDaemonPreAuthorised); len(blockers) != 0 {
 		t.Fatalf("origin blockers for listed bucket = %+v", blockers)
 	}
@@ -694,7 +694,7 @@ func TestAutomaticOriginIsAcceptedOnlyUnderAGrantForAListedBucket(t *testing.T) 
 			t.Fatalf("origin %q blockers = %+v", origin, blockers)
 		}
 	}
-	rig.server.automaticGrant.Store(nil)
+	rig.server.brokerWrites.automaticGrant.Store(nil)
 	// A human submit of a proposal whose bucket is not listed still works
 	// exactly as before: the automatic machinery never touches it.
 	broker := &brokerCallLog{}

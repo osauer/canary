@@ -104,7 +104,7 @@ func orderedLineWants(held []string) []string {
 // new holding always takes a line within a minute of arriving. A refused subscribe
 // is the name's snapshot delivery, not a failure.
 func (s *Server) refreshOpenDLines(ctx context.Context, held []string) {
-	conn := s.opend.Connector()
+	conn := s.opendBroker.opend.Connector()
 	load, err := conn.RefreshLoad(ctx)
 	if err != nil {
 		return
@@ -138,13 +138,13 @@ func (s *Server) refreshOpenDLines(ctx context.Context, held []string) {
 			}
 		}
 	}
-	s.opendBudget.record(reach, reason)
+	s.opendBroker.opendBudget.record(reach, reason)
 }
 
 // opendMarks prices held names: a streaming line where one exists, else one
 // snapshot batch. The second return is the codes that came from the batch.
 func (s *Server) opendMarks(ctx context.Context, codes []string) (map[string]*broker.Quote, map[string]bool) {
-	marks := s.opend.Snapshot()
+	marks := s.opendBroker.opend.Snapshot()
 	var missing []string
 	for _, code := range codes {
 		if marks[code] == nil || marks[code].Last <= 0 {
@@ -153,14 +153,14 @@ func (s *Server) opendMarks(ctx context.Context, codes []string) (map[string]*br
 	}
 	fromBatch := map[string]bool{}
 	if len(missing) == 0 {
-		s.opendBudget.recordRefusedRights(nil)
+		s.opendBroker.opendBudget.recordRefusedRights(nil)
 		return marks, fromBatch
 	}
-	batch, err := s.opend.ReadSnapshots(ctx, missing)
+	batch, err := s.opendBroker.opend.ReadSnapshots(ctx, missing)
 	if err != nil {
 		s.logger.Debugf("opend: snapshot batch: %v", err)
 	}
-	s.opendBudget.recordRefusedRights(err)
+	s.opendBroker.opendBudget.recordRefusedRights(err)
 	for code, quote := range batch {
 		marks[code] = quote
 		fromBatch[code] = true
@@ -171,11 +171,11 @@ func (s *Server) opendMarks(ctx context.Context, codes []string) (map[string]*br
 // opendQuoteSentence is the brief's line on the split, empty when every quote
 // streams and nothing was refused.
 func (s *Server) opendQuoteSentence() string {
-	load := s.opend.Connector().Load()
-	s.opendBudget.mu.Lock()
-	quotes, snapshots := s.opendBudget.quotes, s.opendBudget.snapshots
-	refused := s.opendBudget.refusedMarkets
-	s.opendBudget.mu.Unlock()
+	load := s.opendBroker.opend.Connector().Load()
+	s.opendBroker.opendBudget.mu.Lock()
+	quotes, snapshots := s.opendBroker.opendBudget.quotes, s.opendBroker.opendBudget.snapshots
+	refused := s.opendBroker.opendBudget.refusedMarkets
+	s.opendBroker.opendBudget.mu.Unlock()
 	sentence := ""
 	if snapshots > 0 && quotes > 0 {
 		sentence = fmt.Sprintf("%d of %d quotes are snapshots", snapshots, quotes)

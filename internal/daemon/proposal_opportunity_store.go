@@ -139,16 +139,16 @@ func (s *Server) attachProposalOpportunityAuthority(ctx context.Context, core *c
 	if s == nil || core == nil {
 		return fmt.Errorf("proposal/opportunity SQLite authority is unavailable")
 	}
-	if s.tradeProposals == nil {
+	if s.engines.tradeProposals == nil {
 		s.installProposalEngine()
 	}
-	if s.opportunities == nil {
+	if s.engines.opportunities == nil {
 		s.installOpportunityEngine()
 	}
-	if err := s.tradeProposals.bindCore(ctx, core); err != nil {
+	if err := s.engines.tradeProposals.bindCore(ctx, core); err != nil {
 		return fmt.Errorf("attach proposal authority: %w", err)
 	}
-	if err := s.opportunities.bindCore(ctx, core); err != nil {
+	if err := s.engines.opportunities.bindCore(ctx, core); err != nil {
 		return fmt.Errorf("attach opportunity authority: %w", err)
 	}
 	return nil

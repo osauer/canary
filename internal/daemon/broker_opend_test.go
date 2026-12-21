@@ -167,11 +167,11 @@ func startOpenDServerInMode(t *testing.T, sim *futusim.Server, account, mode str
 	})
 	// The client reads the simulator's clock, so a test can move a line past its hold.
 	if pinned, err := strconv.ParseUint(account, 10, 64); err == nil {
-		srv.opend = brokerOpenD.New(futu.NewConnector(futu.Config{
+		srv.opendBroker.opend = brokerOpenD.New(futu.NewConnector(futu.Config{
 			Addr: sim.Addr(), Account: pinned, ClientID: "canary-test", ClientVersion: 333,
 			RedialDelay: 50 * time.Millisecond, Now: sim.Book().Clock.Now,
 		}), nil)
-		srv.opend.SetLineBudget(srv.opendBudget.allowed)
+		srv.opendBroker.opend.SetLineBudget(srv.opendBroker.opendBudget.allowed)
 	}
 	// The regime runs under OpenD; its public sources stay offline in tests.
 	srv.testSeams.regimeSourcesForTest = new(offlineRegimeSources())
@@ -203,12 +203,12 @@ func waitOpenDReady(t *testing.T, srv *Server) {
 	t.Helper()
 	deadline := time.Now().Add(10 * time.Second)
 	for time.Now().Before(deadline) {
-		if srv.opend.Connector().IsReady() && srv.postConnectSetupDone.Load() {
+		if srv.opendBroker.opend.Connector().IsReady() && srv.gateway.postConnectSetupDone.Load() {
 			return
 		}
 		time.Sleep(10 * time.Millisecond)
 	}
-	t.Fatalf("no ready session: %+v", srv.opend.Connector().Health())
+	t.Fatalf("no ready session: %+v", srv.opendBroker.opend.Connector().Health())
 }
 
 // Under opend the daemon never opens the IBKR API socket and never dials an IBKR
@@ -343,7 +343,7 @@ func TestOpenDTradingStatusChecks(t *testing.T) {
 	unknown, stopUnknown := startOpenDServerInMode(t, sim, "42", config.TradingModePaper)
 	defer stopUnknown()
 	deadline := time.Now().Add(5 * time.Second)
-	for unknown.opend.Connector().Health().Phase != futu.PhaseUnscoped && time.Now().Before(deadline) {
+	for unknown.opendBroker.opend.Connector().Health().Phase != futu.PhaseUnscoped && time.Now().Before(deadline) {
 		time.Sleep(10 * time.Millisecond)
 	}
 	status = unknown.handleTradingStatus()
@@ -405,7 +405,7 @@ func TestOpenDDaemonServesTheReads(t *testing.T) {
 	}
 
 	// The subscription manager takes a line through the seam.
-	key, release, err := srv.subs.HoldContract(ctx, ibkrlib.Contract{Symbol: "AAPL", SecType: "STK", Exchange: "US", Currency: "USD"})
+	key, release, err := srv.marketCaches.subs.HoldContract(ctx, ibkrlib.Contract{Symbol: "AAPL", SecType: "STK", Exchange: "US", Currency: "USD"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -569,7 +569,7 @@ func TestOpenDHoldingThatIsNotAStockIsListedApart(t *testing.T) {
 	if positions.Authority.PortfolioComplete {
 		t.Errorf("a book with an unread holding reads as complete: %+v", positions.Authority)
 	}
-	if _, held := srv.opend.Connector().Lines()[code]; held {
+	if _, held := srv.opendBroker.opend.Connector().Lines()[code]; held {
 		t.Error("a streaming line was spent on the option")
 	}
 }

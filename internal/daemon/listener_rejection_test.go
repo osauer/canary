@@ -73,7 +73,7 @@ func TestAListenerThatDropsConnectionsBeforeTheHandshakeIsItsOwnState(t *testing
 			s.connectWithFailover(t.Context(), ep)
 
 			s.mu.Lock()
-			verdict := s.lastConnectError
+			verdict := s.gateway.lastConnectError
 			s.mu.Unlock()
 			for _, want := range []string{
 				fmt.Sprintf("IB Gateway (pid 4242) accepts connections on 127.0.0.1:%d", port),

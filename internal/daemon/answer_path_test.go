@@ -58,9 +58,9 @@ func TestAnswerPathsWithoutSessions(t *testing.T) {
 	if len(rows) != 1 || rows[0].Lane != rpc.AnswerPathLanePrimary || rows[0].State != rpc.AnswerPathNoSession {
 		t.Fatalf("answer paths = %+v", rows)
 	}
-	s.answerPath.mu.Lock()
-	s.answerPath.lane(rpc.AnswerPathLanePrimary).redialedAt = time.Date(2026, 9, 28, 6, 41, 0, 0, time.UTC)
-	s.answerPath.mu.Unlock()
+	s.gateway.answerPath.mu.Lock()
+	s.gateway.answerPath.lane(rpc.AnswerPathLanePrimary).redialedAt = time.Date(2026, 9, 28, 6, 41, 0, 0, time.UTC)
+	s.gateway.answerPath.mu.Unlock()
 	if rows := s.answerPaths(time.Now()); rows[0].RedialedAt.IsZero() {
 		t.Fatal("the last redial was not reported")
 	}

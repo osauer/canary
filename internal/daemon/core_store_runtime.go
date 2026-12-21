@@ -32,22 +32,22 @@ func (s *Server) openCoreStore(ctx context.Context) error {
 	if s == nil {
 		return fmt.Errorf("open daemon authority: nil server")
 	}
-	if s.coreStorePathErr != nil {
-		return fmt.Errorf("resolve daemon authority: %w", s.coreStorePathErr)
+	if s.storage.coreStorePathErr != nil {
+		return fmt.Errorf("resolve daemon authority: %w", s.storage.coreStorePathErr)
 	}
-	if s.coreStorePath == "" {
+	if s.storage.coreStorePath == "" {
 		return fmt.Errorf("resolve daemon authority: empty database path")
 	}
-	lock, err := acquirePersistenceLock(s.coreStorePath)
+	lock, err := acquirePersistenceLock(s.storage.coreStorePath)
 	if err != nil {
 		return err
 	}
-	minimum, err := loadAuthorityWatermark(s.coreStorePath + ".head")
+	minimum, err := loadAuthorityWatermark(s.storage.coreStorePath + ".head")
 	if err != nil {
 		lock.Release()
 		return fmt.Errorf("load daemon authority watermark: %w", err)
 	}
-	_, statErr := os.Lstat(s.coreStorePath)
+	_, statErr := os.Lstat(s.storage.coreStorePath)
 	existed := statErr == nil
 	if statErr != nil && !errors.Is(statErr, fs.ErrNotExist) {
 		lock.Release()
@@ -64,7 +64,7 @@ func (s *Server) openCoreStore(ctx context.Context) error {
 
 	var store *corestore.Store
 	if existed {
-		upgradePending, pendingErr := coreSchemaUpgradePending(s.coreStorePath)
+		upgradePending, pendingErr := coreSchemaUpgradePending(s.storage.coreStorePath)
 		if pendingErr != nil {
 			err = pendingErr
 		} else if upgradePending {
@@ -98,10 +98,10 @@ func (s *Server) openCoreStore(ctx context.Context) error {
 		_ = store.Close()
 		lock.Release()
 		s.coreStore = nil
-		s.persistenceLock = nil
+		s.storage.persistenceLock = nil
 		return cause
 	}
-	s.persistenceLock = lock
+	s.storage.persistenceLock = lock
 	s.coreStore = store
 	if err := s.validateMajorBridge(ctx, store); err != nil {
 		return cleanup(err)
@@ -119,7 +119,7 @@ func (s *Server) openCoreStore(ctx context.Context) error {
 	if err != nil {
 		return cleanup(fmt.Errorf("read ready daemon authority head: %w", err))
 	}
-	if err := writeAuthorityWatermark(s.coreStorePath+".head", head); err != nil {
+	if err := writeAuthorityWatermark(s.storage.coreStorePath+".head", head); err != nil {
 		return cleanup(err)
 	}
 	return nil
@@ -127,7 +127,7 @@ func (s *Server) openCoreStore(ctx context.Context) error {
 
 func (s *Server) upgradeCoreStoreSchema(ctx context.Context, minimum *corestore.AuthorityHead) (*corestore.AuthorityHead, error) {
 	startedAt := time.Now()
-	sourceBytes, sourceSizeErr := coreSchemaUpgradeSourceFootprint(s.coreStorePath)
+	sourceBytes, sourceSizeErr := coreSchemaUpgradeSourceFootprint(s.storage.coreStorePath)
 	if s.logger != nil {
 		if sourceSizeErr == nil {
 			s.logger.Infof(
@@ -139,13 +139,13 @@ func (s *Server) upgradeCoreStoreSchema(ctx context.Context, minimum *corestore.
 		}
 	}
 
-	updatedMinimum, err := ensureCoreStoreSchemaCurrent(ctx, s.coreStorePath, minimum, s.nowUTC())
+	updatedMinimum, err := ensureCoreStoreSchemaCurrent(ctx, s.storage.coreStorePath, minimum, s.nowUTC())
 	if err != nil {
 		return nil, err
 	}
 	if s.logger != nil {
 		elapsed := time.Since(startedAt).Round(time.Second)
-		targetBytes, targetSizeErr := coreSchemaUpgradeSourceFootprint(s.coreStorePath)
+		targetBytes, targetSizeErr := coreSchemaUpgradeSourceFootprint(s.storage.coreStorePath)
 		if sourceSizeErr == nil && targetSizeErr == nil {
 			s.logger.Infof(
 				"daemon authority: one-time database schema upgrade completed in %s; database %s -> %s; recovery artifacts verified",
@@ -170,10 +170,10 @@ func (s *Server) upgradeCoreStoreSchema(ctx context.Context, minimum *corestore.
 func (s *Server) liveCoreStoreOptions(minimum *corestore.AuthorityHead) corestore.Options {
 	incident := s.armAuthorityIncident()
 	return corestore.Options{
-		Path:        s.coreStorePath,
+		Path:        s.storage.coreStorePath,
 		MinimumHead: minimum,
 		CommitObserver: func(head corestore.AuthorityHead) error {
-			return writeAuthorityWatermark(s.coreStorePath+".head", head)
+			return writeAuthorityWatermark(s.storage.coreStorePath+".head", head)
 		},
 		HealthObserver: incident.observe,
 	}
@@ -271,15 +271,15 @@ func (s *Server) closeCoreStore() error {
 	if s == nil {
 		return nil
 	}
-	s.authorityCloseOnce.Do(func() {
+	s.storage.authorityCloseOnce.Do(func() {
 		if s.coreStore != nil {
-			s.authorityCloseErr = errors.Join(s.authorityCloseErr, s.coreStore.Close())
+			s.storage.authorityCloseErr = errors.Join(s.storage.authorityCloseErr, s.coreStore.Close())
 		}
-		if s.persistenceLock != nil {
-			s.persistenceLock.Release()
+		if s.storage.persistenceLock != nil {
+			s.storage.persistenceLock.Release()
 		}
 	})
-	return s.authorityCloseErr
+	return s.storage.authorityCloseErr
 }
 
 // rebuildableStateKinds are the state documents the daemon fetches or derives
@@ -300,8 +300,8 @@ var rebuildableStateKinds = map[string]bool{
 // the daemon stays stopped as before, naming both causes. The damaged files
 // are kept either way.
 func (s *Server) salvageCoreStore(ctx context.Context, minimum *corestore.AuthorityHead, damaged error) (*corestore.Store, error) {
-	keep := filepath.Join(filepath.Dir(s.coreStorePath), "damaged")
-	result, err := corestore.Salvage(ctx, s.coreStorePath, *minimum, keep, func(kind string) bool { return rebuildableStateKinds[kind] })
+	keep := filepath.Join(filepath.Dir(s.storage.coreStorePath), "damaged")
+	result, err := corestore.Salvage(ctx, s.storage.coreStorePath, *minimum, keep, func(kind string) bool { return rebuildableStateKinds[kind] })
 	if err != nil {
 		return nil, fmt.Errorf("%w; automatic repair refused: %v; the damaged files are kept in %s", damaged, err, cmp.Or(result.Preserved, keep))
 	}

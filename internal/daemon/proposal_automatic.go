@@ -532,7 +532,7 @@ func (e *proposalEngine) automaticPolicy() (protectionPolicy, bool) {
 // nothing submits and every surface says the rows wait for the owner; the
 // blocker says why. The file's own list stays what it wrote.
 func (e *proposalEngine) automaticPolicyAuthority() (protectionPolicy, bool, *rpc.TradingBlocker) {
-	if e == nil || e.server == nil || e.server.protectionPolicies == nil {
+	if e == nil || e.server == nil || e.server.policies.protectionPolicies == nil {
 		return protectionPolicy{}, false, nil
 	}
 	// Pre-authorised submission pauses while a config.toml section that
@@ -541,7 +541,7 @@ func (e *proposalEngine) automaticPolicyAuthority() (protectionPolicy, bool, *rp
 	if paused, _ := e.server.configPausesAutomation(); paused {
 		return protectionPolicy{}, false, nil
 	}
-	policy, status := e.server.protectionPolicies.Active()
+	policy, status := e.server.policies.protectionPolicies.Active()
 	switch status.Status {
 	case rpc.ProtectionPolicyStatusActive, rpc.ProtectionPolicyStatusDefault:
 	default:
@@ -570,14 +570,14 @@ func (e *proposalEngine) automaticLatched(scope brokerStateScope) bool {
 // the brief's ready.latch row is built from. Unavailable state is not a
 // latch.
 func (s *Server) drawdownBlockLatched(scope brokerStateScope) bool {
-	if s == nil || s.riskCapital == nil || !brokerScopeConcrete(scope) {
+	if s == nil || s.policies.riskCapital == nil || !brokerScopeConcrete(scope) {
 		return false
 	}
 	var policy *risk.Constitution
-	if s.riskPolicies != nil {
-		policy = s.riskPolicies.snapshot().policy
+	if s.policies.riskPolicies != nil {
+		policy = s.policies.riskPolicies.snapshot().policy
 	}
-	return s.riskCapital.Report(policy, nil, scope).BlockLatched
+	return s.policies.riskCapital.Report(policy, nil, scope).BlockLatched
 }
 
 // proposalUnblocked reports whether prop, as served in snap, may be acted on:
@@ -1378,8 +1378,8 @@ func (e *proposalEngine) submitAutomatic(ctx context.Context, rec automaticSubmi
 	if s == nil {
 		return
 	}
-	s.brokerWriteMu.Lock()
-	defer s.brokerWriteMu.Unlock()
+	s.brokerWrites.brokerWriteMu.Lock()
+	defer s.brokerWrites.brokerWriteMu.Unlock()
 	current, ok := e.automatic.get(rec.Key, rec.Revision)
 	if !ok || !current.waiting() || e.clock().Before(current.ResubmitAt) {
 		// A veto or another tick's retry floor landed between the list and
@@ -1388,8 +1388,8 @@ func (e *proposalEngine) submitAutomatic(ctx context.Context, rec automaticSubmi
 	}
 	now := e.clock()
 	grant := &automaticWriteGrant{Key: rec.Key, Revision: rec.Revision, Bucket: rec.Bucket, Quantity: rec.Quantity, ArmedAt: current.ArmedAt}
-	s.automaticGrant.Store(grant)
-	defer s.automaticGrant.Store(nil)
+	s.brokerWrites.automaticGrant.Store(grant)
+	defer s.brokerWrites.automaticGrant.Store(nil)
 	params := rpc.TradeProposalSubmitParams{Key: rec.Key, Revision: rec.Revision, Origin: rpc.OrderOriginDaemonPreAuthorised, TimeoutMs: int(automaticSubmitTimeout.Milliseconds())}
 	if rec.EngineBucket == rpc.TradeProposalBucketCashSweep {
 		params.Quantity = rec.Quantity
@@ -1583,7 +1583,7 @@ func (e *proposalEngine) automaticSubmitBlockers(prop rpc.TradeProposal) []rpc.T
 	if blockers := e.automaticLockBlockers(context.Background(), prop); len(blockers) > 0 {
 		return blockers
 	}
-	grant := e.server.automaticGrant.Load()
+	grant := e.server.brokerWrites.automaticGrant.Load()
 	bucket := e.automaticBucket(prop)
 	if grant == nil || grant.Key != prop.Key || grant.Revision != prop.Revision || grant.Bucket != bucket {
 		return []rpc.TradingBlocker{{Code: "daemon_origin_unauthorised", Message: "automatic submission grant does not name this proposal key, revision and bucket", Action: "Submit through `canary proposals submit` from a human terminal instead."}}
@@ -1656,8 +1656,8 @@ func (e *proposalEngine) recoverAutomaticAfterRestart(ctx context.Context) {
 		return
 	}
 	var events []orderJournalEvent
-	if e.server != nil && e.server.orderJournal != nil {
-		loaded, err := e.server.orderJournal.LoadEvents(0)
+	if e.server != nil && e.server.orders.orderJournal != nil {
+		loaded, err := e.server.orders.orderJournal.LoadEvents(0)
 		if err != nil {
 			if e.server != nil {
 				e.server.warnf("pre-authorised protection: restart recovery cannot read the order journal: %v", err)
@@ -1939,10 +1939,10 @@ func (s *Server) handleTradeProposalsVeto(ctx context.Context, req *rpc.Request)
 	if req.Method == rpc.MethodTradeProposalsVetoWindow && (strings.TrimSpace(p.NoticeID) == "" || p.VetoUntil.IsZero()) {
 		return nil, errBadRequest("notification veto requires notice_id and veto_until")
 	}
-	if s.tradeProposals == nil {
+	if s.engines.tradeProposals == nil {
 		return &rpc.TradeProposalVetoResult{Accepted: false, Key: p.Key, Revision: p.Revision, Message: "proposal engine is unavailable", AsOf: s.orderNow()}, nil
 	}
-	res, err := s.tradeProposals.Veto(ctx, p)
+	res, err := s.engines.tradeProposals.Veto(ctx, p)
 	if err != nil {
 		return nil, err
 	}

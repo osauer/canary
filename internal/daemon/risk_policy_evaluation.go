@@ -28,7 +28,7 @@ func (s *Server) acceptedRiskPolicy(now time.Time) riskPolicyEvaluation {
 		return state
 	}
 	state.scope = s.currentBrokerStateScope()
-	mgr := s.riskPolicies.snapshot()
+	mgr := s.policies.riskPolicies.snapshot()
 	state.manager, state.policy, state.loadedAt = mgr, mgr.policy, mgr.loadedAt.UTC()
 	state.report = rpc.RiskPolicyResult{
 		AsOf: now.UTC(), Status: mgr.status, Source: mgr.source, Path: mgr.path, Message: mgr.message, Review: mgr.review,
@@ -39,8 +39,8 @@ func (s *Server) acceptedRiskPolicy(now time.Time) riskPolicyEvaluation {
 		state.report.Inventory = s.riskPolicyInventory(c)
 		state.report.SignoffRequired = c.SignoffRequired()
 		state.report.PolicyFingerprint = &rpc.Fingerprint{Version: rpc.RiskConstitutionFingerprintVersion, Key: c.FingerprintKey()}
-		if s.riskCapital != nil {
-			state.capitalNudge = s.riskCapital.NudgeSnapshotForScope(c, nil, state.scope)
+		if s.policies.riskCapital != nil {
+			state.capitalNudge = s.policies.riskCapital.NudgeSnapshotForScope(c, nil, state.scope)
 			state.report.Capital = state.capitalNudge.Report
 		}
 	}

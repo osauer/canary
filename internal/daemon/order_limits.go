@@ -64,12 +64,12 @@ func (s *Server) recordOrderLimitsNLV(res *rpc.AccountResult) {
 	if asOf.IsZero() {
 		asOf = s.nowUTC()
 	}
-	s.orderLimitsNLV.mu.Lock()
-	defer s.orderLimitsNLV.mu.Unlock()
-	if prev := s.orderLimitsNLV.reading; sameBrokerScope(prev.scope, scope) && prev.asOf.After(asOf) {
+	s.orders.orderLimitsNLV.mu.Lock()
+	defer s.orders.orderLimitsNLV.mu.Unlock()
+	if prev := s.orders.orderLimitsNLV.reading; sameBrokerScope(prev.scope, scope) && prev.asOf.After(asOf) {
 		return
 	}
-	s.orderLimitsNLV.reading = orderLimitsNLVReading{scope: scope, base: normCcy(res.BaseCurrency), value: res.NetLiquidation, asOf: asOf.UTC()}
+	s.orders.orderLimitsNLV.reading = orderLimitsNLVReading{scope: scope, base: normCcy(res.BaseCurrency), value: res.NetLiquidation, asOf: asOf.UTC()}
 }
 
 // currentOrderLimitsNLV returns the reading when it is current for the
@@ -78,9 +78,9 @@ func (s *Server) currentOrderLimitsNLV(base string, now time.Time) risk.OrderLim
 	if s == nil {
 		return risk.OrderLimitsNLV{Unavailable: "net liquidation value cannot be read"}
 	}
-	s.orderLimitsNLV.mu.Lock()
-	r := s.orderLimitsNLV.reading
-	s.orderLimitsNLV.mu.Unlock()
+	s.orders.orderLimitsNLV.mu.Lock()
+	r := s.orders.orderLimitsNLV.reading
+	s.orders.orderLimitsNLV.mu.Unlock()
 	switch {
 	case r.asOf.IsZero() || !positiveFinite(r.value):
 		return risk.OrderLimitsNLV{Unavailable: "no current account reading of net liquidation value"}
@@ -98,11 +98,11 @@ func (s *Server) currentOrderLimitsNLV(base string, now time.Time) risk.OrderLim
 // orderLimitsFloorOverride returns the active one-shot override of the floor
 // for the selected account, the latest-expiring one when several are active.
 func (s *Server) orderLimitsFloorOverride(now time.Time) *risk.OrderLimitsOverride {
-	if s == nil || s.riskCapital == nil {
+	if s == nil || s.policies.riskCapital == nil {
 		return nil
 	}
 	var best *risk.OrderLimitsOverride
-	for _, o := range s.riskCapital.OverridesSnapshotForScope(s.currentBrokerStateScope()) {
+	for _, o := range s.policies.riskCapital.OverridesSnapshotForScope(s.currentBrokerStateScope()) {
 		if !o.Active || o.Control != risk.OrderLimitFloorOverrideControl || !now.Before(o.ExpiresAt) {
 			continue
 		}
@@ -123,7 +123,7 @@ func (s *Server) orderLimitsInForce(baseCurrency string) risk.OrderLimitsInForce
 	}
 	var mgr riskPolicySnapshot
 	if s != nil {
-		mgr = s.riskPolicies.snapshot()
+		mgr = s.policies.riskPolicies.snapshot()
 	} else {
 		mgr = (*riskPolicyManager)(nil).snapshot()
 	}
@@ -166,9 +166,9 @@ func (s *Server) orderLimitsInForceForPreview(ctx context.Context, baseCurrency 
 }
 
 func (s *Server) orderLimitsNLVNeedsRefresh(now time.Time) bool {
-	s.orderLimitsNLV.mu.Lock()
-	defer s.orderLimitsNLV.mu.Unlock()
-	r := s.orderLimitsNLV.reading
+	s.orders.orderLimitsNLV.mu.Lock()
+	defer s.orders.orderLimitsNLV.mu.Unlock()
+	r := s.orders.orderLimitsNLV.reading
 	return r.asOf.IsZero() || now.Sub(r.asOf) > orderLimitsNLVRefreshAge || !sameBrokerScope(r.scope, s.currentBrokerStateScope())
 }
 

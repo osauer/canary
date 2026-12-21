@@ -28,8 +28,8 @@ import (
 // could not be attempted and is tried again.
 func (e *proposalEngine) stepMandateCut(ctx context.Context, rec automaticSubmissionRecord, wait time.Duration, steps int) (outcome string, err error) {
 	s := e.server
-	s.brokerWriteMu.Lock()
-	defer s.brokerWriteMu.Unlock()
+	s.brokerWrites.brokerWriteMu.Lock()
+	defer s.brokerWrites.brokerWriteMu.Unlock()
 	now := e.clock()
 	current, ok := e.automatic.get(rec.Key, rec.Revision)
 	if !ok || !current.stepDue(now, wait, steps) {
@@ -120,9 +120,9 @@ func (e *proposalEngine) stepMandateCut(ctx context.Context, rec automaticSubmis
 		e.noteMandateCutRests(ctx, current, fmt.Sprintf("its limit %s is already the lowest its bounds allow on the current bid", formatStepPrice(view.LimitPrice)), false)
 		return "", nil
 	}
-	s.automaticGrant.Store(&automaticWriteGrant{Key: current.Key, Revision: current.Revision, Bucket: current.Bucket, Quantity: current.Quantity, ArmedAt: current.ArmedAt,
+	s.brokerWrites.automaticGrant.Store(&automaticWriteGrant{Key: current.Key, Revision: current.Revision, Bucket: current.Bucket, Quantity: current.Quantity, ArmedAt: current.ArmedAt,
 		Step: &automaticStepGrant{OrderRef: view.OrderRef, ReservedOrderID: view.ReservedOrderID, Limit: target, Floor: current.Step.WorstPrice}})
-	defer s.automaticGrant.Store(nil)
+	defer s.brokerWrites.automaticGrant.Store(nil)
 
 	taken := *current.Step
 	taken.Count, taken.Of, taken.At, taken.From, taken.To, taken.TokenID, taken.Rests, taken.Confirmed = taken.Count+1, steps, now, view.LimitPrice, target, preview.PreviewTokenID, "", false
@@ -197,7 +197,7 @@ func (s *Server) automaticStepGrantCovers(origin string, view rpc.OrderView, dra
 	refuse := func(why string) error {
 		return fmt.Errorf("%w: a daemon-preauthorised modify %s", ErrTradingDisabled, why)
 	}
-	grant := s.automaticGrant.Load()
+	grant := s.brokerWrites.automaticGrant.Load()
 	switch {
 	case grant == nil || grant.Step == nil:
 		return refuse("is issued only by the scheduler's step of one placed mandate cut; none is in progress")
@@ -221,7 +221,7 @@ func (s *Server) automaticStepGrantRefusesPlace(origin string) error {
 	if origin != rpc.OrderOriginDaemonPreAuthorised {
 		return nil
 	}
-	if grant := s.automaticGrant.Load(); grant != nil && grant.Step != nil {
+	if grant := s.brokerWrites.automaticGrant.Load(); grant != nil && grant.Step != nil {
 		return fmt.Errorf("%w: the scheduler's grant is for one order's step and places nothing", ErrTradingDisabled)
 	}
 	return nil

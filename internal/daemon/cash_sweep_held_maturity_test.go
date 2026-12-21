@@ -19,10 +19,10 @@ func TestCashSweepHeldPublicMaturityFlowsThroughLadderAndRedemption(t *testing.T
 	line.Maturity = ""
 	src.heldLines = map[int][]ibkrlib.BondContractDetails{8401: {line}}
 	s := &Server{}
-	s.cashSweepB.dir = &bondDirectory{fetch: bondFetchOf(func(context.Context, ibkrlib.BondContractRequest) ([]ibkrlib.BondContractDetails, error) {
+	s.accounts.cashSweepB.dir = &bondDirectory{fetch: bondFetchOf(func(context.Context, ibkrlib.BondContractRequest) ([]ibkrlib.BondContractDetails, error) {
 		return []ibkrlib.BondContractDetails{line}, nil
 	})}
-	s.cashSweepB.universe = &billUniverse{record: treasuryBillUniverseRecord{FetchedAt: src.at, Bills: src.bills}}
+	s.accounts.cashSweepB.universe = &billUniverse{record: treasuryBillUniverseRecord{FetchedAt: src.at, Bills: src.bills}}
 	rows := []rpc.PositionView{{Symbol: "SYNTH", SecType: "BILL", ConID: 8401, Currency: "USD", Quantity: 5, MarketValue: 4975}}
 	pos := &rpc.PositionsResult{Stocks: rows, Bonds: s.classifyBondPositions(context.Background(), rows, now)}
 	if len(pos.Bonds) != 1 || pos.Bonds[0].Maturity != src.bills[1].MaturityDate || pos.Bonds[0].MaturitySource != rpc.CashSweepMaturitySourceTreasuryDirect || !pos.Bonds[0].MaturitySourceAsOf.Equal(src.at) {

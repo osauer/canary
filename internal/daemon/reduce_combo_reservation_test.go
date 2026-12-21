@@ -19,7 +19,7 @@ func appendReduceComboReservation(t *testing.T, srv *Server, quantity, remaining
 	if legs != nil {
 		group = &rpc.StrategyOrderDraft{Units: int(quantity), GuaranteedCombo: true, Legs: legs}
 	}
-	if err := srv.orderJournal.Append(orderJournalEvent{
+	if err := srv.orders.orderJournal.Append(orderJournalEvent{
 		Type: orderJournalEventSendAttempted, At: srv.now(),
 		OrderRef: "synthetic-combo-reservation", PreviewTokenID: "synthetic-combo-token", ReservedOrderID: 301,
 		Account: scope.Account, Mode: scope.Mode, ClientID: 31, Endpoint: "127.0.0.1:4002",

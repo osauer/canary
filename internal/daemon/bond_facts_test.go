@@ -32,7 +32,7 @@ func bondFactsTestServer(t *testing.T, now time.Time, lines map[int]ibkrlib.Bond
 		q.AsOf = now
 		dir.quotes[conID] = bondQuoteEntry{quote: q, at: now}
 	}
-	srv.cashSweepB.dir = dir
+	srv.accounts.cashSweepB.dir = dir
 	return srv
 }
 
@@ -61,7 +61,7 @@ func TestBondFactsUSBillFromJournal(t *testing.T) {
 	line.SecType, line.MinSize, line.SizeIncrement = ibkrlib.SecTypeBill, 1, 1
 	srv := bondFactsTestServer(t, now, map[int]ibkrlib.BondContractDetails{7701: line}, map[int]rpc.BondQuote{7701: bondFactsQuote(99.40, 99.38)})
 	bought := time.Date(2026, 10, 2, 14, 3, 5, 0, time.UTC)
-	if err := srv.orderJournal.AppendAll([]orderJournalEvent{bondFactsBuy(bought, 7001, 7701, "SYNTH", "USD", 50, 99.18)}); err != nil {
+	if err := srv.orders.orderJournal.AppendAll([]orderJournalEvent{bondFactsBuy(bought, 7001, 7701, "SYNTH", "USD", 50, 99.18)}); err != nil {
 		t.Fatal(err)
 	}
 	bonds := []rpc.PositionBond{{ConID: 7701, Symbol: "SYNTH", Currency: "USD", Class: rpc.BondClassBill, CUSIP: cusip, Maturity: maturity.Format(time.DateOnly),
@@ -125,7 +125,7 @@ func TestBondFactsBTFSpreadFromBenchmarkRecord(t *testing.T) {
 	srv := bondFactsTestServer(t, now, map[int]ibkrlib.BondContractDetails{7601: btf, 7602: bubill, 7603: farBubill},
 		map[int]rpc.BondQuote{7601: bondFactsQuote(99.40, 99.41), 7602: bondFactsQuote(99.45, 99.45), 7603: bondFactsQuote(98.90, 98.90)})
 	bought := time.Date(2026, 9, 22, 9, 30, 0, 0, time.UTC)
-	if err := srv.orderJournal.AppendAll([]orderJournalEvent{bondFactsBuy(bought, 7002, 7601, "SYNTHB", "EUR", 40, 99.32)}); err != nil {
+	if err := srv.orders.orderJournal.AppendAll([]orderJournalEvent{bondFactsBuy(bought, 7002, 7601, "SYNTHB", "EUR", 40, 99.32)}); err != nil {
 		t.Fatal(err)
 	}
 	build := func() []rpc.PositionBond {
@@ -159,7 +159,7 @@ func TestBondFactsBTFSpreadFromBenchmarkRecord(t *testing.T) {
 	}
 
 	// The records are persisted and reload from the store.
-	srv.cashSweepB.yields = nil
+	srv.accounts.cashSweepB.yields = nil
 	recs := srv.bondYieldRecords()
 	line := recs.doc.Lines["7601"]
 	if len(line) != 1 || line[0].Date != today.Format(time.DateOnly) || line[0].BenchmarkYieldPct == nil || line[0].BenchmarkConID != 7602 {
@@ -221,7 +221,7 @@ func TestBondFactsCouponBond(t *testing.T) {
 	line.Coupon = 4
 	srv := bondFactsTestServer(t, now, map[int]ibkrlib.BondContractDetails{7801: line}, map[int]rpc.BondQuote{7801: bondFactsQuote(98.00, 98.10)})
 	bought := time.Date(2026, 4, 13, 15, 0, 0, 0, time.UTC)
-	if err := srv.orderJournal.AppendAll([]orderJournalEvent{bondFactsBuy(bought, 7003, 7801, "SYNT", "USD", 10, 98.50)}); err != nil {
+	if err := srv.orders.orderJournal.AppendAll([]orderJournalEvent{bondFactsBuy(bought, 7003, 7801, "SYNT", "USD", 10, 98.50)}); err != nil {
 		t.Fatal(err)
 	}
 	bonds := []rpc.PositionBond{{ConID: 7801, Symbol: "SYNT", Currency: "USD", Class: rpc.BondClassBond, CUSIP: cusip, Maturity: maturity.Format(time.DateOnly), Coupon: new(4.0), Quantity: 10, Mark: 98.00, MarketValue: 9800}}

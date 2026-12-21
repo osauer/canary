@@ -1571,7 +1571,7 @@ func parseConstitutionPolicy(data []byte) error {
 // status transitions. A failure is logged and never stops the daemon: an
 // absent or broken file never blocks exits, trims or reads.
 func (s *Server) ensurePolicyFilesOnStart() {
-	if s == nil || !s.ensurePolicyFiles {
+	if s == nil || !s.policies.ensurePolicyFiles {
 		return
 	}
 	set := PolicyFileSetFor(s.cfg)
@@ -1608,16 +1608,16 @@ func (s *Server) ensurePolicyFilesOnStart() {
 			s.logger.Infof("policy file %s: %s", a.Policy, n)
 		}
 	}
-	if s.protectionPolicies != nil {
-		s.protectionPolicies.reload()
+	if s.policies.protectionPolicies != nil {
+		s.policies.protectionPolicies.reload()
 	}
-	if s.rulebookPolicies != nil {
-		s.rulebookPolicies.reload()
+	if s.policies.rulebookPolicies != nil {
+		s.policies.rulebookPolicies.reload()
 	}
-	if s.opportunityPolicies != nil {
-		s.opportunityPolicies.reload()
+	if s.policies.opportunityPolicies != nil {
+		s.policies.opportunityPolicies.reload()
 	}
-	if s.riskPolicies != nil {
-		s.riskPolicies.reload()
+	if s.policies.riskPolicies != nil {
+		s.policies.riskPolicies.reload()
 	}
 }

@@ -129,7 +129,11 @@ func TestTerminalEvidenceMalformedImportWithoutARevisionStartsEmpty(t *testing.T
 	if _, found := terminal.TerminalEarningsFor(terminalImportAAA, terminalImportBase); found {
 		t.Fatal("a holding named only in the malformed file was treated as terminal")
 	}
-	s := &Server{earningsTerminal: terminal}
+	s := &Server{
+		earningsState: earningsRuntime{
+			earningsTerminal: terminal,
+		},
+	}
 	pos := &rpc.PositionsResult{Stocks: []rpc.PositionView{{Symbol: "AAA", ConID: terminalImportConID, SecType: "STK"}}}
 	if got := s.analysisPositions(pos, terminalImportBase); got != pos || len(got.Stocks) != 1 {
 		t.Fatalf("analysis dropped the holding without terminal evidence: %+v", got)
@@ -158,10 +162,10 @@ func TestDaemonStartsWithAMalformedTerminalEvidenceImport(t *testing.T) {
 		Config: cfg, SocketPath: filepath.Join(dir, "ibkrd.sock"), Version: "test",
 		Logger: NewLogger(&bytes.Buffer{}, "error"), StateDatabasePath: filepath.Join(dir, "daemon.db"),
 	})
-	srv.orderJournal = newOrderJournalStore(filepath.Join(dir, "order-journal.jsonl"))
+	srv.orders.orderJournal = newOrderJournalStore(filepath.Join(dir, "order-journal.jsonl"))
 	serving := make(chan struct{}, 1)
 	srv.testSeams.initialAcceptLoopStartedForTest = func() { serving <- struct{}{} }
-	srv.attempterFactory = func(_ discover.Endpoint) connectAttempter { return &fakeAttempter{blockUntilCtxDone: true} }
+	srv.gateway.attempterFactory = func(_ discover.Endpoint) connectAttempter { return &fakeAttempter{blockUntilCtxDone: true} }
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
 	started := make(chan error, 1)
@@ -227,7 +231,11 @@ func TestReviewedTerminalStockExpectsNoMarketData(t *testing.T) {
 	const deadConID = 900201
 	record := earningsTerminalRecord{Contract: earningsTerminalContract{ConID: deadConID, Symbol: "SYNTHDEAD", SecType: "STK"}, Classification: earningsTerminalClassEquityCancelled,
 		EffectiveDate: "2026-08-01", VerifiedAt: terminalImportBase.Add(-time.Hour), RevalidateAfter: terminalImportBase.Add(24 * time.Hour)}
-	s := &Server{earningsTerminal: newTerminalStoreForTest(2, terminalImportBase, record)}
+	s := &Server{
+		earningsState: earningsRuntime{
+			earningsTerminal: newTerminalStoreForTest(2, terminalImportBase, record),
+		},
+	}
 	rows := func() []rpc.PositionView {
 		return []rpc.PositionView{
 			{Symbol: "SYNTHDEAD", ConID: deadConID, SecType: "STK"},

@@ -226,7 +226,7 @@ func (s *Server) bondSupport() *cashSweepBonds {
 	if s == nil {
 		return nil
 	}
-	b := &s.cashSweepB
+	b := &s.accounts.cashSweepB
 	b.mu.Lock()
 	defer b.mu.Unlock()
 	if b.dir == nil {
@@ -261,12 +261,12 @@ func (s *Server) bondDirectory() *bondDirectory {
 func (s *Server) quoteBondLine(ctx context.Context, line ibkrlib.BondContractDetails, timeout time.Duration) (rpc.BondQuote, error) {
 	q := rpc.BondQuote{PriceConvention: rpc.BondPriceConventionPer100}
 	c := s.gatewayConnector()
-	if c == nil || s.subs == nil {
+	if c == nil || s.marketCaches.subs == nil {
 		return q, ibkrlib.ErrIBKRUnavailable
 	}
 	contract := ibkrlib.Contract{ConID: line.ConID, Symbol: nonEmptyString(line.Symbol, nonEmptyString(line.CUSIP(), line.ISIN())),
 		SecType: ibkrlib.BillOrBondSecType(line.SecType), Exchange: "SMART", Currency: line.Currency}
-	key, release, err := s.subs.HoldContract(ctx, contract)
+	key, release, err := s.marketCaches.subs.HoldContract(ctx, contract)
 	if err != nil {
 		return q, err
 	}

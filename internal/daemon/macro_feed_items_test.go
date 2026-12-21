@@ -57,10 +57,10 @@ func TestMacroPublicationBatchSurvivesRestartBeforeAndAfterSkippedItems(t *testi
 	reload := func() (macroRecord, rpc.MacroSource) {
 		t.Helper()
 		restarted := &Server{coreStore: store, now: func() time.Time { return now }}
-		restarted.macro = restarted.loadMacroSources()
+		restarted.storage.macro = restarted.loadMacroSources()
 		for _, source := range restarted.handleMacroSnapshot().Sources {
 			if source.ID == spec.ID {
-				return restarted.macro.records[spec.ID], source
+				return restarted.storage.macro.records[spec.ID], source
 			}
 		}
 		t.Fatal("snapshot omitted the source")
@@ -116,7 +116,7 @@ func TestMacroPublicationBatchSurvivesRestartBeforeAndAfterSkippedItems(t *testi
 		t.Fatal("apex publication link rewritten across restart")
 	}
 	health := &Server{coreStore: store, now: func() time.Time { return now }}
-	health.macro = health.loadMacroSources()
+	health.storage.macro = health.loadMacroSources()
 	rows, _ := health.collectDataHealth(now)
 	disclosed := false
 	for _, row := range rows {
@@ -147,7 +147,12 @@ func TestMacroPublicationBatchSurvivesRestartBeforeAndAfterSkippedItems(t *testi
 // the stored record.
 func TestMacroSnapshotCoverageDisclosesSkippedFeedItems(t *testing.T) {
 	now := time.Date(2026, 9, 24, 13, 0, 0, 0, time.UTC)
-	s := &Server{now: func() time.Time { return now }, macro: &macroCache{records: map[string]macroRecord{}}}
+	s := &Server{
+		now: func() time.Time { return now },
+		storage: storageRuntime{
+			macro: &macroCache{records: map[string]macroRecord{}},
+		},
+	}
 	for _, spec := range macrosource.Specs() {
 		row := coldMacroRecord(spec)
 		row.Source.Availability, row.Source.Detail = "available", ""
@@ -155,7 +160,7 @@ func TestMacroSnapshotCoverageDisclosesSkippedFeedItems(t *testing.T) {
 		if spec.ID == "nyfed-calendar" {
 			row.Source.WindowStart, row.Source.WindowEnd = "2026-09-01", "2026-09-30"
 		}
-		s.macro.records[spec.ID] = row
+		s.storage.macro.records[spec.ID] = row
 	}
 	if out := s.macroSnapshotWindow("2026-09-24", "2026-09-24"); out.CoverageStatus != "available" {
 		t.Fatalf("fixture is not complete coverage: %s", out.CoverageStatus)
@@ -168,9 +173,9 @@ func TestMacroSnapshotCoverageDisclosesSkippedFeedItems(t *testing.T) {
 		{"bea-news", 2, "2 feed items skipped: invalid title, link or publication date"},
 		{"nyfed-calendar", 1, "1 calendar entry skipped: unrecognized release title or time label"},
 	} {
-		row := s.macro.records[tc.id]
+		row := s.storage.macro.records[tc.id]
 		row.Batch.SkippedItems = tc.skipped
-		s.macro.records[tc.id] = row
+		s.storage.macro.records[tc.id] = row
 		out := s.macroSnapshotWindow("2026-09-24", "2026-09-24")
 		if out.CoverageStatus != "partial" {
 			t.Fatalf("%s: overview claimed complete coverage after skipping entries", tc.id)
@@ -180,11 +185,11 @@ func TestMacroSnapshotCoverageDisclosesSkippedFeedItems(t *testing.T) {
 				t.Fatalf("%s: skipped entries hidden or reported as a failure: %+v", tc.id, source)
 			}
 		}
-		if s.macro.records[tc.id].Source.Detail != "" {
+		if s.storage.macro.records[tc.id].Source.Detail != "" {
 			t.Fatalf("%s: projection wrote the note into the retained success envelope", tc.id)
 		}
 		row.Batch.SkippedItems = 0
-		s.macro.records[tc.id] = row
+		s.storage.macro.records[tc.id] = row
 	}
 }
 
@@ -213,8 +218,8 @@ func TestMacroRestoreRejectsSkippedCountWithoutSuccess(t *testing.T) {
 			if err := saveMarketDocument(t.Context(), store, "public-macro:"+spec.ID, macroStateKind, raw); err != nil {
 				t.Fatal(err)
 			}
-			s.macro = s.loadMacroSources()
-			restored := s.macro.records[spec.ID]
+			s.storage.macro = s.loadMacroSources()
+			restored := s.storage.macro.records[spec.ID]
 			var view rpc.MacroSource
 			for _, source := range s.handleMacroSnapshot().Sources {
 				if source.ID == spec.ID {
@@ -297,8 +302,8 @@ func TestMacroNYFedCalendarWithSkippedEntrySurvivesRestart(t *testing.T) {
 	}
 
 	restarted := &Server{coreStore: store, now: func() time.Time { return now }}
-	restarted.macro = restarted.loadMacroSources()
-	restored := restarted.macro.records[spec.ID]
+	restarted.storage.macro = restarted.loadMacroSources()
+	restored := restarted.storage.macro.records[spec.ID]
 	if restored.Source.Availability != "available" || !restored.Source.LastSuccess.Equal(now) || len(restored.Batch.Events) != 3 || restored.Batch.SkippedItems != 1 {
 		t.Fatalf("restart discarded the partial calendar: %+v skipped=%d", restored.Source, restored.Batch.SkippedItems)
 	}

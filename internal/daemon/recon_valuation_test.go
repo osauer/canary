@@ -19,7 +19,7 @@ func TestReconLegacySampleNeedsValuationBasis(t *testing.T) {
 	s := newReconV3TestServer(t)
 	now := time.Now().UTC()
 	scope := brokerStateScope{Account: "U1234567", Mode: rpc.AccountModeLive}
-	s.riskCapital.Observe(98000, now, s.riskPolicies.snapshot().policy, scope, true)
+	s.policies.riskCapital.Observe(98000, now, s.policies.riskPolicies.snapshot().policy, scope, true)
 	day := utcDate(now.Year(), now.Month(), now.Day())
 	got := s.reconEquityCheck(retainedStatementMerge{equityByDay: map[string]flexstmt.EquityRow{"day": {ReportDate: day, TotalBase: 100000}}}, scope)
 	if got.DivergencePct != nil {
@@ -67,7 +67,7 @@ func TestReconCommonValuationBasis(t *testing.T) {
 			if got.Evidence == nil || got.Evidence.UnallocatedRuntimeBase != tc.residual || got.RuntimeAsOf != sample.AsOf || *got.RuntimeEquityBase != sample.EquityBase {
 				t.Fatalf("lost original evidence: %+v", got)
 			}
-			pol := newReconV3TestServer(t).riskPolicies.snapshot().policy
+			pol := newReconV3TestServer(t).policies.riskPolicies.snapshot().policy
 			originalLimit := *pol.Recon.MaxEquityDivergencePct
 			rep := cleanReconReport(sample.AsOf)
 			rep.Equity = got
@@ -205,7 +205,7 @@ func TestReconIncompleteLaterSampleKeepsDayComparable(t *testing.T) {
 
 func TestReconReportIdentityPinsValuationEvidence(t *testing.T) {
 	row, st, sample := reconValuationFixture()
-	pol := newReconV3TestServer(t).riskPolicies.snapshot().policy
+	pol := newReconV3TestServer(t).policies.riskPolicies.snapshot().policy
 	id := func(check *rpc.ReconEquityCheck) string {
 		return reconReportID(nil, nil, nil, nil, nil, st.FromDate, st.ToDate, st.WhenGenerated, pol, "scope", check)
 	}
@@ -265,9 +265,9 @@ func TestReconLatestStatementCannotBorrowOlderComparableEvidence(t *testing.T) {
 	s := newReconV3TestServer(t)
 	row, statement, sample := reconValuationFixture()
 	now := sample.AsOf.Add(24 * time.Hour)
-	s.riskCapital.now = func() time.Time { return now }
+	s.policies.riskCapital.now = func() time.Time { return now }
 	scope := brokerStateScope{Account: "U1234567", Mode: rpc.AccountModeLive}
-	s.riskCapital.observeWithValuation(sample.EquityBase, mandatePnLReading{}, sample.AsOf, s.riskPolicies.snapshot().policy, scope, true, &sample)
+	s.policies.riskCapital.observeWithValuation(sample.EquityBase, mandatePnLReading{}, sample.AsOf, s.policies.riskPolicies.snapshot().policy, scope, true, &sample)
 	latest := row
 	latest.ReportDate = latest.ReportDate.Add(24 * time.Hour)
 	merged := mergeRetainedStatements([]flexstmt.Statement{statement, {AccountID: statement.AccountID, WhenGenerated: statement.WhenGenerated.Add(24 * time.Hour), Equity: []flexstmt.EquityRow{latest}}})
@@ -316,9 +316,9 @@ func TestReconPublishedPrecisionIsEvidenceNotTolerance(t *testing.T) {
 func TestReconClosingBasisComesFromTheSingleDayStatement(t *testing.T) {
 	s := newReconV3TestServer(t)
 	row, daily, sample := reconValuationFixture()
-	s.riskCapital.now = func() time.Time { return sample.AsOf.Add(time.Hour) }
+	s.policies.riskCapital.now = func() time.Time { return sample.AsOf.Add(time.Hour) }
 	scope := brokerStateScope{Account: "U1234567", Mode: rpc.AccountModeLive}
-	s.riskCapital.observeWithValuation(sample.EquityBase, mandatePnLReading{}, sample.AsOf, s.riskPolicies.snapshot().policy, scope, true, &sample)
+	s.policies.riskCapital.observeWithValuation(sample.EquityBase, mandatePnLReading{}, sample.AsOf, s.policies.riskPolicies.snapshot().policy, scope, true, &sample)
 	window := func(days int, generated time.Duration) flexstmt.Statement {
 		st := daily
 		st.FromDate, st.WhenGenerated = row.ReportDate.AddDate(0, 0, -days), daily.WhenGenerated.Add(generated)

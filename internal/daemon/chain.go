@@ -145,7 +145,7 @@ func (s *Server) handleChainExpiries(ctx context.Context, req *rpc.Request) (*rp
 	for i, e := range work {
 		row := rpc.ChainExpiry{Date: e, DTE: dteFromDate(today, e)}
 		// Cache lookup first — a hit avoids the round-trip entirely.
-		if cached, ok := s.expiryIVs.get(sym, e, now); ok {
+		if cached, ok := s.marketCaches.expiryIVs.get(sym, e, now); ok {
 			if cached.iv > 0 {
 				v := cached.iv
 				row.IV = &v
@@ -169,7 +169,7 @@ func (s *Server) handleChainExpiries(ctx context.Context, req *rpc.Request) (*rp
 			row.IVAsOf = now
 			rows[i] = row
 			// Negative-cache so we don't re-poll every refresh.
-			s.expiryIVs.put(sym, e, expiryIVEntry{status: "unavailable", source: "unavailable", quality: "unavailable", asOf: now}, now)
+			s.marketCaches.expiryIVs.put(sym, e, expiryIVEntry{status: "unavailable", source: "unavailable", quality: "unavailable", asOf: now}, now)
 			continue
 		}
 		atm := closestStrike(strikes, spot.Price)
@@ -195,7 +195,7 @@ func (s *Server) handleChainExpiries(ctx context.Context, req *rpc.Request) (*rp
 		if obs.iv != nil {
 			entry.iv = *obs.iv
 		}
-		s.expiryIVs.put(sym, j.expiry, entry, time.Now())
+		s.marketCaches.expiryIVs.put(sym, j.expiry, entry, time.Now())
 		if obs.iv != nil {
 			rows[j.idx].IV = obs.iv
 		}
@@ -958,14 +958,14 @@ func (s *Server) chainSpotForATM(ctx context.Context, c *ibkrlib.Connector, symb
 }
 
 func (s *Server) chainSnapshotSpot(ctx context.Context, c *ibkrlib.Connector, symbol string, timeout time.Duration) chainSpotSelection {
-	if s == nil || s.subs == nil {
+	if s == nil || s.marketCaches.subs == nil {
 		var warnf func(string, ...any)
 		if s != nil {
 			warnf = s.warnf
 		}
 		return chainSpotFromSnapshot(briefSnapshotFull(ctx, c, symbol, timeout, warnf), time.Now())
 	}
-	release, err := s.subs.Hold(ctx, symbol)
+	release, err := s.marketCaches.subs.Hold(ctx, symbol)
 	if err != nil {
 		return chainSpotSelection{}
 	}

@@ -111,17 +111,17 @@ func TestGatewaySetupHealthStates(t *testing.T) {
 	if got := s.gatewaySetupHealth(res); got == nil || got.State != rpc.GatewaySetupUnknown || got.Reason != "not_read_yet" {
 		t.Fatalf("before the first read: %+v", got)
 	}
-	s.gatewaySetup.set(4, ibkrlib.APIConfigDiagnostic{State: "unavailable", Reason: "transport_failed"})
+	s.gateway.gatewaySetup.set(4, ibkrlib.APIConfigDiagnostic{State: "unavailable", Reason: "transport_failed"})
 	if got := s.gatewaySetupHealth(res); got.State != rpc.GatewaySetupUnknown || got.Reason != "transport_failed" {
 		t.Fatalf("failed read: %+v", got)
 	}
-	s.gatewaySetup.set(4, gatewaySetupFixture())
+	s.gateway.gatewaySetup.set(4, gatewaySetupFixture())
 	if got := s.gatewaySetupHealth(res); got.State != rpc.GatewaySetupAsExpected || len(got.Notes) != 0 || got.AsOf.IsZero() {
 		t.Fatalf("matching setup: %+v", got)
 	}
 	d := gatewaySetupFixture()
 	d.Settings.MasterClientID = nil
-	s.gatewaySetup.set(4, d)
+	s.gateway.gatewaySetup.set(4, d)
 	if got := s.gatewaySetupHealth(res); got.State != rpc.GatewaySetupAttention || len(got.Notes) != 1 {
 		t.Fatalf("one difference: %+v", got)
 	}

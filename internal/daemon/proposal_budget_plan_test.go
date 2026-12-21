@@ -191,7 +191,11 @@ func TestBudgetFollowsTheModeInEveryRulebookReviewState(t *testing.T) {
 	now := optionExitTestTime()
 	check := func(t *testing.T, m *rulebookPolicyManager, review, note string) {
 		t.Helper()
-		gathered := (&proposalEngine{server: &Server{rulebookPolicies: m}}).budgetGovernorInput(nil, now)
+		gathered := (&proposalEngine{server: &Server{
+			policies: policyRuntime{
+				rulebookPolicies: m,
+			},
+		}}).budgetGovernorInput(nil, now)
 		input := budgetPlanInput()
 		input.RulebookStatus = gathered.RulebookStatus
 		for _, mode := range []string{rpc.BudgetReductionModeActive, rpc.BudgetReductionModeShadow} {
@@ -241,7 +245,13 @@ func TestBudgetGovernorInputReadsTheReviewAndTheHeldRulebookResult(t *testing.T)
 	m.reload()
 	now := time.Date(2026, 9, 30, 14, 0, 0, 0, time.UTC)
 	port := 7497
-	srv := &Server{rulebookPolicies: m, cfg: &config.Resolved{Gateway: config.Gateway{Account: "DU1234567", Port: &port}}, now: func() time.Time { return now }}
+	srv := &Server{
+		cfg: &config.Resolved{Gateway: config.Gateway{Account: "DU1234567", Port: &port}},
+		now: func() time.Time { return now },
+		policies: policyRuntime{
+			rulebookPolicies: m,
+		},
+	}
 	policy, _ := m.Active()
 	fp := rpc.Fingerprint{Version: rpc.RulebookPolicyFingerprintVersion, Key: policy.FingerprintKey()}
 	srv.rules.lastRules, srv.rules.lastRulesAt = &rpc.RulesResult{AsOf: now, PolicyFingerprint: &fp, Rules: budgetPlanRules().Rules}, now

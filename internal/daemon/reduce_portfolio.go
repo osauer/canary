@@ -701,7 +701,7 @@ func (s *Server) handleTradeProposalsReducePortfolioSubmit(ctx context.Context, 
 	// takes brokerWriteMu (R1): one lock around all legs, matching
 	// handleTradeProposalsSubmit's discipline. handleOrderCancel stays
 	// outside it.
-	s.brokerWriteMu.Lock()
-	defer s.brokerWriteMu.Unlock()
+	s.brokerWrites.brokerWriteMu.Lock()
+	defer s.brokerWrites.brokerWriteMu.Unlock()
 	return s.reducePortfolioSubmit(ctx, p)
 }

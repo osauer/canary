@@ -80,9 +80,9 @@ func (s *Server) configureGatewayRestart() {
 		parsed.loc = nil
 		s.addConfigIssue(config.Issue{Key: "gateway.restart_time/restart_timezone/restart_grace", Problem: err.Error() + "; restart annotation unavailable"})
 	}
-	s.gatewayRestart.mu.Lock()
-	s.gatewayRestart.schedule = parsed
-	s.gatewayRestart.mu.Unlock()
+	s.gateway.gatewayRestart.mu.Lock()
+	s.gateway.gatewayRestart.schedule = parsed
+	s.gateway.gatewayRestart.mu.Unlock()
 }
 
 // occurrence avoids guessing when a local wall-clock time is skipped or

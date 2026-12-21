@@ -35,7 +35,7 @@ func TestMandatePendingPremiumInventory(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			s, _ := mandateTestOverLossServer(t)
-			result, input, _, _ := s.mandateVerdicts.current()
+			result, input, _, _ := s.engines.mandateVerdicts.current()
 			exposure := *result.Exposure
 			exposure.AsOf = s.orderNow().Add(time.Second)
 			draft := rpc.OrderDraft{Action: "BUY", OrderRef: "next", Quantity: 1, OrderType: "LMT", LimitPrice: 8, Contract: rpc.ContractParams{ConID: 9009, Symbol: "SYNA", SecType: "OPT", Currency: "EUR", Multiplier: 100}}
@@ -73,7 +73,7 @@ func TestMandatePendingPremiumInventory(t *testing.T) {
 				draft.OrderRef = held.OrderRef
 			}
 			if tc.journal {
-				if err := s.orderJournal.Append(event); err != nil {
+				if err := s.orders.orderJournal.Append(event); err != nil {
 					t.Fatal(err)
 				}
 			}
@@ -100,7 +100,7 @@ func TestMandatePendingPremiumInventory(t *testing.T) {
 
 func TestMandatePendingPremiumBookAndUnavailableInventory(t *testing.T) {
 	s, _ := mandateTestOverLossServer(t)
-	result, input, _, _ := s.mandateVerdicts.current()
+	result, input, _, _ := s.engines.mandateVerdicts.current()
 	exposure := *result.Exposure
 	exposure.Names = nil
 	exposure.Book.PremiumAtRiskBase = new(104000.0)

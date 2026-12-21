@@ -276,7 +276,7 @@ func (s *Server) brokerPermissionBlocker(contract rpc.ContractParams) *rpc.Tradi
 	if class == "" {
 		return nil
 	}
-	st := s.brokerPermissions.state(s.currentBrokerStateScope(), class)
+	st := s.orders.brokerPermissions.state(s.currentBrokerStateScope(), class)
 	if st.State != rpc.BrokerPermissionNotEnabled {
 		return nil
 	}
@@ -296,7 +296,7 @@ func (s *Server) noteBrokerPermissionPreview(ctx context.Context, scope brokerSt
 	if w.Status == rpc.OrderWhatIfStatusAccepted && (effect == rpc.OrderPositionEffectReduce || effect == rpc.OrderPositionEffectClose) {
 		return
 	}
-	if err := s.brokerPermissions.observe(ctx, scope, brokerPermissionClass(draft.Contract), brokerPermissionSourcePreview, w, at); err != nil {
+	if err := s.orders.brokerPermissions.observe(ctx, scope, brokerPermissionClass(draft.Contract), brokerPermissionSourcePreview, w, at); err != nil {
 		s.warnf("broker permissions: %v", err)
 	}
 }
@@ -358,10 +358,10 @@ func (s *Server) brokerPermissionPositionReceipt(ctx context.Context, binding pr
 
 // startBrokerPermissionChecks runs the futures check at start and daily.
 func (s *Server) startBrokerPermissionChecks(ctx context.Context) {
-	if !s.productionStateDatabase {
+	if !s.storage.productionStateDatabase {
 		return
 	}
-	s.macroLoopWG.Go(func() {
+	s.storage.macroLoopWG.Go(func() {
 		ticker := time.NewTicker(brokerPermissionLoopEvery)
 		defer ticker.Stop()
 		for {
@@ -383,7 +383,7 @@ func (s *Server) startBrokerPermissionChecks(ctx context.Context) {
 func (s *Server) checkBrokerPermissions(ctx context.Context, status rpc.TradingStatus) bool {
 	scope, now := s.currentBrokerStateScope(), s.nowUTC()
 	class := rpc.BrokerPermissionFutures
-	if !s.brokerPermissions.due(scope, class, now) {
+	if !s.orders.brokerPermissions.due(scope, class, now) {
 		return false
 	}
 	readCtx, cancel := context.WithTimeout(ctx, 30*time.Second)
@@ -392,9 +392,9 @@ func (s *Server) checkBrokerPermissions(ctx context.Context, status rpc.TradingS
 	// attempt and retries later: a silent miss would leave futures "not
 	// checked yet" with no reason.
 	unanswered := func(why string) bool {
-		s.brokerPermissions.markRetry(scope, class, now)
+		s.orders.brokerPermissions.markRetry(scope, class, now)
 		s.infof("broker permissions: futures check got no answer; next attempt in %s: %s", brokerPermissionRetryAfter, why)
-		if err := s.brokerPermissions.observe(ctx, scope, class, brokerPermissionSourceCheck, rpc.OrderWhatIfResult{Status: rpc.OrderWhatIfStatusUnavailable, Message: why}, now); err != nil {
+		if err := s.orders.brokerPermissions.observe(ctx, scope, class, brokerPermissionSourceCheck, rpc.OrderWhatIfResult{Status: rpc.OrderWhatIfStatusUnavailable, Message: why}, now); err != nil {
 			s.warnf("broker permissions: %v", err)
 		}
 		return false
@@ -460,7 +460,7 @@ func (s *Server) checkBrokerPermissions(ctx context.Context, status rpc.TradingS
 		return unanswered("the broker account, session or orders changed during the permission check")
 	}
 	keep := func() error {
-		return s.brokerPermissions.observe(ctx, scope, class, brokerPermissionSourceCheck, w, now)
+		return s.orders.brokerPermissions.observe(ctx, scope, class, brokerPermissionSourceCheck, w, now)
 	}
 	if authority != nil {
 		current, ok := authority.connector.CaptureBrokerEvidence()
@@ -483,7 +483,7 @@ func (s *Server) checkBrokerPermissions(ctx context.Context, status rpc.TradingS
 		}
 		err = keep()
 	}
-	s.brokerPermissions.markChecked(scope, class, now)
+	s.orders.brokerPermissions.markChecked(scope, class, now)
 	s.infof("broker permissions: futures check %s: %s", w.Status, brokerPermissionDetail(nonEmptyString(w.Message, "no broker text")))
 	if err != nil {
 		s.warnf("broker permissions: %v", err)

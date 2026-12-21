@@ -18,7 +18,7 @@ type orderLifecycleJournalBinding struct {
 }
 
 func (s *Server) registerOrderLifecycleJournal(c *ibkrlib.Connector) {
-	if s == nil || c == nil || s.orderJournal == nil {
+	if s == nil || c == nil || s.orders.orderJournal == nil {
 		return
 	}
 	s.mu.Lock()
@@ -32,30 +32,30 @@ func (s *Server) registerOrderLifecycleJournal(c *ibkrlib.Connector) {
 		s.testSeams.orderLifecycleRegisterAfterCapture()
 	}
 
-	s.orderLifecycleHandlersMu.Lock()
+	s.orders.orderLifecycleHandlersMu.Lock()
 	s.mu.Lock()
 	publicationStillCurrent := s.connector == c && s.connectorEpoch == connectorEpoch
 	s.mu.Unlock()
 	if !publicationStillCurrent {
-		s.orderLifecycleHandlersMu.Unlock()
+		s.orders.orderLifecycleHandlersMu.Unlock()
 		return
 	}
-	if s.orderLifecycleHandlers == nil {
-		s.orderLifecycleHandlers = make(map[*ibkrlib.Connector]*orderLifecycleJournalBinding)
+	if s.orders.orderLifecycleHandlers == nil {
+		s.orders.orderLifecycleHandlers = make(map[*ibkrlib.Connector]*orderLifecycleJournalBinding)
 	}
-	if binding := s.orderLifecycleHandlers[c]; binding != nil {
+	if binding := s.orders.orderLifecycleHandlers[c]; binding != nil {
 		// Same-pointer republish reuses the one receipt handler. Updating its
 		// daemon epoch prevents duplicate stale closures from latching every
 		// current callback after a reconnect.
 		storeOrderLifecycleConnectorEpoch(binding, connectorEpoch)
-		s.orderLifecycleHandlersMu.Unlock()
+		s.orders.orderLifecycleHandlersMu.Unlock()
 		return
 	}
 	binding := &orderLifecycleJournalBinding{}
 	binding.connectorEpoch.Store(connectorEpoch)
 	c.RegisterOrderLifecycleReceiptHandler(s.boundOrderLifecycleHandler(c, binding))
-	s.orderLifecycleHandlers[c] = binding
-	s.orderLifecycleHandlersMu.Unlock()
+	s.orders.orderLifecycleHandlers[c] = binding
+	s.orders.orderLifecycleHandlersMu.Unlock()
 }
 
 func storeOrderLifecycleConnectorEpoch(binding *orderLifecycleJournalBinding, connectorEpoch uint64) {
@@ -94,8 +94,8 @@ func (s *Server) markOrderLifecyclePersistenceUncertain() {
 	}
 	// Publish the generation before the latch. Reconciliation samples the
 	// generation first and rechecks it after a clear so a racing failure wins.
-	s.orderLifecyclePersistenceFailures.Add(1)
-	s.orderLifecyclePersistenceUncertain.Store(true)
+	s.orders.orderLifecyclePersistenceFailures.Add(1)
+	s.orders.orderLifecyclePersistenceUncertain.Store(true)
 }
 
 func (s *Server) forgetOrderLifecycleJournal(c *ibkrlib.Connector) {
@@ -107,9 +107,9 @@ func (s *Server) forgetOrderLifecycleJournal(c *ibkrlib.Connector) {
 	// receipt handler on the retired Connector so any late frame still rejects
 	// against publication identity and latches uncertainty. The one-way
 	// Connector -> handler -> Server references do not keep Connector alive.
-	s.orderLifecycleHandlersMu.Lock()
-	delete(s.orderLifecycleHandlers, c)
-	s.orderLifecycleHandlersMu.Unlock()
+	s.orders.orderLifecycleHandlersMu.Lock()
+	delete(s.orders.orderLifecycleHandlers, c)
+	s.orders.orderLifecycleHandlersMu.Unlock()
 }
 
 // appendOrderLifecycleEvent reports whether every lifecycle fact for which
@@ -117,7 +117,7 @@ func (s *Server) forgetOrderLifecycleJournal(c *ibkrlib.Connector) {
 // all-client inventory callbacks are intentionally outside that authority and
 // therefore count as successfully ignored, not as persistence loss.
 func (s *Server) appendOrderLifecycleEvent(ev ibkrlib.OrderLifecycleEvent) bool {
-	if s == nil || s.orderJournal == nil {
+	if s == nil || s.orders.orderJournal == nil {
 		return false
 	}
 	now := time.Now().UTC()
@@ -185,7 +185,7 @@ func (s *Server) appendOrderLifecycleEvent(ev ibkrlib.OrderLifecycleEvent) bool 
 	}
 	normalizeOrderLifecycleJournalEvent(&journalEvent)
 
-	persistErr := s.orderJournal.Append(journalEvent)
+	persistErr := s.orders.orderJournal.Append(journalEvent)
 	if persistErr != nil {
 		s.warnf("append order lifecycle event: %v", persistErr)
 		return false
@@ -199,10 +199,10 @@ func (s *Server) appendOrderLifecycleEvent(ev ibkrlib.OrderLifecycleEvent) bool 
 	}
 	s.offerSetupMarkoutFill(journalEvent)
 	s.offerFillQuoteCapture(journalEvent)
-	if journalEvent.Source == proposalOrderSource && s.proposalOutcomes != nil && journalEvent.Filled > 0 {
+	if journalEvent.Source == proposalOrderSource && s.engines.proposalOutcomes != nil && journalEvent.Filled > 0 {
 		var submitted proposalEvent
-		if s.tradeProposals != nil && s.tradeProposals.store != nil {
-			if ev, ok, err := s.tradeProposals.store.FindSubmittedEvent(journalEvent.OrderRef, journalEvent.PreviewTokenID); err != nil {
+		if s.engines.tradeProposals != nil && s.engines.tradeProposals.store != nil {
+			if ev, ok, err := s.engines.tradeProposals.store.FindSubmittedEvent(journalEvent.OrderRef, journalEvent.PreviewTokenID); err != nil {
 				s.warnf("lookup submitted proposal event: %v", err)
 			} else if ok {
 				submitted = ev
@@ -212,7 +212,7 @@ func (s *Server) appendOrderLifecycleEvent(ev ibkrlib.OrderLifecycleEvent) bool 
 			s.warnf("skip proposal outcome fill: no submitted proposal event for order_ref=%s token_id=%s", journalEvent.OrderRef, journalEvent.PreviewTokenID)
 			return true
 		}
-		if err := s.proposalOutcomes.AppendMark(proposalOutcomeFilledFromJournal(journalEvent, submitted, now)); err != nil {
+		if err := s.engines.proposalOutcomes.AppendMark(proposalOutcomeFilledFromJournal(journalEvent, submitted, now)); err != nil {
 			s.warnf("append proposal outcome fill: %v", err)
 		}
 	}
@@ -242,7 +242,7 @@ func normalizeOrderLifecycleJournalEvent(ev *orderJournalEvent) {
 // viewsLoaded distinguishes "no match" from "journal unreadable" so callers
 // can fail open on load errors instead of dropping broker evidence.
 func (s *Server) enrichOrderLifecycleEventFromJournal(ev *orderJournalEvent) (matched, viewsLoaded bool) {
-	if s == nil || ev == nil || s.orderJournal == nil {
+	if s == nil || ev == nil || s.orders.orderJournal == nil {
 		return false, false
 	}
 	// The views alone: a broker frame never needs the event history, whose

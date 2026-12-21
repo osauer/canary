@@ -58,7 +58,7 @@ func (s *Server) readAddIndexProtection(ctx context.Context, contract rpc.Contra
 	if err != nil {
 		return unmeasured("working orders cannot be read")
 	}
-	if s.tradeProposals == nil {
+	if s.engines.tradeProposals == nil {
 		return unmeasured("the rulebook cannot measure the book")
 	}
 	acct, err := s.buildAccountSummary(ctx, false)
@@ -69,7 +69,7 @@ func (s *Server) readAddIndexProtection(ctx context.Context, contract rpc.Contra
 	if err != nil {
 		return unmeasured("positions cannot be read")
 	}
-	a, _, base := s.tradeProposals.hedgeTrimAssessment(ctx, acct, pos, s.nowUTC())
+	a, _, base := s.engines.tradeProposals.hedgeTrimAssessment(ctx, acct, pos, s.nowUTC())
 	working := 0
 	if contract.Multiplier > 0 {
 		working = int(math.Ceil(bought/float64(contract.Multiplier) - 1e-9))

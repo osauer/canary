@@ -63,7 +63,7 @@ func (a *authorityIncident) observe(health corestore.Health, cause error) {
 		"daemon authority: persistence latched fail-closed (%s): %v; broker writes are blocked; %s; dependent persistence failures continue in debug logs",
 		health.Code, cause, recovery,
 	)
-	if (health.Code == "lost_write" || health.Code == "outside_opener") && a.server.productionStateDatabase {
+	if (health.Code == "lost_write" || health.Code == "outside_opener") && a.server.storage.productionStateDatabase {
 		go a.server.keepLatchEvidence(health.Code, now)
 	}
 }
@@ -75,7 +75,7 @@ func (a *authorityIncident) observe(health corestore.Health, cause error) {
 func (s *Server) keepLatchEvidence(code string, now time.Time) {
 	ctx, cancel := context.WithTimeout(context.Background(), lostWriteEvidenceBudget)
 	defer cancel()
-	kept, err := preserveAuthorityEvidence(ctx, s.coreStorePath, code, now)
+	kept, err := preserveAuthorityEvidence(ctx, s.storage.coreStorePath, code, now)
 	if err != nil {
 		s.logger.Warnf("daemon authority: could not keep the %s files: %v", code, err)
 		return

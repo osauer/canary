@@ -103,9 +103,9 @@ func TestMarketReadAsksForAMissingSeriesOncePerRetryWindow(t *testing.T) {
 		clock.Unlock()
 	}
 	ageMemo := func() {
-		s.marketData.mu.Lock()
-		defer s.marketData.mu.Unlock()
-		for _, e := range s.marketData.history {
+		s.marketCaches.marketData.mu.Lock()
+		defer s.marketCaches.marketData.mu.Unlock()
+		for _, e := range s.marketCaches.marketData.history {
 			select {
 			case <-e.done:
 				e.expires = time.Time{}
@@ -163,9 +163,9 @@ func TestMarketReadServesTheLastReadWhileAReadIsInFlight(t *testing.T) {
 		t.Fatal(err)
 	}
 	now = now.Add(marketReadCacheFor + time.Second)
-	s.marketRead.mu.Lock()
-	s.marketRead.flight = make(chan struct{}) // a read in flight
-	s.marketRead.mu.Unlock()
+	s.marketCaches.marketRead.mu.Lock()
+	s.marketCaches.marketRead.flight = make(chan struct{}) // a read in flight
+	s.marketCaches.marketRead.mu.Unlock()
 	got, err := s.handleMarketRead(t.Context(), &rpc.Request{})
 	if err != nil || got != first {
 		t.Fatalf("did not serve the last read while one is in flight: %v", err)

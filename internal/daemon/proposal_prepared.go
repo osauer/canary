@@ -69,7 +69,7 @@ func (e *proposalEngine) preparationAuthority() (*corestore.Store, error) {
 	if e == nil || e.server == nil || e.server.coreStore == nil {
 		return nil, fmt.Errorf("prepared proposal authority is unavailable")
 	}
-	store, err := e.server.orderJournal.coreStore()
+	store, err := e.server.orders.orderJournal.coreStore()
 	if err != nil {
 		return nil, err
 	}
@@ -364,8 +364,8 @@ func (e *proposalEngine) preparedSubmitPlace(ctx context.Context, p rpc.TradePro
 	}
 	out.Accepted, out.Place, out.OrderRef, out.Message = place.Accepted, place, place.OrderRef, place.Message
 	e.appendEvent(proposalEventForProposal("submitted", prop, e.clock(), record.Preview.PreviewTokenID, place.OrderRef, "prepared proposal submitted through its original preview"))
-	if e.server.proposalOutcomes != nil {
-		if err := e.server.proposalOutcomes.AppendMark(proposalOutcomeSubmitted(prop, &record.Preview, place, e.clock())); err != nil {
+	if e.server.engines.proposalOutcomes != nil {
+		if err := e.server.engines.proposalOutcomes.AppendMark(proposalOutcomeSubmitted(prop, &record.Preview, place, e.clock())); err != nil {
 			e.server.warnf("trade proposal outcomes: append prepared submitted mark: %v", err)
 		}
 	}
@@ -377,10 +377,10 @@ func (s *Server) handleTradeProposalsPrepare(ctx context.Context, req *rpc.Reque
 	if err := decodeFor(api.TradeProposalsPrepare, req.Params, &p); err != nil {
 		return nil, err
 	}
-	if s.tradeProposals == nil {
+	if s.engines.tradeProposals == nil {
 		return &rpc.TradeProposalPrepareResult{AsOf: s.orderNow(), Blockers: preparedBlocker("proposal_engine_unavailable", "Proposal engine is unavailable.")}, nil
 	}
-	out, err := s.tradeProposals.Prepare(ctx, p)
+	out, err := s.engines.tradeProposals.Prepare(ctx, p)
 	return &out, err
 }
 
@@ -389,9 +389,9 @@ func (s *Server) handleTradeProposalsPreparedStatus(ctx context.Context, req *rp
 	if err := decodeFor(api.TradeProposalsPreparedStatus, req.Params, &p); err != nil {
 		return nil, err
 	}
-	if s.tradeProposals == nil {
+	if s.engines.tradeProposals == nil {
 		return &rpc.TradeProposalPreparedStatusResult{AsOf: s.orderNow(), Blockers: preparedBlocker("proposal_engine_unavailable", "Proposal engine is unavailable.")}, nil
 	}
-	out, err := s.tradeProposals.PreparedStatus(ctx, p.PreparedRef)
+	out, err := s.engines.tradeProposals.PreparedStatus(ctx, p.PreparedRef)
 	return &out, err
 }

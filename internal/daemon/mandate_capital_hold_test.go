@@ -16,7 +16,7 @@ import (
 func TestMandateCapitalServesTheHoldTyped(t *testing.T) {
 	c := testCoreConstitution()
 	srv := coreTestServer(t, c, mandateTestPositions(100), 0.25)
-	st := srv.riskCapital
+	st := srv.policies.riskCapital
 	scope := srv.currentBrokerStateScope()
 	if capital, _ := st.MandateCapitalForScope(c, scope, mandateTestNow); capital.Hold != nil {
 		t.Fatalf("a hold without a suspicion: %+v", capital.Hold)

@@ -60,7 +60,7 @@ func newSetupCurrentBars(binding broker.SessionBinding, current setups.Session, 
 // decided at at, reading at most once per contract per completed bar. read
 // reports whether this call performed the broker read.
 func (s *Server) liveCurrentBars(ctx context.Context, c setupBarSource, binding broker.SessionBinding, contract broker.Instrument, key string, current setups.Session, at, baseline time.Time) (bars setupCurrentBars, read bool, err error) {
-	p := &s.setupProfiles
+	p := &s.setups.setupProfiles
 	for {
 		now := s.setupClock()
 		p.mu.Lock()

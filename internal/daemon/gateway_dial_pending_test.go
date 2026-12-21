@@ -25,7 +25,7 @@ func TestGatewayDependencyJoinsAPendingDial(t *testing.T) {
 	s := &Server{logger: NewLogger(&buf, "debug")}
 	saved := &storedMarketHistory{}
 	saved.Result.End = time.Now()
-	s.connectInFlight = true
+	s.gateway.connectInFlight = true
 	for range 7 {
 		s.logMarketHistoryFallback(rpc.MarketHistoryParams{Range: "6M"}, saved, ibkrlib.ErrIBKRUnavailable)
 	}
@@ -36,7 +36,7 @@ func TestGatewayDependencyJoinsAPendingDial(t *testing.T) {
 		t.Fatal("debug diagnostics lost")
 	}
 	buf.Reset()
-	s.connectInFlight = false
+	s.gateway.connectInFlight = false
 	s.logMarketHistoryFallback(rpc.MarketHistoryParams{Range: "6M"}, saved, ibkrlib.ErrIBKRUnavailable)
 	if strings.Count(buf.String(), "level=WARN") != 1 {
 		t.Fatalf("a failure with no dial and no outage must warn:\n%s", buf.String())

@@ -55,12 +55,12 @@ func (s *Server) policyEffectiveView(files []rpc.PolicyFileStatus, limits []risk
 	limits = append(slices.Clone(limits), orderCapInForceLimit(s.orderLimitsInForce("")))
 	in := policyEffectiveInputs{origin: "daemon", files: files, limits: limits}
 	in.rulebook, _ = s.activeRulebookPolicy()
-	if s.protectionPolicies != nil {
-		p, _ := s.protectionPolicies.Active()
+	if s.policies.protectionPolicies != nil {
+		p, _ := s.policies.protectionPolicies.Active()
 		in.protection = &p
 	}
-	if s.opportunityPolicies != nil {
-		p, _ := s.opportunityPolicies.Active()
+	if s.policies.opportunityPolicies != nil {
+		p, _ := s.policies.opportunityPolicies.Active()
 		in.opportunity = &p
 	}
 	if s.cfg != nil {

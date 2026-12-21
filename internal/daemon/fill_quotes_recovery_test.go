@@ -34,7 +34,13 @@ func TestFillQuoteRecoversAfterTransientWatermarkFailure(t *testing.T) {
 	if e != nil {
 		t.Fatal(e)
 	}
-	srv := &Server{fillQuotes: rt, now: func() time.Time { return fillQuoteTestAt }, logger: NewLogger(nil, "error")}
+	srv := &Server{
+		now:    func() time.Time { return fillQuoteTestAt },
+		logger: NewLogger(nil, "error"),
+		accounts: accountRuntime{
+			fillQuotes: rt,
+		},
+	}
 	reads := 0
 	rt.quote = func(context.Context, rpc.ContractParams, time.Duration) (fillQuoteRead, error) {
 		reads++

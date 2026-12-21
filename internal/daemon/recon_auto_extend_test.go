@@ -34,7 +34,7 @@ func cleanReconReport(now time.Time) *rpc.ReconResult {
 func TestReconAutomationStatusNamesTheHold(t *testing.T) {
 	s := newReconV3TestServer(t)
 	now := time.Date(2026, 10, 18, 14, 0, 0, 0, time.UTC)
-	pol := s.riskPolicies.snapshot().policy
+	pol := s.policies.riskPolicies.snapshot().policy
 	check := func(t *testing.T, rep *rpc.ReconResult, state, reason, detail string) {
 		t.Helper()
 		status := s.reconAutomationStatus(rep, now)
@@ -86,9 +86,9 @@ func TestReconAutomationStatusNamesTheHold(t *testing.T) {
 	})
 	t.Run("an extension that failed to record is a failure with its cause", func(t *testing.T) {
 		rep := cleanReconReport(now)
-		s.reconEvaluations.record(rep.ReportID, "the automatic extension could not be recorded in the capital journal; the daemon log carries the error")
+		s.engines.reconEvaluations.record(rep.ReportID, "the automatic extension could not be recorded in the capital journal; the daemon log carries the error")
 		check(t, rep, rpc.ReconEvaluationStateFailed, rpc.ReconEvaluationReasonEvaluationFailed, "could not be recorded")
-		s.reconEvaluations.record(rep.ReportID, "")
+		s.engines.reconEvaluations.record(rep.ReportID, "")
 		check(t, rep, rpc.ReconEvaluationStateWaiting, rpc.ReconEvaluationReasonEvaluationPending, "")
 	})
 	t.Run("a policy that is not active is named", func(t *testing.T) {

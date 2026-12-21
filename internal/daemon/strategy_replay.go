@@ -50,7 +50,7 @@ func (s *Server) handleStrategyReplay(ctx context.Context, req *rpc.Request) (*r
 	if err != nil {
 		return nil, err
 	}
-	c := s.riskPolicies.snapshot().policy
+	c := s.policies.riskPolicies.snapshot().policy
 	r, ok := s.resolvedStrategy(c, id)
 	if !ok {
 		return nil, errBadRequest(unknownStrategyMessage(id, s.resolvedRegister(c)))

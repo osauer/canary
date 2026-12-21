@@ -36,7 +36,7 @@ func brokerPermissionRecoveryRig(t *testing.T, sec string) (*Server, rpc.OrderPr
 		c.Multiplier = 100
 	}
 	p := rpc.OrderPreviewParams{Action: "BUY", Contract: c, Quantity: 1, OrderType: "LMT", LimitPrice: new(2.05), TIF: "DAY"}
-	if err := s.brokerPermissions.bindCore(t.Context(), s.coreStore); err != nil {
+	if err := s.orders.brokerPermissions.bindCore(t.Context(), s.coreStore); err != nil {
 		t.Fatal(err)
 	}
 	return s, p, &calls, &allowed
@@ -49,13 +49,13 @@ func TestBrokerPermissionOpeningPreviewRecovers(t *testing.T) {
 			_, firstErr := s.previewOrder(t.Context(), p)
 			class := brokerPermissionClass(p.Contract)
 			scope := s.currentBrokerStateScope()
-			if *calls != 1 || s.brokerPermissions.state(scope, class).State != rpc.BrokerPermissionNotEnabled {
+			if *calls != 1 || s.orders.brokerPermissions.state(scope, class).State != rpc.BrokerPermissionNotEnabled {
 				t.Fatalf("first broker denial was not learned: calls=%d err=%v", *calls, firstErr)
 			}
 			*allowed = true
 			result, err := s.previewOrder(t.Context(), p)
-			if err != nil || result == nil || !result.SubmitEligible || result.PreviewToken == "" || *calls != 2 || s.brokerPermissions.state(scope, class).State != rpc.BrokerPermissionEnabled {
-				t.Fatalf("permission granted but explicit opening preview never relearned it: calls=%d state=%s err=%v", *calls, s.brokerPermissions.state(scope, class).State, err)
+			if err != nil || result == nil || !result.SubmitEligible || result.PreviewToken == "" || *calls != 2 || s.orders.brokerPermissions.state(scope, class).State != rpc.BrokerPermissionEnabled {
+				t.Fatalf("permission granted but explicit opening preview never relearned it: calls=%d state=%s err=%v", *calls, s.orders.brokerPermissions.state(scope, class).State, err)
 			}
 		})
 	}
@@ -63,19 +63,19 @@ func TestBrokerPermissionOpeningPreviewRecovers(t *testing.T) {
 
 func TestBrokerPermissionOpeningPreviewRecoversPersistedDenial(t *testing.T) {
 	s, p, _, _ := brokerPermissionRecoveryRig(t, "OPT")
-	if _, err := s.previewOrder(t.Context(), p); s.brokerPermissions.state(s.currentBrokerStateScope(), rpc.BrokerPermissionOptions).State != rpc.BrokerPermissionNotEnabled {
+	if _, err := s.previewOrder(t.Context(), p); s.orders.brokerPermissions.state(s.currentBrokerStateScope(), rpc.BrokerPermissionOptions).State != rpc.BrokerPermissionNotEnabled {
 		t.Fatalf("initial refusal not learned: %v", err)
 	}
 	restarted, params, calls, allowed := brokerPermissionRecoveryRig(t, "OPT")
 	*allowed = true
-	if err := restarted.brokerPermissions.bindCore(t.Context(), s.coreStore); err != nil {
+	if err := restarted.orders.brokerPermissions.bindCore(t.Context(), s.coreStore); err != nil {
 		t.Fatal(err)
 	}
-	if restarted.brokerPermissions.state(restarted.currentBrokerStateScope(), rpc.BrokerPermissionOptions).State != rpc.BrokerPermissionNotEnabled {
+	if restarted.orders.brokerPermissions.state(restarted.currentBrokerStateScope(), rpc.BrokerPermissionOptions).State != rpc.BrokerPermissionNotEnabled {
 		t.Fatal("restart lost the persistent denial")
 	}
 	result, err := restarted.previewOrder(t.Context(), params)
-	if err != nil || result == nil || !result.SubmitEligible || result.PreviewToken == "" || *calls != 1 || restarted.brokerPermissions.state(restarted.currentBrokerStateScope(), rpc.BrokerPermissionOptions).State != rpc.BrokerPermissionEnabled {
+	if err != nil || result == nil || !result.SubmitEligible || result.PreviewToken == "" || *calls != 1 || restarted.orders.brokerPermissions.state(restarted.currentBrokerStateScope(), rpc.BrokerPermissionOptions).State != rpc.BrokerPermissionEnabled {
 		t.Fatalf("explicit preview did not recover persisted denial: calls=%d err=%v", *calls, err)
 	}
 }
@@ -88,12 +88,12 @@ func TestBrokerPermissionClosingPreviewLeavesTheDenial(t *testing.T) {
 	*allowed = true
 	s.testSeams.orderPreviewPositionImpact = fixedPreviewPosition(-1, 0, rpc.OrderPositionEffectClose)
 	_, err := s.previewOrder(t.Context(), p)
-	if err != nil || *calls != 2 || s.brokerPermissions.state(s.currentBrokerStateScope(), rpc.BrokerPermissionOptions).State != rpc.BrokerPermissionNotEnabled {
-		t.Fatalf("closing preview: calls=%d err=%v state=%s", *calls, err, s.brokerPermissions.state(s.currentBrokerStateScope(), rpc.BrokerPermissionOptions).State)
+	if err != nil || *calls != 2 || s.orders.brokerPermissions.state(s.currentBrokerStateScope(), rpc.BrokerPermissionOptions).State != rpc.BrokerPermissionNotEnabled {
+		t.Fatalf("closing preview: calls=%d err=%v state=%s", *calls, err, s.orders.brokerPermissions.state(s.currentBrokerStateScope(), rpc.BrokerPermissionOptions).State)
 	}
 	s.testSeams.orderPreviewPositionImpact = fixedPreviewPosition(0, 1, rpc.OrderPositionEffectOpen)
 	_, err = s.previewOrder(t.Context(), p)
-	if err != nil || *calls != 3 || s.brokerPermissions.state(s.currentBrokerStateScope(), rpc.BrokerPermissionOptions).State != rpc.BrokerPermissionEnabled {
+	if err != nil || *calls != 3 || s.orders.brokerPermissions.state(s.currentBrokerStateScope(), rpc.BrokerPermissionOptions).State != rpc.BrokerPermissionEnabled {
 		t.Fatalf("opening preview after the close: calls=%d err=%v", *calls, err)
 	}
 }
@@ -117,7 +117,7 @@ func TestBrokerPermissionRecoveryKeepsDenialWithoutAcceptance(t *testing.T) {
 				}
 			}
 			result, err := s.previewOrder(t.Context(), p)
-			if *calls != 2 || err == nil || result != nil || s.brokerPermissions.state(s.currentBrokerStateScope(), rpc.BrokerPermissionOptions).State != rpc.BrokerPermissionNotEnabled {
+			if *calls != 2 || err == nil || result != nil || s.orders.brokerPermissions.state(s.currentBrokerStateScope(), rpc.BrokerPermissionOptions).State != rpc.BrokerPermissionNotEnabled {
 				t.Fatalf("denial changed or retry did not reach broker: calls=%d result=%v err=%v", *calls, result != nil, err)
 			}
 		})
@@ -152,7 +152,7 @@ func TestBrokerPermissionRecoveryEvidenceKeepsOriginalAccount(t *testing.T) {
 				return rpc.OrderWhatIfResult{Status: rpc.OrderWhatIfStatusAccepted, Available: true}, nil
 			}
 			s.previewOrder(t.Context(), p)
-			if *calls != 1 || s.brokerPermissions.state(s.currentBrokerStateScope(), rpc.BrokerPermissionOptions).State == rpc.BrokerPermissionEnabled || s.brokerPermissions.state(original, rpc.BrokerPermissionOptions).State != rpc.BrokerPermissionEnabled {
+			if *calls != 1 || s.orders.brokerPermissions.state(s.currentBrokerStateScope(), rpc.BrokerPermissionOptions).State == rpc.BrokerPermissionEnabled || s.orders.brokerPermissions.state(original, rpc.BrokerPermissionOptions).State != rpc.BrokerPermissionEnabled {
 				t.Fatal("permission reply was attributed to another account")
 			}
 		})
@@ -175,12 +175,12 @@ func TestBrokerPermissionBondPreviewRecovers(t *testing.T) {
 		return accepted(ctx, d)
 	}
 	rig.preview(rpc.OrderActionBuy, cusip, "BOND", "USD", 25000)
-	if calls != 1 || rig.srv.brokerPermissions.state(rig.srv.currentBrokerStateScope(), rpc.BrokerPermissionBonds).State != rpc.BrokerPermissionNotEnabled {
+	if calls != 1 || rig.srv.orders.brokerPermissions.state(rig.srv.currentBrokerStateScope(), rpc.BrokerPermissionBonds).State != rpc.BrokerPermissionNotEnabled {
 		t.Fatal("first bond denial not learned")
 	}
 	allowed = true
 	result, err := rig.preview(rpc.OrderActionBuy, cusip, "BOND", "USD", 25000)
-	if err != nil || calls != 2 || result == nil || !result.SubmitEligible || rig.srv.brokerPermissions.state(rig.srv.currentBrokerStateScope(), rpc.BrokerPermissionBonds).State != rpc.BrokerPermissionEnabled {
+	if err != nil || calls != 2 || result == nil || !result.SubmitEligible || rig.srv.orders.brokerPermissions.state(rig.srv.currentBrokerStateScope(), rpc.BrokerPermissionBonds).State != rpc.BrokerPermissionEnabled {
 		t.Fatalf("bond recovery refused: calls=%d err=%v", calls, err)
 	}
 }

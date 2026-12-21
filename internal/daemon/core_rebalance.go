@@ -113,10 +113,10 @@ func (e *proposalEngine) resolveCoreInput(ctx context.Context, scope brokerState
 // coreRowInput evaluates the core on the kept mandate verdict, as
 // core.target does, and resolves its register entry.
 func (s *Server) coreRowInput(ctx context.Context, now time.Time) coreRowInput {
-	if s == nil || s.riskPolicies == nil {
+	if s == nil || s.policies.riskPolicies == nil {
 		return coreRowInput{}
 	}
-	c := s.riskPolicies.snapshot().policy
+	c := s.policies.riskPolicies.snapshot().policy
 	if c == nil || c.Mandate == nil || c.Mandate.Core == nil {
 		return coreRowInput{}
 	}
@@ -155,10 +155,10 @@ func (e *proposalEngine) resolveStrategyInputs(ctx context.Context, scope broker
 // strategyRowInputs evaluates every register entry but the core, as
 // strategy.target does, each with its resolved line.
 func (s *Server) strategyRowInputs(ctx context.Context, now time.Time) []coreRowInput {
-	if s == nil || s.riskPolicies == nil {
+	if s == nil || s.policies.riskPolicies == nil {
 		return nil
 	}
-	c := s.riskPolicies.snapshot().policy
+	c := s.policies.riskPolicies.snapshot().policy
 	var out []coreRowInput
 	for _, r := range s.resolvedRegister(c) {
 		if r.Entry.Form == risk.StrategyFormCore {
@@ -696,7 +696,7 @@ type coreDecisionRow struct {
 // reading) and the window; the core's as since phase 2, every other entry's
 // beside its own frozen month.
 func (s *Server) recordStrategyDecision(ctx context.Context, res *rpc.CoreTargetResult, reg register.Resolved, now time.Time) {
-	if s == nil || s.riskPolicies == nil || res == nil || !res.Active || res.Decision == nil || res.Decision.Decision == "" {
+	if s == nil || s.policies.riskPolicies == nil || res == nil || !res.Active || res.Decision == nil || res.Decision.Decision == "" {
 		return
 	}
 	if reg.State != register.StateLive {
@@ -769,7 +769,7 @@ func coreDecisionChanged(recorded, next *coreDecisionRow) bool {
 // the record follows on the strategy cadence a minute later) must still
 // count.
 func (s *Server) coreDecisionSubmitted(f *coreFrozenTarget, scope string) bool {
-	e := s.tradeProposals
+	e := s.engines.tradeProposals
 	if e == nil || e.store == nil || f == nil || f.Row == nil || f.Row.RowKey == "" {
 		return false
 	}
@@ -803,7 +803,7 @@ func (s *Server) coreFinish(ctx context.Context, res *rpc.CoreTargetResult, cont
 // strategyPendingRow is an entry's row in the served snapshot: its bucket,
 // its line and, for another entry, its id.
 func (s *Server) strategyPendingRow(bucket, id string, contract *coreContract) *rpc.CoreRowView {
-	e := s.tradeProposals
+	e := s.engines.tradeProposals
 	if e == nil || contract == nil {
 		return nil
 	}
@@ -841,7 +841,7 @@ func (s *Server) coreLastDecision(ctx context.Context, scope string) *rpc.CoreDe
 	// The journal is read since the month was frozen, never since the row's
 	// last record, so a send between the row's serve and its re-record is
 	// read (coreDecisionSubmitted).
-	if e := s.tradeProposals; e != nil && e.store != nil && r.RowKey != "" {
+	if e := s.engines.tradeProposals; e != nil && e.store != nil && r.RowKey != "" {
 		for _, ev := range e.store.eventsSince(f.FrozenAt) {
 			if ev.Key != r.RowKey || !coreDecisionEventMatchesScope(ev, scope) {
 				continue

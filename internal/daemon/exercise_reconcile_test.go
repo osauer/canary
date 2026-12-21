@@ -31,7 +31,7 @@ func exerciseReconcileFixtureGenerated(t *testing.T, generatedOffset time.Durati
 	at := time.Date(2026, 5, 28, 14, 0, 0, 0, time.UTC)
 	s.now = func() time.Time { return at.Add(time.Hour) }
 	e := orderJournalEvent{At: at, Type: orderJournalEventSendAttempted, Endpoint: "127.0.0.1:4002", ClientID: 31, ActionKind: corestore.ActionExercise, Action: rpc.OpportunityActionExercise, Account: "DU1234567", Mode: rpc.AccountModePaper, PreviewTokenID: "exercise-token", OrderRef: "exercise-request", AttemptID: "exercise-attempt", Symbol: "SYN", ConID: 101, Quantity: 1, ExerciseReservation: &exerciseReservation{Option: rpc.ContractParams{ConID: 101, Symbol: "SYN", SecType: "OPT", Multiplier: 100}, Underlying: rpc.ContractParams{ConID: 102, Symbol: "SYN", SecType: "STK"}, Quantity: 1, UnderlyingAction: rpc.OrderActionSell, UnderlyingBefore: 100, UnderlyingAfter: 0, OptionBefore: 1, PortfolioGeneration: 1}}
-	if err := s.orderJournal.Append(e); err != nil {
+	if err := s.orders.orderJournal.Append(e); err != nil {
 		t.Fatal(err)
 	}
 	digest := sha256.Sum256([]byte("authenticated-synthetic-active-query-file"))
@@ -81,7 +81,12 @@ func TestExerciseReconcilePersistsEvidenceAndScopesReplay(t *testing.T) {
 		t.Fatalf("replay=%+v err=%v", result, err)
 	}
 	// Recreate the read authority facade; the resolution does not depend on a cache.
-	restarted := &Server{coreStore: s.coreStore, orderJournal: s.orderJournal}
+	restarted := &Server{
+		coreStore: s.coreStore,
+		orders: orderRuntime{
+			orderJournal: s.orders.orderJournal,
+		},
+	}
 	rows, err := restarted.pendingExercises(t.Context(), s.currentBrokerStateScope())
 	if err != nil || len(rows) != 0 {
 		t.Fatalf("durable resolution rows=%v err=%v", rows, err)
@@ -90,7 +95,7 @@ func TestExerciseReconcilePersistsEvidenceAndScopesReplay(t *testing.T) {
 	e.PreviewTokenID = "second-token"
 	e.OrderRef = "second-request"
 	e.AttemptID = "second-attempt"
-	if err := s.orderJournal.Append(e); err != nil {
+	if err := s.orders.orderJournal.Append(e); err != nil {
 		t.Fatal(err)
 	}
 	list, err := s.handleOpportunitiesExercises(t.Context())
@@ -135,12 +140,12 @@ func TestExerciseReconcileRefusesUnconfirmedAndChangedAuthority(t *testing.T) {
 				e.AttemptID = "other-attempt"
 				e.PreviewTokenID = "other-token"
 				e.OrderRef = "other-request"
-				if err := s.orderJournal.Append(e); err != nil {
+				if err := s.orders.orderJournal.Append(e); err != nil {
 					t.Fatal(err)
 				}
 			case "legacy":
 				e.ExerciseReservation = nil
-				if err := s.orderJournal.Append(e); err != nil {
+				if err := s.orders.orderJournal.Append(e); err != nil {
 					t.Fatal(err)
 				}
 			}

@@ -312,8 +312,8 @@ func (s *Server) runProtectiveStopGuard(ctx context.Context) {
 	status := s.currentTradingStatus()
 	scope := s.currentBrokerStateScope()
 	steps, paused := s.planProtectiveStopGuardPass(ctx, scope)
-	s.protectiveStopGuardMu.Lock()
-	state := &s.protectiveStopGuard
+	s.brokerWrites.protectiveStopGuardMu.Lock()
+	state := &s.brokerWrites.protectiveStopGuard
 	if state.seen == nil {
 		state.seen = map[string]time.Time{}
 		state.logged = map[string]string{}
@@ -324,7 +324,7 @@ func (s *Server) runProtectiveStopGuard(ctx context.Context) {
 		clear(state.seen)
 		changed := state.paused != paused
 		state.paused = paused
-		s.protectiveStopGuardMu.Unlock()
+		s.brokerWrites.protectiveStopGuardMu.Unlock()
 		if changed {
 			s.infof("protective stop guard: paused: %s", paused)
 		}
@@ -352,7 +352,7 @@ func (s *Server) runProtectiveStopGuard(ctx context.Context) {
 			delete(state.logged, k)
 		}
 	}
-	s.protectiveStopGuardMu.Unlock()
+	s.brokerWrites.protectiveStopGuardMu.Unlock()
 	if resumed {
 		s.infof("protective stop guard: resumed")
 	}
@@ -428,30 +428,30 @@ func (s *Server) applyProtectiveStopGuardStep(ctx context.Context, status rpc.Tr
 	}
 	s.infof("protective stop guard: %s (order %s)", step.Reason, step.View.OrderRef)
 	s.recordProtectiveStopGuardDecision(step, status, protectiveStopGuardOutcomeSent, nil, step.Reason)
-	s.protectiveStopGuardMu.Lock()
-	delete(s.protectiveStopGuard.seen, step.key())
-	delete(s.protectiveStopGuard.logged, step.key())
-	s.protectiveStopGuardMu.Unlock()
+	s.brokerWrites.protectiveStopGuardMu.Lock()
+	delete(s.brokerWrites.protectiveStopGuard.seen, step.key())
+	delete(s.brokerWrites.protectiveStopGuard.logged, step.key())
+	s.brokerWrites.protectiveStopGuardMu.Unlock()
 }
 
 // protectiveStopGuardFirstLog reports whether reason is new for key.
 func (s *Server) protectiveStopGuardFirstLog(key, reason string) bool {
-	s.protectiveStopGuardMu.Lock()
-	defer s.protectiveStopGuardMu.Unlock()
-	if s.protectiveStopGuard.logged == nil {
-		s.protectiveStopGuard.logged = map[string]string{}
+	s.brokerWrites.protectiveStopGuardMu.Lock()
+	defer s.brokerWrites.protectiveStopGuardMu.Unlock()
+	if s.brokerWrites.protectiveStopGuard.logged == nil {
+		s.brokerWrites.protectiveStopGuard.logged = map[string]string{}
 	}
-	if s.protectiveStopGuard.logged[key] == reason {
+	if s.brokerWrites.protectiveStopGuard.logged[key] == reason {
 		return false
 	}
-	s.protectiveStopGuard.logged[key] = reason
+	s.brokerWrites.protectiveStopGuard.logged[key] = reason
 	return true
 }
 
 // recordProtectiveStopGuardDecision appends one guard decision to the
 // decision log. It carries the order reference, never an account number.
 func (s *Server) recordProtectiveStopGuardDecision(step protectiveStopGuardStep, status rpc.TradingStatus, outcome string, blockers []rpc.TradingBlocker, reason string) {
-	if s == nil || s.decisions == nil {
+	if s == nil || s.orders.decisions == nil {
 		return
 	}
 	ev := decisionEvent{TS: s.orderNow(), Svc: "canary", Event: "protective_stop_guard." + step.Kind, Outcome: outcome,
@@ -461,7 +461,7 @@ func (s *Server) recordProtectiveStopGuardDecision(step protectiveStopGuardStep,
 			ev.Codes = append(ev.Codes, code)
 		}
 	}
-	if err := s.decisions.append(ev); err != nil {
+	if err := s.orders.decisions.append(ev); err != nil {
 		s.warnf("protective stop guard: append %s: %v", decisionLogFile, err)
 	}
 }
@@ -469,7 +469,7 @@ func (s *Server) recordProtectiveStopGuardDecision(step protectiveStopGuardStep,
 // protectiveStopGuardOriginBlockers is the origin policy for the guard's own
 // writes: accepted only while the guard holds a grant for one exact order.
 func (s *Server) protectiveStopGuardOriginBlockers() []rpc.TradingBlocker {
-	if s == nil || s.protectiveStopGuardGrant.Load() == nil {
+	if s == nil || s.brokerWrites.protectiveStopGuardGrant.Load() == nil {
 		return []rpc.TradingBlocker{{Code: "daemon_origin_unauthorised",
 			Message: "daemon-protective-guard writes are issued only by the daemon's protective stop guard for one of its own stops",
 			Action:  "Modify or cancel the order by hand instead."}}
@@ -487,7 +487,7 @@ func (s *Server) protectiveStopGuardGrantCovers(origin, kind string, view rpc.Or
 	if view.EntryLink != nil && view.EntryState != "active" {
 		return fmt.Errorf("%w: attached entry stop activation is unconfirmed; automatic changes wait for the pair to resolve", ErrTradingDisabled)
 	}
-	grant := s.protectiveStopGuardGrant.Load()
+	grant := s.brokerWrites.protectiveStopGuardGrant.Load()
 	if kind == protectiveStopGuardShrink && grant != nil && grant.Kind == protectiveStopGuardResize {
 		if s.fullPositionResizeGranted(view, quantity) {
 			return nil

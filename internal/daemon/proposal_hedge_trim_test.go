@@ -209,7 +209,7 @@ func TestDeskMandateNeverSellsAHedgeListedPut(t *testing.T) {
 			Contract: rpc.ContractParams{ConID: 9941, Symbol: symbol, SecType: "OPT", Right: "P", Expiry: "20270115", Strike: 400, Multiplier: 100}}
 	}
 	grant := &deskExecutionGrant{Key: "risk_reduction:synthetic", Revision: "rev-1", Class: rpc.DeskClassReduce}
-	server.deskExecutionGrant.Store(grant)
+	server.brokerWrites.deskExecutionGrant.Store(grant)
 	blockers := engine.deskSubmitBlockers(row(hedge), grant, "")
 	if len(blockers) != 1 || blockers[0].Code != deskBlockerProtectionOwnerOnly {
 		t.Fatalf("an index put under the standing mandate: %+v, want %s", blockers, deskBlockerProtectionOwnerOnly)
@@ -296,7 +296,11 @@ func TestHedgeTrimPlanLeavesOutAReviewedDeadStock(t *testing.T) {
 	base := mandateTestNow
 	record := earningsTerminalRecord{Contract: earningsTerminalContract{ConID: deadConID, Symbol: "SYNTHDEAD", SecType: "STK"}, Classification: earningsTerminalClassEquityCancelled,
 		EffectiveDate: "2026-08-01", VerifiedAt: base.Add(-time.Hour), RevalidateAfter: base.Add(24 * time.Hour)}
-	server := &Server{earningsTerminal: newTerminalStoreForTest(2, base, record)}
+	server := &Server{
+		earningsState: earningsRuntime{
+			earningsTerminal: newTerminalStoreForTest(2, base, record),
+		},
+	}
 	engine := &proposalEngine{server: server}
 	acct, pos := hedgeTrimBook(50000)
 	dead := rpc.PositionView{Symbol: "SYNTHDEAD", SecType: "STK", ConID: deadConID, Exchange: "SMART", Currency: "USD", FXRate: new(0.5), Quantity: 100, Mark: 0, MarketValue: 0, MarketValueBase: new(0.0)}

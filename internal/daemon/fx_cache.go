@@ -243,10 +243,10 @@ func (f *fxRateCache) markDegraded(baseCcy, ccy string, degraded bool) bool {
 // SSE snapshots and churning the positions fingerprint. A cached rate
 // fresher than fxCacheFreshWindow short-circuits the quote entirely.
 func (s *Server) repairCurrencyLedgerFXRatesCached(ctx context.Context, c *ibkrlib.Connector, ledger map[string]broker.CurrencyLedger, baseCcy string) map[string]broker.CurrencyLedger {
-	if s == nil || s.fxRates == nil {
+	if s == nil || s.marketCaches.fxRates == nil {
 		return repairCurrencyLedgerFXRates(ctx, c, ledger, baseCcy)
 	}
-	s.fxRates.harvest(ledger, baseCcy)
+	s.marketCaches.fxRates.harvest(ledger, baseCcy)
 	return repairCurrencyLedgerFXRatesWithResolver(ctx, ledger, baseCcy, fxRepairQuoteBudget, s.cachedFXResolver(c))
 }
 
@@ -254,18 +254,18 @@ func (s *Server) repairCurrencyLedgerFXRatesCached(ctx context.Context, c *ibkrl
 // reads the store only: the check runs under the portfolio locks on the broker
 // read loop, and a five percent tolerance outlasts 72 hours of G10 drift.
 func (s *Server) portfolioFootingFXRate(baseCcy, ccy string) (float64, bool) {
-	rate, _, ok := s.fxRates.get(baseCcy, ccy, fxCacheTTL)
+	rate, _, ok := s.marketCaches.fxRates.get(baseCcy, ccy, fxCacheTTL)
 	return rate, ok
 }
 
 func (s *Server) cachedFXResolver(c *ibkrlib.Connector) currencyRateResolver {
 	return func(ctx context.Context, baseCcy, ccy string, timeout time.Duration) (float64, bool) {
-		if rate, _, ok := s.fxRates.get(baseCcy, ccy, fxCacheFreshWindow); ok {
+		if rate, _, ok := s.marketCaches.fxRates.get(baseCcy, ccy, fxCacheFreshWindow); ok {
 			return rate, true
 		}
 		if rate, ok := resolveBasePerCurrencyFXRate(ctx, c, baseCcy, ccy, timeout); ok && rate > 0 {
-			s.fxRates.put(baseCcy, ccy, rate)
-			if s.fxRates.markDegraded(baseCcy, ccy, false) && s.logger != nil {
+			s.marketCaches.fxRates.put(baseCcy, ccy, rate)
+			if s.marketCaches.fxRates.markDegraded(baseCcy, ccy, false) && s.logger != nil {
 				s.logger.Infof("fx rate %s: live resolution recovered", fxPairKey(baseCcy, ccy))
 			}
 			return rate, true
@@ -276,14 +276,14 @@ func (s *Server) cachedFXResolver(c *ibkrlib.Connector) currencyRateResolver {
 		// (Without this check every parallel brief read logged "live
 		// resolution failed; serving last-known-good (age 4s)" and flipped
 		// the mark, so the next success logged a recovery that never was.)
-		if rate, _, ok := s.fxRates.get(baseCcy, ccy, fxCacheFreshWindow); ok {
+		if rate, _, ok := s.marketCaches.fxRates.get(baseCcy, ccy, fxCacheFreshWindow); ok {
 			return rate, true
 		}
-		rate, age, ok := s.fxRates.get(baseCcy, ccy, fxCacheTTL)
+		rate, age, ok := s.marketCaches.fxRates.get(baseCcy, ccy, fxCacheTTL)
 		if !ok {
 			return 0, false
 		}
-		if s.fxRates.markDegraded(baseCcy, ccy, true) && s.logger != nil {
+		if s.marketCaches.fxRates.markDegraded(baseCcy, ccy, true) && s.logger != nil {
 			s.logger.Warnf("fx rate %s: live resolution failed; serving last-known-good %.6f (age %s)", fxPairKey(baseCcy, ccy), rate, age.Round(time.Second))
 		}
 		return rate, true

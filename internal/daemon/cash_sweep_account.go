@@ -164,10 +164,10 @@ func ledgerCashObserved(raw map[string]string, ccy string) bool {
 // ledger itself is unavailable. Equivalents are nil while positions are not
 // current or a holding cannot be classified; nil is unavailable, never zero.
 func (s *Server) cashLikeByCurrency(acct *rpc.AccountResult, pos *rpc.PositionsResult, positionsCurrent bool) (rows []rpc.BriefCashCurrency, reason string, ok bool) {
-	if s == nil || s.protectionPolicies == nil {
+	if s == nil || s.policies.protectionPolicies == nil {
 		return nil, "", false
 	}
-	policy, _ := s.protectionPolicies.Active()
+	policy, _ := s.policies.protectionPolicies.Active()
 	bucket := policy.Cash.Sweep
 	if !bucket.enabled() {
 		return nil, "", false

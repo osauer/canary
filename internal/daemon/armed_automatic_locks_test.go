@@ -223,11 +223,11 @@ func TestArmedAutomaticLockFenceCoversBothAutomaticPaths(t *testing.T) {
 
 func TestArmedAutomaticLockAcknowledgementOrdersAfterInFlightWrite(t *testing.T) {
 	s, _, _ := watchlistServer(t)
-	s.brokerWriteMu.Lock()
+	s.brokerWrites.brokerWriteMu.Lock()
 	locked := true
 	defer func() {
 		if locked {
-			s.brokerWriteMu.Unlock()
+			s.brokerWrites.brokerWriteMu.Unlock()
 		}
 	}()
 	done := make(chan error, 1)
@@ -240,7 +240,7 @@ func TestArmedAutomaticLockAcknowledgementOrdersAfterInFlightWrite(t *testing.T)
 		t.Fatalf("acknowledged before write completed: %v", err)
 	case <-time.After(50 * time.Millisecond):
 	}
-	s.brokerWriteMu.Unlock()
+	s.brokerWrites.brokerWriteMu.Unlock()
 	locked = false
 	select {
 	case err := <-done:
@@ -275,7 +275,7 @@ func TestArmedAutomaticLockPreservesExistingStopSafetyShrink(t *testing.T) {
 		{"different quantity", protectiveStopGuardWriteGrant{Kind: protectiveStopGuardShrink, OrderRef: "synthetic-stop", ReservedOrderID: 42, Quantity: 21, Remaining: 40}, true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			s.protectiveStopGuardGrant.Store(&tc.grant)
+			s.brokerWrites.protectiveStopGuardGrant.Store(&tc.grant)
 			if got := len(s.automaticWireLockBlockers(t.Context(), binding, false)) > 0; got != tc.blocked {
 				t.Fatalf("automatic exclusion=%v, want %v", got, tc.blocked)
 			}
@@ -300,7 +300,7 @@ func TestArmedAutomaticLockAllowsPlannedFullPositionReduction(t *testing.T) {
 		t.Fatalf("full-position safety fixture: %+v", steps)
 	}
 	step := steps[0]
-	s.protectiveStopGuardGrant.Store(&protectiveStopGuardWriteGrant{Kind: step.Kind, OrderRef: step.View.OrderRef, ReservedOrderID: step.View.ReservedOrderID,
+	s.brokerWrites.protectiveStopGuardGrant.Store(&protectiveStopGuardWriteGrant{Kind: step.Kind, OrderRef: step.View.OrderRef, ReservedOrderID: step.View.ReservedOrderID,
 		Quantity: step.Target, Filled: step.View.Filled, Position: step.Position, Remaining: step.Remaining})
 	binding := brokerWriteTransactionBinding{origin: rpc.OrderOriginDaemonProtectiveGuard, scope: scope, riskBound: true, orderID: 42,
 		orderEndpoint: "synthetic", riskDraft: rpc.OrderDraft{OrderRef: view.OrderRef, Contract: rpc.ContractParams{Symbol: "SYNA", ConID: 9001}, Quantity: 20}}

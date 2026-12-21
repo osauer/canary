@@ -28,7 +28,7 @@ func backfillTestExecution(execID, execTime string, clientID int) ibkrlib.OrderL
 func TestExecutionsBackfillRunsOncePerBrokerSessionAndRetainsWithoutAQuote(t *testing.T) {
 	t.Parallel()
 	s, _ := newFillQuoteTestServer(t, filepath.Join(t.TempDir(), "daemon.db"))
-	rt := s.fillQuotes
+	rt := s.accounts.fillQuotes
 	quoteReads := 0
 	rt.quote = func(context.Context, rpc.ContractParams, time.Duration) (fillQuoteRead, error) {
 		quoteReads++
@@ -125,7 +125,7 @@ func TestExecutionsBackfillWaitsForACurrentDayAnswer(t *testing.T) {
 		return fetch(ctx, account, filter, timeout)
 	}
 	s.pollExecutionsFrom(t.Context(), status, 1, wrapped, fillQuotePoll{at: fillQuoteTestAt, scope: scope, clientID: status.ClientID})
-	if len(filters) != 1 || s.fillQuotes.pollFor(status).err != "timeout" {
-		t.Fatalf("a failed current-day request sends no backfill: filters %+v, poll %+v", filters, s.fillQuotes.pollFor(status))
+	if len(filters) != 1 || s.accounts.fillQuotes.pollFor(status).err != "timeout" {
+		t.Fatalf("a failed current-day request sends no backfill: filters %+v, poll %+v", filters, s.accounts.fillQuotes.pollFor(status))
 	}
 }

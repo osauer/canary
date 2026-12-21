@@ -40,7 +40,7 @@ func TestProtectiveGuardCannotChangeUnactivatedEntryStop(t *testing.T) {
 			child.EntryLink = &rpc.StockEntryLink{PairRef: "entry", ParentRef: "entry", ParentID: 1001, EntryQuantity: 70}
 			child.EntryState = state
 			for _, kind := range []string{protectiveStopGuardCancel, protectiveStopGuardShrink} {
-				s.protectiveStopGuardGrant.Store(&protectiveStopGuardWriteGrant{Kind: kind, OrderRef: child.OrderRef, ReservedOrderID: child.ReservedOrderID, Quantity: 30})
+				s.brokerWrites.protectiveStopGuardGrant.Store(&protectiveStopGuardWriteGrant{Kind: kind, OrderRef: child.OrderRef, ReservedOrderID: child.ReservedOrderID, Quantity: 30})
 				if err := s.protectiveStopGuardGrantCovers(rpc.OrderOriginDaemonProtectiveGuard, kind, child, 30); err == nil {
 					t.Fatalf("guard allowed %s of entry stop whose activation is %q", kind, state)
 				}
@@ -81,7 +81,7 @@ func TestProtectiveOCAConfirmedActiveEntryStillManagesCapacity(t *testing.T) {
 		t.Fatalf("confirmed active stop must retain ordinary capacity management: %+v", plan)
 	}
 	s := &Server{}
-	s.protectiveStopGuardGrant.Store(&protectiveStopGuardWriteGrant{Kind: protectiveStopGuardCancel, OrderRef: child.OrderRef, ReservedOrderID: child.ReservedOrderID})
+	s.brokerWrites.protectiveStopGuardGrant.Store(&protectiveStopGuardWriteGrant{Kind: protectiveStopGuardCancel, OrderRef: child.OrderRef, ReservedOrderID: child.ReservedOrderID})
 	if err := s.protectiveStopGuardGrantCovers(rpc.OrderOriginDaemonProtectiveGuard, protectiveStopGuardCancel, child, 0); err != nil {
 		t.Fatalf("active child capacity management refused: %v", err)
 	}

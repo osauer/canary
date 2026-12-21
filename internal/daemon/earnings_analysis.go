@@ -15,13 +15,13 @@ import (
 // The broker position snapshot remains the account/reconciliation and order
 // authority; callers that resolve or act on an individual position must use it.
 func (s *Server) analysisPositions(pos *rpc.PositionsResult, now time.Time) *rpc.PositionsResult {
-	if s == nil || s.earningsTerminal == nil || pos == nil {
+	if s == nil || s.earningsState.earningsTerminal == nil || pos == nil {
 		return pos
 	}
 	stocks := make([]rpc.PositionView, 0, len(pos.Stocks))
 	changed := false
 	for _, stock := range pos.Stocks {
-		match, found := s.earningsTerminal.TerminalEarningsFor(risk.NameInput{
+		match, found := s.earningsState.earningsTerminal.TerminalEarningsFor(risk.NameInput{
 			Symbol:       stock.Symbol,
 			StockConID:   stock.ConID,
 			StockSecType: stock.SecType,

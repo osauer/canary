@@ -75,7 +75,7 @@ func startSimDeskSkewed(t *testing.T, opts twssim.Options) (*simDesk, *atomic.In
 	d := &simDesk{t: t, sim: sim, srv: srv, log: out}
 	d.waitFor("a ready session against the simulator", 30*time.Second, func() bool {
 		c := srv.gatewayConnectorForTest()
-		return c != nil && c.IsReady() && srv.postConnectSetupDone.Load()
+		return c != nil && c.IsReady() && srv.gateway.postConnectSetupDone.Load()
 	})
 	dispatchedRegime(t, srv)
 	return d, skew

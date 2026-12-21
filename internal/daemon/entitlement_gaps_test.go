@@ -17,18 +17,18 @@ func TestEntitlementGapsSurviveARestart(t *testing.T) {
 	first := time.Date(2026, 10, 6, 13, 45, 11, 0, time.UTC)
 
 	before := &Server{coreStore: store}
-	before.marketDataMemory = before.marketDataMemory.WithEntitlementGaps(map[string]time.Time{"NDX": first})
-	before.persistEntitlementGaps(before.marketDataMemory)
+	before.gateway.marketDataMemory = before.gateway.marketDataMemory.WithEntitlementGaps(map[string]time.Time{"NDX": first})
+	before.persistEntitlementGaps(before.gateway.marketDataMemory)
 
 	after := &Server{coreStore: store}
 	after.loadEntitlementGaps()
-	if got := after.marketDataMemory.EntitlementGaps(); !got["NDX"].Equal(first) || len(got) != 1 {
+	if got := after.gateway.marketDataMemory.EntitlementGaps(); !got["NDX"].Equal(first) || len(got) != 1 {
 		t.Fatalf("restored gaps = %v", got)
 	}
 	// No store: nothing to load, nothing to record, no panic.
 	bare := &Server{}
 	bare.loadEntitlementGaps()
-	bare.persistEntitlementGaps(before.marketDataMemory)
+	bare.persistEntitlementGaps(before.gateway.marketDataMemory)
 }
 
 // A document recorded before exact-session keys were normalised holds one
@@ -52,7 +52,7 @@ func TestEntitlementGapsMergeExactSessionKeysOnLoad(t *testing.T) {
 	}
 	s := &Server{coreStore: store}
 	s.loadEntitlementGaps()
-	got := s.marketDataMemory.EntitlementGaps()
+	got := s.gateway.marketDataMemory.EntitlementGaps()
 	if len(got) != 2 || !got[instrument].Equal(first) || !got["SYNTHIDX"].Equal(first) {
 		t.Fatalf("loaded gaps = %v, want %s and SYNTHIDX at %s", got, instrument, first)
 	}

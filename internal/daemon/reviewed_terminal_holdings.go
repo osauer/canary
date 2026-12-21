@@ -26,10 +26,10 @@ func (s *Server) publishReviewedTerminalHoldings(c *ibkrlib.Connector, held map[
 	if s == nil {
 		return
 	}
-	s.reviewedTerminalMu.Lock()
-	s.reviewedTerminalHeld = maps.Clone(held)
-	s.reviewedTerminalKnown = true
-	s.reviewedTerminalMu.Unlock()
+	s.gateway.reviewedTerminalMu.Lock()
+	s.gateway.reviewedTerminalHeld = maps.Clone(held)
+	s.gateway.reviewedTerminalKnown = true
+	s.gateway.reviewedTerminalMu.Unlock()
 	if c != nil {
 		c.SetReviewedTerminal(maps.Clone(held))
 	}
@@ -44,17 +44,17 @@ func (s *Server) seedReviewedTerminalHoldings(c *ibkrlib.Connector) {
 	if s == nil || c == nil {
 		return
 	}
-	s.reviewedTerminalMu.Lock()
-	held, known := maps.Clone(s.reviewedTerminalHeld), s.reviewedTerminalKnown
-	s.reviewedTerminalMu.Unlock()
+	s.gateway.reviewedTerminalMu.Lock()
+	held, known := maps.Clone(s.gateway.reviewedTerminalHeld), s.gateway.reviewedTerminalKnown
+	s.gateway.reviewedTerminalMu.Unlock()
 	if known {
 		now := time.Now()
 		for symbol, entry := range held {
-			if s.earningsTerminal == nil {
+			if s.earningsState.earningsTerminal == nil {
 				delete(held, symbol)
 				continue
 			}
-			match, found := s.earningsTerminal.TerminalEarningsFor(risk.NameInput{Symbol: symbol, StockConID: entry.ConID, StockSecType: "STK"}, now)
+			match, found := s.earningsState.earningsTerminal.TerminalEarningsFor(risk.NameInput{Symbol: symbol, StockConID: entry.ConID, StockSecType: "STK"}, now)
 			if !found || match.Status != rpc.EarningsStatusTerminalNonReporting || entry.EvidenceFingerprint == "" || entry.EvidenceFingerprint != match.Info.AuthorityBinding || !entry.ValidUntil.Equal(match.Info.RevalidateAfter) {
 				delete(held, symbol)
 			}

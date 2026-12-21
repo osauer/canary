@@ -258,7 +258,7 @@ func cutFirstSaleCancelOn(t *testing.T, d *simDesk, opt rpc.ContractParams, canc
 // wakes the executor.
 func (c *planClock) retryCancel() {
 	c.to(c.now().Add(queuedPlanCancelRetry + time.Second))
-	c.d.srv.tradeProposals.Kick()
+	c.d.srv.engines.tradeProposals.Kick()
 	time.Sleep(2 * time.Second)
 }
 

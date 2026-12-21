@@ -150,7 +150,7 @@ func TestSimulatedTWSFullPositionTrailNeverTakesTheCover(t *testing.T) {
 	if !ok {
 		t.Fatal("no stop row for SYNA")
 	}
-	e := d.srv.tradeProposals
+	e := d.srv.engines.tradeProposals
 	scope := e.currentScope()
 	q, err := e.QueuePrepare(t.Context(), rpc.TradeProposalQueuePrepareParams{OwnerOrder: true, FullPosition: true, Key: p.Key, Revision: p.Revision, AccountID: scope.Account, AccountMode: scope.Mode})
 	if err != nil || q.Accepted || len(q.Blockers) == 0 || q.Blockers[0].Code != previewUncoveredShortCode {

@@ -29,12 +29,12 @@ func TestBrokerPermissionRecoveryIncreasingModify(t *testing.T) {
 			draft := rpc.OrderDraft{Contract: contract, OrderRef: "synthetic-permission-modify", Action: rpc.OrderActionBuy, Quantity: 2, OrderType: rpc.OrderTypeLMT, LimitPrice: 2.0, TIF: rpc.OrderTIFDay, OpenClose: "O"}
 			event := orderJournalEventForDraft(draft, orderJournalEventBrokerAcknowledged, s.currentTradingStatus(), "synthetic-original-preview", 1002, s.orderNow())
 			event.Remaining, event.Status, event.SendState = 2, "Submitted", orderSendStateBrokerAcknowledged
-			if err := s.orderJournal.Append(event); err != nil {
+			if err := s.orders.orderJournal.Append(event); err != nil {
 				t.Fatal(err)
 			}
 			scope := s.currentBrokerStateScope()
 			denied := rpc.OrderWhatIfResult{Status: rpc.OrderWhatIfStatusRejected, Available: true, Message: "YOUR ACCOUNT HAS NO TRADING PERMISSIONS FOR THIS INSTRUMENT"}
-			if err := s.brokerPermissions.observe(t.Context(), scope, rpc.BrokerPermissionOptions, brokerPermissionSourcePreview, denied, s.orderNow()); err != nil {
+			if err := s.orders.brokerPermissions.observe(t.Context(), scope, rpc.BrokerPermissionOptions, brokerPermissionSourcePreview, denied, s.orderNow()); err != nil {
 				t.Fatal(err)
 			}
 			s.testSeams.orderPreviewQuote = fixedPreviewQuote(2, 2.1)
@@ -51,7 +51,7 @@ func TestBrokerPermissionRecoveryIncreasingModify(t *testing.T) {
 				return rpc.OrderWhatIfResult{Status: rpc.OrderWhatIfStatusUnavailable, Message: "synthetic broker unavailable"}, nil
 			}
 			preview, err := s.previewOrder(t.Context(), rpc.OrderPreviewParams{Action: rpc.OrderActionBuy, Contract: contract, Quantity: 2, OrderType: rpc.OrderTypeLMT, LimitPrice: new(2.05), TIF: rpc.OrderTIFDay, ReplaceID: draft.OrderRef})
-			state := s.brokerPermissions.state(scope, rpc.BrokerPermissionOptions).State
+			state := s.orders.brokerPermissions.state(scope, rpc.BrokerPermissionOptions).State
 			if calls != 1 {
 				t.Fatalf("increasing modify never reached fresh WhatIf: calls=%d state=%s err=%v", calls, state, err)
 			}

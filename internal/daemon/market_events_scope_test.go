@@ -21,12 +21,12 @@ import (
 func TestEventHealthStableAcrossCallerScopes(t *testing.T) {
 	now := time.Date(2026, 9, 24, 15, 0, 0, 0, time.UTC)
 	s := &Server{now: func() time.Time { return now }}
-	s.marketEvents = offlineMarketEventCache(&now)
+	s.marketCaches.marketEvents = offlineMarketEventCache(&now)
 	file := map[string]marketEventBorrowFeeRecord{}
 	for _, symbol := range []string{"SYNA", "SYNB", "SYNC", "SYND"} {
 		file[symbol] = marketEventBorrowFeeRecord{Symbol: symbol, FeeRate: 0.25, Available: 100000}
 	}
-	s.marketEvents.borrowFees = marketEventBorrowFeeEntry{FetchedAt: now.Add(-time.Minute), AsOf: now.Add(-time.Minute), SourceURL: "ftp://synthetic.invalid/usa.txt", Symbols: file}
+	s.marketCaches.marketEvents.borrowFees = marketEventBorrowFeeEntry{FetchedAt: now.Add(-time.Minute), AsOf: now.Add(-time.Minute), SourceURL: "ftp://synthetic.invalid/usa.txt", Symbols: file}
 	terminal := rpc.PositionView{Symbol: "SYND", SecType: "STK", Quantity: 5, QuoteExpectation: rpc.QuoteExpectationNone, QuoteExpectationReason: rpc.QuoteExpectationReasonTerminal}
 	book := &rpc.PositionsResult{
 		Stocks:  []rpc.PositionView{{Symbol: "SYNA", SecType: "STK", Quantity: 10}, terminal},
@@ -52,7 +52,7 @@ func TestEventHealthStableAcrossCallerScopes(t *testing.T) {
 	for _, symbol := range legacyLive {
 		ticks[symbol] = &ibkr.MarketData{ShortableObserved: true, ShortableShares: 50000, ShortableTickAt: now.Add(-10 * time.Second), DataType: "live"}
 	}
-	s.marketEvents.openInventoryTransport = func() (borrowInventoryTransport, bool) {
+	s.marketCaches.marketEvents.openInventoryTransport = func() (borrowInventoryTransport, bool) {
 		return borrowInventoryTransport{
 			current: func() bool { return true },
 			peek:    func(sym string) *ibkr.MarketData { return ticks[sym] },

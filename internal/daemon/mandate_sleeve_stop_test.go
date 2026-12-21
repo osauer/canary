@@ -39,7 +39,7 @@ func TestMandateOwnerStopAbsentKeyChangesNothing(t *testing.T) {
 	if st.state.OwnerSleeve != nil {
 		t.Fatalf("state written without the key: %+v", st.state.OwnerSleeve)
 	}
-	if kept := srv.mandateVerdicts.kept(); kept.overStreak != 0 || kept.input.OwnerStop != nil {
+	if kept := srv.engines.mandateVerdicts.kept(); kept.overStreak != 0 || kept.input.OwnerStop != nil {
 		t.Fatalf("streak %d input stop %+v", kept.overStreak, kept.input.OwnerStop)
 	}
 	if blocker := srv.mandateBudgetGate(mandateBuy(10), mandateOpen); blocker != nil {
@@ -63,8 +63,8 @@ func ownerStopServer(t *testing.T, stopPct float64, pos *rpc.PositionsResult) (*
 func stepOwnerStop(t *testing.T, srv *Server, c *risk.Constitution, at time.Time, equity, pnl float64) *rpc.MandateRiskResult {
 	t.Helper()
 	srv.now = func() time.Time { return at }
-	srv.riskCapital.now = srv.now
-	observeWithPnL(srv.riskCapital, c, equity, pnl, at.Add(-30*time.Second))
+	srv.policies.riskCapital.now = srv.now
+	observeWithPnL(srv.policies.riskCapital, c, equity, pnl, at.Add(-30*time.Second))
 	res := srv.evaluateMandate(t.Context(), false)
 	if res.Verdict == nil || res.Verdict.Status == mandate.StatusUnknown {
 		t.Fatalf("verdict at %s: %+v", at, res.Verdict)
@@ -86,7 +86,7 @@ func TestMandateOwnerStopSeriesFollowsTheBookLessTheMachine(t *testing.T) {
 	if s == nil || !s.Known || s.Engaged || s.HWMRiskBase != 230000 || s.RiskBase != 230000 || s.DrawdownPct != 0 || s.StopPct != 25 || s.StartedAt != c.Mandate.StartedAt {
 		t.Fatalf("seeded stop %+v", s)
 	}
-	if st := srv.riskCapital.state.OwnerSleeve; st == nil || !st.Seeded || len(st.Marks) != 1 || st.Marks[mandateConLegID(coreTestConID)].Quantity != 1000 {
+	if st := srv.policies.riskCapital.state.OwnerSleeve; st == nil || !st.Seeded || len(st.Marks) != 1 || st.Marks[mandateConLegID(coreTestConID)].Quantity != 1000 {
 		t.Fatalf("state %+v", st)
 	}
 	// The fund falls 10%: 10,000 of machine P&L, the whole move of the equity.
@@ -120,7 +120,7 @@ func TestMandateOwnerStopSeriesFollowsTheBookLessTheMachine(t *testing.T) {
 		t.Fatalf("a confirmed high: %+v", s)
 	}
 	// The state is persisted inside the capital document and round-trips.
-	raw, err := json.Marshal(srv.riskCapital.state)
+	raw, err := json.Marshal(srv.policies.riskCapital.state)
 	if err != nil || !strings.Contains(string(raw), `"mandate_owner_sleeve"`) {
 		t.Fatalf("document %v: %s", err, raw)
 	}
@@ -173,12 +173,12 @@ func TestMandateOwnerStopEngagesHoldsAndReleases(t *testing.T) {
 	}
 	// The streak: the within verdict with the stop over counts as a breach
 	// reading on the scheduled cadence.
-	if kept := srv.mandateVerdicts.kept(); kept.overStreak != 1 {
+	if kept := srv.engines.mandateVerdicts.kept(); kept.overStreak != 1 {
 		t.Fatalf("streak after the engaging reading: %d", kept.overStreak)
 	}
 	at = at.Add(6 * time.Minute)
 	stepOwnerStop(t, srv, c, at, 272400, -27600)
-	if kept := srv.mandateVerdicts.kept(); kept.overStreak != 2 || kept.input.OwnerStop == nil || !kept.input.OwnerStop.Engaged {
+	if kept := srv.engines.mandateVerdicts.kept(); kept.overStreak != 2 || kept.input.OwnerStop == nil || !kept.input.OwnerStop.Engaged {
 		t.Fatalf("streak %d, kept input stop %+v", kept.overStreak, kept.input.OwnerStop)
 	}
 	// The target is pinned for the engagement: a deeper fall does not move it.
@@ -190,12 +190,12 @@ func TestMandateOwnerStopEngagesHoldsAndReleases(t *testing.T) {
 	// held as last persisted.
 	stale := at.Add(time.Duration(*c.Capital.MaxEquityAgeMinutes+5) * time.Minute)
 	srv.now = func() time.Time { return stale }
-	srv.riskCapital.now = srv.now
+	srv.policies.riskCapital.now = srv.now
 	held := srv.evaluateMandate(t.Context(), false).Verdict
 	if held.Status != mandate.StatusUnknown || held.OwnerStop == nil || held.OwnerStop.Known || !held.OwnerStop.Engaged || held.OwnerStop.Over || held.OwnerStop.TargetUseBase != v.OwnerStop.TargetUseBase {
 		t.Fatalf("stale: %s %+v", held.Status, held.OwnerStop)
 	}
-	if kept := srv.mandateVerdicts.kept(); kept.overStreak != 0 {
+	if kept := srv.engines.mandateVerdicts.kept(); kept.overStreak != 0 {
 		t.Fatalf("an unknown reading resets the streak: %d", kept.overStreak)
 	}
 	// Recovered to 8% below the mark, under the stop but inside the release
@@ -255,7 +255,7 @@ func TestMandateOwnerStopOscillationCutsOnceAndAFullReleasePinsAnew(t *testing.T
 		if !res.Gate.RefusesAdditions {
 			t.Fatalf("reading %d at %g%%: additions open while the stop holds: %+v", i, pct, res.Gate)
 		}
-		if kept := srv.mandateVerdicts.kept(); kept.overStreak != 0 {
+		if kept := srv.engines.mandateVerdicts.kept(); kept.overStreak != 0 {
 			t.Fatalf("reading %d at %g%%: a sleeve at its target builds a streak: %d", i, pct, kept.overStreak)
 		}
 	}

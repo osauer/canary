@@ -29,7 +29,7 @@ func (s *Server) mandateCurrentInput() (*mandate.Input, time.Time, string) {
 		return nil, time.Time{}, "the mandate has not measured the book under the current policy yet"
 	}
 	_, input, at, fp := s.currentMandateVerdict()
-	if input == nil || s.riskPolicies == nil || fp != s.riskPolicies.snapshot().policy.FingerprintKey() {
+	if input == nil || s.policies.riskPolicies == nil || fp != s.policies.riskPolicies.snapshot().policy.FingerprintKey() {
 		return nil, time.Time{}, "the mandate has not measured the book under the current policy yet"
 	}
 	if at.IsZero() || s.nowUTC().Sub(at) > mandateVerdictMaxAge {
@@ -241,7 +241,7 @@ func (s *Server) reduceProposalsPlan(ctx context.Context, p rpc.TradeProposalRed
 		res.Blockers = []rpc.TradingBlocker{{Code: "too_many_legs", Message: fmt.Sprintf("the plan names %d proposals, above %d", len(p.ProposalKeys), maxProposalPlanRows), Action: "Name fewer proposals."}}
 		return res
 	}
-	snap := s.tradeProposals.snapshotForRead(false, false)
+	snap := s.engines.tradeProposals.snapshotForRead(false, false)
 	input, why := s.reduceMandateInput(ctx)
 	if input != nil {
 		res.BaseCurrency = strings.ToUpper(input.BaseCurrency)

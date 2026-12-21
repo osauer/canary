@@ -38,7 +38,13 @@ func newFillQuoteTestServer(t *testing.T, dbPath string) (*Server, *corestore.St
 	if err != nil {
 		t.Fatal(err)
 	}
-	s := &Server{now: func() time.Time { return fillQuoteTestAt }, logger: NewLogger(nil, "error"), fillQuotes: rt}
+	s := &Server{
+		now:    func() time.Time { return fillQuoteTestAt },
+		logger: NewLogger(nil, "error"),
+		accounts: accountRuntime{
+			fillQuotes: rt,
+		},
+	}
 	return s, core
 }
 
@@ -89,14 +95,14 @@ func TestFillQuoteCaptureRetainsTheQuoteOnceAndSurvivesRestart(t *testing.T) {
 	dbPath := filepath.Join(t.TempDir(), "daemon.db")
 	s, core := newFillQuoteTestServer(t, dbPath)
 	reads := 0
-	s.fillQuotes.quote = func(_ context.Context, contract rpc.ContractParams, _ time.Duration) (fillQuoteRead, error) {
+	s.accounts.fillQuotes.quote = func(_ context.Context, contract rpc.ContractParams, _ time.Duration) (fillQuoteRead, error) {
 		reads++
 		if contract.ConID != 900001 || contract.Exchange != "SMART" || contract.Multiplier != 100 {
 			t.Fatalf("quote read for %+v, want the exact option routed through SMART", contract)
 		}
 		return fillQuoteRead{Bid: new(1.20), Ask: new(1.30), Last: new(1.22), BidSize: new(40), AskSize: new(25), DataType: rpc.MarketDataLive, QuoteAt: fillQuoteTestAt.Add(1200 * time.Millisecond)}, nil
 	}
-	s.fillQuotes.fx = func(context.Context, string) (string, *float64, string, string) { return "EUR", new(0.9), "cache", "" }
+	s.accounts.fillQuotes.fx = func(context.Context, string) (string, *float64, string, string) { return "EUR", new(0.9), "cache", "" }
 
 	fill := fillQuoteTestJournalFill("0000e0d5.01")
 	s.offerFillQuoteCapture(fill)
@@ -155,10 +161,10 @@ func TestFillQuoteCaptureRetainsTheQuoteOnceAndSurvivesRestart(t *testing.T) {
 func TestFillQuoteCaptureRecordsAnUnreadableQuoteWithItsReason(t *testing.T) {
 	t.Parallel()
 	s, _ := newFillQuoteTestServer(t, filepath.Join(t.TempDir(), "daemon.db"))
-	s.fillQuotes.quote = func(context.Context, rpc.ContractParams, time.Duration) (fillQuoteRead, error) {
+	s.accounts.fillQuotes.quote = func(context.Context, rpc.ContractParams, time.Duration) (fillQuoteRead, error) {
 		return fillQuoteRead{}, context.DeadlineExceeded
 	}
-	s.fillQuotes.fx = func(context.Context, string) (string, *float64, string, string) {
+	s.accounts.fillQuotes.fx = func(context.Context, string) (string, *float64, string, string) {
 		return "", nil, "", "base_currency_unknown"
 	}
 	fill := fillQuoteTestJournalFill("0000e0d5.09")
@@ -280,14 +286,14 @@ func TestFillQuoteStoredRecordsAreListedByAccountAndMode(t *testing.T) {
 		if i == 0 {
 			account = "DU7654321"
 		}
-		if err := s.fillQuotes.append(account, rec); err != nil {
+		if err := s.accounts.fillQuotes.append(account, rec); err != nil {
 			t.Fatal(err)
 		}
 	}
-	if got := s.fillQuotes.list("DU1234567", "paper"); len(got) != 3 || got[0].ExecID != "e1" {
+	if got := s.accounts.fillQuotes.list("DU1234567", "paper"); len(got) != 3 || got[0].ExecID != "e1" {
 		t.Fatalf("list = %+v, want the account's three fills ascending", got)
 	}
-	if got := s.fillQuotes.list("DU1234567", "live"); len(got) != 0 {
+	if got := s.accounts.fillQuotes.list("DU1234567", "live"); len(got) != 0 {
 		t.Fatalf("live list = %+v, want none", got)
 	}
 }
@@ -327,7 +333,11 @@ func TestExecutionVisibilityIsProvenOnceAndKeepsItsTime(t *testing.T) {
 		t.Fatalf("another account must not inherit the proof: %+v", got)
 	}
 
-	s := &Server{fillQuotes: rt}
+	s := &Server{
+		accounts: accountRuntime{
+			fillQuotes: rt,
+		},
+	}
 	if s.executionVisibilityHealth(discover.Endpoint{}) == nil {
 		t.Fatal("status row must be served once the store is bound")
 	}

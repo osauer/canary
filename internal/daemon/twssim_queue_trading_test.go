@@ -32,7 +32,7 @@ func queueOpenIn(t *testing.T, in time.Duration) {
 // synthetic device envelope the queue tests use.
 func (d *simDesk) queueBuy(contract rpc.ContractParams, qty int, limit float64) rpc.TradeProposalQueuePrepareResult {
 	d.t.Helper()
-	e := d.srv.tradeProposals
+	e := d.srv.engines.tradeProposals
 	scope := e.currentScope()
 	q, err := e.QueuePrepare(d.t.Context(), rpc.TradeProposalQueuePrepareParams{OwnerOrder: true, AccountID: scope.Account, AccountMode: scope.Mode,
 		Order: &rpc.OrderPreviewParams{Contract: contract, Action: "BUY", Quantity: qty, OrderType: "LMT", TIF: "DAY", LimitPrice: &limit}})
@@ -49,7 +49,7 @@ func (d *simDesk) queueBuy(contract rpc.ContractParams, qty int, limit float64) 
 
 func (d *simDesk) queuedRecord(id string) queuedAuthRecord {
 	d.t.Helper()
-	rec, ok := d.srv.tradeProposals.queued.get(id)
+	rec, ok := d.srv.engines.tradeProposals.queued.get(id)
 	if !ok {
 		d.t.Fatalf("no queued record %s", id)
 	}
@@ -97,7 +97,7 @@ func TestSimulatedTWSQueuedBuyWithAStandingWarning(t *testing.T) {
 				t.Fatalf("signed terms carry warnings %+v, the plan shows %+v", signed, plan.Warnings)
 			}
 			if tc.edit != nil {
-				if err := d.srv.tradeProposals.queued.update(t.Context(), time.Now(), func(records map[string]*queuedAuthRecord) []queuedAuthEvent {
+				if err := d.srv.engines.tradeProposals.queued.update(t.Context(), time.Now(), func(records map[string]*queuedAuthRecord) []queuedAuthEvent {
 					r := records[q.Queue.Terms.QueueID]
 					r.Terms.OwnerOrder.AddWarnings = tc.edit(slices.Clone(r.Terms.OwnerOrder.AddWarnings))
 					r.TermsDigest, _ = queuedTermsDigest(r.Terms)

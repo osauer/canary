@@ -1121,7 +1121,7 @@ func cashSweepCounts(proposals []rpc.TradeProposal) (rows, shadow int) {
 func (e *proposalEngine) cashSweepInput(ctx context.Context, policy protectionPolicy, acct *rpc.AccountResult, pos *rpc.PositionsResult, scope brokerStateScope, now time.Time) cashSweepInput {
 	in := cashSweepInput{}
 	if e.server != nil {
-		in.OrderingPriority = e.server.platformSettings.currentCashSweepPriority()
+		in.OrderingPriority = e.server.policies.platformSettings.currentCashSweepPriority()
 	}
 	if acct != nil && acct.Authority != nil {
 		in.AccountReceiptAt = acct.Authority.AsOf
@@ -1407,7 +1407,7 @@ func (e *proposalEngine) cashSweepCommitments(ctx context.Context, scope brokerS
 	if err != nil || !sameBrokerScope(snapScope, scope) {
 		return cashSweepCommitments{Reason: "complete, current open-order inventory from every client is unavailable, so committed cash is unknown"}
 	}
-	events, err := e.server.orderJournal.LoadEvents(0)
+	events, err := e.server.orders.orderJournal.LoadEvents(0)
 	if err != nil {
 		return cashSweepCommitments{Reason: "durable commission evidence is unavailable, so fee-inclusive commitments are unknown"}
 	}

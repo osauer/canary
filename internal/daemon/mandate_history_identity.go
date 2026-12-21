@@ -110,7 +110,7 @@ func (s *Server) mandateHistoryForNeed(ctx context.Context, need mandateHistoryN
 	// detailed routing hint. Reuse only a proven matching positive ConID;
 	// unresolved symbol requests must obtain their own broker resolution.
 	if need.Contract.ConID > 0 {
-		st := &s.mandateHistory
+		st := &s.engines.mandateHistory
 		st.mu.Lock()
 		defer st.mu.Unlock()
 		var latest *mandateHistorySeries

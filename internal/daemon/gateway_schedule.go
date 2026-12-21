@@ -55,7 +55,7 @@ func (s *Server) gatewayLogRequired(from, until time.Time) bool {
 	if s.cfg == nil || s.cfg.Daemon.LogCalendarMode != "scheduled" {
 		return true
 	}
-	return s.gatewaySchedule.view.Load().required(from, until)
+	return s.gateway.gatewaySchedule.view.Load().required(from, until)
 }
 
 func compileGatewaySchedule(now time.Time, markets []marketcal.Market, before, after time.Duration, unknown bool) *gatewayScheduleView {
@@ -153,7 +153,7 @@ func (s *Server) publishGatewaySchedule(c *ibkrlib.Connector, epoch uint64, view
 	if s.connector != c || s.connectorEpoch != epoch {
 		return false
 	}
-	s.gatewaySchedule.view.Store(view)
+	s.gateway.gatewaySchedule.view.Store(view)
 	return true
 }
 
@@ -176,8 +176,8 @@ func (s *Server) startGatewaySchedule(ctx context.Context) {
 	before, after := cfg.GatewayLogPadding()
 	// Publish the declaration before the first dial can log against it; a
 	// missing view reads as on duty. The worker refines it from here.
-	s.gatewaySchedule.view.Store(compileGatewaySchedule(s.gatewayLogClock(), markets, before, after, false))
-	s.gatewaySchedule.wg.Go(func() {
+	s.gateway.gatewaySchedule.view.Store(compileGatewaySchedule(s.gatewayLogClock(), markets, before, after, false))
+	s.gateway.gatewaySchedule.wg.Go(func() {
 		if cfg.LogCalendarMode != "scheduled" {
 			// Conservative mode preserves incident warnings. Its baseline still
 			// promotes repeated backend losses during Asian/other duty windows.
@@ -185,7 +185,7 @@ func (s *Server) startGatewaySchedule(ctx context.Context) {
 			defer ticker.Stop()
 			for {
 				now := s.gatewayLogClock()
-				s.gatewaySchedule.view.Store(compileGatewaySchedule(now, markets, before, after, false))
+				s.gateway.gatewaySchedule.view.Store(compileGatewaySchedule(now, markets, before, after, false))
 				select {
 				case <-ctx.Done():
 					return

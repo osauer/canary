@@ -307,7 +307,11 @@ func TestOptionExitTerminalStockRequiresCurrentExactAuthority(t *testing.T) {
 	}
 	record := earningsTerminalRecord{Contract: earningsTerminalContract{ConID: raw.Contract.ConID, Symbol: raw.Contract.Symbol, SecType: "STK"}, Classification: earningsTerminalClassEquityCancelled,
 		EffectiveDate: "2026-08-01", VerifiedAt: now.Add(-time.Hour), RevalidateAfter: now.Add(24 * time.Hour)}
-	s := &Server{earningsTerminal: newTerminalStoreForTest(2, now, record)}
+	s := &Server{
+		earningsState: earningsRuntime{
+			earningsTerminal: newTerminalStoreForTest(2, now, record),
+		},
+	}
 	f.scope.Terminal = s.optionExitTerminalEvidence(f.scope.Positions, now)
 	if len(f.scope.Terminal) != 1 {
 		t.Fatal("exact cancelled equity authority unavailable")
@@ -326,7 +330,7 @@ func TestOptionExitTerminalStockRequiresCurrentExactAuthority(t *testing.T) {
 			var saved map[int]earningsTerminalRecord
 			defer func() {
 				if saved != nil {
-					s.earningsTerminal.RestoreRecordsForTest(saved)
+					s.earningsState.earningsTerminal.RestoreRecordsForTest(saved)
 				}
 			}()
 			switch change {
@@ -335,7 +339,7 @@ func TestOptionExitTerminalStockRequiresCurrentExactAuthority(t *testing.T) {
 			case "expired":
 				when = record.RevalidateAfter
 			case "revoked":
-				saved = s.earningsTerminal.ClearRecordsForTest()
+				saved = s.earningsState.earningsTerminal.ClearRecordsForTest()
 			case "option_bearing":
 				rows = append(rows, &ibkr.RawPosition{Contract: ibkr.Contract{ConID: 900004, Symbol: raw.Contract.Symbol, SecType: "OPT"}, Position: 1})
 			}

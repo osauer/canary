@@ -88,13 +88,13 @@ func TestBrokerPermissionEvidenceKeepsWhatItKnows(t *testing.T) {
 	answer := rpc.OrderWhatIfResult{Status: rpc.OrderWhatIfStatusAccepted, Available: true}
 	s, _, now := brokerPermissionRig(t, func() rpc.OrderWhatIfResult { return answer })
 	s.checkBrokerPermissions(t.Context(), rpc.TradingStatus{CanPreview: true})
-	if st := s.brokerPermissions.state(s.currentBrokerStateScope(), rpc.BrokerPermissionFutures); st.State != rpc.BrokerPermissionEnabled {
+	if st := s.orders.brokerPermissions.state(s.currentBrokerStateScope(), rpc.BrokerPermissionFutures); st.State != rpc.BrokerPermissionEnabled {
 		t.Fatalf("accepted check = %+v", st)
 	}
 	answer = rpc.OrderWhatIfResult{Status: rpc.OrderWhatIfStatusRejected, Available: true, Message: "Order price is outside the allowed range"}
 	*now = now.Add(25 * time.Hour)
 	s.checkBrokerPermissions(t.Context(), rpc.TradingStatus{CanPreview: true})
-	if st := s.brokerPermissions.state(s.currentBrokerStateScope(), rpc.BrokerPermissionFutures); st.State != rpc.BrokerPermissionEnabled {
+	if st := s.orders.brokerPermissions.state(s.currentBrokerStateScope(), rpc.BrokerPermissionFutures); st.State != rpc.BrokerPermissionEnabled {
 		t.Fatalf("a price refusal overwrote enabled: %+v", st)
 	}
 
@@ -125,7 +125,7 @@ func TestBrokerPermissionsSurviveARestart(t *testing.T) {
 	s, calls, _ := brokerPermissionRig(t, func() rpc.OrderWhatIfResult {
 		return rpc.OrderWhatIfResult{Status: rpc.OrderWhatIfStatusRejected, Message: "not permitted to trade futures"}
 	})
-	if err := s.brokerPermissions.bindCore(t.Context(), core); err != nil {
+	if err := s.orders.brokerPermissions.bindCore(t.Context(), core); err != nil {
 		t.Fatal(err)
 	}
 	s.checkBrokerPermissions(t.Context(), rpc.TradingStatus{CanPreview: true})
@@ -133,16 +133,16 @@ func TestBrokerPermissionsSurviveARestart(t *testing.T) {
 	restarted, calls2, _ := brokerPermissionRig(t, func() rpc.OrderWhatIfResult {
 		return rpc.OrderWhatIfResult{Status: rpc.OrderWhatIfStatusAccepted}
 	})
-	if err := restarted.brokerPermissions.bindCore(t.Context(), core); err != nil {
+	if err := restarted.orders.brokerPermissions.bindCore(t.Context(), core); err != nil {
 		t.Fatal(err)
 	}
-	if st := restarted.brokerPermissions.state(restarted.currentBrokerStateScope(), rpc.BrokerPermissionFutures); st.State != rpc.BrokerPermissionNotEnabled {
+	if st := restarted.orders.brokerPermissions.state(restarted.currentBrokerStateScope(), rpc.BrokerPermissionFutures); st.State != rpc.BrokerPermissionNotEnabled {
 		t.Fatalf("after restart = %+v", st)
 	}
 	if !restarted.checkBrokerPermissions(t.Context(), rpc.TradingStatus{CanPreview: true}) || *calls != 1 || *calls2 != 1 {
 		t.Fatalf("a restart did not check once: %d %d", *calls, *calls2)
 	}
-	if st := restarted.brokerPermissions.state(restarted.currentBrokerStateScope(), rpc.BrokerPermissionFutures); st.State != rpc.BrokerPermissionEnabled {
+	if st := restarted.orders.brokerPermissions.state(restarted.currentBrokerStateScope(), rpc.BrokerPermissionFutures); st.State != rpc.BrokerPermissionEnabled {
 		t.Fatalf("a granted permission was not learned at restart: %+v", st)
 	}
 }
@@ -156,7 +156,7 @@ func TestFuturesCheckWithoutAnAnswerSaysWhy(t *testing.T) {
 	if s.checkBrokerPermissions(t.Context(), rpc.TradingStatus{CanPreview: true}) {
 		t.Fatal("a check without an answer counted as done")
 	}
-	st := s.brokerPermissions.state(s.currentBrokerStateScope(), rpc.BrokerPermissionFutures)
+	st := s.orders.brokerPermissions.state(s.currentBrokerStateScope(), rpc.BrokerPermissionFutures)
 	if st.State != rpc.BrokerPermissionUnknown || !strings.Contains(st.Detail, "did not return an accepted preview") {
 		t.Fatalf("after an unanswered check = %+v, want the reason", st)
 	}
@@ -173,7 +173,7 @@ func TestFuturesCheckWithoutAnAnswerSaysWhy(t *testing.T) {
 		return rpc.ContractParams{}, nil, errors.New("no gateway")
 	}
 	s.checkBrokerPermissions(t.Context(), rpc.TradingStatus{CanPreview: true})
-	if st := s.brokerPermissions.state(s.currentBrokerStateScope(), rpc.BrokerPermissionFutures); !strings.Contains(st.Detail, "no gateway") {
+	if st := s.orders.brokerPermissions.state(s.currentBrokerStateScope(), rpc.BrokerPermissionFutures); !strings.Contains(st.Detail, "no gateway") {
 		t.Fatalf("a failed contract read left no reason: %+v", st)
 	}
 }
@@ -203,7 +203,7 @@ func TestFuturesDenialLiftsWhenTheCheckIsRefusedForAnotherReason(t *testing.T) {
 	answer = rpc.OrderWhatIfResult{Status: rpc.OrderWhatIfStatusRejected, Available: true, Message: "Order price is outside the allowed range"}
 	*now = now.Add(brokerPermissionRetryAfter)
 	s.checkBrokerPermissions(t.Context(), rpc.TradingStatus{CanPreview: true})
-	st := s.brokerPermissions.state(s.currentBrokerStateScope(), rpc.BrokerPermissionFutures)
+	st := s.orders.brokerPermissions.state(s.currentBrokerStateScope(), rpc.BrokerPermissionFutures)
 	if st.State != rpc.BrokerPermissionUnknown || !strings.Contains(st.Detail, "no longer confirmed") || !strings.Contains(st.Detail, "outside the allowed range") {
 		t.Fatalf("after a price refusal = %+v, want the denial lifted with the reason", st)
 	}
@@ -224,7 +224,7 @@ func TestBrokerPermissionAcceptedCloseShowsNothing(t *testing.T) {
 	s.noteBrokerPermissionPreview(t.Context(), scope, opt, rpc.OrderPositionEffectOpen, rpc.OrderWhatIfResult{Status: rpc.OrderWhatIfStatusRejected, Message: "No trading permissions"}, s.nowUTC())
 	for _, effect := range []string{rpc.OrderPositionEffectReduce, rpc.OrderPositionEffectClose} {
 		s.noteBrokerPermissionPreview(t.Context(), scope, opt, effect, rpc.OrderWhatIfResult{Status: rpc.OrderWhatIfStatusAccepted}, s.nowUTC())
-		if st := s.brokerPermissions.state(scope, rpc.BrokerPermissionOptions); st.State != rpc.BrokerPermissionNotEnabled {
+		if st := s.orders.brokerPermissions.state(scope, rpc.BrokerPermissionOptions); st.State != rpc.BrokerPermissionNotEnabled {
 			t.Fatalf("an accepted %s showed options %s", effect, st.State)
 		}
 	}
@@ -276,7 +276,7 @@ func TestFuturesCheckWithoutTheHoldingSaysWhy(t *testing.T) {
 	if s.checkBrokerPermissions(t.Context(), rpc.TradingStatus{CanPreview: true}) || *calls != 0 {
 		t.Fatalf("a check without the holding ran %d WhatIfs", *calls)
 	}
-	if st := s.brokerPermissions.state(s.currentBrokerStateScope(), rpc.BrokerPermissionFutures); st.State != rpc.BrokerPermissionUnknown || !strings.Contains(st.Detail, "portfolio stream not current") {
+	if st := s.orders.brokerPermissions.state(s.currentBrokerStateScope(), rpc.BrokerPermissionFutures); st.State != rpc.BrokerPermissionUnknown || !strings.Contains(st.Detail, "portfolio stream not current") {
 		t.Fatalf("after the check = %+v, want unknown with the reason", st)
 	}
 }

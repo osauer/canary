@@ -172,10 +172,10 @@ func pruneStoreEvidence(databasePath string, now time.Time) (removed int, bytes 
 // pruneStoreEvidenceAfterStart runs the rule once the daemon is serving, so a
 // start that fails keeps every copy it might need.
 func (s *Server) pruneStoreEvidenceAfterStart() {
-	if s == nil || s.coreStorePath == "" {
+	if s == nil || s.storage.coreStorePath == "" {
 		return
 	}
-	removed, bytes, err := pruneStoreEvidence(s.coreStorePath, time.Now())
+	removed, bytes, err := pruneStoreEvidence(s.storage.coreStorePath, time.Now())
 	if err != nil {
 		s.warnf("store copies: %v", err)
 	}

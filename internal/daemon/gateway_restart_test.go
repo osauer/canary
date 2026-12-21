@@ -195,7 +195,7 @@ func TestGatewayRestartMalformedScheduleReportsConfigIssue(t *testing.T) {
 	if len(issues) != 1 {
 		t.Fatalf("missing config issue: %+v", issues)
 	}
-	if r := s.gatewayRestart.snapshot(at, restartReady()); r.State != "unknown" || !r.Deadline.IsZero() {
+	if r := s.gateway.gatewayRestart.snapshot(at, restartReady()); r.State != "unknown" || !r.Deadline.IsZero() {
 		t.Fatalf("invalid declaration gained a window: %+v", r)
 	}
 }

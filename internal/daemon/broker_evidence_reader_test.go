@@ -47,7 +47,7 @@ func TestSlowAlertCommitDoesNotHoldTheBrokerReader(t *testing.T) {
 			t.Run(tc.name+", "+wait, func(t *testing.T) {
 				f := startFakeTWS(t)
 				s, _ := sessionLossServerWith(t, f, "2026-10-07T18:00:00Z", func(s *Server) {
-					s.orderJournal = newTestOrderJournalStore(t, filepath.Join(t.TempDir(), "orders"))
+					s.orders.orderJournal = newTestOrderJournalStore(t, filepath.Join(t.TempDir(), "orders"))
 				})
 				c := s.gatewayConnectorForTest()
 				evidence, ok := c.CaptureBrokerEvidence()
@@ -61,7 +61,7 @@ func TestSlowAlertCommitDoesNotHoldTheBrokerReader(t *testing.T) {
 				if !brokerScopeConcrete(binding.scope) {
 					t.Fatalf("scope %+v is not concrete", binding.scope)
 				}
-				head, err := s.orderJournal.AuthorityHead()
+				head, err := s.orders.orderJournal.AuthorityHead()
 				if err != nil {
 					t.Fatal(err)
 				}
@@ -82,7 +82,7 @@ func TestSlowAlertCommitDoesNotHoldTheBrokerReader(t *testing.T) {
 					var ok bool
 					var err error
 					if tc.order {
-						ok, err = s.withCheckedBrokerAndOrderEvidence(binding, s.orderJournal, head.LastEventSeq, commit)
+						ok, err = s.withCheckedBrokerAndOrderEvidence(binding, s.orders.orderJournal, head.LastEventSeq, commit)
 					} else {
 						ok, err = s.withCheckedBrokerEvidence(binding, commit)
 					}
@@ -151,7 +151,7 @@ func TestCheckedAlertCommitDropsOnMovedEvidence(t *testing.T) {
 func TestCheckedAlertCommitsStayLiveUnderFramesAndPublication(t *testing.T) {
 	f := startFakeTWS(t)
 	s, _ := sessionLossServerWith(t, f, "2026-10-07T18:00:00Z", func(s *Server) {
-		s.orderJournal = newTestOrderJournalStore(t, filepath.Join(t.TempDir(), "orders"))
+		s.orders.orderJournal = newTestOrderJournalStore(t, filepath.Join(t.TempDir(), "orders"))
 	})
 	c := s.gatewayConnectorForTest()
 	s.mu.Lock()
@@ -169,13 +169,13 @@ func TestCheckedAlertCommitsStayLiveUnderFramesAndPublication(t *testing.T) {
 					return
 				}
 				binding := daemonBrokerEvidenceBinding{scope: scope, connector: c, connectorEpoch: epoch, broker: evidence}
-				head, err := s.orderJournal.AuthorityHead()
+				head, err := s.orders.orderJournal.AuthorityHead()
 				if err != nil {
 					return
 				}
 				commit := func() error { time.Sleep(5 * time.Millisecond); return nil }
 				if i%2 == 0 {
-					_, _ = s.withCheckedBrokerAndOrderEvidence(binding, s.orderJournal, head.LastEventSeq, commit)
+					_, _ = s.withCheckedBrokerAndOrderEvidence(binding, s.orders.orderJournal, head.LastEventSeq, commit)
 				} else {
 					_, _ = s.withCheckedBrokerEvidence(binding, commit)
 				}

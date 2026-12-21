@@ -44,7 +44,7 @@ type setupResolution struct {
 func (s *Server) resolveSetupContract(ctx context.Context, c setupResolver, binding broker.SessionBinding, requested broker.Instrument) (broker.Instrument, error) {
 	raw, _ := json.Marshal(requested)
 	key := string(raw)
-	p := &s.setupResolutions
+	p := &s.setups.setupResolutions
 	current := c.Current(binding)
 	p.mu.Lock()
 	if row := p.rows[key]; row != nil {

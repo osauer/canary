@@ -51,7 +51,7 @@ func TestSimulatedTWSExitPlanOpeningWaitOnTheSimulatedClock(t *testing.T) {
 		t.Fatalf("the plan starts at %s, not %s", rec.Terms.NotBefore, start)
 	}
 	d.advanceTo(start.Add(-30 * time.Second))
-	if _, seen := d.srv.tradeProposals.trailLiveFor(trail); seen || len(d.planSells(opt.ConID)) != 0 {
+	if _, seen := d.srv.engines.tradeProposals.trailLiveFor(trail); seen || len(d.planSells(opt.ConID)) != 0 {
 		t.Fatal("the trail read the stock or sold inside its opening wait")
 	}
 	d.advanceTo(start.Add(time.Second))

@@ -302,7 +302,7 @@ func (s *Server) reduceOrderLimits() *risk.ConstitutionOrderLimits {
 	if s == nil {
 		return nil
 	}
-	if snap := s.riskPolicies.snapshot(); snap.policy != nil {
+	if snap := s.policies.riskPolicies.snapshot(); snap.policy != nil {
 		return snap.policy.OrderLimits
 	}
 	return nil
@@ -932,15 +932,15 @@ func (s *Server) reduceReplay(ref string) (reduceDedupeEntry, bool) {
 	if ref == "" {
 		return reduceDedupeEntry{}, false
 	}
-	s.reduceDedupeMu.Lock()
-	defer s.reduceDedupeMu.Unlock()
+	s.brokerWrites.reduceDedupeMu.Lock()
+	defer s.brokerWrites.reduceDedupeMu.Unlock()
 	now := s.reduceClock()
-	for k, e := range s.reduceDedupe {
+	for k, e := range s.brokerWrites.reduceDedupe {
 		if now.Sub(e.at) > reduceDedupeTTL {
-			delete(s.reduceDedupe, k)
+			delete(s.brokerWrites.reduceDedupe, k)
 		}
 	}
-	e, ok := s.reduceDedupe[ref]
+	e, ok := s.brokerWrites.reduceDedupe[ref]
 	return e, ok
 }
 
@@ -949,13 +949,13 @@ func (s *Server) reduceRemember(ref string, e reduceDedupeEntry) {
 	if ref == "" {
 		return
 	}
-	s.reduceDedupeMu.Lock()
-	defer s.reduceDedupeMu.Unlock()
-	if s.reduceDedupe == nil {
-		s.reduceDedupe = make(map[string]reduceDedupeEntry)
+	s.brokerWrites.reduceDedupeMu.Lock()
+	defer s.brokerWrites.reduceDedupeMu.Unlock()
+	if s.brokerWrites.reduceDedupe == nil {
+		s.brokerWrites.reduceDedupe = make(map[string]reduceDedupeEntry)
 	}
 	e.at = s.reduceClock()
-	s.reduceDedupe[ref] = e
+	s.brokerWrites.reduceDedupe[ref] = e
 }
 
 // reduceCloseReduceBlockers is the defense-in-depth gate: even though the size
@@ -988,7 +988,7 @@ func (s *Server) handleTradeProposalsReduceSubmit(ctx context.Context, req *rpc.
 	// Serialize the check-then-act broker write against every other writer,
 	// matching handleTradeProposalsSubmit/handleOrderPlace. proposalPlaceOrder
 	// -> placeOrder does not self-lock; the handler holds the mutex.
-	s.brokerWriteMu.Lock()
-	defer s.brokerWriteMu.Unlock()
+	s.brokerWrites.brokerWriteMu.Lock()
+	defer s.brokerWrites.brokerWriteMu.Unlock()
 	return s.tradeProposalReduceSubmit(ctx, p)
 }

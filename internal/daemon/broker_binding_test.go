@@ -84,21 +84,21 @@ func TestBrokerBindingIsNotCurrentAcrossSessionLossAndRebuild(t *testing.T) {
 func TestSubscriptionLineFollowsTheSessionAcrossARebuild(t *testing.T) {
 	f := startFakeTWS(t)
 	s, _ := sessionLossServer(t, f, "2026-10-07T18:00:00Z")
-	s.subs.coalesce = 5 * time.Millisecond
-	t.Cleanup(s.subs.Close)
+	s.marketCaches.subs.coalesce = 5 * time.Millisecond
+	t.Cleanup(s.marketCaches.subs.Close)
 	first := ibkrAdapterReads(s)
 
-	frames, release, err := s.subs.Subscribe(t.Context(), "SPY")
+	frames, release, err := s.marketCaches.subs.Subscribe(t.Context(), "SPY")
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer release()
-	if s.subs.activeCount() != 1 {
+	if s.marketCaches.subs.activeCount() != 1 {
 		t.Fatal("no line held")
 	}
-	s.subs.subsMu.Lock()
-	entry := s.subs.subs["SPY"]
-	s.subs.subsMu.Unlock()
+	s.marketCaches.subs.subsMu.Lock()
+	entry := s.marketCaches.subs.subs["SPY"]
+	s.marketCaches.subs.subsMu.Unlock()
 	if entry == nil || entry.owner != first || !first.Current(entry.binding) {
 		t.Fatalf("entry %+v is not bound to the live session", entry)
 	}
@@ -127,7 +127,7 @@ terminal:
 			t.Fatal("no terminal frame after the session loss")
 		}
 	}
-	if s.subs.activeCount() != 0 {
+	if s.marketCaches.subs.activeCount() != 0 {
 		t.Fatal("the lost line is still held")
 	}
 
@@ -136,14 +136,14 @@ terminal:
 	if second == first {
 		t.Fatal("no new adapter after the rebuild")
 	}
-	_, release2, err := s.subs.Subscribe(t.Context(), "SPY")
+	_, release2, err := s.marketCaches.subs.Subscribe(t.Context(), "SPY")
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer release2()
-	s.subs.subsMu.Lock()
-	entry = s.subs.subs["SPY"]
-	s.subs.subsMu.Unlock()
+	s.marketCaches.subs.subsMu.Lock()
+	entry = s.marketCaches.subs.subs["SPY"]
+	s.marketCaches.subs.subsMu.Unlock()
 	if entry == nil || entry.owner != second || !second.Current(entry.binding) || first.Current(entry.binding) {
 		t.Fatalf("the new line %+v is not bound to the rebuilt session", entry)
 	}

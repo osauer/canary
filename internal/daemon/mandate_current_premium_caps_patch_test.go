@@ -18,7 +18,7 @@ func TestPostReleasePremiumCapReloadInvalidatesAdmission(t *testing.T) {
 	s, _ := mandateTestOverLossServer(t)
 	manager, path, _ := rulebookTestManager(t)
 	manager.reload()
-	s.rulebookPolicies = manager
+	s.policies.rulebookPolicies = manager
 	s.testSeams.orderPreviewPositionImpact = fixedPreviewPosition(0, 5, rpc.OrderPositionEffectOpen)
 	s.testSeams.orderPreviewQuote = fixedPreviewQuote(7.9, 8.1)
 	s.testSeams.orderPreviewWhatIf = func(context.Context, rpc.OrderDraft) (rpc.OrderWhatIfResult, error) {
@@ -55,7 +55,7 @@ func TestPostReleaseBookPremiumCapContextInvalidatesAdmission(t *testing.T) {
 			s, _ := mandateTestOverLossServer(t)
 			manager, path, _ := rulebookTestManager(t)
 			manager.reload()
-			s.rulebookPolicies = manager
+			s.policies.rulebookPolicies = manager
 			text := "policy_version = 4\n[regime_calm]\npremium_budget_watch_pct = 10\npremium_budget_act_pct = 12\n"
 			if kind == "regime transition" {
 				text = "policy_version = 4\n[regime_confirmed]\npremium_budget_watch_pct = 10\npremium_budget_act_pct = 12\n"
@@ -88,7 +88,7 @@ func TestCurrentPremiumCapsRecheckedAtWire(t *testing.T) {
 			s, _ := mandateTestOverLossServer(t)
 			manager, path, _ := rulebookTestManager(t)
 			manager.reload()
-			s.rulebookPolicies = manager
+			s.policies.rulebookPolicies = manager
 			s.rules.rulesRegimeStageLoaded = true
 			s.rules.rulesRegimeStage = rulesRegimeStageState{}
 			if kind == "regime" {
@@ -132,7 +132,7 @@ func TestCurrentPremiumCapRetainsAcceptedLimitOnBadReload(t *testing.T) {
 	s, _ := mandateTestOverLossServer(t)
 	manager, path, _ := rulebookTestManager(t)
 	manager.reload()
-	s.rulebookPolicies = manager
+	s.policies.rulebookPolicies = manager
 	writeRulebookTestFile(t, path, "policy_version = 4\noption_name_act_pct = 10\n")
 	manager.reload()
 	writeRulebookTestFile(t, path, "policy_version = 5\noption_name_act_pct = nonsense\n")
@@ -161,7 +161,7 @@ func TestUnreadableRulebookAtStartRefusesOptionBuys(t *testing.T) {
 	manager, path, _ := rulebookTestManager(t)
 	writeRulebookTestFile(t, path, "policy_version = \n")
 	manager.reload()
-	s.rulebookPolicies = manager
+	s.policies.rulebookPolicies = manager
 	s.testSeams.orderPreviewPositionImpact = fixedPreviewPosition(0, 5, rpc.OrderPositionEffectOpen)
 	s.testSeams.orderPreviewQuote = fixedPreviewQuote(7.9, 8.1)
 	s.testSeams.orderPreviewWhatIf = func(context.Context, rpc.OrderDraft) (rpc.OrderWhatIfResult, error) {

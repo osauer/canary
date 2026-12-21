@@ -305,12 +305,12 @@ func orderHistoryEventLimit(limit int) (int, error) {
 }
 
 func (s *Server) loadScopedOrderHistoryEvents(since, until time.Time, scope brokerStateScope) ([]orderJournalEvent, error) {
-	if s == nil || s.orderJournal == nil {
+	if s == nil || s.orders.orderJournal == nil {
 		return nil, fmt.Errorf("%w: order journal is unavailable", ErrTradingDisabled)
 	}
 	// daemon.db is the sole authority. The exact Go predicates remain the
 	// semantics-defining range/scope filter over event_seq-ordered rows.
-	events, err := s.orderJournal.LoadEvents(0)
+	events, err := s.orders.orderJournal.LoadEvents(0)
 	if err != nil {
 		return nil, err
 	}
@@ -387,7 +387,7 @@ func latestOrderEventAt(events []rpc.OrderEvent) time.Time {
 }
 
 func (s *Server) orderHistoryNotBrokerStatement() string {
-	if s != nil && s.opend != nil {
+	if s != nil && s.opendBroker.opend != nil {
 		return "local order journal only; not a broker statement, trade confirmation, execution report, or historical broker audit"
 	}
 	return "local order journal only; not an IBKR Activity Statement, trade confirmation, execution report, or historical broker audit"
@@ -446,7 +446,7 @@ func (s *Server) loadOrderViewsReconciledWithHealth(ctx context.Context) ([]rpc.
 		evaluation.Status = orderIntegrityHealthUnavailable
 		evaluation.StatusArm = "broker_evidence_binding_unavailable"
 	}
-	evaluation.orderJournal = s.orderJournal
+	evaluation.orderJournal = s.orders.orderJournal
 	evaluation.orderAuthorityHeadSeq = head
 	return views, eventsByKey, evaluation, nil
 }
@@ -2189,10 +2189,10 @@ func (s *Server) orderNow() time.Time {
 
 //lint:ignore U1000 used by the trading-tag order placement path
 func (s *Server) reservedBrokerOrderIDFloor() (int, error) {
-	if s == nil || s.orderJournal == nil {
+	if s == nil || s.orders.orderJournal == nil {
 		return 0, nil
 	}
-	store, err := s.orderJournal.coreStore()
+	store, err := s.orders.orderJournal.coreStore()
 	if err != nil {
 		return 0, err
 	}

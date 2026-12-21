@@ -18,7 +18,7 @@ import (
 func uncachedOrderReadAllocations(t *testing.T, s *Server) float64 {
 	t.Helper()
 	return testing.AllocsPerRun(1, func() {
-		events, err := s.orderJournal.LoadEvents(0)
+		events, err := s.orders.orderJournal.LoadEvents(0)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -49,7 +49,7 @@ func TestOrderReadProjectionReturnsOwnedViewsAndEvents(t *testing.T) {
 	s, ev := healthJournalFixture(t)
 	ev.At = ev.At.Add(time.Second)
 	ev.Trail = &rpc.OrderTrailSpec{OffsetType: "percent", TrailingPercent: new(1.), InitialStopPrice: 100}
-	if err := s.orderJournal.Append(ev); err != nil {
+	if err := s.orders.orderJournal.Append(ev); err != nil {
 		t.Fatal(err)
 	}
 	views, events, err := s.loadOrderViews()
@@ -75,11 +75,11 @@ func TestOrderReadProjectionReturnsOwnedViewsAndEvents(t *testing.T) {
 	}
 	ev.At = ev.At.Add(time.Second)
 	ev.Status, ev.Remaining, ev.Filled = "Filled", 0, ev.Quantity
-	if err := s.orderJournal.Append(ev); err != nil {
+	if err := s.orders.orderJournal.Append(ev); err != nil {
 		t.Fatal(err)
 	}
 	views, _, head, err := s.loadOrderViewsAtStableHead()
-	current, headErr := s.orderJournal.AuthorityHead()
+	current, headErr := s.orders.orderJournal.AuthorityHead()
 	if err != nil || headErr != nil || head != current.LastEventSeq || len(views) != 1 || views[0].Open {
 		t.Fatalf("fenced read missed appended order evidence: head=%d err=%v headErr=%v", head, err, headErr)
 	}
@@ -166,7 +166,7 @@ func TestOrderListReadsDoNotGrowWithEventHistory(t *testing.T) {
 	ev.Trail = &rpc.OrderTrailSpec{OffsetType: "percent", TrailingPercent: new(1.), InitialStopPrice: 100}
 	for range 200 {
 		ev.At = ev.At.Add(time.Second)
-		if err := s.orderJournal.Append(ev); err != nil {
+		if err := s.orders.orderJournal.Append(ev); err != nil {
 			t.Fatal(err)
 		}
 	}

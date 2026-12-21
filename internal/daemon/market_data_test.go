@@ -253,19 +253,19 @@ func TestMarketSnapshotFollowsHistoryOnlyForPricedRows(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if _, ok := s.marketData.interest[key]; !ok {
+		if _, ok := s.marketCaches.marketData.interest[key]; !ok {
 			t.Fatalf("priced row lost its %s history interest", r)
 		}
 		deadKey, _, err := marketHistoryIdentity(rpc.MarketHistoryParams{Contract: dead, Range: r})
 		if err != nil {
 			t.Fatal(err)
 		}
-		if _, ok := s.marketData.interest[deadKey]; ok {
+		if _, ok := s.marketCaches.marketData.interest[deadKey]; ok {
 			t.Fatalf("code-200 shell registered %s history interest", r)
 		}
 	}
-	if len(s.marketData.interest) != 2 {
-		t.Fatalf("interest = %d series, want the priced row's 1D and 1Y", len(s.marketData.interest))
+	if len(s.marketCaches.marketData.interest) != 2 {
+		t.Fatalf("interest = %d series, want the priced row's 1D and 1Y", len(s.marketCaches.marketData.interest))
 	}
 }
 

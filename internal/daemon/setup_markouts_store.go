@@ -297,7 +297,7 @@ func (s *Server) handleSetupMarkouts(ctx context.Context, req *rpc.Request) (*rp
 		return nil, errBadRequest(err.Error())
 	}
 	since, _ := rpc.SetupMarkoutsSince(p.Since)
-	rt := s.setupMarkouts
+	rt := s.setups.setupMarkouts
 	if rt == nil || rt.store == nil {
 		return nil, fmt.Errorf("setup markout ledger is unavailable")
 	}

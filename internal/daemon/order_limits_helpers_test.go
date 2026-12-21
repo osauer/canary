@@ -60,13 +60,13 @@ func installTestOrderLimits(s *Server, table *risk.ConstitutionOrderLimits) {
 	m := newRiskPolicyManager("", time.Minute, nil)
 	m.active = &risk.Constitution{Kind: risk.ConstitutionKind, SchemaVersion: 2, PolicyID: "test", PolicyVersion: 1, OrderLimits: table}
 	m.status, m.source = rpc.RiskPolicyStatusActive, "file"
-	s.riskPolicies = m
+	s.policies.riskPolicies = m
 }
 
 // setTestOrderLimits edits the order limits a test server holds.
 func setTestOrderLimits(s *Server, edit func(*risk.ConstitutionOrderLimits)) {
 	current := testOrderLimitsTable(10000)
-	if snap := s.riskPolicies.snapshot(); snap.policy != nil && snap.policy.OrderLimits != nil {
+	if snap := s.policies.riskPolicies.snapshot(); snap.policy != nil && snap.policy.OrderLimits != nil {
 		copied := *snap.policy.OrderLimits
 		current = &copied
 	}

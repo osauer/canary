@@ -374,10 +374,10 @@ func protectiveExitInventoryFromSnapshot(snapshot ibkrlib.OpenOrderSnapshot, jou
 // the journal cannot be read. It folds the whole journal, as every other
 // order read does (there is no bounded open-orders read model to serve it).
 func (s *Server) journalOrderViewsForInventory() (journalInventory, bool) {
-	if s == nil || s.orderJournal == nil {
+	if s == nil || s.orders.orderJournal == nil {
 		return journalInventory{}, false
 	}
-	events, err := s.orderJournal.LoadEvents(0)
+	events, err := s.orders.orderJournal.LoadEvents(0)
 	if err != nil {
 		return journalInventory{}, false
 	}

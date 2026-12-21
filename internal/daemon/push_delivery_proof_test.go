@@ -108,7 +108,7 @@ func TestPushDeliveryProofRefusesMalformedEvidence(t *testing.T) {
 	if err != nil || !res.Accepted {
 		t.Fatalf("valid proof = %+v, %v", res, err)
 	}
-	if got := s.pushDeliveryProof.current(); got == nil || !got.ReceivedAt.Equal(now) {
+	if got := s.accounts.pushDeliveryProof.current(); got == nil || !got.ReceivedAt.Equal(now) {
 		t.Fatalf("retained proof = %+v", got)
 	}
 }

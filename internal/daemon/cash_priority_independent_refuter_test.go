@@ -25,7 +25,11 @@ func TestIndependentPriorityRestartReplayAndFailedSave(t *testing.T) {
 		if err := p.bindCore(t.Context(), core); err != nil {
 			t.Fatal(err)
 		}
-		return &Server{platformSettings: p}
+		return &Server{
+			policies: policyRuntime{
+				platformSettings: p,
+			},
+		}
 	}
 	s := bind()
 	first, latest := "balanced", "eur_first"

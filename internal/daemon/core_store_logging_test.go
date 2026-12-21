@@ -43,7 +43,12 @@ func TestAuthorityIncidentWarnsOnceAndBookendsRecovery(t *testing.T) {
 	for _, level := range []string{"warn", "debug"} {
 		t.Run(level, func(t *testing.T) {
 			var buf bytes.Buffer
-			s := &Server{logger: NewLogger(&buf, level), coreStorePath: filepath.Join(privateTestDir(t), "daemon.db")}
+			s := &Server{
+				logger: NewLogger(&buf, level),
+				storage: storageRuntime{
+					coreStorePath: filepath.Join(privateTestDir(t), "daemon.db"),
+				},
+			}
 			store, fail := openLiveAuthorityForLogging(t, s)
 			mutate := func(kind string) error {
 				_, err := store.CompareAndSwapStateDocument(t.Context(), corestore.StateDocumentCAS{ScopeKey: "test", Kind: kind, JSON: []byte(`{}`)})

@@ -69,7 +69,7 @@ func (s *Server) logOrderEndpointDifference(view rpc.OrderView, status rpc.Tradi
 	if s == nil || placed == current {
 		return
 	}
-	if _, seen := s.orderEndpointLogged.LoadOrStore(view.OrderRef+"\x1f"+current, struct{}{}); seen {
+	if _, seen := s.orders.orderEndpointLogged.LoadOrStore(view.OrderRef+"\x1f"+current, struct{}{}); seen {
 		return
 	}
 	s.infof("order %s: placed through %s, managed through %s", view.OrderRef, placed, current)

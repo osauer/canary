@@ -258,12 +258,12 @@ func TestMarketTapeCollectorBoundsRequestsAndKeepsFailureVisible(t *testing.T) {
 		if !ok || time.Until(deadline) > marketHistoryRefreshWindow || time.Until(deadline) < 3*time.Minute || ibkrlib.RequestPriorityFrom(ctx) != ibkrlib.PriorityBackground {
 			t.Fatal("unbounded collection or interactive priority")
 		}
-		if !s.marketTapeCollecting.Load() {
+		if !s.marketCaches.marketTapeCollecting.Load() {
 			t.Fatal("active collection invisible to idle shutdown")
 		}
 		return nil, context.DeadlineExceeded
 	}
-	if s.collectMarketTape(t.Context(), read) || !s.marketTapeArchiveFailed.Load() || s.marketTapeCollecting.Load() {
+	if s.collectMarketTape(t.Context(), read) || !s.marketCaches.marketTapeArchiveFailed.Load() || s.marketCaches.marketTapeCollecting.Load() {
 		t.Fatal("failed collection masquerades as success or stays busy")
 	}
 	store := tapeArchiveTestStore(t, filepath.Join(privateTestDir(t), "daemon.db"))
@@ -296,7 +296,7 @@ func TestMarketTapeCollectorBoundsRequestsAndKeepsFailureVisible(t *testing.T) {
 	if len(allowed) != 0 {
 		t.Fatal("duplicate request or missing basket member")
 	}
-	if s.marketTapeArchiveFailed.Load() {
+	if s.marketCaches.marketTapeArchiveFailed.Load() {
 		t.Fatal("successful storage failed to clear failure")
 	}
 }

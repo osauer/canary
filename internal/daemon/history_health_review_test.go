@@ -34,7 +34,7 @@ func TestHistoryRefreshBackoffBeginsAfterSlowFailure(t *testing.T) {
 		return &rpc.MarketHistoryResult{Cache: &rpc.MarketHistoryCache{Selected: "ibkr"}}, nil
 	}
 	s.refreshMarketHistoryInterest(t.Context(), key, request)
-	if item := s.marketData.interest[key]; item.Failures != 1 || !item.RetryAt.Equal(now.Add(time.Minute)) {
+	if item := s.marketCaches.marketData.interest[key]; item.Failures != 1 || !item.RetryAt.Equal(now.Add(time.Minute)) {
 		t.Errorf("slow failure must retain the existing one-minute cooldown after completion: %+v; completed=%s", item, now)
 	}
 	now = now.Add(30 * time.Second)
@@ -44,7 +44,7 @@ func TestHistoryRefreshBackoffBeginsAfterSlowFailure(t *testing.T) {
 	}
 	now = now.Add(30 * time.Second)
 	s.refreshMarketHistoryInterest(t.Context(), key, request)
-	if item := s.marketData.interest[key]; reads != 2 || item.Failures != 0 || !item.RetryAt.IsZero() {
+	if item := s.marketCaches.marketData.interest[key]; reads != 2 || item.Failures != 0 || !item.RetryAt.IsZero() {
 		t.Fatalf("due successful read must clear the failure streak: reads=%d, item=%+v", reads, item)
 	}
 }

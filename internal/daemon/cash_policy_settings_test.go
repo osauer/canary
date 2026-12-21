@@ -108,7 +108,13 @@ func cashPolicyServer(t *testing.T, file string) (*Server, string, *corestore.St
 	t.Cleanup(func() { _ = core.Close() })
 	m := newProtectionPolicyManager(path, false, 0, func() time.Time { return cashPolicyTestNow })
 	m.reload()
-	s := &Server{protectionPolicies: m, coreStore: core, now: func() time.Time { return cashPolicyTestNow }}
+	s := &Server{
+		coreStore: core,
+		now:       func() time.Time { return cashPolicyTestNow },
+		policies: policyRuntime{
+			protectionPolicies: m,
+		},
+	}
 	// A test server has no proposals engine; the arming hold then reads a
 	// mandate within its room (mandate_episode.go), as a live desk at rest.
 	s.testSeams.mandateBreachForTest = func() (string, string) { return rpc.MandateReductionWithin, "" }
@@ -340,7 +346,7 @@ func TestCashPolicySaveWritesOnlyTheChangedLinesWithProvenanceAndBackup(t *testi
 	if err != nil || *p.Cash.Leveling.TriggerBase != 5000 || p.Cash.Sweep.MaxOrderNotional != 80000 || *p.Cash.Sweep.OrderStepBase != 500 || p.PolicyVersion != 15 {
 		t.Fatalf("saved file reads %+v %v", p.Cash, err)
 	}
-	if active, _ := s.protectionPolicies.Active(); active.PolicyVersion != 15 || *active.Cash.Leveling.TriggerBase != 5000 {
+	if active, _ := s.policies.protectionPolicies.Active(); active.PolicyVersion != 15 || *active.Cash.Leveling.TriggerBase != 5000 {
 		t.Fatal("the reload in the same call did not adopt the save")
 	}
 	backups, _ := filepath.Glob(path + ".bak-desk-*")
@@ -678,7 +684,7 @@ func TestCashPolicySaveMayRelyOnAnEarlierDeviceConfirmation(t *testing.T) {
 		if err := os.WriteFile(path, []byte(text), 0o600); err != nil {
 			t.Fatal(err)
 		}
-		s.protectionPolicies.reload()
+		s.policies.protectionPolicies.reload()
 		refused("window "+strings.Trim(window.value, `"`), map[string]any{"cash.leveling.trigger_base": 13000}, relying("x1"), window.words)
 	}
 }
@@ -1150,7 +1156,7 @@ func TestCashPolicyAheadMessageNamesTheNextReread(t *testing.T) {
 	if snap := cashPolicyGet(t, s); snap.FileState != rpc.CashPolicyFileAhead || snap.Message != want {
 		t.Fatalf("without hot reload: %s %q", snap.FileState, snap.Message)
 	}
-	s.protectionPolicies.hotReload, s.protectionPolicies.reloadInterval = true, 45*time.Second
+	s.policies.protectionPolicies.hotReload, s.policies.protectionPolicies.reloadInterval = true, 45*time.Second
 	if snap := cashPolicyGet(t, s); snap.Message != want+", within 45 seconds" {
 		t.Fatalf("with hot reload: %q", snap.Message)
 	}

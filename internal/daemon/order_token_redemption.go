@@ -27,7 +27,7 @@ func (s *Server) confirmPreviewTokenForPlaceWithOrderID(token string, reservedOr
 	if s.now != nil {
 		now = s.now().UTC()
 	}
-	if err := s.orderJournal.StagePreTransmit(payload.TokenID, payload.AuthorityEpoch, payload.SignerGeneration, reservedOrderID, corestore.ActionPlace, corestore.OriginDaemon, []orderJournalEvent{previewTokenConfirmedEvent(payload, reservedOrderID, now, message)}); err != nil {
+	if err := s.orders.orderJournal.StagePreTransmit(payload.TokenID, payload.AuthorityEpoch, payload.SignerGeneration, reservedOrderID, corestore.ActionPlace, corestore.OriginDaemon, []orderJournalEvent{previewTokenConfirmedEvent(payload, reservedOrderID, now, message)}); err != nil {
 		return orderPreviewTokenPayload{}, fmt.Errorf("%w: %w", ErrTradingDisabled, err)
 	}
 	return payload, nil
@@ -75,10 +75,10 @@ func (s *Server) verifyPreviewTokenForGate(token string, staging bool) (orderPre
 	if token == "" {
 		return orderPreviewTokenPayload{}, fmt.Errorf("%w: preview token is required", ErrTradingDisabled)
 	}
-	if s == nil || s.orderTokens == nil {
+	if s == nil || s.orders.orderTokens == nil {
 		return orderPreviewTokenPayload{}, fmt.Errorf("%w: order preview token signer is unavailable", ErrTradingDisabled)
 	}
-	payload, err := s.orderTokens.verify(token)
+	payload, err := s.orders.orderTokens.verify(token)
 	if err != nil {
 		return orderPreviewTokenPayload{}, fmt.Errorf("%w: %v", ErrTradingDisabled, err)
 	}
@@ -102,7 +102,7 @@ func (s *Server) verifyPreviewTokenForGate(token string, staging bool) (orderPre
 			payload.Mode, payload.Endpoint, payload.ClientID, payload.Account,
 			status.Mode, status.Endpoint, status.ClientID, status.Account)
 	}
-	if s.orderJournal == nil {
+	if s.orders.orderJournal == nil {
 		return orderPreviewTokenPayload{}, fmt.Errorf("%w: order journal is unavailable", ErrTradingDisabled)
 	}
 	return payload, nil

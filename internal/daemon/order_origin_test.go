@@ -44,7 +44,7 @@ func seedOriginOrder(t *testing.T, srv *Server, ref string, reservedID, permID i
 	ack.Status = "Submitted"
 	ack.Remaining = 10
 	ack.SendState = orderSendStateBrokerAcknowledged
-	if err := srv.orderJournal.AppendAll([]orderJournalEvent{attempt, ack}); err != nil {
+	if err := srv.orders.orderJournal.AppendAll([]orderJournalEvent{attempt, ack}); err != nil {
 		t.Fatalf("seed journaled order %s: %v", ref, err)
 	}
 }
@@ -93,7 +93,7 @@ func TestOrdersReportTheJournaledOriginAndNoneForAHandOrder(t *testing.T) {
 		Symbol: "HND", SecType: "STK", Action: rpc.OrderActionBuy, Quantity: 5, Status: "Filled", Filled: 5,
 		SendState: orderSendStateTerminal,
 	}
-	if err := srv.orderJournal.AppendAll([]orderJournalEvent{modify, modifyAck, handFill}); err != nil {
+	if err := srv.orders.orderJournal.AppendAll([]orderJournalEvent{modify, modifyAck, handFill}); err != nil {
 		t.Fatalf("seed modify and hand fill: %v", err)
 	}
 
@@ -223,7 +223,7 @@ func TestTradingStatusReportsFreezeAndControlGeneration(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			srv.platformSettings = store
+			srv.policies.platformSettings = store
 			if st := srv.handleTradingStatus(); st.Freeze || st.TradingControlGeneration != 0 {
 				t.Fatalf("fresh status freeze=%v generation=%d", st.Freeze, st.TradingControlGeneration)
 			}

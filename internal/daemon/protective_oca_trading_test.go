@@ -89,7 +89,7 @@ func seedCanarySellStop(t *testing.T, srv *Server, now time.Time, option bool, q
 	if group != "" {
 		ev.OCAGroup, ev.OCAType = group, ibkrlib.OcaTypeReduceWithBlock
 	}
-	if err := srv.orderJournal.Append(ev); err != nil {
+	if err := srv.orders.orderJournal.Append(ev); err != nil {
 		t.Fatalf("seed stop: %v", err)
 	}
 }
@@ -108,8 +108,8 @@ func newCloseLinkRig(t *testing.T, option bool, stopGroup string) *closeLinkRig 
 		r.stopType = ibkrlib.OcaTypeReduceWithBlock
 	}
 	srv.now = r.clock
-	srv.decisions = newDecisionLog(filepath.Join(t.TempDir(), "daemon.db"))
-	t.Cleanup(func() { _ = srv.decisions.Close() })
+	srv.orders.decisions = newDecisionLog(filepath.Join(t.TempDir(), "daemon.db"))
+	t.Cleanup(func() { _ = srv.orders.decisions.Close() })
 	seedCanarySellStop(t, srv, r.now, option, held, stopGroup)
 	contract := closeLinkContract(option)
 	scope := brokerStateScope{Account: "DU1234567", Mode: rpc.AccountModePaper}
@@ -232,7 +232,7 @@ func (r *closeLinkRig) stopGone(t *testing.T) {
 	t.Helper()
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	if err := r.srv.orderJournal.Append(orderJournalEvent{At: r.now, Type: orderJournalEventStatusUpdated, OrderRef: "ord-prot", PreviewTokenID: "tok-prot",
+	if err := r.srv.orders.orderJournal.Append(orderJournalEvent{At: r.now, Type: orderJournalEventStatusUpdated, OrderRef: "ord-prot", PreviewTokenID: "tok-prot",
 		ReservedOrderID: 1002, ClientID: 31, Account: "DU1234567", Endpoint: "127.0.0.1:4002", Mode: "paper", Status: "Cancelled",
 		Quantity: r.stopRemaining, Remaining: r.stopRemaining, SendState: orderSendStateTerminal}); err != nil {
 		t.Fatalf("stop gone: %v", err)
@@ -312,7 +312,7 @@ func (r *closeLinkRig) stopView(t *testing.T) rpc.OrderView {
 func decisionEvents(t *testing.T, srv *Server, event string) []decisionEvent {
 	t.Helper()
 	var out []decisionEvent
-	for _, line := range readDecisionLines(t, srv.decisions.path) {
+	for _, line := range readDecisionLines(t, srv.orders.decisions.path) {
 		if line.Event == event {
 			out = append(out, line)
 		}
@@ -635,7 +635,7 @@ func TestProtectiveStopGuardCountsAnUnlinkedCanarySale(t *testing.T) {
 			if tc.group != "" {
 				sale.OCAType = ibkrlib.OcaTypeReduceWithBlock
 			}
-			if err := r.srv.orderJournal.Append(sale); err != nil {
+			if err := r.srv.orders.orderJournal.Append(sale); err != nil {
 				t.Fatal(err)
 			}
 			r.mu.Lock()

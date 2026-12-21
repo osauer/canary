@@ -36,7 +36,7 @@ func coreRowServer(t *testing.T, c *risk.Constitution, pos *rpc.PositionsResult,
 	srv := coreTestServer(t, c, pos, drift)
 	srv.now = func() time.Time { return now }
 	engine := &proposalEngine{server: srv, now: srv.now, queued: &queuedAuthStore{}, store: &proposalStore{}}
-	srv.tradeProposals = engine
+	srv.engines.tradeProposals = engine
 	if res := srv.evaluateMandate(t.Context(), false); res.Verdict == nil {
 		t.Fatal("no mandate verdict")
 	}
@@ -154,7 +154,7 @@ func TestCoreRowInShadowCreatesNoneAndTheIntentCarriesTheTerms(t *testing.T) {
 	}
 	in := records[i].Intent
 	live, _ := coreRowServer(t, testCoreConstitution(), pos, 0.25, coreDecisionNow)
-	liveRows, _ := coreRows(t, live, live.tradeProposals, pos)
+	liveRows, _ := coreRows(t, live, live.engines.tradeProposals, pos)
 	if len(liveRows) != 1 || liveRows[0].Core == nil {
 		t.Fatalf("live rows %+v", liveRows)
 	}

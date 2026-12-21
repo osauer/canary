@@ -274,7 +274,7 @@ func startSimDeskPolicies(t *testing.T, opts twssim.Options, ready bool, edit fu
 	}
 	d.waitFor("a ready session against the simulator", 30*time.Second, func() bool {
 		c := srv.gatewayConnectorForTest()
-		return c != nil && c.IsReady() && srv.postConnectSetupDone.Load()
+		return c != nil && c.IsReady() && srv.gateway.postConnectSetupDone.Load()
 	})
 	dispatchedRegime(t, srv)
 	return d
@@ -371,7 +371,7 @@ var synaAdd = rpc.AddParams{Contract: rpc.ContractParams{Symbol: "SYNA", Currenc
 // the WhatIf frames are read back by the broker's own field table.
 func TestSimulatedTWSPlansAnAdditionFromBrokerEvidence(t *testing.T) {
 	d := startSimDesk(t, twssim.Options{}, true)
-	if mgr := d.srv.riskPolicies.snapshot(); mgr.policy == nil || mgr.review == rpc.PolicyReviewUnreviewed {
+	if mgr := d.srv.policies.riskPolicies.snapshot(); mgr.policy == nil || mgr.review == rpc.PolicyReviewUnreviewed {
 		t.Fatalf("risk policy %s at %s: %s", mgr.status, mgr.path, mgr.message)
 	}
 	plan := d.plan(synaAdd)

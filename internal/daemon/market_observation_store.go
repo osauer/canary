@@ -53,41 +53,41 @@ func (s *Server) attachCoreMarketAuthority(store *corestore.Store) error {
 	if err := s.breadthLane.breadth.UseCoreStore(store); err != nil {
 		return fmt.Errorf("attach breadth authority: %w", err)
 	}
-	if s.contractStore == nil {
+	if s.marketCaches.contractStore == nil {
 		// The legacy constructor can leave this nil when HOME/XDG resolution
 		// fails. daemon.db does not need a cache directory, so install a cold
 		// codec and attach it directly.
-		s.contractStore = ibkrlib.NewContractStore("")
+		s.marketCaches.contractStore = ibkrlib.NewContractStore("")
 	}
-	if err := s.contractStore.UseAuthority(coreContractCacheAuthority{store: store}); err != nil {
+	if err := s.marketCaches.contractStore.UseAuthority(coreContractCacheAuthority{store: store}); err != nil {
 		return fmt.Errorf("attach contract-cache authority: %w", err)
 	}
-	if s.fxRates == nil {
-		s.fxRates = newFXRateCache()
+	if s.marketCaches.fxRates == nil {
+		s.marketCaches.fxRates = newFXRateCache()
 	}
-	if err := s.fxRates.UseCoreStore(store); err != nil {
+	if err := s.marketCaches.fxRates.UseCoreStore(store); err != nil {
 		return fmt.Errorf("attach FX-rate authority: %w", err)
 	}
-	if s.earnings == nil {
+	if s.earningsState.earnings == nil {
 		var logf, debugf func(string, ...any)
 		if s.logger != nil {
 			logf, debugf = s.logger.Warnf, s.logger.Debugf
 		}
-		s.earnings = newEarningsCacheMemory(logf, debugf)
+		s.earningsState.earnings = newEarningsCacheMemory(logf, debugf)
 	}
-	if err := s.earnings.UseCoreStore(store); err != nil {
+	if err := s.earningsState.earnings.UseCoreStore(store); err != nil {
 		return fmt.Errorf("attach earnings authority: %w", err)
 	}
-	if s.earningsTerminal == nil {
-		s.earningsTerminal = newEarningsTerminalStore("")
+	if s.earningsState.earningsTerminal == nil {
+		s.earningsState.earningsTerminal = newEarningsTerminalStore("")
 	}
-	if err := s.earningsTerminal.UseCoreStore(context.Background(), store, s.orderNow()); err != nil {
+	if err := s.earningsState.earningsTerminal.UseCoreStore(context.Background(), store, s.orderNow()); err != nil {
 		return fmt.Errorf("attach earnings terminal authority: %w", err)
 	}
-	if s.marketEvents == nil {
+	if s.marketCaches.marketEvents == nil {
 		s.installMarketEventCache()
 	}
-	if err := s.marketEvents.UseCoreStore(store); err != nil {
+	if err := s.marketCaches.marketEvents.UseCoreStore(store); err != nil {
 		return fmt.Errorf("attach market-events authority: %w", err)
 	}
 	if s.breadthLane.membersCachePath != "" {

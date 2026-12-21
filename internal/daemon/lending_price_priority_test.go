@@ -29,16 +29,16 @@ func TestLendingDisplayedPriorityBeyondFullBackgroundQueue(t *testing.T) {
 	s.lendingMarketRowsForFamily(bulk, health, background, now, "short_interest")
 	focus := []string{"ZZZ", "YYY", "XXX", "WWW"} // deliberately reverse alphabetical
 	rows := s.lendingMarketRowsForFamily(bulk, health, focus, now, "short_interest", focus)
-	if len(s.lendingMarket.entries) != 154 || rows[0].Status != "pending" || rows[0].Contract.ConID != 0 {
+	if len(s.marketCaches.lendingMarket.entries) != 154 || rows[0].Status != "pending" || rows[0].Contract.ConID != 0 {
 		t.Fatal("full background queue blocked displayed identity resolution")
 	}
 	for i, want := range []string{"ZZZ", "YYY", "XXX", "A000", "WWW"} {
-		symbol, e := selectLendingMarket(&s.lendingMarket, now, "2026-10-02")
+		symbol, e := selectLendingMarket(&s.marketCaches.lendingMarket, now, "2026-10-02")
 		if symbol != want {
 			t.Fatalf("job%d got%s want%s", i, symbol, want)
 		}
 		e.retry = now.Add(time.Hour)
-		s.lendingMarket.entries[symbol] = e
+		s.marketCaches.lendingMarket.entries[symbol] = e
 	}
 	// Replacing the displayed set leaves at most100 foreground interests,
 	// including repeated tab/sort changes; it never resolves the whole universe.
@@ -48,12 +48,12 @@ func TestLendingDisplayedPriorityBeyondFullBackgroundQueue(t *testing.T) {
 	}
 	rows = s.lendingMarketRowsForFamily(bulk, health, many, now, "short_interest", many)
 	active := 0
-	for _, e := range s.lendingMarket.entries {
+	for _, e := range s.marketCaches.lendingMarket.entries {
 		if now.Before(e.focusUntil) {
 			active++
 		}
 	}
-	if _, exists := s.lendingMarket.entries["ZZZ"]; exists {
+	if _, exists := s.marketCaches.lendingMarket.entries["ZZZ"]; exists {
 		t.Fatal("replaced unresolved focus retained reserved admission")
 	}
 	if lendingMarketDue(lendingMarketEntry{contract: rpc.ContractParams{Symbol: "OLD"}, focusUntil: now.Add(-time.Minute)}, now, "2026-10-02") {
@@ -160,17 +160,17 @@ func TestLendingThinEnrichmentPreservesMatchingCompletedFields(t *testing.T) {
 func TestShortInterestFinalMarketRankingOwnsDisplayedPriority(t *testing.T) {
 	now := time.Date(2026, 10, 4, 12, 0, 0, 0, time.UTC)
 	s := &Server{now: func() time.Time { return now }}
-	s.marketEvents = offlineMarketEventCache(&now)
-	s.marketEvents.borrowFees = marketEventBorrowFeeEntry{AsOf: now.Add(-38 * time.Hour), FetchedAt: now, Symbols: map[string]marketEventBorrowFeeRecord{}}
-	s.shortInterest.publication = shortInterestPublication{URL: "https://cdn.finra.org/equity/otcmarket/biweekly/shrt20260915.csv", SettlementDate: "2026-09-15", FetchedAt: now}
-	s.lendingMarket.entries = map[string]lendingMarketEntry{}
+	s.marketCaches.marketEvents = offlineMarketEventCache(&now)
+	s.marketCaches.marketEvents.borrowFees = marketEventBorrowFeeEntry{AsOf: now.Add(-38 * time.Hour), FetchedAt: now, Symbols: map[string]marketEventBorrowFeeRecord{}}
+	s.marketCaches.shortInterest.publication = shortInterestPublication{URL: "https://cdn.finra.org/equity/otcmarket/biweekly/shrt20260915.csv", SettlementDate: "2026-09-15", FetchedAt: now}
+	s.marketCaches.lendingMarket.entries = map[string]lendingMarketEntry{}
 	for i, symbol := range []string{"AAA", "BBB"} {
 		c := rpc.ContractParams{Symbol: symbol, SecType: "STK", Currency: "USD", ConID: 91001 + i, Exchange: "SMART"}
-		s.marketEvents.borrowFees.Symbols[symbol] = marketEventBorrowFeeRecord{Symbol: symbol, ConID: fmt.Sprint(c.ConID), Currency: "USD", FeeRate: 60}
-		s.shortInterest.publication.Rows = append(s.shortInterest.publication.Rows, rpc.ShortInterestRow{Symbol: symbol, Name: "Synthetic " + symbol, Market: "NYSE", SettlementDate: "2026-09-15", ShortInterestShares: 100, AverageDailyVolume: 50})
+		s.marketCaches.marketEvents.borrowFees.Symbols[symbol] = marketEventBorrowFeeRecord{Symbol: symbol, ConID: fmt.Sprint(c.ConID), Currency: "USD", FeeRate: 60}
+		s.marketCaches.shortInterest.publication.Rows = append(s.marketCaches.shortInterest.publication.Rows, rpc.ShortInterestRow{Symbol: symbol, Name: "Synthetic " + symbol, Market: "NYSE", SettlementDate: "2026-09-15", ShortInterestShares: 100, AverageDailyVolume: 50})
 		price := float64(10 + i*90)
 		daily := rpc.LendingMarketRow{Symbol: symbol, Contract: c, Status: "partial", CheckedAt: now.Add(-time.Hour), ValidUntil: now.Add(-time.Minute), Price: &price, PriceKind: "close", PriceAt: time.Date(2026, 10, 2, 0, 0, 0, 0, time.UTC)}
-		s.lendingMarket.entries[symbol] = lendingMarketEntry{contract: c, family: "short_interest", daily: daily, row: daily, until: now.Add(time.Hour), attempted: now.Add(-time.Hour), pricePhaseDone: true}
+		s.marketCaches.lendingMarket.entries[symbol] = lendingMarketEntry{contract: c, family: "short_interest", daily: daily, row: daily, until: now.Add(time.Hour), attempted: now.Add(-time.Hour), pricePhaseDone: true}
 	}
 	// Raw source rows contain no prices, so the preliminary rank is AAA first.
 	// After cached context joins, BBB is the only visible match and must get focus.
@@ -183,8 +183,8 @@ func TestShortInterestFinalMarketRankingOwnsDisplayedPriority(t *testing.T) {
 	if err := rpc.ValidateShortInterestScreenResult(*out, p); err != nil {
 		t.Fatal(err)
 	}
-	symbol, _ := selectLendingMarket(&s.lendingMarket, now, "2026-10-02")
-	if symbol != "BBB" || s.lendingMarket.entries["BBB"].focusRank != 0 {
+	symbol, _ := selectLendingMarket(&s.marketCaches.lendingMarket, now, "2026-10-02")
+	if symbol != "BBB" || s.marketCaches.lendingMarket.entries["BBB"].focusRank != 0 {
 		t.Fatal("preliminary source prefix displaced final visible row")
 	}
 }
@@ -192,26 +192,26 @@ func TestShortInterestFinalMarketRankingOwnsDisplayedPriority(t *testing.T) {
 func TestShortInterestFilteredKnownMatchRetainsProvisionalIdentity(t *testing.T) {
 	now := time.Date(2026, 10, 4, 12, 0, 0, 0, time.UTC)
 	s := &Server{now: func() time.Time { return now }}
-	s.marketEvents = offlineMarketEventCache(&now)
-	s.marketEvents.borrowFees = marketEventBorrowFeeEntry{AsOf: now.Add(-38 * time.Hour), FetchedAt: now, Symbols: map[string]marketEventBorrowFeeRecord{"BBB": {Symbol: "BBB", ConID: "91002", Currency: "USD", FeeRate: 60}}}
-	s.shortInterest.publication = shortInterestPublication{URL: "https://cdn.finra.org/equity/otcmarket/biweekly/shrt20260915.csv", SettlementDate: "2026-09-15", FetchedAt: now, Rows: []rpc.ShortInterestRow{
+	s.marketCaches.marketEvents = offlineMarketEventCache(&now)
+	s.marketCaches.marketEvents.borrowFees = marketEventBorrowFeeEntry{AsOf: now.Add(-38 * time.Hour), FetchedAt: now, Symbols: map[string]marketEventBorrowFeeRecord{"BBB": {Symbol: "BBB", ConID: "91002", Currency: "USD", FeeRate: 60}}}
+	s.marketCaches.shortInterest.publication = shortInterestPublication{URL: "https://cdn.finra.org/equity/otcmarket/biweekly/shrt20260915.csv", SettlementDate: "2026-09-15", FetchedAt: now, Rows: []rpc.ShortInterestRow{
 		{Symbol: "AAA", Name: "Synthetic Alpha", Market: "NYSE", ShortInterestShares: 200, AverageDailyVolume: 50, SettlementDate: "2026-09-15"},
 		{Symbol: "BBB", Name: "Synthetic Beta", Market: "NYSE", ShortInterestShares: 100, AverageDailyVolume: 50, SettlementDate: "2026-09-15"},
 	}}
 	c := rpc.ContractParams{Symbol: "BBB", ConID: 91002, SecType: "STK", Currency: "USD", Exchange: "SMART"}
 	daily := rpc.LendingMarketRow{Symbol: "BBB", Contract: c, Status: "partial", Price: new(20.0), PriceKind: "close", PriceAt: time.Date(2026, 10, 2, 0, 0, 0, 0, time.UTC)}
-	s.lendingMarket.entries = map[string]lendingMarketEntry{"BBB": {contract: c, daily: daily, until: now.Add(time.Hour), family: "short_interest", attempted: now.Add(-time.Hour), pricePhaseDone: true}}
+	s.marketCaches.lendingMarket.entries = map[string]lendingMarketEntry{"BBB": {contract: c, daily: daily, until: now.Add(time.Hour), family: "short_interest", attempted: now.Add(-time.Hour), pricePhaseDone: true}}
 	p, _ := rpc.NormalizeShortInterestScreenParams(rpc.ShortInterestScreenParams{Limit: 2, MinPrice: 5, SortBy: "short_interest_shares", SortDir: "desc"})
 	raw, _ := json.Marshal(p)
 	out, err := s.handleShortInterestScreen(t.Context(), &rpc.Request{Params: raw})
 	if err != nil || len(out.Rows) != 1 || out.Rows[0].Symbol != "BBB" {
 		t.Fatalf("known filtered match lost: %+v %v", out, err)
 	}
-	unresolved, exists := s.lendingMarket.entries["AAA"]
+	unresolved, exists := s.marketCaches.lendingMarket.entries["AAA"]
 	if !exists || unresolved.contract.ConID != 0 || !now.Before(unresolved.focusUntil) {
 		t.Fatal("known match canceled missing-feed candidate before resolution")
 	}
-	if s.lendingMarket.entries["BBB"].focusRank != 0 || unresolved.focusRank != 1 {
+	if s.marketCaches.lendingMarket.entries["BBB"].focusRank != 0 || unresolved.focusRank != 1 {
 		t.Fatal("discovery tail displaced visible row priority")
 	}
 }

@@ -30,7 +30,11 @@ func TestAssembleEarningsReadsAKeptPrintAsReported(t *testing.T) {
 		UpdatedAt: now,
 	})
 	cache.SetEventsForTest("SYNTH", []earningsEvent{{Date: "2026-10-29", Source: earningsNasdaqProvider, FirstSeen: now.Add(-72 * time.Hour), LastSeen: now.Add(-48 * time.Hour)}})
-	s := &Server{earnings: cache}
+	s := &Server{
+		earningsState: earningsRuntime{
+			earnings: cache,
+		},
+	}
 
 	earnings, infos := s.assembleEarnings(t.Context(), []risk.NameInput{{Symbol: "SYNTH"}}, risk.DefaultRulebookPolicy(), nil, now, false)
 	e := earnings["SYNTH"]

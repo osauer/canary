@@ -90,7 +90,7 @@ func TestCashSweepSourceOutageCannotManufactureANewEpisode(t *testing.T) {
 	revision := rig.install(row)
 	rig.engine.reconcileAutomatic(context.Background())
 	rec := rig.record(row.Key, revision)
-	_, status := rig.server.protectionPolicies.Active()
+	_, status := rig.server.policies.protectionPolicies.Active()
 	retained, ok := rig.engine.preserveSnapshotOnRefreshFailure(rig.scope, rpc.AutoTradeStatus{}, status,
 		[]rpc.TradingBlocker{{Code: "account_unavailable", Message: "synthetic broker read outage"}}, false)
 	if !ok || retained.Revision != revision || len(retained.Proposals) != 1 || len(retained.Blockers) == 0 {

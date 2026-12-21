@@ -90,7 +90,7 @@ func TestSetupMarkoutCaptureReadsOnlyInsideTheWindowAndResolvesEachFill(t *testi
 	s, _ := newMarkoutTestServer(t, filepath.Join(privateTestDir(t), "daemon.db"), clock)
 	var reads atomic.Int32
 	target := markoutET(t, "2026-10-01 10:30")
-	s.setupMarkouts.quote = func(ctx context.Context, contract rpc.ContractParams, budget time.Duration) (setupMarkoutQuote, error) {
+	s.setups.setupMarkouts.quote = func(ctx context.Context, contract rpc.ContractParams, budget time.Duration) (setupMarkoutQuote, error) {
 		reads.Add(1)
 		if _, ok := ctx.Deadline(); !ok || budget != setupMarkoutQuoteBudget {
 			t.Error("markout read is not bounded by the 5-second budget")
@@ -117,7 +117,7 @@ func TestSetupMarkoutCaptureReadsOnlyInsideTheWindowAndResolvesEachFill(t *testi
 	for _, at := range []time.Time{target.Add(-6 * time.Second), target.Add(-5 * time.Second)} {
 		clock.at = at
 		s.captureDueSetupMarkouts(t.Context(), at)
-		s.setupMarkouts.wg.Wait()
+		s.setups.setupMarkouts.wg.Wait()
 	}
 	if reads.Load() != 3 {
 		t.Fatalf("reads = %d, want one per contract inside the window only", reads.Load())
@@ -148,7 +148,7 @@ func TestSetupMarkoutTargetWithoutAReadLineIsMissedNotCapturedLate(t *testing.T)
 	fillAt := markoutET(t, "2026-10-01 10:00")
 	clock := &markoutTestClock{at: fillAt.Add(time.Second)}
 	s, _ := newMarkoutTestServer(t, filepath.Join(privateTestDir(t), "daemon.db"), clock)
-	s.setupMarkouts.quote = func(context.Context, rpc.ContractParams, time.Duration) (setupMarkoutQuote, error) {
+	s.setups.setupMarkouts.quote = func(context.Context, rpc.ContractParams, time.Duration) (setupMarkoutQuote, error) {
 		t.Error("a target was read without a free market-data line")
 		return setupMarkoutQuote{}, nil
 	}
@@ -156,7 +156,7 @@ func TestSetupMarkoutTargetWithoutAReadLineIsMissedNotCapturedLate(t *testing.T)
 	ev.At = clock.at
 	s.scheduleSetupMarkoutFill(t.Context(), ev)
 	for range setupMarkoutMaxReads {
-		s.setupMarkouts.reads <- struct{}{}
+		s.setups.setupMarkouts.reads <- struct{}{}
 	}
 	target := markoutET(t, "2026-10-01 10:30")
 	s.captureDueSetupMarkouts(t.Context(), target.Add(-2*time.Second))

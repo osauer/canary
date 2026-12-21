@@ -100,10 +100,10 @@ func TestCashLedgerPlanningRechecksFillsAfterAccountRead(t *testing.T) {
 			if tc.foreignFill {
 				fill.Account = "DU7654321"
 			}
-			if err := srv.orderJournal.Append(fill); err != nil {
+			if err := srv.orders.orderJournal.Append(fill); err != nil {
 				t.Fatal(err)
 			}
-			srv.orderLifecyclePersistenceUncertain.Store(tc.uncertain)
+			srv.orders.orderLifecyclePersistenceUncertain.Store(tc.uncertain)
 			engine := &proposalEngine{server: srv, queued: &queuedAuthStore{}}
 			policy := cashSweepTestPolicy(rpc.CashSweepModeActive, 1e9)
 			in := engine.cashSweepInput(context.Background(), policy, acct, &rpc.PositionsResult{}, scope, now)
@@ -123,7 +123,7 @@ func TestCashLedgerPlanningRechecksFillsAfterAccountRead(t *testing.T) {
 
 func TestCashLedgerFillCutoffRejectsMissingOrUnreadableJournal(t *testing.T) {
 	scope := brokerStateScope{Account: "DU1234567", Mode: "paper"}
-	for _, server := range []*Server{nil, {}, {orderJournal: newOrderJournalStore("")}} {
+	for _, server := range []*Server{nil, {}, {orders: orderRuntime{orderJournal: newOrderJournalStore("")}}} {
 		if at, err := server.cashLedgerFillCutoff(scope); err == nil || !at.IsZero() {
 			t.Fatal("unavailable journal certified a no-fill frontier", at, err)
 		}
@@ -136,7 +136,12 @@ func TestCashLedgerFillCutoffRejectsMissingOrUnreadableJournal(t *testing.T) {
 func TestCashLedgerFillCutoffRechecksNewFillsAndPersistenceUncertainty(t *testing.T) {
 	now := time.Date(2026, 10, 1, 10, 0, 0, 0, time.UTC)
 	scope := brokerStateScope{Account: "DU1234567", Mode: "paper"}
-	server := &Server{orderJournal: newTestOrderJournalStore(t, filepath.Join(t.TempDir(), "orders")), now: func() time.Time { return now }}
+	server := &Server{
+		now: func() time.Time { return now },
+		orders: orderRuntime{
+			orderJournal: newTestOrderJournalStore(t, filepath.Join(t.TempDir(), "orders")),
+		},
+	}
 	if at, err := server.cashLedgerFillCutoff(scope); err != nil || !at.IsZero() {
 		t.Fatal("available empty local journal was not readable", at, err)
 	}
@@ -145,7 +150,7 @@ func TestCashLedgerFillCutoffRechecksNewFillsAndPersistenceUncertainty(t *testin
 		event := originTestOrder(ref, id, at)
 		event.Type, event.Status = orderJournalEventStatusUpdated, "Filled"
 		event.Filled, event.Quantity, event.SendState = 10, 10, orderSendStateTerminal
-		if err := server.orderJournal.Append(event); err != nil {
+		if err := server.orders.orderJournal.Append(event); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -163,12 +168,12 @@ func TestCashLedgerFillCutoffRechecksNewFillsAndPersistenceUncertainty(t *testin
 	if err != nil || !cutoff.Equal(second) || !first.Before(cutoff) {
 		t.Fatal("cached pre-fill cash remained eligible", cutoff, err)
 	}
-	server.orderLifecyclePersistenceUncertain.Store(true)
+	server.orders.orderLifecyclePersistenceUncertain.Store(true)
 	if _, err := server.cashLedgerFillCutoff(scope); err == nil {
 		t.Fatal("known lost lifecycle receipts were ignored")
 	}
-	server.orderLifecyclePersistenceUncertain.Store(false)
-	if err := server.orderJournal.authority.Close(); err != nil {
+	server.orders.orderLifecyclePersistenceUncertain.Store(false)
+	if err := server.orders.orderJournal.authority.Close(); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := server.cashLedgerFillCutoff(scope); err == nil {

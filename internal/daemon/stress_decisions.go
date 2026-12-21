@@ -139,7 +139,7 @@ func (s *Server) journalStressDecision(res *rpc.StressResult) {
 }
 
 func (s *Server) stressJournalEnabled() bool {
-	return stressJournalEnabledFrom(s.platformSettings.snapshot())
+	return stressJournalEnabledFrom(s.policies.platformSettings.snapshot())
 }
 
 // append journals one deduped stress decision. The mutex is held across

@@ -73,7 +73,7 @@ func (s *Server) handleEdgeReplay(ctx context.Context, req *rpc.Request) (*rpc.E
 		to, _ = time.Parse(time.DateOnly, params.To)
 	}
 
-	policy, _ := s.protectionPolicies.Active()
+	policy, _ := s.policies.protectionPolicies.Active()
 	rulebook, rulebookStatus := s.activeRulebookPolicy()
 	options := policy.Buckets.TrailingStop.Options
 	replayPolicy := edgecore.ExitReplayPolicy{
@@ -251,11 +251,11 @@ func (s *Server) replayHalfSpread() (*float64, int, string) {
 	ep := s.endpoint
 	s.mu.Unlock()
 	status := s.fillQuoteAccountStatus(ep)
-	if s.fillQuotes == nil || !brokerScopeAccountConcrete(status.Account) {
+	if s.accounts.fillQuotes == nil || !brokerScopeAccountConcrete(status.Account) {
 		return nil, 0, none
 	}
 	var pcts []float64
-	for _, record := range s.fillQuotes.list(status.Account, status.Mode) {
+	for _, record := range s.accounts.fillQuotes.list(status.Account, status.Mode) {
 		fill := costFillFromRecord(record)
 		if fill.SecType != "OPT" || fill.Status != rpc.CostFillMeasured || fill.HalfSpread == nil || fill.Price <= 0 || fill.Quantity <= 0 || fill.Multiplier <= 0 {
 			continue

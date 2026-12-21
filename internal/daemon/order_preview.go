@@ -322,7 +322,7 @@ func (s *Server) previewOrder(ctx context.Context, p rpc.OrderPreviewParams) (*r
 	if status.Blocked {
 		return nil, refusePreview(fmt.Errorf("%w: %s", ErrTradingDisabled, firstTradingBlockerMessage(status.Blockers)), status.Blockers...)
 	}
-	if s.orderTokens == nil {
+	if s.orders.orderTokens == nil {
 		return nil, refusePreviewCode(previewTokenUnavailableCode, fmt.Errorf("%w: order preview token signer is unavailable", ErrTradingDisabled))
 	}
 	scope := rpc.OrderTokenScopePlace
@@ -685,7 +685,7 @@ func (s *Server) previewOrder(ctx context.Context, p rpc.OrderPreviewParams) (*r
 		if err := validateStageOrderDraft(draft); err != nil {
 			return nil, err
 		}
-		if waiting, ok := s.orderStaging.snapshot().waitingFor(draft.Contract.Symbol, draft.Contract.Currency, status.Account, s.orderNow()); ok {
+		if waiting, ok := s.orders.orderStaging.snapshot().waitingFor(draft.Contract.Symbol, draft.Contract.Currency, status.Account, s.orderNow()); ok {
 			return nil, refusePreviewCode(orderStagingRefusedCode, errStagedSameUnderlying(waiting))
 		}
 	} else if stagedRefusalApplies(p.HandPlaced, scope, draft.Source) {
@@ -746,7 +746,7 @@ func (s *Server) previewOrder(ctx context.Context, p rpc.OrderPreviewParams) (*r
 	if _, currentControlGeneration := s.effectiveTradingControlSnapshot(); currentControlGeneration != tradingControlGeneration {
 		return nil, refusePreviewCode(tradingControlsChangedBlockerCode, fmt.Errorf("%w: trading controls changed during preview; refresh and retry", ErrTradingDisabled))
 	}
-	token, tokenID, expiresAt, err := s.orderTokens.mint(orderPreviewTokenPayload{
+	token, tokenID, expiresAt, err := s.orders.orderTokens.mint(orderPreviewTokenPayload{
 		Scope:                    scope,
 		Mode:                     status.Mode,
 		Account:                  status.Account,
@@ -771,7 +771,7 @@ func (s *Server) previewOrder(ctx context.Context, p rpc.OrderPreviewParams) (*r
 	if err != nil {
 		return nil, refusePreviewCode(previewTokenUnavailableCode, fmt.Errorf("%w: %v", ErrTradingDisabled, err))
 	}
-	if err := s.orderJournal.Append(orderJournalEvent{
+	if err := s.orders.orderJournal.Append(orderJournalEvent{
 		At:               now,
 		Type:             orderJournalEventPreviewed,
 		AdaptivePriority: draft.AdaptivePriority,
@@ -2273,9 +2273,9 @@ func (s *Server) cachedContractMinTick(conID int) float64 {
 	if s == nil || conID == 0 {
 		return 0
 	}
-	s.minTickMu.Lock()
-	defer s.minTickMu.Unlock()
-	return s.minTickByConID[conID]
+	s.marketCaches.minTickMu.Lock()
+	defer s.marketCaches.minTickMu.Unlock()
+	return s.marketCaches.minTickByConID[conID]
 }
 
 // trailRedemptionGuard re-checks a trailing-stop draft against the live
@@ -2308,10 +2308,10 @@ func (s *Server) storeContractMinTick(conID int, tick float64) {
 	if s == nil || conID == 0 || tick <= 0 {
 		return
 	}
-	s.minTickMu.Lock()
-	defer s.minTickMu.Unlock()
-	if s.minTickByConID == nil {
-		s.minTickByConID = map[int]float64{}
+	s.marketCaches.minTickMu.Lock()
+	defer s.marketCaches.minTickMu.Unlock()
+	if s.marketCaches.minTickByConID == nil {
+		s.marketCaches.minTickByConID = map[int]float64{}
 	}
-	s.minTickByConID[conID] = tick
+	s.marketCaches.minTickByConID[conID] = tick
 }

@@ -883,11 +883,11 @@ func (e *proposalEngine) QueuePrepare(ctx context.Context, p rpc.TradeProposalQu
 		out.Blockers = []rpc.TradingBlocker{proposalScopeUnscopedBlocker(scope)}
 		return out, nil
 	}
-	if e.server.protectionPolicies == nil {
+	if e.server.policies.protectionPolicies == nil {
 		out.Blockers = preparedBlocker("policy_unavailable", "No protection policy is loaded, so the queue's spread limit cannot be set.")
 		return out, nil
 	}
-	policy, status := e.server.protectionPolicies.Active()
+	policy, status := e.server.policies.protectionPolicies.Active()
 	terms, blockers := e.queuedTerms(prop, policy, status, p.Quantity, scope, now)
 	if len(blockers) > 0 {
 		out.Blockers = blockers
@@ -1340,10 +1340,10 @@ func (s *Server) handleTradeProposalsQueuePrepare(ctx context.Context, req *rpc.
 	if err := decodeFor(api.TradeProposalsQueuePrepare, req.Params, &p); err != nil {
 		return nil, err
 	}
-	if s.tradeProposals == nil {
+	if s.engines.tradeProposals == nil {
 		return &rpc.TradeProposalQueuePrepareResult{AsOf: s.orderNow(), Blockers: preparedBlocker("proposal_engine_unavailable", "Proposal engine is unavailable.")}, nil
 	}
-	out, err := s.tradeProposals.QueuePrepare(ctx, p)
+	out, err := s.engines.tradeProposals.QueuePrepare(ctx, p)
 	return &out, err
 }
 
@@ -1352,10 +1352,10 @@ func (s *Server) handleTradeProposalsQueueArm(ctx context.Context, req *rpc.Requ
 	if err := decodeFor(api.TradeProposalsQueueArm, req.Params, &p); err != nil {
 		return nil, err
 	}
-	if s.tradeProposals == nil {
+	if s.engines.tradeProposals == nil {
 		return &rpc.TradeProposalQueueResult{AsOf: s.orderNow(), Blockers: preparedBlocker("proposal_engine_unavailable", "Proposal engine is unavailable.")}, nil
 	}
-	out, err := s.tradeProposals.QueueArm(ctx, p)
+	out, err := s.engines.tradeProposals.QueueArm(ctx, p)
 	return &out, err
 }
 
@@ -1364,10 +1364,10 @@ func (s *Server) handleTradeProposalsQueueCancel(ctx context.Context, req *rpc.R
 	if err := decodeFor(api.TradeProposalsQueueCancel, req.Params, &p); err != nil {
 		return nil, err
 	}
-	if s.tradeProposals == nil {
+	if s.engines.tradeProposals == nil {
 		return &rpc.TradeProposalQueueResult{AsOf: s.orderNow(), Blockers: preparedBlocker("proposal_engine_unavailable", "Proposal engine is unavailable.")}, nil
 	}
-	out, err := s.tradeProposals.QueueCancel(ctx, p)
+	out, err := s.engines.tradeProposals.QueueCancel(ctx, p)
 	return &out, err
 }
 
@@ -1376,10 +1376,10 @@ func (s *Server) handleTradeProposalsQueueList(req *rpc.Request) (*rpc.TradeProp
 	if err := decodeFor(api.TradeProposalsQueueList, req.Params, &p); err != nil {
 		return nil, err
 	}
-	if s.tradeProposals == nil {
+	if s.engines.tradeProposals == nil {
 		return &rpc.TradeProposalQueueListResult{Queues: []rpc.QueuedAuth{}, AsOf: s.orderNow()}, nil
 	}
-	out := s.tradeProposals.QueueList(p)
+	out := s.engines.tradeProposals.QueueList(p)
 	return &out, nil
 }
 
@@ -1388,9 +1388,9 @@ func (s *Server) handleTradeProposalsQueueStatus(req *rpc.Request) (*rpc.TradePr
 	if err := decodeFor(api.TradeProposalsQueueStatus, req.Params, &p); err != nil {
 		return nil, err
 	}
-	if s.tradeProposals == nil {
+	if s.engines.tradeProposals == nil {
 		return &rpc.TradeProposalQueueResult{AsOf: s.orderNow(), Blockers: preparedBlocker("proposal_engine_unavailable", "Proposal engine is unavailable.")}, nil
 	}
-	out := s.tradeProposals.QueueStatus(p)
+	out := s.engines.tradeProposals.QueueStatus(p)
 	return &out, nil
 }

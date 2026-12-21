@@ -28,11 +28,11 @@ func TestOnlyASimulatedExecutorFollowsTheSimulatedClock(t *testing.T) {
 		cfg.Daemon.SetIdleTimeout(0)
 		return New(Options{Config: cfg, Version: "test", Logger: NewLogger(&bytes.Buffer{}, "error"), Simulator: simulator})
 	}
-	if ahead := time.Until(server(false).tradeProposals.clock()); ahead.Abs() > time.Minute {
+	if ahead := time.Until(server(false).engines.tradeProposals.clock()); ahead.Abs() > time.Minute {
 		t.Fatalf("an installed daemon's executor is %s off the wall clock", ahead)
 	}
 	sim := server(true)
-	if ahead := time.Until(sim.tradeProposals.clock()); ahead < 59*time.Minute {
+	if ahead := time.Until(sim.engines.tradeProposals.clock()); ahead < 59*time.Minute {
 		t.Fatalf("a simulated executor is only %s ahead after an hour's advance", ahead)
 	}
 	if ahead := time.Until(server(false).timedNow()); ahead.Abs() > time.Minute {

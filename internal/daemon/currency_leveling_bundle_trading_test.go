@@ -535,8 +535,8 @@ func TestCurrencyLevelingBundleStatusWhileWaitingForTheBrokerLock(t *testing.T) 
 	prepared := prepareBundle(t, rig, bundle)
 	params := rpc.TradeProposalSubmitBundleParams{BundleRef: prepared.BundleRef, BundleID: bundle.ID, Revision: bundle.Revision, TermsDigest: prepared.TermsDigest,
 		FastPath: true, Origin: rpc.OrderOriginHumanTTY}
-	rig.server.brokerWriteMu.Lock()
-	unlock := sync.OnceFunc(rig.server.brokerWriteMu.Unlock)
+	rig.server.brokerWrites.brokerWriteMu.Lock()
+	unlock := sync.OnceFunc(rig.server.brokerWrites.brokerWriteMu.Unlock)
 	t.Cleanup(unlock)
 	type answer struct {
 		out *rpc.TradeProposalSubmitBundleResult

@@ -21,7 +21,7 @@ import (
 func TestSimulatedTWSPreparationKeepsTheBooksCashRows(t *testing.T) {
 	book, _, _ := coverBook(t, 300, 0)
 	d, _ := optionDesk(t, book, true)
-	e := d.srv.tradeProposals
+	e := d.srv.engines.tradeProposals
 	cashRowOf := func(snap rpc.TradeProposalSnapshot) (rpc.TradeProposal, bool) {
 		for _, p := range snap.Proposals {
 			if p.Key == "cash-sweep:planted" {

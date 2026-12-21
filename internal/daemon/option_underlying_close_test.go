@@ -13,7 +13,11 @@ import (
 // An option-only underlying can supply close context when no model spot is
 // present. The test proves that data path, not recovery of broker model ticks.
 func TestOptionOnlyUnderlyingGetsItsClose(t *testing.T) {
-	s := &Server{prevCloses: newPrevCloseCache()}
+	s := &Server{
+		marketCaches: marketCacheRuntime{
+			prevCloses: newPrevCloseCache(),
+		},
+	}
 	asked := map[string]int{}
 	s.testSeams.optionUnderlyingCloseForTest = func(_ context.Context, c rpc.ContractParams) (float64, bool) {
 		asked[c.Symbol]++

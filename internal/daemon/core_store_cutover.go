@@ -35,7 +35,7 @@ type v3Bootstrap struct {
 // Existing v1/v2 file authority is never interpreted here: the stable 2.x
 // daemon is the only supported bridge into SQLite.
 func (s *Server) createAndPublishCoreStore(ctx context.Context) (*corestore.Store, error) {
-	if s.productionStateDatabase {
+	if s.storage.productionStateDatabase {
 		if err := rejectUnbridgedFileAuthority(); err != nil {
 			return nil, err
 		}
@@ -44,8 +44,8 @@ func (s *Server) createAndPublishCoreStore(ctx context.Context) (*corestore.Stor
 	if err != nil {
 		return nil, err
 	}
-	parent := filepath.Dir(s.coreStorePath)
-	tempPath := s.coreStorePath + ".v3-" + id + ".tmp"
+	parent := filepath.Dir(s.storage.coreStorePath)
+	tempPath := s.storage.coreStorePath + ".v3-" + id + ".tmp"
 	if _, err := os.Lstat(tempPath); err == nil {
 		return nil, fmt.Errorf("v3 bootstrap temporary database already exists: %s", tempPath)
 	} else if !errors.Is(err, fs.ErrNotExist) {
@@ -90,10 +90,10 @@ func (s *Server) createAndPublishCoreStore(ctx context.Context) (*corestore.Stor
 	if err := syncCutoverDatabase(tempPath); err != nil {
 		return nil, err
 	}
-	if err := writeAuthorityWatermark(s.coreStorePath+".head", head); err != nil {
+	if err := writeAuthorityWatermark(s.storage.coreStorePath+".head", head); err != nil {
 		return nil, fmt.Errorf("publish initial authority watermark: %w", err)
 	}
-	if err := os.Link(tempPath, s.coreStorePath); err != nil {
+	if err := os.Link(tempPath, s.storage.coreStorePath); err != nil {
 		return nil, fmt.Errorf("publish v3 authority without clobber: %w", err)
 	}
 	if err := syncPrivateDirectory(parent); err != nil {
@@ -105,7 +105,7 @@ func (s *Server) createAndPublishCoreStore(ctx context.Context) (*corestore.Stor
 	if err := syncPrivateDirectory(parent); err != nil {
 		return nil, err
 	}
-	if err := syncCutoverDatabase(s.coreStorePath); err != nil {
+	if err := syncCutoverDatabase(s.storage.coreStorePath); err != nil {
 		return nil, err
 	}
 	store, err = corestore.Open(ctx, s.liveCoreStoreOptions(&head))
@@ -146,7 +146,7 @@ func rejectUnbridgedFileAuthority() error {
 // 2.x. An interrupted 2.x file cutover must be resumed by 2.x, which still
 // owns those legacy codecs and their sealing protocol.
 func (s *Server) validateMajorBridge(ctx context.Context, store *corestore.Store) error {
-	if !s.productionStateDatabase {
+	if !s.storage.productionStateDatabase {
 		return nil
 	}
 	if doc, ok, err := store.GetStateDocument(ctx, daemonStateScope, v3BootstrapKind); err != nil {

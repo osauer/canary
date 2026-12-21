@@ -29,7 +29,7 @@ func TestALostOpenDSessionNamesOpenD(t *testing.T) {
 	}
 	sim.Close()
 	deadline := time.Now().Add(5 * time.Second)
-	for srv.opend.Connector().IsReady() {
+	for srv.opendBroker.opend.Connector().IsReady() {
 		if time.Now().After(deadline) {
 			t.Fatal("the session did not drop")
 		}

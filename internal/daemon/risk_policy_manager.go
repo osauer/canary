@@ -67,7 +67,7 @@ func (s *Server) installRiskPolicyManager() {
 	m.onTransition = func(prev, next string, c *risk.Constitution) {
 		s.journalRiskPolicyTransition(prev, next, c)
 		if next == rpc.RiskPolicyStatusActive {
-			if err := s.nudges.migratePolicyIdentity(c); err != nil {
+			if err := s.policies.nudges.migratePolicyIdentity(c); err != nil {
 				s.warnf("governance nudge identity migration: %v", err)
 			}
 		}
@@ -80,7 +80,7 @@ func (s *Server) installRiskPolicyManager() {
 	// First reload is deferred until Start has bound SQLite authority. This
 	// prevents construction-time policy transitions from leaking into the
 	// sealed legacy JSONL journal before the daemon owns its state lock.
-	s.riskPolicies = m
+	s.policies.riskPolicies = m
 }
 
 func newRiskPolicyManager(path string, interval time.Duration, now func() time.Time) *riskPolicyManager {

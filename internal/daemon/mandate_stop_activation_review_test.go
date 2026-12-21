@@ -35,7 +35,11 @@ func TestMandateStopsRequireEffectiveProtection(t *testing.T) {
 			row := mandateReductionStock("SYNA", 9001, 100, 100)
 			pos := mandateReductionBook(row)
 			order := ibkrlib.OrderLifecycleEvent{Type: ibkrlib.OrderLifecycleEventOpenOrder, OrderID: 101, ClientID: 41, ClientIDPresent: true, Account: scope.Account, ConID: row.ConID, Symbol: row.Symbol, SecType: "STK", Currency: "EUR", Action: "SELL", OrderType: "STP", AuxPrice: 90, TotalQuantity: 100, Remaining: 100, Status: tc.status, Deactivated: new(tc.deactivated)}
-			s := &Server{orderJournal: newTestOrderJournalStore(t, filepath.Join(t.TempDir(), "orders"))}
+			s := &Server{
+				orders: orderRuntime{
+					orderJournal: newTestOrderJournalStore(t, filepath.Join(t.TempDir(), "orders")),
+				},
+			}
 			if tc.child {
 				order.ParentID = new(100)
 				parent := orderJournalEvent{At: mandateTestNow, Type: orderJournalEventBrokerAcknowledged, OrderRef: "entry", PreviewTokenID: "pair", ReservedOrderID: 100, ClientID: 41, Account: scope.Account, Endpoint: "localhost:7497", Mode: scope.Mode, ConID: row.ConID, Symbol: row.Symbol, SecType: "STK", Currency: "EUR", Action: "BUY", OrderType: "LMT", Quantity: 100, Remaining: 100, Status: "Submitted", AttachedStop: &rpc.AttachedStockStop{Price: 90}}
@@ -54,7 +58,7 @@ func TestMandateStopsRequireEffectiveProtection(t *testing.T) {
 					events = append(events, child)
 				}
 				for _, ev := range events {
-					if err := s.orderJournal.Append(ev); err != nil {
+					if err := s.orders.orderJournal.Append(ev); err != nil {
 						t.Fatal(err)
 					}
 				}

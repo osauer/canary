@@ -74,7 +74,7 @@ func notFoundEngine(s *Server) *proposalEngine {
 // daemon invents no authority, and a lookup answers absent.
 func TestDeskExecutionSubmitRefusesWithoutStandingAuthority(t *testing.T) {
 	s, scope := deskExecutionTestServer(t)
-	s.tradeProposals = notFoundEngine(s)
+	s.engines.tradeProposals = notFoundEngine(s)
 	item := deskExecutionTestItem("req-1", "ep-1", "r1")
 	in := rpc.DeskExecutionSubmitParams{Automatic: &rpc.DeskAutomaticAuthorization{ID: "none", Capability: deskExecutionTestCapability, ExpectedGeneration: 1, PreferencesHash: strings.Repeat("a", 64)}, Items: []rpc.DeskExecutionItem{item}}
 	got, err := deskExecutionSubmit(t, s, in)
@@ -134,7 +134,7 @@ func TestDeskExecutionSubmitRefusesWithoutStandingAuthority(t *testing.T) {
 // journal without a second attempt.
 func TestDeskExecutionSubmitRecordsARefusedStrategyRowOncePerEpisode(t *testing.T) {
 	s, scope := deskExecutionTestServer(t)
-	s.tradeProposals = notFoundEngine(s)
+	s.engines.tradeProposals = notFoundEngine(s)
 	protect := installDeskMandate(t, s, scope, "protect", true)
 	buy := deskExecutionStrategyItem("req-buy-1", "core:DU1234567:paper:2026-09:2026-10-01", rpc.DeskClassAdd)
 	got, err := deskExecutionSubmit(t, s, rpc.DeskExecutionSubmitParams{Automatic: &protect, Items: []rpc.DeskExecutionItem{buy}})
@@ -163,12 +163,12 @@ func TestDeskExecutionSubmitRecordsARefusedStrategyRowOncePerEpisode(t *testing.
 		t.Fatalf("buy under Fully armed against a withdrawn row: %+v %v", got, err)
 	}
 	// The retry answers from the journal; the engine is not asked again.
-	s.tradeProposals = nil
+	s.engines.tradeProposals = nil
 	got, err = deskExecutionSubmit(t, s, rpc.DeskExecutionSubmitParams{Automatic: &full, Items: []rpc.DeskExecutionItem{next}})
 	if err == nil {
 		t.Fatal("submission without an engine was accepted")
 	}
-	s.tradeProposals = &proposalEngine{server: s, store: &proposalStore{}, automatic: &automaticSubmissionStore{}, queued: &queuedAuthStore{}, now: s.orderNow, ignored: map[string]struct{}{},
+	s.engines.tradeProposals = &proposalEngine{server: s, store: &proposalStore{}, automatic: &automaticSubmissionStore{}, queued: &queuedAuthStore{}, now: s.orderNow, ignored: map[string]struct{}{},
 		revalidateForTest: func(context.Context, string, string) (rpc.TradeProposal, []rpc.TradingBlocker, error) {
 			t.Fatal("a retry reached the engine")
 			return rpc.TradeProposal{}, nil, nil
@@ -256,14 +256,14 @@ func TestDeskAutomaticOriginNeedsAGrant(t *testing.T) {
 	if b := s.brokerWriteOriginBlockers(status, rpc.OrderOriginDeskAutomatic); len(b) != 1 || b[0].Code != "daemon_origin_unauthorised" {
 		t.Fatalf("without a grant: %+v", b)
 	}
-	s.automaticGrant.Store(&automaticWriteGrant{Key: "k", Revision: "r", Bucket: preAuthorisedBucketTrailingStop})
-	defer s.automaticGrant.Store(nil)
+	s.brokerWrites.automaticGrant.Store(&automaticWriteGrant{Key: "k", Revision: "r", Bucket: preAuthorisedBucketTrailingStop})
+	defer s.brokerWrites.automaticGrant.Store(nil)
 	if b := s.brokerWriteOriginBlockers(status, rpc.OrderOriginDeskAutomatic); len(b) != 1 {
 		t.Fatalf("the scheduler's grant opened the desk origin: %+v", b)
 	}
 	grant := &deskExecutionGrant{Key: "k", Revision: "r", Class: rpc.DeskClassProtect, Fence: deskAuthorityFence{ID: "m", Generation: 1, Action: "protection", ValidUntil: s.orderNow()}}
-	s.deskExecutionGrant.Store(grant)
-	defer s.deskExecutionGrant.Store(nil)
+	s.brokerWrites.deskExecutionGrant.Store(grant)
+	defer s.brokerWrites.deskExecutionGrant.Store(nil)
 	if b := s.brokerWriteOriginBlockers(status, rpc.OrderOriginDeskAutomatic); len(b) != 1 || b[0].Code != rpc.DeskBlockerAuthorityChanged {
 		t.Fatalf("an expired fence passed: %+v", b)
 	}
@@ -289,7 +289,7 @@ func TestDeskAutomaticOriginNeedsAGrant(t *testing.T) {
 func TestDeskExecutionSubmitSendsAStrategyRowOnlyWhenReady(t *testing.T) {
 	s, scope := deskExecutionTestServer(t)
 	e := notFoundEngine(s)
-	s.tradeProposals = e
+	s.engines.tradeProposals = e
 	row := rpc.TradeProposal{Key: "core_rebalance:syn", Revision: "r1", Bucket: rpc.TradeProposalBucketCoreRebalance, Action: rpc.OrderActionBuy, OrderType: rpc.OrderTypeLMT,
 		Core: &rpc.TradeProposalCore{Session: "2026-10-01", Sleeve: "core", Terms: rpc.CoreRowTerms{Episode: "core:DU1234567:paper:2026-09"}}}
 	e.snapshot = rpc.TradeProposalSnapshot{Kind: rpc.TradeProposalSnapshotKind, Revision: "r1", AccountID: scope.Account, AccountMode: scope.Mode, Proposals: []rpc.TradeProposal{row}}
@@ -328,7 +328,7 @@ func TestDeskExecutionSubmitWaitsForTheCoreRowsDueTime(t *testing.T) {
 	s.now = func() time.Time { return clock }
 	s.testSeams.gatewayReadyForTrading = func() bool { return true }
 	e := notFoundEngine(s)
-	s.tradeProposals = e
+	s.engines.tradeProposals = e
 	row := rpc.TradeProposal{Key: "core_rebalance:syn", Revision: "r1", Bucket: rpc.TradeProposalBucketCoreRebalance, Action: rpc.OrderActionBuy, OrderType: rpc.OrderTypeLMT,
 		Core: &rpc.TradeProposalCore{Session: "2026-11-02", Sleeve: "core", Terms: rpc.CoreRowTerms{Episode: "core:DU1234567:paper:2026-10"}}}
 	e.snapshot = rpc.TradeProposalSnapshot{Kind: rpc.TradeProposalSnapshotKind, Revision: "r1", AccountID: scope.Account, AccountMode: scope.Mode, Proposals: []rpc.TradeProposal{row}}
@@ -363,7 +363,7 @@ func TestDeskExecutionSubmitRefusesAStaleQuoteBeforeJournaling(t *testing.T) {
 	s.now = func() time.Time { return utc(2026, 11, 2, 15, 0) }
 	s.testSeams.gatewayReadyForTrading = func() bool { return true }
 	e := notFoundEngine(s)
-	s.tradeProposals = e
+	s.engines.tradeProposals = e
 	row := rpc.TradeProposal{Key: "core_rebalance:syn", Revision: "r1", Bucket: rpc.TradeProposalBucketCoreRebalance, Action: rpc.OrderActionBuy, OrderType: rpc.OrderTypeLMT,
 		Core: &rpc.TradeProposalCore{Session: "2026-11-02", Sleeve: "core", Terms: rpc.CoreRowTerms{Episode: "core:DU1234567:paper:2026-10"}}}
 	e.snapshot = rpc.TradeProposalSnapshot{Kind: rpc.TradeProposalSnapshotKind, Revision: "r1", AccountID: scope.Account, AccountMode: scope.Mode, Proposals: []rpc.TradeProposal{row}}

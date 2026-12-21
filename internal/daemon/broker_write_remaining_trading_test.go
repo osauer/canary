@@ -21,7 +21,7 @@ import (
 
 func journalContainsEventType(t *testing.T, srv *Server, eventType string) bool {
 	t.Helper()
-	events, err := srv.orderJournal.LoadEvents(0)
+	events, err := srv.orders.orderJournal.LoadEvents(0)
 	if err != nil {
 		t.Fatalf("LoadEvents: %v", err)
 	}
@@ -35,7 +35,7 @@ func journalContainsEventType(t *testing.T, srv *Server, eventType string) bool 
 
 func mintModifyPreviewTokenForWriteTest(t *testing.T, srv *Server, view rpc.OrderView, draft rpc.OrderDraft) string {
 	t.Helper()
-	token, _, _, err := srv.orderTokens.mint(orderPreviewTokenPayload{
+	token, _, _, err := srv.orders.orderTokens.mint(orderPreviewTokenPayload{
 		Scope:    rpc.OrderTokenScopeModify,
 		Mode:     "paper",
 		Account:  "DU1234567",
@@ -81,7 +81,7 @@ func TestOptionExercisePreviewMintsExactOneShotAuthority(t *testing.T) {
 	if !res.Accepted || !res.SubmitEligible || !res.TokenMinted || res.PreviewToken == "" || res.PreviewTokenID == "" || res.PreviewTokenExpiresAt.IsZero() {
 		t.Fatalf("preview did not mint exercise authority: %+v", res)
 	}
-	payload, err := srv.orderTokens.verify(res.PreviewToken)
+	payload, err := srv.orders.orderTokens.verify(res.PreviewToken)
 	if err != nil {
 		t.Fatalf("verify exercise token: %v", err)
 	}
@@ -161,7 +161,7 @@ func TestOrderPlaceAuthorityFailureAfterStageMakesZeroBrokerCalls(t *testing.T) 
 func TestOrderCancelAuthorityFailureAfterStageMakesZeroBrokerCalls(t *testing.T) {
 	t.Parallel()
 	srv := newOrderPreviewTestServer(t, config.Trading{Mode: config.TradingModePaper})
-	if err := srv.orderJournal.Append(orderJournalEvent{
+	if err := srv.orders.orderJournal.Append(orderJournalEvent{
 		At: srv.orderNow().Add(-time.Minute), Type: orderJournalEventBrokerAcknowledged,
 		OrderRef: "authority-cancel", ReservedOrderID: 1001, ClientID: 31,
 		Account: "DU1234567", Endpoint: "127.0.0.1:4002", Mode: rpc.AccountModePaper,
@@ -253,7 +253,7 @@ func testOptionExerciseOpportunity() rpc.Opportunity {
 func testOptionExercisePayload(t *testing.T, srv *Server, opp rpc.Opportunity, tokenID string) orderPreviewTokenPayload {
 	t.Helper()
 	installExerciseSnapshotFixture(srv, opp)
-	head, err := srv.orderJournal.AuthorityHead()
+	head, err := srv.orders.orderJournal.AuthorityHead()
 	if err != nil {
 		t.Fatalf("authority head: %v", err)
 	}
@@ -277,7 +277,7 @@ func seedProtectiveTrailJournal(t *testing.T, srv *Server, now time.Time) {
 func seedProtectiveTrailJournalPlacedThrough(t *testing.T, srv *Server, now time.Time, endpoint string) {
 	t.Helper()
 	amount := 8.5
-	if err := srv.orderJournal.Append(orderJournalEvent{
+	if err := srv.orders.orderJournal.Append(orderJournalEvent{
 		At:              now.Add(-time.Minute),
 		Type:            orderJournalEventBrokerAcknowledged,
 		OrderRef:        "ord-prot",

@@ -47,7 +47,7 @@ func newTWSControlRig(t *testing.T) *twsControlRig {
 	if err != nil {
 		t.Fatal(err)
 	}
-	srv.platformSettings = store
+	srv.policies.platformSettings = store
 	if err := enableTWSOrderControl(t, srv, rpc.OrderOriginHumanTTY); err != nil {
 		t.Fatalf("enable: %v", err)
 	}

@@ -298,7 +298,7 @@ func (s *Server) runAccountIntradayLoop(ctx context.Context) {
 func (s *Server) sampleAccountIntraday(ctx context.Context) {
 	now := s.nowUTC()
 	sess, err := marketcal.New().SessionAt(marketcal.MarketUSEquity, now)
-	if err != nil || !accountIntradayWindow(sess, now) || !s.accountIntraday.bound() {
+	if err != nil || !accountIntradayWindow(sess, now) || !s.accounts.accountIntraday.bound() {
 		return
 	}
 	scope := s.currentBrokerStateScope()
@@ -306,7 +306,7 @@ func (s *Server) sampleAccountIntraday(ctx context.Context) {
 		return
 	}
 	key := dailyPnLObservationSourceKey(dailyPnLScopeSource(scope))
-	if s.accountIntraday.hasBucket(key, sess, accountIntradayBucketIndex(sess.Open, now)) {
+	if s.accounts.accountIntraday.hasBucket(key, sess, accountIntradayBucketIndex(sess.Open, now)) {
 		return
 	}
 	connector := s.gatewayConnector()
@@ -323,7 +323,7 @@ func (s *Server) sampleAccountIntraday(ctx context.Context) {
 	if !ok {
 		return
 	}
-	if _, err := s.accountIntraday.record(ctx, key, sess, currency, point, s.nowUTC()); err != nil {
+	if _, err := s.accounts.accountIntraday.record(ctx, key, sess, currency, point, s.nowUTC()); err != nil {
 		s.logger.Warnf("Account intraday sample for session %s failed: %v", sess.Date, err)
 	}
 }
@@ -342,11 +342,11 @@ func (s *Server) handleAccountIntraday(_ context.Context, req *rpc.Request) (*rp
 	case !brokerScopeConcrete(scope):
 		out.Status, out.Reason = rpc.AccountIntradayUnavailable, "No broker account is resolved, so no account history can be attributed."
 		return out, nil
-	case !s.accountIntraday.bound():
+	case !s.accounts.accountIntraday.bound():
 		out.Status, out.Reason = rpc.AccountIntradayUnavailable, "The daemon's state store is not available."
 		return out, nil
 	}
-	out.Sessions = accountIntradayProjection(s.accountIntraday.sessionsFor(dailyPnLObservationSourceKey(dailyPnLScopeSource(scope))))
+	out.Sessions = accountIntradayProjection(s.accounts.accountIntraday.sessionsFor(dailyPnLObservationSourceKey(dailyPnLScopeSource(scope))))
 	return out, nil
 }
 

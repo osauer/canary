@@ -71,7 +71,7 @@ func preparedSubmit(t *testing.T, rig *automaticTestRig, p rpc.TradeProposalPrep
 
 func reopenPreparedRig(t *testing.T, rig *automaticTestRig) {
 	t.Helper()
-	path := rig.server.orderJournal.Path
+	path := rig.server.orders.orderJournal.Path
 	head, err := rig.core.AuthorityHead(t.Context())
 	if err != nil {
 		t.Fatal(err)
@@ -88,7 +88,7 @@ func reopenPreparedRig(t *testing.T, rig *automaticTestRig) {
 	if err := journal.UseCoreStore(reopened); err != nil {
 		t.Fatal(err)
 	}
-	rig.core, rig.server.coreStore, rig.server.orderJournal = reopened, reopened, journal
+	rig.core, rig.server.coreStore, rig.server.orders.orderJournal = reopened, reopened, journal
 	rig.restart()
 }
 
@@ -161,7 +161,7 @@ func TestPreparedProposalRestartAndUncertainSendNeverRepreview(t *testing.T) {
 	}
 	reopenPreparedRig(t, rig)
 	rig.advance(11 * time.Minute)
-	rig.server.platformSettings = frozenPlatformSettings()
+	rig.server.policies.platformSettings = frozenPlatformSettings()
 	retry := preparedSubmit(t, rig, p)
 	if retry.Accepted || retry.Preparation == nil || retry.Preparation.State != "consumed" || sends.Load() != 1 || previews.Load() != 1 || broker.count() != 0 {
 		t.Fatal("restart, expiry or freeze allowed consumed reference to send/reprepare")
@@ -196,7 +196,7 @@ func TestPreparedProposalRefusalsNeverCreateAnotherPreview(t *testing.T) {
 			case "expiry":
 				rig.advance(11 * time.Minute)
 			case "freeze":
-				rig.server.platformSettings = frozenPlatformSettings()
+				rig.server.policies.platformSettings = frozenPlatformSettings()
 			case "disabled":
 				rig.server.cfg.AutoTrade.FastPathEnabled = new(false)
 			case "reference":
@@ -212,11 +212,11 @@ func TestPreparedProposalRefusalsNeverCreateAnotherPreview(t *testing.T) {
 			case "duplicate":
 				ev := orderJournalEventForDraft(p.Preview.Draft, orderJournalEventBrokerAcknowledged, rig.server.currentTradingStatus(), "other-preview", 7001, rig.now)
 				ev.OrderRef, ev.Status, ev.Remaining = "synthetic-competing-protection", "Submitted", float64(p.Preview.Draft.Quantity)
-				if err := rig.server.orderJournal.Append(ev); err != nil {
+				if err := rig.server.orders.orderJournal.Append(ev); err != nil {
 					t.Fatal(err)
 				}
 			case "signer":
-				if err := rig.server.orderTokens.bindAuthority("changed-test-epoch", 2); err != nil {
+				if err := rig.server.orders.orderTokens.bindAuthority("changed-test-epoch", 2); err != nil {
 					t.Fatal(err)
 				}
 			case "origin":
@@ -275,12 +275,12 @@ func TestPreparedProposalUnreadableAuthorityIsNotUnused(t *testing.T) {
 
 func TestPreparedProposalLateFreezeKeepsConsumedReceiptAndNeverRetries(t *testing.T) {
 	rig, p, broker, previews := preparedTestRig(t)
-	rig.server.testSeams.orderWriteBeforeBrokerSend = func() { rig.server.platformSettings = frozenPlatformSettings() }
+	rig.server.testSeams.orderWriteBeforeBrokerSend = func() { rig.server.policies.platformSettings = frozenPlatformSettings() }
 	out := preparedSubmit(t, rig, p)
 	if out.Accepted || out.Preparation == nil || out.Preparation.State != "consumed" || out.Order == nil || !out.Order.Found || broker.count() != 0 {
 		t.Fatal("late freeze did not preserve the spent, unsent attempt")
 	}
-	rig.server.platformSettings = nil
+	rig.server.policies.platformSettings = nil
 	rig.server.testSeams.orderWriteBeforeBrokerSend = nil
 	retry := preparedSubmit(t, rig, p)
 	if retry.Accepted || broker.count() != 0 || previews.Load() != 1 {

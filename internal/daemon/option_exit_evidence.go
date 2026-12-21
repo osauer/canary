@@ -211,7 +211,7 @@ func optionExitEvidenceHash(v any) string {
 // remain in the measured book. Only fingerprints leave this private receipt.
 func (s *Server) optionExitTerminalEvidence(rows []*ibkr.RawPosition, now time.Time) map[int]rpc.EarningsTerminalInfo {
 	out := make(map[int]rpc.EarningsTerminalInfo)
-	if s == nil || s.earningsTerminal == nil {
+	if s == nil || s.earningsState.earningsTerminal == nil {
 		return out
 	}
 	counts := make(map[string]int)
@@ -224,7 +224,7 @@ func (s *Server) optionExitTerminalEvidence(rows []*ibkr.RawPosition, now time.T
 		if p == nil || p.Position == 0 || p.Contract.SecType != "STK" || counts[normSym(p.Contract.Symbol)] != 1 {
 			continue
 		}
-		match, found := s.earningsTerminal.TerminalEarningsFor(risk.NameInput{Symbol: p.Contract.Symbol, StockConID: p.Contract.ConID, StockSecType: p.Contract.SecType}, now)
+		match, found := s.earningsState.earningsTerminal.TerminalEarningsFor(risk.NameInput{Symbol: p.Contract.Symbol, StockConID: p.Contract.ConID, StockSecType: p.Contract.SecType}, now)
 		info := rpc.EarningsInfo{Symbol: p.Contract.Symbol, Source: "verified_terminal", Status: match.Status, Reason: match.Reason, Terminal: &match.Info}
 		if found && validRulebookTerminalEarningsAuthority(info, now) {
 			out[p.Contract.ConID] = match.Info
@@ -703,7 +703,7 @@ func (e *proposalEngine) checkOptionExitEconomics(ctx context.Context, prop rpc.
 	blocked := func() []rpc.TradingBlocker {
 		return []rpc.TradingBlocker{{Code: "option_exit_economic_evidence_changed", Message: "current exact-contract portfolio evidence no longer confirms this directional exit", Action: "Refresh proposals from a complete live portfolio and preview again."}}
 	}
-	if e.server == nil || e.server.orderTokens == nil || preview == nil || (!reduction && prop.OptionExit.EconomicEvidence == nil) {
+	if e.server == nil || e.server.orders.orderTokens == nil || preview == nil || (!reduction && prop.OptionExit.EconomicEvidence == nil) {
 		return blocked()
 	}
 	pos, err := e.server.handlePositionsList(ctx, &rpc.Request{})
@@ -711,7 +711,7 @@ func (e *proposalEngine) checkOptionExitEconomics(ctx context.Context, prop rpc.
 		return blocked()
 	}
 	pos = e.server.analysisPositions(pos, e.clock())
-	policy, status := e.server.protectionPolicies.Active()
+	policy, status := e.server.policies.protectionPolicies.Active()
 	legs, ambiguous := optionExitStrategyScope(pos, directionalOptionIntents(policy.Buckets.TrailingStop.Options), e.clock())
 	if (!reduction && !optionExitPurposeStandsAtPreview(policy.Buckets.TrailingStop.Options, prop.Contract.ConID, pos, legs, ambiguous, e.rulebookPolicy(), e.clock())) ||
 		status.Fingerprint != prop.PolicyFingerprint || len(status.Blockers) > 0 || legs[prop.Contract.ConID] || ambiguous[prop.Symbol] {
@@ -721,7 +721,7 @@ func (e *proposalEngine) checkOptionExitEconomics(ctx context.Context, prop rpc.
 	if (!reduction && evidence.Scope != prop.OptionExit.EconomicEvidence.Scope) || evidence.Scope == "" || evidence.Fingerprint == "" || evidence.Roles[prop.Contract.ConID] != risk.IndexPutRoleDirectional || evidence.Closed {
 		return blocked()
 	}
-	payload, err := e.server.orderTokens.verify(preview.PreviewToken)
+	payload, err := e.server.orders.orderTokens.verify(preview.PreviewToken)
 	if err != nil || payload.PortfolioGeneration != evidence.Generation || payload.Draft.Contract != preview.Draft.Contract {
 		return blocked()
 	}
@@ -740,7 +740,7 @@ func (e *proposalEngine) checkOptionExitEconomics(ctx context.Context, prop rpc.
 	if expires := proof.AsOf.Add(optionExitEvidenceBudget); expires.Before(payload.ExpiresAt) {
 		payload.ExpiresAt = expires
 	}
-	token, id, expires, err := e.server.orderTokens.mint(payload)
+	token, id, expires, err := e.server.orders.orderTokens.mint(payload)
 	if err != nil {
 		return blocked()
 	}

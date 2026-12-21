@@ -79,8 +79,8 @@ func TestMandateReductionCheapLegGoesAtTheBid(t *testing.T) {
 	} {
 		rig := newAutomaticTradingRig(t, automaticMandateAuthority)
 		c := &risk.Constitution{Mandate: &risk.ConstitutionMandate{}}
-		if rig.server.riskPolicies != nil && rig.server.riskPolicies.active != nil {
-			copied := *rig.server.riskPolicies.active
+		if rig.server.policies.riskPolicies != nil && rig.server.policies.riskPolicies.active != nil {
+			copied := *rig.server.policies.riskPolicies.active
 			c = &copied
 			if c.Mandate == nil {
 				c.Mandate = &risk.ConstitutionMandate{}
@@ -92,8 +92,8 @@ func TestMandateReductionCheapLegGoesAtTheBid(t *testing.T) {
 		if tc.written {
 			c.Mandate.Reduction = &risk.ConstitutionMandateReduction{CheapLegGivePctOfLoss: new(2.0)}
 		}
-		rig.server.riskPolicies = &riskPolicyManager{active: c}
-		rig.server.fillQuotes = &fillQuoteRuntime{fx: func(context.Context, string) (string, *float64, string, string) {
+		rig.server.policies.riskPolicies = &riskPolicyManager{active: c}
+		rig.server.accounts.fillQuotes = &fillQuoteRuntime{fx: func(context.Context, string) (string, *float64, string, string) {
 			return "EUR", new(0.9), "test", ""
 		}}
 		rig.server.testSeams.orderPreviewSidesQuoteForTest = func(_ context.Context, contract rpc.ContractParams, _ time.Duration) (rpc.OrderQuoteSnapshot, error) {

@@ -215,7 +215,7 @@ func (s *Server) replayMandateCloses(ctx context.Context, contract rpc.ContractP
 		return series
 	}
 	logical := mandateHistoryLogicalKey(need.Key)
-	st := &s.mandateHistory
+	st := &s.engines.mandateHistory
 	st.mu.Lock()
 	defer st.mu.Unlock()
 	var found *mandateHistorySeries

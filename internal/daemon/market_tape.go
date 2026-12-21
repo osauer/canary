@@ -32,7 +32,7 @@ func (s *Server) handleMarketTape(ctx context.Context, req *rpc.Request) (*rpc.M
 	}
 	if p.History {
 		result, err := readMarketTapeHistory(ctx, s.coreStore, p, now)
-		if err == nil && s.marketTapeArchiveFailed.Load() {
+		if err == nil && s.marketCaches.marketTapeArchiveFailed.Load() {
 			result.Archive.Status = "collection_failed"
 		}
 		return result, err
@@ -101,7 +101,7 @@ func (s *Server) buildAndArchiveMarketTape(ctx context.Context, p rpc.MarketTape
 		return nil, err
 	}
 	result.Archive, err = archiveMarketTape(ctx, s.coreStore, result)
-	s.marketTapeArchiveFailed.Store(err != nil)
+	s.marketCaches.marketTapeArchiveFailed.Store(err != nil)
 	if err != nil {
 		result.Archive = &rpc.MarketTapeArchiveStatus{Status: "collection_failed"}
 		result.Notes = append(result.Notes, "Daily archive could not be saved; the displayed observations are not confirmed retained.")

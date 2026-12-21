@@ -148,8 +148,8 @@ func TestPrepareAtClosedMarketRecordsOneDecisionOutsideAuthority(t *testing.T) {
 	var daemonLog bytes.Buffer
 	srv.logger = NewLogger(&daemonLog, "warn")
 	dbPath := testOrderAuthorityPath(filepath.Join(dir, "order-journal.jsonl"))
-	srv.decisions = newDecisionLog(dbPath)
-	t.Cleanup(func() { _ = srv.decisions.Close() })
+	srv.orders.decisions = newDecisionLog(dbPath)
+	t.Cleanup(func() { _ = srv.orders.decisions.Close() })
 	if err := initializeCleanProposalOpportunityAuthority(t.Context(), srv.coreStore); err != nil {
 		t.Fatal(err)
 	}
@@ -202,8 +202,8 @@ func TestPreparedSubmitRefusalRecordsLineWithoutReference(t *testing.T) {
 	dir := t.TempDir()
 	srv, _ := readinessPreviewServer(t, dir, utc(2026, 9, 28, 14, 0))
 	dbPath := testOrderAuthorityPath(filepath.Join(dir, "order-journal.jsonl"))
-	srv.decisions = newDecisionLog(dbPath)
-	t.Cleanup(func() { _ = srv.decisions.Close() })
+	srv.orders.decisions = newDecisionLog(dbPath)
+	t.Cleanup(func() { _ = srv.orders.decisions.Close() })
 	engine := &proposalEngine{server: srv, now: srv.now}
 	reference := preparedProposalPrefix + ".AAAAAAAAAAAAAAAAAAAAAA.AAAAAAAAAAAAAAAAAAAAAA"
 	out, err := engine.Submit(t.Context(), rpc.TradeProposalSubmitParams{Key: "budget_reduction:synthetic", Revision: "sha256:synthetic", PreparedRef: reference, FastPath: true, Origin: rpc.OrderOriginHumanTTY})

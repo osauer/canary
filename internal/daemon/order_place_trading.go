@@ -26,8 +26,8 @@ func (s *Server) handleOrderPlace(ctx context.Context, req *rpc.Request) (*rpc.O
 	if err := decodeFor(api.OrderPlace, req.Params, &p); err != nil {
 		return nil, err
 	}
-	s.brokerWriteMu.Lock()
-	defer s.brokerWriteMu.Unlock()
+	s.brokerWrites.brokerWriteMu.Lock()
+	defer s.brokerWrites.brokerWriteMu.Unlock()
 	return s.placeOrder(ctx, p)
 }
 
@@ -36,8 +36,8 @@ func (s *Server) handleOrderModify(ctx context.Context, req *rpc.Request) (*rpc.
 	if err := decodeFor(api.OrderModify, req.Params, &p); err != nil {
 		return nil, err
 	}
-	s.brokerWriteMu.Lock()
-	defer s.brokerWriteMu.Unlock()
+	s.brokerWrites.brokerWriteMu.Lock()
+	defer s.brokerWrites.brokerWriteMu.Unlock()
 	return s.modifyOrder(ctx, p)
 }
 
@@ -138,7 +138,7 @@ func (s *Server) placeOrder(ctx context.Context, p rpc.OrderPlaceParams) (*rpc.O
 	if err := s.requireBrokerWriteTransactionCurrent(binding); err != nil {
 		return nil, s.protectiveOCAStranded(status, link, draft, err)
 	}
-	if err := s.orderJournal.StagePreTransmit(payload.TokenID, payload.AuthorityEpoch, payload.SignerGeneration, reservedOrderID, corestore.ActionPlace, coreOrderOrigin(p.Origin), []orderJournalEvent{confirm, attempt}); err != nil {
+	if err := s.orders.orderJournal.StagePreTransmit(payload.TokenID, payload.AuthorityEpoch, payload.SignerGeneration, reservedOrderID, corestore.ActionPlace, coreOrderOrigin(p.Origin), []orderJournalEvent{confirm, attempt}); err != nil {
 		return nil, s.protectiveOCAStranded(status, link, draft, fmt.Errorf("%w: %w", ErrTradingDisabled, err))
 	}
 	s.rememberStrategyLineage(draft.StrategyGroup)
@@ -252,7 +252,7 @@ func (s *Server) modifyOrderStaged(ctx context.Context, p rpc.OrderModifyParams,
 	// Capture the sequence before the authoritative target read. A fill or
 	// any other order event after this point invalidates staging, including
 	// callbacks arriving while risk authority is being captured.
-	expectedOrderEventSeq, err := s.orderJournal.LatestOrderEventSeq(orderJournalEventFromView(view, orderJournalEventModifyRequested, s.orderNow()))
+	expectedOrderEventSeq, err := s.orders.orderJournal.LatestOrderEventSeq(orderJournalEventFromView(view, orderJournalEventModifyRequested, s.orderNow()))
 	if err != nil {
 		return nil, fmt.Errorf("%w: read modify order authority: %v", ErrTradingDisabled, err)
 	}
@@ -355,7 +355,7 @@ func (s *Server) modifyOrderStaged(ctx context.Context, p rpc.OrderModifyParams,
 			return nil, fmt.Errorf("%w: %w", ErrTradingDisabled, err)
 		}
 	}
-	stagedOrderEventSeq, err := s.orderJournal.StageModifyPreTransmit(payload.TokenID, payload.AuthorityEpoch, payload.SignerGeneration, view.ReservedOrderID, coreOrderOrigin(p.Origin), expectedOrderEventSeq, []orderJournalEvent{confirm, modify})
+	stagedOrderEventSeq, err := s.orders.orderJournal.StageModifyPreTransmit(payload.TokenID, payload.AuthorityEpoch, payload.SignerGeneration, view.ReservedOrderID, coreOrderOrigin(p.Origin), expectedOrderEventSeq, []orderJournalEvent{confirm, modify})
 	if err != nil {
 		return nil, fmt.Errorf("%w: %w", ErrTradingDisabled, err)
 	}
@@ -451,7 +451,7 @@ func (s *Server) cancelOrderForAction(ctx context.Context, p rpc.OrderCancelPara
 	if err := s.requireBrokerWriteTransactionCurrent(binding); err != nil {
 		return nil, err
 	}
-	if err := s.orderJournal.StagePreTransmit("", "", 0, view.ReservedOrderID, action, coreOrderOrigin(p.Origin), []orderJournalEvent{cancelEvent}); err != nil {
+	if err := s.orders.orderJournal.StagePreTransmit("", "", 0, view.ReservedOrderID, action, coreOrderOrigin(p.Origin), []orderJournalEvent{cancelEvent}); err != nil {
 		return nil, fmt.Errorf("%w: append cancel journal: %v", ErrTradingDisabled, err)
 	}
 	// The cancel's journal events are keyed to the order's own route (the
@@ -783,7 +783,7 @@ func orderJournalEventForDraft(draft rpc.OrderDraft, eventType string, status rp
 }
 
 func (s *Server) appendOrderSendError(draft rpc.OrderDraft, status rpc.TradingStatus, tokenID string, orderID int, attemptID string, action corestore.ActionKind, sendErr error) error {
-	if s == nil || s.orderJournal == nil {
+	if s == nil || s.orders.orderJournal == nil {
 		return fmt.Errorf("order journal is unavailable after broker send error")
 	}
 	ev := orderJournalEventForDraft(draft, orderJournalEventSendError, status, tokenID, orderID, s.orderNow())
@@ -796,7 +796,7 @@ func (s *Server) appendOrderSendError(draft rpc.OrderDraft, status rpc.TradingSt
 		ev.SendState = orderSendStateUncertainSend
 	}
 	ev.Message = fmt.Sprintf("broker send returned error (%s): %v", ev.SendDisposition, sendErr)
-	if err := s.orderJournal.Append(ev); err != nil {
+	if err := s.orders.orderJournal.Append(ev); err != nil {
 		s.warnf("append order send error: %v", err)
 		s.markOrderLifecyclePersistenceUncertain()
 		return fmt.Errorf("append correlated broker send error: %w", err)
@@ -805,7 +805,7 @@ func (s *Server) appendOrderSendError(draft rpc.OrderDraft, status rpc.TradingSt
 }
 
 func (s *Server) appendOrderSendCompleted(draft rpc.OrderDraft, status rpc.TradingStatus, tokenID string, orderID int, attemptID string, action corestore.ActionKind) error {
-	if s == nil || s.orderJournal == nil {
+	if s == nil || s.orders.orderJournal == nil {
 		return fmt.Errorf("order journal is unavailable after broker send return")
 	}
 	ev := orderJournalEventForDraft(draft, orderJournalEventSendCompleted, status, tokenID, orderID, s.orderNow())
@@ -813,7 +813,7 @@ func (s *Server) appendOrderSendCompleted(draft rpc.OrderDraft, status rpc.Tradi
 	ev.ActionKind = action
 	ev.SendState = orderSendStateSendAttempted
 	ev.Message = orderSendAwaitingBrokerMessage
-	if err := s.orderJournal.Append(ev); err != nil {
+	if err := s.orders.orderJournal.Append(ev); err != nil {
 		s.warnf("append order send completion: %v", err)
 		s.markOrderLifecyclePersistenceUncertain()
 		return fmt.Errorf("append correlated broker send completion: %w", err)

@@ -69,7 +69,7 @@ func seedStopPermID(t *testing.T, r *stopGuardRig) {
 		t.Fatal("no seeded broker acknowledgement")
 	}
 	seed.PermID = crossPermID
-	if err := r.srv.orderJournal.Append(seed); err != nil {
+	if err := r.srv.orders.orderJournal.Append(seed); err != nil {
 		t.Fatal(err)
 	}
 	r.mu.Lock()
@@ -324,7 +324,7 @@ func TestCrossEndpointCallbackNeverCrossesTradingMode(t *testing.T) {
 		t.Fatal("no seeded broker acknowledgement")
 	}
 	live.OrderRef, live.Mode, live.Endpoint, live.PermID, live.ReservedOrderID = "ord-live", "live", "127.0.0.1:7496", 790005, 1005
-	if err := r.srv.orderJournal.Append(live); err != nil {
+	if err := r.srv.orders.orderJournal.Append(live); err != nil {
 		t.Fatal(err)
 	}
 	open := stopOpenOrder(40)

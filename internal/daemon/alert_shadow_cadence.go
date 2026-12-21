@@ -359,7 +359,7 @@ func (s *Server) observeOrderIntegrityAlertShadowHeartbeatWithReadContext(ctx co
 	}
 	sortOrderViews(orders)
 	evaluation.Orders = orders
-	if s.orderLifecyclePersistenceUncertain.Load() {
+	if s.orders.orderLifecyclePersistenceUncertain.Load() {
 		evaluation.Status = orderIntegrityHealthUnavailable
 		evaluation.StatusArm = "order_lifecycle_persistence_uncertain"
 	}
@@ -497,8 +497,8 @@ func (s *Server) observeProtectionAlertShadowHeartbeatOnce(ctx context.Context, 
 		AsOf: now, Status: orderIntegrityHealthUnavailable, StatusArm: "connector_not_ready", Scope: shadowScope,
 		Summary: rpc.ProtectionCoverageSummary{AsOf: now, Status: rpc.ProtectionCoverageStateUnknown},
 	}
-	if s.tradeProposals != nil {
-		input.Automatic = s.tradeProposals.automaticPendingNotices(scope)
+	if s.engines.tradeProposals != nil {
+		input.Automatic = s.engines.tradeProposals.automaticPendingNotices(scope)
 	}
 	if c == nil || !c.IsReady() {
 		s.observeProtectionAlertShadow(ctx, input)
@@ -615,7 +615,7 @@ func (s *Server) observeProtectionAlertShadowHeartbeatOnce(ctx context.Context, 
 		}
 	}
 	markProtectionSummaryJournalOrdersAbsent(&input.Summary, missingJournalOrders)
-	if s.orderLifecyclePersistenceUncertain.Load() {
+	if s.orders.orderLifecyclePersistenceUncertain.Load() {
 		markProtectionSummaryPersistenceUncertain(&input.Summary)
 	}
 	brokerBinding := ibkrlib.BrokerEvidenceBinding{
@@ -624,7 +624,7 @@ func (s *Server) observeProtectionAlertShadowHeartbeatOnce(ctx context.Context, 
 	}
 	return s.observeProtectionAlertShadowStable(ctx, daemonBrokerEvidenceBinding{
 		scope: scope, connector: c, connectorEpoch: connectorEpoch, broker: brokerBinding,
-	}, s.orderJournal, orderHead, input)
+	}, s.orders.orderJournal, orderHead, input)
 }
 
 func markProtectionSummaryJournalOrdersAbsent(summary *rpc.ProtectionCoverageSummary, orders []rpc.OrderView) {

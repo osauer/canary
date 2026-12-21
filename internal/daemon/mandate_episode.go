@@ -52,10 +52,10 @@ func (s *Server) mandateBreach() (state, episode string, ok bool) {
 		state, episode = s.testSeams.mandateBreachForTest()
 		return state, episode, true
 	}
-	if s.tradeProposals == nil {
+	if s.engines.tradeProposals == nil {
 		return "", "", false
 	}
-	st := s.tradeProposals.snapshotForRead(false, false).MandateReduction
+	st := s.engines.tradeProposals.snapshotForRead(false, false).MandateReduction
 	if st == nil {
 		// No [mandate] in the constitution: nothing to breach.
 		return "", "", true
@@ -68,7 +68,7 @@ func (s *Server) mandateBreach() (state, episode string, ok bool) {
 // through reading or replacing the proposals snapshot, so an older status
 // read cannot overwrite the receipt for a newer published breach.
 func (s *Server) lastMandateEpisodeLocked(ctx context.Context, open string, now time.Time) (string, error) {
-	clock := &s.mandateEpisode
+	clock := &s.engines.mandateEpisode
 	if open != "" && open != clock.doc.Episode {
 		clock.pending = mandateEpisodeDocV1{Version: mandateEpisodeDocVer, Episode: open, At: now.UTC()}
 	}
@@ -117,8 +117,8 @@ func (s *Server) lastMandateEpisodeLocked(ctx context.Context, open string, now 
 // not been measured yet, or there is no snapshot to read; the caller then
 // holds, as it did for an unreadable brake.
 func (s *Server) deskAuthorityHold(ctx context.Context) (last string, engaged, known bool) {
-	s.mandateEpisode.mu.Lock()
-	defer s.mandateEpisode.mu.Unlock()
+	s.engines.mandateEpisode.mu.Lock()
+	defer s.engines.mandateEpisode.mu.Unlock()
 	state, open, ok := s.mandateBreach()
 	if !ok || state == rpc.MandateReductionUnknown || state == rpc.MandateReductionNoVerdict {
 		return "", false, false

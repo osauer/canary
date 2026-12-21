@@ -118,7 +118,7 @@ func (e *proposalEngine) budgetGovernorInput(acct *rpc.AccountResult, now time.T
 			in.OrderCapBase, in.MaxOptionContracts = limits.CapBase, limits.MaxOptionContracts
 		}
 	}
-	if e == nil || e.server == nil || e.server.riskPolicies == nil || e.server.riskCapital == nil {
+	if e == nil || e.server == nil || e.server.policies.riskPolicies == nil || e.server.policies.riskCapital == nil {
 		return in
 	}
 	authority := e.server.acceptedRiskPolicy(now)

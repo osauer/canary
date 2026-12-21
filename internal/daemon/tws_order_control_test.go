@@ -37,11 +37,11 @@ func TestTWSOrderControlSettingIsOffAndTerminalOnly(t *testing.T) {
 	if err := enableTWSOrderControl(t, srv, rpc.OrderOriginPairedDevice); err == nil || !strings.Contains(err.Error(), "terminal-only") {
 		t.Fatalf("paired-device enable err = %v, want the terminal-only refusal", err)
 	}
-	before := srv.platformSettings.tradingControlGeneration()
+	before := srv.policies.platformSettings.tradingControlGeneration()
 	if err := enableTWSOrderControl(t, srv, rpc.OrderOriginHumanTTY); err != nil {
 		t.Fatalf("enable: %v", err)
 	}
-	if after := srv.platformSettings.tradingControlGeneration(); after != before+1 {
+	if after := srv.policies.platformSettings.tradingControlGeneration(); after != before+1 {
 		t.Fatalf("trading control generation %d -> %d, want one step", before, after)
 	}
 	// Paper needs no proof, but like live it needs a build with broker

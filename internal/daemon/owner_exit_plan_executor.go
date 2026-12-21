@@ -402,8 +402,8 @@ func (e *proposalEngine) watchQueuedTrail(ctx context.Context, rec queuedAuthRec
 	}
 	// Before it fires, a trail keeps the queue's rule: a protection policy
 	// changed since signing holds it. Once fired, it sells on its signed terms.
-	if s := e.server; s.protectionPolicies != nil {
-		if _, status := s.protectionPolicies.Active(); status.EffectiveFingerprint != rec.Terms.PolicyFingerprint {
+	if s := e.server; s.policies.protectionPolicies != nil {
+		if _, status := s.policies.protectionPolicies.Active(); status.EffectiveFingerprint != rec.Terms.PolicyFingerprint {
 			e.holdQueued(ctx, rec, queuedHoldPolicyChanged, "the protection policy changed after the owner signed; the trail is held and cannot fire until the plan is signed again")
 			return false
 		}
@@ -599,8 +599,8 @@ func (e *proposalEngine) readTrailStock(ctx context.Context, rec queuedAuthRecor
 		return unusable("no stock quote arrived; nothing can fire until one does")
 	}
 	limit := 2.0
-	if s.protectionPolicies != nil {
-		policy, _ := s.protectionPolicies.Active()
+	if s.policies.protectionPolicies != nil {
+		policy, _ := s.policies.protectionPolicies.Active()
 		limit = queuedSpreadLimit(policy, rpc.TradeProposal{Contract: underlying})
 	}
 	bid, ask, err := liveTwoSidedQuote(q, "the stock trail")
@@ -657,16 +657,16 @@ func (e *proposalEngine) planFirstSaleOutOfTheWay(ctx context.Context, rec queue
 // records when it asked.
 func (e *proposalEngine) cancelPlanFirstSale(ctx context.Context, rec, sib queuedAuthRecord) {
 	s := e.server
-	s.brokerWriteMu.Lock()
-	defer s.brokerWriteMu.Unlock()
+	s.brokerWrites.brokerWriteMu.Lock()
+	defer s.brokerWrites.brokerWriteMu.Unlock()
 	current, ok := e.queued.get(rec.Terms.QueueID)
 	first, sok := e.queued.get(sib.Terms.QueueID)
 	if !ok || !current.waiting() || current.Watch.TriggeredAt.IsZero() || !sok || first.State != rpc.QueuedAuthSent || first.OrderRef == "" {
 		return
 	}
-	s.queuedGrant.Store(&queuedWriteGrant{QueueID: current.Terms.QueueID, Key: current.Terms.Key, Bucket: current.Terms.Bucket, CancelOrderRef: first.OrderRef})
+	s.brokerWrites.queuedGrant.Store(&queuedWriteGrant{QueueID: current.Terms.QueueID, Key: current.Terms.Key, Bucket: current.Terms.Bucket, CancelOrderRef: first.OrderRef})
 	err := s.proposalCancelOrder(ctx, first.OrderRef)
-	s.queuedGrant.Store(nil)
+	s.brokerWrites.queuedGrant.Store(nil)
 	now := e.clock()
 	if err != nil {
 		s.warnf("exit plan trail %s: cancel of its first sale %s: %v", current.Terms.QueueID, first.OrderRef, err)
@@ -701,7 +701,7 @@ func (s *Server) queuedGrantCoversCancel(origin string, view rpc.OrderView) erro
 	if origin != rpc.OrderOriginDaemonOwnerQueued {
 		return nil
 	}
-	grant := s.queuedGrant.Load()
+	grant := s.brokerWrites.queuedGrant.Load()
 	if grant == nil || grant.CancelOrderRef == "" || grant.CancelOrderRef != view.OrderRef {
 		return errors.New("a daemon-owner-queued cancel is accepted only for the order its grant names")
 	}
@@ -898,15 +898,15 @@ func (e *proposalEngine) repriceTrailSales(ctx context.Context) {
 // and the quote it was priced from.
 func (e *proposalEngine) cancelTrailSale(ctx context.Context, rec queuedAuthRecord) {
 	s := e.server
-	s.brokerWriteMu.Lock()
-	defer s.brokerWriteMu.Unlock()
+	s.brokerWrites.brokerWriteMu.Lock()
+	defer s.brokerWrites.brokerWriteMu.Unlock()
 	current, ok := e.queued.get(rec.Terms.QueueID)
 	if !ok || current.State != rpc.QueuedAuthSent || current.OrderRef == "" || current.OrderRef != rec.OrderRef || current.CancelRequested {
 		return
 	}
-	s.queuedGrant.Store(&queuedWriteGrant{QueueID: current.Terms.QueueID, Key: current.Terms.Key, Bucket: current.Terms.Bucket, CancelOrderRef: current.OrderRef})
+	s.brokerWrites.queuedGrant.Store(&queuedWriteGrant{QueueID: current.Terms.QueueID, Key: current.Terms.Key, Bucket: current.Terms.Bucket, CancelOrderRef: current.OrderRef})
 	err := s.proposalCancelOrder(ctx, current.OrderRef)
-	s.queuedGrant.Store(nil)
+	s.brokerWrites.queuedGrant.Store(nil)
 	now := e.clock()
 	if err != nil {
 		s.warnf("exit plan trail %s: re-price cancel of %s: %v", current.Terms.QueueID, current.OrderRef, err)

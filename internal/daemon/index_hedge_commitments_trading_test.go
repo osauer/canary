@@ -22,7 +22,7 @@ func TestIndexHedgeCapCountsPendingOtherMonths(t *testing.T) {
 				t.Fatalf("preview %+v", preview)
 			}
 			scope := s.currentBrokerStateScope()
-			err := s.orderJournal.Append(orderJournalEvent{Type: orderJournalEventSendAttempted, At: s.orderNow(), OrderRef: "synthetic-pending-hedge", PreviewTokenID: "synthetic-pending-token", ReservedOrderID: 301, Account: scope.Account, Mode: scope.Mode, ClientID: 31, Endpoint: "127.0.0.1:4002", ConID: conID, Symbol: "MES", SecType: "FUT", Currency: "USD", Multiplier: 5, Expiry: "20270319", Action: rpc.OrderActionSell, OrderType: rpc.OrderTypeLMT, LimitPrice: 6000, Quantity: 25, Remaining: 25, Status: "Submitted", Source: hedgeOrderSource})
+			err := s.orders.orderJournal.Append(orderJournalEvent{Type: orderJournalEventSendAttempted, At: s.orderNow(), OrderRef: "synthetic-pending-hedge", PreviewTokenID: "synthetic-pending-token", ReservedOrderID: 301, Account: scope.Account, Mode: scope.Mode, ClientID: 31, Endpoint: "127.0.0.1:4002", ConID: conID, Symbol: "MES", SecType: "FUT", Currency: "USD", Multiplier: 5, Expiry: "20270319", Action: rpc.OrderActionSell, OrderType: rpc.OrderTypeLMT, LimitPrice: 6000, Quantity: 25, Remaining: 25, Status: "Submitted", Source: hedgeOrderSource})
 			if err != nil {
 				t.Fatal(err)
 			}

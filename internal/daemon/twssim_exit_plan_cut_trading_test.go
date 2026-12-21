@@ -39,7 +39,7 @@ type planClock struct {
 
 // planCutClock puts the plan engine of d on the wall clock plus skew.
 func planCutClock(d *simDesk, skew *atomic.Int64) *planClock {
-	d.srv.tradeProposals.now = func() time.Time { return time.Now().Add(time.Duration(skew.Load())) }
+	d.srv.engines.tradeProposals.now = func() time.Time { return time.Now().Add(time.Duration(skew.Load())) }
 	return &planClock{d: d, skew: skew}
 }
 
@@ -56,10 +56,10 @@ func (c *planClock) read(trail string, price float64, from time.Time) {
 	kicked := time.Time{}
 	c.d.waitFor("a read of the stock", 2*time.Minute, func() bool {
 		if time.Since(kicked) >= time.Second {
-			c.d.srv.tradeProposals.Kick()
+			c.d.srv.engines.tradeProposals.Kick()
 			kicked = time.Now()
 		}
-		live, ok := c.d.srv.tradeProposals.trailLiveFor(trail)
+		live, ok := c.d.srv.engines.tradeProposals.trailLiveFor(trail)
 		return ok && live.code == "" && live.cutLast == price && !live.cutLastAt.Before(from)
 	})
 }
@@ -209,7 +209,7 @@ func TestSimulatedTWSCutPlanTwoClosesSell(t *testing.T) {
 	// Staying under the level sends nothing more: the plan has sold its line.
 	d.sim.Book().SetPrice(planSYNA, 48.20)
 	c.to(c.now().Add(6 * time.Minute))
-	d.srv.tradeProposals.Kick()
+	d.srv.engines.tradeProposals.Kick()
 	time.Sleep(12 * time.Second)
 	if n := len(d.planSells(opt.ConID)); n != 1 {
 		t.Fatalf("sent %d times", n)
@@ -239,7 +239,7 @@ func TestSimulatedTWSCutPlanAnUnreadPeriodEndIsNoClose(t *testing.T) {
 		t.Fatal(err)
 	}
 	c.to(end.Add(-40 * time.Second))
-	d.srv.tradeProposals.Kick()
+	d.srv.engines.tradeProposals.Kick()
 	d.planWaitRecord("the plan held unwatched", trail, 40*time.Second, func(r queuedAuthRecord) bool { return r.HoldCode == queuedHoldStockQuote })
 	c.to(end.Add(time.Second))
 	if err := d.sim.SetFeed(planSYNA, twssim.FeedLive); err != nil {

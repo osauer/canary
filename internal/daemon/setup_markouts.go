@@ -62,13 +62,13 @@ func newSetupMarkoutRuntime(store *setupMarkoutStore) *setupMarkoutRuntime {
 // offerSetupMarkoutFill is called after a lifecycle event is durably
 // journaled. It never blocks: a full queue latches a journal rescan.
 func (s *Server) offerSetupMarkoutFill(ev orderJournalEvent) {
-	if s == nil || s.setupMarkouts == nil || !setupMarkoutEligibleFill(ev) {
+	if s == nil || s.setups.setupMarkouts == nil || !setupMarkoutEligibleFill(ev) {
 		return
 	}
 	select {
-	case s.setupMarkouts.fills <- ev:
+	case s.setups.setupMarkouts.fills <- ev:
 	default:
-		s.setupMarkouts.rescan.Store(true)
+		s.setups.setupMarkouts.rescan.Store(true)
 	}
 }
 
@@ -341,7 +341,7 @@ func (s *Server) setupMarkoutCalendar() *marketcal.Calendar {
 
 // scheduleSetupMarkoutFill persists both horizons for one journaled fill.
 func (s *Server) scheduleSetupMarkoutFill(ctx context.Context, ev orderJournalEvent) {
-	rt := s.setupMarkouts
+	rt := s.setups.setupMarkouts
 	if rt == nil || !setupMarkoutEligibleFill(ev) {
 		return
 	}
@@ -359,11 +359,11 @@ func (s *Server) scheduleSetupMarkoutFill(ctx context.Context, ev orderJournalEv
 // by a crash between journal commit and scheduling or by queue overflow; a
 // target already past is recorded missing, never captured late.
 func (s *Server) rescanSetupMarkoutFills(ctx context.Context) {
-	rt := s.setupMarkouts
-	if rt == nil || s.orderJournal == nil {
+	rt := s.setups.setupMarkouts
+	if rt == nil || s.orders.orderJournal == nil {
 		return
 	}
-	events, err := s.orderJournal.LoadEvents(0)
+	events, err := s.orders.orderJournal.LoadEvents(0)
 	if err != nil {
 		rt.rescan.Store(true)
 		s.warnf("setup markout journal rescan: %v", err)
@@ -384,7 +384,7 @@ func (s *Server) rescanSetupMarkoutFills(ctx context.Context) {
 // sweepSetupMarkouts resolves every pending target whose clock has passed
 // without a capture. A later quote is never backdated to the target.
 func (s *Server) sweepSetupMarkouts(ctx context.Context, now time.Time) {
-	rt := s.setupMarkouts
+	rt := s.setups.setupMarkouts
 	if rt == nil {
 		return
 	}
@@ -411,7 +411,7 @@ func (rt *setupMarkoutRuntime) isInFlight(t rpc.SetupMarkoutTarget) bool {
 // runSetupMarkoutLoop owns scheduling and resolution. It starts with a
 // journal rescan so a restart records missed targets with their reason.
 func (s *Server) runSetupMarkoutLoop(ctx context.Context) {
-	rt := s.setupMarkouts
+	rt := s.setups.setupMarkouts
 	if rt == nil {
 		return
 	}

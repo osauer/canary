@@ -118,10 +118,10 @@ func checkSimulatorConfig(cfg *config.Resolved) error {
 // selected account, recording the reconcile in the capital journal like any
 // other, with the simulator as its origin.
 func (s *Server) seedSimulatedEvidence() {
-	if !s.simulator || s.riskCapital == nil || s.riskPolicies == nil {
+	if !s.sim.simulator || s.policies.riskCapital == nil || s.policies.riskPolicies == nil {
 		return
 	}
-	s.simulatorReconcile.Do(func() {
+	s.sim.simulatorReconcile.Do(func() {
 		if s.serverCtx != nil {
 			s.latchSimulatedRegimeStage(s.serverCtx)
 		}
@@ -130,8 +130,8 @@ func (s *Server) seedSimulatedEvidence() {
 			s.warnf("simulator: no selected account to reconcile")
 			return
 		}
-		pol := s.riskPolicies.snapshot().policy
-		if _, err := s.riskCapital.ApplyCapitalEventForPolicyScope(rpc.CapitalEventParams{Type: "reconcile", Note: "simulated book: no Flex statements exist to reconcile against"}, simulatorOrigin, pol, scope); err != nil {
+		pol := s.policies.riskPolicies.snapshot().policy
+		if _, err := s.policies.riskCapital.ApplyCapitalEventForPolicyScope(rpc.CapitalEventParams{Type: "reconcile", Note: "simulated book: no Flex statements exist to reconcile against"}, simulatorOrigin, pol, scope); err != nil {
 			s.warnf("simulator: reconcile event not recorded: %v", err)
 		}
 	})
@@ -215,7 +215,7 @@ const simulatorRegimeStageEvery = time.Hour
 // simulator's clock has passed d: the order journal's post-connect sweep
 // (orderReconcileConnectDelay) follows the clock as the executor does.
 func (s *Server) after(d time.Duration) <-chan time.Time {
-	if s.simulator {
+	if s.sim.simulator {
 		return marketcal.SimulatedAfter(d)
 	}
 	return time.After(d)
@@ -226,7 +226,7 @@ func (s *Server) after(d time.Duration) <-chan time.Time {
 // except in a simulated daemon, where it is the simulator's. Only the age
 // moves; evidence stays judged on the server's clock.
 func (s *Server) timedNow() time.Time {
-	if s != nil && s.simulator {
+	if s != nil && s.sim.simulator {
 		return marketcal.SimulatedNow()
 	}
 	return s.orderNow()
@@ -265,7 +265,7 @@ func (s *Server) latchSimulatedRegimeStage(ctx context.Context) {
 // regime publication would install an empty one; any other daemon, and any
 // publication that latches a stage, passes through unchanged.
 func (s *Server) simulatedRegimeStageOr(state rulesRegimeStageState) rulesRegimeStageState {
-	if !s.simulator || state.Bucket != "" {
+	if !s.sim.simulator || state.Bucket != "" {
 		return state
 	}
 	state.Version, state.Bucket, state.Stage, state.AsOf = rulesRegimeStageStateVer, risk.RegimeBucketCalm, rpc.LifecycleQuiet, s.orderNow()

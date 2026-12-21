@@ -340,7 +340,7 @@ func (s *Server) capabilityOf(method string) (Capability, bool) {
 // notServedHere reports whether this daemon's broker does not serve method,
 // so dispatch answers not_applicable before any handler runs.
 func (s *Server) notServedHere(method string) bool {
-	if s.opend == nil {
+	if s.opendBroker.opend == nil {
 		return false
 	}
 	c, ok := s.capabilityOf(method)

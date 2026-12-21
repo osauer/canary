@@ -21,13 +21,13 @@ func TestNamedProposalPlanMarksUnavailableMeasurementUnpriced(t *testing.T) {
 					input.Reasons = []string{"synthetic missing measurement evidence"}
 					v := mandate.Evaluate(*input)
 					result.Verdict = &v
-					s.mandateVerdicts.set(result, input, at, fp, false, s.captureMandateBookBinding())
+					s.engines.mandateVerdicts.set(result, input, at, fp, false, s.captureMandateBookBinding())
 				}
 			}
 			scope := brokerStateScope{Account: "synthetic", Mode: rpc.AccountModePaper}
-			s.tradeProposals = &proposalEngine{server: s, scope: func() brokerStateScope { return scope }, snapshot: rpc.TradeProposalSnapshot{Kind: rpc.TradeProposalSnapshotKind, AccountID: scope.Account, AccountMode: scope.Mode, Proposals: []rpc.TradeProposal{{Key: "rr-SPY", Revision: "r1", State: "generated", Bucket: rpc.TradeProposalBucketRiskReduction, Action: rpc.OrderActionSell, Quantity: 40, Symbol: "SPY", SecType: "STK", OrderType: rpc.OrderTypeLMT, Contract: rpc.ContractParams{ConID: 9101, Symbol: "SPY", SecType: "STK", Currency: "EUR"}}}}}
+			s.engines.tradeProposals = &proposalEngine{server: s, scope: func() brokerStateScope { return scope }, snapshot: rpc.TradeProposalSnapshot{Kind: rpc.TradeProposalSnapshotKind, AccountID: scope.Account, AccountMode: scope.Mode, Proposals: []rpc.TradeProposal{{Key: "rr-SPY", Revision: "r1", State: "generated", Bucket: rpc.TradeProposalBucketRiskReduction, Action: rpc.OrderActionSell, Quantity: 40, Symbol: "SPY", SecType: "STK", OrderType: rpc.OrderTypeLMT, Contract: rpc.ContractParams{ConID: 9101, Symbol: "SPY", SecType: "STK", Currency: "EUR"}}}}}
 			if state == "unpriceable row scenario" {
-				row := &s.tradeProposals.snapshot.Proposals[0]
+				row := &s.engines.tradeProposals.snapshot.Proposals[0]
 				row.Symbol, row.Contract.Symbol, row.Contract.ConID, row.LimitPrice = "SYNNEW", "SYNNEW", 9991, new(20.0)
 			}
 			plan := s.reduceProposalsPlan(t.Context(), rpc.TradeProposalReducePortfolioParams{PlanOnly: true, ProposalKeys: []string{"rr-SPY"}})

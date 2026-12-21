@@ -425,10 +425,10 @@ func (e *proposalEngine) recoverQueuedAfterRestart(ctx context.Context) {
 			stuck = append(stuck, rec)
 		}
 	}
-	if len(stuck) == 0 || e.server == nil || e.server.orderJournal == nil {
+	if len(stuck) == 0 || e.server == nil || e.server.orders.orderJournal == nil {
 		return
 	}
-	journal, err := e.server.orderJournal.LoadEvents(0)
+	journal, err := e.server.orders.orderJournal.LoadEvents(0)
 	if err != nil {
 		e.server.warnf("queued authorisations: restart recovery cannot read the order journal: %v", err)
 		return
@@ -699,16 +699,16 @@ func (e *proposalEngine) cancelQueued(ctx context.Context, rec queuedAuthRecord,
 // second order.
 func (e *proposalEngine) sendQueued(ctx context.Context, rec queuedAuthRecord, prop rpc.TradeProposal) (skipped bool) {
 	s := e.server
-	s.brokerWriteMu.Lock()
-	defer s.brokerWriteMu.Unlock()
+	s.brokerWrites.brokerWriteMu.Lock()
+	defer s.brokerWrites.brokerWriteMu.Unlock()
 	id := rec.Terms.QueueID
 	current, ok := e.queued.get(id)
 	if !ok || !current.waiting() {
 		// A cancel landed between the list and the lock.
 		return
 	}
-	s.queuedGrant.Store(&queuedWriteGrant{QueueID: id, Key: current.Terms.Key, Bucket: current.Terms.Bucket})
-	defer s.queuedGrant.Store(nil)
+	s.brokerWrites.queuedGrant.Store(&queuedWriteGrant{QueueID: id, Key: current.Terms.Key, Bucket: current.Terms.Bucket})
+	defer s.brokerWrites.queuedGrant.Store(nil)
 	terms := current.Terms
 	if queuedOwnerOrder(terms) {
 		fresh, blockers, code, reason := e.resolveOwnerQueue(ctx, current)
@@ -878,8 +878,8 @@ func (e *proposalEngine) sendQueued(ctx context.Context, rec queuedAuthRecord, p
 		outcome = orderSendUnclear
 		if automaticFrozenRefusal(res, err, placeErr) {
 			outcome = orderSendNone
-		} else if s.orderJournal != nil {
-			if journal, loadErr := s.orderJournal.LoadEvents(0); loadErr == nil {
+		} else if s.orders.orderJournal != nil {
+			if journal, loadErr := s.orders.orderJournal.LoadEvents(0); loadErr == nil {
 				outcome, journalRef = queuedJournalSendOutcome(journal, queuedAuthRecord{Terms: terms, PreviewTokenID: stagedToken})
 			}
 		}
@@ -965,7 +965,7 @@ func (e *proposalEngine) queuedSubmitBlockers(prop rpc.TradeProposal, rec *queue
 	if e == nil || e.server == nil || rec == nil {
 		return unauthorised
 	}
-	grant := e.server.queuedGrant.Load()
+	grant := e.server.brokerWrites.queuedGrant.Load()
 	current, ok := e.queued.get(rec.Terms.QueueID)
 	if grant == nil || grant.QueueID != rec.Terms.QueueID || grant.Key != prop.Key || grant.Bucket != prop.Bucket || !ok || !current.waiting() {
 		return unauthorised
@@ -985,21 +985,21 @@ func (s *Server) daemonOwnerQueuedOriginBlockers() []rpc.TradingBlocker {
 	unauthorised := []rpc.TradingBlocker{{Code: "daemon_origin_unauthorised",
 		Message: "daemon-owner-queued writes are issued only by the daemon's queued executor for an armed, owner-signed record",
 		Action:  "Queue the proposal through Desk, or submit it by hand."}}
-	if s == nil || s.tradeProposals == nil {
+	if s == nil || s.engines.tradeProposals == nil {
 		return unauthorised
 	}
-	grant := s.queuedGrant.Load()
+	grant := s.brokerWrites.queuedGrant.Load()
 	if grant == nil {
 		return unauthorised
 	}
-	rec, ok := s.tradeProposals.queued.get(grant.QueueID)
+	rec, ok := s.engines.tradeProposals.queued.get(grant.QueueID)
 	// A triggered trail re-pricing its sale cancels its own working order,
 	// and only that one (queuedGrantCoversCancel).
 	ownSale := ok && grant.CancelOrderRef != "" && queuedPlanTrail(rec.Terms) && rec.State == rpc.QueuedAuthSent && rec.OrderRef == grant.CancelOrderRef
 	if !ok || !rec.liveIntent() && !ownSale || rec.Terms.Key != grant.Key || rec.Terms.Bucket != grant.Bucket || rec.CancelRequested || !rec.MandateEndedAt.IsZero() {
 		return unauthorised
 	}
-	now := s.tradeProposals.clock()
+	now := s.engines.tradeProposals.clock()
 	if now.Before(rec.Terms.NotBefore) || !ownerQueueProtection(rec.Terms) && !now.Before(rec.Terms.NotAfter) {
 		return []rpc.TradingBlocker{{Code: "queued_window_closed", Message: "The signed queue send window is not open."}}
 	}
@@ -1057,7 +1057,7 @@ func (e *proposalEngine) queuedIntentGateBlockers(p rpc.TradeProposal, own *queu
 		return nil
 	}
 	if own != nil && own.Terms.QueueID == rec.Terms.QueueID && e.server != nil {
-		if grant := e.server.queuedGrant.Load(); grant != nil && grant.QueueID == rec.Terms.QueueID {
+		if grant := e.server.brokerWrites.queuedGrant.Load(); grant != nil && grant.QueueID == rec.Terms.QueueID {
 			return nil
 		}
 	}

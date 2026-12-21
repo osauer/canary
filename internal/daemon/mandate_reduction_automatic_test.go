@@ -20,7 +20,7 @@ const automaticMandateAuthority = `pre_authorised = ["mandate_reduction"]`
 // the engine's own row constructor and flags.
 func (r *automaticTestRig) mandateProposal(row rpc.PositionView, qty, rank, batch int) rpc.TradeProposal {
 	r.t.Helper()
-	policy, status := r.server.protectionPolicies.Active()
+	policy, status := r.server.policies.protectionPolicies.Active()
 	effect := rpc.OrderPositionEffectReduce
 	if float64(qty) == row.Quantity {
 		effect = rpc.OrderPositionEffectClose

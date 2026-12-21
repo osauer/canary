@@ -143,7 +143,7 @@ const mandateHistoryRequestKeep = 24 * time.Hour
 // not need yet: the order that needed them was refused unmeasured, and a
 // retry once they are fresh is measured.
 func (s *Server) requestMandateHistory(needs ...mandateHistoryNeed) {
-	st := &s.mandateHistory
+	st := &s.engines.mandateHistory
 	st.mu.Lock()
 	defer st.mu.Unlock()
 	if st.requested == nil {
@@ -161,7 +161,7 @@ func (s *Server) requestMandateHistory(needs ...mandateHistoryNeed) {
 // mandateHistoryRequests lists the standing requests, dropping the ones
 // older than mandateHistoryRequestKeep.
 func (s *Server) mandateHistoryRequests(now time.Time) []mandateHistoryNeed {
-	st := &s.mandateHistory
+	st := &s.engines.mandateHistory
 	st.mu.Lock()
 	defer st.mu.Unlock()
 	var out []mandateHistoryNeed
@@ -301,7 +301,7 @@ func mandateOptionUnderlyingContract(sym, ccy string) rpc.ContractParams {
 }
 
 func (s *Server) mandateHistorySeries(ctx context.Context, key string) *mandateHistorySeries {
-	st := &s.mandateHistory
+	st := &s.engines.mandateHistory
 	st.mu.Lock()
 	defer st.mu.Unlock()
 	if st.series == nil {
@@ -361,7 +361,7 @@ func validMandateSeries(s mandateHistorySeries) error {
 // saveMandateSeries writes one series through to SQLite and the cache. A
 // failed write keeps the fresh series in memory for this process and says so.
 func (s *Server) saveMandateSeries(ctx context.Context, series *mandateHistorySeries) error {
-	st := &s.mandateHistory
+	st := &s.engines.mandateHistory
 	st.mu.Lock()
 	defer st.mu.Unlock()
 	if st.series == nil {
@@ -475,7 +475,7 @@ func mandateSeriesInput(series *mandateHistorySeries, now time.Time) mandate.Ser
 }
 
 func (s *Server) startMandateHistoryRefresh(ctx context.Context) {
-	s.marketData.loopWG.Go(func() {
+	s.marketCaches.marketData.loopWG.Go(func() {
 		ticker := time.NewTicker(mandateHistoryRefreshTick)
 		defer ticker.Stop()
 		for {
@@ -495,7 +495,7 @@ func (s *Server) startMandateHistoryRefresh(ctx context.Context) {
 // the background lane. Nothing runs while the constitution carries no
 // [mandate] table, so an inactive mandate costs no broker read.
 func (s *Server) refreshMandateHistoryOnce(ctx context.Context) {
-	if s.riskPolicies == nil || !s.riskPolicies.snapshot().policy.MandateActive() {
+	if s.policies.riskPolicies == nil || !s.policies.riskPolicies.snapshot().policy.MandateActive() {
 		return
 	}
 	c := s.brokerReads()
@@ -513,7 +513,7 @@ func (s *Server) refreshMandateHistoryOnce(ctx context.Context) {
 	// The core's contract first, from IBKR's record for its ISIN, so the
 	// book's needs know its line and the core's read names the listing as
 	// IBKR does (core_resolve.go).
-	coreLine := s.coreResolve(ctx, s.riskPolicies.snapshot().policy)
+	coreLine := s.coreResolve(ctx, s.policies.riskPolicies.snapshot().policy)
 	needs := s.mandateHistoryNeedsWithRequests(ctx, pos, base, s.nowUTC())
 	if coreLine != nil {
 		needs = append(needs, coreSeriesNeed(coreLine))
@@ -559,7 +559,7 @@ func (s *Server) refreshMandateSeries(ctx context.Context, c mandateHistorySessi
 	if r, ok := s.mandateHistoryRefusalFor(ctx, need.Key); ok && r.Market == market && completed <= r.Session {
 		return
 	}
-	st := &s.mandateHistory
+	st := &s.engines.mandateHistory
 	st.mu.Lock()
 	attempt, seen := st.attempts[need.Key]
 	sameSession := seen && c.Current(attempt.session) && attempt.session == session && attempt.market == market && completed <= attempt.completedSession
@@ -595,7 +595,7 @@ func (s *Server) readMandateSeries(ctx context.Context, need mandateHistoryNeed,
 	readCtx, cancel := context.WithTimeout(ibkrlib.WithRequestPriority(ctx, ibkrlib.PriorityBackground), mandateHistoryRefreshWindow)
 	fresh, err := s.fetchMandateSeries(readCtx, need, now)
 	cancel()
-	st := &s.mandateHistory
+	st := &s.engines.mandateHistory
 	if err != nil {
 		if ctx.Err() == nil && !errors.Is(err, ibkrlib.ErrIBKRUnavailable) {
 			st.mu.Lock()
@@ -654,7 +654,7 @@ func (s *Server) noteMandateHistoryRefusal(ctx context.Context, need mandateHist
 // authority keeps it in memory.
 func (s *Server) mandateHistoryRefusalFor(ctx context.Context, key string) (mandateHistoryRefusal, bool) {
 	s.loadMandateHistoryRefusals(ctx)
-	st := &s.mandateHistory
+	st := &s.engines.mandateHistory
 	st.mu.Lock()
 	defer st.mu.Unlock()
 	r, ok := st.refusals[key]
@@ -662,7 +662,7 @@ func (s *Server) mandateHistoryRefusalFor(ctx context.Context, key string) (mand
 }
 
 func (s *Server) loadMandateHistoryRefusals(ctx context.Context) {
-	st := &s.mandateHistory
+	st := &s.engines.mandateHistory
 	st.mu.Lock()
 	loaded := st.refusalsLoaded
 	st.mu.Unlock()
@@ -696,7 +696,7 @@ func (s *Server) loadMandateHistoryRefusals(ctx context.Context) {
 // nil, and writes the record through.
 func (s *Server) setMandateHistoryRefusal(ctx context.Context, key string, r *mandateHistoryRefusal) {
 	s.loadMandateHistoryRefusals(ctx)
-	st := &s.mandateHistory
+	st := &s.engines.mandateHistory
 	st.mu.Lock()
 	defer st.mu.Unlock()
 	if st.refusals == nil {
@@ -726,7 +726,7 @@ func (s *Server) setMandateHistoryRefusal(ctx context.Context, key string, r *ma
 // mandateSeriesFailure is a series' last failed read since its last
 // successful one: the broker's answer and when it came.
 func (s *Server) mandateSeriesFailure(key string) (string, time.Time) {
-	st := &s.mandateHistory
+	st := &s.engines.mandateHistory
 	st.mu.Lock()
 	f := st.failures[key]
 	st.mu.Unlock()

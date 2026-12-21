@@ -23,7 +23,7 @@ import (
 
 func (s *Server) handleRiskPolicySnapshot(ctx context.Context, _ *rpc.Request) (*rpc.RiskPolicyResult, error) {
 	now := time.Now()
-	mgr := s.riskPolicies.snapshot()
+	mgr := s.policies.riskPolicies.snapshot()
 	res := &rpc.RiskPolicyResult{
 		AsOf:    now,
 		Status:  mgr.status,
@@ -66,9 +66,9 @@ func (s *Server) handleRiskPolicySnapshot(ctx context.Context, _ *rpc.Request) (
 	}
 
 	scope := s.currentBrokerStateScope()
-	res.Capital = s.riskCapital.Report(mgr.policy, obs, scope)
+	res.Capital = s.policies.riskCapital.Report(mgr.policy, obs, scope)
 	res.Limits = risk.ConstitutionLimits(mgr.policy)
-	res.Overrides = s.riskCapital.ActiveOverridesForScope(scope)
+	res.Overrides = s.policies.riskCapital.ActiveOverridesForScope(scope)
 	res.Inventory = s.riskPolicyInventory(mgr.policy)
 	res.SignoffRequired = mgr.policy != nil && mgr.policy.SignoffRequired()
 	res.InputHealth = health
@@ -96,11 +96,11 @@ const policyCheckPositionsTimeout = 5 * time.Second
 // policy.snapshot carries it to the CLI's check (`canary policy check`
 // reads the files itself and asks the daemon for what only it measures).
 func (s *Server) policyCheckMandate(now time.Time) *PolicyCheckMandate {
-	c := s.riskPolicies.snapshot().policy
-	if !c.MandateActive() || s.riskCapital == nil {
+	c := s.policies.riskPolicies.snapshot().policy
+	if !c.MandateActive() || s.policies.riskCapital == nil {
 		return nil
 	}
-	capital, realised := s.riskCapital.MandateCapitalForScope(c, s.currentBrokerStateScope(), now)
+	capital, realised := s.policies.riskCapital.MandateCapitalForScope(c, s.currentBrokerStateScope(), now)
 	return &PolicyCheckMandate{Known: capital.Known, Reason: strings.Join(capital.Reasons, "; "), DrawdownPct: capital.DrawdownPct, Room: capital.Room,
 		Samples: realised.Samples, Vol20Pct: realised.Vol20Pct, Vol60Pct: realised.Vol60Pct, BaseCurrency: capital.BaseCurrency}
 }
@@ -142,8 +142,8 @@ func (s *Server) riskPolicyInventory(c *risk.Constitution) []rpc.PolicyPinStatus
 		pinStatus("rulebook", pinOf(c, func(cc *risk.Constitution) *risk.ConstitutionPolicyPin { return cc.Inventory.Rulebook }), rb.ID, strconv.Itoa(rb.Version)),
 		pinStatus("stress", pinOf(c, func(cc *risk.Constitution) *risk.ConstitutionPolicyPin { return cc.Inventory.Stress }), stress.PolicyProfile(), stress.PolicyVersion()),
 	}
-	if s.protectionPolicies != nil {
-		st := s.protectionPolicies.Status()
+	if s.policies.protectionPolicies != nil {
+		st := s.policies.protectionPolicies.Status()
 		rows = append(rows, pinStatus("protection", pinOf(c, func(cc *risk.Constitution) *risk.ConstitutionPolicyPin { return cc.Inventory.Protection }), st.PolicyID, strconv.Itoa(st.PolicyVersion)))
 	} else {
 		rows = append(rows, rpc.PolicyPinStatus{Policy: "protection", Status: "unavailable"})
@@ -191,8 +191,8 @@ func (s *Server) handleRiskPolicyCapitalEvent(_ context.Context, req *rpc.Reques
 	if err := requireHumanRiskPolicyOrigin(p.Origin); err != nil {
 		return nil, err
 	}
-	s.reconMu.Lock()
-	defer s.reconMu.Unlock()
+	s.engines.reconMu.Lock()
+	defer s.engines.reconMu.Unlock()
 	scope := s.currentBrokerStateScope()
 	if !brokerScopeConcrete(scope) {
 		return nil, errBadRequest("capital events require one selected broker account")
@@ -213,8 +213,8 @@ func (s *Server) handleRiskPolicyCapitalEvent(_ context.Context, req *rpc.Reques
 	if !sameBrokerScope(scope, s.currentBrokerStateScope()) {
 		return nil, errBadRequest("the selected broker account changed while the capital event was being checked; review the current state and retry")
 	}
-	pol := s.riskPolicies.snapshot().policy
-	ev, err := s.riskCapital.ApplyCapitalEventForPolicyScope(p, normalizedWriteOrigin(p.Origin), pol, scope, recon)
+	pol := s.policies.riskPolicies.snapshot().policy
+	ev, err := s.policies.riskCapital.ApplyCapitalEventForPolicyScope(p, normalizedWriteOrigin(p.Origin), pol, scope, recon)
 	if err != nil {
 		return nil, errBadRequest(err.Error())
 	}
@@ -260,7 +260,7 @@ func (s *Server) reconcileReportAssessmentForScope(reportID string, scope broker
 	if rep.ReportID != reportID {
 		return rep, []string{fmt.Sprintf("report %s is superseded; review the current report %s (`canary recon`) and sign that off", reportID, rep.ReportID)}
 	}
-	pol := s.riskPolicies.snapshot().policy
+	pol := s.policies.riskPolicies.snapshot().policy
 	rc := reconPolicyOf(pol)
 	if rc == nil {
 		return rep, []string{"recon.* policy keys are unapproved; reconcile is unavailable until they exist in the risk policy"}
@@ -393,8 +393,8 @@ func (s *Server) handleReconDismiss(_ context.Context, req *rpc.Request) (*rpc.R
 }
 
 func (s *Server) dismissReconLine(p rpc.ReconDismissParams) (*rpc.RiskPolicyWriteResult, error) {
-	s.reconMu.Lock()
-	defer s.reconMu.Unlock()
+	s.engines.reconMu.Lock()
+	defer s.engines.reconMu.Unlock()
 	scope := s.currentBrokerStateScope()
 	if !brokerScopeConcrete(scope) {
 		return nil, errBadRequest("reconciliation requires one selected broker account")
@@ -424,9 +424,9 @@ func (s *Server) dismissReconLine(p rpc.ReconDismissParams) (*rpc.RiskPolicyWrit
 	if !sameBrokerScope(scope, s.currentBrokerStateScope()) {
 		return nil, errBadRequest("the selected broker account changed before the reconciliation decision could be saved; review the current report and retry")
 	}
-	if err := s.riskCapital.RecordGovernanceEventForScope(map[string]any{
+	if err := s.policies.riskCapital.RecordGovernanceEventForScope(map[string]any{
 		"version": 1, "at": now, "kind": "recon_dismiss", "line_id": lineID, "reason": reason,
-		"report": rep.ReportID, "policy_fingerprint": constitutionFingerprint(s.riskPolicies.snapshot().policy),
+		"report": rep.ReportID, "policy_fingerprint": constitutionFingerprint(s.policies.riskPolicies.snapshot().policy),
 	}, scope); err != nil {
 		return nil, fmt.Errorf("persist reconciliation dismissal: %w", err)
 	}
@@ -442,8 +442,8 @@ func (s *Server) handleRiskPolicyOverride(_ context.Context, req *rpc.Request) (
 	if err := requireHumanRiskPolicyOrigin(p.Origin); err != nil {
 		return nil, err
 	}
-	mgr := s.riskPolicies.snapshot()
-	rec, err := s.riskCapital.GrantOverrideForScope(p, mgr.policy, s.currentBrokerStateScope())
+	mgr := s.policies.riskPolicies.snapshot()
+	rec, err := s.policies.riskCapital.GrantOverrideForScope(p, mgr.policy, s.currentBrokerStateScope())
 	if err != nil {
 		return nil, errBadRequest(err.Error())
 	}
@@ -461,8 +461,8 @@ func (s *Server) handleRiskPolicyResetDrawdown(_ context.Context, req *rpc.Reque
 	if err := requireHumanRiskPolicyOrigin(p.Origin); err != nil {
 		return nil, err
 	}
-	mgr := s.riskPolicies.snapshot()
-	if err := s.riskCapital.ResetDrawdownForScope(p.Reason, mgr.policy, s.currentBrokerStateScope()); err != nil {
+	mgr := s.policies.riskPolicies.snapshot()
+	if err := s.policies.riskCapital.ResetDrawdownForScope(p.Reason, mgr.policy, s.currentBrokerStateScope()); err != nil {
 		return nil, errBadRequest(err.Error())
 	}
 	return &rpc.RiskPolicyWriteResult{
@@ -482,7 +482,7 @@ func (s *Server) handleRiskPolicyCorrectPeak(_ context.Context, req *rpc.Request
 	if p.FromStatements == (p.PeakBase != 0) {
 		return nil, errBadRequest("choose exactly one anchor: from_statements or an explicit peak value")
 	}
-	mgr := s.riskPolicies.snapshot()
+	mgr := s.policies.riskPolicies.snapshot()
 	peak, asOf, source := p.PeakBase, time.Time{}, "manual"
 	if p.FromStatements {
 		bt := s.buildReconBacktest()
@@ -495,7 +495,7 @@ func (s *Server) handleRiskPolicyCorrectPeak(_ context.Context, req *rpc.Request
 		}
 		peak, asOf, source = bt.Replay.ReplayedPeakBase, bt.Replay.ReplayedPeakAt, "statement_replay"
 	}
-	from, err := s.riskCapital.CorrectPeakForScope(peak, asOf, source, p.Reason, mgr.policy, s.currentBrokerStateScope())
+	from, err := s.policies.riskCapital.CorrectPeakForScope(peak, asOf, source, p.Reason, mgr.policy, s.currentBrokerStateScope())
 	if err != nil {
 		return nil, errBadRequest(err.Error())
 	}
@@ -537,7 +537,7 @@ const capitalNotDeclaredCode = "capital_not_declared"
 // refuse a staged order as they refuse a placed one, and a latch refuses
 // whatever the policy declares.
 func (s *Server) riskPolicyBrakeFor(draft rpc.OrderDraft, position rpc.OrderPositionImpact, stage bool) (*rpc.TradingBlocker, []rpc.DataWarning) {
-	if s.riskPolicies == nil || s.riskCapital == nil {
+	if s.policies.riskPolicies == nil || s.policies.riskCapital == nil {
 		return nil, nil
 	}
 	if !s.riskAddingOrder(draft, position) {
@@ -619,7 +619,7 @@ func (s *Server) riskPolicyBrakeErrorFor(draft rpc.OrderDraft, position rpc.Orde
 // risk-adding order per latch episode. Persistence failure cannot alter the
 // refusal.
 func (s *Server) recordBrakeRefusal(evaluation riskPolicyEvaluation, now time.Time) {
-	if s.nudges == nil {
+	if s.policies.nudges == nil {
 		return
 	}
 	if s.testSeams.shadowBookkeepingHook != nil {
@@ -627,6 +627,6 @@ func (s *Server) recordBrakeRefusal(evaluation riskPolicyEvaluation, now time.Ti
 	}
 	authority := s.nudgeAuthorityForPolicy(evaluation, now)
 	if authority.eligible && authority.capitalNudge.LatchOpen {
-		_ = s.nudges.recordShadow(authority.policyIdentity, authority.capitalNudge.Episode, true, false, true)
+		_ = s.policies.nudges.recordShadow(authority.policyIdentity, authority.capitalNudge.Episode, true, false, true)
 	}
 }

@@ -70,12 +70,12 @@ func (s *Server) startMacroSources(ctx context.Context) {
 	// A custom StateDatabasePath is the existing offline/test authority seam.
 	// It can serve retained fixtures but must not start external network readers.
 	s.mu.Lock()
-	s.macro = c
+	s.storage.macro = c
 	s.mu.Unlock()
-	if !s.productionStateDatabase || s.disableMacroSources {
+	if !s.storage.productionStateDatabase || s.storage.disableMacroSources {
 		return
 	}
-	s.macroLoopWG.Go(func() {
+	s.storage.macroLoopWG.Go(func() {
 		ticker := time.NewTicker(5 * time.Minute)
 		defer ticker.Stop()
 		for {
@@ -201,7 +201,7 @@ func macroSourceFailure(err error, failedAt time.Time) *rpc.SourceFailure {
 // macroSourceFailures copies each failing source's typed cause for health rows.
 func (s *Server) macroSourceFailures() map[string]rpc.SourceFailure {
 	s.mu.Lock()
-	cache := s.macro
+	cache := s.storage.macro
 	s.mu.Unlock()
 	out := map[string]rpc.SourceFailure{}
 	if cache == nil {
@@ -246,7 +246,7 @@ func (s *Server) macroSnapshotWindow(start, end string) rpc.MacroSnapshotResult 
 	now := s.orderNow().UTC()
 	out := rpc.MacroSnapshotResult{AsOf: now, WindowStart: start, WindowEnd: end, CoverageStatus: "partial", Events: []rpc.MacroEvent{}, Publications: []rpc.MacroPublication{}, Sources: []rpc.MacroSource{}}
 	s.mu.Lock()
-	cache := s.macro
+	cache := s.storage.macro
 	s.mu.Unlock()
 	if cache == nil {
 		for _, spec := range macrosource.Specs() {

@@ -32,12 +32,12 @@ func indexLossServer(t *testing.T, pos *rpc.PositionsResult) *Server {
 func keepMandateEvaluation(t *testing.T, s *Server, pos *rpc.PositionsResult) *mandate.Input {
 	t.Helper()
 	s.now = func() time.Time { return mandateTestNow }
-	if s.riskPolicies == nil {
-		s.riskPolicies = newRiskPolicyManager("", time.Minute, nil)
+	if s.policies.riskPolicies == nil {
+		s.policies.riskPolicies = newRiskPolicyManager("", time.Minute, nil)
 	}
-	s.riskPolicies.active = testMandateConstitution()
+	s.policies.riskPolicies.active = testMandateConstitution()
 	fixture := mandateReductionFixture(t, pos, 0.5, 1000000, 0)
-	s.mandateVerdicts.set(fixture.Result, fixture.Input, mandateTestNow, s.riskPolicies.snapshot().policy.FingerprintKey(), false, s.captureMandateBookBinding())
+	s.engines.mandateVerdicts.set(fixture.Result, fixture.Input, mandateTestNow, s.policies.riskPolicies.snapshot().policy.FingerprintKey(), false, s.captureMandateBookBinding())
 	return fixture.Input
 }
 
@@ -147,7 +147,7 @@ func TestReducePlanPricesNamedProposals(t *testing.T) {
 	trail := sell("ts-SYNB", "SYNB", 9102, 200)
 	trail.Bucket, trail.OrderType = rpc.TradeProposalBucketTrailingStop, rpc.OrderTypeTRAIL
 	scope := brokerStateScope{Account: "DU1234567", Mode: rpc.AccountModePaper}
-	s.tradeProposals = &proposalEngine{server: s, scope: func() brokerStateScope { return scope },
+	s.engines.tradeProposals = &proposalEngine{server: s, scope: func() brokerStateScope { return scope },
 		snapshot: rpc.TradeProposalSnapshot{Kind: rpc.TradeProposalSnapshotKind, Revision: "snap-1", AccountID: scope.Account, AccountMode: scope.Mode,
 			Proposals: []rpc.TradeProposal{sell("rr-SPY", "SPY", 9101, 40), sell("rr-SYNB", "SYNB", 9102, 50), trail}}}
 
@@ -155,7 +155,7 @@ func TestReducePlanPricesNamedProposals(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	served := s.tradeProposals.snapshotForRead(false, false)
+	served := s.engines.tradeProposals.snapshotForRead(false, false)
 	if plan.Mode != rpc.ReduceModeProposals || !plan.PlanOnly || plan.LegCount != 2 || plan.BlockedCount != 0 || plan.BaseCurrency != "EUR" {
 		t.Fatalf("plan = %+v, want two priced legs in EUR", plan)
 	}
@@ -286,7 +286,7 @@ func TestReducePlanOfProposalsScoresAsTheSweep(t *testing.T) {
 	trail := sell("ts-SPY", rows[0], 100)
 	trail.Bucket, trail.OrderType = rpc.TradeProposalBucketTrailingStop, rpc.OrderTypeTRAIL
 	scope := brokerStateScope{Account: "DU1234567", Mode: rpc.AccountModePaper}
-	s.tradeProposals = &proposalEngine{server: s, scope: func() brokerStateScope { return scope },
+	s.engines.tradeProposals = &proposalEngine{server: s, scope: func() brokerStateScope { return scope },
 		snapshot: rpc.TradeProposalSnapshot{Kind: rpc.TradeProposalSnapshotKind, Revision: "snap-1", AccountID: scope.Account, AccountMode: scope.Mode,
 			Proposals: []rpc.TradeProposal{sell("rr-SPY", rows[0], 40), sell("ox-SPY", rows[1], 4), trail}}}
 

@@ -211,7 +211,7 @@ func reduceScopedCandidates(pos *rpc.PositionsResult, p rpc.TradeProposalReduceP
 // streak) measures the book now.
 func (s *Server) reduceMandateInput(ctx context.Context) (*mandate.Input, string) {
 	input, _, why := s.mandateCurrentInput()
-	if input == nil && s.riskPolicies != nil {
+	if input == nil && s.policies.riskPolicies != nil {
 		s.evaluateMandate(ctx, true)
 		input, _, why = s.mandateCurrentInput()
 	}

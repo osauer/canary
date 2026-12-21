@@ -108,7 +108,7 @@ func prunePolicyBackups(path string, now time.Time) (removed int, bytes int64, e
 // materialises the policy files (ensurePolicyFiles) prunes them, so there is
 // exactly one writer, the same one that made the backups.
 func (s *Server) prunePolicyBackupsAfterStart() {
-	if s == nil || !s.ensurePolicyFiles {
+	if s == nil || !s.policies.ensurePolicyFiles {
 		return
 	}
 	set := PolicyFileSetFor(s.cfg)

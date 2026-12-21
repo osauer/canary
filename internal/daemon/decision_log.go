@@ -159,7 +159,7 @@ type proposalDecision struct {
 // when the file cannot be written and otherwise stays quiet: the log level
 // governs the daemon log, never this record.
 func (e *proposalEngine) recordDecision(d proposalDecision) {
-	if e == nil || e.server == nil || e.server.decisions == nil {
+	if e == nil || e.server == nil || e.server.orders.decisions == nil {
 		return
 	}
 	ev := decisionEvent{TS: e.clock(), Svc: "canary", Event: "proposal." + d.event, Bucket: d.prop.Bucket, Mode: d.mode,
@@ -196,8 +196,8 @@ func (e *proposalEngine) recordDecision(d proposalDecision) {
 		}
 	}
 	ev.Reason = boundedDecisionReason(ev.Reason)
-	if err := e.server.decisions.append(ev); err != nil {
-		l := e.server.decisions
+	if err := e.server.orders.decisions.append(ev); err != nil {
+		l := e.server.orders.decisions
 		l.mu.Lock()
 		first := !l.warned
 		l.warned = true

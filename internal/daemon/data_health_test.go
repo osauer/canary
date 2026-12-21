@@ -28,7 +28,7 @@ func TestDataHealthUnknownCoverageAndPassiveRead(t *testing.T) {
 	if r.Summary.Problems != 2 {
 		t.Fatalf("connection and reporting causes should remain distinct: %+v", r.Summary)
 	}
-	if s.dataHealth.wake != nil || s.connector != nil || s.marketData.interest != nil {
+	if s.marketCaches.dataHealth.wake != nil || s.connector != nil || s.marketCaches.marketData.interest != nil {
 		t.Fatal("passive report started acquisition")
 	}
 	first := r

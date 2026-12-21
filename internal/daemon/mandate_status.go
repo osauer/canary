@@ -47,7 +47,7 @@ func (s *Server) mandateStatusSince(ctx context.Context, status string, at time.
 	if s == nil || status == "" {
 		return time.Time{}
 	}
-	clock := &s.mandateStatus
+	clock := &s.engines.mandateStatus
 	clock.mu.Lock()
 	defer clock.mu.Unlock()
 	if !clock.loaded {
@@ -73,8 +73,8 @@ func (s *Server) mandateStatusSince(ctx context.Context, status string, at time.
 	}
 	previous := clock.doc
 	clock.doc = mandateStatusDocV1{Version: mandateStatusDocVer, Status: status, Since: at.UTC()}
-	if previous.Status != "" && s.riskCapital != nil {
-		s.riskCapital.appendRiskPolicyJournal(map[string]any{
+	if previous.Status != "" && s.policies.riskCapital != nil {
+		s.policies.riskCapital.appendRiskPolicyJournal(map[string]any{
 			"version": 1, "at": at.UTC(), "kind": "mandate_status_changed",
 			"from": previous.Status, "to": status, "held_seconds": int64(at.Sub(previous.Since) / time.Second),
 		})

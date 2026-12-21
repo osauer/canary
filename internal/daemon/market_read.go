@@ -87,7 +87,7 @@ func (s *Server) handleMarketRead(ctx context.Context, req *rpc.Request) (*rpc.M
 	if err := rpc.ValidateMarketReadParams(req.Params); err != nil {
 		return nil, errBadRequest(err.Error())
 	}
-	cache := &s.marketRead
+	cache := &s.marketCaches.marketRead
 	// The held block names the account's underlyings, so a read serves only
 	// the account scope it was taken in.
 	scope := s.currentBrokerStateScope()
@@ -381,7 +381,7 @@ func (s *Server) requestMarketReadHistory(p rpc.MarketHistoryParams, now time.Ti
 	if err != nil {
 		return
 	}
-	cache := &s.marketRead
+	cache := &s.marketCaches.marketRead
 	cache.mu.Lock()
 	if at, ok := cache.requested[key]; ok && now.Sub(at) < marketReadRetryAfter {
 		cache.mu.Unlock()
@@ -409,7 +409,7 @@ func (s *Server) requestMarketReadHistory(p rpc.MarketHistoryParams, now time.Ti
 // sessions for a volume baseline. A routine refresh reads only the recent
 // tail, so a record that lost its earlier days would otherwise stay short.
 func (s *Server) seedMarketReadBaseline(date string) {
-	cache := &s.marketRead
+	cache := &s.marketCaches.marketRead
 	cache.mu.Lock()
 	if cache.seeded == date {
 		cache.mu.Unlock()
@@ -449,8 +449,8 @@ func (s *Server) seedIntradayHistory(ctx context.Context, p rpc.MarketHistoryPar
 	if err != nil {
 		return err
 	}
-	s.marketData.storeMu.Lock()
-	defer s.marketData.storeMu.Unlock()
+	s.marketCaches.marketData.storeMu.Lock()
+	defer s.marketCaches.marketData.storeMu.Unlock()
 	latest, _, err := s.loadMarketHistory(ctx, key)
 	if err != nil {
 		return err

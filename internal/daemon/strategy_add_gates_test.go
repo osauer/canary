@@ -20,7 +20,7 @@ func journalWorkingStrategyOrder(t *testing.T, s *Server, draft rpc.OrderDraft, 
 	ev := strategyPreviewJournalEvent(draft, rpc.TradingStatus{Account: scope.Account, Mode: scope.Mode, ClientID: 31, Endpoint: "127.0.0.1:4002"}, ref+"-token", s.orderNow(), rpc.OrderWhatIfResult{})
 	ev.Type, ev.ReservedOrderID = orderJournalEventSendAttempted, id
 	ev.Remaining, ev.Status = float64(draft.Quantity), "Submitted"
-	if err := s.orderJournal.Append(ev); err != nil {
+	if err := s.orders.orderJournal.Append(ev); err != nil {
 		t.Fatal(err)
 	}
 }

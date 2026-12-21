@@ -85,8 +85,8 @@ func TestBudgetHoldingLocksAutomaticAdmissionAndRevalidation(t *testing.T) {
 			rec := rig.record(prop.Key, revision)
 			rig.notice(rec)
 			prop.Revision = revision
-			rig.server.automaticGrant.Store(&automaticWriteGrant{Key: prop.Key, Revision: revision, Bucket: preAuthorisedBucketBudgetReduction, Quantity: prop.Quantity})
-			defer rig.server.automaticGrant.Store(nil)
+			rig.server.brokerWrites.automaticGrant.Store(&automaticWriteGrant{Key: prop.Key, Revision: revision, Bucket: preAuthorisedBucketBudgetReduction, Quantity: prop.Quantity})
+			defer rig.server.brokerWrites.automaticGrant.Store(nil)
 			if blockers := rig.engine.automaticSubmitBlockers(prop); len(blockers) != 0 {
 				t.Fatalf("precondition: unlocked budget refused: %+v", blockers)
 			}

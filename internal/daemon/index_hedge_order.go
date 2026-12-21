@@ -202,7 +202,7 @@ func (s *Server) indexHedgeCapRefusal(draft rpc.OrderDraft, heldShort float64) [
 		return []rpc.TradingBlocker{*b}
 	}
 	var mandateTable *risk.ConstitutionMandate
-	if c := s.riskPolicies.snapshot().policy; c != nil {
+	if c := s.policies.riskPolicies.snapshot().policy; c != nil {
 		mandateTable = c.Mandate
 	}
 	maxContracts, why := mandateTable.IndexHedgeMaxContracts()

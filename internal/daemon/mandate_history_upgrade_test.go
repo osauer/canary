@@ -58,7 +58,7 @@ func TestRetainedIntradayHistoryUpgrade(t *testing.T) {
 				} else if got == nil || len(got.Dates) != 1 || got.Dates[0] != tc.previous || got.Closes[0] != 99 {
 					t.Fatalf("load did not sanitize retained series: %+v", got)
 				}
-				if srv.mandateHistory.revisions[old.Key] != doc.Revision {
+				if srv.engines.mandateHistory.revisions[old.Key] != doc.Revision {
 					t.Fatal("CAS revision lost")
 				}
 				unchanged, ok, e := store.GetStateDocument(t.Context(), mandateHistoryScope(old.Key), stateKindMandateHistory)
@@ -80,7 +80,7 @@ func TestRetainedIntradayHistoryUpgrade(t *testing.T) {
 				again := &Server{coreStore: store, now: func() time.Time { return now }}
 				retained := again.mandateHistoryForNeed(t.Context(), need)
 				boundKey := bindMandateHistoryNeed(need).Key
-				if retained == nil || retained.Closes[0] != 120 || again.mandateHistory.revisions[boundKey] == 0 {
+				if retained == nil || retained.Closes[0] != 120 || again.engines.mandateHistory.revisions[boundKey] == 0 {
 					t.Fatalf("fresh result not durable: %+v", retained)
 				}
 				unchanged, ok, e = store.GetStateDocument(t.Context(), mandateHistoryScope(old.Key), stateKindMandateHistory)

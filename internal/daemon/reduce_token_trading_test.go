@@ -47,7 +47,7 @@ func newReduceTokenRig(t *testing.T, rows ...rpc.PositionView) *reduceTokenRig {
 	if err := signer.bindAuthority(head.AuthorityEpoch, head.SignerGeneration); err != nil {
 		t.Fatal(err)
 	}
-	srv.orderTokens = signer
+	srv.orders.orderTokens = signer
 	srv.testSeams.orderPreviewQuote = func(_ context.Context, c rpc.ContractParams, _ time.Duration) (rpc.OrderQuoteSnapshot, error) {
 		r.mu.Lock()
 		defer r.mu.Unlock()

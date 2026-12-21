@@ -230,8 +230,8 @@ func (s *Server) commitProtectionAlertShadow(ctx context.Context, input alertSha
 	// The notice is recorded only once its episode is in the registry: the
 	// veto window is measured from that moment, never from an observation
 	// the registry did not take.
-	if noticed := alertShadowAutomaticNoticed(input, snapshot); len(noticed) > 0 && s.tradeProposals != nil {
-		s.tradeProposals.markAutomaticNoticed(ctx, noticed, s.orderNow())
+	if noticed := alertShadowAutomaticNoticed(input, snapshot); len(noticed) > 0 && s.engines.tradeProposals != nil {
+		s.engines.tradeProposals.markAutomaticNoticed(ctx, noticed, s.orderNow())
 	}
 	return nil
 }

@@ -63,7 +63,7 @@ func (s *Server) recordDataHealth(row rpc.DataSourceHealth, session broker.Sessi
 	if row.ID == "" || instrumentHealthID(row.ID) {
 		return
 	}
-	state := &s.dataHealth
+	state := &s.marketCaches.dataHealth
 	observedAt := s.orderNow()
 	state.mu.Lock()
 	defer state.mu.Unlock()

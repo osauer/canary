@@ -501,7 +501,7 @@ func (e *proposalEngine) prepareExitPlan(ctx context.Context, p rpc.TradeProposa
 	if cut && carry {
 		return block("queue_request_invalid", "A plan with a cut level lasts its session; it cannot carry over.")
 	}
-	if !e.queued.attached() || s == nil || s.protectionPolicies == nil {
+	if !e.queued.attached() || s == nil || s.policies.protectionPolicies == nil {
 		return block("queue_unavailable", "Queued authorisations are unavailable.")
 	}
 	scope := e.currentScope()
@@ -632,7 +632,7 @@ func (e *proposalEngine) prepareExitPlan(ctx context.Context, p rpc.TradeProposa
 		startIn = new(*plan.StartInMinutes)
 	}
 	reference, referenceAt := e.exitPlanReferencePrice(ctx, underlying, now)
-	policy, status := s.protectionPolicies.Active()
+	policy, status := s.policies.protectionPolicies.Active()
 	planID, err := randomTokenID()
 	if err != nil {
 		return out, err

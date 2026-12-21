@@ -202,8 +202,8 @@ func TestDeskAuthorityFinalFenceHoldsThroughWire(t *testing.T) {
 	}
 	// The reader lease must remain held until transport finishes. TryLock gives
 	// a deterministic witness without a timing assertion or sleep.
-	if s.deskAuthorityMu.TryLock() {
-		s.deskAuthorityMu.Unlock()
+	if s.brokerWrites.deskAuthorityMu.TryLock() {
+		s.brokerWrites.deskAuthorityMu.Unlock()
 		release()
 		t.Fatal("revocation could finish before wire lease released")
 	}

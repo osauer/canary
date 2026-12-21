@@ -78,7 +78,7 @@ func (s *Server) annotateWebCash(ctx context.Context, res *rpc.AccountResult, co
 	}
 	reader := s.adapterFor(connector)
 	op := s.cfg.CashLedger
-	rows, err := s.cashLedger.read(ctx, ibkrledger.Options{URL: op.URL, BearerTokenFile: cashLedgerPath(op.BearerTokenFile), CACertFile: cashLedgerPath(op.CACertFile)}, accountSnapshotSource{reader: reader, binding: reader.BindingFor(session), scope: scope}, s.nowUTC)
+	rows, err := s.accounts.cashLedger.read(ctx, ibkrledger.Options{URL: op.URL, BearerTokenFile: cashLedgerPath(op.BearerTokenFile), CACertFile: cashLedgerPath(op.CACertFile)}, accountSnapshotSource{reader: reader, binding: reader.BindingFor(session), scope: scope}, s.nowUTC)
 	if err != nil {
 		fail(err.Error())
 		return

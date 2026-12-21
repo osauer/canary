@@ -183,7 +183,7 @@ func (s *Server) installRiskCapitalStore() {
 	if s == nil {
 		return
 	}
-	s.riskCapital = &riskCapitalStore{now: s.now, warnf: s.warnf}
+	s.policies.riskCapital = &riskCapitalStore{now: s.now, warnf: s.warnf}
 }
 
 func (st *riskCapitalStore) bindCore(ctx context.Context, core *corestore.Store) error {
@@ -2265,8 +2265,8 @@ func (s *Server) journalRiskPolicyTransition(prev, next string, c *risk.Constitu
 		entry["fingerprint_version"] = rpc.RiskConstitutionFingerprintVersion
 		entry["policy_fingerprint"] = c.FingerprintKey()
 	}
-	if s.riskCapital != nil {
-		_ = s.riskCapital.RecordDeskGovernanceEvent(entry)
+	if s.policies.riskCapital != nil {
+		_ = s.policies.riskCapital.RecordDeskGovernanceEvent(entry)
 	} else {
 		// Legacy unit/import helper only. A started daemon always binds the
 		// risk capital store before policy reload can emit transitions.

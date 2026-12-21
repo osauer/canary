@@ -40,22 +40,22 @@ func (s *Server) loadDataHealthHistory() {
 		return
 	}
 	var borrowFeeReceipt time.Time
-	if s.marketEvents != nil {
-		borrowFeeReceipt = s.marketEvents.borrowFeeReceiptAt()
+	if s.marketCaches.marketEvents != nil {
+		borrowFeeReceipt = s.marketCaches.marketEvents.borrowFeeReceiptAt()
 	}
 	raw, ok, err := loadMarketState(s.coreStore, "data-health-diagnostics", dataHealthHistoryKind)
 	var records []dataHealthDiagnostic
 	if err == nil && ok && (len(raw) > 2<<20 || json.Unmarshal(raw, &records) != nil || len(records) > 2048) {
 		err = errors.New("invalid data health history")
 	}
-	s.dataHealth.mu.Lock()
-	defer s.dataHealth.mu.Unlock()
+	s.marketCaches.dataHealth.mu.Lock()
+	defer s.marketCaches.dataHealth.mu.Unlock()
 	if err != nil {
-		s.dataHealth.historyUnavailable = true
+		s.marketCaches.dataHealth.historyUnavailable = true
 		return
 	}
-	if s.dataHealth.observations == nil {
-		s.dataHealth.observations = map[string]dataHealthObservation{}
+	if s.marketCaches.dataHealth.observations == nil {
+		s.marketCaches.dataHealth.observations = map[string]dataHealthObservation{}
 	}
 	now := s.orderNow()
 	for _, record := range records {
@@ -76,15 +76,15 @@ func (s *Server) loadDataHealthHistory() {
 			}
 		}
 		if !valid {
-			s.dataHealth.historyUnavailable = true
+			s.marketCaches.dataHealth.historyUnavailable = true
 			continue
 		}
 		history = append(history, rpc.DataHealthTransition{At: now, State: "unknown", Reason: "daemon_restart_observation_gap"})
 		history, truncated := retainDataHealthHistory(history, now)
 		row := rpc.DataSourceHealth{ID: record.ID, State: "unknown", Receiving: "Awaiting producer observation", FirstObserved: record.FirstObserved, LastSuccess: record.LastSuccess, History: history, HistoryTruncated: record.Truncated || truncated}
-		s.dataHealth.observations[record.ID] = dataHealthObservation{row: row}
+		s.marketCaches.dataHealth.observations[record.ID] = dataHealthObservation{row: row}
 	}
-	s.dataHealth.diagnosticRevision++
+	s.marketCaches.dataHealth.diagnosticRevision++
 }
 
 // legacyDiagnosticLastSuccess returns the last_success an unversioned record
@@ -108,31 +108,31 @@ func (s *Server) persistDataHealthHistory(ctx context.Context) {
 	if s.coreStore == nil {
 		return
 	}
-	s.dataHealth.mu.Lock()
-	revision := s.dataHealth.diagnosticRevision
-	successRevision := s.dataHealth.successRevision
+	s.marketCaches.dataHealth.mu.Lock()
+	revision := s.marketCaches.dataHealth.diagnosticRevision
+	successRevision := s.marketCaches.dataHealth.successRevision
 	now := s.orderNow()
-	if revision == s.dataHealth.persistedDiagnosticRevision {
+	if revision == s.marketCaches.dataHealth.persistedDiagnosticRevision {
 		// Only receipt clocks moved: they are display and restart context,
 		// not a transition, so they wait for the slower clock. Until 2026-12
 		// they bumped the diagnostic revision and the whole document was
 		// rewritten on every 30 s check.
 		// A wall-clock step backwards reads as elapsed.
-		since := now.Sub(s.dataHealth.successPersistedAt)
-		if successRevision == s.dataHealth.persistedSuccessRevision || (!s.dataHealth.successPersistedAt.IsZero() && since >= 0 && since < dataHealthSuccessPersistEvery) {
-			s.dataHealth.mu.Unlock()
+		since := now.Sub(s.marketCaches.dataHealth.successPersistedAt)
+		if successRevision == s.marketCaches.dataHealth.persistedSuccessRevision || (!s.marketCaches.dataHealth.successPersistedAt.IsZero() && since >= 0 && since < dataHealthSuccessPersistEvery) {
+			s.marketCaches.dataHealth.mu.Unlock()
 			return
 		}
 	}
-	records := make([]dataHealthDiagnostic, 0, len(s.dataHealth.observations))
-	for id, o := range s.dataHealth.observations {
+	records := make([]dataHealthDiagnostic, 0, len(s.marketCaches.dataHealth.observations))
+	for id, o := range s.marketCaches.dataHealth.observations {
 		if instrumentHealthID(id) {
 			continue
 		}
 		history, truncated := retainDataHealthHistory(slices.Clone(o.row.History), now)
 		records = append(records, dataHealthDiagnostic{Version: dataHealthDiagnosticVersion, ID: id, FirstObserved: o.row.FirstObserved, LastSuccess: o.row.LastSuccess, Transitions: history, Truncated: o.row.HistoryTruncated || truncated})
 	}
-	s.dataHealth.mu.Unlock()
+	s.marketCaches.dataHealth.mu.Unlock()
 	slices.SortFunc(records, func(a, b dataHealthDiagnostic) int { return a.FirstObserved.Compare(b.FirstObserved) })
 	raw, err := json.Marshal(records)
 	if err == nil && len(raw) > 2<<20 {
@@ -141,13 +141,13 @@ func (s *Server) persistDataHealthHistory(ctx context.Context) {
 	if err == nil {
 		err = saveMarketDocument(ctx, s.coreStore, "data-health-diagnostics", dataHealthHistoryKind, raw)
 	}
-	s.dataHealth.mu.Lock()
-	defer s.dataHealth.mu.Unlock()
-	s.dataHealth.historyUnavailable = err != nil
+	s.marketCaches.dataHealth.mu.Lock()
+	defer s.marketCaches.dataHealth.mu.Unlock()
+	s.marketCaches.dataHealth.historyUnavailable = err != nil
 	if err == nil {
-		s.dataHealth.persistedDiagnosticRevision = revision
-		s.dataHealth.persistedSuccessRevision = successRevision
-		s.dataHealth.successPersistedAt = now
+		s.marketCaches.dataHealth.persistedDiagnosticRevision = revision
+		s.marketCaches.dataHealth.persistedSuccessRevision = successRevision
+		s.marketCaches.dataHealth.successPersistedAt = now
 	}
 }
 

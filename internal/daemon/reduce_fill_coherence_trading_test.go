@@ -43,7 +43,7 @@ func TestReduceHoldsCapacityUntilFilledPositionCatchesUp(t *testing.T) {
 			if tc.name == "filled_stop" {
 				event.OrderType = "STP"
 			}
-			if err := r.srv.orderJournal.Append(event); err != nil {
+			if err := r.srv.orders.orderJournal.Append(event); err != nil {
 				t.Fatal(err)
 			}
 			r.srv.testSeams.reduceFillSnapshotForTest = func(context.Context, time.Duration) ([]*ibkrlib.RawPosition, error) {
@@ -87,7 +87,7 @@ func TestReduceFillDuringSnapshotOrBeforeWireRefuses(t *testing.T) {
 			preview := r.preview(reduceTestStockConID, 50)
 			if phase == "snapshot" {
 				scope := r.srv.currentBrokerStateScope()
-				if err := r.srv.orderJournal.Append(orderJournalEvent{Type: orderJournalEventSendAttempted, At: r.clock(), OrderRef: "synthetic-prior-fill", PreviewTokenID: "synthetic-prior-token", ReservedOrderID: 301, ClientID: 31, Endpoint: "127.0.0.1:4002", Account: scope.Account, Mode: scope.Mode, ConID: reduceTestStockConID, SecType: "STK", Action: "SELL", OrderType: "LMT", Quantity: 1, Filled: 1, Status: "Filled"}); err != nil {
+				if err := r.srv.orders.orderJournal.Append(orderJournalEvent{Type: orderJournalEventSendAttempted, At: r.clock(), OrderRef: "synthetic-prior-fill", PreviewTokenID: "synthetic-prior-token", ReservedOrderID: 301, ClientID: 31, Endpoint: "127.0.0.1:4002", Account: scope.Account, Mode: scope.Mode, ConID: reduceTestStockConID, SecType: "STK", Action: "SELL", OrderType: "LMT", Quantity: 1, Filled: 1, Status: "Filled"}); err != nil {
 					t.Fatal(err)
 				}
 			} else {

@@ -59,8 +59,10 @@ func TestSimulatorEdgeRequiresFlexUnlessSeededLocally(t *testing.T) {
 	srv := &Server{
 		cfg:       &config.Resolved{Gateway: config.Gateway{Account: SimulatorAccount, Port: &port}},
 		coreStore: store,
-		simulator: true,
 		now:       func() time.Time { return now },
+		sim: simulatorRuntime{
+			simulator: true,
+		},
 	}
 	edgeReq := &rpc.Request{Method: rpc.MethodEdgeSnapshot, Params: json.RawMessage(`{}`)}
 

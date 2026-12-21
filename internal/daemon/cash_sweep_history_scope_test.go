@@ -14,7 +14,11 @@ func TestCashSweepHistoryWithoutProposalsCannotCrossAccountScope(t *testing.T) {
 	for _, current := range []brokerStateScope{{Account: "UTESTB", Mode: "paper"}, {Account: "UTESTA", Mode: "live"}, {}} {
 		t.Run(current.Account+current.Mode, func(t *testing.T) {
 			e := &proposalEngine{scope: func() brokerStateScope { return current }, snapshot: rpc.TradeProposalSnapshot{Kind: rpc.TradeProposalSnapshotKind, AccountID: "UTESTA", AccountMode: "paper", CashSweep: &rpc.TradeProposalCashSweepStatus{Mode: "shadow", DecisionTrace: []rpc.CashSweepDecisionTrace{{At: time.Now().UTC(), Currencies: []rpc.CashSweepDecisionCurrency{{Currency: "USD", Cash: new(1000.)}}}}}}}
-			s := &Server{tradeProposals: e}
+			s := &Server{
+				engines: engineRuntime{
+					tradeProposals: e,
+				},
+			}
 			got := s.handleTradeProposalsSnapshot(&rpc.Request{})
 			if got.CashSweep != nil || len(got.Proposals) != 0 || len(got.Blockers) == 0 {
 				t.Fatal("old scoped cash history leaked across account/mode change", got)
@@ -30,7 +34,11 @@ func TestCashSweepHistoryServeGuardAlsoFencesScopedBudget(t *testing.T) {
 	for _, current := range []brokerStateScope{{Account: "UTESTB", Mode: "paper"}, {Account: "UTESTA", Mode: "live"}, {}} {
 		t.Run(current.Account+current.Mode, func(t *testing.T) {
 			e := &proposalEngine{scope: func() brokerStateScope { return current }, snapshot: rpc.TradeProposalSnapshot{Kind: rpc.TradeProposalSnapshotKind, AccountID: "UTESTA", AccountMode: "paper", BudgetReduction: &rpc.TradeProposalBudgetStatus{NLVBase: new(100000.), BaseCurrency: "EUR"}}}
-			s := &Server{tradeProposals: e}
+			s := &Server{
+				engines: engineRuntime{
+					tradeProposals: e,
+				},
+			}
 			got := s.handleTradeProposalsSnapshot(&rpc.Request{})
 			if got.BudgetReduction != nil || len(got.Proposals) != 0 || len(got.Blockers) == 0 {
 				t.Fatal("old scoped budget leaked across account/mode change")

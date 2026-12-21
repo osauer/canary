@@ -73,8 +73,8 @@ func (s *Server) policyFileStatuses(mgr riskPolicySnapshot) []rpc.PolicyFileStat
 	}
 	out = append(out, withDry(row))
 
-	if s.protectionPolicies != nil {
-		p, st := s.protectionPolicies.Active()
+	if s.policies.protectionPolicies != nil {
+		p, st := s.policies.protectionPolicies.Active()
 		row := rpc.PolicyFileStatus{Policy: PolicyFileProtection, Path: nonEmptyString(st.Path, set.Protection), Status: st.Status,
 			Review: st.Review, PolicyID: p.PolicyID, PolicyVersion: strconv.Itoa(p.PolicyVersion)}
 		if st.Message != "" {
@@ -99,8 +99,8 @@ func (s *Server) policyFileStatuses(mgr riskPolicySnapshot) []rpc.PolicyFileStat
 		out = append(out, withDry(row))
 	}
 
-	if s.opportunityPolicies != nil {
-		p, st := s.opportunityPolicies.Active()
+	if s.policies.opportunityPolicies != nil {
+		p, st := s.policies.opportunityPolicies.Active()
 		row := rpc.PolicyFileStatus{Policy: PolicyFileOpportunity, Path: nonEmptyString(st.Path, set.Opportunity), Status: st.Status,
 			Review: st.Review, PolicyID: p.PolicyID, PolicyVersion: strconv.Itoa(p.PolicyVersion)}
 		if st.Message != "" {

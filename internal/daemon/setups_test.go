@@ -138,7 +138,7 @@ func TestSetupColdAcquisitionRechecksCacheAfterGate(t *testing.T) {
 	src := newFakeSetupSource()
 	s := setupTestServer(src, clock)
 	waiting := make(chan struct{}, 1)
-	s.setupProfiles.waitForTest = func() { waiting <- struct{}{} }
+	s.setups.setupProfiles.waitForTest = func() { waiting <- struct{}{} }
 	release := src.holdSymbol("AAA")
 	defer release()
 	first := goEvaluateSetup(t.Context(), s, "AAA")
@@ -220,7 +220,7 @@ func TestSetupProfileRollsForwardInsteadOfRebuilding(t *testing.T) {
 	if len(reads) != 3 || !reads[2].start.Equal(time.Date(2026, 10, 1, 9, 30, 0, 0, ny)) || !reads[2].end.Equal(time.Date(2026, 10, 2, 16, 0, 0, 0, ny)) {
 		t.Fatalf("weekend roll reads: %+v", reads)
 	}
-	for _, row := range s.setupProfiles.rows {
+	for _, row := range s.setups.setupProfiles.rows {
 		if len(row.sessions) != 20 {
 			t.Fatalf("row kept %d sessions outside the window", len(row.sessions)-20)
 		}
@@ -486,10 +486,10 @@ func TestSetupProfileEvictionPrefersRowsOutsideTheLiveSession(t *testing.T) {
 // replay rows) to the latest session it served.
 func setupRowSessions(t *testing.T, s *Server) map[string]string {
 	t.Helper()
-	s.setupProfiles.mu.Lock()
-	defer s.setupProfiles.mu.Unlock()
+	s.setups.setupProfiles.mu.Lock()
+	defer s.setups.setupProfiles.mu.Unlock()
 	out := map[string]string{}
-	for key, row := range s.setupProfiles.rows {
+	for key, row := range s.setups.setupProfiles.rows {
 		raw, suffix, _ := strings.Cut(key, "}@")
 		if suffix != "" {
 			raw += "}"
@@ -624,9 +624,9 @@ func TestSetupCurrentBarsNeverPrecedeTheirBaseline(t *testing.T) {
 	mustEvaluateSetup(t, s, "AAA", time.Time{})
 	// The profile is rebuilt later in the same bar (as after an eviction): a
 	// read older than the baseline is not reused.
-	s.setupProfiles.mu.Lock()
-	s.setupProfiles.rows = nil
-	s.setupProfiles.mu.Unlock()
+	s.setups.setupProfiles.mu.Lock()
+	s.setups.setupProfiles.rows = nil
+	s.setups.setupProfiles.mu.Unlock()
 	later := time.Date(2026, 9, 30, 10, 18, 0, 0, ny)
 	clock.set(later)
 	r := mustEvaluateSetup(t, s, "AAA", time.Time{})
@@ -642,7 +642,7 @@ func TestSetupConcurrentLiveEvaluationsShareOneCurrentRead(t *testing.T) {
 	s := setupTestServer(src, clock)
 	mustEvaluateSetup(t, s, "AAA", time.Time{})
 	waiting := make(chan struct{}, 1)
-	s.setupProfiles.currentWaitForTest = func() { waiting <- struct{}{} }
+	s.setups.setupProfiles.currentWaitForTest = func() { waiting <- struct{}{} }
 	for _, tc := range []struct {
 		at   time.Time
 		fail error
@@ -710,7 +710,7 @@ func TestSetupContractIsResolvedOncePerBrokerSession(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	if n := len(s.setupResolutions.rows); n != setupResolutionLimit {
+	if n := len(s.setups.setupResolutions.rows); n != setupResolutionLimit {
 		t.Fatalf("resolution memo holds %d", n)
 	}
 }

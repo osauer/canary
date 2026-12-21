@@ -133,7 +133,7 @@ func resolveUnderlyingClassifications(ctx context.Context, p *rpc.PositionsResul
 // brokerClassificationResolver wraps the connector's contract-details read
 // in the session cache.
 func (s *Server) brokerClassificationResolver(c *ibkrlib.Connector, binding ibkrlib.ConnectorSessionBinding) classificationResolver {
-	return cachedClassificationResolver(s.classifications, binding, func(ctx context.Context, contract ibkrlib.Contract) (ibkrlib.MarketClassification, error) {
+	return cachedClassificationResolver(s.marketCaches.classifications, binding, func(ctx context.Context, contract ibkrlib.Contract) (ibkrlib.MarketClassification, error) {
 		return c.MarketClassification(ctx, contract, classificationLookupTimeout)
 	}, s.logger)
 }

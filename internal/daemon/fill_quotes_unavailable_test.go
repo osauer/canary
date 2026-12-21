@@ -34,7 +34,13 @@ func TestFillQuoteCapturedDuringUnavailableStoreRetriesOriginalPayload(t *testin
 	if err != nil {
 		t.Fatal(err)
 	}
-	srv := &Server{fillQuotes: rt, now: func() time.Time { return fillQuoteTestAt }, logger: NewLogger(nil, "error")}
+	srv := &Server{
+		now:    func() time.Time { return fillQuoteTestAt },
+		logger: NewLogger(nil, "error"),
+		accounts: accountRuntime{
+			fillQuotes: rt,
+		},
+	}
 	quotes, fxReads := 0, 0
 	rt.quote = func(context.Context, rpc.ContractParams, time.Duration) (fillQuoteRead, error) {
 		quotes++
