@@ -575,8 +575,6 @@ func (s *Server) observeProtectionAlertShadowHeartbeatOnce(ctx context.Context, 
 		s.observeProtectionAlertShadow(ctx, input)
 		return true
 	}
-	input.orderJournal = s.orderJournal
-	input.orderAuthorityHeadSeq = orderHead
 	orders := make([]rpc.OrderView, 0, len(views))
 	missingJournalOrders := make([]rpc.OrderView, 0)
 	matchedInventory := make([]bool, len(snapshot.Orders))
@@ -626,7 +624,7 @@ func (s *Server) observeProtectionAlertShadowHeartbeatOnce(ctx context.Context, 
 	}
 	return s.observeProtectionAlertShadowStable(ctx, daemonBrokerEvidenceBinding{
 		scope: scope, connector: c, connectorEpoch: connectorEpoch, broker: brokerBinding,
-	}, input)
+	}, s.orderJournal, orderHead, input)
 }
 
 func markProtectionSummaryJournalOrdersAbsent(summary *rpc.ProtectionCoverageSummary, orders []rpc.OrderView) {

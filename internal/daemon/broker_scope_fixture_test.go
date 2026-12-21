@@ -53,7 +53,7 @@ func scopeFamilies(t *testing.T, scope brokerStateScope) map[string]string {
 		"opportunity revision": opportunityRevision(rpc.Fingerprint{}, rpc.OpportunitySourceFingerprints{}, scope, nil),
 		"proposal revision":    proposalRevisionProjection{Policy: rpc.Fingerprint{}, Account: proposalRevisionAccount(scope), Mode: "paper"}.hash(),
 		"fee rate":             marketEventFeeRateScopeFingerprint(scope),
-		"alert authority":      alert.authority,
+		"alert authority":      alert.Authority(),
 		"risk capital":         must(riskCapitalScopeKey(scope)),
 		"reconciliation":       reconScopeIdentity(scope),
 		"cash sweep trace":     cashSweepTraceScopeKey(scope),

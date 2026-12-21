@@ -135,7 +135,7 @@ func TestAlertComposerNotEvaluatedReasonsFollowAmendment17(t *testing.T) {
 			result.Rules[i].Status, result.Rules[i].Reason = risk.RuleStatusWatch, risk.RuleReasonUnhedged
 		}
 	}
-	got := alertShadowMapRulebook(alertShadowBrokerScope{account: "redacted", mode: "paper"}, result, now)
+	got := alertShadowMapRulebook(alertShadowBrokerScopeForTest("redacted", "paper"), result, now)
 	if !got.Covered || got.EvidenceHealth != rpc.AlertEvidenceCurrent || len(got.Observations) != 1 ||
 		got.Observations[0].PresentationCode != rpc.AlertPresentationRulebookHedgeIntegrity || got.Observations[0].Severity != rpc.AlertSeverityWatch {
 		t.Fatalf("batch = %+v, want a covered batch with one unhedged watch", got)
@@ -159,7 +159,7 @@ func TestAlertComposerNotEvaluatedReasonsFollowAmendment17(t *testing.T) {
 			result.InputHealth[i].Status = rpc.SourceStatusStale
 		}
 	}
-	stale := alertShadowMapRulebook(alertShadowBrokerScope{account: "redacted", mode: "paper"}, result, now)
+	stale := alertShadowMapRulebook(alertShadowBrokerScopeForTest("redacted", "paper"), result, now)
 	if !slices.Contains(stale.UncoveredRules, risk.RuleCashSellOnly) || !slices.Contains(stale.UncoveredRules, risk.RuleNetExposure) {
 		t.Fatalf("a stale regime stage left rules 3 and 15 covered: %+v", stale.UncoveredRules)
 	}

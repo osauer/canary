@@ -167,6 +167,91 @@ func TerminalRecordFingerprint(record TerminalRecord) string {
 	return earningsTerminalRecordFingerprint(record)
 }
 
+// NonIssuerSecurityType reports whether a security type represents a non-issuer
+// instrument that does not publish corporate earnings.
+func NonIssuerSecurityType(secType string) (string, bool) {
+	switch strings.ToUpper(strings.TrimSpace(secType)) {
+	case rpc.SecTypeIndex, "IND":
+		return rpc.SecTypeIndex, true
+	case rpc.SecTypeFuture, "FUT":
+		return rpc.SecTypeFuture, true
+	case "FUND", "BOND", "BILL", "CASH", "CMDTY":
+		return strings.ToUpper(strings.TrimSpace(secType)), true
+	default:
+		return "", false
+	}
+}
+
+// ValidBrokerEarningsAuthority validates a broker contract-details non-issuer
+// earnings proof emitted by Cache.
+func ValidBrokerEarningsAuthority(info rpc.EarningsInfo, asOf time.Time) bool {
+	identity := info.Identity
+	if strings.TrimSpace(info.Symbol) == "" || strings.TrimSpace(info.Symbol) != info.Symbol || info.Stale ||
+		info.Source != "broker_identity" || info.Status != rpc.EarningsStatusNotApplicable || identity == nil ||
+		!identity.NotApplicable || identity.ProofOutcome != rpc.EarningsStatusNotApplicable ||
+		identity.AuthorityRevision <= 0 || !validAlertRegistryFingerprint(identity.AuthorityFingerprint) ||
+		!validOpaqueEarningsIdentityObservationID(identity.ObservationID) ||
+		!validAlertRegistryFingerprint(identity.AuthorityBinding) ||
+		identity.AuthorityBinding != rpc.BuildEarningsIdentityAuthorityBinding(info.Symbol, *identity) || asOf.IsZero() {
+		return false
+	}
+	attemptedAt := identity.AttemptedAt.UTC()
+	proofObservedAt := identity.ProofObservedAt.UTC()
+	if attemptedAt.IsZero() || proofObservedAt.IsZero() || attemptedAt.After(asOf) || proofObservedAt.After(asOf) || identity.NextAttempt == nil {
+		return false
+	}
+	nextAttempt := identity.NextAttempt.UTC()
+	switch identity.Outcome {
+	case earningsIdentityNotApplicable:
+		return identity.LastFailure == nil && !proofObservedAt.Before(attemptedAt) &&
+			nextAttempt.Equal(proofObservedAt.Add(earningsFreshWindow))
+	case earningsIdentityUnknown:
+		failure := identity.LastFailure
+		if failure == nil || !failure.Retryable || failure.Stage != rpc.SourceFailureStageWSHContractResolve ||
+			!validEarningsSourceFailure(*failure) {
+			return false
+		}
+		switch failure.Code {
+		case rpc.SourceFailureContractUnavailable, rpc.SourceFailureTimeout, rpc.SourceFailureGatewayUnavailable:
+		default:
+			return false
+		}
+		failedAt := failure.FailedAt.UTC()
+		return !failedAt.IsZero() && !failedAt.After(asOf) && !failedAt.Before(attemptedAt) &&
+			!proofObservedAt.After(attemptedAt) && nextAttempt.Equal(failedAt.Add(earningsContractResolutionRetry))
+	default:
+		return false
+	}
+}
+
+// ValidTerminalEarningsAuthority validates a current terminal non-reporting
+// earnings projection whose safe digest binds the symbol to the contract and authority.
+func ValidTerminalEarningsAuthority(info rpc.EarningsInfo, asOf time.Time) bool {
+	terminal := info.Terminal
+	if strings.TrimSpace(info.Symbol) == "" || strings.TrimSpace(info.Symbol) != info.Symbol || info.Stale || asOf.IsZero() ||
+		info.Source != "verified_terminal" || info.Status != rpc.EarningsStatusTerminalNonReporting || terminal == nil ||
+		terminal.ContractConID <= 0 || terminal.AuthorityRevision <= 0 ||
+		!validAlertRegistryFingerprint(terminal.AuthorityFingerprint) ||
+		!validAlertRegistryFingerprint(terminal.AuthorityBinding) ||
+		terminal.AuthorityBinding != rpc.BuildEarningsTerminalAuthorityBinding(info.Symbol, *terminal) {
+		return false
+	}
+	if terminal.Classification != earningsTerminalClassEquityCancelled && terminal.Classification != earningsTerminalClassIssuerDissolved {
+		return false
+	}
+	effective, err := time.Parse(time.DateOnly, terminal.EffectiveDate)
+	if err != nil {
+		return false
+	}
+	verifiedAt := terminal.VerifiedAt.UTC()
+	reviewedAt := terminal.AuthorityReviewedAt.UTC()
+	revalidateAfter := terminal.RevalidateAfter.UTC()
+	return !verifiedAt.IsZero() && !reviewedAt.IsZero() && !revalidateAfter.IsZero() &&
+		!effective.After(verifiedAt) && !verifiedAt.After(reviewedAt) && !reviewedAt.After(asOf) &&
+		revalidateAfter.After(asOf) && revalidateAfter.After(verifiedAt) &&
+		revalidateAfter.Sub(verifiedAt) <= 366*24*time.Hour
+}
+
 // Exported methods on Cache.
 func (c *earningsCache) SetDebugLog(debugf func(format string, args ...any)) {
 	c.mu.Lock()

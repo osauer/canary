@@ -1,7 +1,7 @@
 // Copyright (c) 2026 Oliver Sauer
 // SPDX-License-Identifier: MIT
 
-package daemon
+package alertshadow
 
 import (
 	"context"
@@ -9,7 +9,18 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/osauer/canary/v4/internal/rpc"
 )
+
+func alertShadowTestBrokerScope(t *testing.T) alertShadowBrokerScope {
+	t.Helper()
+	scope, err := newAlertShadowBrokerScope(brokerStateScope{Account: "DU-SHADOW", Mode: rpc.AccountModePaper})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return scope
+}
 
 func TestAlertProducerWaitingForWriterHonorsCancellation(t *testing.T) {
 	c := newAlertShadowComposer(&alertEpisodeRegistry{})

@@ -120,7 +120,7 @@ func TestAlertShadowRulebookCarriesMarginHeadroom(t *testing.T) {
 		t.Fatalf("canonical rows %d, rule 19 at %d", len(result.Rules), i)
 	}
 	result.Rules[i].Status = risk.RuleStatusAct
-	got := alertShadowMapRulebook(alertShadowBrokerScope{account: "redacted", mode: "paper"}, result, now)
+	got := alertShadowMapRulebook(alertShadowBrokerScopeForTest("redacted", "paper"), result, now)
 	if !got.Covered || len(got.Observations) != 1 || got.Observations[0].PresentationCode != rpc.AlertPresentationRulebookMarginHeadroom ||
 		got.Observations[0].Severity != rpc.AlertSeverityAct {
 		t.Fatalf("batch = %+v", got)

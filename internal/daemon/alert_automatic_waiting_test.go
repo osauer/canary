@@ -82,7 +82,7 @@ func TestAutomaticWaitingRecordsKeepTheirNoticeOpen(t *testing.T) {
 	scope := alertShadowTestBrokerScope(t)
 	base := time.Date(2026, 9, 26, 7, 0, 0, 0, time.UTC)
 	clock := base
-	composer.now = func() time.Time { return clock }
+	composer.SetNowForTest(func() time.Time { return clock })
 	observe := func(at time.Time, notices ...automaticNoticeKey) *rpc.AlertCandidate {
 		t.Helper()
 		clock = at.Add(time.Second)

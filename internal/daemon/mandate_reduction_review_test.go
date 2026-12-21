@@ -276,7 +276,7 @@ func TestMandateReductionMergeWithAutomaticChannels(t *testing.T) {
 // mandateNoticeKey is the alert episode a record's notice opens.
 func mandateNoticeKey(t *testing.T, rec automaticSubmissionRecord) string {
 	t.Helper()
-	key, err := alertShadowAutomaticEpisodeKey(alertShadowBrokerScope{account: "DU1234567", mode: "paper"},
+	key, err := alertShadowAutomaticEpisodeKey(alertShadowBrokerScopeForTest("DU1234567", "paper"),
 		automaticNoticeKey{Key: rec.Key, Revision: rec.Revision, Episode: rec.Episode, ClockStart: rec.CreatedAt, ClockQuantity: rec.clockQuantity()})
 	if err != nil {
 		t.Fatal(err)

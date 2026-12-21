@@ -10,6 +10,7 @@ import (
 	"fmt"
 	"time"
 
+	"github.com/osauer/canary/v4/internal/daemon/alertshadow"
 	"github.com/osauer/canary/v4/internal/rpc"
 	"github.com/osauer/canary/v4/internal/rpc/api"
 )
@@ -34,7 +35,7 @@ func (s *Server) attachAlertShadowAuthority(ctx context.Context) error {
 	}
 	s.alertEpisodes = registry
 	s.alertShadow = newAlertShadowComposer(registry)
-	s.alertShadow.warnf = s.warnf
+	s.alertShadow.SetWarnLog(s.warnf)
 	return nil
 }
 
@@ -64,7 +65,7 @@ func (s *Server) handleAlertCandidates(ctx context.Context, req *rpc.Request) (*
 		if s.now != nil {
 			now = s.now().UTC()
 		}
-		snapshot = unavailableAlertCandidateSnapshot(now, scope.authority)
+		snapshot = unavailableAlertCandidateSnapshot(now, scope.Authority())
 	}
 	if err := rpc.ValidateAlertCandidateSnapshot(snapshot); err != nil {
 		return nil, fmt.Errorf("validate alert candidate snapshot: %w", err)
@@ -264,7 +265,7 @@ func alertShadowAutomaticNoticed(input alertShadowProtectionInput, snapshot rpc.
 // it was either committed or failed terminally. False means the broker,
 // portfolio, or journal evidence advanced between read and commit and the
 // observation was dropped — a rebuild against the new evidence may land.
-func (s *Server) observeProtectionAlertShadowStable(ctx context.Context, binding daemonBrokerEvidenceBinding, input alertShadowProtectionInput) bool {
+func (s *Server) observeProtectionAlertShadowStable(ctx context.Context, binding daemonBrokerEvidenceBinding, orderJournal *orderJournalStore, orderHead int64, input alertShadowProtectionInput) bool {
 	if s == nil || s.alertShadow == nil {
 		return true
 	}
@@ -272,7 +273,7 @@ func (s *Server) observeProtectionAlertShadowStable(ctx context.Context, binding
 	if s.protectionBeforeCommit != nil {
 		s.protectionBeforeCommit()
 	}
-	committed, err := s.withCheckedBrokerAndOrderEvidence(binding, input.orderJournal, input.orderAuthorityHeadSeq, func() error {
+	committed, err := s.withCheckedBrokerAndOrderEvidence(binding, orderJournal, orderHead, func() error {
 		return s.commitProtectionAlertShadow(ctx, input)
 	})
 	if err != nil {
@@ -337,7 +338,18 @@ func (s *Server) commitOrderIntegrityAlertShadow(ctx context.Context, scope aler
 	if s == nil || s.alertShadow == nil {
 		return nil
 	}
-	_, err := s.alertShadow.ObserveOrderIntegrity(ctx, scope, input)
+	_, err := s.alertShadow.ObserveOrderIntegrity(ctx, scope, alertshadow.OrderIntegrityInput{
+		AsOf:         input.AsOf,
+		Status:       input.Status,
+		StatusArm:    input.StatusArm,
+		EvidenceAsOf: input.EvidenceAsOf,
+		Scope: alertshadow.BrokerScopeInput{
+			Kind:    input.Scope.Kind,
+			Account: input.Scope.Account,
+			Mode:    input.Scope.Mode,
+		},
+		Orders: input.Orders,
+	})
 	return err
 }
 
@@ -406,7 +418,7 @@ func (s *Server) enqueueDataHealthAlertShadow(input alertShadowDataHealthInput) 
 	if s.dataHealthObserveWake == nil {
 		s.dataHealthObserveWake = make(chan struct{}, 1)
 	}
-	authority := input.Scope.authority
+	authority := input.Scope.Authority()
 	queue := s.dataHealthObservePending[authority]
 	if len(queue) > 0 && queue[len(queue)-1].Fingerprint == fingerprint {
 		// Repeated polling of the same semantic state only advances its
@@ -485,7 +497,7 @@ func (s *Server) runDataHealthAlertShadowWorker(ctx context.Context) {
 			if backoff <= 0 {
 				backoff = alertShadowHotPollRefreshInterval
 			}
-			authority := pending.Input.Scope.authority
+			authority := pending.Input.Scope.Authority()
 			s.dataHealthObserveRetryAt[authority] = finishedAt.Add(backoff)
 			queue := s.dataHealthObservePending[authority]
 			if len(queue) == 0 || queue[0].Fingerprint != pending.Fingerprint {
@@ -496,7 +508,7 @@ func (s *Server) runDataHealthAlertShadowWorker(ctx context.Context) {
 			}
 			s.dataHealthObservePending[authority] = queue
 		} else {
-			delete(s.dataHealthObserveRetryAt, pending.Input.Scope.authority)
+			delete(s.dataHealthObserveRetryAt, pending.Input.Scope.Authority())
 		}
 		s.dataHealthObserveMu.Unlock()
 		if observeErr != nil {

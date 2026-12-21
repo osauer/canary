@@ -101,7 +101,7 @@ func (r *regimeHoldRig) start() {
 		r.t.Fatal(err)
 	}
 	r.composer = newAlertShadowComposer(registry)
-	r.composer.now = func() time.Time { return r.clock }
+	r.composer.SetNowForTest(func() time.Time { return r.clock })
 	r.close = func() { _ = store.Close() }
 }
 

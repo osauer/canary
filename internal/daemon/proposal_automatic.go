@@ -915,21 +915,7 @@ func (e *proposalEngine) markAutomaticNoticed(ctx context.Context, keys []automa
 // Hold say what a waiting record waits for: trading.freeze, or the settling
 // rule (automaticNoticeHoldHandOrder, automaticNoticeHoldUnverified). Either
 // keeps the notice open under the same episode; neither is a recovery.
-type automaticNoticeKey struct {
-	Key      string
-	Revision string
-	// Episode is a mandate reduction's breach episode: its notice is one per
-	// line, episode and veto clock (ClockStart, ClockQuantity), however often
-	// the row is re-sized within one lot of that clock's size.
-	Episode       string
-	ClockStart    time.Time
-	ClockQuantity int
-	Bucket        string
-	SubmitAt      time.Time
-	Latched       bool
-	Deferred      bool
-	Hold          string
-}
+// automaticNoticeKey is aliased to alertshadow.AutomaticNotice in alertshadow_bridge.go.
 
 // Settling-rule hold classes carried to the alert producer. They name the
 // wait, never an order, symbol or account.

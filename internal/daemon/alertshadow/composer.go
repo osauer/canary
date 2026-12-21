@@ -1,7 +1,7 @@
 // Copyright (c) 2026 Oliver Sauer
 // SPDX-License-Identifier: MIT
 
-package daemon
+package alertshadow
 
 import (
 	"context"
@@ -263,8 +263,6 @@ type alertShadowProtectionInput struct {
 	OrderSnapshotAsOf     time.Time
 	OrderSnapshotComplete bool
 	OrderUniverse         string
-	orderJournal          *orderJournalStore
-	orderAuthorityHeadSeq int64
 	// Automatic lists the pending pre-authorised submission records in
 	// scope. Each becomes one act-severity episode: the phone notice that
 	// precedes the daemon placing the order. No symbol or quantity travels
