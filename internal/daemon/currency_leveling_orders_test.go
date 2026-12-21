@@ -266,11 +266,11 @@ func newLevelingPreviewRig(t *testing.T, now time.Time) *levelingPreviewRig {
 	rig := &levelingPreviewRig{now: now, row: levelingRow(t), bid: new(1.16995), ask: new(1.17005)}
 	srv := newOrderPreviewTestServer(t, config.Trading{Mode: config.TradingModePaper, MaxNotional: new(1e6)})
 	srv.now = func() time.Time { return rig.now }
-	srv.orderContractResolverForTest = func(_ context.Context, c rpc.ContractParams, _ time.Duration) (rpc.ContractParams, error) {
+	srv.testSeams.orderContractResolverForTest = func(_ context.Context, c rpc.ContractParams, _ time.Duration) (rpc.ContractParams, error) {
 		c.ConID, c.MinTick = 12087792, 0.00005
 		return c, nil
 	}
-	srv.orderPreviewQuote = func(_ context.Context, c rpc.ContractParams, _ time.Duration) (rpc.OrderQuoteSnapshot, error) {
+	srv.testSeams.orderPreviewQuote = func(_ context.Context, c rpc.ContractParams, _ time.Duration) (rpc.OrderQuoteSnapshot, error) {
 		rig.quotes++
 		if c.SecType != "CASH" || c.Exchange != "IDEALPRO" || c.Symbol != "EUR" || c.Currency != "USD" || c.ConID != 12087792 {
 			t.Fatalf("quoted contract = %+v", c)
@@ -280,12 +280,12 @@ func newLevelingPreviewRig(t *testing.T, now time.Time) *levelingPreviewRig {
 	// The pair's own position says nothing about a currency balance: a sell
 	// with no EUR.USD position reads open_short, and only the exception's
 	// ledger bounds decide.
-	srv.orderPreviewPositionImpact = fixedPreviewPosition(0, -17219, rpc.OrderPositionEffectOpenShort)
-	srv.orderPreviewWhatIf = func(_ context.Context, d rpc.OrderDraft) (rpc.OrderWhatIfResult, error) {
+	srv.testSeams.orderPreviewPositionImpact = fixedPreviewPosition(0, -17219, rpc.OrderPositionEffectOpenShort)
+	srv.testSeams.orderPreviewWhatIf = func(_ context.Context, d rpc.OrderDraft) (rpc.OrderWhatIfResult, error) {
 		rig.drafts = append(rig.drafts, d)
 		return rpc.OrderWhatIfResult{Status: rpc.OrderWhatIfStatusAccepted, Available: true}, nil
 	}
-	srv.openOrderInventoryForTest = func(context.Context, bool) (ibkrlib.OpenOrderSnapshot, brokerStateScope, error) {
+	srv.testSeams.openOrderInventoryForTest = func(context.Context, bool) (ibkrlib.OpenOrderSnapshot, brokerStateScope, error) {
 		return ibkrlib.OpenOrderSnapshot{Complete: true, AsOf: rig.now, Orders: rig.orders}, brokerStateScope{Account: "DU1234567", Mode: "paper"}, nil
 	}
 	rig.srv = srv
@@ -490,11 +490,11 @@ func TestCurrencyLevelingEngineRowsCountsAndClone(t *testing.T) {
 	srv := newOrderPreviewTestServer(t, config.Trading{Mode: config.TradingModePaper, MaxNotional: new(1e6)})
 	srv.now = func() time.Time { return now }
 	var orders []ibkrlib.OrderLifecycleEvent
-	srv.openOrderInventoryForTest = func(context.Context, bool) (ibkrlib.OpenOrderSnapshot, brokerStateScope, error) {
+	srv.testSeams.openOrderInventoryForTest = func(context.Context, bool) (ibkrlib.OpenOrderSnapshot, brokerStateScope, error) {
 		return ibkrlib.OpenOrderSnapshot{Complete: true, AsOf: now, Orders: orders}, scope, nil
 	}
 	resolves, resolveErr := 0, error(nil)
-	srv.orderContractResolverForTest = func(_ context.Context, c rpc.ContractParams, _ time.Duration) (rpc.ContractParams, error) {
+	srv.testSeams.orderContractResolverForTest = func(_ context.Context, c rpc.ContractParams, _ time.Duration) (rpc.ContractParams, error) {
 		resolves++
 		c.ConID, c.MinTick = 12087792, 0.00005
 		return c, resolveErr

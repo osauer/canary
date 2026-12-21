@@ -284,7 +284,7 @@ func (s *Server) positionsWithPendingSoldCalls(ctx context.Context, pos *rpc.Pos
 	}
 	journal, _ := s.journalOrderViewsForInventory()
 	var orders []ibkrlib.OrderLifecycleEvent
-	hasBroker := s.openOrderInventoryForTest != nil || (s.opend == nil && s.brokerSession() != nil)
+	hasBroker := s.testSeams.openOrderInventoryForTest != nil || (s.opend == nil && s.brokerSession() != nil)
 	if book != nil {
 		if !book.read && hasBroker {
 			book.read = true
@@ -323,8 +323,8 @@ func (s *Server) positionsWithPendingSoldCalls(ctx context.Context, pos *rpc.Pos
 func (s *Server) coverPositions(ctx context.Context) (pos *rpc.PositionsResult, skip bool) {
 	var err error
 	switch {
-	case s.orderDeltaPositionsForTest != nil:
-		pos, err = s.orderDeltaPositionsForTest(ctx)
+	case s.testSeams.orderDeltaPositionsForTest != nil:
+		pos, err = s.testSeams.orderDeltaPositionsForTest(ctx)
 	case s.hasOrderPreviewBrokerTestSeam():
 		return nil, true
 	default:

@@ -102,11 +102,15 @@ func TestOptionWithoutACloseDoesNotKeepEdgeBackfilling(t *testing.T) {
 func TestEdgeOptionClosesAreRequestedByExactContract(t *testing.T) {
 	var asked []ibkrlib.Contract
 	var lookbacks []int
-	srv := &Server{edgeFetchBarsFn: func(_ context.Context, contract ibkrlib.Contract, lookback int) ([]ibkrlib.HistoricalBar, error) {
-		asked = append(asked, contract)
-		lookbacks = append(lookbacks, lookback)
-		return []ibkrlib.HistoricalBar{{Date: "20260302", Time: time.Date(2026, 3, 2, 0, 0, 0, 0, time.UTC), Close: 2.4}}, nil
-	}}
+	srv := &Server{
+		testSeams: serverTestSeams{
+			edgeFetchBarsFn: func(_ context.Context, contract ibkrlib.Contract, lookback int) ([]ibkrlib.HistoricalBar, error) {
+				asked = append(asked, contract)
+				lookbacks = append(lookbacks, lookback)
+				return []ibkrlib.HistoricalBar{{Date: "20260302", Time: time.Date(2026, 3, 2, 0, 0, 0, 0, time.UTC), Close: 2.4}}, nil
+			},
+		},
+	}
 	bars, err := srv.fetchEdgeBars(context.Background(), edgeContractSpec{ConID: 2, Symbol: "SYNX 260320C00100000", Currency: "USD", Option: true}, edgeFullLookbackDays)
 	if err != nil || len(bars) != 1 || bars[0].ConID != 2 || bars[0].Close != 2.4 {
 		t.Fatalf("option closes: bars %+v, err %v", bars, err)

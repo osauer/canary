@@ -34,8 +34,8 @@ func TestAutomaticAuthorityChangeAfterStagingStartsFreshWindow(t *testing.T) {
 			rig.cycle()
 			rig.notice(rig.record(prop.Key, revision))
 			rig.advance(31 * time.Minute)
-			rig.server.orderWriteBeforeBrokerSend = func() {
-				rig.server.orderWriteBeforeBrokerSend = nil
+			rig.server.testSeams.orderWriteBeforeBrokerSend = func() {
+				rig.server.testSeams.orderWriteBeforeBrokerSend = nil
 				if rec := rig.record(prop.Key, revision); rec.State != rpc.TradeProposalAutomaticSubmitting {
 					t.Fatalf("authority change did not follow intent staging: %+v", rec)
 				}
@@ -104,7 +104,7 @@ func TestAutomaticStagedRefusalsKeepDuplicateFence(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			rig := newAutomaticTradingRig(t, automaticTrailingStopAuthority)
 			calls := 0
-			rig.server.orderPlaceBroker = func(_ context.Context, _ *ibkrlib.Contract, _ *ibkrlib.RawOrder) error {
+			rig.server.testSeams.orderPlaceBroker = func(_ context.Context, _ *ibkrlib.Contract, _ *ibkrlib.RawOrder) error {
 				calls++
 				return refusal
 			}

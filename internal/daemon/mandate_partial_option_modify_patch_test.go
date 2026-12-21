@@ -38,30 +38,30 @@ func TestPostreleasePartialOptionBuyModify(t *testing.T) {
 			if err := s.orderJournal.Append(event); err != nil {
 				t.Fatal(err)
 			}
-			s.orderPreviewPositionImpact = fixedPreviewPosition(5, 10, rpc.OrderPositionEffectIncrease)
-			s.orderPreviewQuote = fixedPreviewQuote(6.9, 7.1)
-			s.orderPreviewWhatIf = func(context.Context, rpc.OrderDraft) (rpc.OrderWhatIfResult, error) {
+			s.testSeams.orderPreviewPositionImpact = fixedPreviewPosition(5, 10, rpc.OrderPositionEffectIncrease)
+			s.testSeams.orderPreviewQuote = fixedPreviewQuote(6.9, 7.1)
+			s.testSeams.orderPreviewWhatIf = func(context.Context, rpc.OrderDraft) (rpc.OrderWhatIfResult, error) {
 				return rpc.OrderWhatIfResult{Status: rpc.OrderWhatIfStatusAccepted, Available: true}, nil
 			}
-			readPositions := s.reduceFillSnapshotForTest
-			s.reduceFillSnapshotForTest = func(ctx context.Context, timeout time.Duration) ([]*ibkr.RawPosition, error) {
+			readPositions := s.testSeams.reduceFillSnapshotForTest
+			s.testSeams.reduceFillSnapshotForTest = func(ctx context.Context, timeout time.Duration) ([]*ibkr.RawPosition, error) {
 				receipt, err := readPositions(ctx, timeout)
 				return append(receipt, &ibkr.RawPosition{Account: s.currentBrokerStateScope().Account,
 					Contract: ibkr.Contract{ConID: 9009, Symbol: "SYNA", SecType: "OPT", Currency: "EUR", Right: "C", Multiplier: 100}, Position: 5}), err
 			}
-			s.openOrderInventoryForTest = func(context.Context, bool) (ibkr.OpenOrderSnapshot, brokerStateScope, error) {
+			s.testSeams.openOrderInventoryForTest = func(context.Context, bool) (ibkr.OpenOrderSnapshot, brokerStateScope, error) {
 				return ibkr.OpenOrderSnapshot{Complete: true, AsOf: s.orderNow(), Orders: []ibkr.OrderLifecycleEvent{{Type: ibkr.OrderLifecycleEventOpenOrder, OrderID: 1002, ClientID: 31, ClientIDPresent: true, Account: s.currentBrokerStateScope().Account, ConID: 9009, Symbol: "SYNA", SecType: "OPT", Currency: "EUR", Multiplier: 100, Action: "BUY", OrderType: "LMT", LimitPrice: 8, TotalQuantity: 10, Filled: 5, Remaining: 5, Status: "Submitted"}}}, s.currentBrokerStateScope(), nil
 			}
 			sent := 0
-			s.orderPlaceBroker = func(context.Context, *ibkr.Contract, *ibkr.RawOrder) error { sent++; return nil }
+			s.testSeams.orderPlaceBroker = func(context.Context, *ibkr.Contract, *ibkr.RawOrder) error { sent++; return nil }
 			preview, err := s.previewOrder(t.Context(), rpc.OrderPreviewParams{Action: "BUY", Contract: contract, Quantity: 5, OrderType: "LMT", LimitPrice: new(7.0), TIF: "DAY", ReplaceID: draft.OrderRef})
 			if err != nil {
 				t.Fatalf("preview: %v", err)
 			}
 			generation := uint64(1)
-			s.reduceFillGenerationForTest = func() uint64 { return generation }
+			s.testSeams.reduceFillGenerationForTest = func() uint64 { return generation }
 			if lateFill {
-				s.orderWriteBeforeBrokerSend = func() { generation++ }
+				s.testSeams.orderWriteBeforeBrokerSend = func() { generation++ }
 			}
 			modified, err := s.modifyOrder(t.Context(), rpc.OrderModifyParams{ID: draft.OrderRef, PreviewToken: preview.PreviewToken})
 			if lateFill {

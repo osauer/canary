@@ -101,7 +101,7 @@ func TestSimulatorEdgeRequiresFlexUnlessSeededLocally(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	srv.edgeFetchBarsFn = func(_ context.Context, _ ibkrlib.Contract, _ int) ([]ibkrlib.HistoricalBar, error) {
+	srv.testSeams.edgeFetchBarsFn = func(_ context.Context, _ ibkrlib.Contract, _ int) ([]ibkrlib.HistoricalBar, error) {
 		var bars []ibkrlib.HistoricalBar
 		for d := time.Date(2026, 5, 1, 0, 0, 0, 0, time.UTC); !d.After(now); d = d.AddDate(0, 0, 1) {
 			if d.Weekday() == time.Saturday || d.Weekday() == time.Sunday {
@@ -111,7 +111,7 @@ func TestSimulatorEdgeRequiresFlexUnlessSeededLocally(t *testing.T) {
 		}
 		return bars, nil
 	}
-	srv.edgeFetchMarketBarsFn = func(_ context.Context, _ string, _ int) ([]ibkrlib.HistoricalBar, error) {
+	srv.testSeams.edgeFetchMarketBarsFn = func(_ context.Context, _ string, _ int) ([]ibkrlib.HistoricalBar, error) {
 		var bars []ibkrlib.HistoricalBar
 		for d := time.Date(2026, 5, 1, 0, 0, 0, 0, time.UTC); !d.After(now); d = d.AddDate(0, 0, 1) {
 			if d.Weekday() == time.Saturday || d.Weekday() == time.Sunday {

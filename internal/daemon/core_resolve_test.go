@@ -51,7 +51,7 @@ func TestCoreResolveListsEveryListing(t *testing.T) {
 	c.Mandate.Core.ConID = new(coreTestConID)
 	srv, _ := mandateTestServer(t, c)
 	fake := coreFakeBroker()
-	srv.coreListingsForTest = fake.lookup
+	srv.testSeams.coreListingsForTest = fake.lookup
 	res, err := srv.handleCoreResolve(t.Context(), &rpc.Request{})
 	if err != nil || len(res.Listings) != 2 || res.ISIN != core.ISIN || res.ISINSource != "policy" || !res.PinnedFound || !res.Listings[0].Pinned || res.Listings[1].Pinned || len(res.Attempts) != 2 {
 		t.Fatalf("resolve %+v err %v", res, err)
@@ -98,7 +98,7 @@ func TestCoreContractFromIBKRsRecordForTheISIN(t *testing.T) {
 	c := testCoreConstitution()
 	srv, _ := mandateTestServer(t, c)
 	fake := &coreFakeListings{listings: []ibkrlib.Listing{coreTestLondonListing()}}
-	srv.coreListingsForTest = fake.lookup
+	srv.testSeams.coreListingsForTest = fake.lookup
 	k := srv.coreResolve(t.Context(), c)
 	if k == nil {
 		t.Fatalf("no contract: %+v", srv.coreTargets.pins)
@@ -116,7 +116,7 @@ func TestCoreContractFromIBKRsRecordForTheISIN(t *testing.T) {
 		t.Fatalf("need %+v", need)
 	}
 	var got rpc.MarketHistoryParams
-	srv.mandateHistoryFetchForTest = func(_ context.Context, p rpc.MarketHistoryParams, _ int, _ time.Time) (*rpc.MarketHistoryResult, error) {
+	srv.testSeams.mandateHistoryFetchForTest = func(_ context.Context, p rpc.MarketHistoryParams, _ int, _ time.Time) (*rpc.MarketHistoryResult, error) {
 		got = p
 		return nil, errors.New("synthetic stop")
 	}
@@ -158,7 +158,7 @@ func TestCoreContractHoldsOnWhatItCannotUse(t *testing.T) {
 	srv, _ := mandateTestServer(t, c)
 	resolve := func(listings []ibkrlib.Listing, err error) (*coreContract, string) {
 		t.Helper()
-		srv.coreListingsForTest = (&coreFakeListings{listings: listings, err: err}).lookup
+		srv.testSeams.coreListingsForTest = (&coreFakeListings{listings: listings, err: err}).lookup
 		srv.coreTargets.mu.Lock()
 		srv.coreTargets.pins = nil
 		srv.coreTargets.mu.Unlock()
@@ -219,7 +219,7 @@ func TestCoreContractHoldsOnWhatItCannotUse(t *testing.T) {
 	}
 	// No answer keeps the line, says so, and is asked again after 15 minutes.
 	fake := &coreFakeListings{err: ibkrlib.ErrIBKRUnavailable}
-	srv.coreListingsForTest = fake.lookup
+	srv.testSeams.coreListingsForTest = fake.lookup
 	srv.now = func() time.Time { return mandateTestNow.Add(corePinResolveEvery) }
 	if k := srv.coreResolve(t.Context(), c); k == nil || k.ConID != 9031 {
 		t.Fatalf("a lookup without an answer dropped the line: %+v", k)

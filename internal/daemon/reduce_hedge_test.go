@@ -32,7 +32,7 @@ func hedgeServerOn(t *testing.T, s *Server, rows ...rpc.PositionView) *Server {
 		in.FXNow = map[string]float64{}
 	}
 	in.FXNow["USD"] = 0.9
-	s.reduceHedgeFutureForTest = func(context.Context) (rpc.ContractParams, *rpc.Quote, error) {
+	s.testSeams.reduceHedgeFutureForTest = func(context.Context) (rpc.ContractParams, *rpc.Quote, error) {
 		return rpc.ContractParams{ConID: 750001, Symbol: "MES", SecType: "FUT", Exchange: "CME", Currency: "USD", Expiry: "20261218", LocalSymbol: "MESZ6", TradingClass: "MES", Multiplier: 5},
 			&rpc.Quote{Bid: new(5999.75), Ask: new(6000.25), Mark: new(6000.0)}, nil
 	}
@@ -114,7 +114,7 @@ func TestReduceHedgePlanRefusals(t *testing.T) {
 	if res := hedgePlan(t, s, rpc.TradeProposalReducePortfolioParams{PlanOnly: true, Percent: 50}); len(res.Blockers) == 0 || res.Blockers[0].Code != "bad_request" {
 		t.Fatalf("percent = %+v, want refused", res.Blockers)
 	}
-	s.reduceHedgeFutureForTest = func(context.Context) (rpc.ContractParams, *rpc.Quote, error) {
+	s.testSeams.reduceHedgeFutureForTest = func(context.Context) (rpc.ContractParams, *rpc.Quote, error) {
 		return rpc.ContractParams{}, nil, errors.New("front future contract unavailable")
 	}
 	res := hedgePlan(t, s, rpc.TradeProposalReducePortfolioParams{PlanOnly: true})

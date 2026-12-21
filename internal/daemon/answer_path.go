@@ -201,8 +201,8 @@ func (s *Server) superviseAnswerPaths(now time.Time) {
 // with every reduction row blocked on them.
 func (s *Server) redialPoisonedOpenOrderSnapshot(c *ibkrlib.Connector, now time.Time) {
 	poisonedFn := (*ibkrlib.Connector).OpenOrderSnapshotPoisoned
-	if s.snapshotPoisonedFn != nil {
-		poisonedFn = s.snapshotPoisonedFn
+	if s.testSeams.snapshotPoisonedFn != nil {
+		poisonedFn = s.testSeams.snapshotPoisonedFn
 	}
 	since, cause, poisoned := poisonedFn(c)
 	if !poisoned {
@@ -213,15 +213,15 @@ func (s *Server) redialPoisonedOpenOrderSnapshot(c *ibkrlib.Connector, now time.
 		logf = s.warnf
 	}
 	linkFn := (*ibkrlib.Connector).BackendLink
-	if s.backendLinkFn != nil {
-		linkFn = s.backendLinkFn
+	if s.testSeams.backendLinkFn != nil {
+		linkFn = s.testSeams.backendLinkFn
 	}
 	link := linkFn(c)
 	// Read before the lane's lock: the queued and pre-authorised stores have
 	// their own.
 	waitsFn := s.saleWaitsOnOpenOrders
-	if s.saleWaitsFn != nil {
-		waitsFn = s.saleWaitsFn
+	if s.testSeams.saleWaitsFn != nil {
+		waitsFn = s.testSeams.saleWaitsFn
 	}
 	saleWaits := waitsFn(now)
 	s.answerPath.mu.Lock()
@@ -333,16 +333,16 @@ const (
 // been held portfolioHoldRedialAfter, so a new socket downloads it.
 func (s *Server) redialHeldPortfolio(c *ibkrlib.Connector, now time.Time) {
 	holdFn := (*ibkrlib.Connector).PortfolioHold
-	if s.portfolioHoldFn != nil {
-		holdFn = s.portfolioHoldFn
+	if s.testSeams.portfolioHoldFn != nil {
+		holdFn = s.testSeams.portfolioHoldFn
 	}
 	hold, held := holdFn(c)
 	if !held || now.Sub(hold.Since) < portfolioHoldRedialAfter {
 		return
 	}
 	linkFn := (*ibkrlib.Connector).BackendLink
-	if s.backendLinkFn != nil {
-		linkFn = s.backendLinkFn
+	if s.testSeams.backendLinkFn != nil {
+		linkFn = s.testSeams.backendLinkFn
 	}
 	if link := linkFn(c); link.Down || link.Broken {
 		return

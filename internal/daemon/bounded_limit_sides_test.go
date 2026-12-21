@@ -59,15 +59,15 @@ func TestOrderPreviewRoutesABoundedLimitDraftToTheBidAskQuote(t *testing.T) {
 	srv := newOrderPreviewTestServer(t, config.Trading{Mode: config.TradingModePaper})
 	plain := fixedPreviewQuote(2.4, 2.6)
 	var trade, sides int
-	srv.orderPreviewQuote = func(ctx context.Context, c rpc.ContractParams, d time.Duration) (rpc.OrderQuoteSnapshot, error) {
+	srv.testSeams.orderPreviewQuote = func(ctx context.Context, c rpc.ContractParams, d time.Duration) (rpc.OrderQuoteSnapshot, error) {
 		trade++
 		return plain(ctx, c, d)
 	}
-	srv.orderPreviewSidesQuoteForTest = func(ctx context.Context, c rpc.ContractParams, d time.Duration) (rpc.OrderQuoteSnapshot, error) {
+	srv.testSeams.orderPreviewSidesQuoteForTest = func(ctx context.Context, c rpc.ContractParams, d time.Duration) (rpc.OrderQuoteSnapshot, error) {
 		sides++
 		return plain(ctx, c, d)
 	}
-	srv.orderPreviewPositionImpact = fixedPreviewPosition(4, 2, rpc.OrderPositionEffectReduce)
+	srv.testSeams.orderPreviewPositionImpact = fixedPreviewPosition(4, 2, rpc.OrderPositionEffectReduce)
 	contract := rpc.ContractParams{ConID: 700001, Symbol: "SYNTH", SecType: "OPT", Currency: "EUR", Expiry: "20261218", Right: "C", Strike: 50, Multiplier: 100}
 	_, _ = srv.previewOrder(t.Context(), rpc.OrderPreviewParams{Action: "sell", Quantity: 2, Contract: contract, Strategy: rpc.OrderStrategyBoundedLimit,
 		Bounded: &rpc.OrderBoundedLimit{Concession: 0.5, WorstPrice: 1, MaxSpreadPctOfMid: 50}})
@@ -86,10 +86,14 @@ func TestOrderPreviewRoutesABoundedLimitDraftToTheBidAskQuote(t *testing.T) {
 func TestPreviewSidesQuoteWaitsForBothSides(t *testing.T) {
 	t.Parallel()
 	var asked []bool
-	srv := &Server{orderPreviewExactQuoteForTest: func(_ context.Context, _ rpc.ContractParams, _ time.Duration, requireBidAsk bool) (rpc.OrderQuoteSnapshot, error) {
-		asked = append(asked, requireBidAsk)
-		return rpc.OrderQuoteSnapshot{}, nil
-	}}
+	srv := &Server{
+		testSeams: serverTestSeams{
+			orderPreviewExactQuoteForTest: func(_ context.Context, _ rpc.ContractParams, _ time.Duration, requireBidAsk bool) (rpc.OrderQuoteSnapshot, error) {
+				asked = append(asked, requireBidAsk)
+				return rpc.OrderQuoteSnapshot{}, nil
+			},
+		},
+	}
 	contract := rpc.ContractParams{ConID: 700001, Symbol: "SYNTH", SecType: "OPT", Currency: "EUR"}
 	authority := &orderPreviewBrokerAuthority{}
 	_, _ = srv.fetchPreviewSidesQuote(t.Context(), contract, time.Second, authority)

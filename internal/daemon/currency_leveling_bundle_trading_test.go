@@ -33,23 +33,23 @@ func levelingBundleRig(t *testing.T) (*automaticTestRig, []rpc.TradeProposal, rp
 	broker := &brokerCallLog{}
 	broker.install(rig.server)
 	whatIfs := &atomic.Int32{}
-	original := rig.server.orderPreviewWhatIf
-	rig.server.orderPreviewWhatIf = func(ctx context.Context, draft rpc.OrderDraft) (rpc.OrderWhatIfResult, error) {
+	original := rig.server.testSeams.orderPreviewWhatIf
+	rig.server.testSeams.orderPreviewWhatIf = func(ctx context.Context, draft rpc.OrderDraft) (rpc.OrderWhatIfResult, error) {
 		whatIfs.Add(1)
 		return original(ctx, draft)
 	}
-	rig.server.orderContractResolverForTest = func(_ context.Context, c rpc.ContractParams, _ time.Duration) (rpc.ContractParams, error) {
+	rig.server.testSeams.orderContractResolverForTest = func(_ context.Context, c rpc.ContractParams, _ time.Duration) (rpc.ContractParams, error) {
 		c.MinTick = 0.00005
 		return c, nil
 	}
-	rig.server.orderPreviewQuote = func(_ context.Context, c rpc.ContractParams, _ time.Duration) (rpc.OrderQuoteSnapshot, error) {
+	rig.server.testSeams.orderPreviewQuote = func(_ context.Context, c rpc.ContractParams, _ time.Duration) (rpc.OrderQuoteSnapshot, error) {
 		bid, ask := 1.16995, 1.17005 // EUR.USD
 		if c.Symbol == "USD" {
 			bid, ask = 0.79870, 0.79880 // USD.CHF
 		}
 		return rpc.OrderQuoteSnapshot{Symbol: c.Symbol, Bid: &bid, Ask: &ask, DataType: rpc.MarketDataLive, PriceAt: rig.now, AsOf: rig.now}, nil
 	}
-	rig.server.orderPreviewPositionImpact = fixedPreviewPosition(0, 0, rpc.OrderPositionEffectOpenShort)
+	rig.server.testSeams.orderPreviewPositionImpact = fixedPreviewPosition(0, 0, rpc.OrderPositionEffectOpenShort)
 	in := levelingBook(map[string]float64{"EUR": 60000, "CHF": 6000, "USD": -14000})
 	rows := levelingRows(t, in, "USD")
 	if len(rows) != 2 {
@@ -140,7 +140,7 @@ func firstBlockerMessage(blockers []rpc.TradingBlocker) string {
 // error stands for the transport's answer.
 func placeAnswers(rig *automaticTestRig, broker *brokerCallLog, answers ...error) {
 	var n atomic.Int32
-	rig.server.orderPlaceBroker = func(_ context.Context, _ *ibkrlib.Contract, order *ibkrlib.RawOrder) error {
+	rig.server.testSeams.orderPlaceBroker = func(_ context.Context, _ *ibkrlib.Contract, order *ibkrlib.RawOrder) error {
 		i := int(n.Add(1)) - 1
 		broker.mu.Lock()
 		broker.orders = append(broker.orders, *order)

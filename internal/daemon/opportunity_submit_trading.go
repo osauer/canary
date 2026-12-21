@@ -98,7 +98,7 @@ func (s *Server) bindExercisePositionAuthority(ctx context.Context, binding *bro
 		return fmt.Errorf("%w: %v", ErrTradingDisabled, err)
 	}
 	var current orderPositionAuthority
-	if binding.testOnly && s.orderRiskAuthorityForTest == nil && s.orderPreviewPositionImpact == nil {
+	if binding.testOnly && s.testSeams.orderRiskAuthorityForTest == nil && s.testSeams.orderPreviewPositionImpact == nil {
 		current = orderPositionAuthority{
 			Impact: payload.Position, Generation: payload.PortfolioGeneration,
 			Health:   ibkrlib.PortfolioStreamHealth{Account: payload.PortfolioAccount, ProjectionGeneration: payload.PortfolioGeneration},
@@ -147,8 +147,8 @@ func (s *Server) submitBoundOptionExercise(ctx context.Context, binding brokerWr
 	if err := ctx.Err(); err != nil {
 		return ibkrlib.WithSendDisposition(err, ibkrlib.SendDispositionDefinitelyUnsent)
 	}
-	if s.orderWriteBeforeBrokerSend != nil {
-		s.orderWriteBeforeBrokerSend()
+	if s.testSeams.orderWriteBeforeBrokerSend != nil {
+		s.testSeams.orderWriteBeforeBrokerSend()
 	}
 	entered := false
 	err := s.withBoundBrokerWriteTransaction(binding, func() error {
@@ -158,11 +158,11 @@ func (s *Server) submitBoundOptionExercise(ctx context.Context, binding brokerWr
 		}
 		wireGuard, release := s.brokerWireGuard(binding, status, false)
 		defer release()
-		if s.optionExerciseBroker != nil {
+		if s.testSeams.optionExerciseBroker != nil {
 			if err := wireGuard(); err != nil {
 				return ibkrlib.WithSendDisposition(err, ibkrlib.SendDispositionDefinitelyUnsent)
 			}
-			return s.optionExerciseBroker(ctx, req)
+			return s.testSeams.optionExerciseBroker(ctx, req)
 		}
 		if binding.connector == nil {
 			return ibkrlib.WithSendDisposition(brokerWriteTransactionDriftError(), ibkrlib.SendDispositionDefinitelyUnsent)

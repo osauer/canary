@@ -477,7 +477,7 @@ func (s *Server) handlePositionsListCapturedForScope(ctx context.Context, req *r
 	}
 	defer func() {
 		if healthErr == nil {
-			markPortfolioHold(healthResult, c, s.portfolioHoldFn)
+			markPortfolioHold(healthResult, c, s.testSeams.portfolioHoldFn)
 			s.observeAccountRPC(healthResult, sessionOf(a), a.BindingFor(healthBinding))
 		}
 	}()
@@ -1547,7 +1547,7 @@ func (s *Server) fillOptionUnderlyingPrevClose(options []rpc.PositionView) {
 // establish why a broker model tick is missing or promise its recovery.
 // A failed read leaves the row unchanged.
 func (s *Server) prewarmOptionUnderlyingCloses(ctx context.Context, c *ibkrlib.Connector, stocks, options []rpc.PositionView) {
-	if s == nil || s.prevCloses == nil || len(options) == 0 || (c == nil && s.optionUnderlyingCloseForTest == nil) {
+	if s == nil || s.prevCloses == nil || len(options) == 0 || (c == nil && s.testSeams.optionUnderlyingCloseForTest == nil) {
 		return
 	}
 	held := map[string]bool{}
@@ -1577,8 +1577,8 @@ func (s *Server) prewarmOptionUnderlyingCloses(ctx context.Context, c *ibkrlib.C
 		}
 		var value float64
 		var ok bool
-		if s.optionUnderlyingCloseForTest != nil {
-			value, ok = s.optionUnderlyingCloseForTest(ctx, contract)
+		if s.testSeams.optionUnderlyingCloseForTest != nil {
+			value, ok = s.testSeams.optionUnderlyingCloseForTest(ctx, contract)
 		} else {
 			q, read, _ := s.snapshotHeldStockQuote(ctx, c, contract, positionStockQuoteBudget)
 			if read {
@@ -4103,9 +4103,9 @@ func (s *Server) subsystemHealth(connected bool, farms []ibkrlib.DataFarmStatus)
 func (s *Server) portfolioSubsystemHealth(now time.Time) (rpc.SubsystemHealth, bool) {
 	var hold broker.PortfolioHold
 	held := false
-	if s.portfolioHoldFn != nil {
+	if s.testSeams.portfolioHoldFn != nil {
 		var h ibkrlib.PortfolioHold
-		h, held = s.portfolioHoldFn(nil)
+		h, held = s.testSeams.portfolioHoldFn(nil)
 		hold = broker.PortfolioHold{Since: h.Since, Repairs: h.Repairs}
 	} else if holds, ok := s.brokerReads().(broker.PortfolioHolds); ok {
 		hold, held = holds.PortfolioHold()

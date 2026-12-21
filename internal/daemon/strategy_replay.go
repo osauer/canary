@@ -80,8 +80,8 @@ func (s *Server) handleStrategyReplay(ctx context.Context, req *rpc.Request) (*r
 	}
 	now := s.nowUTC()
 	fetch := s.fetchMarketHistoryDays
-	if s.mandateHistoryFetchForTest != nil {
-		fetch = s.mandateHistoryFetchForTest
+	if s.testSeams.mandateHistoryFetchForTest != nil {
+		fetch = s.testSeams.mandateHistoryFetchForTest
 	}
 	need := bindMandateHistoryNeed(instrumentSeriesNeed(seriesKeyFor(r, contract.ConID), contract))
 	hist, err := fetch(ctx, rpc.MarketHistoryParams{Contract: need.Contract, Range: strategyReplayRange}, 0, now)

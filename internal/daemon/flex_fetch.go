@@ -425,8 +425,8 @@ func (s *Server) runFlexFetch(ctx context.Context, operationCancel context.Cance
 		failedTarget.Equal(targetDate) && evidenceOK
 	st.mu.Unlock()
 	if !localRetry {
-		if s.flexFetchOnceFn != nil {
-			outcome, err = s.flexFetchOnceFn(ctx, targetDate)
+		if s.testSeams.flexFetchOnceFn != nil {
+			outcome, err = s.testSeams.flexFetchOnceFn(ctx, targetDate)
 		} else {
 			outcome, err = s.fetchFlexOnce(ctx, targetDate)
 		}
@@ -516,8 +516,8 @@ func (s *Server) projectRetainedStatements(ctx context.Context, what string) err
 	projectionCtx, cancel := context.WithTimeout(ctx, flexFetchTimeout)
 	defer cancel()
 	var err error
-	if s.flexProjectionFn != nil {
-		err = s.flexProjectionFn(projectionCtx)
+	if s.testSeams.flexProjectionFn != nil {
+		err = s.testSeams.flexProjectionFn(projectionCtx)
 	} else {
 		err = s.refreshStatementProjection(projectionCtx)
 	}
@@ -578,8 +578,8 @@ func (s *Server) fetchFlexDateRangeWithPollAttempts(ctx context.Context, from, t
 		raw []byte
 		err error
 	)
-	if s.flexRawDateRangeLockedFn != nil {
-		raw, err = s.flexRawDateRangeLockedFn(ctx, from, to, pollAttempts, queryID, cfg.TokenPath)
+	if s.testSeams.flexRawDateRangeLockedFn != nil {
+		raw, err = s.testSeams.flexRawDateRangeLockedFn(ctx, from, to, pollAttempts, queryID, cfg.TokenPath)
 	} else {
 		if err = s.paceFlexRequestLocked(ctx); err == nil {
 			raw, err = fetchFlexRawDateRangeWithCredentialsLocked(ctx, from, to, pollAttempts, queryID, cfg.TokenPath)
@@ -588,8 +588,8 @@ func (s *Server) fetchFlexDateRangeWithPollAttempts(ctx context.Context, from, t
 	if err != nil {
 		return flexFetchOutcome{}, err
 	}
-	if s.flexRetainRawFn != nil {
-		return s.flexRetainRawFn(raw)
+	if s.testSeams.flexRetainRawFn != nil {
+		return s.testSeams.flexRetainRawFn(raw)
 	}
 	return s.retainFlexStatementForQuery(ctx, raw, flexQueryFingerprint(queryID), historical)
 }

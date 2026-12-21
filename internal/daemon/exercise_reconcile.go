@@ -136,7 +136,7 @@ func (s *Server) handleOpportunitiesExercises(ctx context.Context) (*rpc.Exercis
 
 func (s *Server) exercisePositionsReflected(ctx context.Context, scope brokerStateScope, record pendingExerciseRecord) (daemonBrokerEvidenceBinding, error) {
 	binding, ok := s.captureOrderIntegrityEvidenceBinding()
-	if !ok && s.reduceFillSnapshotForTest != nil && s.stableBrokerEvidenceForTest != nil {
+	if !ok && s.testSeams.reduceFillSnapshotForTest != nil && s.testSeams.stableBrokerEvidenceForTest != nil {
 		binding.scope, ok = scope, true
 	}
 	if !ok || !sameBrokerScope(binding.scope, scope) {

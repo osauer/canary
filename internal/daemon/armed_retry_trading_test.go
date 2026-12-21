@@ -21,9 +21,9 @@ func TestArmedRetryTransientPreviewKeepsWindowAndSubmitsOnce(t *testing.T) {
 	rig := newAutomaticTradingRig(t, automaticTrailingStopAuthority)
 	broker := &brokerCallLog{}
 	broker.install(rig.server)
-	quote := rig.server.orderPreviewQuote
+	quote := rig.server.testSeams.orderPreviewQuote
 	available, reads := false, 0
-	rig.server.orderPreviewQuote = func(ctx context.Context, contract rpc.ContractParams, timeout time.Duration) (rpc.OrderQuoteSnapshot, error) {
+	rig.server.testSeams.orderPreviewQuote = func(ctx context.Context, contract rpc.ContractParams, timeout time.Duration) (rpc.OrderQuoteSnapshot, error) {
 		reads++
 		if !available {
 			return rpc.OrderQuoteSnapshot{}, errors.New("synthetic temporary quote outage")
@@ -126,8 +126,8 @@ func TestArmedRetryRemainsVetoableDuringTransientWait(t *testing.T) {
 	rig := newAutomaticTradingRig(t, automaticTrailingStopAuthority)
 	broker := &brokerCallLog{}
 	broker.install(rig.server)
-	quote := rig.server.orderPreviewQuote
-	rig.server.orderPreviewQuote = func(context.Context, rpc.ContractParams, time.Duration) (rpc.OrderQuoteSnapshot, error) {
+	quote := rig.server.testSeams.orderPreviewQuote
+	rig.server.testSeams.orderPreviewQuote = func(context.Context, rpc.ContractParams, time.Duration) (rpc.OrderQuoteSnapshot, error) {
 		return rpc.OrderQuoteSnapshot{}, errors.New("synthetic temporary quote outage")
 	}
 	prop := rig.stopProposal()
@@ -140,7 +140,7 @@ func TestArmedRetryRemainsVetoableDuringTransientWait(t *testing.T) {
 	if err != nil || !res.Accepted {
 		t.Fatalf("owner could not veto while a transient refusal waited: result=%+v err=%v", res, err)
 	}
-	rig.server.orderPreviewQuote = quote
+	rig.server.testSeams.orderPreviewQuote = quote
 	rig.advance(time.Hour)
 	rig.restart()
 	rig.install(prop)
@@ -156,7 +156,7 @@ func TestArmedRetryNeverReplaysAStagedBrokerOutcome(t *testing.T) {
 		t.Run(string(disposition), func(t *testing.T) {
 			rig := newAutomaticTradingRig(t, automaticTrailingStopAuthority)
 			calls := 0
-			rig.server.orderPlaceBroker = func(context.Context, *ibkrlib.Contract, *ibkrlib.RawOrder) error {
+			rig.server.testSeams.orderPlaceBroker = func(context.Context, *ibkrlib.Contract, *ibkrlib.RawOrder) error {
 				calls++
 				return ibkrlib.WithSendDisposition(errors.New("synthetic transport failure"), disposition)
 			}
@@ -170,7 +170,7 @@ func TestArmedRetryNeverReplaysAStagedBrokerOutcome(t *testing.T) {
 			if calls != 1 || before.State != rpc.TradeProposalAutomaticFailed || before.PreviewTokenID == "" || before.SubmittingAt.IsZero() {
 				t.Fatalf("broker failure lost its staged identity: calls=%d record=%+v", calls, before)
 			}
-			rig.server.orderPlaceBroker = func(context.Context, *ibkrlib.Contract, *ibkrlib.RawOrder) error {
+			rig.server.testSeams.orderPlaceBroker = func(context.Context, *ibkrlib.Contract, *ibkrlib.RawOrder) error {
 				calls++
 				return nil
 			}
@@ -192,7 +192,7 @@ func TestArmedRetryChangedHoldingCannotDuplicateWorkingOrUncertainSale(t *testin
 		t.Run(outcome, func(t *testing.T) {
 			rig := newAutomaticTradingRig(t, automaticMandateAuthority)
 			var sends []ibkrlib.RawOrder
-			rig.server.orderPlaceBroker = func(_ context.Context, _ *ibkrlib.Contract, order *ibkrlib.RawOrder) error {
+			rig.server.testSeams.orderPlaceBroker = func(_ context.Context, _ *ibkrlib.Contract, order *ibkrlib.RawOrder) error {
 				sends = append(sends, *order)
 				if outcome == "uncertain send" && len(sends) == 1 {
 					return ibkrlib.WithSendDisposition(errors.New("synthetic uncertain send"), ibkrlib.SendDispositionMayHaveWritten)
@@ -201,7 +201,7 @@ func TestArmedRetryChangedHoldingCannotDuplicateWorkingOrUncertainSale(t *testin
 			}
 			position := automaticTestStockRow()
 			position.Quantity = 300
-			rig.server.orderPreviewPositionImpact = fixedPreviewPosition(300, 200, rpc.OrderPositionEffectReduce)
+			rig.server.testSeams.orderPreviewPositionImpact = fixedPreviewPosition(300, 200, rpc.OrderPositionEffectReduce)
 			first := rig.mandateProposal(position, 100, 1, 1)
 			first.Mandate.Units = 300
 			first = armedSelectionInstall(t, rig, first, rpc.TradeProposalSourceFingerprints{})
@@ -226,7 +226,7 @@ func TestArmedRetryChangedHoldingCannotDuplicateWorkingOrUncertainSale(t *testin
 			// A fresh held quantity changes the production mandate revision,
 			// even though the cap still chooses another hundred shares.
 			position.Quantity = 290
-			rig.server.orderPreviewPositionImpact = fixedPreviewPosition(290, 190, rpc.OrderPositionEffectReduce)
+			rig.server.testSeams.orderPreviewPositionImpact = fixedPreviewPosition(290, 190, rpc.OrderPositionEffectReduce)
 			next := rig.mandateProposal(position, 100, 1, 1)
 			next.Mandate.Units = 290
 			next = armedSelectionInstall(t, rig, next, rpc.TradeProposalSourceFingerprints{})

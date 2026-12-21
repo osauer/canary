@@ -14,8 +14,8 @@ import (
 func stockAddLotServer(t *testing.T, lot stockLot, freeCash float64) *Server {
 	t.Helper()
 	s, _ := stockAddTestServer(t)
-	evidence := s.stockAddEvidenceForTest
-	s.stockAddEvidenceForTest = func(ctx context.Context, p rpc.AddParams) (stockAddEvidence, error) {
+	evidence := s.testSeams.stockAddEvidenceForTest
+	s.testSeams.stockAddEvidenceForTest = func(ctx context.Context, p rpc.AddParams) (stockAddEvidence, error) {
 		ev, err := evidence(ctx, p)
 		ev.lot = lot
 		if freeCash > 0 {

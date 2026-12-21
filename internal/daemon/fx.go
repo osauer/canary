@@ -565,8 +565,8 @@ func (s *Server) fetchFXStatement(ctx context.Context, from, to time.Time) (flex
 	query := s.cfg.Flex.QueryID
 	var raw []byte
 	var err error
-	if s.flexRawDateRangeLockedFn != nil {
-		raw, err = s.flexRawDateRangeLockedFn(ctx, from, to, flexPollAttempts, query, s.cfg.Flex.TokenPath)
+	if s.testSeams.flexRawDateRangeLockedFn != nil {
+		raw, err = s.testSeams.flexRawDateRangeLockedFn(ctx, from, to, flexPollAttempts, query, s.cfg.Flex.TokenPath)
 	} else {
 		if err = s.paceFlexRequestLocked(ctx); err == nil {
 			raw, err = fetchFlexRawDateRangeWithCredentialsLocked(ctx, from, to, flexPollAttempts, query, s.cfg.Flex.TokenPath)

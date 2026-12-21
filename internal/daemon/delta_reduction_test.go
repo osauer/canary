@@ -385,10 +385,10 @@ func TestMeasureDeltaReductionGroupsBySymbolAsTheDaemonDoes(t *testing.T) {
 func TestOrderPreviewAdmitsADeltaReducingExitAboveTheCaps(t *testing.T) {
 	t.Parallel()
 	srv := newOrderPreviewTestServer(t, config.Trading{Mode: config.TradingModePaper})
-	srv.orderPreviewQuote = fixedPreviewQuote(2.4, 2.6)
-	srv.orderPreviewPositionImpact = fixedPreviewPosition(-8, 0, rpc.OrderPositionEffectClose)
-	srv.orderDeltaPositionsForTest = func(context.Context) (*rpc.PositionsResult, error) { return deltaTestPositions(), nil }
-	srv.openOrderInventoryForTest = func(context.Context, bool) (ibkrlib.OpenOrderSnapshot, brokerStateScope, error) {
+	srv.testSeams.orderPreviewQuote = fixedPreviewQuote(2.4, 2.6)
+	srv.testSeams.orderPreviewPositionImpact = fixedPreviewPosition(-8, 0, rpc.OrderPositionEffectClose)
+	srv.testSeams.orderDeltaPositionsForTest = func(context.Context) (*rpc.PositionsResult, error) { return deltaTestPositions(), nil }
+	srv.testSeams.openOrderInventoryForTest = func(context.Context, bool) (ibkrlib.OpenOrderSnapshot, brokerStateScope, error) {
 		return ibkrlib.OpenOrderSnapshot{Complete: true, AsOf: srv.orderNow()}, deltaTestScope, nil
 	}
 	limit := 2.5
@@ -402,7 +402,7 @@ func TestOrderPreviewAdmitsADeltaReducingExitAboveTheCaps(t *testing.T) {
 		t.Fatalf("preview = open_close %q quantity %d notional %.2f, want C 8 2000.00", res.Draft.OpenClose, res.Draft.Quantity, res.Notional)
 	}
 
-	srv.orderDeltaPositionsForTest = func(context.Context) (*rpc.PositionsResult, error) { return nil, errors.New("gateway unavailable") }
+	srv.testSeams.orderDeltaPositionsForTest = func(context.Context) (*rpc.PositionsResult, error) { return nil, errors.New("gateway unavailable") }
 	_, err = srv.previewOrder(t.Context(), params)
 	blockers := previewFailureBlockers(err)
 	if err == nil || len(blockers) != 1 || blockers[0].Code != previewRiskLimitCode ||
@@ -411,8 +411,8 @@ func TestOrderPreviewAdmitsADeltaReducingExitAboveTheCaps(t *testing.T) {
 		t.Fatalf("preview err %v blockers %+v, want order_risk_limit naming the cap and the failed read in plain words", err, blockers)
 	}
 
-	srv.orderDeltaPositionsForTest = func(context.Context) (*rpc.PositionsResult, error) { return deltaTestPositions(), nil }
-	srv.openOrderInventoryForTest = func(context.Context, bool) (ibkrlib.OpenOrderSnapshot, brokerStateScope, error) {
+	srv.testSeams.orderDeltaPositionsForTest = func(context.Context) (*rpc.PositionsResult, error) { return deltaTestPositions(), nil }
+	srv.testSeams.openOrderInventoryForTest = func(context.Context, bool) (ibkrlib.OpenOrderSnapshot, brokerStateScope, error) {
 		return ibkrlib.OpenOrderSnapshot{}, brokerStateScope{}, errors.New("no snapshot")
 	}
 	_, err = srv.previewOrder(t.Context(), params)

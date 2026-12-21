@@ -59,7 +59,7 @@ func TestMandateStopsRequireEffectiveProtection(t *testing.T) {
 					}
 				}
 			}
-			s.openOrderInventoryForTest = func(context.Context, bool) (ibkrlib.OpenOrderSnapshot, brokerStateScope, error) {
+			s.testSeams.openOrderInventoryForTest = func(context.Context, bool) (ibkrlib.OpenOrderSnapshot, brokerStateScope, error) {
 				return ibkrlib.OpenOrderSnapshot{Complete: true, AsOf: mandateTestNow, Orders: []ibkrlib.OrderLifecycleEvent{order}}, scope, nil
 			}
 			stops, why := s.mandateArmedStops(t.Context(), pos, scope)

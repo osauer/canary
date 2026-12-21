@@ -202,7 +202,7 @@ func TestDataHealthServiceProblemsStillMarkTheSource(t *testing.T) {
 		}
 	})
 	t.Run("timeouts while a history farm is down", func(t *testing.T) {
-		s := &Server{now: func() time.Time { return now }, historicalFarmOutage: func() bool { return true }}
+		s := &Server{now: func() time.Time { return now }, testSeams: serverTestSeams{historicalFarmOutage: func() bool { return true }}}
 		s.observeHistorySource(false, context.DeadlineExceeded, nil, broker.SessionBinding{})
 		s.now = func() time.Time { return now.Add(time.Second) }
 		s.observeHistorySource(true, nil, nil, broker.SessionBinding{})

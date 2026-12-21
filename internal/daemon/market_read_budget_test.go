@@ -25,15 +25,20 @@ func TestMarketReadAnswersWithinItsBudgetWhileHistoryIsSlow(t *testing.T) {
 	t.Cleanup(func() { close(release) })
 	requested := make(chan rpc.MarketHistoryParams, 64)
 	now := time.Date(2026, 9, 23, 15, 0, 0, 0, time.UTC)
-	s := &Server{coreStore: store, now: func() time.Time { return now },
-		marketHistoryFetchForTest: func(ctx context.Context, p rpc.MarketHistoryParams, _ int, _ time.Time) (*rpc.MarketHistoryResult, error) {
-			requested <- p
-			select { // a paced broker that does not answer in time
-			case <-release:
-			case <-ctx.Done():
-			}
-			return nil, context.DeadlineExceeded
-		}}
+	s := &Server{
+		coreStore: store,
+		now:       func() time.Time { return now },
+		testSeams: serverTestSeams{
+			marketHistoryFetchForTest: func(ctx context.Context, p rpc.MarketHistoryParams, _ int, _ time.Time) (*rpc.MarketHistoryResult, error) {
+				requested <- p
+				select { // a paced broker that does not answer in time
+				case <-release:
+				case <-ctx.Done():
+				}
+				return nil, context.DeadlineExceeded
+			},
+		},
+	}
 	start := time.Now()
 	r, err := s.handleMarketRead(t.Context(), &rpc.Request{})
 	if err != nil {
@@ -80,13 +85,18 @@ func TestMarketReadAsksForAMissingSeriesOncePerRetryWindow(t *testing.T) {
 	}
 	now := time.Date(2026, 9, 23, 15, 0, 0, 0, time.UTC)
 	var clock sync.Mutex
-	s := &Server{coreStore: store, now: func() time.Time { clock.Lock(); defer clock.Unlock(); return now },
-		marketHistoryFetchForTest: func(_ context.Context, p rpc.MarketHistoryParams, _ int, _ time.Time) (*rpc.MarketHistoryResult, error) {
-			mu.Lock()
-			asked[p.Contract.Symbol+" "+p.Range]++
-			mu.Unlock()
-			return nil, errors.New("synthetic broker: no data")
-		}}
+	s := &Server{
+		coreStore: store,
+		now:       func() time.Time { clock.Lock(); defer clock.Unlock(); return now },
+		testSeams: serverTestSeams{
+			marketHistoryFetchForTest: func(_ context.Context, p rpc.MarketHistoryParams, _ int, _ time.Time) (*rpc.MarketHistoryResult, error) {
+				mu.Lock()
+				asked[p.Contract.Symbol+" "+p.Range]++
+				mu.Unlock()
+				return nil, errors.New("synthetic broker: no data")
+			},
+		},
+	}
 	advance := func(d time.Duration) {
 		clock.Lock()
 		now = now.Add(d)
@@ -210,17 +220,22 @@ func TestMarketReadSeedsTheVolumeBaselineOnce(t *testing.T) {
 	ny, _ := time.LoadLocation("America/New_York")
 	day := func(d, h, m int) time.Time { return time.Date(2026, 9, d, h, m, 0, 0, ny) }
 	fetches := make(chan int, 8)
-	s := &Server{coreStore: store, marketHistoryFetchForTest: func(_ context.Context, p rpc.MarketHistoryParams, tail int, now time.Time) (*rpc.MarketHistoryResult, error) {
-		fetches <- tail
-		r := &rpc.MarketHistoryResult{Contract: rpc.ContractParams{ConID: 7, Symbol: "SPY", SecType: "STK", Exchange: "SMART", PrimaryExch: "ARCA", Currency: "USD"},
-			Range: "1D", Interval: "5 mins", TimestampKind: "instant", PriceBasis: "TRADES", AsOf: now}
-		for _, d := range []int{17, 18, 21, 22} {
-			r.Points = append(r.Points, rpc.MarketHistoryPoint{At: day(d, 9, 30), Value: 500, Volume: new(int64(100))})
-		}
-		r.RequestedStart = r.Points[0].At
-		r.Start, r.End = r.Points[0].At, r.Points[len(r.Points)-1].At
-		return r, nil
-	}}
+	s := &Server{
+		coreStore: store,
+		testSeams: serverTestSeams{
+			marketHistoryFetchForTest: func(_ context.Context, p rpc.MarketHistoryParams, tail int, now time.Time) (*rpc.MarketHistoryResult, error) {
+				fetches <- tail
+				r := &rpc.MarketHistoryResult{Contract: rpc.ContractParams{ConID: 7, Symbol: "SPY", SecType: "STK", Exchange: "SMART", PrimaryExch: "ARCA", Currency: "USD"},
+					Range: "1D", Interval: "5 mins", TimestampKind: "instant", PriceBasis: "TRADES", AsOf: now}
+				for _, d := range []int{17, 18, 21, 22} {
+					r.Points = append(r.Points, rpc.MarketHistoryPoint{At: day(d, 9, 30), Value: 500, Volume: new(int64(100))})
+				}
+				r.RequestedStart = r.Points[0].At
+				r.Start, r.End = r.Points[0].At, r.Points[len(r.Points)-1].At
+				return r, nil
+			},
+		},
+	}
 	p := rpc.MarketHistoryParams{Contract: marketReadSPY, Range: "1D"}
 	if err := s.seedIntradayHistory(t.Context(), p); err != nil {
 		t.Fatal(err)

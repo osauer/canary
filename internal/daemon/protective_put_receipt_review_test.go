@@ -25,7 +25,7 @@ func TestProtectivePutExternalCompletedFillRequiresPositionsReceipt(t *testing.T
 			s, p := protectivePutTestServer(t)
 			scope := s.currentBrokerStateScope()
 			filled := false
-			s.reduceFillSnapshotForTest = func(context.Context, time.Duration) ([]*ibkr.RawPosition, error) {
+			s.testSeams.reduceFillSnapshotForTest = func(context.Context, time.Duration) ([]*ibkr.RawPosition, error) {
 				positions := mandateTestLongOptionBook(t, s, 60)
 				var receipt []*ibkr.RawPosition
 				for _, rows := range [][]rpc.PositionView{positions.Stocks, positions.Options} {
@@ -57,9 +57,9 @@ func TestProtectivePutExternalCompletedFillRequiresPositionsReceipt(t *testing.T
 				Status: "Filled", Filled: fillQuantity}) {
 				t.Fatal("unmatched external completion must not imply journal persistence loss")
 			}
-			s.orderReserveBrokerID = func(context.Context) (int, error) { return 1001, nil }
+			s.testSeams.orderReserveBrokerID = func(context.Context) (int, error) { return 1001, nil }
 			sent := 0
-			s.orderPlaceBroker = func(context.Context, *ibkr.Contract, *ibkr.RawOrder) error { sent++; return nil }
+			s.testSeams.orderPlaceBroker = func(context.Context, *ibkr.Contract, *ibkr.RawOrder) error { sent++; return nil }
 			if _, err := s.placeOrder(t.Context(), rpc.OrderPlaceParams{PreviewToken: preview.PreviewToken}); err == nil || sent != 0 {
 				t.Errorf("completed external fill released stale cover: err=%v sends=%d", err, sent)
 			}
@@ -71,8 +71,8 @@ func TestProtectivePutPositionsReceiptAdmission(t *testing.T) {
 	for _, name := range []string{"coherent", "other account", "shares missing", "new option on another name", "duplicate shares", "missing contract identity", "unknown security", "conflicting currency", "unknown account", "wrong account", "nonfinite quantity", "receipt failed"} {
 		t.Run(name, func(t *testing.T) {
 			s, p := protectivePutTestServer(t)
-			read := s.reduceFillSnapshotForTest
-			s.reduceFillSnapshotForTest = func(ctx context.Context, timeout time.Duration) ([]*ibkr.RawPosition, error) {
+			read := s.testSeams.reduceFillSnapshotForTest
+			s.testSeams.reduceFillSnapshotForTest = func(ctx context.Context, timeout time.Duration) ([]*ibkr.RawPosition, error) {
 				receipt, err := read(ctx, timeout)
 				if err != nil {
 					return nil, err
@@ -117,7 +117,7 @@ func TestProtectivePutPositionsReceiptAdmission(t *testing.T) {
 				return receipt, nil
 			}
 			whatIfs := 0
-			s.orderPreviewWhatIf = func(context.Context, rpc.OrderDraft) (rpc.OrderWhatIfResult, error) {
+			s.testSeams.orderPreviewWhatIf = func(context.Context, rpc.OrderDraft) (rpc.OrderWhatIfResult, error) {
 				whatIfs++
 				return rpc.OrderWhatIfResult{Status: rpc.OrderWhatIfStatusAccepted, Available: true}, nil
 			}

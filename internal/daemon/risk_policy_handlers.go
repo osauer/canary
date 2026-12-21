@@ -622,8 +622,8 @@ func (s *Server) recordBrakeRefusal(evaluation riskPolicyEvaluation, now time.Ti
 	if s.nudges == nil {
 		return
 	}
-	if s.shadowBookkeepingHook != nil {
-		s.shadowBookkeepingHook()
+	if s.testSeams.shadowBookkeepingHook != nil {
+		s.testSeams.shadowBookkeepingHook()
 	}
 	authority := s.nudgeAuthorityForPolicy(evaluation, now)
 	if authority.eligible && authority.capitalNudge.LatchOpen {

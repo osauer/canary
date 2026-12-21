@@ -19,14 +19,14 @@ func TestPostReleasePremiumCapReloadInvalidatesAdmission(t *testing.T) {
 	manager, path, _ := rulebookTestManager(t)
 	manager.reload()
 	s.rulebookPolicies = manager
-	s.orderPreviewPositionImpact = fixedPreviewPosition(0, 5, rpc.OrderPositionEffectOpen)
-	s.orderPreviewQuote = fixedPreviewQuote(7.9, 8.1)
-	s.orderPreviewWhatIf = func(context.Context, rpc.OrderDraft) (rpc.OrderWhatIfResult, error) {
+	s.testSeams.orderPreviewPositionImpact = fixedPreviewPosition(0, 5, rpc.OrderPositionEffectOpen)
+	s.testSeams.orderPreviewQuote = fixedPreviewQuote(7.9, 8.1)
+	s.testSeams.orderPreviewWhatIf = func(context.Context, rpc.OrderDraft) (rpc.OrderWhatIfResult, error) {
 		return rpc.OrderWhatIfResult{Status: rpc.OrderWhatIfStatusAccepted, Available: true}, nil
 	}
-	s.orderReserveBrokerID = func(context.Context) (int, error) { return 1001, nil }
+	s.testSeams.orderReserveBrokerID = func(context.Context) (int, error) { return 1001, nil }
 	sent := 0
-	s.orderPlaceBroker = func(context.Context, *ibkr.Contract, *ibkr.RawOrder) error { sent++; return nil }
+	s.testSeams.orderPlaceBroker = func(context.Context, *ibkr.Contract, *ibkr.RawOrder) error { sent++; return nil }
 	p := rpc.OrderPreviewParams{Action: "BUY", Quantity: 5, LimitPrice: new(8.0), Contract: rpc.ContractParams{ConID: 9009, Symbol: "SYNA", SecType: "OPT", Currency: "EUR", Right: "C", Strike: 100, Expiry: "20270115", Multiplier: 100}}
 	preview, err := s.previewOrder(t.Context(), p)
 	if err != nil {
@@ -95,20 +95,20 @@ func TestCurrentPremiumCapsRecheckedAtWire(t *testing.T) {
 				writeRulebookTestFile(t, path, "policy_version = 4\n[regime_confirmed]\npremium_budget_watch_pct = 10\npremium_budget_act_pct = 12\n")
 				manager.reload()
 			}
-			s.orderPreviewPositionImpact = fixedPreviewPosition(0, 5, rpc.OrderPositionEffectOpen)
-			s.orderPreviewQuote = fixedPreviewQuote(7.9, 8.1)
-			s.orderPreviewWhatIf = func(context.Context, rpc.OrderDraft) (rpc.OrderWhatIfResult, error) {
+			s.testSeams.orderPreviewPositionImpact = fixedPreviewPosition(0, 5, rpc.OrderPositionEffectOpen)
+			s.testSeams.orderPreviewQuote = fixedPreviewQuote(7.9, 8.1)
+			s.testSeams.orderPreviewWhatIf = func(context.Context, rpc.OrderDraft) (rpc.OrderWhatIfResult, error) {
 				return rpc.OrderWhatIfResult{Status: rpc.OrderWhatIfStatusAccepted, Available: true}, nil
 			}
-			s.orderReserveBrokerID = func(context.Context) (int, error) { return 1001, nil }
+			s.testSeams.orderReserveBrokerID = func(context.Context) (int, error) { return 1001, nil }
 			sent := 0
-			s.orderPlaceBroker = func(context.Context, *ibkr.Contract, *ibkr.RawOrder) error { sent++; return nil }
+			s.testSeams.orderPlaceBroker = func(context.Context, *ibkr.Contract, *ibkr.RawOrder) error { sent++; return nil }
 			p := rpc.OrderPreviewParams{Action: "BUY", Quantity: 5, LimitPrice: new(8.0), Contract: rpc.ContractParams{ConID: 9009, Symbol: "SYNA", SecType: "OPT", Currency: "EUR", Right: "C", Strike: 100, Expiry: "20270115", Multiplier: 100}}
 			preview, err := s.previewOrder(t.Context(), p)
 			if err != nil {
 				t.Fatal(err)
 			}
-			s.orderWriteBeforeBrokerSend = func() {
+			s.testSeams.orderWriteBeforeBrokerSend = func() {
 				switch kind {
 				case "name":
 					writeRulebookTestFile(t, path, "policy_version = 4\noption_name_act_pct = 10\n")
@@ -162,9 +162,9 @@ func TestUnreadableRulebookAtStartRefusesOptionBuys(t *testing.T) {
 	writeRulebookTestFile(t, path, "policy_version = \n")
 	manager.reload()
 	s.rulebookPolicies = manager
-	s.orderPreviewPositionImpact = fixedPreviewPosition(0, 5, rpc.OrderPositionEffectOpen)
-	s.orderPreviewQuote = fixedPreviewQuote(7.9, 8.1)
-	s.orderPreviewWhatIf = func(context.Context, rpc.OrderDraft) (rpc.OrderWhatIfResult, error) {
+	s.testSeams.orderPreviewPositionImpact = fixedPreviewPosition(0, 5, rpc.OrderPositionEffectOpen)
+	s.testSeams.orderPreviewQuote = fixedPreviewQuote(7.9, 8.1)
+	s.testSeams.orderPreviewWhatIf = func(context.Context, rpc.OrderDraft) (rpc.OrderWhatIfResult, error) {
 		return rpc.OrderWhatIfResult{Status: rpc.OrderWhatIfStatusAccepted, Available: true}, nil
 	}
 	p := rpc.OrderPreviewParams{Action: "BUY", Quantity: 5, LimitPrice: new(8.0), Contract: rpc.ContractParams{ConID: 9009, Symbol: "SYNA", SecType: "OPT", Currency: "EUR", Right: "C", Strike: 100, Expiry: "20270115", Multiplier: 100}}

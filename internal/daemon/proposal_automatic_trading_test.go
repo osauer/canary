@@ -43,17 +43,17 @@ func newAutomaticTradingRig(t *testing.T, authority string) *automaticTestRig {
 	if st := srv.protectionPolicies.Status(); st.Status != rpc.ProtectionPolicyStatusActive {
 		t.Fatalf("test policy status = %+v", st)
 	}
-	srv.orderPreviewQuote = func(_ context.Context, contract rpc.ContractParams, _ time.Duration) (rpc.OrderQuoteSnapshot, error) {
+	srv.testSeams.orderPreviewQuote = func(_ context.Context, contract rpc.ContractParams, _ time.Duration) (rpc.OrderQuoteSnapshot, error) {
 		bid, ask := 24.9, 25.1
 		mid := 25.0
 		return rpc.OrderQuoteSnapshot{Symbol: contract.Symbol, Bid: &bid, Ask: &ask, Midpoint: &mid, DataType: rpc.MarketDataLive, QuoteQuality: "firm"}, nil
 	}
-	srv.orderPreviewPositionImpact = fixedPreviewPosition(40, 0, rpc.OrderPositionEffectClose)
-	srv.orderPreviewWhatIf = func(context.Context, rpc.OrderDraft) (rpc.OrderWhatIfResult, error) {
+	srv.testSeams.orderPreviewPositionImpact = fixedPreviewPosition(40, 0, rpc.OrderPositionEffectClose)
+	srv.testSeams.orderPreviewWhatIf = func(context.Context, rpc.OrderDraft) (rpc.OrderWhatIfResult, error) {
 		return rpc.OrderWhatIfResult{Status: rpc.OrderWhatIfStatusAccepted, Available: true}, nil
 	}
 	nextID := 1000
-	srv.orderReserveBrokerID = func(context.Context) (int, error) { nextID++; return nextID, nil }
+	srv.testSeams.orderReserveBrokerID = func(context.Context) (int, error) { nextID++; return nextID, nil }
 	rig.server = srv
 	rig.engine = rig.newEngine()
 	srv.tradeProposals = rig.engine
@@ -67,7 +67,7 @@ type brokerCallLog struct {
 }
 
 func (l *brokerCallLog) install(srv *Server) {
-	srv.orderPlaceBroker = func(_ context.Context, _ *ibkrlib.Contract, order *ibkrlib.RawOrder) error {
+	srv.testSeams.orderPlaceBroker = func(_ context.Context, _ *ibkrlib.Contract, order *ibkrlib.RawOrder) error {
 		l.mu.Lock()
 		defer l.mu.Unlock()
 		l.orders = append(l.orders, *order)
@@ -264,7 +264,7 @@ func TestAutomaticFreezeAfterAdmissionDefersWithTheAttemptProvenUnsent(t *testin
 	rig.notice(rig.record(prop.Key, revision))
 	rig.advance(31 * time.Minute)
 	armed := true
-	rig.server.orderWriteBeforeBrokerSend = func() {
+	rig.server.testSeams.orderWriteBeforeBrokerSend = func() {
 		if armed {
 			armed = false
 			rig.server.platformSettings = frozenPlatformSettings()
@@ -716,7 +716,7 @@ func TestAutomaticRestartBetweenIntentAndBrokerAcknowledgementPlacesNoSecondOrde
 	reached := make(chan struct{})
 	calls := 0
 	var callMu sync.Mutex
-	rig.server.orderPlaceBroker = func(_ context.Context, _ *ibkrlib.Contract, _ *ibkrlib.RawOrder) error {
+	rig.server.testSeams.orderPlaceBroker = func(_ context.Context, _ *ibkrlib.Contract, _ *ibkrlib.RawOrder) error {
 		callMu.Lock()
 		calls++
 		first := calls == 1

@@ -35,17 +35,17 @@ func stockAddTestServer(t *testing.T) (*Server, *risk.StockAddInput) {
 	in := stockAddTestInput()
 	s.rulebookPolicies = &rulebookPolicyManager{active: in.Rulebook, status: rpc.RulebookPolicyStatus{Status: "active"}}
 	s.protectionPolicies = &protectionPolicyManager{active: defaultProtectionPolicy(), status: rpc.ProtectionPolicyStatus{Status: "active"}}
-	s.stockAddEvidenceForTest = func(_ context.Context, p rpc.AddParams) (stockAddEvidence, error) {
+	s.testSeams.stockAddEvidenceForTest = func(_ context.Context, p rpc.AddParams) (stockAddEvidence, error) {
 		copy := in
 		copy.Requested = p.Quantity
 		copy.Price = p.LimitPrice
 		return stockAddEvidence{input: copy, contract: p.Contract, review: rpc.AddReview{PolicyFingerprint: s.riskPolicies.active.FingerprintKey(), RulebookFingerprint: in.Rulebook.FingerprintKey(), CashPolicyFingerprint: fingerprintProtectionPolicy(s.protectionPolicies.active).Key, AsOf: s.orderNow()}}, nil
 	}
-	s.orderPreviewWhatIf = func(context.Context, rpc.OrderDraft) (rpc.OrderWhatIfResult, error) {
+	s.testSeams.orderPreviewWhatIf = func(context.Context, rpc.OrderDraft) (rpc.OrderWhatIfResult, error) {
 		return stockAddTestWhatIf(5), nil
 	}
-	s.orderPreviewQuote = fixedPreviewQuote(99, 101)
-	s.orderPreviewPositionImpact = func(_ context.Context, _ rpc.ContractParams, _ string, q int) (rpc.OrderPositionImpact, error) {
+	s.testSeams.orderPreviewQuote = fixedPreviewQuote(99, 101)
+	s.testSeams.orderPreviewPositionImpact = func(_ context.Context, _ rpc.ContractParams, _ string, q int) (rpc.OrderPositionImpact, error) {
 		return rpc.OrderPositionImpact{Before: in.CurrentQuantity, After: in.CurrentQuantity + float64(q), Effect: classifyPositionEffect(in.CurrentQuantity, in.CurrentQuantity+float64(q))}, nil
 	}
 	return s, &in
@@ -54,7 +54,7 @@ func stockAddTestServer(t *testing.T) (*Server, *risk.StockAddInput) {
 func TestStockAddPlanUsesExactFeesAndMintsNoToken(t *testing.T) {
 	s, _ := stockAddTestServer(t)
 	var quantities []int
-	s.orderPreviewWhatIf = func(_ context.Context, d rpc.OrderDraft) (rpc.OrderWhatIfResult, error) {
+	s.testSeams.orderPreviewWhatIf = func(_ context.Context, d rpc.OrderDraft) (rpc.OrderWhatIfResult, error) {
 		quantities = append(quantities, d.Quantity)
 		return stockAddTestWhatIf(5), nil
 	}
@@ -76,7 +76,7 @@ func TestStockAddPlanHoldsUnknownAndChangingFees(t *testing.T) {
 		t.Run(kind, func(t *testing.T) {
 			s, _ := stockAddTestServer(t)
 			calls := 0
-			s.orderPreviewWhatIf = func(_ context.Context, d rpc.OrderDraft) (rpc.OrderWhatIfResult, error) {
+			s.testSeams.orderPreviewWhatIf = func(_ context.Context, d rpc.OrderDraft) (rpc.OrderWhatIfResult, error) {
 				calls++
 				w := stockAddTestWhatIf(5)
 				switch kind {
@@ -92,7 +92,7 @@ func TestStockAddPlanHoldsUnknownAndChangingFees(t *testing.T) {
 				return w, nil
 			}
 			if kind == "evidence" {
-				s.stockAddEvidenceForTest = func(context.Context, rpc.AddParams) (stockAddEvidence, error) {
+				s.testSeams.stockAddEvidenceForTest = func(context.Context, rpc.AddParams) (stockAddEvidence, error) {
 					return stockAddEvidence{}, fmt.Errorf("positions incomplete")
 				}
 			}

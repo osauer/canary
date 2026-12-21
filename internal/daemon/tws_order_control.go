@@ -276,7 +276,7 @@ func (s *Server) twsOrderControl(ctx context.Context, action string, p rpc.Order
 	if p.Replacement != nil {
 		replacement = ibkrlib.TWSOrderControlReplacement{Quantity: p.Replacement.Quantity, LimitPrice: p.Replacement.LimitPrice}
 	}
-	run := s.twsOrderControlRun
+	run := s.testSeams.twsOrderControlRun
 	if run == nil {
 		run = ibkrlib.RunTWSOrderControl
 	}

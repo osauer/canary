@@ -82,8 +82,8 @@ func (s *Server) resolvePreviewBondContract(ctx context.Context, authority *orde
 	var lines []ibkrlib.BondContractDetails
 	var err error
 	switch {
-	case s.orderBondDetailsForTest != nil:
-		lines, err = s.orderBondDetailsForTest(ctx, contract.ConID, contract.Currency)
+	case s.testSeams.orderBondDetailsForTest != nil:
+		lines, err = s.testSeams.orderBondDetailsForTest(ctx, contract.ConID, contract.Currency)
 	case authority != nil:
 		lines, err = authority.connector.BondContractDetailsForSession(ctx, authority.session,
 			ibkrlib.BondContractRequest{ConID: contract.ConID, Currency: contract.Currency, Exchange: contract.Exchange,

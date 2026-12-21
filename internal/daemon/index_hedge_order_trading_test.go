@@ -24,11 +24,11 @@ type hedgeSendRig struct {
 func newHedgeSendRig(t *testing.T, s *Server) *hedgeSendRig {
 	t.Helper()
 	r := &hedgeSendRig{}
-	s.openOrderInventoryForTest = func(context.Context, bool) (ibkrlib.OpenOrderSnapshot, brokerStateScope, error) {
+	s.testSeams.openOrderInventoryForTest = func(context.Context, bool) (ibkrlib.OpenOrderSnapshot, brokerStateScope, error) {
 		return ibkrlib.OpenOrderSnapshot{Complete: true, AsOf: s.orderNow()}, brokerStateScope{Account: "DU1234567", Mode: rpc.AccountModePaper}, nil
 	}
-	s.reduceFillSnapshotForTest = func(ctx context.Context, _ time.Duration) ([]*ibkrlib.RawPosition, error) {
-		pos, err := s.reducePositionsForTest(ctx)
+	s.testSeams.reduceFillSnapshotForTest = func(ctx context.Context, _ time.Duration) ([]*ibkrlib.RawPosition, error) {
+		pos, err := s.testSeams.reducePositionsForTest(ctx)
 		if err != nil {
 			return nil, err
 		}
@@ -41,8 +41,8 @@ func newHedgeSendRig(t *testing.T, s *Server) *hedgeSendRig {
 		return rows, nil
 	}
 	next := 3000
-	s.orderReserveBrokerID = func(context.Context) (int, error) { next++; return next, nil }
-	s.orderPlaceBroker = func(_ context.Context, _ *ibkrlib.Contract, order *ibkrlib.RawOrder) error {
+	s.testSeams.orderReserveBrokerID = func(context.Context) (int, error) { next++; return next, nil }
+	s.testSeams.orderPlaceBroker = func(_ context.Context, _ *ibkrlib.Contract, order *ibkrlib.RawOrder) error {
 		r.mu.Lock()
 		defer r.mu.Unlock()
 		copied := *order
@@ -96,7 +96,7 @@ func TestIndexHedgeTokenRefusedAtSubmit(t *testing.T) {
 	}{
 		{"session closed", hedgeClosedSession, "outside_regular_hours"},
 		{"bid below the limit", func(s *Server) {
-			s.orderPreviewQuote = func(_ context.Context, c rpc.ContractParams, _ time.Duration) (rpc.OrderQuoteSnapshot, error) {
+			s.testSeams.orderPreviewQuote = func(_ context.Context, c rpc.ContractParams, _ time.Duration) (rpc.OrderQuoteSnapshot, error) {
 				bid, ask := 5990.0, 5990.5
 				return rpc.OrderQuoteSnapshot{Symbol: c.Symbol, Bid: &bid, Ask: &ask, DataType: rpc.MarketDataLive, QuoteQuality: "firm"}, nil
 			}

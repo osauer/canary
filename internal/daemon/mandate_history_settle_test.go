@@ -25,7 +25,7 @@ func TestMandateHistoryKeepsNoCloseReadDuringTheClosingAuction(t *testing.T) {
 	now := closeAt.Add(40 * time.Second)
 	srv := &Server{now: func() time.Time { return now }}
 	reads := 0
-	srv.mandateHistoryFetchForTest = func(_ context.Context, p rpc.MarketHistoryParams, _ int, at time.Time) (*rpc.MarketHistoryResult, error) {
+	srv.testSeams.mandateHistoryFetchForTest = func(_ context.Context, p rpc.MarketHistoryParams, _ int, at time.Time) (*rpc.MarketHistoryResult, error) {
 		reads++
 		value := provisional
 		if !at.Before(closeAt.Add(10 * time.Minute)) {

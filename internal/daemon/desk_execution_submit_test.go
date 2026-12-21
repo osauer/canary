@@ -305,7 +305,7 @@ func TestDeskExecutionSubmitSendsAStrategyRowOnlyWhenReady(t *testing.T) {
 	if r := deskExecutionLookup(t, s, item.RequestID)[0]; r.Outcome != rpc.DeskOutcomeAbsent {
 		t.Fatalf("a not-ready refusal was journaled: %+v", r)
 	}
-	s.gatewayReadyForTrading = func() bool { return true }
+	s.testSeams.gatewayReadyForTrading = func() bool { return true }
 	if ready := e.snapshotForRead(false, false).Proposals[0].Readiness; ready == nil || ready.Code != rpc.ReadinessReady {
 		t.Fatalf("the served row reads %+v, want ready", ready)
 	}
@@ -326,7 +326,7 @@ func TestDeskExecutionSubmitWaitsForTheCoreRowsDueTime(t *testing.T) {
 	s, scope := deskExecutionTestServer(t)
 	clock := utc(2026, 11, 2, 9, 0)
 	s.now = func() time.Time { return clock }
-	s.gatewayReadyForTrading = func() bool { return true }
+	s.testSeams.gatewayReadyForTrading = func() bool { return true }
 	e := notFoundEngine(s)
 	s.tradeProposals = e
 	row := rpc.TradeProposal{Key: "core_rebalance:syn", Revision: "r1", Bucket: rpc.TradeProposalBucketCoreRebalance, Action: rpc.OrderActionBuy, OrderType: rpc.OrderTypeLMT,
@@ -361,7 +361,7 @@ func TestDeskExecutionSubmitWaitsForTheCoreRowsDueTime(t *testing.T) {
 func TestDeskExecutionSubmitRefusesAStaleQuoteBeforeJournaling(t *testing.T) {
 	s, scope := deskExecutionTestServer(t)
 	s.now = func() time.Time { return utc(2026, 11, 2, 15, 0) }
-	s.gatewayReadyForTrading = func() bool { return true }
+	s.testSeams.gatewayReadyForTrading = func() bool { return true }
 	e := notFoundEngine(s)
 	s.tradeProposals = e
 	row := rpc.TradeProposal{Key: "core_rebalance:syn", Revision: "r1", Bucket: rpc.TradeProposalBucketCoreRebalance, Action: rpc.OrderActionBuy, OrderType: rpc.OrderTypeLMT,

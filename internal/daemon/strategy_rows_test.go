@@ -51,7 +51,7 @@ func liveTrendServer(t *testing.T, c *risk.Constitution, pos *rpc.PositionsResul
 	t.Helper()
 	srv := coreTestServer(t, c, pos, 0.25)
 	srv.now = func() time.Time { return now }
-	srv.coreListingsForTest = (&byISINListings{listings: []ibkrlib.Listing{coreTestListing(), trendFundListing()}}).lookup
+	srv.testSeams.coreListingsForTest = (&byISINListings{listings: []ibkrlib.Listing{coreTestListing(), trendFundListing()}}).lookup
 	series := coreTestSeriesOn(t, trendFundListing(), marketcal.MarketUKLSE, coreTestDatesOn(t, marketcal.MarketUKLSE), 0.25)
 	series.Key = strategySeriesKey(trendFundID, trendFundConID)
 	if err := srv.saveMandateSeries(t.Context(), series); err != nil {
@@ -239,7 +239,7 @@ func TestStrategyRowOnTheDecisionDayBesideTheCore(t *testing.T) {
 // withPositions swaps the book the mandate reads and measures it again.
 func withPositions(t *testing.T, srv *Server, pos *rpc.PositionsResult) *mandate.Input {
 	t.Helper()
-	srv.mandatePositionsForTest = func(context.Context) (*rpc.PositionsResult, error) { return pos, nil }
+	srv.testSeams.mandatePositionsForTest = func(context.Context) (*rpc.PositionsResult, error) { return pos, nil }
 	measure(t, srv)
 	_, input, _, _ := srv.mandateVerdicts.current()
 	return input
@@ -474,8 +474,8 @@ func appendTestLiveMark(t *testing.T, srv *Server, m liveMark) {
 	r, _ := srv.resolvedStrategy(srv.riskPolicies.snapshot().policy, trendFundID)
 	// The writer reads the entry's own fills: journal them so the kept mark
 	// carries the units and cash under test.
-	srv.liveMarkFillsForTest = func() strategyFills { return strategyFills{Units: m.Units, Cash: m.Cash, Execs: 1} }
-	defer func() { srv.liveMarkFillsForTest = nil }()
+	srv.testSeams.liveMarkFillsForTest = func() strategyFills { return strategyFills{Units: m.Units, Cash: m.Cash, Execs: 1} }
+	defer func() { srv.testSeams.liveMarkFillsForTest = nil }()
 	srv.recordLiveMark(t.Context(), res, r, srv.currentBrokerStateScope(), m.RecordedAt)
 }
 
@@ -513,7 +513,7 @@ func signalTrendServer(t *testing.T, ownSessions int, withRate bool) *Server {
 	pos := mandateTestPositions(100)
 	srv := coreTestServer(t, c, pos, 0.25)
 	srv.now = func() time.Time { return coreDecisionNow }
-	srv.coreListingsForTest = (&byISINListings{listings: []ibkrlib.Listing{coreTestListing(), trendFundListing(), signalListing()}}).lookup
+	srv.testSeams.coreListingsForTest = (&byISINListings{listings: []ibkrlib.Listing{coreTestListing(), trendFundListing(), signalListing()}}).lookup
 	dates := coreTestDatesOn(t, marketcal.MarketUKLSE)
 	own := coreTestSeriesOn(t, trendFundListing(), marketcal.MarketUKLSE, dates, 0.25)
 	own.Key = strategySeriesKey(trendFundID, trendFundConID)
@@ -582,7 +582,7 @@ func TestStrategyMeasuresOnItsSignalSeriesUntilItsOwnFillsTheWindow(t *testing.T
 	// line has).
 	recordEntryFill(t, srv, "synthetic-signal-1", "exec-signal-1", rpc.OrderActionBuy, 50, ownClose, coreDecisionNow.Add(-time.Hour))
 	held := withSYNF(mandateTestPositions(100), 50, ownClose)
-	srv.mandatePositionsForTest = func(context.Context) (*rpc.PositionsResult, error) { return held, nil }
+	srv.testSeams.mandatePositionsForTest = func(context.Context) (*rpc.PositionsResult, error) { return held, nil }
 	verdict := srv.evaluateMandate(t.Context(), false)
 	if verdict.Verdict == nil || verdict.Verdict.Status == mandate.StatusUnknown ||
 		!slices.ContainsFunc(verdict.Evidence.Series, func(e rpc.MandateSeriesEvidence) bool {

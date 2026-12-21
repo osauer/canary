@@ -17,11 +17,11 @@ import (
 func brokerPermissionRecoveryRig(t *testing.T, sec string) (*Server, rpc.OrderPreviewParams, *int, *bool) {
 	t.Helper()
 	s := newOrderPreviewTestServer(t, config.Trading{Mode: config.TradingModePaper})
-	s.orderPreviewQuote = fixedPreviewQuote(2, 2.1)
-	s.orderPreviewPositionImpact = fixedPreviewPosition(0, 1, rpc.OrderPositionEffectOpen)
+	s.testSeams.orderPreviewQuote = fixedPreviewQuote(2, 2.1)
+	s.testSeams.orderPreviewPositionImpact = fixedPreviewPosition(0, 1, rpc.OrderPositionEffectOpen)
 	allowed := false
 	calls := 0
-	s.orderPreviewWhatIf = func(context.Context, rpc.OrderDraft) (rpc.OrderWhatIfResult, error) {
+	s.testSeams.orderPreviewWhatIf = func(context.Context, rpc.OrderDraft) (rpc.OrderWhatIfResult, error) {
 		calls++
 		if allowed {
 			return rpc.OrderWhatIfResult{Status: rpc.OrderWhatIfStatusAccepted, Available: true}, nil
@@ -86,12 +86,12 @@ func TestBrokerPermissionClosingPreviewLeavesTheDenial(t *testing.T) {
 	s, p, calls, allowed := brokerPermissionRecoveryRig(t, "OPT")
 	s.previewOrder(t.Context(), p)
 	*allowed = true
-	s.orderPreviewPositionImpact = fixedPreviewPosition(-1, 0, rpc.OrderPositionEffectClose)
+	s.testSeams.orderPreviewPositionImpact = fixedPreviewPosition(-1, 0, rpc.OrderPositionEffectClose)
 	_, err := s.previewOrder(t.Context(), p)
 	if err != nil || *calls != 2 || s.brokerPermissions.state(s.currentBrokerStateScope(), rpc.BrokerPermissionOptions).State != rpc.BrokerPermissionNotEnabled {
 		t.Fatalf("closing preview: calls=%d err=%v state=%s", *calls, err, s.brokerPermissions.state(s.currentBrokerStateScope(), rpc.BrokerPermissionOptions).State)
 	}
-	s.orderPreviewPositionImpact = fixedPreviewPosition(0, 1, rpc.OrderPositionEffectOpen)
+	s.testSeams.orderPreviewPositionImpact = fixedPreviewPosition(0, 1, rpc.OrderPositionEffectOpen)
 	_, err = s.previewOrder(t.Context(), p)
 	if err != nil || *calls != 3 || s.brokerPermissions.state(s.currentBrokerStateScope(), rpc.BrokerPermissionOptions).State != rpc.BrokerPermissionEnabled {
 		t.Fatalf("opening preview after the close: calls=%d err=%v", *calls, err)
@@ -103,7 +103,7 @@ func TestBrokerPermissionRecoveryKeepsDenialWithoutAcceptance(t *testing.T) {
 		t.Run(outcome, func(t *testing.T) {
 			s, p, calls, _ := brokerPermissionRecoveryRig(t, "OPT")
 			s.previewOrder(t.Context(), p)
-			s.orderPreviewWhatIf = func(context.Context, rpc.OrderDraft) (rpc.OrderWhatIfResult, error) {
+			s.testSeams.orderPreviewWhatIf = func(context.Context, rpc.OrderDraft) (rpc.OrderWhatIfResult, error) {
 				*calls++
 				switch outcome {
 				case "permission_rejection":
@@ -140,13 +140,13 @@ func TestBrokerPermissionRecoveryEvidenceKeepsOriginalAccount(t *testing.T) {
 			s, p, calls, _ := brokerPermissionRecoveryRig(t, "OPT")
 			original := s.currentBrokerStateScope()
 			if changeDuringQuote {
-				quote := s.orderPreviewQuote
-				s.orderPreviewQuote = func(ctx context.Context, c rpc.ContractParams, wait time.Duration) (rpc.OrderQuoteSnapshot, error) {
+				quote := s.testSeams.orderPreviewQuote
+				s.testSeams.orderPreviewQuote = func(ctx context.Context, c rpc.ContractParams, wait time.Duration) (rpc.OrderQuoteSnapshot, error) {
 					s.cfg.Gateway.Account = "DU0000000"
 					return quote(ctx, c, wait)
 				}
 			}
-			s.orderPreviewWhatIf = func(context.Context, rpc.OrderDraft) (rpc.OrderWhatIfResult, error) {
+			s.testSeams.orderPreviewWhatIf = func(context.Context, rpc.OrderDraft) (rpc.OrderWhatIfResult, error) {
 				*calls++
 				s.cfg.Gateway.Account = "DU0000000"
 				return rpc.OrderWhatIfResult{Status: rpc.OrderWhatIfStatusAccepted, Available: true}, nil
@@ -164,10 +164,10 @@ func TestBrokerPermissionBondPreviewRecovers(t *testing.T) {
 	cusip := syntheticCUSIP(t, "91282CZZ")
 	rig.line(cusip, "USD", 8101)
 	rig.treasury[cusip] = []treasuryDirectSecurity{{CUSIP: cusip, SecurityType: "Note", Type: "Note", MaturityDate: cashSweepDay(rig.now).AddDate(7, 0, 0).Format(time.DateOnly) + "T00:00:00", InterestRate: "5.000000"}}
-	accepted := rig.srv.orderPreviewWhatIf
+	accepted := rig.srv.testSeams.orderPreviewWhatIf
 	calls := 0
 	allowed := false
-	rig.srv.orderPreviewWhatIf = func(ctx context.Context, d rpc.OrderDraft) (rpc.OrderWhatIfResult, error) {
+	rig.srv.testSeams.orderPreviewWhatIf = func(ctx context.Context, d rpc.OrderDraft) (rpc.OrderWhatIfResult, error) {
 		calls++
 		if !allowed {
 			return rpc.OrderWhatIfResult{Status: rpc.OrderWhatIfStatusRejected, Message: "No trading permissions"}, nil

@@ -44,8 +44,8 @@ func exerciseReconcileFixtureGenerated(t *testing.T, generatedOffset time.Durati
 	if err := s.coreStore.ReplaceStatementProjection(t.Context(), s.activeStatementProjectionScope(), []corestore.StatementFileRecord{file}, nil, records, nil); err != nil {
 		t.Fatal(err)
 	}
-	s.reduceFillSnapshotForTest = func(context.Context, time.Duration) ([]*ibkrlib.RawPosition, error) { return nil, nil }
-	s.stableBrokerEvidenceForTest = func(_ daemonBrokerEvidenceBinding, commit func() error) (bool, error) {
+	s.testSeams.reduceFillSnapshotForTest = func(context.Context, time.Duration) ([]*ibkrlib.RawPosition, error) { return nil, nil }
+	s.testSeams.stableBrokerEvidenceForTest = func(_ daemonBrokerEvidenceBinding, commit func() error) (bool, error) {
 		err := commit()
 		return err == nil, err
 	}
@@ -117,13 +117,13 @@ func TestExerciseReconcileRefusesUnconfirmedAndChangedAuthority(t *testing.T) {
 			case "evidence":
 				p.EvidenceID = "changed"
 			case "positions":
-				s.reduceFillSnapshotForTest = func(context.Context, time.Duration) ([]*ibkrlib.RawPosition, error) {
+				s.testSeams.reduceFillSnapshotForTest = func(context.Context, time.Duration) ([]*ibkrlib.RawPosition, error) {
 					return []*ibkrlib.RawPosition{{Account: e.Account, Contract: *previewIBKRContract(e.ExerciseReservation.Underlying), Position: 100}}, nil
 				}
 			case "broker-frontier":
-				s.stableBrokerEvidenceForTest = func(daemonBrokerEvidenceBinding, func() error) (bool, error) { return false, nil }
+				s.testSeams.stableBrokerEvidenceForTest = func(daemonBrokerEvidenceBinding, func() error) (bool, error) { return false, nil }
 			case "authority-head":
-				s.stableBrokerEvidenceForTest = func(_ daemonBrokerEvidenceBinding, commit func() error) (bool, error) {
+				s.testSeams.stableBrokerEvidenceForTest = func(_ daemonBrokerEvidenceBinding, commit func() error) (bool, error) {
 					_, err := s.coreStore.CompareAndSwapStateDocument(t.Context(), corestore.StateDocumentCAS{ScopeKey: daemonStateScope, Kind: "concurrent-evidence", JSON: []byte(`{}`)})
 					if err != nil {
 						t.Fatal(err)

@@ -47,7 +47,7 @@ func TestAutoTradingRequiresConfirmedAccountNotPort(t *testing.T) {
 			s.endpoint.Port = tc.port
 			s.endpoint.Account = tc.account
 			s.endpoint.PortOrigin = discover.OriginDiscovered
-			s.gatewayAccountForTrading = func() string { return tc.connected }
+			s.testSeams.gatewayAccountForTrading = func() string { return tc.connected }
 			status := s.tradingStatus(s.endpoint)
 			if tc.blocker == "" {
 				if status.Blocked || !status.CanPreview {

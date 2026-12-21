@@ -469,8 +469,8 @@ func (s *Server) prepareIndexHedgeAuthority(ctx context.Context, binding brokerW
 		held[c.ConID] = reduceHeldPosition{c, q}
 		return nil
 	}
-	if binding.testOnly && s.reducePositionsForTest != nil {
-		pos, err := s.reducePositionsForTest(ctx)
+	if binding.testOnly && s.testSeams.reducePositionsForTest != nil {
+		pos, err := s.testSeams.reducePositionsForTest(ctx)
 		if err != nil || pos == nil {
 			return nil, fmt.Errorf("whole-book hedge positions unavailable")
 		}

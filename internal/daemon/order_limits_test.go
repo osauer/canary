@@ -394,8 +394,8 @@ func TestOrderPreviewRefusesWithTheMissingOrderLimitNamed(t *testing.T) {
 	table := testOrderLimitsTable(10000)
 	table.MaxOrderPctNLV = nil
 	installTestOrderLimits(srv, table)
-	srv.orderPreviewQuote = fixedPreviewQuote(100, 101)
-	srv.orderPreviewPositionImpact = fixedPreviewPosition(0, 1, rpc.OrderPositionEffectOpen)
+	srv.testSeams.orderPreviewQuote = fixedPreviewQuote(100, 101)
+	srv.testSeams.orderPreviewPositionImpact = fixedPreviewPosition(0, 1, rpc.OrderPositionEffectOpen)
 	limit := 100.0
 	_, err := srv.previewOrder(t.Context(), rpc.OrderPreviewParams{Action: "buy", Contract: rpc.ContractParams{Symbol: "SYN", SecType: "STK"}, Quantity: 1, LimitPrice: &limit})
 	blockers := previewFailureBlockers(err)

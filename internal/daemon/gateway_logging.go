@@ -164,8 +164,8 @@ func (s *Server) gatewaySessionReady() bool {
 // historicalBarFarmOutage reads the current connector's announced bar-farm
 // outage without the reconnect side effect of gatewayConnector.
 func (s *Server) historicalBarFarmOutage() bool {
-	if s.historicalFarmOutage != nil {
-		return s.historicalFarmOutage()
+	if s.testSeams.historicalFarmOutage != nil {
+		return s.testSeams.historicalFarmOutage()
 	}
 	health, _ := s.sessionHealth()
 	return health.HistoryOutage
@@ -176,8 +176,8 @@ func (s *Server) historicalBarFarmOutage() bool {
 // less than ibkrlib.BackendRestoreSettle ago.
 func (s *Server) backendLinkUnsettled() bool {
 	down, changedAt := false, time.Time{}
-	if s.backendLink != nil {
-		link := s.backendLink()
+	if s.testSeams.backendLink != nil {
+		link := s.testSeams.backendLink()
 		down, changedAt = link.Down, link.ChangedAt
 	} else {
 		health, _ := s.sessionHealth()

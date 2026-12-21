@@ -68,7 +68,7 @@ func newStopGuardRigIn(t *testing.T, trading config.Trading, dir, placed string,
 		seedProtectiveTrailJournalPlacedThrough(t, srv, r.now, placed)
 	}
 	scope := brokerStateScope{Account: "DU1234567", Mode: rpc.AccountModePaper}
-	srv.openOrderInventoryForTest = func(context.Context, bool) (ibkrlib.OpenOrderSnapshot, brokerStateScope, error) {
+	srv.testSeams.openOrderInventoryForTest = func(context.Context, bool) (ibkrlib.OpenOrderSnapshot, brokerStateScope, error) {
 		r.mu.Lock()
 		defer r.mu.Unlock()
 		var orders []ibkrlib.OrderLifecycleEvent
@@ -82,7 +82,7 @@ func newStopGuardRigIn(t *testing.T, trading config.Trading, dir, placed string,
 		orders = append(orders, r.hand...)
 		return ibkrlib.OpenOrderSnapshot{Complete: true, AsOf: r.now, Orders: orders}, scope, nil
 	}
-	srv.protectiveStopGuardPositionsForTest = func(context.Context, brokerStateScope) ([]*ibkrlib.RawPosition, bool) {
+	srv.testSeams.protectiveStopGuardPositionsForTest = func(context.Context, brokerStateScope) ([]*ibkrlib.RawPosition, bool) {
 		r.mu.Lock()
 		defer r.mu.Unlock()
 		if !r.current {
@@ -91,7 +91,7 @@ func newStopGuardRigIn(t *testing.T, trading config.Trading, dir, placed string,
 		return []*ibkrlib.RawPosition{{Account: "DU1234567", Position: r.position,
 			Contract: ibkrlib.Contract{ConID: 910001, Symbol: "SYW", SecType: "STK", Currency: "USD"}}}, true
 	}
-	srv.orderPreviewPositionImpact = func(_ context.Context, _ rpc.ContractParams, action string, qty int) (rpc.OrderPositionImpact, error) {
+	srv.testSeams.orderPreviewPositionImpact = func(_ context.Context, _ rpc.ContractParams, action string, qty int) (rpc.OrderPositionImpact, error) {
 		r.mu.Lock()
 		defer r.mu.Unlock()
 		after := r.position - float64(qty)
@@ -100,18 +100,18 @@ func newStopGuardRigIn(t *testing.T, trading config.Trading, dir, placed string,
 		}
 		return rpc.OrderPositionImpact{Before: r.position, After: after, Effect: classifyPositionEffect(r.position, after)}, nil
 	}
-	srv.orderPreviewQuote = fixedPreviewQuote(99.9, 100.1)
-	srv.orderPreviewWhatIf = func(context.Context, rpc.OrderDraft) (rpc.OrderWhatIfResult, error) {
+	srv.testSeams.orderPreviewQuote = fixedPreviewQuote(99.9, 100.1)
+	srv.testSeams.orderPreviewWhatIf = func(context.Context, rpc.OrderDraft) (rpc.OrderWhatIfResult, error) {
 		return rpc.OrderWhatIfResult{Status: rpc.OrderWhatIfStatusAccepted, Available: true}, nil
 	}
-	srv.orderPlaceBroker = func(_ context.Context, _ *ibkrlib.Contract, order *ibkrlib.RawOrder) error {
+	srv.testSeams.orderPlaceBroker = func(_ context.Context, _ *ibkrlib.Contract, order *ibkrlib.RawOrder) error {
 		r.mu.Lock()
 		defer r.mu.Unlock()
 		copied := *order
 		r.modified = append(r.modified, &copied)
 		return nil
 	}
-	srv.orderCancelBroker = func(_ context.Context, orderID int) error {
+	srv.testSeams.orderCancelBroker = func(_ context.Context, orderID int) error {
 		r.mu.Lock()
 		defer r.mu.Unlock()
 		r.cancelled = append(r.cancelled, orderID)

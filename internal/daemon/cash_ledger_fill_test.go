@@ -34,7 +34,7 @@ func TestCashLedgerPlanningUsesConsumptionTimeForReceiptFreshness(t *testing.T) 
 			srv := newOrderPreviewTestServer(t, config.Trading{Mode: config.TradingModePaper})
 			current := started
 			srv.now = func() time.Time { return current }
-			srv.openOrderInventoryForTest = func(context.Context, bool) (ibkrlib.OpenOrderSnapshot, brokerStateScope, error) {
+			srv.testSeams.openOrderInventoryForTest = func(context.Context, bool) (ibkrlib.OpenOrderSnapshot, brokerStateScope, error) {
 				// Account and positions reads have completed; the final broker read
 				// consumes more time before cash is used by the planner.
 				current = consumed
@@ -84,7 +84,7 @@ func TestCashLedgerPlanningRechecksFillsAfterAccountRead(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			srv := newOrderPreviewTestServer(t, config.Trading{Mode: config.TradingModePaper})
 			srv.now = func() time.Time { return now }
-			srv.openOrderInventoryForTest = func(context.Context, bool) (ibkrlib.OpenOrderSnapshot, brokerStateScope, error) {
+			srv.testSeams.openOrderInventoryForTest = func(context.Context, bool) (ibkrlib.OpenOrderSnapshot, brokerStateScope, error) {
 				return ibkrlib.OpenOrderSnapshot{Complete: true, AsOf: now}, scope, nil
 			}
 			web := &rpc.WebCashObservation{Currency: "USD", Scope: accountDataScope(scope), CashBalance: 60000, SettledCash: 60000, AsOf: tc.webAt}

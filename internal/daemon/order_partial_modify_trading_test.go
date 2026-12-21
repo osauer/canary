@@ -30,8 +30,8 @@ func TestPartialModifyKeepsReviewedRemainingQuantity(t *testing.T) {
 	if err := r.srv.orderJournal.Append(e); err != nil {
 		t.Fatal(err)
 	}
-	original := r.srv.openOrderInventoryForTest
-	r.srv.openOrderInventoryForTest = func(ctx context.Context, refresh bool) (ibkr.OpenOrderSnapshot, brokerStateScope, error) {
+	original := r.srv.testSeams.openOrderInventoryForTest
+	r.srv.testSeams.openOrderInventoryForTest = func(ctx context.Context, refresh bool) (ibkr.OpenOrderSnapshot, brokerStateScope, error) {
 		snap, scope, err := original(ctx, refresh)
 		for i := range snap.Orders {
 			if snap.Orders[i].OrderID == 1002 {
@@ -90,9 +90,9 @@ func TestPartialModifyRejectsFillDuringRiskBinding(t *testing.T) {
 	if err != nil || !preview.SubmitEligible {
 		t.Fatalf("preview: %v %+v", err, preview)
 	}
-	original := r.srv.orderPreviewPositionImpact
+	original := r.srv.testSeams.orderPreviewPositionImpact
 	changed := false
-	r.srv.orderPreviewPositionImpact = func(ctx context.Context, contract rpc.ContractParams, action string, quantity int) (rpc.OrderPositionImpact, error) {
+	r.srv.testSeams.orderPreviewPositionImpact = func(ctx context.Context, contract rpc.ContractParams, action string, quantity int) (rpc.OrderPositionImpact, error) {
 		if !changed {
 			changed = true
 			event := orderJournalEventFromView(view, orderJournalEventStatusUpdated, r.now.Add(time.Millisecond))

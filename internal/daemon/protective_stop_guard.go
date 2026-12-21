@@ -283,8 +283,8 @@ func (s *Server) protectiveStopGuardPositions(ctx context.Context, scope brokerS
 	if s == nil || ctx == nil || !brokerScopeConcrete(scope) {
 		return nil, false
 	}
-	if s.protectiveStopGuardPositionsForTest != nil {
-		return s.protectiveStopGuardPositionsForTest(ctx, scope)
+	if s.testSeams.protectiveStopGuardPositionsForTest != nil {
+		return s.testSeams.protectiveStopGuardPositionsForTest(ctx, scope)
 	}
 	c := s.gatewayConnector()
 	if c == nil {

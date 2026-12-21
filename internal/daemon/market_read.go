@@ -255,7 +255,7 @@ func (s *Server) readMarket(ctx context.Context) (*rpc.MarketReadResult, error) 
 	reads := s.brokerReads()
 	sem := make(chan struct{}, marketReadQuoteParallel)
 	quote := func(dst **broker.BriefQuote, c rpc.ContractParams, open bool) {
-		if reads == nil && s.marketReadLookForTest == nil {
+		if reads == nil && s.testSeams.marketReadLookForTest == nil {
 			return
 		}
 		wg.Go(func() {
@@ -267,8 +267,8 @@ func (s *Server) readMarket(ctx context.Context) (*rpc.MarketReadResult, error) 
 			defer func() { <-sem }()
 			var q broker.BriefQuote
 			var err error
-			if s.marketReadLookForTest != nil {
-				q, _, err = s.marketReadLookForTest(ctx, c)
+			if s.testSeams.marketReadLookForTest != nil {
+				q, _, err = s.testSeams.marketReadLookForTest(ctx, c)
 			} else {
 				q, err = reads.BriefQuote(ctx, broker.Instrument{Symbol: c.Symbol, SecType: c.SecType, Currency: c.Currency}, nil, marketReadQuoteTimeout, func(q broker.BriefQuote) bool {
 					// A price and the prior close end the look; a company's look
@@ -290,7 +290,7 @@ func (s *Server) readMarket(ctx context.Context) (*rpc.MarketReadResult, error) 
 	case rpc.MarketReadPre:
 		// Before the open the index futures indicate where the session opens.
 		future := func(dst **marketReadFutureSource, root rpc.ContractParams) {
-			if reads == nil && s.marketReadLookForTest == nil {
+			if reads == nil && s.testSeams.marketReadLookForTest == nil {
 				return
 			}
 			wg.Go(func() {
@@ -337,8 +337,8 @@ func (s *Server) readMarket(ctx context.Context) (*rpc.MarketReadResult, error) 
 // short timeout and cache, the quote through the transient snapshot, which
 // releases its line when read.
 func (s *Server) marketReadFrontLook(ctx context.Context, reads broker.Reads, root rpc.ContractParams) (broker.BriefQuote, string, error) {
-	if s.marketReadLookForTest != nil {
-		return s.marketReadLookForTest(ctx, root)
+	if s.testSeams.marketReadLookForTest != nil {
+		return s.testSeams.marketReadLookForTest(ctx, root)
 	}
 	c, err := reads.FrontContract(ctx, broker.Instrument{Symbol: root.Symbol, SecType: "FUT", Venue: root.Exchange, Currency: root.Currency}, s.nowUTC())
 	if err != nil {
@@ -432,8 +432,8 @@ func (s *Server) seedIntradayHistory(ctx context.Context, p rpc.MarketHistoryPar
 		return err
 	}
 	fetch := s.fetchMarketHistoryDays
-	if s.marketHistoryFetchForTest != nil {
-		fetch = s.marketHistoryFetchForTest
+	if s.testSeams.marketHistoryFetchForTest != nil {
+		fetch = s.testSeams.marketHistoryFetchForTest
 	}
 	now := time.Now()
 	fresh, err := fetch(ctx, p, 0, now)

@@ -114,8 +114,8 @@ func brokerWriteTransactionDriftError() error {
 }
 
 func (s *Server) brokerWriteOriginBlockers(status rpc.TradingStatus, origin string) []rpc.TradingBlocker {
-	if s != nil && s.orderWriteOriginBlockersForTest != nil {
-		return s.orderWriteOriginBlockersForTest(status, origin)
+	if s != nil && s.testSeams.orderWriteOriginBlockersForTest != nil {
+		return s.testSeams.orderWriteOriginBlockersForTest(status, origin)
 	}
 	blockers := liveOriginBlockers(status, origin)
 	var originBlockers []rpc.TradingBlocker
@@ -278,10 +278,10 @@ func (s *Server) authorizeBrokerTransaction(origin string, cancel, stage bool) (
 	// Tests use explicit broker-call hooks instead of a live socket. The
 	// optional binding seam still exercises exact daemon pointer/epoch/scope
 	// refusal at the real final boundary.
-	if s.orderWriteBindingForTest != nil {
-		binding.connector, binding.connectorEpoch, binding.session, binding.scope = s.orderWriteBindingForTest(status)
+	if s.testSeams.orderWriteBindingForTest != nil {
+		binding.connector, binding.connectorEpoch, binding.session, binding.scope = s.testSeams.orderWriteBindingForTest(status)
 		binding.testOnly = true
-	} else if s.orderReserveBrokerID != nil || s.orderPlaceBroker != nil || s.orderCancelBroker != nil || s.optionExerciseBroker != nil || s.orderStageBroker != nil {
+	} else if s.testSeams.orderReserveBrokerID != nil || s.testSeams.orderPlaceBroker != nil || s.testSeams.orderCancelBroker != nil || s.testSeams.optionExerciseBroker != nil || s.testSeams.orderStageBroker != nil {
 		binding.testOnly = true
 	} else if connector == nil || !sessionCaptured {
 		return auth, brokerWriteTransactionBinding{}, brokerWriteTransactionDriftError()

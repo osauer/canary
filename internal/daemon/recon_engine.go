@@ -277,8 +277,8 @@ func reconScopeIdentity(scope brokerStateScope) string {
 }
 
 func (s *Server) nudgeScanCheck(ctx context.Context, stage string) error {
-	if s != nil && s.nudgeScanCheckpoint != nil {
-		s.nudgeScanCheckpoint(stage)
+	if s != nil && s.testSeams.nudgeScanCheckpoint != nil {
+		s.testSeams.nudgeScanCheckpoint(stage)
 	}
 	return ctx.Err()
 }

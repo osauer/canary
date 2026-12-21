@@ -34,7 +34,7 @@ func TestEdgeLevelsReplaysTheHeldSessionsAndKeepsTheirBars(t *testing.T) {
 	srv, store := replayTestServer(t, now)
 	seedReplayHistory(t, srv, store, now)
 	fake := newFakeSetupSource()
-	srv.setupSourceForTest = scaledSetupSource{fake}
+	srv.testSeams.setupSourceForTest = scaledSetupSource{fake}
 
 	// The SYNX call is in the statements of 2 to 4 September, so the
 	// sessions after them are the sample: the 3rd, the 4th and the 8th (the
@@ -106,7 +106,7 @@ func TestEdgeLevelsANameTheBrokerCannotReadIsLeftOutNotWaitedOn(t *testing.T) {
 	seedReplayHistory(t, srv, store, now)
 	fake := newFakeSetupSource()
 	fake.setFail("SYNX", errors.New("no security definition"))
-	srv.setupSourceForTest = scaledSetupSource{fake}
+	srv.testSeams.setupSourceForTest = scaledSetupSource{fake}
 	if _, err := srv.handleEdgeLevels(t.Context(), &rpc.Request{Params: json.RawMessage(`{}`)}); err != nil {
 		t.Fatal(err)
 	}
@@ -166,7 +166,7 @@ func TestEdgeLevelsEverySessionReplaysTheHeldNamesOnSessionsNoCallWasHeld(t *tes
 	now := time.Date(2026, time.September, 30, 12, 0, 0, 0, time.UTC)
 	srv, store := replayTestServer(t, now)
 	seedReplayHistory(t, srv, store, now)
-	srv.setupSourceForTest = scaledSetupSource{newFakeSetupSource()}
+	srv.testSeams.setupSourceForTest = scaledSetupSource{newFakeSetupSource()}
 	// The SYNX call is in the statements of 2 to 4 September only; the week
 	// of the 14th is replayed all the same, one contract a session.
 	params := json.RawMessage(`{"from":"2026-09-14","to":"2026-09-18","every_session":true}`)
@@ -188,7 +188,7 @@ func TestEdgeLevelsEverySessionBeforeTheCalendarTakesItsSessionsFromTheIndexBars
 	now := time.Date(2026, time.September, 30, 12, 0, 0, 0, time.UTC)
 	srv, store := replayTestServer(t, now)
 	seedReplayHistory(t, srv, store, now)
-	srv.setupSourceForTest = scaledSetupSource{newFakeSetupSource()}
+	srv.testSeams.setupSourceForTest = scaledSetupSource{newFakeSetupSource()}
 	params := json.RawMessage(`{"from":"2025-06-02","to":"2025-06-06","every_session":true}`)
 
 	// Without the index's daily history of the period there are no sessions

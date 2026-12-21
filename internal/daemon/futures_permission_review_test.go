@@ -29,7 +29,7 @@ func TestFuturesPermissionReviewDoesNotLearnFromAClosingCheckAfterPositionChange
 		t.Fatal(err)
 	}
 	before, generation := 0.0, uint64(1)
-	s.orderRiskAuthorityForTest = func(_ context.Context, status rpc.TradingStatus, _ rpc.ContractParams, action string, qty int) (orderPositionAuthority, error) {
+	s.testSeams.orderRiskAuthorityForTest = func(_ context.Context, status rpc.TradingStatus, _ rpc.ContractParams, action string, qty int) (orderPositionAuthority, error) {
 		delta := float64(qty)
 		if action == rpc.OrderActionSell {
 			delta = -delta
@@ -41,7 +41,7 @@ func TestFuturesPermissionReviewDoesNotLearnFromAClosingCheckAfterPositionChange
 		}, nil
 	}
 	calls := 0
-	s.orderPreviewWhatIf = func(_ context.Context, draft rpc.OrderDraft) (rpc.OrderWhatIfResult, error) {
+	s.testSeams.orderPreviewWhatIf = func(_ context.Context, draft rpc.OrderDraft) (rpc.OrderWhatIfResult, error) {
 		calls++
 		if calls == 1 {
 			if draft.Action != rpc.OrderActionBuy {
@@ -87,7 +87,7 @@ func TestFuturesPermissionReviewOlderDailyReplyCannotEraseNewerDenial(t *testing
 		t.Fatal(err)
 	}
 	newerAt := now.Add(time.Second)
-	s.orderPreviewWhatIf = func(context.Context, rpc.OrderDraft) (rpc.OrderWhatIfResult, error) {
+	s.testSeams.orderPreviewWhatIf = func(context.Context, rpc.OrderDraft) (rpc.OrderWhatIfResult, error) {
 		*now = newerAt
 		s.noteBrokerPermissionPreview(t.Context(), scope, rpc.OrderDraft{Contract: testMESContract}, rpc.OrderPositionEffectOpen,
 			rpc.OrderWhatIfResult{Status: rpc.OrderWhatIfStatusRejected, Available: true, Message: "No trading permissions"}, s.nowUTC())
@@ -114,7 +114,7 @@ func TestFuturesPermissionReviewCheckCannotCrossBrokerIdentity(t *testing.T) {
 				s.cfg.Gateway.Account = "DU1234567"
 			}
 			scope := s.currentBrokerStateScope()
-			s.orderPreviewWhatIf = func(context.Context, rpc.OrderDraft) (rpc.OrderWhatIfResult, error) {
+			s.testSeams.orderPreviewWhatIf = func(context.Context, rpc.OrderDraft) (rpc.OrderWhatIfResult, error) {
 				switch change {
 				case "account":
 					s.cfg.Gateway.Account = "DU7654321"
@@ -147,11 +147,11 @@ func TestFuturesPermissionReviewRequiresCorrelatedOpeningPosition(t *testing.T) 
 			if phase == "stable short" {
 				held = -2
 			}
-			s.orderPreviewPositionImpact = fixedPreviewPosition(held, held+1, classifyPositionEffect(held, held+1))
+			s.testSeams.orderPreviewPositionImpact = fixedPreviewPosition(held, held+1, classifyPositionEffect(held, held+1))
 			generation := uint64(1)
-			s.reduceFillGenerationForTest = func() uint64 { return generation }
+			s.testSeams.reduceFillGenerationForTest = func() uint64 { return generation }
 			receipts := 0
-			s.reduceFillSnapshotForTest = func(context.Context, time.Duration) ([]*ibkrlib.RawPosition, error) {
+			s.testSeams.reduceFillSnapshotForTest = func(context.Context, time.Duration) ([]*ibkrlib.RawPosition, error) {
 				receipts++
 				quantity := held
 				if phase == "stream already behind" {
@@ -160,7 +160,7 @@ func TestFuturesPermissionReviewRequiresCorrelatedOpeningPosition(t *testing.T) 
 				return []*ibkrlib.RawPosition{{Account: scope.Account, Contract: *previewIBKRContract(testMESContract), Position: quantity}}, nil
 			}
 			calls := 0
-			s.orderPreviewWhatIf = func(_ context.Context, draft rpc.OrderDraft) (rpc.OrderWhatIfResult, error) {
+			s.testSeams.orderPreviewWhatIf = func(_ context.Context, draft rpc.OrderDraft) (rpc.OrderWhatIfResult, error) {
 				calls++
 				want := rpc.OrderActionBuy
 				if held < 0 {
@@ -195,9 +195,9 @@ func TestFuturesPermissionReviewRequiresCorrelatedOpeningPosition(t *testing.T) 
 func TestFuturesPermissionReviewRequestedPreviewDoesNotLearnAfterPositionChange(t *testing.T) {
 	s := hedgeOrderServer(t, 25, mandateReductionStock("SPY", 9101, 3000, 50))
 	sent := newHedgeSendRig(t, s)
-	position := s.orderRiskAuthorityForTest
+	position := s.testSeams.orderRiskAuthorityForTest
 	changed := false
-	s.orderRiskAuthorityForTest = func(ctx context.Context, status rpc.TradingStatus, contract rpc.ContractParams, action string, quantity int) (orderPositionAuthority, error) {
+	s.testSeams.orderRiskAuthorityForTest = func(ctx context.Context, status rpc.TradingStatus, contract rpc.ContractParams, action string, quantity int) (orderPositionAuthority, error) {
 		authority, err := position(ctx, status, contract, action, quantity)
 		if changed {
 			// An external buy leaves exactly the contracts this SELL would
@@ -208,7 +208,7 @@ func TestFuturesPermissionReviewRequestedPreviewDoesNotLearnAfterPositionChange(
 		}
 		return authority, err
 	}
-	s.orderPreviewWhatIf = func(context.Context, rpc.OrderDraft) (rpc.OrderWhatIfResult, error) {
+	s.testSeams.orderPreviewWhatIf = func(context.Context, rpc.OrderDraft) (rpc.OrderWhatIfResult, error) {
 		changed = true
 		return rpc.OrderWhatIfResult{Status: rpc.OrderWhatIfStatusAccepted, Available: true}, nil
 	}
@@ -228,7 +228,7 @@ func TestFuturesPermissionReviewOlderRequestedPreviewCannotEraseNewerDenial(t *t
 	s := hedgeOrderServer(t, 25, mandateReductionStock("SPY", 9101, 3000, 50))
 	scope, started := s.currentBrokerStateScope(), s.nowUTC()
 	newer := started.Add(time.Second)
-	s.orderPreviewWhatIf = func(context.Context, rpc.OrderDraft) (rpc.OrderWhatIfResult, error) {
+	s.testSeams.orderPreviewWhatIf = func(context.Context, rpc.OrderDraft) (rpc.OrderWhatIfResult, error) {
 		s.now = func() time.Time { return newer }
 		s.noteBrokerPermissionPreview(t.Context(), scope, rpc.OrderDraft{Contract: testMESContract}, rpc.OrderPositionEffectOpen,
 			rpc.OrderWhatIfResult{Status: rpc.OrderWhatIfStatusRejected, Available: true, Message: "No trading permissions"}, s.nowUTC())
@@ -269,7 +269,7 @@ func TestFuturesPermissionReviewDenialLearnedAtWire(t *testing.T) {
 				}
 				token = preview.Legs[0].PreviewToken
 			}
-			s.orderWriteBeforeBrokerSend = func() {
+			s.testSeams.orderWriteBeforeBrokerSend = func() {
 				s.noteBrokerPermissionPreview(t.Context(), s.currentBrokerStateScope(), rpc.OrderDraft{Contract: testMESContract}, rpc.OrderPositionEffectOpen,
 					rpc.OrderWhatIfResult{Status: rpc.OrderWhatIfStatusRejected, Available: true, Message: "No trading permissions"}, s.nowUTC())
 			}

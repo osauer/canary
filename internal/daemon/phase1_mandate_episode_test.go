@@ -16,7 +16,7 @@ import (
 
 func TestMandateHoldRemembersBreachWithoutAuthorityPolling(t *testing.T) {
 	s := phase1MandateEpisodeServer(t)
-	s.mandateBreachForTest = nil
+	s.testSeams.mandateBreachForTest = nil
 	e := &proposalEngine{server: s, store: &proposalStore{core: s.coreStore}, scope: func() brokerStateScope { return testLiveObserveScope }}
 	s.tradeProposals = e
 	snapshot := func(revision, state, episode string) rpc.TradeProposalSnapshot {
@@ -41,7 +41,7 @@ func TestMandateHoldRemembersBreachWithoutAuthorityPolling(t *testing.T) {
 func TestMandateHoldRetriesUncommittedEpisode(t *testing.T) {
 	s := phase1MandateEpisodeServer(t)
 	state, episode := rpc.MandateReductionWithin, ""
-	s.mandateBreachForTest = func() (string, string) { return state, episode }
+	s.testSeams.mandateBreachForTest = func() (string, string) { return state, episode }
 	if _, _, known := s.deskAuthorityHold(t.Context()); !known {
 		t.Fatal("initial mandate should be known")
 	}

@@ -15,7 +15,7 @@ import (
 func TestOptionOnlyUnderlyingGetsItsClose(t *testing.T) {
 	s := &Server{prevCloses: newPrevCloseCache()}
 	asked := map[string]int{}
-	s.optionUnderlyingCloseForTest = func(_ context.Context, c rpc.ContractParams) (float64, bool) {
+	s.testSeams.optionUnderlyingCloseForTest = func(_ context.Context, c rpc.ContractParams) (float64, bool) {
 		asked[c.Symbol]++
 		if c.SecType != "STK" || c.Exchange != "SMART" || c.Currency != "USD" {
 			t.Errorf("underlying contract = %+v, want a SMART USD stock", c)

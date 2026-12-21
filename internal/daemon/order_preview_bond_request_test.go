@@ -39,7 +39,7 @@ func newBondRequestRig(t *testing.T) *bondRequestRig {
 		treasury: map[string][]treasuryDirectSecurity{}, ecb: map[string]ecbEligibleAsset{}, figi: map[string][]openFIGIRecord{}}
 	srv := newOrderPreviewTestServer(t, config.Trading{Mode: config.TradingModePaper, MaxNotional: new(1e6)})
 	srv.now = func() time.Time { return rig.now }
-	srv.orderBondLookupForTest = func(_ context.Context, r ibkrlib.BondContractRequest) ([]ibkrlib.BondContractDetails, error) {
+	srv.testSeams.orderBondLookupForTest = func(_ context.Context, r ibkrlib.BondContractRequest) ([]ibkrlib.BondContractDetails, error) {
 		rig.lookups = append(rig.lookups, r)
 		line, ok := rig.lines[r.ID]
 		if !ok {
@@ -47,24 +47,24 @@ func newBondRequestRig(t *testing.T) *bondRequestRig {
 		}
 		return []ibkrlib.BondContractDetails{line}, nil
 	}
-	srv.orderPreviewQuote = func(_ context.Context, c rpc.ContractParams, _ time.Duration) (rpc.OrderQuoteSnapshot, error) {
+	srv.testSeams.orderPreviewQuote = func(_ context.Context, c rpc.ContractParams, _ time.Duration) (rpc.OrderQuoteSnapshot, error) {
 		bid, ask := 98.40, 98.44
 		return rpc.OrderQuoteSnapshot{Symbol: c.Symbol, Bid: &bid, Ask: &ask, DataType: rpc.MarketDataLive, PriceAt: rig.now, AsOf: rig.now}, nil
 	}
-	srv.orderPreviewPositionImpact = func(_ context.Context, _ rpc.ContractParams, action string, qty int) (rpc.OrderPositionImpact, error) {
+	srv.testSeams.orderPreviewPositionImpact = func(_ context.Context, _ rpc.ContractParams, action string, qty int) (rpc.OrderPositionImpact, error) {
 		if action == rpc.OrderActionSell {
 			return rpc.OrderPositionImpact{Before: 50000, After: 50000 - float64(qty), Effect: rpc.OrderPositionEffectReduce}, nil
 		}
 		return rpc.OrderPositionImpact{Before: 0, After: float64(qty), Effect: rpc.OrderPositionEffectOpen}, nil
 	}
-	srv.orderPreviewWhatIf = func(_ context.Context, d rpc.OrderDraft) (rpc.OrderWhatIfResult, error) {
+	srv.testSeams.orderPreviewWhatIf = func(_ context.Context, d rpc.OrderDraft) (rpc.OrderWhatIfResult, error) {
 		rig.drafts = append(rig.drafts, d)
 		before := 1000.0
 		after := before + float64(d.Quantity)*d.Bond.FacePerUnit*d.LimitPrice/100*rig.marginFactor
 		return rpc.OrderWhatIfResult{Status: rpc.OrderWhatIfStatusAccepted, Available: true,
 			Margin: &rpc.OrderMarginImpact{Currency: d.Contract.Currency, InitialMarginBefore: &before, InitialMarginAfter: &after, CommissionCurrency: "USD", MaxCommission: new(1.0)}}, nil
 	}
-	srv.openOrderInventoryForTest = func(context.Context, bool) (ibkrlib.OpenOrderSnapshot, brokerStateScope, error) {
+	srv.testSeams.openOrderInventoryForTest = func(context.Context, bool) (ibkrlib.OpenOrderSnapshot, brokerStateScope, error) {
 		return ibkrlib.OpenOrderSnapshot{Complete: true, AsOf: rig.now}, brokerStateScope{Account: "DU1234567", Mode: "paper"}, nil
 	}
 	src := srv.bondEvidenceSupport()
@@ -284,7 +284,7 @@ func TestBondOrderByIdentifierSellsAHeldLine(t *testing.T) {
 	if b := res.Draft.Bond; res.Draft.Action != rpc.OrderActionSell || res.Draft.Quantity != 20000 || b.IssuerClass != "" || b.AccruedBound != 0 || res.Draft.LimitPrice != 98.42 {
 		t.Fatalf("sale draft = %+v terms %+v", res.Draft, b)
 	}
-	rig.srv.orderPreviewPositionImpact = fixedPreviewPosition(0, -20000, rpc.OrderPositionEffectOpenShort)
+	rig.srv.testSeams.orderPreviewPositionImpact = fixedPreviewPosition(0, -20000, rpc.OrderPositionEffectOpenShort)
 	if _, err := rig.preview(rpc.OrderActionSell, id, "BOND", "EUR", 20000); err == nil || !strings.Contains(err.Error(), "short") {
 		t.Fatalf("short sale: %v", err)
 	}
@@ -428,7 +428,7 @@ func TestBondOrderByIdentifierSaleIsAdmittedBesideWorkingSales(t *testing.T) {
 	rig.line(id, "EUR", 8601)
 	working := ibkrlib.OrderLifecycleEvent{Type: ibkrlib.OrderLifecycleEventOpenOrder, Account: "DU1234567", ConID: 8601, SecType: "BOND", Currency: "EUR",
 		Action: rpc.OrderActionSell, OrderType: "LMT", TotalQuantity: 40000, Remaining: 40000, LimitPrice: 98.4, Status: "Submitted"}
-	rig.srv.openOrderInventoryForTest = func(context.Context, bool) (ibkrlib.OpenOrderSnapshot, brokerStateScope, error) {
+	rig.srv.testSeams.openOrderInventoryForTest = func(context.Context, bool) (ibkrlib.OpenOrderSnapshot, brokerStateScope, error) {
 		return ibkrlib.OpenOrderSnapshot{Complete: true, AsOf: rig.now, Orders: []ibkrlib.OrderLifecycleEvent{working}}, brokerStateScope{Account: "DU1234567", Mode: "paper"}, nil
 	}
 	// 50,000 held, 40,000 already working: 20,000 more, and the whole face,
@@ -478,8 +478,8 @@ func TestBondOrderByIdentifierQuotesALineWithoutSymbol(t *testing.T) {
 	rig.setLine(cusip, *line)
 	rig.treasury[cusip] = []treasuryDirectSecurity{{CUSIP: cusip, SecurityType: "Note", Type: "Note", MaturityDate: cashSweepDay(rig.now).AddDate(7, 0, 0).Format(time.DateOnly) + "T00:00:00", InterestRate: "5"}}
 	var quoted rpc.ContractParams
-	quote := rig.srv.orderPreviewQuote
-	rig.srv.orderPreviewQuote = func(ctx context.Context, c rpc.ContractParams, d time.Duration) (rpc.OrderQuoteSnapshot, error) {
+	quote := rig.srv.testSeams.orderPreviewQuote
+	rig.srv.testSeams.orderPreviewQuote = func(ctx context.Context, c rpc.ContractParams, d time.Duration) (rpc.OrderQuoteSnapshot, error) {
 		quoted = c
 		if strings.TrimSpace(c.Symbol) == "" {
 			return rpc.OrderQuoteSnapshot{}, errors.New("contract symbol is required for market data")
@@ -558,7 +558,7 @@ func TestBondBuyYieldRefusal(t *testing.T) {
 	bund := syntheticISIN(t, "DE000SYN000")
 	rig.line(bund, "EUR", 8901)
 	rig.ecb[bund] = ecbEligibleAsset{ISIN: bund, Type: "AT01", Denomination: "EUR", CouponDefinition: "CD1", IssuerGroup: "IG2", Maturity: rig.now.AddDate(3, 0, 0)}
-	rig.srv.orderPreviewQuote = func(_ context.Context, c rpc.ContractParams, _ time.Duration) (rpc.OrderQuoteSnapshot, error) {
+	rig.srv.testSeams.orderPreviewQuote = func(_ context.Context, c rpc.ContractParams, _ time.Duration) (rpc.OrderQuoteSnapshot, error) {
 		bid, ask := 100.20, 100.24
 		return rpc.OrderQuoteSnapshot{Symbol: c.Symbol, Bid: &bid, Ask: &ask, DataType: rpc.MarketDataLive, PriceAt: rig.now, AsOf: rig.now}, nil
 	}

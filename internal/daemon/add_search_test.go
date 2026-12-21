@@ -20,7 +20,7 @@ import (
 func addSearchTestServer(t *testing.T, samples []broker.Listing, err error) *Server {
 	t.Helper()
 	srv := newOrderPreviewTestServer(t, config.Trading{Mode: config.TradingModePaper})
-	srv.addSearchForTest = func(context.Context, string) ([]broker.Listing, error) { return samples, err }
+	srv.testSeams.addSearchForTest = func(context.Context, string) ([]broker.Listing, error) { return samples, err }
 	return srv
 }
 

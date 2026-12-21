@@ -161,7 +161,7 @@ func (s *Server) replayHistoryRetained(ctx context.Context, underlying edgecore.
 	switch {
 	case edgecore.ExitReplayHistoryCovers(read.merged, first, underlying.Last):
 	case read.note.Reason != "":
-	case s.brokerReads() == nil && s.replayHistoryFetchForTest == nil:
+	case s.brokerReads() == nil && s.testSeams.replayHistoryFetchForTest == nil:
 		read.note = edgecore.ExitReplayHistoryNote{Reason: rpc.EdgeReplayHistoryGatewayOffline, Detail: replayHeldText(read.merged)}
 	default:
 		read.fetch = s.startReplayFetch(ctx, read)
@@ -252,8 +252,8 @@ func (s *Server) startReplayFetch(ctx context.Context, read *replayRead) *replay
 	f := &replayFetch{done: make(chan struct{})}
 	st.inflight[key] = f
 	fetch := s.marketHistoryRequest
-	if s.replayHistoryFetchForTest != nil {
-		fetch = s.replayHistoryFetchForTest
+	if s.testSeams.replayHistoryFetchForTest != nil {
+		fetch = s.testSeams.replayHistoryFetchForTest
 	}
 	contract, params := read.contract, read.params
 	others := slices.Clone(read.sources[1:])

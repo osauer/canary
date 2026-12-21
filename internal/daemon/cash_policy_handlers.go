@@ -239,8 +239,8 @@ type cashPolicyBookCache struct {
 // in force, the interest rates from the broker's statements and, while
 // leveling is on, the planned repayments from the latest proposals.
 func (s *Server) cashPolicyBook(ctx context.Context) cashPolicyBook {
-	if s.cashPolicyBookForTest != nil {
-		return s.cashPolicyBookForTest()
+	if s.testSeams.cashPolicyBookForTest != nil {
+		return s.testSeams.cashPolicyBookForTest()
 	}
 	now := s.nowUTC()
 	c := &s.cashPolicyCache
@@ -798,8 +798,8 @@ func (s *Server) applyCashPolicy(ctx context.Context, m *protectionPolicyManager
 // writeCashPolicyHalf writes the protection file: a backup, the bytes, the
 // reload. It fills the receipt's backup.
 func (s *Server) writeCashPolicyHalf(m *protectionPolicyManager, r cashPolicyRead, out []byte, now time.Time, receipt *cashPolicyReceipt) error {
-	if s.cashPolicyWriteFault != nil {
-		if err := s.cashPolicyWriteFault(r.path); err != nil {
+	if s.testSeams.cashPolicyWriteFault != nil {
+		if err := s.testSeams.cashPolicyWriteFault(r.path); err != nil {
 			return err
 		}
 	}

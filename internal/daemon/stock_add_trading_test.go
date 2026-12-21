@@ -20,15 +20,15 @@ func TestStockAddTradingRechecksBeforeSendingAndNeverResizes(t *testing.T) {
 		t.Run(map[bool]string{false: "unchanged", true: "cash spent after preview"}[change], func(t *testing.T) {
 			s, in := stockAddTestServer(t)
 			sent := 0
-			s.orderReserveBrokerID = func(context.Context) (int, error) { return 1001, nil }
-			s.orderPlaceBroker = func(_ context.Context, _ *ibkrlib.Contract, o *ibkrlib.RawOrder) error {
+			s.testSeams.orderReserveBrokerID = func(context.Context) (int, error) { return 1001, nil }
+			s.testSeams.orderPlaceBroker = func(_ context.Context, _ *ibkrlib.Contract, o *ibkrlib.RawOrder) error {
 				sent++
 				if o.TotalQty != 3 {
 					t.Errorf("changed quantity %v", o.TotalQty)
 				}
 				return nil
 			}
-			s.openOrderInventoryForTest = func(context.Context, bool) (ibkrlib.OpenOrderSnapshot, brokerStateScope, error) {
+			s.testSeams.openOrderInventoryForTest = func(context.Context, bool) (ibkrlib.OpenOrderSnapshot, brokerStateScope, error) {
 				return ibkrlib.OpenOrderSnapshot{Complete: true, AsOf: s.orderNow()}, s.currentBrokerStateScope(), nil
 			}
 			p := stockAddTestParams()
@@ -71,7 +71,7 @@ func TestStockAddWireGuardRejectsChangedAuthority(t *testing.T) {
 	for _, kind := range []string{"policy", "orders", "cash"} {
 		t.Run(kind, func(t *testing.T) {
 			s, _ := stockAddTestServer(t)
-			s.orderPlaceBroker = func(context.Context, *ibkrlib.Contract, *ibkrlib.RawOrder) error {
+			s.testSeams.orderPlaceBroker = func(context.Context, *ibkrlib.Contract, *ibkrlib.RawOrder) error {
 				t.Fatal("unexpected send")
 				return nil
 			}
@@ -115,9 +115,9 @@ func TestStockAddWarningsRequireExplicitAcceptanceAndJournalIt(t *testing.T) {
 			in.Rulebook.SingleNameWatchPct, in.Rulebook.SingleNameActPct = .1, .2
 			s.rulebookPolicies.active = in.Rulebook
 			sent := 0
-			s.orderReserveBrokerID = func(context.Context) (int, error) { return 1001, nil }
-			s.orderPlaceBroker = func(context.Context, *ibkrlib.Contract, *ibkrlib.RawOrder) error { sent++; return nil }
-			s.openOrderInventoryForTest = func(context.Context, bool) (ibkrlib.OpenOrderSnapshot, brokerStateScope, error) {
+			s.testSeams.orderReserveBrokerID = func(context.Context) (int, error) { return 1001, nil }
+			s.testSeams.orderPlaceBroker = func(context.Context, *ibkrlib.Contract, *ibkrlib.RawOrder) error { sent++; return nil }
+			s.testSeams.openOrderInventoryForTest = func(context.Context, bool) (ibkrlib.OpenOrderSnapshot, brokerStateScope, error) {
 				return ibkrlib.OpenOrderSnapshot{Complete: true, AsOf: s.orderNow()}, s.currentBrokerStateScope(), nil
 			}
 			p := stockAddTestParams()

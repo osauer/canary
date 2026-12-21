@@ -51,7 +51,7 @@ func startSimDeskSkewed(t *testing.T, opts twssim.Options) (*simDesk, *atomic.In
 	})
 	srv.now = func() time.Time { return time.Now().Add(time.Duration(skew.Load())) }
 	serving := make(chan struct{}, 1)
-	srv.initialAcceptLoopStartedForTest = func() { serving <- struct{}{} }
+	srv.testSeams.initialAcceptLoopStartedForTest = func() { serving <- struct{}{} }
 	ctx, cancel := context.WithCancel(context.Background())
 	started := make(chan error, 1)
 	go func() { started <- srv.Start(ctx) }()

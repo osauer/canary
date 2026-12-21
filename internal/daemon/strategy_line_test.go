@@ -74,7 +74,7 @@ func TestReduceSellsOnlyTheLineBesideASpread(t *testing.T) {
 func TestExitPlanLineIsReadAgainWhenItActs(t *testing.T) {
 	srv, pos := strategyLineTestBook(t, 3)
 	rows := pos.Options
-	srv.heldOptionRowsForTest = func(string) ([]rpc.PositionView, error) { return rows, nil }
+	srv.testSeams.heldOptionRowsForTest = func(string) ([]rpc.PositionView, error) { return rows, nil }
 	call := rpc.ContractParams{ConID: 7101, Symbol: "SYND", SecType: "OPT"}
 	line := func(held float64) float64 {
 		t.Helper()
@@ -97,7 +97,7 @@ func TestExitPlanLineIsReadAgainWhenItActs(t *testing.T) {
 	if got := line(1); got != 0 {
 		t.Fatalf("only the spread's call left: %v", got)
 	}
-	srv.heldOptionRowsForTest = func(string) ([]rpc.PositionView, error) { return nil, ErrTradingDisabled }
+	srv.testSeams.heldOptionRowsForTest = func(string) ([]rpc.PositionView, error) { return nil, ErrTradingDisabled }
 	if _, err := srv.optionLineQuantity(t.Context(), call, 3); err == nil {
 		t.Fatal("an unreadable book read as a whole line")
 	}

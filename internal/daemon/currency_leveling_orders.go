@@ -129,8 +129,8 @@ func validatePreviewFXParams(p rpc.OrderPreviewParams, replace bool) error {
 // fetchPreviewFXQuote reads the pair's live bid and ask on the preview's own
 // broker session; both sides must arrive after the request.
 func (s *Server) fetchPreviewFXQuote(ctx context.Context, authority *orderPreviewBrokerAuthority, contract rpc.ContractParams, timeout time.Duration) (rpc.OrderQuoteSnapshot, error) {
-	if s.orderPreviewQuote != nil {
-		return s.orderPreviewQuote(ctx, contract, timeout)
+	if s.testSeams.orderPreviewQuote != nil {
+		return s.testSeams.orderPreviewQuote(ctx, contract, timeout)
 	}
 	if authority == nil || authority.connector == nil || contract.ConID <= 0 || !s.orderPreviewBrokerAuthorityCurrent(authority) {
 		return rpc.OrderQuoteSnapshot{}, fmt.Errorf("%w: exact broker FX quote authority is unavailable", ErrTradingDisabled)

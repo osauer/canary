@@ -670,7 +670,7 @@ func TestCashPolicyTwoFileWriteFailures(t *testing.T) {
 	t.Run("partial save", func(t *testing.T) {
 		s, path, conPath, core := cashPolicyServerWithConstitution(t, cashPolicyTestFile, pinned(cashPolicyTestConstitution, device))
 		before := readFile(t, path)
-		s.cashPolicyWriteFault = func(string) error { return os.ErrPermission }
+		s.testSeams.cashPolicyWriteFault = func(string) error { return os.ErrPermission }
 		out, err := cashPolicySaveAs(t, s, device, presetChanges(rpc.CashPolicyPresetCautious), "desk-partial")
 		if err != nil {
 			t.Fatal(err)
@@ -689,7 +689,7 @@ func TestCashPolicyTwoFileWriteFailures(t *testing.T) {
 		}
 		// The retry answers with the receipt; a fresh save of the cash half
 		// completes the preset.
-		s.cashPolicyWriteFault = nil
+		s.testSeams.cashPolicyWriteFault = nil
 		snap := cashPolicyGet(t, s)
 		if snap.Restore != nil {
 			t.Fatalf("restore offered while the desk reads Custom: %+v", snap.Restore)

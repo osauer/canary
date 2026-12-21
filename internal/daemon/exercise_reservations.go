@@ -227,8 +227,8 @@ func (s *Server) exercisePositionSnapshot(ctx context.Context, frontier protecti
 func (s *Server) exercisePositionQuantities(ctx context.Context, frontier protectionOrderSnapshotBinding, option, underlying rpc.ContractParams, optionQuantity, underlyingQuantity float64) error {
 	var positions []*ibkrlib.RawPosition
 	var err error
-	if s.reduceFillSnapshotForTest != nil {
-		positions, err = s.reduceFillSnapshotForTest(ctx, orderPreviewDefaultWait)
+	if s.testSeams.reduceFillSnapshotForTest != nil {
+		positions, err = s.testSeams.reduceFillSnapshotForTest(ctx, orderPreviewDefaultWait)
 	} else if frontier.connector != nil {
 		positions, err = frontier.connector.RefreshPositionsForSession(ctx, frontier.session, orderPreviewDefaultWait)
 	} else {

@@ -26,7 +26,7 @@ func TestGammaPrewarmFailureStreakWarnsOnce(t *testing.T) {
 	now := time.Date(2026, 10, 12, 14, 0, 0, 0, time.UTC)
 	link := ibkrlib.BackendLinkReport{}
 	s := &Server{logger: NewLogger(&buf, "debug"), now: func() time.Time { return now }}
-	s.backendLink = func() ibkrlib.BackendLinkReport { return link }
+	s.testSeams.backendLink = func() ibkrlib.BackendLinkReport { return link }
 	log := gammaLogf{inner: gammaServerLog{s}}
 	expiries := []string{"20261016", "20261019", "20261020", "20261021", "20261022", "20261023"}
 	cause := errors.New("IBKR 200 on contract details")

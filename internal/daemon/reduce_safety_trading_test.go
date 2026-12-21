@@ -53,7 +53,7 @@ func TestReductionsNeverStackBeyondTheHeldLine(t *testing.T) {
 func TestReduceSendThatMayHaveReachedTheBrokerIsUnclear(t *testing.T) {
 	t.Parallel()
 	r := newReduceTokenRig(t, reduceTestStockRow(100))
-	r.srv.orderPlaceBroker = func(context.Context, *ibkrlib.Contract, *ibkrlib.RawOrder) error {
+	r.srv.testSeams.orderPlaceBroker = func(context.Context, *ibkrlib.Contract, *ibkrlib.RawOrder) error {
 		return ibkrlib.WithSendDisposition(errors.New("socket closed after write"), ibkrlib.SendDispositionMayHaveWritten)
 	}
 	preview := r.preview(reduceTestStockConID, 50)
@@ -61,7 +61,7 @@ func TestReduceSendThatMayHaveReachedTheBrokerIsUnclear(t *testing.T) {
 	if res.Accepted || firstBlockerCode(res.Blockers) != "submit_unclear" {
 		t.Fatalf("a transmit that may have written = %+v, want submit_unclear", res)
 	}
-	r.srv.orderPlaceBroker = func(context.Context, *ibkrlib.Contract, *ibkrlib.RawOrder) error {
+	r.srv.testSeams.orderPlaceBroker = func(context.Context, *ibkrlib.Contract, *ibkrlib.RawOrder) error {
 		return ibkrlib.WithSendDisposition(errors.New("not connected"), ibkrlib.SendDispositionDefinitelyUnsent)
 	}
 	preview = r.preview(reduceTestStockConID, 25)

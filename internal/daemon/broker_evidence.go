@@ -37,8 +37,8 @@ type daemonBrokerEvidenceBinding struct {
 // short identity check and is never held across SQLite/composer work. False
 // with nil error means the captured evidence drifted and commit was not called.
 func (s *Server) withStableBrokerEvidence(binding daemonBrokerEvidenceBinding, commit func() error) (bool, error) {
-	if s != nil && s.stableBrokerEvidenceForTest != nil {
-		return s.stableBrokerEvidenceForTest(binding, commit)
+	if s != nil && s.testSeams.stableBrokerEvidenceForTest != nil {
+		return s.testSeams.stableBrokerEvidenceForTest(binding, commit)
 	}
 	if s == nil || binding.connector == nil || commit == nil || !brokerScopeConcrete(binding.scope) {
 		return false, nil
@@ -122,8 +122,8 @@ func (s *Server) withCheckedBrokerAndOrderEvidence(binding daemonBrokerEvidenceB
 }
 
 func (s *Server) withCheckedEvidence(binding daemonBrokerEvidenceBinding, orderJournal *orderJournalStore, expectedOrderHead int64, commit func() error) (bool, error) {
-	if s != nil && s.stableBrokerEvidenceForTest != nil {
-		return s.stableBrokerEvidenceForTest(binding, commit)
+	if s != nil && s.testSeams.stableBrokerEvidenceForTest != nil {
+		return s.testSeams.stableBrokerEvidenceForTest(binding, commit)
 	}
 	if s == nil || commit == nil {
 		return false, nil

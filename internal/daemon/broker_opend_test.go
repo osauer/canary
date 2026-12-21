@@ -174,9 +174,9 @@ func startOpenDServerInMode(t *testing.T, sim *futusim.Server, account, mode str
 		srv.opend.SetLineBudget(srv.opendBudget.allowed)
 	}
 	// The regime runs under OpenD; its public sources stay offline in tests.
-	srv.regimeSourcesForTest = new(offlineRegimeSources())
+	srv.testSeams.regimeSourcesForTest = new(offlineRegimeSources())
 	serving := make(chan struct{}, 1)
-	srv.initialAcceptLoopStartedForTest = func() { serving <- struct{}{} }
+	srv.testSeams.initialAcceptLoopStartedForTest = func() { serving <- struct{}{} }
 	ctx, cancel := context.WithCancel(context.Background())
 	started := make(chan error, 1)
 	go func() { started <- srv.Start(ctx) }()
@@ -490,9 +490,9 @@ func TestStartWritesPolicyTemplatesUnderTheStacksOwnRoot(t *testing.T) {
 		ShutdownStarted: func() { shutdowns++ },
 	})
 	// The regime runs under OpenD; its public sources stay offline in tests.
-	srv.regimeSourcesForTest = new(offlineRegimeSources())
+	srv.testSeams.regimeSourcesForTest = new(offlineRegimeSources())
 	serving := make(chan struct{}, 1)
-	srv.initialAcceptLoopStartedForTest = func() { serving <- struct{}{} }
+	srv.testSeams.initialAcceptLoopStartedForTest = func() { serving <- struct{}{} }
 	ctx, cancel := context.WithCancel(context.Background())
 	done := make(chan error, 1)
 	go func() { done <- srv.Start(ctx) }()

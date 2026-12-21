@@ -25,7 +25,7 @@ func TestStatementProjectionHasALocalBudgetAndAFailureIsSeen(t *testing.T) {
 	s, _ := newFlexScheduleTestServer(t, &now)
 	var logs bytes.Buffer
 	s.logger = NewLogger(&logs, "warn")
-	s.flexFetchOnceFn = func(context.Context, time.Time) (flexFetchOutcome, error) {
+	s.testSeams.flexFetchOnceFn = func(context.Context, time.Time) (flexFetchOutcome, error) {
 		return flexFetchOutcome{Path: "flex-test.xml", CoverageTo: utcDate(2026, 11, 23)}, nil
 	}
 	var budget time.Duration
@@ -35,7 +35,7 @@ func TestStatementProjectionHasALocalBudgetAndAFailureIsSeen(t *testing.T) {
 		}
 		return context.DeadlineExceeded
 	}
-	s.flexProjectionFn = func(ctx context.Context) error { return projection(ctx) }
+	s.testSeams.flexProjectionFn = func(ctx context.Context) error { return projection(ctx) }
 	if !s.startFlexFetch(t.Context(), false) {
 		t.Fatal("setup: the statement check did not start")
 	}

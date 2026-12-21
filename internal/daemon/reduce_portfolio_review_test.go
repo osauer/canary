@@ -44,7 +44,7 @@ func TestReducePortfolioReview(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			srv, _ := newReducePreviewTestServer(t, tc.rows...)
 			if tc.block != 0 {
-				srv.orderPreviewWhatIf = func(_ context.Context, draft rpc.OrderDraft) (rpc.OrderWhatIfResult, error) {
+				srv.testSeams.orderPreviewWhatIf = func(_ context.Context, draft rpc.OrderDraft) (rpc.OrderWhatIfResult, error) {
 					if draft.Contract.ConID == tc.block {
 						return rpc.OrderWhatIfResult{Available: false}, nil
 					}

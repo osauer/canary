@@ -122,10 +122,10 @@ func (s *Server) optionLineQuantity(_ context.Context, contract rpc.ContractPara
 // portfolio projection on the read seam's IBKR connector. nil, nil only in
 // a test whose position seam stands in for the broker.
 func (s *Server) heldOptionRows(symbol string) ([]rpc.PositionView, error) {
-	if s.heldOptionRowsForTest != nil {
-		return s.heldOptionRowsForTest(symbol)
+	if s.testSeams.heldOptionRowsForTest != nil {
+		return s.testSeams.heldOptionRowsForTest(symbol)
 	}
-	if s.orderRiskAuthorityForTest != nil || s.orderPreviewPositionImpact != nil {
+	if s.testSeams.orderRiskAuthorityForTest != nil || s.testSeams.orderPreviewPositionImpact != nil {
 		return nil, nil
 	}
 	a, ok := s.brokerReads().(*brokerIBKR.Adapter)

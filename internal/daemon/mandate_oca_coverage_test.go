@@ -97,9 +97,13 @@ func TestMandateOCACoverageUsesWholeGroup(t *testing.T) {
 			}
 			// Inventory order cannot choose the group's quantity or loss.
 			for range 2 {
-				s := &Server{openOrderInventoryForTest: func(context.Context, bool) (ibkr.OpenOrderSnapshot, brokerStateScope, error) {
-					return ibkr.OpenOrderSnapshot{Complete: true, AsOf: mandateTestNow, Orders: orders}, scope, nil
-				}}
+				s := &Server{
+					testSeams: serverTestSeams{
+						openOrderInventoryForTest: func(context.Context, bool) (ibkr.OpenOrderSnapshot, brokerStateScope, error) {
+							return ibkr.OpenOrderSnapshot{Complete: true, AsOf: mandateTestNow, Orders: orders}, scope, nil
+						},
+					},
+				}
 				stops, why := s.mandateArmedStops(t.Context(), pos, scope)
 				if why != "" {
 					t.Fatal(why)

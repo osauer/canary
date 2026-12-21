@@ -105,8 +105,8 @@ func (s *Server) resolvePreviewBondRequest(ctx context.Context, authority *order
 	var lines []ibkrlib.BondContractDetails
 	var err error
 	switch {
-	case s.orderBondLookupForTest != nil:
-		lines, err = s.orderBondLookupForTest(ctx, lookup)
+	case s.testSeams.orderBondLookupForTest != nil:
+		lines, err = s.testSeams.orderBondLookupForTest(ctx, lookup)
 	case authority != nil:
 		lines, err = authority.connector.BondContractDetailsForSession(ctx, authority.session, lookup, timeout)
 	default:

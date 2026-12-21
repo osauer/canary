@@ -37,10 +37,10 @@ func TestBrokerPermissionRecoveryIncreasingModify(t *testing.T) {
 			if err := s.brokerPermissions.observe(t.Context(), scope, rpc.BrokerPermissionOptions, brokerPermissionSourcePreview, denied, s.orderNow()); err != nil {
 				t.Fatal(err)
 			}
-			s.orderPreviewQuote = fixedPreviewQuote(2, 2.1)
-			s.orderPreviewPositionImpact = fixedPreviewPosition(1, 3, rpc.OrderPositionEffectIncrease)
+			s.testSeams.orderPreviewQuote = fixedPreviewQuote(2, 2.1)
+			s.testSeams.orderPreviewPositionImpact = fixedPreviewPosition(1, 3, rpc.OrderPositionEffectIncrease)
 			calls := 0
-			s.orderPreviewWhatIf = func(_ context.Context, got rpc.OrderDraft) (rpc.OrderWhatIfResult, error) {
+			s.testSeams.orderPreviewWhatIf = func(_ context.Context, got rpc.OrderDraft) (rpc.OrderWhatIfResult, error) {
 				calls++
 				if got.Contract.ConID != contract.ConID || got.Action != rpc.OrderActionBuy || got.Quantity != 2 {
 					t.Fatalf("modify WhatIf lost reviewed identity/quantity: %+v", got)

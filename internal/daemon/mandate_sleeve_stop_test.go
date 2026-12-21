@@ -31,7 +31,7 @@ func TestMandateOwnerStopAbsentKeyChangesNothing(t *testing.T) {
 	c := testMandateConstitution()
 	srv, st := mandateTestServer(t, c)
 	seedMandateHistory(t, srv, 0)
-	srv.mandatePositionsForTest = func(context.Context) (*rpc.PositionsResult, error) { return mandateTestPositions(100), nil }
+	srv.testSeams.mandatePositionsForTest = func(context.Context) (*rpc.PositionsResult, error) { return mandateTestPositions(100), nil }
 	res := srv.evaluateMandate(t.Context(), false)
 	if res.Verdict.Status != mandate.StatusWithin || res.Verdict.OwnerStop != nil || res.Policy.Sleeves.OwnerStopPct != nil {
 		t.Fatalf("verdict %s stop %+v policy %+v", res.Verdict.Status, res.Verdict.OwnerStop, res.Policy.Sleeves)

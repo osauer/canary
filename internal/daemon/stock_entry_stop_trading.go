@@ -94,8 +94,8 @@ func (s *Server) submitBoundStockEntryStop(ctx context.Context, binding brokerWr
 	if err := ctx.Err(); err != nil {
 		return unsent(err)
 	}
-	if s.orderWriteBeforeBrokerSend != nil {
-		s.orderWriteBeforeBrokerSend()
+	if s.testSeams.orderWriteBeforeBrokerSend != nil {
+		s.testSeams.orderWriteBeforeBrokerSend()
 	}
 	entered := false
 	err := s.withBoundBrokerWriteTransaction(binding, func() error {

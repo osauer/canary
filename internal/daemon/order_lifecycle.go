@@ -28,8 +28,8 @@ func (s *Server) registerOrderLifecycleJournal(c *ibkrlib.Connector) {
 	}
 	connectorEpoch := s.connectorEpoch
 	s.mu.Unlock()
-	if s.orderLifecycleRegisterAfterCapture != nil {
-		s.orderLifecycleRegisterAfterCapture()
+	if s.testSeams.orderLifecycleRegisterAfterCapture != nil {
+		s.testSeams.orderLifecycleRegisterAfterCapture()
 	}
 
 	s.orderLifecycleHandlersMu.Lock()
@@ -76,8 +76,8 @@ func (s *Server) boundOrderLifecycleHandler(c *ibkrlib.Connector, binding *order
 		// whole callback. Connector unpublication takes the exclusive side, so
 		// the identity check and journal append are one publication interval.
 		sessionCurrent := c.SessionReceiptCurrent(receipt.Session)
-		if s.orderLifecycleSessionCurrentForTest != nil {
-			sessionCurrent = s.orderLifecycleSessionCurrentForTest(c, receipt.Session)
+		if s.testSeams.orderLifecycleSessionCurrentForTest != nil {
+			sessionCurrent = s.testSeams.orderLifecycleSessionCurrentForTest(c, receipt.Session)
 		}
 		s.mu.Lock()
 		publicationCurrent := s.connector == c && binding != nil && s.connectorEpoch == binding.connectorEpoch.Load()

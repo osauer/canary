@@ -143,7 +143,7 @@ func (s *Server) protectiveOCAStep(ctx context.Context, status rpc.TradingStatus
 		return fmt.Errorf("could not be shrunk to %d: %v", step.Target, err)
 	}
 	s.recordProtectiveOCADecision(step.Kind, decisionSent, status, view.OrderRef, step.Reason)
-	wait := cmp.Or(s.protectiveOCAConfirmWaitForTest, protectiveOCAConfirmWait)
+	wait := cmp.Or(s.testSeams.protectiveOCAConfirmWaitForTest, protectiveOCAConfirmWait)
 	if err := s.awaitProtectiveOCAStep(ctx, step, wait); err != nil {
 		return err
 	}

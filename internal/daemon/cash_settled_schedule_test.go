@@ -138,7 +138,7 @@ func TestCashLedgerPlanningRechecksSettledScheduleAgainstFills(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			srv := newOrderPreviewTestServer(t, config.Trading{Mode: config.TradingModePaper})
 			srv.now = func() time.Time { return now }
-			srv.openOrderInventoryForTest = func(context.Context, bool) (ibkrlib.OpenOrderSnapshot, brokerStateScope, error) {
+			srv.testSeams.openOrderInventoryForTest = func(context.Context, bool) (ibkrlib.OpenOrderSnapshot, brokerStateScope, error) {
 				return ibkrlib.OpenOrderSnapshot{Complete: true, AsOf: now}, scope, nil
 			}
 			schedule := &rpc.SettledCashSchedule{Status: rpc.SettledCashScheduleAdmitted, ReceivedAt: now, Low: new(52000.0),
@@ -206,7 +206,7 @@ func TestCashLedgerPlanningOffsettingFillsRequireCurrentSchedule(t *testing.T) {
 			t.Run(base+"/"+tc.name, func(t *testing.T) {
 				srv := newOrderPreviewTestServer(t, config.Trading{Mode: config.TradingModePaper})
 				srv.now = func() time.Time { return now }
-				srv.openOrderInventoryForTest = func(context.Context, bool) (ibkrlib.OpenOrderSnapshot, brokerStateScope, error) {
+				srv.testSeams.openOrderInventoryForTest = func(context.Context, bool) (ibkrlib.OpenOrderSnapshot, brokerStateScope, error) {
 					return ibkrlib.OpenOrderSnapshot{Complete: true, AsOf: now}, scope, nil
 				}
 				if !tc.noFills {

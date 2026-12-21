@@ -256,8 +256,8 @@ func (s *Server) handleReportingValidate(ctx context.Context, req *rpc.Request) 
 	s.flexBrokerMu.Lock()
 	defer s.flexBrokerMu.Unlock()
 	var raw []byte
-	if s.flexRawDateRangeLockedFn != nil {
-		raw, err = s.flexRawDateRangeLockedFn(ctx, from, to, reportingValidationPollAttempts, queryID, tokenPath)
+	if s.testSeams.flexRawDateRangeLockedFn != nil {
+		raw, err = s.testSeams.flexRawDateRangeLockedFn(ctx, from, to, reportingValidationPollAttempts, queryID, tokenPath)
 	} else {
 		if err = s.paceFlexRequestLocked(ctx); err == nil {
 			raw, err = fetchFlexRawDateRangeWithCredentialsLocked(ctx, from, to, reportingValidationPollAttempts, queryID, tokenPath)

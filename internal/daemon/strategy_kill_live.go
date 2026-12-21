@@ -217,8 +217,8 @@ func (s *Server) recordLiveMark(ctx context.Context, res *rpc.StrategyTargetResu
 	}
 	var own strategyFills
 	switch {
-	case s.liveMarkFillsForTest != nil:
-		own = s.liveMarkFillsForTest()
+	case s.testSeams.liveMarkFillsForTest != nil:
+		own = s.testSeams.liveMarkFillsForTest()
 	case r.Entry.Form == risk.StrategyFormCore:
 		// The core's sleeve is its holding (coreSleeveFills).
 		if res.Holding == nil {

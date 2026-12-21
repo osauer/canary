@@ -149,7 +149,7 @@ func TestLendingMarketParksAContractTheBrokerDoesNotKnow(t *testing.T) {
 	sessionCurrent := true
 	newServer := func() *Server {
 		s := &Server{coreStore: store, now: func() time.Time { return clock }}
-		s.marketHistorySessionCurrentForTest = func(broker.SessionBinding) bool { return sessionCurrent }
+		s.testSeams.marketHistorySessionCurrentForTest = func(broker.SessionBinding) bool { return sessionCurrent }
 		s.lendingMarket.entries = map[string]lendingMarketEntry{"AAA": {contract: c, family: "lending", until: clock.Add(24 * time.Hour)}}
 		return s
 	}
@@ -201,7 +201,7 @@ func TestLendingMarketVerdictWithoutConIDHoldsForTheSession(t *testing.T) {
 	clock := now
 	s := &Server{now: func() time.Time { return clock }}
 	sessionCurrent := true
-	s.marketHistorySessionCurrentForTest = func(broker.SessionBinding) bool { return sessionCurrent }
+	s.testSeams.marketHistorySessionCurrentForTest = func(broker.SessionBinding) bool { return sessionCurrent }
 	s.lendingMarket.entries = map[string]lendingMarketEntry{"AAA": {contract: c, family: "lending", until: now.Add(24 * time.Hour), focusFamily: "lending", focusUntil: now.Add(2 * time.Hour)}}
 	reads := 0
 	read := func(ctx context.Context, _ lendingMarketEntry) (rpc.LendingMarketRow, rpc.LendingMarketRow, error) {

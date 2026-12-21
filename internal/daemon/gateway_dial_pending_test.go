@@ -50,7 +50,7 @@ func TestHistoryTimeoutsJoinAnAnnouncedBarFarmOutage(t *testing.T) {
 	var buf bytes.Buffer
 	s := &Server{logger: NewLogger(&buf, "warn")}
 	outage := true
-	s.historicalFarmOutage = func() bool { return outage }
+	s.testSeams.historicalFarmOutage = func() bool { return outage }
 	saved := &storedMarketHistory{}
 	saved.Result.End = time.Now()
 	timeout := fmt.Errorf("historical data timeout for SPY after 25s: %w", context.DeadlineExceeded)

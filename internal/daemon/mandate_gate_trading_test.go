@@ -20,12 +20,12 @@ import (
 func TestMandateWireGuardRefusesAdditionsOverBudget(t *testing.T) {
 	srv, _ := mandateTestServer(t, testMandateConstitution())
 	seedMandateHistory(t, srv, 0)
-	srv.mandatePositionsForTest = func(context.Context) (*rpc.PositionsResult, error) { return mandateTestPositions(3000), nil }
+	srv.testSeams.mandatePositionsForTest = func(context.Context) (*rpc.PositionsResult, error) { return mandateTestPositions(3000), nil }
 	if res := srv.evaluateMandate(t.Context(), false); res.Verdict.Status != mandate.StatusReduce {
 		t.Fatalf("verdict %s %v", res.Verdict.Status, res.Verdict.Reasons)
 	}
 	calls := 0
-	srv.orderPlaceBroker = func(context.Context, *ibkrlib.Contract, *ibkrlib.RawOrder) error { calls++; return nil }
+	srv.testSeams.orderPlaceBroker = func(context.Context, *ibkrlib.Contract, *ibkrlib.RawOrder) error { calls++; return nil }
 	auth, binding, err := srv.authorizeBrokerWriteTransaction("", false)
 	if err != nil {
 		t.Fatal(err)

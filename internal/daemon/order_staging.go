@@ -486,11 +486,11 @@ func (s *Server) sendBoundStagedOrder(ctx context.Context, binding brokerWriteTr
 		}
 		wireGuard, releaseWireGuard := s.brokerWireGuard(binding, status, false)
 		defer releaseWireGuard()
-		if s.orderStageBroker != nil {
+		if s.testSeams.orderStageBroker != nil {
 			if err := wireGuard(); err != nil {
 				return unsent(err)
 			}
-			return s.orderStageBroker(ctx, contract, order)
+			return s.testSeams.orderStageBroker(ctx, contract, order)
 		}
 		if binding.connector == nil {
 			return unsent(brokerWriteTransactionDriftError())

@@ -20,7 +20,7 @@ func TestIndexHedgeAuthorityReceiptCannotUseOldStockQuantity(t *testing.T) {
 	if len(preview.Legs) != 1 || preview.Legs[0].PreviewToken == "" {
 		t.Fatalf("preview=%+v", preview)
 	}
-	s.reduceFillSnapshotForTest = func(context.Context, time.Duration) ([]*ibkr.RawPosition, error) {
+	s.testSeams.reduceFillSnapshotForTest = func(context.Context, time.Duration) ([]*ibkr.RawPosition, error) {
 		return []*ibkr.RawPosition{{Account: s.currentBrokerStateScope().Account, Contract: ibkr.Contract{ConID: 9101, Symbol: "SPY", SecType: "STK", Currency: "EUR"}, Position: 1500}}, nil
 	}
 	_, err := s.placeOrder(t.Context(), rpc.OrderPlaceParams{PreviewToken: preview.Legs[0].PreviewToken})

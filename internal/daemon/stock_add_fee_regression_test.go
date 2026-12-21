@@ -19,7 +19,7 @@ func TestStockAddQuantityDependentFees(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			s, in := stockAddTestServer(t)
 			in.FreeCash = 1009.995
-			s.orderPreviewWhatIf = func(_ context.Context, d rpc.OrderDraft) (rpc.OrderWhatIfResult, error) {
+			s.testSeams.orderPreviewWhatIf = func(_ context.Context, d rpc.OrderDraft) (rpc.OrderWhatIfResult, error) {
 				return stockAddTestWhatIf(float64(d.Quantity) * 0.01), nil
 			}
 			p := stockAddTestParams()

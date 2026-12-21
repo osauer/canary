@@ -50,7 +50,7 @@ func TestQueuedCancelDuringTheSendEndsCancelledWhenUnsent(t *testing.T) {
 	rig, broker := newQueueTradingRig(t)
 	_, id := queueArmedTrim(t, rig, 10)
 	var during rpc.TradeProposalQueueResult
-	rig.server.orderWriteBeforeBrokerSend = func() {
+	rig.server.testSeams.orderWriteBeforeBrokerSend = func() {
 		var err error
 		during, err = rig.engine.QueueCancel(context.Background(), rpc.TradeProposalQueueCancelParams{QueueID: id, Origin: rpc.OrderOriginHumanTTY})
 		if err != nil {
@@ -67,7 +67,7 @@ func TestQueuedCancelDuringTheSendEndsCancelledWhenUnsent(t *testing.T) {
 	if broker.count() != 0 || rec.State != rpc.QueuedAuthCancelled || rec.ReasonCode != queuedReasonOwnerCancelled {
 		t.Fatalf("after an unsent attempt with a cancel request: %d calls, record %+v", broker.count(), rec)
 	}
-	rig.server.orderWriteBeforeBrokerSend = nil
+	rig.server.testSeams.orderWriteBeforeBrokerSend = nil
 	rig.server.platformSettings = nil
 	rig.advance(time.Minute)
 	rig.queueCycle()
@@ -84,8 +84,8 @@ func TestQueuedSendStaysInsideItsWindow(t *testing.T) {
 	rig, broker := newQueueTradingRig(t)
 	_, id := queueArmedTrim(t, rig, 10)
 	end := rig.queued(id).Terms.NotAfter
-	impact := rig.server.orderPreviewPositionImpact
-	rig.server.orderPreviewPositionImpact = func(ctx context.Context, c rpc.ContractParams, action string, qty int) (rpc.OrderPositionImpact, error) {
+	impact := rig.server.testSeams.orderPreviewPositionImpact
+	rig.server.testSeams.orderPreviewPositionImpact = func(ctx context.Context, c rpc.ContractParams, action string, qty int) (rpc.OrderPositionImpact, error) {
 		rig.now = end
 		return impact(ctx, c, action, qty)
 	}

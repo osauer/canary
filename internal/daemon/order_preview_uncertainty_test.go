@@ -17,7 +17,7 @@ func TestAmbiguousPreviewStatusLatchesEvidenceWithoutInventingCancellation(t *te
 	connector := &ibkrlib.Connector{}
 	srv.connector = connector
 	srv.connectorEpoch = 1
-	srv.orderLifecycleSessionCurrentForTest = func(*ibkrlib.Connector, ibkrlib.ConnectorSessionBinding) bool { return true }
+	srv.testSeams.orderLifecycleSessionCurrentForTest = func(*ibkrlib.Connector, ibkrlib.ConnectorSessionBinding) bool { return true }
 	srv.registerOrderLifecycleJournal(connector)
 	binding := srv.orderLifecycleHandlers[connector]
 	before, err := srv.orderJournal.AuthorityHead()
@@ -32,8 +32,8 @@ func TestAmbiguousPreviewStatusLatchesEvidenceWithoutInventingCancellation(t *te
 	if after.LastEventSeq != before.LastEventSeq || !srv.orderLifecyclePersistenceUncertain.Load() {
 		t.Fatal("ambiguous preview status became a journal fact or failed to invalidate evidence")
 	}
-	srv.orderSnapshotFn = reconcileTestSnapshot(true)
-	srv.stableBrokerEvidenceForTest = func(_ daemonBrokerEvidenceBinding, commit func() error) (bool, error) { return true, commit() }
+	srv.testSeams.orderSnapshotFn = reconcileTestSnapshot(true)
+	srv.testSeams.stableBrokerEvidenceForTest = func(_ daemonBrokerEvidenceBinding, commit func() error) (bool, error) { return true, commit() }
 	srv.reconcileOrderJournalWithBroker(context.Background())
 	if srv.orderLifecyclePersistenceUncertain.Load() {
 		t.Fatal("complete current reconciliation did not clear uncertainty")

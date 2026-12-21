@@ -494,11 +494,11 @@ func (s *Server) reserveBoundBrokerOrderID(ctx context.Context, binding brokerWr
 	if err := s.requireBrokerWriteTransactionCurrent(binding); err != nil {
 		return 0, err
 	}
-	if s.orderReserveBrokerID != nil {
+	if s.testSeams.orderReserveBrokerID != nil {
 		var id int
 		err := s.withBoundBrokerWriteTransaction(binding, func() error {
 			var err error
-			id, err = s.orderReserveBrokerID(ctx)
+			id, err = s.testSeams.orderReserveBrokerID(ctx)
 			return err
 		})
 		return id, err
@@ -532,8 +532,8 @@ func (s *Server) submitBoundConfiguredOrder(ctx context.Context, binding brokerW
 	if err := ctx.Err(); err != nil {
 		return ibkrlib.WithSendDisposition(err, ibkrlib.SendDispositionDefinitelyUnsent)
 	}
-	if s.orderWriteBeforeBrokerSend != nil {
-		s.orderWriteBeforeBrokerSend()
+	if s.testSeams.orderWriteBeforeBrokerSend != nil {
+		s.testSeams.orderWriteBeforeBrokerSend()
 	}
 	operationEntered := false
 	err := s.withBoundBrokerWriteTransaction(binding, func() error {
@@ -547,11 +547,11 @@ func (s *Server) submitBoundConfiguredOrder(ctx context.Context, binding brokerW
 		}
 		wireGuard, releaseWireGuard := s.brokerWireGuard(binding, status, false)
 		defer releaseWireGuard()
-		if s.orderPlaceBroker != nil {
+		if s.testSeams.orderPlaceBroker != nil {
 			if err := wireGuard(); err != nil {
 				return ibkrlib.WithSendDisposition(err, ibkrlib.SendDispositionDefinitelyUnsent)
 			}
-			return s.orderPlaceBroker(ctx, contract, order)
+			return s.testSeams.orderPlaceBroker(ctx, contract, order)
 		}
 		if binding.connector == nil {
 			return ibkrlib.WithSendDisposition(brokerWriteTransactionDriftError(), ibkrlib.SendDispositionDefinitelyUnsent)
@@ -578,8 +578,8 @@ func (s *Server) cancelBoundConfiguredOrder(ctx context.Context, binding brokerW
 	if err := ctx.Err(); err != nil {
 		return ibkrlib.WithSendDisposition(err, ibkrlib.SendDispositionDefinitelyUnsent)
 	}
-	if s.orderWriteBeforeBrokerSend != nil {
-		s.orderWriteBeforeBrokerSend()
+	if s.testSeams.orderWriteBeforeBrokerSend != nil {
+		s.testSeams.orderWriteBeforeBrokerSend()
 	}
 	operationEntered := false
 	err := s.withBoundBrokerWriteTransaction(binding, func() error {
@@ -602,11 +602,11 @@ func (s *Server) cancelBoundConfiguredOrder(ctx context.Context, binding brokerW
 			}
 			return nil
 		}
-		if s.orderCancelBroker != nil {
+		if s.testSeams.orderCancelBroker != nil {
 			if err := wireGuard(); err != nil {
 				return ibkrlib.WithSendDisposition(err, ibkrlib.SendDispositionDefinitelyUnsent)
 			}
-			return s.orderCancelBroker(ctx, orderID)
+			return s.testSeams.orderCancelBroker(ctx, orderID)
 		}
 		if binding.connector == nil {
 			return ibkrlib.WithSendDisposition(brokerWriteTransactionDriftError(), ibkrlib.SendDispositionDefinitelyUnsent)

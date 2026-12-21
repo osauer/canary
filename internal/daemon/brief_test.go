@@ -455,11 +455,11 @@ func TestRestartAfterRawRetentionResumesProjectionWithoutRedownload(t *testing.T
 	}
 	now = now.Add(time.Second)
 	var fetchCalls, projectionCalls int
-	restarted.flexFetchOnceFn = func(context.Context, time.Time) (flexFetchOutcome, error) {
+	restarted.testSeams.flexFetchOnceFn = func(context.Context, time.Time) (flexFetchOutcome, error) {
 		fetchCalls++
 		return flexFetchOutcome{}, errors.New("broker redownload must not run")
 	}
-	restarted.flexProjectionFn = func(ctx context.Context) error { projectionCalls++; return restarted.refreshStatementProjection(ctx) }
+	restarted.testSeams.flexProjectionFn = func(ctx context.Context) error { projectionCalls++; return restarted.refreshStatementProjection(ctx) }
 	if !restarted.startFlexFetch(t.Context(), false) {
 		t.Fatal("projection recovery did not start")
 	}
@@ -496,7 +496,7 @@ func TestDrawdownLatchFlexRechecksBackOffUntilCoverage(t *testing.T) {
 	}
 	s.flexFetch.mu.Unlock()
 	var fetchCalls int
-	s.flexFetchOnceFn = func(context.Context, time.Time) (flexFetchOutcome, error) {
+	s.testSeams.flexFetchOnceFn = func(context.Context, time.Time) (flexFetchOutcome, error) {
 		fetchCalls++
 		return flexFetchOutcome{}, errors.New("test fetch stopped")
 	}

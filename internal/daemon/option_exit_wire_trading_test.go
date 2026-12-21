@@ -18,7 +18,7 @@ import (
 func TestOptionExitWireGuardRejectsExpiredEconomicEvidence(t *testing.T) {
 	s := newOrderPreviewTestServer(t, config.Trading{Mode: config.TradingModePaper})
 	calls := 0
-	s.orderPlaceBroker = func(context.Context, *ibkr.Contract, *ibkr.RawOrder) error { calls++; return nil }
+	s.testSeams.orderPlaceBroker = func(context.Context, *ibkr.Contract, *ibkr.RawOrder) error { calls++; return nil }
 	auth, binding, err := s.authorizeBrokerWriteTransaction("", false)
 	if err != nil {
 		t.Fatal(err)

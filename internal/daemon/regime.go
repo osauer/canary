@@ -103,8 +103,8 @@ func (s *Server) acquireRegimeSnapshot(ctx context.Context) (*rpc.RegimeSnapshot
 	}
 
 	sources := publicRegimeSources
-	if s.regimeSourcesForTest != nil {
-		sources = *s.regimeSourcesForTest
+	if s.testSeams.regimeSourcesForTest != nil {
+		sources = *s.testSeams.regimeSourcesForTest
 	}
 	deps := productionRegimeDeps(reads, sources, s.regimeDependencyWarnf, s.regimeSeries, s.regimeHistory)
 	outcome := runRegimeFanoutOutcome(

@@ -17,8 +17,8 @@ func TestRegressionTWSRechecksControlAfterInventory(t *testing.T) {
 	for _, tc := range []struct{ name, patch string }{{"freeze", `{"freeze":true}`}, {"disable", `{"tws_order_control":{"enabled":false}}`}} {
 		t.Run(tc.name, func(t *testing.T) {
 			rig := newTWSControlRig(t)
-			original := rig.srv.openOrderInventoryForTest
-			rig.srv.openOrderInventoryForTest = func(ctx context.Context, refresh bool) (ibkr.OpenOrderSnapshot, brokerStateScope, error) {
+			original := rig.srv.testSeams.openOrderInventoryForTest
+			rig.srv.testSeams.openOrderInventoryForTest = func(ctx context.Context, refresh bool) (ibkr.OpenOrderSnapshot, brokerStateScope, error) {
 				snapshot, scope, err := original(ctx, refresh)
 				if e := rig.srv.applyPlatformSettingsPatch(ctx, map[string]json.RawMessage{"trading": json.RawMessage(tc.patch)}, rpc.OrderOriginHumanTTY); e != nil {
 					t.Fatal(e)
@@ -43,8 +43,8 @@ func TestTWSControlCancelRetainsFreezeExemptionButHonorsDisable(t *testing.T) {
 	}{{"freeze", `{"freeze":true}`, true}, {"disable", `{"tws_order_control":{"enabled":false}}`, false}} {
 		t.Run(tc.name, func(t *testing.T) {
 			rig := newTWSControlRig(t)
-			original := rig.srv.openOrderInventoryForTest
-			rig.srv.openOrderInventoryForTest = func(ctx context.Context, refresh bool) (ibkr.OpenOrderSnapshot, brokerStateScope, error) {
+			original := rig.srv.testSeams.openOrderInventoryForTest
+			rig.srv.testSeams.openOrderInventoryForTest = func(ctx context.Context, refresh bool) (ibkr.OpenOrderSnapshot, brokerStateScope, error) {
 				snapshot, scope, err := original(ctx, refresh)
 				if e := rig.srv.applyPlatformSettingsPatch(ctx, map[string]json.RawMessage{"trading": json.RawMessage(tc.patch)}, rpc.OrderOriginHumanTTY); e != nil {
 					t.Fatal(e)

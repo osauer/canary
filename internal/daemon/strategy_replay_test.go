@@ -76,7 +76,7 @@ func TestStrategyReplayRunsTheRuleOverTheStoredMonthEnds(t *testing.T) {
 	srv := coreTestServer(t, c, mandateTestPositions(100), 0.25)
 	dates, closes := replayTestBars(t, "2022-01-03")
 	var asked []rpc.MarketHistoryParams
-	srv.mandateHistoryFetchForTest = func(_ context.Context, p rpc.MarketHistoryParams, tail int, _ time.Time) (*rpc.MarketHistoryResult, error) {
+	srv.testSeams.mandateHistoryFetchForTest = func(_ context.Context, p rpc.MarketHistoryParams, tail int, _ time.Time) (*rpc.MarketHistoryResult, error) {
 		asked = append(asked, p)
 		if tail != 0 {
 			t.Fatalf("the replay asked for a tail of %d days; it reads the whole range", tail)
@@ -143,7 +143,7 @@ func TestStrategyReplayRunsTheRuleOverTheStoredMonthEnds(t *testing.T) {
 func TestStrategyReplayRefusals(t *testing.T) {
 	c := testCoreConstitution()
 	srv := coreTestServer(t, c, mandateTestPositions(100), 0.25)
-	srv.mandateHistoryFetchForTest = func(context.Context, rpc.MarketHistoryParams, int, time.Time) (*rpc.MarketHistoryResult, error) {
+	srv.testSeams.mandateHistoryFetchForTest = func(context.Context, rpc.MarketHistoryParams, int, time.Time) (*rpc.MarketHistoryResult, error) {
 		return nil, errors.New("gateway unavailable")
 	}
 	for _, tc := range []struct{ from, to, want string }{

@@ -28,7 +28,7 @@ func TestMandatePremiumCountsWaitingStagedOptionBuys(t *testing.T) {
 	exposure.Book.PremiumAtRiskBase = new(104000.0)
 	judged := *result
 	judged.Exposure = &exposure
-	s.openOrderInventoryForTest = func(context.Context, bool) (ibkr.OpenOrderSnapshot, brokerStateScope, error) {
+	s.testSeams.openOrderInventoryForTest = func(context.Context, bool) (ibkr.OpenOrderSnapshot, brokerStateScope, error) {
 		return ibkr.OpenOrderSnapshot{Complete: true, AsOf: s.orderNow()}, s.currentBrokerStateScope(), nil
 	}
 	scope := s.currentBrokerStateScope()
@@ -114,9 +114,9 @@ var errTestUnreadableStaging = errors.New("newer document version")
 func TestMandateBudgetGateHoldsWaitingStagedPremium(t *testing.T) {
 	srv, _ := mandateTestServer(t, testMandateConstitution())
 	seedMandateHistory(t, srv, 0)
-	srv.mandatePositionsForTest = func(context.Context) (*rpc.PositionsResult, error) { return mandateTestLongOptionBook(t, srv, 50), nil }
+	srv.testSeams.mandatePositionsForTest = func(context.Context) (*rpc.PositionsResult, error) { return mandateTestLongOptionBook(t, srv, 50), nil }
 	srv.evaluateMandate(t.Context(), false)
-	srv.openOrderInventoryForTest = func(context.Context, bool) (ibkr.OpenOrderSnapshot, brokerStateScope, error) {
+	srv.testSeams.openOrderInventoryForTest = func(context.Context, bool) (ibkr.OpenOrderSnapshot, brokerStateScope, error) {
 		return ibkr.OpenOrderSnapshot{Complete: true, AsOf: srv.orderNow()}, srv.currentBrokerStateScope(), nil
 	}
 	call := rpc.OrderDraft{Action: rpc.OrderActionBuy, OrderRef: "placed-syna", Quantity: 2, LimitPrice: 8, OrderType: "LMT",
@@ -150,9 +150,9 @@ func TestMandateBudgetGateHoldsWaitingStagedPremium(t *testing.T) {
 func TestProtectivePutCountsWaitingStagedOrders(t *testing.T) {
 	srv, _ := mandateTestServer(t, testMandateConstitution())
 	seedMandateHistory(t, srv, 0)
-	srv.mandatePositionsForTest = func(context.Context) (*rpc.PositionsResult, error) { return mandateTestLongOptionBook(t, srv, 60), nil }
+	srv.testSeams.mandatePositionsForTest = func(context.Context) (*rpc.PositionsResult, error) { return mandateTestLongOptionBook(t, srv, 60), nil }
 	srv.evaluateMandate(t.Context(), false)
-	srv.openOrderInventoryForTest = func(context.Context, bool) (ibkr.OpenOrderSnapshot, brokerStateScope, error) {
+	srv.testSeams.openOrderInventoryForTest = func(context.Context, bool) (ibkr.OpenOrderSnapshot, brokerStateScope, error) {
 		return ibkr.OpenOrderSnapshot{Complete: true, AsOf: srv.orderNow()}, srv.currentBrokerStateScope(), nil
 	}
 	srv.orderStaging = &orderStagingStore{}

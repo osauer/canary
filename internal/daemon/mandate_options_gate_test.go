@@ -79,7 +79,7 @@ func mandateTestLongOptionBook(t *testing.T, srv *Server, calls float64) *rpc.Po
 func TestMandatePremiumGateCapsTheBook(t *testing.T) {
 	srv, _ := mandateTestServer(t, testMandateConstitution())
 	seedMandateHistory(t, srv, 0)
-	srv.mandatePositionsForTest = func(context.Context) (*rpc.PositionsResult, error) { return mandateTestLongOptionBook(t, srv, 50), nil }
+	srv.testSeams.mandatePositionsForTest = func(context.Context) (*rpc.PositionsResult, error) { return mandateTestLongOptionBook(t, srv, 50), nil }
 	res := srv.evaluateMandate(t.Context(), false)
 	e := res.Exposure
 	if e == nil || e.NLVBase == nil || *e.NLVBase != 300000 || e.NamePremiumCapPct != 15 || e.BookPremiumCapPct != 35 {
@@ -146,7 +146,7 @@ func TestMandateExposureMeasuresGreeksNeverZero(t *testing.T) {
 	pos.Options = append(pos.Options, rpc.PositionView{Symbol: "SYNB", SecType: rpc.SecTypeOption, ConID: 9007, Currency: "EUR", Quantity: 3, Multiplier: 100, Mark: 2, AvgCost: 250,
 		MarketValue: 600, MarketValueBase: new(600.0), Expiry: "20270115", Strike: 90, Right: "C", IV: new(0.3), Underlying: new(80.0),
 		Delta: new(0.2), Gamma: new(0.03), Theta: new(-0.02)})
-	srv.mandatePositionsForTest = func(context.Context) (*rpc.PositionsResult, error) { return mandateTestGrouped(pos), nil }
+	srv.testSeams.mandatePositionsForTest = func(context.Context) (*rpc.PositionsResult, error) { return mandateTestGrouped(pos), nil }
 	res := srv.evaluateMandate(t.Context(), false)
 	if res.Verdict.Status != mandate.StatusWithin || res.Exposure == nil {
 		t.Fatalf("fixture: %s exposure %v", res.Verdict.Status, res.Exposure != nil)
@@ -205,7 +205,7 @@ func TestMandateAdditionsOverrideLiftsTheVolatilityGate(t *testing.T) {
 	c.Override.MaxDurationHours = new(24)
 	srv, st := mandateTestServer(t, c)
 	seedMandateHistory(t, srv, 0)
-	srv.mandatePositionsForTest = func(context.Context) (*rpc.PositionsResult, error) { return mandateTestPositions(3000), nil }
+	srv.testSeams.mandatePositionsForTest = func(context.Context) (*rpc.PositionsResult, error) { return mandateTestPositions(3000), nil }
 	res := srv.evaluateMandate(t.Context(), false)
 	if res.Verdict.Status != mandate.StatusReduce || srv.mandateBudgetGate(mandateBuy(10), mandateOpen) == nil {
 		t.Fatalf("fixture: %s", res.Verdict.Status)
@@ -292,7 +292,7 @@ func TestMandateProtectivePutOnHeldSharesStaysOpen(t *testing.T) {
 	seedMandateHistory(t, srv, 0)
 	// 60 SYNB calls: 123,150 EUR of premium, 41% of net liquidation, over
 	// the 35% premium budget; the book holds 100 SYNB shares.
-	srv.mandatePositionsForTest = func(context.Context) (*rpc.PositionsResult, error) { return mandateTestLongOptionBook(t, srv, 60), nil }
+	srv.testSeams.mandatePositionsForTest = func(context.Context) (*rpc.PositionsResult, error) { return mandateTestLongOptionBook(t, srv, 60), nil }
 	res := srv.evaluateMandate(t.Context(), false)
 	if o := res.Gate.Options; o == nil || !o.RefusesAdditions {
 		t.Fatalf("fixture: options gate %+v, want refusing", res.Gate.Options)
@@ -330,7 +330,7 @@ func TestMandateOverrideLiftsThePremiumLimits(t *testing.T) {
 	c.Override.MaxDurationHours = new(24)
 	srv, st := mandateTestServer(t, c)
 	seedMandateHistory(t, srv, 0)
-	srv.mandatePositionsForTest = func(context.Context) (*rpc.PositionsResult, error) { return mandateTestLongOptionBook(t, srv, 60), nil }
+	srv.testSeams.mandatePositionsForTest = func(context.Context) (*rpc.PositionsResult, error) { return mandateTestLongOptionBook(t, srv, 60), nil }
 	res := srv.evaluateMandate(t.Context(), false)
 	call := rpc.OrderDraft{Action: rpc.OrderActionBuy, Quantity: 1, LimitPrice: 8, Contract: rpc.ContractParams{Symbol: "SYNA", SecType: "OPT", Currency: "USD", Right: "C", Strike: 100, Expiry: "20270115", Multiplier: 100}}
 	if blocker := srv.mandateBudgetGate(call, mandateOpen); blocker == nil || blocker.Code != rpc.MandatePremiumBlockerCode || res.Gate.Options == nil || !res.Gate.Options.RefusesAdditions {
@@ -355,7 +355,7 @@ func TestMandateOverrideLiftsThePremiumLimits(t *testing.T) {
 func TestAddPutCoverMatchesTheProtectivePutGate(t *testing.T) {
 	srv, _ := mandateTestServer(t, testMandateConstitution())
 	seedMandateHistory(t, srv, 0)
-	srv.mandatePositionsForTest = func(context.Context) (*rpc.PositionsResult, error) { return mandateTestLongOptionBook(t, srv, 60), nil }
+	srv.testSeams.mandatePositionsForTest = func(context.Context) (*rpc.PositionsResult, error) { return mandateTestLongOptionBook(t, srv, 60), nil }
 	srv.evaluateMandate(t.Context(), false)
 	if c := srv.addPutCover(rpc.ContractParams{Symbol: "SYNB", Currency: "EUR"}); c == nil || c.HeldShares != 100 || c.CoveredShares != 0 || c.RoomContracts != 1 {
 		t.Fatalf("SYNB cover = %+v, want 100 held and room for one", c)

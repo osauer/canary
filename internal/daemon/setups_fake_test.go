@@ -250,7 +250,7 @@ func within[T any](t *testing.T, ch <-chan T, what string) T {
 }
 
 func setupTestServer(src *fakeSetupSource, clock *setupTestClock) *Server {
-	return &Server{setupSourceForTest: src, now: clock.now}
+	return &Server{now: clock.now, testSeams: serverTestSeams{setupSourceForTest: src}}
 }
 
 func evaluateSetupForTest(ctx context.Context, s *Server, symbol string, conID int, at time.Time) (*rpc.SetupResult, error) {

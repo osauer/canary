@@ -101,7 +101,7 @@ func newFlexScheduleTestServer(t *testing.T, clock *time.Time) (*Server, *[]time
 		t.Fatal(err)
 	}
 	targets := &[]time.Time{}
-	s.flexFetchOnceFn = func(_ context.Context, target time.Time) (flexFetchOutcome, error) {
+	s.testSeams.flexFetchOnceFn = func(_ context.Context, target time.Time) (flexFetchOutcome, error) {
 		*targets = append(*targets, target)
 		return flexFetchOutcome{}, errors.New("test fetch stopped")
 	}

@@ -308,7 +308,7 @@ func TestHistoricalFetchDoesNotReparseRetainedStatements(t *testing.T) {
 	retained := fmt.Sprintf("flex-%s-20260103-120000.000000000-aaaaaaaaaaaa.xml", srv.configuredFlexQueryFingerprint())
 	writeFlexFixtureForAccount(t, retained, "REDACTED", "20260103;120000", "20260101", "20260102", body.String())
 	day := time.Date(2026, 8, 20, 0, 0, 0, 0, time.UTC)
-	srv.flexRawDateRangeLockedFn = func(context.Context, time.Time, time.Time, int, string, string) ([]byte, error) {
+	srv.testSeams.flexRawDateRangeLockedFn = func(context.Context, time.Time, time.Time, int, string, string) ([]byte, error) {
 		return reportingFlexFixture("20260820", "20260820"), nil
 	}
 	fetch := func() {
@@ -331,7 +331,7 @@ func TestHistoricalFetchDoesNotReparseRetainedStatements(t *testing.T) {
 
 	// The generation rule still holds on the cached statements: an older
 	// generation of a retained daily report is refused.
-	srv.flexRawDateRangeLockedFn = func(context.Context, time.Time, time.Time, int, string, string) ([]byte, error) {
+	srv.testSeams.flexRawDateRangeLockedFn = func(context.Context, time.Time, time.Time, int, string, string) ([]byte, error) {
 		return []byte(strings.Replace(string(reportingFlexFixture("20260820", "20260820")), `whenGenerated="20260824;120000"`, `whenGenerated="20260823;120000"`, 1)), nil
 	}
 	if _, err := srv.fetchFXStatement(t.Context(), day, day); err == nil {

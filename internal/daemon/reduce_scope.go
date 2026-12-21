@@ -295,8 +295,8 @@ func twoSided(bid, ask *float64) bool {
 // the budget the hedge's future is read in.
 func (s *Server) reduceLegQuote(ctx context.Context, row rpc.PositionView) (*rpc.Quote, error) {
 	contract := proposalContractFromPosition(row, positionWireSecType(row.SecType))
-	if s.reduceLegQuoteForTest != nil {
-		return s.reduceLegQuoteForTest(ctx, contract)
+	if s.testSeams.reduceLegQuoteForTest != nil {
+		return s.testSeams.reduceLegQuoteForTest(ctx, contract)
 	}
 	raw, _ := json.Marshal(rpc.QuoteSnapshotParams{Contract: contract, TimeoutMs: reduceLegQuoteTimeoutMs})
 	return s.handleQuoteSnapshot(ctx, &rpc.Request{Params: raw})

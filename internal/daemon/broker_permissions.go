@@ -318,7 +318,7 @@ func (s *Server) noteBoundBrokerPermissionPreview(ctx context.Context, status rp
 		_ = keep()
 		return
 	}
-	if authority != nil || s.reduceFillSnapshotForTest != nil {
+	if authority != nil || s.testSeams.reduceFillSnapshotForTest != nil {
 		if err := s.brokerPermissionPositionReceipt(ctx, orders, draft.Contract, position.Impact.Before); err != nil {
 			return
 		}
@@ -435,7 +435,7 @@ func (s *Server) checkBrokerPermissions(ctx context.Context, status rpc.TradingS
 	// opening direction; the existing lifecycle binding also fences a fill
 	// arriving during the receipt or the WhatIf. WhatIf callbacks themselves
 	// are excluded from that lifecycle frontier by Connector.
-	if authority != nil || s.reduceFillSnapshotForTest != nil {
+	if authority != nil || s.testSeams.reduceFillSnapshotForTest != nil {
 		if err := s.brokerPermissionPositionReceipt(readCtx, checkBinding, contract, position.Impact.Before); err != nil {
 			return unanswered(err.Error())
 		}

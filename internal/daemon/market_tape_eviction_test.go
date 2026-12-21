@@ -47,7 +47,7 @@ func TestInteractiveTapeAfterChartCacheEvictionKeepsTheEveningCapture(t *testing
 	store := tapeArchiveTestStore(t, filepath.Join(privateTestDir(t), "daemon.db"))
 	var reads atomic.Int32
 	now, fetch := tapeBrokerFixture(t, &reads)
-	s := &Server{coreStore: store, now: func() time.Time { return now }, marketHistoryFetchForTest: fetch}
+	s := &Server{coreStore: store, now: func() time.Time { return now }, testSeams: serverTestSeams{marketHistoryFetchForTest: fetch}}
 
 	// The evening collection: every leg through the bounded request path.
 	evening, err := s.buildAndArchiveMarketTape(t.Context(), rpc.MarketTapeParams{Sessions: 5}, s.marketHistoryRequest)

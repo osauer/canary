@@ -17,7 +17,7 @@ import (
 
 func TestDeskAuthorityExpiryDuringFinalWireChecksRefusesSend(t *testing.T) {
 	s := newOrderPreviewTestServer(t, config.Trading{Mode: config.TradingModePaper})
-	s.orderPlaceBroker = func(context.Context, *ibkr.Contract, *ibkr.RawOrder) error {
+	s.testSeams.orderPlaceBroker = func(context.Context, *ibkr.Contract, *ibkr.RawOrder) error {
 		t.Fatal("test must never place an order")
 		return nil
 	}
@@ -40,7 +40,7 @@ func TestDeskAuthorityExpiryDuringFinalWireChecksRefusesSend(t *testing.T) {
 	binding.deskAuthority = &deskAuthorityFence{ID: terms.ID, Generation: 1, PreferencesHash: row.PreferencesHash, AdaptivePriority: "Normal", Action: "entry", ValidUntil: now.Add(time.Second)}
 	// The origin check runs after the mandate lease. Advance the source clock
 	// there to model time spent waiting for remaining first-byte checks.
-	s.orderWriteOriginBlockersForTest = func(rpc.TradingStatus, string) []rpc.TradingBlocker { now = now.Add(2 * time.Second); return nil }
+	s.testSeams.orderWriteOriginBlockersForTest = func(rpc.TradingStatus, string) []rpc.TradingBlocker { now = now.Add(2 * time.Second); return nil }
 	guard, release := s.brokerWireGuard(binding, auth.Status, false)
 	defer release()
 	if err := guard(); err == nil || !strings.Contains(err.Error(), "automatic signal expired") {

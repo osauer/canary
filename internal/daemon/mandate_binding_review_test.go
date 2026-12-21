@@ -40,7 +40,7 @@ func TestMandateKeptInputRejectsChangedBrokerIdentity(t *testing.T) {
 func TestMandateEvaluationCannotPublishAcrossConnectorChange(t *testing.T) {
 	s, _ := mandateTestServer(t, testMandateConstitution())
 	seedMandateHistory(t, s, 0)
-	s.mandatePositionsForTest = func(context.Context) (*rpc.PositionsResult, error) {
+	s.testSeams.mandatePositionsForTest = func(context.Context) (*rpc.PositionsResult, error) {
 		s.stopConnector()
 		return mandateTestPositions(100), nil
 	}
@@ -82,7 +82,7 @@ func TestMandateOldEvaluationCannotReplaceSuccessorBook(t *testing.T) {
 	s, _ := mandateTestServer(t, testMandateConstitution())
 	seedMandateHistory(t, s, 0)
 	var successor *mandate.Input
-	s.mandatePositionsForTest = func(context.Context) (*rpc.PositionsResult, error) {
+	s.testSeams.mandatePositionsForTest = func(context.Context) (*rpc.PositionsResult, error) {
 		s.stopConnector()
 		fresh := mandateReductionFixture(t, mandateReductionBook(mandateReductionStock("SPY", 9101, 100, 50)), 0.5, 1000000, 0)
 		successor = fresh.Input

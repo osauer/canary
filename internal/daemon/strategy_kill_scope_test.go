@@ -53,8 +53,8 @@ func keepMark(t *testing.T, srv *Server, conID int, m liveMark) {
 		Sizing: &rpc.CoreSizingView{Current: core.Size{SleeveBudget: m.SleeveBudget}}, Instrument: &rpc.CoreInstrument{ConID: conID}}
 	r, _ := srv.resolvedStrategy(srv.riskPolicies.snapshot().policy, trendFundID)
 	r.ScalePct = m.ScalePct
-	srv.liveMarkFillsForTest = func() strategyFills { return strategyFills{Units: m.Units, Cash: m.Cash, Execs: 1} }
-	defer func() { srv.liveMarkFillsForTest = nil }()
+	srv.testSeams.liveMarkFillsForTest = func() strategyFills { return strategyFills{Units: m.Units, Cash: m.Cash, Execs: 1} }
+	defer func() { srv.testSeams.liveMarkFillsForTest = nil }()
 	srv.recordLiveMark(t.Context(), res, r, srv.currentBrokerStateScope(), coreDecisionNow)
 }
 

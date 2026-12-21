@@ -67,10 +67,10 @@ func heldPutCoverIn(input *mandate.Input, symbol, currency string) (shares, cove
 func (s *Server) currentMandateCommitments() (ibkr.OpenOrderSnapshot, journalInventory, []orderJournalEvent, error) {
 	scope := s.currentBrokerStateScope()
 	var snapshot ibkr.OpenOrderSnapshot
-	if s.openOrderInventoryForTest != nil {
+	if s.testSeams.openOrderInventoryForTest != nil {
 		var got brokerStateScope
 		var err error
-		snapshot, got, err = s.openOrderInventoryForTest(context.Background(), false)
+		snapshot, got, err = s.testSeams.openOrderInventoryForTest(context.Background(), false)
 		if err != nil || !sameBrokerScope(got, scope) {
 			return snapshot, journalInventory{}, nil, fmt.Errorf("current broker purchase commitments are unavailable")
 		}

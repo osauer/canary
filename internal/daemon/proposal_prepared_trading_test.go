@@ -29,8 +29,8 @@ func preparedTestRig(t *testing.T) (*automaticTestRig, rpc.TradeProposalPrepareR
 	broker := &brokerCallLog{}
 	broker.install(rig.server)
 	previews := &atomic.Int32{}
-	original := rig.server.orderPreviewWhatIf
-	rig.server.orderPreviewWhatIf = func(ctx context.Context, draft rpc.OrderDraft) (rpc.OrderWhatIfResult, error) {
+	original := rig.server.testSeams.orderPreviewWhatIf
+	rig.server.testSeams.orderPreviewWhatIf = func(ctx context.Context, draft rpc.OrderDraft) (rpc.OrderWhatIfResult, error) {
 		previews.Add(1)
 		return original(ctx, draft)
 	}
@@ -151,7 +151,7 @@ func TestPreparedProposalRestartAndUncertainSendNeverRepreview(t *testing.T) {
 	rig, p, broker, previews := preparedTestRig(t)
 	reopenPreparedRig(t, rig)
 	var sends atomic.Int32
-	rig.server.orderPlaceBroker = func(context.Context, *ibkrlib.Contract, *ibkrlib.RawOrder) error {
+	rig.server.testSeams.orderPlaceBroker = func(context.Context, *ibkrlib.Contract, *ibkrlib.RawOrder) error {
 		sends.Add(1)
 		return ibkrlib.WithSendDisposition(errors.New("synthetic connection lost"), ibkrlib.SendDispositionMayHaveWritten)
 	}
@@ -208,7 +208,7 @@ func TestPreparedProposalRefusalsNeverCreateAnotherPreview(t *testing.T) {
 					return p.Proposal, preparedBlocker("policy_unavailable", "synthetic changed policy"), nil
 				}
 			case "portfolio":
-				rig.server.orderPreviewPositionImpact = fixedPreviewPosition(20, -20, rpc.OrderPositionEffectFlip)
+				rig.server.testSeams.orderPreviewPositionImpact = fixedPreviewPosition(20, -20, rpc.OrderPositionEffectFlip)
 			case "duplicate":
 				ev := orderJournalEventForDraft(p.Preview.Draft, orderJournalEventBrokerAcknowledged, rig.server.currentTradingStatus(), "other-preview", 7001, rig.now)
 				ev.OrderRef, ev.Status, ev.Remaining = "synthetic-competing-protection", "Submitted", float64(p.Preview.Draft.Quantity)
@@ -239,8 +239,8 @@ func TestPreparedProposalPersistenceFailureReturnsNoCapability(t *testing.T) {
 	// store alone; a second connection cannot inject a write failure.
 	other := openTestCoreStore(t, filepath.Join(privateTestDir(t), "other.db"))
 	t.Cleanup(func() { _ = other.Close() })
-	preview := rig.server.orderPreviewWhatIf
-	rig.server.orderPreviewWhatIf = func(ctx context.Context, draft rpc.OrderDraft) (rpc.OrderWhatIfResult, error) {
+	preview := rig.server.testSeams.orderPreviewWhatIf
+	rig.server.testSeams.orderPreviewWhatIf = func(ctx context.Context, draft rpc.OrderDraft) (rpc.OrderWhatIfResult, error) {
 		out, err := preview(ctx, draft)
 		rig.server.coreStore = other
 		return out, err
@@ -275,13 +275,13 @@ func TestPreparedProposalUnreadableAuthorityIsNotUnused(t *testing.T) {
 
 func TestPreparedProposalLateFreezeKeepsConsumedReceiptAndNeverRetries(t *testing.T) {
 	rig, p, broker, previews := preparedTestRig(t)
-	rig.server.orderWriteBeforeBrokerSend = func() { rig.server.platformSettings = frozenPlatformSettings() }
+	rig.server.testSeams.orderWriteBeforeBrokerSend = func() { rig.server.platformSettings = frozenPlatformSettings() }
 	out := preparedSubmit(t, rig, p)
 	if out.Accepted || out.Preparation == nil || out.Preparation.State != "consumed" || out.Order == nil || !out.Order.Found || broker.count() != 0 {
 		t.Fatal("late freeze did not preserve the spent, unsent attempt")
 	}
 	rig.server.platformSettings = nil
-	rig.server.orderWriteBeforeBrokerSend = nil
+	rig.server.testSeams.orderWriteBeforeBrokerSend = nil
 	retry := preparedSubmit(t, rig, p)
 	if retry.Accepted || broker.count() != 0 || previews.Load() != 1 {
 		t.Fatal("lifting freeze retried the prepared attempt")
@@ -311,7 +311,7 @@ func TestPreparedGatewayRecoveryNeverReplaysAnUncertainOrder(t *testing.T) {
 		t.Run(fmt.Sprint(retained), func(t *testing.T) {
 			rig, p, _, previews := preparedTestRig(t)
 			var sends atomic.Int32
-			rig.server.orderPlaceBroker = func(context.Context, *ibkrlib.Contract, *ibkrlib.RawOrder) error {
+			rig.server.testSeams.orderPlaceBroker = func(context.Context, *ibkrlib.Contract, *ibkrlib.RawOrder) error {
 				sends.Add(1)
 				return ibkrlib.WithSendDisposition(errors.New("synthetic lost acknowledgement"), ibkrlib.SendDispositionMayHaveWritten)
 			}
@@ -337,7 +337,7 @@ func TestPreparedGatewayRecoveryNeverReplaysAnUncertainOrder(t *testing.T) {
 					}
 				}
 			}
-			rig.server.orderSnapshotFn = func(context.Context) (ibkrlib.OpenOrderSnapshot, error) {
+			rig.server.testSeams.orderSnapshotFn = func(context.Context) (ibkrlib.OpenOrderSnapshot, error) {
 				return ibkrlib.OpenOrderSnapshot{Complete: true, AsOf: rig.now, Orders: observed}, nil
 			}
 			rig.server.reconcileOrderJournalWithBroker(t.Context())

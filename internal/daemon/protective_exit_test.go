@@ -383,7 +383,7 @@ func TestTrailingStopRowReadinessFollowsTheExemption(t *testing.T) {
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
 			srv, _ := readinessPreviewServer(t, t.TempDir(), at)
-			srv.openOrderInventoryForTest = tc.inventory
+			srv.testSeams.openOrderInventoryForTest = tc.inventory
 			engine := &proposalEngine{server: srv, now: srv.now, scope: func() brokerStateScope { return protectiveExitTestScope }}
 			row := protectiveExitTestRow()
 			var book protectiveExitBook

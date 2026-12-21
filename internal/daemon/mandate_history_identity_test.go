@@ -28,7 +28,7 @@ func TestHistoryIdentityRetainedFXPairCannotChangeBase(t *testing.T) {
 	}
 	srv := &Server{coreStore: store, now: func() time.Time { return mandateTestNow }}
 	reads := 0
-	srv.mandateHistoryFetchForTest = func(context.Context, rpc.MarketHistoryParams, int, time.Time) (*rpc.MarketHistoryResult, error) {
+	srv.testSeams.mandateHistoryFetchForTest = func(context.Context, rpc.MarketHistoryParams, int, time.Time) (*rpc.MarketHistoryResult, error) {
 		reads++
 		return nil, nil
 	}
@@ -60,7 +60,7 @@ func TestHistoryIdentitySameSymbolDifferentContractCannotShareHistory(t *testing
 func TestHistoryIdentityMandateGateAcceptsWrongContractHistory(t *testing.T) {
 	srv, _ := mandateTestServer(t, testMandateConstitution())
 	seedMandateHistory(t, srv, 0)
-	srv.mandatePositionsForTest = func(context.Context) (*rpc.PositionsResult, error) { return mandateTestPositions(100), nil }
+	srv.testSeams.mandatePositionsForTest = func(context.Context) (*rpc.PositionsResult, error) { return mandateTestPositions(100), nil }
 	res := srv.evaluateMandate(t.Context(), false)
 	if res.Verdict.Status != mandate.StatusWithin {
 		t.Fatalf("fixture not within: %+v", res.Verdict)

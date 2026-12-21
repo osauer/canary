@@ -64,10 +64,10 @@ func TestAPIBoundaryMalformedPreviewsDoNotReachWhatIf(t *testing.T) {
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
 			srv := newOrderPreviewTestServer(t, config.Trading{Mode: config.TradingModePaper})
-			srv.orderPreviewQuote = fixedPreviewQuote(100, 101)
-			srv.orderPreviewPositionImpact = fixedPreviewPosition(1, 0, rpc.OrderPositionEffectClose)
+			srv.testSeams.orderPreviewQuote = fixedPreviewQuote(100, 101)
+			srv.testSeams.orderPreviewPositionImpact = fixedPreviewPosition(1, 0, rpc.OrderPositionEffectClose)
 			whatIfCalls := 0
-			srv.orderPreviewWhatIf = func(context.Context, rpc.OrderDraft) (rpc.OrderWhatIfResult, error) {
+			srv.testSeams.orderPreviewWhatIf = func(context.Context, rpc.OrderDraft) (rpc.OrderWhatIfResult, error) {
 				whatIfCalls++
 				return rpc.OrderWhatIfResult{Status: rpc.OrderWhatIfStatusAccepted, Available: true}, nil
 			}
@@ -112,8 +112,8 @@ func TestAPIBoundaryRejectsTokenDriftBeforeBrokerMutation(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			srv := newOrderPreviewTestServer(t, config.Trading{Mode: config.TradingModePaper})
 			calls := 0
-			srv.orderReserveBrokerID = func(context.Context) (int, error) { calls++; return 1001, nil }
-			srv.orderPlaceBroker = func(context.Context, *ibkrlib.Contract, *ibkrlib.RawOrder) error { calls++; return nil }
+			srv.testSeams.orderReserveBrokerID = func(context.Context) (int, error) { calls++; return 1001, nil }
+			srv.testSeams.orderPlaceBroker = func(context.Context, *ibkrlib.Contract, *ibkrlib.RawOrder) error { calls++; return nil }
 			token := mintPreviewTokenForConfirmTest(t, srv, rpc.OrderWhatIfResult{Status: rpc.OrderWhatIfStatusAccepted, Available: true})
 			if _, err := srv.verifyPreviewTokenForPlace(token); err != nil {
 				t.Fatalf("valid token precondition: %v", err)

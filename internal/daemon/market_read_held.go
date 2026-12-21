@@ -50,8 +50,8 @@ type marketReadHolding struct {
 func (s *Server) marketReadHoldings(ctx context.Context) ([]marketReadHolding, bool, string) {
 	var positions *rpc.PositionsResult
 	var err error
-	if s.marketReadPositionsForTest != nil {
-		positions, err = s.marketReadPositionsForTest(ctx)
+	if s.testSeams.marketReadPositionsForTest != nil {
+		positions, err = s.testSeams.marketReadPositionsForTest(ctx)
 	} else {
 		positions, err = s.handlePositionsList(ctx, &rpc.Request{Params: json.RawMessage(`{}`)})
 	}
@@ -137,7 +137,7 @@ func (s *Server) startMarketReadHeld(ctx context.Context, reads broker.Reads, le
 			r := s.retainedHistory(ctx, rpc.MarketHistoryParams{Contract: c, Range: "1D"})
 			set(func() { src.Held[i].Intraday = r })
 		})
-		if h.Quote != nil || reads == nil && s.marketReadLookForTest == nil {
+		if h.Quote != nil || reads == nil && s.testSeams.marketReadLookForTest == nil {
 			continue
 		}
 		wg.Go(func() {
@@ -159,8 +159,8 @@ func (s *Server) startMarketReadHeld(ctx context.Context, reads broker.Reads, le
 // contract-exact transient quote, as market.snapshot does, its line released
 // when read.
 func (s *Server) marketReadHeldLook(ctx context.Context, c rpc.ContractParams) (broker.BriefQuote, float64, float64, error) {
-	if s.marketReadLookForTest != nil {
-		q, _, err := s.marketReadLookForTest(ctx, c)
+	if s.testSeams.marketReadLookForTest != nil {
+		q, _, err := s.testSeams.marketReadLookForTest(ctx, c)
 		return q, 0, 0, err
 	}
 	raw, err := json.Marshal(rpc.QuoteSnapshotParams{Contract: c, TimeoutMs: int(marketReadQuoteTimeout / time.Millisecond)})

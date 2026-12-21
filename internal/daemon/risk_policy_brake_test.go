@@ -22,7 +22,7 @@ func brakeTestServer(t *testing.T) (*Server, *riskCapitalStore, *risk.Constituti
 	now := time.Date(2026, 10, 9, 15, 0, 0, 0, time.UTC)
 	srv := newOrderPreviewTestServer(t, config.Trading{Mode: config.TradingModePaper})
 	srv.now = func() time.Time { return now }
-	srv.orderPreviewQuote = fixedPreviewQuote(2.4, 2.6)
+	srv.testSeams.orderPreviewQuote = fixedPreviewQuote(2.4, 2.6)
 	c := testConstitutionV3()
 	c.OrderLimits = testOrderLimitsTable(10000)
 	m := newRiskPolicyManager("", time.Minute, nil)
@@ -52,7 +52,7 @@ func TestDrawdownBrakeRefusesRiskAddingOrders(t *testing.T) {
 		t.Fatalf("fixture did not latch: %+v", rep)
 	}
 
-	srv.orderPreviewPositionImpact = fixedPreviewPosition(0, 100, rpc.OrderPositionEffectOpen)
+	srv.testSeams.orderPreviewPositionImpact = fixedPreviewPosition(0, 100, rpc.OrderPositionEffectOpen)
 	_, err := srv.previewOrder(t.Context(), brakeStockBuy())
 	blockers := previewFailureBlockers(err)
 	if err == nil || len(blockers) != 1 || blockers[0].Code != drawdownBrakeCode ||
@@ -97,7 +97,7 @@ func TestDrawdownBrakeRefusesRiskAddingOrders(t *testing.T) {
 func TestDrawdownBrakeWithinTheLimitRefusesNothing(t *testing.T) {
 	srv, st, c, now := brakeTestServer(t)
 	st.Observe(260000, now.Add(-2*time.Minute), c, testLiveObserveScope, true)
-	srv.orderPreviewPositionImpact = fixedPreviewPosition(0, 100, rpc.OrderPositionEffectOpen)
+	srv.testSeams.orderPreviewPositionImpact = fixedPreviewPosition(0, 100, rpc.OrderPositionEffectOpen)
 	res, err := srv.previewOrder(t.Context(), brakeStockBuy())
 	if err != nil {
 		t.Fatalf("buy within the limit: %v", err)

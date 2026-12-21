@@ -30,15 +30,15 @@ func newOrderStagingTestServer(t *testing.T) (*Server, *[]*ibkrlib.RawOrder) {
 	srv.cfg.Gateway = config.Gateway{Host: "127.0.0.1", Port: new(7497)}
 	srv.endpoint = discover.Endpoint{Host: "127.0.0.1", Port: 7497, ClientID: 15, Account: "DU1234567", PortOrigin: discover.OriginPinned}
 	srv.orderStaging = &orderStagingStore{}
-	srv.orderPreviewQuote = fixedPreviewQuote(100, 101)
-	srv.orderPreviewPositionImpact = fixedPreviewPosition(0, 1, rpc.OrderPositionEffectOpen)
-	srv.orderPreviewWhatIf = func(context.Context, rpc.OrderDraft) (rpc.OrderWhatIfResult, error) {
+	srv.testSeams.orderPreviewQuote = fixedPreviewQuote(100, 101)
+	srv.testSeams.orderPreviewPositionImpact = fixedPreviewPosition(0, 1, rpc.OrderPositionEffectOpen)
+	srv.testSeams.orderPreviewWhatIf = func(context.Context, rpc.OrderDraft) (rpc.OrderWhatIfResult, error) {
 		return rpc.OrderWhatIfResult{Status: rpc.OrderWhatIfStatusAccepted, Available: true,
 			Margin: &rpc.OrderMarginImpact{MaxCommission: new(1.0), CommissionCurrency: "USD"}}, nil
 	}
 	sent := &[]*ibkrlib.RawOrder{}
 	nextID := 100
-	srv.orderStageBroker = func(_ context.Context, _ *ibkrlib.Contract, order *ibkrlib.RawOrder) error {
+	srv.testSeams.orderStageBroker = func(_ context.Context, _ *ibkrlib.Contract, order *ibkrlib.RawOrder) error {
 		nextID++
 		order.OrderID = nextID
 		*sent = append(*sent, order)
@@ -243,7 +243,7 @@ func TestStageOrderRefusedWhileFrozen(t *testing.T) {
 func TestStageReviewRefusesOtherShapes(t *testing.T) {
 	srv, _ := newOrderStagingTestServer(t)
 	brokerWork := 0
-	srv.orderPreviewQuote = func(context.Context, rpc.ContractParams, time.Duration) (rpc.OrderQuoteSnapshot, error) {
+	srv.testSeams.orderPreviewQuote = func(context.Context, rpc.ContractParams, time.Duration) (rpc.OrderQuoteSnapshot, error) {
 		brokerWork++
 		return fixedPreviewQuote(100, 101)(t.Context(), rpc.ContractParams{}, 0)
 	}
@@ -306,8 +306,8 @@ func TestStageReviewRefusesOtherShapes(t *testing.T) {
 func stagingOptionServer(t *testing.T) (*Server, *[]*ibkrlib.RawOrder, *[]*ibkrlib.Contract) {
 	t.Helper()
 	srv, sent := newOrderStagingTestServer(t)
-	srv.orderPreviewQuote = fixedPreviewQuote(2.40, 2.60)
-	srv.orderContractResolverForTest = func(_ context.Context, c rpc.ContractParams, _ time.Duration) (rpc.ContractParams, error) {
+	srv.testSeams.orderPreviewQuote = fixedPreviewQuote(2.40, 2.60)
+	srv.testSeams.orderContractResolverForTest = func(_ context.Context, c rpc.ContractParams, _ time.Duration) (rpc.ContractParams, error) {
 		switch strings.ToUpper(c.SecType) {
 		case "OPT":
 			c.ConID = 900000 + int(c.Strike)
@@ -321,8 +321,8 @@ func stagingOptionServer(t *testing.T) (*Server, *[]*ibkrlib.RawOrder, *[]*ibkrl
 		return c, nil
 	}
 	contracts := &[]*ibkrlib.Contract{}
-	next := srv.orderStageBroker
-	srv.orderStageBroker = func(ctx context.Context, contract *ibkrlib.Contract, order *ibkrlib.RawOrder) error {
+	next := srv.testSeams.orderStageBroker
+	srv.testSeams.orderStageBroker = func(ctx context.Context, contract *ibkrlib.Contract, order *ibkrlib.RawOrder) error {
 		*contracts = append(*contracts, contract)
 		return next(ctx, contract, order)
 	}
@@ -404,7 +404,7 @@ func TestOneStagedOrderPerUnderlyingWaits(t *testing.T) {
 // closes a held option stages, and the option-contract cap holds.
 func TestStagedOptionKeepsTheOrderGates(t *testing.T) {
 	srv, _, _ := stagingOptionServer(t)
-	srv.orderPreviewPositionImpact = fixedPreviewPosition(0, -1, rpc.OrderPositionEffectOpenShort)
+	srv.testSeams.orderPreviewPositionImpact = fixedPreviewPosition(0, -1, rpc.OrderPositionEffectOpenShort)
 	if _, err := stageOptionReview(srv, "sell", "SYNTHB", 100, "C", 1, 2.50); err == nil || !strings.Contains(err.Error(), "allow_option_sell_to_open") {
 		t.Fatalf("a staged sell-to-open under the default policy: %v", err)
 	}
@@ -413,11 +413,11 @@ func TestStagedOptionKeepsTheOrderGates(t *testing.T) {
 		t.Fatalf("a staged sell-to-open the policy allows: %v", err)
 	}
 	setTestOrderLimits(srv, func(o *risk.ConstitutionOrderLimits) { o.AllowOptionSellToOpen = new(false) })
-	srv.orderPreviewPositionImpact = fixedPreviewPosition(1, 0, rpc.OrderPositionEffectClose)
+	srv.testSeams.orderPreviewPositionImpact = fixedPreviewPosition(1, 0, rpc.OrderPositionEffectClose)
 	if review, err := stageOptionReview(srv, "sell", "SYNTHB", 100, "C", 1, 2.50); err != nil || review.Draft.OpenClose != "C" {
 		t.Fatalf("a staged sale that closes a held option: %v", err)
 	}
-	srv.orderPreviewPositionImpact = fixedPreviewPosition(0, 1, rpc.OrderPositionEffectOpen)
+	srv.testSeams.orderPreviewPositionImpact = fixedPreviewPosition(0, 1, rpc.OrderPositionEffectOpen)
 	setTestOrderLimits(srv, func(o *risk.ConstitutionOrderLimits) { o.MaxOptionContracts = new(2) })
 	if _, err := stageOptionReview(srv, "buy", "SYNTHB", 100, "C", 3, 0.50); err == nil || !strings.Contains(err.Error(), "max_option_contracts") {
 		t.Fatalf("a staged option over the contract cap: %v", err)
@@ -428,7 +428,7 @@ func TestStagedOptionKeepsTheOrderGates(t *testing.T) {
 // written keeps it, so the order still counts.
 func TestStageOrderRecordFollowsTheSend(t *testing.T) {
 	srv, _ := newOrderStagingTestServer(t)
-	srv.orderStageBroker = func(context.Context, *ibkrlib.Contract, *ibkrlib.RawOrder) error {
+	srv.testSeams.orderStageBroker = func(context.Context, *ibkrlib.Contract, *ibkrlib.RawOrder) error {
 		return ibkrlib.WithSendDisposition(errors.New("socket closed"), ibkrlib.SendDispositionDefinitelyUnsent)
 	}
 	if _, err := srv.stageOrder(t.Context(), rpc.OrderStageParams{PreviewToken: stageReview(t, srv).PreviewToken}); err == nil {
@@ -440,10 +440,10 @@ func TestStageOrderRecordFollowsTheSend(t *testing.T) {
 	if pin := srv.orderStaging.snapshot().PinAccount; pin != "" {
 		t.Fatalf("an order that was not sent left staging tied to %q", pin)
 	}
-	srv.orderStageBroker = func(context.Context, *ibkrlib.Contract, *ibkrlib.RawOrder) error {
+	srv.testSeams.orderStageBroker = func(context.Context, *ibkrlib.Contract, *ibkrlib.RawOrder) error {
 		return ibkrlib.WithSendDisposition(errors.New("write interrupted"), ibkrlib.SendDispositionMayHaveWritten)
 	}
-	srv.orderStageBroker = func(_ context.Context, _ *ibkrlib.Contract, order *ibkrlib.RawOrder) error {
+	srv.testSeams.orderStageBroker = func(_ context.Context, _ *ibkrlib.Contract, order *ibkrlib.RawOrder) error {
 		order.OrderID = 77
 		return ibkrlib.WithSendDisposition(errors.New("write interrupted"), ibkrlib.SendDispositionMayHaveWritten)
 	}
@@ -485,7 +485,7 @@ func TestStagingAccountTieIsThePersons(t *testing.T) {
 	srv, sent := newOrderStagingTestServer(t)
 	var connected atomic.Pointer[string]
 	connected.Store(new("DU1234567"))
-	srv.gatewayAccountForTrading = func() string { return *connected.Load() }
+	srv.testSeams.gatewayAccountForTrading = func() string { return *connected.Load() }
 	if _, err := srv.stageOrder(t.Context(), rpc.OrderStageParams{PreviewToken: stageReview(t, srv).PreviewToken, Origin: rpc.OrderOriginAgent}); err != nil {
 		t.Fatalf("stage: %v", err)
 	}
@@ -847,7 +847,7 @@ func TestStagedStockBuyUnderStockEntryAdmission(t *testing.T) {
 	s.cfg.Gateway.Port, s.endpoint.Port = new(7497), 7497
 	s.orderStaging = &orderStagingStore{}
 	var sent []*ibkrlib.RawOrder
-	s.orderStageBroker = func(_ context.Context, _ *ibkrlib.Contract, order *ibkrlib.RawOrder) error {
+	s.testSeams.orderStageBroker = func(_ context.Context, _ *ibkrlib.Contract, order *ibkrlib.RawOrder) error {
 		order.OrderID = 101 + len(sent)
 		sent = append(sent, order)
 		return nil
@@ -1211,7 +1211,7 @@ func TestHandPlacedReviewRefusedWhileAStagedOrderWaits(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			srv, _ := placingStagingServer(t)
 			q := float64(tc.qty)
-			srv.orderPreviewPositionImpact = fixedPreviewPosition(q, 0, rpc.OrderPositionEffectClose)
+			srv.testSeams.orderPreviewPositionImpact = fixedPreviewPosition(q, 0, rpc.OrderPositionEffectClose)
 			sale := func(stage, hand bool) (*rpc.OrderPreviewResult, error) {
 				limit := tc.limit
 				return srv.previewOrder(t.Context(), rpc.OrderPreviewParams{Action: "sell", Contract: tc.contract, Quantity: tc.qty, LimitPrice: &limit, Stage: stage, HandPlaced: hand})
@@ -1277,14 +1277,14 @@ func TestHandPlacedStagedRefusalScopes(t *testing.T) {
 func TestShareSaleKeepsCoverForPendingSoldCalls(t *testing.T) {
 	srv := newOrderPreviewTestServer(t, config.Trading{Mode: config.TradingModePaper})
 	status := srv.tradingStatus(srv.endpoint)
-	srv.orderDeltaPositionsForTest = func(context.Context) (*rpc.PositionsResult, error) {
+	srv.testSeams.orderDeltaPositionsForTest = func(context.Context) (*rpc.PositionsResult, error) {
 		pos := deltaTestPositions()
 		pos.Stocks = []rpc.PositionView{{Symbol: "SYNB", SecType: rpc.SecTypeStock, ConID: deltaTestStock, Currency: "EUR", Quantity: 100, Multiplier: 1}}
 		pos.Options = nil
 		return pos, nil
 	}
 	inventory := func(orders ...ibkrlib.OrderLifecycleEvent) {
-		srv.openOrderInventoryForTest = func(context.Context, bool) (ibkrlib.OpenOrderSnapshot, brokerStateScope, error) {
+		srv.testSeams.openOrderInventoryForTest = func(context.Context, bool) (ibkrlib.OpenOrderSnapshot, brokerStateScope, error) {
 			return ibkrlib.OpenOrderSnapshot{Complete: true, AsOf: srv.orderNow(), Orders: orders}, deltaTestScope, nil
 		}
 	}
@@ -1326,14 +1326,14 @@ func coverTestServer(t *testing.T) (*Server, func(n int) error, func(orders ...i
 	srv := newOrderPreviewTestServer(t, config.Trading{Mode: config.TradingModePaper})
 	status := srv.tradingStatus(srv.endpoint)
 	srv.orderStaging = &orderStagingStore{}
-	srv.orderDeltaPositionsForTest = func(context.Context) (*rpc.PositionsResult, error) {
+	srv.testSeams.orderDeltaPositionsForTest = func(context.Context) (*rpc.PositionsResult, error) {
 		pos := deltaTestPositions()
 		pos.Stocks = []rpc.PositionView{{Symbol: "SYNB", SecType: rpc.SecTypeStock, ConID: deltaTestStock, Currency: "EUR", Quantity: 100, Multiplier: 1}}
 		pos.Options = nil
 		return pos, nil
 	}
 	inventory := func(orders ...ibkrlib.OrderLifecycleEvent) {
-		srv.openOrderInventoryForTest = func(context.Context, bool) (ibkrlib.OpenOrderSnapshot, brokerStateScope, error) {
+		srv.testSeams.openOrderInventoryForTest = func(context.Context, bool) (ibkrlib.OpenOrderSnapshot, brokerStateScope, error) {
 			return ibkrlib.OpenOrderSnapshot{Complete: true, AsOf: srv.orderNow(), Orders: orders}, deltaTestScope, nil
 		}
 	}
@@ -1380,7 +1380,7 @@ func TestWaitingKeyIsThisAccounts(t *testing.T) {
 	other := rpc.StagedOrder{OrderRef: "w", OrderID: 9, Account: "U7654321", Action: "SELL", Quantity: 100, Symbol: "SYNTHB", Currency: "USD",
 		LimitPrice: 100, StagedAt: srv.orderNow().Add(-time.Minute), State: rpc.StagedOrderWaiting}
 	srv.orderStaging = &orderStagingStore{data: orderStagingData{Version: orderStagingDocVersion, Orders: []rpc.StagedOrder{other}}}
-	srv.orderPreviewPositionImpact = fixedPreviewPosition(100, 0, rpc.OrderPositionEffectClose)
+	srv.testSeams.orderPreviewPositionImpact = fixedPreviewPosition(100, 0, rpc.OrderPositionEffectClose)
 	limit := 100.0
 	sale := rpc.OrderPreviewParams{Action: "sell", Contract: rpc.ContractParams{Symbol: "SYNTHB", SecType: "STK"}, Quantity: 100, LimitPrice: &limit, HandPlaced: true}
 	if _, err := srv.previewOrder(t.Context(), sale); err != nil {
@@ -1410,7 +1410,7 @@ func TestCashSweepCountsStagedBuys(t *testing.T) {
 	srv, _ := newOrderStagingTestServer(t)
 	scope := srv.currentBrokerStateScope()
 	inventory := func(orders ...ibkrlib.OrderLifecycleEvent) {
-		srv.openOrderInventoryForTest = func(context.Context, bool) (ibkrlib.OpenOrderSnapshot, brokerStateScope, error) {
+		srv.testSeams.openOrderInventoryForTest = func(context.Context, bool) (ibkrlib.OpenOrderSnapshot, brokerStateScope, error) {
 			return ibkrlib.OpenOrderSnapshot{Complete: true, AsOf: srv.orderNow(), Orders: orders}, scope, nil
 		}
 	}
@@ -1482,7 +1482,7 @@ func TestReduceRefusedWhileAStagedOrderWaits(t *testing.T) {
 func TestCurrencyLevelingCountsStagedBuys(t *testing.T) {
 	srv, _ := newOrderStagingTestServer(t)
 	scope := srv.currentBrokerStateScope()
-	srv.openOrderInventoryForTest = func(context.Context, bool) (ibkrlib.OpenOrderSnapshot, brokerStateScope, error) {
+	srv.testSeams.openOrderInventoryForTest = func(context.Context, bool) (ibkrlib.OpenOrderSnapshot, brokerStateScope, error) {
 		return ibkrlib.OpenOrderSnapshot{Complete: true, AsOf: srv.orderNow()}, scope, nil
 	}
 	now := srv.orderNow()
@@ -1529,7 +1529,7 @@ func TestReduceAndTrailingStopRespectPendingSoldCalls(t *testing.T) {
 		Right: "C", Expiry: "20301220", Multiplier: 100, Action: "SELL", OrderType: "LMT",
 		LimitPrice: 2.5, TotalQuantity: 1, Remaining: 1, Status: "Submitted",
 	}
-	srv.openOrderInventoryForTest = func(context.Context, bool) (ibkrlib.OpenOrderSnapshot, brokerStateScope, error) {
+	srv.testSeams.openOrderInventoryForTest = func(context.Context, bool) (ibkrlib.OpenOrderSnapshot, brokerStateScope, error) {
 		return ibkrlib.OpenOrderSnapshot{Complete: true, AsOf: srv.orderNow(), Orders: []ibkrlib.OrderLifecycleEvent{workingCall}}, scope, nil
 	}
 	// Single reduce of 100 shares under 1 working sold call: refused.
@@ -1541,7 +1541,7 @@ func TestReduceAndTrailingStopRespectPendingSoldCalls(t *testing.T) {
 	other := reduceTestStockRow(100)
 	other.ConID, other.Symbol = 7777, "SYNO"
 	pos := reduceTestPortfolio([]rpc.PositionView{reduceTestStockRow(100), other}, nil)
-	srv.reducePositionsForTest = func(context.Context) (*rpc.PositionsResult, error) { return pos, nil }
+	srv.testSeams.reducePositionsForTest = func(context.Context) (*rpc.PositionsResult, error) { return pos, nil }
 	for _, mode := range []string{rpc.ReduceModeNet, rpc.ReduceModeLongs} {
 		pRes := &rpc.TradeProposalReducePortfolioResult{}
 		cands, blockers := srv.reducePortfolioSelect(t.Context(), rpc.TradeProposalReducePortfolioParams{Mode: mode, Percent: 50}, pos, pRes)
@@ -1564,7 +1564,7 @@ func TestReduceAndTrailingStopRespectPendingSoldCalls(t *testing.T) {
 	if covered := sharesCoveringShortOptions(coverPos, reduceTestStockRow(100)); covered != 100 {
 		t.Fatalf("covered shares under working sold call = %g, want 100", covered)
 	}
-	srv.openOrderInventoryForTest = func(context.Context, bool) (ibkrlib.OpenOrderSnapshot, brokerStateScope, error) {
+	srv.testSeams.openOrderInventoryForTest = func(context.Context, bool) (ibkrlib.OpenOrderSnapshot, brokerStateScope, error) {
 		return ibkrlib.OpenOrderSnapshot{Complete: true, AsOf: srv.orderNow()}, scope, nil
 	}
 	srv.orderStaging = &orderStagingStore{data: orderStagingData{Version: orderStagingDocVersion, Orders: []rpc.StagedOrder{{

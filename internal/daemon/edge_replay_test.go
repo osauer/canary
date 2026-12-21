@@ -556,7 +556,7 @@ func TestEdgeReplayAnswersWhileTheBrokerIsStillSendingHistory(t *testing.T) {
 	srv, store := replayTestServer(t, now)
 	release := make(chan struct{})
 	reads := make(chan struct{}, 4)
-	srv.replayHistoryFetchForTest = func(ctx context.Context, p rpc.MarketHistoryParams) (*rpc.MarketHistoryResult, error) {
+	srv.testSeams.replayHistoryFetchForTest = func(ctx context.Context, p rpc.MarketHistoryParams) (*rpc.MarketHistoryResult, error) {
 		reads <- struct{}{}
 		select {
 		case <-release:
@@ -609,7 +609,7 @@ func TestEdgeReplayAnswersWhileTheBrokerIsStillSendingHistory(t *testing.T) {
 func TestEdgeReplayUsesABrokerReadThatAnswersInTime(t *testing.T) {
 	now := time.Date(2026, time.September, 30, 12, 0, 0, 0, time.UTC)
 	srv, _ := replayTestServer(t, now)
-	srv.replayHistoryFetchForTest = func(context.Context, rpc.MarketHistoryParams) (*rpc.MarketHistoryResult, error) {
+	srv.testSeams.replayHistoryFetchForTest = func(context.Context, rpc.MarketHistoryParams) (*rpc.MarketHistoryResult, error) {
 		return replayHistoryResult(t, now), nil
 	}
 	result, err := srv.handleEdgeReplay(t.Context(), &rpc.Request{Params: json.RawMessage(`{"rules":["loss_exit"]}`)})

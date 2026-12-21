@@ -111,8 +111,8 @@ func cashPolicyServer(t *testing.T, file string) (*Server, string, *corestore.St
 	s := &Server{protectionPolicies: m, coreStore: core, now: func() time.Time { return cashPolicyTestNow }}
 	// A test server has no proposals engine; the arming hold then reads a
 	// mandate within its room (mandate_episode.go), as a live desk at rest.
-	s.mandateBreachForTest = func() (string, string) { return rpc.MandateReductionWithin, "" }
-	s.cashPolicyBookForTest = cashPolicyTestBook
+	s.testSeams.mandateBreachForTest = func() (string, string) { return rpc.MandateReductionWithin, "" }
+	s.testSeams.cashPolicyBookForTest = cashPolicyTestBook
 	return s, path, core
 }
 
@@ -1089,7 +1089,7 @@ func TestCashPolicyBorrowedFactIsTheSweepsOwnTest(t *testing.T) {
 		t.Run(c.name, func(t *testing.T) {
 			s, _, _ := cashPolicyServer(t, c.file)
 			if c.book != nil {
-				s.cashPolicyBookForTest = func() cashPolicyBook { b := cashPolicyTestBook(); c.book(&b); return b }
+				s.testSeams.cashPolicyBookForTest = func() cashPolicyBook { b := cashPolicyTestBook(); c.book(&b); return b }
 			}
 			row, _ := cashPolicySetting(cashPolicyGet(t, s), "cash.sweep.no_buy_while_borrowed")
 			if row.Fact != c.want {
@@ -1103,7 +1103,7 @@ func TestCashPolicyBorrowedFactIsTheSweepsOwnTest(t *testing.T) {
 // draft, so it is labelled as today's plan.
 func TestCashPolicyPaybackFactIsTodaysPlan(t *testing.T) {
 	s, _, _ := cashPolicyServer(t, strings.Replace(cashPolicyTestFile, "[cash.leveling]\nenabled = false", "[cash.leveling]\nenabled = true", 1))
-	s.cashPolicyBookForTest = func() cashPolicyBook {
+	s.testSeams.cashPolicyBookForTest = func() cashPolicyBook {
 		b := cashPolicyTestBook()
 		b.leveling = &rpc.TradeProposalCurrencyLevelingStatus{Bundles: []rpc.TradeProposalCurrencyLevelingBundle{{Currency: "USD", SavingBase: 52.4, CostBase: 4.2, PaybackDays: 30}}}
 		return b
@@ -1128,7 +1128,7 @@ func TestCashPolicyOrderCapRowsSayWhatTheSwitchDoes(t *testing.T) {
 	if largest, _ := cashPolicySetting(snap, "cash.sweep.max_order_notional"); largest.Help != "Each sweep order, buy or sell, is capped at this amount or the share of NLV below, whichever is larger. It must also fit the order cap; only bill orders may exceed it, and only while \"Let bill orders exceed the order cap\" is on." {
 		t.Fatalf("largest order help %q", largest.Help)
 	}
-	s.cashPolicyBookForTest = func() cashPolicyBook {
+	s.testSeams.cashPolicyBookForTest = func() cashPolicyBook {
 		b := cashPolicyTestBook()
 		b.orderCap, b.orderCapReason = 0, "[order_limits] is incomplete"
 		return b
@@ -1276,7 +1276,7 @@ func TestCashPolicySizesSayWhatChangesAtTodaysNLV(t *testing.T) {
 			}
 			s, _, _ := cashPolicyServer(t, file)
 			if c.book != nil {
-				s.cashPolicyBookForTest = func() cashPolicyBook { b := cashPolicyTestBook(); c.book(&b); return b }
+				s.testSeams.cashPolicyBookForTest = func() cashPolicyBook { b := cashPolicyTestBook(); c.book(&b); return b }
 			}
 			check := cashPolicyCheck(t, s, cashPolicyGet(t, s).Revision, c.changes)
 			if len(check.Errors) != 0 || !slices.Equal(check.Consequences, []string{c.want}) {

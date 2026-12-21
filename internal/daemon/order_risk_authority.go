@@ -75,8 +75,8 @@ type orderPreviewBrokerAuthority struct {
 }
 
 func (s *Server) hasOrderPreviewBrokerTestSeam() bool {
-	return s.orderPreviewQuote != nil || s.orderPreviewPositionImpact != nil || s.orderRiskAuthorityForTest != nil ||
-		s.orderContractResolverForTest != nil || s.orderPreviewWhatIf != nil || s.orderBondDetailsForTest != nil || s.orderBondLookupForTest != nil
+	return s.testSeams.orderPreviewQuote != nil || s.testSeams.orderPreviewPositionImpact != nil || s.testSeams.orderRiskAuthorityForTest != nil ||
+		s.testSeams.orderContractResolverForTest != nil || s.testSeams.orderPreviewWhatIf != nil || s.testSeams.orderBondDetailsForTest != nil || s.testSeams.orderBondLookupForTest != nil
 }
 
 func (s *Server) captureOrderPreviewBrokerAuthority() (*orderPreviewBrokerAuthority, error) {
@@ -120,8 +120,8 @@ func (s *Server) resolvePreviewOrderContract(ctx context.Context, authority *ord
 // broker's stock lot; a test seam's contract has lots of one share.
 func (s *Server) resolvePreviewOrderContractLot(ctx context.Context, authority *orderPreviewBrokerAuthority, contract rpc.ContractParams, timeout time.Duration) (rpc.ContractParams, stockLot, error) {
 	one := stockLot{min: 1, increment: 1}
-	if s.orderContractResolverForTest != nil {
-		resolved, err := s.orderContractResolverForTest(ctx, contract, timeout)
+	if s.testSeams.orderContractResolverForTest != nil {
+		resolved, err := s.testSeams.orderContractResolverForTest(ctx, contract, timeout)
 		if err != nil {
 			return rpc.ContractParams{}, one, err
 		}
@@ -206,11 +206,11 @@ func confirmedPositionProjection(scope brokerStateScope, projection ibkrlib.Port
 }
 
 func (s *Server) capturePreviewOrderPositionAuthority(ctx context.Context, status rpc.TradingStatus, contract rpc.ContractParams, action string, qty int) (orderPositionAuthority, error) {
-	if s.orderRiskAuthorityForTest != nil {
-		return s.orderRiskAuthorityForTest(ctx, status, contract, action, qty)
+	if s.testSeams.orderRiskAuthorityForTest != nil {
+		return s.testSeams.orderRiskAuthorityForTest(ctx, status, contract, action, qty)
 	}
-	if s.orderPreviewPositionImpact != nil {
-		impact, err := s.orderPreviewPositionImpact(ctx, contract, action, qty)
+	if s.testSeams.orderPreviewPositionImpact != nil {
+		impact, err := s.testSeams.orderPreviewPositionImpact(ctx, contract, action, qty)
 		if err != nil {
 			return orderPositionAuthority{}, err
 		}
@@ -232,11 +232,11 @@ func (s *Server) capturePreviewOrderPositionAuthority(ctx context.Context, statu
 }
 
 func (s *Server) captureBoundOrderPositionAuthority(ctx context.Context, connector *ibkrlib.Connector, session ibkrlib.ConnectorSessionBinding, status rpc.TradingStatus, contract rpc.ContractParams, action string, qty int) (orderPositionAuthority, error) {
-	if s.orderRiskAuthorityForTest != nil {
-		return s.orderRiskAuthorityForTest(ctx, status, contract, action, qty)
+	if s.testSeams.orderRiskAuthorityForTest != nil {
+		return s.testSeams.orderRiskAuthorityForTest(ctx, status, contract, action, qty)
 	}
-	if s.orderPreviewPositionImpact != nil {
-		impact, err := s.orderPreviewPositionImpact(ctx, contract, action, qty)
+	if s.testSeams.orderPreviewPositionImpact != nil {
+		impact, err := s.testSeams.orderPreviewPositionImpact(ctx, contract, action, qty)
 		if err != nil {
 			return orderPositionAuthority{}, err
 		}
@@ -342,14 +342,14 @@ func (s *Server) captureBoundStrategyPositionAuthority(ctx context.Context, conn
 // Connection send holds publicationBarrier.R and evidenceBarrier.W. It must
 // never issue a broker request or recursively take either barrier.
 func (s *Server) captureWireOrderPositionAuthority(binding brokerWriteTransactionBinding, status rpc.TradingStatus, draft rpc.OrderDraft) (orderPositionAuthority, error) {
-	if binding.testOnly && s.orderRiskAuthorityForTest == nil && s.orderPreviewPositionImpact == nil {
+	if binding.testOnly && s.testSeams.orderRiskAuthorityForTest == nil && s.testSeams.orderPreviewPositionImpact == nil {
 		return orderPositionAuthority{
 			Impact: binding.riskPosition, Generation: binding.riskPortfolioGeneration,
 			Health:       ibkrlib.PortfolioStreamHealth{Account: binding.riskPortfolioAccount, ProjectionGeneration: binding.riskPortfolioGeneration},
 			BaseCurrency: binding.riskBaseCurrency, BaseCurrencyProvenance: binding.riskBaseCurrencyProvenance, TestOnly: true,
 		}, nil
 	}
-	if s.orderRiskAuthorityForTest != nil || s.orderPreviewPositionImpact != nil {
+	if s.testSeams.orderRiskAuthorityForTest != nil || s.testSeams.orderPreviewPositionImpact != nil {
 		return s.captureBoundOrderPositionAuthority(context.Background(), binding.connector, binding.session, status, draft.Contract, draft.Action, draft.Quantity)
 	}
 	if binding.connector == nil {
@@ -513,8 +513,8 @@ func (s *Server) captureOrderNotionalAuthority(ctx context.Context, authority *o
 	if budget <= 0 {
 		budget = orderFXQuoteBudget
 	}
-	if s.orderFXRateForTest != nil {
-		rate, at, err := s.orderFXRateForTest(ctx, baseCurrency, contractCurrency, budget)
+	if s.testSeams.orderFXRateForTest != nil {
+		rate, at, err := s.testSeams.orderFXRateForTest(ctx, baseCurrency, contractCurrency, budget)
 		if err != nil {
 			return orderNotionalAuthority{}, fmt.Errorf("%w: current typed FX evidence unavailable: %v", ErrTradingDisabled, err)
 		}
@@ -826,7 +826,7 @@ func (s *Server) bindPreviewOrderRiskAuthority(ctx context.Context, binding *bro
 	}
 	var current orderPositionAuthority
 	var err error
-	if binding.testOnly && s.orderRiskAuthorityForTest == nil && s.orderPreviewPositionImpact == nil {
+	if binding.testOnly && s.testSeams.orderRiskAuthorityForTest == nil && s.testSeams.orderPreviewPositionImpact == nil {
 		current = orderPositionAuthority{
 			Impact: payload.Position, Generation: payload.PortfolioGeneration,
 			Health:       ibkrlib.PortfolioStreamHealth{Account: payload.PortfolioAccount, ProjectionGeneration: payload.PortfolioGeneration},

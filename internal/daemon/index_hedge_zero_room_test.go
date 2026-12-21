@@ -371,7 +371,7 @@ func TestHedgeCloseRowPreviewsThroughTheFuturePath(t *testing.T) {
 func TestHedgeCloseRowWaitsForTheUSSession(t *testing.T) {
 	s := hedgeOrderServer(t, 25, mandateReductionFuture(hedgeTestConID, -5, 6000))
 	next := mandateTestNow.Add(5 * time.Hour)
-	s.previewSessionAt = func(m marketcal.Market, _ time.Time) (marketcal.Session, error) {
+	s.testSeams.previewSessionAt = func(m marketcal.Market, _ time.Time) (marketcal.Session, error) {
 		if m != marketcal.MarketUSEquity {
 			t.Errorf("the future's session was read on %s", m)
 		}

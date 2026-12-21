@@ -109,7 +109,7 @@ func TestMandateGateHoldsTheOwnerToTheOwnersAllocation(t *testing.T) {
 	c := testCoreConstitution()
 	srv, _ := mandateTestServer(t, c)
 	seedMandateHistory(t, srv, 0)
-	srv.mandatePositionsForTest = func(context.Context) (*rpc.PositionsResult, error) { return mandateTestPositions(100), nil }
+	srv.testSeams.mandatePositionsForTest = func(context.Context) (*rpc.PositionsResult, error) { return mandateTestPositions(100), nil }
 	res := srv.evaluateMandate(t.Context(), false)
 	if res.Verdict.Status != mandate.StatusWithin {
 		t.Fatalf("book: %s %v", res.Verdict.Status, res.Verdict.Reasons)
@@ -207,7 +207,7 @@ func TestMandateGateBoundsAnUnpricedOptionBuyByItsAllocation(t *testing.T) {
 	c.Mandate.Core.Stage = risk.StageLive
 	srv, _ := mandateTestServer(t, c)
 	seedMandateHistory(t, srv, 0)
-	srv.mandatePositionsForTest = func(context.Context) (*rpc.PositionsResult, error) { return mandateTestPositions(100), nil }
+	srv.testSeams.mandatePositionsForTest = func(context.Context) (*rpc.PositionsResult, error) { return mandateTestPositions(100), nil }
 	option := rpc.OrderDraft{Action: rpc.OrderActionBuy, Quantity: 12, LimitPrice: 40, Contract: rpc.ContractParams{Symbol: "SYNA", SecType: "OPT", Currency: "USD", Right: "C", Strike: 50, Expiry: "20270115", Multiplier: 100}}
 	res := srv.evaluateMandate(t.Context(), false)
 	owner, _ := res.Verdict.Allocation(mandate.SleeveOwner)
@@ -397,7 +397,7 @@ func TestMandateGateOverBudgetStillHolds(t *testing.T) {
 	buy := rpc.OrderDraft{Action: rpc.OrderActionBuy, Quantity: 10, LimitPrice: 100, Contract: rpc.ContractParams{ConID: coreTestConID, Symbol: core.Symbol, SecType: "STK", Currency: core.Currency}}
 	t.Run("unknown", func(t *testing.T) {
 		srv := coreTestServer(t, testCoreConstitution(), mandateTestPositions(3000), 0.25)
-		srv.mandatePositionsForTest = func(context.Context) (*rpc.PositionsResult, error) { return nil, errors.New("synthetic read failure") }
+		srv.testSeams.mandatePositionsForTest = func(context.Context) (*rpc.PositionsResult, error) { return nil, errors.New("synthetic read failure") }
 		if v := srv.evaluateMandate(t.Context(), false).Verdict; v.Status != mandate.StatusUnknown {
 			t.Fatalf("fixture: %s", v.Status)
 		}

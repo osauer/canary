@@ -40,8 +40,8 @@ func (s *Server) brokerOpenOrderInventory(ctx context.Context, fresh bool) (ibkr
 	if s == nil || ctx == nil {
 		return ibkrlib.OpenOrderSnapshot{}, brokerStateScope{}, errBrokerOpenOrderInventoryUnavailable
 	}
-	if s.openOrderInventoryForTest != nil {
-		return s.openOrderInventoryForTest(ctx, fresh)
+	if s.testSeams.openOrderInventoryForTest != nil {
+		return s.testSeams.openOrderInventoryForTest(ctx, fresh)
 	}
 	binding := s.currentProtectionOrderSnapshotBinding()
 	if binding.connector == nil || !brokerScopeConcrete(binding.scope) {
@@ -63,7 +63,7 @@ func (s *Server) brokerOpenOrderInventory(ctx context.Context, fresh bool) (ibkr
 	receipt := binding
 	receipt.session = snapshot.Session
 	receipt.generation = snapshot.Generation
-	if s.orderSnapshotFn != nil && receipt.session == (ibkrlib.ConnectorSessionBinding{}) {
+	if s.testSeams.orderSnapshotFn != nil && receipt.session == (ibkrlib.ConnectorSessionBinding{}) {
 		// The in-process test seam has no socket token; production snapshots
 		// always carry the exact session the Connector read them on.
 		receipt.session = binding.session

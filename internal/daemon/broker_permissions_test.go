@@ -23,13 +23,13 @@ func brokerPermissionRig(t *testing.T, answer func() rpc.OrderWhatIfResult) (*Se
 	now := time.Date(2026, 10, 29, 9, 0, 0, 0, time.UTC)
 	s.now = func() time.Time { return now }
 	mark := 6800.0
-	s.reduceHedgeFutureForTest = func(context.Context) (rpc.ContractParams, *rpc.Quote, error) {
+	s.testSeams.reduceHedgeFutureForTest = func(context.Context) (rpc.ContractParams, *rpc.Quote, error) {
 		return testMESContract, &rpc.Quote{Mark: &mark}, nil
 	}
 	// Flat in the check's contract, so its buy opens.
-	s.orderPreviewPositionImpact = fixedPreviewPosition(0, 1, rpc.OrderPositionEffectOpen)
+	s.testSeams.orderPreviewPositionImpact = fixedPreviewPosition(0, 1, rpc.OrderPositionEffectOpen)
 	calls := 0
-	s.orderPreviewWhatIf = func(_ context.Context, d rpc.OrderDraft) (rpc.OrderWhatIfResult, error) {
+	s.testSeams.orderPreviewWhatIf = func(_ context.Context, d rpc.OrderDraft) (rpc.OrderWhatIfResult, error) {
 		calls++
 		if d.Action != rpc.OrderActionBuy || d.Quantity != 1 || d.OrderType != rpc.OrderTypeLMT || d.LimitPrice != 3400 || d.Contract.ConID != testMESContract.ConID {
 			t.Errorf("check draft = %+v, want a one-contract buy limit at half the price", d)
@@ -169,7 +169,7 @@ func TestFuturesCheckWithoutAnAnswerSaysWhy(t *testing.T) {
 	}
 	*now = now.Add(brokerPermissionRetryAfter)
 
-	s.reduceHedgeFutureForTest = func(context.Context) (rpc.ContractParams, *rpc.Quote, error) {
+	s.testSeams.reduceHedgeFutureForTest = func(context.Context) (rpc.ContractParams, *rpc.Quote, error) {
 		return rpc.ContractParams{}, nil, errors.New("no gateway")
 	}
 	s.checkBrokerPermissions(t.Context(), rpc.TradingStatus{CanPreview: true})
@@ -244,7 +244,7 @@ func TestFuturesCheckWithAShortHeldPreviewsAnOpeningSale(t *testing.T) {
 	s, _, _ := brokerPermissionRig(t, func() rpc.OrderWhatIfResult {
 		return rpc.OrderWhatIfResult{Status: rpc.OrderWhatIfStatusAccepted, Available: true}
 	})
-	s.orderPreviewPositionImpact = func(_ context.Context, _ rpc.ContractParams, action string, qty int) (rpc.OrderPositionImpact, error) {
+	s.testSeams.orderPreviewPositionImpact = func(_ context.Context, _ rpc.ContractParams, action string, qty int) (rpc.OrderPositionImpact, error) {
 		after := -2.0 + float64(qty)
 		if action == rpc.OrderActionSell {
 			after = -2.0 - float64(qty)
@@ -252,7 +252,7 @@ func TestFuturesCheckWithAShortHeldPreviewsAnOpeningSale(t *testing.T) {
 		return rpc.OrderPositionImpact{Before: -2, After: after, Effect: classifyPositionEffect(-2, after)}, nil
 	}
 	var sent []rpc.OrderDraft
-	s.orderPreviewWhatIf = func(_ context.Context, d rpc.OrderDraft) (rpc.OrderWhatIfResult, error) {
+	s.testSeams.orderPreviewWhatIf = func(_ context.Context, d rpc.OrderDraft) (rpc.OrderWhatIfResult, error) {
 		sent = append(sent, d)
 		return rpc.OrderWhatIfResult{Status: rpc.OrderWhatIfStatusAccepted, Available: true}, nil
 	}
@@ -270,7 +270,7 @@ func TestFuturesCheckWithoutTheHoldingSaysWhy(t *testing.T) {
 	s, calls, _ := brokerPermissionRig(t, func() rpc.OrderWhatIfResult {
 		return rpc.OrderWhatIfResult{Status: rpc.OrderWhatIfStatusAccepted, Available: true}
 	})
-	s.orderPreviewPositionImpact = func(context.Context, rpc.ContractParams, string, int) (rpc.OrderPositionImpact, error) {
+	s.testSeams.orderPreviewPositionImpact = func(context.Context, rpc.ContractParams, string, int) (rpc.OrderPositionImpact, error) {
 		return rpc.OrderPositionImpact{}, errors.New("portfolio stream not current")
 	}
 	if s.checkBrokerPermissions(t.Context(), rpc.TradingStatus{CanPreview: true}) || *calls != 0 {

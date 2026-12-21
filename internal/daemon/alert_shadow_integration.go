@@ -270,8 +270,8 @@ func (s *Server) observeProtectionAlertShadowStable(ctx context.Context, binding
 		return true
 	}
 	s.noteProtectionEvidenceArm(input)
-	if s.protectionBeforeCommit != nil {
-		s.protectionBeforeCommit()
+	if s.testSeams.protectionBeforeCommit != nil {
+		s.testSeams.protectionBeforeCommit()
 	}
 	committed, err := s.withCheckedBrokerAndOrderEvidence(binding, orderJournal, orderHead, func() error {
 		return s.commitProtectionAlertShadow(ctx, input)
@@ -314,8 +314,8 @@ func (s *Server) observeOrderIntegrityAlertShadow(ctx context.Context, input ord
 		}
 		return true
 	}
-	if s.orderIntegrityBeforeCommit != nil {
-		s.orderIntegrityBeforeCommit()
+	if s.testSeams.orderIntegrityBeforeCommit != nil {
+		s.testSeams.orderIntegrityBeforeCommit()
 	}
 	committed, err := s.withCheckedBrokerAndOrderEvidence(daemonBrokerEvidenceBinding{
 		scope: input.Scope, connector: input.connector, connectorEpoch: input.connectorEpoch,
@@ -565,8 +565,8 @@ func (s *Server) finishDataHealthAlertShadowWorker() {
 }
 
 func (s *Server) applyDataHealthAlertShadow(ctx context.Context, input alertShadowDataHealthInput) error {
-	if s.dataHealthObserveTest != nil {
-		return s.dataHealthObserveTest(ctx, input)
+	if s.testSeams.dataHealthObserveTest != nil {
+		return s.testSeams.dataHealthObserveTest(ctx, input)
 	}
 	_, err := s.alertShadow.ObserveDataHealth(ctx, input)
 	return err

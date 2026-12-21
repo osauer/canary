@@ -26,9 +26,9 @@ func TestStockAddBorrowedCurrencyWarningIsConfirmedWithTheOrder(t *testing.T) {
 			in.Manual = true
 			in.Cash = &risk.StockAddCash{Available: 100, Spendable: 10000, BorrowAllowed: true, Currency: "USD"}
 			sent := 0
-			s.orderReserveBrokerID = func(context.Context) (int, error) { return 1001, nil }
-			s.orderPlaceBroker = func(context.Context, *ibkrlib.Contract, *ibkrlib.RawOrder) error { sent++; return nil }
-			s.openOrderInventoryForTest = func(context.Context, bool) (ibkrlib.OpenOrderSnapshot, brokerStateScope, error) {
+			s.testSeams.orderReserveBrokerID = func(context.Context) (int, error) { return 1001, nil }
+			s.testSeams.orderPlaceBroker = func(context.Context, *ibkrlib.Contract, *ibkrlib.RawOrder) error { sent++; return nil }
+			s.testSeams.openOrderInventoryForTest = func(context.Context, bool) (ibkrlib.OpenOrderSnapshot, brokerStateScope, error) {
 				return ibkrlib.OpenOrderSnapshot{Complete: true, AsOf: s.orderNow()}, s.currentBrokerStateScope(), nil
 			}
 			p := stockAddTestParams()

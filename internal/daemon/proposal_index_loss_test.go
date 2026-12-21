@@ -277,7 +277,7 @@ func TestReducePlanOfProposalsScoresAsTheSweep(t *testing.T) {
 	rows := scoreBook()
 	pos := mandateReductionBook(rows...)
 	s := indexLossServer(t, pos)
-	s.mandatePositionsForTest = func(context.Context) (*rpc.PositionsResult, error) { return pos, nil }
+	s.testSeams.mandatePositionsForTest = func(context.Context) (*rpc.PositionsResult, error) { return pos, nil }
 	sell := func(key string, row rpc.PositionView, qty int) rpc.TradeProposal {
 		return rpc.TradeProposal{Key: key, Revision: "r1", State: "generated", Bucket: rpc.TradeProposalBucketRiskReduction, Action: rpc.OrderActionSell, Quantity: qty,
 			Symbol: row.Symbol, SecType: positionWireSecType(row.SecType), OrderType: rpc.OrderTypeLMT,
@@ -337,7 +337,7 @@ func TestReducePlanQuotesAnOptionLegWithoutARowQuote(t *testing.T) {
 	pos.Portfolio.BaseCurrency = "EUR"
 	keepMandateEvaluation(t, srv, pos)
 	var asked []rpc.ContractParams
-	srv.reduceLegQuoteForTest = func(_ context.Context, c rpc.ContractParams) (*rpc.Quote, error) {
+	srv.testSeams.reduceLegQuoteForTest = func(_ context.Context, c rpc.ContractParams) (*rpc.Quote, error) {
 		asked = append(asked, c)
 		return &rpc.Quote{Bid: new(2.0), Ask: new(3.0)}, nil
 	}
@@ -353,7 +353,7 @@ func TestReducePlanQuotesAnOptionLegWithoutARowQuote(t *testing.T) {
 		t.Fatalf("cost %v %q, want %.2f from the row quote and the exact option quote", plan.TradeCostBase, plan.TradeCostUnknown, want)
 	}
 
-	srv.reduceLegQuoteForTest = func(context.Context, rpc.ContractParams) (*rpc.Quote, error) {
+	srv.testSeams.reduceLegQuoteForTest = func(context.Context, rpc.ContractParams) (*rpc.Quote, error) {
 		return nil, errors.New("no quote within 2s")
 	}
 	plan, err = srv.reducePortfolioPreview(t.Context(), rpc.TradeProposalReducePortfolioParams{Mode: rpc.ReduceModeAll, Percent: 100, PlanOnly: true})

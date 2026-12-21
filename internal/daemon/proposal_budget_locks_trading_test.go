@@ -23,7 +23,7 @@ func TestBudgetHoldingLocksPreventSendAfterNotice(t *testing.T) {
 			broker.install(rig.server)
 			rows, _ := (&proposalEngine{}).budgetReductionProposals(budgetTestPolicy(rpc.BudgetReductionModeActive, 20, 15), rpc.ProtectionPolicyStatus{}, budgetLatchedInput(), nil, budgetTestBook(), rpc.TradeProposalSourceFingerprints{}, nil, brokerStateScope{}, rig.now)
 			prop := budgetRowsByConID(rows)[602]
-			rig.server.orderPreviewPositionImpact = fixedPreviewPosition(4, 0, rpc.OrderPositionEffectClose)
+			rig.server.testSeams.orderPreviewPositionImpact = fixedPreviewPosition(4, 0, rpc.OrderPositionEffectClose)
 			revision := rig.install(prop)
 			rig.engine.reconcileAutomatic(t.Context())
 			rec := rig.record(prop.Key, revision)

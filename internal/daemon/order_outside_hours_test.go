@@ -67,7 +67,7 @@ func TestInferDayOrderExpiryKeepsAnOutsideHoursOrderUntilTheEveningEnds(t *testi
 func TestOutsideHoursRefusal(t *testing.T) {
 	stock := rpc.ContractParams{Symbol: "SYNTH", SecType: "STK", Exchange: "SMART", Currency: "USD"}
 	at := func(phase marketcal.Phase, known bool) *Server {
-		return &Server{orderStockPhaseAt: func(time.Time) (marketcal.Phase, bool) { return phase, known }}
+		return &Server{testSeams: serverTestSeams{orderStockPhaseAt: func(time.Time) (marketcal.Phase, bool) { return phase, known }}}
 	}
 	now := time.Unix(1, 0)
 	for _, phase := range []marketcal.Phase{marketcal.PhasePreMarket, marketcal.PhaseRegular, marketcal.PhasePostMarket} {
@@ -108,10 +108,14 @@ func TestOutsideHoursRefusal(t *testing.T) {
 // refuse, Monday's after-hours allows.
 func TestOutsideHoursRefusalByTheCalendar(t *testing.T) {
 	stock := rpc.ContractParams{Symbol: "SYNTH", SecType: "STK", Exchange: "SMART", Currency: "USD"}
-	s := &Server{orderStockPhaseAt: func(at time.Time) (marketcal.Phase, bool) {
-		phase, _, known := marketcal.New().USEquityPhaseAt(at)
-		return phase, known
-	}}
+	s := &Server{
+		testSeams: serverTestSeams{
+			orderStockPhaseAt: func(at time.Time) (marketcal.Phase, bool) {
+				phase, _, known := marketcal.New().USEquityPhaseAt(at)
+				return phase, known
+			},
+		},
+	}
 	for at, refused := range map[string]bool{
 		"2026-12-06 15:00": true, "2026-12-06 21:30": true, "2026-12-07 02:00": true, "2026-12-07 05:00": false,
 		"2026-12-07 12:00": false, "2026-12-07 19:59": false, "2026-12-07 20:00": true, "2026-12-25 12:00": true,
@@ -180,11 +184,11 @@ func TestEdgeDecisionSessionsFollowTheTradeDate(t *testing.T) {
 // A stock the request names by contract id alone, or a trail spelled in
 // lower case, does not slip past the rule.
 func TestOutsideHoursRefusalDoesNotFailOpen(t *testing.T) {
-	night := &Server{orderStockPhaseAt: func(time.Time) (marketcal.Phase, bool) { return marketcal.PhaseOvernight, true }}
+	night := &Server{testSeams: serverTestSeams{orderStockPhaseAt: func(time.Time) (marketcal.Phase, bool) { return marketcal.PhaseOvernight, true }}}
 	if err := night.outsideHoursRefusal(rpc.ContractParams{ConID: 756733}, "", true, time.Unix(1, 0)); err == nil {
 		t.Error("a marked order on a contract named by id alone passed at night")
 	}
-	day := &Server{orderStockPhaseAt: func(time.Time) (marketcal.Phase, bool) { return marketcal.PhaseRegular, true }}
+	day := &Server{testSeams: serverTestSeams{orderStockPhaseAt: func(time.Time) (marketcal.Phase, bool) { return marketcal.PhaseRegular, true }}}
 	if err := day.outsideHoursRefusal(rpc.ContractParams{Symbol: "SYNTH", SecType: "STK", Currency: "USD"}, "trail limit", true, time.Unix(1, 0)); err == nil {
 		t.Error("a lower-case trail carried the mark")
 	}

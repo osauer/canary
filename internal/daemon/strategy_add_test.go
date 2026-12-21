@@ -253,7 +253,7 @@ func TestStrategyAddIsJudgedAsOneOrder(t *testing.T) {
 	c.Mandate.GapRoomPct = new(100.0)
 	srv, _ := mandateTestServer(t, c)
 	seedMandateHistory(t, srv, 0)
-	srv.mandatePositionsForTest = func(context.Context) (*rpc.PositionsResult, error) {
+	srv.testSeams.mandatePositionsForTest = func(context.Context) (*rpc.PositionsResult, error) {
 		return strategyAddBook(srv, mandateTestPositionsOverLoss()), nil
 	}
 	res := srv.evaluateMandate(t.Context(), false)
@@ -311,7 +311,7 @@ func TestStrategyAddIsJudgedAsOneOrder(t *testing.T) {
 func TestStrategyAddIsNeverPassedUnmeasured(t *testing.T) {
 	srv, _ := mandateTestServer(t, testMandateConstitution())
 	seedMandateHistory(t, srv, 0)
-	srv.mandatePositionsForTest = func(context.Context) (*rpc.PositionsResult, error) {
+	srv.testSeams.mandatePositionsForTest = func(context.Context) (*rpc.PositionsResult, error) {
 		return strategyAddBook(srv, mandateTestUngrouped(100)), nil
 	}
 	res := srv.evaluateMandate(t.Context(), false)

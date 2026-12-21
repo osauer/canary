@@ -57,12 +57,12 @@ func (s *Server) tradingStatusFor(ep discover.Endpoint, includeWriteProjection, 
 	if s != nil {
 		// These hooks are exercised only by the trading-tag write tests, but
 		// Server is compiled in the default read-only build too.
-		_ = s.orderReserveBrokerID
-		_ = s.orderPlaceBroker
-		_ = s.orderCancelBroker
-		_ = s.optionExerciseBroker
-		_ = s.orderWriteBindingForTest
-		_ = s.orderWriteBeforeBrokerSend
+		_ = s.testSeams.orderReserveBrokerID
+		_ = s.testSeams.orderPlaceBroker
+		_ = s.testSeams.orderCancelBroker
+		_ = s.testSeams.optionExerciseBroker
+		_ = s.testSeams.orderWriteBindingForTest
+		_ = s.testSeams.orderWriteBeforeBrokerSend
 	}
 	var cfg config.Resolved
 	if s != nil && s.cfg != nil {
@@ -226,15 +226,15 @@ func (s *Server) tradingStatusFor(ep discover.Endpoint, includeWriteProjection, 
 }
 
 func (s *Server) orderBrokerWritesEnabled() bool {
-	if s != nil && s.orderWritesEnabled != nil {
-		return s.orderWritesEnabled()
+	if s != nil && s.testSeams.orderWritesEnabled != nil {
+		return s.testSeams.orderWritesEnabled()
 	}
 	return orderWritesAvailable
 }
 
 func (s *Server) tradingGatewayReady() bool {
-	if s != nil && s.gatewayReadyForTrading != nil {
-		return s.gatewayReadyForTrading()
+	if s != nil && s.testSeams.gatewayReadyForTrading != nil {
+		return s.testSeams.gatewayReadyForTrading()
 	}
 	if s == nil {
 		return false
@@ -427,8 +427,8 @@ func (s *Server) connectedGatewayAccount() string {
 	if s == nil {
 		return ""
 	}
-	if s.gatewayAccountForTrading != nil {
-		return s.gatewayAccountForTrading()
+	if s.testSeams.gatewayAccountForTrading != nil {
+		return s.testSeams.gatewayAccountForTrading()
 	}
 	health, held := s.sessionHealth()
 	// IBKR names the account before the session can serve; OpenD's account

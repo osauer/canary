@@ -14,8 +14,8 @@ import (
 
 func TestCashSweepWholeOrderPreviewNeverResizesForFees(t *testing.T) {
 	rig := newSweepPreviewRig(t, time.Date(2026, 9, 30, 14, 0, 0, 0, time.UTC))
-	original := rig.srv.orderPreviewWhatIf
-	rig.srv.orderPreviewWhatIf = func(ctx context.Context, draft rpc.OrderDraft) (rpc.OrderWhatIfResult, error) {
+	original := rig.srv.testSeams.orderPreviewWhatIf
+	rig.srv.testSeams.orderPreviewWhatIf = func(ctx context.Context, draft rpc.OrderDraft) (rpc.OrderWhatIfResult, error) {
 		result, err := original(ctx, draft)
 		result.Margin.MaxCommission = new(1000.0)
 		return result, err
@@ -77,7 +77,7 @@ func TestCashSweepWholeSaleReportsPartialRestorationWithoutResizing(t *testing.T
 	rig.row.CashSweep.Side = rpc.CashSweepSideRedeem
 	rig.row.CashSweep.QuantityUnit = rpc.CashSweepQuantityPosition
 	rig.row.CashSweep.RedemptionTarget = 50000
-	rig.srv.orderPreviewPositionImpact = fixedPreviewPosition(100, 50, rpc.OrderPositionEffectReduce)
+	rig.srv.testSeams.orderPreviewPositionImpact = fixedPreviewPosition(100, 50, rpc.OrderPositionEffectReduce)
 	out := rig.preview(t)
 	if !out.Accepted || !out.SubmitEligible || out.Preview == nil || len(out.Blockers) != 0 {
 		t.Fatalf("partial-restoration sale refused: accepted=%v blockers=%v", out.Accepted, out.Blockers)

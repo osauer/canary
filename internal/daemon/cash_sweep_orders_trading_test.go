@@ -30,7 +30,7 @@ func TestCashSweepPreAuthorisedBuySubmitsAfterTheWindowAndTheSession(t *testing.
 	var mu sync.Mutex
 	var contracts []ibkrlib.Contract
 	var orders []ibkrlib.RawOrder
-	rig.server.orderPlaceBroker = func(_ context.Context, c *ibkrlib.Contract, o *ibkrlib.RawOrder) error {
+	rig.server.testSeams.orderPlaceBroker = func(_ context.Context, c *ibkrlib.Contract, o *ibkrlib.RawOrder) error {
 		mu.Lock()
 		defer mu.Unlock()
 		contracts, orders = append(contracts, *c), append(orders, *o)
@@ -46,17 +46,17 @@ func TestCashSweepPreAuthorisedBuySubmitsAfterTheWindowAndTheSession(t *testing.
 		t.Fatalf("fixture row = %+v", row)
 	}
 	line := synthBondLine(7101, synthCUSIP35, "USD", cashSweepDay(now).AddDate(0, 0, 35))
-	rig.server.orderBondDetailsForTest = func(context.Context, int, string) ([]ibkrlib.BondContractDetails, error) {
+	rig.server.testSeams.orderBondDetailsForTest = func(context.Context, int, string) ([]ibkrlib.BondContractDetails, error) {
 		return []ibkrlib.BondContractDetails{line}, nil
 	}
-	rig.server.orderPreviewQuote = func(_ context.Context, c rpc.ContractParams, _ time.Duration) (rpc.OrderQuoteSnapshot, error) {
+	rig.server.testSeams.orderPreviewQuote = func(_ context.Context, c rpc.ContractParams, _ time.Duration) (rpc.OrderQuoteSnapshot, error) {
 		bid, ask := 99.58, 99.62
 		return rpc.OrderQuoteSnapshot{Symbol: c.Symbol, Bid: &bid, Ask: &ask, DataType: rpc.MarketDataLive, PriceAt: rig.now, AsOf: rig.now}, nil
 	}
-	rig.server.orderPreviewPositionImpact = fixedPreviewPosition(0, 55, rpc.OrderPositionEffectOpen)
+	rig.server.testSeams.orderPreviewPositionImpact = fixedPreviewPosition(0, 55, rpc.OrderPositionEffectOpen)
 	// The broker's WhatIf agrees with the assumed unit: its initial-margin
 	// change is the order's value, as in a cash account.
-	rig.server.orderPreviewWhatIf = func(_ context.Context, d rpc.OrderDraft) (rpc.OrderWhatIfResult, error) {
+	rig.server.testSeams.orderPreviewWhatIf = func(_ context.Context, d rpc.OrderDraft) (rpc.OrderWhatIfResult, error) {
 		before, after := 0.0, float64(d.Quantity)*d.Bond.FacePerUnit*d.LimitPrice/100
 		return rpc.OrderWhatIfResult{Status: rpc.OrderWhatIfStatusAccepted, Available: true,
 			Margin: &rpc.OrderMarginImpact{Currency: "USD", InitialMarginBefore: &before, InitialMarginAfter: &after,

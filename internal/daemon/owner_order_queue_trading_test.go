@@ -73,7 +73,7 @@ func TestOwnerQueueWorkingExitBlocksAnother(t *testing.T) {
 	rig.queueArm(q)
 	rig.now = queueWindowOpen
 	scope := rig.engine.currentScope()
-	rig.server.openOrderInventoryForTest = func(context.Context, bool) (ibkrlib.OpenOrderSnapshot, brokerStateScope, error) {
+	rig.server.testSeams.openOrderInventoryForTest = func(context.Context, bool) (ibkrlib.OpenOrderSnapshot, brokerStateScope, error) {
 		return ibkrlib.OpenOrderSnapshot{Complete: true, AsOf: rig.now, Orders: []ibkrlib.OrderLifecycleEvent{{Type: ibkrlib.OrderLifecycleEventOpenOrder, Account: scope.Account, ConID: 101, Symbol: "SYN", SecType: "STK", Action: "SELL", OrderType: "TRAIL", TotalQuantity: 40, Remaining: 40, Status: "Submitted"}}}, scope, nil
 	}
 	rig.queueCycle()
@@ -95,13 +95,13 @@ func TestOwnerProtectionQueueDoesNotExpireAndFlatCancels(t *testing.T) {
 		t.Fatal("stop gained a delay or expiry")
 	}
 	rig.queueArm(q)
-	rig.server.gatewayReadyForTrading = func() bool { return false }
+	rig.server.testSeams.gatewayReadyForTrading = func() bool { return false }
 	rig.now = rig.now.Add(30 * 24 * time.Hour)
 	rig.queueCycle()
 	if !rig.queued(q.Queue.Terms.QueueID).waiting() {
 		t.Fatal("stop queue expired")
 	}
-	rig.server.protectiveStopGuardPositionsForTest = func(context.Context, brokerStateScope) ([]*ibkrlib.RawPosition, bool) { return nil, true }
+	rig.server.testSeams.protectiveStopGuardPositionsForTest = func(context.Context, brokerStateScope) ([]*ibkrlib.RawPosition, bool) { return nil, true }
 	rig.queueCycle()
 	if broker.count() != 0 || rig.queued(q.Queue.Terms.QueueID).State != rpc.QueuedAuthCancelled {
 		t.Fatalf("flat did not cancel: %+v", rig.queued(q.Queue.Terms.QueueID))
@@ -145,7 +145,7 @@ func TestOwnerProtectionCancelKeepsAmbiguousAttempt(t *testing.T) {
 			t.Fatal(err)
 		}
 		if flat {
-			rig.server.protectiveStopGuardPositionsForTest = func(context.Context, brokerStateScope) ([]*ibkrlib.RawPosition, bool) { return nil, true }
+			rig.server.testSeams.protectiveStopGuardPositionsForTest = func(context.Context, brokerStateScope) ([]*ibkrlib.RawPosition, bool) { return nil, true }
 			rig.engine.endFlatProtectionQueues(t.Context())
 		} else {
 			res, err := rig.engine.QueueCancel(t.Context(), rpc.TradeProposalQueueCancelParams{QueueID: id, Origin: rpc.OrderOriginHumanTTY})
@@ -248,16 +248,16 @@ func TestOwnerQueueBuyAndAddUseFreshCapacity(t *testing.T) {
 				in := stockAddTestInput()
 				in.CurrentQuantity = before
 				s.rulebookPolicies = &rulebookPolicyManager{active: in.Rulebook, status: rpc.RulebookPolicyStatus{Status: "active"}}
-				s.stockAddEvidenceForTest = func(_ context.Context, p rpc.AddParams) (stockAddEvidence, error) {
+				s.testSeams.stockAddEvidenceForTest = func(_ context.Context, p rpc.AddParams) (stockAddEvidence, error) {
 					copy := in
 					copy.Requested = p.Quantity
 					copy.Price = p.LimitPrice
 					return stockAddEvidence{input: copy, contract: p.Contract, review: rpc.AddReview{PolicyFingerprint: s.riskPolicies.active.FingerprintKey(), RulebookFingerprint: in.Rulebook.FingerprintKey(), CashPolicyFingerprint: fingerprintProtectionPolicy(s.protectionPolicies.active).Key, AsOf: s.orderNow()}}, nil
 				}
-				s.orderPreviewWhatIf = func(context.Context, rpc.OrderDraft) (rpc.OrderWhatIfResult, error) {
+				s.testSeams.orderPreviewWhatIf = func(context.Context, rpc.OrderDraft) (rpc.OrderWhatIfResult, error) {
 					return stockAddTestWhatIf(5), nil
 				}
-				s.orderPreviewPositionImpact = func(_ context.Context, _ rpc.ContractParams, _ string, q int) (rpc.OrderPositionImpact, error) {
+				s.testSeams.orderPreviewPositionImpact = func(_ context.Context, _ rpc.ContractParams, _ string, q int) (rpc.OrderPositionImpact, error) {
 					return rpc.OrderPositionImpact{Before: before, After: before + float64(q), Effect: classifyPositionEffect(before, before+float64(q))}, nil
 				}
 				scope := rig.engine.currentScope()
@@ -292,7 +292,7 @@ func TestOwnerQueueCapacityExemptionIsScopedAndKeepsUncertainty(t *testing.T) {
 	s := rig.server
 	scope := rig.engine.currentScope()
 	price := 25.01
-	s.orderPreviewPositionImpact = fixedPreviewPosition(0, 2, rpc.OrderPositionEffectOpen)
+	s.testSeams.orderPreviewPositionImpact = fixedPreviewPosition(0, 2, rpc.OrderPositionEffectOpen)
 	q, err := rig.engine.QueuePrepare(t.Context(), rpc.TradeProposalQueuePrepareParams{OwnerOrder: true, AccountID: scope.Account, AccountMode: scope.Mode, Order: &rpc.OrderPreviewParams{Contract: stockAddTestParams().Contract, Action: "BUY", Quantity: 2, LimitPrice: &price}})
 	if err != nil || !q.Accepted {
 		t.Fatalf("prepare %+v %v", q, err)
@@ -354,7 +354,7 @@ func TestFullPositionStopResizesThroughBrokerPath(t *testing.T) {
 		t.Run(fmt.Sprintf("size_%g_filled_%g", size, filled), func(t *testing.T) {
 			rig, broker := newQueueTradingRig(t)
 			position := 100.0
-			rig.server.orderPreviewPositionImpact = func(_ context.Context, _ rpc.ContractParams, _ string, qty int) (rpc.OrderPositionImpact, error) {
+			rig.server.testSeams.orderPreviewPositionImpact = func(_ context.Context, _ rpc.ContractParams, _ string, qty int) (rpc.OrderPositionImpact, error) {
 				return rpc.OrderPositionImpact{Before: position, After: position - float64(qty), Effect: classifyPositionEffect(position, position-float64(qty))}, nil
 			}
 			p := rig.stopProposal()
@@ -391,11 +391,11 @@ func TestFullPositionStopResizesThroughBrokerPath(t *testing.T) {
 			}
 			o := broker.orders[0]
 			ratchet := o.TrailStopPrice + 0.1
-			rig.server.openOrderInventoryForTest = func(context.Context, bool) (ibkrlib.OpenOrderSnapshot, brokerStateScope, error) {
+			rig.server.testSeams.openOrderInventoryForTest = func(context.Context, bool) (ibkrlib.OpenOrderSnapshot, brokerStateScope, error) {
 				return ibkrlib.OpenOrderSnapshot{Complete: true, AsOf: rig.now, Orders: []ibkrlib.OrderLifecycleEvent{{Type: ibkrlib.OrderLifecycleEventOpenOrder, OrderID: o.OrderID, ClientID: o.ClientID, ClientIDPresent: true, Account: scope.Account, ConID: 101, Symbol: "SYN", SecType: "STK", Currency: "USD", Action: "SELL", OrderType: o.OrderType, TIF: o.TIF, TriggerMethod: o.TriggerMethod, OutsideRth: o.OutsideRth, TotalQuantity: 100, Remaining: 100 - filled, Filled: filled, TrailStopPrice: ratchet, TrailingPercent: o.TrailingPercent, AuxPrice: o.AuxPrice, Status: "Submitted"}}}, scope, nil
 			}
 			position = size
-			rig.server.protectiveStopGuardPositionsForTest = func(context.Context, brokerStateScope) ([]*ibkrlib.RawPosition, bool) {
+			rig.server.testSeams.protectiveStopGuardPositionsForTest = func(context.Context, brokerStateScope) ([]*ibkrlib.RawPosition, bool) {
 				return []*ibkrlib.RawPosition{{Account: scope.Account, Position: position, Contract: ibkrlib.Contract{ConID: 101, Symbol: "SYN", SecType: "STK", Currency: "USD"}}}, true
 			}
 			steps, paused := rig.server.planProtectiveStopGuardPass(t.Context(), scope)
@@ -421,7 +421,7 @@ func TestFullPositionStopResizesThroughBrokerPath(t *testing.T) {
 // the order sent at the window are a plain limit at the same bounded price.
 func TestOwnerQueueOptionOrderIsAPlainLimit(t *testing.T) {
 	rig, broker := newQueueTradingRig(t)
-	rig.server.orderPreviewPositionImpact = func(_ context.Context, _ rpc.ContractParams, _ string, qty int) (rpc.OrderPositionImpact, error) {
+	rig.server.testSeams.orderPreviewPositionImpact = func(_ context.Context, _ rpc.ContractParams, _ string, qty int) (rpc.OrderPositionImpact, error) {
 		return rpc.OrderPositionImpact{Before: 5, After: 5 - float64(qty), Effect: rpc.OrderPositionEffectReduce}, nil
 	}
 	p := rig.reductionRow(rpc.TradeProposalBucketRiskReduction, queueTestOptionRow(), 1)

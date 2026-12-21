@@ -596,8 +596,8 @@ func (s *Server) fetchEdgeBars(ctx context.Context, spec edgeContractSpec, lookb
 		raw []ibkrlib.HistoricalBar
 		err error
 	)
-	if s.edgeFetchBarsFn != nil {
-		raw, err = s.edgeFetchBarsFn(ctx, contract, lookback)
+	if s.testSeams.edgeFetchBarsFn != nil {
+		raw, err = s.testSeams.edgeFetchBarsFn(ctx, contract, lookback)
 	} else {
 		connector := s.gatewayConnector()
 		if connector == nil {
@@ -620,8 +620,8 @@ func (s *Server) fetchEdgeMarketBars(ctx context.Context, symbol string, lookbac
 		raw []ibkrlib.HistoricalBar
 		err error
 	)
-	if s.edgeFetchMarketBarsFn != nil {
-		raw, err = s.edgeFetchMarketBarsFn(ctx, symbol, lookback)
+	if s.testSeams.edgeFetchMarketBarsFn != nil {
+		raw, err = s.testSeams.edgeFetchMarketBarsFn(ctx, symbol, lookback)
 	} else {
 		connector := s.gatewayConnector()
 		if connector == nil {

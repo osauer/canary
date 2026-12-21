@@ -46,7 +46,7 @@ func strategyBindingDraft(op string, units int) rpc.StrategyOrderDraft {
 // the drift error, which is how this test sees the binding admit a draft.
 func TestStrategyPositionBindingFollowsTheOperation(t *testing.T) {
 	srv := newOrderPreviewTestServer(t, config.Trading{Mode: config.TradingModePaper})
-	srv.orderPreviewPositionImpact = fixedPreviewPosition(2, 2, rpc.OrderPositionEffectIncrease)
+	srv.testSeams.orderPreviewPositionImpact = fixedPreviewPosition(2, 2, rpc.OrderPositionEffectIncrease)
 	status := rpc.TradingStatus{Account: "DU1234567", Mode: config.TradingModePaper}
 	capture := func(d rpc.StrategyOrderDraft) error {
 		_, err := srv.captureBoundStrategyPositionAuthority(t.Context(), nil, ibkrlib.ConnectorSessionBinding{}, status, d)

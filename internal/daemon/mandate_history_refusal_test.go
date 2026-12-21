@@ -40,7 +40,7 @@ func TestMandateHistoryPermissionRefusalIsFinalForTheSession(t *testing.T) {
 		prev = core
 		t.Cleanup(func() { core.Close() })
 		srv := &Server{now: func() time.Time { return now }, coreStore: core, logger: NewLogger(&logs, "debug")}
-		srv.mandateHistoryFetchForTest = func(_ context.Context, p rpc.MarketHistoryParams, _ int, at time.Time) (*rpc.MarketHistoryResult, error) {
+		srv.testSeams.mandateHistoryFetchForTest = func(_ context.Context, p rpc.MarketHistoryParams, _ int, at time.Time) (*rpc.MarketHistoryResult, error) {
 			reads++
 			if refused {
 				return nil, &ibkrlib.HistoricalRequestError{Code: 162, Message: "Historical Market Data Service error message:No market data permissions for IBIS2 STK"}
@@ -100,7 +100,7 @@ func TestMandateHistoryOtherFailuresKeepTheirRetries(t *testing.T) {
 	now := time.Date(2026, 10, 16, 22, 0, 0, 0, time.UTC)
 	reads := 0
 	srv := &Server{now: func() time.Time { return now }}
-	srv.mandateHistoryFetchForTest = func(context.Context, rpc.MarketHistoryParams, int, time.Time) (*rpc.MarketHistoryResult, error) {
+	srv.testSeams.mandateHistoryFetchForTest = func(context.Context, rpc.MarketHistoryParams, int, time.Time) (*rpc.MarketHistoryResult, error) {
 		reads++
 		return nil, &ibkrlib.HistoricalRequestError{Code: 162, Message: "HMDS query returned no data"}
 	}

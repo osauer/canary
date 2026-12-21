@@ -64,7 +64,7 @@ func frozenPlatformSettings() *platformSettingsStore {
 // installInventory seams the broker open-order inventory to the rig's
 // synthetic book, read at the rig clock.
 func (r *automaticTestRig) installInventory(srv *Server) {
-	srv.openOrderInventoryForTest = func(_ context.Context, fresh bool) (ibkrlib.OpenOrderSnapshot, brokerStateScope, error) {
+	srv.testSeams.openOrderInventoryForTest = func(_ context.Context, fresh bool) (ibkrlib.OpenOrderSnapshot, brokerStateScope, error) {
 		r.count(&r.inventoryReads)
 		if r.inventoryErr != nil {
 			return ibkrlib.OpenOrderSnapshot{}, r.scope, r.inventoryErr

@@ -101,7 +101,7 @@ func TestRegimeDependencyWarningJoinsTheOwnedOutage(t *testing.T) {
 	now := rth
 	link := ibkrlib.BackendLinkReport{Down: true, ChangedAt: rth.Add(-5 * time.Second)}
 	s := &Server{logger: NewLogger(&buf, "debug"), now: func() time.Time { return now }}
-	s.backendLink = func() ibkrlib.BackendLinkReport { return link }
+	s.testSeams.backendLink = func() ibkrlib.BackendLinkReport { return link }
 	deps := hygSpotMissDeps(rth, new([]string))
 	deps.logWarnf = s.regimeDependencyWarnf
 

@@ -39,20 +39,20 @@ func sweepRedemptionCapRig(t *testing.T, cap, limit float64, authority string) (
 	if row.Quantity != 1 || row.MaxQuantity != 1 || len(row.Blockers) != 0 {
 		t.Fatalf("fixture redemption = %d/%d blockers %v", row.Quantity, row.MaxQuantity, row.Blockers)
 	}
-	rig.server.orderBondDetailsForTest = func(context.Context, int, string) ([]ibkrlib.BondContractDetails, error) {
+	rig.server.testSeams.orderBondDetailsForTest = func(context.Context, int, string) ([]ibkrlib.BondContractDetails, error) {
 		return []ibkrlib.BondContractDetails{line}, nil
 	}
-	rig.server.orderPreviewQuote = func(_ context.Context, c rpc.ContractParams, _ time.Duration) (rpc.OrderQuoteSnapshot, error) {
+	rig.server.testSeams.orderPreviewQuote = func(_ context.Context, c rpc.ContractParams, _ time.Duration) (rpc.OrderQuoteSnapshot, error) {
 		bid, ask := limit-0.02, limit+0.02
 		return rpc.OrderQuoteSnapshot{Symbol: c.Symbol, Bid: &bid, Ask: &ask, DataType: rpc.MarketDataLive, PriceAt: rig.now, AsOf: rig.now}, nil
 	}
-	rig.server.orderPreviewPositionImpact = func(_ context.Context, _ rpc.ContractParams, _ string, qty int) (rpc.OrderPositionImpact, error) {
+	rig.server.testSeams.orderPreviewPositionImpact = func(_ context.Context, _ rpc.ContractParams, _ string, qty int) (rpc.OrderPositionImpact, error) {
 		return rpc.OrderPositionImpact{Before: 10, After: 10 - float64(qty), Effect: rpc.OrderPositionEffectReduce}, nil
 	}
-	rig.server.orderFXRateForTest = func(context.Context, string, string, time.Duration) (float64, time.Time, error) {
+	rig.server.testSeams.orderFXRateForTest = func(context.Context, string, string, time.Duration) (float64, time.Time, error) {
 		return 1, rig.now, nil
 	}
-	rig.server.orderPreviewWhatIf = func(context.Context, rpc.OrderDraft) (rpc.OrderWhatIfResult, error) {
+	rig.server.testSeams.orderPreviewWhatIf = func(context.Context, rpc.OrderDraft) (rpc.OrderWhatIfResult, error) {
 		return rpc.OrderWhatIfResult{Status: rpc.OrderWhatIfStatusAccepted, Available: true, Margin: &rpc.OrderMarginImpact{CommissionCurrency: "EUR", MaxCommission: new(1.0)}}, nil
 	}
 	row.Revision = rig.install(row)

@@ -50,21 +50,21 @@ func hedgeOrderServer(t *testing.T, maxContracts int, rows ...rpc.PositionView) 
 	}
 	pos := mandateReductionBook(rows...)
 	pos.Authority = reduceTestPortfolio(nil, nil).Authority
-	s.reducePositionsForTest = func(context.Context) (*rpc.PositionsResult, error) { return pos, nil }
-	s.openOrderInventoryForTest = func(context.Context, bool) (ibkr.OpenOrderSnapshot, brokerStateScope, error) {
+	s.testSeams.reducePositionsForTest = func(context.Context) (*rpc.PositionsResult, error) { return pos, nil }
+	s.testSeams.openOrderInventoryForTest = func(context.Context, bool) (ibkr.OpenOrderSnapshot, brokerStateScope, error) {
 		return ibkr.OpenOrderSnapshot{Complete: true, AsOf: s.orderNow()}, s.currentBrokerStateScope(), nil
 	}
 
-	s.previewSessionAt = func(m marketcal.Market, _ time.Time) (marketcal.Session, error) {
+	s.testSeams.previewSessionAt = func(m marketcal.Market, _ time.Time) (marketcal.Session, error) {
 		return marketcal.Session{Market: m, Label: "US equities", State: marketcal.StateRegular, IsOpen: true}, nil
 	}
-	s.orderPreviewQuote = func(_ context.Context, c rpc.ContractParams, _ time.Duration) (rpc.OrderQuoteSnapshot, error) {
+	s.testSeams.orderPreviewQuote = func(_ context.Context, c rpc.ContractParams, _ time.Duration) (rpc.OrderQuoteSnapshot, error) {
 		bid, ask := 5999.75, 6000.25
 		mid := (bid + ask) / 2
 		return rpc.OrderQuoteSnapshot{Symbol: c.Symbol, Bid: &bid, Ask: &ask, Midpoint: &mid, DataType: rpc.MarketDataLive, QuoteQuality: "firm"}, nil
 	}
 	// A EUR account: the future's USD notional reaches the order cap at 0.9.
-	s.orderRiskAuthorityForTest = func(_ context.Context, status rpc.TradingStatus, c rpc.ContractParams, action string, qty int) (orderPositionAuthority, error) {
+	s.testSeams.orderRiskAuthorityForTest = func(_ context.Context, status rpc.TradingStatus, c rpc.ContractParams, action string, qty int) (orderPositionAuthority, error) {
 		before := 0.0
 		if row, ok := reduceHeldRow(pos, c.ConID); ok {
 			before = row.Quantity
@@ -78,17 +78,17 @@ func hedgeOrderServer(t *testing.T, maxContracts int, rows ...rpc.PositionView) 
 			BaseCurrency: "EUR", BaseCurrencyProvenance: ibkr.AccountBaseCurrencyExplicitTag, TestOnly: true,
 			Health: ibkr.PortfolioStreamHealth{Account: status.Account, InitialCompletedAt: now, LastUpdateAt: now, ProjectionGeneration: 1}, EvidenceAt: now}, nil
 	}
-	s.orderFXRateForTest = func(context.Context, string, string, time.Duration) (float64, time.Time, error) {
+	s.testSeams.orderFXRateForTest = func(context.Context, string, string, time.Duration) (float64, time.Time, error) {
 		return 0.9, s.orderNow(), nil
 	}
-	s.orderPreviewWhatIf = func(context.Context, rpc.OrderDraft) (rpc.OrderWhatIfResult, error) {
+	s.testSeams.orderPreviewWhatIf = func(context.Context, rpc.OrderDraft) (rpc.OrderWhatIfResult, error) {
 		return rpc.OrderWhatIfResult{Status: rpc.OrderWhatIfStatusAccepted, Available: true}, nil
 	}
 	return s
 }
 
 func hedgeClosedSession(s *Server) {
-	s.previewSessionAt = func(m marketcal.Market, _ time.Time) (marketcal.Session, error) {
+	s.testSeams.previewSessionAt = func(m marketcal.Market, _ time.Time) (marketcal.Session, error) {
 		return marketcal.Session{Market: m, Label: "US equities", State: marketcal.StateClosed, IsOpen: false}, nil
 	}
 }

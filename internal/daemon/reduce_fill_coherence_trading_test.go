@@ -46,7 +46,7 @@ func TestReduceHoldsCapacityUntilFilledPositionCatchesUp(t *testing.T) {
 			if err := r.srv.orderJournal.Append(event); err != nil {
 				t.Fatal(err)
 			}
-			r.srv.reduceFillSnapshotForTest = func(context.Context, time.Duration) ([]*ibkrlib.RawPosition, error) {
+			r.srv.testSeams.reduceFillSnapshotForTest = func(context.Context, time.Duration) ([]*ibkrlib.RawPosition, error) {
 				return []*ibkrlib.RawPosition{{Account: r.srv.currentBrokerStateScope().Account, Contract: ibkrlib.Contract{ConID: reduceTestStockConID}, Position: 100 - tc.filled}}, nil
 			}
 			preview, err := r.srv.tradeProposalReducePreview(t.Context(), rpc.TradeProposalReduceParams{ConID: reduceTestStockConID, Percent: 100})
@@ -79,8 +79,8 @@ func TestReduceFillDuringSnapshotOrBeforeWireRefuses(t *testing.T) {
 		t.Run(phase, func(t *testing.T) {
 			r := newReduceTokenRig(t, reduceTestStockRow(100))
 			generation := uint64(1)
-			r.srv.reduceFillGenerationForTest = func() uint64 { return generation }
-			r.srv.reduceFillSnapshotForTest = func(context.Context, time.Duration) ([]*ibkrlib.RawPosition, error) {
+			r.srv.testSeams.reduceFillGenerationForTest = func() uint64 { return generation }
+			r.srv.testSeams.reduceFillSnapshotForTest = func(context.Context, time.Duration) ([]*ibkrlib.RawPosition, error) {
 				generation++
 				return []*ibkrlib.RawPosition{{Account: r.srv.currentBrokerStateScope().Account, Contract: ibkrlib.Contract{ConID: reduceTestStockConID}, Position: 100}}, nil
 			}
@@ -91,7 +91,7 @@ func TestReduceFillDuringSnapshotOrBeforeWireRefuses(t *testing.T) {
 					t.Fatal(err)
 				}
 			} else {
-				r.srv.orderWriteBeforeBrokerSend = func() { generation++ }
+				r.srv.testSeams.orderWriteBeforeBrokerSend = func() { generation++ }
 			}
 			res, err := r.srv.placeOrder(t.Context(), rpc.OrderPlaceParams{PreviewToken: preview.PreviewToken})
 			if err == nil || (res != nil && res.Accepted) || len(r.sends()) != 0 {
@@ -105,7 +105,7 @@ func TestReduceFilledComboRequiresExactLegPosition(t *testing.T) {
 	t.Parallel()
 	r := newReduceTokenRig(t, reduceTestOptionRow(5))
 	appendReduceComboReservation(t, r.srv, 3, 1, []rpc.StrategyOrderLeg{{Contract: rpc.ContractParams{ConID: reduceTestOptionConID}, Ratio: -2, Action: rpc.OrderActionSell}})
-	r.srv.reduceFillSnapshotForTest = func(context.Context, time.Duration) ([]*ibkrlib.RawPosition, error) {
+	r.srv.testSeams.reduceFillSnapshotForTest = func(context.Context, time.Duration) ([]*ibkrlib.RawPosition, error) {
 		return []*ibkrlib.RawPosition{{Account: r.srv.currentBrokerStateScope().Account, Contract: ibkrlib.Contract{ConID: reduceTestOptionConID}, Position: 1}}, nil
 	}
 	res, err := r.srv.tradeProposalReducePreview(t.Context(), rpc.TradeProposalReduceParams{ConID: reduceTestOptionConID, Percent: 100})

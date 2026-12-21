@@ -99,7 +99,7 @@ func TestOrdersReportTheJournaledOriginAndNoneForAHandOrder(t *testing.T) {
 
 	// The broker inventory holds the journaled orders plus a hand order that
 	// is still working in TWS, one already filled and a what-if probe.
-	srv.openOrderInventoryForTest = originTestInventory(now,
+	srv.testSeams.openOrderInventoryForTest = originTestInventory(now,
 		ibkrlib.OrderLifecycleEvent{Type: ibkrlib.OrderLifecycleEventOpenOrder, OrderID: 101, PermID: 9001, ClientID: 15, ClientIDPresent: true, Account: "DU1234567", Status: "Submitted", TotalQuantity: 10},
 		ibkrlib.OrderLifecycleEvent{Type: ibkrlib.OrderLifecycleEventOpenOrder, OrderID: 102, PermID: 9002, ClientID: 15, ClientIDPresent: true, Account: "DU1234567", Status: "Submitted", TotalQuantity: 10},
 		ibkrlib.OrderLifecycleEvent{Type: ibkrlib.OrderLifecycleEventOpenOrder, OrderID: 103, PermID: 9003, ClientID: 15, ClientIDPresent: true, Account: "DU1234567", Status: "Submitted", TotalQuantity: 10},
@@ -195,7 +195,7 @@ func TestOrdersReportTheJournaledOriginAndNoneForAHandOrder(t *testing.T) {
 
 	// No complete inventory: the untracked list is unavailable, never an
 	// empty all-clear, and the journaled rows are unaffected.
-	srv.openOrderInventoryForTest = func(context.Context, bool) (ibkrlib.OpenOrderSnapshot, brokerStateScope, error) {
+	srv.testSeams.openOrderInventoryForTest = func(context.Context, bool) (ibkrlib.OpenOrderSnapshot, brokerStateScope, error) {
 		return ibkrlib.OpenOrderSnapshot{}, originTestScope, errors.New("gateway down")
 	}
 	unavailable, err := srv.handleOrdersOpen(context.Background(), &rpc.Request{})

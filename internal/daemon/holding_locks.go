@@ -107,8 +107,8 @@ func (s *Server) decorateHoldingLocks(ctx context.Context, out *rpc.HoldingLocks
 	var pos *rpc.PositionsResult
 	var err error
 	switch {
-	case s.reducePositionsForTest != nil:
-		pos, err = s.reducePositionsForTest(ctx)
+	case s.testSeams.reducePositionsForTest != nil:
+		pos, err = s.testSeams.reducePositionsForTest(ctx)
 	case s.gatewayConnector() != nil:
 		readCtx, cancel := requestCtx(ctx, rpc.MethodPositionsList)
 		defer cancel()

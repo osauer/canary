@@ -214,8 +214,8 @@ func TestOrderPreviewRejectsMaxNotional(t *testing.T) {
 	t.Parallel()
 	tr := config.Trading{Mode: config.TradingModePaper, MaxNotional: new(500.0)}
 	srv := newOrderPreviewTestServer(t, tr)
-	srv.orderPreviewQuote = fixedPreviewQuote(100, 101)
-	srv.orderPreviewPositionImpact = fixedPreviewPosition(0, 6, rpc.OrderPositionEffectOpen)
+	srv.testSeams.orderPreviewQuote = fixedPreviewQuote(100, 101)
+	srv.testSeams.orderPreviewPositionImpact = fixedPreviewPosition(0, 6, rpc.OrderPositionEffectOpen)
 
 	limit := 100.0
 	_, err := srv.previewOrder(context.Background(), rpc.OrderPreviewParams{
@@ -235,13 +235,13 @@ func TestOrderPreviewAllowsSingleLegOption(t *testing.T) {
 	srv := newOrderPreviewTestServer(t, config.Trading{Mode: config.TradingModePaper})
 	bid := 2.05
 	ask := 2.15
-	srv.orderPreviewQuote = func(_ context.Context, c rpc.ContractParams, _ time.Duration) (rpc.OrderQuoteSnapshot, error) {
+	srv.testSeams.orderPreviewQuote = func(_ context.Context, c rpc.ContractParams, _ time.Duration) (rpc.OrderQuoteSnapshot, error) {
 		if c.SecType != "OPT" || c.Expiry != "20260619" || c.Right != "C" || c.Strike != 520 {
 			t.Fatalf("option contract not preserved: %+v", c)
 		}
 		return rpc.OrderQuoteSnapshot{Symbol: "SPY_20260619C520", Bid: &bid, Ask: &ask, DataType: rpc.MarketDataLive}, nil
 	}
-	srv.orderPreviewPositionImpact = fixedPreviewPosition(1, 0, rpc.OrderPositionEffectClose)
+	srv.testSeams.orderPreviewPositionImpact = fixedPreviewPosition(1, 0, rpc.OrderPositionEffectClose)
 
 	limit := 2.10
 	res, err := srv.previewOrder(context.Background(), rpc.OrderPreviewParams{
@@ -293,18 +293,20 @@ func newOrderPreviewTestServerIn(t *testing.T, trading config.Trading, dir strin
 			Gateway: config.Gateway{Host: "127.0.0.1", Port: new(4002), ClientID: new(31), Account: "DU1234567"},
 			Trading: trading,
 		},
-		endpoint:                 discover.Endpoint{Host: "127.0.0.1", Port: 4002, ClientID: 31, Account: "DU1234567", PortOrigin: discover.OriginPinned},
-		now:                      func() time.Time { return now },
-		orderJournal:             journal,
-		orderTokens:              signer,
-		coreStore:                authority,
-		gatewayReadyForTrading:   func() bool { return true },
-		gatewayAccountForTrading: func() string { return "DU1234567" },
+		endpoint:     discover.Endpoint{Host: "127.0.0.1", Port: 4002, ClientID: 31, Account: "DU1234567", PortOrigin: discover.OriginPinned},
+		now:          func() time.Time { return now },
+		orderJournal: journal,
+		orderTokens:  signer,
+		coreStore:    authority,
+		testSeams: serverTestSeams{
+			gatewayReadyForTrading:   func() bool { return true },
+			gatewayAccountForTrading: func() string { return "DU1234567" },
+		},
 	}
 	installTestOrderLimits(srv, limits)
 	// No proposals engine here: the arming hold reads a mandate within its
 	// room (mandate_episode.go), as a live desk at rest.
-	srv.mandateBreachForTest = func() (string, string) { return rpc.MandateReductionWithin, "" }
+	srv.testSeams.mandateBreachForTest = func() (string, string) { return rpc.MandateReductionWithin, "" }
 	return srv
 }
 
@@ -523,7 +525,7 @@ func TestOrderLifecycleReceiptFromUnpublishedConnectorLeavesJournalAndLatchesUnt
 	srv := newOrderReconcileTestServer(t, now)
 	seedReconcileGhostRow(t, srv, "stale-a", 701, now.Add(-2*time.Hour))
 
-	srv.orderLifecycleSessionCurrentForTest = func(*ibkrlib.Connector, ibkrlib.ConnectorSessionBinding) bool { return true }
+	srv.testSeams.orderLifecycleSessionCurrentForTest = func(*ibkrlib.Connector, ibkrlib.ConnectorSessionBinding) bool { return true }
 	connectorA := &ibkrlib.Connector{}
 	connectorB := &ibkrlib.Connector{}
 	srv.mu.Lock()
@@ -565,8 +567,8 @@ func TestOrderLifecycleReceiptFromUnpublishedConnectorLeavesJournalAndLatchesUnt
 		t.Fatalf("stale receipt failures=%d latch=%v, want 1/true", got, srv.orderLifecyclePersistenceUncertain.Load())
 	}
 
-	srv.orderSnapshotFn = reconcileTestSnapshot(true)
-	srv.stableBrokerEvidenceForTest = func(binding daemonBrokerEvidenceBinding, commit func() error) (bool, error) {
+	srv.testSeams.orderSnapshotFn = reconcileTestSnapshot(true)
+	srv.testSeams.stableBrokerEvidenceForTest = func(binding daemonBrokerEvidenceBinding, commit func() error) (bool, error) {
 		srv.mu.Lock()
 		current := srv.connector == connectorB && srv.connectorEpoch == 2
 		srv.mu.Unlock()
@@ -668,8 +670,8 @@ func TestReconcileHeadCASRejectsLateJournalMutation(t *testing.T) {
 	now := time.Date(2026, 7, 19, 15, 0, 0, 0, time.UTC)
 	srv := newOrderReconcileTestServer(t, now)
 	seedReconcileGhostRow(t, srv, "ghost-cas", 558, now.Add(-2*time.Hour))
-	srv.orderSnapshotFn = reconcileTestSnapshot(true)
-	srv.orderReconcileBeforeCommit = func() {
+	srv.testSeams.orderSnapshotFn = reconcileTestSnapshot(true)
+	srv.testSeams.orderReconcileBeforeCommit = func() {
 		if err := srv.orderJournal.Append(orderJournalEvent{
 			At: now, Type: orderJournalEventStatusUpdated, OrderRef: "ghost-cas",
 			ReservedOrderID: 78, ClientID: 15, PermID: 558, Account: "DU1234567",

@@ -35,8 +35,8 @@ const hedgeFutureSymbol = "MES"
 // reduceHedgeFuture reads the front Micro S&P future outside its expiry
 // week and its quote.
 func (s *Server) reduceHedgeFuture(ctx context.Context) (rpc.ContractParams, *rpc.Quote, error) {
-	if s.reduceHedgeFutureForTest != nil {
-		return s.reduceHedgeFutureForTest(ctx)
+	if s.testSeams.reduceHedgeFutureForTest != nil {
+		return s.testSeams.reduceHedgeFutureForTest(ctx)
 	}
 	c := s.gatewayConnector()
 	if c == nil {

@@ -28,17 +28,17 @@ func TestStandardBuildPreviewsButRefusesBrokerWrites(t *testing.T) {
 	t.Parallel()
 	srv := newOrderPreviewTestServer(t, config.Trading{Mode: config.TradingModePaper})
 	bid, ask := 2.05, 2.15
-	srv.orderPreviewQuote = func(context.Context, rpc.ContractParams, time.Duration) (rpc.OrderQuoteSnapshot, error) {
+	srv.testSeams.orderPreviewQuote = func(context.Context, rpc.ContractParams, time.Duration) (rpc.OrderQuoteSnapshot, error) {
 		return rpc.OrderQuoteSnapshot{Symbol: "AAA_20260619C52", Bid: &bid, Ask: &ask, DataType: rpc.MarketDataLive}, nil
 	}
-	srv.orderPreviewPositionImpact = fixedPreviewPosition(1, 0, rpc.OrderPositionEffectClose)
+	srv.testSeams.orderPreviewPositionImpact = fixedPreviewPosition(1, 0, rpc.OrderPositionEffectClose)
 	whatIfCalls := 0
-	srv.orderPreviewWhatIf = func(context.Context, rpc.OrderDraft) (rpc.OrderWhatIfResult, error) {
+	srv.testSeams.orderPreviewWhatIf = func(context.Context, rpc.OrderDraft) (rpc.OrderWhatIfResult, error) {
 		whatIfCalls++
 		return rpc.OrderWhatIfResult{Status: rpc.OrderWhatIfStatusAccepted}, nil
 	}
 	brokerWrites := 0
-	srv.orderPlaceBroker = func(context.Context, *ibkrlib.Contract, *ibkrlib.RawOrder) error {
+	srv.testSeams.orderPlaceBroker = func(context.Context, *ibkrlib.Contract, *ibkrlib.RawOrder) error {
 		brokerWrites++
 		return nil
 	}

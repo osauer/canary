@@ -55,7 +55,7 @@ func newCutStepRig(t *testing.T) *cutStepRig {
 	r := &cutStepRig{automaticTestRig: newAutomaticTradingRig(t, automaticMandateAuthority), broker: &brokerCallLog{}, bid: 24.9, ask: 25.1}
 	r.writeCutSteps(new(10), new(2), nil)
 	r.quotes()
-	r.server.orderPlaceBroker = func(_ context.Context, _ *ibkrlib.Contract, order *ibkrlib.RawOrder) error {
+	r.server.testSeams.orderPlaceBroker = func(_ context.Context, _ *ibkrlib.Contract, order *ibkrlib.RawOrder) error {
 		if r.sendErr != nil {
 			return r.sendErr
 		}
@@ -69,7 +69,7 @@ func newCutStepRig(t *testing.T) *cutStepRig {
 }
 
 func (r *cutStepRig) quotes() {
-	r.server.orderPreviewQuote = func(_ context.Context, contract rpc.ContractParams, _ time.Duration) (rpc.OrderQuoteSnapshot, error) {
+	r.server.testSeams.orderPreviewQuote = func(_ context.Context, contract rpc.ContractParams, _ time.Duration) (rpc.OrderQuoteSnapshot, error) {
 		bid, ask, mid := r.bid, r.ask, (r.bid+r.ask)/2
 		return rpc.OrderQuoteSnapshot{Symbol: contract.Symbol, Bid: &bid, Ask: &ask, Midpoint: &mid, DataType: rpc.MarketDataLive, QuoteQuality: "firm"}, nil
 	}
@@ -242,7 +242,7 @@ func TestMandateCutStepBeyondTheSpreadCapIsBoundedByTheGive(t *testing.T) {
 		r.writeCutSteps(new(10), new(2), tc.give)
 		r.quotes()
 		r.broker.install(r.server)
-		r.server.orderPreviewPositionImpact = fixedPreviewPosition(5, 0, rpc.OrderPositionEffectClose)
+		r.server.testSeams.orderPreviewPositionImpact = fixedPreviewPosition(5, 0, rpc.OrderPositionEffectClose)
 		row := automaticTestStockRow()
 		row.ConID, row.SecType, row.Quantity, row.Mark, row.Bid, row.Ask, row.Multiplier = 201, "OPT", 5, 0.5, new(0.48), new(0.52), 100
 		prop := r.mandateProposal(row, 5, 1, 1)
@@ -274,7 +274,7 @@ func TestMandateCutStepKeepsWhatIsLeftOfAPartFill(t *testing.T) {
 	t.Parallel()
 	r := newCutStepRig(t)
 	r.report(15)
-	r.server.orderPreviewPositionImpact = fixedPreviewPosition(25, 0, rpc.OrderPositionEffectClose)
+	r.server.testSeams.orderPreviewPositionImpact = fixedPreviewPosition(25, 0, rpc.OrderPositionEffectClose)
 	r.pass(10 * time.Minute)
 	if r.sent() != 2 || r.lastLimit() != 24.9 {
 		t.Fatalf("%d sends, last limit %v", r.sent(), r.lastLimit())

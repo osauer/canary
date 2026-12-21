@@ -40,8 +40,8 @@ func (s *Server) reserveBoundBrokerOrderID(ctx context.Context, binding brokerWr
 	if err := s.requireBrokerWriteTransactionCurrent(binding); err != nil {
 		return 0, err
 	}
-	if s.orderReserveBrokerID != nil {
-		return s.orderReserveBrokerID(ctx)
+	if s.testSeams.orderReserveBrokerID != nil {
+		return s.testSeams.orderReserveBrokerID(ctx)
 	}
 	return 0, ErrTradingDisabled
 }
@@ -51,16 +51,16 @@ func (s *Server) submitBoundConfiguredOrder(ctx context.Context, binding brokerW
 	if err := ctx.Err(); err != nil {
 		return err
 	}
-	if s.orderWriteBeforeBrokerSend != nil {
-		s.orderWriteBeforeBrokerSend()
+	if s.testSeams.orderWriteBeforeBrokerSend != nil {
+		s.testSeams.orderWriteBeforeBrokerSend()
 	}
 	return s.withBoundBrokerWriteTransaction(binding, func() error {
 		auth := s.brokerWriteAuthorization(status)
 		if !auth.Allowed {
 			return fmt.Errorf("%w: %s", ErrTradingDisabled, firstTradingBlockerMessage(auth.Blockers))
 		}
-		if s.orderPlaceBroker != nil {
-			return s.orderPlaceBroker(ctx, contract, order)
+		if s.testSeams.orderPlaceBroker != nil {
+			return s.testSeams.orderPlaceBroker(ctx, contract, order)
 		}
 		return ErrTradingDisabled
 	})

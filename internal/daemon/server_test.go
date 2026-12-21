@@ -236,7 +236,7 @@ func TestStartOpensSocketBeforeGatewayHandshake(t *testing.T) {
 
 	srv.orderJournal = newOrderJournalStore(filepath.Join(dir, "order-journal.jsonl"))
 	acceptCheck := make(chan error, 1)
-	srv.initialAcceptLoopStartedForTest = func() {
+	srv.testSeams.initialAcceptLoopStartedForTest = func() {
 		srv.mu.Lock()
 		inFlight := srv.connectInFlight
 		srv.mu.Unlock()

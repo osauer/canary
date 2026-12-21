@@ -57,7 +57,7 @@ func TestTrailNotionalReferencePriceDoesNotUnderstateBelowQuote(t *testing.T) {
 }
 
 func TestOutsideHoursRefusalAllowsNonUSDStockOnSMART(t *testing.T) {
-	night := &Server{orderStockPhaseAt: func(time.Time) (marketcal.Phase, bool) { return marketcal.PhaseOvernight, true }}
+	night := &Server{testSeams: serverTestSeams{orderStockPhaseAt: func(time.Time) (marketcal.Phase, bool) { return marketcal.PhaseOvernight, true }}}
 	eurStock := rpc.ContractParams{Symbol: "SAP", SecType: "STK", Exchange: "SMART", Currency: "EUR"}
 	if err := night.outsideHoursRefusal(eurStock, rpc.OrderTypeLMT, true, time.Unix(1, 0)); err != nil {
 		t.Fatalf("EUR stock on SMART refused during US night: %v", err)

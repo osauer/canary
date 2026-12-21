@@ -94,7 +94,7 @@ func TestOptionExerciseAuthorityFailureAfterStageMakesZeroBrokerCalls(t *testing
 	t.Parallel()
 	srv := newOrderPreviewTestServer(t, config.Trading{Mode: config.TradingModePaper})
 	brokerCalls := 0
-	srv.optionExerciseBroker = func(context.Context, ibkrlib.OptionExerciseRequest) error {
+	srv.testSeams.optionExerciseBroker = func(context.Context, ibkrlib.OptionExerciseRequest) error {
 		brokerCalls++
 		return nil
 	}
@@ -119,7 +119,7 @@ func TestOptionExerciseConsumesOneShotTokenAndSendsExactInstruction(t *testing.T
 	opp := testOptionExerciseOpportunity()
 	payload := testOptionExercisePayload(t, srv, opp, "exercise-one-shot")
 	var requests []ibkrlib.OptionExerciseRequest
-	srv.optionExerciseBroker = func(_ context.Context, req ibkrlib.OptionExerciseRequest) error {
+	srv.testSeams.optionExerciseBroker = func(_ context.Context, req ibkrlib.OptionExerciseRequest) error {
 		requests = append(requests, req)
 		return nil
 	}
@@ -137,9 +137,9 @@ func TestOptionExerciseConsumesOneShotTokenAndSendsExactInstruction(t *testing.T
 func TestOrderPlaceAuthorityFailureAfterStageMakesZeroBrokerCalls(t *testing.T) {
 	t.Parallel()
 	srv := newOrderPreviewTestServer(t, config.Trading{Mode: config.TradingModePaper})
-	srv.orderReserveBrokerID = func(context.Context) (int, error) { return 1001, nil }
+	srv.testSeams.orderReserveBrokerID = func(context.Context) (int, error) { return 1001, nil }
 	brokerCalls := 0
-	srv.orderPlaceBroker = func(context.Context, *ibkrlib.Contract, *ibkrlib.RawOrder) error {
+	srv.testSeams.orderPlaceBroker = func(context.Context, *ibkrlib.Contract, *ibkrlib.RawOrder) error {
 		brokerCalls++
 		return nil
 	}
@@ -172,7 +172,7 @@ func TestOrderCancelAuthorityFailureAfterStageMakesZeroBrokerCalls(t *testing.T)
 		t.Fatalf("seed cancel row: %v", err)
 	}
 	brokerCalls := 0
-	srv.orderCancelBroker = func(context.Context, int) error {
+	srv.testSeams.orderCancelBroker = func(context.Context, int) error {
 		brokerCalls++
 		return nil
 	}
@@ -206,7 +206,7 @@ func installAuthorityFailureAfterStage(t *testing.T, srv *Server) {
 	}
 	t.Cleanup(func() { _ = authority.Close() })
 	srv.coreStore = authority
-	srv.orderWriteBeforeBrokerSend = func() {
+	srv.testSeams.orderWriteBeforeBrokerSend = func() {
 		_, mutateErr := authority.CompareAndSwapStateDocument(context.Background(), corestore.StateDocumentCAS{
 			ScopeKey: "test", Kind: "post-stage-authority-failure", JSON: []byte(`{"version":1}`),
 		})
@@ -356,11 +356,11 @@ func TestOrderModifyMismatchAcceptsExactReduceOnly(t *testing.T) {
 	now := time.Date(2026, 7, 19, 9, 0, 0, 0, time.UTC)
 	srv.now = func() time.Time { return now }
 	seedProtectiveTrailJournal(t, srv, now)
-	srv.orderPreviewPositionImpact = func(context.Context, rpc.ContractParams, string, int) (rpc.OrderPositionImpact, error) {
+	srv.testSeams.orderPreviewPositionImpact = func(context.Context, rpc.ContractParams, string, int) (rpc.OrderPositionImpact, error) {
 		return rpc.OrderPositionImpact{Before: 50, Effect: rpc.OrderPositionEffectClose}, nil
 	}
 	var sent *ibkrlib.RawOrder
-	srv.orderPlaceBroker = func(_ context.Context, _ *ibkrlib.Contract, order *ibkrlib.RawOrder) error {
+	srv.testSeams.orderPlaceBroker = func(_ context.Context, _ *ibkrlib.Contract, order *ibkrlib.RawOrder) error {
 		copied := *order
 		sent = &copied
 		return nil
@@ -394,11 +394,11 @@ func TestOrderModifyMismatchFailsClosedWithoutPositions(t *testing.T) {
 	now := time.Date(2026, 7, 19, 9, 0, 0, 0, time.UTC)
 	srv.now = func() time.Time { return now }
 	seedProtectiveTrailJournal(t, srv, now)
-	srv.orderPreviewPositionImpact = func(context.Context, rpc.ContractParams, string, int) (rpc.OrderPositionImpact, error) {
+	srv.testSeams.orderPreviewPositionImpact = func(context.Context, rpc.ContractParams, string, int) (rpc.OrderPositionImpact, error) {
 		return rpc.OrderPositionImpact{}, fmt.Errorf("positions unavailable")
 	}
 	called := false
-	srv.orderPlaceBroker = func(context.Context, *ibkrlib.Contract, *ibkrlib.RawOrder) error {
+	srv.testSeams.orderPlaceBroker = func(context.Context, *ibkrlib.Contract, *ibkrlib.RawOrder) error {
 		called = true
 		return nil
 	}

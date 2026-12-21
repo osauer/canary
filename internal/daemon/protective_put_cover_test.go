@@ -20,13 +20,13 @@ func protectivePutTestServer(t *testing.T) (*Server, rpc.OrderPreviewParams) {
 	t.Helper()
 	s, _ := mandateTestServer(t, testMandateConstitution())
 	seedMandateHistory(t, s, 0)
-	s.mandatePositionsForTest = func(context.Context) (*rpc.PositionsResult, error) {
+	s.testSeams.mandatePositionsForTest = func(context.Context) (*rpc.PositionsResult, error) {
 		return mandateTestLongOptionBook(t, s, 60), nil
 	}
 	s.evaluateMandate(t.Context(), false)
-	s.orderPreviewPositionImpact = fixedPreviewPosition(0, 1, rpc.OrderPositionEffectOpen)
-	s.orderPreviewQuote = fixedPreviewQuote(2.9, 3.1)
-	s.orderPreviewWhatIf = func(context.Context, rpc.OrderDraft) (rpc.OrderWhatIfResult, error) {
+	s.testSeams.orderPreviewPositionImpact = fixedPreviewPosition(0, 1, rpc.OrderPositionEffectOpen)
+	s.testSeams.orderPreviewQuote = fixedPreviewQuote(2.9, 3.1)
+	s.testSeams.orderPreviewWhatIf = func(context.Context, rpc.OrderDraft) (rpc.OrderWhatIfResult, error) {
 		return rpc.OrderWhatIfResult{Status: rpc.OrderWhatIfStatusAccepted, Available: true}, nil
 	}
 	return s, rpc.OrderPreviewParams{Action: "BUY", Quantity: 1, LimitPrice: new(3.0), Contract: rpc.ContractParams{ConID: 9010, Symbol: "SYNB", SecType: "OPT", Currency: "EUR", Right: "P", Strike: 75, Expiry: "20270115", Multiplier: 100}}
@@ -37,18 +37,18 @@ func protectivePutTestServer(t *testing.T) (*Server, rpc.OrderPreviewParams) {
 func TestProtectivePutPendingPurchaseReservesCover(t *testing.T) {
 	s, _ := mandateTestServer(t, testMandateConstitution())
 	seedMandateHistory(t, s, 0)
-	s.mandatePositionsForTest = func(context.Context) (*rpc.PositionsResult, error) {
+	s.testSeams.mandatePositionsForTest = func(context.Context) (*rpc.PositionsResult, error) {
 		return mandateTestLongOptionBook(t, s, 60), nil
 	}
 	s.evaluateMandate(t.Context(), false)
-	s.orderPreviewPositionImpact = fixedPreviewPosition(0, 1, rpc.OrderPositionEffectOpen)
-	s.orderPreviewQuote = fixedPreviewQuote(2.9, 3.1)
-	s.orderPreviewWhatIf = func(context.Context, rpc.OrderDraft) (rpc.OrderWhatIfResult, error) {
+	s.testSeams.orderPreviewPositionImpact = fixedPreviewPosition(0, 1, rpc.OrderPositionEffectOpen)
+	s.testSeams.orderPreviewQuote = fixedPreviewQuote(2.9, 3.1)
+	s.testSeams.orderPreviewWhatIf = func(context.Context, rpc.OrderDraft) (rpc.OrderWhatIfResult, error) {
 		return rpc.OrderWhatIfResult{Status: rpc.OrderWhatIfStatusAccepted, Available: true}, nil
 	}
 	nextID, sent := 1000, 0
-	s.orderReserveBrokerID = func(context.Context) (int, error) { nextID++; return nextID, nil }
-	s.orderPlaceBroker = func(context.Context, *ibkr.Contract, *ibkr.RawOrder) error { sent++; return nil }
+	s.testSeams.orderReserveBrokerID = func(context.Context) (int, error) { nextID++; return nextID, nil }
+	s.testSeams.orderPlaceBroker = func(context.Context, *ibkr.Contract, *ibkr.RawOrder) error { sent++; return nil }
 	p := rpc.OrderPreviewParams{Action: "BUY", Quantity: 1, LimitPrice: new(3.0), Contract: rpc.ContractParams{ConID: 9010, Symbol: "SYNB", SecType: "OPT", Currency: "EUR", Right: "P", Strike: 75, Expiry: "20270115", Multiplier: 100}}
 	var tokens []string
 	for range 2 {
@@ -72,11 +72,11 @@ func TestProtectivePutPendingPurchaseReservesCover(t *testing.T) {
 func TestProtectivePutExternalPendingPurchaseReservesCover(t *testing.T) {
 	s, _ := mandateTestServer(t, testMandateConstitution())
 	seedMandateHistory(t, s, 0)
-	s.mandatePositionsForTest = func(context.Context) (*rpc.PositionsResult, error) {
+	s.testSeams.mandatePositionsForTest = func(context.Context) (*rpc.PositionsResult, error) {
 		return mandateTestLongOptionBook(t, s, 60), nil
 	}
 	s.evaluateMandate(t.Context(), false)
-	s.openOrderInventoryForTest = func(context.Context, bool) (ibkr.OpenOrderSnapshot, brokerStateScope, error) {
+	s.testSeams.openOrderInventoryForTest = func(context.Context, bool) (ibkr.OpenOrderSnapshot, brokerStateScope, error) {
 		scope := s.currentBrokerStateScope()
 		return ibkr.OpenOrderSnapshot{Complete: true, AsOf: s.orderNow(), Orders: []ibkr.OrderLifecycleEvent{{
 			Type: ibkr.OrderLifecycleEventOpenOrder, OrderID: 2001, ClientID: 77, ClientIDPresent: true,
@@ -140,7 +140,7 @@ func TestProtectivePutCoverCommitments(t *testing.T) {
 			case "untrusted replacement":
 				order.OrderRef = draft.OrderRef
 			}
-			s.openOrderInventoryForTest = func(context.Context, bool) (ibkr.OpenOrderSnapshot, brokerStateScope, error) {
+			s.testSeams.openOrderInventoryForTest = func(context.Context, bool) (ibkr.OpenOrderSnapshot, brokerStateScope, error) {
 				if name == "unavailable inventory" {
 					return ibkr.OpenOrderSnapshot{}, scope, errors.New("unavailable")
 				}
@@ -159,10 +159,10 @@ func TestProtectivePutRechecksCoverAtWire(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	s.orderReserveBrokerID = func(context.Context) (int, error) { return 1001, nil }
+	s.testSeams.orderReserveBrokerID = func(context.Context) (int, error) { return 1001, nil }
 	sent := 0
-	s.orderPlaceBroker = func(context.Context, *ibkr.Contract, *ibkr.RawOrder) error { sent++; return nil }
-	s.orderWriteBeforeBrokerSend = func() {
+	s.testSeams.orderPlaceBroker = func(context.Context, *ibkr.Contract, *ibkr.RawOrder) error { sent++; return nil }
+	s.testSeams.orderWriteBeforeBrokerSend = func() {
 		other := preview.Draft
 		other.OrderRef = "other-cover"
 		event := orderJournalEventForDraft(other, orderJournalEventSendAttempted, s.currentTradingStatus(), "other-token", 1002, s.orderNow())
@@ -184,9 +184,9 @@ func TestProtectivePutRequiresReflectedFills(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			s.orderReserveBrokerID = func(context.Context) (int, error) { return 1001, nil }
+			s.testSeams.orderReserveBrokerID = func(context.Context) (int, error) { return 1001, nil }
 			sent := 0
-			s.orderPlaceBroker = func(context.Context, *ibkr.Contract, *ibkr.RawOrder) error { sent++; return nil }
+			s.testSeams.orderPlaceBroker = func(context.Context, *ibkr.Contract, *ibkr.RawOrder) error { sent++; return nil }
 			draft := preview.Draft
 			draft.OrderRef = "unreflected-fill"
 			if name == "stock sale" {
@@ -200,7 +200,7 @@ func TestProtectivePutRequiresReflectedFills(t *testing.T) {
 				event.StrategyGroup = &rpc.StrategyOrderDraft{Legs: []rpc.StrategyOrderLeg{{Contract: p.Contract, Ratio: 1, Quantity: 2, Action: "BUY"}}}
 				// Zero remaining after a fully filled broker BAG leaves no pending
 				// reservation. Its typed legs still need the correlated receipt.
-				s.openOrderInventoryForTest = func(context.Context, bool) (ibkr.OpenOrderSnapshot, brokerStateScope, error) {
+				s.testSeams.openOrderInventoryForTest = func(context.Context, bool) (ibkr.OpenOrderSnapshot, brokerStateScope, error) {
 					scope := s.currentBrokerStateScope()
 					return ibkr.OpenOrderSnapshot{Complete: true, AsOf: s.orderNow(), Orders: []ibkr.OrderLifecycleEvent{{
 						Type: ibkr.OrderLifecycleEventOpenOrder, OrderID: 1002, ClientID: event.ClientID, ClientIDPresent: true,
@@ -211,7 +211,7 @@ func TestProtectivePutRequiresReflectedFills(t *testing.T) {
 			if err := s.orderJournal.Append(event); err != nil {
 				t.Fatal(err)
 			}
-			s.reduceFillSnapshotForTest = func(context.Context, time.Duration) ([]*ibkr.RawPosition, error) {
+			s.testSeams.reduceFillSnapshotForTest = func(context.Context, time.Duration) ([]*ibkr.RawPosition, error) {
 				if name == "stock sale" {
 					return nil, nil // the shares have gone, unlike the kept book
 				}
@@ -256,11 +256,11 @@ func TestProtectivePutBindsFillFrontierThroughWire(t *testing.T) {
 		t.Fatal(err)
 	}
 	generation := uint64(1)
-	s.reduceFillGenerationForTest = func() uint64 { return generation }
-	s.orderReserveBrokerID = func(context.Context) (int, error) { return 1001, nil }
+	s.testSeams.reduceFillGenerationForTest = func() uint64 { return generation }
+	s.testSeams.orderReserveBrokerID = func(context.Context) (int, error) { return 1001, nil }
 	sent := 0
-	s.orderPlaceBroker = func(context.Context, *ibkr.Contract, *ibkr.RawOrder) error { sent++; return nil }
-	s.orderWriteBeforeBrokerSend = func() { generation++ }
+	s.testSeams.orderPlaceBroker = func(context.Context, *ibkr.Contract, *ibkr.RawOrder) error { sent++; return nil }
+	s.testSeams.orderWriteBeforeBrokerSend = func() { generation++ }
 	if _, err := s.placeOrder(t.Context(), rpc.OrderPlaceParams{PreviewToken: preview.PreviewToken}); err == nil || !strings.Contains(err.Error(), "broker fills or session changed") || sent != 0 {
 		t.Fatalf("new fill reached the wire on old cover evidence: err=%v sends=%d", err, sent)
 	}
@@ -275,7 +275,7 @@ func TestProtectivePutModificationExcludesOnlyItsOwnReservation(t *testing.T) {
 	if err := s.orderJournal.Append(event); err != nil {
 		t.Fatal(err)
 	}
-	s.openOrderInventoryForTest = func(context.Context, bool) (ibkr.OpenOrderSnapshot, brokerStateScope, error) {
+	s.testSeams.openOrderInventoryForTest = func(context.Context, bool) (ibkr.OpenOrderSnapshot, brokerStateScope, error) {
 		scope := s.currentBrokerStateScope()
 		return ibkr.OpenOrderSnapshot{Complete: true, AsOf: s.orderNow(), Orders: []ibkr.OrderLifecycleEvent{{
 			Type: ibkr.OrderLifecycleEventOpenOrder, OrderID: 1002, ClientID: event.ClientID, ClientIDPresent: true, Account: scope.Account,
@@ -289,7 +289,7 @@ func TestProtectivePutModificationExcludesOnlyItsOwnReservation(t *testing.T) {
 		t.Fatalf("same covered purchase could not be repriced: %v", err)
 	}
 	sent := 0
-	s.orderPlaceBroker = func(context.Context, *ibkr.Contract, *ibkr.RawOrder) error { sent++; return nil }
+	s.testSeams.orderPlaceBroker = func(context.Context, *ibkr.Contract, *ibkr.RawOrder) error { sent++; return nil }
 	result, err := s.modifyOrder(t.Context(), rpc.OrderModifyParams{ID: draft.OrderRef, PreviewToken: preview.PreviewToken})
 	if err != nil || result == nil || !result.Accepted || sent != 1 {
 		t.Fatalf("same covered purchase modification: result=%+v err=%v sends=%d", result, err, sent)
@@ -326,7 +326,7 @@ func TestProtectivePutAddRoomUsesCurrentCommitments(t *testing.T) {
 			case "both":
 				orders, want = []ibkr.OrderLifecycleEvent{put, stock}, 1
 			}
-			s.openOrderInventoryForTest = func(context.Context, bool) (ibkr.OpenOrderSnapshot, brokerStateScope, error) {
+			s.testSeams.openOrderInventoryForTest = func(context.Context, bool) (ibkr.OpenOrderSnapshot, brokerStateScope, error) {
 				if name == "inventory unavailable" {
 					return ibkr.OpenOrderSnapshot{}, scope, errors.New("unavailable")
 				}

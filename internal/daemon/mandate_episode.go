@@ -48,8 +48,8 @@ type mandateEpisodeClock struct {
 // mandateBreach reads the reduction's state and open episode from the
 // proposals snapshot; ok is false when there is no snapshot to read.
 func (s *Server) mandateBreach() (state, episode string, ok bool) {
-	if s.mandateBreachForTest != nil {
-		state, episode = s.mandateBreachForTest()
+	if s.testSeams.mandateBreachForTest != nil {
+		state, episode = s.testSeams.mandateBreachForTest()
 		return state, episode, true
 	}
 	if s.tradeProposals == nil {

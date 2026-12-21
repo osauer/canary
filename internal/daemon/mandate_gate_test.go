@@ -45,16 +45,16 @@ func mandateTestServer(t *testing.T, c *risk.Constitution) (*Server, *riskCapita
 	srv, st, _, _ := brakeTestServer(t)
 	srv.now = func() time.Time { return mandateTestNow }
 	// Option admission requires a complete current all-client inventory.
-	srv.openOrderInventoryForTest = func(context.Context, bool) (ibkr.OpenOrderSnapshot, brokerStateScope, error) {
+	srv.testSeams.openOrderInventoryForTest = func(context.Context, bool) (ibkr.OpenOrderSnapshot, brokerStateScope, error) {
 		return ibkr.OpenOrderSnapshot{Complete: true, AsOf: srv.orderNow()}, srv.currentBrokerStateScope(), nil
 	}
 	// The broker's independent receipt agrees with the fixture book unless a
 	// test overrides it to exercise fills, missing scope or other drift.
-	srv.reduceFillSnapshotForTest = func(ctx context.Context, _ time.Duration) ([]*ibkr.RawPosition, error) {
-		if srv.mandatePositionsForTest == nil {
+	srv.testSeams.reduceFillSnapshotForTest = func(ctx context.Context, _ time.Duration) ([]*ibkr.RawPosition, error) {
+		if srv.testSeams.mandatePositionsForTest == nil {
 			return nil, errors.New("fixture positions unavailable")
 		}
-		positions, err := srv.mandatePositionsForTest(ctx)
+		positions, err := srv.testSeams.mandatePositionsForTest(ctx)
 		if err != nil || positions == nil {
 			return nil, err
 		}
@@ -200,7 +200,7 @@ func mandateTestOverLossServer(t *testing.T) (*Server, *rpc.MandateRiskResult) {
 	c.Mandate.GapRoomPct = new(100.0)
 	srv, _ := mandateTestServer(t, c)
 	seedMandateHistory(t, srv, 0)
-	srv.mandatePositionsForTest = func(context.Context) (*rpc.PositionsResult, error) { return mandateTestPositionsOverLoss(), nil }
+	srv.testSeams.mandatePositionsForTest = func(context.Context) (*rpc.PositionsResult, error) { return mandateTestPositionsOverLoss(), nil }
 	res := srv.evaluateMandate(t.Context(), false)
 	v := res.Verdict
 	if !res.Active || v == nil || v.Status != mandate.StatusReduce || v.Loss == nil || v.Loss.TotalBase <= v.Loss.RoomBase || v.Stresses == nil || len(v.Stresses.GapBreaches) != 0 {
@@ -224,7 +224,7 @@ var mandateOpen = rpc.OrderPositionImpact{Before: 0, After: 100, Effect: rpc.Ord
 func TestMandateGateRefusesAdditionsOverBudget(t *testing.T) {
 	srv, _ := mandateTestOverLossServer(t)
 	// This case specifically exercises unavailable broker stop inventory.
-	srv.openOrderInventoryForTest = nil
+	srv.testSeams.openOrderInventoryForTest = nil
 	res := srv.evaluateMandate(t.Context(), false)
 	if math.Abs(res.Verdict.Loss.TotalBase-71640) > 1e-6 || math.Abs(res.Verdict.Loss.RoomBase-69000) > 1e-6 || res.Verdict.Loss.PremiumBase != res.Verdict.Loss.TotalBase {
 		t.Fatalf("loss %+v, want 71,640 EUR of premium against the 69,000 EUR room", res.Verdict.Loss)
@@ -242,8 +242,8 @@ func TestMandateGateRefusesAdditionsOverBudget(t *testing.T) {
 		t.Fatalf("evidence %+v", res.Evidence)
 	}
 
-	srv.orderPreviewQuote = fixedPreviewQuote(99, 101)
-	srv.orderPreviewPositionImpact = fixedPreviewPosition(0, 100, rpc.OrderPositionEffectOpen)
+	srv.testSeams.orderPreviewQuote = fixedPreviewQuote(99, 101)
+	srv.testSeams.orderPreviewPositionImpact = fixedPreviewPosition(0, 100, rpc.OrderPositionEffectOpen)
 	limit := 100.0
 	_, err := srv.previewOrder(t.Context(), rpc.OrderPreviewParams{Action: "buy", Quantity: 10, LimitPrice: &limit,
 		Contract: rpc.ContractParams{ConID: 9002, Symbol: "SYNB", SecType: "STK", Currency: "EUR"}})
@@ -277,7 +277,7 @@ func TestMandateScheduledVerdictCountsAnObservationLandingAsItStarts(t *testing.
 	c := testMandateConstitution()
 	srv, st := mandateTestServer(t, c)
 	seedMandateHistory(t, srv, 0)
-	srv.mandatePositionsForTest = func(context.Context) (*rpc.PositionsResult, error) { return mandateTestPositions(3000), nil }
+	srv.testSeams.mandatePositionsForTest = func(context.Context) (*rpc.PositionsResult, error) { return mandateTestPositions(3000), nil }
 	var mu sync.Mutex
 	clock := mandateTestNow
 	landed := mandateTestNow.Add(50 * time.Millisecond)
@@ -316,7 +316,7 @@ func TestMandateScheduledVerdictCountsAnObservationLandingAsItStarts(t *testing.
 func TestMandateGateUnknownOnStaleHistoryThenReleasesWithin(t *testing.T) {
 	srv, _ := mandateTestServer(t, testMandateConstitution())
 	seedMandateHistory(t, srv, 3)
-	srv.mandatePositionsForTest = func(context.Context) (*rpc.PositionsResult, error) { return mandateTestPositions(100), nil }
+	srv.testSeams.mandatePositionsForTest = func(context.Context) (*rpc.PositionsResult, error) { return mandateTestPositions(100), nil }
 	res := srv.evaluateMandate(t.Context(), false)
 	if res.Verdict.Status != mandate.StatusUnknown || !strings.Contains(strings.Join(res.Verdict.Reasons, " "), "SYNA is stale") {
 		t.Fatalf("stale history: %s %v", res.Verdict.Status, res.Verdict.Reasons)
@@ -354,7 +354,7 @@ func TestMandateGateUnknownOnStaleHistoryThenReleasesWithin(t *testing.T) {
 func TestMandateGateIncrementalCheckRefusesAnAdditionOverBudget(t *testing.T) {
 	srv, _ := mandateTestServer(t, testMandateConstitution())
 	seedMandateHistory(t, srv, 0)
-	srv.mandatePositionsForTest = func(context.Context) (*rpc.PositionsResult, error) { return mandateTestPositions(100), nil }
+	srv.testSeams.mandatePositionsForTest = func(context.Context) (*rpc.PositionsResult, error) { return mandateTestPositions(100), nil }
 	res := srv.evaluateMandate(t.Context(), false)
 	if res.Verdict.Status != mandate.StatusWithin {
 		t.Fatalf("book: %s %v", res.Verdict.Status, res.Verdict.Reasons)
@@ -403,7 +403,7 @@ func TestMandateGateIncrementalCheckRefusesAnAdditionOverBudget(t *testing.T) {
 func TestMandateGateMeasuresANameTheBookDoesNotHold(t *testing.T) {
 	srv, _ := mandateTestServer(t, testMandateConstitution())
 	seedMandateHistory(t, srv, 0)
-	srv.mandatePositionsForTest = func(context.Context) (*rpc.PositionsResult, error) { return mandateTestPositions(100), nil }
+	srv.testSeams.mandatePositionsForTest = func(context.Context) (*rpc.PositionsResult, error) { return mandateTestPositions(100), nil }
 	if res := srv.evaluateMandate(t.Context(), false); res.Verdict.Status != mandate.StatusWithin {
 		t.Fatalf("book: %s %v", res.Verdict.Status, res.Verdict.Reasons)
 	}
@@ -476,7 +476,7 @@ func TestMandateRoomZeroVerdictCrossesTheWire(t *testing.T) {
 	observeWithPnL(st, c, 300000, 0, mandateTestNow.Add(-90*time.Second))
 	observeWithPnL(st, c, 220000, -80000, mandateTestNow.Add(-time.Minute))
 	seedMandateHistory(t, srv, 0)
-	srv.mandatePositionsForTest = func(context.Context) (*rpc.PositionsResult, error) { return mandateTestPositions(100), nil }
+	srv.testSeams.mandatePositionsForTest = func(context.Context) (*rpc.PositionsResult, error) { return mandateTestPositions(100), nil }
 	res := srv.evaluateMandate(t.Context(), false)
 	v := res.Verdict
 	if v == nil || v.Status != mandate.StatusReduce || v.Capital.Room != 0 || v.Capital.BudgetAnnualSD != 0 || v.Risk == nil || v.Risk.SDAnnualBase <= 0 || !math.IsInf(v.Risk.RatioToBudget, 1) {
@@ -515,11 +515,11 @@ func TestMandateAbsentChangesNothing(t *testing.T) {
 	srv, st, c, now := brakeTestServer(t)
 	st.Observe(260000, now.Add(-2*time.Minute), c, testLiveObserveScope, true)
 	fetches := 0
-	srv.mandateHistoryFetchForTest = func(context.Context, rpc.MarketHistoryParams, int, time.Time) (*rpc.MarketHistoryResult, error) {
+	srv.testSeams.mandateHistoryFetchForTest = func(context.Context, rpc.MarketHistoryParams, int, time.Time) (*rpc.MarketHistoryResult, error) {
 		fetches++
 		return nil, errors.New("must not be called")
 	}
-	srv.mandatePositionsForTest = func(context.Context) (*rpc.PositionsResult, error) { return mandateTestPositions(3000), nil }
+	srv.testSeams.mandatePositionsForTest = func(context.Context) (*rpc.PositionsResult, error) { return mandateTestPositions(3000), nil }
 	srv.refreshMandateHistoryOnce(t.Context())
 	srv.refreshMandateVerdict(t.Context())
 	if fetches != 0 {
@@ -532,7 +532,7 @@ func TestMandateAbsentChangesNothing(t *testing.T) {
 	if err != nil || res.Active || res.Verdict != nil || res.Gate.RefusesAdditions || !strings.Contains(res.Message, "no [mandate] table") {
 		t.Fatalf("inactive result: %+v err %v", res, err)
 	}
-	srv.orderPreviewPositionImpact = fixedPreviewPosition(0, 100, rpc.OrderPositionEffectOpen)
+	srv.testSeams.orderPreviewPositionImpact = fixedPreviewPosition(0, 100, rpc.OrderPositionEffectOpen)
 	if _, err := srv.previewOrder(t.Context(), brakeStockBuy()); err != nil {
 		t.Fatalf("buy without a mandate: %v", err)
 	}
@@ -548,7 +548,7 @@ func TestMandateIncompleteTableRefusesAdditions(t *testing.T) {
 	c.Mandate.GapRoomPct = nil
 	srv, _ := mandateTestServer(t, c)
 	seedMandateHistory(t, srv, 0)
-	srv.mandatePositionsForTest = func(context.Context) (*rpc.PositionsResult, error) { return mandateTestPositions(100), nil }
+	srv.testSeams.mandatePositionsForTest = func(context.Context) (*rpc.PositionsResult, error) { return mandateTestPositions(100), nil }
 	res := srv.evaluateMandate(t.Context(), false)
 	if res.Verdict.Status != mandate.StatusUnknown || !strings.Contains(strings.Join(res.Verdict.Reasons, " "), "mandate.gap_room_pct") || len(res.Policy.Unapproved) != 1 {
 		t.Fatalf("incomplete table: %s %v %+v", res.Verdict.Status, res.Verdict.Reasons, res.Policy)
@@ -780,7 +780,7 @@ func TestMandateUnexplainedEquityMoveHoldsTheRoom(t *testing.T) {
 func TestMandateSuspectedFlowMakesTheVerdictUnknown(t *testing.T) {
 	srv, st := mandateTestServer(t, testMandateConstitution())
 	seedMandateHistory(t, srv, 0)
-	srv.mandatePositionsForTest = func(context.Context) (*rpc.PositionsResult, error) { return mandateTestPositions(1000), nil }
+	srv.testSeams.mandatePositionsForTest = func(context.Context) (*rpc.PositionsResult, error) { return mandateTestPositions(1000), nil }
 	if res := srv.evaluateMandate(t.Context(), false); res.Verdict.Status != mandate.StatusWithin {
 		t.Fatalf("baseline verdict %s %v", res.Verdict.Status, res.Verdict.Reasons)
 	}
@@ -827,7 +827,7 @@ func TestMandateHistoryRefreshOncePerSessionAndFreshness(t *testing.T) {
 	srv, _ := mandateTestServer(t, testMandateConstitution())
 	dates := mandateTestDates(mandateHistoryKeep + 10)
 	fetches := 0
-	srv.mandateHistoryFetchForTest = func(_ context.Context, p rpc.MarketHistoryParams, tail int, now time.Time) (*rpc.MarketHistoryResult, error) {
+	srv.testSeams.mandateHistoryFetchForTest = func(_ context.Context, p rpc.MarketHistoryParams, tail int, now time.Time) (*rpc.MarketHistoryResult, error) {
 		fetches++
 		if tail != -mandateHistoryFetchDays || p.Range != "5Y" {
 			t.Fatalf("fetch asked for %d days of %s", tail, p.Range)
@@ -900,7 +900,7 @@ func TestMandateGateRefusesAnAdditionThatBreachesAGapCap(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	srv.mandatePositionsForTest = func(context.Context) (*rpc.PositionsResult, error) { return mandateTestPositions(100), nil }
+	srv.testSeams.mandatePositionsForTest = func(context.Context) (*rpc.PositionsResult, error) { return mandateTestPositions(100), nil }
 	res := srv.evaluateMandate(t.Context(), false)
 	if res.Verdict.Status != mandate.StatusWithin {
 		t.Fatalf("book: %s %v", res.Verdict.Status, res.Verdict.Reasons)
@@ -1008,7 +1008,7 @@ func TestMandateMeasuresIBCFOnTheIndex(t *testing.T) {
 			t.Fatalf("the book reads an IBCF series: %+v", need)
 		}
 	}
-	srv.mandatePositionsForTest = func(context.Context) (*rpc.PositionsResult, error) { return pos, nil }
+	srv.testSeams.mandatePositionsForTest = func(context.Context) (*rpc.PositionsResult, error) { return pos, nil }
 	res := srv.evaluateMandate(t.Context(), false)
 	if res.Verdict.Status != mandate.StatusWithin {
 		t.Fatalf("book with IBCF: %s %v", res.Verdict.Status, res.Verdict.Reasons)
@@ -1022,7 +1022,7 @@ func TestMandateMeasuresIBCFOnTheIndex(t *testing.T) {
 	if !found {
 		t.Fatalf("IBCF not measured at beta 1: %+v", res.Verdict.Underlyings)
 	}
-	srv.mandatePositionsForTest = func(context.Context) (*rpc.PositionsResult, error) { return mandateTestPositions(100), nil }
+	srv.testSeams.mandatePositionsForTest = func(context.Context) (*rpc.PositionsResult, error) { return mandateTestPositions(100), nil }
 	if res := srv.evaluateMandate(t.Context(), false); res.Verdict.Status != mandate.StatusWithin {
 		t.Fatalf("book: %s %v", res.Verdict.Status, res.Verdict.Reasons)
 	}
@@ -1053,7 +1053,7 @@ func TestMandateMeasuresIBCFOnTheIndex(t *testing.T) {
 func TestMandateGateFailsClosedOnUnpricedOptions(t *testing.T) {
 	srv, _ := mandateTestServer(t, testMandateConstitution())
 	seedMandateHistory(t, srv, 0)
-	srv.mandatePositionsForTest = func(context.Context) (*rpc.PositionsResult, error) { return mandateTestPositions(100), nil }
+	srv.testSeams.mandatePositionsForTest = func(context.Context) (*rpc.PositionsResult, error) { return mandateTestPositions(100), nil }
 	if res := srv.evaluateMandate(t.Context(), false); res.Verdict.Status != mandate.StatusWithin {
 		t.Fatalf("book: %s %v", res.Verdict.Status, res.Verdict.Reasons)
 	}
@@ -1158,7 +1158,7 @@ func TestMandateGatePassesBillPurchasesOnly(t *testing.T) {
 			c.Mandate.GapRoomPct = new(tc.gapRoom)
 			srv, _ := mandateTestServer(t, c)
 			seedMandateHistory(t, srv, tc.lag)
-			srv.mandatePositionsForTest = func(context.Context) (*rpc.PositionsResult, error) { return tc.pos, nil }
+			srv.testSeams.mandatePositionsForTest = func(context.Context) (*rpc.PositionsResult, error) { return tc.pos, nil }
 			if res := srv.evaluateMandate(t.Context(), false); res.Verdict.Status != tc.status || !res.Gate.RefusesAdditions {
 				t.Fatalf("fixture verdict %s %v gate %+v, want %s refusing additions", res.Verdict.Status, res.Verdict.Reasons, res.Gate, tc.status)
 			}
@@ -1462,7 +1462,7 @@ func TestMandateGateJudgesAnOptionBuyByTheLossRoom(t *testing.T) {
 	seedMandateHistory(t, srv, 0)
 	// 15 SYNB calls: 30,000 EUR of value (27,000 paid), inside the 69,000 EUR
 	// room, the name inside its 45,000 EUR premium limit.
-	srv.mandatePositionsForTest = func(context.Context) (*rpc.PositionsResult, error) {
+	srv.testSeams.mandatePositionsForTest = func(context.Context) (*rpc.PositionsResult, error) {
 		pos := mandateTestUngrouped(100)
 		iv := 0.3
 		mv := 15 * 100 * 20.0

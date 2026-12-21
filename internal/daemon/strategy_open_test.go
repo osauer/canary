@@ -179,7 +179,7 @@ func TestStrategyOpenGroupIsTheHeldStrategy(t *testing.T) {
 func TestStrategyOpenIsJudgedAsAnOptionBuy(t *testing.T) {
 	srv, _ := mandateTestServer(t, testMandateConstitution())
 	seedMandateHistory(t, srv, 0)
-	srv.mandatePositionsForTest = func(context.Context) (*rpc.PositionsResult, error) {
+	srv.testSeams.mandatePositionsForTest = func(context.Context) (*rpc.PositionsResult, error) {
 		return mandateTestPositions(100), nil
 	}
 	res := srv.evaluateMandate(t.Context(), false)

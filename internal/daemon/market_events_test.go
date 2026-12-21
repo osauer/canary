@@ -765,9 +765,11 @@ func TestStressEvaluationTickRejectsRestampedCachedAccountFallback(t *testing.T)
 func runStressAuthorityTick(t *testing.T, reader *stressAuthorityTestReader) stressDecisionLine {
 	t.Helper()
 	server := &Server{
-		logger:                              NewLogger(&bytes.Buffer{}, "error"),
-		stressDecisions:                     &stressDecisionJournal{path: filepath.Join(t.TempDir(), "canary-decisions.jsonl")},
-		stressEvaluationSourceReaderForTest: reader,
+		logger:          NewLogger(&bytes.Buffer{}, "error"),
+		stressDecisions: &stressDecisionJournal{path: filepath.Join(t.TempDir(), "canary-decisions.jsonl")},
+		testSeams: serverTestSeams{
+			stressEvaluationSourceReaderForTest: reader,
+		},
 	}
 	if !server.stressEvaluationTick(t.Context()) {
 		t.Fatal("stress evaluation tick did not publish")

@@ -18,7 +18,7 @@ import (
 
 func TestAuditExerciseReservesUnderlyingAcrossDistinctPuts(t *testing.T) {
 	srv := newOrderPreviewTestServer(t, config.Trading{Mode: config.TradingModePaper})
-	srv.openOrderInventoryForTest = func(context.Context, bool) (ibkrlib.OpenOrderSnapshot, brokerStateScope, error) {
+	srv.testSeams.openOrderInventoryForTest = func(context.Context, bool) (ibkrlib.OpenOrderSnapshot, brokerStateScope, error) {
 		return ibkrlib.OpenOrderSnapshot{Complete: true, AsOf: srv.orderNow()}, brokerStateScope{Account: "DU1234567", Mode: rpc.AccountModePaper}, nil
 	}
 	opp := testOptionExerciseOpportunity()
@@ -27,7 +27,7 @@ func TestAuditExerciseReservesUnderlyingAcrossDistinctPuts(t *testing.T) {
 	opp.UnderlyingQuantityBefore, opp.UnderlyingQuantityAfter = 100, 0
 	first := testOptionExercisePayload(t, srv, opp, "audit-exercise-first")
 	calls := 0
-	srv.optionExerciseBroker = func(context.Context, ibkrlib.OptionExerciseRequest) error { calls++; return nil }
+	srv.testSeams.optionExerciseBroker = func(context.Context, ibkrlib.OptionExerciseRequest) error { calls++; return nil }
 	if err := srv.submitOptionExercise(t.Context(), first, opp, 1, rpc.OrderOriginHumanTTY); err != nil {
 		t.Fatalf("first exercise: %v", err)
 	}
@@ -58,7 +58,7 @@ func TestReviewPendingExerciseReservesUnderlyingAgainstOrdinarySale(t *testing.T
 	opp.PortfolioGeneration = 1
 	payload := testOptionExercisePayload(t, r.srv, opp, "synthetic-pending-exercise")
 	calls := 0
-	r.srv.optionExerciseBroker = func(context.Context, ibkrlib.OptionExerciseRequest) error { calls++; return nil }
+	r.srv.testSeams.optionExerciseBroker = func(context.Context, ibkrlib.OptionExerciseRequest) error { calls++; return nil }
 	if err := r.srv.submitOptionExercise(t.Context(), payload, opp, 1, rpc.OrderOriginHumanTTY); err != nil {
 		t.Fatalf("exercise setup refused: %v", err)
 	}
@@ -70,13 +70,13 @@ func TestReviewPendingExerciseReservesUnderlyingAgainstOrdinarySale(t *testing.T
 }
 
 func installExerciseSnapshotFixture(s *Server, opp rpc.Opportunity) {
-	if s.openOrderInventoryForTest == nil {
-		s.openOrderInventoryForTest = func(context.Context, bool) (ibkrlib.OpenOrderSnapshot, brokerStateScope, error) {
+	if s.testSeams.openOrderInventoryForTest == nil {
+		s.testSeams.openOrderInventoryForTest = func(context.Context, bool) (ibkrlib.OpenOrderSnapshot, brokerStateScope, error) {
 			return ibkrlib.OpenOrderSnapshot{Complete: true, AsOf: s.orderNow()}, brokerStateScope{Account: opp.PortfolioAccount, Mode: rpc.AccountModePaper}, nil
 		}
 	}
-	if s.reduceFillSnapshotForTest == nil {
-		s.reduceFillSnapshotForTest = func(context.Context, time.Duration) ([]*ibkrlib.RawPosition, error) {
+	if s.testSeams.reduceFillSnapshotForTest == nil {
+		s.testSeams.reduceFillSnapshotForTest = func(context.Context, time.Duration) ([]*ibkrlib.RawPosition, error) {
 			return []*ibkrlib.RawPosition{{Account: opp.PortfolioAccount, Contract: *previewIBKRContract(opp.Contract), Position: opp.PositionQuantity}, {Account: opp.PortfolioAccount, Contract: *previewIBKRContract(opp.UnderlyingContract), Position: opp.UnderlyingQuantityBefore}}, nil
 		}
 	}
@@ -84,7 +84,7 @@ func installExerciseSnapshotFixture(s *Server, opp rpc.Opportunity) {
 
 func TestReviewExerciseCannotIgnoreUnacknowledgedBuy(t *testing.T) {
 	srv := newOrderPreviewTestServer(t, config.Trading{Mode: config.TradingModePaper})
-	srv.openOrderInventoryForTest = func(context.Context, bool) (ibkrlib.OpenOrderSnapshot, brokerStateScope, error) {
+	srv.testSeams.openOrderInventoryForTest = func(context.Context, bool) (ibkrlib.OpenOrderSnapshot, brokerStateScope, error) {
 		return ibkrlib.OpenOrderSnapshot{Complete: true, AsOf: srv.orderNow()}, brokerStateScope{Account: "DU1234567", Mode: "paper"}, nil
 	}
 	opp := testOptionExerciseOpportunity()
@@ -93,7 +93,7 @@ func TestReviewExerciseCannotIgnoreUnacknowledgedBuy(t *testing.T) {
 	}
 	payload := testOptionExercisePayload(t, srv, opp, "exercise-versus-pending-buy")
 	calls := 0
-	srv.optionExerciseBroker = func(context.Context, ibkrlib.OptionExerciseRequest) error { calls++; return nil }
+	srv.testSeams.optionExerciseBroker = func(context.Context, ibkrlib.OptionExerciseRequest) error { calls++; return nil }
 	err := srv.submitOptionExercise(t.Context(), payload, opp, 1, rpc.OrderOriginHumanTTY)
 	t.Logf("exercise_error=%v exercise_frames=%d", err, calls)
 	if calls > 0 {
@@ -118,7 +118,7 @@ func TestReviewExerciseCannotBypassWorkingProtectiveStop(t *testing.T) {
 			opp.PortfolioGeneration = 1
 			payload := testOptionExercisePayload(t, r.srv, opp, "synthetic-exercise-versus-stop")
 			calls := 0
-			r.srv.optionExerciseBroker = func(context.Context, ibkrlib.OptionExerciseRequest) error { calls++; return nil }
+			r.srv.testSeams.optionExerciseBroker = func(context.Context, ibkrlib.OptionExerciseRequest) error { calls++; return nil }
 			err := r.srv.submitOptionExercise(t.Context(), payload, opp, 1, rpc.OrderOriginHumanTTY)
 			t.Logf("exercise_error=%v exercise_frames=%d still_working_stop=%g oca=%q", err, calls, r.stopRemaining, group)
 			if calls > 0 {
@@ -130,19 +130,19 @@ func TestReviewExerciseCannotBypassWorkingProtectiveStop(t *testing.T) {
 
 func TestReviewExerciseCannotIgnoreFilledBuyBeforePortfolioUpdate(t *testing.T) {
 	srv := newOrderPreviewTestServer(t, config.Trading{Mode: config.TradingModePaper})
-	srv.openOrderInventoryForTest = func(context.Context, bool) (ibkrlib.OpenOrderSnapshot, brokerStateScope, error) {
+	srv.testSeams.openOrderInventoryForTest = func(context.Context, bool) (ibkrlib.OpenOrderSnapshot, brokerStateScope, error) {
 		return ibkrlib.OpenOrderSnapshot{Complete: true, AsOf: srv.orderNow()}, brokerStateScope{Account: "DU1234567", Mode: "paper"}, nil
 	}
 	opp := testOptionExerciseOpportunity()
 	if err := srv.orderJournal.Append(orderJournalEvent{At: srv.orderNow().Add(-time.Second), Type: orderJournalEventStatusUpdated, ReservedOrderID: 1002, ClientID: 31, Account: "DU1234567", Endpoint: "127.0.0.1:4002", Mode: "paper", Symbol: opp.UnderlyingContract.Symbol, SecType: "STK", ConID: opp.UnderlyingContract.ConID, Currency: "USD", Action: rpc.OrderActionBuy, OrderType: rpc.OrderTypeLMT, Quantity: 100, Filled: 100, Remaining: 0, Status: "Filled", SendState: orderSendStateBrokerAcknowledged}); err != nil {
 		t.Fatal(err)
 	}
-	srv.reduceFillSnapshotForTest = func(context.Context, time.Duration) ([]*ibkrlib.RawPosition, error) {
+	srv.testSeams.reduceFillSnapshotForTest = func(context.Context, time.Duration) ([]*ibkrlib.RawPosition, error) {
 		return []*ibkrlib.RawPosition{{Account: opp.PortfolioAccount, Contract: *previewIBKRContract(opp.Contract), Position: 1}}, nil
 	}
 	payload := testOptionExercisePayload(t, srv, opp, "exercise-versus-pending-buy")
 	calls := 0
-	srv.optionExerciseBroker = func(context.Context, ibkrlib.OptionExerciseRequest) error { calls++; return nil }
+	srv.testSeams.optionExerciseBroker = func(context.Context, ibkrlib.OptionExerciseRequest) error { calls++; return nil }
 	err := srv.submitOptionExercise(t.Context(), payload, opp, 1, rpc.OrderOriginHumanTTY)
 	t.Logf("exercise_error=%v exercise_frames=%d", err, calls)
 	if calls > 0 {
@@ -155,10 +155,10 @@ func TestExerciseLifecycleChangeBeforeFirstByteRefusesAndReleasesUnsent(t *testi
 	opp := testOptionExerciseOpportunity()
 	payload := testOptionExercisePayload(t, s, opp, "exercise-lifecycle-race")
 	var generation uint64 = 1
-	s.reduceFillGenerationForTest = func() uint64 { return generation }
-	s.orderWriteBeforeBrokerSend = func() { generation++ }
+	s.testSeams.reduceFillGenerationForTest = func() uint64 { return generation }
+	s.testSeams.orderWriteBeforeBrokerSend = func() { generation++ }
 	calls := 0
-	s.optionExerciseBroker = func(context.Context, ibkrlib.OptionExerciseRequest) error { calls++; return nil }
+	s.testSeams.optionExerciseBroker = func(context.Context, ibkrlib.OptionExerciseRequest) error { calls++; return nil }
 	err := s.submitOptionExercise(t.Context(), payload, opp, 1, rpc.OrderOriginHumanTTY)
 	if err == nil || !strings.Contains(err.Error(), "before reduction transmission") || calls != 0 {
 		t.Fatalf("lifecycle race err=%v frames=%d", err, calls)

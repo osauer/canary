@@ -886,18 +886,18 @@ func previewPricesFromSides(p rpc.OrderPreviewParams) bool {
 // both sides: on the exact broker session it waits for a live bid and ask
 // received after the request and dates the quote by them.
 func (s *Server) fetchPreviewSidesQuote(ctx context.Context, contract rpc.ContractParams, timeout time.Duration, authority *orderPreviewBrokerAuthority) (rpc.OrderQuoteSnapshot, error) {
-	if s.orderPreviewSidesQuoteForTest != nil {
-		return s.orderPreviewSidesQuoteForTest(ctx, contract, timeout)
+	if s.testSeams.orderPreviewSidesQuoteForTest != nil {
+		return s.testSeams.orderPreviewSidesQuoteForTest(ctx, contract, timeout)
 	}
-	if s.orderPreviewQuote != nil || authority == nil {
+	if s.testSeams.orderPreviewQuote != nil || authority == nil {
 		return s.fetchPreviewQuoteBound(ctx, contract, timeout, authority)
 	}
 	return s.exactPreviewQuote(ctx, authority, contract, timeout, true)
 }
 
 func (s *Server) fetchPreviewQuoteBound(ctx context.Context, contract rpc.ContractParams, timeout time.Duration, authority *orderPreviewBrokerAuthority) (rpc.OrderQuoteSnapshot, error) {
-	if s.orderPreviewQuote != nil {
-		return s.orderPreviewQuote(ctx, contract, timeout)
+	if s.testSeams.orderPreviewQuote != nil {
+		return s.testSeams.orderPreviewQuote(ctx, contract, timeout)
 	}
 	if authority != nil {
 		return s.previewExactSessionQuote(ctx, authority, contract, timeout)
@@ -916,8 +916,8 @@ func orderPreviewTimeout(timeoutMs int) time.Duration {
 func (s *Server) fetchPreviewWhatIfBound(ctx context.Context, status rpc.TradingStatus, draft rpc.OrderDraft, timeout time.Duration, authority *orderPreviewBrokerAuthority) (rpc.OrderWhatIfResult, error) {
 	whatIfCtx, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
-	if s.orderPreviewWhatIf != nil {
-		return s.orderPreviewWhatIf(whatIfCtx, draft)
+	if s.testSeams.orderPreviewWhatIf != nil {
+		return s.testSeams.orderPreviewWhatIf(whatIfCtx, draft)
 	}
 	var c *ibkrlib.Connector
 	if authority != nil {
@@ -954,10 +954,10 @@ func (s *Server) fetchModifyPreviewWhatIfBound(ctx context.Context, status rpc.T
 	if err != nil {
 		return rpc.OrderWhatIfResult{}, err
 	}
-	if s.orderPreviewWhatIf != nil {
+	if s.testSeams.orderPreviewWhatIf != nil {
 		wireDraft := draft
 		wireDraft.Quantity = order.TotalQty
-		return s.orderPreviewWhatIf(whatIfCtx, wireDraft)
+		return s.testSeams.orderPreviewWhatIf(whatIfCtx, wireDraft)
 	}
 	var c *ibkrlib.Connector
 	if authority != nil {
@@ -1557,8 +1557,8 @@ func (s *Server) previewExactSessionQuote(ctx context.Context, authority *orderP
 // of its authority; requireBidAsk waits for, and dates the quote by, a live
 // bid and ask received after the request.
 func (s *Server) exactPreviewQuote(ctx context.Context, authority *orderPreviewBrokerAuthority, contract rpc.ContractParams, timeout time.Duration, requireBidAsk bool) (rpc.OrderQuoteSnapshot, error) {
-	if s.orderPreviewExactQuoteForTest != nil {
-		return s.orderPreviewExactQuoteForTest(ctx, contract, timeout, requireBidAsk)
+	if s.testSeams.orderPreviewExactQuoteForTest != nil {
+		return s.testSeams.orderPreviewExactQuoteForTest(ctx, contract, timeout, requireBidAsk)
 	}
 	if authority == nil || authority.connector == nil || contract.ConID <= 0 || !s.orderPreviewBrokerAuthorityCurrent(authority) {
 		return rpc.OrderQuoteSnapshot{}, fmt.Errorf("%w: exact broker quote authority is unavailable", ErrTradingDisabled)

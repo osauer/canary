@@ -147,8 +147,8 @@ func instrumentRequestKey(inst register.Instrument) string {
 // coreListings asks the broker for listings: the gateway's lookup, or the
 // test's.
 func (s *Server) coreListings(ctx context.Context, request ibkrlib.ListingRequest) ([]ibkrlib.Listing, *ibkrlib.BondLookupTrace, error) {
-	if s.coreListingsForTest != nil {
-		return s.coreListingsForTest(ctx, request)
+	if s.testSeams.coreListingsForTest != nil {
+		return s.testSeams.coreListingsForTest(ctx, request)
 	}
 	c := s.gatewayConnector()
 	if c == nil {

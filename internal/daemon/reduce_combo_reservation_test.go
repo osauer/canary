@@ -55,7 +55,7 @@ func TestReduceReservesWorkingComboLegs(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			srv, _ := newReducePreviewTestServer(t, reduceTestOptionRow(5))
-			srv.reduceFillSnapshotForTest = func(context.Context, time.Duration) ([]*ibkrlib.RawPosition, error) {
+			srv.testSeams.reduceFillSnapshotForTest = func(context.Context, time.Duration) ([]*ibkrlib.RawPosition, error) {
 				return []*ibkrlib.RawPosition{{Account: srv.currentBrokerStateScope().Account, Contract: ibkrlib.Contract{ConID: reduceTestOptionConID}, Position: 5}}, nil
 			}
 			var legs []rpc.StrategyOrderLeg

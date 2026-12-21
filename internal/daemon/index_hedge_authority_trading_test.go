@@ -36,7 +36,7 @@ func TestIndexHedgeAuthorityDirectPlaceCountsOtherHeldMonths(t *testing.T) {
 	s := hedgeOrderServer(t, 25, mandateReductionStock("SPY", 9101, 3000, 50))
 	r := newHedgeSendRig(t, s)
 	token := hedgeAuthorityToken(t, s)
-	pos, _ := s.reducePositionsForTest(t.Context())
+	pos, _ := s.testSeams.reducePositionsForTest(t.Context())
 	pos.Stocks = append(pos.Stocks, mandateReductionFuture(hedgeTestConID+1, -25, 6000))
 	_, err := s.placeOrder(t.Context(), rpc.OrderPlaceParams{PreviewToken: token})
 	if err == nil || len(r.sends()) != 0 || !strings.Contains(err.Error(), "whole-book") {
@@ -49,7 +49,7 @@ func TestIndexHedgeAuthorityFillMustReachWholeBook(t *testing.T) {
 	r := newHedgeSendRig(t, s)
 	token := hedgeAuthorityToken(t, s)
 	appendHedgeAuthorityFill(t, s, hedgeTestConID+1, 2)
-	s.reduceFillSnapshotForTest = func(context.Context, time.Duration) ([]*ibkr.RawPosition, error) {
+	s.testSeams.reduceFillSnapshotForTest = func(context.Context, time.Duration) ([]*ibkr.RawPosition, error) {
 		return []*ibkr.RawPosition{{Account: s.currentBrokerStateScope().Account, Contract: ibkr.Contract{ConID: hedgeTestConID + 1}, Position: -2}}, nil
 	}
 	_, err := s.placeOrder(t.Context(), rpc.OrderPlaceParams{PreviewToken: token})
@@ -75,9 +75,9 @@ func TestIndexHedgeAuthorityRechecksCapAndLifecycleAtWire(t *testing.T) {
 			s := hedgeOrderServer(t, 25, mandateReductionStock("SPY", 9101, 3000, 50), mandateReductionFuture(hedgeTestConID+1, -2, 6000))
 			r := newHedgeSendRig(t, s)
 			generation := uint64(1)
-			s.reduceFillGenerationForTest = func() uint64 { return generation }
+			s.testSeams.reduceFillGenerationForTest = func() uint64 { return generation }
 			token := hedgeAuthorityToken(t, s)
-			s.orderWriteBeforeBrokerSend = func() {
+			s.testSeams.orderWriteBeforeBrokerSend = func() {
 				if change == "cap" {
 					s.riskPolicies.active.Mandate.IndexHedge.MaxContracts = new(4)
 				} else {
@@ -142,9 +142,9 @@ func TestIndexHedgeAuthorityPendingBuyDoesNotReleaseHeldCapacity(t *testing.T) {
 	s := hedgeOrderServer(t, 25, mandateReductionStock("SPY", 9101, 3000, 50))
 	r := newHedgeSendRig(t, s)
 	token := hedgeAuthorityToken(t, s)
-	pos, _ := s.reducePositionsForTest(t.Context())
+	pos, _ := s.testSeams.reducePositionsForTest(t.Context())
 	pos.Stocks = append(pos.Stocks, mandateReductionFuture(hedgeTestConID+1, -25, 6000))
-	s.openOrderInventoryForTest = func(context.Context, bool) (ibkr.OpenOrderSnapshot, brokerStateScope, error) {
+	s.testSeams.openOrderInventoryForTest = func(context.Context, bool) (ibkr.OpenOrderSnapshot, brokerStateScope, error) {
 		scope := s.currentBrokerStateScope()
 		return ibkr.OpenOrderSnapshot{Complete: true, AsOf: s.orderNow(), Orders: []ibkr.OrderLifecycleEvent{{Type: ibkr.OrderLifecycleEventOpenOrder, OrderID: 222, ClientID: 77, ClientIDPresent: true, Account: scope.Account, ConID: hedgeTestConID + 1, Symbol: "MES", SecType: "FUT", Currency: "USD", Multiplier: 5, Action: "BUY", OrderType: "LMT", LimitPrice: 6000, TotalQuantity: 25, Remaining: 25, Status: "Submitted"}}}, scope, nil
 	}
@@ -163,7 +163,7 @@ func TestIndexHedgeAuthorityPartialFillCountsOnlyRemainingOnce(t *testing.T) {
 	}
 	// The broker order row still has the older cumulative fill; journaled
 	// fill evidence plus a correlated position receipt must prevent double count.
-	s.openOrderInventoryForTest = func(context.Context, bool) (ibkr.OpenOrderSnapshot, brokerStateScope, error) {
+	s.testSeams.openOrderInventoryForTest = func(context.Context, bool) (ibkr.OpenOrderSnapshot, brokerStateScope, error) {
 		return ibkr.OpenOrderSnapshot{Complete: true, AsOf: s.orderNow(), Orders: []ibkr.OrderLifecycleEvent{{Type: ibkr.OrderLifecycleEventOpenOrder, OrderID: 301, ClientID: 31, ClientIDPresent: true, Account: scope.Account, ConID: hedgeTestConID, Symbol: "MES", SecType: "FUT", Currency: "USD", Multiplier: 5, Action: "SELL", OrderType: "LMT", LimitPrice: 6000, TotalQuantity: 3, Remaining: 3, Status: "Submitted"}}}, scope, nil
 	}
 	c := hedgeSale(2).Contract
@@ -197,7 +197,7 @@ func TestIndexHedgeAuthorityIncompleteBrokerCommitmentRefuses(t *testing.T) {
 			s := hedgeOrderServer(t, 25, mandateReductionStock("SPY", 9101, 3000, 50))
 			r := newHedgeSendRig(t, s)
 			token := hedgeAuthorityToken(t, s)
-			s.openOrderInventoryForTest = func(context.Context, bool) (ibkr.OpenOrderSnapshot, brokerStateScope, error) {
+			s.testSeams.openOrderInventoryForTest = func(context.Context, bool) (ibkr.OpenOrderSnapshot, brokerStateScope, error) {
 				scope := s.currentBrokerStateScope()
 				o := ibkr.OrderLifecycleEvent{Type: ibkr.OrderLifecycleEventOpenOrder, OrderID: 222, ClientID: 77, ClientIDPresent: true, Account: scope.Account, ConID: hedgeTestConID, Symbol: "MES", SecType: "FUT", Currency: "USD", Multiplier: 5, Action: "SELL", OrderType: "LMT", LimitPrice: 6000, TotalQuantity: 1, Remaining: 1, Status: "Submitted"}
 				switch kind {
@@ -230,7 +230,7 @@ func TestIndexHedgeAuthorityReceiptCannotHideNewOtherMonth(t *testing.T) {
 	// An external fill is no longer in open orders or the local journal.
 	// The correlated whole-book receipt already shows its new future month,
 	// while the portfolio stream used by the mandate still has no future.
-	s.reduceFillSnapshotForTest = func(context.Context, time.Duration) ([]*ibkr.RawPosition, error) {
+	s.testSeams.reduceFillSnapshotForTest = func(context.Context, time.Duration) ([]*ibkr.RawPosition, error) {
 		return []*ibkr.RawPosition{{Account: s.currentBrokerStateScope().Account, Contract: ibkr.Contract{ConID: hedgeTestConID + 1, Symbol: "MES", SecType: "FUT", Currency: "USD", Multiplier: 5}, Position: -25}}, nil
 	}
 	_, err := s.placeOrder(t.Context(), rpc.OrderPlaceParams{PreviewToken: token})
@@ -245,9 +245,9 @@ func TestIndexHedgeAuthorityReceiptPreservesModelExclusions(t *testing.T) {
 	s := hedgeOrderServer(t, 25, mandateReductionStock("SPY", 9101, 3000, 50), bond, cash)
 	r := newHedgeSendRig(t, s)
 	token := hedgeAuthorityToken(t, s)
-	original := s.reduceFillSnapshotForTest
+	original := s.testSeams.reduceFillSnapshotForTest
 	calls := 0
-	s.reduceFillSnapshotForTest = func(ctx context.Context, d time.Duration) ([]*ibkr.RawPosition, error) {
+	s.testSeams.reduceFillSnapshotForTest = func(ctx context.Context, d time.Duration) ([]*ibkr.RawPosition, error) {
 		calls++
 		rows, err := original(ctx, d)
 		for _, row := range rows {
@@ -271,8 +271,8 @@ func TestIndexHedgeAuthorityReceiptChecksOptionContracts(t *testing.T) {
 	s := hedgeOrderServer(t, 25, mandateReductionStock("SPY", 9101, 3000, 50), option)
 	r := newHedgeSendRig(t, s)
 	token := hedgeAuthorityToken(t, s)
-	original := s.reduceFillSnapshotForTest
-	s.reduceFillSnapshotForTest = func(ctx context.Context, d time.Duration) ([]*ibkr.RawPosition, error) {
+	original := s.testSeams.reduceFillSnapshotForTest
+	s.testSeams.reduceFillSnapshotForTest = func(ctx context.Context, d time.Duration) ([]*ibkr.RawPosition, error) {
 		rows, err := original(ctx, d)
 		for _, row := range rows {
 			if row.Contract.ConID == 9202 {

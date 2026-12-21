@@ -337,8 +337,8 @@ func (s *Server) stressEvaluationTick(ctx context.Context) bool {
 		return false
 	}
 	var reader stressEvaluationSourceReader = daemonStressEvaluationSourceReader{server: s}
-	if s.stressEvaluationSourceReaderForTest != nil {
-		reader = s.stressEvaluationSourceReaderForTest
+	if s.testSeams.stressEvaluationSourceReaderForTest != nil {
+		reader = s.testSeams.stressEvaluationSourceReaderForTest
 	}
 	if !reader.ready() {
 		return false

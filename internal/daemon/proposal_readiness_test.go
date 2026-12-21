@@ -41,16 +41,16 @@ func readinessPreviewServer(t *testing.T, dir string, at time.Time) (*Server, *a
 	t.Helper()
 	srv := newOrderPreviewTestServerIn(t, config.Trading{Mode: config.TradingModePaper}, dir)
 	srv.now = func() time.Time { return at }
-	srv.previewSessionAt = officialCalendar
+	srv.testSeams.previewSessionAt = officialCalendar
 	// No regime stage observed (the calm reading), never a stage from disk.
 	srv.rulesRegimeStageLoaded = true
 	quotes := new(atomic.Int32)
 	bid, ask := 2.05, 2.15
-	srv.orderPreviewQuote = func(context.Context, rpc.ContractParams, time.Duration) (rpc.OrderQuoteSnapshot, error) {
+	srv.testSeams.orderPreviewQuote = func(context.Context, rpc.ContractParams, time.Duration) (rpc.OrderQuoteSnapshot, error) {
 		quotes.Add(1)
 		return rpc.OrderQuoteSnapshot{Symbol: "AAA", Bid: &bid, Ask: &ask, DataType: rpc.MarketDataLive}, nil
 	}
-	srv.orderPreviewPositionImpact = fixedPreviewPosition(4, 2, rpc.OrderPositionEffectReduce)
+	srv.testSeams.orderPreviewPositionImpact = fixedPreviewPosition(4, 2, rpc.OrderPositionEffectReduce)
 	return srv, quotes
 }
 
@@ -288,7 +288,7 @@ func TestProposalReadinessClassification(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			srv, _ := readinessPreviewServer(t, t.TempDir(), tc.at)
 			if tc.live {
-				srv.gatewayReadyForTrading = func() bool { return false }
+				srv.testSeams.gatewayReadyForTrading = func() bool { return false }
 			}
 			engine := &proposalEngine{server: srv, now: srv.now}
 			r := engine.classifyReadiness(tc.prop, tc.blockers, tc.live, readinessSessions{})
@@ -322,7 +322,7 @@ func TestTypedPreviewFailures(t *testing.T) {
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
 			srv, _ := readinessPreviewServer(t, t.TempDir(), open)
-			srv.orderPreviewQuote = func(context.Context, rpc.ContractParams, time.Duration) (rpc.OrderQuoteSnapshot, error) {
+			srv.testSeams.orderPreviewQuote = func(context.Context, rpc.ContractParams, time.Duration) (rpc.OrderQuoteSnapshot, error) {
 				return tc.quote, nil
 			}
 			_, err := srv.previewOrder(t.Context(), rpc.OrderPreviewParams{Action: "sell", Contract: readinessOption(), Quantity: 2})
@@ -341,7 +341,7 @@ func TestTypedPreviewFailures(t *testing.T) {
 	}
 	t.Run("broker link down", func(t *testing.T) {
 		srv, quotes := readinessPreviewServer(t, t.TempDir(), open)
-		srv.gatewayReadyForTrading = func() bool { return false }
+		srv.testSeams.gatewayReadyForTrading = func() bool { return false }
 		_, err := srv.previewOrder(t.Context(), rpc.OrderPreviewParams{Action: "sell", Contract: readinessOption(), Quantity: 2})
 		blockers := previewFailureBlockers(err)
 		if !errors.Is(err, ErrTradingDisabled) || !slices.ContainsFunc(blockers, func(b rpc.TradingBlocker) bool { return b.Code == "gateway_unavailable" }) || quotes.Load() != 0 {

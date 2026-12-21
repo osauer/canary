@@ -86,7 +86,7 @@ func lossExitThetaFixture(t *testing.T) (*proposalEngine, protectionPolicy, *rpc
 	row.OptionBid, row.OptionAsk = new(0.28), new(0.30)
 	policy := standingOptionExitPolicy()
 	policy.Buckets.ThetaHygiene.Enabled = true
-	engine.server.openOrderInventoryForTest = sameContractInventory()
+	engine.server.testSeams.openOrderInventoryForTest = sameContractInventory()
 	return engine, policy, pos, now
 }
 
@@ -105,7 +105,7 @@ func budgetThetaFixture(t *testing.T) (*proposalEngine, protectionPolicy, *rpc.P
 	policy := budgetTestPolicy(rpc.BudgetReductionModeActive, 40, 15)
 	policy.Buckets.ThetaHygiene.Enabled = true
 	srv, _, _ := watchlistServer(t)
-	srv.openOrderInventoryForTest = sameContractInventory()
+	srv.testSeams.openOrderInventoryForTest = sameContractInventory()
 	engine := &proposalEngine{server: withTestOrderLimits(srv), now: func() time.Time { return now },
 		budgetInput: func(*rpc.AccountResult, time.Time) budgetGovernorInput { return budgetLatchedInput() }}
 	return engine, policy, pos, now
@@ -213,7 +213,7 @@ func TestSameContractAuthorisingTheCandidateLeavesNoSecondApprovableRow(t *testi
 		before := rowsByBucket(t, generateSameContract(t, engine, policy, pos, now), rpc.TradeProposalBucketOptionLossExit, rpc.TradeProposalBucketThetaHygiene)
 		// The owner authorises the one candidate; its order now works at the
 		// broker and the position is unchanged until it fills.
-		engine.server.openOrderInventoryForTest = sameContractInventory(workingOrder(42, "OPT", rpc.OrderActionSell, 2, rpc.OrderTypeLMT))
+		engine.server.testSeams.openOrderInventoryForTest = sameContractInventory(workingOrder(42, "OPT", rpc.OrderActionSell, 2, rpc.OrderTypeLMT))
 		rows := generateSameContract(t, engine, policy, pos, now)
 		if got := approvableFor(rows, 42); len(got) != 0 {
 			t.Fatalf("after authorising the loss exit, %d rows are still approvable: %+v", len(got), got)
@@ -231,7 +231,7 @@ func TestSameContractAuthorisingTheCandidateLeavesNoSecondApprovableRow(t *testi
 	t.Run("theta and the budget governor", func(t *testing.T) {
 		engine, policy, pos, now := budgetThetaFixture(t)
 		before := rowsByBucket(t, generateSameContract(t, engine, policy, pos, now), rpc.TradeProposalBucketBudgetReduction, rpc.TradeProposalBucketThetaHygiene)
-		engine.server.openOrderInventoryForTest = sameContractInventory(workingOrder(601, "OPT", rpc.OrderActionSell, 5, rpc.OrderTypeLMT))
+		engine.server.testSeams.openOrderInventoryForTest = sameContractInventory(workingOrder(601, "OPT", rpc.OrderActionSell, 5, rpc.OrderTypeLMT))
 		rows := generateSameContract(t, engine, policy, pos, now)
 		if got := approvableFor(rows, 601); len(got) != 0 {
 			t.Fatalf("after authorising theta's close, %d rows are still approvable: %+v", len(got), got)
@@ -282,7 +282,7 @@ func TestSameContractWorkingOrderBlocksReductionRows(t *testing.T) {
 		"what-if preview is no order": {sameContractInventory(whatIf(workingOrder(601, "OPT", rpc.OrderActionSell, 5, rpc.OrderTypeLMT))), ""},
 	} {
 		t.Run(name, func(t *testing.T) {
-			engine.server.openOrderInventoryForTest = tc.inventory
+			engine.server.testSeams.openOrderInventoryForTest = tc.inventory
 			rows := generateSameContract(t, engine, policy, pos, now)
 			by := rowsByBucket(t, rows, rpc.TradeProposalBucketBudgetReduction, rpc.TradeProposalBucketThetaHygiene)
 			for _, p := range by {
@@ -304,7 +304,7 @@ func TestSameContractWorkingOrderBlocksReductionRows(t *testing.T) {
 	// Option exits share the matching: an order listed without a security
 	// type but with the exact contract id is a working close.
 	exit, exitPolicy, exitPos, exitNow := lossExitThetaFixture(t)
-	exit.server.openOrderInventoryForTest = sameContractInventory(workingOrder(42, "", rpc.OrderActionSell, 2, rpc.OrderTypeLMT))
+	exit.server.testSeams.openOrderInventoryForTest = sameContractInventory(workingOrder(42, "", rpc.OrderActionSell, 2, rpc.OrderTypeLMT))
 	if by := rowsByBucket(t, generateSameContract(t, exit, exitPolicy, exitPos, exitNow), rpc.TradeProposalBucketOptionLossExit); !hasTradingBlocker(by[rpc.TradeProposalBucketOptionLossExit].Blockers, "existing_option_exit_order") {
 		t.Fatalf("the loss exit missed a working close listed without a security type: %v", blockerCodes(by[rpc.TradeProposalBucketOptionLossExit]))
 	}

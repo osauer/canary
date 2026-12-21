@@ -20,7 +20,7 @@ func TestOptionUnderlyingCloseSeparatesCurrenciesAndSharesMatchingStockClose(t *
 	s := &Server{prevCloses: newPrevCloseCache()}
 	var mu sync.Mutex
 	calls := map[string]int{}
-	s.optionUnderlyingCloseForTest = func(_ context.Context, c rpc.ContractParams) (float64, bool) {
+	s.testSeams.optionUnderlyingCloseForTest = func(_ context.Context, c rpc.ContractParams) (float64, bool) {
 		mu.Lock()
 		calls[c.Currency]++
 		mu.Unlock()
@@ -52,7 +52,7 @@ func TestOptionUnderlyingCloseSeparatesCurrenciesAndSharesMatchingStockClose(t *
 func TestOptionUnderlyingCloseHeldOtherCurrencyDoesNotSuppressRead(t *testing.T) {
 	s := &Server{prevCloses: newPrevCloseCache()}
 	asked := false
-	s.optionUnderlyingCloseForTest = func(_ context.Context, c rpc.ContractParams) (float64, bool) {
+	s.testSeams.optionUnderlyingCloseForTest = func(_ context.Context, c rpc.ContractParams) (float64, bool) {
 		asked = true
 		if c.Currency != "CAD" {
 			t.Errorf("wrong request %+v", c)
@@ -81,7 +81,7 @@ func TestOptionUnderlyingCloseRejectsLegacyAndMissingCurrency(t *testing.T) {
 		}
 	}
 	asked := false
-	s.optionUnderlyingCloseForTest = func(context.Context, rpc.ContractParams) (float64, bool) { asked = true; return 100, true }
+	s.testSeams.optionUnderlyingCloseForTest = func(context.Context, rpc.ContractParams) (float64, bool) { asked = true; return 100, true }
 	s.prewarmOptionUnderlyingCloses(t.Context(), nil, nil, options[1:])
 	s.fillOptionUnderlyingPrevClose(options[1:])
 	if asked || options[1].PrevClose != nil {
@@ -91,7 +91,7 @@ func TestOptionUnderlyingCloseRejectsLegacyAndMissingCurrency(t *testing.T) {
 
 func TestOptionUnderlyingCloseFailedReadCannotReuseOtherCurrency(t *testing.T) {
 	s := &Server{prevCloses: newPrevCloseCache()}
-	s.optionUnderlyingCloseForTest = func(_ context.Context, c rpc.ContractParams) (float64, bool) { return 100, c.Currency == "USD" }
+	s.testSeams.optionUnderlyingCloseForTest = func(_ context.Context, c rpc.ContractParams) (float64, bool) { return 100, c.Currency == "USD" }
 	usd := []rpc.PositionView{closeIdentityOption("USD")}
 	s.prewarmOptionUnderlyingCloses(t.Context(), nil, nil, usd)
 	cad := []rpc.PositionView{closeIdentityOption("CAD")}
@@ -106,7 +106,7 @@ func TestOptionUnderlyingCloseUsesKnownIndexContract(t *testing.T) {
 	s := &Server{prevCloses: newPrevCloseCache()}
 	var got []rpc.ContractParams
 	var mu sync.Mutex
-	s.optionUnderlyingCloseForTest = func(_ context.Context, c rpc.ContractParams) (float64, bool) {
+	s.testSeams.optionUnderlyingCloseForTest = func(_ context.Context, c rpc.ContractParams) (float64, bool) {
 		mu.Lock()
 		got = append(got, c)
 		mu.Unlock()
@@ -129,7 +129,7 @@ func TestOptionUnderlyingCloseUsesKnownIndexContract(t *testing.T) {
 func TestOptionUnderlyingCloseMissingCurrencyDoesNotRequestUSD(t *testing.T) {
 	s := &Server{prevCloses: newPrevCloseCache()}
 	asked := false
-	s.optionUnderlyingCloseForTest = func(context.Context, rpc.ContractParams) (float64, bool) { asked = true; return 100, true }
+	s.testSeams.optionUnderlyingCloseForTest = func(context.Context, rpc.ContractParams) (float64, bool) { asked = true; return 100, true }
 	options := []rpc.PositionView{closeIdentityOption("")}
 	s.prewarmOptionUnderlyingCloses(t.Context(), nil, nil, options)
 	s.fillOptionUnderlyingPrevClose(options)

@@ -237,7 +237,7 @@ func TestFXAcquisitionRequiresRequestedRangeAndSharedLane(t *testing.T) {
 	t.Setenv("XDG_STATE_HOME", t.TempDir())
 	day := time.Date(2026, 8, 20, 0, 0, 0, 0, time.UTC)
 	srv := &Server{cfg: &config.Resolved{Flex: config.Flex{Enabled: true, QueryID: "synthetic-query"}}}
-	srv.flexRawDateRangeLockedFn = func(_ context.Context, from, to time.Time, _ int, query, token string) ([]byte, error) {
+	srv.testSeams.flexRawDateRangeLockedFn = func(_ context.Context, from, to time.Time, _ int, query, token string) ([]byte, error) {
 		if srv.flexBrokerMu.TryLock() {
 			srv.flexBrokerMu.Unlock()
 			t.Fatal("historical fetch outside shared lane")
@@ -457,7 +457,7 @@ func newFXWorkerHarness(t *testing.T) *fxWorkerHarness {
 	if err := h.s.refreshStatementProjection(t.Context()); err != nil {
 		t.Fatal(err)
 	}
-	h.s.flexRawDateRangeLockedFn = func(ctx context.Context, _, _ time.Time, _ int, _, _ string) ([]byte, error) {
+	h.s.testSeams.flexRawDateRangeLockedFn = func(ctx context.Context, _, _ time.Time, _ int, _, _ string) ([]byte, error) {
 		select {
 		case h.fetched <- struct{}{}:
 		default:

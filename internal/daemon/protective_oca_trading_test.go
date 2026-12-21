@@ -113,7 +113,7 @@ func newCloseLinkRig(t *testing.T, option bool, stopGroup string) *closeLinkRig 
 	seedCanarySellStop(t, srv, r.now, option, held, stopGroup)
 	contract := closeLinkContract(option)
 	scope := brokerStateScope{Account: "DU1234567", Mode: rpc.AccountModePaper}
-	srv.openOrderInventoryForTest = func(context.Context, bool) (ibkrlib.OpenOrderSnapshot, brokerStateScope, error) {
+	srv.testSeams.openOrderInventoryForTest = func(context.Context, bool) (ibkrlib.OpenOrderSnapshot, brokerStateScope, error) {
 		r.mu.Lock()
 		defer r.mu.Unlock()
 		var orders []ibkrlib.OrderLifecycleEvent
@@ -146,14 +146,14 @@ func newCloseLinkRig(t *testing.T, option bool, stopGroup string) *closeLinkRig 
 		orders = append(orders, r.hand...)
 		return ibkrlib.OpenOrderSnapshot{Complete: true, AsOf: r.now, Orders: orders}, scope, nil
 	}
-	srv.protectiveStopGuardPositionsForTest = func(context.Context, brokerStateScope) ([]*ibkrlib.RawPosition, bool) {
+	srv.testSeams.protectiveStopGuardPositionsForTest = func(context.Context, brokerStateScope) ([]*ibkrlib.RawPosition, bool) {
 		r.mu.Lock()
 		defer r.mu.Unlock()
 		return []*ibkrlib.RawPosition{{Account: "DU1234567", Position: r.position,
 			Contract: ibkrlib.Contract{ConID: contract.ConID, Symbol: contract.Symbol, SecType: contract.SecType, Currency: contract.Currency,
 				Expiry: contract.Expiry, Strike: contract.Strike, Right: contract.Right, Multiplier: contract.Multiplier}}}, true
 	}
-	srv.orderPreviewPositionImpact = func(_ context.Context, _ rpc.ContractParams, action string, qty int) (rpc.OrderPositionImpact, error) {
+	srv.testSeams.orderPreviewPositionImpact = func(_ context.Context, _ rpc.ContractParams, action string, qty int) (rpc.OrderPositionImpact, error) {
 		r.mu.Lock()
 		defer r.mu.Unlock()
 		after := r.position - float64(qty)
@@ -162,15 +162,15 @@ func newCloseLinkRig(t *testing.T, option bool, stopGroup string) *closeLinkRig 
 		}
 		return rpc.OrderPositionImpact{Before: r.position, After: after, Effect: classifyPositionEffect(r.position, after)}, nil
 	}
-	srv.orderPreviewQuote = fixedPreviewQuote(99.9, 100.1)
+	srv.testSeams.orderPreviewQuote = fixedPreviewQuote(99.9, 100.1)
 	if option {
-		srv.orderPreviewQuote = fixedPreviewQuote(2.4, 2.6)
+		srv.testSeams.orderPreviewQuote = fixedPreviewQuote(2.4, 2.6)
 	}
-	srv.orderPreviewWhatIf = func(context.Context, rpc.OrderDraft) (rpc.OrderWhatIfResult, error) {
+	srv.testSeams.orderPreviewWhatIf = func(context.Context, rpc.OrderDraft) (rpc.OrderWhatIfResult, error) {
 		return rpc.OrderWhatIfResult{Status: rpc.OrderWhatIfStatusAccepted, Available: true}, nil
 	}
-	srv.orderReserveBrokerID = func(context.Context) (int, error) { return 1003, nil }
-	srv.orderPlaceBroker = func(_ context.Context, _ *ibkrlib.Contract, order *ibkrlib.RawOrder) error {
+	srv.testSeams.orderReserveBrokerID = func(context.Context) (int, error) { return 1003, nil }
+	srv.testSeams.orderPlaceBroker = func(_ context.Context, _ *ibkrlib.Contract, order *ibkrlib.RawOrder) error {
 		r.mu.Lock()
 		defer r.mu.Unlock()
 		copied := *order
@@ -189,7 +189,7 @@ func newCloseLinkRig(t *testing.T, option bool, stopGroup string) *closeLinkRig 
 		r.sends = append(r.sends, fmt.Sprintf("place %d", order.OrderID))
 		return nil
 	}
-	srv.orderCancelBroker = func(_ context.Context, orderID int) error {
+	srv.testSeams.orderCancelBroker = func(_ context.Context, orderID int) error {
 		r.mu.Lock()
 		defer r.mu.Unlock()
 		if r.failCank != nil {
@@ -506,7 +506,7 @@ func TestCloseIsRefusedWhenTheStopCannotBeChanged(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 			r := newCloseLinkRig(t, false, "")
-			r.srv.protectiveOCAConfirmWaitForTest = 150 * time.Millisecond
+			r.srv.testSeams.protectiveOCAConfirmWaitForTest = 150 * time.Millisecond
 			tc.setup(r)
 			token := r.previewSell(t, 70)
 			_, err := r.place(t, token)
@@ -687,7 +687,7 @@ func TestStopIsNotChangedForASaleThatCannotBeSent(t *testing.T) {
 		t.Parallel()
 		r := newCloseLinkRig(t, false, "")
 		token := r.previewSell(t, 70)
-		r.srv.orderReserveBrokerID = func(context.Context) (int, error) { return 0, errors.New("the gateway gave no order ID") }
+		r.srv.testSeams.orderReserveBrokerID = func(context.Context) (int, error) { return 0, errors.New("the gateway gave no order ID") }
 		if _, err := r.place(t, token); err == nil {
 			t.Fatal("place succeeded without an order ID")
 		}
@@ -702,7 +702,7 @@ func TestStopIsNotChangedForASaleThatCannotBeSent(t *testing.T) {
 		t.Parallel()
 		r := newCloseLinkRig(t, false, "canary-oca-ord-prot")
 		token := r.previewSell(t, 70)
-		r.srv.openOrderInventoryForTest = func(context.Context, bool) (ibkrlib.OpenOrderSnapshot, brokerStateScope, error) {
+		r.srv.testSeams.openOrderInventoryForTest = func(context.Context, bool) (ibkrlib.OpenOrderSnapshot, brokerStateScope, error) {
 			return ibkrlib.OpenOrderSnapshot{}, brokerStateScope{}, errors.New("open orders timed out")
 		}
 		_, err := r.place(t, token)
@@ -720,8 +720,8 @@ func TestStopIsNotChangedForASaleThatCannotBeSent(t *testing.T) {
 		t.Parallel()
 		r := newCloseLinkRig(t, false, "")
 		token := r.previewSell(t, 70)
-		place := r.srv.orderPlaceBroker
-		r.srv.orderPlaceBroker = func(ctx context.Context, contract *ibkrlib.Contract, order *ibkrlib.RawOrder) error {
+		place := r.srv.testSeams.orderPlaceBroker
+		r.srv.testSeams.orderPlaceBroker = func(ctx context.Context, contract *ibkrlib.Contract, order *ibkrlib.RawOrder) error {
 			if order.OrderID != 1002 {
 				return ibkrlib.WithSendDisposition(errors.New("gateway refused the frame"), ibkrlib.SendDispositionDefinitelyUnsent)
 			}

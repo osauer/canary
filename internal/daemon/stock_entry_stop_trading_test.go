@@ -60,7 +60,7 @@ func testAttachedStopGuardShrink(t *testing.T, original, filled, held, existing 
 			t.Fatal(err)
 		}
 	}
-	r.srv.openOrderInventoryForTest = func(context.Context, bool) (ibkrlib.OpenOrderSnapshot, brokerStateScope, error) {
+	r.srv.testSeams.openOrderInventoryForTest = func(context.Context, bool) (ibkrlib.OpenOrderSnapshot, brokerStateScope, error) {
 		rows := []ibkrlib.OrderLifecycleEvent{{Type: ibkrlib.OrderLifecycleEventOpenOrder, OrderID: 1002, ParentID: new(1001), ClientID: 31, ClientIDPresent: true, Account: "DU1234567", Symbol: "SYW", SecType: "STK", ConID: 910001, Exchange: "SMART", Currency: "USD", Action: "SELL", OrderType: "STP", TIF: "GTC", TriggerMethod: 2, AuxPrice: 90, TotalQuantity: original, Filled: filled, Remaining: original - filled, Status: "Submitted"}}
 		if existing > 0 {
 			old := rows[0]

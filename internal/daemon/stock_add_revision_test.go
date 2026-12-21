@@ -82,7 +82,7 @@ func TestStockAddUsesExactBrokerMarginAndKeepsLookAheadFloor(t *testing.T) {
 func TestStockAddMaximumDoesNotAssumeMonotoneFees(t *testing.T) {
 	s, in := stockAddTestServer(t)
 	in.FreeCash = 12.25
-	s.orderPreviewWhatIf = func(_ context.Context, d rpc.OrderDraft) (rpc.OrderWhatIfResult, error) {
+	s.testSeams.orderPreviewWhatIf = func(_ context.Context, d rpc.OrderDraft) (rpc.OrderWhatIfResult, error) {
 		fee := 5.
 		if d.Quantity == 11 {
 			fee = .25
@@ -101,7 +101,7 @@ func TestStockAddMaximumBudgetPreservesUsefulPartialEvidence(t *testing.T) {
 	s, in := stockAddTestServer(t)
 	in.FreeCash = 1000
 	calls := 0
-	s.orderPreviewWhatIf = func(context.Context, rpc.OrderDraft) (rpc.OrderWhatIfResult, error) {
+	s.testSeams.orderPreviewWhatIf = func(context.Context, rpc.OrderDraft) (rpc.OrderWhatIfResult, error) {
 		calls++
 		return stockAddTestWhatIf(500), nil
 	}

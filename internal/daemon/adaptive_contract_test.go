@@ -64,10 +64,10 @@ func brokerLayerWhatIf(t *testing.T, accepted rpc.OrderWhatIfResult) func(contex
 func adaptiveOptionPreviewServer(t *testing.T) *Server {
 	t.Helper()
 	srv, _ := newReducePreviewTestServer(t)
-	srv.orderPreviewPositionImpact = func(_ context.Context, _ rpc.ContractParams, _ string, qty int) (rpc.OrderPositionImpact, error) {
+	srv.testSeams.orderPreviewPositionImpact = func(_ context.Context, _ rpc.ContractParams, _ string, qty int) (rpc.OrderPositionImpact, error) {
 		return rpc.OrderPositionImpact{Before: 0, After: float64(qty), Effect: rpc.OrderPositionEffectOpen}, nil
 	}
-	srv.orderPreviewWhatIf = brokerLayerWhatIf(t, rpc.OrderWhatIfResult{Status: rpc.OrderWhatIfStatusAccepted, Available: true, Margin: &rpc.OrderMarginImpact{MaxCommission: new(1.0), CommissionCurrency: "USD"}})
+	srv.testSeams.orderPreviewWhatIf = brokerLayerWhatIf(t, rpc.OrderWhatIfResult{Status: rpc.OrderWhatIfStatusAccepted, Available: true, Margin: &rpc.OrderMarginImpact{MaxCommission: new(1.0), CommissionCurrency: "USD"}})
 	return srv
 }
 
@@ -111,7 +111,7 @@ func TestPreviewRefusesAdaptiveOnAnOptionAsABadRequest(t *testing.T) {
 // plain limit.
 func TestStockAddPlanRefusesAdaptiveOffSMART(t *testing.T) {
 	s, _ := stockAddTestServer(t)
-	s.orderPreviewWhatIf = brokerLayerWhatIf(t, stockAddTestWhatIf(5))
+	s.testSeams.orderPreviewWhatIf = brokerLayerWhatIf(t, stockAddTestWhatIf(5))
 	p := stockAddTestParams()
 	p.Contract.Exchange, p.Contract.PrimaryExch = "IBIS", "IBIS"
 	p.AdaptivePriority = "Normal"

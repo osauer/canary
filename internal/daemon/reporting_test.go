@@ -25,10 +25,10 @@ func TestActiveFlexRetentionRemainsInsideBrokerLaneAndPreservesReturnedRange(t *
 	raw := reportingFlexFixture("20260801", "20260824")
 	srv := &Server{cfg: &config.Resolved{Flex: config.Flex{Enabled: true, QueryID: "123", TokenPath: "/unused"}}}
 	retainInsideLane := false
-	srv.flexRawDateRangeLockedFn = func(context.Context, time.Time, time.Time, int, string, string) ([]byte, error) {
+	srv.testSeams.flexRawDateRangeLockedFn = func(context.Context, time.Time, time.Time, int, string, string) ([]byte, error) {
 		return slices.Clone(raw), nil
 	}
-	srv.flexRetainRawFn = func(data []byte) (flexFetchOutcome, error) {
+	srv.testSeams.flexRetainRawFn = func(data []byte) (flexFetchOutcome, error) {
 		if srv.flexBrokerMu.TryLock() {
 			srv.flexBrokerMu.Unlock()
 			t.Fatal("active retention ran outside flexBrokerMu")
@@ -63,7 +63,7 @@ func TestReportingCandidateAndActiveFetchSerialize(t *testing.T) {
 	candidateEntered := make(chan struct{})
 	releaseCandidate := make(chan struct{})
 	activeEntered := make(chan struct{})
-	srv.flexRawDateRangeLockedFn = func(_ context.Context, _, _ time.Time, _ int, queryID, _ string) ([]byte, error) {
+	srv.testSeams.flexRawDateRangeLockedFn = func(_ context.Context, _, _ time.Time, _ int, queryID, _ string) ([]byte, error) {
 		switch queryID {
 		case "111":
 			close(candidateEntered)
@@ -110,7 +110,7 @@ func TestReportingCandidateEndsAtLatestCompletedFlexDate(t *testing.T) {
 	now := time.Date(2026, 8, 25, 5, 50, 0, 0, time.UTC) // 01:50 in New York.
 	srv := &Server{now: func() time.Time { return now }}
 	var gotFrom, gotTo time.Time
-	srv.flexRawDateRangeLockedFn = func(_ context.Context, from, to time.Time, _ int, _, _ string) ([]byte, error) {
+	srv.testSeams.flexRawDateRangeLockedFn = func(_ context.Context, from, to time.Time, _ int, _, _ string) ([]byte, error) {
 		gotFrom, gotTo = from, to
 		return reportingFlexFixture("20260721", "20260824"), nil
 	}
@@ -167,20 +167,22 @@ func TestReportingCandidateValidationLeavesNoDurableOrProjectionSideEffects(t *t
 	raw := reportingFlexFixture("20260801", "20260824")
 	projectionCalls := 0
 	srv := &Server{
-		cfg: &config.Resolved{Flex: config.Flex{Enabled: true, QueryID: "222", TokenPath: "/active"}},
-		now: func() time.Time { return time.Date(2026, 8, 24, 12, 0, 0, 0, time.UTC) },
-		flexProjectionFn: func(context.Context) error {
-			projectionCalls++
-			return nil
-		},
+		cfg:      &config.Resolved{Flex: config.Flex{Enabled: true, QueryID: "222", TokenPath: "/active"}},
+		now:      func() time.Time { return time.Date(2026, 8, 24, 12, 0, 0, 0, time.UTC) },
 		edgeWake: make(chan struct{}, 1),
+		testSeams: serverTestSeams{
+			flexProjectionFn: func(context.Context) error {
+				projectionCalls++
+				return nil
+			},
+		},
 	}
 	srv.flexFetch.state = flexFetchStateV2{
 		Version: flexFetchStateVersion, Stage: rpc.ReconReportStateRetryScheduled,
 		LastReason: rpc.ReconReportReasonResponseInvalid, LastBrokerCode: "1025", LastRetryable: true,
 	}
 	beforeState := srv.flexFetch.state
-	srv.flexRawDateRangeLockedFn = func(context.Context, time.Time, time.Time, int, string, string) ([]byte, error) {
+	srv.testSeams.flexRawDateRangeLockedFn = func(context.Context, time.Time, time.Time, int, string, string) ([]byte, error) {
 		return slices.Clone(raw), nil
 	}
 	params, _ := json.Marshal(rpc.ReportingValidateParams{QueryID: "111", TokenPath: tokenPath})
@@ -216,7 +218,7 @@ func TestReportingCandidateValidationLeavesNoDurableOrProjectionSideEffects(t *t
 func TestReportingCandidateNamesAbsentSectionsWithoutCallingThemEmpty(t *testing.T) {
 	tokenPath := writeReportingTestToken(t)
 	srv := &Server{now: func() time.Time { return time.Date(2026, 8, 24, 12, 0, 0, 0, time.UTC) }}
-	srv.flexRawDateRangeLockedFn = func(context.Context, time.Time, time.Time, int, string, string) ([]byte, error) {
+	srv.testSeams.flexRawDateRangeLockedFn = func(context.Context, time.Time, time.Time, int, string, string) ([]byte, error) {
 		return []byte(`<FlexQueryResponse><FlexStatements><FlexStatement accountId="REDACTED" fromDate="20260801" toDate="20260823" whenGenerated="20260824;120000"><EquitySummaryInBase><EquitySummaryByReportDateInBase reportDate="20260823" total="100"/></EquitySummaryInBase></FlexStatement></FlexStatements></FlexQueryResponse>`), nil
 	}
 	params, _ := json.Marshal(rpc.ReportingValidateParams{QueryID: "111", TokenPath: tokenPath})
@@ -403,7 +405,7 @@ func TestReportingCandidateRejectsConsolidatedOrWrongAccountWithoutExposingIdent
 				cfg: &config.Resolved{Gateway: config.Gateway{Account: tc.gateway, Port: tc.port}},
 				now: func() time.Time { return time.Date(2026, 8, 24, 12, 0, 0, 0, time.UTC) },
 			}
-			srv.flexRawDateRangeLockedFn = func(context.Context, time.Time, time.Time, int, string, string) ([]byte, error) {
+			srv.testSeams.flexRawDateRangeLockedFn = func(context.Context, time.Time, time.Time, int, string, string) ([]byte, error) {
 				return slices.Clone(tc.raw), nil
 			}
 			params, _ := json.Marshal(rpc.ReportingValidateParams{QueryID: "111", TokenPath: tokenPath})
@@ -507,7 +509,7 @@ func TestReportingCandidateValidationPinpointsFormatAndBrokerErrors(t *testing.T
 	srv := &Server{now: func() time.Time { return now }}
 
 	t.Run("csv response names XML format fix", func(t *testing.T) {
-		srv.flexRawDateRangeLockedFn = func(context.Context, time.Time, time.Time, int, string, string) ([]byte, error) {
+		srv.testSeams.flexRawDateRangeLockedFn = func(context.Context, time.Time, time.Time, int, string, string) ([]byte, error) {
 			return []byte(`"BOF","20260801","20260824"`), nil
 		}
 		params, _ := json.Marshal(rpc.ReportingValidateParams{QueryID: "111", TokenPath: tokenPath})
@@ -521,7 +523,7 @@ func TestReportingCandidateValidationPinpointsFormatAndBrokerErrors(t *testing.T
 	})
 
 	t.Run("service inactive names Flex Web Service toggle and 1 Year expiry", func(t *testing.T) {
-		srv.flexRawDateRangeLockedFn = func(context.Context, time.Time, time.Time, int, string, string) ([]byte, error) {
+		srv.testSeams.flexRawDateRangeLockedFn = func(context.Context, time.Time, time.Time, int, string, string) ([]byte, error) {
 			return nil, flexEnvelopeFailure("1011")
 		}
 		params, _ := json.Marshal(rpc.ReportingValidateParams{QueryID: "111", TokenPath: tokenPath})
@@ -535,7 +537,7 @@ func TestReportingCandidateValidationPinpointsFormatAndBrokerErrors(t *testing.T
 	})
 
 	t.Run("saturday 1025 names maintenance", func(t *testing.T) {
-		srv.flexRawDateRangeLockedFn = func(context.Context, time.Time, time.Time, int, string, string) ([]byte, error) {
+		srv.testSeams.flexRawDateRangeLockedFn = func(context.Context, time.Time, time.Time, int, string, string) ([]byte, error) {
 			return nil, flexEnvelopeFailure("1025")
 		}
 		params, _ := json.Marshal(rpc.ReportingValidateParams{QueryID: "111", TokenPath: tokenPath})
@@ -549,7 +551,7 @@ func TestReportingCandidateValidationPinpointsFormatAndBrokerErrors(t *testing.T
 	})
 
 	t.Run("optional sections surface without blocking rotation", func(t *testing.T) {
-		srv.flexRawDateRangeLockedFn = func(context.Context, time.Time, time.Time, int, string, string) ([]byte, error) {
+		srv.testSeams.flexRawDateRangeLockedFn = func(context.Context, time.Time, time.Time, int, string, string) ([]byte, error) {
 			return reportingFlexFixture("20260801", "20260824"), nil
 		}
 		params, _ := json.Marshal(rpc.ReportingValidateParams{QueryID: "111", TokenPath: tokenPath})
@@ -577,7 +579,7 @@ func TestReportingResultsStayReadableByV2Clients(t *testing.T) {
 	tokenPath := writeReportingTestToken(t)
 	now := time.Date(2026, 11, 21, 8, 32, 0, 0, time.UTC)
 	srv := &Server{now: func() time.Time { return now }}
-	srv.flexRawDateRangeLockedFn = func(context.Context, time.Time, time.Time, int, string, string) ([]byte, error) {
+	srv.testSeams.flexRawDateRangeLockedFn = func(context.Context, time.Time, time.Time, int, string, string) ([]byte, error) {
 		return reportingFlexFixture("20260801", "20260824"), nil
 	}
 	keysOf := func(t *testing.T, v any) map[string]json.RawMessage {

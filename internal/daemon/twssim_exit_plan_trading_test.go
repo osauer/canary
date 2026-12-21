@@ -535,7 +535,7 @@ func startExitPlanDaemon(t *testing.T, sim *twssim.Server, db string) (*simDesk,
 		srv = New(Options{Config: cfg, SocketPath: filepath.Join(filepath.Dir(db), "ibkr.sock"), Version: "v3.44.1", Logger: NewLogger(out, "info"),
 			StateDatabasePath: db, DisableMacroSources: true, Simulator: true})
 		serving := make(chan struct{}, 1)
-		srv.initialAcceptLoopStartedForTest = func() { serving <- struct{}{} }
+		srv.testSeams.initialAcceptLoopStartedForTest = func() { serving <- struct{}{} }
 		var ctx context.Context
 		ctx, cancel = context.WithCancel(context.Background())
 		go func() { started <- srv.Start(ctx) }()

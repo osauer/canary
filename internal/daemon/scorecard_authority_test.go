@@ -249,10 +249,10 @@ func TestScorecardFetchPassKeepsBarsOnFailureAndStopsWhenTheGatewayIsAway(t *tes
 	now := time.Date(2026, 10, 18, 1, 24, 0, 0, time.UTC)
 	yesterday := now.AddDate(0, 0, -1)
 	srv := &Server{coreStore: store}
-	srv.edgeFetchMarketBarsFn = func(context.Context, string, int) ([]ibkrlib.HistoricalBar, error) {
+	srv.testSeams.edgeFetchMarketBarsFn = func(context.Context, string, int) ([]ibkrlib.HistoricalBar, error) {
 		return nil, errors.New("historical data timeout for SPY after 45s")
 	}
-	srv.edgeFetchBarsFn = func(_ context.Context, contract ibkrlib.Contract, _ int) ([]ibkrlib.HistoricalBar, error) {
+	srv.testSeams.edgeFetchBarsFn = func(_ context.Context, contract ibkrlib.Contract, _ int) ([]ibkrlib.HistoricalBar, error) {
 		if contract.ConID == 1 {
 			return []ibkrlib.HistoricalBar{{Date: "2026-10-16", Close: 101}, {Date: "2026-10-17", Close: 102}}, nil
 		}
@@ -298,7 +298,7 @@ func TestScorecardFetchPassKeepsBarsOnFailureAndStopsWhenTheGatewayIsAway(t *tes
 	if err == nil || len(again.Bars) != 2 || again.Failures != 2 || !again.RetryAt.Equal(now.Add(6*time.Hour)) {
 		t.Fatalf("second failure = %+v, %v", again, err)
 	}
-	srv.edgeFetchMarketBarsFn = func(context.Context, string, int) ([]ibkrlib.HistoricalBar, error) {
+	srv.testSeams.edgeFetchMarketBarsFn = func(context.Context, string, int) ([]ibkrlib.HistoricalBar, error) {
 		return []ibkrlib.HistoricalBar{{Date: "2026-10-17", Close: 503}}, nil
 	}
 	fixed, err := srv.fetchScorecardSeries(t.Context(), again, needs[0], now.Add(6*time.Hour))

@@ -42,8 +42,8 @@ func TestSaleDoesNotCancelHeldAttachedChild(t *testing.T) {
 			if err := r.srv.orderJournal.Append(child); err != nil {
 				t.Fatal(err)
 			}
-			original := r.srv.openOrderInventoryForTest
-			r.srv.openOrderInventoryForTest = func(ctx context.Context, refresh bool) (ibkr.OpenOrderSnapshot, brokerStateScope, error) {
+			original := r.srv.testSeams.openOrderInventoryForTest
+			r.srv.testSeams.openOrderInventoryForTest = func(ctx context.Context, refresh bool) (ibkr.OpenOrderSnapshot, brokerStateScope, error) {
 				snap, scope, err := original(ctx, refresh)
 				for i := range snap.Orders {
 					if snap.Orders[i].OrderID == 1002 {

@@ -209,7 +209,7 @@ func TestRestartedDaemonManagesAStopItsPredecessorPlacedThroughTheOtherApp(t *te
 
 	r := newStopGuardRigIn(t, config.Trading{}, dir, "", 4002, false)
 	reported := ibkrlib.ReportedOwnOrder{PermID: crossPermID, Account: "DU1234567", OrderRef: "ord-prot"}
-	r.srv.brokerOrderReportsForTest = &brokerOrderReports{
+	r.srv.testSeams.brokerOrderReportsForTest = &brokerOrderReports{
 		report:     func(id int) (ibkrlib.ReportedOwnOrder, bool) { return reported, id == 1002 },
 		placedHere: func(int) bool { return false },
 	}
@@ -398,7 +398,7 @@ func TestCancelOfAnUnacknowledgedRowNeedsTheBrokersReport(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 			r := newStopGuardRigIn(t, config.Trading{}, t.TempDir(), "127.0.0.1:4002", 7497, true)
-			r.srv.brokerOrderReportsForTest = &brokerOrderReports{
+			r.srv.testSeams.brokerOrderReportsForTest = &brokerOrderReports{
 				report: func(id int) (ibkrlib.ReportedOwnOrder, bool) {
 					if tc.report == nil || id != 1002 {
 						return ibkrlib.ReportedOwnOrder{}, false
@@ -427,7 +427,7 @@ func TestCancelRechecksTheBrokersReportAtTheSend(t *testing.T) {
 	r := newStopGuardRigIn(t, config.Trading{}, t.TempDir(), "127.0.0.1:7497", 4002, true)
 	seedStopPermID(t, r)
 	var reads int
-	r.srv.brokerOrderReportsForTest = &brokerOrderReports{
+	r.srv.testSeams.brokerOrderReportsForTest = &brokerOrderReports{
 		report: func(id int) (ibkrlib.ReportedOwnOrder, bool) {
 			reads++
 			perm := crossPermID

@@ -50,8 +50,8 @@ func (s *Server) handleAddSearch(ctx context.Context, req *rpc.Request) (*rpc.Ad
 }
 
 func (s *Server) searchListings(ctx context.Context, pattern string) ([]broker.Listing, error) {
-	if s.addSearchForTest != nil {
-		return s.addSearchForTest(ctx, pattern)
+	if s.testSeams.addSearchForTest != nil {
+		return s.testSeams.addSearchForTest(ctx, pattern)
 	}
 	reads := s.brokerReads()
 	if reads == nil {

@@ -72,8 +72,8 @@ func (s *Server) outsideHoursRefusal(contract rpc.ContractParams, orderType stri
 // A test that replaced the broker behind previews without a phase hook keeps
 // the calendar out of its way, as previewSession does; checked is false then.
 func (s *Server) stockPhaseForOrder(at time.Time) (phase marketcal.Phase, known, checked bool) {
-	if s != nil && s.orderStockPhaseAt != nil {
-		phase, known = s.orderStockPhaseAt(at)
+	if s != nil && s.testSeams.orderStockPhaseAt != nil {
+		phase, known = s.testSeams.orderStockPhaseAt(at)
 		return phase, known, true
 	}
 	if s != nil && s.hasOrderPreviewBrokerTestSeam() {

@@ -95,8 +95,8 @@ type brokerOrderReports struct {
 // the binding's own socket generation, or nil without a connector (a test
 // broker faked below the connector, unless the test installs its own).
 func (s *Server) brokerOrderReportsFor(binding brokerWriteTransactionBinding) *brokerOrderReports {
-	if s.brokerOrderReportsForTest != nil {
-		return s.brokerOrderReportsForTest
+	if s.testSeams.brokerOrderReportsForTest != nil {
+		return s.testSeams.brokerOrderReportsForTest
 	}
 	if binding.connector == nil {
 		return nil

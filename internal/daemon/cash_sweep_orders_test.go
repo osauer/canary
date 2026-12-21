@@ -345,13 +345,13 @@ func newSweepPreviewRig(t *testing.T, now time.Time) *sweepPreviewRig {
 		t.Fatalf("fixture row = %+v", rig.row)
 	}
 	rig.line = synthBondLine(7101, synthCUSIP35, "USD", cashSweepDay(now).AddDate(0, 0, 35))
-	srv.orderBondDetailsForTest = func(_ context.Context, conID int, ccy string) ([]ibkrlib.BondContractDetails, error) {
+	srv.testSeams.orderBondDetailsForTest = func(_ context.Context, conID int, ccy string) ([]ibkrlib.BondContractDetails, error) {
 		if conID != 7101 || ccy != "USD" {
 			t.Fatalf("details asked for %d %s", conID, ccy)
 		}
 		return []ibkrlib.BondContractDetails{rig.line}, nil
 	}
-	srv.orderPreviewQuote = func(_ context.Context, c rpc.ContractParams, _ time.Duration) (rpc.OrderQuoteSnapshot, error) {
+	srv.testSeams.orderPreviewQuote = func(_ context.Context, c rpc.ContractParams, _ time.Duration) (rpc.OrderQuoteSnapshot, error) {
 		rig.quotes++
 		if c.SecType != "BILL" || c.ConID != 7101 || c.MinTick != 0.0001 {
 			t.Fatalf("quoted contract = %+v", c)
@@ -359,8 +359,8 @@ func newSweepPreviewRig(t *testing.T, now time.Time) *sweepPreviewRig {
 		bid, ask := 99.58, 99.62
 		return rpc.OrderQuoteSnapshot{Symbol: c.Symbol, Bid: &bid, Ask: &ask, DataType: rpc.MarketDataLive, PriceAt: rig.now, AsOf: rig.now}, nil
 	}
-	srv.orderPreviewPositionImpact = fixedPreviewPosition(0, 55, rpc.OrderPositionEffectOpen)
-	srv.orderPreviewWhatIf = func(_ context.Context, d rpc.OrderDraft) (rpc.OrderWhatIfResult, error) {
+	srv.testSeams.orderPreviewPositionImpact = fixedPreviewPosition(0, 55, rpc.OrderPositionEffectOpen)
+	srv.testSeams.orderPreviewWhatIf = func(_ context.Context, d rpc.OrderDraft) (rpc.OrderWhatIfResult, error) {
 		rig.drafts = append(rig.drafts, d)
 		before := 1000.0
 		after := before + float64(d.Quantity)*d.Bond.FacePerUnit*d.LimitPrice/100*rig.marginFactor
@@ -368,7 +368,7 @@ func newSweepPreviewRig(t *testing.T, now time.Time) *sweepPreviewRig {
 			Margin: &rpc.OrderMarginImpact{Currency: rig.marginCcy, InitialMarginBefore: &before, InitialMarginAfter: &after,
 				CommissionCurrency: "USD", MaxCommission: new(1.0)}}, nil
 	}
-	srv.openOrderInventoryForTest = func(context.Context, bool) (ibkrlib.OpenOrderSnapshot, brokerStateScope, error) {
+	srv.testSeams.openOrderInventoryForTest = func(context.Context, bool) (ibkrlib.OpenOrderSnapshot, brokerStateScope, error) {
 		return ibkrlib.OpenOrderSnapshot{Complete: true, AsOf: rig.now}, brokerStateScope{Account: "DU1234567", Mode: "paper"}, nil
 	}
 	rig.srv = srv
@@ -458,25 +458,25 @@ func TestCashSweepBondPreviewRefusals(t *testing.T) {
 			setTestOrderLimits(r.srv, func(o *risk.ConstitutionOrderLimits) { o.MaxOrderFloorBase = new(10000.0) })
 		}, previewRiskLimitCode},
 		"a delayed quote": {func(r *sweepPreviewRig) {
-			r.srv.orderPreviewQuote = func(context.Context, rpc.ContractParams, time.Duration) (rpc.OrderQuoteSnapshot, error) {
+			r.srv.testSeams.orderPreviewQuote = func(context.Context, rpc.ContractParams, time.Duration) (rpc.OrderQuoteSnapshot, error) {
 				bid, ask := 99.58, 99.62
 				return rpc.OrderQuoteSnapshot{Bid: &bid, Ask: &ask, DataType: rpc.MarketDataDelayed, PriceAt: now}, nil
 			}
 		}, previewQuoteNotLiveCode},
 		"no fresh tick": {func(r *sweepPreviewRig) {
-			r.srv.orderPreviewQuote = func(context.Context, rpc.ContractParams, time.Duration) (rpc.OrderQuoteSnapshot, error) {
+			r.srv.testSeams.orderPreviewQuote = func(context.Context, rpc.ContractParams, time.Duration) (rpc.OrderQuoteSnapshot, error) {
 				bid, ask := 99.58, 99.62
 				return rpc.OrderQuoteSnapshot{Bid: &bid, Ask: &ask, DataType: rpc.MarketDataLive}, nil
 			}
 		}, previewQuoteStaleCode},
 		"one-sided": {func(r *sweepPreviewRig) {
-			r.srv.orderPreviewQuote = func(context.Context, rpc.ContractParams, time.Duration) (rpc.OrderQuoteSnapshot, error) {
+			r.srv.testSeams.orderPreviewQuote = func(context.Context, rpc.ContractParams, time.Duration) (rpc.OrderQuoteSnapshot, error) {
 				ask := 99.62
 				return rpc.OrderQuoteSnapshot{Ask: &ask, DataType: rpc.MarketDataLive, PriceAt: now}, nil
 			}
 		}, previewQuoteNotTwoSidedCode},
 		"a working buy of the bill": {func(r *sweepPreviewRig) {
-			r.srv.openOrderInventoryForTest = func(context.Context, bool) (ibkrlib.OpenOrderSnapshot, brokerStateScope, error) {
+			r.srv.testSeams.openOrderInventoryForTest = func(context.Context, bool) (ibkrlib.OpenOrderSnapshot, brokerStateScope, error) {
 				working := ibkrlib.OrderLifecycleEvent{Type: ibkrlib.OrderLifecycleEventOpenOrder, Account: "DU1234567", ConID: 7101, SecType: "BOND", Currency: "USD",
 					Action: rpc.OrderActionBuy, OrderType: "LMT", TotalQuantity: 10, Remaining: 10, LimitPrice: 99.6, Status: "Submitted"}
 				return ibkrlib.OpenOrderSnapshot{Complete: true, AsOf: now, Orders: []ibkrlib.OrderLifecycleEvent{working}}, brokerStateScope{Account: "DU1234567", Mode: "paper"}, nil

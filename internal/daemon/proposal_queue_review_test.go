@@ -122,7 +122,7 @@ func TestQueuedArmRefusesBesideAnAutomaticRecordCreatedAfterPrepare(t *testing.T
 	rig := newAutomaticTestRig(t, `pre_authorised = ["budget_reduction"]`)
 	rig.now = time.Date(2026, 9, 28, 12, 0, 0, 0, time.UTC)
 	useQueueCalendar(rig.server)
-	rig.server.gatewayReadyForTrading = func() bool { return true }
+	rig.server.testSeams.gatewayReadyForTrading = func() bool { return true }
 	prop := rig.reductionRow(rpc.TradeProposalBucketBudgetReduction, automaticTestStockRow(), 10)
 	revision := rig.install(prop)
 	p := rig.queuePrepare(prop, revision)

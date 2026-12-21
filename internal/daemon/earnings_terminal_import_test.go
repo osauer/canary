@@ -160,7 +160,7 @@ func TestDaemonStartsWithAMalformedTerminalEvidenceImport(t *testing.T) {
 	})
 	srv.orderJournal = newOrderJournalStore(filepath.Join(dir, "order-journal.jsonl"))
 	serving := make(chan struct{}, 1)
-	srv.initialAcceptLoopStartedForTest = func() { serving <- struct{}{} }
+	srv.testSeams.initialAcceptLoopStartedForTest = func() { serving <- struct{}{} }
 	srv.attempterFactory = func(_ discover.Endpoint) connectAttempter { return &fakeAttempter{blockUntilCtxDone: true} }
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()

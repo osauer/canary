@@ -18,12 +18,16 @@ import (
 func TestTrailRowsCarryTheBrokersCurrentStop(t *testing.T) {
 	scope := brokerStateScope{Account: "DU1234567", Mode: "paper"}
 	asOf := time.Date(2026, 11, 24, 15, 0, 0, 0, time.UTC)
-	s := &Server{openOrderInventoryForTest: func(context.Context, bool) (ibkrlib.OpenOrderSnapshot, brokerStateScope, error) {
-		return ibkrlib.OpenOrderSnapshot{Complete: true, AsOf: asOf, Orders: []ibkrlib.OrderLifecycleEvent{
-			{PermID: 7, ConID: 9001, OrderType: "TRAIL", AuxPrice: 18.5, TrailStopPrice: 288},
-			{PermID: 8, ConID: 9002, OrderType: "TRAIL", AuxPrice: 1},
-		}}, scope, nil
-	}}
+	s := &Server{
+		testSeams: serverTestSeams{
+			openOrderInventoryForTest: func(context.Context, bool) (ibkrlib.OpenOrderSnapshot, brokerStateScope, error) {
+				return ibkrlib.OpenOrderSnapshot{Complete: true, AsOf: asOf, Orders: []ibkrlib.OrderLifecycleEvent{
+					{PermID: 7, ConID: 9001, OrderType: "TRAIL", AuxPrice: 18.5, TrailStopPrice: 288},
+					{PermID: 8, ConID: 9002, OrderType: "TRAIL", AuxPrice: 1},
+				}}, scope, nil
+			},
+		},
+	}
 	trail := func() *rpc.OrderTrailSpec {
 		return &rpc.OrderTrailSpec{OffsetType: rpc.OrderTrailOffsetAmount, TrailingAmount: new(18.5), InitialStopPrice: 270}
 	}

@@ -20,8 +20,8 @@ type reduceHeldPosition struct {
 
 func (s *Server) reduceFillBinding() protectionOrderSnapshotBinding {
 	binding := s.currentProtectionOrderSnapshotBinding()
-	if s.reduceFillGenerationForTest != nil {
-		binding.generation = s.reduceFillGenerationForTest()
+	if s.testSeams.reduceFillGenerationForTest != nil {
+		binding.generation = s.testSeams.reduceFillGenerationForTest()
 	}
 	return binding
 }
@@ -31,7 +31,7 @@ func (s *Server) reduceFillBindingCurrent(binding protectionOrderSnapshotBinding
 	if binding != current {
 		return false
 	}
-	if s.reduceFillSnapshotForTest != nil || (binding.connector == nil && s.hasOrderPreviewBrokerTestSeam()) {
+	if s.testSeams.reduceFillSnapshotForTest != nil || (binding.connector == nil && s.hasOrderPreviewBrokerTestSeam()) {
 		return true
 	}
 	return binding.connector != nil && binding.connector.SessionCurrent(binding.session)
@@ -143,8 +143,8 @@ func (s *Server) ensureOrderFillCoherence(ctx context.Context, held []reduceHeld
 func (s *Server) orderFillPositionsReceipt(ctx context.Context, binding protectionOrderSnapshotBinding, timeoutMs int) ([]*ibkrlib.RawPosition, error) {
 	var snapshot []*ibkrlib.RawPosition
 	var err error
-	if s.reduceFillSnapshotForTest != nil {
-		snapshot, err = s.reduceFillSnapshotForTest(ctx, orderPreviewTimeout(timeoutMs))
+	if s.testSeams.reduceFillSnapshotForTest != nil {
+		snapshot, err = s.testSeams.reduceFillSnapshotForTest(ctx, orderPreviewTimeout(timeoutMs))
 	} else if binding.connector != nil {
 		snapshot, err = binding.connector.RefreshPositionsForSession(ctx, binding.session, orderPreviewTimeout(timeoutMs))
 	} else {

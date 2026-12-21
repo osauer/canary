@@ -24,17 +24,17 @@ import (
 func deltaTradingTestServer(t *testing.T, trading config.Trading, position func(context.Context, rpc.ContractParams, string, int) (rpc.OrderPositionImpact, error)) (*Server, *[]*ibkrlib.RawOrder) {
 	t.Helper()
 	srv := newOrderPreviewTestServer(t, trading)
-	srv.orderPreviewPositionImpact = position
-	srv.orderPreviewWhatIf = func(context.Context, rpc.OrderDraft) (rpc.OrderWhatIfResult, error) {
+	srv.testSeams.orderPreviewPositionImpact = position
+	srv.testSeams.orderPreviewWhatIf = func(context.Context, rpc.OrderDraft) (rpc.OrderWhatIfResult, error) {
 		return rpc.OrderWhatIfResult{Status: rpc.OrderWhatIfStatusAccepted, Available: true}, nil
 	}
-	srv.orderDeltaPositionsForTest = func(context.Context) (*rpc.PositionsResult, error) { return deltaTestPositions(), nil }
-	srv.openOrderInventoryForTest = func(context.Context, bool) (ibkrlib.OpenOrderSnapshot, brokerStateScope, error) {
+	srv.testSeams.orderDeltaPositionsForTest = func(context.Context) (*rpc.PositionsResult, error) { return deltaTestPositions(), nil }
+	srv.testSeams.openOrderInventoryForTest = func(context.Context, bool) (ibkrlib.OpenOrderSnapshot, brokerStateScope, error) {
 		return ibkrlib.OpenOrderSnapshot{Complete: true, AsOf: srv.orderNow()}, deltaTestScope, nil
 	}
-	srv.orderReserveBrokerID = func(context.Context) (int, error) { return 1001, nil }
+	srv.testSeams.orderReserveBrokerID = func(context.Context) (int, error) { return 1001, nil }
 	sent := &[]*ibkrlib.RawOrder{}
-	srv.orderPlaceBroker = func(_ context.Context, _ *ibkrlib.Contract, order *ibkrlib.RawOrder) error {
+	srv.testSeams.orderPlaceBroker = func(_ context.Context, _ *ibkrlib.Contract, order *ibkrlib.RawOrder) error {
 		copied := *order
 		*sent = append(*sent, &copied)
 		return nil
@@ -57,13 +57,13 @@ func TestDeltaReducingExitThroughAdmissionAndTheWireGuard(t *testing.T) {
 
 	t.Run("admission re-measures and the wire guard reuses the reading", func(t *testing.T) {
 		srv, sent := deltaTradingTestServer(t, config.Trading{Mode: config.TradingModePaper}, closeShortPuts)
-		srv.orderPreviewQuote = fixedPreviewQuote(2.4, 2.6)
+		srv.testSeams.orderPreviewQuote = fixedPreviewQuote(2.4, 2.6)
 		res, err := srv.previewOrder(t.Context(), optionParams)
 		if err != nil {
 			t.Fatalf("preview: %v", err)
 		}
 		reads := 0
-		srv.orderDeltaPositionsForTest = func(context.Context) (*rpc.PositionsResult, error) { reads++; return deltaTestPositions(), nil }
+		srv.testSeams.orderDeltaPositionsForTest = func(context.Context) (*rpc.PositionsResult, error) { reads++; return deltaTestPositions(), nil }
 		place, err := srv.placeOrder(t.Context(), rpc.OrderPlaceParams{PreviewToken: res.PreviewToken})
 		if err != nil || !place.Accepted {
 			t.Fatalf("place: %+v %v, want the buy-to-close of 8 contracts above the 5-contract cap accepted", place, err)
@@ -78,7 +78,7 @@ func TestDeltaReducingExitThroughAdmissionAndTheWireGuard(t *testing.T) {
 
 	t.Run("a hedge that appeared since the preview is refused at admission", func(t *testing.T) {
 		srv, sent := deltaTradingTestServer(t, config.Trading{Mode: config.TradingModePaper}, closeShortPuts)
-		srv.orderPreviewQuote = fixedPreviewQuote(2.4, 2.6)
+		srv.testSeams.orderPreviewQuote = fixedPreviewQuote(2.4, 2.6)
 		res, err := srv.previewOrder(t.Context(), optionParams)
 		if err != nil {
 			t.Fatalf("preview: %v", err)
@@ -86,7 +86,7 @@ func TestDeltaReducingExitThroughAdmissionAndTheWireGuard(t *testing.T) {
 		// The stock was sold by hand: the options alone net −9,600, so buying
 		// back the short puts removes their +38,400 and leaves −48,000: the
 		// absolute delta rises.
-		srv.orderDeltaPositionsForTest = func(context.Context) (*rpc.PositionsResult, error) {
+		srv.testSeams.orderDeltaPositionsForTest = func(context.Context) (*rpc.PositionsResult, error) {
 			pos := deltaTestPositions()
 			pos.Stocks = pos.Stocks[1:]
 			return pos, nil
@@ -106,20 +106,20 @@ func TestDeltaReducingExitThroughAdmissionAndTheWireGuard(t *testing.T) {
 		// is read; the cap tightens before the broker send (4% of NLV is 9,600
 		// EUR, so the 10,000 EUR floor binds).
 		srv, sent := deltaTradingTestServer(t, config.Trading{Mode: config.TradingModePaper, AllowStockShort: new(true)}, fixedPreviewPosition(1000, 850, rpc.OrderPositionEffectReduce))
-		srv.orderPreviewQuote = fixedPreviewQuote(75, 75.2)
+		srv.testSeams.orderPreviewQuote = fixedPreviewQuote(75, 75.2)
 		srv.recordOrderLimitsNLV(orderLimitsTestAccount(srv.currentBrokerStateScope().Account, 240000, "EUR", srv.orderNow()))
 		if l := srv.orderLimitsInForce("EUR"); l.CapBase != 12000 {
 			t.Fatalf("cap in force = %+v, want 12,000 EUR", l)
 		}
 		reads := 0
-		srv.orderDeltaPositionsForTest = func(context.Context) (*rpc.PositionsResult, error) { reads++; return deltaTestPositions(), nil }
+		srv.testSeams.orderDeltaPositionsForTest = func(context.Context) (*rpc.PositionsResult, error) { reads++; return deltaTestPositions(), nil }
 		limit := 75.0
 		res, err := srv.previewOrder(t.Context(), rpc.OrderPreviewParams{Action: "sell", Quantity: 150, LimitPrice: &limit,
 			Contract: rpc.ContractParams{ConID: deltaTestStock, Symbol: "SYNB", SecType: "STK", Currency: "EUR"}})
 		if err != nil {
 			t.Fatalf("preview within the cap: %v", err)
 		}
-		srv.orderWriteBeforeBrokerSend = func() {
+		srv.testSeams.orderWriteBeforeBrokerSend = func() {
 			setTestOrderLimits(srv, func(o *risk.ConstitutionOrderLimits) { o.MaxOrderPctNLV = new(4.0) })
 		}
 		_, err = srv.placeOrder(t.Context(), rpc.OrderPlaceParams{PreviewToken: res.PreviewToken})
@@ -144,10 +144,10 @@ func TestDeltaReducingExitSeesCanarysOwnOrderInsideTheCacheWindow(t *testing.T) 
 	srv, sent := deltaTradingTestServer(t, config.Trading{Mode: config.TradingModePaper}, func(ctx context.Context, c rpc.ContractParams, action string, qty int) (rpc.OrderPositionImpact, error) {
 		return position(ctx, c, action, qty)
 	})
-	srv.orderPreviewQuote = fixedPreviewQuote(2.4, 2.6)
+	srv.testSeams.orderPreviewQuote = fixedPreviewQuote(2.4, 2.6)
 	// The cached snapshot completed a second before the first order went out
 	// and is served unchanged to the second preview.
-	srv.openOrderInventoryForTest = func(_ context.Context, fresh bool) (ibkrlib.OpenOrderSnapshot, brokerStateScope, error) {
+	srv.testSeams.openOrderInventoryForTest = func(_ context.Context, fresh bool) (ibkrlib.OpenOrderSnapshot, brokerStateScope, error) {
 		if fresh {
 			t.Fatal("the journal answered, so no fresh broker read may be issued")
 		}

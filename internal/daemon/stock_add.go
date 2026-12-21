@@ -404,8 +404,8 @@ func (s *Server) stockAddEvidence(ctx context.Context, p rpc.AddParams) (stockAd
 	if admission != nil && (admission.ConID != p.Contract.ConID || admission.Quantity != p.Quantity || p.LimitPrice > admission.Cap) {
 		return stockAddEvidence{}, fmt.Errorf("queued buy differs from its signed admission")
 	}
-	if s.stockAddEvidenceForTest != nil {
-		ev, err := s.stockAddEvidenceForTest(ctx, p)
+	if s.testSeams.stockAddEvidenceForTest != nil {
+		ev, err := s.testSeams.stockAddEvidenceForTest(ctx, p)
 		ev.queueAdmission = admission
 		return ev, err
 	}
@@ -850,7 +850,7 @@ func stockAddPending(in *risk.StockAddInput, orders []ibkrlib.OrderLifecycleEven
 }
 
 func (s *Server) stockAddEvidenceCurrent(ctx context.Context, ev *stockAddEvidence) bool {
-	if s.stockAddEvidenceForTest != nil {
+	if s.testSeams.stockAddEvidenceForTest != nil {
 		return true
 	}
 	if s.stockAddQueuedInstruction(s.currentBrokerStateScope(), ev.queueAdmission) {

@@ -26,7 +26,7 @@ func journalWorkingStrategyOrder(t *testing.T, s *Server, draft rpc.OrderDraft, 
 }
 
 func emptyOpenOrderInventory(s *Server) {
-	s.openOrderInventoryForTest = func(context.Context, bool) (brokerlib.OpenOrderSnapshot, brokerStateScope, error) {
+	s.testSeams.openOrderInventoryForTest = func(context.Context, bool) (brokerlib.OpenOrderSnapshot, brokerStateScope, error) {
 		return brokerlib.OpenOrderSnapshot{Complete: true, AsOf: s.orderNow()}, s.currentBrokerStateScope(), nil
 	}
 }
@@ -38,7 +38,7 @@ func emptyOpenOrderInventory(s *Server) {
 func TestUncoveredStrategyAddMeetsThePremiumLimits(t *testing.T) {
 	srv, _ := mandateTestServer(t, testMandateConstitution())
 	seedMandateHistory(t, srv, 0)
-	srv.mandatePositionsForTest = func(context.Context) (*rpc.PositionsResult, error) {
+	srv.testSeams.mandatePositionsForTest = func(context.Context) (*rpc.PositionsResult, error) {
 		return strategyAddBook(srv, mandateTestLongOptionBook(t, srv, 18)), nil
 	}
 	srv.evaluateMandate(t.Context(), false)
@@ -77,7 +77,7 @@ func TestUncoveredStrategyAddMeetsThePremiumLimits(t *testing.T) {
 func TestWorkingStrategyOrderKeepsTheProtectivePutOpen(t *testing.T) {
 	s, _ := mandateTestServer(t, testMandateConstitution())
 	seedMandateHistory(t, s, 0)
-	s.mandatePositionsForTest = func(context.Context) (*rpc.PositionsResult, error) {
+	s.testSeams.mandatePositionsForTest = func(context.Context) (*rpc.PositionsResult, error) {
 		return mandateTestLongOptionBook(t, s, 60), nil
 	}
 	s.evaluateMandate(t.Context(), false)

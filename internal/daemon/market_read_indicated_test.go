@@ -326,15 +326,19 @@ func TestMarketReadQuoteLooksStayInsideTheBudget(t *testing.T) {
 		release := make(chan struct{})
 		asked := make(chan string, 64)
 		now := tc.now
-		s := &Server{now: func() time.Time { return now },
-			marketReadLookForTest: func(ctx context.Context, c rpc.ContractParams) (broker.BriefQuote, string, error) {
-				if !slices.Contains(tc.want, c.Symbol) {
+		s := &Server{
+			now: func() time.Time { return now },
+			testSeams: serverTestSeams{
+				marketReadLookForTest: func(ctx context.Context, c rpc.ContractParams) (broker.BriefQuote, string, error) {
+					if !slices.Contains(tc.want, c.Symbol) {
+						return broker.BriefQuote{}, "", context.DeadlineExceeded
+					}
+					asked <- c.Symbol
+					<-release // a quote that never answers within the read
 					return broker.BriefQuote{}, "", context.DeadlineExceeded
-				}
-				asked <- c.Symbol
-				<-release // a quote that never answers within the read
-				return broker.BriefQuote{}, "", context.DeadlineExceeded
-			}}
+				},
+			},
+		}
 		start := time.Now()
 		r, err := s.handleMarketRead(t.Context(), &rpc.Request{})
 		took := time.Since(start)

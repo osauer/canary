@@ -813,7 +813,7 @@ func (e *proposalEngine) currencyLevelingPair(ctx context.Context, pair rpc.Cont
 		return rpc.ContractParams{}, errors.New("no broker connection")
 	}
 	resolved := pair
-	if seam := e.server.orderContractResolverForTest; seam != nil {
+	if seam := e.server.testSeams.orderContractResolverForTest; seam != nil {
 		r, err := seam(ctx, pair, currencyLevelingPairWait)
 		if err != nil {
 			return rpc.ContractParams{}, err

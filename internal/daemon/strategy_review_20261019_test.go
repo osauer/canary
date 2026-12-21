@@ -86,8 +86,8 @@ func appendRawLiveMark(t *testing.T, srv *Server, m liveMark) {
 		Sizing: &rpc.CoreSizingView{Current: core.Size{SleeveBudget: m.SleeveBudget}}, Instrument: &rpc.CoreInstrument{ConID: trendFundConID}}
 	r, _ := srv.resolvedStrategy(srv.riskPolicies.snapshot().policy, trendFundID)
 	r.ScalePct = m.ScalePct // the writer keeps the entry's scale; an older one kept none
-	srv.liveMarkFillsForTest = func() strategyFills { return strategyFills{Units: m.Units, Cash: m.Cash, Execs: 1} }
-	defer func() { srv.liveMarkFillsForTest = nil }()
+	srv.testSeams.liveMarkFillsForTest = func() strategyFills { return strategyFills{Units: m.Units, Cash: m.Cash, Execs: 1} }
+	defer func() { srv.testSeams.liveMarkFillsForTest = nil }()
 	srv.recordLiveMark(t.Context(), res, r, srv.currentBrokerStateScope(), m.RecordedAt)
 }
 
@@ -156,7 +156,7 @@ func TestCoreRowIsServedInsideItsAllocationWhileTheBookIsOverBudget(t *testing.T
 		t.Fatalf("recorded decision %+v", d)
 	}
 	// The verdict unknown: the core holds, and no row is served.
-	srv.mandatePositionsForTest = func(context.Context) (*rpc.PositionsResult, error) { return nil, errors.New("positions unavailable") }
+	srv.testSeams.mandatePositionsForTest = func(context.Context) (*rpc.PositionsResult, error) { return nil, errors.New("positions unavailable") }
 	if res := srv.evaluateMandate(t.Context(), false); res.Verdict == nil || res.Verdict.Status != mandate.StatusUnknown {
 		t.Fatalf("verdict %+v, want unknown", res.Verdict)
 	}
@@ -239,7 +239,7 @@ func TestDeskExecutionSubmitRefusesARowForTheOwnersReview(t *testing.T) {
 	s, scope := deskExecutionTestServer(t)
 	e := notFoundEngine(s)
 	s.tradeProposals = e
-	s.gatewayReadyForTrading = func() bool { return true }
+	s.testSeams.gatewayReadyForTrading = func() bool { return true }
 	row := rpc.TradeProposal{Key: "strategy_rebalance:syn", Revision: "r1", Bucket: rpc.TradeProposalBucketStrategyRebalance, Action: rpc.OrderActionSell, OrderType: rpc.OrderTypeLMT, PositionEffect: rpc.OrderPositionEffectClose,
 		Core: &rpc.TradeProposalCore{Session: "2026-10-01", Sleeve: "trend", Strategy: "s6-trend", Rule: "timed-holding-v1", Kind: core.ActionSellAll, OwnerReview: true, Terms: rpc.CoreRowTerms{Episode: "strategy:s6-trend:DU1234567:paper:2026-09"}}}
 	e.snapshot = rpc.TradeProposalSnapshot{Kind: rpc.TradeProposalSnapshotKind, Revision: "r1", AccountID: scope.Account, AccountMode: scope.Mode, Proposals: []rpc.TradeProposal{row}}

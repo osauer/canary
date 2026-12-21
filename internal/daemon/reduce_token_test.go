@@ -42,8 +42,8 @@ func newReducePreviewTestServer(t *testing.T, rows ...rpc.PositionView) (*Server
 		}
 	}
 	pos := reduceTestPortfolio(stocks, options)
-	srv.reducePositionsForTest = func(context.Context) (*rpc.PositionsResult, error) { return pos, nil }
-	srv.orderPreviewQuote = func(_ context.Context, c rpc.ContractParams, _ time.Duration) (rpc.OrderQuoteSnapshot, error) {
+	srv.testSeams.reducePositionsForTest = func(context.Context) (*rpc.PositionsResult, error) { return pos, nil }
+	srv.testSeams.orderPreviewQuote = func(_ context.Context, c rpc.ContractParams, _ time.Duration) (rpc.OrderQuoteSnapshot, error) {
 		bid, ask := 24.9, 25.1
 		if c.SecType == "OPT" {
 			bid, ask = 2.4, 2.6
@@ -51,7 +51,7 @@ func newReducePreviewTestServer(t *testing.T, rows ...rpc.PositionView) (*Server
 		mid := (bid + ask) / 2
 		return rpc.OrderQuoteSnapshot{Symbol: c.Symbol, Bid: &bid, Ask: &ask, Midpoint: &mid, DataType: rpc.MarketDataLive, QuoteQuality: "firm"}, nil
 	}
-	srv.orderPreviewPositionImpact = func(_ context.Context, c rpc.ContractParams, action string, qty int) (rpc.OrderPositionImpact, error) {
+	srv.testSeams.orderPreviewPositionImpact = func(_ context.Context, c rpc.ContractParams, action string, qty int) (rpc.OrderPositionImpact, error) {
 		row, blockers := findReducePosition(pos, c.ConID, "")
 		if len(blockers) > 0 {
 			t.Fatalf("position impact for an unheld contract %d: %+v", c.ConID, blockers)
@@ -62,7 +62,7 @@ func newReducePreviewTestServer(t *testing.T, rows ...rpc.PositionView) (*Server
 		}
 		return rpc.OrderPositionImpact{Before: row.Quantity, After: after, Effect: classifyPositionEffect(row.Quantity, after)}, nil
 	}
-	srv.orderPreviewWhatIf = func(context.Context, rpc.OrderDraft) (rpc.OrderWhatIfResult, error) {
+	srv.testSeams.orderPreviewWhatIf = func(context.Context, rpc.OrderDraft) (rpc.OrderWhatIfResult, error) {
 		return rpc.OrderWhatIfResult{Status: rpc.OrderWhatIfStatusAccepted, Available: true}, nil
 	}
 	return srv, pos
@@ -285,7 +285,7 @@ func TestReducePortfolioPreviewReturnsTokenPerLeg(t *testing.T) {
 	second := reduceTestStockRow(200)
 	second.Symbol, second.ConID, second.Mark = "SYNB", 102, 10
 	srv, _ := newReducePreviewTestServer(t, reduceTestStockRow(100), second)
-	srv.orderPreviewQuote = func(_ context.Context, c rpc.ContractParams, _ time.Duration) (rpc.OrderQuoteSnapshot, error) {
+	srv.testSeams.orderPreviewQuote = func(_ context.Context, c rpc.ContractParams, _ time.Duration) (rpc.OrderQuoteSnapshot, error) {
 		bid, ask := 24.9, 25.1
 		if c.ConID == 102 {
 			bid, ask = 9.95, 10.05

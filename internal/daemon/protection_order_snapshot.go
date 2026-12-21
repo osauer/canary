@@ -46,7 +46,7 @@ func (s *Server) protectionOrderSnapshotBindingCurrent(binding protectionOrderSn
 	// orderSnapshotFn is an in-process test seam and has no live socket token.
 	// Production always requires the Connector itself to validate the opaque
 	// Connection+epoch binding.
-	if s.orderSnapshotFn != nil && binding.session == (ibkrlib.ConnectorSessionBinding{}) {
+	if s.testSeams.orderSnapshotFn != nil && binding.session == (ibkrlib.ConnectorSessionBinding{}) {
 		return true
 	}
 	return binding.connector != nil && binding.connector.SessionCurrent(binding.session)
@@ -191,8 +191,8 @@ func (s *Server) runProtectionOrderSnapshotFlight(flight *protectionOrderSnapsho
 
 	var snapshot ibkrlib.OpenOrderSnapshot
 	var err error
-	if s.orderSnapshotFn != nil {
-		snapshot, err = s.orderSnapshotFn(flightCtx)
+	if s.testSeams.orderSnapshotFn != nil {
+		snapshot, err = s.testSeams.orderSnapshotFn(flightCtx)
 	} else {
 		snapshot, err = flight.binding.connector.SnapshotOpenOrders(flightCtx)
 	}

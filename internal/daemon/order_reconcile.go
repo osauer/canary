@@ -136,7 +136,7 @@ func (s *Server) reconcileOrderJournalWithBroker(ctx context.Context) {
 		events = append(events, ev)
 	}
 	receiptSession := snap.Session
-	if s.orderSnapshotFn != nil && receiptSession == (ibkrlib.ConnectorSessionBinding{}) {
+	if s.testSeams.orderSnapshotFn != nil && receiptSession == (ibkrlib.ConnectorSessionBinding{}) {
 		receiptSession = initialSession
 	}
 	commit := func() error {
@@ -154,8 +154,8 @@ func (s *Server) reconcileOrderJournalWithBroker(ctx context.Context) {
 			}
 		}
 		if persistenceUncertain && s.orderLifecyclePersistenceFailures.Load() == failureStart {
-			if s.orderReconcileBeforeLatchClear != nil {
-				s.orderReconcileBeforeLatchClear()
+			if s.testSeams.orderReconcileBeforeLatchClear != nil {
+				s.testSeams.orderReconcileBeforeLatchClear()
 			}
 			s.orderLifecyclePersistenceUncertain.Store(false)
 			// A callback failure publishes generation first, then the latch. If
@@ -167,12 +167,12 @@ func (s *Server) reconcileOrderJournalWithBroker(ctx context.Context) {
 		}
 		return nil
 	}
-	if s.orderReconcileBeforeCommit != nil {
-		s.orderReconcileBeforeCommit()
+	if s.testSeams.orderReconcileBeforeCommit != nil {
+		s.testSeams.orderReconcileBeforeCommit()
 	}
 	if connector != nil {
 		var brokerBinding ibkrlib.BrokerEvidenceBinding
-		if s.orderSnapshotFn != nil && s.stableBrokerEvidenceForTest != nil {
+		if s.testSeams.orderSnapshotFn != nil && s.testSeams.stableBrokerEvidenceForTest != nil {
 			// Deterministic tests can model a complete receipt from the current
 			// publication without constructing pkg/ibkr's opaque socket token.
 			// Production never installs either seam and must capture the exact
@@ -200,7 +200,7 @@ func (s *Server) reconcileOrderJournalWithBroker(ctx context.Context) {
 	} else {
 		// Test-only snapshot seams do not carry a live Connector barrier. Keep
 		// the production path strict while retaining deterministic store tests.
-		if s.orderSnapshotFn == nil || !sameBrokerScope(scope, s.currentBrokerStateScope()) {
+		if s.testSeams.orderSnapshotFn == nil || !sameBrokerScope(scope, s.currentBrokerStateScope()) {
 			return
 		}
 		if err := commit(); err != nil {
@@ -287,8 +287,8 @@ func (s *Server) readAtStableOrderHead(read func() error) (int64, error) {
 }
 
 func (s *Server) snapshotOpenOrdersFrom(ctx context.Context, c *ibkrlib.Connector) (ibkrlib.OpenOrderSnapshot, error) {
-	if s.orderSnapshotFn != nil {
-		return s.orderSnapshotFn(ctx)
+	if s.testSeams.orderSnapshotFn != nil {
+		return s.testSeams.orderSnapshotFn(ctx)
 	}
 	if c == nil || !c.IsConnected() {
 		return ibkrlib.OpenOrderSnapshot{}, ibkrlib.ErrIBKRUnavailable

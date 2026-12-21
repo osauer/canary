@@ -143,7 +143,7 @@ func TestMandateReductionHeldRowHoldsItsRecord(t *testing.T) {
 func TestMandateReductionWithinSupersedesTheUnsentOnly(t *testing.T) {
 	t.Parallel()
 	rig := newAutomaticTestRig(t, automaticMandateAuthority)
-	rig.server.orderCancelBroker = func(context.Context, int) error {
+	rig.server.testSeams.orderCancelBroker = func(context.Context, int) error {
 		t.Error("a mandate release cancelled an order at the broker")
 		return nil
 	}

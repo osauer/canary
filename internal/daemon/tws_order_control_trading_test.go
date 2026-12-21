@@ -52,11 +52,11 @@ func newTWSControlRig(t *testing.T) *twsControlRig {
 		t.Fatalf("enable: %v", err)
 	}
 	rig := &twsControlRig{srv: srv, receipt: ibkrlib.TWSOrderControlReceipt{Outcome: ibkrlib.TWSOrderControlConfirmed, BoundOrderID: 7, BrokerStatus: "Cancelled"}}
-	srv.orderCancelBroker = func(context.Context, int) error {
+	srv.testSeams.orderCancelBroker = func(context.Context, int) error {
 		rig.ordinary++
 		return errors.New("the ordinary cancel path must not carry a TWS order")
 	}
-	srv.openOrderInventoryForTest = func(context.Context, bool) (ibkrlib.OpenOrderSnapshot, brokerStateScope, error) {
+	srv.testSeams.openOrderInventoryForTest = func(context.Context, bool) (ibkrlib.OpenOrderSnapshot, brokerStateScope, error) {
 		scope := brokerStateScope{Account: "DU1234567", Mode: rpc.AccountModePaper}
 		if rig.inventoryDown {
 			return ibkrlib.OpenOrderSnapshot{}, scope, errBrokerOpenOrderInventoryUnavailable
@@ -67,7 +67,7 @@ func newTWSControlRig(t *testing.T) *twsControlRig {
 			Action: rpc.OrderActionBuy, TotalQuantity: 100, OrderType: rpc.OrderTypeLMT, LimitPrice: 150, TIF: rpc.OrderTIFDay, Account: "DU1234567", OutsideRth: rig.outsideRTH,
 		}}}, scope, nil
 	}
-	srv.twsOrderControlRun = func(_ context.Context, cfg ibkrlib.TWSOrderControlConfig, action string, target ibkrlib.TWSOrderControlTarget, replacement ibkrlib.TWSOrderControlReplacement) (ibkrlib.TWSOrderControlReceipt, error) {
+	srv.testSeams.twsOrderControlRun = func(_ context.Context, cfg ibkrlib.TWSOrderControlConfig, action string, target ibkrlib.TWSOrderControlTarget, replacement ibkrlib.TWSOrderControlReplacement) (ibkrlib.TWSOrderControlReceipt, error) {
 		rig.runs = append(rig.runs, twsControlRun{cfg, action, target, replacement})
 		receipt := rig.receipt
 		receipt.Action, receipt.PermID = action, target.PermID
@@ -276,7 +276,7 @@ func TestTWSOrderControlModifyHonoursTheNightRule(t *testing.T) {
 		t.Helper()
 		rig := newTWSControlRig(t)
 		rig.outsideRTH = marked
-		rig.srv.orderStockPhaseAt = func(time.Time) (marketcal.Phase, bool) { return phase, true }
+		rig.srv.testSeams.orderStockPhaseAt = func(time.Time) (marketcal.Phase, bool) { return phase, true }
 		p := twsControlTestParams("desk-night")
 		if action == ibkrlib.TWSOrderControlModify {
 			rig.receipt.BrokerStatus = "Submitted"

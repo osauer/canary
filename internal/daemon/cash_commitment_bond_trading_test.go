@@ -36,7 +36,7 @@ func TestCashCommitmentBondEngineReadsUnacknowledgedJournal(t *testing.T) {
 	if err := srv.orderJournal.Append(event); err != nil {
 		t.Fatal(err)
 	}
-	srv.openOrderInventoryForTest = func(context.Context, bool) (ibkrlib.OpenOrderSnapshot, brokerStateScope, error) {
+	srv.testSeams.openOrderInventoryForTest = func(context.Context, bool) (ibkrlib.OpenOrderSnapshot, brokerStateScope, error) {
 		return ibkrlib.OpenOrderSnapshot{Complete: true, AsOf: evidence.Now}, scope, nil
 	}
 	engine := &proposalEngine{server: srv, now: srv.now, queued: &queuedAuthStore{},

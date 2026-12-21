@@ -570,7 +570,7 @@ func TestPoisonedOpenOrderSnapshotRedialsThePrimarySession(t *testing.T) {
 			s, out := sessionLossServer(t, f, tc.at)
 			old := s.gatewayConnectorForTest()
 			now := s.now()
-			s.snapshotPoisonedFn = func(*ibkrlib.Connector) (time.Time, error, bool) {
+			s.testSeams.snapshotPoisonedFn = func(*ibkrlib.Connector) (time.Time, error, bool) {
 				return now.Add(-40 * time.Second), errors.New("synthetic: no openOrderEnd"), true
 			}
 
@@ -613,7 +613,7 @@ func TestPoisonedOpenOrderSnapshotRedialsThePrimarySession(t *testing.T) {
 			if len(again) != 1 || !strings.Contains(again[0], "poisoned again") || !strings.Contains(again[0], "until the Gateway restarts") {
 				t.Fatalf("want one restart line for a redialled session poisoned again, got:\n%s", strings.Join(again, "\n"))
 			}
-			s.snapshotPoisonedFn = func(*ibkrlib.Connector) (time.Time, error, bool) { return time.Time{}, nil, false }
+			s.testSeams.snapshotPoisonedFn = func(*ibkrlib.Connector) (time.Time, error, bool) { return time.Time{}, nil, false }
 			s.redialPoisonedOpenOrderSnapshot(fresh, now.Add(2*time.Hour))
 			if !fresh.IsReady() {
 				t.Fatal("a session whose snapshot is not poisoned was dropped")
@@ -633,7 +633,7 @@ func TestPoisonedOpenOrderSnapshotWaitsForTheBackendLink(t *testing.T) {
 	s, out := sessionLossServer(t, f, "2026-10-07T18:00:00Z")
 	c := s.gatewayConnectorForTest()
 	now := s.now()
-	s.snapshotPoisonedFn = func(*ibkrlib.Connector) (time.Time, error, bool) {
+	s.testSeams.snapshotPoisonedFn = func(*ibkrlib.Connector) (time.Time, error, bool) {
 		return now.Add(-40 * time.Second), errors.New("synthetic: no openOrderEnd"), true
 	}
 	// An earlier redial stands inside its quiet hour.
@@ -642,7 +642,7 @@ func TestPoisonedOpenOrderSnapshotWaitsForTheBackendLink(t *testing.T) {
 	s.answerPath.mu.Unlock()
 
 	link := ibkrlib.BackendLinkReport{Down: true, ChangedAt: now.Add(-time.Minute)}
-	s.backendLinkFn = func(*ibkrlib.Connector) ibkrlib.BackendLinkReport { return link }
+	s.testSeams.backendLinkFn = func(*ibkrlib.Connector) ibkrlib.BackendLinkReport { return link }
 	mark := len(out.String())
 	s.redialPoisonedOpenOrderSnapshot(c, now)
 	s.redialPoisonedOpenOrderSnapshot(c, now.Add(30*time.Second))
@@ -686,7 +686,7 @@ func TestPoisonedOpenOrderSnapshotOnASessionDialledDuringTheOutage(t *testing.T)
 	s, out := sessionLossServer(t, f, "2026-10-07T18:00:00Z")
 	c := s.gatewayConnectorForTest()
 	now := s.now()
-	s.snapshotPoisonedFn = func(*ibkrlib.Connector) (time.Time, error, bool) {
+	s.testSeams.snapshotPoisonedFn = func(*ibkrlib.Connector) (time.Time, error, bool) {
 		return now.Add(-40 * time.Second), errors.New("synthetic: no openOrderEnd"), true
 	}
 	s.answerPath.mu.Lock()
@@ -694,7 +694,7 @@ func TestPoisonedOpenOrderSnapshotOnASessionDialledDuringTheOutage(t *testing.T)
 	s.answerPath.mu.Unlock()
 
 	link := ibkrlib.BackendLinkReport{Broken: true}
-	s.backendLinkFn = func(*ibkrlib.Connector) ibkrlib.BackendLinkReport { return link }
+	s.testSeams.backendLinkFn = func(*ibkrlib.Connector) ibkrlib.BackendLinkReport { return link }
 	mark := len(out.String())
 	s.redialPoisonedOpenOrderSnapshot(c, now)
 	time.Sleep(50 * time.Millisecond)
@@ -842,11 +842,11 @@ func TestPoisonedOpenOrderSnapshotRedialsWhileASaleWaits(t *testing.T) {
 	s, out := sessionLossServer(t, f, "2026-10-07T18:00:00Z")
 	old := s.gatewayConnectorForTest()
 	now := s.now()
-	s.snapshotPoisonedFn = func(*ibkrlib.Connector) (time.Time, error, bool) {
+	s.testSeams.snapshotPoisonedFn = func(*ibkrlib.Connector) (time.Time, error, bool) {
 		return now.Add(-40 * time.Second), errors.New("synthetic: no openOrderEnd"), true
 	}
 	waits := false
-	s.saleWaitsFn = func(time.Time) bool { return waits }
+	s.testSeams.saleWaitsFn = func(time.Time) bool { return waits }
 	s.redialPoisonedOpenOrderSnapshot(old, now)
 	waitSessionLost(t, old)
 	reconnectForTest(t, s)
@@ -888,7 +888,7 @@ func TestHeldPortfolioRedialsThePrimarySession(t *testing.T) {
 	old := s.gatewayConnectorForTest()
 	now := s.now()
 	since := now
-	s.portfolioHoldFn = func(*ibkrlib.Connector) (ibkrlib.PortfolioHold, bool) {
+	s.testSeams.portfolioHoldFn = func(*ibkrlib.Connector) (ibkrlib.PortfolioHold, bool) {
 		return ibkrlib.PortfolioHold{Since: since, Repairs: 4}, true
 	}
 
@@ -897,15 +897,15 @@ func TestHeldPortfolioRedialsThePrimarySession(t *testing.T) {
 		t.Fatalf("held book not in status: %+v %v", sub, ok)
 	}
 	res := &rpc.PositionsResult{Authority: &rpc.AccountDataAuthority{Availability: rpc.AccountDataUnavailable}}
-	markPortfolioHold(res, old, s.portfolioHoldFn)
+	markPortfolioHold(res, old, s.testSeams.portfolioHoldFn)
 	if !res.Authority.HeldSince.Equal(since) {
 		t.Fatalf("positions read lacks held_since: %+v", res.Authority)
 	}
 
 	s.redialHeldPortfolio(old, now.Add(portfolioHoldRedialAfter-time.Second))
-	s.backendLinkFn = func(*ibkrlib.Connector) ibkrlib.BackendLinkReport { return ibkrlib.BackendLinkReport{Down: true} }
+	s.testSeams.backendLinkFn = func(*ibkrlib.Connector) ibkrlib.BackendLinkReport { return ibkrlib.BackendLinkReport{Down: true} }
 	s.redialHeldPortfolio(old, now.Add(portfolioHoldRedialAfter))
-	s.backendLinkFn = nil
+	s.testSeams.backendLinkFn = nil
 	s.brokerWriteMu.Lock()
 	s.redialHeldPortfolio(old, now.Add(portfolioHoldRedialAfter))
 	s.brokerWriteMu.Unlock()

@@ -28,7 +28,7 @@ var queuedFixtureNow = time.Date(2026, 9, 28, 13, 19, 0, 0, time.UTC)
 // useQueueCalendar gives the server the embedded trading calendar even where
 // broker test seams would otherwise keep it out of the way.
 func useQueueCalendar(srv *Server) {
-	srv.previewSessionAt = func(m marketcal.Market, at time.Time) (marketcal.Session, error) {
+	srv.testSeams.previewSessionAt = func(m marketcal.Market, at time.Time) (marketcal.Session, error) {
 		return marketcal.New().SessionAt(m, at)
 	}
 }
@@ -42,7 +42,7 @@ func newQueueTestRig(t *testing.T) *automaticTestRig {
 	rig := newAutomaticTestRig(t, "")
 	rig.now = queuedFixtureNow
 	useQueueCalendar(rig.server)
-	rig.server.gatewayReadyForTrading = func() bool { return true }
+	rig.server.testSeams.gatewayReadyForTrading = func() bool { return true }
 	// Classifying a working order needs the journal that knows its origin.
 	rig.server.orderJournal = newTestOrderJournalStore(t, filepath.Join(t.TempDir(), "order-journal.jsonl"))
 	return rig
@@ -255,7 +255,7 @@ func TestQueuedPrepareRefusesBesideAPendingAutomaticSubmission(t *testing.T) {
 	rig := newAutomaticTestRig(t, `pre_authorised = ["budget_reduction"]`)
 	rig.now = time.Date(2026, 9, 28, 12, 0, 0, 0, time.UTC)
 	useQueueCalendar(rig.server)
-	rig.server.gatewayReadyForTrading = func() bool { return true }
+	rig.server.testSeams.gatewayReadyForTrading = func() bool { return true }
 	prop := rig.reductionRow(rpc.TradeProposalBucketBudgetReduction, automaticTestStockRow(), 10)
 	revision := rig.install(prop)
 	rig.cycle()
@@ -439,7 +439,7 @@ func TestQueuedRecordsExpire(t *testing.T) {
 		t.Fatalf("unarmed record = %+v", rec)
 	}
 	armed := rig.queueAndArm(prop, revision)
-	rig.server.gatewayReadyForTrading = func() bool { return false }
+	rig.server.testSeams.gatewayReadyForTrading = func() bool { return false }
 	rig.now = time.Date(2026, 9, 28, 13, 40, 0, 0, time.UTC)
 	rig.queueCycle()
 	if rec := rig.queued(armed); rec.State != rpc.QueuedAuthHeld || rec.HoldCode != rpc.ReadinessBrokerUnavailable {
@@ -472,7 +472,7 @@ func TestQueuedExecutorHoldsAndCancelsByCause(t *testing.T) {
 			rig.server.platformSettings = frozenPlatformSettings()
 		}, rpc.QueuedAuthHeld, rpc.ReadinessTradingFrozen},
 		{"broker link down", func(rig *automaticTestRig, _ rpc.TradeProposal) {
-			rig.server.gatewayReadyForTrading = func() bool { return false }
+			rig.server.testSeams.gatewayReadyForTrading = func() bool { return false }
 		}, rpc.QueuedAuthHeld, rpc.ReadinessBrokerUnavailable},
 		{"hand order since the arm", func(rig *automaticTestRig, _ rpc.TradeProposal) {
 			rig.freshOrders = append(rig.freshOrders, handOrder(777))

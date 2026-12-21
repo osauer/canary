@@ -38,7 +38,7 @@ func TestFutureSessionMustHoldAtSend(t *testing.T) {
 				token = preview.Legs[0].PreviewToken
 			}
 			if tc.late {
-				s.orderWriteBeforeBrokerSend = func() { hedgeClosedSession(s) }
+				s.testSeams.orderWriteBeforeBrokerSend = func() { hedgeClosedSession(s) }
 			} else {
 				hedgeClosedSession(s)
 			}

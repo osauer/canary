@@ -76,7 +76,7 @@ func trendFundServer(t *testing.T, c *risk.Constitution, pos *rpc.PositionsResul
 	// under test is the trend fund.
 	c.Mandate.Core.Stage = risk.StageShadow
 	srv := coreTestServer(t, c, pos, 0.25)
-	srv.coreListingsForTest = (&byISINListings{listings: []ibkrlib.Listing{coreTestListing(), trendFundListing()}}).lookup
+	srv.testSeams.coreListingsForTest = (&byISINListings{listings: []ibkrlib.Listing{coreTestListing(), trendFundListing()}}).lookup
 	series := coreTestSeriesOn(t, trendFundListing(), marketcal.MarketUKLSE, coreTestDatesOn(t, marketcal.MarketUKLSE), 0.25)
 	series.Key = strategySeriesKey(trendFundID, trendFundConID)
 	if err := srv.saveMandateSeries(t.Context(), series); err != nil {

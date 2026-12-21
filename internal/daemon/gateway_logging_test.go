@@ -57,7 +57,7 @@ func TestGatewayDependencyJoinsBackendLinkOutage(t *testing.T) {
 	var buf bytes.Buffer
 	s := &Server{logger: NewLogger(&buf, "debug")}
 	down := true
-	s.backendLink = func() ibkrlib.BackendLinkReport { return ibkrlib.BackendLinkReport{Down: down} }
+	s.testSeams.backendLink = func() ibkrlib.BackendLinkReport { return ibkrlib.BackendLinkReport{Down: down} }
 	saved := &storedMarketHistory{}
 	saved.Result.End = time.Now()
 	for range 60 {

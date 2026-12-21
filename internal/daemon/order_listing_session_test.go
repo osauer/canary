@@ -94,22 +94,22 @@ func listingPreviewServer(t *testing.T, whatIf func(rpc.OrderDraft)) *Server {
 	now := time.Date(2026, 11, 9, 2, 0, 0, 0, time.UTC) // 10:00 in Hong Kong
 	srv := newOrderPreviewTestServer(t, config.Trading{Mode: config.TradingModePaper, MaxNotional: new(1e6)})
 	srv.now = func() time.Time { return now }
-	srv.orderContractResolverForTest = func(_ context.Context, c rpc.ContractParams, _ time.Duration) (rpc.ContractParams, error) {
+	srv.testSeams.orderContractResolverForTest = func(_ context.Context, c rpc.ContractParams, _ time.Duration) (rpc.ContractParams, error) {
 		c.ConID, c.MinTick, c.Exchange, c.PrimaryExch = 4243, 0.2, "SEHK", "SEHK"
 		return c, nil
 	}
-	srv.orderPreviewQuote = func(_ context.Context, c rpc.ContractParams, _ time.Duration) (rpc.OrderQuoteSnapshot, error) {
+	srv.testSeams.orderPreviewQuote = func(_ context.Context, c rpc.ContractParams, _ time.Duration) (rpc.OrderQuoteSnapshot, error) {
 		if c.Exchange != "SEHK" {
 			t.Errorf("quoted on %q, want the listing's exchange", c.Exchange)
 		}
 		bid, ask := 419.8, 420.0
 		return rpc.OrderQuoteSnapshot{Symbol: c.Symbol, Bid: &bid, Ask: &ask, DataType: rpc.MarketDataLive, PriceAt: now, AsOf: now}, nil
 	}
-	srv.orderPreviewPositionImpact = fixedPreviewPosition(100, 0, rpc.OrderPositionEffectReduce)
-	srv.orderFXRateForTest = func(context.Context, string, string, time.Duration) (float64, time.Time, error) {
+	srv.testSeams.orderPreviewPositionImpact = fixedPreviewPosition(100, 0, rpc.OrderPositionEffectReduce)
+	srv.testSeams.orderFXRateForTest = func(context.Context, string, string, time.Duration) (float64, time.Time, error) {
 		return 0.11, now, nil
 	}
-	srv.orderPreviewWhatIf = func(_ context.Context, d rpc.OrderDraft) (rpc.OrderWhatIfResult, error) {
+	srv.testSeams.orderPreviewWhatIf = func(_ context.Context, d rpc.OrderDraft) (rpc.OrderWhatIfResult, error) {
 		whatIf(d)
 		return rpc.OrderWhatIfResult{Status: rpc.OrderWhatIfStatusAccepted, Available: true}, nil
 	}

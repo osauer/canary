@@ -328,8 +328,8 @@ func (s *Server) marketHistoryDefinitionMissHolds(miss marketHistoryDefinitionMi
 	if now.Before(miss.At.Add(marketHistoryDefinitionMissFloor)) {
 		return true
 	}
-	if s.marketHistorySessionCurrentForTest != nil {
-		return s.marketHistorySessionCurrentForTest(miss.Binding)
+	if s.testSeams.marketHistorySessionCurrentForTest != nil {
+		return s.testSeams.marketHistorySessionCurrentForTest(miss.Binding)
 	}
 	return miss.Session != nil && miss.Session.Current(miss.Binding)
 }

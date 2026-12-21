@@ -48,7 +48,7 @@ func newReduceTokenRig(t *testing.T, rows ...rpc.PositionView) *reduceTokenRig {
 		t.Fatal(err)
 	}
 	srv.orderTokens = signer
-	srv.orderPreviewQuote = func(_ context.Context, c rpc.ContractParams, _ time.Duration) (rpc.OrderQuoteSnapshot, error) {
+	srv.testSeams.orderPreviewQuote = func(_ context.Context, c rpc.ContractParams, _ time.Duration) (rpc.OrderQuoteSnapshot, error) {
 		r.mu.Lock()
 		defer r.mu.Unlock()
 		bid, ask := r.bid, r.ask
@@ -58,12 +58,12 @@ func newReduceTokenRig(t *testing.T, rows ...rpc.PositionView) *reduceTokenRig {
 		mid := (bid + ask) / 2
 		return rpc.OrderQuoteSnapshot{Symbol: c.Symbol, Bid: &bid, Ask: &ask, Midpoint: &mid, DataType: rpc.MarketDataLive, QuoteQuality: "firm"}, nil
 	}
-	srv.openOrderInventoryForTest = func(context.Context, bool) (ibkrlib.OpenOrderSnapshot, brokerStateScope, error) {
+	srv.testSeams.openOrderInventoryForTest = func(context.Context, bool) (ibkrlib.OpenOrderSnapshot, brokerStateScope, error) {
 		return ibkrlib.OpenOrderSnapshot{Complete: true, AsOf: r.clock()}, brokerStateScope{Account: "DU1234567", Mode: rpc.AccountModePaper}, nil
 	}
 	next := 2000
-	srv.orderReserveBrokerID = func(context.Context) (int, error) { next++; return next, nil }
-	srv.orderPlaceBroker = func(_ context.Context, _ *ibkrlib.Contract, order *ibkrlib.RawOrder) error {
+	srv.testSeams.orderReserveBrokerID = func(context.Context) (int, error) { next++; return next, nil }
+	srv.testSeams.orderPlaceBroker = func(_ context.Context, _ *ibkrlib.Contract, order *ibkrlib.RawOrder) error {
 		r.mu.Lock()
 		defer r.mu.Unlock()
 		copied := *order
@@ -245,7 +245,7 @@ func TestReduceBasketPlacesEachLegOnItsOwn(t *testing.T) {
 	second := reduceTestStockRow(200)
 	second.Symbol, second.ConID, second.Mark = "SYNB", 102, 10
 	r := newReduceTokenRig(t, reduceTestStockRow(100), second)
-	r.srv.orderPreviewQuote = func(_ context.Context, c rpc.ContractParams, _ time.Duration) (rpc.OrderQuoteSnapshot, error) {
+	r.srv.testSeams.orderPreviewQuote = func(_ context.Context, c rpc.ContractParams, _ time.Duration) (rpc.OrderQuoteSnapshot, error) {
 		bid, ask := 24.9, 25.1
 		if c.ConID == 102 {
 			bid, ask = 9.95, 10.05
@@ -344,7 +344,7 @@ func TestReduceSaleJoinsCanarysOwnStopOCAGroup(t *testing.T) {
 	r := newCloseLinkRig(t, false, "canary-oca-ord-prot")
 	contract := closeLinkContract(false)
 	pos := reduceTestPortfolio([]rpc.PositionView{{Symbol: contract.Symbol, SecType: "STK", ConID: contract.ConID, Currency: "USD", Exchange: "SMART", Quantity: 70, Mark: 100}}, nil)
-	r.srv.reducePositionsForTest = func(context.Context) (*rpc.PositionsResult, error) { return pos, nil }
+	r.srv.testSeams.reducePositionsForTest = func(context.Context) (*rpc.PositionsResult, error) { return pos, nil }
 	preview, err := r.srv.tradeProposalReducePreview(t.Context(), rpc.TradeProposalReduceParams{ConID: contract.ConID, Percent: 50})
 	if err != nil || !preview.Accepted || preview.PreviewToken == "" || preview.Terms.Quantity != 35 {
 		t.Fatalf("preview = %+v %v, want a 35-share reduction of 70 with a token", preview, err)

@@ -39,8 +39,8 @@ func TestCashSweepFeesRefuseThroughProposalPreview(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			rig := newSweepPreviewRig(t, time.Date(2026, 9, 30, 14, 0, 0, 0, time.UTC))
-			original := rig.srv.orderPreviewWhatIf
-			rig.srv.orderPreviewWhatIf = func(ctx context.Context, d rpc.OrderDraft) (rpc.OrderWhatIfResult, error) {
+			original := rig.srv.testSeams.orderPreviewWhatIf
+			rig.srv.testSeams.orderPreviewWhatIf = func(ctx context.Context, d rpc.OrderDraft) (rpc.OrderWhatIfResult, error) {
 				w, err := original(ctx, d)
 				tc.change(&w)
 				return w, err
@@ -91,9 +91,9 @@ func TestCashSweepCoverBuyCannotBypassItsPlannedCashEffect(t *testing.T) {
 				if effect == rpc.OrderPositionEffectReduce {
 					before, after = -110, -55
 				}
-				rig.srv.orderPreviewPositionImpact = fixedPreviewPosition(before, after, effect)
-				original := rig.srv.orderPreviewWhatIf
-				rig.srv.orderPreviewWhatIf = func(ctx context.Context, d rpc.OrderDraft) (rpc.OrderWhatIfResult, error) {
+				rig.srv.testSeams.orderPreviewPositionImpact = fixedPreviewPosition(before, after, effect)
+				original := rig.srv.testSeams.orderPreviewWhatIf
+				rig.srv.testSeams.orderPreviewWhatIf = func(ctx context.Context, d rpc.OrderDraft) (rpc.OrderWhatIfResult, error) {
 					w, err := original(ctx, d)
 					switch fees {
 					case "missing":

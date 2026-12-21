@@ -43,7 +43,7 @@ func newQueueTradingRig(t *testing.T) (*automaticTestRig, *brokerCallLog) {
 	}
 	rig.server.orderTokens = signer
 	useQueueCalendar(rig.server)
-	rig.server.orderPreviewPositionImpact = func(_ context.Context, _ rpc.ContractParams, _ string, qty int) (rpc.OrderPositionImpact, error) {
+	rig.server.testSeams.orderPreviewPositionImpact = func(_ context.Context, _ rpc.ContractParams, _ string, qty int) (rpc.OrderPositionImpact, error) {
 		after := 40 - float64(qty)
 		effect := rpc.OrderPositionEffectReduce
 		if after == 0 {
@@ -235,7 +235,7 @@ func TestQueuedLostBrokerReplyIsNeverResent(t *testing.T) {
 	t.Parallel()
 	rig, broker := newQueueTradingRig(t)
 	calls := 0
-	rig.server.orderPlaceBroker = func(context.Context, *ibkrlib.Contract, *ibkrlib.RawOrder) error {
+	rig.server.testSeams.orderPlaceBroker = func(context.Context, *ibkrlib.Contract, *ibkrlib.RawOrder) error {
 		calls++
 		return ibkrlib.WithSendDisposition(errors.New("socket reset after write"), ibkrlib.SendDispositionMayHaveWritten)
 	}
@@ -269,7 +269,7 @@ func TestQueuedFreezeAtTheWireHoldsThenSendsOnce(t *testing.T) {
 	}
 	pending() // arming wakes the engine; that wake is not under test
 	armedFreeze := true
-	rig.server.orderWriteBeforeBrokerSend = func() {
+	rig.server.testSeams.orderWriteBeforeBrokerSend = func() {
 		if armedFreeze {
 			armedFreeze = false
 			rig.server.platformSettings = frozenPlatformSettings()
@@ -328,7 +328,7 @@ func TestQueuedRestartInSendingIsResolvedFromTheJournal(t *testing.T) {
 		release, reached := make(chan struct{}), make(chan struct{})
 		var mu sync.Mutex
 		calls := 0
-		rig.server.orderPlaceBroker = func(context.Context, *ibkrlib.Contract, *ibkrlib.RawOrder) error {
+		rig.server.testSeams.orderPlaceBroker = func(context.Context, *ibkrlib.Contract, *ibkrlib.RawOrder) error {
 			mu.Lock()
 			calls++
 			first := calls == 1
@@ -465,15 +465,15 @@ func TestQueuedSendHoldsOrCancelsOnPriceAndWhatIf(t *testing.T) {
 		state  string
 		code   string
 	}{
-		{"the bid fell through the worst price", func(rig *automaticTestRig) { rig.server.orderPreviewQuote = fixedPreviewQuote(10, 10.1) }, rpc.QueuedAuthHeld, queuedHoldWorstPrice},
-		{"the spread is over the stock limit", func(rig *automaticTestRig) { rig.server.orderPreviewQuote = fixedPreviewQuote(24, 25) }, rpc.QueuedAuthHeld, rpc.ReadinessSpreadTooWide},
+		{"the bid fell through the worst price", func(rig *automaticTestRig) { rig.server.testSeams.orderPreviewQuote = fixedPreviewQuote(10, 10.1) }, rpc.QueuedAuthHeld, queuedHoldWorstPrice},
+		{"the spread is over the stock limit", func(rig *automaticTestRig) { rig.server.testSeams.orderPreviewQuote = fixedPreviewQuote(24, 25) }, rpc.QueuedAuthHeld, rpc.ReadinessSpreadTooWide},
 		{"WhatIf unanswered", func(rig *automaticTestRig) {
-			rig.server.orderPreviewWhatIf = func(context.Context, rpc.OrderDraft) (rpc.OrderWhatIfResult, error) {
+			rig.server.testSeams.orderPreviewWhatIf = func(context.Context, rpc.OrderDraft) (rpc.OrderWhatIfResult, error) {
 				return rpc.OrderWhatIfResult{Status: rpc.OrderWhatIfStatusUnavailable}, nil
 			}
 		}, rpc.QueuedAuthHeld, rpc.ReadinessBrokerUnavailable},
 		{"WhatIf rejected", func(rig *automaticTestRig) {
-			rig.server.orderPreviewWhatIf = func(context.Context, rpc.OrderDraft) (rpc.OrderWhatIfResult, error) {
+			rig.server.testSeams.orderPreviewWhatIf = func(context.Context, rpc.OrderDraft) (rpc.OrderWhatIfResult, error) {
 				return rpc.OrderWhatIfResult{Status: rpc.OrderWhatIfStatusRejected, Available: true, Message: "margin"}, nil
 			}
 		}, rpc.QueuedAuthCancelled, queuedReasonWhatIfRefused},

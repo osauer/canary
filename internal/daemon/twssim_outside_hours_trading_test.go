@@ -103,7 +103,7 @@ func TestSimulatedTWSHandOrderChangeNeverWorksAtNight(t *testing.T) {
 	// the run itself is counted here instead of driven; everything before it
 	// (gates, journal, the broker's open-order inventory) is the real path.
 	runs := 0
-	d.srv.twsOrderControlRun = func(_ context.Context, _ ibkrlib.TWSOrderControlConfig, action string, target ibkrlib.TWSOrderControlTarget, _ ibkrlib.TWSOrderControlReplacement) (ibkrlib.TWSOrderControlReceipt, error) {
+	d.srv.testSeams.twsOrderControlRun = func(_ context.Context, _ ibkrlib.TWSOrderControlConfig, action string, target ibkrlib.TWSOrderControlTarget, _ ibkrlib.TWSOrderControlReplacement) (ibkrlib.TWSOrderControlReceipt, error) {
 		runs++
 		return ibkrlib.TWSOrderControlReceipt{Action: action, PermID: target.PermID, Outcome: ibkrlib.TWSOrderControlRefused}, ibkrlib.ErrTWSOrderControlRefused
 	}

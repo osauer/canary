@@ -133,8 +133,8 @@ func (s *Server) previewSession(market marketcal.Market, at time.Time) (marketca
 	if s == nil {
 		return marketcal.Session{}, false
 	}
-	if s.previewSessionAt != nil {
-		session, err := s.previewSessionAt(market, at)
+	if s.testSeams.previewSessionAt != nil {
+		session, err := s.testSeams.previewSessionAt(market, at)
 		return session, err == nil
 	}
 	if s.hasOrderPreviewBrokerTestSeam() {

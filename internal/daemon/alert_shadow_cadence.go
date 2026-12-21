@@ -557,7 +557,7 @@ func (s *Server) observeProtectionAlertShadowHeartbeatOnce(ctx context.Context, 
 	receiptBinding := snapshotBinding
 	receiptBinding.session = snapshot.Session
 	receiptBinding.generation = snapshot.Generation
-	if s.orderSnapshotFn != nil && receiptBinding.session == (ibkrlib.ConnectorSessionBinding{}) {
+	if s.testSeams.orderSnapshotFn != nil && receiptBinding.session == (ibkrlib.ConnectorSessionBinding{}) {
 		// The in-process test seam has no socket token. Production snapshots
 		// always carry the exact opaque session returned by Connector.
 		receiptBinding.session = snapshotBinding.session

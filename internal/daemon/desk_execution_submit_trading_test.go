@@ -117,8 +117,8 @@ func TestDeskExecutionBindingCarriesTheFenceToTheWire(t *testing.T) {
 	rig := newAutomaticTradingRig(t, `pre_authorised = []`)
 	s := rig.server
 	s.startedAt = rig.now
-	s.orderPlaceBroker = nil
-	s.orderReserveBrokerID = nil
+	s.testSeams.orderPlaceBroker = nil
+	s.testSeams.orderReserveBrokerID = nil
 	scope, _ := s.deskExecutionScope()
 	auth, _, err := s.authorizeBrokerWriteTransaction(rpc.OrderOriginDeskAutomatic, false)
 	if err != nil || auth.Allowed {
@@ -132,7 +132,7 @@ func TestDeskExecutionBindingCarriesTheFenceToTheWire(t *testing.T) {
 	fence := deskAuthorityFence{ID: full.ID, Generation: record.Generation, PreferencesHash: record.PreferencesHash, AdaptivePriority: record.AdaptivePriority, Action: "entry", ValidUntil: rig.now.Add(time.Minute)}
 	s.deskExecutionGrant.Store(&deskExecutionGrant{Key: "k", Revision: "r", Class: rpc.DeskClassAdd, Fence: fence})
 	defer s.deskExecutionGrant.Store(nil)
-	s.orderWriteBindingForTest = func(rpc.TradingStatus) (*ibkrlib.Connector, uint64, ibkrlib.ConnectorSessionBinding, brokerStateScope) {
+	s.testSeams.orderWriteBindingForTest = func(rpc.TradingStatus) (*ibkrlib.Connector, uint64, ibkrlib.ConnectorSessionBinding, brokerStateScope) {
 		return nil, 0, ibkrlib.ConnectorSessionBinding{}, rig.scope
 	}
 	auth, binding, err := s.authorizeBrokerWriteTransaction(rpc.OrderOriginDeskAutomatic, false)
@@ -199,8 +199,8 @@ func TestDeskExecutionSubmitSendsTheCoreBuyUnderItsTypedException(t *testing.T) 
 	rig := newAutomaticTradingRig(t, `pre_authorised = []`)
 	s := rig.server
 	s.startedAt = rig.now
-	s.previewSessionAt = officialCalendar
-	s.orderPreviewPositionImpact = fixedPreviewPosition(0, 10, rpc.OrderPositionEffectOpen)
+	s.testSeams.previewSessionAt = officialCalendar
+	s.testSeams.orderPreviewPositionImpact = fixedPreviewPosition(0, 10, rpc.OrderPositionEffectOpen)
 	scope, err := s.deskExecutionScope()
 	if err != nil {
 		t.Fatal(err)
@@ -223,8 +223,8 @@ func TestDeskExecutionSubmitSendsTheCoreBuyUnderItsTypedException(t *testing.T) 
 
 	// 14:00Z, a delayed quote: the preview refuses before journaling.
 	rig.now = time.Date(2026, 5, 28, 14, 0, 0, 0, time.UTC)
-	live := s.orderPreviewQuote
-	s.orderPreviewQuote = func(ctx context.Context, contract rpc.ContractParams, budget time.Duration) (rpc.OrderQuoteSnapshot, error) {
+	live := s.testSeams.orderPreviewQuote
+	s.testSeams.orderPreviewQuote = func(ctx context.Context, contract rpc.ContractParams, budget time.Duration) (rpc.OrderQuoteSnapshot, error) {
 		q, err := live(ctx, contract, budget)
 		q.DataType = rpc.MarketDataDelayed
 		return q, err
@@ -238,7 +238,7 @@ func TestDeskExecutionSubmitSendsTheCoreBuyUnderItsTypedException(t *testing.T) 
 	}
 
 	// A live quote: the buy is placed once, under the typed exception.
-	s.orderPreviewQuote = live
+	s.testSeams.orderPreviewQuote = live
 	got, err = deskExecutionSubmit(t, s, rpc.DeskExecutionSubmitParams{Automatic: &full, Items: []rpc.DeskExecutionItem{item}})
 	if err != nil || len(got.Receipts) != 1 {
 		t.Fatalf("submit: %+v %v", got, err)

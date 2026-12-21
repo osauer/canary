@@ -81,7 +81,7 @@ func TestCostsSurviveTradingAuthorityChangesAndReload(t *testing.T) {
 	s.fillQuotes = rt
 	s.cfg.Gateway.Account = ""
 	s.endpoint.Account = ""
-	s.gatewayAccountForTrading = func() string { return "DU1234567" }
+	s.testSeams.gatewayAccountForTrading = func() string { return "DU1234567" }
 	for _, mode := range []string{config.TradingModeDisabled, config.TradingModePaper} {
 		s.cfg.Trading.Mode = mode
 		got, err := s.handleReportingCosts(t.Context(), &rpc.Request{Params: []byte(`{}`)})
@@ -96,7 +96,7 @@ func TestCostsSurviveTradingAuthorityChangesAndReload(t *testing.T) {
 	if captured.record.Mode != "paper" {
 		t.Fatalf("captured mode=%s", captured.record.Mode)
 	}
-	s.gatewayAccountForTrading = func() string { return "All" }
+	s.testSeams.gatewayAccountForTrading = func() string { return "All" }
 	if _, err := s.handleReportingCosts(t.Context(), &rpc.Request{Params: []byte(`{}`)}); err == nil {
 		t.Fatal("accepted aggregate account")
 	}

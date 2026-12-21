@@ -110,7 +110,7 @@ func TestSameContractNettingSeesAnOrderCanarySentBeforeTheBrokerListsIt(t *testi
 		t.Run(name, func(t *testing.T) {
 			srv := newOrderReconcileTestServer(t, now)
 			_, srv.coreStore, _ = watchlistServer(t)
-			srv.openOrderInventoryForTest = sameContractInventory() // the broker lists nothing yet
+			srv.testSeams.openOrderInventoryForTest = sameContractInventory() // the broker lists nothing yet
 			stagedJournalOrder(t, srv, "synthetic-staged", tc.conID, "AAA", tc.action, tc.sendState, now.Add(-time.Second))
 			engine := &proposalEngine{server: srv, now: func() time.Time { return now },
 				budgetInput: func(*rpc.AccountResult, time.Time) budgetGovernorInput { return budgetLatchedInput() }}
@@ -141,7 +141,7 @@ func TestSameContractNettingSeesAnOrderCanarySentBeforeTheBrokerListsIt(t *testi
 	// The option exits share the journal check.
 	exit, exitPolicy, exitPos, exitNow := lossExitThetaFixture(t)
 	srv := newOrderReconcileTestServer(t, exitNow)
-	srv.openOrderInventoryForTest = func(context.Context, bool) (ibkrlib.OpenOrderSnapshot, brokerStateScope, error) {
+	srv.testSeams.openOrderInventoryForTest = func(context.Context, bool) (ibkrlib.OpenOrderSnapshot, brokerStateScope, error) {
 		return ibkrlib.OpenOrderSnapshot{Complete: true, AsOf: exitNow}, brokerStateScope{Account: "DU1234567", Mode: rpc.AccountModeLive}, nil
 	}
 	stagedJournalOrder(t, srv, "synthetic-exit", 42, "TEST", rpc.OrderActionSell, orderSendStateSendAttempted, exitNow.Add(-time.Second))

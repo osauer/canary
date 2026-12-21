@@ -115,7 +115,7 @@ func TestBlockedRefreshWarnSkipsAStreakClosedWhileUnlocked(t *testing.T) {
 			// The probe runs inside logGatewayDependency with the engine
 			// unlocked: on the first call, a concurrent refresh succeeds.
 			interleave, linkDown := true, false
-			s.backendLink = func() ibkrlib.BackendLinkReport {
+			s.testSeams.backendLink = func() ibkrlib.BackendLinkReport {
 				if interleave {
 					interleave = false
 					f.note(nil)

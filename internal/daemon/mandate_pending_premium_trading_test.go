@@ -21,17 +21,17 @@ import (
 // third order exceed the existing policy's name premium cap.
 func TestMandatePendingPremiumBlocksStackedPlacements(t *testing.T) {
 	s, _ := mandateTestOverLossServer(t)
-	s.orderPreviewPositionImpact = fixedPreviewPosition(0, 5, rpc.OrderPositionEffectOpen)
-	s.orderPreviewQuote = fixedPreviewQuote(7.9, 8.1)
-	s.orderPreviewWhatIf = func(context.Context, rpc.OrderDraft) (rpc.OrderWhatIfResult, error) {
+	s.testSeams.orderPreviewPositionImpact = fixedPreviewPosition(0, 5, rpc.OrderPositionEffectOpen)
+	s.testSeams.orderPreviewQuote = fixedPreviewQuote(7.9, 8.1)
+	s.testSeams.orderPreviewWhatIf = func(context.Context, rpc.OrderDraft) (rpc.OrderWhatIfResult, error) {
 		return rpc.OrderWhatIfResult{Status: rpc.OrderWhatIfStatusAccepted, Available: true}, nil
 	}
-	s.openOrderInventoryForTest = func(context.Context, bool) (ibkr.OpenOrderSnapshot, brokerStateScope, error) {
+	s.testSeams.openOrderInventoryForTest = func(context.Context, bool) (ibkr.OpenOrderSnapshot, brokerStateScope, error) {
 		return ibkr.OpenOrderSnapshot{Complete: true, AsOf: s.orderNow()}, s.currentBrokerStateScope(), nil
 	}
 	nextID, sent := 1000, 0
-	s.orderReserveBrokerID = func(context.Context) (int, error) { nextID++; return nextID, nil }
-	s.orderPlaceBroker = func(context.Context, *ibkr.Contract, *ibkr.RawOrder) error { sent++; return nil }
+	s.testSeams.orderReserveBrokerID = func(context.Context) (int, error) { nextID++; return nextID, nil }
+	s.testSeams.orderPlaceBroker = func(context.Context, *ibkr.Contract, *ibkr.RawOrder) error { sent++; return nil }
 	p := rpc.OrderPreviewParams{Action: "BUY", Quantity: 5, LimitPrice: new(8.0), Contract: rpc.ContractParams{ConID: 9009, Symbol: "SYNA", SecType: "OPT", Currency: "EUR", Right: "C", Strike: 100, Expiry: "20270115", Multiplier: 100}}
 	var tokens []string
 	for range 3 {
@@ -59,20 +59,20 @@ func TestMandatePendingPremiumBlocksStackedPlacements(t *testing.T) {
 // first-byte guard, while the draft's own staged send is counted only once.
 func TestMandatePendingPremiumRecheckedAtWire(t *testing.T) {
 	s, _ := mandateTestOverLossServer(t)
-	s.orderPreviewPositionImpact = fixedPreviewPosition(0, 5, rpc.OrderPositionEffectOpen)
-	s.orderPreviewQuote = fixedPreviewQuote(7.9, 8.1)
-	s.orderPreviewWhatIf = func(context.Context, rpc.OrderDraft) (rpc.OrderWhatIfResult, error) {
+	s.testSeams.orderPreviewPositionImpact = fixedPreviewPosition(0, 5, rpc.OrderPositionEffectOpen)
+	s.testSeams.orderPreviewQuote = fixedPreviewQuote(7.9, 8.1)
+	s.testSeams.orderPreviewWhatIf = func(context.Context, rpc.OrderDraft) (rpc.OrderWhatIfResult, error) {
 		return rpc.OrderWhatIfResult{Status: rpc.OrderWhatIfStatusAccepted, Available: true}, nil
 	}
-	s.orderReserveBrokerID = func(context.Context) (int, error) { return 1001, nil }
+	s.testSeams.orderReserveBrokerID = func(context.Context) (int, error) { return 1001, nil }
 	sent := 0
-	s.orderPlaceBroker = func(context.Context, *ibkr.Contract, *ibkr.RawOrder) error { sent++; return nil }
+	s.testSeams.orderPlaceBroker = func(context.Context, *ibkr.Contract, *ibkr.RawOrder) error { sent++; return nil }
 	p := rpc.OrderPreviewParams{Action: "BUY", Quantity: 5, LimitPrice: new(8.0), Contract: rpc.ContractParams{ConID: 9009, Symbol: "SYNA", SecType: "OPT", Currency: "EUR", Right: "C", Strike: 100, Expiry: "20270115", Multiplier: 100}}
 	preview, err := s.previewOrder(t.Context(), p)
 	if err != nil {
 		t.Fatal(err)
 	}
-	s.orderWriteBeforeBrokerSend = func() {
+	s.testSeams.orderWriteBeforeBrokerSend = func() {
 		other := preview.Draft
 		other.OrderRef = "other-pending"
 		other.Quantity = 10
@@ -92,14 +92,14 @@ func TestMandatePendingPremiumNewTimestampDoesNotProveFilledQuantity(t *testing.
 	for _, kind := range []string{"single", "combo", "external partial"} {
 		t.Run(kind, func(t *testing.T) {
 			s, _ := mandateTestOverLossServer(t)
-			s.orderPreviewPositionImpact = fixedPreviewPosition(0, 5, rpc.OrderPositionEffectOpen)
-			s.orderPreviewQuote = fixedPreviewQuote(7.9, 8.1)
-			s.orderPreviewWhatIf = func(context.Context, rpc.OrderDraft) (rpc.OrderWhatIfResult, error) {
+			s.testSeams.orderPreviewPositionImpact = fixedPreviewPosition(0, 5, rpc.OrderPositionEffectOpen)
+			s.testSeams.orderPreviewQuote = fixedPreviewQuote(7.9, 8.1)
+			s.testSeams.orderPreviewWhatIf = func(context.Context, rpc.OrderDraft) (rpc.OrderWhatIfResult, error) {
 				return rpc.OrderWhatIfResult{Status: rpc.OrderWhatIfStatusAccepted, Available: true}, nil
 			}
-			s.orderReserveBrokerID = func(context.Context) (int, error) { return 1001, nil }
+			s.testSeams.orderReserveBrokerID = func(context.Context) (int, error) { return 1001, nil }
 			sent := 0
-			s.orderPlaceBroker = func(context.Context, *ibkr.Contract, *ibkr.RawOrder) error { sent++; return nil }
+			s.testSeams.orderPlaceBroker = func(context.Context, *ibkr.Contract, *ibkr.RawOrder) error { sent++; return nil }
 			p := rpc.OrderPreviewParams{Action: "BUY", Quantity: 5, LimitPrice: new(8.0), Contract: rpc.ContractParams{ConID: 9009, Symbol: "SYNA", SecType: "OPT", Currency: "EUR", Right: "C", Strike: 100, Expiry: "20270115", Multiplier: 100}}
 			preview, err := s.previewOrder(t.Context(), p)
 			if err != nil {
@@ -116,7 +116,7 @@ func TestMandatePendingPremiumNewTimestampDoesNotProveFilledQuantity(t *testing.
 				event.StrategyGroup = &rpc.StrategyOrderDraft{Legs: []rpc.StrategyOrderLeg{{Contract: p.Contract, Ratio: 1, Action: "BUY", Quantity: 5}}}
 			}
 			if kind == "external partial" {
-				s.openOrderInventoryForTest = func(context.Context, bool) (ibkr.OpenOrderSnapshot, brokerStateScope, error) {
+				s.testSeams.openOrderInventoryForTest = func(context.Context, bool) (ibkr.OpenOrderSnapshot, brokerStateScope, error) {
 					return ibkr.OpenOrderSnapshot{Complete: true, AsOf: s.orderNow(), Orders: []ibkr.OrderLifecycleEvent{{Type: ibkr.OrderLifecycleEventOpenOrder, OrderID: 1002, ClientID: 77, ClientIDPresent: true, Account: s.currentBrokerStateScope().Account, Symbol: "SYNA", SecType: "OPT", ConID: 9009, Currency: "EUR", Multiplier: 100, Action: "BUY", OrderType: "LMT", LimitPrice: 8, TotalQuantity: 6, Filled: 5, Remaining: 1, Status: "Submitted"}}}, s.currentBrokerStateScope(), nil
 				}
 			} else if err := s.orderJournal.Append(event); err != nil {
@@ -126,8 +126,8 @@ func TestMandatePendingPremiumNewTimestampDoesNotProveFilledQuantity(t *testing.
 			// absent from the mandate's input. The correlated broker receipt has it.
 			result, input, _, _ := s.mandateVerdicts.current()
 			result.Exposure.AsOf = s.orderNow()
-			readPositions := s.reduceFillSnapshotForTest
-			s.reduceFillSnapshotForTest = func(ctx context.Context, timeout time.Duration) ([]*ibkr.RawPosition, error) {
+			readPositions := s.testSeams.reduceFillSnapshotForTest
+			s.testSeams.reduceFillSnapshotForTest = func(ctx context.Context, timeout time.Duration) ([]*ibkr.RawPosition, error) {
 				receipt, err := readPositions(ctx, timeout)
 				return append(receipt, &ibkr.RawPosition{Account: s.currentBrokerStateScope().Account,
 					Contract: ibkr.Contract{ConID: 9009, Symbol: "SYNA", SecType: "OPT", Currency: "EUR", Right: "C", Multiplier: 100}, Position: 5}), err
@@ -145,7 +145,7 @@ func TestMandatePendingPremiumNewTimestampDoesNotProveFilledQuantity(t *testing.
 					result.Exposure.Names[i].PremiumAtRiskBase = new(*result.Exposure.Names[i].PremiumAtRiskBase + 4000)
 				}
 			}
-			s.orderPreviewPositionImpact = fixedPreviewPosition(5, 10, rpc.OrderPositionEffectIncrease)
+			s.testSeams.orderPreviewPositionImpact = fixedPreviewPosition(5, 10, rpc.OrderPositionEffectIncrease)
 			preview, err = s.previewOrder(t.Context(), p)
 			if err != nil {
 				t.Fatalf("coherent preview: %v", err)

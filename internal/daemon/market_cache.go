@@ -126,8 +126,8 @@ func (s *Server) marketHistoryRequest(ctx context.Context, p rpc.MarketHistoryPa
 	select {
 	case slots <- struct{}{}:
 		fetch := s.fetchMarketHistoryDays
-		if s.marketHistoryFetchForTest != nil {
-			fetch = s.marketHistoryFetchForTest
+		if s.testSeams.marketHistoryFetchForTest != nil {
+			fetch = s.testSeams.marketHistoryFetchForTest
 		}
 		e.result, e.err = s.readRetainedHistory(ctx, key, p, time.Now(), fetch)
 		<-slots

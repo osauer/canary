@@ -41,7 +41,7 @@ func TestArmedAutomaticLockFullPositionShrinkReachesBroker(t *testing.T) {
 		t.Run(fmt.Sprintf("position_%g_filled_%g", tc.position, tc.filled), func(t *testing.T) {
 			rig, broker := newQueueTradingRig(t)
 			position := 100.0
-			rig.server.orderPreviewPositionImpact = func(_ context.Context, _ rpc.ContractParams, _ string, qty int) (rpc.OrderPositionImpact, error) {
+			rig.server.testSeams.orderPreviewPositionImpact = func(_ context.Context, _ rpc.ContractParams, _ string, qty int) (rpc.OrderPositionImpact, error) {
 				return rpc.OrderPositionImpact{Before: position, After: position - float64(qty), Effect: classifyPositionEffect(position, position-float64(qty))}, nil
 			}
 			p := rig.stopProposal()
@@ -72,14 +72,14 @@ func TestArmedAutomaticLockFullPositionShrinkReachesBroker(t *testing.T) {
 			}
 			original := broker.orders[0]
 			ratchet := original.TrailStopPrice + 0.1
-			rig.server.openOrderInventoryForTest = func(context.Context, bool) (ibkrlib.OpenOrderSnapshot, brokerStateScope, error) {
+			rig.server.testSeams.openOrderInventoryForTest = func(context.Context, bool) (ibkrlib.OpenOrderSnapshot, brokerStateScope, error) {
 				return ibkrlib.OpenOrderSnapshot{Complete: true, AsOf: rig.now, Orders: []ibkrlib.OrderLifecycleEvent{{Type: ibkrlib.OrderLifecycleEventOpenOrder,
 					OrderID: original.OrderID, ClientID: original.ClientID, ClientIDPresent: true, Account: scope.Account, ConID: 101, Symbol: "SYN", SecType: "STK", Currency: "USD",
 					Action: rpc.OrderActionSell, OrderType: original.OrderType, TIF: original.TIF, TriggerMethod: original.TriggerMethod, OutsideRth: original.OutsideRth,
 					TotalQuantity: 100, Remaining: 100 - tc.filled, Filled: tc.filled, TrailStopPrice: ratchet, TrailingPercent: original.TrailingPercent, AuxPrice: original.AuxPrice, Status: "Submitted"}}}, scope, nil
 			}
 			position = tc.position
-			rig.server.protectiveStopGuardPositionsForTest = func(context.Context, brokerStateScope) ([]*ibkrlib.RawPosition, bool) {
+			rig.server.testSeams.protectiveStopGuardPositionsForTest = func(context.Context, brokerStateScope) ([]*ibkrlib.RawPosition, bool) {
 				return []*ibkrlib.RawPosition{{Account: scope.Account, Position: position, Contract: ibkrlib.Contract{ConID: 101, Symbol: "SYN", SecType: "STK", Currency: "USD"}}}, true
 			}
 			lock := rpc.AutomaticLock{Scope: "position", Symbol: "SYN", ConID: 101, AccountID: scope.Account, AccountMode: scope.Mode}

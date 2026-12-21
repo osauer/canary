@@ -42,8 +42,8 @@ type setupBarSource interface {
 
 // setupSource returns the test override, else the live broker, else nil.
 func (s *Server) setupSource() setupBarSource {
-	if s.setupSourceForTest != nil {
-		return s.setupSourceForTest
+	if s.testSeams.setupSourceForTest != nil {
+		return s.testSeams.setupSourceForTest
 	}
 	if a := s.brokerReads(); a != nil {
 		return a

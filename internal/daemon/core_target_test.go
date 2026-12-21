@@ -68,7 +68,7 @@ func coreAnswer(t *testing.T, srv *Server, listings ...ibkrlib.Listing) *coreFak
 	if len(listings) == 0 {
 		fake.err = ibkrlib.ErrNoListing
 	}
-	srv.coreListingsForTest = fake.lookup
+	srv.testSeams.coreListingsForTest = fake.lookup
 	srv.coreTargets.mu.Lock()
 	srv.coreTargets.pins = nil
 	srv.coreTargets.mu.Unlock()
@@ -150,8 +150,8 @@ func coreTestServer(t *testing.T, c *risk.Constitution, pos *rpc.PositionsResult
 	if err := srv.saveMandateSeries(t.Context(), coreTestSeries(t, drift)); err != nil {
 		t.Fatal(err)
 	}
-	srv.mandatePositionsForTest = func(context.Context) (*rpc.PositionsResult, error) { return pos, nil }
-	srv.openOrderInventoryForTest = func(context.Context, bool) (ibkrlib.OpenOrderSnapshot, brokerStateScope, error) {
+	srv.testSeams.mandatePositionsForTest = func(context.Context) (*rpc.PositionsResult, error) { return pos, nil }
+	srv.testSeams.openOrderInventoryForTest = func(context.Context, bool) (ibkrlib.OpenOrderSnapshot, brokerStateScope, error) {
 		return ibkrlib.OpenOrderSnapshot{Complete: true, AsOf: mandateTestNow}, srv.currentBrokerStateScope(), nil
 	}
 	coreAnswer(t, srv, coreTestListing())
@@ -396,7 +396,7 @@ func TestCoreTargetHolds(t *testing.T) {
 		{"second line", func(_ *risk.Constitution, s *Server) {
 			pos := withIBCF(mandateTestPositions(100), 5, 100)
 			pos.Stocks[len(pos.Stocks)-1].ConID = 9032
-			s.mandatePositionsForTest = func(context.Context) (*rpc.PositionsResult, error) { return pos, nil }
+			s.testSeams.mandatePositionsForTest = func(context.Context) (*rpc.PositionsResult, error) { return pos, nil }
 		}, "a second line of the fund (IBCF) is held under con:9032"},
 	}
 	for _, tc := range cases {
@@ -435,7 +435,7 @@ func TestCoreTargetAbsentChangesNothing(t *testing.T) {
 	c := testMandateConstitution()
 	srv, _ := mandateTestServer(t, c)
 	fake := &coreFakeListings{listings: []ibkrlib.Listing{coreTestListing()}}
-	srv.coreListingsForTest = fake.lookup
+	srv.testSeams.coreListingsForTest = fake.lookup
 	if srv.coreResolve(t.Context(), c) != nil || len(fake.asked) != 0 || srv.registerFundLines(t.Context()) != nil || srv.coreContractIDs(t.Context()) != nil {
 		t.Fatal("IBKR is asked for a core contract without [mandate.core]")
 	}

@@ -20,10 +20,10 @@ import (
 func TestHedgeClosePreAuthorisedSubmitsAfterTheVeto(t *testing.T) {
 	t.Parallel()
 	rig := newAutomaticTradingRig(t, automaticMandateAuthority)
-	rig.server.previewSessionAt = func(m marketcal.Market, _ time.Time) (marketcal.Session, error) {
+	rig.server.testSeams.previewSessionAt = func(m marketcal.Market, _ time.Time) (marketcal.Session, error) {
 		return marketcal.Session{Market: m, Label: "US equities", State: marketcal.StateRegular, IsOpen: true}, nil
 	}
-	rig.server.orderPreviewPositionImpact = fixedPreviewPosition(-5, -1, rpc.OrderPositionEffectReduce)
+	rig.server.testSeams.orderPreviewPositionImpact = fixedPreviewPosition(-5, -1, rpc.OrderPositionEffectReduce)
 	broker := &brokerCallLog{}
 	broker.install(rig.server)
 	row := mandateReductionFuture(hedgeTestConID, -5, 6000)

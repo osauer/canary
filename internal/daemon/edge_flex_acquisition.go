@@ -136,8 +136,8 @@ func (s *Server) advanceEdgeFlexAcquisition(ctx context.Context, scopeFingerprin
 	}
 	current := ranges[state.NextChunk]
 	var outcome flexFetchOutcome
-	if s.edgeFlexFetchRangeFn != nil {
-		outcome, err = s.edgeFlexFetchRangeFn(ctx, current.From, current.To)
+	if s.testSeams.edgeFlexFetchRangeFn != nil {
+		outcome, err = s.testSeams.edgeFlexFetchRangeFn(ctx, current.From, current.To)
 	} else {
 		outcome, err = s.fetchFlexDateRangeWithPollAttempts(ctx, current.From, current.To, edgeFlexPollAttempts, true)
 	}
@@ -252,8 +252,8 @@ func (s *Server) scheduleEdgeRebuildAfter(delay time.Duration) {
 	if delay < 0 {
 		delay = 0
 	}
-	if s.edgeScheduleRebuildFn != nil {
-		s.edgeScheduleRebuildFn(delay)
+	if s.testSeams.edgeScheduleRebuildFn != nil {
+		s.testSeams.edgeScheduleRebuildFn(delay)
 		return
 	}
 	s.mu.Lock()

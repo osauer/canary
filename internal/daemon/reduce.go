@@ -323,8 +323,8 @@ func reduceAllowanceFor(limits *risk.ConstitutionOrderLimits, row rpc.PositionVi
 func (s *Server) reducePositions(ctx context.Context) (*rpc.PositionsResult, error) {
 	var pos *rpc.PositionsResult
 	var err error
-	if s.reducePositionsForTest != nil {
-		pos, err = s.reducePositionsForTest(ctx)
+	if s.testSeams.reducePositionsForTest != nil {
+		pos, err = s.testSeams.reducePositionsForTest(ctx)
 	} else {
 		pos, err = s.handlePositionsList(ctx, &rpc.Request{})
 	}

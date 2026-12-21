@@ -23,7 +23,7 @@ func TestDeskAuthorityMandateBreachHoldsFullUntilReconfirmed(t *testing.T) {
 	s, _, _ := cashPolicyServer(t, cashPolicyTestFile)
 	s.startedAt = cashPolicyTestNow
 	state, episode := rpc.MandateReductionWithin, ""
-	s.mandateBreachForTest = func() (string, string) { return state, episode }
+	s.testSeams.mandateBreachForTest = func() (string, string) { return state, episode }
 	head, err := s.coreStore.AuthorityHead(t.Context())
 	if err != nil {
 		t.Fatal(err)
@@ -134,7 +134,7 @@ func TestDeskAuthorityPrepareFullRefusedWhileMandateBreached(t *testing.T) {
 	s.cfg = &config.Resolved{Gateway: config.Gateway{Account: "DU1234567"}, Trading: config.Trading{Mode: "paper"}}
 	s.startedAt = cashPolicyTestNow
 	state, episode := rpc.MandateReductionReducing, "mandate-20261106T140000Z-aaaaaaaaaaaa"
-	s.mandateBreachForTest = func() (string, string) { return state, episode }
+	s.testSeams.mandateBreachForTest = func() (string, string) { return state, episode }
 	prepare := func(scope string) error {
 		t.Helper()
 		raw, _ := json.Marshal(rpc.DeskAuthorityPrepareParams{Scope: scope, ControllerHash: strings.Repeat("ab", 32)})
