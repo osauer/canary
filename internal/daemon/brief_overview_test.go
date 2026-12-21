@@ -9,6 +9,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/osauer/canary/v4/internal/daemon/briefview"
 	"github.com/osauer/canary/v4/internal/rpc"
 )
 
@@ -48,7 +49,7 @@ func TestBriefOverviewDisabledRulesAreNotMissingInputs(t *testing.T) {
 	res := &rpc.BriefResult{Review: rpc.BriefReviewSection{Rules: rpc.BriefRulesRow{NotEvaluated: 2}}}
 	res.Review.LastSession.BriefRowState = briefOK("captured")
 	res.Review.Edge.BriefRowState = briefOK("available")
-	topics := []briefTopic{{label: "policy adherence", state: briefOK("two rules off")}}
+	topics := []briefTopic{briefview.NewTopic("policy adherence", briefOK("two rules off"))}
 	o := composeBriefOverview(res, topics)
 	if len(o.Coverage) != 0 {
 		t.Fatal("disabled rules reported as unavailable", o.Coverage)

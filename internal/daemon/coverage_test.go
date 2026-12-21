@@ -43,7 +43,7 @@ func TestEveryMethodNamesACapability(t *testing.T) {
 func TestCoverageProofsExist(t *testing.T) {
 	t.Parallel()
 	var tests strings.Builder
-	for _, glob := range []string{"*_test.go", filepath.Join("..", "..", "test", "integration", "*_test.go")} {
+	for _, glob := range []string{"*_test.go", filepath.Join("*", "*_test.go"), filepath.Join("..", "..", "test", "integration", "*_test.go")} {
 		files, err := filepath.Glob(glob)
 		if err != nil {
 			t.Fatal(err)

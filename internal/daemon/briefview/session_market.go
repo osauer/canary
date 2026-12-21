@@ -1,7 +1,7 @@
 // Copyright (c) 2026 Oliver Sauer
 // SPDX-License-Identifier: MIT
 
-package daemon
+package briefview
 
 import (
 	"math"
@@ -11,13 +11,47 @@ import (
 	"github.com/osauer/canary/v4/internal/rpc"
 )
 
-// briefSessionMarket is the exchange calendar the brief reads its session
+// SessionMarket is the exchange calendar the brief reads its session
 // from: the venue holding the largest share of the book's stock and option
-// value among the calendars Canary embeds. An account whose holdings sit on
-// SEHK, SGX, TSEJ or ASX gets that exchange's open, lunch and close; an
-// account with no such holdings, or with most of its value on US venues,
-// keeps the US cash session, so the US path is unchanged. Bonds and cash
-// rows carry no exchange session and are left out.
+// value among the calendars Canary embeds.
+func SessionMarket(pos *rpc.PositionsResult) marketcal.Market {
+	return briefSessionMarket(pos)
+}
+
+// ListingMarket maps a contract's primary exchange, exchange, and currency
+// to its exchange calendar.
+func ListingMarket(primaryExch, exchange, currency string) marketcal.Market {
+	return listingMarket(primaryExch, exchange, currency)
+}
+
+// VenueMarket maps an IBKR venue code to a Canary market calendar.
+func VenueMarket(venue string) (marketcal.Market, bool) {
+	switch strings.ToUpper(strings.TrimSpace(venue)) {
+	case "NYSE", "NASDAQ", "ISLAND", "ARCA", "AMEX", "BATS", "IEX", "EDGEA", "EDGX":
+		return marketcal.MarketUSEquity, true
+	case "IBIS", "IBIS2", "XETRA":
+		return marketcal.MarketDEXetra, true
+	case "LSE", "LSEETF":
+		return marketcal.MarketUKLSE, true
+	case "TSEJ":
+		return marketcal.MarketJPTSE, true
+	case "SEHK":
+		return marketcal.MarketHKHKEX, true
+	case "SGX":
+		return marketcal.MarketSGSGX, true
+	case "ASX", "CHIXAU":
+		return marketcal.MarketAUASX, true
+	case "SEHKNTL", "SEHKSZSE", "SEHKSTAR", "CHINEXT":
+		return marketcal.MarketCNAShares, true
+	default:
+		return "", false
+	}
+}
+
+func venueMarket(venue string) (marketcal.Market, bool) {
+	return VenueMarket(venue)
+}
+
 func briefSessionMarket(pos *rpc.PositionsResult) marketcal.Market {
 	if pos == nil {
 		return marketcal.MarketUSEquity

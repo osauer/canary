@@ -1,7 +1,7 @@
 // Copyright (c) 2026 Oliver Sauer
 // SPDX-License-Identifier: MIT
 
-package daemon
+package briefview
 
 import (
 	"strconv"
@@ -24,6 +24,58 @@ import (
 // briefProse accumulates runs into paragraphs. Callers push text spans in
 // reading order; sentence() marks that a separator is owed before the next
 // span, so templates never carry stray leading or trailing spaces.
+// ComposeNarrative produces the full structured narrative from a brief result.
+func ComposeNarrative(res *rpc.BriefResult) *rpc.BriefNarrative {
+	return composeBriefNarrative(res)
+}
+
+// ComposeOverview produces the top overview block from a brief result and topics.
+func ComposeOverview(res *rpc.BriefResult, topics []Topic) *rpc.BriefOverview {
+	return composeBriefOverview(res, topics)
+}
+
+// OverviewLine formats a single "label · value" overview paragraph.
+func OverviewLine(label, value string) rpc.BriefParagraph {
+	return briefOverviewLine(label, value)
+}
+
+// Topic is a narrated brief row.
+type Topic = briefTopic
+
+// NewTopic constructs a Topic with label and state.
+func NewTopic(label string, state rpc.BriefRowState) Topic {
+	return briefTopic{label: label, state: state}
+}
+
+// Thousands formats a figure with thousands separators and the given decimal precision.
+func Thousands(v float64, decimals int) string { return briefThousands(v, decimals) }
+
+// Verb selects singular or plural verb based on count.
+func Verb(count int, singular, plural string) string { return briefVerb(count, singular, plural) }
+
+func briefMonthlyPulseRollupState(status string) rpc.BriefRowState {
+	switch status {
+	case rpc.BriefMonthlyPulseNotDue, rpc.BriefMonthlyPulseCompleted:
+		return rpc.BriefRowState{Status: rpc.BriefStatusOK, Detail: "monthly pulse is current"}
+	default:
+		return rpc.BriefRowState{Status: rpc.BriefStatusDegraded, Detail: "monthly pulse is blocked by policy evidence"}
+	}
+}
+
+func briefUnavailable(detail string) rpc.BriefRowState {
+	if strings.TrimSpace(detail) == "" {
+		detail = "unavailable"
+	}
+	return rpc.BriefRowState{Status: rpc.BriefStatusUnavailable, Detail: detail}
+}
+
+func pluralNoun(count int, noun string) string {
+	if count == 1 {
+		return noun
+	}
+	return noun + "s"
+}
+
 type briefProse struct {
 	paragraphs []rpc.BriefParagraph
 	runs       []rpc.BriefRun
