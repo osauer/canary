@@ -2,6 +2,19 @@
 
 All notable changes to this project are documented here. The project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html), and release entries follow [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) categories (Added / Changed / Deprecated / Removed / Fixed / Security).
 
+## v4.3.0 — 2026-12-21 10:05 CET
+
+### What's new
+
+- Completed the Phase-2 structural refactor of `internal/daemon`: extracted five focused subpackages (`stateio`, `coreupgrade`, `markettape`, `gammastore`, and `riskcapital`), grouped the remaining 141 flat `daemon.Server` fields into 13 domain runtime structs, and split the three largest catch-all daemon files into focused domain files.
+- Trading rules, limits, SQLite storage, CLI/MCP surfaces, and broker-safety boundaries behave identically to v4.2.0.
+
+### Changed
+
+- Extracted `internal/daemon/stateio` to consolidate broker scope identity, private-state atomic file and watermark I/O, strict JSON decoding, opaque SHA-256 identities, fingerprint checks, NY session keys, and corestore market-state CAS helpers across `internal/daemon`, `regimecore`, `alertshadow`, and `earnings`.
+- Extracted `internal/daemon/coreupgrade` (schema upgrade, maintenance receipts, space checks), `internal/daemon/markettape` (tape archival, session reading narrative, intraday `market.read` tags), `internal/daemon/gammastore` (Black-Scholes/GEX math and zero-gamma/expiry-grid/OI persistence stores), and `internal/daemon/riskcapital` (peak/drawdown state, mandate capital flow tracking, owner-sleeve stop logic).
+- Grouped the remaining 141 flat fields on `daemon.Server` into 13 domain runtime structs in `internal/daemon/server_state.go` (reducing `Server` from 173 to 45 top-level fields) and split `handlers.go`, `proposal_engine.go`, and `server.go` into focused domain files without changing the wire protocol, SQLite schema, or broker-safety invariants.
+
 ## v4.2.0 — 2026-12-21 08:35 CET
 
 ### What's new

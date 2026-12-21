@@ -1,6 +1,6 @@
 # Canary — Interactive Brokers (IBKR) MCP Server, Risk-Desk CLI & Go TWS API
 
-Updated: 2026-12-21 08:35 CET. Current release: v4.2.0.
+Updated: 2026-12-21 10:05 CET. Current release: v4.3.0.
 
 ## 1. What it does
 
@@ -83,6 +83,13 @@ Local Go daemon, stdio MCP server (`canary mcp`), JSON CLI (`canary`), paired ap
 - File reproducible bugs at https://github.com/osauer/canary/issues/new/choose, private gateway/account reports at https://osauer.dev/canary/feedback/#private, and security disclosures per https://github.com/osauer/canary/blob/main/SECURITY.md.
 
 ## Recent releases
+
+Version 4.3 completes the Phase-2 internal daemon refactor: extracting
+`stateio`, `coreupgrade`, `markettape`, `gammastore`, and `riskcapital`
+subpackages under `internal/daemon/`, grouping the remaining 141 flat fields on
+`daemon.Server` into 13 domain runtime structs, and splitting `handlers.go`,
+`proposal_engine.go`, and `server.go` into focused domain files with no changes
+to trading rules, limits, SQLite storage, or broker-safety boundaries.
 
 Version 4.2 hardens the clean-room Go TWS API client (`pkg/ibkr`) by rejecting
 stale tick-size request IDs, fixing connection-pointer lock races in error
