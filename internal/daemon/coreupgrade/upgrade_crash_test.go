@@ -18,15 +18,6 @@ import (
 	"github.com/osauer/canary/v4/internal/daemon/corestore"
 )
 
-func privateTestDir(t *testing.T) string {
-	t.Helper()
-	dir := t.TempDir()
-	if err := os.Chmod(dir, 0o700); err != nil {
-		t.Fatal(err)
-	}
-	return dir
-}
-
 func mustTestNoError(t *testing.T, err error) {
 	t.Helper()
 	if err != nil {

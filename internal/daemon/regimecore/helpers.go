@@ -192,10 +192,6 @@ func saveMarketStateContext(ctx context.Context, store *corestore.Store, scopeKe
 	return stateio.SaveMarketStateContext(ctx, store, scopeKey, stateKind, input)
 }
 
-func saveMarketDocument(ctx context.Context, store *corestore.Store, scopeKey, stateKind string, payload []byte) error {
-	return stateio.SaveMarketDocument(ctx, store, scopeKey, stateKind, payload)
-}
-
 func validateRegimeSnapshotPublication(publication regimeSnapshotPublication) error {
 	if publication.Revision <= 0 || publication.PublishedAt.IsZero() || publication.Fingerprint.Key == "" || publication.Fingerprint.Version == "" {
 		return errors.New("regime snapshot publication identity is incomplete")

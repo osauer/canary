@@ -52,11 +52,7 @@ func newAlertShadowComposer(registry *alertEpisodeRegistry) *alertShadowComposer
 }
 
 func newAlertShadowBrokerScope(scope brokerStateScope) (alertShadowBrokerScope, error) {
-	return alertshadow.NewBrokerScope(alertshadow.BrokerScopeInput{
-		Kind:    scope.Kind,
-		Account: scope.Account,
-		Mode:    scope.Mode,
-	})
+	return alertshadow.NewBrokerScope(scope)
 }
 
 func validAlertRegistryFingerprint(value string) bool {

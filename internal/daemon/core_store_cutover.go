@@ -261,10 +261,6 @@ func verifyCoreStoreForPublication(ctx context.Context, store *corestore.Store) 
 	return nil
 }
 
-func hashRegularFile(path string, expected fs.FileInfo) (string, int64, error) {
-	return stateio.HashRegularFile(path, expected)
-}
-
 func syncCutoverDatabase(path string) error {
 	for _, sidecar := range []string{path + "-wal", path + "-shm"} {
 		if info, err := os.Lstat(sidecar); err == nil {

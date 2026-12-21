@@ -300,10 +300,6 @@ func brokerScopedModeMatches(rowMode, scopeMode string) bool {
 	return stateio.BrokerScopedModeMatches(rowMode, scopeMode)
 }
 
-func brokerScopeIsUnfiltered(scope brokerStateScope) bool {
-	return scope.IsUnfiltered()
-}
-
 func brokerScopedAccountMatches(rowAccount string, scope brokerStateScope) bool {
 	return scope.AccountMatches(rowAccount)
 }
@@ -330,13 +326,6 @@ func ensurePrivateStateDir(path string) error {
 
 func writePrivateStateAtomic(path string, data []byte) error {
 	return stateio.WritePrivateStateAtomic(path, data)
-}
-
-// writeSyncedPrivateStateAtomic is writePrivateStateAtomic with the temporary
-// file synced before the rename, for files a crash must never leave torn. The
-// caller syncs the directory.
-func writeSyncedPrivateStateAtomic(path string, data []byte) error {
-	return stateio.WriteSyncedPrivateStateAtomic(path, data)
 }
 
 // ErrPersistenceInUse means another process owns the daemon state database.

@@ -44,22 +44,6 @@ func shortTempDir(t *testing.T) string {
 	return d
 }
 
-func mustTestValue[T any](t *testing.T, load func() (T, error)) T {
-	t.Helper()
-	value, err := load()
-	if err != nil {
-		t.Fatal(err)
-	}
-	return value
-}
-
-func mustTestNoError(t *testing.T, err error) {
-	t.Helper()
-	if err != nil {
-		t.Fatal(err)
-	}
-}
-
 type wshContractClient struct {
 	payload string
 	err     error
