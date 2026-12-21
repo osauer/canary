@@ -53,7 +53,6 @@ type (
 	regimeSnapshotAfterPublishFunc      = regimecore.SnapshotAfterPublishFunc
 	regimeSnapshotCacheUnavailableError = regimecore.SnapshotCacheUnavailable
 	regimePublicationPending            = regimecore.PublicationPending
-	publicSourceStatusError             = regimecore.PublicSourceStatusError
 	hygSpyStreaks                       = regimecore.HYGSPYStreaks
 )
 
@@ -166,8 +165,7 @@ func fetchCSVSeries(ctx context.Context, endpoint, valueColumn, dateLayout strin
 func fetchTreasury13WeekBill(ctx context.Context) ([]regimeSeriesPoint, error) {
 	return regimecore.FetchTreasury13WeekBill(ctx)
 }
-func treasuryBillMonths(now time.Time) [2]string  { return regimecore.TreasuryBillMonths(now) }
-func treasuryBillRatesXMLURL(month string) string { return regimecore.TreasuryBillRatesXMLURL(month) }
+func treasuryBillMonths(now time.Time) [2]string { return regimecore.TreasuryBillMonths(now) }
 func latestSeriesPoint(points []regimeSeriesPoint) (regimeSeriesPoint, bool) {
 	return regimecore.LatestSeriesPoint(points)
 }

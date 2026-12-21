@@ -44,7 +44,6 @@ type (
 	earningsTerminalStore       = earnings.TerminalStore
 	earningsTerminalRecord      = earnings.TerminalRecord
 	earningsTerminalContract    = earnings.TerminalContract
-	earningsTerminalReference   = earnings.TerminalReference
 	earningsEntry               = earnings.Entry
 	earningsEvent               = earnings.Event
 	earningsSymbolState         = earnings.SymbolState
@@ -93,10 +92,6 @@ func validOpaqueEarningsIdentityObservationID(id string) bool {
 }
 
 func cloneTimePointer(t *time.Time) *time.Time { return earnings.CloneTimePointer(t) }
-
-func sourceRefusalBackoff(previousWait time.Duration) time.Duration {
-	return earnings.SourceRefusalBackoff(previousWait)
-}
 
 func newTerminalStoreForTest(revision int64, reviewedAt time.Time, records ...earningsTerminalRecord) *earningsTerminalStore {
 	return earnings.NewTerminalStoreForTest(revision, reviewedAt, records...)

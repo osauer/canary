@@ -6,7 +6,6 @@ package daemon
 import (
 	"context"
 	"fmt"
-	"maps"
 	"os"
 	"strings"
 	"time"
@@ -342,10 +341,4 @@ func runRegimeRefreshLoop(
 			kick()
 		}
 	}
-}
-
-func cloneStreakEntries(in map[string]StreakEntry) map[string]StreakEntry {
-	out := make(map[string]StreakEntry, len(in))
-	maps.Copy(out, in)
-	return out
 }
