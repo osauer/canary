@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/osauer/canary/v4/internal/daemon/corestore"
+	"github.com/osauer/canary/v4/internal/daemon/regimecore"
 	"github.com/osauer/canary/v4/internal/rpc"
 )
 
@@ -158,8 +159,8 @@ func (j *regimeDecisionJournal) appendPublicationContext(ctx context.Context, no
 	}
 	if j.core != nil {
 		indicators := make([]corestore.RegimeIndicatorProjection, 0, len(line.Indicators))
-		for _, indicator := range streakIndicators {
-			key := indicator.key()
+		for _, indicator := range regimecore.Indicators() {
+			key := indicator.Key()
 			value, ok := line.Indicators[key]
 			if !ok {
 				continue
@@ -251,14 +252,14 @@ func buildRegimeDecisionLine(now time.Time, res *rpc.RegimeSnapshotResult, publi
 
 func regimeDecisionIndicators(res *rpc.RegimeSnapshotResult) map[string]regimeDecisionIndicator {
 	out := make(map[string]regimeDecisionIndicator, len(streakIndicators))
-	for _, ind := range streakIndicators {
-		key := ind.key()
-		_, value := ind.bandAndValue(res)
+	for _, ind := range regimecore.Indicators() {
+		key := ind.Key()
+		_, value := ind.BandAndValue(res)
 		status, meta, streak := regimeDecisionRowView(res, key)
 		entry := regimeDecisionIndicator{
 			Status: status,
 			Band:   meta.Band,
-			Depth:  ind.depth(res),
+			Depth:  ind.Depth(res),
 		}
 		if meta.Band != "" && meta.Band != "unranked" {
 			v := value

@@ -10,6 +10,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/osauer/canary/v4/internal/daemon/regimecore"
 	"github.com/osauer/canary/v4/internal/rpc"
 )
 
@@ -38,8 +39,8 @@ func regimeHealthRows(t *testing.T, r *rpc.RegimeSnapshotResult, now time.Time, 
 	annotateRegimeMetadata(r, (&Server{}).populateStreaksWithStore(r, nil))
 	r.Fingerprint = rpc.BuildRegimeFingerprint(r)
 	raw, _ := json.Marshal(r)
-	s := &Server{regimeSnapshots: &regimeSnapshotCache{raw: raw, fingerprint: r.Fingerprint, revision: 1, lastSuccessAt: lastSuccess, freshFor: time.Hour, now: func() time.Time { return now }}}
-	if _, err := s.regimeSnapshots.current(); err != nil {
+	s := &Server{regimeSnapshots: regimecore.NewSnapshotCacheForTest(regimecore.SnapshotCacheTestConfig{Raw: raw, Fingerprint: r.Fingerprint, Revision: 1, LastSuccessAt: lastSuccess, FreshFor: time.Hour, Now: func() time.Time { return now }})}
+	if _, err := s.regimeSnapshots.Current(); err != nil {
 		t.Fatalf("invalid fixture: %v", err)
 	}
 	rows := map[string]rpc.DataSourceHealth{}

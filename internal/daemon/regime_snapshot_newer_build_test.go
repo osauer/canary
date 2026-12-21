@@ -51,14 +51,12 @@ func TestSnapshotCacheLoadsASnapshotALaterBuildStored(t *testing.T) {
 	if err != nil {
 		t.Fatalf("a later build's snapshot refused the start: %v", err)
 	}
-	cache.mu.Lock()
-	view, served := cache.viewStateLocked(cache.now())
-	cache.mu.Unlock()
+	view, served := cache.ViewStateForTest()
 	view, err = materializeRegimeSnapshotCacheView(view, served)
 	if err != nil || view.Snapshot == nil {
 		t.Fatalf("a later build's snapshot loaded but does not serve: %v", err)
 	}
-	if view.Revision != 1 || view.Snapshot.Fingerprint != cache.fingerprint || !view.Snapshot.AsOf.Equal(at) {
+	if view.Revision != 1 || view.Snapshot.Fingerprint != cache.FingerprintForTest() || !view.Snapshot.AsOf.Equal(at) {
 		t.Fatalf("served revision %d as of %s, want the stored snapshot (revision 1 as of %s)", view.Revision, view.Snapshot.AsOf, at)
 	}
 

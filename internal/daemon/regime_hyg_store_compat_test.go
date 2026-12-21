@@ -45,12 +45,10 @@ func TestRegimeStartsOnAStoreWrittenBeforeClosesOnly(t *testing.T) {
 	if err := restarted.UseCoreStore(store); err != nil {
 		t.Fatal(err)
 	}
-	if err := restarted.reconcileRegimeProjection(t.Context(), snapshot, regimeProjectionPlan{publication: publication}); err != nil {
+	if err := restarted.ReconcileRegimeProjection(t.Context(), snapshot, (regimeProjectionPlan{publication: publication}).streakPlan()); err != nil {
 		t.Fatalf("start-up reconcile on the previous build's streak: %v", err)
 	}
-	restarted.mu.Lock()
-	got := restarted.entries[StreakKeyHYGSPY]
-	restarted.mu.Unlock()
+	got, _ := restarted.EntryForTest(StreakKeyHYGSPY)
 	if !reflect.DeepEqual(got, stored) {
 		t.Fatalf("streak after reconcile %+v, want the stored %+v (sessions and latch carried)", got, stored)
 	}

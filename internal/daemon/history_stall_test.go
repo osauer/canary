@@ -73,12 +73,12 @@ func TestHistoryStallFallbacksStayQuiet(t *testing.T) {
 	cache := newRegimeHistoryCache(t.TempDir(), func(format string, args ...any) {
 		warns = append(warns, fmt.Sprintf(format, args...))
 	})
-	cache.put("HYG", 365, []ibkrlib.HistoricalBar{{Date: "20260925", Close: 80}}, time.Now())
-	cache.warnFallback("HYG", 365, nil, stalledHistoryError())
+	cache.Put("HYG", 365, []ibkrlib.HistoricalBar{{Date: "20260925", Close: 80}}, time.Now())
+	cache.WarnFallbackForTest("HYG", 365, nil, stalledHistoryError())
 	if len(warns) != 0 {
 		t.Fatalf("regime fallback warned for a stall: %q", warns)
 	}
-	cache.warnFallback("HYG", 365, nil, errors.New("historical data timeout for HYG after 20s"))
+	cache.WarnFallbackForTest("HYG", 365, nil, errors.New("historical data timeout for HYG after 20s"))
 	if len(warns) != 1 {
 		t.Fatalf("regime fallback warnings = %q, want the timeout", warns)
 	}

@@ -12,6 +12,7 @@ import (
 
 	"github.com/osauer/canary/v4/internal/broker"
 	brokerIBKR "github.com/osauer/canary/v4/internal/broker/ibkr"
+	"github.com/osauer/canary/v4/internal/daemon/regimecore"
 	"github.com/osauer/canary/v4/internal/rpc"
 	ibkr "github.com/osauer/canary/v4/pkg/ibkr"
 )
@@ -36,8 +37,8 @@ func TestDataHealthBlockedGammaRemainsConcernOutsideSession(t *testing.T) {
 	r.GammaZero.Envelope.Result = &rpc.GammaZeroComputed{Quality: &rpc.GammaSignalQuality{Rankability: rpc.GammaRankabilityBlocked}}
 	r.Fingerprint = rpc.BuildRegimeFingerprint(r)
 	raw, _ := json.Marshal(r)
-	s := &Server{regimeSnapshots: &regimeSnapshotCache{raw: raw, revision: 1, lastSuccessAt: now, freshFor: time.Minute, now: func() time.Time { return now }}}
-	if _, err := s.regimeSnapshots.current(); err != nil {
+	s := &Server{regimeSnapshots: regimecore.NewSnapshotCacheForTest(regimecore.SnapshotCacheTestConfig{Raw: raw, Revision: 1, LastSuccessAt: now, FreshFor: time.Minute, Now: func() time.Time { return now }})}
+	if _, err := s.regimeSnapshots.Current(); err != nil {
 		t.Fatalf("invalid fixture: %v", err)
 	}
 	for _, row := range s.regimeDataHealth(now) {
@@ -66,8 +67,8 @@ func TestGammaHealthNotDueCarriesNextOptionsOpen(t *testing.T) {
 			}}
 			r.Fingerprint = rpc.BuildRegimeFingerprint(r)
 			raw, _ := json.Marshal(r)
-			s := &Server{regimeSnapshots: &regimeSnapshotCache{raw: raw, revision: 1, lastSuccessAt: now, freshFor: time.Minute, now: func() time.Time { return now }}}
-			if _, err := s.regimeSnapshots.current(); err != nil {
+			s := &Server{regimeSnapshots: regimecore.NewSnapshotCacheForTest(regimecore.SnapshotCacheTestConfig{Raw: raw, Revision: 1, LastSuccessAt: now, FreshFor: time.Minute, Now: func() time.Time { return now }})}
+			if _, err := s.regimeSnapshots.Current(); err != nil {
 				t.Fatalf("invalid fixture: %v", err)
 			}
 			want := gammaRolloverNY(t, tc.want)
@@ -252,12 +253,12 @@ func TestDataHealthGammaUsabilityRequiresCurrentPublicationAndInput(t *testing.T
 			r.GammaZero.AsOf = &rpc.RegimeAsOfSummary{Time: now}
 			r.GammaZero.Freshness = &rpc.RegimeFreshness{Class: rpc.RegimeFreshnessFresh, MaxAgeSeconds: 300}
 			r.GammaZero.Envelope.Result = &rpc.GammaZeroComputed{AsOf: now, Quality: &rpc.GammaSignalQuality{Rankability: rpc.GammaRankabilityRankable}}
-			cache := &regimeSnapshotCache{revision: 1, lastSuccessAt: now, freshFor: time.Minute, now: func() time.Time { return now }}
+			cfg := regimecore.SnapshotCacheTestConfig{Revision: 1, LastSuccessAt: now, FreshFor: time.Minute, Now: func() time.Time { return now }}
 			switch kind {
 			case "failed_publication":
-				cache.failureCode = rpc.RegimeAuthorityFailureRefreshFailed
+				cfg.FailureCode = rpc.RegimeAuthorityFailureRefreshFailed
 			case "stale_publication":
-				cache.lastSuccessAt = now.Add(-time.Hour)
+				cfg.LastSuccessAt = now.Add(-time.Hour)
 			case "stale_input":
 				r.GammaZero.AsOf.Time = now.Add(-time.Hour)
 			case "future_input":
@@ -266,9 +267,9 @@ func TestDataHealthGammaUsabilityRequiresCurrentPublicationAndInput(t *testing.T
 				r.GammaZero.Status = "unavailable"
 			}
 			r.Fingerprint = rpc.BuildRegimeFingerprint(r)
-			cache.fingerprint = r.Fingerprint
-			cache.raw, _ = json.Marshal(r)
-			s := &Server{regimeSnapshots: cache}
+			cfg.Fingerprint = r.Fingerprint
+			cfg.Raw, _ = json.Marshal(r)
+			s := &Server{regimeSnapshots: regimecore.NewSnapshotCacheForTest(cfg)}
 			for _, row := range s.regimeDataHealth(now) {
 				if row.ID != "regime:gamma" {
 					continue

@@ -128,17 +128,17 @@ func regimeSettledFetch(ctx context.Context, cache *regimeHistoryCache, reads br
 		return bars, now, err
 	}
 	settled := regimeGateSettledAt(spx.CompletedSessionKey(now), now)
-	if e, ok := cache.get(sym, days); ok && e.FetchedAt.Before(settled) && reads != nil {
+	if e, ok := cache.Get(sym, days); ok && e.FetchedAt.Before(settled) && reads != nil {
 		if bars, err := fetch(ctx, sym, days); err == nil && len(bars) >= regimeHistoryMinBars(days) {
-			cache.put(sym, days, bars, now)
+			cache.Put(sym, days, bars, now)
 			return bars, now, nil
 		}
 	}
-	bars, err := cache.fetch(ctx, sym, days, fetch)
+	bars, err := cache.Fetch(ctx, sym, days, fetch)
 	if err != nil {
 		return nil, time.Time{}, err
 	}
-	if e, ok := cache.get(sym, days); ok {
+	if e, ok := cache.Get(sym, days); ok {
 		return bars, e.FetchedAt, nil
 	}
 	return bars, now, nil

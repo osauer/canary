@@ -283,9 +283,9 @@ func TestRegimeHeldRedKeepsItsConfirmationLatch(t *testing.T) {
 		t.Fatal("fixture: the red streak did not latch")
 	}
 	policy := (&Server{}).populateStreaksWithStore(hygSpyBlindSnapshot(measured.Add(4*time.Minute)), store)[rpc.RegimeIndicatorHYGSPY]
-	e := policy.eligibility
-	if !policy.held || e == nil || e.Eligible || !e.Latched || !slices.Equal(e.Reasons, []string{rpc.RegimeEligibilityInputUnavailable}) {
-		t.Fatalf("held confirmed red: held=%v eligibility=%+v, want not eligible, latched, input_unavailable", policy.held, e)
+	e := policy.Eligibility
+	if !policy.Held || e == nil || e.Eligible || !e.Latched || !slices.Equal(e.Reasons, []string{rpc.RegimeEligibilityInputUnavailable}) {
+		t.Fatalf("held confirmed red: held=%v eligibility=%+v, want not eligible, latched, input_unavailable", policy.Held, e)
 	}
 	if !store.Latched(StreakKeyHYGSPY) {
 		t.Fatal("the hold cleared the latch")
@@ -297,8 +297,8 @@ func TestRegimeBandHeldWhenInputsUnavailable(t *testing.T) {
 	store := NewStreakStore(t.TempDir())
 	measured := time.Date(2026, 8, 4, 2, 24, 0, 0, ny)
 
-	if p := (&Server{}).populateStreaksWithStore(hygSpyRedSnapshot(measured), store)[rpc.RegimeIndicatorHYGSPY]; p.band != "red" || p.held {
-		t.Fatalf("live pass: band=%q held=%v, want a computed red", p.band, p.held)
+	if p := (&Server{}).populateStreaksWithStore(hygSpyRedSnapshot(measured), store)[rpc.RegimeIndicatorHYGSPY]; p.Band != "red" || p.Held {
+		t.Fatalf("live pass: band=%q held=%v, want a computed red", p.Band, p.Held)
 	}
 	latchedBefore := store.Latched(StreakKeyHYGSPY)
 	sessionsBefore := 0
@@ -309,21 +309,21 @@ func TestRegimeBandHeldWhenInputsUnavailable(t *testing.T) {
 	blind := hygSpyBlindSnapshot(measured.Add(4 * time.Minute))
 	policy := (&Server{}).populateStreaksWithStore(blind, store)[rpc.RegimeIndicatorHYGSPY]
 
-	if policy.band != "red" {
-		t.Fatalf("band=%q, want the last measured red held", policy.band)
+	if policy.Band != "red" {
+		t.Fatalf("band=%q, want the last measured red held", policy.Band)
 	}
-	if !policy.held {
+	if !policy.Held {
 		t.Fatal("band must be marked held, or a consumer cannot tell memory from measurement")
 	}
-	if !policy.heldAt.Equal(measured) {
-		t.Errorf("heldAt=%v, want the time of the last live measurement %v", policy.heldAt, measured)
+	if !policy.HeldAt.Equal(measured) {
+		t.Errorf("heldAt=%v, want the time of the last live measurement %v", policy.HeldAt, measured)
 	}
 
-	if policy.eligibility != nil && policy.eligibility.Eligible {
-		t.Errorf("held band carried eligibility %+v — memory must never confirm", policy.eligibility)
+	if policy.Eligibility != nil && policy.Eligibility.Eligible {
+		t.Errorf("held band carried eligibility %+v — memory must never confirm", policy.Eligibility)
 	}
-	if policy.eligibility != nil && !latchedBefore {
-		t.Errorf("held band that never confirmed carried eligibility %+v", policy.eligibility)
+	if policy.Eligibility != nil && !latchedBefore {
+		t.Errorf("held band that never confirmed carried eligibility %+v", policy.Eligibility)
 	}
 	if store.Latched(StreakKeyHYGSPY) != latchedBefore {
 		t.Errorf("hold changed the eligibility latch (%v -> %v); memory must not advance confirmation state",
@@ -436,7 +436,7 @@ func TestRegimeProjectionReceiptIdentityAndGapRejection(t *testing.T) {
 			snapshot.Lifecycle.Stage = rpc.LifecycleQuiet
 			snapshot.Fingerprint = rpc.BuildRegimeFingerprint(snapshot)
 			cache := projectionRecoveryPersistSnapshot(t, store, snapshot, test.snapshotRevs)
-			publication, _, err := cache.publication()
+			publication, _, err := cache.Publication()
 			if err != nil {
 				t.Fatalf("read snapshot publication: %v", err)
 			}
@@ -506,7 +506,7 @@ func TestRegimeStreakProjectionSurvivesNotDueFreezeAcrossRestart(t *testing.T) {
 	}
 	streaks := projectionRecoverySeedStreakStore(t, store, previous, map[string]StreakEntry{StreakKeyVIXTerm: prior})
 
-	evaluated := streaks.cloneForRegimeEvaluation()
+	evaluated := streaks.CloneForRegimeEvaluation()
 	annotateRegimeMetadata(snapshot, (&Server{}).populateStreaksWithStore(snapshot, evaluated))
 	snapshot.Fingerprint = rpc.BuildRegimeFingerprint(snapshot)
 	publication := regimeSnapshotPublication{Revision: 2, PublishedAt: asOf.UTC(), Fingerprint: snapshot.Fingerprint}
@@ -518,7 +518,7 @@ func TestRegimeStreakProjectionSurvivesNotDueFreezeAcrossRestart(t *testing.T) {
 	if snapshot.VIXTermStructure.Streak == nil {
 		t.Fatal("vix_term served no streak; the frozen row cannot be reconciled")
 	}
-	if err := streaks.commitRegimeEvaluation(t.Context(), evaluated, plan); err != nil {
+	if err := streaks.CommitRegimeEvaluation(t.Context(), evaluated, plan.streakPlan()); err != nil {
 		t.Fatalf("commit regime evaluation: %v", err)
 	}
 
@@ -526,12 +526,10 @@ func TestRegimeStreakProjectionSurvivesNotDueFreezeAcrossRestart(t *testing.T) {
 	if err := restarted.UseCoreStore(store); err != nil {
 		t.Fatal(err)
 	}
-	if err := restarted.reconcileRegimeProjection(t.Context(), snapshot, plan); err != nil {
+	if err := restarted.ReconcileRegimeProjection(t.Context(), snapshot, plan.streakPlan()); err != nil {
 		t.Fatalf("startup reconcile after a not_due freeze: %v", err)
 	}
-	restarted.mu.Lock()
-	got := restarted.entries[StreakKeyVIXTerm]
-	restarted.mu.Unlock()
+	got, _ := restarted.EntryForTest(StreakKeyVIXTerm)
 	if !reflect.DeepEqual(got, prior) {
 		t.Fatalf("frozen entry=%+v, want unchanged %+v", got, prior)
 	}
@@ -548,12 +546,10 @@ func TestRegimeStreakProjectionSurvivesNotDueFreezeAcrossRestart(t *testing.T) {
 		map[string]StreakEntry{StreakKeyVIXTerm: prior})
 	// A fresh row never keeps the frozen value: start replaces a stored
 	// value it measures differently and leaves the rest of the streak alone.
-	if err := stale.reconcileRegimeProjection(t.Context(), fresh, regimeProjectionPlan{publication: freshPublication}); err != nil {
+	if err := stale.ReconcileRegimeProjection(t.Context(), fresh, (regimeProjectionPlan{publication: freshPublication}).streakPlan()); err != nil {
 		t.Fatalf("fresh row with a stale stored value: %v", err)
 	}
-	stale.mu.Lock()
-	replaced := stale.entries[StreakKeyVIXTerm]
-	stale.mu.Unlock()
+	replaced, _ := stale.EntryForTest(StreakKeyVIXTerm)
 	want := prior
 	want.LastValue = movedRatio
 	if !reflect.DeepEqual(replaced, want) {
@@ -595,12 +591,7 @@ func projectionRecoverySeedStreakStore(t *testing.T, store *corestore.Store, pub
 	if err := streaks.UseCoreStore(store); err != nil {
 		t.Fatal(err)
 	}
-	streaks.mu.Lock()
-	streaks.entries = cloneStreakEntries(entries)
-	streaks.loaded = true
-	err := streaks.saveLockedContextPublication(t.Context(), publication)
-	streaks.mu.Unlock()
-	if err != nil {
+	if err := streaks.SeedEntriesAndSavePublicationForTest(t.Context(), entries, publication); err != nil {
 		t.Fatalf("seed streak state: %v", err)
 	}
 	return streaks
@@ -612,13 +603,9 @@ func projectionRecoverySeedExactProjections(t *testing.T, server *Server, snapsh
 	if err := streaks.UseCoreStore(server.coreStore); err != nil {
 		t.Fatal(err)
 	}
-	streaks.mu.Lock()
-	streaks.loaded = true
-	if err := streaks.saveLockedContextPublication(t.Context(), publication); err != nil {
-		streaks.mu.Unlock()
+	if err := streaks.SeedEntriesAndSavePublicationForTest(t.Context(), nil, publication); err != nil {
 		t.Fatalf("seed exact streak projection: %v", err)
 	}
-	streaks.mu.Unlock()
 	server.streaks = streaks
 
 	projectionRecoverySeedRuleProjection(t, server.coreStore, snapshot, publication)

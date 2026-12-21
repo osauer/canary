@@ -7,6 +7,7 @@ import (
 	"context"
 	"encoding/json"
 	"github.com/osauer/canary/v4/internal/broker"
+	"github.com/osauer/canary/v4/internal/daemon/regimecore"
 	"github.com/osauer/canary/v4/internal/rpc"
 	"slices"
 	"strings"
@@ -63,7 +64,7 @@ func TestDataHealthKeepsNativeCadenceAndPublicationFailureSeparate(t *testing.T)
 	r.USDJPY.Freshness = &rpc.RegimeFreshness{Class: rpc.RegimeFreshnessNotDue}
 	r.Fingerprint = rpc.BuildRegimeFingerprint(r)
 	raw, _ := json.Marshal(r)
-	s := &Server{regimeSnapshots: &regimeSnapshotCache{raw: raw, revision: 1, lastSuccessAt: now, freshFor: time.Minute, now: func() time.Time { return now }, failureCode: rpc.RegimeAuthorityFailureRefreshFailed}}
+	s := &Server{regimeSnapshots: regimecore.NewSnapshotCacheForTest(regimecore.SnapshotCacheTestConfig{Raw: raw, Revision: 1, LastSuccessAt: now, FreshFor: time.Minute, Now: func() time.Time { return now }, FailureCode: rpc.RegimeAuthorityFailureRefreshFailed})}
 	find := func(id string) rpc.DataSourceHealth {
 		t.Helper()
 		for _, row := range s.regimeDataHealth(now) {

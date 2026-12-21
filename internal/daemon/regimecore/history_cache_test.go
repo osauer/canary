@@ -1,15 +1,36 @@
 // Copyright (c) 2026 Oliver Sauer
 // SPDX-License-Identifier: MIT
 
-package daemon
+package regimecore
 
 import (
+	"os"
 	"path/filepath"
 	"testing"
 	"time"
 
+	"github.com/osauer/canary/v4/internal/daemon/corestore"
 	ibkrlib "github.com/osauer/canary/v4/pkg/ibkr"
 )
+
+func privateTestDir(t *testing.T) string {
+	t.Helper()
+	dir := t.TempDir()
+	if err := os.Chmod(dir, 0o700); err != nil {
+		t.Fatalf("chmod temp dir: %v", err)
+	}
+	return dir
+}
+
+func openTestCoreStore(t *testing.T, path string) *corestore.Store {
+	t.Helper()
+	store, err := corestore.Open(t.Context(), corestore.Options{Path: path})
+	if err != nil {
+		t.Fatalf("open core store: %v", err)
+	}
+	t.Cleanup(func() { _ = store.Close() })
+	return store
+}
 
 // One root can run either broker. A series the IBKR daemon saved must not
 // answer on the OpenD daemon, or the reverse: an IBKR USD/JPY series once

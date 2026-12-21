@@ -51,7 +51,7 @@ func TestStartReplacesAStreakValueALaterBuildMeasuredDifferently(t *testing.T) {
 	if err := restarted.UseCoreStore(store); err != nil {
 		t.Fatal(err)
 	}
-	if err := restarted.reconcileRegimeProjection(t.Context(), snapshot, plan); err != nil {
+	if err := restarted.ReconcileRegimeProjection(t.Context(), snapshot, plan.streakPlan()); err != nil {
 		t.Fatalf("start on a later build's streak: %v", err)
 	}
 	want := stored
@@ -61,12 +61,10 @@ func TestStartReplacesAStreakValueALaterBuildMeasuredDifferently(t *testing.T) {
 	if err := again.UseCoreStore(store); err != nil {
 		t.Fatal(err)
 	}
-	if err := again.reconcileRegimeProjection(t.Context(), snapshot, plan); err != nil {
+	if err := again.ReconcileRegimeProjection(t.Context(), snapshot, plan.streakPlan()); err != nil {
 		t.Fatalf("second start: %v", err)
 	}
-	again.mu.Lock()
-	got := again.entries[StreakKeyHYGSPY]
-	again.mu.Unlock()
+	got, _ := again.EntryForTest(StreakKeyHYGSPY)
 	if got != want {
 		t.Fatalf("streak after start %+v, want %+v (only the last value replaced)", got, want)
 	}
@@ -77,7 +75,7 @@ func TestStartReplacesAStreakValueALaterBuildMeasuredDifferently(t *testing.T) {
 	unlatched.EligibleLatched = false
 	damaged := projectionRecoverySeedStreakStore(t, openRegimeSnapshotTestStore(t), publication,
 		map[string]StreakEntry{StreakKeyHYGSPY: unlatched})
-	err := damaged.reconcileRegimeProjection(t.Context(), snapshot, plan)
+	err := damaged.ReconcileRegimeProjection(t.Context(), snapshot, plan.streakPlan())
 	if err == nil || !strings.Contains(err.Error(), "content mismatch") {
 		t.Fatalf("stored streak without its latch err=%v, want a content mismatch", err)
 	}

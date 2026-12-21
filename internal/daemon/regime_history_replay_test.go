@@ -16,6 +16,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/osauer/canary/v4/internal/daemon/regimecore"
 	"github.com/osauer/canary/v4/internal/marketcal"
 	"github.com/osauer/canary/v4/internal/rpc"
 	ibkrlib "github.com/osauer/canary/v4/pkg/ibkr"
@@ -133,7 +134,7 @@ func TestRegimeHistoryReplay(t *testing.T) {
 
 	// The streak state lives in the evaluator the daemon itself uses between
 	// publications: the real Tick and Latch, nothing written to disk.
-	streaks := NewStreakStore(t.TempDir()).cloneForRegimeEvaluation()
+	streaks := NewStreakStore(t.TempDir()).CloneForRegimeEvaluation()
 	var sessions []regimeReplaySession
 	for i, d := range days {
 		if d.hyOAS != nil {
@@ -151,12 +152,12 @@ func TestRegimeHistoryReplay(t *testing.T) {
 		snap := in.snapshot(t.Context(), i, at[i], ownDate[i])
 		snap.TapeSessionState, snap.TapeSessionReason, snap.TapeNextOpen = rpc.TapeSessionFor(snap.AsOf)
 		policies := (&Server{}).populateStreaksWithStore(snap, streaks)
-		for _, ind := range streakIndicators {
+		for _, ind := range regimecore.Indicators() {
 			// A row with a reading must be current at the replay's instant,
 			// or its sessions are not banked and the vote is not the daemon's.
-			status, _, _ := regimeDecisionRowView(snap, ind.key())
-			if p := policies[ind.key()]; status == rpc.RegimeStatusOK && p.freshness.Class != rpc.RegimeFreshnessFresh {
-				t.Fatalf("%s: %s has a reading but is %s at the replay instant %s", d.date, ind.key(), p.freshness.Class, at[i].Format(time.RFC3339))
+			status, _, _ := regimeDecisionRowView(snap, ind.Key())
+			if p := policies[ind.Key()]; status == rpc.RegimeStatusOK && p.Freshness.Class != rpc.RegimeFreshnessFresh {
+				t.Fatalf("%s: %s has a reading but is %s at the replay instant %s", d.date, ind.Key(), p.Freshness.Class, at[i].Format(time.RFC3339))
 			}
 		}
 		vote, votePolicies := regimeReplayVoteOnly(snap, policies)
@@ -166,8 +167,8 @@ func TestRegimeHistoryReplay(t *testing.T) {
 		if s.stage[0] == rpc.LifecycleDataQuality && !regimeReplayDarkWitness(vote) {
 			t.Errorf("%s: the vote-only series read data_quality with every stress witness readable, so an input the replay built is not usable", d.date)
 		}
-		for _, ind := range streakIndicators {
-			_, meta, _ := regimeDecisionRowView(vote, ind.key())
+		for _, ind := range regimecore.Indicators() {
+			_, meta, _ := regimeDecisionRowView(vote, ind.Key())
 			s.bands = append(s.bands, regimeBandLetter(meta))
 		}
 		s.headline, s.tone, s.openers = vote.Posture.Label, vote.Posture.Tone, rpc.RegimeWarningOpeners(vote)
@@ -404,7 +405,7 @@ func (in *regimeReplayInputs) snapshot(ctx context.Context, i int, at time.Time,
 // and without gamma or breadth a witness has one co-sign fewer.
 func regimeReplayVoteOnly(snap *rpc.RegimeSnapshotResult, policies map[string]regimeRowPolicy) (*rpc.RegimeSnapshotResult, map[string]regimeRowPolicy) {
 	vote, votePolicies := *snap, maps.Clone(policies)
-	silent := regimeRowPolicy{freshness: &rpc.RegimeFreshness{Class: rpc.RegimeFreshnessFresh}}
+	silent := regimeRowPolicy{Freshness: &rpc.RegimeFreshness{Class: rpc.RegimeFreshnessFresh}}
 	noReading := func(status string) bool {
 		return status != rpc.RegimeStatusOK && status != rpc.RegimeStatusStale
 	}
@@ -558,7 +559,7 @@ func regimeReplayWindow(b *strings.Builder, name string, spy []float64, sessions
 	})
 
 	fmt.Fprintf(b, "%-18s %8s %7s %13s %7s   (shares of the sessions with a reading)\n", "indicator", "readings", "red", "red+eligible", "yellow")
-	for k, ind := range streakIndicators {
+	for k, ind := range regimecore.Indicators() {
 		var readings, red, eligible, yellow int
 		for _, s := range sessions {
 			switch s.bands[k] {
@@ -574,7 +575,7 @@ func regimeReplayWindow(b *strings.Builder, name string, spy []float64, sessions
 			}
 			readings++
 		}
-		fmt.Fprintf(b, "%-18s %8d %7s %13s %7s\n", ind.key(), readings,
+		fmt.Fprintf(b, "%-18s %8d %7s %13s %7s\n", ind.Key(), readings,
 			regimeReplayShare(red, readings), regimeReplayShare(eligible, readings), regimeReplayShare(yellow, readings))
 	}
 
@@ -606,8 +607,8 @@ func regimeReplayWindow(b *strings.Builder, name string, spy []float64, sessions
 			outcome(seriesName+": "+stage, func(s regimeReplaySession) bool { return s.stage[series] == stage })
 		}
 	}
-	for k, ind := range streakIndicators {
-		outcome(ind.key()+" red", func(s regimeReplaySession) bool { return s.bands[k] == 'R' || s.bands[k] == 'r' })
+	for k, ind := range regimecore.Indicators() {
+		outcome(ind.Key()+" red", func(s regimeReplaySession) bool { return s.bands[k] == 'R' || s.bands[k] == 'r' })
 	}
 }
 
@@ -660,8 +661,8 @@ func regimeReplayRecall(b *strings.Builder, days []regimeHistoryDay, spy []float
 func regimeReplayDaily(b *strings.Builder, days []regimeHistoryDay, sessions []regimeReplaySession) {
 	b.WriteString("\n== daily series ==\n")
 	b.WriteString("served bands: g green, y yellow, r red, R red and eligible to confirm, - no reading; in the order")
-	for _, ind := range streakIndicators {
-		b.WriteString(" " + ind.key())
+	for _, ind := range regimecore.Indicators() {
+		b.WriteString(" " + ind.Key())
 	}
 	fmt.Fprintf(b, "\n%-10s %-16s %-16s %-8s %8s  %s\n", "date", regimeReplaySeries[0], regimeReplaySeries[1], "bands", "SPY", "tone | headline | warning openers")
 	for _, s := range sessions {

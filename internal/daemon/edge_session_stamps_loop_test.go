@@ -90,7 +90,7 @@ func runStampLoop(t *testing.T, s *Server, ready func() bool, feed *stampLoopFee
 		defer close(done)
 		s.regimeRefreshLoop(ctx, time.Millisecond, ready, feed.refresh)
 	}()
-	stop = sync.OnceFunc(func() { cancel(); <-done; s.regimeSnapshots.wait() })
+	stop = sync.OnceFunc(func() { cancel(); <-done; s.regimeSnapshots.Wait() })
 	t.Cleanup(stop)
 	return stop
 }
@@ -100,16 +100,16 @@ func runStampLoop(t *testing.T, s *Server, ready func() bool, feed *stampLoopFee
 // run at least one full tick on it.
 func publishToLoop(t *testing.T, s *Server, feed *stampLoopFeed, snapshot *rpc.RegimeSnapshotResult) int64 {
 	t.Helper()
-	before, _ := s.regimeSnapshots.held()
+	before, _ := s.regimeSnapshots.Held()
 	feed.mu.Lock()
 	feed.next = snapshot
 	feed.mu.Unlock()
-	s.regimeSnapshots.invalidateForDependencyPublication()
+	s.regimeSnapshots.InvalidateForDependencyPublication()
 	waitForStampLoop(t, "the cache to hold the new snapshot", func() bool {
-		revision, _ := s.regimeSnapshots.held()
+		revision, _ := s.regimeSnapshots.Held()
 		return revision > before
 	})
-	revision, _ := s.regimeSnapshots.held()
+	revision, _ := s.regimeSnapshots.Held()
 	settleStampLoop(t, s, revision)
 	return revision
 }
@@ -165,7 +165,7 @@ func TestEdgeSessionStampIsWrittenWithoutAReader(t *testing.T) {
 		t.Fatal(err)
 	}
 	restarted := stampLoopDaemon(t, path)
-	held, _ := restarted.regimeSnapshots.held()
+	held, _ := restarted.regimeSnapshots.Held()
 	runStampLoop(t, restarted, func() bool { return false }, feed)
 	settleStampLoop(t, restarted, held)
 	if again := stampLog(t, restarted); len(again) != 1 || !reflect.DeepEqual(again[0], got[0]) {
@@ -191,7 +191,7 @@ func stampLoopDaemonHolding(t *testing.T, snapshot *rpc.RegimeSnapshotResult, no
 		t.Fatal(err)
 	}
 	s := stampLoopDaemonAt(t, path, now)
-	held, _ := s.regimeSnapshots.held()
+	held, _ := s.regimeSnapshots.Held()
 	if held != 1 {
 		t.Fatalf("held revision=%d, want the stored snapshot", held)
 	}
@@ -225,12 +225,12 @@ func TestEdgeSessionStampWaitsForRegimeProjections(t *testing.T) {
 	feed.next = stampLoopSnapshot(t, "2026-11-25 21:00:30", rpc.LifecycleEarlyWarning)
 	feed.failProjections = true
 	feed.mu.Unlock()
-	s.regimeSnapshots.invalidateForDependencyPublication()
+	s.regimeSnapshots.InvalidateForDependencyPublication()
 	waitForStampLoop(t, "the pending snapshot", func() bool {
-		pending, _ := s.regimeSnapshots.projectionFailure()
+		pending, _ := s.regimeSnapshots.ProjectionFailure()
 		return pending
 	})
-	_, revision := s.regimeSnapshots.projectionFailure()
+	_, revision := s.regimeSnapshots.ProjectionFailure()
 	if revision <= before {
 		t.Fatalf("pending revision=%d, want one after %d", revision, before)
 	}
@@ -238,7 +238,7 @@ func TestEdgeSessionStampWaitsForRegimeProjections(t *testing.T) {
 	if got := stampLog(t, s); len(got) != 0 {
 		t.Fatalf("a snapshot with projections owed was recorded: %+v", got)
 	}
-	if err := s.regimeSnapshots.markProjectionRepaired(revision); err != nil {
+	if err := s.regimeSnapshots.MarkProjectionRepaired(revision); err != nil {
 		t.Fatal(err)
 	}
 	settleStampLoop(t, s, revision)

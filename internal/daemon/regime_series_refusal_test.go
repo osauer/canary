@@ -11,6 +11,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/osauer/canary/v4/internal/daemon/regimecore"
 	"github.com/osauer/canary/v4/internal/rpc"
 )
 
@@ -19,7 +20,7 @@ import (
 func refusedSeriesCache(t *testing.T, dir string, clock *time.Time) *regimeSeriesCache {
 	t.Helper()
 	cache := newRegimeSeriesCache(dir, nil)
-	cache.now = func() time.Time { return *clock }
+	cache.SetNowForTest(func() time.Time { return *clock })
 	return cache
 }
 
@@ -30,16 +31,16 @@ func TestRegimeSeriesCacheBacksOffARefusingPublisher(t *testing.T) {
 	clock := time.Date(2026, 12, 19, 6, 45, 0, 0, time.UTC)
 	dir := t.TempDir()
 	cache := refusedSeriesCache(t, dir, &clock)
-	cache.put(fredSeriesHYOAS, []regimeSeriesPoint{{Date: clock.Add(-48 * time.Hour), Value: 3.71}}, clock.Add(-13*time.Hour))
+	cache.PutForTest(fredSeriesHYOAS, []regimeSeriesPoint{{Date: clock.Add(-48 * time.Hour), Value: 3.71}}, clock.Add(-13*time.Hour))
 
 	asked := 0
 	refuse := func(context.Context, string) ([]regimeSeriesPoint, error) {
 		asked++
-		return nil, &publicSourceStatusError{endpoint: "https://fred.example/graph", status: "403 Forbidden"}
+		return nil, regimecore.NewPublicSourceStatusError("https://fred.example/graph", "403 Forbidden")
 	}
 	read := func() {
 		t.Helper()
-		points, err := cache.fetch(context.Background(), fredSeriesHYOAS, refuse)
+		points, err := cache.Fetch(context.Background(), fredSeriesHYOAS, refuse)
 		if err != nil || len(points) != 1 || points[0].Value != 3.71 {
 			t.Fatalf("read during a refusal = %v, %v; want the retained series", points, err)
 		}
@@ -68,25 +69,25 @@ func TestRegimeSeriesCacheBacksOffARefusingPublisher(t *testing.T) {
 	// A restart keeps the backoff: the next attempt is stored with the series.
 	asked = 0
 	restarted := refusedSeriesCache(t, dir, &clock)
-	if _, waiting := restarted.backingOff(fredSeriesHYOAS, clock); !waiting {
+	if _, waiting := restarted.BackingOffForTest(fredSeriesHYOAS, clock); !waiting {
 		t.Fatal("a restarted daemon forgot the open refusal")
 	}
-	if _, err := restarted.fetch(context.Background(), fredSeriesHYOAS, refuse); err != nil || asked != 0 {
+	if _, err := restarted.Fetch(context.Background(), fredSeriesHYOAS, refuse); err != nil || asked != 0 {
 		t.Fatalf("restarted daemon asked %d times inside the backoff (err %v), want 0", asked, err)
 	}
 
 	// The first answer ends it and returns the series to its own cadence.
 	clock = clock.Add(sourceRefusalRetryMax)
 	fresh := []regimeSeriesPoint{{Date: clock.Add(-24 * time.Hour), Value: 3.80}}
-	got, err := restarted.fetch(context.Background(), fredSeriesHYOAS, func(context.Context, string) ([]regimeSeriesPoint, error) { return fresh, nil })
+	got, err := restarted.Fetch(context.Background(), fredSeriesHYOAS, func(context.Context, string) ([]regimeSeriesPoint, error) { return fresh, nil })
 	if err != nil || len(got) != 1 || got[0].Value != 3.80 {
 		t.Fatalf("recovered read = %v, %v", got, err)
 	}
-	if _, waiting := restarted.backingOff(fredSeriesHYOAS, clock); waiting {
+	if _, waiting := restarted.BackingOffForTest(fredSeriesHYOAS, clock); waiting {
 		t.Fatal("refusal still open after an answer")
 	}
-	if entry, ok := restarted.get(fredSeriesHYOAS); !ok || entry.Refusal != nil {
-		t.Fatalf("stored refusal not cleared by the answer: %+v", entry.Refusal)
+	if _, _, hasRefusal := restarted.EntryRefusalForTest(fredSeriesHYOAS); !restarted.HasEntryForTest(fredSeriesHYOAS) || hasRefusal {
+		t.Fatalf("stored refusal not cleared by the answer")
 	}
 }
 
@@ -100,7 +101,7 @@ func TestRegimeSeriesCacheBackoffWithoutRetainedSeries(t *testing.T) {
 		return nil, context.DeadlineExceeded
 	}
 	for range 3 {
-		if _, err := cache.fetch(context.Background(), fredSeriesIGOAS, refuse); err == nil {
+		if _, err := cache.Fetch(context.Background(), fredSeriesIGOAS, refuse); err == nil {
 			t.Fatal("read with no retained series and a refusing publisher succeeded")
 		}
 		clock = clock.Add(time.Minute)
@@ -115,20 +116,20 @@ func TestRegimeSeriesCacheBackoffWithoutRetainedSeries(t *testing.T) {
 func TestRegimeSeriesCacheIgnoresACancelledRead(t *testing.T) {
 	clock := time.Date(2026, 12, 19, 6, 45, 0, 0, time.UTC)
 	cache := refusedSeriesCache(t, t.TempDir(), &clock)
-	cache.put(fredSeriesHYOAS, []regimeSeriesPoint{{Date: clock.Add(-48 * time.Hour), Value: 3.71}}, clock.Add(-13*time.Hour))
+	cache.PutForTest(fredSeriesHYOAS, []regimeSeriesPoint{{Date: clock.Add(-48 * time.Hour), Value: 3.71}}, clock.Add(-13*time.Hour))
 	ctx, cancel := context.WithCancel(t.Context())
-	points, err := cache.fetch(ctx, fredSeriesHYOAS, func(ctx context.Context, _ string) ([]regimeSeriesPoint, error) {
+	points, err := cache.Fetch(ctx, fredSeriesHYOAS, func(ctx context.Context, _ string) ([]regimeSeriesPoint, error) {
 		cancel()
 		return nil, ctx.Err()
 	})
 	if err != nil || len(points) != 1 {
 		t.Fatalf("cancelled read = %v, %v; want the retained series", points, err)
 	}
-	if _, waiting := cache.backingOff(fredSeriesHYOAS, clock); waiting {
+	if _, waiting := cache.BackingOffForTest(fredSeriesHYOAS, clock); waiting {
 		t.Fatal("a cancelled read opened a refusal")
 	}
-	if entry, _ := cache.get(fredSeriesHYOAS); entry.Refusal != nil {
-		t.Fatalf("a cancelled read stored a refusal: %+v", entry.Refusal)
+	if _, _, hasRefusal := cache.EntryRefusalForTest(fredSeriesHYOAS); hasRefusal {
+		t.Fatalf("a cancelled read stored a refusal")
 	}
 }
 
@@ -140,7 +141,7 @@ func TestRegimeSeriesRefusalShowsOnDataHealthRow(t *testing.T) {
 	clock := lastAnswer.Add(13 * time.Hour)
 	cache := refusedSeriesCache(t, t.TempDir(), &clock)
 	for _, id := range []string{fredSeriesHYOAS, fredSeriesIGOAS} {
-		cache.put(id, []regimeSeriesPoint{{Date: time.Date(2026, 12, 17, 0, 0, 0, 0, time.UTC), Value: 3.71}}, lastAnswer)
+		cache.PutForTest(id, []regimeSeriesPoint{{Date: time.Date(2026, 12, 17, 0, 0, 0, 0, time.UTC), Value: 3.71}}, lastAnswer)
 	}
 	currentRow := func() rpc.DataSourceHealth {
 		row := unknownDataSource("regime:credit", "Credit spreads", "FRED", "analytics_input", "Regime assessment")
@@ -149,20 +150,20 @@ func TestRegimeSeriesRefusalShowsOnDataHealthRow(t *testing.T) {
 	}
 
 	row := currentRow()
-	cache.applyRefusal(&row, clock, fredSeriesHYOAS, fredSeriesIGOAS)
+	cache.ApplyRefusal(&row, clock, fredSeriesHYOAS, fredSeriesIGOAS)
 	if row.State != "current" || row.Receiving != "2d old" || row.Detail != "" || row.Failure != nil {
 		t.Fatalf("row without a refusal changed: %+v", row)
 	}
 
 	refuse := func(context.Context, string) ([]regimeSeriesPoint, error) {
-		return nil, &publicSourceStatusError{endpoint: "https://fred.example/graph", status: "403 Forbidden"}
+		return nil, regimecore.NewPublicSourceStatusError("https://fred.example/graph", "403 Forbidden")
 	}
-	if _, err := cache.fetch(context.Background(), fredSeriesIGOAS, refuse); err != nil {
+	if _, err := cache.Fetch(context.Background(), fredSeriesIGOAS, refuse); err != nil {
 		t.Fatalf("refused read with a retained series: %v", err)
 	}
 
 	row = currentRow()
-	cache.applyRefusal(&row, clock, fredSeriesHYOAS, fredSeriesIGOAS)
+	cache.ApplyRefusal(&row, clock, fredSeriesHYOAS, fredSeriesIGOAS)
 	if row.State != "current" || row.Receiving != "2d old · latest refresh failed" || len(row.ProblemIDs) != 0 {
 		t.Fatalf("refusal inside the cadence: state %q receiving %q problems %v", row.State, row.Receiving, row.ProblemIDs)
 	}
@@ -172,7 +173,7 @@ func TestRegimeSeriesRefusalShowsOnDataHealthRow(t *testing.T) {
 
 	clock = lastAnswer.Add(regimeSeriesRefreshCadence + time.Hour)
 	row = currentRow()
-	cache.applyRefusal(&row, clock, fredSeriesHYOAS, fredSeriesIGOAS)
+	cache.ApplyRefusal(&row, clock, fredSeriesHYOAS, fredSeriesIGOAS)
 	if row.State != "limited" || row.Receiving != "2d old · refresh failing" || len(row.ProblemIDs) != 1 || row.ProblemIDs[0] != "regime:credit" {
 		t.Fatalf("refusal past the cadence: state %q receiving %q problems %v", row.State, row.Receiving, row.ProblemIDs)
 	}
@@ -186,7 +187,7 @@ func TestRegimeSeriesRefusalShowsOnDataHealthRow(t *testing.T) {
 	// A row that is already unavailable keeps its state and gains the facts.
 	row = currentRow()
 	row.State, row.Receiving = "unavailable", "Unavailable"
-	cache.applyRefusal(&row, clock, fredSeriesHYOAS, fredSeriesIGOAS)
+	cache.ApplyRefusal(&row, clock, fredSeriesHYOAS, fredSeriesIGOAS)
 	if row.State != "unavailable" || row.Receiving != "Unavailable" || row.Failure == nil {
 		t.Fatalf("unavailable row: %+v", row)
 	}
@@ -201,8 +202,8 @@ func TestRegimeSeriesSourceFailureCodes(t *testing.T) {
 		retryable bool
 	}{
 		{"deadline", context.DeadlineExceeded, rpc.SourceFailureTimeout, true},
-		{"status", &publicSourceStatusError{endpoint: "x", status: "403 Forbidden"}, rpc.SourceFailureProtocolRejected, true},
-		{"joined month status", errors.Join(errors.New("month 202611: other"), &publicSourceStatusError{endpoint: "x", status: "502 Bad Gateway"}), rpc.SourceFailureProtocolRejected, true},
+		{"status", regimecore.NewPublicSourceStatusError("x", "403 Forbidden"), rpc.SourceFailureProtocolRejected, true},
+		{"joined month status", errors.Join(errors.New("month 202611: other"), regimecore.NewPublicSourceStatusError("x", "502 Bad Gateway")), rpc.SourceFailureProtocolRejected, true},
 		{"unparsable answer", errors.New("CSV missing date or BAMLH0A0HYM2 column"), rpc.SourceFailureInvalidPayload, false},
 	} {
 		f := regimeSeriesSourceFailure(tc.err, at)
@@ -227,7 +228,7 @@ func TestRefusedCreditSeriesReachesTheDataHealthReport(t *testing.T) {
 	answered := map[string][]regimeSeriesPoint{fredSeriesHYOAS: hy, fredSeriesIGOAS: ig}
 	credit := func(cache *regimeSeriesCache, source func(context.Context, string) ([]regimeSeriesPoint, error)) rpc.RegimeCreditSpreads {
 		return fetchRegimeCreditSpreads(t.Context(), &regimeDeps{officialSeries: func(ctx context.Context, id string) ([]regimeSeriesPoint, error) {
-			return cache.fetch(ctx, id, source)
+			return cache.Fetch(ctx, id, source)
 		}})
 	}
 
@@ -235,10 +236,10 @@ func TestRefusedCreditSeriesReachesTheDataHealthReport(t *testing.T) {
 
 	cache := newRegimeSeriesCache(t.TempDir(), nil)
 	for id, points := range answered {
-		cache.put(id, points, now.Add(-30*time.Hour))
+		cache.PutForTest(id, points, now.Add(-30*time.Hour))
 	}
 	got := credit(cache, func(context.Context, string) ([]regimeSeriesPoint, error) {
-		return nil, &publicSourceStatusError{endpoint: "https://fred.example/graph", status: "403 Forbidden"}
+		return nil, regimecore.NewPublicSourceStatusError("https://fred.example/graph", "403 Forbidden")
 	})
 	if got.Status != rpc.RegimeStatusOK || got.HYOAS == nil || *got.HYOAS != *want.HYOAS || *got.HY20DChange != *want.HY20DChange || got.AsOfDate != want.AsOfDate {
 		t.Fatalf("credit row from the retained series = %+v, want the answered read's %+v", got, want)
@@ -250,7 +251,7 @@ func TestRefusedCreditSeriesReachesTheDataHealthReport(t *testing.T) {
 	annotateRegimeMetadata(r, (&Server{}).populateStreaksWithStore(r, nil))
 	r.Fingerprint = rpc.BuildRegimeFingerprint(r)
 	raw, _ := json.Marshal(r)
-	s := &Server{regimeSeries: cache, regimeSnapshots: &regimeSnapshotCache{raw: raw, fingerprint: r.Fingerprint, revision: 1, lastSuccessAt: now, freshFor: time.Hour, now: func() time.Time { return now }}}
+	s := &Server{regimeSeries: cache, regimeSnapshots: regimecore.NewSnapshotCacheForTest(regimecore.SnapshotCacheTestConfig{Raw: raw, Fingerprint: r.Fingerprint, Revision: 1, LastSuccessAt: now, FreshFor: time.Hour, Now: func() time.Time { return now }})}
 	var row rpc.DataSourceHealth
 	for _, candidate := range s.regimeDataHealth(now) {
 		if candidate.ID == "regime:credit" {
@@ -285,7 +286,7 @@ func TestRefusedCreditSeriesReachesTheDataHealthReport(t *testing.T) {
 func TestRegimeSeriesRefusalRowShowsTheMoreSevereSibling(t *testing.T) {
 	now := time.Date(2026, 12, 19, 12, 0, 0, 0, time.UTC)
 	points := []regimeSeriesPoint{{Date: time.Date(2026, 12, 17, 0, 0, 0, 0, time.UTC), Value: 3.71}}
-	forbidden := &publicSourceStatusError{endpoint: "https://fred.example/graph", status: "403 Forbidden"}
+	forbidden := regimecore.NewPublicSourceStatusError("https://fred.example/graph", "403 Forbidden")
 	unparsable := errors.New("CSV missing date or BAMLH0A0HYM2 column")
 	currentRow := func() rpc.DataSourceHealth {
 		row := unknownDataSource("regime:credit", "Credit spreads", "FRED", "analytics_input", "Regime assessment")
@@ -300,21 +301,21 @@ func TestRegimeSeriesRefusalRowShowsTheMoreSevereSibling(t *testing.T) {
 		retryable bool
 	}{
 		{"past the cadence behind an older refusal", func(c *regimeSeriesCache) {
-			c.put(fredSeriesIGOAS, points, now.Add(-2*time.Hour))
-			c.noteFailure(fredSeriesIGOAS, forbidden, now.Add(-time.Hour))
-			c.put(fredSeriesHYOAS, points, stale)
-			c.noteFailure(fredSeriesHYOAS, forbidden, now.Add(-30*time.Minute))
+			c.PutForTest(fredSeriesIGOAS, points, now.Add(-2*time.Hour))
+			c.NoteFailureForTest(fredSeriesIGOAS, forbidden, now.Add(-time.Hour))
+			c.PutForTest(fredSeriesHYOAS, points, stale)
+			c.NoteFailureForTest(fredSeriesHYOAS, forbidden, now.Add(-30*time.Minute))
 		}, "No answer from FRED since " + stale.Format(time.RFC3339), true},
 		{"never answered behind an older refusal", func(c *regimeSeriesCache) {
-			c.put(fredSeriesIGOAS, points, now.Add(-2*time.Hour))
-			c.noteFailure(fredSeriesIGOAS, forbidden, now.Add(-time.Hour))
-			c.noteFailure(fredSeriesHYOAS, forbidden, now.Add(-30*time.Minute))
+			c.PutForTest(fredSeriesIGOAS, points, now.Add(-2*time.Hour))
+			c.NoteFailureForTest(fredSeriesIGOAS, forbidden, now.Add(-time.Hour))
+			c.NoteFailureForTest(fredSeriesHYOAS, forbidden, now.Add(-30*time.Minute))
 		}, "No answer from FRED yet", true},
 		{"a rejection that needs a change behind an older retryable one", func(c *regimeSeriesCache) {
-			c.put(fredSeriesIGOAS, points, stale)
-			c.noteFailure(fredSeriesIGOAS, forbidden, now.Add(-time.Hour))
-			c.put(fredSeriesHYOAS, points, stale)
-			c.noteFailure(fredSeriesHYOAS, unparsable, now.Add(-30*time.Minute))
+			c.PutForTest(fredSeriesIGOAS, points, stale)
+			c.NoteFailureForTest(fredSeriesIGOAS, forbidden, now.Add(-time.Hour))
+			c.PutForTest(fredSeriesHYOAS, points, stale)
+			c.NoteFailureForTest(fredSeriesHYOAS, unparsable, now.Add(-30*time.Minute))
 		}, "No answer from FRED since " + stale.Format(time.RFC3339), false},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -322,7 +323,7 @@ func TestRegimeSeriesRefusalRowShowsTheMoreSevereSibling(t *testing.T) {
 			cache := refusedSeriesCache(t, t.TempDir(), &clock)
 			tc.setup(cache)
 			row := currentRow()
-			cache.applyRefusal(&row, now, fredSeriesHYOAS, fredSeriesIGOAS)
+			cache.ApplyRefusal(&row, now, fredSeriesHYOAS, fredSeriesIGOAS)
 			if row.State != "limited" || row.Failure == nil || row.Failure.Retryable != tc.retryable || !strings.HasPrefix(row.Detail, tc.detail) {
 				t.Fatalf("row = state %q failure %+v detail %q; want limited, retryable %v, detail %q", row.State, row.Failure, row.Detail, tc.retryable, tc.detail)
 			}
@@ -337,10 +338,10 @@ func TestRegimeDataHealthNamesEveryCachedSeriesRefusal(t *testing.T) {
 	now := time.Date(2026, 12, 19, 12, 0, 0, 0, time.UTC)
 	clock := now
 	cache := refusedSeriesCache(t, t.TempDir(), &clock)
-	forbidden := &publicSourceStatusError{endpoint: "https://cboe.example/file", status: "403 Forbidden"}
+	forbidden := regimecore.NewPublicSourceStatusError("https://cboe.example/file", "403 Forbidden")
 	rows := map[string]string{"regime:vix_term": "CBOE_VIX3M", "regime:vvix": "CBOE_VVIX", "regime:credit": fredSeriesHYOAS, "regime:funding": fredSeriesCP3M}
 	for _, id := range rows {
-		cache.noteFailure(id, forbidden, now.Add(-time.Hour))
+		cache.NoteFailureForTest(id, forbidden, now.Add(-time.Hour))
 	}
 	s := &Server{regimeSeries: cache}
 	seen := 0

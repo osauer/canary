@@ -64,13 +64,13 @@ func TestOpenDRegimeReadsListedInputsAndRefusesIndicesAndFX(t *testing.T) {
 	}
 
 	// The refused inputs are named for the publication, one warning per row.
-	if got := deps.gaps.list(); !slices.Equal(got, []string{"USD.JPY", "VIX", "VIX3M"}) {
+	if got := deps.gaps.List(); !slices.Equal(got, []string{"USD.JPY", "VIX", "VIX3M"}) {
 		t.Errorf("refused inputs %v", got)
 	}
 	// Gamma needs option chains, which OpenD does not serve; the fan-out names
 	// it from the coverage table, as acquireRegimeSnapshot does.
 	if srv.notServedHere(api.GammaZeroSPX.Name) {
-		deps.gaps.add(regimeGammaInput, broker.ErrNotSupplied)
+		deps.gaps.Add(regimeGammaInput, broker.ErrNotSupplied)
 	}
 	warnings := regimeGapWarnings(reads.Kind(), deps.gaps)
 	var scopes []string

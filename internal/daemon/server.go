@@ -1226,7 +1226,7 @@ func (s *Server) installRegimeHistoryCache() {
 		return
 	}
 	s.regimeHistory = newRegimeHistoryCache(dir, s.warnf)
-	s.regimeHistory.opend = s.opend != nil
+	s.regimeHistory.SetOpenD(s.opend != nil)
 }
 
 // infof / warnf are nil-safe wrappers around s.logger. The tests that
@@ -2893,7 +2893,7 @@ func (s *Server) postConnectSetup(a connectAttempter, ep discover.Endpoint) {
 		s.zeroGamma.resetRetryBackoff()
 	}
 	if s.regimeSnapshots != nil {
-		s.regimeSnapshots.allowRefreshNow()
+		s.regimeSnapshots.AllowRefreshNow()
 	}
 	// Start the streaming account+portfolio subscription so position
 	// rows carry live mark/value/P&L. The discovered session account can
@@ -4084,7 +4084,7 @@ func (s *Server) backgroundTasks() []rpc.BackgroundTaskStatus {
 	if s.regimePrewarming.Load() {
 		tasks = append(tasks, rpc.BackgroundTaskStatus{Name: "regime-prewarm", Status: "computing"})
 	}
-	if s.regimeSnapshots != nil && s.regimeSnapshots.refreshing() {
+	if s.regimeSnapshots != nil && s.regimeSnapshots.Refreshing() {
 		tasks = append(tasks, rpc.BackgroundTaskStatus{Name: "regime-refresh", Status: "computing"})
 	}
 	if s.flexFetch.isBusy() {

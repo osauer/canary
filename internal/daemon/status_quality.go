@@ -38,7 +38,7 @@ func (s *Server) statusDataQuality() []rpc.DataQualityHealth {
 		if snapshot, err := s.currentDecisionReadyRegimeSnapshot(s.regimeConsumerContext()); err == nil {
 			out = append(out, regimeStatusQuality(snapshot)...)
 		} else {
-			pending, _ := s.regimeSnapshots.projectionFailure()
+			pending, _ := s.regimeSnapshots.ProjectionFailure()
 			quality := rpc.DataQualityHealth{
 				Surface:         "regime",
 				Status:          "unavailable",
@@ -53,7 +53,7 @@ func (s *Server) statusDataQuality() []rpc.DataQualityHealth {
 			// The pending snapshot itself is not exposed as decision evidence,
 			// but its observation timestamp still tells the operator which
 			// publication is awaiting repair.
-			if view, readErr := s.regimeSnapshots.current(); readErr == nil && view.Snapshot != nil {
+			if view, readErr := s.regimeSnapshots.Current(); readErr == nil && view.Snapshot != nil {
 				quality.AsOf = view.Snapshot.AsOf
 			}
 			out = append(out, quality)
@@ -131,7 +131,7 @@ func (s *Server) currentDecisionReadyRegimeSnapshot(ctx context.Context) (*rpc.R
 		return nil, fmt.Errorf("no daemon regime snapshot has completed yet")
 	}
 	cache := s.regimeSnapshots
-	view, err := cache.current()
+	view, err := cache.Current()
 	if err != nil {
 		return nil, err
 	}
@@ -139,7 +139,7 @@ func (s *Server) currentDecisionReadyRegimeSnapshot(ctx context.Context) (*rpc.R
 		return nil, fmt.Errorf("no daemon regime snapshot has completed yet")
 	}
 
-	pending, pendingRevision := cache.projectionFailure()
+	pending, pendingRevision := cache.ProjectionFailure()
 	if !pending || view.Revision < pendingRevision {
 		// If a newer pending revision landed after current(), this detached
 		// view is still the fully projected prior last-good and remains safe.
@@ -159,14 +159,14 @@ func (s *Server) currentDecisionReadyRegimeSnapshot(ctx context.Context) (*rpc.R
 		return nil, err
 	}
 
-	view, err = cache.current()
+	view, err = cache.Current()
 	if err != nil {
 		return nil, err
 	}
 	if view.Snapshot == nil {
 		return nil, fmt.Errorf("no daemon regime snapshot has completed yet")
 	}
-	pending, pendingRevision = cache.projectionFailure()
+	pending, pendingRevision = cache.ProjectionFailure()
 	if pending && view.Revision >= pendingRevision {
 		return nil, fmt.Errorf("regime snapshot projection revision %d remains pending", pendingRevision)
 	}

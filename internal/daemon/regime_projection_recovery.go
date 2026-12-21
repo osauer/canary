@@ -10,11 +10,11 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"maps"
 	"slices"
 	"time"
 
 	"github.com/osauer/canary/v4/internal/daemon/corestore"
+	"github.com/osauer/canary/v4/internal/daemon/regimecore"
 	"github.com/osauer/canary/v4/internal/rpc"
 )
 
@@ -76,23 +76,13 @@ type regimeDecisionProjectionState struct {
 	DecisionEvent       string          `json:"decision_event"`
 }
 
-func (cache *regimeSnapshotCache) publication() (regimeSnapshotPublication, *rpc.RegimeSnapshotResult, error) {
-	if cache == nil {
-		return regimeSnapshotPublication{}, nil, errors.New("regime snapshot cache is unavailable")
+func (p regimeProjectionPlan) streakPlan() regimecore.StreakProjectionPlan {
+	return regimecore.StreakProjectionPlan{
+		Publication:  p.publication,
+		ValidateOnly: p.validateOnly,
+		Initial:      p.initial,
+		Previous:     p.previous,
 	}
-	view, err := cache.current()
-	if err != nil {
-		return regimeSnapshotPublication{}, nil, err
-	}
-	if view.Snapshot == nil {
-		return regimeSnapshotPublication{}, nil, nil
-	}
-	if view.Health.LastSuccessAt == nil {
-		return regimeSnapshotPublication{}, nil, errors.New("regime snapshot publication timestamp is unavailable")
-	}
-	return regimeSnapshotPublication{
-		Revision: view.Revision, PublishedAt: view.Health.LastSuccessAt.UTC(), Fingerprint: view.Fingerprint,
-	}, view.Snapshot, nil
 }
 
 // reconcileRegimeSnapshotProjections repairs the narrow crash window between
@@ -100,7 +90,7 @@ func (cache *regimeSnapshotCache) publication() (regimeSnapshotPublication, *rpc
 // before the RPC socket is published. Replays are idempotent and the receipt is
 // advanced only after every projector succeeds.
 func (s *Server) reconcileRegimeSnapshotProjections(ctx context.Context, cache *regimeSnapshotCache) error {
-	publication, snapshot, err := cache.publication()
+	publication, snapshot, err := cache.Publication()
 	if err != nil {
 		return err
 	}
@@ -122,7 +112,7 @@ func (s *Server) reconcileRegimeSnapshotProjections(ctx context.Context, cache *
 	if err != nil {
 		return err
 	}
-	if err := streaks.reconcileRegimeProjection(ctx, snapshot, plan); err != nil {
+	if err := streaks.ReconcileRegimeProjection(ctx, snapshot, plan.streakPlan()); err != nil {
 		return err
 	}
 	if err := s.reconcileRulesRegimeStageProjection(ctx, snapshot, plan); err != nil {
@@ -151,10 +141,10 @@ func (s *Server) commitRegimeSnapshotProjections(ctx context.Context, snapshot *
 		return err
 	}
 	if evaluated != nil {
-		if err := streaks.commitRegimeEvaluation(ctx, evaluated, plan); err != nil {
+		if err := streaks.CommitRegimeEvaluation(ctx, evaluated, plan.streakPlan()); err != nil {
 			return err
 		}
-	} else if err := streaks.reconcileRegimeProjection(ctx, snapshot, plan); err != nil {
+	} else if err := streaks.ReconcileRegimeProjection(ctx, snapshot, plan.streakPlan()); err != nil {
 		return err
 	}
 	if err := s.reconcileRulesRegimeStageProjection(ctx, snapshot, plan); err != nil {
@@ -363,195 +353,6 @@ func decodeRegimeProjectionReceipt(raw []byte) (regimeProjectionReceipt, error) 
 		return regimeProjectionReceipt{}, errors.New("legacy regime projection receipt has a decision event disposition")
 	}
 	return receipt, nil
-}
-
-func (s *StreakStore) reconcileRegimeProjection(ctx context.Context, snapshot *rpc.RegimeSnapshotResult, plan regimeProjectionPlan) error {
-	if s == nil || snapshot == nil {
-		return nil
-	}
-	publication := plan.publication
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	s.loadLocked()
-	position, err := s.regimeProjectionPosition(plan)
-	if err != nil {
-		return err
-	}
-	beforeEntries := cloneStreakEntries(s.entries)
-	beforeAsOf := s.asOf
-	beforePublication := s.publication
-	beforeExists := s.stateExists
-	next, err := projectedRegimeStreakEntries(s.entries, snapshot, publication)
-	if err != nil {
-		return err
-	}
-	if position == regimeProjectionCurrent {
-		if maps.Equal(s.entries, next) {
-			return nil
-		}
-		if !streakEntriesDifferOnlyInLastValue(s.entries, next) {
-			return fmt.Errorf("regime streak projection content mismatch at snapshot revision %d", publication.Revision)
-		}
-		// Only the value a row was last measured on differs: a build that
-		// measures a row on another input (a settled close, not the live
-		// price) wrote this store. The value is replaced below with this
-		// build's own measure of the checked snapshot.
-	}
-	s.entries = next
-	s.loaded = true
-	if err := s.saveLockedContextPublication(ctx, publication); err != nil {
-		s.entries = beforeEntries
-		s.asOf = beforeAsOf
-		s.publication = beforePublication
-		s.stateExists = beforeExists
-		return fmt.Errorf("repair regime streak projection: %w", err)
-	}
-	return nil
-}
-
-// streakEntriesDifferOnlyInLastValue reports whether stored and derived hold
-// the same rows with the same band, since date, session count, last session,
-// latch and band time. Start-up reconcile replaces a stored last value it
-// would measure differently and refuses every other difference.
-func streakEntriesDifferOnlyInLastValue(stored, derived map[string]StreakEntry) bool {
-	if len(stored) != len(derived) {
-		return false
-	}
-	for key, want := range derived {
-		got, ok := stored[key]
-		if !ok {
-			return false
-		}
-		got.LastValue = want.LastValue
-		if got != want {
-			return false
-		}
-	}
-	return true
-}
-
-func projectedRegimeStreakEntries(current map[string]StreakEntry, snapshot *rpc.RegimeSnapshotResult, publication regimeSnapshotPublication) (map[string]StreakEntry, error) {
-	next := cloneStreakEntries(current)
-	lastSession := nyTradingSessionKey(nyTime(snapshot.AsOf))
-	for _, indicator := range streakIndicators {
-		key := indicator.key()
-		_, meta, streak := regimeDecisionRowView(snapshot, key)
-		if streak == nil {
-			continue // an unranked row froze, rather than cleared, prior state
-		}
-		if streak.Sessions <= 0 || streak.Since == "" || (streak.Band != "green" && streak.Band != "yellow" && streak.Band != "red") {
-			return nil, fmt.Errorf("reconcile regime streak %s: invalid served streak", key)
-		}
-		_, value := indicator.bandAndValue(snapshot)
-		prior, existed := next[key]
-		sameStreak := prior.LastBand == streak.Band && prior.SinceDate == streak.Since
-		lastSessionForTarget := lastSession
-		switch {
-		case !existed:
-			if streak.Sessions != 1 {
-				return nil, fmt.Errorf("reconcile regime streak %s: missing prior state for session count %d", key, streak.Sessions)
-			}
-		case sameStreak && streak.Sessions == prior.Sessions:
-			lastSessionForTarget = prior.LastSession
-		case sameStreak && streak.Sessions == prior.Sessions+1:
-			// One crash gap can advance at most one trading-session tick.
-		case sameStreak:
-			return nil, fmt.Errorf("reconcile regime streak %s: impossible session transition %d -> %d", key, prior.Sessions, streak.Sessions)
-		case streak.Sessions != 1:
-			return nil, fmt.Errorf("reconcile regime streak %s: reset state has session count %d", key, streak.Sessions)
-		}
-		// Tick freezes a row measured off its own cadence: it returns the stored
-		// entry untouched, so the persisted value is the last fresh
-		// publication's, not this snapshot's. Re-deriving it from the snapshot
-		// claims a write the live path never made — vix_term is not_due every
-		// evening while the VIX leg keeps moving the ratio — and the
-		// current-position compare then fails closed with no repair path.
-		lastValue := value
-		if existed && sameStreak && meta.Freshness != nil && meta.Freshness.Class != rpc.RegimeFreshnessFresh {
-			lastValue = prior.LastValue
-		}
-		latched := streak.Band == "red" && sameStreak && prior.EligibleLatched
-		// A newly earned latch is applied after eligibility is attached to the
-		// wire, so Eligibility.Latched can still be false on that publication.
-		// Eligibility.Eligible is therefore the recovery proof for the newly
-		// latched case; an existing same-streak latch is preserved when overdue
-		// evidence temporarily makes Eligible false.
-		if streak.Band == "red" && meta.Eligibility != nil && meta.Eligibility.Eligible {
-			latched = true
-		}
-		// LastBandAt is a wall-clock measurement time the persisted snapshot
-		// does not carry and the projection cannot re-derive. Zeroing it claims
-		// a write the live path never made, and the current-position compare
-		// then fails closed with no repair path — the trap the lastValue carry
-		// above already avoids.
-		next[key] = StreakEntry{
-			LastBand: streak.Band, SinceDate: streak.Since, LastSession: lastSessionForTarget,
-			Sessions: streak.Sessions, LastValue: lastValue, EligibleLatched: latched,
-			LastBandAt: prior.LastBandAt,
-		}
-	}
-	return next, nil
-}
-
-func (s *StreakStore) regimeProjectionPosition(plan regimeProjectionPlan) (regimeProjectionPosition, error) {
-	if s.loadErr != nil {
-		return 0, s.loadErr
-	}
-	if err := validateRegimeStreakEntries(s.entries); err != nil {
-		return 0, err
-	}
-	publication := plan.publication
-	if s.stateExists && hasAnyRegimeSnapshotPublicationIdentity(s.publication) {
-		switch {
-		case exactRegimeSnapshotPublication(s.publication, publication):
-			return regimeProjectionCurrent, nil
-		case s.publication.Revision > publication.Revision:
-			return 0, fmt.Errorf("regime streak projection revision %d is ahead of snapshot revision %d", s.publication.Revision, publication.Revision)
-		case s.publication.Revision == publication.Revision:
-			return 0, fmt.Errorf("regime streak projection diverges at snapshot revision %d", publication.Revision)
-		case plan.previous != nil && exactRegimeSnapshotPublication(s.publication, *plan.previous):
-			return regimeProjectionPrevious, nil
-		case plan.previous != nil && s.publication.Revision == plan.previous.Revision:
-			return 0, fmt.Errorf("regime streak projection diverges from receipted revision %d", plan.previous.Revision)
-		default:
-			return 0, fmt.Errorf("regime streak projection revision %d cannot safely advance to snapshot revision %d", s.publication.Revision, publication.Revision)
-		}
-	}
-	if plan.validateOnly {
-		return 0, fmt.Errorf("regime streak projection metadata is missing at receipted snapshot revision %d", publication.Revision)
-	}
-	if !plan.initial || plan.previous != nil {
-		return 0, fmt.Errorf("legacy regime streak projection metadata cannot safely advance to snapshot revision %d", publication.Revision)
-	}
-	return regimeProjectionInitial, nil
-}
-
-func validateRegimeStreakEntries(entries map[string]StreakEntry) error {
-	known := make(map[string]struct{}, len(streakIndicators))
-	for _, indicator := range streakIndicators {
-		known[indicator.key()] = struct{}{}
-	}
-	for key, entry := range entries {
-		if _, ok := known[key]; !ok {
-			return fmt.Errorf("regime streak projection contains unknown indicator %q", key)
-		}
-		if entry.LastBand != "green" && entry.LastBand != "yellow" && entry.LastBand != "red" {
-			return fmt.Errorf("regime streak projection %s has invalid band %q", key, entry.LastBand)
-		}
-		if entry.Sessions <= 0 || entry.SinceDate == "" || entry.LastSession == "" {
-			return fmt.Errorf("regime streak projection %s has incomplete streak state", key)
-		}
-		if _, err := time.Parse("2006-01-02", entry.SinceDate); err != nil {
-			return fmt.Errorf("regime streak projection %s has invalid since date", key)
-		}
-		if _, err := time.Parse("2006-01-02", entry.LastSession); err != nil {
-			return fmt.Errorf("regime streak projection %s has invalid last session", key)
-		}
-		if entry.EligibleLatched && entry.LastBand != "red" {
-			return fmt.Errorf("regime streak projection %s has a latch outside a red streak", key)
-		}
-	}
-	return nil
 }
 
 func (s *Server) reconcileRulesRegimeStageProjection(ctx context.Context, snapshot *rpc.RegimeSnapshotResult, plan regimeProjectionPlan) error {

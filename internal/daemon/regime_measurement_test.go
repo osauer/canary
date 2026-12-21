@@ -43,7 +43,7 @@ func TestLiveHYGCannotFreshenOldHistory(t *testing.T) {
 	if got.Status != rpc.RegimeStatusStale || !slices.Contains(got.FieldsMissing, "hyg_history_stale") {
 		t.Fatalf("stale baseline promoted by live quote: %+v", got)
 	}
-	if (hygSpyStreaks{}).fresh(&rpc.RegimeSnapshotResult{HYGSPYDivergence: got}, now) {
+	if (hygSpyStreaks{}).Fresh(&rpc.RegimeSnapshotResult{HYGSPYDivergence: got}, now) {
 		t.Fatal("stale baseline can confirm")
 	}
 	at := hygSPYRowAsOf(now, got)

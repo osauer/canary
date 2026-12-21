@@ -162,11 +162,11 @@ func (s *Server) recordHeldEdgeSessionStamp(ctx context.Context) {
 	if s == nil || s.coreStore == nil || s.regimeSnapshots == nil {
 		return
 	}
-	revision, pending := s.regimeSnapshots.held()
+	revision, pending := s.regimeSnapshots.Held()
 	if revision <= 0 || pending || revision <= s.edgeSessionStampLooked.Load() {
 		return
 	}
-	view, err := s.regimeSnapshots.current()
+	view, err := s.regimeSnapshots.Current()
 	if err != nil || view.Snapshot == nil || view.Revision != revision {
 		// Unreadable, or replaced since the check: the next tick looks again.
 		return

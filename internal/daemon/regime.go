@@ -16,6 +16,7 @@ import (
 	"github.com/osauer/canary/v4/internal/breadth/spx"
 	"github.com/osauer/canary/v4/internal/broker"
 	brokerIBKR "github.com/osauer/canary/v4/internal/broker/ibkr"
+	"github.com/osauer/canary/v4/internal/daemon/regimecore"
 	"github.com/osauer/canary/v4/internal/marketcal"
 	"github.com/osauer/canary/v4/internal/rpc"
 	"github.com/osauer/canary/v4/internal/rpc/api"
@@ -47,14 +48,14 @@ func (s *Server) handleRegimeSnapshot(ctx context.Context, _ *rpc.Request) (*rpc
 	brokerScope := s.currentBrokerStateScope()
 	if s.regimeSnapshots != nil {
 		if err := s.repairRegimeSnapshotProjections(ctx); err != nil {
-			return nil, &regimeSnapshotCacheUnavailableError{cause: err}
+			return nil, regimecore.NewSnapshotCacheUnavailableError(err)
 		}
-		view, err := s.regimeSnapshots.serve(ctx, s.acquireRegimeSnapshot)
+		view, err := s.regimeSnapshots.Serve(ctx, s.acquireRegimeSnapshot)
 		if err != nil {
 			return nil, err
 		}
 		if view.Snapshot == nil {
-			return nil, &regimeSnapshotCacheUnavailableError{cause: errRegimeSnapshotRefreshIncomplete}
+			return nil, regimecore.NewSnapshotCacheUnavailableError(errRegimeSnapshotRefreshIncomplete)
 		}
 		s.observeRegimeAlertShadow(ctx, view.Snapshot, brokerScope)
 		return view.Snapshot, nil
@@ -75,20 +76,20 @@ func (s *Server) handleRegimeSnapshot(ctx context.Context, _ *rpc.Request) (*rpc
 }
 
 func (s *Server) repairRegimeSnapshotProjections(ctx context.Context) error {
-	pending, _ := s.regimeSnapshots.projectionFailure()
+	pending, _ := s.regimeSnapshots.ProjectionFailure()
 	if !pending {
 		return nil
 	}
 	s.regimeProjectionRepairMu.Lock()
 	defer s.regimeProjectionRepairMu.Unlock()
-	pending, revision := s.regimeSnapshots.projectionFailure()
+	pending, revision := s.regimeSnapshots.ProjectionFailure()
 	if !pending {
 		return nil
 	}
 	if err := s.reconcileRegimeSnapshotProjections(ctx, s.regimeSnapshots); err != nil {
 		return fmt.Errorf("repair regime snapshot projection revision %d: %w", revision, err)
 	}
-	return s.regimeSnapshots.markProjectionRepaired(revision)
+	return s.regimeSnapshots.MarkProjectionRepaired(revision)
 }
 
 // acquireRegimeSnapshot performs one market-data fan-out and finalizes its
@@ -117,7 +118,7 @@ func (s *Server) acquireRegimeSnapshot(ctx context.Context) (*rpc.RegimeSnapshot
 		func(c context.Context) rpc.RegimeGammaZero {
 			if s.notServedHere(api.GammaZeroSPX.Name) {
 				// The gamma read needs option chains this broker does not serve.
-				deps.gaps.add(regimeGammaInput, broker.ErrNotSupplied)
+				deps.gaps.Add(regimeGammaInput, broker.ErrNotSupplied)
 			}
 			return fetchRegimeGamma(c, s)
 		},
@@ -129,7 +130,7 @@ func (s *Server) acquireRegimeSnapshot(ctx context.Context) (*rpc.RegimeSnapshot
 		return res, false, nil, nil
 	}
 	if s.regimeSnapshots != nil {
-		if view, err := s.regimeSnapshots.current(); err == nil {
+		if view, err := s.regimeSnapshots.Current(); err == nil {
 			carryVIXTermFromLastGood(res, view.Snapshot, res.AsOf)
 		}
 	}
@@ -145,7 +146,7 @@ func (s *Server) acquireRegimeSnapshot(ctx context.Context) (*rpc.RegimeSnapshot
 	// (internal-docs/design/regime-calibration.md).
 	evaluatedStreaks := s.streaks
 	if s.streaks != nil {
-		evaluatedStreaks = s.streaks.cloneForRegimeEvaluation()
+		evaluatedStreaks = s.streaks.CloneForRegimeEvaluation()
 	}
 	policies := s.populateStreaksWithStore(res, evaluatedStreaks)
 	annotateRegimeMetadata(res, policies)
@@ -170,7 +171,7 @@ func (s *Server) acquireRegimeSnapshot(ctx context.Context) (*rpc.RegimeSnapshot
 		// own the SQLite snapshot/receipt barrier.
 		var projectionErrors []error
 		if s.streaks != nil && evaluatedStreaks != nil {
-			projectionErrors = append(projectionErrors, s.streaks.commitLegacyRegimeEvaluation(publishContext, evaluatedStreaks, publication.PublishedAt))
+			projectionErrors = append(projectionErrors, s.streaks.CommitLegacyRegimeEvaluation(publishContext, evaluatedStreaks, publication.PublishedAt))
 		}
 		projectionErrors = append(projectionErrors,
 			s.projectRulesRegimeStageAt(publishContext, res, publication.PublishedAt),
@@ -181,22 +182,7 @@ func (s *Server) acquireRegimeSnapshot(ctx context.Context) (*rpc.RegimeSnapshot
 	return res, true, afterPublish, nil
 }
 
-// regimeRowPolicy is one row's classification + confirmation-policy output:
-// the post-hysteresis band the row serves, plus the eligibility and
-// freshness verdicts that decide whether a red may confirm stress.
-type regimeRowPolicy struct {
-	band        string
-	eligibility *rpc.RegimeEligibility
-	freshness   *rpc.RegimeFreshness
-	// heldAt dates a band carried across an input outage; zero when the
-	// band was computed from this pass's own inputs. A held band is served
-	// for awareness only — it never confirms.
-	heldAt time.Time
-	held   bool
-	// exitHeld is set when the band is red only because the red-exit
-	// hysteresis holds it: the fresh classification left red.
-	exitHeld bool
-}
+// regimeRowPolicy is aliased to regimecore.RowPolicy in regimecore_bridge.go.
 
 func (s *Server) populateStreaksWithStore(res *rpc.RegimeSnapshotResult, streaks *StreakStore) map[string]regimeRowPolicy {
 	policies := make(map[string]regimeRowPolicy, len(streakIndicators))
@@ -207,23 +193,23 @@ func (s *Server) populateStreaksWithStore(res *rpc.RegimeSnapshotResult, streaks
 	if res.AsOf.IsZero() {
 		now = nyDateNow()
 	}
-	for _, ind := range streakIndicators {
-		key := ind.key()
-		band, value := ind.bandAndValue(res)
-		display := ind.displayBand(res)
+	for _, ind := range regimecore.Indicators() {
+		key := ind.Key()
+		band, value := ind.BandAndValue(res)
+		display := ind.DisplayBand(res)
 		// Red-exit hysteresis: a red streak holds until the indicator's
 		// exit threshold clears, so boundary wobble can't flap the band
 		// (and reset the streak) at the entry threshold.
 		held := false
 		if streaks != nil && band != "" && band != "red" &&
-			streaks.PrevBand(key) == "red" && ind.exitHoldsRed(res) {
+			streaks.PrevBand(key) == "red" && ind.ExitHoldsRed(res) {
 			band = "red"
 			held = true
 		}
 		if held || (display != "" && band == "red") {
 			display = "red"
 		}
-		fresh := ind.fresh(res, now)
+		fresh := ind.Fresh(res, now)
 		freshnessClass := rpc.RegimeFreshnessOverdue
 		if fresh {
 			freshnessClass = rpc.RegimeFreshnessFresh
@@ -260,9 +246,9 @@ func (s *Server) populateStreaksWithStore(res *rpc.RegimeSnapshotResult, streaks
 				// consumers otherwise read "status:error" beside "streak:green",
 				// which looks like usable evidence when it is only historical
 				// memory.
-				ind.attachStreak(res, nil)
+				ind.AttachStreak(res, nil)
 			} else {
-				ind.attachStreak(res, streak)
+				ind.AttachStreak(res, streak)
 			}
 		}
 		freshness := &rpc.RegimeFreshness{
@@ -308,7 +294,7 @@ func (s *Server) populateStreaksWithStore(res *rpc.RegimeSnapshotResult, streaks
 			elig = rpc.EvaluateRegimeEligibility(rpc.RegimeEligibilityInput{
 				Indicator:      key,
 				Band:           "red",
-				Depth:          ind.depth(res),
+				Depth:          ind.Depth(res),
 				StreakSessions: sessions,
 				Fresh:          fresh,
 				FreshnessClass: freshnessClass,
@@ -323,7 +309,7 @@ func (s *Server) populateStreaksWithStore(res *rpc.RegimeSnapshotResult, streaks
 			// outage as a calmer market.
 			elig = &rpc.RegimeEligibility{Latched: true, Reasons: []string{rpc.RegimeEligibilityInputUnavailable}}
 		}
-		policies[key] = regimeRowPolicy{band: display, eligibility: elig, freshness: freshness, heldAt: heldAt, held: bandHeld, exitHeld: held}
+		policies[key] = regimeRowPolicy{Band: display, Eligibility: elig, Freshness: freshness, HeldAt: heldAt, Held: bandHeld, ExitHeld: held}
 	}
 	return policies
 }
@@ -576,18 +562,18 @@ func productionRegimeDeps(reads broker.Reads, sources regimeSources, logWarnf fu
 	vix3mSeries := sources.vix3m
 	if seriesCache != nil {
 		officialSeries = func(ctx context.Context, seriesID string) ([]regimeSeriesPoint, error) {
-			return seriesCache.fetch(ctx, seriesID, sources.official)
+			return seriesCache.Fetch(ctx, seriesID, sources.official)
 		}
 		if sources.vvix != nil {
 			vvixSeries = func(ctx context.Context) ([]regimeSeriesPoint, error) {
-				return seriesCache.fetch(ctx, "CBOE_VVIX", func(ctx context.Context, _ string) ([]regimeSeriesPoint, error) {
+				return seriesCache.Fetch(ctx, "CBOE_VVIX", func(ctx context.Context, _ string) ([]regimeSeriesPoint, error) {
 					return sources.vvix(ctx)
 				})
 			}
 		}
 		if sources.vix3m != nil {
 			vix3mSeries = func(ctx context.Context) ([]regimeSeriesPoint, error) {
-				return seriesCache.fetch(ctx, "CBOE_VIX3M", func(ctx context.Context, _ string) ([]regimeSeriesPoint, error) {
+				return seriesCache.Fetch(ctx, "CBOE_VIX3M", func(ctx context.Context, _ string) ([]regimeSeriesPoint, error) {
 					return sources.vix3m(ctx)
 				})
 			}
@@ -598,7 +584,7 @@ func productionRegimeDeps(reads broker.Reads, sources regimeSources, logWarnf fu
 	}
 	gaps := &regimeGaps{}
 	noted := func(sym string, q snapshotQuote) snapshotQuote {
-		gaps.add(sym, q.refusal)
+		gaps.Add(sym, q.refusal)
 		return q
 	}
 	return &regimeDeps{
@@ -613,17 +599,17 @@ func productionRegimeDeps(reads broker.Reads, sources regimeSources, logWarnf fu
 			var bars []ibkrlib.HistoricalBar
 			var err error
 			if historyCache != nil {
-				bars, err = historyCache.fetch(ctx, sym, days, fetch)
+				bars, err = historyCache.Fetch(ctx, sym, days, fetch)
 			} else {
 				bars, err = fetch(ctx, sym, days)
 			}
-			gaps.add(sym, brokerRefusal(err))
+			gaps.Add(sym, brokerRefusal(err))
 			return bars, err
 		},
 		settledHistory: func(ctx context.Context, sym string, days int) ([]ibkrlib.HistoricalBar, error) {
 			now := time.Now()
 			bars, fetched, err := regimeSettledFetch(ctx, historyCache, reads, sym, days, now)
-			gaps.add(sym, brokerRefusal(err))
+			gaps.Add(sym, brokerRefusal(err))
 			return settledBarsAt(bars, fetched, now), err
 		},
 		gaps:           gaps,

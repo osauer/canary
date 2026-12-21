@@ -1,7 +1,7 @@
 // Copyright (c) 2026 Oliver Sauer
 // SPDX-License-Identifier: MIT
 
-package daemon
+package regimecore
 
 import (
 	"fmt"
@@ -34,26 +34,26 @@ func annotateRegimeMetadata(r *rpc.RegimeSnapshotResult, policies map[string]reg
 	}
 	band := func(key, raw string) string {
 		if p, ok := policies[key]; ok {
-			return bandOrUnranked(p.band)
+			return bandOrUnranked(p.Band)
 		}
 		return bandOrUnranked(raw)
 	}
 	reason := func(key, raw, text string) string {
 		p, ok := policies[key]
-		if ok && p.held {
+		if ok && p.Held {
 			// The band is memory, not measurement. Say so on the row itself:
 			// a consumer reading band beside an error status must not take
 			// the band for a current reading.
-			if p.heldAt.IsZero() {
+			if p.HeldAt.IsZero() {
 				return text + " · held from the last measured reading; banding input unavailable"
 			}
 			return text + " · held from the last measured reading (" +
-				p.heldAt.UTC().Format("2006-01-02 15:04Z") + "); banding input unavailable"
+				p.HeldAt.UTC().Format("2006-01-02 15:04Z") + "); banding input unavailable"
 		}
-		if !ok || p.band != "red" || raw == "red" {
+		if !ok || p.Band != "red" || raw == "red" {
 			return text
 		}
-		if p.freshness != nil && p.freshness.Class == rpc.RegimeFreshnessOverdue {
+		if p.Freshness != nil && p.Freshness.Class == rpc.RegimeFreshnessOverdue {
 			return text + " · prior-session band shown for awareness"
 		}
 		return text + " · hysteresis holding red"
@@ -63,7 +63,7 @@ func annotateRegimeMetadata(r *rpc.RegimeSnapshotResult, policies map[string]reg
 		if !ok {
 			return nil, nil
 		}
-		return p.eligibility, p.freshness
+		return p.Eligibility, p.Freshness
 	}
 
 	vixRaw := bandForVIX(r.VIXTermStructure)
@@ -96,7 +96,7 @@ func annotateRegimeMetadata(r *rpc.RegimeSnapshotResult, policies map[string]reg
 		Eligibility: hygElig,
 		Freshness:   hygFresh,
 	}
-	if policies[StreakKeyHYGSPY].exitHeld {
+	if policies[StreakKeyHYGSPY].ExitHeld {
 		r.HYGSPYDivergence.RedHeld = true
 		if base, ok := strings.CutSuffix(r.HYGSPYDivergence.BandReason, " · hysteresis holding red"); ok {
 			if hygRaw == "yellow" {
