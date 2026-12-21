@@ -144,7 +144,7 @@ func TestHandleIBKRErrorFromUsesOriginConnection(t *testing.T) {
 			}
 		}
 	}()
-	for i := 0; i < inactiveConfirmations; i++ {
+	for range inactiveConfirmations {
 		_ = c.handleIBKRErrorFrom(origin, []string{"4", "2", "9999", "200", "No security definition has been found for the request"})
 	}
 	close(stop)
