@@ -2,6 +2,22 @@
 
 All notable changes to this project are documented here. The project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html), and release entries follow [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) categories (Added / Changed / Deprecated / Removed / Fixed / Security).
 
+## v4.3.1 — 2026-12-21 13:10 CET
+
+### What's new
+
+- Broker reads interrupted while waiting behind a paused transport during a TWS/Gateway disconnect now report as an unavailable connection (`ErrIBKRUnavailable`) consistently with post-send session drops.
+- Build and release checks are consolidated into typed Go subcommands with no `python3` or `jq` dependencies in the Makefile, and the release pipeline now runs fast local lint, docs, and link checks before pushing to the release branch.
+- Trading rules, limits, SQLite storage, CLI/MCP surfaces, and broker-safety boundaries behave identically to v4.3.0.
+
+### Fixed
+
+- Outbound requests cancelled when a broker session ends while waiting behind a paused transport (`errOutboundSessionEnded`) now wrap `ErrIBKRUnavailable` so callers handling disconnects classify them consistently; nothing you relied on changed.
+
+### Changed
+
+- Consolidated repeated release guards and version checks in the Makefile, moved plugin/registry/hook/npm manifest lockstep checks into `internal/cmd/release-check`, folded Codex execpolicy verification into `internal/agentconfig`, and added pre-push lint and HTML verification to the release pipeline.
+
 ## v4.3.0 — 2026-12-21 10:05 CET
 
 ### What's new
