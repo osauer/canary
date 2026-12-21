@@ -421,7 +421,11 @@ func (c *Connector) detachSubscription(symbol string) func() {
 			delete(c.reqIDMap, reqID)
 		}
 	}
+	c.subMu.Unlock()
+
+	c.mu.RLock()
 	conn := c.conn
+	c.mu.RUnlock()
 	epoch := uint64(0)
 	if conn != nil {
 		epoch = conn.BrokerSessionEpoch()
@@ -429,7 +433,6 @@ func (c *Connector) detachSubscription(symbol string) func() {
 	if subscriptionEpoch != 0 {
 		epoch = subscriptionEpoch
 	}
-	c.subMu.Unlock()
 
 	c.optMu.Lock()
 	for reqID, sym := range c.optReqIDs {

@@ -16,10 +16,6 @@ import (
 // Accepts [msgID, version, reqID, tickType, price, ...] and updates the
 // associated subscription (bid/ask/last) and freshness timestamp.
 func (c *Connector) handleTickPrice(fields []string) {
-	if len(fields) < 4 {
-		return
-	}
-
 	// Format: [msgID, version, reqID, tickType, price, ...]
 	if len(fields) < 5 {
 		return
@@ -77,6 +73,58 @@ func (c *Connector) handleTickPrice(fields []string) {
 		// ReqID 6 appears to be an automatic subscription from IBKR for account positions
 		if reqID != 6 {
 			marketDataLogger.Debugf("Received tick for unknown reqID %d", reqID)
+		}
+		return
+	}
+
+	// If this tick belongs to an option reqID, capture the option quote
+	// caches and the option subscription snapshot. Do not fall through to
+	// the regular path: gamma fan-outs can touch thousands of option legs,
+	// and the regular path logs every important bid/ask tick.
+	c.optMu.RLock()
+	optSym, isOptionReq := c.optReqIDs[reqID]
+	c.optMu.RUnlock()
+	if isOptionReq {
+		c.subMu.Lock()
+		if sub, ok := c.subscriptions[optSym]; ok {
+			observedAt := time.Now()
+			sub.LastTime = observedAt
+			sub.LastTickAt = observedAt
+			if price > 0 {
+				sub.LastPriceTickAt = observedAt
+				stampDisplayPrice(sub, tickType, observedAt)
+				sub.Observed = true
+				switch tickType {
+				case 1, 66:
+					sub.Bid = price
+				case 2, 67:
+					sub.Ask = price
+				case 4, 68:
+					sub.LastPrice = price
+				case 9, 75:
+					sub.PrevClose = price
+				case 37:
+					sub.MarkPrice = price
+				}
+			}
+		}
+		c.subMu.Unlock()
+
+		if price > 0 {
+			c.optMu.Lock()
+			switch tickType {
+			case 1, 66:
+				c.optQuoteBid[optSym] = price
+			case 2, 67:
+				c.optQuoteAsk[optSym] = price
+			case 9, 75:
+				// Per-contract previous close (the option's own prior settle,
+				// NOT the underlying's). Used for option-level daily P&L
+				// attribution; without this, callers fall back to the
+				// underlying's prev close which is meaningless for an option.
+				c.optPrevClose[optSym] = price
+			}
+			c.optMu.Unlock()
 		}
 		return
 	}
@@ -145,58 +193,6 @@ func (c *Connector) handleTickPrice(fields []string) {
 		tickTypeName = "rt_volume"
 	default:
 		tickTypeName = fmt.Sprintf("tick_%d", tickType)
-	}
-
-	// If this tick belongs to an option reqID, capture the option quote
-	// caches and the option subscription snapshot. Do not fall through to
-	// the regular path: gamma fan-outs can touch thousands of option legs,
-	// and the regular path logs every important bid/ask tick.
-	c.optMu.RLock()
-	optSym, isOptionReq := c.optReqIDs[reqID]
-	c.optMu.RUnlock()
-	if isOptionReq {
-		c.subMu.Lock()
-		if sub, ok := c.subscriptions[optSym]; ok {
-			observedAt := time.Now()
-			sub.LastTime = observedAt
-			sub.LastTickAt = observedAt
-			if price > 0 {
-				sub.LastPriceTickAt = observedAt
-				stampDisplayPrice(sub, tickType, observedAt)
-				sub.Observed = true
-				switch tickType {
-				case 1, 66:
-					sub.Bid = price
-				case 2, 67:
-					sub.Ask = price
-				case 4, 68:
-					sub.LastPrice = price
-				case 9, 75:
-					sub.PrevClose = price
-				case 37:
-					sub.MarkPrice = price
-				}
-			}
-		}
-		c.subMu.Unlock()
-
-		if price > 0 {
-			c.optMu.Lock()
-			switch tickType {
-			case 1, 66:
-				c.optQuoteBid[optSym] = price
-			case 2, 67:
-				c.optQuoteAsk[optSym] = price
-			case 9, 75:
-				// Per-contract previous close (the option's own prior settle,
-				// NOT the underlying's). Used for option-level daily P&L
-				// attribution; without this, callers fall back to the
-				// underlying's prev close which is meaningless for an option.
-				c.optPrevClose[optSym] = price
-			}
-			c.optMu.Unlock()
-		}
-		return
 	}
 
 	// Log important ticks only if price > 0
@@ -547,10 +543,6 @@ func (c *Connector) pushSubscriptionRejection(reqID, code int, message string) {
 
 // handleTickSize processes tick size updates
 func (c *Connector) handleTickSize(fields []string) {
-	if len(fields) < 4 {
-		return
-	}
-
 	// Format: [msgID, version, reqID, tickType, size]
 	if len(fields) < 5 {
 		return
@@ -566,21 +558,17 @@ func (c *Connector) handleTickSize(fields []string) {
 		return
 	}
 
-	// Find the symbol for this request ID
-	c.subMu.RLock()
-	symbol, exists := c.reqIDMap[reqID]
-	c.subMu.RUnlock()
-
-	if !exists {
-		return
-	}
-
 	// Update subscription data based on tick type
 	c.subMu.Lock()
 	defer c.subMu.Unlock()
 
-	sub, exists := c.subscriptions[symbol]
+	symbol, exists := c.reqIDMap[reqID]
 	if !exists {
+		return
+	}
+
+	sub, exists := c.subscriptions[symbol]
+	if !exists || sub.ReqID != reqID {
 		return
 	}
 
@@ -656,15 +644,12 @@ func (c *Connector) handleTickString(fields []string) {
 		return
 	}
 
-	c.subMu.RLock()
+	c.subMu.Lock()
+	defer c.subMu.Unlock()
 	symbol, exists := c.reqIDMap[reqID]
-	c.subMu.RUnlock()
 	if !exists {
 		return
 	}
-
-	c.subMu.Lock()
-	defer c.subMu.Unlock()
 	sub, ok := c.subscriptions[symbol]
 	if !ok || sub.ReqID != reqID {
 		return

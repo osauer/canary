@@ -1126,16 +1126,6 @@ func (c *Connector) registerHandlers(conn *Connection) {
 	})
 	conn.RegisterHandler(msgErrMsg, func([]string) {})
 
-	// Register position handler (msgID 61)
-	conn.RegisterHandler(61, func(fields []string) {
-		c.handlePosition(fields)
-	})
-
-	// Register portfolio value handler (msgID 7)
-	conn.RegisterHandler(7, func(fields []string) {
-		c.handlePortfolioValue(fields)
-	})
-
 	// Register order lifecycle handlers (openOrder/orderStatus/execDetails).
 	conn.RegisterHandlerAtEpoch(msgOpenOrder, func(fields []string, epoch uint64) {
 		c.notifyOrderLifecycleFrom(conn, epoch, fields)

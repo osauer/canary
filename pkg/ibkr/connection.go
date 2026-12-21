@@ -365,9 +365,8 @@ type Connection struct {
 	wireTap *WireInterceptor
 
 	// Order tracking (scaffold for tests and local state)
-	ordersMu    sync.RWMutex
-	openOrders  map[int]*IBKROrder
-	orderStatus map[int]string
+	ordersMu   sync.RWMutex
+	openOrders map[int]*IBKROrder
 
 	// Request aliasing (reqID -> metadata) for logging/system notices
 	aliasMu  sync.RWMutex
@@ -609,7 +608,6 @@ func NewConnection(config *ConnectionConfig) *Connection {
 		reservedRequestIDs:   make(map[int]struct{}),
 		reportedOwnOrderIDs:  make(map[int]ReportedOwnOrder),
 		openOrders:           make(map[int]*IBKROrder),
-		orderStatus:          make(map[int]string),
 		reqAlias:             make(map[int]reqAliasEntry),
 		logWireHex:           config.LogWireHex,
 		suspectFlags:         make(map[string]struct{}),

@@ -306,8 +306,8 @@ func (c *Connector) handleIBKRErrorFrom(origin ConnectorSessionBinding, fields [
 			}
 			c.historicalMu.Unlock()
 		}
-		if symbol == "" {
-			if alias, ok := c.conn.lookupReqAlias(reqID); ok && alias.symbol != "" {
+		if symbol == "" && origin.connection != nil {
+			if alias, ok := origin.connection.lookupReqAlias(reqID); ok && alias.symbol != "" {
 				symbol = alias.symbol
 			}
 		}
@@ -376,19 +376,17 @@ func (c *Connector) handleIBKRErrorFrom(origin ConnectorSessionBinding, fields [
 		}
 	}
 
-	switch code {
-	case 2108: // Market data farm disconnected
+	// Never launch an unbound recovery request from an inbound socket callback
+	// for error codes 2119/2104/200/320/321/354. Ordinary pollers own
+	// resubscription after current-session state has settled; a retired reader
+	// therefore cannot write on its successor socket.
+	if code == 2108 { // Market data farm disconnected
 		// Mark subs unobserved to force refresh path
 		c.subMu.Lock()
 		for _, sub := range c.subscriptions {
 			sub.Observed = false
 		}
 		c.subMu.Unlock()
-	case 2119, 2104, 200, 320, 321, 354:
-		// Never launch an unbound recovery request from an inbound socket
-		// callback. Ordinary pollers own resubscription after current-session
-		// state has settled; a retired reader therefore cannot write on its
-		// successor socket.
 	}
 	return postBarrier
 }

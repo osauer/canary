@@ -548,37 +548,3 @@ func (c *Connector) RefreshPositionsForSession(ctx context.Context, binding Conn
 	}
 	return rows, nil
 }
-
-// handlePosition processes position updates
-func (c *Connector) handlePosition(fields []string) {
-	if len(fields) < 8 {
-		return
-	}
-
-	// Fields: version, account, symbol, secType, expiry, strike, right, multiplier, exchange, currency, localSymbol, tradingClass, position, avgCost
-	symbol := fields[2]
-	positionStr := fields[12]
-	avgCostStr := fields[13]
-
-	c.logDebug("Position update - Symbol: %s, Position: %s, AvgCost: %s",
-		symbol, positionStr, avgCostStr)
-}
-
-// handlePortfolioValue processes portfolio updates
-func (c *Connector) handlePortfolioValue(fields []string) {
-	if len(fields) < 18 {
-		return
-	}
-
-	// Extract relevant fields
-	symbol := fields[1]
-	position := fields[6]
-	marketPrice := fields[7]
-	marketValue := fields[8]
-	avgCost := fields[9]
-	unrealizedPnL := fields[10]
-	realizedPnL := fields[11]
-
-	c.logDebug("Portfolio update - Symbol: %s, Position: %s, Price: %s, Value: %s, UnrealizedPnL: %s, RealizedPnL: %s, AvgCost: %s",
-		symbol, position, marketPrice, marketValue, unrealizedPnL, realizedPnL, avgCost)
-}

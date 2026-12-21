@@ -44,7 +44,7 @@ func TestRTVolumeKeepsLargeTotalVolume(t *testing.T) {
 }
 
 func TestLargeLiveAndDelayedVolumeReachSubscriptionUnscaled(t *testing.T) {
-	sub := &Subscription{}
+	sub := &Subscription{ReqID: 42}
 	connector := &Connector{subscriptions: map[string]*Subscription{"SYN": sub}, reqIDMap: map[int]string{42: "SYN"}}
 	for _, tick := range []string{"8", "74"} {
 		connector.handleTickSize([]string{"2", "6", "42", tick, "25000000"})

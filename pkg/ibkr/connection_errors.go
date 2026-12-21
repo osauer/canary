@@ -51,7 +51,7 @@ func (c *Connection) registerReqAlias(ctx context.Context, reqID int, contract C
 }
 
 func (c *Connection) lookupReqAlias(reqID int) (reqAliasEntry, bool) {
-	if reqID <= 0 {
+	if c == nil || reqID <= 0 {
 		return reqAliasEntry{}, false
 	}
 	c.aliasMu.RLock()
@@ -557,36 +557,16 @@ func (c *Connection) handleSystemNotificationAtEpoch(fields []string, epoch uint
 		c.setClientIDInUseErrorAtEpoch(epoch, note.message)
 	}
 
-	if note.timestamp.IsZero() {
-		format := "[IBKR cid=%d] System notice %s %s: %s"
-		args := []any{c.config.ClientID, scope, codeLabel, msgText}
-		switch {
-		case parserMisalign:
-			ibkrLogger.Errorf(format, args...)
-		case definitionProbe, indicativeDisclaimer, cancelEcho, queryCancelled, outageMiss:
-			ibkrLogger.Debugf(format, args...)
-		case repeatGap:
-			ibkrLogger.Infof(format+" (known entitlement gap; repeat probe)", args...)
-		case classifiedMiss, notEntitledVerdict:
-			ibkrLogger.Infof(format+" (the requester records this verdict)", args...)
-		case symbolLookupMiss:
-			ibkrLogger.Infof(format+" (symbol-only lookup; the requester classifies the miss)", args...)
-		case noDataVerdict:
-			ibkrLogger.Infof(format, args...)
-		case shouldWarn:
-			ibkrLogger.Warnf(format, args...)
-		default:
-			ibkrLogger.Infof(format, args...)
-		}
-		return c.dispatchSystemNotice(note, aliasEntry, epoch)
+	format := "[IBKR cid=%d] System notice %s %s: %s"
+	args := []any{c.config.ClientID, scope, codeLabel, msgText}
+	if !note.timestamp.IsZero() {
+		format = "[IBKR cid=%d] System notice %s %s @ %s: %s"
+		args = []any{c.config.ClientID, scope, codeLabel, note.timestamp.UTC().Format(time.RFC3339), msgText}
 	}
-
-	format := "[IBKR cid=%d] System notice %s %s @ %s: %s"
-	args := []any{c.config.ClientID, scope, codeLabel, note.timestamp.UTC().Format(time.RFC3339), msgText}
 	switch {
 	case parserMisalign:
 		ibkrLogger.Errorf(format, args...)
-	case definitionProbe, cancelEcho, queryCancelled, outageMiss:
+	case definitionProbe, indicativeDisclaimer, cancelEcho, queryCancelled, outageMiss:
 		ibkrLogger.Debugf(format, args...)
 	case repeatGap:
 		ibkrLogger.Infof(format+" (known entitlement gap; repeat probe)", args...)

@@ -477,14 +477,3 @@ func TestOrderStatusUpdatesTrackedOrdersFromBothFrameShapes(t *testing.T) {
 		t.Fatal("signature shape")
 	}
 }
-
-// The connector-level position and portfolio handlers only narrate; a short
-// frame is ignored, a full one is accepted. They sit behind the Connection's
-// own decoders, which hold the state.
-func TestConnectorPositionAndPortfolioHandlersAcceptFullFrames(t *testing.T) {
-	c, _, _ := newTickFixture(t)
-	c.handlePosition([]string{"61", "3", "DU1234567"})
-	c.handlePosition([]string{"61", "3", "DU1234567", "SYNX", "STK", "", "0", "", "1", "SMART", "USD", "SYNX", "NMS", "100", "50.5"})
-	c.handlePortfolioValue([]string{"7", "SYNX"})
-	c.handlePortfolioValue([]string{"7", "SYNX", "1", "2", "3", "4", "100", "51", "5100", "50", "100", "0", "0", "0", "0", "0", "0", "0", "DU1234567"})
-}

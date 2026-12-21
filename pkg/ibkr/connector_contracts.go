@@ -926,7 +926,8 @@ func (c *Connector) fetchContractDetailsSymbolWire(symbol string, timeout time.D
 
 	// Wait for completion
 	var results []ContractDetailsLite
-	deadline := time.After(timeout)
+	timer := time.NewTimer(timeout)
+	defer timer.Stop()
 	for {
 		select {
 		case d := <-detailsCh:
@@ -968,7 +969,7 @@ func (c *Connector) fetchContractDetailsSymbolWire(symbol string, timeout time.D
 			c.logDebug("Contract details fetch rejected reqID=%d symbol=%s received=%d: %v", reqID, symbol, len(results), err)
 			c.noteContractDetailsOutcome(err, time.Now())
 			return results, err
-		case <-deadline:
+		case <-timer.C:
 			c.deferContractDetailsCleanup(symbol, reqID, detailsCh, doneCh, stopCh, dataHandlerID, endHandlerID)
 			c.logDebug("Contract details fetch timeout reqID=%d symbol=%s received=%d", reqID, symbol, len(results))
 			c.noteContractDetailsOutcome(ErrContractDetailsTimeout, time.Now())
@@ -1066,7 +1067,8 @@ func (c *Connector) fetchContractDetailsForContractWire(contract Contract, key s
 	}
 
 	var results []ContractDetailsLite
-	deadline := time.After(timeout)
+	timer := time.NewTimer(timeout)
+	defer timer.Stop()
 	for {
 		select {
 		case d := <-detailsCh:
@@ -1090,7 +1092,7 @@ func (c *Connector) fetchContractDetailsForContractWire(contract Contract, key s
 			c.logDebug("Routed contract details fetch rejected reqID=%d key=%s received=%d: %v", reqID, key, len(results), err)
 			c.noteContractDetailsOutcome(err, time.Now())
 			return results, err
-		case <-deadline:
+		case <-timer.C:
 			c.conn.UnregisterHandler(msgContractData, dataHandlerID)
 			c.conn.UnregisterHandler(msgContractDataEnd, endHandlerID)
 			c.logDebug("Routed contract details fetch timeout reqID=%d key=%s received=%d", reqID, key, len(results))
