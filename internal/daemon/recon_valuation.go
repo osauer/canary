@@ -239,25 +239,3 @@ func compareReconValuation(row flexstmt.EquityRow, st flexstmt.Statement, sample
 	check.Comparability = "comparable"
 	return check
 }
-
-// Retain each evaluated report's full evidence before it can extend a clock.
-// The scoped append-only governance journal survives the rolling sample window.
-func (st *riskCapitalStore) retainReconValuation(rep *rpc.ReconResult, scope brokerStateScope) error {
-	if rep == nil || rep.ReportID == "" || rep.Equity == nil {
-		return nil
-	}
-	st.mu.Lock()
-	defer st.mu.Unlock()
-	st.loadLocked()
-	if st.core != nil {
-		if err := st.selectScopeLocked(scope); err != nil {
-			return err
-		}
-	}
-	if st.state.LastValuationReportID == rep.ReportID {
-		return nil
-	}
-	st.appendRiskPolicyJournal(map[string]any{"version": 1, "kind": "recon_valuation_evaluated", "at": st.now().UTC(), "report_id": rep.ReportID, "equity": rep.Equity})
-	st.state.LastValuationReportID = rep.ReportID
-	return st.persistLocked(true)
-}

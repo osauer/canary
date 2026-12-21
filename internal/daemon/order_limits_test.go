@@ -122,7 +122,7 @@ func TestOrderLimitsFloorOverride(t *testing.T) {
 	srv := newOrderReconcileTestServer(t, now)
 	srv.policies.riskCapital = newTestRiskCapitalStore(t)
 	clock := now
-	srv.policies.riskCapital.now = func() time.Time { return clock }
+	srv.policies.riskCapital.SetNow(func() time.Time { return clock })
 	srv.now = func() time.Time { return clock }
 	installTestOrderLimits(srv, testOrderLimitsTable(10000))
 	policy := srv.policies.riskPolicies.snapshot().policy

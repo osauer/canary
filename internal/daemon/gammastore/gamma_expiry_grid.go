@@ -261,23 +261,3 @@ func (g *expiryGridStore) writeAtomicLocked(sym string, env expiryGridPersistEnv
 func expiryGridFilename(sym string) string {
 	return "expiry-grid-" + strings.ToLower(sym) + ".json"
 }
-
-// expiryGridFallbackInfo travels from buildPickedExpirations back to
-// the compute when the picked expirations came from the cache rather
-// than a live fetch: the grid's age feeds the expiries_stale warning
-// and the live error is preserved for the log line.
-type expiryGridFallbackInfo struct {
-	asOf    time.Time
-	liveErr error
-}
-
-// staleDays buckets the grid age into whole days (minimum 1) for the
-// warning code — coarse on purpose so semantically identical runs keep
-// identical warning strings.
-func (f *expiryGridFallbackInfo) staleDays(now time.Time) int {
-	if f == nil {
-		return 0
-	}
-	days := int((now.Sub(f.asOf) + 24*time.Hour - time.Nanosecond) / (24 * time.Hour))
-	return max(days, 1)
-}

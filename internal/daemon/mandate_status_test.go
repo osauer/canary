@@ -63,7 +63,7 @@ func TestMandateVerdictCarriesStatusSince(t *testing.T) {
 	}
 	later := mandateTestNow.Add(10 * time.Minute)
 	srv.now = func() time.Time { return later }
-	st.now = srv.now
+	st.SetNow(srv.now)
 	if res := srv.evaluateMandate(t.Context(), false); !res.StatusSince.Equal(mandateTestNow) {
 		t.Fatalf("an unchanged status moved the clock to %s", res.StatusSince)
 	}

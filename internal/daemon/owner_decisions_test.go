@@ -137,37 +137,37 @@ func TestOvernightMixedMarkPolicyFreezesPeaksAndBlocksSizingWhileBrakeStaysLive(
 	scope := testLiveObserveScope
 	openTime := time.Date(2026, 12, 8, 16, 0, 0, 0, time.UTC) // 11:00 ET (US options open)
 	nightTime := time.Date(2026, 12, 9, 4, 0, 0, 0, time.UTC) // 23:00 ET (US options closed)
-	st.now = func() time.Time { return openTime }
+	st.SetNow(func() time.Time { return openTime })
 	reconcileNow(t, st)
 
 	// Seed during open options session at 300,000.
-	st.observeWithValuationAndSession(300000, mandatePnLReading{}, openTime, c, scope, false, nil, true)
+	st.ObserveWithValuationAndSession(300000, mandatePnLReading{}, openTime, c, scope, false, nil, true)
 	// Confirm a second open reading at 300,000.
 	openTime2 := openTime.Add(10 * time.Minute)
-	st.now = func() time.Time { return openTime2 }
-	st.observeWithValuationAndSession(300000, mandatePnLReading{}, openTime2, c, scope, false, nil, true)
+	st.SetNow(func() time.Time { return openTime2 })
+	st.ObserveWithValuationAndSession(300000, mandatePnLReading{}, openTime2, c, scope, false, nil, true)
 
 	// Overnight stock rally to 320,000 while options are closed must NOT advance peak or mandate HWM.
-	st.now = func() time.Time { return nightTime }
-	st.observeWithValuationAndSession(320000, mandatePnLReading{}, nightTime, c, scope, false, nil, false)
+	st.SetNow(func() time.Time { return nightTime })
+	st.ObserveWithValuationAndSession(320000, mandatePnLReading{}, nightTime, c, scope, false, nil, false)
 	nightTime2 := nightTime.Add(10 * time.Minute)
-	st.now = func() time.Time { return nightTime2 }
-	st.observeWithValuationAndSession(320000, mandatePnLReading{}, nightTime2, c, scope, false, nil, false)
-	st.mu.Lock()
-	peakAfterNight := st.state.AdjustedPeakBase
-	hwmAfterNight := st.state.Mandate.HWMAdjustedEquity
-	st.mu.Unlock()
+	st.SetNow(func() time.Time { return nightTime2 })
+	st.ObserveWithValuationAndSession(320000, mandatePnLReading{}, nightTime2, c, scope, false, nil, false)
+	st.LockForTest()
+	peakAfterNight := st.StateForTest().AdjustedPeakBase
+	hwmAfterNight := st.StateForTest().Mandate.HWMAdjustedEquity
+	st.UnlockForTest()
 	if peakAfterNight != 300000 || hwmAfterNight != 300000 {
 		t.Fatalf("overnight reading ratcheted peaks: peak=%.2f hwm=%.2f, want 300000/300000", peakAfterNight, hwmAfterNight)
 	}
 
 	// Overnight drop to 150,000 (-50% >= 30% block) MUST still latch the drawdown brake 24/7.
 	nightTime3 := nightTime.Add(20 * time.Minute)
-	st.now = func() time.Time { return nightTime3 }
-	st.observeWithValuationAndSession(150000, mandatePnLReading{}, nightTime3, c, scope, false, nil, false)
-	st.mu.Lock()
-	latched := st.state.BlockLatched
-	st.mu.Unlock()
+	st.SetNow(func() time.Time { return nightTime3 })
+	st.ObserveWithValuationAndSession(150000, mandatePnLReading{}, nightTime3, c, scope, false, nil, false)
+	st.LockForTest()
+	latched := st.StateForTest().BlockLatched
+	st.UnlockForTest()
 	if !latched {
 		t.Fatal("expected drawdown brake to latch overnight on real drawdown")
 	}

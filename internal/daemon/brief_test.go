@@ -607,10 +607,7 @@ func declare(t *testing.T, s *Server, typ string, amount float64, effectiveAt st
 func recentGenerated() string { return time.Now().UTC().Format("20060102") + ";060000" }
 
 func seedReconRuntime(s *Server, genesis time.Time) {
-	s.policies.riskCapital.mu.Lock()
-	defer s.policies.riskCapital.mu.Unlock()
-	s.policies.riskCapital.state.GenesisAt = genesis
-	s.policies.riskCapital.state.Seeded = true
+	s.policies.riskCapital.SetGenesisForTest(genesis)
 }
 
 func TestReconFiltersSiblingAccountsBeforeMerge(t *testing.T) {
@@ -725,7 +722,7 @@ func testConstitution() *risk.Constitution {
 func newTestRiskCapitalStore(t *testing.T) *riskCapitalStore {
 	t.Helper()
 	t.Setenv("XDG_STATE_HOME", t.TempDir())
-	return &riskCapitalStore{now: time.Now}
+	return newRiskCapitalStore(time.Now, nil)
 }
 
 func reconcileNow(t *testing.T, st *riskCapitalStore) {
@@ -783,7 +780,7 @@ func TestRiskCapitalBlockLatchPersistsAndResets(t *testing.T) {
 		t.Fatalf("tier while still breached = %s, want block (latched)", rep.Tier)
 	}
 
-	st2 := &riskCapitalStore{now: time.Now}
+	st2 := newRiskCapitalStore(time.Now, nil)
 	if rep = st2.Report(c, nil, testLiveObserveScope); !rep.BlockLatched {
 		t.Fatal("latch must survive a restart via risk-capital-state.json")
 	}
@@ -843,7 +840,7 @@ func TestDrawdownLatchEngagesProvisionallyAndWithdrawalDissolvesIt(t *testing.T)
 	// whole drop dissolves the latch without any human action.
 	if err := st.IncorporateStatementSnapshotForScope(statementCapitalSnapshot{
 		Scope: testLiveObserveScope, CoverageTo: now,
-		Flows:     []reconFlow{{id: "wd-1", typ: "Deposits/Withdrawals", valueDate: now.Add(-2 * time.Minute), amountBase: -20000}},
+		Flows:     []reconFlow{{ID: "wd-1", Type: "Deposits/Withdrawals", ValueDate: now.Add(-2 * time.Minute), AmountBase: -20000}},
 		FlowsBase: -20000,
 	}, c); err != nil {
 		t.Fatal(err)
@@ -873,7 +870,7 @@ func TestDrawdownLatchDepositNeverAssistsDissolution(t *testing.T) {
 	// never dissolve — only withdrawals explain a drop.
 	if err := st.IncorporateStatementSnapshotForScope(statementCapitalSnapshot{
 		Scope: testLiveObserveScope, CoverageTo: now,
-		Flows:     []reconFlow{{id: "dep-1", typ: "Deposits/Withdrawals", valueDate: now.Add(-2 * time.Minute), amountBase: 20000}},
+		Flows:     []reconFlow{{ID: "dep-1", Type: "Deposits/Withdrawals", ValueDate: now.Add(-2 * time.Minute), AmountBase: 20000}},
 		FlowsBase: 20000,
 	}, c); err != nil {
 		t.Fatal(err)
@@ -898,7 +895,7 @@ func TestDrawdownLatchProvisionalSurvivesRestart(t *testing.T) {
 
 	// A restart must reload the latch still provisional, so the statement
 	// window can decide it later instead of defaulting to a durable latch.
-	st2 := &riskCapitalStore{now: time.Now}
+	st2 := newRiskCapitalStore(time.Now, nil)
 	rep := st2.Report(c, nil, testLiveObserveScope)
 	if !rep.BlockLatched || !rep.LatchProvisional {
 		t.Fatalf("after restart: latched=%v provisional=%v, want provisional preserved", rep.BlockLatched, rep.LatchProvisional)
@@ -935,7 +932,7 @@ func TestDrawdownLatchPromotesToDurableWithoutExplainingFlow(t *testing.T) {
 	// A later window with a fresh withdrawal cannot dissolve a durable latch.
 	if err := st.IncorporateStatementSnapshotForScope(statementCapitalSnapshot{
 		Scope: testLiveObserveScope, CoverageTo: now.Add(24 * time.Hour),
-		Flows:     []reconFlow{{id: "wd-late", typ: "Deposits/Withdrawals", valueDate: now, amountBase: -20000}},
+		Flows:     []reconFlow{{ID: "wd-late", Type: "Deposits/Withdrawals", ValueDate: now, AmountBase: -20000}},
 		FlowsBase: -20000,
 	}, c); err != nil {
 		t.Fatal(err)
@@ -959,17 +956,17 @@ func TestPreTwoStageLatchStaysDurableUnderStatements(t *testing.T) {
 	now := time.Now()
 	st.Observe(260000, now.Add(-3*time.Minute), c, testLiveObserveScope, true)
 	st.Observe(240000, now.Add(-2*time.Minute), c, testLiveObserveScope, true)
-	st.mu.Lock()
+	st.LockForTest()
 	// A latch persisted before the two-stage semantics carries neither field.
-	st.state.LatchProvisional = false
-	st.state.LatchEquityBase = 0
-	st.mu.Unlock()
+	st.StateForTest().LatchProvisional = false
+	st.StateForTest().LatchEquityBase = 0
+	st.UnlockForTest()
 
 	// Without a statement equity row for the exact latch day, the legacy
 	// replay has no engagement-equity reconstruction and must refuse.
 	if err := st.IncorporateStatementSnapshotForScope(statementCapitalSnapshot{
 		Scope: testLiveObserveScope, CoverageTo: now,
-		Flows:     []reconFlow{{id: "wd-legacy", typ: "Deposits/Withdrawals", valueDate: now.Add(-2 * time.Minute), amountBase: -20000}},
+		Flows:     []reconFlow{{ID: "wd-legacy", Type: "Deposits/Withdrawals", ValueDate: now.Add(-2 * time.Minute), AmountBase: -20000}},
 		FlowsBase: -20000,
 	}, c); err != nil {
 		t.Fatal(err)
@@ -986,17 +983,17 @@ func TestPreTwoStageLatchDissolvesFromStatementEquity(t *testing.T) {
 	now := time.Now()
 	st.Observe(260000, now.Add(-3*time.Minute), c, testLiveObserveScope, true)
 	st.Observe(240000, now.Add(-2*time.Minute), c, testLiveObserveScope, true)
-	st.mu.Lock()
-	st.state.LatchProvisional = false
-	st.state.LatchEquityBase = 0
-	st.mu.Unlock()
+	st.LockForTest()
+	st.StateForTest().LatchProvisional = false
+	st.StateForTest().LatchEquityBase = 0
+	st.UnlockForTest()
 	day := now.UTC().Format("2006-01-02")
 
 	// The broker's own end-of-latch-day equity plus a withdrawal explaining
 	// the whole drop releases the brake without a human attestation.
 	if err := st.IncorporateStatementSnapshotForScope(statementCapitalSnapshot{
 		Scope: testLiveObserveScope, CoverageTo: now,
-		Flows:           []reconFlow{{id: "wd-legacy", typ: "Deposits/Withdrawals", valueDate: now.Add(-2 * time.Minute), amountBase: -20000}},
+		Flows:           []reconFlow{{ID: "wd-legacy", Type: "Deposits/Withdrawals", ValueDate: now.Add(-2 * time.Minute), AmountBase: -20000}},
 		FlowsBase:       -20000,
 		EquityDayTotals: map[string]float64{day: 240000},
 	}, c); err != nil {
@@ -1016,10 +1013,10 @@ func TestPreTwoStageLatchDissolvesFromStatementEquity(t *testing.T) {
 	reconcileNow(t, st2)
 	st2.Observe(260000, now.Add(-3*time.Minute), c, testLiveObserveScope, true)
 	st2.Observe(240000, now.Add(-2*time.Minute), c, testLiveObserveScope, true)
-	st2.mu.Lock()
-	st2.state.LatchProvisional = false
-	st2.state.LatchEquityBase = 0
-	st2.mu.Unlock()
+	st2.LockForTest()
+	st2.StateForTest().LatchProvisional = false
+	st2.StateForTest().LatchEquityBase = 0
+	st2.UnlockForTest()
 	if err := st2.IncorporateStatementSnapshotForScope(statementCapitalSnapshot{
 		Scope: testLiveObserveScope, CoverageTo: now,
 		EquityDayTotals: map[string]float64{day: 240000},
@@ -1078,7 +1075,7 @@ func newRiskPolicyTestServer(t *testing.T, policyTOML string) *Server {
 		endpoint: discover.Endpoint{Port: 7496, Account: "U1234567"},
 		policies: policyRuntime{
 			riskPolicies: m,
-			riskCapital:  &riskCapitalStore{now: time.Now},
+			riskCapital:  newRiskCapitalStore(time.Now, nil),
 		},
 	}
 	return s
@@ -1280,5 +1277,18 @@ func TestRulebookEconomicNamesNeutralizesOnlyVerifiedTerminalStock(t *testing.T)
 	}, risk.DefaultRulebookPolicy())
 	if got := failedClosed.Rows[11]; got.Status != risk.RuleStatusUnknown {
 		t.Fatalf("unverified candidate did not fail closed: %+v", got)
+	}
+}
+
+// The brief tells a consumer how an engaged brake clears, so a surface never
+// promises an automatic release the policy does not allow.
+func TestBriefLatchRowSaysHowTheBrakeClears(t *testing.T) {
+	latch := rpc.BriefLatchRow{Latched: true, Release: risk.DrawdownReleaseManual}
+	if row := briefCapitalEvents(rpc.BriefCapitalRow{}, latch); !strings.Contains(row.Detail, "human reset") {
+		t.Fatalf("manual brake row = %+v", row.BriefRowState)
+	}
+	latch.Release = risk.DrawdownReleaseAutomatic
+	if row := briefCapitalEvents(rpc.BriefCapitalRow{}, latch); !strings.Contains(row.Detail, "releases it automatically") {
+		t.Fatalf("automatic brake row = %+v", row.BriefRowState)
 	}
 }

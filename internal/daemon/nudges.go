@@ -76,17 +76,6 @@ type nudgeStateStore struct {
 	committed  nudgeStateFileV1
 }
 
-type nudgeConfirmedFlowSnapshot struct {
-	PolicyVersion     int // provenance only
-	ProcessReminders  bool
-	PolicyIdentity    string
-	ReportStatus      string
-	ReportIdentity    string
-	StatementAsOf     time.Time
-	StatementsHealthy bool
-	ConfirmedRows     []string
-}
-
 func (s *Server) installNudgeStateStore() {
 	if s == nil {
 		return
@@ -97,8 +86,7 @@ func (s *Server) installNudgeStateStore() {
 	}
 	s.policies.nudges = &nudgeStateStore{path: path, now: s.now}
 	if s.policies.riskCapital != nil {
-		s.policies.riskCapital.nudges = s.policies.nudges
-		s.policies.riskCapital.observeConfirmedFlows = s.observeConfirmedFlows
+		s.policies.riskCapital.SetObserveConfirmedFlows(s.observeConfirmedFlows)
 	}
 }
 

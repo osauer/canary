@@ -314,14 +314,7 @@ func orderViewMatchesBrokerScope(view rpc.OrderView, scope brokerStateScope) boo
 }
 
 func defaultTradingStatePath(filename string) (string, error) {
-	if v := os.Getenv("XDG_STATE_HOME"); v != "" {
-		return filepath.Join(v, "ibkr", filename), nil
-	}
-	home, err := os.UserHomeDir()
-	if err != nil {
-		return "", fmt.Errorf("resolve user home: %w", err)
-	}
-	return filepath.Join(home, ".local", "state", "ibkr", filename), nil
+	return stateio.DefaultTradingStatePath(filename)
 }
 
 // defaultDaemonDatabasePath delegates to dial so the CLI, which sizes this

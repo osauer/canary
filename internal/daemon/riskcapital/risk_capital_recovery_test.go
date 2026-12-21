@@ -1,7 +1,7 @@
 // Copyright (c) 2026 Oliver Sauer
 // SPDX-License-Identifier: MIT
 
-package daemon
+package riskcapital
 
 import (
 	"encoding/json"
@@ -203,18 +203,5 @@ func TestDrawdownRecoveryKeepsTheBrakeUnlessReleaseIsAutomatic(t *testing.T) {
 	st.Observe(250000, *now, c, testLiveObserveScope, true)
 	if rep := st.Report(c, nil, testLiveObserveScope); rep.BlockLatched || recoveryEvents(t, st) != 1 {
 		t.Fatalf("automatic release did not release a recovered brake: %+v", rep)
-	}
-}
-
-// The brief tells a consumer how an engaged brake clears, so a surface never
-// promises an automatic release the policy does not allow.
-func TestBriefLatchRowSaysHowTheBrakeClears(t *testing.T) {
-	latch := rpc.BriefLatchRow{Latched: true, Release: risk.DrawdownReleaseManual}
-	if row := briefCapitalEvents(rpc.BriefCapitalRow{}, latch); !strings.Contains(row.Detail, "human reset") {
-		t.Fatalf("manual brake row = %+v", row.BriefRowState)
-	}
-	latch.Release = risk.DrawdownReleaseAutomatic
-	if row := briefCapitalEvents(rpc.BriefCapitalRow{}, latch); !strings.Contains(row.Detail, "releases it automatically") {
-		t.Fatalf("automatic brake row = %+v", row.BriefRowState)
 	}
 }

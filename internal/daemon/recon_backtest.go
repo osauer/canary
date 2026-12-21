@@ -150,28 +150,28 @@ func (s *Server) buildReconBacktest() *rpc.ReconBacktestResult {
 
 	flows := append([]reconFlow(nil), merged.flows...)
 	sort.Slice(flows, func(i, j int) bool {
-		if flows[i].valueDate.Equal(flows[j].valueDate) {
-			return flows[i].id < flows[j].id
+		if flows[i].ValueDate.Equal(flows[j].ValueDate) {
+			return flows[i].ID < flows[j].ID
 		}
-		return flows[i].valueDate.Before(flows[j].valueDate)
+		return flows[i].ValueDate.Before(flows[j].ValueDate)
 	})
 	for _, flow := range flows {
-		amount := flow.amountBase
+		amount := flow.AmountBase
 		row := rpc.ReconBacktestFlow{
-			LineID: flow.id, Type: flow.typ, Description: flow.desc,
-			ValueDate: flow.valueDate, AmountBase: &amount,
+			LineID: flow.ID, Type: flow.Type, Description: flow.Desc,
+			ValueDate: flow.ValueDate, AmountBase: &amount,
 		}
-		if baselineByLine[flow.id] {
+		if baselineByLine[flow.ID] {
 			row.Status = rpc.ReconBaseline
-		} else if matched[flow.id] {
+		} else if matched[flow.ID] {
 			row.Status = "matched"
-		} else if ex, ok := exceptionByLine[flow.id]; ok {
+		} else if ex, ok := exceptionByLine[flow.ID]; ok {
 			row.Status = ex.Category
 			if ex.Category != rpc.ReconConfirmed {
 				row.Dismissed = ex.Dismissed
 			}
 		}
-		row.PreGenesis = baselineByLine[flow.id]
+		row.PreGenesis = baselineByLine[flow.ID]
 		res.Flows = append(res.Flows, row)
 		res.FlowCounts[row.Status]++
 		if row.Dismissed {
@@ -235,15 +235,15 @@ func buildCapitalReplay(merged retainedStatementMerge, ctx capitalReplayContext,
 
 	var eraFlows []reconFlow
 	for _, flow := range merged.flows {
-		if ctx.GenesisAt.IsZero() || !utcDateBefore(flow.valueDate, ctx.GenesisAt) {
+		if ctx.GenesisAt.IsZero() || !utcDateBefore(flow.ValueDate, ctx.GenesisAt) {
 			eraFlows = append(eraFlows, flow)
 		}
 	}
 	sort.Slice(eraFlows, func(i, j int) bool {
-		if eraFlows[i].valueDate.Equal(eraFlows[j].valueDate) {
-			return eraFlows[i].id < eraFlows[j].id
+		if eraFlows[i].ValueDate.Equal(eraFlows[j].ValueDate) {
+			return eraFlows[i].ID < eraFlows[j].ID
 		}
-		return eraFlows[i].valueDate.Before(eraFlows[j].valueDate)
+		return eraFlows[i].ValueDate.Before(eraFlows[j].ValueDate)
 	})
 
 	flowIndex := 0
@@ -251,8 +251,8 @@ func buildCapitalReplay(merged retainedStatementMerge, ctx capitalReplayContext,
 	var havePeak, sawWarn, sawBlock bool
 	for _, row := range days {
 		day := row.ReportDate.UTC().Format("2006-01-02")
-		for flowIndex < len(eraFlows) && eraFlows[flowIndex].valueDate.UTC().Format("2006-01-02") <= day {
-			cumulative += eraFlows[flowIndex].amountBase
+		for flowIndex < len(eraFlows) && eraFlows[flowIndex].ValueDate.UTC().Format("2006-01-02") <= day {
+			cumulative += eraFlows[flowIndex].AmountBase
 			flowIndex++
 		}
 		adjusted := row.TotalBase - cumulative
@@ -331,7 +331,7 @@ func earliestCapitalWarnAt() time.Time {
 }
 
 func (s *Server) earliestCapitalWarnAt(scope brokerStateScope) time.Time {
-	if s == nil || s.policies.riskCapital == nil || s.policies.riskCapital.core == nil {
+	if s == nil || s.policies.riskCapital == nil || !s.policies.riskCapital.HasCore() {
 		// Legacy unit/import helper only; Start binds core before runtime.
 		return earliestCapitalWarnAt()
 	}

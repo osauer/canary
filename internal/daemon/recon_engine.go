@@ -27,15 +27,6 @@ import (
 // baseline sets a reconcile signs off. Never-false-match: an ambiguous
 // pairing is an exception, never a best-effort pick.
 
-// reconFlow is one statement-side flow candidate after merge.
-type reconFlow struct {
-	id         string
-	typ        string
-	desc       string
-	valueDate  time.Time
-	amountBase float64
-}
-
 type retainedStatementMerge struct {
 	flows            []reconFlow
 	exceptions       []rpc.ReconException
@@ -214,7 +205,7 @@ func (s *Server) buildReconReportWithSnapshotContext(ctx context.Context) (*rpc.
 	res.Confirmed = confirmed
 	statementFlows := bridgeFlows
 	for _, flow := range matchableFlows {
-		statementFlows += flow.amountBase
+		statementFlows += flow.AmountBase
 	}
 	if pol.Semantics().StatementReconciliation {
 		res.StatementCumFlowsBase = &statementFlows
@@ -241,7 +232,7 @@ func (s *Server) buildReconReportWithSnapshotContext(ctx context.Context) (*rpc.
 		snapshot.NudgeConfirmedFlows.ConfirmedRows = append(snapshot.NudgeConfirmedFlows.ConfirmedRows, confirmedFlowContentIdentity(row))
 	}
 	for _, flow := range matchableFlows {
-		snapshot.FlowsBase += flow.amountBase
+		snapshot.FlowsBase += flow.AmountBase
 	}
 	if err := s.nudgeScanCheck(ctx, "recon_complete"); err != nil {
 		return nil, nil, err
@@ -339,7 +330,7 @@ func mergeRetainedStatements(statements []flexstmt.Statement) retainedStatementM
 			seenLine[c.ID] = true
 			switch {
 			case c.Category == flexstmt.CategoryFlow && c.AmountBase != nil:
-				merged.flows = append(merged.flows, reconFlow{id: c.ID, typ: c.Type, desc: c.Description, valueDate: c.ValueDate, amountBase: *c.AmountBase})
+				merged.flows = append(merged.flows, reconFlow{ID: c.ID, Type: c.Type, Desc: c.Description, ValueDate: c.ValueDate, AmountBase: *c.AmountBase})
 			case c.Category == flexstmt.CategoryFlow:
 				merged.exceptions = append(merged.exceptions, rpc.ReconException{LineID: c.ID, Category: rpc.ReconUncategorized, Type: c.Type,
 					Description: c.Description, ValueDate: c.ValueDate, Note: "flow line without a usable base amount"})
@@ -365,7 +356,7 @@ func mergeRetainedStatements(statements []flexstmt.Statement) retainedStatementM
 			if t.Direction == "OUT" && amount > 0 {
 				amount = -amount
 			}
-			merged.flows = append(merged.flows, reconFlow{id: t.ID, typ: "Transfer " + t.Direction, desc: t.Description, valueDate: t.Date, amountBase: amount})
+			merged.flows = append(merged.flows, reconFlow{ID: t.ID, Type: "Transfer " + t.Direction, Desc: t.Description, ValueDate: t.Date, AmountBase: amount})
 		}
 		for _, e := range st.Equity {
 			// Account remains part of the winner key even though callers filter
@@ -412,10 +403,10 @@ func matchReconFlows(flows []reconFlow, events []capitalEventV1, rc *risk.Consti
 		return ev.AmountBase
 	}
 	amountOK := func(f reconFlow, ev capitalEventV1) bool {
-		return math.Abs(f.amountBase-signed(ev)) <= tolerance(f.amountBase)
+		return math.Abs(f.AmountBase-signed(ev)) <= tolerance(f.AmountBase)
 	}
 	dateOK := func(f reconFlow, ev capitalEventV1, window int) bool {
-		return businessDaysApart(f.valueDate, ev.EffectiveAt) <= window
+		return businessDaysApart(f.ValueDate, ev.EffectiveAt) <= window
 	}
 
 	flowCands := make([][]int, len(flows))
@@ -438,18 +429,18 @@ func matchReconFlows(flows []reconFlow, events []capitalEventV1, rc *risk.Consti
 		case len(cands) == 1 && len(eventCands[cands[0]]) == 1:
 			flowDone[fi] = true
 			eventDone[cands[0]] = true // matched
-			matched[flows[fi].id] = true
+			matched[flows[fi].ID] = true
 		case len(cands) > 1:
 			f := flows[fi]
-			amt := f.amountBase
-			out = append(out, rpc.ReconException{LineID: f.id, Category: rpc.ReconAmbiguous, Type: f.typ, Description: f.desc,
-				ValueDate: f.valueDate, AmountBase: &amt, Note: fmt.Sprintf("%d declared events qualify; tighten dates or amounts, never guessed", len(cands))})
+			amt := f.AmountBase
+			out = append(out, rpc.ReconException{LineID: f.ID, Category: rpc.ReconAmbiguous, Type: f.Type, Description: f.Desc,
+				ValueDate: f.ValueDate, AmountBase: &amt, Note: fmt.Sprintf("%d declared events qualify; tighten dates or amounts, never guessed", len(cands))})
 			flowDone[fi] = true
 		case len(cands) == 1: // its event serves multiple flows
 			f := flows[fi]
-			amt := f.amountBase
-			out = append(out, rpc.ReconException{LineID: f.id, Category: rpc.ReconAmbiguous, Type: f.typ, Description: f.desc,
-				ValueDate: f.valueDate, AmountBase: &amt, Note: "the qualifying declared event also matches another statement flow"})
+			amt := f.AmountBase
+			out = append(out, rpc.ReconException{LineID: f.ID, Category: rpc.ReconAmbiguous, Type: f.Type, Description: f.Desc,
+				ValueDate: f.ValueDate, AmountBase: &amt, Note: "the qualifying declared event also matches another statement flow"})
 			flowDone[fi] = true
 		}
 	}
@@ -458,8 +449,8 @@ func matchReconFlows(flows []reconFlow, events []capitalEventV1, rc *risk.Consti
 		if flowDone[fi] {
 			continue
 		}
-		amt := f.amountBase
-		ex := rpc.ReconException{LineID: f.id, Type: f.typ, Description: f.desc, ValueDate: f.valueDate, AmountBase: &amt}
+		amt := f.AmountBase
+		ex := rpc.ReconException{LineID: f.ID, Type: f.Type, Description: f.Desc, ValueDate: f.ValueDate, AmountBase: &amt}
 		found := false
 		for ei, ev := range events {
 			if eventDone[ei] {
@@ -471,8 +462,8 @@ func matchReconFlows(flows []reconFlow, events []capitalEventV1, rc *risk.Consti
 			// glues unrelated flows together and hides a genuinely
 			// missing line behind a nonsense pair. Categorization only —
 			// both categories are exceptions the operator must resolve.
-			sameSign := (f.amountBase >= 0) == (evAmt >= 0)
-			rel := math.Abs(f.amountBase-evAmt) / max(math.Abs(f.amountBase), math.Abs(evAmt))
+			sameSign := (f.AmountBase >= 0) == (evAmt >= 0)
+			rel := math.Abs(f.AmountBase-evAmt) / max(math.Abs(f.AmountBase), math.Abs(evAmt))
 			switch {
 			case dateOK(f, ev, *rc.DateWindowBusinessDays) && sameSign && rel <= 0.10:
 				ex.Category = rpc.ReconAmountMismatch
@@ -522,17 +513,17 @@ func partitionReconBaselineFlows(flows []reconFlow, ctx capitalReplayContext) ([
 	matchable := make([]reconFlow, 0, len(flows))
 	var baseline []rpc.ReconException
 	for _, flow := range flows {
-		if !utcDateBefore(flow.valueDate, ctx.GenesisAt) {
+		if !utcDateBefore(flow.ValueDate, ctx.GenesisAt) {
 			matchable = append(matchable, flow)
 			continue
 		}
-		amount := flow.amountBase
+		amount := flow.AmountBase
 		baseline = append(baseline, rpc.ReconException{
-			LineID:      flow.id,
+			LineID:      flow.ID,
 			Category:    rpc.ReconBaseline,
-			Type:        flow.typ,
-			Description: flow.desc,
-			ValueDate:   flow.valueDate,
+			Type:        flow.Type,
+			Description: flow.Desc,
+			ValueDate:   flow.ValueDate,
 			AmountBase:  &amount,
 			PreGenesis:  true,
 			Note:        "embedded in the seeded baseline (pre-genesis); no ledger event belongs here",
@@ -588,7 +579,7 @@ func businessDaysApart(a, b time.Time) int {
 // applyReconDismissals folds journaled human dismissals into the exception
 // list. The journal is the source of truth; nothing else stores them.
 func (s *Server) applyReconDismissalsContext(ctx context.Context, exceptions []rpc.ReconException, checkpoint func(string) error, scope brokerStateScope) error {
-	if s == nil || s.policies.riskCapital == nil || s.policies.riskCapital.core == nil {
+	if s == nil || s.policies.riskCapital == nil || !s.policies.riskCapital.HasCore() {
 		// Legacy unit/import helper only; Start binds core before runtime.
 		return applyReconDismissalsContext(ctx, exceptions, checkpoint)
 	}
@@ -727,9 +718,9 @@ func reconReportID(exceptions, baseline, confirmed []rpc.ReconException, stateme
 		raw, _ := json.Marshal(equity)
 		h.Write(raw)
 		flows := append([]reconFlow(nil), statementFlows...)
-		sort.Slice(flows, func(i, j int) bool { return flows[i].id < flows[j].id })
+		sort.Slice(flows, func(i, j int) bool { return flows[i].ID < flows[j].ID })
 		for _, flow := range flows {
-			fmt.Fprintf(h, "flow|%s|%s|%s|%s|%.17g\n", flow.id, flow.typ, flow.desc, flow.valueDate.UTC().Format(time.RFC3339Nano), flow.amountBase)
+			fmt.Fprintf(h, "flow|%s|%s|%s|%s|%.17g\n", flow.ID, flow.Type, flow.Desc, flow.ValueDate.UTC().Format(time.RFC3339Nano), flow.AmountBase)
 		}
 		for _, ev := range bridgeEvents {
 			fmt.Fprintf(h, "bridge|%s|%s|%.17g|%s|%s\n", ev.At.UTC().Format(time.RFC3339Nano), ev.Type, ev.AmountBase,

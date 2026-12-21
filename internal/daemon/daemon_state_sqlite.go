@@ -5,46 +5,41 @@ package daemon
 
 import (
 	"context"
-	"crypto/sha256"
-	"encoding/hex"
 	"errors"
 	"fmt"
 	"time"
 
 	"github.com/osauer/canary/v4/internal/daemon/corestore"
+	"github.com/osauer/canary/v4/internal/daemon/riskcapital"
+	"github.com/osauer/canary/v4/internal/daemon/stateio"
 )
 
 const (
-	daemonStateScope          = "daemon"
+	daemonStateScope          = stateio.DaemonStateScope
 	stateKindPlatformSettings = "platform_settings"
-	stateKindRiskCapital      = "risk_capital"
+	stateKindRiskCapital      = stateio.StateKindRiskCapital
 	stateKindNudges           = "governance_nudges"
 	stateKindRulesRegimeStage = "rules_regime_stage"
 	stateKindProposalOutcomes = "proposal_outcomes"
 
-	coreEventCapital          = "capital_event"
-	coreEventRiskPolicy       = "risk_policy_event"
+	coreEventCapital          = stateio.CoreEventCapital
+	coreEventRiskPolicy       = stateio.CoreEventRiskPolicy
 	coreEventRegimeDecision   = "regime_decision"
 	coreEventStressDecision   = "stress_decision"
 	coreEventRuleTransition   = "rule_transition"
 	coreEventProposalOutcome  = "proposal_outcome"
 	coreEventPlatformSettings = "platform_settings_update"
-	coreEventActionRecord     = "record"
+	coreEventActionRecord     = stateio.CoreEventActionRecord
 	coreEventActionUpdate     = "update"
-	coreEventOriginDaemon     = "daemon_internal"
+	coreEventOriginDaemon     = stateio.CoreEventOriginDaemon
 )
 
 func coreEventKey(prefix string, at time.Time, payload []byte, ordinal int) string {
-	digest := sha256.Sum256(payload)
-	return fmt.Sprintf("%s:%020d:%06d:%s", prefix, at.UTC().UnixNano(), ordinal, hex.EncodeToString(digest[:8]))
+	return stateio.CoreEventKey(prefix, at, payload, ordinal)
 }
 
 func coreStoreEventKey(ctx context.Context, core *corestore.Store, prefix string, at time.Time, payload []byte, offset int) (string, error) {
-	head, err := core.AuthorityHead(ctx)
-	if err != nil {
-		return "", err
-	}
-	return coreEventKey(prefix, at, payload, int(head.LastEventSeq)+offset+1), nil
+	return stateio.CoreStoreEventKey(ctx, core, prefix, at, payload, offset)
 }
 
 func loadAllCoreEvents(ctx context.Context, core *corestore.Store, eventType string) ([]corestore.EventRecord, error) {
@@ -93,9 +88,9 @@ func (s *Server) bindAuthoritativeDaemonState(ctx context.Context, core *coresto
 	}
 
 	if s.policies.riskCapital == nil {
-		s.policies.riskCapital = &riskCapitalStore{now: s.now}
+		s.policies.riskCapital = riskcapital.NewStore(s.now, s.warnf)
 	}
-	if err := s.policies.riskCapital.bindCore(ctx, core); err != nil {
+	if err := s.policies.riskCapital.BindCore(ctx, core); err != nil {
 		return err
 	}
 	if s.policies.nudges == nil {
@@ -104,8 +99,7 @@ func (s *Server) bindAuthoritativeDaemonState(ctx context.Context, core *coresto
 	if err := s.policies.nudges.bindCore(ctx, core); err != nil {
 		return err
 	}
-	s.policies.riskCapital.nudges = s.policies.nudges
-	s.policies.riskCapital.observeConfirmedFlows = s.observeConfirmedFlows
+	s.policies.riskCapital.SetObserveConfirmedFlows(s.observeConfirmedFlows)
 	if err := s.flex.flexFetch.bindCore(ctx, core); err != nil {
 		return err
 	}

@@ -877,7 +877,7 @@ func (s *Server) journalOrderLimitsRevision(ctx context.Context, now time.Time, 
 	}
 	var err error
 	switch {
-	case s.policies.riskCapital != nil && s.policies.riskCapital.core != nil:
+	case s.policies.riskCapital != nil && s.policies.riskCapital.HasCore():
 		err = s.policies.riskCapital.RecordDeskGovernanceEvent(entry)
 	case s.coreStore != nil:
 		err = s.appendRiskPolicyEvent(ctx, now, entry)

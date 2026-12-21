@@ -204,11 +204,11 @@ func TestStrategyTargetNamesAnUnknownCapitalOnce(t *testing.T) {
 	c := testCoreConstitution()
 	srv := coreTestServer(t, c, mandateTestPositions(100), 0.25)
 	st := srv.policies.riskCapital
-	st.mu.Lock()
-	m := st.state.Mandate
+	st.LockForTest()
+	m := st.StateForTest().Mandate
 	m.FlowSuspect = &mandateFlowSuspect{At: mandateTestNow.Add(-time.Minute), Base: mandateFlowBase{At: mandateTestNow.Add(-3 * time.Minute), EquityBase: 280000},
 		Unexplained: 20000, ThresholdAt: 3000, MoveBase: 20000}
-	st.mu.Unlock()
+	st.UnlockForTest()
 	res := coreEvaluate(t, srv)
 	if res.Status != rpc.CoreStatusHold || res.Mandate == nil || res.Mandate.Status != "unknown" {
 		t.Fatalf("status %s mandate %+v reasons %v", res.Status, res.Mandate, res.Reasons)

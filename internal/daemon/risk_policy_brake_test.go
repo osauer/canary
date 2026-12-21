@@ -29,7 +29,7 @@ func brakeTestServer(t *testing.T) (*Server, *riskCapitalStore, *risk.Constituti
 	m.active, m.status, m.source = c, rpc.RiskPolicyStatusActive, "file"
 	srv.policies.riskPolicies = m
 	st := newTestRiskCapitalStore(t)
-	st.now = func() time.Time { return now }
+	st.SetNow(func() time.Time { return now })
 	srv.policies.riskCapital = st
 	reconcileNow(t, st)
 	return srv, st, c, now
@@ -120,7 +120,7 @@ func TestDrawdownBrakeFailsClosedOnStaleEvidence(t *testing.T) {
 	st.Observe(260000, now.Add(-2*time.Minute), c, testLiveObserveScope, true)
 	later := now.Add(time.Duration(*c.Capital.MaxEquityAgeMinutes+1) * time.Minute)
 	srv.now = func() time.Time { return later }
-	st.now = func() time.Time { return later }
+	st.SetNow(func() time.Time { return later })
 	draft := rpc.OrderDraft{Action: rpc.OrderActionBuy, Quantity: 100, Contract: rpc.ContractParams{Symbol: "SYN", SecType: "STK", Currency: "EUR"}}
 	blocker, _ := srv.riskPolicyBrake(draft, rpc.OrderPositionImpact{Before: 0, After: 100, Effect: rpc.OrderPositionEffectOpen})
 	if blocker == nil || blocker.Code != drawdownBrakeCode || !strings.Contains(blocker.Message, "stale") {
@@ -197,7 +197,8 @@ func TestStagedBuyWithoutDeclaredCapitalIsWarnedNotRefused(t *testing.T) {
 	}
 	st.Observe(260000, now.Add(-2*time.Minute), c, testLiveObserveScope, true)
 	later := now.Add(time.Duration(*c.Capital.MaxEquityAgeMinutes+1) * time.Minute)
-	srv.now, st.now = func() time.Time { return later }, func() time.Time { return later }
+	srv.now = func() time.Time { return later }
+	st.SetNow(func() time.Time { return later })
 	if blocker, _ := srv.riskPolicyBrakeFor(draft, open, true); blocker == nil || !strings.Contains(blocker.Message, "stale") {
 		t.Fatalf("a staged buy on stale evidence: %+v, want refused", blocker)
 	}

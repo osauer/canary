@@ -1,7 +1,7 @@
 // Copyright (c) 2026 Oliver Sauer
 // SPDX-License-Identifier: MIT
 
-package daemon
+package riskcapital
 
 import (
 	"context"
@@ -150,7 +150,6 @@ type riskCapitalStore struct {
 	committedCapitalEvents []capitalEventV1
 	pendingEvents          []corestore.EventInput
 	capitalEvents          []capitalEventV1
-	nudges                 *nudgeStateStore
 	observeConfirmedFlows  func(nudgeConfirmedFlowSnapshot)
 	// nudgeCaptureHook is a test-only barrier invoked while mu is held before
 	// the atomic capital-report/latch capture.
@@ -177,13 +176,6 @@ type riskCapitalStore struct {
 	// after it; the daemon's logger, absent in some tests.
 	warnf      func(format string, args ...any)
 	saveFailed bool
-}
-
-func (s *Server) installRiskCapitalStore() {
-	if s == nil {
-		return
-	}
-	s.policies.riskCapital = &riskCapitalStore{now: s.now, warnf: s.warnf}
 }
 
 func (st *riskCapitalStore) bindCore(ctx context.Context, core *corestore.Store) error {
@@ -1266,20 +1258,20 @@ func (st *riskCapitalStore) IncorporateStatementSnapshotForScope(snap statementC
 	}
 	activation := !st.state.StatementAuthorityActive
 	for _, flow := range snap.Flows {
-		if _, seen := incorporated[flow.id]; seen {
+		if _, seen := incorporated[flow.ID]; seen {
 			continue
 		}
-		incorporated[flow.id] = struct{}{}
-		st.state.IncorporatedStatementLineIDs = append(st.state.IncorporatedStatementLineIDs, flow.id)
-		if activation || flow.amountBase <= 0 || !st.state.Seeded || st.state.PeakAsOf.IsZero() || utcDateAfter(flow.valueDate, st.state.PeakAsOf) {
+		incorporated[flow.ID] = struct{}{}
+		st.state.IncorporatedStatementLineIDs = append(st.state.IncorporatedStatementLineIDs, flow.ID)
+		if activation || flow.AmountBase <= 0 || !st.state.Seeded || st.state.PeakAsOf.IsZero() || utcDateAfter(flow.ValueDate, st.state.PeakAsOf) {
 			continue
 		}
-		if _, corrected := applied[flow.id]; corrected {
+		if _, corrected := applied[flow.ID]; corrected {
 			continue
 		}
-		st.state.AdjustedPeakBase -= flow.amountBase
-		applied[flow.id] = struct{}{}
-		st.state.AppliedStatementPeakCorrectionIDs = append(st.state.AppliedStatementPeakCorrectionIDs, flow.id)
+		st.state.AdjustedPeakBase -= flow.AmountBase
+		applied[flow.ID] = struct{}{}
+		st.state.AppliedStatementPeakCorrectionIDs = append(st.state.AppliedStatementPeakCorrectionIDs, flow.ID)
 	}
 	st.state.StatementAuthorityActive = true
 	st.state.StatementFlowsBase = snap.FlowsBase
@@ -1327,9 +1319,9 @@ func (st *riskCapitalStore) resolveProvisionalLatchLocked(snap statementCapitalS
 		flows := 0.0
 		lineIDs := []string{}
 		for _, flow := range snap.Flows {
-			if !utcDateAfter(flow.valueDate, st.state.LatchedAt) {
-				flows += flow.amountBase
-				lineIDs = append(lineIDs, flow.id)
+			if !utcDateAfter(flow.ValueDate, st.state.LatchedAt) {
+				flows += flow.AmountBase
+				lineIDs = append(lineIDs, flow.ID)
 			}
 		}
 		peak, _, _ := st.brakePeakLocked(c)
@@ -1392,9 +1384,9 @@ func (st *riskCapitalStore) resolveLegacyLatchLocked(snap statementCapitalSnapsh
 	flows := 0.0
 	lineIDs := []string{}
 	for _, flow := range snap.Flows {
-		if !utcDateAfter(flow.valueDate, st.state.LatchedAt) {
-			flows += flow.amountBase
-			lineIDs = append(lineIDs, flow.id)
+		if !utcDateAfter(flow.ValueDate, st.state.LatchedAt) {
+			flows += flow.AmountBase
+			lineIDs = append(lineIDs, flow.ID)
 		}
 	}
 	peak, _, _ := st.brakePeakLocked(c)
@@ -1455,7 +1447,7 @@ func (st *riskCapitalStore) GrantOverrideForScope(p rpc.OverrideParams, c *risk.
 // and the credential whose signature Canary verified. Zero for a grant from
 // a terminal.
 type consoleOverrideGrant struct {
-	termsID, deskActionID, verified string
+	TermsID, DeskActionID, Verified string
 }
 
 // GrantConsoleOverrideForScope records an override the owner confirmed on
@@ -1464,7 +1456,7 @@ type consoleOverrideGrant struct {
 // terms answers with the override they granted (replay true) and grants no
 // second one.
 func (st *riskCapitalStore) GrantConsoleOverrideForScope(p rpc.OverrideParams, c *risk.Constitution, scope brokerStateScope, g consoleOverrideGrant) (rpc.OverrideRecord, bool, error) {
-	if g.termsID == "" || g.verified == "" {
+	if g.TermsID == "" || g.Verified == "" {
 		return rpc.OverrideRecord{}, false, fmt.Errorf("a console override needs the terms and the verified device")
 	}
 	return st.grantOverride(p, c, scope, g)
@@ -1554,7 +1546,7 @@ func (st *riskCapitalStore) grantOverride(p rpc.OverrideParams, c *risk.Constitu
 			return rpc.OverrideRecord{}, false, err
 		}
 	}
-	if o, ok := st.overrideByTermsLocked(g.termsID); ok {
+	if o, ok := st.overrideByTermsLocked(g.TermsID); ok {
 		return o, true, nil
 	}
 	now := st.now().UTC()
@@ -1573,9 +1565,9 @@ func (st *riskCapitalStore) grantOverride(p rpc.OverrideParams, c *risk.Constitu
 		"control": rec.Control, "reason": rec.Reason, "expires_at": rec.ExpiresAt,
 		"policy_fingerprint": rec.PolicyFingerprint,
 	}
-	if g.termsID != "" {
-		rec.GrantedFrom, rec.Verified, rec.TermsID = rpc.OverrideGrantedFromConsole, g.verified, g.termsID
-		entry["granted_from"], entry["verified"], entry["terms_id"], entry["desk_action_id"] = rec.GrantedFrom, rec.Verified, rec.TermsID, g.deskActionID
+	if g.TermsID != "" {
+		rec.GrantedFrom, rec.Verified, rec.TermsID = rpc.OverrideGrantedFromConsole, g.Verified, g.TermsID
+		entry["granted_from"], entry["verified"], entry["terms_id"], entry["desk_action_id"] = rec.GrantedFrom, rec.Verified, rec.TermsID, g.DeskActionID
 	}
 	st.state.Overrides = append(st.state.Overrides, rec)
 	st.appendRiskPolicyJournal(entry)
@@ -2251,27 +2243,6 @@ func (st *riskCapitalStore) RecordDeskGovernanceEvent(entry map[string]any) erro
 		Projection: corestore.EventProjection{RiskPolicyEvent: &projection},
 	}})
 	return err
-}
-
-// journalRiskPolicyTransition records manager status transitions
-// (active/absent/drift/error) with full policy identity.
-func (s *Server) journalRiskPolicyTransition(prev, next string, c *risk.Constitution) {
-	entry := map[string]any{
-		"version": 1, "at": time.Now().UTC(), "kind": "policy_status", "from": prev, "to": next,
-	}
-	if c != nil {
-		entry["policy_id"] = c.PolicyID
-		entry["policy_version"] = c.PolicyVersion
-		entry["fingerprint_version"] = rpc.RiskConstitutionFingerprintVersion
-		entry["policy_fingerprint"] = c.FingerprintKey()
-	}
-	if s.policies.riskCapital != nil {
-		_ = s.policies.riskCapital.RecordDeskGovernanceEvent(entry)
-	} else {
-		// Legacy unit/import helper only. A started daemon always binds the
-		// risk capital store before policy reload can emit transitions.
-		appendRiskPolicyJournal(entry)
-	}
 }
 
 func (st *riskCapitalStore) warn(format string, args ...any) {

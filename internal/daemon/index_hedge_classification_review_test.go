@@ -15,7 +15,7 @@ import (
 func TestIndexHedgeToNeutralPassesTheDrawdownBrakeAndPastItDoesNot(t *testing.T) {
 	s, st, _, _ := brakeTestServer(t)
 	keepMandateEvaluationAt(t, s, mandateReductionBook(mandateReductionStock("SPY", 9101, 3000, 50)), 0.5)
-	st.now = s.now
+	st.SetNow(s.now)
 	c := s.policies.riskPolicies.snapshot().policy
 	reconcileNow(t, st)
 	st.Observe(260000, mandateTestNow.Add(-3*time.Minute), c, testLiveObserveScope, true)

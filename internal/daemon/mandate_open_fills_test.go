@@ -74,7 +74,7 @@ func TestOpeningFillsClearTheFlowHoldTheyRaised(t *testing.T) {
 		t.Helper()
 		st := newTestRiskCapitalStore(t)
 		clock := utc(14, 29, 0)
-		st.now = func() time.Time { return clock }
+		st.SetNow(func() time.Time { return clock })
 		c := testMandateConstitution()
 		reconcileNow(t, st)
 		rt := &fillQuoteRuntime{records: map[string]fillQuoteStored{}, claimed: map[string]bool{}}

@@ -23,7 +23,7 @@ import (
 func brakeMandateStore(t *testing.T, c *risk.Constitution) (*riskCapitalStore, time.Time) {
 	t.Helper()
 	st := newTestRiskCapitalStore(t)
-	st.now = func() time.Time { return mandateTestNow }
+	st.SetNow(func() time.Time { return mandateTestNow })
 	reconcileNow(t, st)
 	if _, err := st.ApplyCapitalEventForPolicy(rpc.CapitalEventParams{Type: "deposit", AmountBase: 10000}, rpc.OrderOriginHumanTTY, c); err != nil {
 		t.Fatal(err)
@@ -56,10 +56,10 @@ func brakeMandateDrawdowns(t *testing.T, st *riskCapitalStore, c *risk.Constitut
 func TestBrakeMeasuresTheFallFromTheMandatesConfirmedHigh(t *testing.T) {
 	c := testMandateConstitution()
 	st, at := brakeMandateStore(t, c)
-	if st.state.Mandate == nil || st.state.Mandate.FlowsAtStart == 0 {
-		t.Fatalf("fixture: the mandate series must start with flows on the books: %+v", st.state.Mandate)
+	if st.StateForTest().Mandate == nil || st.StateForTest().Mandate.FlowsAtStart == 0 {
+		t.Fatalf("fixture: the mandate series must start with flows on the books: %+v", st.StateForTest().Mandate)
 	}
-	if stored, mark := st.state.AdjustedPeakBase, st.state.Mandate.HWMAdjustedEquity-st.state.Mandate.FlowsAtStart; stored <= mark {
+	if stored, mark := st.StateForTest().AdjustedPeakBase, st.StateForTest().Mandate.HWMAdjustedEquity-st.StateForTest().Mandate.FlowsAtStart; stored <= mark {
 		t.Fatalf("fixture: the stored peak %.0f must sit above the mandate's mark %.0f", stored, mark)
 	}
 	brake, capital := brakeMandateDrawdowns(t, st, c)
@@ -124,7 +124,7 @@ func TestBrakePeakSourceChangeIsJournaled(t *testing.T) {
 		t.Fatalf("the first reading under a mandate journals its source once: %v", entries)
 	}
 	// The state an older daemon persisted carries no source.
-	st.state.BrakePeakFromMandate = false
+	st.StateForTest().BrakePeakFromMandate = false
 	observeWithPnL(st, c, 300400, 400, at.Add(7*time.Minute))
 	entries := brakeJournalKinds(t, kind)
 	if last := entries[len(entries)-1]; len(entries) != 2 || last["source"] != "mandate" || last["stored_peak_base"] != 291000.0 || last["mandate_peak_base"] != 290400.0 || last["brake_peak_base"] != 290400.0 {

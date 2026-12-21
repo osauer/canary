@@ -74,7 +74,7 @@ func (s *Server) evaluateRiskPolicyV3Reconciliation() (extended bool) {
 	if s.now != nil {
 		now = s.now()
 	}
-	if err := s.policies.riskCapital.retainReconValuation(rep, mutationScope); err != nil {
+	if err := s.policies.riskCapital.RetainReconValuation(rep, mutationScope); err != nil {
 		s.warnf("risk-policy reconciliation valuation evidence could not be retained: %v", err)
 		s.engines.reconEvaluations.record(rep.ReportID, "the comparison evidence could not be retained")
 		return false

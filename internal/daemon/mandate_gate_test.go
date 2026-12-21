@@ -67,7 +67,7 @@ func mandateTestServer(t *testing.T, c *risk.Constitution) (*Server, *riskCapita
 		}
 		return receipt, nil
 	}
-	st.now = srv.now
+	st.SetNow(srv.now)
 	srv.policies.riskPolicies.active = c
 	st.Observe(300000, mandateTestNow.Add(-2*time.Minute), c, testLiveObserveScope, true)
 	// The premium limits are shares of the account's net liquidation value,
@@ -297,7 +297,7 @@ func TestMandateScheduledVerdictCountsAnObservationLandingAsItStarts(t *testing.
 		}
 		return now
 	}
-	st.now = srv.now
+	st.SetNow(srv.now)
 
 	res := srv.evaluateMandate(t.Context(), false)
 	if res.Verdict == nil || res.Verdict.Status != mandate.StatusReduce || !res.Verdict.Capital.Known {
@@ -536,7 +536,7 @@ func TestMandateAbsentChangesNothing(t *testing.T) {
 	if _, err := srv.previewOrder(t.Context(), brakeStockBuy()); err != nil {
 		t.Fatalf("buy without a mandate: %v", err)
 	}
-	if st.state.Mandate != nil {
+	if st.StateForTest().Mandate != nil {
 		t.Fatal("an observation without a mandate wrote mandate state")
 	}
 }
@@ -563,12 +563,12 @@ func TestMandateIncompleteTableRefusesAdditions(t *testing.T) {
 // drawdown, and starts again when started_at changes.
 func TestMandateCapitalStateHighWaterMarkAndFlows(t *testing.T) {
 	st := newTestRiskCapitalStore(t)
-	st.now = func() time.Time { return mandateTestNow }
+	st.SetNow(func() time.Time { return mandateTestNow })
 	c := testMandateConstitution()
 	reconcileNow(t, st)
 	before := mandateTestNow.Add(-20 * 24 * time.Hour) // before the start: not observed by the mandate
 	st.Observe(400000, before, c, testLiveObserveScope, true)
-	if st.state.Mandate != nil {
+	if st.StateForTest().Mandate != nil {
 		t.Fatal("an observation before the start seeded the mandate")
 	}
 	// Each move is the book's own P&L, as the broker reports it.
@@ -596,7 +596,7 @@ func TestMandateCapitalStateHighWaterMarkAndFlows(t *testing.T) {
 	}
 	// A new start date starts the series again from the next observation.
 	c.Mandate.StartedAt = "2026-10-14"
-	st.now = func() time.Time { return mandateTestNow.Add(time.Minute) }
+	st.SetNow(func() time.Time { return mandateTestNow.Add(time.Minute) })
 	st.Observe(245000, mandateTestNow.Add(time.Minute), c, testLiveObserveScope, true)
 	capital, _ = st.MandateCapitalForScope(c, brokerStateScope{}, mandateTestNow.Add(time.Minute))
 	if !capital.Known || capital.DrawdownBase != 0 || capital.FlowsSinceStart != 0 || capital.BudgetBase != 175000 {
@@ -614,7 +614,7 @@ func TestMandateCapitalStateHighWaterMarkAndFlows(t *testing.T) {
 // lower of the two, so a spike can never read as a drawdown from then on.
 func TestMandateHighWaterMarkIgnoresASingleGlitch(t *testing.T) {
 	st := newTestRiskCapitalStore(t)
-	st.now = func() time.Time { return mandateTestNow }
+	st.SetNow(func() time.Time { return mandateTestNow })
 	c := testMandateConstitution()
 	reconcileNow(t, st)
 	at := mandateTestNow.Add(-time.Hour)
@@ -659,7 +659,7 @@ func observeWithPnLCash(st *riskCapitalStore, c *risk.Constitution, equity, cash
 func mandateFlowTestStore(t *testing.T) (*riskCapitalStore, *risk.Constitution, time.Time, func() mandate.Capital) {
 	t.Helper()
 	st := newTestRiskCapitalStore(t)
-	st.now = func() time.Time { return mandateTestNow }
+	st.SetNow(func() time.Time { return mandateTestNow })
 	c := testMandateConstitution()
 	reconcileNow(t, st)
 	at := mandateTestNow.Add(-time.Hour)
@@ -756,9 +756,9 @@ func TestMandateUnexplainedEquityMoveHoldsTheRoom(t *testing.T) {
 		if got := capital(); !suspected(t, got) {
 			t.Fatalf("not suspected: %+v", got)
 		}
-		st.mu.Lock()
-		st.state.StatementCoverageTo = at
-		st.mu.Unlock()
+		st.LockForTest()
+		st.StateForTest().StatementCoverageTo = at
+		st.UnlockForTest()
 		observeWithPnL(st, c, 280200, 200, at.Add(30*time.Minute))
 		if got := capital(); !got.Known {
 			t.Fatalf("a statement covering the day did not clear it: %v", got.Reasons)
@@ -767,7 +767,7 @@ func TestMandateUnexplainedEquityMoveHoldsTheRoom(t *testing.T) {
 	t.Run("overnight the new session's own P&L is the yardstick", func(t *testing.T) {
 		st, c, at, _ := mandateFlowTestStore(t)
 		next := at.Add(24 * time.Hour)
-		st.now = func() time.Time { return next.Add(time.Minute) }
+		st.SetNow(func() time.Time { return next.Add(time.Minute) })
 		observeWithPnL(st, c, 280000, 100, next)
 		if got, _ := st.MandateCapitalForScope(c, brokerStateScope{}, next.Add(time.Minute)); !suspected(t, got) {
 			t.Fatalf("an overnight drop the new session's P&L does not explain passed: %+v", got)
@@ -1191,7 +1191,7 @@ func TestMandateGatePreviewPassesABillAndRefusesABond(t *testing.T) {
 	c.Capital.BaseCurrency = "USD" // the rig's account base
 	rig.srv.policies.riskPolicies.active = c
 	st := newTestRiskCapitalStore(t)
-	st.now = rig.srv.now
+	st.SetNow(rig.srv.now)
 	reconcileNow(t, st)
 	st.Observe(300000, rig.now.Add(-2*time.Minute), c, testLiveObserveScope, true)
 	rig.srv.policies.riskCapital = st
@@ -1244,7 +1244,7 @@ func TestMandateFlowCheckSurvivesTheBrokerDailyPnLReset(t *testing.T) {
 		t.Helper()
 		clock := utc(15, 14, 0)
 		st := newTestRiskCapitalStore(t)
-		st.now = func() time.Time { return clock }
+		st.SetNow(func() time.Time { return clock })
 		c := testMandateConstitution()
 		reconcileNow(t, st)
 		read := func(at time.Time, equity, pnl float64) {
@@ -1289,9 +1289,9 @@ func TestMandateFlowCheckSurvivesTheBrokerDailyPnLReset(t *testing.T) {
 		}
 		// Saturday morning's fetch reconciles Friday's statement: its
 		// coverage date is Friday, the UTC date before the reading's.
-		st.mu.Lock()
-		st.state.StatementCoverageTo = utc(16, 0, 0)
-		st.mu.Unlock()
+		st.LockForTest()
+		st.StateForTest().StatementCoverageTo = utc(16, 0, 0)
+		st.UnlockForTest()
 		read(utc(17, 6, 30), 234000, 0)
 		known("after the Friday statement")
 	})
@@ -1307,7 +1307,7 @@ func TestMandateFlowCheckIgnoresAPnLJumpWhileEquityStandsStill(t *testing.T) {
 	utc := func(day, hour, minute int) time.Time { return time.Date(2026, 10, day, hour, minute, 0, 0, time.UTC) }
 	clock := utc(18, 14, 0)
 	st := newTestRiskCapitalStore(t)
-	st.now = func() time.Time { return clock }
+	st.SetNow(func() time.Time { return clock })
 	c := testMandateConstitution()
 	reconcileNow(t, st)
 	read := func(at time.Time, equity, pnl float64) {
@@ -1345,7 +1345,7 @@ func TestMandateFlowCheckReadsAMarkMoveWithCashAndQuantitiesUnchangedAsMarks(t *
 	fresh := func(t *testing.T) (*riskCapitalStore, *risk.Constitution, func(at time.Time, equity, cash, pnl float64, book string), func() mandate.Capital) {
 		clock := utc(19, 7, 58)
 		st := newTestRiskCapitalStore(t)
-		st.now = func() time.Time { return clock }
+		st.SetNow(func() time.Time { return clock })
 		c := testMandateConstitution()
 		reconcileNow(t, st)
 		read := func(at time.Time, equity, cash, pnl float64, book string) {
@@ -1412,7 +1412,7 @@ func TestMandateRealFlowSuspicionSurvivesTheMarketMovingBack(t *testing.T) {
 	utc := func(day, hour, minute int) time.Time { return time.Date(2026, 10, day, hour, minute, 0, 0, time.UTC) }
 	clock := utc(18, 14, 0)
 	st := newTestRiskCapitalStore(t)
-	st.now = func() time.Time { return clock }
+	st.SetNow(func() time.Time { return clock })
 	c := testMandateConstitution()
 	reconcileNow(t, st)
 	read := func(at time.Time, equity, pnl float64) {

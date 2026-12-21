@@ -206,7 +206,7 @@ func TestDrawdownRecoveryDoesNotDependOnReminderRevision(t *testing.T) {
 			}
 			*now = now.Add(time.Minute)
 			store.Observe(250000, *now, c, testLiveObserveScope, true)
-			if store.state.BlockLatched || recoveryEvents(t, store) != 1 || store.state.AdjustedPeakBase != 260000 {
+			if store.StateForTest().BlockLatched || recoveryEvents(t, store) != 1 || store.StateForTest().AdjustedPeakBase != 260000 {
 				t.Fatal("revision interfered with authorised automatic brake release")
 			}
 		})

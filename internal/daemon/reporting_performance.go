@@ -79,10 +79,10 @@ func buildReportingPerformance(statements []flexstmt.Statement, now time.Time) r
 	}
 	sort.Slice(result.Days, func(i, j int) bool { return result.Days[i].Day < result.Days[j].Day })
 	for _, flow := range merged.flows {
-		if flow.amountBase == 0 {
+		if flow.AmountBase == 0 {
 			continue
 		}
-		result.Flows = append(result.Flows, rpc.PerformanceFlow{Day: flow.valueDate.UTC().Format(performanceDayFormat), Type: performanceFlowType(flow), AmountBase: flow.amountBase})
+		result.Flows = append(result.Flows, rpc.PerformanceFlow{Day: flow.ValueDate.UTC().Format(performanceDayFormat), Type: performanceFlowType(flow), AmountBase: flow.AmountBase})
 	}
 	sort.SliceStable(result.Flows, func(i, j int) bool { return result.Flows[i].Day < result.Flows[j].Day })
 	result.Evidence = rpc.ReportingPerformanceEvidence{
@@ -103,11 +103,11 @@ func buildReportingPerformance(statements []flexstmt.Statement, now time.Time) r
 
 func performanceFlowType(flow reconFlow) string {
 	switch {
-	case strings.HasPrefix(flow.typ, "Transfer ") && flow.amountBase < 0:
+	case strings.HasPrefix(flow.Type, "Transfer ") && flow.AmountBase < 0:
 		return rpc.PerformanceFlowTransferOut
-	case strings.HasPrefix(flow.typ, "Transfer "):
+	case strings.HasPrefix(flow.Type, "Transfer "):
 		return rpc.PerformanceFlowTransferIn
-	case flow.amountBase < 0:
+	case flow.AmountBase < 0:
 		return rpc.PerformanceFlowWithdrawal
 	default:
 		return rpc.PerformanceFlowDeposit

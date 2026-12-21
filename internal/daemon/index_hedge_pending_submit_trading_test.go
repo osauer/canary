@@ -16,7 +16,7 @@ import (
 func TestIndexHedgeAuthorityPendingSalesCannotPassNeutral(t *testing.T) {
 	s := hedgeOrderServer(t, 25, mandateReductionStock("SPY", 9101, 3000, 50))
 	s.policies.riskCapital = newTestRiskCapitalStore(t)
-	s.policies.riskCapital.now = s.now
+	s.policies.riskCapital.SetNow(s.now)
 	reconcileNow(t, s.policies.riskCapital)
 	s.policies.riskCapital.Observe(260000, mandateTestNow.Add(-time.Minute), s.policies.riskPolicies.snapshot().policy, testLiveObserveScope, true)
 	seedMandateHistory(t, s, 0)
@@ -63,7 +63,7 @@ func TestIndexHedgePlacementCountsAWorkingSaleOfAHeldLine(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			s := hedgeOrderServer(t, 25, mandateReductionStock("SPY", 9101, 3000, 50))
 			s.policies.riskCapital = newTestRiskCapitalStore(t)
-			s.policies.riskCapital.now = s.now
+			s.policies.riskCapital.SetNow(s.now)
 			reconcileNow(t, s.policies.riskCapital)
 			s.policies.riskCapital.Observe(260000, mandateTestNow.Add(-time.Minute), s.policies.riskPolicies.snapshot().policy, testLiveObserveScope, true)
 			seedMandateHistory(t, s, 0)

@@ -242,7 +242,7 @@ func TestMandateAdditionsOverrideLiftsTheVolatilityGate(t *testing.T) {
 	}
 	// Expired, the gate binds again.
 	srv.now = func() time.Time { return mandateTestNow.Add(3 * time.Hour) }
-	st.now = srv.now
+	st.SetNow(srv.now)
 	if o := srv.mandateAdditionsOverride(srv.nowUTC()); o != nil {
 		t.Fatalf("an expired override still read: %+v", o)
 	}

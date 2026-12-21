@@ -27,6 +27,42 @@ import (
 // DaemonStateScope is the global scope key for daemon-wide state documents.
 const DaemonStateScope = "daemon"
 
+// Shared corestore state kinds and event constants.
+const (
+	StateKindRiskCapital  = "risk_capital"
+	CoreEventCapital      = "capital_event"
+	CoreEventRiskPolicy   = "risk_policy_event"
+	CoreEventActionRecord = "record"
+	CoreEventOriginDaemon = "daemon_internal"
+)
+
+// DefaultTradingStatePath resolves a filename inside the user's ibkr XDG state dir.
+func DefaultTradingStatePath(filename string) (string, error) {
+	if v := os.Getenv("XDG_STATE_HOME"); v != "" {
+		return filepath.Join(v, "ibkr", filename), nil
+	}
+	home, err := os.UserHomeDir()
+	if err != nil {
+		return "", fmt.Errorf("resolve user home: %w", err)
+	}
+	return filepath.Join(home, ".local", "state", "ibkr", filename), nil
+}
+
+// CoreEventKey builds a deterministic, time-ordered idempotency key for a corestore event.
+func CoreEventKey(prefix string, at time.Time, payload []byte, ordinal int) string {
+	digest := sha256.Sum256(payload)
+	return fmt.Sprintf("%s:%020d:%06d:%s", prefix, at.UTC().UnixNano(), ordinal, hex.EncodeToString(digest[:8]))
+}
+
+// CoreStoreEventKey builds the next corestore event key using the authority head sequence.
+func CoreStoreEventKey(ctx context.Context, core *corestore.Store, prefix string, at time.Time, payload []byte, offset int) (string, error) {
+	head, err := core.AuthorityHead(ctx)
+	if err != nil {
+		return "", err
+	}
+	return CoreEventKey(prefix, at, payload, int(head.LastEventSeq)+offset+1), nil
+}
+
 // MarketAuthorityWriteAttempts caps optimistic CAS retries on market state documents.
 const MarketAuthorityWriteAttempts = 4
 

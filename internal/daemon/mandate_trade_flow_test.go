@@ -23,22 +23,22 @@ import (
 func TestMandateHeldFlowNearZeroDriftKeepsTheCoveringStatement(t *testing.T) {
 	st := newTestRiskCapitalStore(t)
 	clock := time.Date(2026, 11, 2, 14, 0, 0, 0, time.UTC)
-	st.now = func() time.Time { return clock }
+	st.SetNow(func() time.Time { return clock })
 	c := testMandateConstitution()
 	reconcileNow(t, st)
 	read := func(at time.Time, equity, pnl float64) {
 		clock = at
-		st.observeMandateLocked(c, equity, mandatePnLReading{DailyBase: new(pnl), Session: mandateSessionDate(at)}, at, 0, at)
+		st.ObserveMandateLockedForTest(c, equity, mandatePnLReading{DailyBase: new(pnl), Session: mandateSessionDate(at)}, at, 0, at)
 	}
 	read(time.Date(2026, 11, 2, 14, 0, 0, 0, time.UTC), 300000, 0)
 	read(time.Date(2026, 11, 2, 14, 2, 0, 0, time.UTC), 320000, 0)
-	if st.state.Mandate.FlowSuspect == nil {
+	if st.StateForTest().Mandate.FlowSuspect == nil {
 		t.Fatal("setup: the move raised no hold")
 	}
 	read(time.Date(2026, 11, 3, 6, 55, 0, 0, time.UTC), 320000, 100) // the new broker day opens near zero
-	st.state.StatementCoverageTo = time.Date(2026, 11, 2, 0, 0, 0, 0, time.UTC)
+	st.StateForTest().StatementCoverageTo = time.Date(2026, 11, 2, 0, 0, 0, 0, time.UTC)
 	read(time.Date(2026, 11, 3, 6, 57, 0, 0, time.UTC), 320050, 150) // drift near zero, figure changed
-	if s := st.state.Mandate.FlowSuspect; s != nil {
+	if s := st.StateForTest().Mandate.FlowSuspect; s != nil {
 		t.Fatalf("near-zero drift moved the hold past the covering statement: ambiguous at %s", s.PnLResetAmbiguousAt)
 	}
 }
@@ -70,7 +70,7 @@ func TestMandateFlowCheckReadsTradesTheExecutionsCarryAsTrades(t *testing.T) {
 	fresh := func(t *testing.T) (*riskCapitalStore, *risk.Constitution, func(at time.Time, equity, cash, pnl float64, b book, fills []rpc.FillQuoteRecord, complete bool), func() mandate.Capital) {
 		clock := utc(14, 23, 0)
 		st := newTestRiskCapitalStore(t)
-		st.now = func() time.Time { return clock }
+		st.SetNow(func() time.Time { return clock })
 		c := testMandateConstitution()
 		reconcileNow(t, st)
 		read := func(at time.Time, equity, cash, pnl float64, b book, fills []rpc.FillQuoteRecord, complete bool) {
@@ -108,7 +108,7 @@ func TestMandateFlowCheckReadsTradesTheExecutionsCarryAsTrades(t *testing.T) {
 			t.Fatalf("setup: the reconnect reading raised no hold: %+v", got)
 		}
 		read(utc(15, 46, 50), 285100, 114388, -5900, after, trades, true)
-		if got := capital(); !got.Known || st.state.Mandate.FlowSuspect != nil {
+		if got := capital(); !got.Known || st.StateForTest().Mandate.FlowSuspect != nil {
 			t.Fatalf("executions that carry the whole cash and quantity change left the hold: %+v", got)
 		}
 	})

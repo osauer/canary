@@ -36,8 +36,8 @@ func TestMandateOwnerStopAbsentKeyChangesNothing(t *testing.T) {
 	if res.Verdict.Status != mandate.StatusWithin || res.Verdict.OwnerStop != nil || res.Policy.Sleeves.OwnerStopPct != nil {
 		t.Fatalf("verdict %s stop %+v policy %+v", res.Verdict.Status, res.Verdict.OwnerStop, res.Policy.Sleeves)
 	}
-	if st.state.OwnerSleeve != nil {
-		t.Fatalf("state written without the key: %+v", st.state.OwnerSleeve)
+	if st.StateForTest().OwnerSleeve != nil {
+		t.Fatalf("state written without the key: %+v", st.StateForTest().OwnerSleeve)
 	}
 	if kept := srv.engines.mandateVerdicts.kept(); kept.overStreak != 0 || kept.input.OwnerStop != nil {
 		t.Fatalf("streak %d input stop %+v", kept.overStreak, kept.input.OwnerStop)
@@ -63,7 +63,7 @@ func ownerStopServer(t *testing.T, stopPct float64, pos *rpc.PositionsResult) (*
 func stepOwnerStop(t *testing.T, srv *Server, c *risk.Constitution, at time.Time, equity, pnl float64) *rpc.MandateRiskResult {
 	t.Helper()
 	srv.now = func() time.Time { return at }
-	srv.policies.riskCapital.now = srv.now
+	srv.policies.riskCapital.SetNow(srv.now)
 	observeWithPnL(srv.policies.riskCapital, c, equity, pnl, at.Add(-30*time.Second))
 	res := srv.evaluateMandate(t.Context(), false)
 	if res.Verdict == nil || res.Verdict.Status == mandate.StatusUnknown {
@@ -86,7 +86,7 @@ func TestMandateOwnerStopSeriesFollowsTheBookLessTheMachine(t *testing.T) {
 	if s == nil || !s.Known || s.Engaged || s.HWMRiskBase != 230000 || s.RiskBase != 230000 || s.DrawdownPct != 0 || s.StopPct != 25 || s.StartedAt != c.Mandate.StartedAt {
 		t.Fatalf("seeded stop %+v", s)
 	}
-	if st := srv.policies.riskCapital.state.OwnerSleeve; st == nil || !st.Seeded || len(st.Marks) != 1 || st.Marks[mandateConLegID(coreTestConID)].Quantity != 1000 {
+	if st := srv.policies.riskCapital.OwnerSleeveForTest(); st == nil || !st.Seeded || len(st.Marks) != 1 || st.Marks[mandateConLegID(coreTestConID)].Quantity != 1000 {
 		t.Fatalf("state %+v", st)
 	}
 	// The fund falls 10%: 10,000 of machine P&L, the whole move of the equity.
@@ -120,7 +120,7 @@ func TestMandateOwnerStopSeriesFollowsTheBookLessTheMachine(t *testing.T) {
 		t.Fatalf("a confirmed high: %+v", s)
 	}
 	// The state is persisted inside the capital document and round-trips.
-	raw, err := json.Marshal(srv.policies.riskCapital.state)
+	raw, err := srv.policies.riskCapital.MarshalStateForTest()
 	if err != nil || !strings.Contains(string(raw), `"mandate_owner_sleeve"`) {
 		t.Fatalf("document %v: %s", err, raw)
 	}
@@ -190,7 +190,7 @@ func TestMandateOwnerStopEngagesHoldsAndReleases(t *testing.T) {
 	// held as last persisted.
 	stale := at.Add(time.Duration(*c.Capital.MaxEquityAgeMinutes+5) * time.Minute)
 	srv.now = func() time.Time { return stale }
-	srv.policies.riskCapital.now = srv.now
+	srv.policies.riskCapital.SetNow(srv.now)
 	held := srv.evaluateMandate(t.Context(), false).Verdict
 	if held.Status != mandate.StatusUnknown || held.OwnerStop == nil || held.OwnerStop.Known || !held.OwnerStop.Engaged || held.OwnerStop.Over || held.OwnerStop.TargetUseBase != v.OwnerStop.TargetUseBase {
 		t.Fatalf("stale: %s %+v", held.Status, held.OwnerStop)
