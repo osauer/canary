@@ -56,7 +56,7 @@ func TestHandleTickSizeIgnoresStaleReqID(t *testing.T) {
 func encodeTestSystemNotice(tickerID int64, tsMillis int64, code int, msg string) []byte {
 	var b []byte
 	appendVarint := func(field uint64, v uint64) {
-		b = binary.AppendUvarint(b, (field<<3)|0)
+		b = binary.AppendUvarint(b, field<<3)
 		b = binary.AppendUvarint(b, v)
 	}
 	appendString := func(field uint64, s string) {
