@@ -1,6 +1,6 @@
 # Canary — Interactive Brokers (IBKR) MCP Server, Risk-Desk CLI & Go TWS API
 
-Updated: 2026-12-21 07:30 CET. Current release: v4.1.0.
+Updated: 2026-12-21 08:35 CET. Current release: v4.2.0.
 
 ## 1. What it does
 
@@ -83,6 +83,13 @@ Local Go daemon, stdio MCP server (`canary mcp`), JSON CLI (`canary`), paired ap
 - File reproducible bugs at https://github.com/osauer/canary/issues/new/choose, private gateway/account reports at https://osauer.dev/canary/feedback/#private, and security disclosures per https://github.com/osauer/canary/blob/main/SECURITY.md.
 
 ## Recent releases
+
+Version 4.2 hardens the clean-room Go TWS API client (`pkg/ibkr`) by rejecting
+stale tick-size request IDs, fixing connection-pointer lock races in error
+handling and subscription cleanup, stopping contract-details wait timers on
+exit, aligning timestamped code-2129 indicative-disclaimer log severity, and
+splitting `connection.go` and `connector.go` into focused domain files with no
+exported API or policy changes.
 
 Version 4.1 moves the Claude Code PreToolUse safety hook's shell inspection and
 policy engine into the compiled `canary` binary (`internal/agentguard`), leaving

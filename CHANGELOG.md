@@ -2,6 +2,24 @@
 
 All notable changes to this project are documented here. The project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html), and release entries follow [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) categories (Added / Changed / Deprecated / Removed / Fixed / Security).
 
+## v4.2.0 — 2026-12-21 08:35 CET
+
+### What's new
+
+- Hardened the TWS wire client (`pkg/ibkr`) against stale tick-size updates, connection-pointer races during error handling and subscription cleanup, timer leaks on contract-details waits, and inconsistent log severity on timestamped indicative-disclaimer notices.
+- Trading rules, limits, SQLite storage, CLI/MCP surfaces, and exported `pkg/ibkr` APIs behave as in v4.1.0.
+
+### Fixed
+
+- `Connector.handleTickSize` could apply late size/volume ticks from a retired request ID onto a newly resubscribed line; it now rejects mismatched `sub.ReqID` ticks under a single lock acquisition, matching `handleTickPrice` and `handleTickString`.
+- Timestamped code-2129 indicative-disclaimer notices logged at `INFO` instead of `DEBUG` in `Connection.handleSystemNotificationAtEpoch`; both timestamped and untimestamped paths now share one severity switch.
+- `Connector.handleIBKRErrorFrom` read `c.conn` outside `c.mu` when resolving request aliases and `Connector.detachSubscription` read `c.conn` under `c.subMu`; alias resolution now uses the receipt's `origin.connection` with a nil-safe `lookupReqAlias`, and `detachSubscription` reads `c.conn` under `c.mu.RLock()`.
+- Contract-details wire waits (`fetchContractDetailsSymbolWire` and `fetchContractDetailsForContractWire`) used `time.After` inside loops and now stop a `time.NewTimer` on exit.
+
+### Changed
+
+- Split `pkg/ibkr/connection.go` and `pkg/ibkr/connector.go` into focused domain files with no exported API changes, deferred `handleTickPrice` tick-name formatting past the option-leg early return, and removed unused `Connection.orderStatus` and dead connector-level position/portfolio handlers.
+
 ## v4.1.0 — 2026-12-21 07:30 CET
 
 ### What's new
