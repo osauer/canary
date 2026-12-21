@@ -5,8 +5,6 @@ package daemon
 
 import (
 	"context"
-	"crypto/sha256"
-	"encoding/hex"
 	"encoding/json"
 	"fmt"
 	"os"
@@ -17,6 +15,7 @@ import (
 	"time"
 
 	"github.com/osauer/canary/v4/internal/daemon/corestore"
+	"github.com/osauer/canary/v4/internal/daemon/stateio"
 	"github.com/osauer/canary/v4/internal/risk"
 	"github.com/osauer/canary/v4/internal/rpc"
 	"github.com/osauer/canary/v4/internal/rpc/api"
@@ -450,13 +449,7 @@ func normalizeOpaqueIdentities(values []string) []string {
 }
 
 func opaqueIdentity(domain string, values ...string) string {
-	h := sha256.New()
-	h.Write([]byte(strings.TrimSpace(domain)))
-	for _, value := range values {
-		h.Write([]byte{0})
-		h.Write([]byte(strings.TrimSpace(value)))
-	}
-	return "sha256:" + hex.EncodeToString(h.Sum(nil))
+	return stateio.OpaqueIdentity(domain, values...)
 }
 
 func nudgePolicyIdentity(c *risk.Constitution) string {

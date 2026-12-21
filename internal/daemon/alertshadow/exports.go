@@ -5,55 +5,26 @@ package alertshadow
 
 import (
 	"context"
-	"crypto/sha256"
-	"encoding/hex"
 	"strconv"
 	"strings"
 	"time"
 
-	"github.com/osauer/canary/v4/internal/broker"
 	"github.com/osauer/canary/v4/internal/daemon/corestore"
 	"github.com/osauer/canary/v4/internal/daemon/earnings"
+	"github.com/osauer/canary/v4/internal/daemon/stateio"
 	"github.com/osauer/canary/v4/internal/risk"
 	"github.com/osauer/canary/v4/internal/rpc"
 )
 
-const daemonStateScope = "daemon"
+const daemonStateScope = stateio.DaemonStateScope
 
 // BrokerScopeInput names a broker account and trading mode before validation.
-type BrokerScopeInput struct {
-	Kind    broker.Kind
-	Account string
-	Mode    string
-}
+type BrokerScopeInput = stateio.BrokerScope
 
-func (s BrokerScopeInput) brokerField() string {
-	if s.Kind.Normalized() == broker.KindIBKR {
-		return ""
-	}
-	return s.Kind.String()
-}
-
-func (s BrokerScopeInput) keyAccount() string {
-	if field := s.brokerField(); field != "" {
-		return field + ":" + s.Account
-	}
-	return s.Account
-}
-
-type brokerStateScope = BrokerScopeInput
+type brokerStateScope = stateio.BrokerScope
 
 func brokerScopeConcrete(scope brokerStateScope) bool {
-	account := strings.TrimSpace(scope.Account)
-	if account == "" || strings.EqualFold(account, "All") || strings.ContainsAny(account, ", \t") {
-		return false
-	}
-	switch scope.Mode {
-	case rpc.AccountModePaper, rpc.AccountModeLive:
-		return true
-	default:
-		return false
-	}
+	return scope.Concrete()
 }
 
 // AutomaticNotice names one waiting pre-authorised submission record for the
@@ -133,13 +104,7 @@ func orderViewKey(view rpc.OrderView) string {
 }
 
 func opaqueIdentity(domain string, values ...string) string {
-	h := sha256.New()
-	h.Write([]byte(strings.TrimSpace(domain)))
-	for _, value := range values {
-		h.Write([]byte{0})
-		h.Write([]byte(strings.TrimSpace(value)))
-	}
-	return "sha256:" + hex.EncodeToString(h.Sum(nil))
+	return stateio.OpaqueIdentity(domain, values...)
 }
 
 func nonIssuerEarningsSecurityType(secType string) (string, bool) {

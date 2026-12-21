@@ -10,6 +10,7 @@ import (
 	"fmt"
 	"github.com/osauer/canary/v4/internal/broker"
 	"github.com/osauer/canary/v4/internal/daemon/corestore"
+	"github.com/osauer/canary/v4/internal/daemon/stateio"
 	"github.com/osauer/canary/v4/internal/dial"
 	"github.com/osauer/canary/v4/internal/rpc"
 	ibkrlib "github.com/osauer/canary/v4/pkg/ibkr"
@@ -239,7 +240,7 @@ func writeAuthorityWatermark(path string, head corestore.AuthorityHead) error {
 		// an empty or partial file, and the next open fails closed on it.
 		var err error
 		if fastSync {
-			err = writePrivateState(path, encoded, false)
+			err = writePrivateStateAtomic(path, encoded)
 		} else {
 			err = writeSyncedPrivateStateAtomic(path, encoded)
 		}
@@ -276,48 +277,19 @@ func writeAuthorityWatermark(path string, head corestore.AuthorityHead) error {
 	return nil
 }
 
-// brokerStateScope is the identity scoped state binds to. A zero Kind means
-// IBKR, so a record written before the second broker keeps its meaning, and
-// every comparison normalises it.
-type brokerStateScope struct {
-	Kind    broker.Kind
-	Account string
-	Mode    string
-}
-
-// brokerField is what a record body stores in its omitempty broker field: nothing
-// for IBKR, so its bytes never change, and the kind for any other broker.
-func (s brokerStateScope) brokerField() string {
-	if s.Kind.Normalized() == broker.KindIBKR {
-		return ""
-	}
-	return s.Kind.String()
-}
-
-// keyAccount is the account as a persisted key or fingerprint names it: IBKR's
-// bare, so its bytes never change, and any other broker's behind its kind, inside
-// the account field and never in front of a family prefix, because readers parse
-// by prefix first. An IBKR account never contains a colon.
-func (s brokerStateScope) keyAccount() string {
-	if field := s.brokerField(); field != "" {
-		return field + ":" + s.Account
-	}
-	return s.Account
-}
+// brokerStateScope is the identity scoped state binds to.
+type brokerStateScope = stateio.BrokerScope
 
 // recordScope rebuilds a scope from a record body's broker, account and mode. An
 // IBKR body names no broker, and the zero kind reads as IBKR.
 func recordScope(kind, account, mode string) brokerStateScope {
-	return brokerStateScope{Kind: broker.Kind(kind), Account: account, Mode: mode}
+	return stateio.RecordScope(kind, account, mode)
 }
 
 // scopeFromKeyAccount rebuilds a scope from a key's account field: the field is
 // cut at its first colon when what precedes it is a broker this build knows.
 func scopeFromKeyAccount(field, mode string) brokerStateScope {
-	if kind, account, found := strings.Cut(field, ":"); found && broker.Kind(kind).Valid() {
-		return brokerStateScope{Kind: broker.Kind(kind), Account: account, Mode: mode}
-	}
-	return brokerStateScope{Account: field, Mode: mode}
+	return stateio.ScopeFromKeyAccount(field, mode)
 }
 
 // statusMode is the account mode a trading status carries: IBKR's derived from
@@ -338,11 +310,7 @@ func (s *Server) currentBrokerStateScope() brokerStateScope {
 
 // scopeOfSeam reads the seam's scope; IBKR keeps its zero kind.
 func scopeOfSeam(scope broker.Scope) brokerStateScope {
-	out := brokerStateScope{Account: scope.Account, Mode: scope.Mode}
-	if scope.Kind.Normalized() != broker.KindIBKR {
-		out.Kind = scope.Kind
-	}
-	return out
+	return stateio.ScopeOfSeam(scope)
 }
 
 // scopeSource is the daemon's one source of its scope: the broker instance's.
@@ -408,57 +376,30 @@ func brokerStateScopeFromSnapshot(configuredAccount, endpointAccount string, por
 }
 
 func brokerScopeAccountConcrete(account string) bool {
-	account = strings.TrimSpace(account)
-	if account == "" || strings.EqualFold(account, "All") {
-		return false
-	}
-	// A managedAccounts frame can carry several accounts (comma-separated)
-	// for multi-account logins. That is a session aggregate, not a single
-	// account identity — anything that does not trim to one token is
-	// non-concrete and scoped state fails closed.
-	return !strings.ContainsAny(account, ", \t")
+	return stateio.BrokerScopeAccountConcrete(account)
 }
 
 // brokerScopeConcrete reports whether the scope names one concrete account
 // with a known paper/live mode — the only identity scoped trading state may
 // bind to.
 func brokerScopeConcrete(scope brokerStateScope) bool {
-	if !brokerScopeAccountConcrete(scope.Account) {
-		return false
-	}
-	switch scope.Mode {
-	case rpc.AccountModePaper, rpc.AccountModeLive:
-		return true
-	default:
-		return false
-	}
+	return scope.Concrete()
 }
 
 func sameBrokerScope(a, b brokerStateScope) bool {
-	return a.Kind.Normalized() == b.Kind.Normalized() && strings.EqualFold(strings.TrimSpace(a.Account), strings.TrimSpace(b.Account)) &&
-		strings.EqualFold(strings.TrimSpace(a.Mode), strings.TrimSpace(b.Mode))
+	return a.Same(b)
 }
 
 func brokerScopedModeMatches(rowMode, scopeMode string) bool {
-	scopeMode = strings.TrimSpace(scopeMode)
-	if scopeMode == "" || scopeMode == rpc.AccountModeUnknown {
-		return true
-	}
-	return strings.EqualFold(strings.TrimSpace(rowMode), scopeMode)
+	return stateio.BrokerScopedModeMatches(rowMode, scopeMode)
 }
 
 func brokerScopeIsUnfiltered(scope brokerStateScope) bool {
-	return strings.TrimSpace(scope.Account) == "" && strings.TrimSpace(scope.Mode) == ""
+	return scope.IsUnfiltered()
 }
 
 func brokerScopedAccountMatches(rowAccount string, scope brokerStateScope) bool {
-	if brokerScopeIsUnfiltered(scope) {
-		return true
-	}
-	if !brokerScopeAccountConcrete(scope.Account) {
-		return false
-	}
-	return strings.EqualFold(strings.TrimSpace(rowAccount), scope.Account)
+	return scope.AccountMatches(rowAccount)
 }
 
 func orderViewMatchesBrokerScope(view rpc.OrderView, scope brokerStateScope) bool {
@@ -485,56 +426,18 @@ func defaultDaemonDatabasePath() (string, error) {
 }
 
 func ensurePrivateStateDir(path string) error {
-	dir := filepath.Dir(path)
-	if err := os.MkdirAll(dir, 0o700); err != nil {
-		return fmt.Errorf("mkdir %s: %w", dir, err)
-	}
-	return nil
+	return stateio.EnsurePrivateStateDir(path)
 }
 
 func writePrivateStateAtomic(path string, data []byte) error {
-	return writePrivateState(path, data, false)
-}
-
-func writePrivateState(path string, data []byte, syncBeforeRename bool) error {
-	if err := ensurePrivateStateDir(path); err != nil {
-		return err
-	}
-	base := filepath.Base(path)
-	tmp, err := os.CreateTemp(filepath.Dir(path), base+".tmp.*")
-	if err != nil {
-		return fmt.Errorf("create temp: %w", err)
-	}
-	tmpPath := tmp.Name()
-	defer func() {
-		_ = tmp.Close()
-		_ = os.Remove(tmpPath)
-	}()
-	if _, err := tmp.Write(data); err != nil {
-		return fmt.Errorf("write temp: %w", err)
-	}
-	if err := tmp.Chmod(0o600); err != nil {
-		return fmt.Errorf("chmod temp: %w", err)
-	}
-	if syncBeforeRename {
-		if err := tmp.Sync(); err != nil {
-			return fmt.Errorf("sync temp: %w", err)
-		}
-	}
-	if err := tmp.Close(); err != nil {
-		return fmt.Errorf("close temp: %w", err)
-	}
-	if err := os.Rename(tmpPath, path); err != nil {
-		return fmt.Errorf("rename %s: %w", path, err)
-	}
-	return nil
+	return stateio.WritePrivateStateAtomic(path, data)
 }
 
 // writeSyncedPrivateStateAtomic is writePrivateStateAtomic with the temporary
 // file synced before the rename, for files a crash must never leave torn. The
 // caller syncs the directory.
 func writeSyncedPrivateStateAtomic(path string, data []byte) error {
-	return writePrivateState(path, data, true)
+	return stateio.WriteSyncedPrivateStateAtomic(path, data)
 }
 
 // ErrPersistenceInUse means another process owns the daemon state database.

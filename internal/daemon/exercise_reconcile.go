@@ -226,7 +226,7 @@ func (s *Server) handleOpportunitiesReconcileExercise(ctx context.Context, req *
 	if err != nil {
 		return nil, err
 	}
-	resolution := exerciseResolution{Broker: scope.brokerField(), Account: scope.Account, Mode: scope.Mode, RequestRef: p.RequestRef, Revision: p.Revision, EvidenceID: p.EvidenceID, EvidenceKey: evidence[0].Key, At: s.orderNow(), Provenance: exerciseHumanEvidenceProvenance}
+	resolution := exerciseResolution{Broker: scope.BrokerField(), Account: scope.Account, Mode: scope.Mode, RequestRef: p.RequestRef, Revision: p.Revision, EvidenceID: p.EvidenceID, EvidenceKey: evidence[0].Key, At: s.orderNow(), Provenance: exerciseHumanEvidenceProvenance}
 	resolutions.Resolutions[selected.Event.PreviewTokenID] = resolution
 	raw, err := json.Marshal(resolutions)
 	if err != nil {

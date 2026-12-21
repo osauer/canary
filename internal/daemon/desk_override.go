@@ -72,7 +72,7 @@ func (s *Server) handleDeskOverridePrepare(_ context.Context, req *rpc.Request) 
 	if err != nil {
 		return rpc.DeskOverridePrepared{}, err
 	}
-	terms := rpc.DeskOverrideTerms{Version: 1, Kind: rpc.DeskOverrideTermsKind, ID: id, Broker: scope.brokerField(), AccountID: scope.Account, AccountMode: scope.Mode,
+	terms := rpc.DeskOverrideTerms{Version: 1, Kind: rpc.DeskOverrideTermsKind, ID: id, Broker: scope.BrokerField(), AccountID: scope.Account, AccountMode: scope.Mode,
 		Control: control, Reason: reason, Hours: in.Hours, ConfirmBefore: s.nowUTC().Add(deskOverrideConfirmWindow)}
 	raw, err := json.Marshal(terms)
 	if err != nil {

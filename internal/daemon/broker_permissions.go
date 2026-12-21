@@ -62,7 +62,7 @@ type brokerPermissionStore struct {
 }
 
 func brokerPermissionKey(scope brokerStateScope, class string) string {
-	return scope.keyAccount() + "|" + scope.Mode + "|" + class
+	return scope.KeyAccount() + "|" + scope.Mode + "|" + class
 }
 
 func (p *brokerPermissionStore) bindCore(ctx context.Context, core *corestore.Store) error {

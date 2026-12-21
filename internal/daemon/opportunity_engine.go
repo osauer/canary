@@ -341,7 +341,7 @@ func (e *opportunityEngine) refresh(ctx context.Context, show bool) (rpc.Opportu
 		snap.Trading = status.Trading
 		snap.AccountID = scope.Account
 		snap.AccountMode = scope.Mode
-		snap.Broker = scope.brokerField()
+		snap.Broker = scope.BrokerField()
 		snap.Blockers = blockers
 		if installErr := e.installSnapshot(snap, show); installErr != nil {
 			return e.Snapshot(false), installErr
@@ -361,7 +361,7 @@ func (e *opportunityEngine) refresh(ctx context.Context, show bool) (rpc.Opportu
 		snap.Trading = status.Trading
 		snap.AccountID = scope.Account
 		snap.AccountMode = scope.Mode
-		snap.Broker = scope.brokerField()
+		snap.Broker = scope.BrokerField()
 		snap.Blockers = blockers
 		if installErr := e.installSnapshot(snap, show); installErr != nil {
 			return e.Snapshot(false), installErr
@@ -380,7 +380,7 @@ func (e *opportunityEngine) refresh(ctx context.Context, show bool) (rpc.Opportu
 		snap.Trading = status.Trading
 		snap.AccountID = scope.Account
 		snap.AccountMode = scope.Mode
-		snap.Broker = scope.brokerField()
+		snap.Broker = scope.BrokerField()
 		snap.Blockers = blockers
 		if err := e.installSnapshot(snap, show); err != nil {
 			return e.Snapshot(false), err
@@ -421,7 +421,7 @@ func (e *opportunityEngine) refresh(ctx context.Context, show bool) (rpc.Opportu
 		EffectiveRevision:          effectiveRevision,
 		AccountID:                  scope.Account,
 		AccountMode:                scope.Mode,
-		Broker:                     scope.brokerField(),
+		Broker:                     scope.BrokerField(),
 		PolicyID:                   policy.PolicyID,
 		PolicyVersion:              policy.PolicyVersion,
 		PolicyFingerprint:          policyStatus.Fingerprint,
@@ -445,7 +445,7 @@ func (e *opportunityEngine) installScoped(snap rpc.OpportunitySnapshot, scope br
 		shell.Status = snap.Status
 		shell.PolicyStatus = snap.PolicyStatus
 		shell.Trading = snap.Trading
-		shell.Blockers = opportunityScopeBlockers(scope.brokerField(), scope.Account, scope.Mode, current)
+		shell.Blockers = opportunityScopeBlockers(scope.BrokerField(), scope.Account, scope.Mode, current)
 		if err := e.installSnapshot(shell, show); err != nil {
 			return e.Snapshot(false), err
 		}
@@ -971,7 +971,7 @@ func (e *opportunityEngine) Ignore(p rpc.OpportunityIgnoreParams) rpc.Opportunit
 	ev := opportunityEvent{At: now, Type: "ignored", Key: key, Revision: strings.TrimSpace(p.Revision), Reason: strings.TrimSpace(p.Reason), Message: "opportunity ignored",
 		AccountID:   scope.Account,
 		AccountMode: scope.Mode,
-		Broker:      scope.brokerField()}
+		Broker:      scope.BrokerField()}
 	if err := e.appendEvent(ev); err != nil {
 		return rpc.OpportunityIgnoreResult{Accepted: false, Key: key, Revision: strings.TrimSpace(p.Revision), Message: "opportunity ignore was not persisted", AsOf: now}
 	}
@@ -1224,7 +1224,7 @@ func opportunityRevision(policy rpc.Fingerprint, sources rpc.OpportunitySourceFi
 		Mode        string                            `json:"mode"`
 		Sources     rpc.OpportunitySourceFingerprints `json:"sources"`
 		Opportunity []string                          `json:"opportunity"`
-	}{Policy: policy, Account: strings.ToUpper(strings.TrimSpace(scope.keyAccount())), Mode: strings.ToLower(strings.TrimSpace(scope.Mode)), Sources: sources}
+	}{Policy: policy, Account: strings.ToUpper(strings.TrimSpace(scope.KeyAccount())), Mode: strings.ToLower(strings.TrimSpace(scope.Mode)), Sources: sources}
 	for _, row := range rows {
 		risk := ""
 		if row.PostExerciseRisk != nil {
@@ -1248,7 +1248,7 @@ func opportunityKey(bucket string, contract rpc.ContractParams, action string) s
 }
 
 func opportunityIgnoreKey(scope brokerStateScope, key string) string {
-	return strings.ToUpper(strings.TrimSpace(scope.keyAccount())) + "|" + strings.ToLower(strings.TrimSpace(scope.Mode)) + "|" + strings.TrimSpace(key)
+	return strings.ToUpper(strings.TrimSpace(scope.KeyAccount())) + "|" + strings.ToLower(strings.TrimSpace(scope.Mode)) + "|" + strings.TrimSpace(key)
 }
 
 func opportunityScopeBlockers(snapBroker, snapAccount, snapMode string, scope brokerStateScope) []rpc.TradingBlocker {

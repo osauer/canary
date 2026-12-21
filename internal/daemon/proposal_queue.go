@@ -702,7 +702,7 @@ func (e *proposalEngine) queuedTerms(prop rpc.TradeProposal, policy protectionPo
 	}
 	action := strings.ToUpper(strings.TrimSpace(prop.Action))
 	return rpc.QueuedAuthTerms{
-		Version: queuedTermsVersion, Broker: scope.brokerField(), AccountID: scope.Account, AccountMode: scope.Mode, Key: prop.Key, Bucket: prop.Bucket,
+		Version: queuedTermsVersion, Broker: scope.BrokerField(), AccountID: scope.Account, AccountMode: scope.Mode, Key: prop.Key, Bucket: prop.Bucket,
 		RevisionAtQueue: prop.Revision, Contract: prop.Contract, Action: action, PositionEffect: prop.PositionEffect,
 		PositionQuantity: prop.PositionQuantity, MaxQuantity: maxQty, Style: rpc.QueuedAuthStyleBoundedLimit,
 		Concession: queuedConcession, WorstPrice: queuedDefaultWorstPrice(action, mark, prop.Contract), ReferenceMark: mark,

@@ -76,7 +76,7 @@ func TestTheSameAccountIDNeverCollidesAcrossBrokers(t *testing.T) {
 // JSON does not change.
 func TestRecordsRebuildTheirScopeFromBodyAndKey(t *testing.T) {
 	opend := brokerStateScope{Kind: broker.KindOpenD, Account: opendTestAccount, Mode: rpc.AccountModePaper}
-	if got := recordScope(opend.brokerField(), opend.Account, opend.Mode); !sameBrokerScope(got, opend) {
+	if got := recordScope(opend.BrokerField(), opend.Account, opend.Mode); !sameBrokerScope(got, opend) {
 		t.Fatalf("body %+v", got)
 	}
 	frozen := coreScope(opend, 42)
@@ -84,7 +84,7 @@ func TestRecordsRebuildTheirScopeFromBodyAndKey(t *testing.T) {
 	if got := scopeFromKeyAccount(parts[0], parts[1]); !sameBrokerScope(got, opend) {
 		t.Fatalf("key %+v from %s", got, frozen)
 	}
-	ev := proposalEvent{Broker: opend.brokerField(), AccountID: opend.Account, AccountMode: opend.Mode}
+	ev := proposalEvent{Broker: opend.BrokerField(), AccountID: opend.Account, AccountMode: opend.Mode}
 	if !coreDecisionEventMatchesScope(ev, frozen) {
 		t.Fatal("a core decision event stored under OpenD does not match its frozen scope")
 	}
@@ -109,7 +109,7 @@ func TestRecordsRebuildTheirScopeFromBodyAndKey(t *testing.T) {
 	if strings.Contains(string(ibkrTerm), `"broker"`) {
 		t.Fatalf("an IBKR term carries a broker: %s", ibkrTerm)
 	}
-	opendTerm, err := json.Marshal(rpc.QueuedAuthTerms{Broker: opend.brokerField(), AccountID: opend.Account, AccountMode: opend.Mode})
+	opendTerm, err := json.Marshal(rpc.QueuedAuthTerms{Broker: opend.BrokerField(), AccountID: opend.Account, AccountMode: opend.Mode})
 	if err != nil {
 		t.Fatal(err)
 	}

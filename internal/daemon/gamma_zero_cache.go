@@ -13,6 +13,7 @@ import (
 	"sync/atomic"
 	"time"
 
+	"github.com/osauer/canary/v4/internal/daemon/stateio"
 	"github.com/osauer/canary/v4/internal/rpc"
 )
 
@@ -564,10 +565,7 @@ func (c *gammaZeroCache) IsComputing() bool {
 // cache key. Falls back to UTC date if the zone fails to load —
 // guarantees a stable string under all conditions.
 func nySessionKey(now time.Time) string {
-	if loc, err := time.LoadLocation("America/New_York"); err == nil {
-		return now.In(loc).Format("2006-01-02")
-	}
-	return now.UTC().Format("2006-01-02")
+	return stateio.NYSessionKey(now)
 }
 
 // computeFn is the contract the cache calls when it needs to kick a

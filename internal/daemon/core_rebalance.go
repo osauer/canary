@@ -271,7 +271,7 @@ func coreEpisode(scope brokerStateScope, decision string) string {
 	if len(decision) >= 7 {
 		month = decision[:7]
 	}
-	return fmt.Sprintf("core:%s:%s:%s", strings.TrimSpace(scope.keyAccount()), scope.Mode, month)
+	return fmt.Sprintf("core:%s:%s:%s", strings.TrimSpace(scope.KeyAccount()), scope.Mode, month)
 }
 
 // strategyEpisode keys a month's rows of the input's entry: the core's

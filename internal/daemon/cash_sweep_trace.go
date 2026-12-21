@@ -129,6 +129,6 @@ func (e *proposalEngine) persistCashSweepTrace(ctx context.Context, policy prote
 
 // cashSweepTraceScopeKey is the state document key of one scope's trace.
 func cashSweepTraceScopeKey(scope brokerStateScope) string {
-	scopeHash := sha256.Sum256([]byte(scope.keyAccount() + "|" + scope.Mode))
+	scopeHash := sha256.Sum256([]byte(scope.KeyAccount() + "|" + scope.Mode))
 	return "cash_sweep:" + hex.EncodeToString(scopeHash[:])
 }

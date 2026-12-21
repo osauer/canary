@@ -5,17 +5,17 @@ package daemon
 
 import (
 	"context"
-	"crypto/sha256"
 	"errors"
 	"fmt"
 	"github.com/osauer/canary/v4/internal/breadth/spx"
 	"github.com/osauer/canary/v4/internal/daemon/corestore"
+	"github.com/osauer/canary/v4/internal/daemon/stateio"
 	"github.com/osauer/canary/v4/internal/marketcal"
 	ibkrlib "github.com/osauer/canary/v4/pkg/ibkr"
 	"time"
 )
 
-const marketAuthorityWriteAttempts = 4
+const marketAuthorityWriteAttempts = stateio.MarketAuthorityWriteAttempts
 
 // attachCoreMarketAuthority is the single startup switch for every
 // market-observation projection. The Server constructors still build legacy
@@ -104,66 +104,22 @@ func (s *Server) attachCoreMarketAuthority(store *corestore.Store) error {
 // loadMarketState reads the current typed market document from daemon.db.
 // Callers validate the domain envelope after this transport-level read.
 func loadMarketState(store *corestore.Store, scopeKey, kind string) ([]byte, bool, error) {
-	if store == nil {
-		return nil, false, errors.New("market observation authority is not attached")
-	}
-	doc, ok, err := store.GetStateDocument(context.Background(), scopeKey, kind)
-	if err != nil || !ok {
-		return nil, ok, err
-	}
-	return append([]byte(nil), doc.JSON...), true, nil
+	return stateio.LoadMarketState(store, scopeKey, kind)
 }
 
-// saveMarketState atomically publishes the current operational document. Beta
-// builds once duplicated every refresh into the immutable observation ledger;
-// production has no generic history reader, so that copy only caused unbounded
-// authority growth. Narrow evidence classes that require receipts use their
-// own typed writers instead.
+// saveMarketState atomically publishes the current operational document.
 func saveMarketState(store *corestore.Store, scopeKey, stateKind string, input corestore.ObservationInput) error {
-	return saveMarketStateContext(context.Background(), store, scopeKey, stateKind, input)
+	return stateio.SaveMarketState(store, scopeKey, stateKind, input)
 }
 
 func saveMarketStateContext(ctx context.Context, store *corestore.Store, scopeKey, stateKind string, input corestore.ObservationInput) error {
-	if store == nil {
-		return errors.New("market observation authority is not attached")
-	}
-	return saveMarketDocument(ctx, store, scopeKey, stateKind, input.Payload)
+	return stateio.SaveMarketStateContext(ctx, store, scopeKey, stateKind, input)
 }
 
 // saveMarketDocument publishes the current document without appending an
-// observation. It is the common path for refreshable current market state.
-//
-// A payload byte-identical to the stored document is not written again: the
-// commit would hold the store's write lock (shared with broker order evidence)
-// and pay its fsyncs for nothing. Only the revision and digest are read, never
-// the document itself, which for some kinds is megabytes. Callers learn
-// nothing from the revision (only an error is returned), so skipping it
-// changes no reader; a writer whose payload carries a fresh timestamp on
-// every save gains nothing until it leaves that timestamp out.
+// observation.
 func saveMarketDocument(ctx context.Context, store *corestore.Store, scopeKey, stateKind string, payload []byte) error {
-	if store == nil {
-		return errors.New("market observation authority is not attached")
-	}
-	digest := sha256.Sum256(payload)
-	for range marketAuthorityWriteAttempts {
-		revision, stored, ok, err := store.StateDocumentDigest(ctx, scopeKey, stateKind)
-		if err != nil {
-			return err
-		}
-		if ok && stored == digest {
-			return nil
-		}
-		_, err = store.CompareAndSwapStateDocument(ctx, corestore.StateDocumentCAS{
-			ScopeKey:         scopeKey,
-			Kind:             stateKind,
-			ExpectedRevision: revision,
-			JSON:             payload,
-		})
-		if !errors.Is(err, corestore.ErrRevisionConflict) {
-			return err
-		}
-	}
-	return fmt.Errorf("save market document %s/%s: %w after %d attempts", scopeKey, stateKind, corestore.ErrRevisionConflict, marketAuthorityWriteAttempts)
+	return stateio.SaveMarketDocument(ctx, store, scopeKey, stateKind, payload)
 }
 
 // expiryIVCache memoises per-(symbol, expiry) ATM implied-volatility lookups so

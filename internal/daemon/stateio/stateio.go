@@ -1,0 +1,315 @@
+// Copyright (c) 2026 Oliver Sauer
+// SPDX-License-Identifier: MIT
+
+// Package stateio holds leaf persistence, scope, strict-JSON, fingerprint,
+// and NY-session helpers shared across internal/daemon and its subpackages.
+package stateio
+
+import (
+	"bytes"
+	"context"
+	"crypto/sha256"
+	"encoding/hex"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"os"
+	"path/filepath"
+	"strings"
+	"time"
+
+	"github.com/osauer/canary/v4/internal/broker"
+	"github.com/osauer/canary/v4/internal/daemon/corestore"
+	"github.com/osauer/canary/v4/internal/rpc"
+)
+
+// DaemonStateScope is the global scope key for daemon-wide state documents.
+const DaemonStateScope = "daemon"
+
+// MarketAuthorityWriteAttempts caps optimistic CAS retries on market state documents.
+const MarketAuthorityWriteAttempts = 4
+
+// BrokerScope is the identity scoped state binds to. A zero Kind means IBKR,
+// so records written before a second broker keep their exact bytes, and every
+// comparison normalises it.
+type BrokerScope struct {
+	Kind    broker.Kind
+	Account string
+	Mode    string
+}
+
+// BrokerField is what a record body stores in its omitempty broker field:
+// empty for IBKR, and the kind string for any other broker.
+func (s BrokerScope) BrokerField() string {
+	if s.Kind.Normalized() == broker.KindIBKR {
+		return ""
+	}
+	return s.Kind.String()
+}
+
+// KeyAccount is the account as a persisted key or fingerprint names it: IBKR's
+// bare, and any other broker's prefixed with its kind.
+func (s BrokerScope) KeyAccount() string {
+	if field := s.BrokerField(); field != "" {
+		return field + ":" + s.Account
+	}
+	return s.Account
+}
+
+// Concrete reports whether the scope names one concrete account with a known
+// paper/live mode — the only identity scoped trading state may bind to.
+func (s BrokerScope) Concrete() bool {
+	if !BrokerScopeAccountConcrete(s.Account) {
+		return false
+	}
+	switch s.Mode {
+	case rpc.AccountModePaper, rpc.AccountModeLive:
+		return true
+	default:
+		return false
+	}
+}
+
+// Same reports whether two scopes identify the same broker, account, and mode.
+func (s BrokerScope) Same(other BrokerScope) bool {
+	return s.Kind.Normalized() == other.Kind.Normalized() &&
+		strings.EqualFold(strings.TrimSpace(s.Account), strings.TrimSpace(other.Account)) &&
+		strings.EqualFold(strings.TrimSpace(s.Mode), strings.TrimSpace(other.Mode))
+}
+
+// IsUnfiltered reports whether neither account nor mode is constrained.
+func (s BrokerScope) IsUnfiltered() bool {
+	return strings.TrimSpace(s.Account) == "" && strings.TrimSpace(s.Mode) == ""
+}
+
+// AccountMatches reports whether rowAccount satisfies the scope's account filter.
+func (s BrokerScope) AccountMatches(rowAccount string) bool {
+	if s.IsUnfiltered() {
+		return true
+	}
+	if !BrokerScopeAccountConcrete(s.Account) {
+		return false
+	}
+	return strings.EqualFold(strings.TrimSpace(rowAccount), s.Account)
+}
+
+// RecordScope rebuilds a scope from a record body's broker, account and mode.
+func RecordScope(kind, account, mode string) BrokerScope {
+	return BrokerScope{Kind: broker.Kind(kind), Account: account, Mode: mode}
+}
+
+// ScopeFromKeyAccount rebuilds a scope from a key's account field.
+func ScopeFromKeyAccount(field, mode string) BrokerScope {
+	if kind, account, found := strings.Cut(field, ":"); found && broker.Kind(kind).Valid() {
+		return BrokerScope{Kind: broker.Kind(kind), Account: account, Mode: mode}
+	}
+	return BrokerScope{Account: field, Mode: mode}
+}
+
+// ScopeOfSeam converts a broker.Scope into a BrokerScope, keeping IBKR's zero Kind.
+func ScopeOfSeam(scope broker.Scope) BrokerScope {
+	out := BrokerScope{Account: scope.Account, Mode: scope.Mode}
+	if scope.Kind.Normalized() != broker.KindIBKR {
+		out.Kind = scope.Kind
+	}
+	return out
+}
+
+// BrokerScopeAccountConcrete reports whether account names one single concrete account.
+func BrokerScopeAccountConcrete(account string) bool {
+	account = strings.TrimSpace(account)
+	if account == "" || strings.EqualFold(account, "All") {
+		return false
+	}
+	return !strings.ContainsAny(account, ", \t")
+}
+
+// BrokerScopedModeMatches reports whether rowMode satisfies scopeMode.
+func BrokerScopedModeMatches(rowMode, scopeMode string) bool {
+	scopeMode = strings.TrimSpace(scopeMode)
+	if scopeMode == "" || scopeMode == rpc.AccountModeUnknown {
+		return true
+	}
+	return strings.EqualFold(strings.TrimSpace(rowMode), scopeMode)
+}
+
+// EnsurePrivateStateDir creates path's parent directory with mode 0700.
+func EnsurePrivateStateDir(path string) error {
+	dir := filepath.Dir(path)
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		return fmt.Errorf("mkdir %s: %w", dir, err)
+	}
+	return nil
+}
+
+// WritePrivateStateAtomic writes data to path atomically with mode 0600.
+func WritePrivateStateAtomic(path string, data []byte) error {
+	return writePrivateState(path, data, false)
+}
+
+// WriteSyncedPrivateStateAtomic writes data to path atomically with mode 0600,
+// syncing the temp file before renaming it into place.
+func WriteSyncedPrivateStateAtomic(path string, data []byte) error {
+	return writePrivateState(path, data, true)
+}
+
+func writePrivateState(path string, data []byte, syncBeforeRename bool) error {
+	if err := EnsurePrivateStateDir(path); err != nil {
+		return err
+	}
+	base := filepath.Base(path)
+	tmp, err := os.CreateTemp(filepath.Dir(path), base+".tmp.*")
+	if err != nil {
+		return fmt.Errorf("create temp: %w", err)
+	}
+	tmpPath := tmp.Name()
+	defer func() {
+		_ = tmp.Close()
+		_ = os.Remove(tmpPath)
+	}()
+	if _, err := tmp.Write(data); err != nil {
+		return fmt.Errorf("write temp: %w", err)
+	}
+	if err := tmp.Chmod(0o600); err != nil {
+		return fmt.Errorf("chmod temp: %w", err)
+	}
+	if syncBeforeRename {
+		if err := tmp.Sync(); err != nil {
+			return fmt.Errorf("sync temp: %w", err)
+		}
+	}
+	if err := tmp.Close(); err != nil {
+		return fmt.Errorf("close temp: %w", err)
+	}
+	if err := os.Rename(tmpPath, path); err != nil {
+		return fmt.Errorf("rename %s: %w", path, err)
+	}
+	return nil
+}
+
+// ExpandUserPath expands a leading ~ or ~/ to the current user's home directory.
+func ExpandUserPath(path string) string {
+	if path == "" || path[0] != '~' {
+		return path
+	}
+	home, err := os.UserHomeDir()
+	if err != nil {
+		return path
+	}
+	if path == "~" {
+		return home
+	}
+	if strings.HasPrefix(path, "~/") {
+		return filepath.Join(home, path[2:])
+	}
+	return path
+}
+
+// DecodeStrictJSON decodes a single JSON value from raw, rejecting unknown fields
+// and trailing tokens.
+func DecodeStrictJSON(raw []byte, value any) error {
+	decoder := json.NewDecoder(bytes.NewReader(raw))
+	decoder.DisallowUnknownFields()
+	if err := decoder.Decode(value); err != nil {
+		return err
+	}
+	if err := decoder.Decode(&struct{}{}); !errors.Is(err, io.EOF) {
+		if err == nil {
+			return errors.New("multiple JSON values")
+		}
+		return err
+	}
+	return nil
+}
+
+// OpaqueIdentity returns a domain-separated sha256:<hex> identifier.
+func OpaqueIdentity(domain string, values ...string) string {
+	h := sha256.New()
+	h.Write([]byte(strings.TrimSpace(domain)))
+	for _, value := range values {
+		h.Write([]byte{0})
+		h.Write([]byte(strings.TrimSpace(value)))
+	}
+	return "sha256:" + hex.EncodeToString(h.Sum(nil))
+}
+
+// ValidSHA256Fingerprint reports whether value is lowercase "sha256:" + 64 hex chars.
+func ValidSHA256Fingerprint(value string) bool {
+	if len(value) != len("sha256:")+sha256.Size*2 || !strings.HasPrefix(value, "sha256:") {
+		return false
+	}
+	for _, char := range value[len("sha256:"):] {
+		if !(char >= '0' && char <= '9') && !(char >= 'a' && char <= 'f') {
+			return false
+		}
+	}
+	return true
+}
+
+// NYLocation returns the America/New_York location, falling back to UTC.
+func NYLocation() *time.Location {
+	loc, err := time.LoadLocation("America/New_York")
+	if err != nil {
+		return time.UTC
+	}
+	return loc
+}
+
+// NYSessionKey returns the YYYY-MM-DD date string for now in America/New_York.
+func NYSessionKey(now time.Time) string {
+	return now.In(NYLocation()).Format("2006-01-02")
+}
+
+// LoadMarketState reads a state document's JSON payload from daemon.db.
+func LoadMarketState(store *corestore.Store, scopeKey, kind string) ([]byte, bool, error) {
+	if store == nil {
+		return nil, false, errors.New("market observation authority is not attached")
+	}
+	doc, ok, err := store.GetStateDocument(context.Background(), scopeKey, kind)
+	if err != nil || !ok {
+		return nil, ok, err
+	}
+	return append([]byte(nil), doc.JSON...), true, nil
+}
+
+// SaveMarketState publishes an observation's JSON payload via optimistic CAS.
+func SaveMarketState(store *corestore.Store, scopeKey, stateKind string, input corestore.ObservationInput) error {
+	return SaveMarketStateContext(context.Background(), store, scopeKey, stateKind, input)
+}
+
+// SaveMarketStateContext publishes an observation's JSON payload with ctx via optimistic CAS.
+func SaveMarketStateContext(ctx context.Context, store *corestore.Store, scopeKey, stateKind string, input corestore.ObservationInput) error {
+	if store == nil {
+		return errors.New("market observation authority is not attached")
+	}
+	return SaveMarketDocument(ctx, store, scopeKey, stateKind, input.Payload)
+}
+
+// SaveMarketDocument atomically writes payload to daemon.db using optimistic CAS,
+// skipping the write when the stored SHA-256 digest already matches.
+func SaveMarketDocument(ctx context.Context, store *corestore.Store, scopeKey, stateKind string, payload []byte) error {
+	if store == nil {
+		return errors.New("market observation authority is not attached")
+	}
+	digest := sha256.Sum256(payload)
+	for range MarketAuthorityWriteAttempts {
+		revision, stored, ok, err := store.StateDocumentDigest(ctx, scopeKey, stateKind)
+		if err != nil {
+			return err
+		}
+		if ok && stored == digest {
+			return nil
+		}
+		_, err = store.CompareAndSwapStateDocument(ctx, corestore.StateDocumentCAS{
+			ScopeKey:         scopeKey,
+			Kind:             stateKind,
+			ExpectedRevision: revision,
+			JSON:             payload,
+		})
+		if !errors.Is(err, corestore.ErrRevisionConflict) {
+			return err
+		}
+	}
+	return fmt.Errorf("save market document %s/%s: %w after %d attempts", scopeKey, stateKind, corestore.ErrRevisionConflict, MarketAuthorityWriteAttempts)
+}

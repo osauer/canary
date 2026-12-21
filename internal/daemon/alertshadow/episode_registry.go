@@ -14,11 +14,11 @@ import (
 	"io"
 	"slices"
 	"sort"
-	"strings"
 	"sync"
 	"time"
 
 	"github.com/osauer/canary/v4/internal/daemon/corestore"
+	"github.com/osauer/canary/v4/internal/daemon/stateio"
 	"github.com/osauer/canary/v4/internal/rpc"
 )
 
@@ -1477,11 +1477,7 @@ func alertEpisodeObservationFingerprint(observation alertEpisodeObservation) (st
 }
 
 func validAlertRegistryFingerprint(value string) bool {
-	if len(value) != len("sha256:")+sha256.Size*2 || !strings.HasPrefix(value, "sha256:") {
-		return false
-	}
-	_, err := hex.DecodeString(strings.TrimPrefix(value, "sha256:"))
-	return err == nil && value == strings.ToLower(value)
+	return stateio.ValidSHA256Fingerprint(value)
 }
 
 func validAlertDecisionCode(value string) bool {

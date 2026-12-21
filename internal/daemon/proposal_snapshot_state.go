@@ -252,7 +252,7 @@ func (e *proposalEngine) isIgnored(scope brokerStateScope, key string) bool {
 }
 
 func scopedIgnoreKey(scope brokerStateScope, key string) string {
-	return strings.ToUpper(strings.TrimSpace(scope.keyAccount())) + "|" + strings.ToLower(strings.TrimSpace(scope.Mode)) + "|" + key
+	return strings.ToUpper(strings.TrimSpace(scope.KeyAccount())) + "|" + strings.ToLower(strings.TrimSpace(scope.Mode)) + "|" + key
 }
 
 // currentScope resolves the connected broker session identity (account +
@@ -423,7 +423,7 @@ func newProposalRevisionProjection(policy rpc.Fingerprint, sources rpc.TradeProp
 
 // proposalRevisionAccount is the account as a proposal revision hashes it.
 func proposalRevisionAccount(scope brokerStateScope) string {
-	return strings.ToUpper(strings.TrimSpace(scope.keyAccount()))
+	return strings.ToUpper(strings.TrimSpace(scope.KeyAccount()))
 }
 
 func (p proposalRevisionProjection) hash() string {

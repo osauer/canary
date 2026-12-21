@@ -145,7 +145,7 @@ func twsOrderModifyEligible(row rpc.OrderView) bool {
 }
 
 func twsOrderControlKey(scope brokerStateScope, kind, id string) string {
-	return strings.Join([]string{twsOrderControlKeyPrefix, scope.keyAccount(), scope.Mode, kind, id}, ":")
+	return strings.Join([]string{twsOrderControlKeyPrefix, scope.KeyAccount(), scope.Mode, kind, id}, ":")
 }
 
 func (s *Server) handleOrderTWSCancel(ctx context.Context, req *rpc.Request) (*rpc.OrderTWSControlResult, error) {

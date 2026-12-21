@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/osauer/canary/v4/internal/daemon/corestore"
+	"github.com/osauer/canary/v4/internal/daemon/stateio"
 	"github.com/osauer/canary/v4/internal/marketcal"
 	"github.com/osauer/canary/v4/internal/rpc"
 	ibkrlib "github.com/osauer/canary/v4/pkg/ibkr"
@@ -178,13 +179,5 @@ func validFeeRateStateKey(key string) bool {
 }
 
 func validSHA256Fingerprint(value string) bool {
-	if len(value) != len("sha256:")+64 || !strings.HasPrefix(value, "sha256:") {
-		return false
-	}
-	for _, char := range value[len("sha256:"):] {
-		if !(char >= '0' && char <= '9') && !(char >= 'a' && char <= 'f') {
-			return false
-		}
-	}
-	return true
+	return stateio.ValidSHA256Fingerprint(value)
 }

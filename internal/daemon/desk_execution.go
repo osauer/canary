@@ -48,7 +48,7 @@ type deskExecutionOutcomeRow struct {
 }
 
 func deskExecutionKey(scope brokerStateScope, kind, id string, suffix ...string) string {
-	return strings.Join(append([]string{deskExecutionKeyPrefix, scope.keyAccount(), scope.Mode, kind, id}, suffix...), ":")
+	return strings.Join(append([]string{deskExecutionKeyPrefix, scope.KeyAccount(), scope.Mode, kind, id}, suffix...), ":")
 }
 
 func (s *Server) deskExecutionScope() (brokerStateScope, error) {

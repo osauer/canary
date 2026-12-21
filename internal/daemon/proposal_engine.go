@@ -456,7 +456,7 @@ func (e *proposalEngine) snapshotForRead(show, refresh bool) rpc.TradeProposalSn
 			if brokerScopeConcrete(scope) {
 				shell.AccountID = scope.Account
 				shell.AccountMode = scope.Mode
-				shell.Broker = scope.brokerField()
+				shell.Broker = scope.BrokerField()
 			}
 			shell.Blockers = blockers
 			return shell
@@ -648,7 +648,7 @@ func (e *proposalEngine) refreshFor(ctx context.Context, show bool, preparing st
 		snap.PolicyStatus = policyStatus
 		snap.AccountID = scope.Account
 		snap.AccountMode = scope.Mode
-		snap.Broker = scope.brokerField()
+		snap.Broker = scope.BrokerField()
 		snap.Blockers = blockers
 		if installErr := e.installSnapshot(snap, show); installErr != nil {
 			return e.Snapshot(false), installErr
@@ -667,7 +667,7 @@ func (e *proposalEngine) refreshFor(ctx context.Context, show bool, preparing st
 		snap.PolicyStatus = policyStatus
 		snap.AccountID = scope.Account
 		snap.AccountMode = scope.Mode
-		snap.Broker = scope.brokerField()
+		snap.Broker = scope.BrokerField()
 		snap.Blockers = blockers
 		if installErr := e.installSnapshot(snap, show); installErr != nil {
 			return e.Snapshot(false), installErr
@@ -685,7 +685,7 @@ func (e *proposalEngine) refreshFor(ctx context.Context, show bool, preparing st
 		snap.PolicyStatus = policyStatus
 		snap.AccountID = scope.Account
 		snap.AccountMode = scope.Mode
-		snap.Broker = scope.brokerField()
+		snap.Broker = scope.BrokerField()
 		snap.Blockers = blockers
 		if err := e.installSnapshot(snap, show); err != nil {
 			return e.Snapshot(false), err
@@ -773,7 +773,7 @@ func (e *proposalEngine) refreshFor(ctx context.Context, show bool, preparing st
 		EffectiveRevision:          effectiveRevision,
 		AccountID:                  scope.Account,
 		AccountMode:                scope.Mode,
-		Broker:                     scope.brokerField(),
+		Broker:                     scope.BrokerField(),
 		PolicyID:                   policy.PolicyID,
 		PolicyVersion:              policy.PolicyVersion,
 		PolicyFingerprint:          policyStatus.Fingerprint,
@@ -824,7 +824,7 @@ func (e *proposalEngine) installScoped(snap rpc.TradeProposalSnapshot, scope bro
 		shell := emptyProposalSnapshot(snap.AsOf)
 		shell.AutoTrade = snap.AutoTrade
 		shell.PolicyStatus = snap.PolicyStatus
-		shell.Blockers = proposalScopeBlockers(scope.brokerField(), scope.Account, scope.Mode, current)
+		shell.Blockers = proposalScopeBlockers(scope.BrokerField(), scope.Account, scope.Mode, current)
 		if err := e.installSnapshot(shell, show); err != nil {
 			return e.Snapshot(false), err
 		}

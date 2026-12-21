@@ -5,25 +5,24 @@ package regimecore
 
 import (
 	"context"
-	"crypto/sha256"
 	"errors"
-	"fmt"
 	"strings"
 	"time"
 
 	"github.com/osauer/canary/v4/internal/daemon/corestore"
 	"github.com/osauer/canary/v4/internal/daemon/earnings"
+	"github.com/osauer/canary/v4/internal/daemon/stateio"
 	"github.com/osauer/canary/v4/internal/marketcal"
 	"github.com/osauer/canary/v4/internal/rpc"
 	ibkrlib "github.com/osauer/canary/v4/pkg/ibkr"
 )
 
 const (
-	daemonStateScope             = "daemon"
+	daemonStateScope             = stateio.DaemonStateScope
 	fredSeriesCP3M               = "RIFSPPFAAD90NB"
 	fredSeriesTBill3M            = "DTB3"
 	gammaPublicationWindow       = 30 * time.Minute
-	marketAuthorityWriteAttempts = 4
+	marketAuthorityWriteAttempts = stateio.MarketAuthorityWriteAttempts
 	sourceRefusalRetry           = earnings.SourceRefusalRetry
 	sourceRefusalRetryMax        = earnings.SourceRefusalRetryMax
 )
@@ -51,18 +50,11 @@ func normSym(s string) string {
 }
 
 func newYorkLocation() *time.Location {
-	loc, err := time.LoadLocation("America/New_York")
-	if err != nil {
-		return time.UTC
-	}
-	return loc
+	return stateio.NYLocation()
 }
 
 func nySessionKey(now time.Time) string {
-	if loc, err := time.LoadLocation("America/New_York"); err == nil {
-		return now.In(loc).Format("2006-01-02")
-	}
-	return now.UTC().Format("2006-01-02")
+	return stateio.NYSessionKey(now)
 }
 
 func firmTickQuality(observedAt, now time.Time, dataType, source string) *rpc.Quality {
@@ -189,51 +181,19 @@ func lastCompletedMarketSessionWindow(now time.Time, market marketcal.Market) (m
 }
 
 func loadMarketState(store *corestore.Store, scopeKey, kind string) ([]byte, bool, error) {
-	if store == nil {
-		return nil, false, errors.New("market observation authority is not attached")
-	}
-	doc, ok, err := store.GetStateDocument(context.Background(), scopeKey, kind)
-	if err != nil || !ok {
-		return nil, ok, err
-	}
-	return append([]byte(nil), doc.JSON...), true, nil
+	return stateio.LoadMarketState(store, scopeKey, kind)
 }
 
 func saveMarketState(store *corestore.Store, scopeKey, stateKind string, input corestore.ObservationInput) error {
-	return saveMarketStateContext(context.Background(), store, scopeKey, stateKind, input)
+	return stateio.SaveMarketState(store, scopeKey, stateKind, input)
 }
 
 func saveMarketStateContext(ctx context.Context, store *corestore.Store, scopeKey, stateKind string, input corestore.ObservationInput) error {
-	if store == nil {
-		return errors.New("market observation authority is not attached")
-	}
-	return saveMarketDocument(ctx, store, scopeKey, stateKind, input.Payload)
+	return stateio.SaveMarketStateContext(ctx, store, scopeKey, stateKind, input)
 }
 
 func saveMarketDocument(ctx context.Context, store *corestore.Store, scopeKey, stateKind string, payload []byte) error {
-	if store == nil {
-		return errors.New("market observation authority is not attached")
-	}
-	digest := sha256.Sum256(payload)
-	for range marketAuthorityWriteAttempts {
-		revision, stored, ok, err := store.StateDocumentDigest(ctx, scopeKey, stateKind)
-		if err != nil {
-			return err
-		}
-		if ok && stored == digest {
-			return nil
-		}
-		_, err = store.CompareAndSwapStateDocument(ctx, corestore.StateDocumentCAS{
-			ScopeKey:         scopeKey,
-			Kind:             stateKind,
-			ExpectedRevision: revision,
-			JSON:             payload,
-		})
-		if !errors.Is(err, corestore.ErrRevisionConflict) {
-			return err
-		}
-	}
-	return fmt.Errorf("save market document %s/%s: %w after %d attempts", scopeKey, stateKind, corestore.ErrRevisionConflict, marketAuthorityWriteAttempts)
+	return stateio.SaveMarketDocument(ctx, store, scopeKey, stateKind, payload)
 }
 
 func validateRegimeSnapshotPublication(publication regimeSnapshotPublication) error {

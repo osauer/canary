@@ -255,7 +255,7 @@ func riskCapitalScopeKey(scope brokerStateScope) (string, error) {
 		return "", errRiskCapitalScopeUnresolved
 	}
 	return riskCapitalScopeVersion + ":" + strings.TrimPrefix(opaqueIdentity(riskCapitalScopeVersion,
-		strings.ToUpper(strings.TrimSpace(scope.keyAccount())), strings.ToLower(strings.TrimSpace(scope.Mode))), "sha256:"), nil
+		strings.ToUpper(strings.TrimSpace(scope.KeyAccount())), strings.ToLower(strings.TrimSpace(scope.Mode))), "sha256:"), nil
 }
 
 func riskCapitalAuthorityHasSafetyContinuity(doc riskCapitalSQLiteDocument, events []capitalEventV1) bool {
@@ -433,7 +433,7 @@ func (st *riskCapitalStore) selectScopeLocked(scope brokerStateScope) error {
 	doc := riskCapitalSQLiteDocument{
 		Version: riskCapitalSQLiteDocVer,
 		State: riskCapitalStateFileV1{
-			Version: riskCapitalStateVer, Broker: scope.brokerField(), AccountID: strings.ToUpper(strings.TrimSpace(scope.Account)),
+			Version: riskCapitalStateVer, Broker: scope.BrokerField(), AccountID: strings.ToUpper(strings.TrimSpace(scope.Account)),
 			AccountMode: strings.ToLower(strings.TrimSpace(scope.Mode)),
 		},
 	}
@@ -863,7 +863,7 @@ func (st *riskCapitalStore) observeWithValuationAndSession(equityBase float64, p
 		// mis-pinned daemon sharing this state dir could adopt instead.
 		st.state.AccountID = scope.Account
 		st.state.AccountMode = scope.Mode
-		st.state.Broker = scope.brokerField()
+		st.state.Broker = scope.BrokerField()
 		force = true
 		st.appendRiskPolicyJournal(map[string]any{
 			"version": 1, "at": now.UTC(), "kind": "capital_state_scoped",

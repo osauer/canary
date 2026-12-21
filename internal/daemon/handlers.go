@@ -320,7 +320,7 @@ func positionsResultDataAuthority(scope brokerStateScope, health ibkrlib.Portfol
 }
 
 func accountDataScope(scope brokerStateScope) rpc.AccountDataScope {
-	out := rpc.AccountDataScope{Broker: scope.brokerField(), AccountMode: scope.Mode}
+	out := rpc.AccountDataScope{Broker: scope.BrokerField(), AccountMode: scope.Mode}
 	if brokerScopeAccountConcrete(scope.Account) {
 		out.AccountID = strings.TrimSpace(scope.Account)
 	}
