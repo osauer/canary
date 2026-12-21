@@ -14,6 +14,7 @@ import (
 	"time"
 	_ "time/tzdata" // Standalone binaries must work without system timezone packages.
 
+	"github.com/osauer/canary/v4/internal/agentguard"
 	"github.com/osauer/canary/v4/internal/cli"
 	"github.com/osauer/canary/v4/internal/dial"
 	"github.com/osauer/canary/v4/internal/productidentity"
@@ -53,6 +54,10 @@ func main() {
 	if cmd == "version" || cmd == "--version" {
 		printVersion(os.Stdout, productidentity.Executable, hasJSONFlag(rest))
 		return
+	}
+
+	if cmd == "internal-hook" {
+		os.Exit(agentguard.RunCLI(rest, os.Stdin, os.Stderr))
 	}
 
 	// `canary daemon` is the long-lived background mode. Special-cased

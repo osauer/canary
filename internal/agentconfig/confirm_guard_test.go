@@ -11,6 +11,7 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"sync"
 	"testing"
 
 	"github.com/osauer/canary/v4/internal/cli"
@@ -78,11 +79,44 @@ func confirmCommands() []string {
 	return out
 }
 
+var (
+	hookEngineOnce sync.Once
+	hookEnginePath string
+	hookEngineErr  error
+)
+
+func buildHookEngine(t *testing.T) string {
+	t.Helper()
+	if existing := os.Getenv("CANARY_HOOK_BIN"); existing != "" {
+		return existing
+	}
+	hookEngineOnce.Do(func() {
+		dir, err := os.MkdirTemp("", "canary-agentconfig-hook.*")
+		if err != nil {
+			hookEngineErr = err
+			return
+		}
+		bin := filepath.Join(dir, "canary")
+		cmd := exec.Command("go", "build", "-o", bin, "./cmd/canary")
+		cmd.Dir = repoPath()
+		if out, err := cmd.CombinedOutput(); err != nil {
+			hookEngineErr = errors.New(string(out) + ": " + err.Error())
+			return
+		}
+		hookEnginePath = bin
+	})
+	if hookEngineErr != nil {
+		t.Fatalf("build hook engine: %v", hookEngineErr)
+	}
+	return hookEnginePath
+}
+
 // runHook feeds one Bash command line to the Claude hook with a stub canary
 // on PATH whose trading status is not write-ready, and reports whether the
 // hook refused it.
 func runHook(t *testing.T, stubDir, line string) bool {
 	t.Helper()
+	engine := buildHookEngine(t)
 	payload, err := json.Marshal(map[string]any{
 		"tool_name":  "Bash",
 		"tool_input": map[string]string{"command": line},
@@ -92,7 +126,10 @@ func runHook(t *testing.T, stubDir, line string) bool {
 	}
 	cmd := exec.Command("bash", repoPath("claude-plugin", "hooks", "canary-pre-tool-use.sh"))
 	cmd.Stdin = strings.NewReader(string(payload))
-	cmd.Env = append(os.Environ(), "PATH="+stubDir+string(os.PathListSeparator)+os.Getenv("PATH"))
+	cmd.Env = append(os.Environ(),
+		"PATH="+stubDir+string(os.PathListSeparator)+os.Getenv("PATH"),
+		"CANARY_HOOK_BIN="+engine,
+	)
 	err = cmd.Run()
 	if err == nil {
 		return false
@@ -105,10 +142,8 @@ func runHook(t *testing.T, stubDir, line string) bool {
 }
 
 func TestConfirmCommandsAreGuardedForAgents(t *testing.T) {
-	for _, tool := range []string{"bash", "jq"} {
-		if _, err := exec.LookPath(tool); err != nil {
-			t.Skipf("%s unavailable", tool)
-		}
+	if _, err := exec.LookPath("bash"); err != nil {
+		t.Skip("bash unavailable")
 	}
 	stub := t.TempDir()
 	status := `{"mode":"paper","account":"DU0000000","gateway_port":7497,"can_write":false,"blocked":true,"write_blockers":[{"code":"trading_disabled"}]}`

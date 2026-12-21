@@ -662,6 +662,7 @@ docs-regen: ## Regenerate checked-in documentation sources
 	go run ./internal/cmd/docgen/edge-flex
 	go run ./internal/cmd/docgen/broker-coverage
 	go run ./internal/cmd/docgen/mcp-tools -card-write
+	go run ./internal/cmd/docgen/agent-policy
 
 # docs-check is the CI gate: regenerate to a tempfile, diff against the
 # checked-in copy, fail if they differ. Catches the "I changed a struct
@@ -671,6 +672,7 @@ docs-regen: ## Regenerate checked-in documentation sources
 docs-check: ## Verify checked-in docs/reference/*.md match what the generators emit
 	@go test ./internal/cmd/docgen/config-ref ./internal/cmd/docgen/cli-ref ./internal/cmd/docgen/edge-flex ./internal/cmd/docgen/broker-coverage
 	@go run ./internal/cmd/docgen/mcp-tools -card-check
+	@go run ./internal/cmd/docgen/agent-policy -check
 	@tmp=$$(mktemp -d); trap 'rm -rf "$$tmp"' EXIT; \
 	fail=0; \
 	for gen in config-ref mcp-tools cli-ref edge-flex broker-coverage; do \

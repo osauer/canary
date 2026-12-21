@@ -11,10 +11,17 @@
 set -u
 
 hook_dir="$(cd "$(dirname "${BASH_SOURCE[0]}")/../claude-plugin/hooks" && pwd)"
+repo_root="$(cd "$hook_dir/../.." && pwd)"
 hook="${HOOK_UNDER_TEST:-$hook_dir/canary-pre-tool-use.sh}"
 
 work="$(mktemp -d)"
 trap 'rm -rf "$work"' EXIT
+
+if [[ -z "${CANARY_HOOK_BIN:-}" ]]; then
+  CANARY_HOOK_BIN="$work/canary-hook-engine"
+  (cd "$repo_root" && go build -o "$CANARY_HOOK_BIN" ./cmd/canary) || exit 1
+  export CANARY_HOOK_BIN
+fi
 
 stub_dir="$work/bin"
 mkdir -p "$stub_dir"
