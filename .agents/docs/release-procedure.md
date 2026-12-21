@@ -227,16 +227,22 @@ Success is `grep -x 'make-exit=0' "$LOG"`, never the tail's exit status. Watch t
 and for "Enter code"; give a device code to the user at once.
 
 What the pipeline does, in order: `account-data-check` before each branch
-push, lands the commit, `release-auth-preflight`,
-`changelog-lint`, `release-site-check`, `refresh-spx-members`, `plugin-check`,
-`store-compat-check`, build, `release-ci-wait`, a local tag, artifact
-assembly, `release-ci-wait` again, an atomic push of the branch and tag, the
-plugin tag, a staged draft GitHub release that is verified and then
-published, the registry, a public self-update proof, and the Homebrew tap
-update (`osauer/homebrew-tap` `Formula/canary.rb`, standard binary only,
-skipped on prereleases and older maintenance lines). That self-update proof
-runs the prior stable standard binary on the release host's OS and architecture
-only, and does not exercise the trading asset.
+push, `release-auth-preflight`, `changelog-lint`, `release-site-check`,
+`refresh-spx-members`, `plugin-check`, `npm-mcp-check`,
+`regression-spine-contract-check`, fast static lint and docs parity
+(`gofmt-check`, `vet-check`, `staticcheck-check`, `modernize-check`,
+`docs-check`, `go-dependencies-check`, `broker-reach-check`,
+`futu-proto-check`, `ci-gate-scope-check`, `changelog-check`,
+`test-sim-scope-check`, and `docs-html-check` into a temporary directory),
+`test-sim`, lands the commit on the release branch, `store-compat-check`,
+build, `release-ci-wait`, a local tag, artifact assembly, `release-ci-wait`
+again, an atomic push of the branch and tag, the plugin tag, a staged draft
+GitHub release that is verified and then published, the registry, a public
+self-update proof, and the Homebrew tap update (`osauer/homebrew-tap`
+`Formula/canary.rb`, standard binary only, skipped on prereleases and older
+maintenance lines). That self-update proof runs the prior stable standard
+binary on the release host's OS and architecture only, and does not exercise
+the trading asset.
 
 - `release-ci-wait` requires the exact candidate SHA's runs of every
   source-controlled push-to-main workflow, with their complete job inventories

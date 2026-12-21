@@ -18,7 +18,7 @@ func main() {
 
 func run(args []string, stdout, stderr io.Writer) int {
 	if len(args) == 0 {
-		fmt.Fprintln(stderr, "usage: release-check <line|latest|major|origin|source|tag|site-sync|payload-inventory|changelog-public|changelog-entry|github-state|prune-drafts|go-deps|tag-file|render-notes|auth-preflight|with-tag|upload-assets|hydrate-assets|github-release|retry-transport> [args...]")
+		fmt.Fprintln(stderr, "usage: release-check <line|latest|major|origin|source|tag|site-sync|payload-inventory|changelog-public|changelog-entry|github-state|prune-drafts|go-deps|tag-file|render-notes|auth-preflight|with-tag|upload-assets|hydrate-assets|github-release|retry-transport|registry-server|registry-verify-first|registry-publish|homebrew-tap|public-self-update|plugin-version|registry-version|hook-version|npm-version> [args...]")
 		return 2
 	}
 	sub, rest := args[0], args[1:]
@@ -77,6 +77,14 @@ func run(args []string, stdout, stderr io.Writer) int {
 		code, err = cmdHomebrewTap(rest, stdout)
 	case "public-self-update":
 		code, err = cmdPublicSelfUpdate(rest, stdout)
+	case "plugin-version":
+		code, err = cmdPluginVersion(rest)
+	case "registry-version":
+		code, err = cmdRegistryVersion(rest)
+	case "hook-version":
+		code, err = cmdHookVersion(rest)
+	case "npm-version":
+		code, err = cmdNPMVersion(rest)
 	default:
 		fmt.Fprintf(stderr, "release-check: unknown subcommand %q\n", sub)
 		return 2

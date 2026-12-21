@@ -185,3 +185,74 @@ func TestParseGitHubReleaseState(t *testing.T) {
 		t.Error("500 unexpectedly passed")
 	}
 }
+
+func TestCheckManifestLocksteps(t *testing.T) {
+	root := t.TempDir()
+	for _, rel := range []string{
+		"claude-plugin/.claude-plugin",
+		"claude-plugin/hooks",
+		"npm/canary-mcp",
+	} {
+		if err := os.MkdirAll(filepath.Join(root, rel), 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	write := func(rel, body string) string {
+		p := filepath.Join(root, rel)
+		if err := os.WriteFile(p, []byte(body), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		return p
+	}
+
+	pluginPath := write("claude-plugin/.claude-plugin/plugin.json", `{"name":"canary","version":"4.3.1"}`)
+	write("server.json", `{"version":"4.3.1","description":"Read-only IBKR market and portfolio desk."}`)
+	write("npm/canary-mcp/package.json", `{"name":"@osauer/canary-mcp","version":"4.3.1"}`)
+	write("claude-plugin/hooks/session-start.sh", "#!/usr/bin/env bash\nplugin_semver=\"4.3.0\"\n")
+
+	if err := checkPluginVersion(pluginPath, "v4.3.1"); err != nil {
+		t.Fatalf("checkPluginVersion valid: %v", err)
+	}
+	if err := checkPluginVersion(pluginPath, "v4.3.2"); err == nil {
+		t.Error("checkPluginVersion mismatched version unexpectedly passed")
+	}
+	symlink := filepath.Join(root, "plugin-link.json")
+	if err := os.Symlink(pluginPath, symlink); err != nil {
+		t.Fatal(err)
+	}
+	if err := checkPluginVersion(symlink, "v4.3.1"); err == nil {
+		t.Error("checkPluginVersion symlink unexpectedly passed")
+	}
+
+	if err := checkRegistryVersion(root); err != nil {
+		t.Fatalf("checkRegistryVersion valid: %v", err)
+	}
+	write("server.json", `{"version":"4.3.1","description":"`+strings.Repeat("x", 101)+`"}`)
+	if err := checkRegistryVersion(root); err == nil {
+		t.Error("checkRegistryVersion >100 char description unexpectedly passed")
+	}
+	write("server.json", `{"version":"4.3.0","description":"ok"}`)
+	if err := checkRegistryVersion(root); err == nil {
+		t.Error("checkRegistryVersion version skew unexpectedly passed")
+	}
+
+	if err := checkHookVersion(root); err != nil {
+		t.Fatalf("checkHookVersion valid: %v", err)
+	}
+	write("claude-plugin/hooks/session-start.sh", "#!/usr/bin/env bash\nplugin_semver=\"4.2.0\"\n")
+	if err := checkHookVersion(root); err == nil {
+		t.Error("checkHookVersion major.minor skew unexpectedly passed")
+	}
+	write("claude-plugin/hooks/session-start.sh", "#!/usr/bin/env bash\nplugin_semver=\"4.3.0\"\nplugin_semver=\"4.3.1\"\n")
+	if err := checkHookVersion(root); err == nil {
+		t.Error("checkHookVersion duplicate assignment unexpectedly passed")
+	}
+
+	if err := checkNPMVersion(root); err != nil {
+		t.Fatalf("checkNPMVersion valid: %v", err)
+	}
+	write("npm/canary-mcp/package.json", `{"name":"@osauer/canary-mcp","version":"4.3.0"}`)
+	if err := checkNPMVersion(root); err == nil {
+		t.Error("checkNPMVersion skew unexpectedly passed")
+	}
+}

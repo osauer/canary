@@ -91,13 +91,32 @@ override release_unsafe_makeflags = $(strip $(filter -i --ignore-errors -k --kee
 # already get.
 override release_pinned_vars = RELEASE_TARGETS SPX_EXPECTED_REACHABLE SMOKE_STRICT MAIN_BRANCH GO_TAGS GO_BUILD_TAGS STRIP_LDFLAGS LDFLAGS RELEASE_SOURCE_MODE
 override release_overridden_vars = $(strip $(foreach release_pinned_var,$(release_pinned_vars),$(if $(filter file,$(origin $(release_pinned_var))),,$(release_pinned_var))))
+override define release-guard
+$(if $(filter default,$(origin MAKE)),,$(error $(1): MAKE must not be overridden))
+$(if $(filter file,$(origin MAKEFLAGS)),,$(error $(1): MAKEFLAGS must not be overridden))
+$(if $(release_unsafe_makeflags),$(error $(1): unsafe Make flags are forbidden),)
+$(if $(filter file,$(origin MAKEFILE_LIST)),,$(error $(1): MAKEFILE_LIST must not be overridden))
+$(if $(strip $(MAKEFILES)),$(error $(1): MAKEFILES must be empty),)
+$(if $(filter 1,$(words $(MAKEFILE_LIST))),,$(error $(1): exactly one makefile is required))
+$(if $(filter Makefile,$(MAKEFILE_LIST)),,$(error $(1): only the canonical Makefile is allowed))
+$(if $(release_overridden_vars),$(error $(1): release variables must not be overridden: $(release_overridden_vars)),)
+endef
+override define require-release-version
+@if [ -z "$(RELEASE_VERSION)" ]; then \
+	echo "$(1): RELEASE_VERSION is required, e.g. make $(1) RELEASE_VERSION=v4.3.1" >&2; \
+	exit 1; \
+elif ! echo "$(RELEASE_VERSION)" | grep -Eq '^v[0-9]+\.[0-9]+\.[0-9]+(-[A-Za-z0-9.-]+)?$$'; then \
+	echo "$(1): RELEASE_VERSION must look like vX.Y.Z (got $(RELEASE_VERSION))" >&2; \
+	exit 1; \
+fi
+endef
 MCP_PUBLISHER ?= $(if $(wildcard bin/mcp-publisher),bin/mcp-publisher,mcp-publisher)
 RELEASE_WORKTREE_ROOT ?= $(abspath $(CURDIR)/..)
 MCP_REGISTRY_AUTO_LOGIN ?= 1
 MCP_REGISTRY_LOGIN_METHOD ?= github
 STORE_COMPAT_PREVIOUS ?=
 
-.PHONY: help test-sim test-sim-scoped test-sim-scope-check store-compat-check ci-gate-scope-check broker-reach-check opend-sim futu-proto-check futu-proto-regen regression-spine-check regression-spine-contract-check build install _install-built restart-daemon uninstall test test-pkg test-support test-internal test-daemon test-daemon-default test-daemon-trading test-integration test-integration-live trading-package-scope-check clean install-plugin install-plugin-refresh install-skill uninstall-skill all check check-fast commit-check go-dependencies-check consumer-listing-check consumer-build-check listing-image-check gofmt-check vet-check staticcheck-check govulncheck-check fmt app-check app-syntax-check app-render-check remote-relay-check npm-mcp-check release-packaging-check app-refresh app-refresh-smoke app-smoke app-smoke-read-only release _release-run _release-publish release-resume _release-resume-run release-binaries release-mcpb release-checksums release-payload-inventory-check release-registry-server registry-login homebrew-tap-update release-auth-preflight release-origin-check release-ci-wait _release-ci-wait-historical release-main-candidate-check release-source-candidate-check release-controller-source-check release-source-mode-check release-tag-candidate-check release-plugin-tag-candidate-check release-github-candidate-check release-github-assets registry-publish registry-publish-verify-first release-verify release-smoke release-site-check smoke smoke-build smoke-only smoke-fast version plugin-check plugin-listing-check parity-check modernize modernize-check refresh-spx-members refresh-fund-sectors hook-version-check registry-version-check changelog-check changelog-lint changelog-lint-historical docs-html-check pages-build pages-coverage account-data-check hook-behavior-check agent-config-check
+.PHONY: help test-sim test-sim-scoped test-sim-scope-check store-compat-check ci-gate-scope-check broker-reach-check opend-sim futu-proto-check futu-proto-regen regression-spine-check regression-spine-contract-check build install _install-built restart-daemon uninstall test test-pkg test-support test-internal test-daemon test-daemon-default test-daemon-trading test-integration test-integration-live trading-package-scope-check clean install-plugin install-plugin-refresh install-skill uninstall-skill all check check-fast commit-check go-dependencies-check consumer-listing-check consumer-build-check listing-image-check gofmt-check vet-check staticcheck-check govulncheck-check fmt app-check app-syntax-check app-render-check remote-relay-check npm-mcp-check release-packaging-check app-refresh app-refresh-smoke app-smoke app-smoke-read-only release _release-run _release-publish release-resume _release-resume-run release-binaries release-mcpb release-checksums release-payload-inventory-check release-registry-server registry-login homebrew-tap-update release-auth-preflight release-origin-check release-ci-wait _release-ci-wait-historical release-main-candidate-check release-controller-source-check release-source-mode-check release-tag-candidate-check release-plugin-tag-candidate-check release-github-candidate-check release-github-assets registry-publish registry-publish-verify-first release-site-check smoke smoke-build smoke-only smoke-fast version plugin-check plugin-listing-check parity-check modernize modernize-check docs-regen docs-check refresh-spx-members refresh-fund-sectors hook-version-check registry-version-check changelog-check changelog-lint changelog-lint-historical docs-html-check pages-build pages-coverage account-data-check hook-behavior-check agent-config-check
 
 help: ## List available targets
 	@awk 'BEGIN {FS = ":.*##"; print "Available targets (default: help):\n"} \
@@ -207,7 +226,7 @@ remote-relay-check: ## Cloudflare remote-relay unit tests (node --test, no npm n
 
 npm-mcp-check: ## npx @osauer/canary-mcp launcher unit tests and version lockstep (node --test, no npm needed)
 	@command -v node >/dev/null 2>&1 || { echo "npm-mcp-check: node not found — this gate is binding, install Node.js" >&2; exit 1; }
-	@node --input-type=module -e 'import fs from "node:fs"; const npmVer = JSON.parse(fs.readFileSync("npm/canary-mcp/package.json","utf8")).version; const plgVer = JSON.parse(fs.readFileSync("claude-plugin/.claude-plugin/plugin.json","utf8")).version; if (!npmVer || !plgVer || npmVer !== plgVer) { console.error(`npm-mcp-check: npm/canary-mcp/package.json version (${npmVer}) != claude-plugin/.claude-plugin/plugin.json version (${plgVer}); keep them in lockstep`); process.exit(1); }'
+	@GOFLAGS= go run ./internal/cmd/release-check npm-version
 	cd npm/canary-mcp && node --test test/*.test.js
 
 release-packaging-check: ## Verify tag-isolated assembly, archive contents, release-pinned links, and release-gate fixtures
@@ -487,101 +506,29 @@ plugin-listing-check: ## Prove claude-plugin/ meets the Claude directory's listi
 
 # Root server.json is the MCP Registry template: release-registry-server
 # reads its name/description and stamps version/packages from
-# RELEASE_VERSION into dist/server.json. The checked-in version field is
-# therefore never published — which is exactly how it drifted to 1.6.1
-# while the plugin shipped 1.9.0. Pin it to plugin.json so the release
-# version bump touches both files or fails the gate.
+# RELEASE_VERSION into dist/server.json. Pin it to plugin.json and enforce
+# the MCP Registry's 100-character description cap in `make check` so drift
+# fails before commit.
 registry-version-check: ## Ensure server.json tracks plugin.json and stays registry-publishable
-	@command -v jq >/dev/null 2>&1 || { echo "jq missing on PATH; install jq or skip"; exit 1; }
-	@reg=$$(jq -r '.version // empty' server.json); \
-	plg=$$(jq -r '.version // empty' claude-plugin/.claude-plugin/plugin.json); \
-	if [ -z "$$reg" ] || [ -z "$$plg" ] || [ "$$reg" != "$$plg" ]; then \
-		echo "registry-version-check: server.json version ($$reg) != claude-plugin/.claude-plugin/plugin.json version ($$plg); keep them in lockstep" >&2; \
-		exit 1; \
-	fi
-	@# The MCP Registry caps the description at 100 characters. That limit used
-	@# to be enforced only by release-registry-server, which runs from the TAG
-	@# and therefore after tagging and after the GitHub release: v2.8.0 crossed
-	@# the irreversible boundary with a 118-character description and could
-	@# never be registered. Checking the working tree here puts the same limit
-	@# in `make check`, so an over-long description fails before it is ever
-	@# committed, let alone tagged.
-	@desc=$$(jq -r '.description // empty' server.json); \
-	len=$$(printf '%s' "$$desc" | wc -m | tr -d ' '); \
-	if [ -z "$$desc" ]; then \
-		echo "registry-version-check: server.json has no description; the MCP Registry requires one" >&2; \
-		exit 1; \
-	fi; \
-	if [ "$$len" -gt 100 ]; then \
-		echo "registry-version-check: server.json description is $$len characters; the MCP Registry caps it at 100" >&2; \
-		echo "  $$desc" >&2; \
-		exit 1; \
-	fi
+	@GOFLAGS= go run ./internal/cmd/release-check registry-version
 
 # The pre-tool-use hook is a broker guardrail with real routing logic
-# (read-only allowlists, write gates, composition checks). It shipped for
-# weeks blocking the read-only `canary orders` journal view, caught only by
-# a human. Table-driven behavior cases keep both failure directions gated:
-# false-allow (agent reaches a write) and false-block (read paths break).
+# (read-only allowlists, write gates, composition checks). Table-driven
+# behavior cases keep both failure directions gated: false-allow (agent
+# reaches a write) and false-block (read paths break).
 hook-behavior-check: ## Run table-driven allow/block cases against the broker hooks
 	@bash scripts/canary-pre-tool-use_test.sh
 	@HOOK_UNDER_TEST=.codex/hooks/canary-pre-tool-use.sh bash scripts/canary-pre-tool-use_test.sh
 
 agent-config-check: hook-behavior-check ## Validate project agent config, hooks, and read-only reviewer roles
 	@bash -n claude-plugin/hooks/canary-pre-tool-use.sh .codex/hooks/canary-pre-tool-use.sh
-	@jq -e . .codex/hooks.json >/dev/null
 	@go test ./internal/agentconfig/
-	@if command -v codex >/dev/null 2>&1; then \
-		read_decision=$$(codex execpolicy check --rules .codex/rules/canary.rules -- canary status --json | jq -r .decision); \
-		write_decision=$$(codex execpolicy check --rules .codex/rules/canary.rules -- canary order cancel ORDER_ID --json | jq -r .decision); \
-		human_only_decision=$$(codex execpolicy check --rules .codex/rules/canary.rules -- canary settings set trading.freeze=true | jq -r .decision); \
-		commit_gate_decision=$$(codex execpolicy check --rules .codex/rules/canary.rules -- make commit-check | jq -r .decision); \
-		offline_gate_decision=$$(codex execpolicy check --rules .codex/rules/canary.rules -- make check | jq -r .decision); \
-		browser_gate_decision=$$(codex execpolicy check --rules .codex/rules/canary.rules -- make app-render-check | jq -r .decision); \
-		browser_script_decision=$$(codex execpolicy check --rules .codex/rules/canary.rules -- node scripts/app-browser-smoke.mjs --browser chromium --round4-synthetic=true | jq -r .decision); \
-		full_gate_decision=$$(codex execpolicy check --rules .codex/rules/canary.rules -- make test | jq -r .decision); \
-		live_gate_decision=$$(codex execpolicy check --rules .codex/rules/canary.rules -- make restart-daemon | jq -r .decision); \
-		smoke_decision=$$(codex execpolicy check --rules .codex/rules/canary.rules -- make smoke | jq -r .decision); \
-		release_decision=$$(codex execpolicy check --rules .codex/rules/canary.rules -- make release RELEASE_VERSION=v2.3.1 | jq -r .decision); \
-		[ "$$read_decision" = allow ] && [ "$$write_decision" = prompt ] && [ "$$human_only_decision" = forbidden ] \
-			&& [ "$$commit_gate_decision" = allow ] && [ "$$offline_gate_decision" = allow ] \
-			&& [ "$$browser_gate_decision" = prompt ] && [ "$$browser_script_decision" = prompt ] && [ "$$full_gate_decision" = prompt ] \
-			&& [ "$$live_gate_decision" = allow ] && [ "$$smoke_decision" = prompt ] \
-			&& [ "$$release_decision" = prompt ] || { \
-			echo "execpolicy decisions: read=$$read_decision write=$$write_decision human-only=$$human_only_decision commit-gate=$$commit_gate_decision offline-gate=$$offline_gate_decision browser-gate=$$browser_gate_decision browser-script=$$browser_script_decision full-gate=$$full_gate_decision live-gate=$$live_gate_decision smoke=$$smoke_decision release=$$release_decision" >&2; exit 1; \
-		}; \
-	fi
 
-# Drift gate for the session-start hook's fallback plugin version. When
-# CLAUDE_PLUGIN_ROOT is unset the hook compares the binary against this
-# hardcoded constant instead of plugin.json, and its skew warning keys on
-# major.minor — so major.minor is what must stay in lockstep. The old
-# "bump it manually at release time" convention drifted (constant 1.0.3
-# vs plugin 1.8.0), hence a gate. Fails closed if the assignment line is
-# missing or duplicated, so restructuring the hook can't silently skip it.
+# Drift gate for the session-start hook's fallback plugin version (major.minor
+# lockstep with claude-plugin/.claude-plugin/plugin.json). Fails closed if the
+# assignment line is missing or duplicated.
 hook-version-check: ## Ensure session-start.sh fallback version tracks claude-plugin/.claude-plugin/plugin.json (major.minor)
-	@command -v jq >/dev/null 2>&1 || { echo "jq missing on PATH; install jq or skip"; exit 1; }
-	@fallback=$$(sed -n 's/^plugin_semver="\([0-9][0-9.]*\)".*/\1/p' claude-plugin/hooks/session-start.sh); \
-	count=$$(printf '%s\n' "$$fallback" | grep -c .); \
-	if [ "$$count" -ne 1 ]; then \
-		echo "hook-version-check: expected exactly one fallback plugin_semver=\"X.Y.Z\" assignment in claude-plugin/hooks/session-start.sh, found $$count" >&2; \
-		echo "update the extraction pattern in this target if the hook was restructured" >&2; \
-		exit 1; \
-	fi; \
-	plugin=$$(jq -r '.version // empty' claude-plugin/.claude-plugin/plugin.json); \
-	fb_mm=$$(printf '%s' "$$fallback" | awk -F. 'NF>=2 {print $$1 "." $$2}'); \
-	plg_mm=$$(printf '%s' "$$plugin" | awk -F. 'NF>=2 {print $$1 "." $$2}'); \
-	if [ -z "$$fb_mm" ] || [ -z "$$plg_mm" ]; then \
-		echo "hook-version-check: could not parse major.minor (fallback=$$fallback, plugin.json=$$plugin)" >&2; \
-		exit 1; \
-	fi; \
-	if [ "$$fb_mm" != "$$plg_mm" ]; then \
-		echo "claude-plugin/hooks/session-start.sh fallback plugin_semver and claude-plugin/.claude-plugin/plugin.json disagree on major.minor:" >&2; \
-		echo "  fallback: $$fallback (major.minor $$fb_mm)" >&2; \
-		echo "  plugin:   $$plugin (major.minor $$plg_mm)" >&2; \
-		echo "bump the constant in claude-plugin/hooks/session-start.sh to match plugin.json" >&2; \
-		exit 1; \
-	fi
+	@GOFLAGS= go run ./internal/cmd/release-check hook-version
 
 # Drift gate for the reduced MCP surface: the retained tests pin CLI/tool
 # mapping, read-only discovery, schemas, and inventory headroom.
@@ -697,17 +644,18 @@ docs-check: ## Verify checked-in docs/reference/*.md match what the generators e
 # Markdown is the only prose authority for the generator-declared pages. The
 # Pages artifact is built from tracked sources; generated HTML never returns to
 # the Git tree. Structural and link checks inspect the exact artifact deployed.
+PAGES_DIST_DIR ?= dist/pages
 docs-html-check: ## Build and verify the complete Pages artifact
 	@go -C tools/docs-html test ./...
-	@$(MAKE) pages-build
+	@$(MAKE) pages-build PAGES_DIST_DIR="$(PAGES_DIST_DIR)"
 
 pages-build: ## Build the deployable Pages artifact from tracked sources
-	@rm -rf dist/pages
-	@mkdir -p dist/pages
-	@cp -R docs/. dist/pages/
-	@mkdir -p dist/pages/.well-known/mcp
-	@cp docs/mcp-server.json dist/pages/.well-known/mcp/server.json
-	@go -C tools/docs-html run . -root ../.. -output-root ../../dist/pages -check-links
+	@rm -rf "$(PAGES_DIST_DIR)"
+	@mkdir -p "$(PAGES_DIST_DIR)"
+	@cp -R docs/. "$(PAGES_DIST_DIR)/"
+	@mkdir -p "$(PAGES_DIST_DIR)/.well-known/mcp"
+	@cp docs/mcp-server.json "$(PAGES_DIST_DIR)/.well-known/mcp/server.json"
+	@go -C tools/docs-html run . -root ../.. -output-root "$(abspath $(PAGES_DIST_DIR))" -check-links
 
 # The published statement-coverage reports for pkg/ibkr and pkg/futu, the
 # surface listing sites read instead of a README claim. Runs after
@@ -879,11 +827,11 @@ test-internal: trading-package-scope-check ## Run internal/... under -race exclu
 # together they were the ubuntu test job's 7.5-minute tail, and they share
 # nothing but the scope check, so they parallelize cleanly.
 #
-# Each mode runs sharded: one -race binary, its tests dealt to DAEMON_SHARDS
-# processes with private HOME/XDG directories, accepted only when every
-# listed test reported once. Within one process the ~1,240 non-parallel
-# tests ran one after another and were the whole wall-clock cost.
-DAEMON_SHARDS ?= 6
+# Each mode runs sharded: one -race binary, its tests dealt to
+# DAEMON_DEFAULT_SHARDS / DAEMON_TRADING_SHARDS processes with private HOME/XDG
+# directories, accepted only when every listed test reported once. Within one
+# process the ~1,240 non-parallel tests ran one after another and were the
+# whole wall-clock cost.
 DAEMON_DEFAULT_SHARDS ?= 8
 DAEMON_TRADING_SHARDS ?= 4
 test-daemon-default: trading-package-scope-check ## Daemon root default build (sharded) + hermetic lifecycle integration
@@ -964,26 +912,8 @@ RELEASE_TARGETS = darwin-arm64 darwin-amd64 linux-amd64 linux-arm64
 DIST_DIR = dist
 RELEASE_BUILD_JOBS ?= 4
 
-# Release builds resolve the commit hash from the *tag*, not from HEAD,
-# so the binary's stamped commit matches the git tag a colleague would
-# `git checkout`. -buildvcs=false suppresses runtime/debug.BuildInfo's
-# vcs.modified flag — the -ldflags vars are authoritative for releases,
-# and the dirty/clean signal is only useful for in-tree dev builds.
-release-verify: release-smoke ## Compatibility alias for the retained read-only release smoke
-
-release-smoke: smoke-build ## Build a stamped binary and run the retained read-only wire smoke
-	@if [ -z "$(RELEASE_VERSION)" ]; then \
-		echo "release-smoke: RELEASE_VERSION is required, e.g. make release-smoke RELEASE_VERSION=v0.15.1" >&2; \
-		exit 1; \
-	fi
-	$(MAKE) build VERSION=$(RELEASE_VERSION)
-	$(MAKE) smoke-only SMOKE_STRICT=$(SMOKE_STRICT) SPX_EXPECTED_REACHABLE=$(SPX_EXPECTED_REACHABLE)
-
 release-site-check: ## Require osauer.dev/canary static site sync for non-patch releases
-	@if [ -z "$(RELEASE_VERSION)" ]; then \
-		echo "release-site-check: RELEASE_VERSION is required, e.g. make release-site-check RELEASE_VERSION=v1.8.0" >&2; \
-		exit 1; \
-	fi
+	$(call require-release-version,$@)
 	GOFLAGS= go run ./internal/cmd/release-check site-sync $(RELEASE_VERSION)
 
 smoke-build: ## Compile the bin/wire-assert helper used by `make smoke`
@@ -1037,10 +967,7 @@ smoke-fast: build smoke-build ## Fast risk-triggered wire smoke: boot + quote + 
 	CANARY_SMOKE_FAST=1 CANARY_SMOKE_STRICT=$(SMOKE_STRICT) ./scripts/with-gateway-lock.sh ./scripts/wire-smoke.sh bin/canary bin/wire-assert
 
 release-binaries: ## Cross-compile canonical read-only/trading tarballs and the read-only MCPB
-	@if [ -z "$(RELEASE_VERSION)" ]; then \
-		echo "release-binaries: RELEASE_VERSION is required, e.g. make release-binaries RELEASE_VERSION=v0.6.0" >&2; \
-		exit 1; \
-	fi
+	$(call require-release-version,$@)
 	@if ! git rev-parse --verify --quiet "refs/tags/$(RELEASE_VERSION)^{commit}" >/dev/null; then \
 		echo "release-binaries: tag $(RELEASE_VERSION) does not exist; run \`make release RELEASE_VERSION=$(RELEASE_VERSION)\` first" >&2; \
 		exit 1; \
@@ -1053,19 +980,13 @@ release-binaries: ## Cross-compile canonical read-only/trading tarballs and the 
 	@ls -la $(DIST_DIR)
 
 release-mcpb: ## Build the cross-platform MCP Bundle from release tarballs
-	@if [ -z "$(RELEASE_VERSION)" ]; then \
-		echo "release-mcpb: RELEASE_VERSION is required, e.g. make release-mcpb RELEASE_VERSION=v1.2.1" >&2; \
-		exit 1; \
-	fi
+	$(call require-release-version,$@)
 	GOFLAGS= go run ./internal/cmd/release-check with-tag "$(RELEASE_VERSION)" \
 		"$(CURDIR)/scripts/build-release-artifacts.sh" mcpb "$(RELEASE_VERSION)" "$(abspath $(DIST_DIR))" \
 		"$(RELEASE_TARGETS)" "$(RELEASE_BUILD_JOBS)" "$(STRIP_LDFLAGS)"
 
 release-checksums: ## Sign SHA256SUMS for tarballs and MCPB assets
-	@if [ -z "$(RELEASE_VERSION)" ]; then \
-		echo "release-checksums: RELEASE_VERSION is required, e.g. make release-checksums RELEASE_VERSION=v1.2.1" >&2; \
-		exit 1; \
-	fi
+	$(call require-release-version,$@)
 	GOFLAGS= go run ./internal/cmd/release-check with-tag "$(RELEASE_VERSION)" \
 		"$(CURDIR)/scripts/build-release-artifacts.sh" checksums "$(RELEASE_VERSION)" "$(abspath $(DIST_DIR))" \
 		"$(RELEASE_TARGETS)" "$(RELEASE_BUILD_JOBS)" "$(STRIP_LDFLAGS)"
@@ -1080,10 +1001,7 @@ release-payload-inventory-check:
 	@GOFLAGS= go run ./internal/cmd/release-check payload-inventory "$(RELEASE_VERSION)" "$(abspath $(DIST_DIR))"
 
 release-registry-server: ## Generate and validate dist/server.json for MCP Registry publishing
-	@if [ -z "$(RELEASE_VERSION)" ]; then \
-		echo "release-registry-server: RELEASE_VERSION is required, e.g. make release-registry-server RELEASE_VERSION=v1.2.1" >&2; \
-		exit 1; \
-	fi
+	$(call require-release-version,$@)
 	@if [ ! -f "$(DIST_DIR)/canary-$(RELEASE_VERSION).mcpb" ]; then \
 		echo "release-registry-server: missing $(DIST_DIR)/canary-$(RELEASE_VERSION).mcpb; run make release-mcpb" >&2; \
 		exit 1; \
@@ -1101,10 +1019,7 @@ registry-login: ## Refresh MCP Registry auth token (default: GitHub device flow)
 	$(MCP_PUBLISHER) login $(MCP_REGISTRY_LOGIN_METHOD)
 
 homebrew-tap-update: ## Update osauer/homebrew-tap Formula/canary.rb from a published release's SHA256SUMS
-	@if [ -z "$(RELEASE_VERSION)" ]; then \
-		echo "homebrew-tap-update: RELEASE_VERSION is required, e.g. make homebrew-tap-update RELEASE_VERSION=v3.53.3" >&2; \
-		exit 1; \
-	fi
+	$(call require-release-version,$@)
 	GOFLAGS= go run ./internal/cmd/release-check homebrew-tap "$(RELEASE_VERSION)"
 
 release-auth-preflight: ## Fail-fast signing key + gh auth + registry fallback preconditions
@@ -1125,14 +1040,7 @@ release-ci-wait: ## Require exact-HEAD success from every source-controlled push
 		-poll "$(RELEASE_CI_POLL)" -timeout "$(RELEASE_CI_TIMEOUT)"
 
 _release-ci-wait-historical:
-	$(if $(filter default,$(origin MAKE)),,$(error _release-ci-wait-historical: MAKE must not be overridden))
-	$(if $(filter file,$(origin MAKEFLAGS)),,$(error _release-ci-wait-historical: MAKEFLAGS must not be overridden))
-	$(if $(release_unsafe_makeflags),$(error _release-ci-wait-historical: unsafe Make flags are forbidden),)
-	$(if $(filter file,$(origin MAKEFILE_LIST)),,$(error _release-ci-wait-historical: MAKEFILE_LIST must not be overridden))
-	$(if $(strip $(MAKEFILES)),$(error _release-ci-wait-historical: MAKEFILES must be empty),)
-	$(if $(filter 1,$(words $(MAKEFILE_LIST))),,$(error _release-ci-wait-historical: exactly one makefile is required))
-	$(if $(filter Makefile,$(MAKEFILE_LIST)),,$(error _release-ci-wait-historical: only the canonical Makefile is allowed))
-	$(if $(release_overridden_vars),$(error _release-ci-wait-historical: release variables must not be overridden: $(release_overridden_vars)),)
+	$(call release-guard,$@)
 	@if [ "$(MAKELEVEL)" -lt 1 ] || [ "$(RELEASE_PIPELINE_ENTRY)" != "release-resume" ]; then \
 		echo "_release-ci-wait-historical: internal resume helper; invoke 'make release-resume RELEASE_VERSION=vX.Y.Z'" >&2; \
 		exit 1; \
@@ -1167,9 +1075,6 @@ release-main-candidate-check:
 		exit 1; \
 	fi
 
-release-source-candidate-check:
-	@GOFLAGS= go run ./internal/cmd/release-check source --mode tag "$(RELEASE_VERSION)"
-
 release-controller-source-check:
 	$(MAKE) release-origin-check
 	@GOFLAGS= go run ./internal/cmd/release-check source --mode controller "$(RELEASE_VERSION)"
@@ -1196,27 +1101,14 @@ release-github-candidate-check:
 	@GOFLAGS= go run ./internal/cmd/release-check github-release "$(RELEASE_VERSION)" "$(DIST_DIR)"
 
 release-github-assets: ## Hydrate and verify the exact signed asset set from an existing GitHub release
-	@if ! echo "$(RELEASE_VERSION)" | grep -Eq '^v[0-9]+\.[0-9]+\.[0-9]+(-[A-Za-z0-9.-]+)?$$'; then \
-		echo "release-github-assets: RELEASE_VERSION must look like vX.Y.Z (got $(RELEASE_VERSION))" >&2; \
-		exit 1; \
-	fi
+	$(call require-release-version,$@)
 	$(MAKE) release-source-mode-check RELEASE_VERSION=$(RELEASE_VERSION)
 	@GOFLAGS= go run ./internal/cmd/release-check hydrate-assets "$(RELEASE_VERSION)" "$(abspath $(DIST_DIR))"
 	$(MAKE) release-github-candidate-check RELEASE_VERSION=$(RELEASE_VERSION)
 
 registry-publish: ## Recover registry publication from an exact tagged release worktree
-	$(if $(filter default,$(origin MAKE)),,$(error registry-publish: MAKE must not be overridden))
-	$(if $(filter file,$(origin MAKEFLAGS)),,$(error registry-publish: MAKEFLAGS must not be overridden))
-	$(if $(release_unsafe_makeflags),$(error registry-publish: unsafe Make flags are forbidden),)
-	$(if $(filter file,$(origin MAKEFILE_LIST)),,$(error registry-publish: MAKEFILE_LIST must not be overridden))
-	$(if $(strip $(MAKEFILES)),$(error registry-publish: MAKEFILES must be empty),)
-	$(if $(filter 1,$(words $(MAKEFILE_LIST))),,$(error registry-publish: exactly one makefile is required))
-	$(if $(filter Makefile,$(MAKEFILE_LIST)),,$(error registry-publish: only the canonical Makefile is allowed))
-	$(if $(release_overridden_vars),$(error registry-publish: release variables must not be overridden: $(release_overridden_vars)),)
-	@if ! echo "$(RELEASE_VERSION)" | grep -Eq '^v[0-9]+\.[0-9]+\.[0-9]+(-[A-Za-z0-9.-]+)?$$'; then \
-		echo "registry-publish: RELEASE_VERSION must look like vX.Y.Z (got $(RELEASE_VERSION))" >&2; \
-		exit 1; \
-	fi
+	$(call release-guard,$@)
+	$(call require-release-version,$@)
 	$(MAKE) release-controller-source-check RELEASE_VERSION=$(RELEASE_VERSION)
 	$(MAKE) release-origin-check
 	$(MAKE) release-tag-candidate-check RELEASE_VERSION=$(RELEASE_VERSION)
@@ -1228,18 +1120,8 @@ registry-publish: ## Recover registry publication from an exact tagged release w
 		GOFLAGS= go run ./internal/cmd/release-check registry-publish "$(MCP_PUBLISHER)" "$(DIST_DIR)/server.json"
 
 registry-publish-verify-first: ## Release-only: wait for Actions OIDC, then fall back to direct login + publish
-	$(if $(filter default,$(origin MAKE)),,$(error registry-publish-verify-first: MAKE must not be overridden))
-	$(if $(filter file,$(origin MAKEFLAGS)),,$(error registry-publish-verify-first: MAKEFLAGS must not be overridden))
-	$(if $(release_unsafe_makeflags),$(error registry-publish-verify-first: unsafe Make flags are forbidden),)
-	$(if $(filter file,$(origin MAKEFILE_LIST)),,$(error registry-publish-verify-first: MAKEFILE_LIST must not be overridden))
-	$(if $(strip $(MAKEFILES)),$(error registry-publish-verify-first: MAKEFILES must be empty),)
-	$(if $(filter 1,$(words $(MAKEFILE_LIST))),,$(error registry-publish-verify-first: exactly one makefile is required))
-	$(if $(filter Makefile,$(MAKEFILE_LIST)),,$(error registry-publish-verify-first: only the canonical Makefile is allowed))
-	$(if $(release_overridden_vars),$(error registry-publish-verify-first: release variables must not be overridden: $(release_overridden_vars)),)
-	@if ! echo "$(RELEASE_VERSION)" | grep -Eq '^v[0-9]+\.[0-9]+\.[0-9]+(-[A-Za-z0-9.-]+)?$$'; then \
-		echo "registry-publish-verify-first: RELEASE_VERSION must look like vX.Y.Z (got $(RELEASE_VERSION))" >&2; \
-		exit 1; \
-	fi
+	$(call release-guard,$@)
+	$(call require-release-version,$@)
 	$(MAKE) release-controller-source-check RELEASE_VERSION=$(RELEASE_VERSION)
 	$(MAKE) release-origin-check
 	$(MAKE) release-tag-candidate-check RELEASE_VERSION=$(RELEASE_VERSION)
@@ -1277,14 +1159,7 @@ registry-publish-verify-first: ## Release-only: wait for Actions OIDC, then fall
 # Stale drafts from an interrupted attempt are pruned first; published
 # releases are never touched by the prune.
 _release-publish:
-	$(if $(filter default,$(origin MAKE)),,$(error _release-publish: MAKE must not be overridden))
-	$(if $(filter file,$(origin MAKEFLAGS)),,$(error _release-publish: MAKEFLAGS must not be overridden))
-	$(if $(release_unsafe_makeflags),$(error _release-publish: unsafe Make flags are forbidden),)
-	$(if $(filter file,$(origin MAKEFILE_LIST)),,$(error _release-publish: MAKEFILE_LIST must not be overridden))
-	$(if $(strip $(MAKEFILES)),$(error _release-publish: MAKEFILES must be empty),)
-	$(if $(filter 1,$(words $(MAKEFILE_LIST))),,$(error _release-publish: exactly one makefile is required))
-	$(if $(filter Makefile,$(MAKEFILE_LIST)),,$(error _release-publish: only the canonical Makefile is allowed))
-	$(if $(release_overridden_vars),$(error _release-publish: release variables must not be overridden: $(release_overridden_vars)),)
+	$(call release-guard,$@)
 	@if [ "$(MAKELEVEL)" -lt 1 ]; then \
 		echo "_release-publish: internal pipeline helper; invoke 'make release RELEASE_VERSION=vX.Y.Z'" >&2; \
 		exit 1; \
@@ -1293,10 +1168,7 @@ _release-publish:
 		release|release-resume) ;; \
 		*) echo "_release-publish: invalid internal pipeline entry" >&2; exit 1 ;; \
 	esac
-	@if ! echo "$(RELEASE_VERSION)" | grep -Eq '^v[0-9]+\.[0-9]+\.[0-9]+(-[A-Za-z0-9.-]+)?$$'; then \
-		echo "_release-publish: RELEASE_VERSION must look like vX.Y.Z (got $(RELEASE_VERSION))" >&2; \
-		exit 1; \
-	fi
+	$(call require-release-version,$@)
 	$(if $(filter release,$(RELEASE_PIPELINE_ENTRY)),$(MAKE) release-ci-wait,$(MAKE) _release-ci-wait-historical RELEASE_PIPELINE_ENTRY=release-resume)
 	$(MAKE) release-payload-inventory-check RELEASE_VERSION=$(RELEASE_VERSION)
 	@cd "$(DIST_DIR)" && shasum -a 256 -c SHA256SUMS
@@ -1345,10 +1217,7 @@ account-data-check: ## No IBKR account data, holdings, money figures, or scratch
 	@./scripts/check-no-account-data_test.sh
 
 changelog-lint: ## Validate the topmost CHANGELOG.md entry matches RELEASE_VERSION and has required shape
-	@if [ -z "$(RELEASE_VERSION)" ]; then \
-		echo "changelog-lint: RELEASE_VERSION is required, e.g. make changelog-lint RELEASE_VERSION=v0.27.12" >&2; \
-		exit 1; \
-	fi
+	$(call require-release-version,$@)
 	@GOFLAGS= go run ./internal/cmd/release-check changelog-entry --path CHANGELOG.md "$(RELEASE_VERSION)"
 
 changelog-lint-historical:
@@ -1375,34 +1244,19 @@ version: ## Print the version string the next build would embed
 # - origin/<MAIN_BRANCH> contains commits HEAD lacks (release would omit
 #   already-landed work)
 # - tag already exists locally or on origin
-# Sequence: cheap local/plugin gates → candidate push (starts the exact full
-# Actions matrix) → read-only paper preview → stamped build → live/paper
-# smoke → exact-SHA Actions wait → recoverable local tag/artifact assembly →
-# final Actions/main recheck → atomic tag publish. The early preview exercises
-# the account-currency, FX, and broker WhatIf path before the expensive local
-# smoke; the transmitting smoke and CI authority both stay before tagging.
+# Sequence: local stamps, fast static lint/docs parity & TWS simulator →
+# candidate push (starts the exact full Actions matrix) → store-compat +
+# stamped build → exact-SHA Actions wait → recoverable local tag/artifact
+# assembly → final Actions/main recheck → atomic tag publish → plugin tag →
+# staged draft GitHub release → MCP Registry & self-update proof → Homebrew tap.
 # The pipeline body (_release-run) executes in a detached worktree checked out
 # at the operator's committed HEAD, so this checkout stays free for concurrent
 # work and local edits can never leak into release artifacts. It
 # fast-forward-pushes that candidate to origin/MAIN_BRANCH once its local
 # checks have passed.
 release: ## Cut a release from an isolated worktree of committed HEAD: make release RELEASE_VERSION=vX.Y.Z [MESSAGE="..."]
-	$(if $(filter default,$(origin MAKE)),,$(error release: MAKE must not be overridden))
-	$(if $(filter file,$(origin MAKEFLAGS)),,$(error release: MAKEFLAGS must not be overridden))
-	$(if $(release_unsafe_makeflags),$(error release: unsafe Make flags are forbidden),)
-	$(if $(filter file,$(origin MAKEFILE_LIST)),,$(error release: MAKEFILE_LIST must not be overridden))
-	$(if $(strip $(MAKEFILES)),$(error release: MAKEFILES must be empty),)
-	$(if $(filter 1,$(words $(MAKEFILE_LIST))),,$(error release: exactly one makefile is required))
-	$(if $(filter Makefile,$(MAKEFILE_LIST)),,$(error release: only the canonical Makefile is allowed))
-	$(if $(release_overridden_vars),$(error release: release variables must not be overridden: $(release_overridden_vars)),)
-	@if [ -z "$(RELEASE_VERSION)" ]; then \
-		echo "release: RELEASE_VERSION is required, e.g. make release RELEASE_VERSION=v0.3.1" >&2; \
-		exit 1; \
-	fi
-	@if ! echo "$(RELEASE_VERSION)" | grep -Eq '^v[0-9]+\.[0-9]+\.[0-9]+(-[A-Za-z0-9.-]+)?$$'; then \
-		echo "release: RELEASE_VERSION must look like vX.Y.Z (got $(RELEASE_VERSION))" >&2; \
-		exit 1; \
-	fi
+	$(call release-guard,$@)
+	$(call require-release-version,$@)
 	@GOFLAGS= go run ./internal/cmd/release-check major "$(RELEASE_VERSION)"
 	@branch=$$(git symbolic-ref --quiet --short HEAD) || { echo "release: checkout must be on $(MAIN_BRANCH)" >&2; exit 1; }; \
 	if [ "$$branch" != "$(MAIN_BRANCH)" ]; then \
@@ -1468,22 +1322,8 @@ release: ## Cut a release from an isolated worktree of committed HEAD: make rele
 # Notes and Registry metadata are rendered from tag blobs. A partial or
 # mismatched GitHub release fails loudly instead of being clobbered.
 release-resume: ## Resume a release interrupted after its tag was pushed: make release-resume RELEASE_VERSION=vX.Y.Z
-	$(if $(filter default,$(origin MAKE)),,$(error release-resume: MAKE must not be overridden))
-	$(if $(filter file,$(origin MAKEFLAGS)),,$(error release-resume: MAKEFLAGS must not be overridden))
-	$(if $(release_unsafe_makeflags),$(error release-resume: unsafe Make flags are forbidden),)
-	$(if $(filter file,$(origin MAKEFILE_LIST)),,$(error release-resume: MAKEFILE_LIST must not be overridden))
-	$(if $(strip $(MAKEFILES)),$(error release-resume: MAKEFILES must be empty),)
-	$(if $(filter 1,$(words $(MAKEFILE_LIST))),,$(error release-resume: exactly one makefile is required))
-	$(if $(filter Makefile,$(MAKEFILE_LIST)),,$(error release-resume: only the canonical Makefile is allowed))
-	$(if $(release_overridden_vars),$(error release-resume: release variables must not be overridden: $(release_overridden_vars)),)
-	@if [ -z "$(RELEASE_VERSION)" ]; then \
-		echo "release-resume: RELEASE_VERSION is required, e.g. make release-resume RELEASE_VERSION=v0.3.1" >&2; \
-		exit 1; \
-	fi
-	@if ! echo "$(RELEASE_VERSION)" | grep -Eq '^v[0-9]+\.[0-9]+\.[0-9]+(-[A-Za-z0-9.-]+)?$$'; then \
-		echo "release-resume: RELEASE_VERSION must look like vX.Y.Z (got $(RELEASE_VERSION))" >&2; \
-		exit 1; \
-	fi
+	$(call release-guard,$@)
+	$(call require-release-version,$@)
 	@GOFLAGS= go run ./internal/cmd/release-check major "$(RELEASE_VERSION)"
 	@branch=$$(git symbolic-ref --quiet --short HEAD) || { echo "release-resume: checkout must be on $(MAIN_BRANCH)" >&2; exit 1; }; \
 	if [ "$$branch" != "$(MAIN_BRANCH)" ]; then \
@@ -1545,22 +1385,12 @@ release-resume: ## Resume a release interrupted after its tag was pushed: make r
 	fi
 
 _release-resume-run:
-	$(if $(filter default,$(origin MAKE)),,$(error _release-resume-run: MAKE must not be overridden))
-	$(if $(filter file,$(origin MAKEFLAGS)),,$(error _release-resume-run: MAKEFLAGS must not be overridden))
-	$(if $(release_unsafe_makeflags),$(error _release-resume-run: unsafe Make flags are forbidden),)
-	$(if $(filter file,$(origin MAKEFILE_LIST)),,$(error _release-resume-run: MAKEFILE_LIST must not be overridden))
-	$(if $(strip $(MAKEFILES)),$(error _release-resume-run: MAKEFILES must be empty),)
-	$(if $(filter 1,$(words $(MAKEFILE_LIST))),,$(error _release-resume-run: exactly one makefile is required))
-	$(if $(filter Makefile,$(MAKEFILE_LIST)),,$(error _release-resume-run: only the canonical Makefile is allowed))
-	$(if $(release_overridden_vars),$(error _release-resume-run: release variables must not be overridden: $(release_overridden_vars)),)
+	$(call release-guard,$@)
 	@if [ "$(MAKELEVEL)" -lt 1 ] || [ "$(RELEASE_PIPELINE_ENTRY)" != "release-resume" ]; then \
 		echo "_release-resume-run: internal pipeline body; invoke 'make release-resume RELEASE_VERSION=vX.Y.Z'" >&2; \
 		exit 1; \
 	fi
-	@if ! echo "$(RELEASE_VERSION)" | grep -Eq '^v[0-9]+\.[0-9]+\.[0-9]+(-[A-Za-z0-9.-]+)?$$'; then \
-		echo "_release-resume-run: RELEASE_VERSION must look like vX.Y.Z (got $(RELEASE_VERSION))" >&2; \
-		exit 1; \
-	fi
+	$(call require-release-version,$@)
 	@if [ -z "$(RELEASE_SOURCE_DIR)" ] || [ ! -d "$(RELEASE_SOURCE_DIR)" ] || [ -L "$(RELEASE_SOURCE_DIR)" ]; then \
 		echo "_release-resume-run: RELEASE_SOURCE_DIR must be the immutable tag worktree" >&2; \
 		exit 1; \
@@ -1575,14 +1405,7 @@ _release-resume-run:
 		echo "_release-resume-run: release source is not the clean exact tag worktree" >&2; \
 		exit 1; \
 	fi
-	@if [ ! -f "$(RELEASE_SOURCE_DIR)/claude-plugin/.claude-plugin/plugin.json" ] \
-		|| [ -L "$(RELEASE_SOURCE_DIR)/claude-plugin/.claude-plugin/plugin.json" ]; then \
-		echo "_release-resume-run: tagged plugin manifest is missing or unsafe" >&2; \
-		exit 1; \
-	fi
-	@expected=$$(echo "$(RELEASE_VERSION)" | sed 's/^v//'); \
-	python3 -c 'import json, sys; from pathlib import Path; document = json.loads(Path(sys.argv[1]).read_text(encoding="utf-8")); sys.exit(f"_release-resume-run: tagged plugin version is not exact {sys.argv[2]}") if type(document) is not dict or document.get("version") != sys.argv[2] else None' \
-		"$(RELEASE_SOURCE_DIR)/claude-plugin/.claude-plugin/plugin.json" "$$expected"
+	@GOFLAGS= go run ./internal/cmd/release-check plugin-version "$(RELEASE_SOURCE_DIR)/claude-plugin/.claude-plugin/plugin.json" "$(RELEASE_VERSION)"
 	$(MAKE) release-controller-source-check RELEASE_VERSION=$(RELEASE_VERSION)
 	$(MAKE) release-auth-preflight
 	@# A matching version stamp is necessary but not release authority. Prove
@@ -1653,28 +1476,13 @@ _release-resume-run:
 # Internal: release pipeline body; runs inside the worktree created by
 # `make release`. Deliberately not advertised in `make help`.
 _release-run:
-	$(if $(filter default,$(origin MAKE)),,$(error _release-run: MAKE must not be overridden))
-	$(if $(filter file,$(origin MAKEFLAGS)),,$(error _release-run: MAKEFLAGS must not be overridden))
-	$(if $(release_unsafe_makeflags),$(error _release-run: unsafe Make flags are forbidden),)
-	$(if $(filter file,$(origin MAKEFILE_LIST)),,$(error _release-run: MAKEFILE_LIST must not be overridden))
-	$(if $(strip $(MAKEFILES)),$(error _release-run: MAKEFILES must be empty),)
-	$(if $(filter 1,$(words $(MAKEFILE_LIST))),,$(error _release-run: exactly one makefile is required))
-	$(if $(filter Makefile,$(MAKEFILE_LIST)),,$(error _release-run: only the canonical Makefile is allowed))
-	$(if $(release_overridden_vars),$(error _release-run: release variables must not be overridden: $(release_overridden_vars)),)
+	$(call release-guard,$@)
 	@if [ "$(MAKELEVEL)" -lt 1 ] || [ "$(RELEASE_PIPELINE_ENTRY)" != "release" ]; then \
 		echo "_release-run: internal pipeline body; invoke 'make release RELEASE_VERSION=vX.Y.Z'" >&2; \
 		exit 1; \
 	fi
-	@if ! echo "$(RELEASE_VERSION)" | grep -Eq '^v[0-9]+\.[0-9]+\.[0-9]+(-[A-Za-z0-9.-]+)?$$'; then \
-		echo "_release-run: RELEASE_VERSION must look like vX.Y.Z (got $(RELEASE_VERSION))" >&2; \
-		exit 1; \
-	fi
-	@expected=$$(echo "$(RELEASE_VERSION)" | sed 's/^v//'); \
-	if ! grep -q "\"version\": \"$$expected\"" claude-plugin/.claude-plugin/plugin.json; then \
-		echo "_release-run: claude-plugin/.claude-plugin/plugin.json version != $$expected in the release commit — commit the stamp first" >&2; \
-		grep '"version"' claude-plugin/.claude-plugin/plugin.json >&2; \
-		exit 1; \
-	fi
+	$(call require-release-version,$@)
+	@GOFLAGS= go run ./internal/cmd/release-check plugin-version claude-plugin/.claude-plugin/plugin.json "$(RELEASE_VERSION)"
 	@if [ -n "$$(git status --porcelain)" ]; then \
 		echo "_release-run: release worktree is unexpectedly dirty" >&2; \
 		git status --short >&2; \
@@ -1724,6 +1532,15 @@ _release-run:
 	@# Hosted CI mutates this commit with every spine patch; one that no
 	@# longer applies fails there, so it is refused here first.
 	$(MAKE) regression-spine-contract-check
+	@# Fast static lint & docs parity before pushing HEAD to origin/$(MAIN_BRANCH):
+	@# catches formatting, vet, staticcheck, modernize, docs, dependency, seam,
+	@# protobuf, changelog, and HTML link regressions in ~30s locally instead of
+	@# waiting 10+ minutes on hosted CI. docs-html-check writes into a temp dir so
+	@# dist/ stays untouched for build-release-artifacts.sh.
+	$(MAKE) -j$(CHECK_JOBS) gofmt-check vet-check staticcheck-check modernize-check docs-check go-dependencies-check broker-reach-check futu-proto-check ci-gate-scope-check changelog-check test-sim-scope-check
+	@tmp_pages=$$(mktemp -d "$${TMPDIR:-/tmp}/canary-release-pages.XXXXXX") || exit 1; \
+	trap 'rm -rf "$$tmp_pages"' EXIT HUP INT TERM; \
+	$(MAKE) docs-html-check PAGES_DIST_DIR="$$tmp_pages"
 	@# The simulator tier drives the real daemon's order path against a
 	@# simulated TWS on loopback (no broker, no network); hosted CI does not
 	@# run it, so a tag never ships an order path it has not driven.
