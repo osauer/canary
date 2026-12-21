@@ -1,7 +1,7 @@
 // Copyright (c) 2026 Oliver Sauer
 // SPDX-License-Identifier: MIT
 
-package daemon
+package earnings
 
 import (
 	"context"
@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"os"
 	"path/filepath"
 	"strings"
 	"sync"
@@ -18,6 +19,15 @@ import (
 	"github.com/osauer/canary/v4/internal/daemon/corestore"
 	"github.com/osauer/canary/v4/internal/rpc"
 )
+
+func privateTestDir(t *testing.T) string {
+	t.Helper()
+	dir := t.TempDir()
+	if err := os.Chmod(dir, 0o700); err != nil {
+		t.Fatalf("chmod temp dir: %v", err)
+	}
+	return dir
+}
 
 // A typed provider answer (no_date_published, unsupported_security) is the
 // provider responding, not breaking. Only attempts carrying a failure record

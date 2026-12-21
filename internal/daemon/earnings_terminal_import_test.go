@@ -80,8 +80,8 @@ func TestTerminalEvidenceBadImportKeepsTheCommittedRevision(t *testing.T) {
 			if err := first.UseCoreStore(ctx, store, terminalImportBase.Add(time.Hour)); err != nil {
 				t.Fatalf("valid import: %v", err)
 			}
-			committed := first.revision
-			if _, found := first.terminalEarningsFor(terminalImportAAA, terminalImportBase.Add(time.Hour)); !found || committed == 0 {
+			committed := first.Revision()
+			if _, found := first.TerminalEarningsFor(terminalImportAAA, terminalImportBase.Add(time.Hour)); !found || committed == 0 {
 				t.Fatalf("valid import was not committed: revision %d", committed)
 			}
 
@@ -90,10 +90,10 @@ func TestTerminalEvidenceBadImportKeepsTheCommittedRevision(t *testing.T) {
 			if err := restarted.UseCoreStore(ctx, store, terminalImportBase.Add(2*time.Hour)); err != nil {
 				t.Fatalf("a bad import stopped startup: %v", err)
 			}
-			if restarted.revision != committed {
-				t.Fatalf("revision = %d, want the committed %d kept", restarted.revision, committed)
+			if restarted.Revision() != committed {
+				t.Fatalf("revision = %d, want the committed %d kept", restarted.Revision(), committed)
 			}
-			match, found := restarted.terminalEarningsFor(terminalImportAAA, terminalImportBase.Add(2*time.Hour))
+			match, found := restarted.TerminalEarningsFor(terminalImportAAA, terminalImportBase.Add(2*time.Hour))
 			if !found || match.Status != rpc.EarningsStatusTerminalNonReporting || match.Info.AuthorityRevision != committed {
 				t.Fatalf("committed evidence not served after a bad import: found %v, %+v", found, match)
 			}
@@ -101,7 +101,7 @@ func TestTerminalEvidenceBadImportKeepsTheCommittedRevision(t *testing.T) {
 			if err != nil || !ok || doc.Revision != committed {
 				t.Fatalf("daemon.db revision = %d (ok %v, err %v), want %d untouched", doc.Revision, ok, err, committed)
 			}
-			st := restarted.importStatus()
+			st := restarted.ImportStatus()
 			if st.Status != rpc.TerminalEvidenceStatusImportError || st.ImportError == "" || st.AuthorityRevision != committed ||
 				st.Contracts != 1 || !strings.Contains(st.Message, "stays in force") {
 				t.Fatalf("import status = %+v", st)
@@ -123,10 +123,10 @@ func TestTerminalEvidenceMalformedImportWithoutARevisionStartsEmpty(t *testing.T
 	if err := terminal.UseCoreStore(ctx, store, terminalImportBase); err != nil {
 		t.Fatalf("a malformed import stopped startup: %v", err)
 	}
-	if terminal.revision == 0 || len(terminal.byConID) != 0 {
-		t.Fatalf("authority = revision %d with %d contract(s), want an explicit empty revision", terminal.revision, len(terminal.byConID))
+	if terminal.Revision() == 0 || terminal.ConIDCount() != 0 {
+		t.Fatalf("authority = revision %d with %d contract(s), want an explicit empty revision", terminal.Revision(), terminal.ConIDCount())
 	}
-	if _, found := terminal.terminalEarningsFor(terminalImportAAA, terminalImportBase); found {
+	if _, found := terminal.TerminalEarningsFor(terminalImportAAA, terminalImportBase); found {
 		t.Fatal("a holding named only in the malformed file was treated as terminal")
 	}
 	s := &Server{earningsTerminal: terminal}
@@ -134,7 +134,7 @@ func TestTerminalEvidenceMalformedImportWithoutARevisionStartsEmpty(t *testing.T
 	if got := s.analysisPositions(pos, terminalImportBase); got != pos || len(got.Stocks) != 1 {
 		t.Fatalf("analysis dropped the holding without terminal evidence: %+v", got)
 	}
-	st := terminal.importStatus()
+	st := terminal.ImportStatus()
 	if st.Status != rpc.TerminalEvidenceStatusImportError || !strings.Contains(st.ImportError, "configured earnings terminal evidence") ||
 		st.Contracts != 0 || !strings.Contains(st.Message, "none is in force") {
 		t.Fatalf("import status = %+v", st)
@@ -227,7 +227,7 @@ func TestReviewedTerminalStockExpectsNoMarketData(t *testing.T) {
 	const deadConID = 900201
 	record := earningsTerminalRecord{Contract: earningsTerminalContract{ConID: deadConID, Symbol: "SYNTHDEAD", SecType: "STK"}, Classification: earningsTerminalClassEquityCancelled,
 		EffectiveDate: "2026-08-01", VerifiedAt: terminalImportBase.Add(-time.Hour), RevalidateAfter: terminalImportBase.Add(24 * time.Hour)}
-	s := &Server{earningsTerminal: &earningsTerminalStore{revision: 2, reviewedAt: terminalImportBase, byConID: map[int]earningsTerminalStored{deadConID: {record: record, fingerprint: earningsTerminalRecordFingerprint(record)}}}}
+	s := &Server{earningsTerminal: newTerminalStoreForTest(2, terminalImportBase, record)}
 	rows := func() []rpc.PositionView {
 		return []rpc.PositionView{
 			{Symbol: "SYNTHDEAD", ConID: deadConID, SecType: "STK"},

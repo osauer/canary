@@ -32,14 +32,14 @@ func TestAssembleEarningsCarriesTheWindowVerdict(t *testing.T) {
 		t.Fatal(err)
 	}
 	cache := newEarningsCacheMemory(nil, nil)
-	cache.clock = func() time.Time { return now }
-	cache.symbols["UNDATED"] = earningsSymbolState{
+	cache.SetClockForTest(func() time.Time { return now })
+	cache.SetSymbolStateForTest("UNDATED", earningsSymbolState{
 		Resolution: earningsResolution{Status: rpc.EarningsStatusNoDatePublished, Reason: rpc.EarningsStatusNoDatePublished},
 		Providers: map[string]earningsProviderState{earningsNasdaqProvider: {
 			LastAttempt: earningsProviderAttempt{Status: rpc.EarningsStatusNoDatePublished, AttemptedAt: now, CompletedAt: now, ParserContractVersion: earningsNasdaqParserContract},
 		}},
 		UpdatedAt: now,
-	}
+	})
 	s := &Server{earnings: cache, platformSettings: store}
 	pol := risk.DefaultRulebookPolicy()
 	if pol.EarningsFreezeSessions != 3 {

@@ -307,7 +307,7 @@ func TestOptionExitTerminalStockRequiresCurrentExactAuthority(t *testing.T) {
 	}
 	record := earningsTerminalRecord{Contract: earningsTerminalContract{ConID: raw.Contract.ConID, Symbol: raw.Contract.Symbol, SecType: "STK"}, Classification: earningsTerminalClassEquityCancelled,
 		EffectiveDate: "2026-08-01", VerifiedAt: now.Add(-time.Hour), RevalidateAfter: now.Add(24 * time.Hour)}
-	s := &Server{earningsTerminal: &earningsTerminalStore{revision: 2, reviewedAt: now, byConID: map[int]earningsTerminalStored{raw.Contract.ConID: {record: record, fingerprint: earningsTerminalRecordFingerprint(record)}}}}
+	s := &Server{earningsTerminal: newTerminalStoreForTest(2, now, record)}
 	f.scope.Terminal = s.optionExitTerminalEvidence(f.scope.Positions, now)
 	if len(f.scope.Terminal) != 1 {
 		t.Fatal("exact cancelled equity authority unavailable")
@@ -323,15 +323,19 @@ func TestOptionExitTerminalStockRequiresCurrentExactAuthority(t *testing.T) {
 			modified := *raw
 			rows[len(rows)-1] = &modified
 			when := now
-			saved := s.earningsTerminal.byConID
-			defer func() { s.earningsTerminal.byConID = saved }()
+			var saved map[int]earningsTerminalRecord
+			defer func() {
+				if saved != nil {
+					s.earningsTerminal.RestoreRecordsForTest(saved)
+				}
+			}()
 			switch change {
 			case "different_conid":
 				modified.Contract.ConID++
 			case "expired":
 				when = record.RevalidateAfter
 			case "revoked":
-				s.earningsTerminal.byConID = nil
+				saved = s.earningsTerminal.ClearRecordsForTest()
 			case "option_bearing":
 				rows = append(rows, &ibkr.RawPosition{Contract: ibkr.Contract{ConID: 900004, Symbol: raw.Contract.Symbol, SecType: "OPT"}, Position: 1})
 			}

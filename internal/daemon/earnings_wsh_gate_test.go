@@ -33,24 +33,24 @@ func TestEarningsSecondaryFeedIsCheckedOncePerAccount(t *testing.T) {
 	defer srv.Close()
 
 	cache := newEarningsCacheCold(t.TempDir(), nil, nil)
-	cache.fetchURL = srv.URL + "/api/analyst/%s/earnings-date"
+	cache.SetFetchURL(srv.URL + "/api/analyst/%s/earnings-date")
 	now := time.Date(2026, 10, 31, 10, 0, 0, 0, time.UTC)
-	cache.clock = func() time.Time { return now }
+	cache.SetClockForTest(func() time.Time { return now })
 	var fetches, probes atomic.Int32
-	if err := cache.setSecondaryProvider(earningsWSHProvider, func(context.Context, string) (earningsProviderFetchResult, error) {
+	if err := cache.SetSecondaryProvider(earningsWSHProvider, func(context.Context, string) (earningsProviderFetchResult, error) {
 		fetches.Add(1)
 		return transportFailureResult(rpc.SourceFailureTimeout, rpc.SourceFailureStageWSHEvent, true, now), errors.New("synthetic WSH outcome")
 	}); err != nil {
 		t.Fatal(err)
 	}
 	access := earningsSecondaryNotEntitled
-	cache.setSecondaryEntitlementProbe(func(context.Context) earningsSecondaryAccess {
+	cache.SetSecondaryEntitlementProbe(func(context.Context) earningsSecondaryAccess {
 		probes.Add(1)
 		return access
 	})
 	refresh := func(syms ...string) {
 		for _, sym := range syms {
-			cache.refreshTarget(context.Background(), earningsRefreshTarget{Symbol: sym})
+			cache.RefreshTarget(context.Background(), earningsRefreshTarget{Symbol: sym})
 		}
 	}
 	check := func(step string, wantProbes, wantFetches int32) {
@@ -66,7 +66,7 @@ func TestEarningsSecondaryFeedIsCheckedOncePerAccount(t *testing.T) {
 	refresh("SYNTHA", "SYNTHB", "SYNTHC")
 	check("not entitled at startup", 1, 0)
 	for _, sym := range []string{"SYNTHA", "SYNTHB", "SYNTHC"} {
-		state := cache.symbols[sym]
+		state, _ := cache.SymbolStateForTest(sym)
 		wsh := state.Providers[earningsWSHProvider].LastAttempt
 		if !earningsProviderUnentitled(wsh.Status, wsh.LastFailure) {
 			t.Fatalf("%s: WSH attempt %+v, want the account's not-entitled verdict", sym, wsh)

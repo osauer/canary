@@ -919,7 +919,7 @@ func (s *Server) markReviewedTerminalStocks(stocks []rpc.PositionView, now time.
 	}
 	for i := range stocks {
 		p := &stocks[i]
-		match, found := s.earningsTerminal.terminalEarningsFor(risk.NameInput{
+		match, found := s.earningsTerminal.TerminalEarningsFor(risk.NameInput{
 			Symbol:       p.Symbol,
 			StockConID:   p.ConID,
 			StockSecType: p.SecType,

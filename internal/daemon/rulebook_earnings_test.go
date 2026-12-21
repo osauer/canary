@@ -20,16 +20,16 @@ func TestAssembleEarningsReadsAKeptPrintAsReported(t *testing.T) {
 	berlin, _ := time.LoadLocation("Europe/Berlin")
 	now := time.Date(2026, 10, 30, 16, 37, 0, 0, berlin)
 	cache := newEarningsCacheMemory(nil, nil)
-	cache.clock = func() time.Time { return now }
-	cache.symbols["SYNTH"] = earningsSymbolState{
+	cache.SetClockForTest(func() time.Time { return now })
+	cache.SetSymbolStateForTest("SYNTH", earningsSymbolState{
 		Resolution: earningsResolution{Status: rpc.EarningsStatusNoDatePublished, Reason: rpc.EarningsStatusNoDatePublished},
 		Providers: map[string]earningsProviderState{earningsNasdaqProvider: {
 			LastAttempt: earningsProviderAttempt{Status: rpc.EarningsStatusNoDatePublished, AttemptedAt: now, CompletedAt: now, ParserContractVersion: earningsNasdaqParserContract},
 			LastGood:    &earningsEntry{Date: "2026-10-29", ObservedAt: now.Add(-48 * time.Hour)},
 		}},
 		UpdatedAt: now,
-	}
-	cache.events["SYNTH"] = []earningsEvent{{Date: "2026-10-29", Source: earningsNasdaqProvider, FirstSeen: now.Add(-72 * time.Hour), LastSeen: now.Add(-48 * time.Hour)}}
+	})
+	cache.SetEventsForTest("SYNTH", []earningsEvent{{Date: "2026-10-29", Source: earningsNasdaqProvider, FirstSeen: now.Add(-72 * time.Hour), LastSeen: now.Add(-48 * time.Hour)}})
 	s := &Server{earnings: cache}
 
 	earnings, infos := s.assembleEarnings(t.Context(), []risk.NameInput{{Symbol: "SYNTH"}}, risk.DefaultRulebookPolicy(), nil, now, false)

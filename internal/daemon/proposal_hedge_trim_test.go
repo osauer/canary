@@ -296,7 +296,7 @@ func TestHedgeTrimPlanLeavesOutAReviewedDeadStock(t *testing.T) {
 	base := mandateTestNow
 	record := earningsTerminalRecord{Contract: earningsTerminalContract{ConID: deadConID, Symbol: "SYNTHDEAD", SecType: "STK"}, Classification: earningsTerminalClassEquityCancelled,
 		EffectiveDate: "2026-08-01", VerifiedAt: base.Add(-time.Hour), RevalidateAfter: base.Add(24 * time.Hour)}
-	server := &Server{earningsTerminal: &earningsTerminalStore{revision: 2, reviewedAt: base, byConID: map[int]earningsTerminalStored{deadConID: {record: record, fingerprint: earningsTerminalRecordFingerprint(record)}}}}
+	server := &Server{earningsTerminal: newTerminalStoreForTest(2, base, record)}
 	engine := &proposalEngine{server: server}
 	acct, pos := hedgeTrimBook(50000)
 	dead := rpc.PositionView{Symbol: "SYNTHDEAD", SecType: "STK", ConID: deadConID, Exchange: "SMART", Currency: "USD", FXRate: new(0.5), Quantity: 100, Mark: 0, MarketValue: 0, MarketValueBase: new(0.0)}

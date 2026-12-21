@@ -224,7 +224,7 @@ func (s *Server) optionExitTerminalEvidence(rows []*ibkr.RawPosition, now time.T
 		if p == nil || p.Position == 0 || p.Contract.SecType != "STK" || counts[normSym(p.Contract.Symbol)] != 1 {
 			continue
 		}
-		match, found := s.earningsTerminal.terminalEarningsFor(risk.NameInput{Symbol: p.Contract.Symbol, StockConID: p.Contract.ConID, StockSecType: p.Contract.SecType}, now)
+		match, found := s.earningsTerminal.TerminalEarningsFor(risk.NameInput{Symbol: p.Contract.Symbol, StockConID: p.Contract.ConID, StockSecType: p.Contract.SecType}, now)
 		info := rpc.EarningsInfo{Symbol: p.Contract.Symbol, Source: "verified_terminal", Status: match.Status, Reason: match.Reason, Terminal: &match.Info}
 		if found && validRulebookTerminalEarningsAuthority(info, now) {
 			out[p.Contract.ConID] = match.Info

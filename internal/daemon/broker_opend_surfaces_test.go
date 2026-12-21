@@ -172,8 +172,8 @@ func TestOpenDHasNoWSHEarningsProvider(t *testing.T) {
 	sim := futusim.Start(t, futusim.Options{})
 	srv, stop := startOpenDServer(t, sim, opendTestAccount)
 	defer stop()
-	if srv.earnings.secondaryFetch != nil || srv.earnings.secondaryProvider != "" {
-		t.Errorf("provider %q installed under OpenD", srv.earnings.secondaryProvider)
+	if srv.earnings.HasSecondaryProvider() {
+		t.Errorf("provider %q installed under OpenD", srv.earnings.SecondaryProvider())
 	}
 }
 

@@ -85,7 +85,7 @@ func TestDisplayUniverseHonoursReviewedTerminalStock(t *testing.T) {
 	const deadConID = 900201
 	record := earningsTerminalRecord{Contract: earningsTerminalContract{ConID: deadConID, Symbol: "SYNTHDEAD", SecType: "STK"}, Classification: earningsTerminalClassEquityCancelled,
 		EffectiveDate: "2026-08-01", VerifiedAt: terminalImportBase.Add(-time.Hour), RevalidateAfter: terminalImportBase.Add(24 * time.Hour)}
-	s := &Server{earningsTerminal: &earningsTerminalStore{revision: 2, reviewedAt: terminalImportBase, byConID: map[int]earningsTerminalStored{deadConID: {record: record, fingerprint: earningsTerminalRecordFingerprint(record)}}}}
+	s := &Server{earningsTerminal: newTerminalStoreForTest(2, terminalImportBase, record)}
 	stock := ibkr.Contract{ConID: deadConID, Symbol: "SYNTHDEAD", SecType: "STK", Currency: "USD"}
 	snapshot := ibkr.DisplaySnapshot{Positions: []*ibkr.RawPosition{{Account: "U_SYNTHETIC", Contract: stock, Position: 1}}}
 	snapshot.Health.Account = "U_SYNTHETIC"

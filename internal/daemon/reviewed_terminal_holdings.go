@@ -54,7 +54,7 @@ func (s *Server) seedReviewedTerminalHoldings(c *ibkrlib.Connector) {
 				delete(held, symbol)
 				continue
 			}
-			match, found := s.earningsTerminal.terminalEarningsFor(risk.NameInput{Symbol: symbol, StockConID: entry.ConID, StockSecType: "STK"}, now)
+			match, found := s.earningsTerminal.TerminalEarningsFor(risk.NameInput{Symbol: symbol, StockConID: entry.ConID, StockSecType: "STK"}, now)
 			if !found || match.Status != rpc.EarningsStatusTerminalNonReporting || entry.EvidenceFingerprint == "" || entry.EvidenceFingerprint != match.Info.AuthorityBinding || !entry.ValidUntil.Equal(match.Info.RevalidateAfter) {
 				delete(held, symbol)
 			}

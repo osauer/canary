@@ -1118,18 +1118,18 @@ func (s *Server) installEarningsCache() {
 	// The WSH feed comes through the IBKR connector; under OpenD each held name
 	// would warn of a gateway outage on every read.
 	if s.opend == nil {
-		if err := cache.setSecondaryProvider(earningsWSHProvider, s.fetchWSHEarningsProvider); err != nil {
+		if err := cache.SetSecondaryProvider(earningsWSHProvider, s.fetchWSHEarningsProvider); err != nil {
 			s.logger.Warnf("earnings cache: install IBKR WSH provider: %v", err)
 		}
-		cache.setSecondaryEntitlementProbe(s.probeWSHEntitlement)
+		cache.SetSecondaryEntitlementProbe(s.probeWSHEntitlement)
 	}
-	if err := cache.setIdentityFetcher(s.fetchEarningsIdentity); err != nil {
+	if err := cache.SetIdentityFetcher(s.fetchEarningsIdentity); err != nil {
 		s.logger.Warnf("earnings cache: install broker identity reader: %v", err)
 	}
 	if s.simulator {
 		// A simulated daemon asks no public earnings site; the loopback
 		// discard port refuses at once.
-		cache.fetchURL = simulatorOfflineURL + "/%s"
+		cache.SetFetchURL(simulatorOfflineURL + "/%s")
 	}
 	s.earnings = cache
 }
