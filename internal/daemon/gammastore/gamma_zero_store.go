@@ -1,7 +1,7 @@
 // Copyright (c) 2026 Oliver Sauer
 // SPDX-License-Identifier: MIT
 
-package daemon
+package gammastore
 
 import (
 	"encoding/json"
@@ -96,26 +96,6 @@ func (s *gammaZeroStore) UseCoreStore(store *corestore.Store) error {
 	}
 	s.authority = store
 	return nil
-}
-
-// UseCoreStore attaches both the served gamma snapshot store and the skew
-// diagnostics stream without relying on legacy path resolution. It must run
-// before ensureLoaded; daemon startup enforces that ordering under the
-// persistence lock.
-func (c *gammaZeroCache) UseCoreStore(store *corestore.Store) error {
-	if c == nil {
-		return errors.New("gamma cache: nil cache")
-	}
-	if c.store == nil {
-		c.store = newGammaZeroStore("")
-	}
-	if err := c.store.UseCoreStore(store); err != nil {
-		return err
-	}
-	if c.skewDiag == nil {
-		c.skewDiag = &gammaSkewDiagJournal{}
-	}
-	return c.skewDiag.UseCoreStore(store)
 }
 
 // Load returns the persisted result for scope or (nil, nil) on:

@@ -65,13 +65,13 @@ func buildPickedExpirations(c expiryStrikesClassedFetcher, sym string, spotAt ti
 	classed, err := c.FetchOptionExpiryStrikesClassed(sym, gammaExpiriesFetchTimeout)
 	var fallbackInfo *expiryGridFallbackInfo
 	if err != nil {
-		cached, asOf, ok := grids.fallback(sym, spotAt)
+		cached, asOf, ok := grids.Fallback(sym, spotAt)
 		if !ok {
 			return nil, nil, err
 		}
 		classed = cached
 		fallbackInfo = &expiryGridFallbackInfo{asOf: asOf, liveErr: err}
-	} else if storeErr := grids.noteFetched(sym, classed, spotAt); storeErr != nil {
+	} else if storeErr := grids.NoteFetched(sym, classed, spotAt); storeErr != nil {
 		// Best-effort store; a rejected partial grid or write failure
 		// must not affect the live compute using the live data.
 		log.Warnf("gamma.expiries: keep cached grid: %v", storeErr)
