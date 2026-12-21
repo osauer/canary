@@ -61,3 +61,9 @@ func TestHistoryReadEndsWithItsSession(t *testing.T) {
 		})
 	}
 }
+
+func TestOutboundSessionEndedIsUnavailable(t *testing.T) {
+	if !errors.Is(errOutboundSessionEnded, ErrIBKRUnavailable) {
+		t.Fatalf("errOutboundSessionEnded (%v) must match ErrIBKRUnavailable", errOutboundSessionEnded)
+	}
+}

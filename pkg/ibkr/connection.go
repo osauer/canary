@@ -1805,7 +1805,7 @@ func (c *Connection) withTransport(allowDuringPause bool, fn func() error) error
 
 // errOutboundSessionEnded refuses a send whose session ended while it waited
 // behind a paused transport.
-var errOutboundSessionEnded = errors.New("broker session ended while the send waited for the transport")
+var errOutboundSessionEnded = fmt.Errorf("%w: broker session ended while the send waited for the transport", ErrIBKRUnavailable)
 
 // withSessionTransport is withTransport for a send admitted while the
 // outbound session generation was admitted's. A paused transport resumes
