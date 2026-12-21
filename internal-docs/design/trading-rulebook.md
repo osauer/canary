@@ -170,8 +170,11 @@ These four rules need each issuer's next earnings date.
 - **Sources.** Nasdaq is the primary source. The IBKR Wall Street Horizon
   (WSH) feed is consulted only when the account holds the subscription,
   which is probed once at startup and then daily. When published dates
-  differ, the result is `conflicting_sources`. Parsers are strict: an
-  ambiguity is a typed unknown, never a guessed date.
+  differ, the result is `conflicting_sources`; a retained prior date from a
+  source that has stopped answering past the daily refresh window neither
+  marks a live answer from the other source stale nor conflicts with an
+  updated live date. Parsers are strict: an ambiguity is a typed unknown,
+  never a guessed date.
 - **Date history.** Every published date is kept as an `earnings_events` row
   and never deleted. A provider that still shows a passed date answers
   `no_date_published` for that fetch (amendment 8). The name then reads

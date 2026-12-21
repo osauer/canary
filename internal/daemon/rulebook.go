@@ -836,18 +836,18 @@ func rulesEarningsSourceHealth(infos []rpc.EarningsInfo, now time.Time) (rpc.Sou
 		}
 		for _, provider := range info.Providers {
 			failure := provider.LastFailure
+			// A permanently-unentitled provider is an account notice, never a
+			// source failure: it must neither stamp LastFailure/NextAttempt nor
+			// emit a per-symbol retained-issue note.
+			if earningsProviderUnentitled(provider.Status, failure) {
+				continue
+			}
 			if failure != nil && (lastFailure == nil || failure.FailedAt.After(lastFailure.FailedAt)) {
 				copyFailure := *failure
 				lastFailure = &copyFailure
 				nextAttempt = cloneTimePointer(provider.NextAttempt)
 			}
-			if resolved && failure != nil {
-				// A permanently-unentitled provider is already explained once by
-				// the WSH entitlement notice; a per-symbol "retained issue" note
-				// would restate it every session and claim a retry it cannot use.
-				if earningsProviderUnentitled(provider.Status, failure) {
-					continue
-				}
+			if (resolved || definitive) && failure != nil {
 				retry := "retry=scheduled"
 				if !failure.Retryable {
 					retry = "retry=daily"
@@ -881,34 +881,48 @@ func rulesEarningsSourceHealth(infos []rpc.EarningsInfo, now time.Time) (rpc.Sou
 	return rpc.SourceHealth{Source: "earnings", Status: status, AsOf: now, NextAttempt: nextAttempt, LastFailure: lastFailure, Notes: notes}, degraded
 }
 
-// earningsSingleSourceDefinitive reports that the primary provider answered
-// definitively and no second opinion exists to contradict it: either no
-// secondary provider is configured, or the configured one is permanently
-// unentitled — which policy treats as nonexistent. A
-// secondary source that is merely down still withholds the verdict, so a
-// temporary outage of an entitled feed cannot be laundered into a definitive
-// answer.
+// earningsSingleSourceDefinitive reports that an active provider answered
+// definitively and no reachable second opinion exists to contradict it: every
+// other configured provider is either permanently unentitled (which policy
+// treats as nonexistent) or in sustained refusal at the backoff cap. A peer
+// that is merely transiently down still withholds the verdict, so a brief
+// outage of an active feed cannot be laundered into a definitive answer.
 func earningsSingleSourceDefinitive(info rpc.EarningsInfo) bool {
 	if info.Status != rpc.EarningsStatusDate && info.Status != rpc.EarningsStatusNoDatePublished && info.Status != rpc.EarningsStatusReported && info.Status != rpc.EarningsStatusUnsupportedSecurity {
 		return false
 	}
-	seenNasdaq := false
+	seenDefinitive := false
 	for _, provider := range info.Providers {
-		switch provider.Provider {
-		case earningsNasdaqProvider:
-			if provider.Status != rpc.EarningsStatusDate && provider.Status != rpc.EarningsStatusNoDatePublished && provider.Status != rpc.EarningsStatusUnsupportedSecurity {
-				return false
-			}
-			seenNasdaq = true
-		case earningsWSHProvider:
-			if !earningsProviderUnentitled(provider.Status, provider.LastFailure) {
-				return false
-			}
-		default:
+		if provider.Provider != earningsNasdaqProvider && provider.Provider != earningsWSHProvider {
 			return false
 		}
+		if provider.Status == rpc.EarningsStatusDate || provider.Status == rpc.EarningsStatusNoDatePublished || provider.Status == rpc.EarningsStatusUnsupportedSecurity {
+			seenDefinitive = true
+			continue
+		}
+		if earningsProviderUnentitled(provider.Status, provider.LastFailure) || earningsProviderInfoSustainedFailure(provider) {
+			continue
+		}
+		return false
 	}
-	return seenNasdaq
+	return seenDefinitive
+}
+
+func earningsProviderInfoSustainedFailure(provider rpc.EarningsProviderInfo) bool {
+	if provider.Status != rpc.EarningsStatusTransportFailure && provider.Status != rpc.EarningsStatusFormatChange {
+		return false
+	}
+	failure := provider.LastFailure
+	if failure == nil {
+		return false
+	}
+	if !failure.Retryable {
+		return true
+	}
+	if provider.NextAttempt == nil || failure.FailedAt.IsZero() {
+		return false
+	}
+	return provider.NextAttempt.Sub(failure.FailedAt) >= sourceRefusalRetryMax
 }
 
 // mapRuleNames converts the positions snapshot into pure rule inputs. The

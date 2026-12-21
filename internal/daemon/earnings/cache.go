@@ -532,7 +532,7 @@ func (c *earningsCache) resolutionWithIdentity(sym string, conID int, secType st
 	if !earningsIdentityMatches(identity, conID, secType) {
 		identity = nil
 	}
-	resolved := resolveEarningsState(state.Providers, identity, c.clock())
+	resolved := resolveLiveEarningsState(state.Providers, identity, c.clock())
 	view := earningsResolutionView{Status: resolved.Status, Reason: resolved.Reason, Stale: resolved.Stale}
 	if resolved.Entry != nil {
 		view.Entry = *resolved.Entry
@@ -1533,6 +1533,163 @@ func earningsProviderUnentitled(status string, failure *rpc.SourceFailure) bool 
 	return status == rpc.EarningsStatusTransportFailure && failure != nil &&
 		failure.Code == rpc.SourceFailureNotEntitled && !failure.Retryable &&
 		(failure.Stage == rpc.SourceFailureStageWSHMetadata || failure.Stage == rpc.SourceFailureStageWSHEvent)
+}
+
+func resolveLiveEarningsState(providers map[string]earningsProviderState, identity *earningsIdentityState, now time.Time) earningsResolution {
+	providerResolution := resolveLiveEarningsProviders(providers, now)
+	if !usableEarningsNotApplicable(identity, now) {
+		return providerResolution
+	}
+	if providerResolution.Status == rpc.EarningsStatusDate || providerResolution.Status == rpc.EarningsStatusConflictingSources {
+		return earningsResolution{Status: rpc.EarningsStatusConflictingSources, Reason: earningsReasonConflicting}
+	}
+	return earningsResolution{Status: rpc.EarningsStatusNotApplicable, Reason: earningsReasonBrokerNonIssuer}
+}
+
+// resolveLiveEarningsProviders computes the served cross-provider verdict at
+// read time without altering the persisted V4 Resolution invariant checked on
+// daemon.db load. A stale (>24h) retained LastGood from a refusing peer may
+// neither mark a live provider's current date stale nor conflict with an
+// updated live date, while a same-day (<=24h) disagreement still fails closed.
+func resolveLiveEarningsProviders(providers map[string]earningsProviderState, now time.Time) earningsResolution {
+	names := make([]string, 0, len(providers))
+	for name := range providers {
+		names = append(names, name)
+	}
+	sort.Strings(names)
+
+	var live, retained []earningsEntry
+	statuses := map[string]int{}
+	for _, name := range names {
+		state := providers[name]
+		attempt := state.LastAttempt
+		statuses[attempt.Status]++
+		switch attempt.Status {
+		case rpc.EarningsStatusDate:
+			if attempt.Entry != nil && usableEarningsEntry(*attempt.Entry, now) {
+				live = append(live, *attempt.Entry)
+			}
+		case rpc.EarningsStatusTransportFailure:
+			if state.LastGood != nil && usableEarningsEntry(*state.LastGood, now) {
+				retained = append(retained, *state.LastGood)
+			}
+		}
+	}
+	if len(live) > 0 {
+		chosen := live[0]
+		stale := false
+		for _, entry := range live {
+			if entry.Date != chosen.Date || incompatibleEarningsSessions(entry.TimeOfDay, chosen.TimeOfDay) {
+				return earningsResolution{Status: rpc.EarningsStatusConflictingSources, Reason: earningsReasonConflicting}
+			}
+			if chosen.TimeOfDay == "" {
+				chosen.TimeOfDay = entry.TimeOfDay
+			}
+			chosen.Estimated = chosen.Estimated || entry.Estimated
+			if entry.ObservedAt.Before(chosen.ObservedAt) {
+				chosen.ObservedAt = entry.ObservedAt
+			}
+			stale = stale || now.Sub(entry.ObservedAt) > earningsFreshWindow
+		}
+		for _, entry := range retained {
+			if !now.Before(entry.ObservedAt) && now.Sub(entry.ObservedAt) <= earningsFreshWindow {
+				if entry.Date != chosen.Date || incompatibleEarningsSessions(entry.TimeOfDay, chosen.TimeOfDay) {
+					return earningsResolution{Status: rpc.EarningsStatusConflictingSources, Reason: earningsReasonConflicting}
+				}
+			}
+		}
+		reason := earningsReasonSingleSource
+		if len(live) > 1 {
+			reason = earningsReasonConsensus
+		}
+		return earningsResolution{Status: rpc.EarningsStatusDate, Reason: reason, Entry: &chosen, Stale: stale}
+	}
+	if status, ok := earningsLiveDefinitiveWithoutContradiction(providers, names, now); ok {
+		return earningsResolution{Status: status, Reason: status}
+	}
+	if len(retained) > 0 {
+		chosen := retained[0]
+		for _, entry := range retained {
+			if entry.Date != chosen.Date || incompatibleEarningsSessions(entry.TimeOfDay, chosen.TimeOfDay) {
+				return earningsResolution{Status: rpc.EarningsStatusConflictingSources, Reason: earningsReasonConflicting}
+			}
+			if chosen.TimeOfDay == "" {
+				chosen.TimeOfDay = entry.TimeOfDay
+			}
+			chosen.Estimated = chosen.Estimated || entry.Estimated
+			if entry.ObservedAt.Before(chosen.ObservedAt) {
+				chosen.ObservedAt = entry.ObservedAt
+			}
+		}
+		return earningsResolution{Status: rpc.EarningsStatusDate, Reason: earningsReasonRetainedLastGood, Entry: &chosen, Stale: true}
+	}
+	if statuses[rpc.EarningsStatusFormatChange] > 0 {
+		return earningsResolution{Status: rpc.EarningsStatusFormatChange, Reason: rpc.EarningsStatusFormatChange}
+	}
+	if statuses[rpc.EarningsStatusTransportFailure] > 0 {
+		return earningsResolution{Status: rpc.EarningsStatusTransportFailure, Reason: rpc.EarningsStatusTransportFailure}
+	}
+	if statuses[rpc.EarningsStatusUnsupportedSecurity] > 0 {
+		return earningsResolution{Status: rpc.EarningsStatusUnsupportedSecurity, Reason: rpc.EarningsStatusUnsupportedSecurity}
+	}
+	if statuses[rpc.EarningsStatusNoDatePublished] > 0 {
+		return earningsResolution{Status: rpc.EarningsStatusNoDatePublished, Reason: rpc.EarningsStatusNoDatePublished}
+	}
+	if statuses[rpc.EarningsStatusDate] > 0 {
+		return earningsResolution{Status: rpc.EarningsStatusNoDatePublished, Reason: earningsReasonDateElapsed}
+	}
+	return earningsResolution{Status: rpc.EarningsStatusTransportFailure, Reason: rpc.EarningsStatusTransportFailure}
+}
+
+func earningsLiveDefinitiveWithoutContradiction(providers map[string]earningsProviderState, names []string, now time.Time) (string, bool) {
+	verdict := ""
+	for _, name := range names {
+		status := providers[name].LastAttempt.Status
+		if status != rpc.EarningsStatusNoDatePublished && status != rpc.EarningsStatusUnsupportedSecurity {
+			continue
+		}
+		if verdict == "" || status == rpc.EarningsStatusUnsupportedSecurity {
+			verdict = status
+		}
+	}
+	if verdict == "" {
+		return "", false
+	}
+	for _, name := range names {
+		state := providers[name]
+		status := state.LastAttempt.Status
+		if status == rpc.EarningsStatusNoDatePublished || status == rpc.EarningsStatusUnsupportedSecurity {
+			continue
+		}
+		if earningsProviderUnentitled(status, state.LastAttempt.LastFailure) || earningsProviderSustainedFailure(state, now) {
+			continue
+		}
+		return "", false
+	}
+	return verdict, true
+}
+
+func earningsProviderSustainedFailure(state earningsProviderState, now time.Time) bool {
+	attempt := state.LastAttempt
+	if attempt.Status != rpc.EarningsStatusTransportFailure && attempt.Status != rpc.EarningsStatusFormatChange {
+		return false
+	}
+	if state.LastGood != nil && usableEarningsEntry(*state.LastGood, now) && !now.Before(state.LastGood.ObservedAt) && now.Sub(state.LastGood.ObservedAt) <= earningsFreshWindow {
+		return false
+	}
+	if state.LastGood != nil && !state.LastGood.ObservedAt.IsZero() && now.Sub(state.LastGood.ObservedAt) > earningsFreshWindow {
+		return true
+	}
+	if attempt.LastFailure == nil {
+		return false
+	}
+	if !attempt.LastFailure.Retryable {
+		return true
+	}
+	if attempt.NextAttempt == nil || attempt.CompletedAt.IsZero() {
+		return false
+	}
+	return attempt.NextAttempt.Sub(attempt.CompletedAt) >= sourceRefusalRetryMax
 }
 
 func resolveEarningsState(providers map[string]earningsProviderState, identity *earningsIdentityState, now time.Time) earningsResolution {

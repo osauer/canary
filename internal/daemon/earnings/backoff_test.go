@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -179,5 +180,85 @@ func TestEarningsDataHealthRow(t *testing.T) {
 	fresh.refreshTarget(context.Background(), earningsRefreshTarget{Symbol: "SYNTH"})
 	if row := earningsDataHealth(fresh, now); row.State != "unavailable" || len(row.ProblemIDs) != 1 {
 		t.Fatalf("never answered: %+v, want unavailable", row)
+	}
+}
+
+// When Nasdaq refuses past the daily cadence, an unentitled WSH feed leaves the
+// row limited on Nasdaq and names the optional WSH subscription (never a
+// hand-typed date). Once WSH is entitled and answering for every followed name,
+// the row reports current via IBKR WSH while disclosing Nasdaq's refusal; if
+// any followed name fails on both feeds past the daily cadence, the row fails closed.
+func TestEarningsDataHealthUsesEntitledWSHDuringNasdaqRefusal(t *testing.T) {
+	t.Parallel()
+	var refuse atomic.Bool
+	var requests atomic.Int32
+	srv := refusingEarningsServer(t, &refuse, &requests)
+	cache := newEarningsCacheCold(t.TempDir(), nil, nil)
+	cache.fetchURL = srv.URL + "/api/analyst/%s/earnings-date"
+	start := time.Date(2026, 12, 16, 15, 0, 0, 0, time.UTC)
+	now := start
+	cache.clock = func() time.Time { return now }
+
+	wshAccess := earningsSecondaryNotEntitled
+	failBroken := false
+	cache.setSecondaryEntitlementProbe(func(context.Context) earningsSecondaryAccess {
+		return wshAccess
+	})
+	if err := cache.setSecondaryProvider(earningsWSHProvider, func(_ context.Context, sym string) (earningsProviderFetchResult, error) {
+		if sym == "BROKEN" && failBroken {
+			return transportFailureResult(rpc.SourceFailureTimeout, rpc.SourceFailureStageWSHEvent, true, now), fmt.Errorf("wsh timeout")
+		}
+		if sym == "PRINTED" {
+			return earningsProviderFetchResult{Status: rpc.EarningsStatusNoDatePublished}, nil
+		}
+		return earningsProviderFetchResult{
+			Status: rpc.EarningsStatusDate,
+			Entry:  earningsEntry{Date: "2027-02-02", TimeOfDay: "amc", ObservedAt: now},
+		}, nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+
+	cache.refreshTarget(context.Background(), earningsRefreshTarget{Symbol: "SYNTH"})
+	cache.refreshTarget(context.Background(), earningsRefreshTarget{Symbol: "PRINTED"})
+
+	refuse.Store(true)
+	now = start.Add(5 * 24 * time.Hour)
+	cache.refreshTarget(context.Background(), earningsRefreshTarget{Symbol: "SYNTH"})
+	cache.refreshTarget(context.Background(), earningsRefreshTarget{Symbol: "PRINTED"})
+
+	row := earningsDataHealth(cache, now)
+	if row.State != "limited" || row.Provider != "Nasdaq" || len(row.ProblemIDs) != 1 {
+		t.Fatalf("unentitled WSH + refusing Nasdaq: %+v, want limited Nasdaq row", row)
+	}
+	if !strings.Contains(row.Action, "Wall Street Horizon") {
+		t.Fatalf("Action when Nasdaq refuses without WSH = %q, want Wall Street Horizon guidance", row.Action)
+	}
+	for _, reject := range []string{"earnings_overrides", "override", "hand-typed"} {
+		if strings.Contains(row.Action, reject) || strings.Contains(row.Detail, reject) {
+			t.Fatalf("data health asked for a hand-typed override (%q): action=%q detail=%q", reject, row.Action, row.Detail)
+		}
+	}
+
+	// Account enables WSH: next day WSH answers for every followed name while Nasdaq still refuses.
+	wshAccess = earningsSecondaryEntitled
+	now = now.Add(earningsNonRetryableFailureRetry + time.Hour)
+	cache.refreshTarget(context.Background(), earningsRefreshTarget{Symbol: "SYNTH"})
+	cache.refreshTarget(context.Background(), earningsRefreshTarget{Symbol: "PRINTED"})
+
+	row = earningsDataHealth(cache, now)
+	if row.State != "current" || row.Provider != "IBKR WSH" || row.Availability != "available" || len(row.ProblemIDs) != 0 || row.Failure != nil {
+		t.Fatalf("entitled WSH answering for all names while Nasdaq refuses: %+v, want current IBKR WSH row with no problems", row)
+	}
+	if !strings.Contains(row.Detail, "No answer from Nasdaq since") {
+		t.Fatalf("Detail = %q, want Nasdaq refusal disclosure", row.Detail)
+	}
+
+	// Negative check: a symbol failing on BOTH feeds past the daily cadence must fail closed.
+	failBroken = true
+	cache.refreshTarget(context.Background(), earningsRefreshTarget{Symbol: "BROKEN"})
+	row = earningsDataHealth(cache, now)
+	if row.State == "current" || len(row.ProblemIDs) != 1 || row.Failure == nil {
+		t.Fatalf("symbol failing on both WSH and Nasdaq: %+v, want non-current with problem and failure", row)
 	}
 }

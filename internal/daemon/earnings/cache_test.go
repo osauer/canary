@@ -284,3 +284,179 @@ func TestEarningsUpcomingWithdrawalIsNotHiddenByPriorReport(t *testing.T) {
 		t.Fatalf("a retained withdrawal replaced a current next date: %+v", view)
 	}
 }
+
+// When Nasdaq stops answering non-browser clients for days while the account
+// holds IBKR Wall Street Horizon, Nasdaq's stale retained LastGood and
+// transport_failure must not mark agreeing WSH dates stale, turn updated WSH
+// dates into conflicting_sources, or hide a passed print behind
+// transport_failure. A same-day (<24h) Nasdaq observation that disagrees with
+// WSH still fails closed, and persisted state.Resolution stays valid on reload.
+func TestEntitledWSHSurvivesSustainedNasdaqRefusal(t *testing.T) {
+	t.Parallel()
+	var mu sync.Mutex
+	refuseNasdaq := false
+	nasdaqDates := map[string]string{
+		"SAME":     "Jan 28, 2027",
+		"MOVED":    "Jan 28, 2027",
+		"PRINTED":  "Dec 20, 2026",
+		"CONFLICT": "Jan 28, 2027",
+	}
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		mu.Lock()
+		refuse := refuseNasdaq
+		var date string
+		var found bool
+		for sym, d := range nasdaqDates {
+			if strings.Contains(r.URL.Path, "/"+sym+"/") {
+				date, found = d, true
+				break
+			}
+		}
+		mu.Unlock()
+		if refuse {
+			conn, _, err := w.(http.Hijacker).Hijack()
+			if err == nil {
+				conn.Close()
+			}
+			return
+		}
+		if !found {
+			w.WriteHeader(http.StatusInternalServerError)
+			return
+		}
+		sym, _, _ := strings.Cut(strings.TrimPrefix(r.URL.Path, "/api/analyst/"), "/")
+		fmt.Fprintf(w, `{"data":{"announcement":"Earnings announcement* for %s: %s"},"message":null,"status":{"rCode":200}}`, sym, date)
+	}))
+	defer srv.Close()
+
+	store, err := corestore.Open(t.Context(), corestore.Options{Path: filepath.Join(privateTestDir(t), "daemon.db")})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = store.Close() })
+
+	now := time.Date(2026, 12, 16, 15, 0, 0, 0, time.UTC)
+	wshAccess := earningsSecondaryNotEntitled
+	wshResults := map[string]earningsProviderFetchResult{}
+	open := func() *earningsCache {
+		cache := newEarningsCacheCold(t.TempDir(), nil, nil)
+		cache.fetchURL = srv.URL + "/api/analyst/%s/earnings-date"
+		cache.clock = func() time.Time { return now }
+		cache.setSecondaryEntitlementProbe(func(context.Context) earningsSecondaryAccess {
+			return wshAccess
+		})
+		if err := cache.setSecondaryProvider(earningsWSHProvider, func(_ context.Context, sym string) (earningsProviderFetchResult, error) {
+			mu.Lock()
+			res, ok := wshResults[sym]
+			mu.Unlock()
+			if !ok {
+				return transportFailureResult(rpc.SourceFailureTimeout, rpc.SourceFailureStageWSHEvent, true, now), errors.New("synthetic WSH failure")
+			}
+			if res.Status == rpc.EarningsStatusDate {
+				res.Entry.ObservedAt = now
+			}
+			return res, nil
+		}); err != nil {
+			t.Fatal(err)
+		}
+		if err := cache.UseCoreStore(store); err != nil {
+			t.Fatal(err)
+		}
+		return cache
+	}
+	cache := open()
+
+	// Day 0: Nasdaq answers for SAME, MOVED, and PRINTED; WSH is unentitled.
+	for _, sym := range []string{"SAME", "MOVED", "PRINTED"} {
+		cache.refreshTarget(t.Context(), earningsRefreshTarget{Symbol: sym})
+	}
+
+	// Day 5 (Dec 21): Nasdaq has refused every request for days, PRINTED's
+	// Dec 20 print has passed, and the account now holds IBKR WSH.
+	now = time.Date(2026, 12, 21, 15, 0, 0, 0, time.UTC)
+	mu.Lock()
+	refuseNasdaq = true
+	wshAccess = earningsSecondaryEntitled
+	wshResults["SAME"] = earningsProviderFetchResult{
+		Status: rpc.EarningsStatusDate,
+		Entry:  earningsEntry{Date: "2027-01-28", TimeOfDay: "bmo"},
+	}
+	wshResults["MOVED"] = earningsProviderFetchResult{
+		Status: rpc.EarningsStatusDate,
+		Entry:  earningsEntry{Date: "2027-02-04", TimeOfDay: "amc"},
+	}
+	wshResults["PRINTED"] = earningsProviderFetchResult{
+		Status: rpc.EarningsStatusNoDatePublished,
+	}
+	wshResults["FRESHNO"] = earningsProviderFetchResult{
+		Status: rpc.EarningsStatusNoDatePublished,
+	}
+	mu.Unlock()
+
+	for _, sym := range []string{"SAME", "MOVED", "PRINTED", "FRESHNO"} {
+		cache.refreshTarget(t.Context(), earningsRefreshTarget{Symbol: sym})
+	}
+
+	if view, ok := cache.resolution("SAME"); !ok || view.Status != rpc.EarningsStatusDate || view.Stale || view.Entry.Date != "2027-01-28" || view.Entry.TimeOfDay != "bmo" || !view.Entry.ObservedAt.Equal(now) {
+		t.Fatalf("SAME with agreeing fresh WSH and stale dead Nasdaq: got %+v, want non-stale 2027-01-28 bmo observed at %s", view, now)
+	}
+	if view, ok := cache.resolution("MOVED"); !ok || view.Status != rpc.EarningsStatusDate || view.Stale || view.Entry.Date != "2027-02-04" || view.Entry.TimeOfDay != "amc" {
+		t.Fatalf("MOVED with updated WSH and 5d-old Nasdaq LastGood: got %+v, want non-stale 2027-02-04 amc", view)
+	}
+	if view, ok := cache.resolution("PRINTED"); !ok || view.Status != rpc.EarningsStatusReported || view.Reason != earningsReasonReported || view.ReportedOn != "2026-12-20" {
+		t.Fatalf("PRINTED after print day with WSH no_date_published and dead Nasdaq: got %+v, want reported on 2026-12-20", view)
+	}
+	// FRESHNO has never been answered by Nasdaq; on the first 15m failure it
+	// still withholds no_date_published until Nasdaq reaches sustained backoff.
+	if view, ok := cache.resolution("FRESHNO"); !ok || view.Status != rpc.EarningsStatusTransportFailure {
+		t.Fatalf("FRESHNO on first transient Nasdaq failure: got %+v, want transport_failure holdback", view)
+	}
+	for range 4 {
+		next := cache.symbols["FRESHNO"].Providers[earningsNasdaqProvider].LastAttempt.NextAttempt
+		now = *next
+		cache.refreshTarget(t.Context(), earningsRefreshTarget{Symbol: "FRESHNO"})
+	}
+	if view, ok := cache.resolution("FRESHNO"); !ok || view.Status != rpc.EarningsStatusNoDatePublished {
+		t.Fatalf("FRESHNO once Nasdaq reaches sustained refusal cap: got %+v, want no_date_published", view)
+	}
+
+	// Negative check: a same-day (<24h) Nasdaq date that disagrees with WSH
+	// must still fail closed as conflicting_sources.
+	mu.Lock()
+	refuseNasdaq = false
+	wshResults["CONFLICT"] = earningsProviderFetchResult{
+		Status: rpc.EarningsStatusDate,
+		Entry:  earningsEntry{Date: "2027-01-28"},
+	}
+	mu.Unlock()
+	cache.refreshTarget(t.Context(), earningsRefreshTarget{Symbol: "CONFLICT"})
+	now = now.Add(2 * time.Hour)
+	mu.Lock()
+	refuseNasdaq = true
+	wshResults["CONFLICT"] = earningsProviderFetchResult{
+		Status: rpc.EarningsStatusDate,
+		Entry:  earningsEntry{Date: "2027-02-04"},
+	}
+	mu.Unlock()
+	// Force both providers due by clearing NextAttempt in-memory via a day jump? No,
+	// test resolveLive directly or advance <24h after setting NextAttempt.
+	st := cache.symbols["CONFLICT"]
+	dueNow := now
+	np := st.Providers[earningsNasdaqProvider]
+	np.LastAttempt.NextAttempt = &dueNow
+	st.Providers[earningsNasdaqProvider] = np
+	wp := st.Providers[earningsWSHProvider]
+	wp.LastAttempt.NextAttempt = &dueNow
+	st.Providers[earningsWSHProvider] = wp
+	cache.symbols["CONFLICT"] = st
+	cache.refreshTarget(t.Context(), earningsRefreshTarget{Symbol: "CONFLICT"})
+	if view, ok := cache.resolution("CONFLICT"); !ok || view.Status != rpc.EarningsStatusConflictingSources {
+		t.Fatalf("CONFLICT with <24h Nasdaq LastGood disagreeing with WSH: got %+v, want conflicting_sources", view)
+	}
+
+	// Persisted authority in daemon.db must reload cleanly through strict V4 validation.
+	reloaded := open()
+	if view, ok := reloaded.resolution("MOVED"); !ok || view.Status != rpc.EarningsStatusDate || view.Stale || view.Entry.Date != "2027-02-04" {
+		t.Fatalf("MOVED after corestore reload: got %+v", view)
+	}
+}

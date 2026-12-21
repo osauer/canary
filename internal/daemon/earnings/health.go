@@ -19,6 +19,19 @@ type earningsProviderHealth struct {
 	retainedDates bool
 }
 
+// earningsHealthSummary summarises Nasdaq and optional entitled IBKR WSH
+// across every followed name.
+type earningsHealthSummary struct {
+	nasdaq                      earningsProviderHealth
+	wsh                         earningsProviderHealth
+	wshConfigured               bool
+	wshEntitledAttempts         int
+	attemptedSymbols            int
+	allSymbolsAnswered          bool
+	anyUncoveredPastFreshWindow bool
+	uncoveredFailure            *earningsProviderAttempt
+}
+
 // earningsAnswered reports an attempt in which the provider answered: a date,
 // or its typed verdict that it has none or does not cover the security.
 func earningsAnswered(status string) bool {
@@ -29,38 +42,101 @@ func earningsAnswered(status string) bool {
 	return false
 }
 
-func (c *earningsCache) providerHealth(provider string, now time.Time) earningsProviderHealth {
+func observeProviderAttempt(h *earningsProviderHealth, ps earningsProviderState, now time.Time) time.Time {
+	h.attempts++
+	if ps.LastAttempt.CompletedAt.After(h.lastAttempt.CompletedAt) {
+		h.lastAttempt = ps.LastAttempt
+	}
+	var symAnswer time.Time
+	if earningsAnswered(ps.LastAttempt.Status) {
+		symAnswer = ps.LastAttempt.CompletedAt
+		if symAnswer.After(h.lastAnswer) {
+			h.lastAnswer = symAnswer
+		}
+	}
+	if good := ps.LastGood; good != nil {
+		if good.ObservedAt.After(symAnswer) {
+			symAnswer = good.ObservedAt
+		}
+		if good.ObservedAt.After(h.lastAnswer) {
+			h.lastAnswer = good.ObservedAt
+		}
+		if !now.Before(good.ObservedAt) && now.Sub(good.ObservedAt) <= earningsTTL {
+			h.retainedDates = true
+		}
+	}
+	return symAnswer
+}
+
+func (c *earningsCache) healthSummary(now time.Time) earningsHealthSummary {
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	var h earningsProviderHealth
+	s := earningsHealthSummary{
+		wshConfigured:      c.secondaryFetch != nil && c.secondaryProvider == earningsWSHProvider,
+		allSymbolsAnswered: true,
+	}
 	for _, state := range c.symbols {
-		ps, ok := state.Providers[provider]
-		if !ok || ps.LastAttempt.AttemptedAt.IsZero() {
+		var symAttempted, symAnswered bool
+		var symLastAnswer time.Time
+		var symFailure *earningsProviderAttempt
+
+		if ns, ok := state.Providers[earningsNasdaqProvider]; ok && !ns.LastAttempt.AttemptedAt.IsZero() {
+			symAttempted = true
+			ans := observeProviderAttempt(&s.nasdaq, ns, now)
+			if ans.After(symLastAnswer) {
+				symLastAnswer = ans
+			}
+			if earningsAnswered(ns.LastAttempt.Status) {
+				symAnswered = true
+			} else {
+				attempt := ns.LastAttempt
+				symFailure = &attempt
+			}
+		}
+		if ws, ok := state.Providers[earningsWSHProvider]; ok && !ws.LastAttempt.AttemptedAt.IsZero() &&
+			!earningsProviderUnentitled(ws.LastAttempt.Status, ws.LastAttempt.LastFailure) {
+			symAttempted = true
+			s.wshEntitledAttempts++
+			ans := observeProviderAttempt(&s.wsh, ws, now)
+			if ans.After(symLastAnswer) {
+				symLastAnswer = ans
+			}
+			if earningsAnswered(ws.LastAttempt.Status) {
+				symAnswered = true
+			} else {
+				attempt := ws.LastAttempt
+				symFailure = &attempt
+			}
+		}
+		if !symAttempted {
 			continue
 		}
-		h.attempts++
-		if ps.LastAttempt.CompletedAt.After(h.lastAttempt.CompletedAt) {
-			h.lastAttempt = ps.LastAttempt
-		}
-		if earningsAnswered(ps.LastAttempt.Status) && ps.LastAttempt.CompletedAt.After(h.lastAnswer) {
-			h.lastAnswer = ps.LastAttempt.CompletedAt
-		}
-		if good := ps.LastGood; good != nil {
-			if good.ObservedAt.After(h.lastAnswer) {
-				h.lastAnswer = good.ObservedAt
+		s.attemptedSymbols++
+		if !symAnswered {
+			s.allSymbolsAnswered = false
+			if symLastAnswer.IsZero() || now.Sub(symLastAnswer) > earningsFreshWindow {
+				s.anyUncoveredPastFreshWindow = true
 			}
-			if !now.Before(good.ObservedAt) && now.Sub(good.ObservedAt) <= earningsTTL {
-				h.retainedDates = true
+			if symFailure != nil && (s.uncoveredFailure == nil || symFailure.CompletedAt.After(s.uncoveredFailure.CompletedAt)) {
+				s.uncoveredFailure = symFailure
 			}
 		}
 	}
-	return h
+	return s
+}
+
+func nasdaqRefusalPrefix(h earningsProviderHealth) string {
+	if !h.lastAnswer.IsZero() {
+		return "No answer from Nasdaq since " + h.lastAnswer.UTC().Format(time.RFC3339)
+	}
+	return "No answer from Nasdaq yet"
 }
 
 // earningsDataHealth is the earnings-date source's row. Dates are refreshed
 // daily, so a refusal inside that cadence leaves what is served current and
-// only names the refusal; past it the row is a source concern, which the
-// status projection turns into an alert.
+// only names the refusal; past it the row is a source concern unless an
+// entitled IBKR Wall Street Horizon subscription is answering for every
+// followed name.
 func earningsDataHealth(cache *earningsCache, now time.Time) rpc.DataSourceHealth {
 	row := unknownDataSource(earningsHealthSourceID, "Earnings dates", "Nasdaq", "public_source", "Earnings rule and entry checks")
 	row.CheckedAt, row.ValidUntil = now, now.Add(dataHealthObservationValidity)
@@ -68,11 +144,76 @@ func earningsDataHealth(cache *earningsCache, now time.Time) rpc.DataSourceHealt
 	if cache == nil {
 		return row
 	}
-	h := cache.providerHealth(earningsNasdaqProvider, now)
-	if h.attempts == 0 {
+	s := cache.healthSummary(now)
+	if s.attemptedSymbols == 0 {
 		row.State, row.Receiving, row.Availability = "not_due", "No followed name needs a date yet", "unknown"
 		return row
 	}
+	if s.wshEntitledAttempts > 0 {
+		receivedAt := s.nasdaq.lastAnswer
+		if s.wsh.lastAnswer.After(receivedAt) {
+			receivedAt = s.wsh.lastAnswer
+		}
+		if !receivedAt.IsZero() {
+			row.ReceivedAt = receivedAt
+		}
+		if s.allSymbolsAnswered {
+			row.State, row.Receiving, row.Availability = "current", "Current", "available"
+			nasdaqFailing := s.nasdaq.attempts > 0 && !earningsAnswered(s.nasdaq.lastAttempt.Status)
+			switch {
+			case nasdaqFailing:
+				row.Provider = "IBKR WSH"
+				if s.wsh.lastAttempt.NextAttempt != nil {
+					row.NextAttempt = *s.wsh.lastAttempt.NextAttempt
+				}
+				row.Detail = nasdaqRefusalPrefix(s.nasdaq) + "; IBKR Wall Street Horizon is serving earnings dates"
+			case s.nasdaq.attempts > 0:
+				row.Provider = "Nasdaq, IBKR WSH"
+				if s.nasdaq.lastAttempt.NextAttempt != nil {
+					row.NextAttempt = *s.nasdaq.lastAttempt.NextAttempt
+				}
+			default:
+				row.Provider = "IBKR WSH"
+				if s.wsh.lastAttempt.NextAttempt != nil {
+					row.NextAttempt = *s.wsh.lastAttempt.NextAttempt
+				}
+			}
+			return row
+		}
+		row.Provider = "Nasdaq, IBKR WSH"
+		last := s.wsh.lastAttempt
+		if s.uncoveredFailure != nil {
+			last = *s.uncoveredFailure
+		}
+		if last.NextAttempt != nil {
+			row.NextAttempt = *last.NextAttempt
+		}
+		if s.nasdaq.attempts > 0 && !earningsAnswered(s.nasdaq.lastAttempt.Status) {
+			row.Detail = nasdaqRefusalPrefix(s.nasdaq) + "; IBKR Wall Street Horizon refresh also failed"
+		} else {
+			row.Detail = "IBKR Wall Street Horizon refresh failed"
+		}
+		if !s.anyUncoveredPastFreshWindow {
+			row.State, row.Receiving, row.Availability = "current", "Current · latest refresh failed", "available"
+			return row
+		}
+		row.ProblemIDs = []string{row.ID}
+		row.Availability = "unavailable"
+		row.State, row.Receiving = "unavailable", "Refresh failing"
+		if s.nasdaq.retainedDates || s.wsh.retainedDates {
+			row.State, row.Receiving = "limited", "Prior dates · refresh failing"
+		}
+		if last.LastFailure != nil {
+			failure := *last.LastFailure
+			row.Failure = &failure
+			if !failure.Retryable {
+				row.Action = "Canary keeps retrying, but this rejection needs a publisher or Canary change to clear"
+			}
+		}
+		return row
+	}
+
+	h := s.nasdaq
 	last := h.lastAttempt
 	if !h.lastAnswer.IsZero() {
 		row.ReceivedAt = h.lastAnswer
@@ -80,16 +221,18 @@ func earningsDataHealth(cache *earningsCache, now time.Time) rpc.DataSourceHealt
 	if last.NextAttempt != nil {
 		row.NextAttempt = *last.NextAttempt
 	}
-	if earningsAnswered(last.Status) {
+	if earningsAnswered(last.Status) && s.allSymbolsAnswered {
 		row.State, row.Receiving, row.Availability = "current", "Current", "available"
 		return row
 	}
-	since := "No answer from Nasdaq yet"
-	if !h.lastAnswer.IsZero() {
-		since = "No answer from Nasdaq since " + h.lastAnswer.UTC().Format(time.RFC3339)
+	if s.uncoveredFailure != nil {
+		last = *s.uncoveredFailure
+		if last.NextAttempt != nil {
+			row.NextAttempt = *last.NextAttempt
+		}
 	}
-	row.Detail = since + "; Canary asks less often while it refuses"
-	if !h.lastAnswer.IsZero() && now.Sub(h.lastAnswer) <= earningsFreshWindow {
+	row.Detail = nasdaqRefusalPrefix(h) + "; Canary asks less often while it refuses"
+	if !h.lastAnswer.IsZero() && now.Sub(h.lastAnswer) <= earningsFreshWindow && !s.anyUncoveredPastFreshWindow {
 		row.State, row.Receiving, row.Availability = "current", "Current · latest refresh failed", "available"
 		return row
 	}
@@ -98,6 +241,9 @@ func earningsDataHealth(cache *earningsCache, now time.Time) rpc.DataSourceHealt
 	row.State, row.Receiving = "unavailable", "Refresh failing"
 	if h.retainedDates {
 		row.State, row.Receiving = "limited", "Prior dates · refresh failing"
+	}
+	if s.wshConfigured {
+		row.Action = "Canary retries Nasdaq automatically; enabling the optional IBKR Wall Street Horizon subscription supplies broker earnings dates while Nasdaq refuses"
 	}
 	if last.LastFailure != nil {
 		failure := *last.LastFailure
