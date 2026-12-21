@@ -382,13 +382,6 @@ func tapeParticipation(p *spx.Participation) *rpc.BreadthParticipation {
 	return &rpc.BreadthParticipation{Companies: tapeCompanies(p.Companies), Method: p.Method, RecordedAt: p.RecordedAt, InputObservedAt: p.InputObservedAt, MembershipID: p.MembershipID, PctAbove20DMA: p.PctAbove20DMA, Coverage20: p.Coverage20, Advancing: p.Advancing, Declining: p.Declining, Unchanged: p.Unchanged, CoverageAD: p.CoverageAD, AdvancePct: p.AdvancePct, AdvancingVolume: p.AdvancingVolume, DecliningVolume: p.DecliningVolume, UnchangedVolume: p.UnchangedVolume, CoverageVolume: p.CoverageVolume, UpVolumePct: p.UpVolumePct}
 }
 
-func comparableTapeBreadth(a, b *rpc.MarketTapeBreadth) bool {
-	if a == nil || b == nil || a.PctAbove50DMA == nil || b.PctAbove50DMA == nil || a.MemberCount != b.MemberCount || a.Coverage50 != b.Coverage50 {
-		return false
-	}
-	return a.Participation == nil || b.Participation == nil || a.Participation.MembershipID == b.Participation.MembershipID
-}
-
 func validTapeParticipation(p *rpc.BreadthParticipation, members int, now time.Time) *rpc.BreadthParticipation {
 	if p == nil || p.Method != "constituent-participation-v1" || p.RecordedAt.IsZero() || p.RecordedAt.After(now) || p.InputObservedAt.After(now) || len(p.MembershipID) != 64 {
 		return nil
