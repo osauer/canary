@@ -306,8 +306,8 @@ func (s *Server) regimeDataHealth(now time.Time) []rpc.DataSourceHealth {
 	}
 	publication := unknownDataSource("regime_publication", "Regime publication", "Canary", "analytics_publication", "Regime assessment")
 	publicationCurrent := false
-	if s.regimeSnapshots != nil {
-		if view, err := s.regimeSnapshots.Current(); err == nil && view.Snapshot != nil {
+	if s.regime.regimeSnapshots != nil {
+		if view, err := s.regime.regimeSnapshots.Current(); err == nil && view.Snapshot != nil {
 			publication.CheckedAt = now
 			publication.ValidUntil = now.Add(dataHealthObservationValidity)
 			publication.State, publication.Receiving = "current", "Published"
@@ -453,14 +453,14 @@ func (s *Server) regimeDataHealth(now time.Time) []rpc.DataSourceHealth {
 			// disseminating; in session the row runs on the gateway's ticks
 			// and a refusal of the close says nothing about them.
 			if !vix3mDisseminating(nyTime(now)) {
-				s.regimeSeries.ApplyRefusal(&row, now, "CBOE_VIX3M")
+				s.regime.regimeSeries.ApplyRefusal(&row, now, "CBOE_VIX3M")
 			}
 		case "vvix":
-			s.regimeSeries.ApplyRefusal(&row, now, "CBOE_VVIX")
+			s.regime.regimeSeries.ApplyRefusal(&row, now, "CBOE_VVIX")
 		case "credit":
-			s.regimeSeries.ApplyRefusal(&row, now, fredSeriesHYOAS, fredSeriesIGOAS)
+			s.regime.regimeSeries.ApplyRefusal(&row, now, fredSeriesHYOAS, fredSeriesIGOAS)
 		case "funding":
-			s.regimeSeries.ApplyRefusal(&row, now, fredSeriesCP3M, fredSeriesTBill3M)
+			s.regime.regimeSeries.ApplyRefusal(&row, now, fredSeriesCP3M, fredSeriesTBill3M)
 		}
 		rows = append(rows, row)
 	}

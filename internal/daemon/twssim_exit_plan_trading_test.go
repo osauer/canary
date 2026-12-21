@@ -976,9 +976,9 @@ func (d *simDesk) planFreeze(on bool) {
 func TestSimulatedTWSExitPlanStressOpen(t *testing.T) {
 	d, opt := planDesk(t, 50, 20)
 	planStartIn(t, 10*time.Minute, 0)
-	d.srv.rulesRegimeStageMu.Lock()
-	d.srv.rulesRegimeStage = rulesRegimeStageState{Version: rulesRegimeStageStateVer, Bucket: risk.RegimeBucketConfirmed, Stage: rpc.LifecycleQuiet, AsOf: time.Now()}
-	d.srv.rulesRegimeStageMu.Unlock()
+	d.srv.rules.rulesRegimeStageMu.Lock()
+	d.srv.rules.rulesRegimeStage = rulesRegimeStageState{Version: rulesRegimeStageStateVer, Bucket: risk.RegimeBucketConfirmed, Stage: rpc.LifecycleQuiet, AsOf: time.Now()}
+	d.srv.rules.rulesRegimeStageMu.Unlock()
 	if !d.srv.regimeStressOpen(time.Now()) {
 		t.Fatal("the fixture does not read confirmed stress")
 	}

@@ -31,9 +31,17 @@ func newTestServer(t *testing.T) *Server {
 	t.Helper()
 	cfg := &config.Resolved{Gateway: config.Gateway{Host: "127.0.0.1", Port: new(4001), ClientID: new(15)}}
 	s := &Server{
-		cfg: cfg, endpoint: discover.Endpoint{Host: "127.0.0.1", Port: 4001, ClientID: 15, PortOrigin: discover.OriginPinned},
-		version: "test", streams: map[string]context.CancelFunc{}, logger: NewLogger(&bytes.Buffer{}, "error"),
-		expiryIVs: newExpiryIVCache(), quoteLiquidity: newQuoteLiquidityCache(), prevCloses: newPrevCloseCache(), zeroGamma: newGammaZeroCache(),
+		cfg:            cfg,
+		endpoint:       discover.Endpoint{Host: "127.0.0.1", Port: 4001, ClientID: 15, PortOrigin: discover.OriginPinned},
+		version:        "test",
+		streams:        map[string]context.CancelFunc{},
+		logger:         NewLogger(&bytes.Buffer{}, "error"),
+		expiryIVs:      newExpiryIVCache(),
+		quoteLiquidity: newQuoteLiquidityCache(),
+		prevCloses:     newPrevCloseCache(),
+		gamma: gammaRuntime{
+			zeroGamma: newGammaZeroCache(),
+		},
 	}
 	s.installSubs()
 	return s

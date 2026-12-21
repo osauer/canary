@@ -29,8 +29,8 @@ func TestActiveFlexRetentionRemainsInsideBrokerLaneAndPreservesReturnedRange(t *
 		return slices.Clone(raw), nil
 	}
 	srv.testSeams.flexRetainRawFn = func(data []byte) (flexFetchOutcome, error) {
-		if srv.flexBrokerMu.TryLock() {
-			srv.flexBrokerMu.Unlock()
+		if srv.flex.flexBrokerMu.TryLock() {
+			srv.flex.flexBrokerMu.Unlock()
 			t.Fatal("active retention ran outside flexBrokerMu")
 		}
 		retainInsideLane = true
@@ -56,9 +56,11 @@ func TestReportingCandidateAndActiveFetchSerialize(t *testing.T) {
 	tokenPath := writeReportingTestToken(t)
 	raw := reportingFlexFixture("20260801", "20260824")
 	srv := &Server{
-		cfg:      &config.Resolved{Flex: config.Flex{Enabled: true, QueryID: "222", TokenPath: "/unused"}},
-		now:      func() time.Time { return time.Date(2026, 8, 24, 12, 0, 0, 0, time.UTC) },
-		edgeWake: make(chan struct{}, 1),
+		cfg: &config.Resolved{Flex: config.Flex{Enabled: true, QueryID: "222", TokenPath: "/unused"}},
+		now: func() time.Time { return time.Date(2026, 8, 24, 12, 0, 0, 0, time.UTC) },
+		edge: edgeRuntime{
+			edgeWake: make(chan struct{}, 1),
+		},
 	}
 	candidateEntered := make(chan struct{})
 	releaseCandidate := make(chan struct{})
@@ -167,21 +169,23 @@ func TestReportingCandidateValidationLeavesNoDurableOrProjectionSideEffects(t *t
 	raw := reportingFlexFixture("20260801", "20260824")
 	projectionCalls := 0
 	srv := &Server{
-		cfg:      &config.Resolved{Flex: config.Flex{Enabled: true, QueryID: "222", TokenPath: "/active"}},
-		now:      func() time.Time { return time.Date(2026, 8, 24, 12, 0, 0, 0, time.UTC) },
-		edgeWake: make(chan struct{}, 1),
+		cfg: &config.Resolved{Flex: config.Flex{Enabled: true, QueryID: "222", TokenPath: "/active"}},
+		now: func() time.Time { return time.Date(2026, 8, 24, 12, 0, 0, 0, time.UTC) },
 		testSeams: serverTestSeams{
 			flexProjectionFn: func(context.Context) error {
 				projectionCalls++
 				return nil
 			},
 		},
+		edge: edgeRuntime{
+			edgeWake: make(chan struct{}, 1),
+		},
 	}
-	srv.flexFetch.state = flexFetchStateV2{
+	srv.flex.flexFetch.state = flexFetchStateV2{
 		Version: flexFetchStateVersion, Stage: rpc.ReconReportStateRetryScheduled,
 		LastReason: rpc.ReconReportReasonResponseInvalid, LastBrokerCode: "1025", LastRetryable: true,
 	}
-	beforeState := srv.flexFetch.state
+	beforeState := srv.flex.flexFetch.state
 	srv.testSeams.flexRawDateRangeLockedFn = func(context.Context, time.Time, time.Time, int, string, string) ([]byte, error) {
 		return slices.Clone(raw), nil
 	}
@@ -193,14 +197,14 @@ func TestReportingCandidateValidationLeavesNoDurableOrProjectionSideEffects(t *t
 	if !result.ReadyForRotation || result.Outcome != rpc.ReportingValidationReady || len(result.UnprovedSections) != 0 || len(result.MissingRequirements) != 0 {
 		t.Fatalf("candidate result = %+v", result)
 	}
-	if !reflect.DeepEqual(srv.flexFetch.state, beforeState) {
-		t.Fatalf("fetch state changed: before %+v after %+v", beforeState, srv.flexFetch.state)
+	if !reflect.DeepEqual(srv.flex.flexFetch.state, beforeState) {
+		t.Fatalf("fetch state changed: before %+v after %+v", beforeState, srv.flex.flexFetch.state)
 	}
 	if projectionCalls != 0 {
 		t.Fatalf("projection calls = %d", projectionCalls)
 	}
 	select {
-	case <-srv.edgeWake:
+	case <-srv.edge.edgeWake:
 		t.Fatal("candidate validation scheduled an Edge rebuild")
 	default:
 	}
@@ -293,7 +297,7 @@ func TestReportingStatusPublishesOnlyTypedBrokerAndManifestDiagnostics(t *testin
 	if err := srv.refreshStatementProjection(t.Context()); err != nil {
 		t.Fatal(err)
 	}
-	srv.flexFetch.state = flexFetchStateV2{
+	srv.flex.flexFetch.state = flexFetchStateV2{
 		Version: flexFetchStateVersion, QueryFingerprint: flexQueryFingerprint("123"), Stage: rpc.ReconReportStateRetryScheduled,
 		LastAttempt: now.Add(-time.Minute), TargetDate: dateOnlyUTC(now),
 		LastReason: rpc.ReconReportReasonResponseInvalid, LastBrokerCode: "1025", LastRetryable: true,
@@ -484,7 +488,7 @@ func TestReportingStatusReadsSaturdayFlex1025AsMaintenance(t *testing.T) {
 	if err := srv.refreshStatementProjection(t.Context()); err != nil {
 		t.Fatal(err)
 	}
-	srv.flexFetch.state = flexFetchStateV2{
+	srv.flex.flexFetch.state = flexFetchStateV2{
 		Version: flexFetchStateVersion, QueryFingerprint: flexQueryFingerprint("123"), Stage: rpc.ReconReportStateRetryScheduled,
 		LastAttempt: now.Add(-time.Minute), TargetDate: dateOnlyUTC(now),
 		LastReason: rpc.ReconReportReasonResponseInvalid, LastBrokerCode: "1025", LastRetryable: true,

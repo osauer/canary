@@ -120,8 +120,8 @@ func (s *Server) enrichMarketTape(ctx context.Context, result *rpc.MarketTapeRes
 		dates[i] = r.Date
 	}
 	var companies map[string]*spx.Companies
-	if s.breadth != nil {
-		companies = s.breadth.TapeCompanies(dates, result.AsOf)
+	if s.breadthLane.breadth != nil {
+		companies = s.breadthLane.breadth.TapeCompanies(dates, result.AsOf)
 	}
 	for ri := range result.Sessions {
 		row := &result.Sessions[ri]

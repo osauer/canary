@@ -244,8 +244,8 @@ func TestBudgetGovernorInputReadsTheReviewAndTheHeldRulebookResult(t *testing.T)
 	srv := &Server{rulebookPolicies: m, cfg: &config.Resolved{Gateway: config.Gateway{Account: "DU1234567", Port: &port}}, now: func() time.Time { return now }}
 	policy, _ := m.Active()
 	fp := rpc.Fingerprint{Version: rpc.RulebookPolicyFingerprintVersion, Key: policy.FingerprintKey()}
-	srv.lastRules, srv.lastRulesAt = &rpc.RulesResult{AsOf: now, PolicyFingerprint: &fp, Rules: budgetPlanRules().Rules}, now
-	srv.lastRulesScope = brokerStateScope{Account: "DU1234567", Mode: rpc.AccountModePaper}
+	srv.rules.lastRules, srv.rules.lastRulesAt = &rpc.RulesResult{AsOf: now, PolicyFingerprint: &fp, Rules: budgetPlanRules().Rules}, now
+	srv.rules.lastRulesScope = brokerStateScope{Account: "DU1234567", Mode: rpc.AccountModePaper}
 
 	in := (&proposalEngine{server: srv}).budgetGovernorInput(nil, now)
 	if in.RulebookStatus.Review != rpc.PolicyReviewUnreviewed || in.RulebookStatus.Path != path || in.Rules == nil || len(in.Rules.Rules) != len(budgetPlanRules().Rules) {
@@ -259,7 +259,7 @@ func TestBudgetGovernorInputReadsTheReviewAndTheHeldRulebookResult(t *testing.T)
 		t.Fatalf("reviewed file review = %q %q", review, note)
 	}
 	// A result older than the preview window is not current: no relief.
-	srv.lastRulesAt = now.Add(-rulesPreviewTTL - time.Second)
+	srv.rules.lastRulesAt = now.Add(-rulesPreviewTTL - time.Second)
 	if in := (&proposalEngine{server: srv}).budgetGovernorInput(nil, now); in.Rules != nil {
 		t.Fatal("a stale Rulebook result was read")
 	}

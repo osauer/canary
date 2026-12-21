@@ -125,7 +125,7 @@ func (s *Server) advanceEdgeFlexAcquisition(ctx context.Context, scopeFingerprin
 		s.scheduleEdgeRebuildAfter(state.NextAttempt.Sub(now))
 		return progress, nil
 	}
-	if s.flexFetch.isBusy() {
+	if s.flex.flexFetch.isBusy() {
 		progress.Reason = "statement_fetch_busy"
 		s.scheduleEdgeRebuildAfter(edgeFlexPace)
 		return progress, nil

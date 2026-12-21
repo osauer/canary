@@ -121,7 +121,7 @@ func (s *Server) recordEdgeSessionStamp(ctx context.Context, view regimeSnapshot
 		return
 	}
 	// Settled sessions cost no store read.
-	if settled := s.edgeSessionStamped.Load(); settled != nil && *settled >= session.Date {
+	if settled := s.edge.edgeSessionStamped.Load(); settled != nil && *settled >= session.Date {
 		return
 	}
 	stamp := edgeSessionStamp{
@@ -136,12 +136,12 @@ func (s *Server) recordEdgeSessionStamp(ctx context.Context, view regimeSnapshot
 	_, act, set := policy.PremiumBudgetInForce(latched.Bucket, carried)
 	stamp.PremiumBudgetActPct, stamp.PremiumBudgetSet, stamp.RulebookPolicyFingerprint = &act, set, status.Fingerprint.Key
 	if err := s.appendEdgeSessionStamp(ctx, stamp); err != nil {
-		if warned := s.edgeSessionStampWarned.Swap(&session.Date); warned == nil || *warned != session.Date {
+		if warned := s.edge.edgeSessionStampWarned.Swap(&session.Date); warned == nil || *warned != session.Date {
 			s.warnf("Canary Edge: the Regime stage of the %s session is not recorded yet: %v", session.Date, err)
 		}
 		return
 	}
-	s.edgeSessionStamped.Store(&session.Date)
+	s.edge.edgeSessionStamped.Store(&session.Date)
 }
 
 // edgeSessionStampWriteTimeout bounds the one store write a session costs
@@ -159,14 +159,14 @@ const edgeSessionStampWriteTimeout = 5 * time.Second
 // brief or status read or by a restart, not by this loop. A write that fails
 // is tried again with the evening's next snapshot.
 func (s *Server) recordHeldEdgeSessionStamp(ctx context.Context) {
-	if s == nil || s.coreStore == nil || s.regimeSnapshots == nil {
+	if s == nil || s.coreStore == nil || s.regime.regimeSnapshots == nil {
 		return
 	}
-	revision, pending := s.regimeSnapshots.Held()
-	if revision <= 0 || pending || revision <= s.edgeSessionStampLooked.Load() {
+	revision, pending := s.regime.regimeSnapshots.Held()
+	if revision <= 0 || pending || revision <= s.edge.edgeSessionStampLooked.Load() {
 		return
 	}
-	view, err := s.regimeSnapshots.Current()
+	view, err := s.regime.regimeSnapshots.Current()
 	if err != nil || view.Snapshot == nil || view.Revision != revision {
 		// Unreadable, or replaced since the check: the next tick looks again.
 		return
@@ -176,7 +176,7 @@ func (s *Server) recordHeldEdgeSessionStamp(ctx context.Context) {
 		defer cancel()
 		s.recordEdgeSessionStamp(writeCtx, view)
 	}
-	s.edgeSessionStampLooked.Store(revision)
+	s.edge.edgeSessionStampLooked.Store(revision)
 }
 
 func sameNewYorkDay(a, b time.Time) bool {

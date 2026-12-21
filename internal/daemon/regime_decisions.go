@@ -101,7 +101,7 @@ type regimeDecisionIndicator struct {
 }
 
 func (s *Server) journalRegimeDecisionPublicationContext(ctx context.Context, res *rpc.RegimeSnapshotResult, publication regimeSnapshotPublication) error {
-	if s == nil || s.regimeDecisions == nil || res == nil {
+	if s == nil || s.regime.regimeDecisions == nil || res == nil {
 		return nil
 	}
 	if !s.regimeJournalEnabled() {
@@ -111,7 +111,7 @@ func (s *Server) journalRegimeDecisionPublicationContext(ctx context.Context, re
 	if when.IsZero() {
 		when = time.Now().UTC()
 	}
-	if err := s.regimeDecisions.appendPublicationContext(ctx, when, res, publication); err != nil {
+	if err := s.regime.regimeDecisions.appendPublicationContext(ctx, when, res, publication); err != nil {
 		s.logger.Warnf("regime: decisions journal append failed: %v", err)
 		return err
 	}

@@ -73,7 +73,7 @@ func (c *cashInterestTiersCache) invalidate() {
 // another scope. readAt is when the rows were read; a zero readAt with a
 // reason means nothing has been read for this scope yet.
 func (s *Server) cashInterestTiers(now time.Time) (rows []cashInterestTierRow, sectionSeen bool, reason string, readAt time.Time) {
-	c := &s.cashInterest
+	c := &s.flex.cashInterest
 	scope := s.currentBrokerStateScope()
 	c.mu.Lock()
 	defer c.mu.Unlock()
@@ -104,7 +104,7 @@ func (s *Server) refreshCashInterestTiers(scope brokerStateScope) {
 // readCashInterestTiers reads the retained statements for scope now and
 // replaces the cache; tests call it directly.
 func (s *Server) readCashInterestTiers(ctx context.Context, scope brokerStateScope) {
-	c := &s.cashInterest
+	c := &s.flex.cashInterest
 	c.mu.Lock()
 	read := c.statements
 	c.mu.Unlock()

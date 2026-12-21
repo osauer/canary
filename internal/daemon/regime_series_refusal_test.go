@@ -251,7 +251,7 @@ func TestRefusedCreditSeriesReachesTheDataHealthReport(t *testing.T) {
 	annotateRegimeMetadata(r, (&Server{}).populateStreaksWithStore(r, nil))
 	r.Fingerprint = rpc.BuildRegimeFingerprint(r)
 	raw, _ := json.Marshal(r)
-	s := &Server{regimeSeries: cache, regimeSnapshots: regimecore.NewSnapshotCacheForTest(regimecore.SnapshotCacheTestConfig{Raw: raw, Fingerprint: r.Fingerprint, Revision: 1, LastSuccessAt: now, FreshFor: time.Hour, Now: func() time.Time { return now }})}
+	s := &Server{regime: regimeRuntime{regimeSeries: cache, regimeSnapshots: regimecore.NewSnapshotCacheForTest(regimecore.SnapshotCacheTestConfig{Raw: raw, Fingerprint: r.Fingerprint, Revision: 1, LastSuccessAt: now, FreshFor: time.Hour, Now: func() time.Time { return now }})}}
 	var row rpc.DataSourceHealth
 	for _, candidate := range s.regimeDataHealth(now) {
 		if candidate.ID == "regime:credit" {
@@ -343,7 +343,7 @@ func TestRegimeDataHealthNamesEveryCachedSeriesRefusal(t *testing.T) {
 	for _, id := range rows {
 		cache.NoteFailureForTest(id, forbidden, now.Add(-time.Hour))
 	}
-	s := &Server{regimeSeries: cache}
+	s := &Server{regime: regimeRuntime{regimeSeries: cache}}
 	seen := 0
 	for _, row := range s.regimeDataHealth(now) {
 		series, ok := rows[row.ID]

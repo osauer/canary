@@ -38,7 +38,7 @@ func (s *Server) handleStrategyOne(ctx context.Context) (*rpc.StrategyOneResult,
 		out.Status, out.Reason = "hold", why
 		return out, nil
 	}
-	if s.breadth == nil {
+	if s.breadthLane.breadth == nil {
 		return hold("the breadth engine is not running, so the constituents' history cannot be read")
 	}
 	latest := spx.CompletedSessionKey(now)
@@ -51,7 +51,7 @@ func (s *Server) handleStrategyOne(ctx context.Context) (*rpc.StrategyOneResult,
 	}
 	sessions, _ := coreCalendar(spy.Dates, latest, now, marketcal.MarketUSEquity)
 	in := core.StrongNamesInput{SPY: spy, Names: map[string]core.NameSeries{}, ATR: map[string]float64{}, Held: map[string]int{}}
-	for sym, w := range s.breadth.Windows() {
+	for sym, w := range s.breadthLane.breadth.Windows() {
 		series, ok := strategyOneSeries(w, sessions, latest)
 		if !ok {
 			out.Undated++

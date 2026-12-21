@@ -226,14 +226,14 @@ func (s *Server) startGatewaySchedule(ctx context.Context) {
 			}
 			// Reuse existing API-order evidence. It can widen scope but cannot prove
 			// manual TWS orders absent. Never request orders solely for diagnostics.
-			s.protectionOrderSnapshotMu.Lock()
-			for _, order := range s.protectionOrderSnapshotCache.snapshot.Orders {
+			s.alerts.protectionOrderSnapshotMu.Lock()
+			for _, order := range s.alerts.protectionOrderSnapshotCache.snapshot.Orders {
 				if order.WhatIf {
 					continue
 				}
 				markets = widenLoggingMarkets(markets, ibkrlib.Contract{SecType: order.SecType, Exchange: order.Exchange})
 			}
-			s.protectionOrderSnapshotMu.Unlock()
+			s.alerts.protectionOrderSnapshotMu.Unlock()
 			if compiled == nil || now.Before(compiledAt) || now.Sub(compiledAt) >= time.Hour || previousCount != len(markets) {
 				compiled = compileGatewaySchedule(now, markets, before, after, false)
 				compiledAt, previousCount = now, len(markets)

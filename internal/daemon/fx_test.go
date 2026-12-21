@@ -238,8 +238,8 @@ func TestFXAcquisitionRequiresRequestedRangeAndSharedLane(t *testing.T) {
 	day := time.Date(2026, 8, 20, 0, 0, 0, 0, time.UTC)
 	srv := &Server{cfg: &config.Resolved{Flex: config.Flex{Enabled: true, QueryID: "synthetic-query"}}}
 	srv.testSeams.flexRawDateRangeLockedFn = func(_ context.Context, from, to time.Time, _ int, query, token string) ([]byte, error) {
-		if srv.flexBrokerMu.TryLock() {
-			srv.flexBrokerMu.Unlock()
+		if srv.flex.flexBrokerMu.TryLock() {
+			srv.flex.flexBrokerMu.Unlock()
 			t.Fatal("historical fetch outside shared lane")
 		}
 		return reportingFlexFixture("20260819", "20260819"), nil
@@ -269,22 +269,22 @@ func TestFXLeapYearSeedStaysWithinBrokerBound(t *testing.T) {
 }
 
 func TestFXSharedPacingCancelsBeforeSending(t *testing.T) {
-	srv := &Server{flexNextRequest: time.Now().Add(time.Hour)}
+	srv := &Server{flex: flexRuntime{flexNextRequest: time.Now().Add(time.Hour)}}
 	ctx, cancel := context.WithCancel(t.Context())
 	cancel()
-	before := srv.flexNextRequest
+	before := srv.flex.flexNextRequest
 	if err := srv.paceFlexRequestLocked(ctx); err != context.Canceled {
 		t.Fatal("pacing ignored lifecycle cancellation", err)
 	}
-	if srv.flexNextRequest != before {
+	if srv.flex.flexNextRequest != before {
 		t.Fatal("cancelled request consumed quota")
 	}
-	srv.flexNextRequest = time.Time{}
+	srv.flex.flexNextRequest = time.Time{}
 	start := time.Now()
 	if err := srv.paceFlexRequestLocked(t.Context()); err != nil {
 		t.Fatal(err)
 	}
-	if srv.flexNextRequest.Before(start.Add(10 * time.Second)) {
+	if srv.flex.flexNextRequest.Before(start.Add(10 * time.Second)) {
 		t.Fatal("shared lane permits more than six requests per minute")
 	}
 }
@@ -487,9 +487,9 @@ func (h *fxWorkerHarness) firstTick(t *testing.T) (reachedFetch bool) {
 		cancel()
 		deadline := time.Now().Add(10 * time.Second)
 		for {
-			h.s.fxMu.Lock()
-			running := h.s.fxWorker
-			h.s.fxMu.Unlock()
+			h.s.flex.fxMu.Lock()
+			running := h.s.flex.fxWorker
+			h.s.flex.fxMu.Unlock()
 			if !running {
 				return
 			}
@@ -509,9 +509,9 @@ func (h *fxWorkerHarness) firstTick(t *testing.T) (reachedFetch bool) {
 		case <-h.fetched:
 			return true
 		case <-poll.C:
-			h.s.fxMu.Lock()
-			reason := h.s.fxReason
-			h.s.fxMu.Unlock()
+			h.s.flex.fxMu.Lock()
+			reason := h.s.flex.fxReason
+			h.s.flex.fxMu.Unlock()
 			if reason != "" {
 				return false
 			}

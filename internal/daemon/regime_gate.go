@@ -50,12 +50,12 @@ type regimeGateCache struct {
 
 // regimeGateView is the last measured gate, a copy.
 func (s *Server) regimeGateView() *rpc.RegimeGateView {
-	s.regimeGate.mu.Lock()
-	defer s.regimeGate.mu.Unlock()
-	if s.regimeGate.gate == nil {
+	s.regime.regimeGate.mu.Lock()
+	defer s.regime.regimeGate.mu.Unlock()
+	if s.regime.regimeGate.gate == nil {
 		return nil
 	}
-	out := *s.regimeGate.gate
+	out := *s.regime.regimeGate.gate
 	out.Readings = append([]core.GateReading(nil), out.Readings...)
 	return &out
 }
@@ -67,17 +67,17 @@ func (s *Server) regimeGateView() *rpc.RegimeGateView {
 func (s *Server) refreshRegimeGate(ctx context.Context, c *risk.Constitution) {
 	now := s.nowUTC()
 	fp := c.FingerprintKey()
-	s.regimeGate.mu.Lock()
-	last, lastFP := s.regimeGate.gate, s.regimeGate.fp
-	s.regimeGate.mu.Unlock()
+	s.regime.regimeGate.mu.Lock()
+	last, lastFP := s.regime.regimeGate.gate, s.regime.regimeGate.fp
+	s.regime.regimeGate.mu.Unlock()
 	if last != nil && lastFP == fp && now.Sub(last.EvaluatedAt) < regimeGateEvery {
 		return
 	}
-	if !s.regimeGate.inFlight.CompareAndSwap(false, true) {
+	if !s.regime.regimeGate.inFlight.CompareAndSwap(false, true) {
 		return
 	}
 	go func() {
-		defer s.regimeGate.inFlight.Store(false)
+		defer s.regime.regimeGate.inFlight.Store(false)
 		s.measureRegimeGateNow(context.WithoutCancel(ctx), c, now, fp)
 	}()
 }
@@ -86,9 +86,9 @@ func (s *Server) measureRegimeGateNow(ctx context.Context, c *risk.Constitution,
 	gctx, cancel := context.WithTimeout(ctx, 45*time.Second)
 	defer cancel()
 	g := s.measureRegimeGate(gctx, c, now)
-	s.regimeGate.mu.Lock()
-	s.regimeGate.gate, s.regimeGate.fp = g, fp
-	s.regimeGate.mu.Unlock()
+	s.regime.regimeGate.mu.Lock()
+	s.regime.regimeGate.gate, s.regime.regimeGate.fp = g, fp
+	s.regime.regimeGate.mu.Unlock()
 }
 
 func (s *Server) measureRegimeGate(ctx context.Context, c *risk.Constitution, now time.Time) *rpc.RegimeGateView {
@@ -114,7 +114,7 @@ func (s *Server) measureRegimeGate(ctx context.Context, c *risk.Constitution, no
 // afresh when the cached copy predates the latest session's settle, and
 // reports when the bars were fetched.
 func (s *Server) regimeGateBars(ctx context.Context, reads broker.Reads, sym string, days int, now time.Time) ([]ibkrlib.HistoricalBar, time.Time) {
-	bars, fetched, _ := regimeSettledFetch(ctx, s.regimeHistory, reads, sym, days, now)
+	bars, fetched, _ := regimeSettledFetch(ctx, s.regime.regimeHistory, reads, sym, days, now)
 	return bars, fetched
 }
 

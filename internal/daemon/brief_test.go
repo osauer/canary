@@ -415,7 +415,7 @@ func TestRestartAfterRawRetentionResumesProjectionWithoutRedownload(t *testing.T
 		t.Fatal(err)
 	}
 	first := &Server{now: func() time.Time { return now }, cfg: &config.Resolved{Flex: config.Flex{Enabled: true, QueryID: "daily-report"}}, logger: NewLogger(&bytes.Buffer{}, "error")}
-	if err := first.flexFetch.bindCore(t.Context(), firstCore); err != nil {
+	if err := first.flex.flexFetch.bindCore(t.Context(), firstCore); err != nil {
 		t.Fatal(err)
 	}
 	queryFingerprint := flexQueryFingerprint("daily-report")
@@ -426,16 +426,16 @@ func TestRestartAfterRawRetentionResumesProjectionWithoutRedownload(t *testing.T
 		t.Fatal(err)
 	}
 	target, _ := flexDailyWindow(now)
-	first.flexFetch.mu.Lock()
-	first.flexFetch.state.Stage = rpc.ReconReportStateChecking
-	first.flexFetch.state.QueryFingerprint = queryFingerprint
-	first.flexFetch.state.LastAttempt = now
-	first.flexFetch.state.TargetDate = target
-	if err := first.flexFetch.persistLocked(t.Context()); err != nil {
-		first.flexFetch.mu.Unlock()
+	first.flex.flexFetch.mu.Lock()
+	first.flex.flexFetch.state.Stage = rpc.ReconReportStateChecking
+	first.flex.flexFetch.state.QueryFingerprint = queryFingerprint
+	first.flex.flexFetch.state.LastAttempt = now
+	first.flex.flexFetch.state.TargetDate = target
+	if err := first.flex.flexFetch.persistLocked(t.Context()); err != nil {
+		first.flex.flexFetch.mu.Unlock()
 		t.Fatal(err)
 	}
-	first.flexFetch.mu.Unlock()
+	first.flex.flexFetch.mu.Unlock()
 	if err := firstCore.Close(); err != nil {
 		t.Fatal(err)
 	}
@@ -447,7 +447,7 @@ func TestRestartAfterRawRetentionResumesProjectionWithoutRedownload(t *testing.T
 	}
 	t.Cleanup(func() { _ = restartedCore.Close() })
 	restarted := &Server{coreStore: restartedCore, now: func() time.Time { return now }, cfg: first.cfg, logger: NewLogger(&bytes.Buffer{}, "error")}
-	if err := restarted.flexFetch.bindCore(t.Context(), restartedCore); err != nil {
+	if err := restarted.flex.flexFetch.bindCore(t.Context(), restartedCore); err != nil {
 		t.Fatal(err)
 	}
 	if got := restarted.flexFetchStatusAt(now); got.State != rpc.ReconReportStateRetryScheduled || got.Reason != rpc.ReconReportReasonProjectionFailed {
@@ -463,7 +463,7 @@ func TestRestartAfterRawRetentionResumesProjectionWithoutRedownload(t *testing.T
 	if !restarted.startFlexFetch(t.Context(), false) {
 		t.Fatal("projection recovery did not start")
 	}
-	restarted.flexFetch.wg.Wait()
+	restarted.flex.flexFetch.wg.Wait()
 	if fetchCalls != 0 || projectionCalls != 1 || restarted.flexFetchStatusAt(now).State != rpc.ReconReportStateCurrent {
 		t.Fatalf("recovery fetch=%d projection=%d status=%+v", fetchCalls, projectionCalls, restarted.flexFetchStatusAt(now))
 	}
@@ -484,17 +484,17 @@ func TestDrawdownLatchFlexRechecksBackOffUntilCoverage(t *testing.T) {
 		cfg:       &config.Resolved{Flex: config.Flex{Enabled: true, QueryID: "daily-report"}},
 		logger:    NewLogger(&bytes.Buffer{}, "error"),
 	}
-	if err := s.flexFetch.bindCore(t.Context(), core); err != nil {
+	if err := s.flex.flexFetch.bindCore(t.Context(), core); err != nil {
 		t.Fatal(err)
 	}
 	latchAt := current.Add(-30 * time.Minute)
-	s.flexFetch.mu.Lock()
-	s.flexFetch.state.LastAttempt = latchAt.Add(-time.Hour)
-	if err := s.flexFetch.persistLocked(t.Context()); err != nil {
-		s.flexFetch.mu.Unlock()
+	s.flex.flexFetch.mu.Lock()
+	s.flex.flexFetch.state.LastAttempt = latchAt.Add(-time.Hour)
+	if err := s.flex.flexFetch.persistLocked(t.Context()); err != nil {
+		s.flex.flexFetch.mu.Unlock()
 		t.Fatal(err)
 	}
-	s.flexFetch.mu.Unlock()
+	s.flex.flexFetch.mu.Unlock()
 	var fetchCalls int
 	s.testSeams.flexFetchOnceFn = func(context.Context, time.Time) (flexFetchOutcome, error) {
 		fetchCalls++
@@ -505,7 +505,7 @@ func TestDrawdownLatchFlexRechecksBackOffUntilCoverage(t *testing.T) {
 		if got := s.maybeFetchFlexForLatch(t.Context(), latchAt); got != want {
 			t.Fatalf("%s: recheck fired=%v, want %v (calls=%d)", note, got, want, fetchCalls)
 		}
-		s.flexFetch.wg.Wait()
+		s.flex.flexFetch.wg.Wait()
 	}
 
 	fire(true, "first post-latch recheck")
@@ -1201,7 +1201,7 @@ func TestBriefGammaSnapshotServesCurrentCompletedResult(t *testing.T) {
 	close(job.done)
 	cache := newGammaZeroCache()
 	cache.slots = map[string]*gammaSlot{rpc.GammaZeroScopeCombined: {current: job}}
-	s := &Server{zeroGamma: cache, now: func() time.Time { return now }}
+	s := &Server{now: func() time.Time { return now }, gamma: gammaRuntime{zeroGamma: cache}}
 
 	got := s.briefGammaSnapshot()
 	if got == nil || got.Status != rpc.GammaZeroStatusReady || got.Result == nil || !got.Result.AsOf.Equal(asOf) {

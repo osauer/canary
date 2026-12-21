@@ -63,8 +63,8 @@ func TestPostReleaseBookPremiumCapContextInvalidatesAdmission(t *testing.T) {
 			writeRulebookTestFile(t, path, text)
 			manager.reload()
 			if kind == "regime transition" {
-				s.rulesRegimeStageLoaded = true
-				s.rulesRegimeStage = rulesRegimeStageState{Version: 1, Bucket: "confirmed", Stage: "PANIC", AsOf: s.orderNow()}
+				s.rules.rulesRegimeStageLoaded = true
+				s.rules.rulesRegimeStage = rulesRegimeStageState{Version: 1, Bucket: "confirmed", Stage: "PANIC", AsOf: s.orderNow()}
 			}
 			pol := s.rulebookPolicy()
 			stage, carried := s.rulebookRegimeStage(pol, s.orderNow())
@@ -89,8 +89,8 @@ func TestCurrentPremiumCapsRecheckedAtWire(t *testing.T) {
 			manager, path, _ := rulebookTestManager(t)
 			manager.reload()
 			s.rulebookPolicies = manager
-			s.rulesRegimeStageLoaded = true
-			s.rulesRegimeStage = rulesRegimeStageState{}
+			s.rules.rulesRegimeStageLoaded = true
+			s.rules.rulesRegimeStage = rulesRegimeStageState{}
 			if kind == "regime" {
 				writeRulebookTestFile(t, path, "policy_version = 4\n[regime_confirmed]\npremium_budget_watch_pct = 10\npremium_budget_act_pct = 12\n")
 				manager.reload()
@@ -117,7 +117,7 @@ func TestCurrentPremiumCapsRecheckedAtWire(t *testing.T) {
 					writeRulebookTestFile(t, path, "policy_version = 4\n[regime_calm]\npremium_budget_watch_pct = 10\npremium_budget_act_pct = 12\n")
 					manager.reload()
 				case "regime":
-					s.rulesRegimeStage = rulesRegimeStageState{Version: 1, Bucket: "confirmed", Stage: "PANIC", AsOf: s.orderNow()}
+					s.rules.rulesRegimeStage = rulesRegimeStageState{Version: 1, Bucket: "confirmed", Stage: "PANIC", AsOf: s.orderNow()}
 				}
 			}
 			_, err = s.placeOrder(t.Context(), rpc.OrderPlaceParams{PreviewToken: preview.PreviewToken})

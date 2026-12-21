@@ -43,7 +43,7 @@ func readinessPreviewServer(t *testing.T, dir string, at time.Time) (*Server, *a
 	srv.now = func() time.Time { return at }
 	srv.testSeams.previewSessionAt = officialCalendar
 	// No regime stage observed (the calm reading), never a stage from disk.
-	srv.rulesRegimeStageLoaded = true
+	srv.rules.rulesRegimeStageLoaded = true
 	quotes := new(atomic.Int32)
 	bid, ask := 2.05, 2.15
 	srv.testSeams.orderPreviewQuote = func(context.Context, rpc.ContractParams, time.Duration) (rpc.OrderQuoteSnapshot, error) {
@@ -389,12 +389,12 @@ func TestDecisionReasonMasksAccountsAndStaysBounded(t *testing.T) {
 // latchRegimeStage sets the regime stage the Rulebook reads; a zero stage
 // is one never observed.
 func latchRegimeStage(srv *Server, stage, bucket string, asOf time.Time) {
-	srv.rulesRegimeStageMu.Lock()
-	defer srv.rulesRegimeStageMu.Unlock()
-	srv.rulesRegimeStageLoaded = true
-	srv.rulesRegimeStage = rulesRegimeStageState{}
+	srv.rules.rulesRegimeStageMu.Lock()
+	defer srv.rules.rulesRegimeStageMu.Unlock()
+	srv.rules.rulesRegimeStageLoaded = true
+	srv.rules.rulesRegimeStage = rulesRegimeStageState{}
 	if bucket != "" {
-		srv.rulesRegimeStage = rulesRegimeStageState{Version: rulesRegimeStageStateVer, Bucket: bucket, Stage: stage, AsOf: asOf}
+		srv.rules.rulesRegimeStage = rulesRegimeStageState{Version: rulesRegimeStageStateVer, Bucket: bucket, Stage: stage, AsOf: asOf}
 	}
 }
 

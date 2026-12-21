@@ -215,12 +215,12 @@ type rulebookLiquidityWarmer struct {
 }
 
 func (s *Server) liquidityWarmer() *rulebookLiquidityWarmer {
-	s.rulesMu.Lock()
-	defer s.rulesMu.Unlock()
-	if s.rulebookLiquidity == nil {
-		s.rulebookLiquidity = &rulebookLiquidityWarmer{retryAt: map[quoteLiquidityKey]time.Time{}}
+	s.rules.rulesMu.Lock()
+	defer s.rules.rulesMu.Unlock()
+	if s.rules.rulebookLiquidity == nil {
+		s.rules.rulebookLiquidity = &rulebookLiquidityWarmer{retryAt: map[quoteLiquidityKey]time.Time{}}
 	}
-	return s.rulebookLiquidity
+	return s.rules.rulebookLiquidity
 }
 
 // kickRulebookLiquidityWarm reads 45 daily bars for up to a batch of symbols

@@ -125,9 +125,9 @@ func (s *Server) cachedProtectionOrderSnapshot(binding protectionOrderSnapshotBi
 	if s == nil || !brokerScopeConcrete(binding.scope) || binding.connector == nil {
 		return ibkrlib.OpenOrderSnapshot{}, false
 	}
-	s.protectionOrderSnapshotMu.Lock()
-	cache := s.protectionOrderSnapshotCache
-	s.protectionOrderSnapshotMu.Unlock()
+	s.alerts.protectionOrderSnapshotMu.Lock()
+	cache := s.alerts.protectionOrderSnapshotCache
+	s.alerts.protectionOrderSnapshotMu.Unlock()
 	now = now.UTC()
 	if !cache.fresh(s, now) || !sameProtectionOrderSnapshotBinding(cache.binding, binding) || !protectionOrderSnapshotUsable(cache.snapshot, now) {
 		return ibkrlib.OpenOrderSnapshot{}, false
@@ -156,22 +156,22 @@ func (s *Server) protectionSnapshotOpenOrders(ctx context.Context, binding prote
 		return cached, nil
 	}
 
-	s.protectionOrderSnapshotMu.Lock()
+	s.alerts.protectionOrderSnapshotMu.Lock()
 	// Recheck after taking the single-flight lock so a concurrently completed
 	// flight is reused without launching a duplicate wire request.
-	cache := s.protectionOrderSnapshotCache
+	cache := s.alerts.protectionOrderSnapshotCache
 	if cache.fresh(s, now) && sameProtectionOrderSnapshotBinding(cache.binding, binding) && protectionOrderSnapshotUsable(cache.snapshot, now) {
 		snapshot := cloneProtectionOrderSnapshot(cache.snapshot)
-		s.protectionOrderSnapshotMu.Unlock()
+		s.alerts.protectionOrderSnapshotMu.Unlock()
 		return snapshot, nil
 	}
-	flight := s.protectionOrderSnapshotFlight
+	flight := s.alerts.protectionOrderSnapshotFlight
 	if flight == nil || !sameProtectionOrderSnapshotSession(flight.binding, binding) {
 		flight = &protectionOrderSnapshotFlight{binding: binding, done: make(chan struct{})}
-		s.protectionOrderSnapshotFlight = flight
+		s.alerts.protectionOrderSnapshotFlight = flight
 		go s.runProtectionOrderSnapshotFlight(flight)
 	}
-	s.protectionOrderSnapshotMu.Unlock()
+	s.alerts.protectionOrderSnapshotMu.Unlock()
 
 	select {
 	case <-flight.done:
@@ -207,17 +207,17 @@ func (s *Server) runProtectionOrderSnapshotFlight(flight *protectionOrderSnapsho
 		err = errProtectionOrderSnapshotBindingChanged
 	}
 
-	s.protectionOrderSnapshotMu.Lock()
+	s.alerts.protectionOrderSnapshotMu.Lock()
 	if err == nil {
-		s.protectionOrderSnapshotCache = protectionOrderSnapshotCache{
+		s.alerts.protectionOrderSnapshotCache = protectionOrderSnapshotCache{
 			binding: completionBinding, snapshot: cloneProtectionOrderSnapshot(snapshot), succeededAt: now.UTC(), timedAt: s.timedNow(),
 		}
 	}
 	flight.snapshot = cloneProtectionOrderSnapshot(snapshot)
 	flight.err = err
-	if s.protectionOrderSnapshotFlight == flight {
-		s.protectionOrderSnapshotFlight = nil
+	if s.alerts.protectionOrderSnapshotFlight == flight {
+		s.alerts.protectionOrderSnapshotFlight = nil
 	}
 	close(flight.done)
-	s.protectionOrderSnapshotMu.Unlock()
+	s.alerts.protectionOrderSnapshotMu.Unlock()
 }

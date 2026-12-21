@@ -105,25 +105,25 @@ func (s *Server) startScorecardWorker(ctx context.Context) {
 		return
 	}
 	s.mu.Lock()
-	if s.scorecardWake != nil {
+	if s.edge.scorecardWake != nil {
 		s.mu.Unlock()
 		return
 	}
-	s.scorecardWake = make(chan struct{}, 1)
-	wake := s.scorecardWake
-	s.scorecardWorkerWG.Add(1)
+	s.edge.scorecardWake = make(chan struct{}, 1)
+	wake := s.edge.scorecardWake
+	s.edge.scorecardWorkerWG.Add(1)
 	s.mu.Unlock()
 	go func() {
-		defer s.scorecardWorkerWG.Done()
+		defer s.edge.scorecardWorkerWG.Done()
 		ticker := time.NewTicker(scorecardPassInterval)
 		defer ticker.Stop()
 		for {
-			s.scorecardBusy.Store(true)
+			s.edge.scorecardBusy.Store(true)
 			if err := s.rebuildScorecard(ctx); err != nil && ctx.Err() == nil {
 				s.warnf("decision scorecard pass failed: %v", err)
 				s.publishScorecardState(context.WithoutCancel(ctx), rpc.ScorecardStateUnavailable, "authority_unavailable")
 			}
-			s.scorecardBusy.Store(false)
+			s.edge.scorecardBusy.Store(false)
 			select {
 			case <-ctx.Done():
 				return
@@ -139,7 +139,7 @@ func (s *Server) kickScorecardRebuild() {
 		return
 	}
 	s.mu.Lock()
-	wake := s.scorecardWake
+	wake := s.edge.scorecardWake
 	s.mu.Unlock()
 	if wake == nil {
 		return

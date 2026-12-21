@@ -26,19 +26,19 @@ const (
 
 func (s *Server) statusDataQuality() []rpc.DataQualityHealth {
 	out := []rpc.DataQualityHealth{}
-	if s.zeroGamma != nil {
-		if q, ok := gammaStatusQuality(s.zeroGamma.snapshotCurrent(rpc.GammaZeroScopeCombined, time.Now)); ok {
+	if s.gamma.zeroGamma != nil {
+		if q, ok := gammaStatusQuality(s.gamma.zeroGamma.snapshotCurrent(rpc.GammaZeroScopeCombined, time.Now)); ok {
 			out = append(out, q)
 		}
 	}
 	if q, ok := s.breadthStatusQuality(time.Now()); ok {
 		out = append(out, q)
 	}
-	if s.regimeSnapshots != nil {
+	if s.regime.regimeSnapshots != nil {
 		if snapshot, err := s.currentDecisionReadyRegimeSnapshot(s.regimeConsumerContext()); err == nil {
 			out = append(out, regimeStatusQuality(snapshot)...)
 		} else {
-			pending, _ := s.regimeSnapshots.ProjectionFailure()
+			pending, _ := s.regime.regimeSnapshots.ProjectionFailure()
 			quality := rpc.DataQualityHealth{
 				Surface:         "regime",
 				Status:          "unavailable",
@@ -53,7 +53,7 @@ func (s *Server) statusDataQuality() []rpc.DataQualityHealth {
 			// The pending snapshot itself is not exposed as decision evidence,
 			// but its observation timestamp still tells the operator which
 			// publication is awaiting repair.
-			if view, readErr := s.regimeSnapshots.Current(); readErr == nil && view.Snapshot != nil {
+			if view, readErr := s.regime.regimeSnapshots.Current(); readErr == nil && view.Snapshot != nil {
 				quality.AsOf = view.Snapshot.AsOf
 			}
 			out = append(out, quality)
@@ -69,16 +69,16 @@ func (s *Server) statusDataQuality() []rpc.DataQualityHealth {
 // operator would otherwise need the daemon log for: last-pass coverage and
 // the scheduler's next attempt.
 func (s *Server) breadthStatusQuality(now time.Time) (rpc.DataQualityHealth, bool) {
-	if s.breadth == nil {
+	if s.breadthLane.breadth == nil {
 		return rpc.DataQualityHealth{}, false
 	}
-	snap, ok := s.breadth.Get()
+	snap, ok := s.breadthLane.breadth.Get()
 	if !ok {
 		return rpc.DataQualityHealth{}, false
 	}
 	target := spx.CompletedSessionKey(now)
 	stale := snap.SessionKey != "" && snap.SessionKey != target
-	short := s.breadth.CoverageShort()
+	short := s.breadthLane.breadth.CoverageShort()
 	if !stale && !short {
 		return rpc.DataQualityHealth{}, false
 	}
@@ -96,10 +96,10 @@ func (s *Server) breadthStatusQuality(now time.Time) (rpc.DataQualityHealth, boo
 		q.DegradedClusters = []string{"breadth"}
 	}
 	if short {
-		cov, mc := s.breadth.LastRefreshCoverage()
+		cov, mc := s.breadthLane.breadth.LastRefreshCoverage()
 		parts = append(parts, fmt.Sprintf("last refresh pass covered %d/%d constituents, below the %.0f%% publication threshold", cov, mc, spx.MinCoverageFraction*100))
 	}
-	if next, exists := s.breadth.NextAttempt(); exists && next.After(now) {
+	if next, exists := s.breadthLane.breadth.NextAttempt(); exists && next.After(now) {
 		parts = append(parts, "next refresh attempt "+next.UTC().Format(time.RFC3339))
 	}
 	q.Summary = strings.Join(parts, "; ")
@@ -127,10 +127,10 @@ func (s *Server) regimeConsumerContext() context.Context {
 // callers must withhold the snapshot. This helper calls current, never serve,
 // so a brief, Stress journal tick, or status poll cannot start market-data work.
 func (s *Server) currentDecisionReadyRegimeSnapshot(ctx context.Context) (*rpc.RegimeSnapshotResult, error) {
-	if s == nil || s.regimeSnapshots == nil {
+	if s == nil || s.regime.regimeSnapshots == nil {
 		return nil, fmt.Errorf("no daemon regime snapshot has completed yet")
 	}
-	cache := s.regimeSnapshots
+	cache := s.regime.regimeSnapshots
 	view, err := cache.Current()
 	if err != nil {
 		return nil, err

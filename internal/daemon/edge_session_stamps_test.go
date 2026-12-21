@@ -21,8 +21,8 @@ func stampTestServer(t *testing.T, path string, now *time.Time) *Server {
 	t.Helper()
 	s := forwardTestServer(t, path, now)
 	s.version = "v0.0.0-test"
-	s.rulesRegimeStageLoaded = true
-	s.rulesRegimeStage = rulesRegimeStageState{Version: rulesRegimeStageStateVer, Bucket: risk.RegimeBucketEarlyWarning, Stage: rpc.LifecycleEarlyWarning, AsOf: time.Date(2026, 1, 2, 15, 0, 0, 0, time.UTC)}
+	s.rules.rulesRegimeStageLoaded = true
+	s.rules.rulesRegimeStage = rulesRegimeStageState{Version: rulesRegimeStageStateVer, Bucket: risk.RegimeBucketEarlyWarning, Stage: rpc.LifecycleEarlyWarning, AsOf: time.Date(2026, 1, 2, 15, 0, 0, 0, time.UTC)}
 	return s
 }
 
@@ -212,7 +212,7 @@ func TestEdgeSessionStampLogFromALaterBuildIsLeftAlone(t *testing.T) {
 	if err != nil || !ok || string(doc.JSON) != string(raw) {
 		t.Fatalf("the later build's log was changed: ok=%v err=%v json=%s", ok, err, doc.JSON)
 	}
-	if settled := s.edgeSessionStamped.Load(); settled != nil {
+	if settled := s.edge.edgeSessionStamped.Load(); settled != nil {
 		t.Fatalf("session %s counts as recorded although nothing was written", *settled)
 	}
 	if prior, own := s.edgeChangeSessionStamps(t.Context(), time.Date(2026, 11, 25, 15, 0, 0, 0, time.UTC)); prior != nil || own != nil {

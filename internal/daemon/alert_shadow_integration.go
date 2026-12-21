@@ -33,9 +33,9 @@ func (s *Server) attachAlertShadowAuthority(ctx context.Context) error {
 	if err != nil {
 		return fmt.Errorf("load alert episode registry: %w", err)
 	}
-	s.alertEpisodes = registry
-	s.alertShadow = newAlertShadowComposer(registry)
-	s.alertShadow.SetWarnLog(s.warnf)
+	s.alerts.alertEpisodes = registry
+	s.alerts.alertShadow = newAlertShadowComposer(registry)
+	s.alerts.alertShadow.SetWarnLog(s.warnf)
 	return nil
 }
 
@@ -49,14 +49,14 @@ func (s *Server) handleAlertCandidates(ctx context.Context, req *rpc.Request) (*
 			return nil, err
 		}
 	}
-	if s == nil || s.alertShadow == nil {
+	if s == nil || s.alerts.alertShadow == nil {
 		return nil, errors.New("alert authority is unavailable")
 	}
 	scope, err := newAlertShadowBrokerScope(s.currentBrokerStateScope())
 	if err != nil {
 		return nil, errors.New("alert authority scope is unavailable")
 	}
-	snapshot, ok, err := s.alertShadow.Snapshot(scope)
+	snapshot, ok, err := s.alerts.alertShadow.Snapshot(scope)
 	if err != nil {
 		return nil, err
 	}
@@ -97,14 +97,14 @@ func (s *Server) handleAlertStatus(ctx context.Context, req *rpc.Request) (*rpc.
 			return nil, err
 		}
 	}
-	if s == nil || s.alertShadow == nil {
+	if s == nil || s.alerts.alertShadow == nil {
 		return nil, errors.New("alert authority is unavailable")
 	}
 	scope, err := newAlertShadowBrokerScope(s.currentBrokerStateScope())
 	if err != nil {
 		return nil, errors.New("alert authority scope is unavailable")
 	}
-	status := s.alertShadow.Status(scope)
+	status := s.alerts.alertShadow.Status(scope)
 	result := &rpc.AlertStatusResult{
 		AsOf:            status.AsOf,
 		ExpectedSources: append([]rpc.AlertSource(nil), status.ExpectedSources...),
@@ -137,7 +137,7 @@ func (s *Server) handleAlertStatus(ctx context.Context, req *rpc.Request) (*rpc.
 }
 
 func (s *Server) observeStressAlertShadow(result *rpc.StressResult, brokerScope brokerStateScope) {
-	if s == nil || s.alertShadow == nil || result == nil {
+	if s == nil || s.alerts.alertShadow == nil || result == nil {
 		return
 	}
 	scope, err := newAlertShadowBrokerScope(brokerScope)
@@ -151,22 +151,22 @@ func (s *Server) observeStressAlertShadow(result *rpc.StressResult, brokerScope 
 		ctx = s.serverCtx
 	}
 	s.mu.Unlock()
-	if _, err := s.alertShadow.ObserveStress(ctx, scope, *result); err != nil {
+	if _, err := s.alerts.alertShadow.ObserveStress(ctx, scope, *result); err != nil {
 		s.warnf("alert producer: Stress observation failed: %v", err)
 	}
 }
 
 func (s *Server) observeNudgesAlertShadow(ctx context.Context, input alertShadowNudgeInput) {
-	if s == nil || s.alertShadow == nil {
+	if s == nil || s.alerts.alertShadow == nil {
 		return
 	}
-	if _, err := s.alertShadow.ObserveNudges(ctx, input); err != nil {
+	if _, err := s.alerts.alertShadow.ObserveNudges(ctx, input); err != nil {
 		s.warnf("alert producer: Nudge observation failed: %v", err)
 	}
 }
 
 func (s *Server) observeRegimeAlertShadow(ctx context.Context, result *rpc.RegimeSnapshotResult, brokerScope brokerStateScope) {
-	if s == nil || s.alertShadow == nil || result == nil {
+	if s == nil || s.alerts.alertShadow == nil || result == nil {
 		return
 	}
 	scope, err := newAlertShadowBrokerScope(brokerScope)
@@ -174,7 +174,7 @@ func (s *Server) observeRegimeAlertShadow(ctx context.Context, result *rpc.Regim
 		s.warnf("alert producer: Regime observation skipped: %v", err)
 		return
 	}
-	if _, err := s.alertShadow.ObserveRegime(ctx, scope, *result); err != nil {
+	if _, err := s.alerts.alertShadow.ObserveRegime(ctx, scope, *result); err != nil {
 		s.warnf("alert producer: Regime observation failed: %v", err)
 	}
 }
@@ -186,21 +186,21 @@ func (s *Server) observeRulebookAlertShadow(ctx context.Context, result *rpc.Rul
 }
 
 func (s *Server) commitRulebookAlertShadow(ctx context.Context, result *rpc.RulesResult, brokerScope brokerStateScope) error {
-	if s == nil || s.alertShadow == nil || result == nil {
+	if s == nil || s.alerts.alertShadow == nil || result == nil {
 		return nil
 	}
 	scope, err := newAlertShadowBrokerScope(brokerScope)
 	if err != nil {
 		return err
 	}
-	if _, err := s.alertShadow.ObserveRulebook(ctx, scope, *result); err != nil {
+	if _, err := s.alerts.alertShadow.ObserveRulebook(ctx, scope, *result); err != nil {
 		return err
 	}
 	return nil
 }
 
 func (s *Server) observeProtectionAlertShadow(ctx context.Context, input alertShadowProtectionInput) {
-	if s == nil || s.alertShadow == nil {
+	if s == nil || s.alerts.alertShadow == nil {
 		return
 	}
 	s.noteProtectionEvidenceArm(input)
@@ -220,10 +220,10 @@ func (s *Server) noteProtectionEvidenceArm(input alertShadowProtectionInput) {
 }
 
 func (s *Server) commitProtectionAlertShadow(ctx context.Context, input alertShadowProtectionInput) error {
-	if s == nil || s.alertShadow == nil {
+	if s == nil || s.alerts.alertShadow == nil {
 		return nil
 	}
-	snapshot, err := s.alertShadow.ObserveProtection(ctx, input)
+	snapshot, err := s.alerts.alertShadow.ObserveProtection(ctx, input)
 	if err != nil {
 		return err
 	}
@@ -266,7 +266,7 @@ func alertShadowAutomaticNoticed(input alertShadowProtectionInput, snapshot rpc.
 // portfolio, or journal evidence advanced between read and commit and the
 // observation was dropped — a rebuild against the new evidence may land.
 func (s *Server) observeProtectionAlertShadowStable(ctx context.Context, binding daemonBrokerEvidenceBinding, orderJournal *orderJournalStore, orderHead int64, input alertShadowProtectionInput) bool {
-	if s == nil || s.alertShadow == nil {
+	if s == nil || s.alerts.alertShadow == nil {
 		return true
 	}
 	s.noteProtectionEvidenceArm(input)
@@ -292,7 +292,7 @@ func (s *Server) observeProtectionAlertShadowStable(ctx context.Context, binding
 // advanced between read and commit and the observation was dropped — a
 // rebuild against the new evidence may land.
 func (s *Server) observeOrderIntegrityAlertShadow(ctx context.Context, input orderIntegrityEvaluation) bool {
-	if s == nil || s.alertShadow == nil {
+	if s == nil || s.alerts.alertShadow == nil {
 		return true
 	}
 	arm := ""
@@ -335,10 +335,10 @@ func (s *Server) observeOrderIntegrityAlertShadow(ctx context.Context, input ord
 }
 
 func (s *Server) commitOrderIntegrityAlertShadow(ctx context.Context, scope alertShadowBrokerScope, input orderIntegrityEvaluation) error {
-	if s == nil || s.alertShadow == nil {
+	if s == nil || s.alerts.alertShadow == nil {
 		return nil
 	}
-	_, err := s.alertShadow.ObserveOrderIntegrity(ctx, scope, alertshadow.OrderIntegrityInput{
+	_, err := s.alerts.alertShadow.ObserveOrderIntegrity(ctx, scope, alertshadow.OrderIntegrityInput{
 		AsOf:         input.AsOf,
 		Status:       input.Status,
 		StatusArm:    input.StatusArm,
@@ -354,7 +354,7 @@ func (s *Server) commitOrderIntegrityAlertShadow(ctx context.Context, scope aler
 }
 
 func (s *Server) observeDataHealthAlertShadow(result *rpc.HealthResult, brokerScope brokerStateScope, gatewayPhase alertShadowGatewayPhase, observedAt time.Time) {
-	if s == nil || s.alertShadow == nil || result == nil {
+	if s == nil || s.alerts.alertShadow == nil || result == nil {
 		return
 	}
 	scope, err := newAlertShadowBrokerScope(brokerScope)
@@ -404,22 +404,22 @@ func (s *Server) enqueueDataHealthAlertShadow(input alertShadowDataHealthInput) 
 		ctx = s.serverCtx
 	}
 	s.mu.Unlock()
-	s.dataHealthObserveMu.Lock()
-	if s.dataHealthObserveStopped {
-		s.dataHealthObserveMu.Unlock()
+	s.alerts.dataHealthObserveMu.Lock()
+	if s.alerts.dataHealthObserveStopped {
+		s.alerts.dataHealthObserveMu.Unlock()
 		return
 	}
-	if s.dataHealthObservePending == nil {
-		s.dataHealthObservePending = make(map[string][]alertShadowDataHealthPending)
+	if s.alerts.dataHealthObservePending == nil {
+		s.alerts.dataHealthObservePending = make(map[string][]alertShadowDataHealthPending)
 	}
-	if s.dataHealthObserveRetryAt == nil {
-		s.dataHealthObserveRetryAt = make(map[string]time.Time)
+	if s.alerts.dataHealthObserveRetryAt == nil {
+		s.alerts.dataHealthObserveRetryAt = make(map[string]time.Time)
 	}
-	if s.dataHealthObserveWake == nil {
-		s.dataHealthObserveWake = make(chan struct{}, 1)
+	if s.alerts.dataHealthObserveWake == nil {
+		s.alerts.dataHealthObserveWake = make(chan struct{}, 1)
 	}
 	authority := input.Scope.Authority()
-	queue := s.dataHealthObservePending[authority]
+	queue := s.alerts.dataHealthObservePending[authority]
 	if len(queue) > 0 && queue[len(queue)-1].Fingerprint == fingerprint {
 		// Repeated polling of the same semantic state only advances its
 		// receipt time. A changed state is always appended, preserving an
@@ -432,27 +432,27 @@ func (s *Server) enqueueDataHealthAlertShadow(input alertShadowDataHealthInput) 
 		// Retain the older ordered evidence rather than replacing it with a
 		// newer clear. The 30-second heartbeat will re-observe current state
 		// after the queue begins draining.
-		s.dataHealthObserveMu.Unlock()
+		s.alerts.dataHealthObserveMu.Unlock()
 		s.warnf("alert producer: Data Health transition queue saturated; retaining older evidence")
 		return
 	}
-	s.dataHealthObservePending[authority] = queue
+	s.alerts.dataHealthObservePending[authority] = queue
 	select {
-	case s.dataHealthObserveWake <- struct{}{}:
+	case s.alerts.dataHealthObserveWake <- struct{}{}:
 	default:
 	}
-	if s.dataHealthObserveRunning {
-		s.dataHealthObserveMu.Unlock()
+	if s.alerts.dataHealthObserveRunning {
+		s.alerts.dataHealthObserveMu.Unlock()
 		return
 	}
-	s.dataHealthObserveRunning = true
-	s.dataHealthObserveWG.Add(1)
-	s.dataHealthObserveMu.Unlock()
+	s.alerts.dataHealthObserveRunning = true
+	s.alerts.dataHealthObserveWG.Add(1)
+	s.alerts.dataHealthObserveMu.Unlock()
 	go s.runDataHealthAlertShadowWorker(ctx)
 }
 
 func (s *Server) runDataHealthAlertShadowWorker(ctx context.Context) {
-	defer s.dataHealthObserveWG.Done()
+	defer s.alerts.dataHealthObserveWG.Done()
 	for {
 		pending, waitFor, wake, ok := s.nextDataHealthAlertShadowInput()
 		if !ok {
@@ -486,31 +486,31 @@ func (s *Server) runDataHealthAlertShadowWorker(ctx context.Context) {
 		observeErr := s.applyDataHealthAlertShadow(observeCtx, pending.Input)
 		cancel()
 		finishedAt := s.dataHealthObservationNow()
-		s.dataHealthObserveMu.Lock()
-		if s.dataHealthObserveStopped {
-			s.dataHealthObserveRunning = false
-			s.dataHealthObserveMu.Unlock()
+		s.alerts.dataHealthObserveMu.Lock()
+		if s.alerts.dataHealthObserveStopped {
+			s.alerts.dataHealthObserveRunning = false
+			s.alerts.dataHealthObserveMu.Unlock()
 			return
 		}
 		if observeErr != nil {
-			backoff := s.dataHealthObserveBackoff
+			backoff := s.alerts.dataHealthObserveBackoff
 			if backoff <= 0 {
 				backoff = alertShadowHotPollRefreshInterval
 			}
 			authority := pending.Input.Scope.Authority()
-			s.dataHealthObserveRetryAt[authority] = finishedAt.Add(backoff)
-			queue := s.dataHealthObservePending[authority]
+			s.alerts.dataHealthObserveRetryAt[authority] = finishedAt.Add(backoff)
+			queue := s.alerts.dataHealthObservePending[authority]
 			if len(queue) == 0 || queue[0].Fingerprint != pending.Fingerprint {
 				if len(queue) >= alertShadowDataHealthPendingTransitions {
 					queue = queue[:alertShadowDataHealthPendingTransitions-1]
 				}
 				queue = append([]alertShadowDataHealthPending{pending}, queue...)
 			}
-			s.dataHealthObservePending[authority] = queue
+			s.alerts.dataHealthObservePending[authority] = queue
 		} else {
-			delete(s.dataHealthObserveRetryAt, pending.Input.Scope.Authority())
+			delete(s.alerts.dataHealthObserveRetryAt, pending.Input.Scope.Authority())
 		}
-		s.dataHealthObserveMu.Unlock()
+		s.alerts.dataHealthObserveMu.Unlock()
 		if observeErr != nil {
 			s.warnf("alert producer: Data Health observation failed: %v", observeErr)
 		}
@@ -518,21 +518,21 @@ func (s *Server) runDataHealthAlertShadowWorker(ctx context.Context) {
 }
 
 func (s *Server) nextDataHealthAlertShadowInput() (alertShadowDataHealthPending, time.Duration, <-chan struct{}, bool) {
-	s.dataHealthObserveMu.Lock()
-	defer s.dataHealthObserveMu.Unlock()
-	if s.dataHealthObserveStopped {
-		s.dataHealthObserveRunning = false
+	s.alerts.dataHealthObserveMu.Lock()
+	defer s.alerts.dataHealthObserveMu.Unlock()
+	if s.alerts.dataHealthObserveStopped {
+		s.alerts.dataHealthObserveRunning = false
 		return alertShadowDataHealthPending{}, 0, nil, false
 	}
 	now := s.dataHealthObservationNow()
 	var selected string
 	var waitUntil time.Time
-	for authority, queue := range s.dataHealthObservePending {
+	for authority, queue := range s.alerts.dataHealthObservePending {
 		if len(queue) == 0 {
-			delete(s.dataHealthObservePending, authority)
+			delete(s.alerts.dataHealthObservePending, authority)
 			continue
 		}
-		retryAt := s.dataHealthObserveRetryAt[authority]
+		retryAt := s.alerts.dataHealthObserveRetryAt[authority]
 		if retryAt.IsZero() || !now.Before(retryAt) {
 			selected = authority
 			break
@@ -542,33 +542,33 @@ func (s *Server) nextDataHealthAlertShadowInput() (alertShadowDataHealthPending,
 		}
 	}
 	if selected != "" {
-		queue := s.dataHealthObservePending[selected]
+		queue := s.alerts.dataHealthObservePending[selected]
 		pending := queue[0]
 		if len(queue) == 1 {
-			delete(s.dataHealthObservePending, selected)
+			delete(s.alerts.dataHealthObservePending, selected)
 		} else {
-			s.dataHealthObservePending[selected] = queue[1:]
+			s.alerts.dataHealthObservePending[selected] = queue[1:]
 		}
-		return pending, 0, s.dataHealthObserveWake, true
+		return pending, 0, s.alerts.dataHealthObserveWake, true
 	}
 	if !waitUntil.IsZero() {
-		return alertShadowDataHealthPending{}, max(waitUntil.Sub(now), time.Millisecond), s.dataHealthObserveWake, true
+		return alertShadowDataHealthPending{}, max(waitUntil.Sub(now), time.Millisecond), s.alerts.dataHealthObserveWake, true
 	}
-	s.dataHealthObserveRunning = false
+	s.alerts.dataHealthObserveRunning = false
 	return alertShadowDataHealthPending{}, 0, nil, false
 }
 
 func (s *Server) finishDataHealthAlertShadowWorker() {
-	s.dataHealthObserveMu.Lock()
-	s.dataHealthObserveRunning = false
-	s.dataHealthObserveMu.Unlock()
+	s.alerts.dataHealthObserveMu.Lock()
+	s.alerts.dataHealthObserveRunning = false
+	s.alerts.dataHealthObserveMu.Unlock()
 }
 
 func (s *Server) applyDataHealthAlertShadow(ctx context.Context, input alertShadowDataHealthInput) error {
 	if s.testSeams.dataHealthObserveTest != nil {
 		return s.testSeams.dataHealthObserveTest(ctx, input)
 	}
-	_, err := s.alertShadow.ObserveDataHealth(ctx, input)
+	_, err := s.alerts.alertShadow.ObserveDataHealth(ctx, input)
 	return err
 }
 
@@ -584,19 +584,19 @@ func (s *Server) stopDataHealthAlertShadowWorker() {
 	if s == nil {
 		return
 	}
-	s.dataHealthObserveMu.Lock()
-	s.dataHealthObserveStopped = true
-	if s.dataHealthObserveWake != nil {
+	s.alerts.dataHealthObserveMu.Lock()
+	s.alerts.dataHealthObserveStopped = true
+	if s.alerts.dataHealthObserveWake != nil {
 		select {
-		case s.dataHealthObserveWake <- struct{}{}:
+		case s.alerts.dataHealthObserveWake <- struct{}{}:
 		default:
 		}
 	}
-	s.dataHealthObserveMu.Unlock()
-	s.dataHealthObserveWG.Wait()
-	s.dataHealthObserveMu.Lock()
-	s.dataHealthObservePending = nil
-	s.dataHealthObserveRetryAt = nil
-	s.dataHealthObserveRunning = false
-	s.dataHealthObserveMu.Unlock()
+	s.alerts.dataHealthObserveMu.Unlock()
+	s.alerts.dataHealthObserveWG.Wait()
+	s.alerts.dataHealthObserveMu.Lock()
+	s.alerts.dataHealthObservePending = nil
+	s.alerts.dataHealthObserveRetryAt = nil
+	s.alerts.dataHealthObserveRunning = false
+	s.alerts.dataHealthObserveMu.Unlock()
 }

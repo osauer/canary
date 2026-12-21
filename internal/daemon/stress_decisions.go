@@ -110,7 +110,7 @@ func (s *Server) installStressDecisionJournal() {
 		s.logger.Warnf("stress decisions: resolve state path: %v (journal disabled)", err)
 		return
 	}
-	s.stressDecisions = &stressDecisionJournal{path: path}
+	s.regime.stressDecisions = &stressDecisionJournal{path: path}
 }
 
 // journalStressDecision appends the stress snapshot when its semantic
@@ -128,11 +128,11 @@ func (s *Server) journalStressDecision(res *rpc.StressResult) {
 	// persists only the opaque episode key derived from them.
 	scope := s.currentBrokerStateScope()
 	s.observeStressAlertShadow(res, scope)
-	if s.stressDecisions == nil {
+	if s.regime.stressDecisions == nil {
 		return
 	}
 	if s.stressJournalEnabled() {
-		if err := s.stressDecisions.append(time.Now(), scope.Account, scope.Mode, res); err != nil {
+		if err := s.regime.stressDecisions.append(time.Now(), scope.Account, scope.Mode, res); err != nil {
 			s.logger.Warnf("stress: decisions journal append failed: %v", err)
 		}
 	}
@@ -235,7 +235,7 @@ func (s *Server) startStressEvaluationLoop(ctx context.Context) {
 	if s == nil || ctx == nil {
 		return
 	}
-	s.stressEvaluationLoopWG.Go(func() {
+	s.regime.stressEvaluationLoopWG.Go(func() {
 		s.runStressEvaluationLoop(ctx)
 	})
 }

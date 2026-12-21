@@ -79,13 +79,13 @@ func (s *Server) cachedRulebookResult(binding rulebookCacheBinding, maxAge time.
 	if s == nil || maxAge <= 0 || !brokerScopeConcrete(binding.scope) {
 		return nil, false
 	}
-	s.rulesMu.Lock()
-	cached, at := s.lastRules, s.lastRulesAt
+	s.rules.rulesMu.Lock()
+	cached, at := s.rules.lastRules, s.rules.lastRulesAt
 	cachedBinding := rulebookCacheBinding{
-		scope: s.lastRulesScope, connector: s.lastRulesConnector, connectorEpoch: s.lastRulesConnectorEpoch,
-		broker: s.lastRulesBroker, brokerCaptured: s.lastRulesBrokerCaptured,
+		scope: s.rules.lastRulesScope, connector: s.rules.lastRulesConnector, connectorEpoch: s.rules.lastRulesConnectorEpoch,
+		broker: s.rules.lastRulesBroker, brokerCaptured: s.rules.lastRulesBrokerCaptured,
 	}
-	s.rulesMu.Unlock()
+	s.rules.rulesMu.Unlock()
 	now = now.UTC()
 	if cached == nil || at.IsZero() || at.After(now) || now.Sub(at.UTC()) > maxAge || !sameRulebookBinding(binding, cachedBinding) {
 		return nil, false
@@ -110,16 +110,16 @@ func (s *Server) cacheRulebookResultStable(result *rpc.RulesResult, binding rule
 	if copyResult == nil {
 		return false
 	}
-	s.rulesMu.Lock()
-	s.lastRules = copyResult
-	s.lastRulesAt = cachedAt.UTC()
-	s.lastRulesScope = binding.scope
-	s.lastRulesConnector = binding.connector
-	s.lastRulesConnectorEpoch = binding.connectorEpoch
-	s.lastRulesBroker = binding.broker
-	s.lastRulesBrokerCaptured = binding.brokerCaptured
-	wake := s.rulesRefreshWake
-	s.rulesMu.Unlock()
+	s.rules.rulesMu.Lock()
+	s.rules.lastRules = copyResult
+	s.rules.lastRulesAt = cachedAt.UTC()
+	s.rules.lastRulesScope = binding.scope
+	s.rules.lastRulesConnector = binding.connector
+	s.rules.lastRulesConnectorEpoch = binding.connectorEpoch
+	s.rules.lastRulesBroker = binding.broker
+	s.rules.lastRulesBrokerCaptured = binding.brokerCaptured
+	wake := s.rules.rulesRefreshWake
+	s.rules.rulesMu.Unlock()
 	if wake != nil {
 		select {
 		case wake <- struct{}{}:
@@ -130,24 +130,24 @@ func (s *Server) cacheRulebookResultStable(result *rpc.RulesResult, binding rule
 }
 
 func (s *Server) rulebookRefreshWakeChannel() <-chan struct{} {
-	s.rulesMu.Lock()
-	if s.rulesRefreshWake == nil {
-		s.rulesRefreshWake = make(chan struct{}, 1)
+	s.rules.rulesMu.Lock()
+	if s.rules.rulesRefreshWake == nil {
+		s.rules.rulesRefreshWake = make(chan struct{}, 1)
 	}
-	wake := s.rulesRefreshWake
-	s.rulesMu.Unlock()
+	wake := s.rules.rulesRefreshWake
+	s.rules.rulesMu.Unlock()
 	return wake
 }
 
 func (s *Server) rulebookNextRefreshDue(binding rulebookCacheBinding, now time.Time) time.Time {
-	s.rulesMu.Lock()
-	at := s.lastRulesAt
+	s.rules.rulesMu.Lock()
+	at := s.rules.lastRulesAt
 	cachedBinding := rulebookCacheBinding{
-		scope: s.lastRulesScope, connector: s.lastRulesConnector, connectorEpoch: s.lastRulesConnectorEpoch,
-		broker: s.lastRulesBroker, brokerCaptured: s.lastRulesBrokerCaptured,
+		scope: s.rules.lastRulesScope, connector: s.rules.lastRulesConnector, connectorEpoch: s.rules.lastRulesConnectorEpoch,
+		broker: s.rules.lastRulesBroker, brokerCaptured: s.rules.lastRulesBrokerCaptured,
 	}
-	current := s.lastRules != nil && !at.IsZero() && sameRulebookBinding(binding, cachedBinding)
-	s.rulesMu.Unlock()
+	current := s.rules.lastRules != nil && !at.IsZero() && sameRulebookBinding(binding, cachedBinding)
+	s.rules.rulesMu.Unlock()
 	if !current || at.After(now.UTC()) {
 		return now.UTC()
 	}
@@ -406,7 +406,7 @@ func (s *Server) canonicalRulebookResult(ctx context.Context, binding rulebookCa
 	if !s.lockRulesEvaluation(ctx) {
 		return s.rulebookUnavailableResult("canonical_read_contention")
 	}
-	defer s.rulesEvaluationMu.Unlock()
+	defer s.rules.rulesEvaluationMu.Unlock()
 	if cached, ok := s.cachedRulebookResult(binding, rulesPreviewTTL, s.orderNow().UTC()); ok {
 		return cached
 	}
@@ -426,7 +426,7 @@ func (s *Server) lockRulesEvaluation(ctx context.Context) bool {
 	if ctx == nil {
 		return false
 	}
-	for !s.rulesEvaluationMu.TryLock() {
+	for !s.rules.rulesEvaluationMu.TryLock() {
 		select {
 		case <-ctx.Done():
 			return false
@@ -452,7 +452,7 @@ func (s *Server) evaluateRulesMode(ctx context.Context, includeTape, allowMainte
 	if !s.lockRulesEvaluation(ctx) {
 		return s.rulebookUnavailableResult("canonical_read_contention")
 	}
-	defer s.rulesEvaluationMu.Unlock()
+	defer s.rules.rulesEvaluationMu.Unlock()
 	if cached, ok := s.cachedRulebookResult(binding, rulesPreviewTTL, s.orderNow().UTC()); ok {
 		return cached
 	}
@@ -1773,18 +1773,18 @@ func (s *Server) journalRuleTransitionsForBinding(res *rpc.RulesResult, binding 
 }
 
 func (s *Server) journalRuleTransitionsBound(res *rpc.RulesResult, binding rulebookCacheBinding, enforceBinding bool) {
-	s.rulesMu.Lock()
-	prev := s.lastRules
+	s.rules.rulesMu.Lock()
+	prev := s.rules.lastRules
 	if enforceBinding {
 		cachedBinding := rulebookCacheBinding{
-			scope: s.lastRulesScope, connector: s.lastRulesConnector, connectorEpoch: s.lastRulesConnectorEpoch,
-			broker: s.lastRulesBroker, brokerCaptured: s.lastRulesBrokerCaptured,
+			scope: s.rules.lastRulesScope, connector: s.rules.lastRulesConnector, connectorEpoch: s.rules.lastRulesConnectorEpoch,
+			broker: s.rules.lastRulesBroker, brokerCaptured: s.rules.lastRulesBrokerCaptured,
 		}
 		if !sameRulebookBinding(binding, cachedBinding) {
 			prev = nil
 		}
 	}
-	s.rulesMu.Unlock()
+	s.rules.rulesMu.Unlock()
 	if res == nil || len(res.Rules) == 0 {
 		return
 	}
@@ -1834,26 +1834,26 @@ func (s *Server) journalRuleTransitionsBound(res *rpc.RulesResult, binding ruleb
 	// excludes: held across path resolve, open, write, and close so a
 	// live-file swap can never interleave with an append. Line shape,
 	// dedupe, and the 0o644 mode are untouched.
-	s.rulesJournalMu.Lock()
+	s.rules.rulesJournalMu.Lock()
 	path, err := defaultTradingStatePath("rules-decisions.jsonl")
 	if err != nil {
-		s.rulesJournalMu.Unlock()
+		s.rules.rulesJournalMu.Unlock()
 		return
 	}
 	if err := ensurePrivateStateDir(path); err != nil {
-		s.rulesJournalMu.Unlock()
+		s.rules.rulesJournalMu.Unlock()
 		return
 	}
 	f, err := os.OpenFile(path, os.O_CREATE|os.O_WRONLY|os.O_APPEND, 0o644)
 	if err != nil {
-		s.rulesJournalMu.Unlock()
+		s.rules.rulesJournalMu.Unlock()
 		return
 	}
 	if buf.Len() > 0 {
 		_, _ = f.Write(buf.Bytes())
 	}
 	_ = f.Close()
-	s.rulesJournalMu.Unlock()
+	s.rules.rulesJournalMu.Unlock()
 }
 
 func errText(err error) string {

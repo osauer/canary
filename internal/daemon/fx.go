@@ -44,15 +44,15 @@ func (s *Server) fxStatements(ctx context.Context) ([]flexstmt.Statement, error)
 	if err != nil {
 		return nil, fmt.Errorf("accepted_inventory_unavailable")
 	}
-	if err := s.retainedFlex.lock(ctx); err != nil {
+	if err := s.flex.retainedFlex.lock(ctx); err != nil {
 		return nil, err
 	}
-	defer func() { <-s.retainedFlex.gate }()
-	files, err := readStatementProjectionFiles(ctx, selection, &s.retainedFlex)
+	defer func() { <-s.flex.retainedFlex.gate }()
+	files, err := readStatementProjectionFiles(ctx, selection, &s.flex.retainedFlex)
 	if err != nil || !statementProjectionInventoryMatches(recorded, files) {
 		return nil, errFXInventoryChanged
 	}
-	out, err := s.retainedFlex.parseLocked(ctx, files)
+	out, err := s.flex.retainedFlex.parseLocked(ctx, files)
 	if err != nil {
 		if ctx.Err() != nil {
 			return nil, ctx.Err()
@@ -82,10 +82,10 @@ func (s *Server) handleFX(ctx context.Context) (*rpc.FXResult, error) {
 		result.Reason = err.Error()
 	}
 	if s != nil {
-		s.fxMu.Lock()
-		result.Backfill.Running = s.fxRunning
-		result.Backfill.Reason = s.fxReason
-		s.fxMu.Unlock()
+		s.flex.fxMu.Lock()
+		result.Backfill.Running = s.flex.fxRunning
+		result.Backfill.Reason = s.flex.fxReason
+		s.flex.fxMu.Unlock()
 	}
 	return &result, rpc.ValidateFXResult(result)
 }
@@ -334,28 +334,28 @@ func (s *Server) startFXWorker(ctx context.Context) {
 	if s == nil || s.cfg == nil || !s.cfg.Flex.Enabled || ctx == nil {
 		return
 	}
-	s.fxMu.Lock()
-	if s.fxWorker {
+	s.flex.fxMu.Lock()
+	if s.flex.fxWorker {
 		select {
-		case s.fxWake <- struct{}{}:
+		case s.flex.fxWake <- struct{}{}:
 		default:
 		}
-		s.fxMu.Unlock()
+		s.flex.fxMu.Unlock()
 		return
 	}
-	s.fxWorker = true
-	s.fxRunning = true
-	s.fxWake = make(chan struct{}, 1)
-	wake := s.fxWake
-	s.fxReason = ""
-	s.fxMu.Unlock()
+	s.flex.fxWorker = true
+	s.flex.fxRunning = true
+	s.flex.fxWake = make(chan struct{}, 1)
+	wake := s.flex.fxWake
+	s.flex.fxReason = ""
+	s.flex.fxMu.Unlock()
 	go func() {
 		attempted := map[string]bool{}
 		// Set by the owner's backfill, until that round has nothing left.
 		retryUnusable := false
 		activeQuery := ""
 		var backoff fxBackoff
-		defer func() { s.fxMu.Lock(); s.fxRunning = false; s.fxWorker = false; s.fxMu.Unlock() }()
+		defer func() { s.flex.fxMu.Lock(); s.flex.fxRunning = false; s.flex.fxWorker = false; s.flex.fxMu.Unlock() }()
 		for ctx.Err() == nil {
 			delay := time.Duration(0)
 			attemptedDay := ""
@@ -387,9 +387,9 @@ func (s *Server) startFXWorker(ctx context.Context) {
 					_, err = s.fetchFXStatement(ctx, seedFrom, seedTo)
 				} else {
 					dates := fxBackfillDates(rows, buildFX(rows, now), attempted, retryUnusable)
-					s.fxMu.Lock()
-					s.fxRunning = len(dates) > 0
-					s.fxMu.Unlock()
+					s.flex.fxMu.Lock()
+					s.flex.fxRunning = len(dates) > 0
+					s.flex.fxMu.Unlock()
 					if len(dates) == 0 {
 						delay = time.Minute
 						retryUnusable = false
@@ -404,31 +404,31 @@ func (s *Server) startFXWorker(ctx context.Context) {
 					err = fxProjectionFailure(s.refreshStatementProjection(ctx))
 				}
 			}
-			s.fxMu.Lock()
+			s.flex.fxMu.Lock()
 			if err != nil {
 				if attemptedDay != "" {
 					delete(attempted, attemptedDay)
 				}
-				s.fxReason = "backfill_fetch_or_acceptance_failed"
+				s.flex.fxReason = "backfill_fetch_or_acceptance_failed"
 				if failure, ok := errors.AsType[*flexFetchFailure](err); ok {
-					s.fxReason = "backfill_" + failure.reason
+					s.flex.fxReason = "backfill_" + failure.reason
 				}
 				// err is a read code, a redacted Flex failure, a redacted
 				// projection failure or a context error: no broker values.
 				var changed bool
-				delay, changed = backoff.fail(s.fxReason)
+				delay, changed = backoff.fail(s.flex.fxReason)
 				if changed {
-					s.warnf("FX backfill: %s: %v; retrying in %s, then less often while it lasts", s.fxReason, err, delay)
+					s.warnf("FX backfill: %s: %v; retrying in %s, then less often while it lasts", s.flex.fxReason, err, delay)
 				} else {
-					s.debugf("FX backfill: %s: %v (failure %d; next in %s)", s.fxReason, err, backoff.failures, delay)
+					s.debugf("FX backfill: %s: %v (failure %d; next in %s)", s.flex.fxReason, err, backoff.failures, delay)
 				}
 			} else {
 				if failures, reason := backoff.succeed(); failures > 0 {
 					s.warnf("FX backfill: recovered after %d failed attempts (%s)", failures, reason)
 				}
-				s.fxReason = ""
+				s.flex.fxReason = ""
 			}
-			s.fxMu.Unlock()
+			s.flex.fxMu.Unlock()
 			timer := time.NewTimer(delay)
 			select {
 			case <-ctx.Done():
@@ -560,8 +560,8 @@ func (s *Server) fetchFXStatement(ctx context.Context, from, to time.Time) (flex
 	if from.IsZero() || to.IsZero() || from.After(to) || int(to.Sub(from)/(24*time.Hour))+1 > 365 {
 		return flexFetchOutcome{}, &flexFetchFailure{reason: rpc.ReconReportReasonQueryInvalid, detail: "historical FX request range invalid"}
 	}
-	s.flexBrokerMu.Lock()
-	defer s.flexBrokerMu.Unlock()
+	s.flex.flexBrokerMu.Lock()
+	defer s.flex.flexBrokerMu.Unlock()
 	query := s.cfg.Flex.QueryID
 	var raw []byte
 	var err error

@@ -361,7 +361,7 @@ func (s *Server) startFlexFetch(ctx context.Context, manual bool) bool {
 	}
 	s.mu.Unlock()
 	selection := s.flexEvidenceSelection()
-	st := &s.flexFetch
+	st := &s.flex.flexFetch
 	st.mu.Lock()
 	if st.stopping || st.busy {
 		st.mu.Unlock()
@@ -411,7 +411,7 @@ func (s *Server) startFlexFetch(ctx context.Context, manual bool) bool {
 }
 
 func (s *Server) runFlexFetch(ctx context.Context, operationCancel context.CancelFunc, targetDate, failedTarget time.Time) {
-	st := &s.flexFetch
+	st := &s.flex.flexFetch
 	defer st.wg.Done()
 	defer operationCancel()
 
@@ -447,7 +447,7 @@ func (s *Server) runFlexFetch(ctx context.Context, operationCancel context.Cance
 		err = s.projectRetainedStatements(ctx, "statement projection refresh")
 	}
 	if err == nil {
-		s.cashInterest.invalidate()
+		s.flex.cashInterest.invalidate()
 		s.evaluateRiskPolicyV3Reconciliation()
 		s.kickEdgeRebuild()
 	}
@@ -567,8 +567,8 @@ func (s *Server) fetchFlexDateRangeWithPollAttempts(ctx context.Context, from, t
 	if from.IsZero() || to.IsZero() || from.After(to) || int(to.Sub(from)/(24*time.Hour))+1 > 365 || pollAttempts < 1 {
 		return flexFetchOutcome{}, &flexFetchFailure{reason: rpc.ReconReportReasonQueryInvalid, detail: "Flex date range is invalid"}
 	}
-	s.flexBrokerMu.Lock()
-	defer s.flexBrokerMu.Unlock()
+	s.flex.flexBrokerMu.Lock()
+	defer s.flex.flexBrokerMu.Unlock()
 	cfg := s.cfg.Flex
 	queryID := strings.TrimSpace(cfg.QueryID)
 	if queryID == "" {
@@ -1008,7 +1008,7 @@ func (s *Server) flexFetchStatusAt(now time.Time) rpc.ReconFetchStatus {
 		return status
 	}
 
-	st := &s.flexFetch
+	st := &s.flex.flexFetch
 	st.mu.Lock()
 	persisted, busy := st.state, st.busy
 	st.mu.Unlock()
@@ -1207,7 +1207,7 @@ func loadRetainedFlexStatementsWith(ctx context.Context, checkpoint func(string)
 // ordinary reporting and candidate validation. Caller holds flexBrokerMu.
 // Generation time counts toward the ten-second interval; shutdown cancels wait.
 func (s *Server) paceFlexRequestLocked(ctx context.Context) error {
-	if wait := time.Until(s.flexNextRequest); wait > 0 {
+	if wait := time.Until(s.flex.flexNextRequest); wait > 0 {
 		timer := time.NewTimer(wait)
 		defer timer.Stop()
 		select {
@@ -1219,6 +1219,6 @@ func (s *Server) paceFlexRequestLocked(ctx context.Context) error {
 	if err := ctx.Err(); err != nil {
 		return err
 	}
-	s.flexNextRequest = time.Now().Add(10 * time.Second)
+	s.flex.flexNextRequest = time.Now().Add(10 * time.Second)
 	return nil
 }

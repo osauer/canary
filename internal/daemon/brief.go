@@ -147,10 +147,10 @@ func briefJSON(v any) json.RawMessage {
 }
 
 func (s *Server) briefGammaSnapshot() *rpc.GammaZeroSPXResult {
-	if s == nil || s.zeroGamma == nil {
+	if s == nil || s.gamma.zeroGamma == nil {
 		return nil
 	}
-	env := s.zeroGamma.snapshotCurrent(rpc.GammaZeroScopeCombined, s.briefNow)
+	env := s.gamma.zeroGamma.snapshotCurrent(rpc.GammaZeroScopeCombined, s.briefNow)
 	return &env
 }
 

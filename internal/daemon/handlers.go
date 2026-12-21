@@ -4075,7 +4075,7 @@ func (s *Server) subsystemHealth(connected bool, farms []ibkrlib.DataFarmStatus)
 		chainSubsystemHealth(connected, farms, quoteWitnessCurrent),
 	}
 	gamma := rpc.SubsystemHealth{Name: "gamma", Status: gatewayStatus}
-	if s.zeroGamma != nil && s.zeroGamma.IsComputing() {
+	if s.gamma.zeroGamma != nil && s.gamma.zeroGamma.IsComputing() {
 		gamma.Status = "computing"
 		gamma.Message = "dealer gamma compute is fanning out option legs"
 	}
@@ -4169,7 +4169,7 @@ func (s *Server) breadthSubsystemHealth(gatewayStatus string) rpc.SubsystemHealt
 	}
 	if gatewayStatus == "ready" {
 		s.mu.Lock()
-		lane := s.breadthConnector
+		lane := s.breadthLane.breadthConnector
 		s.mu.Unlock()
 		if farm, impaired := breadthLaneFarmImpaired(lane); impaired {
 			sub.Status = "degraded"
@@ -4191,11 +4191,11 @@ func (s *Server) breadthSubsystemHealth(gatewayStatus string) rpc.SubsystemHealt
 			return sub
 		}
 	}
-	if s.breadth != nil && s.breadth.IsBusy() {
+	if s.breadthLane.breadth != nil && s.breadthLane.breadth.IsBusy() {
 		sub.Status = "computing"
 		sub.Message = "S&P 500 breadth refresh is running or waiting to retry"
-		if s.breadth.CoverageShort() {
-			cov, mc := s.breadth.LastRefreshCoverage()
+		if s.breadthLane.breadth.CoverageShort() {
+			cov, mc := s.breadthLane.breadth.LastRefreshCoverage()
 			sub.Message = fmt.Sprintf("S&P 500 breadth refresh is retrying: last pass covered %d/%d constituents, below the publication threshold", cov, mc)
 		}
 	}
@@ -4269,10 +4269,10 @@ func (s *Server) opportunitySubsystemHealth() (rpc.SubsystemHealth, bool) {
 // the refresher's current health, or empty when the refresher is
 // disabled / nil (the CLI uses Source alone to render the row).
 func (s *Server) membersHealth() rpc.MembersHealth {
-	if s.breadth == nil {
+	if s.breadthLane.breadth == nil {
 		return rpc.MembersHealth{}
 	}
-	current := s.breadth.Members()
+	current := s.breadthLane.breadth.Members()
 	mh := rpc.MembersHealth{
 		Source: "embedded",
 		AsOf:   sp500EmbeddedAsOf(),
@@ -4282,14 +4282,14 @@ func (s *Server) membersHealth() rpc.MembersHealth {
 	// exists and parses cleanly. A stale file (older than the embedded
 	// baseline) still counts as "cache" — the user sees the date and
 	// can decide if it's stale; we don't second-guess them.
-	if s.membersCachePath != "" {
-		if _, asOf, ok := spx.LoadExternal(s.membersCachePath); ok {
+	if s.breadthLane.membersCachePath != "" {
+		if _, asOf, ok := spx.LoadExternal(s.breadthLane.membersCachePath); ok {
 			mh.Source = "cache"
 			mh.AsOf = asOf
 		}
 	}
-	if s.membersRefresher != nil {
-		mh.RefreshState = string(s.membersRefresher.State())
+	if s.breadthLane.membersRefresher != nil {
+		mh.RefreshState = string(s.breadthLane.membersRefresher.State())
 	}
 	return mh
 }
@@ -4393,7 +4393,7 @@ func (s *Server) buildBreadthSPX(req *rpc.Request, allowRefresh bool) (*rpc.Brea
 		historyDays = 90
 	}
 
-	if s.breadth == nil {
+	if s.breadthLane.breadth == nil {
 		// Engine construction failed at New (e.g. unresolvable cache
 		// dir). Match the pre-engine wire contract: surface as
 		// gateway-unavailable so clients render a consistent "daemon
@@ -4408,8 +4408,8 @@ func (s *Server) buildBreadthSPX(req *rpc.Request, allowRefresh bool) (*rpc.Brea
 	// the refresher is pinned off, or when the loaded file is
 	// already from today, or when a fetch is already in flight
 	// (singleflighted by the refresher).
-	if allowRefresh && s.membersRefresher != nil && s.serverCtx != nil {
-		s.membersRefresher.TriggerIfRolledOver(s.serverCtx)
+	if allowRefresh && s.breadthLane.membersRefresher != nil && s.serverCtx != nil {
+		s.breadthLane.membersRefresher.TriggerIfRolledOver(s.serverCtx)
 	}
 
 	res := &rpc.BreadthSPXResult{
@@ -4418,11 +4418,11 @@ func (s *Server) buildBreadthSPX(req *rpc.Request, allowRefresh bool) (*rpc.Brea
 		AsOf:   time.Now(),
 	}
 
-	snap, ok := s.breadth.Get()
-	active := s.breadth.IsBusy()
-	res.State = classifyBreadthState(ok, active, s.breadth.CoverageShort())
+	snap, ok := s.breadthLane.breadth.Get()
+	active := s.breadthLane.breadth.IsBusy()
+	res.State = classifyBreadthState(ok, active, s.breadthLane.breadth.CoverageShort())
 	res.Refreshing = ok && active
-	if progress, exists := s.breadth.Progress(); exists {
+	if progress, exists := s.breadthLane.breadth.Progress(); exists {
 		res.Refresh = &rpc.BreadthRefreshProgress{
 			SessionKey:  progress.SessionKey,
 			StartedAt:   progress.StartedAt,
@@ -4432,7 +4432,7 @@ func (s *Server) buildBreadthSPX(req *rpc.Request, allowRefresh bool) (*rpc.Brea
 			Deadline:    progress.Deadline,
 			LastFailure: rpc.BreadthRefreshFailure(progress.LastFailure),
 		}
-		if next, exists := s.breadth.NextAttempt(); exists {
+		if next, exists := s.breadthLane.breadth.NextAttempt(); exists {
 			res.Refresh.NextAttempt = next
 		}
 	}
@@ -4452,7 +4452,7 @@ func (s *Server) buildBreadthSPX(req *rpc.Request, allowRefresh bool) (*rpc.Brea
 		res.SessionKey = snap.SessionKey
 		res.Stale = breadthEnvelopeStale(res, time.Now())
 
-		history := s.breadth.History(historyDays)
+		history := s.breadthLane.breadth.History(historyDays)
 		res.History = make([]rpc.BreadthDailyValue, 0, len(history))
 		for _, h := range history {
 			res.History = append(res.History, rpc.BreadthDailyValue{

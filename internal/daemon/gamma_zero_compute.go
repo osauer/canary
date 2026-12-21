@@ -380,7 +380,7 @@ func (g gammaServerLog) gammaFailuref(key, format string, args ...any) {
 	if s.logGatewayDependency(fmt.Sprintf(format, args...)) {
 		return
 	}
-	v, _ := s.gammaStreaks.LoadOrStore(key, &logepisode.State{})
+	v, _ := s.gamma.gammaStreaks.LoadOrStore(key, &logepisode.State{})
 	// Observe's fifteen-minute reminder is not used: a streak warns once.
 	_, count, _ := v.(*logepisode.State).Observe(s.gatewayLogClock())
 	if s.logger == nil {
@@ -395,7 +395,7 @@ func (g gammaServerLog) gammaFailuref(key, format string, args ...any) {
 
 func (g gammaServerLog) gammaRecovered(key string) {
 	s := g.s
-	v, ok := s.gammaStreaks.Load(key)
+	v, ok := s.gamma.gammaStreaks.Load(key)
 	if !ok {
 		return
 	}

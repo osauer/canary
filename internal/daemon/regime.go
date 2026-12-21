@@ -46,11 +46,11 @@ import (
 // snapshot time — see the per-indicator notes for the disposition.
 func (s *Server) handleRegimeSnapshot(ctx context.Context, _ *rpc.Request) (*rpc.RegimeSnapshotResult, error) {
 	brokerScope := s.currentBrokerStateScope()
-	if s.regimeSnapshots != nil {
+	if s.regime.regimeSnapshots != nil {
 		if err := s.repairRegimeSnapshotProjections(ctx); err != nil {
 			return nil, regimecore.NewSnapshotCacheUnavailableError(err)
 		}
-		view, err := s.regimeSnapshots.Serve(ctx, s.acquireRegimeSnapshot)
+		view, err := s.regime.regimeSnapshots.Serve(ctx, s.acquireRegimeSnapshot)
 		if err != nil {
 			return nil, err
 		}
@@ -76,20 +76,20 @@ func (s *Server) handleRegimeSnapshot(ctx context.Context, _ *rpc.Request) (*rpc
 }
 
 func (s *Server) repairRegimeSnapshotProjections(ctx context.Context) error {
-	pending, _ := s.regimeSnapshots.ProjectionFailure()
+	pending, _ := s.regime.regimeSnapshots.ProjectionFailure()
 	if !pending {
 		return nil
 	}
-	s.regimeProjectionRepairMu.Lock()
-	defer s.regimeProjectionRepairMu.Unlock()
-	pending, revision := s.regimeSnapshots.ProjectionFailure()
+	s.regime.regimeProjectionRepairMu.Lock()
+	defer s.regime.regimeProjectionRepairMu.Unlock()
+	pending, revision := s.regime.regimeSnapshots.ProjectionFailure()
 	if !pending {
 		return nil
 	}
-	if err := s.reconcileRegimeSnapshotProjections(ctx, s.regimeSnapshots); err != nil {
+	if err := s.reconcileRegimeSnapshotProjections(ctx, s.regime.regimeSnapshots); err != nil {
 		return fmt.Errorf("repair regime snapshot projection revision %d: %w", revision, err)
 	}
-	return s.regimeSnapshots.MarkProjectionRepaired(revision)
+	return s.regime.regimeSnapshots.MarkProjectionRepaired(revision)
 }
 
 // acquireRegimeSnapshot performs one market-data fan-out and finalizes its
@@ -106,7 +106,7 @@ func (s *Server) acquireRegimeSnapshot(ctx context.Context) (*rpc.RegimeSnapshot
 	if s.testSeams.regimeSourcesForTest != nil {
 		sources = *s.testSeams.regimeSourcesForTest
 	}
-	deps := productionRegimeDeps(reads, sources, s.regimeDependencyWarnf, s.regimeSeries, s.regimeHistory)
+	deps := productionRegimeDeps(reads, sources, s.regimeDependencyWarnf, s.regime.regimeSeries, s.regime.regimeHistory)
 	outcome := runRegimeFanoutOutcome(
 		ctx,
 		func(c context.Context) rpc.RegimeVIXTerm { return fetchRegimeVIXTerm(c, deps) },
@@ -129,8 +129,8 @@ func (s *Server) acquireRegimeSnapshot(ctx context.Context) (*rpc.RegimeSnapshot
 	if !outcome.Complete {
 		return res, false, nil, nil
 	}
-	if s.regimeSnapshots != nil {
-		if view, err := s.regimeSnapshots.Current(); err == nil {
+	if s.regime.regimeSnapshots != nil {
+		if view, err := s.regime.regimeSnapshots.Current(); err == nil {
 			carryVIXTermFromLastGood(res, view.Snapshot, res.AsOf)
 		}
 	}
@@ -144,9 +144,9 @@ func (s *Server) acquireRegimeSnapshot(ctx context.Context) (*rpc.RegimeSnapshot
 	// eligibility per row. Every downstream consumer — composite,
 	// lifecycle, CLI, Stress, SPA — reads the served results
 	// (internal-docs/design/regime-calibration.md).
-	evaluatedStreaks := s.streaks
-	if s.streaks != nil {
-		evaluatedStreaks = s.streaks.CloneForRegimeEvaluation()
+	evaluatedStreaks := s.regime.streaks
+	if s.regime.streaks != nil {
+		evaluatedStreaks = s.regime.streaks.CloneForRegimeEvaluation()
 	}
 	policies := s.populateStreaksWithStore(res, evaluatedStreaks)
 	annotateRegimeMetadata(res, policies)
@@ -170,8 +170,8 @@ func (s *Server) acquireRegimeSnapshot(ctx context.Context) (*rpc.RegimeSnapshot
 		// Revision zero is confined to legacy unit/import helpers which do not
 		// own the SQLite snapshot/receipt barrier.
 		var projectionErrors []error
-		if s.streaks != nil && evaluatedStreaks != nil {
-			projectionErrors = append(projectionErrors, s.streaks.CommitLegacyRegimeEvaluation(publishContext, evaluatedStreaks, publication.PublishedAt))
+		if s.regime.streaks != nil && evaluatedStreaks != nil {
+			projectionErrors = append(projectionErrors, s.regime.streaks.CommitLegacyRegimeEvaluation(publishContext, evaluatedStreaks, publication.PublishedAt))
 		}
 		projectionErrors = append(projectionErrors,
 			s.projectRulesRegimeStageAt(publishContext, res, publication.PublishedAt),

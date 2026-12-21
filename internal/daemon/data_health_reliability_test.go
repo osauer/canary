@@ -37,8 +37,8 @@ func TestDataHealthBlockedGammaRemainsConcernOutsideSession(t *testing.T) {
 	r.GammaZero.Envelope.Result = &rpc.GammaZeroComputed{Quality: &rpc.GammaSignalQuality{Rankability: rpc.GammaRankabilityBlocked}}
 	r.Fingerprint = rpc.BuildRegimeFingerprint(r)
 	raw, _ := json.Marshal(r)
-	s := &Server{regimeSnapshots: regimecore.NewSnapshotCacheForTest(regimecore.SnapshotCacheTestConfig{Raw: raw, Revision: 1, LastSuccessAt: now, FreshFor: time.Minute, Now: func() time.Time { return now }})}
-	if _, err := s.regimeSnapshots.Current(); err != nil {
+	s := &Server{regime: regimeRuntime{regimeSnapshots: regimecore.NewSnapshotCacheForTest(regimecore.SnapshotCacheTestConfig{Raw: raw, Revision: 1, LastSuccessAt: now, FreshFor: time.Minute, Now: func() time.Time { return now }})}}
+	if _, err := s.regime.regimeSnapshots.Current(); err != nil {
 		t.Fatalf("invalid fixture: %v", err)
 	}
 	for _, row := range s.regimeDataHealth(now) {
@@ -67,8 +67,8 @@ func TestGammaHealthNotDueCarriesNextOptionsOpen(t *testing.T) {
 			}}
 			r.Fingerprint = rpc.BuildRegimeFingerprint(r)
 			raw, _ := json.Marshal(r)
-			s := &Server{regimeSnapshots: regimecore.NewSnapshotCacheForTest(regimecore.SnapshotCacheTestConfig{Raw: raw, Revision: 1, LastSuccessAt: now, FreshFor: time.Minute, Now: func() time.Time { return now }})}
-			if _, err := s.regimeSnapshots.Current(); err != nil {
+			s := &Server{regime: regimeRuntime{regimeSnapshots: regimecore.NewSnapshotCacheForTest(regimecore.SnapshotCacheTestConfig{Raw: raw, Revision: 1, LastSuccessAt: now, FreshFor: time.Minute, Now: func() time.Time { return now }})}}
+			if _, err := s.regime.regimeSnapshots.Current(); err != nil {
 				t.Fatalf("invalid fixture: %v", err)
 			}
 			want := gammaRolloverNY(t, tc.want)
@@ -269,7 +269,7 @@ func TestDataHealthGammaUsabilityRequiresCurrentPublicationAndInput(t *testing.T
 			r.Fingerprint = rpc.BuildRegimeFingerprint(r)
 			cfg.Fingerprint = r.Fingerprint
 			cfg.Raw, _ = json.Marshal(r)
-			s := &Server{regimeSnapshots: regimecore.NewSnapshotCacheForTest(cfg)}
+			s := &Server{regime: regimeRuntime{regimeSnapshots: regimecore.NewSnapshotCacheForTest(cfg)}}
 			for _, row := range s.regimeDataHealth(now) {
 				if row.ID != "regime:gamma" {
 					continue

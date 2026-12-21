@@ -23,7 +23,7 @@ func TestProjectionRefreshReusesVerifiedStatementBytes(t *testing.T) {
 	acceptSyntheticFlexCash(t, s, raw)
 	// Simulate startup with accepted SQLite evidence and an empty parse cache.
 	// One refresh must warm itself; no FX/cash read should be required first.
-	s.retainedFlex = retainedFlexCache{}
+	s.flex.retainedFlex = retainedFlexCache{}
 	if err := s.refreshStatementProjection(t.Context()); err != nil {
 		t.Fatal(err)
 	}

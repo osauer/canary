@@ -26,7 +26,7 @@ func TestTWSRestartEndsBreadthRefreshWithTheSession(t *testing.T) {
 	s, out := sessionLossServer(t, f, "2026-10-07T18:00:00Z") // on duty: a warning would show
 	lane := startBreadthLaneForTest(t, s)
 	members := []string{"AAA", "BBB", "CCC", "DDD"}
-	s.breadth = spx.New(spx.NewStore(t.TempDir()), newBreadthFetcher(s.breadthGatewayConnector), spx.Options{
+	s.breadthLane.breadth = spx.New(spx.NewStore(t.TempDir()), newBreadthFetcher(s.breadthGatewayConnector), spx.Options{
 		Logger: s.logger, Clock: s.now, Members: members, Workers: 2,
 		HealthGate: s.breadthLaneHealth, ConnectionOutage: s.breadthConnectionOutage,
 	})
@@ -36,7 +36,7 @@ func TestTWSRestartEndsBreadthRefreshWithTheSession(t *testing.T) {
 
 	ctx, cancel := context.WithCancel(t.Context())
 	defer cancel()
-	go s.breadth.Run(ctx)
+	go s.breadthLane.breadth.Run(ctx)
 	// The fake never answers: both workers' reads are out, the third name
 	// waits for a worker, as a seventh name did behind six reads live.
 	for deadline := time.Now().Add(5 * time.Second); lane.AnswerPath(time.Now()).InFlight < 2; time.Sleep(5 * time.Millisecond) {
@@ -50,7 +50,7 @@ func TestTWSRestartEndsBreadthRefreshWithTheSession(t *testing.T) {
 	f.drop()
 	lost := time.Now()
 	for {
-		if _, slept := s.breadth.NextAttempt(); slept {
+		if _, slept := s.breadthLane.breadth.NextAttempt(); slept {
 			break
 		}
 		if time.Since(lost) > 10*time.Second {

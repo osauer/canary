@@ -659,7 +659,7 @@ func runUnderlyingPhaseOnce(
 			}
 		}
 	}
-	return computeGammaZeroFor(bgCtx, c, underlying, params, productionLegFetcher, time.Now, innerProg, logger, stopping, s.gammaOI, s.gammaGrids)
+	return computeGammaZeroFor(bgCtx, c, underlying, params, productionLegFetcher, time.Now, innerProg, logger, stopping, s.gamma.gammaOI, s.gamma.gammaGrids)
 }
 
 func (s *Server) lastOptionsSessionSpot(underlying string, now time.Time) float64 {
@@ -668,11 +668,11 @@ func (s *Server) lastOptionsSessionSpot(underlying string, now time.Time) float6
 	}
 	sym := normSym(underlying)
 	scope := strings.ToLower(sym)
-	if s.zeroGamma != nil {
-		if env, ok := s.zeroGamma.snapshotCombinedSlice(scope, func() time.Time { return now }); ok && env.Result != nil && env.Result.SpotUnderlying > 0 {
+	if s.gamma.zeroGamma != nil {
+		if env, ok := s.gamma.zeroGamma.snapshotCombinedSlice(scope, func() time.Time { return now }); ok && env.Result != nil && env.Result.SpotUnderlying > 0 {
 			return env.Result.SpotUnderlying
 		}
-		if own := s.zeroGamma.snapshotCurrent(scope, func() time.Time { return now }); own.Result != nil && own.Result.SpotUnderlying > 0 {
+		if own := s.gamma.zeroGamma.snapshotCurrent(scope, func() time.Time { return now }); own.Result != nil && own.Result.SpotUnderlying > 0 {
 			return own.Result.SpotUnderlying
 		}
 	}

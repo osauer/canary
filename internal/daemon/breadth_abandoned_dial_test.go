@@ -37,7 +37,7 @@ func TestBreadthDialPastItsBudgetLeavesNoSessionBehind(t *testing.T) {
 
 	dial := func() {
 		s.mu.Lock()
-		s.breadthConnectInFlight = true
+		s.breadthLane.breadthConnectInFlight = true
 		s.mu.Unlock()
 		s.breadthConnectFlow(t.Context(), ep)
 	}
@@ -47,7 +47,7 @@ func TestBreadthDialPastItsBudgetLeavesNoSessionBehind(t *testing.T) {
 		t.Fatalf("the held dial did not run out its budget:\n%s", out.String())
 	}
 	s.mu.Lock()
-	seated := s.breadthConnector
+	seated := s.breadthLane.breadthConnector
 	s.mu.Unlock()
 	if seated != nil {
 		t.Fatal("a dial past its budget seated the lane")
@@ -66,7 +66,7 @@ func TestBreadthDialPastItsBudgetLeavesNoSessionBehind(t *testing.T) {
 
 	dial()
 	s.mu.Lock()
-	lane := s.breadthConnector
+	lane := s.breadthLane.breadthConnector
 	s.mu.Unlock()
 	if lane == nil || !lane.IsReady() {
 		t.Fatalf("the next dial did not seat the lane:\n%s", out.String())

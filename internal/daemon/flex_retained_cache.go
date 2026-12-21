@@ -34,7 +34,7 @@ type retainedFlexEntry struct {
 // immutable and shared; all consumers filter, merge or project it without
 // editing the parsed records.
 func (s *Server) loadActiveRetainedFlexStatementsContext(ctx context.Context, checkpoint func(string) error) ([]flexstmt.Statement, []string, error) {
-	c := &s.retainedFlex
+	c := &s.flex.retainedFlex
 	if err := c.lock(ctx); err != nil {
 		return nil, nil, err
 	}

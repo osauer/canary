@@ -240,7 +240,7 @@ func (s *Server) replayMandateCloses(ctx context.Context, contract rpc.ContractP
 // broker.
 func (s *Server) startReplayFetch(ctx context.Context, read *replayRead) *replayFetch {
 	key := replayHistoryScope(read.contract) + "|" + read.params.Range
-	st := &s.replayFetches
+	st := &s.edge.replayFetches
 	st.mu.Lock()
 	defer st.mu.Unlock()
 	if f := st.inflight[key]; f != nil {

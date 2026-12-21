@@ -83,7 +83,7 @@ func (s *Server) attachRegimeSnapshotAuthority(startupContext, daemonContext con
 	if err := s.reconcileRegimeSnapshotProjections(startupContext, cache); err != nil {
 		return fmt.Errorf("reconcile regime snapshot projections: %w", err)
 	}
-	s.regimeSnapshots = cache
+	s.regime.regimeSnapshots = cache
 	return nil
 }
 
@@ -98,7 +98,7 @@ func (s *Server) stopServerContextAndWait() {
 	s.mu.Lock()
 	cancel := s.serverCancel
 	s.serverCancel = nil
-	cache := s.regimeSnapshots
+	cache := s.regime.regimeSnapshots
 	s.mu.Unlock()
 	if cancel != nil {
 		cancel()
@@ -107,18 +107,18 @@ func (s *Server) stopServerContextAndWait() {
 	s.macroLoopWG.Wait()
 	s.marketData.loopWG.Wait()
 	s.dataHealth.loopWG.Wait()
-	s.regimeRefreshLoopWG.Wait()
-	s.rulebookRefreshLoopWG.Wait()
-	s.alertShadowLoopWG.Wait()
+	s.regime.regimeRefreshLoopWG.Wait()
+	s.rules.rulebookRefreshLoopWG.Wait()
+	s.alerts.alertShadowLoopWG.Wait()
 	s.retentionLoopWG.Wait()
-	s.stressEvaluationLoopWG.Wait()
+	s.regime.stressEvaluationLoopWG.Wait()
 	s.stopDataHealthAlertShadowWorker()
 	if cache != nil {
 		cache.Wait()
 	}
-	s.flexFetch.stopAndWait()
-	s.edgeWorkerWG.Wait()
-	s.scorecardWorkerWG.Wait()
+	s.flex.flexFetch.stopAndWait()
+	s.edge.edgeWorkerWG.Wait()
+	s.edge.scorecardWorkerWG.Wait()
 }
 
 // regimeRefreshWakeChannel returns the daemon-lifetime, capacity-one wake
@@ -131,12 +131,12 @@ func (s *Server) regimeRefreshWakeSender() chan struct{} {
 	if s == nil {
 		return nil
 	}
-	s.regimeConsumerWakeMu.Lock()
-	if s.regimeRefreshWake == nil {
-		s.regimeRefreshWake = make(chan struct{}, 1)
+	s.regime.regimeConsumerWakeMu.Lock()
+	if s.regime.regimeRefreshWake == nil {
+		s.regime.regimeRefreshWake = make(chan struct{}, 1)
 	}
-	wake := s.regimeRefreshWake
-	s.regimeConsumerWakeMu.Unlock()
+	wake := s.regime.regimeRefreshWake
+	s.regime.regimeConsumerWakeMu.Unlock()
 	return wake
 }
 
@@ -145,8 +145,8 @@ func (s *Server) regimeRefreshWakeSender() chan struct{} {
 // superseded jobs never call this hook; diagnostic single-index publications
 // cannot invalidate the combined Regime input.
 func (s *Server) handleGammaPublication(scope string) {
-	if s == nil || scope != rpc.GammaZeroScopeCombined || s.regimeSnapshots == nil ||
-		!s.regimeSnapshots.InvalidateForDependencyPublication() {
+	if s == nil || scope != rpc.GammaZeroScopeCombined || s.regime.regimeSnapshots == nil ||
+		!s.regime.regimeSnapshots.InvalidateForDependencyPublication() {
 		return
 	}
 	wake := s.regimeRefreshWakeSender()
@@ -164,8 +164,8 @@ func (s *Server) wakeRegimeRefreshOnBrokerReady() {
 	if s == nil {
 		return
 	}
-	if s.regimeSnapshots != nil {
-		s.regimeSnapshots.ClearFailureBackoff()
+	if s.regime.regimeSnapshots != nil {
+		s.regime.regimeSnapshots.ClearFailureBackoff()
 	}
 	wake := s.regimeRefreshWakeSender()
 	if wake == nil {
@@ -188,12 +188,12 @@ func (s *Server) stressEvaluationWakeSender() chan struct{} {
 	if s == nil {
 		return nil
 	}
-	s.regimeConsumerWakeMu.Lock()
-	if s.stressEvaluationWake == nil {
-		s.stressEvaluationWake = make(chan struct{}, 1)
+	s.regime.regimeConsumerWakeMu.Lock()
+	if s.regime.stressEvaluationWake == nil {
+		s.regime.stressEvaluationWake = make(chan struct{}, 1)
 	}
-	wake := s.stressEvaluationWake
-	s.regimeConsumerWakeMu.Unlock()
+	wake := s.regime.stressEvaluationWake
+	s.regime.regimeConsumerWakeMu.Unlock()
 	return wake
 }
 
@@ -218,26 +218,26 @@ func (s *Server) publishRulesRegimeStageState(state rulesRegimeStageState, publi
 		return
 	}
 	state = s.simulatedRegimeStageOr(state)
-	s.rulesEvaluationMu.Lock()
-	s.rulesRegimeStageMu.Lock()
-	s.rulesRegimeStage = state
-	s.rulesRegimeStageLoaded = true
-	s.rulesRegimeStageMu.Unlock()
+	s.rules.rulesEvaluationMu.Lock()
+	s.rules.rulesRegimeStageMu.Lock()
+	s.rules.rulesRegimeStage = state
+	s.rules.rulesRegimeStageLoaded = true
+	s.rules.rulesRegimeStageMu.Unlock()
 
 	notify := s.claimRegimeConsumerPublication(publication)
 	var rulebookWake chan struct{}
 	if notify {
-		s.rulesMu.Lock()
+		s.rules.rulesMu.Lock()
 		// Retain the prior result as the transition-journal baseline, but make it
 		// ineligible for every read and immediately due for replacement.
-		s.lastRulesAt = time.Time{}
-		if s.rulesRefreshWake == nil {
-			s.rulesRefreshWake = make(chan struct{}, 1)
+		s.rules.lastRulesAt = time.Time{}
+		if s.rules.rulesRefreshWake == nil {
+			s.rules.rulesRefreshWake = make(chan struct{}, 1)
 		}
-		rulebookWake = s.rulesRefreshWake
-		s.rulesMu.Unlock()
+		rulebookWake = s.rules.rulesRefreshWake
+		s.rules.rulesMu.Unlock()
 	}
-	s.rulesEvaluationMu.Unlock()
+	s.rules.rulesEvaluationMu.Unlock()
 
 	if !notify {
 		return
@@ -256,12 +256,12 @@ func (s *Server) claimRegimeConsumerPublication(publication regimeSnapshotPublic
 	if s == nil || publication.Revision <= 0 {
 		return false
 	}
-	s.regimeConsumerWakeMu.Lock()
-	defer s.regimeConsumerWakeMu.Unlock()
-	if publication.Revision <= s.regimeConsumerRevision {
+	s.regime.regimeConsumerWakeMu.Lock()
+	defer s.regime.regimeConsumerWakeMu.Unlock()
+	if publication.Revision <= s.regime.regimeConsumerRevision {
 		return false
 	}
-	s.regimeConsumerRevision = publication.Revision
+	s.regime.regimeConsumerRevision = publication.Revision
 	return true
 }
 
@@ -270,12 +270,12 @@ func (s *Server) claimRegimeConsumerPublication(publication regimeSnapshotPublic
 // deliberately independent of the alert registry, Stress journaling, and app
 // polling.
 func (s *Server) startRegimeRefreshLoop(ctx context.Context) {
-	if s == nil || ctx == nil || ctx.Err() != nil || s.regimeSnapshots == nil {
+	if s == nil || ctx == nil || ctx.Err() != nil || s.regime.regimeSnapshots == nil {
 		return
 	}
 	_, refreshAhead, pollEvery := s.regimeSnapshotTiming()
-	s.regimeRefreshLoopWG.Go(func() {
-		runRegimeRefreshLoop(ctx, s.regimeSnapshots, pollEvery, refreshAhead, s.regimeRefreshWakeChannel(), s.regimeRefreshGatewayReady, s.acquireRegimeSnapshot,
+	s.regime.regimeRefreshLoopWG.Go(func() {
+		runRegimeRefreshLoop(ctx, s.regime.regimeSnapshots, pollEvery, refreshAhead, s.regimeRefreshWakeChannel(), s.regimeRefreshGatewayReady, s.acquireRegimeSnapshot,
 			func() { s.recordHeldEdgeSessionStamp(ctx) })
 	})
 }
@@ -286,7 +286,7 @@ func (s *Server) startRegimeRefreshLoop(ctx context.Context) {
 // its record from the daemon's own work and not from whoever reads Regime
 // that evening.
 func (s *Server) regimeRefreshLoop(ctx context.Context, pollEvery time.Duration, ready func() bool, refresh regimeSnapshotRefreshFunc) {
-	runRegimeRefreshLoop(ctx, s.regimeSnapshots, pollEvery, regimeSnapshotRefreshAhead, s.regimeRefreshWakeChannel(), ready, refresh,
+	runRegimeRefreshLoop(ctx, s.regime.regimeSnapshots, pollEvery, regimeSnapshotRefreshAhead, s.regimeRefreshWakeChannel(), ready, refresh,
 		func() { s.recordHeldEdgeSessionStamp(ctx) })
 }
 

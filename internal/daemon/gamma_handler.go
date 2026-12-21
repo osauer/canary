@@ -72,8 +72,8 @@ func (s *Server) handleGammaZeroSPX(ctx context.Context, req *rpc.Request) (*rpc
 
 	if !p.Force {
 		now := time.Now()
-		if env, ok := s.zeroGamma.snapshotCombinedSlice(scope, func() time.Time { return now }); ok {
-			own := s.zeroGamma.snapshotCurrent(scope, func() time.Time { return now })
+		if env, ok := s.gamma.zeroGamma.snapshotCombinedSlice(scope, func() time.Time { return now }); ok {
+			own := s.gamma.zeroGamma.snapshotCurrent(scope, func() time.Time { return now })
 			if preferOwnGammaSnapshot(env, own) {
 				return &own, nil
 			}
@@ -125,9 +125,9 @@ func (s *Server) handleGammaZeroSPX(ctx context.Context, req *rpc.Request) (*rpc
 
 	var job *gammaComputation
 	if p.Force {
-		job = s.zeroGamma.force(parent, scope, time.Now(), computeETA, compute)
+		job = s.gamma.zeroGamma.force(parent, scope, time.Now(), computeETA, compute)
 	} else {
-		job, _ = s.zeroGamma.kickOrJoin(parent, scope, time.Now(), computeETA, compute)
+		job, _ = s.gamma.zeroGamma.kickOrJoin(parent, scope, time.Now(), computeETA, compute)
 	}
 
 	// kickOrJoin returns (nil, false) when the session is closed and no
@@ -152,7 +152,7 @@ func (s *Server) handleGammaZeroSPX(ctx context.Context, req *rpc.Request) (*rpc
 		}
 	}
 
-	env := s.zeroGamma.snapshotForScope(scope, job, time.Now)
+	env := s.gamma.zeroGamma.snapshotForScope(scope, job, time.Now)
 	return &env, nil
 }
 

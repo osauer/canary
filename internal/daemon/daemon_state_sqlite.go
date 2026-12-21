@@ -106,7 +106,7 @@ func (s *Server) bindAuthoritativeDaemonState(ctx context.Context, core *coresto
 	}
 	s.riskCapital.nudges = s.nudges
 	s.riskCapital.observeConfirmedFlows = s.observeConfirmedFlows
-	if err := s.flexFetch.bindCore(ctx, core); err != nil {
+	if err := s.flex.flexFetch.bindCore(ctx, core); err != nil {
 		return err
 	}
 	if err := s.dailyPnLObservations.bindCore(ctx, core); err != nil {
@@ -152,17 +152,17 @@ func (s *Server) bindAuthoritativeDaemonState(ctx context.Context, core *coresto
 }
 
 func (s *Server) bindDecisionStores(ctx context.Context, core *corestore.Store) error {
-	if s.regimeDecisions == nil {
-		s.regimeDecisions = &regimeDecisionJournal{}
+	if s.regime.regimeDecisions == nil {
+		s.regime.regimeDecisions = &regimeDecisionJournal{}
 	}
-	if s.stressDecisions == nil {
-		s.stressDecisions = &stressDecisionJournal{}
+	if s.regime.stressDecisions == nil {
+		s.regime.stressDecisions = &stressDecisionJournal{}
 	}
 	if s.proposalOutcomes == nil {
 		s.proposalOutcomes = &proposalOutcomeStore{}
 	}
-	s.regimeDecisions.core = core
-	s.stressDecisions.core = core
+	s.regime.regimeDecisions.core = core
+	s.regime.stressDecisions.core = core
 	s.proposalOutcomes.core = core
 	s.proposalOutcomes.mu.Lock()
 	keys, err := s.proposalOutcomes.loadOutcomeKeysLocked()

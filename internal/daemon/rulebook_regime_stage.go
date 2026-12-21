@@ -246,10 +246,10 @@ func (s *Server) bindRulesRegimeStage(ctx context.Context, core *corestore.Store
 	} else if !hasAnyRegimeSnapshotPublicationIdentity(state.publication) && state.Stage == "" {
 		visible = rulesRegimeStageState{Version: rulesRegimeStageStateVer}
 	}
-	s.rulesRegimeStageMu.Lock()
-	s.rulesRegimeStage = visible
-	s.rulesRegimeStageLoaded = true
-	s.rulesRegimeStageMu.Unlock()
+	s.rules.rulesRegimeStageMu.Lock()
+	s.rules.rulesRegimeStage = visible
+	s.rules.rulesRegimeStageLoaded = true
+	s.rules.rulesRegimeStageMu.Unlock()
 	return nil
 }
 
@@ -325,15 +325,15 @@ func (s *Server) projectRulesRegimeStageAt(ctx context.Context, res *rpc.RegimeS
 		return nil // hold the previous latch
 	}
 	st := rulesRegimeStageState{Version: rulesRegimeStageStateVer, Bucket: bucket, Stage: stage, AsOf: projectedAt.UTC()}
-	s.rulesRegimeStageMu.Lock()
-	if s.rulesRegimeStage == st {
-		s.rulesRegimeStageMu.Unlock()
+	s.rules.rulesRegimeStageMu.Lock()
+	if s.rules.rulesRegimeStage == st {
+		s.rules.rulesRegimeStageMu.Unlock()
 		return nil
 	}
 	if s.coreStore != nil {
 		doc, ok, err := s.coreStore.GetStateDocument(ctx, daemonStateScope, stateKindRulesRegimeStage)
 		if err != nil || !ok {
-			s.rulesRegimeStageMu.Unlock()
+			s.rules.rulesRegimeStageMu.Unlock()
 			s.warnf("rules regime stage: SQLite authority read failed: %v", err)
 			if err != nil {
 				return fmt.Errorf("read rules regime stage projection: %w", err)
@@ -348,19 +348,19 @@ func (s *Server) projectRulesRegimeStageAt(ctx context.Context, res *rpc.RegimeS
 			})
 		}
 		if err != nil {
-			s.rulesRegimeStageMu.Unlock()
+			s.rules.rulesRegimeStageMu.Unlock()
 			s.warnf("rules regime stage: SQLite authority write failed: %v", err)
 			return fmt.Errorf("write rules regime stage projection: %w", err)
 		}
-		s.rulesRegimeStage = st
-		s.rulesRegimeStageLoaded = true
-		s.rulesRegimeStageMu.Unlock()
+		s.rules.rulesRegimeStage = st
+		s.rules.rulesRegimeStageLoaded = true
+		s.rules.rulesRegimeStageMu.Unlock()
 		return nil
 	}
 	// Legacy unit/import helper only.
-	s.rulesRegimeStage = st
-	s.rulesRegimeStageLoaded = true
-	s.rulesRegimeStageMu.Unlock()
+	s.rules.rulesRegimeStage = st
+	s.rules.rulesRegimeStageLoaded = true
+	s.rules.rulesRegimeStageMu.Unlock()
 	if path, err := defaultTradingStatePath(rulesRegimeStageFile); err == nil {
 		if data, err := json.Marshal(st); err == nil {
 			_ = writePrivateStateAtomic(path, data)
@@ -385,10 +385,10 @@ func (s *Server) rulebookRegimeStage(pol risk.RulebookPolicy, now time.Time) (ru
 // rulesRegimeStageSnapshot returns the latched bucket, lazily restoring the
 // persisted state on first use. Zero state means "never observed".
 func (s *Server) rulesRegimeStageSnapshot() rulesRegimeStageState {
-	s.rulesRegimeStageMu.Lock()
-	defer s.rulesRegimeStageMu.Unlock()
-	if !s.rulesRegimeStageLoaded {
-		s.rulesRegimeStageLoaded = true
+	s.rules.rulesRegimeStageMu.Lock()
+	defer s.rules.rulesRegimeStageMu.Unlock()
+	if !s.rules.rulesRegimeStageLoaded {
+		s.rules.rulesRegimeStageLoaded = true
 		// A started daemon binds this latch eagerly from SQLite. Reaching the
 		// lazy path is confined to legacy unit/import helpers.
 		if path, err := defaultTradingStatePath(rulesRegimeStageFile); err == nil {
@@ -398,12 +398,12 @@ func (s *Server) rulesRegimeStageSnapshot() rulesRegimeStageState {
 					// Never trust the stored bucket: a skewed or hand-edited
 					// file must not serve calm for a panic stage.
 					st.Bucket = bucketRegimeStage(st.Stage)
-					s.rulesRegimeStage = st
+					s.rules.rulesRegimeStage = st
 				}
 			}
 		}
 	}
-	state := s.rulesRegimeStage
+	state := s.rules.rulesRegimeStage
 	now := time.Now().UTC()
 	if (!state.AsOf.IsZero() && state.AsOf.After(now)) ||
 		(!state.publication.PublishedAt.IsZero() && state.publication.PublishedAt.After(now)) {
@@ -417,17 +417,17 @@ func (s *Server) rulesRegimeStageSnapshot() rulesRegimeStageState {
 // Single-flight with a cooldown: rules calls must never stampede the
 // expensive regime fanout.
 func (s *Server) kickRulesRegimeStageRefresh(ctx context.Context) {
-	s.rulesRegimeStageMu.Lock()
-	tooSoon := time.Since(s.rulesRegimeKickAt) < rulesRegimeKickCooldown
+	s.rules.rulesRegimeStageMu.Lock()
+	tooSoon := time.Since(s.rules.rulesRegimeKickAt) < rulesRegimeKickCooldown
 	if !tooSoon {
-		s.rulesRegimeKickAt = time.Now()
+		s.rules.rulesRegimeKickAt = time.Now()
 	}
-	s.rulesRegimeStageMu.Unlock()
-	if tooSoon || !s.rulesRegimeKickBusy.CompareAndSwap(false, true) {
+	s.rules.rulesRegimeStageMu.Unlock()
+	if tooSoon || !s.rules.rulesRegimeKickBusy.CompareAndSwap(false, true) {
 		return
 	}
 	go func() {
-		defer s.rulesRegimeKickBusy.Store(false)
+		defer s.rules.rulesRegimeKickBusy.Store(false)
 		// Production refreshes belong to the daemon lifetime, never to the
 		// short-lived rules request. The detached fallback is confined to
 		// legacy unit fixtures that construct Server without Start.

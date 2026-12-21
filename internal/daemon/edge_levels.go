@@ -263,10 +263,10 @@ func (s *Server) handleEdgeLevels(ctx context.Context, req *rpc.Request) (*rpc.E
 	for _, symbol := range symbols {
 		read, ok := dailyRead(symbol)
 		daily[symbol] = read.merged
-		dailyPending[symbol] = !ok && !s.levelFill.dailyDone(symbol)
+		dailyPending[symbol] = !ok && !s.edge.levelFill.dailyDone(symbol)
 	}
 	held := s.levelRetained(ctx, need)
-	result.PendingReason = s.levelFill.state()
+	result.PendingReason = s.edge.levelFill.state()
 
 	in := edgecore.LevelReplayInput{Index: map[string][]edgecore.LevelBar{}}
 	if !params.EverySession {
@@ -285,7 +285,7 @@ func (s *Server) handleEdgeLevels(ctx context.Context, req *rpc.Request) (*rpc.E
 			d.Session = levelRecordedClose(d.Session, in.Index[d.Session.Date])
 		}
 		bars, ok := held[d.Symbol][d.Session.Date]
-		if !ok && s.levelFill.barsFailed(d.Symbol) {
+		if !ok && s.edge.levelFill.barsFailed(d.Symbol) {
 			common[edgecore.LevelExcludedNoBars]++
 			continue
 		}
@@ -593,7 +593,7 @@ func (s *Server) levelMissing(ctx context.Context, need map[string][]edgecore.Le
 // logged and passed over; the gateway going away ends the fill, and the next
 // run starts again from what is kept.
 func (s *Server) startLevelFill(ctx context.Context, daily []*replayRead, missing map[string][]edgecore.LevelSession) <-chan struct{} {
-	st := &s.levelFill
+	st := &s.edge.levelFill
 	st.mu.Lock()
 	defer st.mu.Unlock()
 	if st.done != nil {

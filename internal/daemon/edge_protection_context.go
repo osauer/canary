@@ -50,7 +50,7 @@ func (s *Server) edgeProtectionEvidence(ctx context.Context, scope brokerStateSc
 		return nil, nil, ""
 	}
 	fromMS := s.edgeNow().AddDate(0, 0, -edgeFullLookbackDays).Truncate(24 * time.Hour).UnixMilli()
-	executions, submitted, ok := s.edgeProtection.read(ctx, s.coreStore, fromMS)
+	executions, submitted, ok := s.edge.edgeProtection.read(ctx, s.coreStore, fromMS)
 	if !ok {
 		return nil, nil, ""
 	}

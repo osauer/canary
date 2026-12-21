@@ -209,12 +209,12 @@ func (s *Server) gatewayConnectorForTest() *ibkrlib.Connector {
 func startBreadthLaneForTest(t *testing.T, s *Server) *ibkrlib.Connector {
 	t.Helper()
 	s.mu.Lock()
-	s.breadthConnectInFlight = true
+	s.breadthLane.breadthConnectInFlight = true
 	ep := s.endpoint
 	s.mu.Unlock()
 	s.breadthConnectFlow(t.Context(), ep)
 	s.mu.Lock()
-	c := s.breadthConnector
+	c := s.breadthLane.breadthConnector
 	s.mu.Unlock()
 	if c == nil || !c.IsReady() {
 		t.Fatal("bulk lane not ready")
@@ -258,7 +258,7 @@ func reconnectForTest(t *testing.T, s *Server) {
 func waitRegimePrewarm(t *testing.T, s *Server) {
 	t.Helper()
 	deadline := time.Now().Add(5 * time.Second)
-	for s.regimePrewarming.Load() {
+	for s.regime.regimePrewarming.Load() {
 		if time.Now().After(deadline) {
 			t.Fatal("regime pre-warm did not finish")
 		}
@@ -359,7 +359,7 @@ func TestBothLanesLostShareOneIncident(t *testing.T) {
 	waitSessionLost(t, primary, bulk)
 	// The bulk lane notices first and cannot redial while TWS restarts.
 	s.mu.Lock()
-	s.breadthConnectInFlight = true
+	s.breadthLane.breadthConnectInFlight = true
 	ep := s.endpoint
 	s.mu.Unlock()
 	s.breadthConnectFlow(t.Context(), ep)
@@ -492,7 +492,7 @@ func TestBreadthDialFailureBesideReadyPrimaryFollowsDuty(t *testing.T) {
 			f.rejecting.Store(true) // TWS turns the bulk lane's client away
 			s.mu.Lock()
 			s.connectInFlight = true // as inside postConnectSetup
-			s.breadthConnectInFlight = true
+			s.breadthLane.breadthConnectInFlight = true
 			ep := s.endpoint
 			s.mu.Unlock()
 			s.breadthConnectFlow(t.Context(), ep)

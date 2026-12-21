@@ -71,11 +71,11 @@ func (s *Server) refreshStatementProjection(ctx context.Context) error {
 	}
 	selection := s.flexEvidenceSelection()
 	projectionScope := statementProjectionScopeForSelection(selection)
-	if err := s.retainedFlex.lock(ctx); err != nil {
+	if err := s.flex.retainedFlex.lock(ctx); err != nil {
 		return err
 	}
-	defer func() { <-s.retainedFlex.gate }()
-	files, err := readStatementProjectionFiles(ctx, selection, &s.retainedFlex)
+	defer func() { <-s.flex.retainedFlex.gate }()
+	files, err := readStatementProjectionFiles(ctx, selection, &s.flex.retainedFlex)
 	if err != nil {
 		return err
 	}
@@ -85,7 +85,7 @@ func (s *Server) refreshStatementProjection(ctx context.Context) error {
 	}
 	// Populate the cache even when SQLite already has this inventory, so a
 	// cold refresh does not keep allocating full XML on every retry.
-	if _, err := s.retainedFlex.parseLocked(ctx, files); err != nil {
+	if _, err := s.flex.retainedFlex.parseLocked(ctx, files); err != nil {
 		return err
 	}
 	if statementProjectionInventoryMatches(recorded, files) {

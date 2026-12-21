@@ -20,32 +20,32 @@ import (
 const alertShadowObservationEvery = 30 * time.Second
 
 func (s *Server) startAlertShadowObservationLoops(ctx context.Context) {
-	if s == nil || s.alertShadow == nil || ctx == nil {
+	if s == nil || s.alerts.alertShadow == nil || ctx == nil {
 		return
 	}
-	s.alertShadowLoopWG.Add(6)
+	s.alerts.alertShadowLoopWG.Add(6)
 	go func() {
-		defer s.alertShadowLoopWG.Done()
+		defer s.alerts.alertShadowLoopWG.Done()
 		s.runAlertShadowRegimeLoop(ctx)
 	}()
 	go func() {
-		defer s.alertShadowLoopWG.Done()
+		defer s.alerts.alertShadowLoopWG.Done()
 		s.runAlertShadowProtectionLoop(ctx)
 	}()
 	go func() {
-		defer s.alertShadowLoopWG.Done()
+		defer s.alerts.alertShadowLoopWG.Done()
 		s.runAlertShadowDataHealthLoop(ctx)
 	}()
 	go func() {
-		defer s.alertShadowLoopWG.Done()
+		defer s.alerts.alertShadowLoopWG.Done()
 		s.runAlertShadowNudgesLoop(ctx)
 	}()
 	go func() {
-		defer s.alertShadowLoopWG.Done()
+		defer s.alerts.alertShadowLoopWG.Done()
 		s.runAlertShadowRulebookLoop(ctx)
 	}()
 	go func() {
-		defer s.alertShadowLoopWG.Done()
+		defer s.alerts.alertShadowLoopWG.Done()
 		s.runAlertShadowOrderIntegrityLoop(ctx)
 	}()
 }
@@ -117,7 +117,7 @@ func (s *Server) observeNudgesAlertShadowHeartbeat(ctx context.Context) {
 type alertShadowNudgeCompose func(context.Context, *alertShadowNudgeInput) (rpc.NudgesSnapshotResult, error)
 
 func (s *Server) observeNudgesAlertShadowHeartbeatWith(ctx context.Context, compose alertShadowNudgeCompose) {
-	if s == nil || s.alertShadow == nil || ctx == nil || ctx.Err() != nil {
+	if s == nil || s.alerts.alertShadow == nil || ctx == nil || ctx.Err() != nil {
 		return
 	}
 	brokerScope := s.currentBrokerStateScope()
@@ -195,7 +195,7 @@ func (s *Server) observeRulebookAlertShadowHeartbeatWith(ctx context.Context, ev
 }
 
 func (s *Server) observeRulebookAlertShadowHeartbeatWithReadContext(ctx context.Context, evaluate alertShadowRulebookEvaluate, derive alertShadowReadContext) {
-	if s == nil || s.alertShadow == nil || ctx == nil || ctx.Err() != nil || evaluate == nil || derive == nil {
+	if s == nil || s.alerts.alertShadow == nil || ctx == nil || ctx.Err() != nil || evaluate == nil || derive == nil {
 		return
 	}
 	binding := s.currentRulebookBinding()
@@ -308,7 +308,7 @@ func (s *Server) observeOrderIntegrityAlertShadowHeartbeatWith(ctx context.Conte
 // non-final transient read failure is being retried; every other outcome
 // reports true.
 func (s *Server) observeOrderIntegrityAlertShadowHeartbeatWithReadContext(ctx context.Context, final bool, read alertShadowOrderIntegrityRead, derive alertShadowReadContext) bool {
-	if s == nil || s.alertShadow == nil || ctx == nil || ctx.Err() != nil || read == nil || derive == nil {
+	if s == nil || s.alerts.alertShadow == nil || ctx == nil || ctx.Err() != nil || read == nil || derive == nil {
 		return true
 	}
 	scope := s.currentBrokerStateScope()
@@ -407,17 +407,17 @@ func (s *Server) noteAlertEvidenceArm(source rpc.AlertSource, arm string) bool {
 		return false
 	}
 	now := s.orderNow().UTC()
-	s.alertEvidenceArmMu.Lock()
-	prev := s.alertEvidenceArms[source]
+	s.alerts.alertEvidenceArmMu.Lock()
+	prev := s.alerts.alertEvidenceArms[source]
 	if prev.arm == arm {
-		s.alertEvidenceArmMu.Unlock()
+		s.alerts.alertEvidenceArmMu.Unlock()
 		return false
 	}
-	if s.alertEvidenceArms == nil {
-		s.alertEvidenceArms = make(map[rpc.AlertSource]alertEvidenceArmState)
+	if s.alerts.alertEvidenceArms == nil {
+		s.alerts.alertEvidenceArms = make(map[rpc.AlertSource]alertEvidenceArmState)
 	}
-	s.alertEvidenceArms[source] = alertEvidenceArmState{arm: arm, since: now}
-	s.alertEvidenceArmMu.Unlock()
+	s.alerts.alertEvidenceArms[source] = alertEvidenceArmState{arm: arm, since: now}
+	s.alerts.alertEvidenceArmMu.Unlock()
 	switch {
 	case arm == "":
 		s.infof("alert evidence recovered: source=%s after=%s (arm was %s)", source, now.Sub(prev.since).Round(time.Second), prev.arm)
@@ -469,7 +469,7 @@ func (s *Server) observeProtectionAlertShadowHeartbeat(ctx context.Context) {
 // broker scope moved mid-heartbeat, or a non-final transient journal read
 // failure is being retried; every other outcome reports true.
 func (s *Server) observeProtectionAlertShadowHeartbeatOnce(ctx context.Context, final bool) bool {
-	if s == nil || s.alertShadow == nil {
+	if s == nil || s.alerts.alertShadow == nil {
 		return true
 	}
 	now := s.orderNow().UTC()

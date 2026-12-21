@@ -1075,7 +1075,7 @@ func TestEdgeSubsystemHealthProjectsSnapshotStateWithoutBrokerWork(t *testing.T)
 	if got := srv.edgeSubsystemHealth(); got.Status != "ready" {
 		t.Fatalf("current Edge health = %+v", got)
 	}
-	srv.edgeBusy.Store(true)
+	srv.edge.edgeBusy.Store(true)
 	if got := srv.edgeSubsystemHealth(); got.Status != "computing" {
 		t.Fatalf("refreshing Edge health = %+v", got)
 	}

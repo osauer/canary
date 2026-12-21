@@ -442,9 +442,11 @@ func TestRegimeProjectionReceiptIdentityAndGapRejection(t *testing.T) {
 			}
 
 			server := &Server{
-				coreStore:              store,
-				rulesRegimeStageLoaded: true,
-				logger:                 NewLogger(&bytes.Buffer{}, "error"),
+				coreStore: store,
+				logger:    NewLogger(&bytes.Buffer{}, "error"),
+				rules: rulesRuntime{
+					rulesRegimeStageLoaded: true,
+				},
 			}
 			if test.receiptRevision > 0 {
 				receiptPublication := publication
@@ -606,12 +608,12 @@ func projectionRecoverySeedExactProjections(t *testing.T, server *Server, snapsh
 	if err := streaks.SeedEntriesAndSavePublicationForTest(t.Context(), nil, publication); err != nil {
 		t.Fatalf("seed exact streak projection: %v", err)
 	}
-	server.streaks = streaks
+	server.regime.streaks = streaks
 
 	projectionRecoverySeedRuleProjection(t, server.coreStore, snapshot, publication)
-	server.regimeDecisions = &regimeDecisionJournal{core: server.coreStore}
+	server.regime.regimeDecisions = &regimeDecisionJournal{core: server.coreStore}
 	if decisionEvent == regimeDecisionEventRecorded {
-		if err := server.regimeDecisions.appendPublicationContext(t.Context(), publication.PublishedAt, snapshot, publication); err != nil {
+		if err := server.regime.regimeDecisions.appendPublicationContext(t.Context(), publication.PublishedAt, snapshot, publication); err != nil {
 			t.Fatalf("seed exact decision event: %v", err)
 		}
 	}
@@ -765,16 +767,18 @@ func TestStressEvaluationTickRejectsRestampedCachedAccountFallback(t *testing.T)
 func runStressAuthorityTick(t *testing.T, reader *stressAuthorityTestReader) stressDecisionLine {
 	t.Helper()
 	server := &Server{
-		logger:          NewLogger(&bytes.Buffer{}, "error"),
-		stressDecisions: &stressDecisionJournal{path: filepath.Join(t.TempDir(), "canary-decisions.jsonl")},
+		logger: NewLogger(&bytes.Buffer{}, "error"),
 		testSeams: serverTestSeams{
 			stressEvaluationSourceReaderForTest: reader,
+		},
+		regime: regimeRuntime{
+			stressDecisions: &stressDecisionJournal{path: filepath.Join(t.TempDir(), "canary-decisions.jsonl")},
 		},
 	}
 	if !server.stressEvaluationTick(t.Context()) {
 		t.Fatal("stress evaluation tick did not publish")
 	}
-	raw, err := os.ReadFile(server.stressDecisions.path)
+	raw, err := os.ReadFile(server.regime.stressDecisions.path)
 	if err != nil {
 		t.Fatalf("read stress decision: %v", err)
 	}

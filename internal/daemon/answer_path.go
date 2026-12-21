@@ -92,7 +92,7 @@ func answerPathRedial(lane *answerPathLane, since time.Time, stalled bool, now t
 func (s *Server) answerPathConnectors() (primary, breadth *ibkrlib.Connector) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	return s.connector, s.breadthConnector
+	return s.connector, s.breadthLane.breadthConnector
 }
 
 // answerPaths projects both lanes for status.health.

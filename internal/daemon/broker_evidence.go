@@ -128,8 +128,8 @@ func (s *Server) withCheckedEvidence(binding daemonBrokerEvidenceBinding, orderJ
 	if s == nil || commit == nil {
 		return false, nil
 	}
-	s.alertEvidenceMu.Lock()
-	defer s.alertEvidenceMu.Unlock()
+	s.alerts.alertEvidenceMu.Lock()
+	defer s.alerts.alertEvidenceMu.Unlock()
 	current, err := s.withStableBrokerEvidence(binding, func() error { return nil })
 	if err != nil || !current {
 		return false, err

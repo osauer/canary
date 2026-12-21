@@ -139,7 +139,7 @@ func (s *Server) edgeForwardTestsForRequest(ctx context.Context) ([]rpc.EdgeForw
 	tests, err := s.edgeForwardTestsView(ctx, edgeScopeFingerprint(scope))
 	if err != nil {
 		reason := err.Error()
-		if previous := s.edgeForwardTestsWarned.Swap(&reason); previous == nil || *previous != reason {
+		if previous := s.edge.edgeForwardTestsWarned.Swap(&reason); previous == nil || *previous != reason {
 			s.warnf("Canary Edge: the forward-test registry could not be read, so replies name no rule: %v", err)
 		}
 		return none, edgeForwardTestsUnreadable

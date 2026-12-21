@@ -29,28 +29,28 @@ func (s *Server) attachCoreMarketAuthority(store *corestore.Store) error {
 	if store == nil {
 		return errors.New("attach market authority: nil corestore")
 	}
-	if s.zeroGamma == nil || s.gammaOI == nil || s.gammaGrids == nil || s.regimeHistory == nil || s.regimeSeries == nil || s.streaks == nil || s.breadth == nil {
+	if s.gamma.zeroGamma == nil || s.gamma.gammaOI == nil || s.gamma.gammaGrids == nil || s.regime.regimeHistory == nil || s.regime.regimeSeries == nil || s.regime.streaks == nil || s.breadthLane.breadth == nil {
 		return errors.New("attach market authority: market stores are not installed")
 	}
-	if err := s.zeroGamma.UseCoreStore(store); err != nil {
+	if err := s.gamma.zeroGamma.UseCoreStore(store); err != nil {
 		return fmt.Errorf("attach gamma authority: %w", err)
 	}
-	if err := s.gammaOI.UseCoreStore(store); err != nil {
+	if err := s.gamma.gammaOI.UseCoreStore(store); err != nil {
 		return fmt.Errorf("attach gamma OI authority: %w", err)
 	}
-	if err := s.gammaGrids.UseCoreStore(store); err != nil {
+	if err := s.gamma.gammaGrids.UseCoreStore(store); err != nil {
 		return fmt.Errorf("attach gamma expiry-grid authority: %w", err)
 	}
-	if err := s.regimeHistory.UseCoreStore(store); err != nil {
+	if err := s.regime.regimeHistory.UseCoreStore(store); err != nil {
 		return fmt.Errorf("attach regime HMDS authority: %w", err)
 	}
-	if err := s.regimeSeries.UseCoreStore(store); err != nil {
+	if err := s.regime.regimeSeries.UseCoreStore(store); err != nil {
 		return fmt.Errorf("attach official-series authority: %w", err)
 	}
-	if err := s.streaks.UseCoreStore(store); err != nil {
+	if err := s.regime.streaks.UseCoreStore(store); err != nil {
 		return fmt.Errorf("attach regime-streak authority: %w", err)
 	}
-	if err := s.breadth.UseCoreStore(store); err != nil {
+	if err := s.breadthLane.breadth.UseCoreStore(store); err != nil {
 		return fmt.Errorf("attach breadth authority: %w", err)
 	}
 	if s.contractStore == nil {
@@ -90,11 +90,11 @@ func (s *Server) attachCoreMarketAuthority(store *corestore.Store) error {
 	if err := s.marketEvents.UseCoreStore(store); err != nil {
 		return fmt.Errorf("attach market-events authority: %w", err)
 	}
-	if s.membersCachePath != "" {
-		if err := spx.UseCoreMembersStore(s.membersCachePath, store); err != nil {
+	if s.breadthLane.membersCachePath != "" {
+		if err := spx.UseCoreMembersStore(s.breadthLane.membersCachePath, store); err != nil {
 			return fmt.Errorf("attach SPX-members authority: %w", err)
 		}
-		if asOf, ok := spx.RestoreSectors(s.membersCachePath); ok {
+		if asOf, ok := spx.RestoreSectors(s.breadthLane.membersCachePath); ok {
 			s.infof("breadth: restored S&P sector map from daemon.db (as_of %s)", asOf.Format("2006-01-02"))
 		}
 	}

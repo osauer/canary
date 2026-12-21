@@ -120,25 +120,25 @@ func (s *Server) startEdgeWorker(ctx context.Context) {
 		return
 	}
 	s.mu.Lock()
-	if s.edgeWake != nil {
+	if s.edge.edgeWake != nil {
 		s.mu.Unlock()
 		return
 	}
-	s.edgeWake = make(chan struct{}, 1)
-	wake := s.edgeWake
-	s.edgeWorkerWG.Add(1)
+	s.edge.edgeWake = make(chan struct{}, 1)
+	wake := s.edge.edgeWake
+	s.edge.edgeWorkerWG.Add(1)
 	s.mu.Unlock()
 	go func() {
-		defer s.edgeWorkerWG.Done()
+		defer s.edge.edgeWorkerWG.Done()
 		ticker := time.NewTicker(24 * time.Hour)
 		defer ticker.Stop()
 		for {
-			s.edgeBusy.Store(true)
+			s.edge.edgeBusy.Store(true)
 			if err := s.rebuildEdgePublication(ctx); err != nil && ctx.Err() == nil {
 				s.warnf("Canary Edge rebuild failed: %v", err)
 				s.publishEdgeUnavailable(context.WithoutCancel(ctx), "authority_unavailable")
 			}
-			s.edgeBusy.Store(false)
+			s.edge.edgeBusy.Store(false)
 			// The scorecard reads the same statements; it scores after Edge
 			// has seen the new evidence.
 			s.kickScorecardRebuild()
@@ -164,7 +164,7 @@ func (s *Server) kickEdgeRebuild() {
 		return
 	}
 	s.mu.Lock()
-	wake := s.edgeWake
+	wake := s.edge.edgeWake
 	s.mu.Unlock()
 	if wake == nil {
 		return
@@ -377,7 +377,7 @@ func (s *Server) rebuildEdgePublication(ctx context.Context) error {
 		if edgeOptionReadLooksBroken(optionsFailed, optionsAsked-optionsFailed) {
 			reason = edgeFailReason(optionErr)
 		}
-		if previous := s.edgeOptionReadWarned.Swap(&reason); reason != "" && (previous == nil || *previous != reason) {
+		if previous := s.edge.edgeOptionReadWarned.Swap(&reason); reason != "" && (previous == nil || *previous != reason) {
 			s.warnf("%s", line)
 		} else {
 			s.infof("%s", line)
@@ -1068,7 +1068,7 @@ func (s *Server) edgePublicationHealthState(ctx context.Context) (string, bool, 
 		return "", ok, err
 	}
 	digest := sha256.Sum256(doc.JSON)
-	c := &s.edgeHealth
+	c := &s.edge.edgeHealth
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	if c.valid && c.digest == digest {
@@ -1122,7 +1122,7 @@ func (s *Server) edgeSubsystemHealth() rpc.SubsystemHealth {
 		sub.Status, sub.Message = "computing", "initial broker-evidence backfill pending"
 		return sub
 	}
-	if s.edgeBusy.Load() {
+	if s.edge.edgeBusy.Load() {
 		sub.Status, sub.Message = "computing", "snapshot refresh in progress"
 		return sub
 	}

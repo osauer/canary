@@ -157,16 +157,16 @@ func TestAccountReadCarriesBrokerCashInterestRates(t *testing.T) {
 	srv.now = func() time.Time { return cashInterestTestNow }
 	var reads atomic.Int32
 	fixture := cashInterestFixtureStatements(t)
-	srv.cashInterest.statements = func(context.Context) ([]flexstmt.Statement, error) {
+	srv.flex.cashInterest.statements = func(context.Context) ([]flexstmt.Statement, error) {
 		reads.Add(1)
 		return fixture, nil
 	}
 	settled := func() {
 		t.Helper()
 		for deadline := time.Now().Add(5 * time.Second); ; time.Sleep(5 * time.Millisecond) {
-			srv.cashInterest.mu.Lock()
-			busy := srv.cashInterest.busy
-			srv.cashInterest.mu.Unlock()
+			srv.flex.cashInterest.mu.Lock()
+			busy := srv.flex.cashInterest.busy
+			srv.flex.cashInterest.mu.Unlock()
 			if !busy {
 				return
 			}
@@ -197,21 +197,21 @@ func TestAccountReadCarriesBrokerCashInterestRates(t *testing.T) {
 	}
 	// A new statement marks the cache for a re-read; the last rates stay
 	// served meanwhile.
-	srv.cashInterest.invalidate()
-	srv.cashInterest.mu.Lock()
-	srv.cashInterest.busy = true // a read is in flight: no second one starts
-	srv.cashInterest.mu.Unlock()
+	srv.flex.cashInterest.invalidate()
+	srv.flex.cashInterest.mu.Lock()
+	srv.flex.cashInterest.busy = true // a read is in flight: no second one starts
+	srv.flex.cashInterest.mu.Unlock()
 	before := reads.Load()
 	srv.annotateCashInterest(res)
 	if c := res.CurrencyExposure[1].Interest; c.Credit.State != rpc.CashInterestStateAvailable || reads.Load() != before {
 		t.Fatalf("stale cache was not served while refreshing: %+v reads=%d", c, reads.Load()-before)
 	}
-	srv.cashInterest.mu.Lock()
-	srv.cashInterest.busy = false
-	srv.cashInterest.mu.Unlock()
+	srv.flex.cashInterest.mu.Lock()
+	srv.flex.cashInterest.busy = false
+	srv.flex.cashInterest.mu.Unlock()
 	// An unreadable statement set reads unavailable with its reason, never a
 	// remembered rate.
-	srv.cashInterest.statements = func(context.Context) ([]flexstmt.Statement, error) {
+	srv.flex.cashInterest.statements = func(context.Context) ([]flexstmt.Statement, error) {
 		return nil, errors.New("accepted_inventory_changed")
 	}
 	srv.readCashInterestTiers(context.Background(), srv.currentBrokerStateScope())

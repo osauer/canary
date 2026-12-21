@@ -253,8 +253,8 @@ func (s *Server) handleReportingValidate(ctx context.Context, req *rpc.Request) 
 	from := to.AddDate(0, 0, -(edgeDailyLookbackDays - 1))
 	result := newReportingValidationResult()
 
-	s.flexBrokerMu.Lock()
-	defer s.flexBrokerMu.Unlock()
+	s.flex.flexBrokerMu.Lock()
+	defer s.flex.flexBrokerMu.Unlock()
 	var raw []byte
 	if s.testSeams.flexRawDateRangeLockedFn != nil {
 		raw, err = s.testSeams.flexRawDateRangeLockedFn(ctx, from, to, reportingValidationPollAttempts, queryID, tokenPath)

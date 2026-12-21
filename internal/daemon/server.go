@@ -252,10 +252,6 @@ type Server struct {
 	// short-lived request ctx that triggered the rediscover.
 	serverCtx    context.Context
 	serverCancel context.CancelFunc
-
-	// alertEvidenceMu runs evidence-bound alert commits one at a time
-	// (withCheckedBrokerEvidence).
-	alertEvidenceMu sync.Mutex
 	// addContracts keeps option discovery's contract and chain lookups for
 	// the trading day (add_contract_cache.go).
 	addContracts addContractCache
@@ -272,11 +268,6 @@ type Server struct {
 	// closed. Only a complete, stable broker reconciliation may clear it.
 	orderLifecyclePersistenceFailures  atomic.Uint64
 	orderLifecyclePersistenceUncertain atomic.Bool
-
-	// alertEvidenceArms tracks, per alert source, the last unavailable arm the
-	// evidence heartbeat logged, so transitions log once rather than per tick.
-	alertEvidenceArmMu sync.Mutex
-	alertEvidenceArms  map[rpc.AlertSource]alertEvidenceArmState
 
 	idleTimer   *time.Timer
 	idleStop    chan struct{}
@@ -327,105 +318,10 @@ type Server struct {
 	// every invocation. Short TTL (60 s) because Greeks shift with
 	// spot, but long enough to make back-to-back calls free.
 	greeks *greeksCache
-
-	// zeroGamma holds the served dealer zero-gamma last-good plus any RTH
-	// soft-TTL refresh running behind it, per scope and NY session key. The
-	// compute is a multi-minute fan-out across hundreds of option legs; this
-	// cache singleflights concurrent callers and outlives any single RPC ctx so
-	// a client disconnect mid-compute doesn't kill work other pollers need.
-	zeroGamma *gammaZeroCache
-	// gammaOI persists per-contract option open interest observed by the gamma
-	// collector. Missing OI refreshes never write through this store; only live
-	// tick-101 observations update it, so pre-market/RTH recalcs can carry a
-	// known OI state without zero-substituting unknowns.
-	gammaOI *gammaOpenInterestStore
-	// gammaGrids persists the last successful classed expiry/strike grid
-	// per underlying so the gamma compute can ride out sec-def farm
-	// outages on a recent prior grid instead of losing the SPX canonical
-	// signal for the session (IBKR code 2157).
-	gammaGrids *expiryGridStore
-	// gammaStreaks holds one failure streak per gamma log key (string to
-	// *logepisode.State); see gammaServerLog.
-	gammaStreaks sync.Map
-	// gammaStarted guards the boot-time prewarm so it only fires once
-	// per Server lifetime. postConnectSetup runs once per successful
-	// candidate (including post-reconnect), so without this Once a
-	// reconnect-driven second postConnectSetup would re-kick a fresh
-	// gamma compute on top of the cached one, doubling gateway slot
-	// pressure for no benefit (the soft-TTL refresh in kickOrJoin
-	// already keeps the cache from going stale).
-	gammaStarted sync.Once
-	// gammaRefreshStarted guards the active-session refresh loop. The loop
-	// wakes at a short cadence but delegates actual compute decisions to the
-	// gamma cache's session-aware soft TTL, so it does not duplicate in-flight
-	// forced/user computations.
-	gammaRefreshStarted sync.Once
-
-	// breadth runs the SPX 50-DMA breadth compute. The engine owns
-	// a persisted constituent-close cache, a once-daily scheduler
-	// goroutine launched from postConnectSetup, and a rolling-history
-	// file the handler reads for sparkline rendering. nil before
-	// installBreadthEngine.
-	breadth *spx.Engine
-	// breadthStarted guards breadth.Run() so the scheduler goroutine
-	// only spins up after the gateway completes its first handshake.
-	// postConnectSetup runs once per successful candidate, including
-	// post-reconnect — this Once ensures Run() launches exactly once
-	// per Server lifetime so we don't end up with parallel daily-tick
-	// loops competing on refreshMu.
-	breadthStarted sync.Once
-	// breadthConnector is a dedicated IBKR client connection (separate
-	// clientID, separate handshake, separate rate-limit budget) that
-	// backs the breadth refresh's historical-bar fan-out. Carved off
-	// the primary connector so breadth's ~503 historical requests don't
-	// compete with interactive RPCs and the gamma option-leg fan-out
-	// for the primary's 40-msg/sec and 60-historical/10-min budgets.
-	// nil before postConnectSetup completes the bulk handshake, and
-	// non-nil-but-dead after a gateway drop until the redial lands —
-	// breadth reports "no gateway" for the affected fetches either way.
-	// Read through breadthGatewayConnector, never directly: that
-	// accessor is what turns a dead lane back into a live one.
-	breadthConnector *ibkrlib.Connector
 	// maintenanceWindows is the parsed broker reset schedule applied to
 	// every connector this server constructs; see resolveMaintenanceWindows.
 	maintenanceWindows []ibkrlib.MaintenanceWindow
 	gatewayRestart     gatewayRestartMonitor
-	// breadthConnectInFlight / breadthConnectFailStreak /
-	// lastBreadthConnectAttemptAt mirror the primary lane's
-	// connectInFlight / reconnectFailStreak / lastReconnectAttemptAt,
-	// and exist for the same reason: the bulk lane is dialled from two
-	// places that can both fire while an attempt is already running —
-	// postConnectSetup on every primary (re)connect, and
-	// breadthGatewayConnector on each of the ~503 fetches in a refresh
-	// tick. A sync.Once used to stand in for this, which made the bulk
-	// connector a once-per-PROCESS resource: a TWS socket drop killed
-	// cid=16, the primary reconnected 26 s later,
-	// and breadth then served "no gateway connector" for every name
-	// until the daemon was restarted 7 h later. Guarded by s.mu.
-	breadthConnectInFlight      bool
-	breadthConnectFailStreak    int
-	lastBreadthConnectAttemptAt time.Time
-	// breadthLog is the bulk lane's own failure episode, for a failure beside
-	// a ready primary; see breadthConnectWarnf.
-	breadthLog logepisode.State
-
-	// membersRefresher runs the daemon-internal SPX-constituent
-	// refresh: daily 02:30 ET fetch from Wikipedia, startup catchup,
-	// opportunistic post-rollover trigger from the breadth handler.
-	// All three triggers converge on one singleflighted fetch
-	// goroutine; the result is written to
-	// `~/.cache/ibkr/spx-members/sp500-members.json` and pushed into
-	// the breadth engine. nil when disabled by config / env, or when
-	// the cache-path resolution failed at New (no $HOME / XDG).
-	membersRefresher *spx.Refresher
-	// membersRefresherStarted guards Run() launch so a reconnect-
-	// driven second postConnectSetup doesn't spawn a duplicate
-	// scheduler loop. Mirrors breadthStarted.
-	membersRefresherStarted sync.Once
-	// membersCachePath is captured at install so handlers reading the
-	// loaded file (status renderer) don't have to re-resolve the XDG
-	// path on every call. Empty when membersRefresher is nil.
-	membersCachePath string
 
 	// contractStore persists symbol→conID resolutions across daemon
 	// restarts. IBKR caps reqContractDetails at ~50 per 10 minutes
@@ -452,28 +348,6 @@ type Server struct {
 	// reconnect; without the Once a second postConnectSetup would
 	// spawn a duplicate save goroutine racing the first.
 	contractCacheSaveStarted sync.Once
-
-	// streaks persists each regime indicator's consecutive-sessions-in-band
-	// tally in daemon.db. It is loaded lazily on first Tick and keeps its own
-	// invalidation rules: entries persist across days and counters change only
-	// on band transitions. The path-backed form exists only for legacy import
-	// and isolated unit tests.
-	streaks *StreakStore
-
-	// regimeDecisions appends typed regime lifecycle events to daemon.db for
-	// threshold calibration. Its path-backed form exists only for legacy import
-	// and isolated unit tests; journaling remains best-effort and never fails a
-	// snapshot.
-	regimeDecisions *regimeDecisionJournal
-
-	// stressDecisions is the daemon.db-backed portfolio-stress evidence corpus
-	// written by the brief hook and the five-minute cadence loop. Its path-backed
-	// form has the same legacy import/test-only contract as regimeDecisions.
-	stressDecisions *stressDecisionJournal
-
-	// rulesJournalMu serializes the legacy file-backed rule-transition seam;
-	// daemon.db writes bypass it and commit transactionally in coreStore.
-	rulesJournalMu sync.Mutex
 
 	// coreStore is the daemon's sole live persistence authority. New resolves
 	// its path but never opens it: only the Start winner may touch daemon.db,
@@ -506,9 +380,6 @@ type Server struct {
 	// and later handlers share one state primitive.
 	orderJournal *orderJournalStore
 	orderReads   orderReadCache
-	// edgeProtection keeps the records the Edge protection link reads
-	// (edge_protection_context.go).
-	edgeProtection edgeProtectionJournal
 	// strategyLineage is a read-through cache of durable submitted group
 	// drafts. Position polling uses it to detect broken leg ratios without
 	// rereading the complete order journal on every refresh.
@@ -524,13 +395,6 @@ type Server struct {
 	simulator          bool
 	simulatorShowcase  bool
 	simulatorReconcile sync.Once
-	// protectionOrderSnapshot* retains only a short-lived, complete broker
-	// inventory receipt for the 30-second Protection producer heartbeat. The
-	// binding includes scope, connector epoch, and Connector order-lifecycle
-	// generation; any later broker order event makes the receipt ineligible.
-	protectionOrderSnapshotMu     sync.Mutex
-	protectionOrderSnapshotCache  protectionOrderSnapshotCache
-	protectionOrderSnapshotFlight *protectionOrderSnapshotFlight
 	// orderReconcileLoopStarted gates the standing reconcile sweep to one
 	// goroutine per Server lifetime across reconnect-driven
 	// postConnectSetup re-runs.
@@ -564,16 +428,9 @@ type Server struct {
 	// mandate_verdict.go).
 	mandateHistory  mandateHistoryStore
 	mandateVerdicts mandateVerdictCache
-	// regimeGate keeps the last measured regime gate (regime_gate.go).
-	regimeGate regimeGateCache
 	// coreTargets keeps every registered strategy's frozen monthly decisions
 	// and contract pins (strategy_target.go, core_resolve.go).
 	coreTargets coreTargetStore
-	// replayFetches holds the replay's broker history reads in flight.
-	replayFetches replayFetchStore
-	// levelFill holds the level replay's background read of five-minute
-	// bars in flight.
-	levelFill levelFillStore
 	// orderLimitsNLV is the latest current account reading the order cap
 	// in force scales with ([order_limits], order_limits.go).
 	orderLimitsNLV orderLimitsNLVState
@@ -593,52 +450,6 @@ type Server struct {
 	// mandateEpisode keeps the last breach episode the reduction opened, for
 	// the arming hold (desk_authority.go).
 	mandateEpisode mandateEpisodeClock
-	// flexFetch tracks the daily Flex statement ingestion for post-trade
-	// reconciliation (internal-docs/design/post-trade-truth.md). Read-only toward
-	// the broker; sanitized status only, never the token.
-	flexFetch flexFetchState
-	// retainedFlex reuses parsed, content-verified evidence for recurring reads.
-	retainedFlex retainedFlexCache
-	// cashInterest keeps the broker's cash interest tiers read from the
-	// retained statements (cash_interest_rates.go).
-	cashInterest cashInterestTiersCache
-	// flexBrokerMu serializes the daily report and Edge's paced historical
-	// ranges. IBKR applies the Flex Web Service limit above Canary's query
-	// identities, so separate workers must still share one request lane.
-	flexBrokerMu    sync.Mutex
-	flexNextRequest time.Time
-	fxMu            sync.Mutex
-	fxRunning       bool
-	fxWorker        bool
-	fxWake          chan struct{}
-	fxReason        string
-	// edgeWake drives the single-worker, read-only Edge rebuild queue. Reads
-	// never write this channel; only startup, new statement evidence, and a
-	// successful gateway connection may schedule background work.
-	edgeWake     chan struct{}
-	edgeWorkerWG sync.WaitGroup
-	edgeBusy     atomic.Bool
-	edgeHealth   edgePublicationHealthCache
-	// edgeOptionReadWarned is the reason of the last warning that the
-	// option close read looks broken, so the same reason warns once.
-	edgeOptionReadWarned atomic.Pointer[string]
-	// edgeForwardTestsWarned is the last forward-test registry read failure
-	// that was logged; the same failure is logged once.
-	edgeForwardTestsWarned atomic.Pointer[string]
-	// edgeSessionStamped is the newest US session known to have its record
-	// in the Edge session stamp log; edgeSessionStampWarned is the session
-	// whose failed write was last warned about.
-	edgeSessionStamped     atomic.Pointer[string]
-	edgeSessionStampWarned atomic.Pointer[string]
-	// edgeSessionStampLooked is the newest Regime snapshot revision the
-	// daemon's own loop has looked at for a session record.
-	edgeSessionStampLooked atomic.Int64
-	// scorecardWake drives the single-worker decision scorecard pass
-	// (internal-docs/design/decision-scorecard.md): the ledger append, the
-	// bounded history fetch and the evaluation the read serves.
-	scorecardWake     chan struct{}
-	scorecardWorkerWG sync.WaitGroup
-	scorecardBusy     atomic.Bool
 	// earnings backs the trading rulebook's catalyst rules (6-8); LKG cache,
 	// async refresh only — never fetched on a snapshot or preview path.
 	earnings *earningsCache
@@ -652,21 +463,6 @@ type Server struct {
 	reviewedTerminalMu    sync.Mutex
 	reviewedTerminalHeld  map[string]ibkrlib.ReviewedTerminalStock
 	reviewedTerminalKnown bool
-	// lastRules memoizes the most recent rulebook evaluation for advisory
-	// preview causes (rulesPreviewTTL) and the transitions journal.
-	rulesEvaluationMu       sync.Mutex
-	rulesMu                 sync.Mutex
-	lastRules               *rpc.RulesResult
-	lastRulesAt             time.Time
-	lastRulesScope          brokerStateScope
-	lastRulesConnector      *ibkrlib.Connector
-	lastRulesConnectorEpoch uint64
-	lastRulesBroker         ibkrlib.BrokerEvidenceBinding
-	lastRulesBrokerCaptured bool
-	rulesRefreshWake        chan struct{}
-	// rulebookLiquidity paces the background 20-day volume reads rule 1
-	// needs for days to exit; guarded by rulesMu on first use.
-	rulebookLiquidity *rulebookLiquidityWarmer
 	// ensurePolicyFiles runs the policy-file ensure step at Start.
 	ensurePolicyFiles bool
 	// shutdownStarted is Options.ShutdownStarted.
@@ -679,19 +475,10 @@ type Server struct {
 	// per connector, built on first use by brokerReads and replaced when the
 	// connector is; brokerGeneration counts the adapters built, so a binding
 	// of an earlier adapter is never current on a later one.
-	brokerAdapter    *brokerIBKR.Adapter
-	brokerGeneration uint64
-	// rulesRegimeStage latches the bucketed regime lifecycle stage for the
-	// rulebook's regime-conditional thresholds, persisted across restarts
-	// (rules-regime-stage.json) so a bounce mid-stress cannot reset
-	// thresholds to calm. The kick fields single-flight the async refresh.
-	rulesRegimeStageMu     sync.Mutex
-	rulesRegimeStage       rulesRegimeStageState
-	rulesRegimeStageLoaded bool
-	rulesRegimeKickAt      time.Time
-	rulesRegimeKickBusy    atomic.Bool
-	proposalsStarted       sync.Once
-	opportunitiesStarted   sync.Once
+	brokerAdapter        *brokerIBKR.Adapter
+	brokerGeneration     uint64
+	proposalsStarted     sync.Once
+	opportunitiesStarted sync.Once
 	// orderTokens signs preview tokens. Tokens are local intent artifacts;
 	// they are not broker orders and cannot submit anything until a separate
 	// gated place handler exists.
@@ -701,66 +488,8 @@ type Server struct {
 	decisions *decisionLog
 	// answerPath remembers, per connection lane, when a history stall was
 	// last redialled.
-	answerPath answerPathSupervisor
-
-	// regimePrewarming is set while prewarmRegimeSymbols' fan-out is in
-	// flight. Surfaces via backgroundTasks() so the idle watcher defers
-	// shutdown and `canary status` reflects the work — same coherence
-	// guarantee breadth-spx and gamma-zero ride. Up to ~30 s of
-	// gateway-slot pressure during postConnectSetup; if the user
-	// autospawns the daemon and walks away, the idle watcher could
-	// previously fire mid-prewarm.
-	regimePrewarming atomic.Bool
-	// regimeSeries memoises official daily public-rate series used by
-	// regime rows. These inputs change once per
-	// business day, so persisting the last good CSV across daemon restarts
-	// prevents routine HTTP flaps from making credit/funding rows vanish.
-	regimeSeries *regimeSeriesCache
-	// regimeHistory memoises daily HMDS bars used as slow baselines for
-	// regime rows. These values rank HYG 50-DMA, SPY 52w high fallback,
-	// and USD/JPY weekly change; transient HMDS failures must not make
-	// the high-impact regime surface flap between ranked and unranked.
-	regimeHistory *regimeHistoryCache
-	// regimeSnapshots is the daemon-owned, daemon.db-backed last-good regime
-	// authority. All RPC, brief, rulebook, proposal, Stress, and alert reads
-	// converge here; only a complete fan-out may publish into it.
-	regimeSnapshots          *regimeSnapshotCache
-	regimeProjectionRepairMu sync.Mutex
-	regimeRefreshLoopWG      sync.WaitGroup
-	// Stress evaluation is daemon-owned and independent of app presence and
-	// decision-journal retention. Regime publications and reconnects share the
-	// buffered wake; the loop drains during daemon shutdown.
-	stressEvaluationWake   chan struct{}
-	stressEvaluationLoopWG sync.WaitGroup
-	rulebookRefreshLoopWG  sync.WaitGroup
-	regimeConsumerWakeMu   sync.Mutex
-	regimeConsumerRevision int64
-	// Successful canonical gamma publications invalidate only Regime's refresh
-	// schedule and signal this capacity-one daemon-owned wake. The prior Regime
-	// authority remains visible until a complete replacement publishes.
-	regimeRefreshWake chan struct{}
-	// alertShadow is the daemon-owned source-neutral alert producer. It persists
-	// lifecycle through alertEpisodes; the app dispatcher owns targets,
-	// delivery attempts, badges, and service-worker transport.
-	alertEpisodes *alertEpisodeRegistry
-	alertShadow   *alertShadowComposer
-	// dataHealthObserveMu keeps the hottest read-only status path independent
-	// from alert registry persistence. Only one detached observation may run at
-	// once;
-	// failures back off in memory so an unhealthy SQLite store cannot turn
-	// status polling into a write storm against itself. Adjacent identical
-	// samples coalesce, but semantic transitions remain ordered so an outage
-	// observed before its recovery cannot disappear while a write is in flight.
-	dataHealthObserveMu      sync.Mutex
-	dataHealthObserveRunning bool
-	dataHealthObserveStopped bool
-	dataHealthObservePending map[string][]alertShadowDataHealthPending
-	dataHealthObserveRetryAt map[string]time.Time
-	dataHealthObserveWake    chan struct{}
-	dataHealthObserveWG      sync.WaitGroup
-	dataHealthObserveBackoff time.Duration
-	alertShadowLoopWG        sync.WaitGroup
-	retentionLoopWG          sync.WaitGroup
+	answerPath      answerPathSupervisor
+	retentionLoopWG sync.WaitGroup
 	// postConnectSetupDone latches true at the end of the first
 	// successful postConnectSetup. Gates the Connected field of
 	// handleStatusHealth so an `canary status` that lands between
@@ -803,6 +532,15 @@ type Server struct {
 	// testSeams quarantines all daemon test-only hooks and injection seams.
 	// Production always leaves every field zero/nil.
 	testSeams serverTestSeams
+
+	// Domain runtime sub-structs (defined in server_state.go).
+	gamma       gammaRuntime
+	breadthLane breadthRuntime
+	alerts      alertRuntime
+	edge        edgeRuntime
+	flex        flexRuntime
+	regime      regimeRuntime
+	rules       rulesRuntime
 }
 
 // Options configures a Server.
@@ -874,8 +612,10 @@ func New(opts Options) *Server {
 		prevCloses:          newPrevCloseCache(),
 		classifications:     newClassificationCache[ibkrlib.ConnectorSessionBinding](),
 		greeks:              newGreeksCache(),
-		zeroGamma:           newGammaZeroCache(),
 		fxRates:             newFXRateCache(),
+		gamma: gammaRuntime{
+			zeroGamma: newGammaZeroCache(),
+		},
 	}
 	if opts.StateDatabasePath != "" {
 		s.coreStorePath = opts.StateDatabasePath
@@ -914,8 +654,8 @@ func New(opts Options) *Server {
 	s.installFXRateCache()
 	s.installEarningsCache()
 	s.installEarningsTerminalStore()
-	if s.zeroGamma != nil {
-		s.zeroGamma.setPublicationCallback(s.handleGammaPublication)
+	if s.gamma.zeroGamma != nil {
+		s.gamma.zeroGamma.setPublicationCallback(s.handleGammaPublication)
 	}
 	return s
 }
@@ -986,14 +726,14 @@ func (s *Server) installGammaZeroCache() {
 		s.logger.Warnf("gamma cache: resolve dir: %v (persistence disabled)", err)
 		return
 	}
-	s.zeroGamma = newGammaZeroCacheWithStore(newGammaZeroStore(dir), time.Now(), gammaServerLog{s})
+	s.gamma.zeroGamma = newGammaZeroCacheWithStore(newGammaZeroStore(dir), time.Now(), gammaServerLog{s})
 	if diagPath, diagErr := gammaSkewDiagDefaultPath(); diagErr == nil {
-		s.zeroGamma.skewDiag = &gammaSkewDiagJournal{path: diagPath}
+		s.gamma.zeroGamma.skewDiag = &gammaSkewDiagJournal{path: diagPath}
 	} else {
 		s.logger.Warnf("gamma skew diag: resolve path: %v (journaling disabled)", diagErr)
 	}
-	s.gammaOI = newGammaOpenInterestStore(dir)
-	s.gammaGrids = newExpiryGridStore(dir)
+	s.gamma.gammaOI = newGammaOpenInterestStore(dir)
+	s.gamma.gammaGrids = newExpiryGridStore(dir)
 }
 
 // installStreakStore constructs the regime-streak persistence layer.
@@ -1007,11 +747,11 @@ func (s *Server) installStreakStore() {
 		s.logger.Warnf("regime streaks: resolve cache dir: %v (counters disabled)", err)
 		return
 	}
-	s.streaks = NewStreakStore(dir)
+	s.regime.streaks = NewStreakStore(dir)
 	if path, err := regimeDecisionsDefaultPath(); err != nil {
 		s.logger.Warnf("regime decisions: resolve state path: %v (journal disabled)", err)
 	} else {
-		s.regimeDecisions = &regimeDecisionJournal{path: path}
+		s.regime.regimeDecisions = &regimeDecisionJournal{path: path}
 	}
 }
 
@@ -1043,7 +783,7 @@ func (s *Server) installRegimeSeriesCache() {
 		s.logger.Warnf("regime series cache: resolve dir: %v (persistence disabled)", err)
 		return
 	}
-	s.regimeSeries = newRegimeSeriesCache(dir, s.warnf)
+	s.regime.regimeSeries = newRegimeSeriesCache(dir, s.warnf)
 }
 
 func (s *Server) installRegimeHistoryCache() {
@@ -1052,8 +792,8 @@ func (s *Server) installRegimeHistoryCache() {
 		s.logger.Warnf("regime history cache: resolve dir: %v (persistence disabled)", err)
 		return
 	}
-	s.regimeHistory = newRegimeHistoryCache(dir, s.warnf)
-	s.regimeHistory.SetOpenD(s.opend != nil)
+	s.regime.regimeHistory = newRegimeHistoryCache(dir, s.warnf)
+	s.regime.regimeHistory.SetOpenD(s.opend != nil)
 }
 
 // infof / warnf are nil-safe wrappers around s.logger. The tests that
@@ -1124,7 +864,7 @@ func (s *Server) installBreadthEngine() {
 		return
 	}
 	fetcher := newBreadthFetcher(s.breadthGatewayConnector)
-	s.breadth = spx.New(spx.NewStore(dir), fetcher, spx.Options{
+	s.breadthLane.breadth = spx.New(spx.NewStore(dir), fetcher, spx.Options{
 		Logger: s.logger, MembersFn: s.resolveBreadthMembers, DeferStoreLoad: true,
 		HealthGate: s.breadthLaneHealth, ConnectionOutage: s.breadthConnectionOutage,
 	})
@@ -1156,7 +896,7 @@ func (s *Server) breadthConnectionOutage(err error) bool {
 // in-memory read.
 func (s *Server) breadthLaneHealth() error {
 	s.mu.Lock()
-	c := s.breadthConnector
+	c := s.breadthLane.breadthConnector
 	s.mu.Unlock()
 	if c == nil || !c.IsReady() {
 		s.triggerBreadthConnect()
@@ -1232,7 +972,7 @@ func (s *Server) resolveBreadthMembers() []string {
 // postConnectSetup so the refresher's goroutine lifetime tracks
 // serverCtx.
 func (s *Server) installMembersRefresher() {
-	if s.breadth == nil || s.simulator {
+	if s.breadthLane.breadth == nil || s.simulator {
 		return // a simulated daemon reads the embedded members list only
 	}
 	cachePath, err := spx.MembersDefaultPath()
@@ -1274,15 +1014,15 @@ func (s *Server) installMembersRefresher() {
 		}
 		return symbols, asOf, err
 	}
-	s.membersRefresher = spx.NewRefresher(spx.RefresherOptions{
-		Engine:         s.breadth,
+	s.breadthLane.membersRefresher = spx.NewRefresher(spx.RefresherOptions{
+		Engine:         s.breadthLane.breadth,
 		CachePath:      cachePath,
 		Fetch:          fetch,
 		Logger:         s.logger,
 		PinnedByConfig: pinnedByConfig,
 		PinnedByEnv:    pinnedByEnv,
 	})
-	s.membersCachePath = cachePath
+	s.breadthLane.membersCachePath = cachePath
 }
 
 // breadthGatewayConnector returns the bulk-historical IBKR connector
@@ -1306,7 +1046,7 @@ func (s *Server) breadthGatewayConnector() *ibkrlib.Connector {
 		return nil
 	}
 	s.mu.Lock()
-	c := s.breadthConnector
+	c := s.breadthLane.breadthConnector
 	s.mu.Unlock()
 	if c == nil || !c.IsReady() {
 		s.triggerBreadthConnect()
@@ -1325,25 +1065,25 @@ func (s *Server) breadthGatewayConnector() *ibkrlib.Connector {
 func (s *Server) claimBreadthConnect() bool {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if s.breadthConnectInFlight {
+	if s.breadthLane.breadthConnectInFlight {
 		return false
 	}
 	// IsReady, not a nil check: a connector whose socket died still
 	// holds a non-nil pointer, and that state is exactly the one that
 	// stranded breadth for 7 h.
-	if s.breadthConnector != nil && s.breadthConnector.IsReady() {
+	if s.breadthLane.breadthConnector != nil && s.breadthLane.breadthConnector.IsReady() {
 		return false
 	}
 	if s.serverCtx == nil || s.serverCtx.Err() != nil {
 		return false
 	}
 	now := s.now()
-	if s.breadthConnectFailStreak > 0 &&
-		now.Sub(s.lastBreadthConnectAttemptAt) < s.gatewayApp.quietPeriod(s.breadthConnectFailStreak) {
+	if s.breadthLane.breadthConnectFailStreak > 0 &&
+		now.Sub(s.breadthLane.lastBreadthConnectAttemptAt) < s.gatewayApp.quietPeriod(s.breadthLane.breadthConnectFailStreak) {
 		return false
 	}
-	s.breadthConnectInFlight = true
-	s.lastBreadthConnectAttemptAt = now
+	s.breadthLane.breadthConnectInFlight = true
+	s.breadthLane.lastBreadthConnectAttemptAt = now
 	return true
 }
 
@@ -1358,9 +1098,9 @@ func (s *Server) claimBreadthConnect() bool {
 // stranded breadth for 7 h, and saying so is the point.
 func (s *Server) breadthLaneDown() (down bool, failStreak int, lastAttempt time.Time) {
 	s.mu.Lock()
-	c := s.breadthConnector
-	failStreak = s.breadthConnectFailStreak
-	lastAttempt = s.lastBreadthConnectAttemptAt
+	c := s.breadthLane.breadthConnector
+	failStreak = s.breadthLane.breadthConnectFailStreak
+	lastAttempt = s.breadthLane.lastBreadthConnectAttemptAt
 	s.mu.Unlock()
 	if lastAttempt.IsZero() {
 		return false, failStreak, lastAttempt
@@ -1375,15 +1115,15 @@ func (s *Server) breadthLaneDown() (down bool, failStreak int, lastAttempt time.
 // the same gate the primary lane uses.
 func (s *Server) releaseBreadthConnect(ok bool) {
 	s.mu.Lock()
-	s.breadthConnectInFlight = false
+	s.breadthLane.breadthConnectInFlight = false
 	if ok {
-		s.breadthConnectFailStreak = 0
+		s.breadthLane.breadthConnectFailStreak = 0
 	} else {
-		s.breadthConnectFailStreak++
+		s.breadthLane.breadthConnectFailStreak++
 	}
 	s.mu.Unlock()
 	if ok {
-		s.breadthLog.Recover(s.gatewayLogClock())
+		s.breadthLane.breadthLog.Recover(s.gatewayLogClock())
 	}
 }
 
@@ -1412,7 +1152,7 @@ func (s *Server) breadthConnectWarnf(format string, args ...any) {
 	}
 	now := s.gatewayLogClock()
 	required := s.gatewayLogRequired(now, now)
-	emit, count, age := s.breadthLog.ObserveAttention(now, required)
+	emit, count, age := s.breadthLane.breadthLog.ObserveAttention(now, required)
 	switch {
 	case !emit:
 		s.debugf("%s", detail)
@@ -1438,7 +1178,7 @@ func (s *Server) triggerBreadthConnect() bool {
 		// for its store, and under another broker it never gets a connection.
 		return false
 	}
-	if s.breadth == nil {
+	if s.breadthLane.breadth == nil {
 		return false
 	}
 	if !s.claimBreadthConnect() {
@@ -1519,14 +1259,14 @@ func (s *Server) breadthConnectFlow(ctx context.Context, primaryEp discover.Endp
 
 	ok = true
 	s.mu.Lock()
-	s.breadthConnector = attempter
+	s.breadthLane.breadthConnector = attempter
 	s.mu.Unlock()
 	s.logger.Infof("breadth bulk connector ready (cid=%d, separate 40-msg/sec budget from primary)", bulkEp.ClientID)
 
 	// Wake the scheduler: a rebuilt lane is exactly when a transport-blocked
 	// or unconverged refresh should try again, not after its current delay.
-	if s.breadth != nil {
-		s.breadth.Kick()
+	if s.breadthLane.breadth != nil {
+		s.breadthLane.breadth.Kick()
 	}
 
 	// Seed the bulk lane from the same persisted contract cache that
@@ -1544,8 +1284,8 @@ func (s *Server) breadthConnectFlow(ctx context.Context, primaryEp discover.Endp
 // observe a half-stopped pointer.
 func (s *Server) stopBreadthConnector() {
 	s.mu.Lock()
-	c := s.breadthConnector
-	s.breadthConnector = nil
+	c := s.breadthLane.breadthConnector
+	s.breadthLane.breadthConnector = nil
 	s.mu.Unlock()
 	if c == nil {
 		return
@@ -1607,7 +1347,7 @@ func (s *Server) seedFromContractStore(c *ibkrlib.Connector) {
 	// store does not show yet (the save runs once a minute); take them
 	// before seeding so the new primary does not seed a retired conID.
 	s.mu.Lock()
-	bulk := s.breadthConnector
+	bulk := s.breadthLane.breadthConnector
 	s.mu.Unlock()
 	if bulk != nil && bulk != c {
 		for sym, conID := range bulk.RetiredContracts() {
@@ -2716,11 +2456,11 @@ func (s *Server) postConnectSetup(a connectAttempter, ep discover.Endpoint) {
 	if s.marketEvents != nil {
 		s.marketEvents.clearShortableAbsence()
 	}
-	if s.zeroGamma != nil {
-		s.zeroGamma.resetRetryBackoff()
+	if s.gamma.zeroGamma != nil {
+		s.gamma.zeroGamma.resetRetryBackoff()
 	}
-	if s.regimeSnapshots != nil {
-		s.regimeSnapshots.AllowRefreshNow()
+	if s.regime.regimeSnapshots != nil {
+		s.regime.regimeSnapshots.AllowRefreshNow()
 	}
 	// Start the streaming account+portfolio subscription so position
 	// rows carry live mark/value/P&L. The discovered session account can
@@ -2804,7 +2544,7 @@ func (s *Server) postConnectSetup(a connectAttempter, ep discover.Endpoint) {
 	// returning and the goroutine being scheduled would otherwise see
 	// Connected=true but no background tasks. The goroutine's deferred
 	// Store(false) is the load-bearing clear.
-	s.regimePrewarming.Store(true)
+	s.regime.regimePrewarming.Store(true)
 	go s.prewarmRegimeSymbols()
 
 	// Stand up the dedicated bulk-historical IBKR client BEFORE
@@ -2826,7 +2566,7 @@ func (s *Server) postConnectSetup(a connectAttempter, ep discover.Endpoint) {
 	// the first connect. It only binds when the second cid cannot be
 	// seated at all; a healthy local gateway seats it in about a
 	// second, which is what the reconnect path actually costs.
-	if s.breadth != nil && s.serverCtx != nil && s.claimBreadthConnect() {
+	if s.breadthLane.breadth != nil && s.serverCtx != nil && s.claimBreadthConnect() {
 		s.breadthConnectFlow(s.serverCtx, ep)
 	}
 
@@ -2843,10 +2583,10 @@ func (s *Server) postConnectSetup(a connectAttempter, ep discover.Endpoint) {
 	// when a bootstrap Refresh is about to fire. No-op when the cached
 	// snapshot is fresh enough that Run() would skip straight to the
 	// daily-tick wait — so the flag never sticks.
-	if s.breadth != nil && s.serverCtx != nil {
-		s.breadthStarted.Do(func() {
-			s.breadth.MarkPendingBootstrap()
-			go s.breadth.Run(s.serverCtx)
+	if s.breadthLane.breadth != nil && s.serverCtx != nil {
+		s.breadthLane.breadthStarted.Do(func() {
+			s.breadthLane.breadth.MarkPendingBootstrap()
+			go s.breadthLane.breadth.Run(s.serverCtx)
 		})
 	}
 
@@ -2855,20 +2595,20 @@ func (s *Server) postConnectSetup(a connectAttempter, ep discover.Endpoint) {
 	// pin gates fire — keeps the start path uniform regardless of
 	// config. Once-guarded so reconnect-driven second postConnectSetup
 	// is a no-op rather than spawning a duplicate ticker loop.
-	if s.membersRefresher != nil && s.serverCtx != nil {
-		s.membersRefresherStarted.Do(func() {
-			go s.membersRefresher.Run(s.serverCtx)
+	if s.breadthLane.membersRefresher != nil && s.serverCtx != nil {
+		s.breadthLane.membersRefresherStarted.Do(func() {
+			go s.breadthLane.membersRefresher.Run(s.serverCtx)
 		})
 	}
 
 	// Prewarm dealer zero-gamma for the first brief/rulebook/app consumer.
 	// The Once gates the initial kick; kickOrJoin only acquires the in-flight
 	// compute synchronously and does not wait for completion.
-	if s.zeroGamma != nil && s.serverCtx != nil {
-		s.gammaStarted.Do(func() {
+	if s.gamma.zeroGamma != nil && s.serverCtx != nil {
+		s.gamma.gammaStarted.Do(func() {
 			s.prewarmZeroGamma(s.serverCtx)
 		})
-		s.gammaRefreshStarted.Do(func() {
+		s.gamma.gammaRefreshStarted.Do(func() {
 			go s.runGammaRefreshLoop(s.serverCtx)
 		})
 	}
@@ -2964,7 +2704,7 @@ func (s *Server) kickZeroGamma(ctx context.Context, caller string) {
 	compute := func(bgCtx context.Context, prog *atomic.Int32) (*rpc.GammaZeroComputed, error) {
 		return computeGammaCombined(bgCtx, s, c, params, prog)
 	}
-	if _, fresh := s.zeroGamma.kickOrJoin(ctx, rpc.GammaZeroScopeCombined, time.Now(), computeETA, compute); fresh {
+	if _, fresh := s.gamma.zeroGamma.kickOrJoin(ctx, rpc.GammaZeroScopeCombined, time.Now(), computeETA, compute); fresh {
 		s.logger.Infof("gamma %s: kicked compute (scope=combined)", caller)
 	}
 }
@@ -3022,7 +2762,7 @@ func (s *Server) prewarmRegimeSymbols() {
 	// caller (postConnectSetup) BEFORE the `go` so a status RPC arriving
 	// during the goroutine-spawn window sees the in-flight prewarm.
 	// The connector nil-return below depends on this defer running.
-	defer s.regimePrewarming.Store(false)
+	defer s.regime.regimePrewarming.Store(false)
 	c := s.gatewayConnector()
 	if c == nil {
 		return
@@ -3902,25 +3642,25 @@ func (s *Server) backgroundTasks() []rpc.BackgroundTaskStatus {
 	if s.chainRecorder.running.Load() {
 		tasks = append(tasks, rpc.BackgroundTaskStatus{Name: "chain-recorder", Status: "recording"})
 	}
-	if s.breadth != nil && s.breadth.IsBusy() {
+	if s.breadthLane.breadth != nil && s.breadthLane.breadth.IsBusy() {
 		tasks = append(tasks, rpc.BackgroundTaskStatus{Name: "breadth-spx", Status: "computing"})
 	}
-	if s.zeroGamma != nil && s.zeroGamma.IsComputing() {
+	if s.gamma.zeroGamma != nil && s.gamma.zeroGamma.IsComputing() {
 		tasks = append(tasks, rpc.BackgroundTaskStatus{Name: "gamma-zero", Status: "computing"})
 	}
-	if s.regimePrewarming.Load() {
+	if s.regime.regimePrewarming.Load() {
 		tasks = append(tasks, rpc.BackgroundTaskStatus{Name: "regime-prewarm", Status: "computing"})
 	}
-	if s.regimeSnapshots != nil && s.regimeSnapshots.Refreshing() {
+	if s.regime.regimeSnapshots != nil && s.regime.regimeSnapshots.Refreshing() {
 		tasks = append(tasks, rpc.BackgroundTaskStatus{Name: "regime-refresh", Status: "computing"})
 	}
-	if s.flexFetch.isBusy() {
+	if s.flex.flexFetch.isBusy() {
 		tasks = append(tasks, rpc.BackgroundTaskStatus{Name: "flex-report", Status: "checking"})
 	}
-	if s.edgeBusy.Load() {
+	if s.edge.edgeBusy.Load() {
 		tasks = append(tasks, rpc.BackgroundTaskStatus{Name: "canary-edge", Status: "backfilling"})
 	}
-	if s.scorecardBusy.Load() {
+	if s.edge.scorecardBusy.Load() {
 		tasks = append(tasks, rpc.BackgroundTaskStatus{Name: "canary-scorecard", Status: "scoring"})
 	}
 	if scoped, total, err := s.openBrokerOrderCounts(); err != nil && !errors.Is(err, ErrTradingDisabled) {

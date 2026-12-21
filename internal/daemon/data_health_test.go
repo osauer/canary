@@ -64,7 +64,7 @@ func TestDataHealthKeepsNativeCadenceAndPublicationFailureSeparate(t *testing.T)
 	r.USDJPY.Freshness = &rpc.RegimeFreshness{Class: rpc.RegimeFreshnessNotDue}
 	r.Fingerprint = rpc.BuildRegimeFingerprint(r)
 	raw, _ := json.Marshal(r)
-	s := &Server{regimeSnapshots: regimecore.NewSnapshotCacheForTest(regimecore.SnapshotCacheTestConfig{Raw: raw, Revision: 1, LastSuccessAt: now, FreshFor: time.Minute, Now: func() time.Time { return now }, FailureCode: rpc.RegimeAuthorityFailureRefreshFailed})}
+	s := &Server{regime: regimeRuntime{regimeSnapshots: regimecore.NewSnapshotCacheForTest(regimecore.SnapshotCacheTestConfig{Raw: raw, Revision: 1, LastSuccessAt: now, FreshFor: time.Minute, Now: func() time.Time { return now }, FailureCode: rpc.RegimeAuthorityFailureRefreshFailed})}}
 	find := func(id string) rpc.DataSourceHealth {
 		t.Helper()
 		for _, row := range s.regimeDataHealth(now) {

@@ -26,7 +26,7 @@ func (s *Server) startRulebookCanonicalRefreshLoopWith(ctx context.Context, run 
 	if s == nil || ctx == nil || run == nil {
 		return
 	}
-	s.rulebookRefreshLoopWG.Go(func() {
+	s.rules.rulebookRefreshLoopWG.Go(func() {
 		run(ctx)
 	})
 }
@@ -83,10 +83,10 @@ func (s *Server) refreshRulebookCanonicalCacheWith(ctx context.Context, evaluate
 	if s.rulebookNextRefreshDue(binding, now).After(now) {
 		return true
 	}
-	if !s.rulesEvaluationMu.TryLock() {
+	if !s.rules.rulesEvaluationMu.TryLock() {
 		return false
 	}
-	defer s.rulesEvaluationMu.Unlock()
+	defer s.rules.rulesEvaluationMu.Unlock()
 	// An interactive caller may have published while this refresh was waiting
 	// to run. Recheck the last-success anchor under the single-flight.
 	now = s.orderNow().UTC()

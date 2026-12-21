@@ -103,14 +103,14 @@ func TestRetainedFlexCacheChecksContentAndCurrentFileSet(t *testing.T) {
 		t.Fatal(err)
 	}
 	read(1, 20)
-	if len(s.retainedFlex.rows) != 1 {
+	if len(s.flex.retainedFlex.rows) != 1 {
 		t.Fatal("removed statement retained in memory")
 	}
 	if err := os.WriteFile(path, []byte("malformed XML"), 0o600); err != nil {
 		t.Fatal(err)
 	}
 	got, problems, err := s.loadActiveRetainedFlexStatementsContext(t.Context(), nil)
-	if err != nil || len(got) != 0 || len(problems) != 1 || len(s.retainedFlex.rows) != 0 {
+	if err != nil || len(got) != 0 || len(problems) != 1 || len(s.flex.retainedFlex.rows) != 0 {
 		t.Fatalf("corrupt replacement reused healthy evidence: statements=%d problems=%v err=%v", len(got), problems, err)
 	}
 	write("flex-a.xml", 40)
@@ -148,7 +148,7 @@ func TestRetainedFlexCacheQueryRotationAndConcurrentReads(t *testing.T) {
 			})
 		}
 		wg.Wait()
-		if len(s.retainedFlex.rows) != 1 {
+		if len(s.flex.retainedFlex.rows) != 1 {
 			t.Fatal("query rotation retained the retired parsed view")
 		}
 	}
@@ -260,8 +260,8 @@ func TestRetainedFlexCancelledScanKeepsVerifiedParses(t *testing.T) {
 		}
 		return ctx.Err()
 	})
-	if !errors.Is(err, context.Canceled) || len(s.retainedFlex.rows) != 2 {
-		t.Fatalf("cancelled partial scan discarded verified parses: rows=%d err=%v", len(s.retainedFlex.rows), err)
+	if !errors.Is(err, context.Canceled) || len(s.flex.retainedFlex.rows) != 2 {
+		t.Fatalf("cancelled partial scan discarded verified parses: rows=%d err=%v", len(s.flex.retainedFlex.rows), err)
 	}
 }
 
@@ -283,10 +283,10 @@ func TestRetainedFlexColdCancelledScanPreservesCompletedFiles(t *testing.T) {
 		}
 		return ctx.Err()
 	})
-	if !errors.Is(err, context.Canceled) || len(s.retainedFlex.rows) != 1 {
-		t.Fatalf("cold cancellation discarded a completed parse: rows=%d err=%v", len(s.retainedFlex.rows), err)
+	if !errors.Is(err, context.Canceled) || len(s.flex.retainedFlex.rows) != 1 {
+		t.Fatalf("cold cancellation discarded a completed parse: rows=%d err=%v", len(s.flex.retainedFlex.rows), err)
 	}
-	if got, problems, err := s.loadActiveRetainedFlexStatementsContext(t.Context(), nil); err != nil || len(problems) != 0 || len(got) != 2 || len(s.retainedFlex.rows) != 2 {
+	if got, problems, err := s.loadActiveRetainedFlexStatementsContext(t.Context(), nil); err != nil || len(problems) != 0 || len(got) != 2 || len(s.flex.retainedFlex.rows) != 2 {
 		t.Fatalf("next scan could not finish: rows=%d problems=%v err=%v", len(got), problems, err)
 	}
 }

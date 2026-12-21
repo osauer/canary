@@ -164,14 +164,14 @@ func (s *Server) regimeProjectionStreakStore() (*StreakStore, error) {
 	if s == nil || s.coreStore == nil {
 		return nil, errors.New("regime streak SQLite authority is unavailable")
 	}
-	if s.streaks == nil {
+	if s.regime.streaks == nil {
 		streaks := NewStreakStore("")
 		if err := streaks.UseCoreStore(s.coreStore); err != nil {
 			return nil, err
 		}
-		s.streaks = streaks
+		s.regime.streaks = streaks
 	}
-	return s.streaks, nil
+	return s.regime.streaks, nil
 }
 
 func (s *Server) prepareRegimeProjectionPlan(ctx context.Context, publication regimeSnapshotPublication) (regimeProjectionPlan, error) {
@@ -500,10 +500,10 @@ func (s *Server) reconcileRegimeDecisionProjection(ctx context.Context, snapshot
 	if s == nil || s.coreStore == nil || snapshot == nil {
 		return "", errors.New("regime decision projection authority is unavailable")
 	}
-	if s.regimeDecisions == nil {
-		s.regimeDecisions = &regimeDecisionJournal{core: s.coreStore}
-	} else if s.regimeDecisions.core == nil {
-		s.regimeDecisions.core = s.coreStore
+	if s.regime.regimeDecisions == nil {
+		s.regime.regimeDecisions = &regimeDecisionJournal{core: s.coreStore}
+	} else if s.regime.regimeDecisions.core == nil {
+		s.regime.regimeDecisions.core = s.coreStore
 	}
 	publication := plan.publication
 	events, err := loadAllCoreEvents(ctx, s.coreStore, coreEventRegimeDecision)
@@ -589,15 +589,15 @@ func (s *Server) reconcileRegimeDecisionProjection(ctx context.Context, snapshot
 			if plan.validateOnly {
 				return "", fmt.Errorf("regime decision event is missing at receipted snapshot revision %d", publication.Revision)
 			}
-			if err := s.regimeDecisions.appendPublicationContext(ctx, publication.PublishedAt, snapshot, publication); err != nil {
+			if err := s.regime.regimeDecisions.appendPublicationContext(ctx, publication.PublishedAt, snapshot, publication); err != nil {
 				return "", fmt.Errorf("repair regime decision projection: %w", err)
 			}
 			currentLine = buildRegimeDecisionLine(publication.PublishedAt, snapshot, publication)
 		}
-		s.regimeDecisions.mu.Lock()
-		s.regimeDecisions.lastFingerprint = currentLine.Fingerprint
-		s.regimeDecisions.lastWrite = currentLine.TS
-		s.regimeDecisions.mu.Unlock()
+		s.regime.regimeDecisions.mu.Lock()
+		s.regime.regimeDecisions.lastFingerprint = currentLine.Fingerprint
+		s.regime.regimeDecisions.lastWrite = currentLine.TS
+		s.regime.regimeDecisions.mu.Unlock()
 	case regimeDecisionEventDisabled:
 		if currentOK {
 			return "", fmt.Errorf("regime decision event exists at disabled snapshot revision %d", publication.Revision)

@@ -339,7 +339,7 @@ func TestRulebookCacheRefusesAVerdictFromASupersededPolicy(t *testing.T) {
 	scope := brokerStateScope{Account: "U_SYNTHETIC", Mode: rpc.AccountModeLive}
 	now := time.Now().UTC()
 	fp := rpc.Fingerprint{Version: rpc.RulebookPolicyFingerprintVersion, Key: risk.DefaultRulebookPolicy().FingerprintKey()}
-	s.lastRules, s.lastRulesAt, s.lastRulesScope = &rpc.RulesResult{AsOf: now, PolicyFingerprint: &fp}, now, scope
+	s.rules.lastRules, s.rules.lastRulesAt, s.rules.lastRulesScope = &rpc.RulesResult{AsOf: now, PolicyFingerprint: &fp}, now, scope
 	if _, ok := s.cachedRulebookResult(rulebookCacheBinding{scope: scope}, time.Minute, now); !ok {
 		t.Fatal("a verdict under the policy in force was not served")
 	}

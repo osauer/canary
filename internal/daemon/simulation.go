@@ -238,13 +238,13 @@ func (s *Server) timedNow() time.Time {
 func (s *Server) latchSimulatedRegimeStage(ctx context.Context) {
 	latch := func() {
 		now := s.orderNow()
-		s.rulesRegimeStageMu.Lock()
-		defer s.rulesRegimeStageMu.Unlock()
-		if st := s.rulesRegimeStage; st.Bucket != "" && now.Sub(st.AsOf) < simulatorRegimeStageEvery {
+		s.rules.rulesRegimeStageMu.Lock()
+		defer s.rules.rulesRegimeStageMu.Unlock()
+		if st := s.rules.rulesRegimeStage; st.Bucket != "" && now.Sub(st.AsOf) < simulatorRegimeStageEvery {
 			return
 		}
-		s.rulesRegimeStage = rulesRegimeStageState{Version: rulesRegimeStageStateVer, Bucket: risk.RegimeBucketCalm, Stage: rpc.LifecycleQuiet, AsOf: now}
-		s.rulesRegimeStageLoaded = true
+		s.rules.rulesRegimeStage = rulesRegimeStageState{Version: rulesRegimeStageStateVer, Bucket: risk.RegimeBucketCalm, Stage: rpc.LifecycleQuiet, AsOf: now}
+		s.rules.rulesRegimeStageLoaded = true
 	}
 	latch()
 	go func() {

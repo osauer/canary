@@ -48,7 +48,7 @@ func preparedTestRig(t *testing.T) (*automaticTestRig, rpc.TradeProposalPrepareR
 func waitRulesRegimeKick(t *testing.T, s *Server) {
 	t.Helper()
 	deadline := time.Now().Add(rulesRegimeKickTimeout + 5*time.Second)
-	for s.rulesRegimeKickBusy.Load() {
+	for s.rules.rulesRegimeKickBusy.Load() {
 		if time.Now().After(deadline) {
 			t.Fatal("background regime refresh still running")
 		}

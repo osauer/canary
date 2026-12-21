@@ -175,8 +175,8 @@ func TestRefusedDialWithNoIBKRAppWaitsForOneToStart(t *testing.T) {
 	// The bulk lane follows the same cadence.
 	h.s.mu.Lock()
 	h.s.serverCtx = t.Context()
-	h.s.breadthConnectFailStreak = 6
-	h.s.lastBreadthConnectAttemptAt = h.clock()
+	h.s.breadthLane.breadthConnectFailStreak = 6
+	h.s.breadthLane.lastBreadthConnectAttemptAt = h.clock()
 	h.s.mu.Unlock()
 	h.advance(30 * time.Second)
 	if h.s.claimBreadthConnect() {
