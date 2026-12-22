@@ -43,7 +43,11 @@ func displayNumber(n float64) *float64 {
 	return &n
 }
 
-func (s *Server) displayUniverse(snapshot ibkr.DisplaySnapshot, now time.Time) ([]displayInstrument, bool) {
+// displayUniverse lists the lines a display stream holds, in the order they are
+// acquired: held contracts, option underlyings, market references, then the
+// watched names. A name the book already streams is not watched a second time,
+// and a full book leaves the watched names out first.
+func (s *Server) displayUniverse(snapshot ibkr.DisplaySnapshot, now time.Time, watched []rpc.WatchlistContract) ([]displayInstrument, bool) {
 	rows := append([]*ibkr.RawPosition(nil), snapshot.Positions...)
 	slices.SortFunc(rows, func(a, b *ibkr.RawPosition) int { return a.Contract.ConID - b.Contract.ConID })
 	items := []displayInstrument{}
@@ -90,6 +94,16 @@ func (s *Server) displayUniverse(snapshot ibkr.DisplaySnapshot, now time.Time) (
 		}
 		p := item.Quote.Contract
 		add(ibkr.Contract{Symbol: p.Symbol, SecType: p.SecType, Currency: p.Currency, Exchange: p.Exchange}, kind, item.Key)
+	}
+	for _, w := range watched {
+		quoteRow := [1]rpc.PositionView{{Symbol: w.Symbol, ConID: w.ConID, SecType: w.SecType}}
+		s.markReviewedTerminalStocks(quoteRow[:], now)
+		if !rpc.ExpectsMarketData(quoteRow[0]) || slices.ContainsFunc(items, func(i displayInstrument) bool {
+			return i.contract.Symbol == w.Symbol && i.contract.SecType == w.SecType && i.contract.Currency == w.Currency
+		}) {
+			continue
+		}
+		add(ibkr.Contract{ConID: w.ConID, Symbol: w.Symbol, SecType: w.SecType, Exchange: w.Exchange, Currency: w.Currency}, "watched", w.Symbol)
 	}
 	return items[:min(len(items), displayLimit)], len(items) > displayLimit
 }
@@ -291,7 +305,7 @@ func (s *Server) handleDisplaySubscribe(parent context.Context, req *rpc.Request
 	enc := json.NewEncoder(conn)
 	defer recoverHandler(s.logger, enc, req)
 	ctx, cancel := context.WithCancel(parent)
-	run := &displayRun{cancel: cancel, done: make(chan struct{})}
+	run := &displayRun{cancel: cancel, done: make(chan struct{}), watchlist: make(chan struct{}, 1)}
 	s.display.displayMu.Lock()
 	if s.display.displayStopping || len(s.display.displayRuns) >= 4 {
 		s.display.displayMu.Unlock()
@@ -346,6 +360,8 @@ func (s *Server) handleDisplaySubscribe(parent context.Context, req *rpc.Request
 	defer func() { cancel(); <-done }()
 	var holds []displayHold
 	var previousUniverse string
+	var watched []rpc.WatchlistContract
+	var watchedRevision uint64
 	sequence := uint64(0)
 	retry := time.NewTicker(30 * time.Second)
 	defer retry.Stop()
@@ -356,7 +372,14 @@ func (s *Server) handleDisplaySubscribe(parent context.Context, req *rpc.Request
 		if !ready {
 			return
 		}
-		items, truncated := s.displayUniverse(snapshot, time.Now())
+		// The saved list is read when it changed, not once per frame. A list
+		// that cannot be read keeps the last one and is tried again.
+		if revision := s.snapshotRevisions()["watchlist"]; revision != watchedRevision {
+			if list, err := s.handleWatchlistList(ctx); err == nil {
+				watched, watchedRevision = list.Symbols, revision
+			}
+		}
+		items, truncated := s.displayUniverse(snapshot, time.Now(), watched)
 		rawUniverse, _ := json.Marshal(itemsForComparison(items))
 		if string(rawUniverse) != previousUniverse {
 			select {
@@ -387,6 +410,7 @@ func (s *Server) handleDisplaySubscribe(parent context.Context, req *rpc.Request
 		case <-ctx.Done():
 			return
 		case holds = <-results:
+		case <-run.watchlist:
 		case <-changed:
 			timer := time.NewTimer(100 * time.Millisecond)
 			select {
@@ -411,6 +435,20 @@ func itemsForComparison(items []displayInstrument) []rpc.ContractParams {
 type displayRun struct {
 	cancel context.CancelFunc
 	done   chan struct{}
+	// watchlist wakes the run after a saved watchlist edit; a quiet market
+	// would otherwise leave the edit unread until the next retry.
+	watchlist chan struct{}
+}
+
+func (s *Server) wakeDisplaysForWatchlist() {
+	s.display.displayMu.Lock()
+	defer s.display.displayMu.Unlock()
+	for run := range s.display.displayRuns {
+		select {
+		case run.watchlist <- struct{}{}:
+		default:
+		}
+	}
 }
 
 func (s *Server) stopDisplay() {

@@ -98,7 +98,7 @@ func TestDisplayUniverseHonoursReviewedTerminalStock(t *testing.T) {
 	stock := ibkr.Contract{ConID: deadConID, Symbol: "SYNTHDEAD", SecType: "STK", Currency: "USD"}
 	snapshot := ibkr.DisplaySnapshot{Positions: []*ibkr.RawPosition{{Account: "U_SYNTHETIC", Contract: stock, Position: 1}}}
 	snapshot.Health.Account = "U_SYNTHETIC"
-	items, _ := s.displayUniverse(snapshot, terminalImportBase)
+	items, _ := s.displayUniverse(snapshot, terminalImportBase, nil)
 	for _, item := range items {
 		if item.kind == "held" && item.contract.ConID == deadConID {
 			t.Fatal("current reviewed terminal stock is still automatically subscribed")
@@ -122,7 +122,7 @@ func TestDisplayUniverseHonoursReviewedTerminalStock(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			snapshot.Positions[0].Contract = tc.contract
-			items, _ := tc.server.displayUniverse(snapshot, tc.now)
+			items, _ := tc.server.displayUniverse(snapshot, tc.now, nil)
 			for _, item := range items {
 				if item.kind == "held" && item.contract.ConID == tc.contract.ConID && item.contract.Symbol == tc.contract.Symbol {
 					return

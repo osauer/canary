@@ -17,6 +17,10 @@ under, or a consumer of its frames.
 - The daemon serves at most four display clients, each with at most 128 quote
   instruments. `truncated` marks instruments left out by the limit or by an
   incomplete subscription.
+- Lines are acquired in order: held contracts, option underlyings, market
+  references, then the saved watchlist (quote kind `watched`, key the symbol).
+  A watched name the book already streams takes no second line, and a watchlist
+  edit reaches a running stream without a reconnect.
 - `emitted_at` is transport time. Each value carries the clock of its own
   source (`positions_at`, `valuation_at`, `unrealized_at`, the quote's
   price-receive time), so a frame is not a valuation at one instant.

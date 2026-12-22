@@ -115,6 +115,7 @@ func (s *Server) noteMethodRevision(method string) {
 		s.noteSurfaceRevision("opportunities", "brief")
 	case rpc.MethodWatchlistReplace, rpc.MethodWatchlistAdd, rpc.MethodWatchlistRemove:
 		s.noteSurfaceRevision("watchlist", "opportunities")
+		s.wakeDisplaysForWatchlist()
 	case rpc.MethodHoldingLocksReplace:
 		s.noteSurfaceRevision("positions", "proposals")
 	case rpc.MethodCashPolicyApply, rpc.MethodCashSweepPrioritySet, rpc.MethodSettingsUpdate,
