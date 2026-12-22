@@ -15,13 +15,12 @@ import (
 	"math"
 	"os"
 	"path/filepath"
-	"slices"
 	"strings"
 	"sync"
 	"time"
 
-	"github.com/osauer/canary/v4/internal/config"
 	"github.com/osauer/canary/v4/internal/daemon/stateio"
+	"github.com/osauer/canary/v4/internal/risk"
 	"github.com/osauer/canary/v4/internal/rpc"
 	"github.com/osauer/canary/v4/internal/rpc/api"
 	ibkrlib "github.com/osauer/canary/v4/pkg/ibkr"
@@ -309,567 +308,138 @@ func (s *Server) handleOrderPreview(ctx context.Context, req *rpc.Request) (*rpc
 	return s.previewOrder(ctx, p)
 }
 
+// orderPreviewRun carries one order preview from its request to its result.
+// previewOrder runs the stages in order_preview_stages.go over it; each stage
+// reads what earlier stages set, and nothing outlives the call.
+type orderPreviewRun struct {
+	// The request. A bond named by identifier sets p.Quantity once its line
+	// is resolved.
+	p rpc.OrderPreviewParams
+
+	// The gate and what the token may do.
+	status      rpc.TradingStatus
+	scope       string
+	replaceView rpc.OrderView // the open order a modification replaces
+	// The trading-control generation read before any broker work; the token
+	// is minted only if it still stands.
+	tradingControlGeneration uint64
+
+	// The order as asked for, then as resolved on the broker session.
+	action                 string
+	bondRequest            *previewBondRequest // a bond named by identifier
+	contract               rpc.ContractParams
+	isBond, isFX, isFuture bool
+	timeout                time.Duration
+	previewAuthority       *orderPreviewBrokerAuthority // the pinned broker session; nil only under a test seam
+	bondTerms              *rpc.OrderBondTerms          // shared with draft.Bond
+	bondRules              ibkrlib.BondOrderRules
+	permissionBinding      protectionOrderSnapshotBinding // orders and fills as of before the position read
+	positionAuthority      orderPositionAuthority
+	position               rpc.OrderPositionImpact
+	orderType, tif         string
+	fixedChild             bool // a quantity-only replacement of an active attached stop
+	triggerMethod          int
+
+	// The price and the draft built from it.
+	quote     rpc.OrderQuoteSnapshot
+	strategy  string
+	limit     float64
+	trail     *rpc.OrderTrailSpec
+	fxTerms   *rpc.OrderFXTerms
+	allowance *rpc.OrderAllowanceLimit
+	notional  float64
+	now       time.Time // the preview's own time: order ref, journal event, result
+	draft     rpc.OrderDraft
+
+	// What the gates and the broker said.
+	notionalAuthority orderNotionalAuthority
+	limits            risk.OrderLimitsInForce
+	brakeWarnings     []rpc.DataWarning
+	mandateWarning    *rpc.DataWarning
+	permissionAt      time.Time // read immediately before the WhatIf
+	whatIf            rpc.OrderWhatIfResult
+
+	// The signed token.
+	token, tokenID string
+	expiresAt      time.Time
+}
+
+// previewOrder reviews one order without creating it: it validates the
+// request, reads the position and a quote, prices the order, applies Canary's
+// limits, asks the broker's WhatIf and mints a signed, single-use preview
+// token. Every caller that sends, modifies or stages an order starts here.
+//
+// The stages run in this order and the first refusal ends the preview. The
+// order decides which refusal a caller sees, so it is kept as it is: the
+// gate and the request's shape come first and cost no broker request; the
+// contract and the position are read before the order type, Adaptive and
+// time in force are judged; Canary's own limits come before the WhatIf; the
+// staging, Add and attached-stop rules that judge the draft come after it;
+// and the checks that guard against a change during the preview come last,
+// immediately before the token is minted. Two readings are taken here,
+// between stages, because later stages compare against them: the
+// trading-control generation before the request is worked on, and the order
+// and fill binding before the position is read.
 func (s *Server) previewOrder(ctx context.Context, p rpc.OrderPreviewParams) (*rpc.OrderPreviewResult, error) {
 	if s == nil {
 		return nil, ErrTradingDisabled
 	}
-	s.mu.Lock()
-	ep := s.endpoint
-	s.mu.Unlock()
-	status := s.tradingStatus(ep)
-	if p.Stage {
-		// A staging review runs on the staging gate: the account staging is
-		// tied to stands in where config.toml does not enable trading.
-		var err error
-		if status, err = s.stagingStatusForReview(ep); err != nil {
-			return nil, refusePreviewCode(orderStagingRefusedCode, err)
-		}
-	}
-	if status.Mode == config.TradingModeDisabled {
-		return nil, refusePreviewCode("trading_disabled", fmt.Errorf("%w: set [trading].mode to paper or live before order preview", ErrTradingDisabled))
-	}
-	if status.Blocked {
-		return nil, refusePreview(fmt.Errorf("%w: %s", ErrTradingDisabled, firstTradingBlockerMessage(status.Blockers)), status.Blockers...)
-	}
-	if s.orders.orderTokens == nil {
-		return nil, refusePreviewCode(previewTokenUnavailableCode, fmt.Errorf("%w: order preview token signer is unavailable", ErrTradingDisabled))
-	}
-	scope := rpc.OrderTokenScopePlace
-	var replaceView rpc.OrderView
-	replaceID := strings.TrimSpace(p.ReplaceID)
-	if replaceID != "" {
-		if !status.CanWrite {
-			return nil, fmt.Errorf("%w: broker modify is not available", ErrTradingDisabled)
-		}
-		view, err := s.openOrderViewForWrite(replaceID, status)
-		if err != nil {
-			return nil, err
-		}
-		if !view.ModifyEligible {
-			return nil, errBadRequest("replacement preview target is not modify-eligible")
-		}
-		if view.ConID <= 0 {
-			return nil, errBadRequest("replacement preview target has no exact positive contract identity")
-		}
-		scope = rpc.OrderTokenScopeModify
-		replaceView = view
-	}
-	if p.Stage {
-		if scope != rpc.OrderTokenScopePlace {
-			return nil, errBadRequest("a staged order is always a new order; change an existing one in TWS")
-		}
-		if err := validateStageOrderRequest(p); err != nil {
-			return nil, err
-		}
-		scope = rpc.OrderTokenScopeStage
-	}
-
-	_, tradingControlGeneration := s.effectiveTradingControlSnapshot()
-	action, err := normalizeOrderAction(p.Action)
-	if err != nil {
+	pv := &orderPreviewRun{p: p}
+	if err := s.previewTradingStatus(pv); err != nil {
 		return nil, err
 	}
-	// A bond named by identifier (bond-orders.md) resolves its contract and
-	// quantity from the line on the broker session below.
-	var bondRequest *previewBondRequest
-	var contract rpc.ContractParams
-	if p.BondOrder != nil {
-		req, err := validatePreviewBondRequest(p, scope == rpc.OrderTokenScopeModify)
-		if err != nil {
-			return nil, err
-		}
-		bondRequest = &req
-		contract = rpc.ContractParams{SecType: req.secType, Exchange: "SMART", Currency: req.currency}
-	} else {
-		contract, err = normalizePreviewContract(p.Contract)
-		if err != nil {
-			return nil, err
-		}
-		if p.Quantity <= 0 {
-			return nil, errBadRequest("quantity must be positive")
-		}
-	}
-	isBond := ibkrlib.IsBillOrBond(contract.SecType)
-	if isBond && bondRequest == nil {
-		if err := validatePreviewBondParams(p, scope == rpc.OrderTokenScopeModify); err != nil {
-			return nil, err
-		}
-	}
-	isFX := strings.EqualFold(contract.SecType, "CASH")
-	switch {
-	case isFX:
-		if err := validatePreviewFXParams(p, scope == rpc.OrderTokenScopeModify); err != nil {
-			return nil, err
-		}
-	case p.FX != nil:
-		return nil, errBadRequest("conversion terms apply to a CASH preview only")
-	}
-	if scope == rpc.OrderTokenScopeModify {
-		contract = modifyContractForView(replaceView, contract)
-	}
-	if err := s.previewMarketClosedRefusal(contract, p.OrderType, p.Strategy, p.LimitPrice, p.Trail, s.orderNow()); err != nil {
+	if err := s.previewTokenScope(pv); err != nil {
 		return nil, err
 	}
-	if err := s.outsideHoursRefusal(contract, p.OrderType, p.OutsideRTH || (scope == rpc.OrderTokenScopeModify && replaceView.OutsideRTH), s.orderNow()); err != nil {
+	// Read before the request is worked on: previewMintToken refuses a
+	// preview the trading controls changed under.
+	_, pv.tradingControlGeneration = s.effectiveTradingControlSnapshot()
+	if err := s.previewRequest(pv); err != nil {
 		return nil, err
 	}
-	if isFX {
-		if err := currencyLevelingSessionRefusal(s.orderNow()); err != nil {
-			return nil, err
-		}
-	}
-	isFuture := strings.EqualFold(contract.SecType, "FUT")
-	if isFuture {
-		if err := s.indexFutureSessionRefusal(s.orderNow()); err != nil {
-			return nil, err
-		}
-	}
-	timeout := orderPreviewTimeout(p.TimeoutMs)
-	previewAuthority, err := s.captureOrderPreviewBrokerAuthority()
-	if err != nil {
-		return nil, previewStageRefusal("gateway_unavailable", err)
-	}
-	var bondTerms *rpc.OrderBondTerms
-	var bondRules ibkrlib.BondOrderRules
-	if isBond {
-		var terms rpc.OrderBondTerms
-		var session *rpc.BondSession
-		if bondRequest != nil {
-			var quantity int
-			contract, terms, bondRules, session, quantity, err = s.resolvePreviewBondRequest(ctx, previewAuthority, action, *bondRequest, min(timeout, bondDetailsWait))
-			p.Quantity = quantity
-		} else {
-			contract, terms, bondRules, session, err = s.resolvePreviewBondContract(ctx, previewAuthority, contract, *p.Bond, min(timeout, bondDetailsWait))
-		}
-		if err != nil {
-			return nil, previewStageRefusal(previewContractUnresolvedCode, err)
-		}
-		if err := bondSessionRefusal(session, s.orderNow()); err != nil {
-			return nil, err
-		}
-		terms.FaceValue = float64(p.Quantity) * terms.FacePerUnit
-		bondTerms = &terms
-	} else {
-		contract, err = s.resolvePreviewOrderContract(ctx, previewAuthority, contract, min(timeout, previewMinTickTimeout))
-		if err != nil {
-			return nil, previewStageRefusal(previewContractUnresolvedCode, err)
-		}
-		if err := s.outsideHoursRefusal(contract, p.OrderType, p.OutsideRTH || (scope == rpc.OrderTokenScopeModify && replaceView.OutsideRTH), s.orderNow()); err != nil {
-			return nil, err
-		}
-	}
-	if contract.MinTick <= 0 && previewAuthority == nil && !isBond {
-		// Socket-free unit seams retain the historical helper. Production uses
-		// the min tick returned by the exact session-bound resolver and lets
-		// pricing's static grid handle an explicitly omitted broker MinTick.
-		contract.MinTick = s.resolveContractMinTick(ctx, contract, previewMinTickTimeout)
-	}
-	// Position impact resolves before the size caps so sell-side apparent exits
-	// can also pass the worst-case short/STO gates. The notional and option
-	// quantity caps are applied by validateOrderRiskAuthority, which also
-	// grants the only exemptions from them. A delta-reducing exit, a
-	// protective stock exit, a cash-sweep bill up to the sweep's own cap and
-	// an index future that passes its own rule are exempt from the notional
-	// cap; only the delta-reducing exit is also exempt from the option
-	// quantity cap. The two exit exemptions hold only when a current
-	// all-client open-order snapshot (reqAllOpenOrders) shows this order and
-	// every other working order in its direction staying within the held
-	// line.
-	permissionBinding := s.reduceFillBinding()
-	var positionAuthority orderPositionAuthority
-	if previewAuthority != nil {
-		positionAuthority, err = s.captureBoundOrderPositionAuthority(ctx, previewAuthority.connector, previewAuthority.session, status, contract, action, p.Quantity)
-	} else {
-		positionAuthority, err = s.capturePreviewOrderPositionAuthority(ctx, status, contract, action, p.Quantity)
-	}
-	if err != nil {
-		return nil, previewStageRefusal(previewPositionUnavailableCode, err)
-	}
-	position := positionAuthority.Impact
-	orderType := strings.ToUpper(strings.TrimSpace(p.OrderType))
-	if orderType == "" {
-		orderType = rpc.OrderTypeLMT
-	}
-	fixedChild := scope == rpc.OrderTokenScopeModify && orderType == "STP" && replaceView.EntryLink != nil && replaceView.EntryState == "active"
-	if !previewSupportedOrderType(orderType) && !fixedChild {
-		return nil, errBadRequest("order preview supports LMT, TRAIL, and TRAIL LIMIT orders only")
-	}
-	if p.AdaptivePriority != "" && (orderType != rpc.OrderTypeLMT || !slices.Contains([]string{"Normal", "Patient", "Urgent"}, p.AdaptivePriority)) {
-		return nil, errBadRequest("Adaptive requires a limit order and Normal, Patient, or Urgent priority")
-	}
-	if refusal := adaptiveRefusal(contract); p.AdaptivePriority != "" && refusal != "" {
-		return nil, errBadRequest(refusal)
-	}
-	tif := strings.ToUpper(strings.TrimSpace(p.TIF))
-	if tif == "" && scope == rpc.OrderTokenScopeModify {
-		// Modify previews freeze TIF to the open order; defaulting to DAY here
-		// would reject every GTC protective-trail replacement at the draft gate.
-		tif = strings.ToUpper(strings.TrimSpace(replaceView.TIF))
-	}
-	if tif == "" {
-		tif = rpc.OrderTIFDay
-	}
-	if tif != rpc.OrderTIFDay && !(tif == rpc.OrderTIFGTC && (isTrailOrderType(orderType) || fixedChild)) {
-		return nil, errBadRequest("order preview supports DAY time-in-force, or GTC for TRAIL and TRAIL LIMIT orders")
-	}
-	triggerMethod, err := previewOrderTriggerMethod(orderType, contract, p.TriggerMethod)
-	if err != nil {
+	if err := s.previewSessionRefusals(pv); err != nil {
 		return nil, err
 	}
-	if scope == rpc.OrderTokenScopeModify && p.TriggerMethod == rpc.OrderTriggerMethodDefault {
-		triggerMethod = replaceView.TriggerMethod
-	}
-	if isFuture {
-		if err := indexFuturePreviewRefusal(p, scope, action, orderType, tif, position); err != nil {
-			return nil, err
-		}
-	}
-	if isFuture {
-		if b := s.brokerPermissionBlocker(contract); b != nil && position.Effect != rpc.OrderPositionEffectReduce && position.Effect != rpc.OrderPositionEffectClose {
-			return nil, refusePreview(errBadRequest(b.Message), *b)
-		}
-	}
-
-	var quote rpc.OrderQuoteSnapshot
-	switch {
-	case isFX:
-		quote, err = s.fetchPreviewFXQuote(ctx, previewAuthority, contract, timeout)
-	case !fixedChild && !isBond && previewPricesFromSides(p):
-		quote, err = s.fetchPreviewSidesQuote(ctx, contract, timeout, previewAuthority)
-	default:
-		quote, err = s.fetchPreviewQuoteBound(ctx, contract, timeout, previewAuthority)
-	}
-	if err != nil {
-		return nil, previewStageRefusal(previewQuoteUnavailableCode, err)
-	}
-	var strategy string
-	var limit, notionalPrice float64
-	var trail *rpc.OrderTrailSpec
-	var fxTerms *rpc.OrderFXTerms
-	var allowance *rpc.OrderAllowanceLimit
-	switch {
-	case fixedChild:
-		if p.LimitPrice != nil || p.Trail != nil || p.Bounded != nil || p.Allowance != nil {
-			return nil, errBadRequest("attached stop replacement changes quantity only")
-		}
-		strategy = rpc.OrderStrategyBrokerTrail
-		notionalPrice, err = trailQuoteReferencePrice(action, quote)
-	case isFX:
-		strategy = rpc.OrderStrategyBoundedLimit
-		limit, err = fxBoundedLimitPrice(action, contract.MinTick, quote, p.FX.MaxSlippageBP)
-		notionalPrice = limit
-		fxTerms = rpc.CloneOrderFXTerms(p.FX)
-		fxTerms.Bid, fxTerms.Ask = cloneFloat64Ptr(quote.Bid), cloneFloat64Ptr(quote.Ask)
-	case isBond:
-		strategy = rpc.OrderStrategyPatientLimit
-		limit, err = bondPatientLimitPrice(action, contract.MinTick, quote)
-		notionalPrice = limit
-	case p.Allowance != nil || strings.EqualFold(strings.TrimSpace(p.Strategy), rpc.OrderStrategyAllowanceLimit):
-		if orderType != rpc.OrderTypeLMT || p.Trail != nil || p.Bounded != nil {
-			err = errBadRequest("allowance-limit strategy prices LMT orders only")
-			break
-		}
-		strategy = rpc.OrderStrategyAllowanceLimit
-		var reference float64
-		limit, reference, err = allowanceLimitPrice(action, p.Allowance, p.LimitPrice, contract, quote)
-		notionalPrice = limit
-		if err == nil {
-			allowance = &rpc.OrderAllowanceLimit{Pct: p.Allowance.Pct, Reference: reference}
-		}
-	case p.Bounded == nil && !strings.EqualFold(strings.TrimSpace(p.Strategy), rpc.OrderStrategyBoundedLimit):
-		strategy, limit, trail, notionalPrice, err = previewOrderPricing(action, orderType, p.Strategy, p.LimitPrice, p.Trail, contract, quote)
-	case orderType != rpc.OrderTypeLMT || p.Trail != nil:
-		err = errBadRequest("bounded-limit strategy prices LMT orders only")
-	default:
-		strategy = rpc.OrderStrategyBoundedLimit
-		limit, err = boundedLimitPrice(action, p.Bounded, p.LimitPrice, contract, quote)
-		notionalPrice = limit
-	}
-	if err != nil {
+	if err := s.previewResolveContract(ctx, pv); err != nil {
 		return nil, err
 	}
-	notional := float64(p.Quantity) * notionalPrice * float64(contractMultiplier(contract))
-	if isBond {
-		// Built through the one bond order shape, which refuses a quantity off
-		// the line's size grid or a price off its minimum tick.
-		if _, _, err := ibkrlib.NewBondLimitOrder(*previewIBKRContract(contract), bondRules, action, p.Quantity, limit); err != nil {
-			return nil, refusePreviewCode(previewBondOrderInvalidCode, errBadRequest(err.Error()))
-		}
-		// A buy named by identifier also pays accrued interest, bounded by
-		// one year of coupon (zero on a sweep row and on a sale).
-		notional = bondOrderNotional(p.Quantity, bondTerms, limit) + bondTerms.AccruedBound
-		if action == rpc.OrderActionBuy {
-			if err := bondBuyYieldRefusal(limit, bondTerms, s.orderNow()); err != nil {
-				return nil, err
-			}
-			bondBuyRateRisk(bondTerms, limit, contract.Currency, s.orderNow())
-		}
-	}
-
-	now := time.Now().UTC()
-	if s.now != nil {
-		now = s.now().UTC()
-	}
-	draft := rpc.OrderDraft{
-		AttachedStop:     p.AttachedStop,
-		AdaptivePriority: p.AdaptivePriority,
-		Action:           action,
-		Contract:         contract,
-		Quantity:         p.Quantity,
-		OrderType:        orderType,
-		LimitPrice:       limit,
-		Trail:            trail,
-		TriggerMethod:    triggerMethod,
-		TIF:              tif,
-		OutsideRTH:       p.OutsideRTH,
-		Strategy:         strategy,
-		OrderRef:         previewOrderRef(now),
-		OpenClose:        orderOpenCloseForEffect(position.Effect),
-		Source:           strings.TrimSpace(p.Source),
-		RegisterEntry:    p.RegisterEntry,
-		Bond:             bondTerms,
-		FX:               fxTerms,
-		Allowance:        allowance,
-	}
-	if fixedChild {
-		draft.EntryLink = replaceView.EntryLink
-		draft.FixedStopPrice = replaceView.FixedStopPrice
-		draft.OpenClose = "C"
-	}
-	if scope == rpc.OrderTokenScopeModify {
-		if err := s.validateModifyDraft(replaceView, draft); err != nil {
-			return nil, err
-		}
-		// Position-mismatch gate: position.Before is this preview's fresh
-		// positions read (the preview already failed closed above if
-		// positions were unavailable).
-		if err := s.validateProtectiveModifyQuantity(replaceView, draft, position.Before); err != nil {
-			return nil, err
-		}
-	}
-	notionalAuthority, err := s.captureOrderNotionalAuthority(ctx, previewAuthority, notional, contract.Currency, positionAuthority.BaseCurrency, timeout)
-	if err != nil {
-		return nil, previewStageRefusal(previewNotionalUnavailableCode, err)
-	}
-	var replaceTarget orderPreviewReplaceTarget
-	if scope == rpc.OrderTokenScopeModify {
-		replaceTarget = replaceTargetFromView(replaceView)
-	}
-	exitInventory := s.captureProtectiveExitInventory(ctx, status, draft, position, replaceTarget)
-	limits := s.orderLimitsInForceForPreview(ctx, positionAuthority.BaseCurrency)
-	if err := s.uncoveredShortRefusal(ctx, status, draft, position, p.HandPlaced, replaceTarget); err != nil {
+	// Read before the position: the WhatIf's answer counts as evidence of a
+	// trading permission only if orders and fills have not moved since.
+	pv.permissionBinding = s.reduceFillBinding()
+	if err := s.previewPositionImpact(ctx, pv); err != nil {
 		return nil, err
 	}
-	deltaEvidence := s.captureDeltaReductionEvidence(ctx, status, draft, position, limits, notionalAuthority)
-	if err := validateOrderRiskAuthority(limits, draft, position, notionalAuthority, positionAuthority.BaseCurrency, exitInventory, deltaEvidence); err != nil {
-		return nil, refusePreview(errBadRequest(err.Error()), orderRiskLimitBlocker(limits, err))
+	if err := s.previewOrderTerms(pv); err != nil {
+		return nil, err
 	}
-	mandateDraft := draft
-	if scope == rpc.OrderTokenScopeModify {
-		mandateDraft.OrderRef = replaceView.OrderRef
+	if err := s.previewFetchQuote(ctx, pv); err != nil {
+		return nil, err
 	}
-	// Read broker inventory and correlated fill quantities outside the wire lock.
-	if _, err := s.prepareMandatePremium(ctx, mandateDraft, position); err != nil {
-		return nil, refusePreview(errBadRequest("Mandate premium: "+err.Error()), rpc.TradingBlocker{Code: rpc.MandatePremiumBlockerCode, Message: "Mandate premium: " + err.Error(), Action: "Refresh orders and positions before adding option premium."})
+	if err := s.previewPrice(pv); err != nil {
+		return nil, err
 	}
-	brake, brakeWarnings := s.riskPolicyBrakeFor(mandateDraft, position, scope == rpc.OrderTokenScopeStage)
-	if brake != nil {
-		return nil, refusePreview(errBadRequest(brake.Message), *brake)
+	if err := s.previewDraft(pv); err != nil {
+		return nil, err
 	}
-	mandateBlocker, mandateWarning := s.mandateBudgetJudgement(mandateDraft, position)
-	if mandateBlocker != nil {
-		return nil, refusePreview(errBadRequest(mandateBlocker.Message), *mandateBlocker)
+	if err := s.previewRiskGates(ctx, pv); err != nil {
+		return nil, err
 	}
-	permissionAt := s.nowUTC()
-	var whatIf rpc.OrderWhatIfResult
-	if scope == rpc.OrderTokenScopeModify {
-		whatIf, err = s.fetchModifyPreviewWhatIfBound(ctx, status, replaceView, draft, timeout, previewAuthority)
-	} else {
-		whatIf, err = s.fetchPreviewWhatIfBound(ctx, status, draft, timeout, previewAuthority)
+	if err := s.previewWhatIf(ctx, pv); err != nil {
+		return nil, err
 	}
-	if err != nil {
-		return nil, previewStageRefusal(previewWhatIfFailedCode, err)
+	if err := s.previewBrokerAnswerGates(ctx, pv); err != nil {
+		return nil, err
 	}
-	if scope == rpc.OrderTokenScopeStage {
-		if err := validateStageOrderDraft(draft); err != nil {
-			return nil, err
-		}
-		if waiting, ok := s.orders.orderStaging.snapshot().waitingFor(draft.Contract.Symbol, draft.Contract.Currency, status.Account, s.orderNow()); ok {
-			return nil, refusePreviewCode(orderStagingRefusedCode, errStagedSameUnderlying(waiting))
-		}
-	} else if stagedRefusalApplies(p.HandPlaced, scope, draft.Source) {
-		if err := s.handPlacedStagedRefusal(draft, scope, replaceView.Quantity); err != nil {
-			return nil, refusePreviewCode(stagedOrderWaitingCode, errBadRequest(err.Error()))
-		}
+	if err := s.previewStockAdd(ctx, pv); err != nil {
+		return nil, err
 	}
-	if previewAuthority != nil && !s.orderPreviewBrokerAuthorityCurrent(previewAuthority) {
-		return nil, refusePreviewCode(previewBrokerSessionChangedCode, fmt.Errorf("%w: broker session changed during permission preview", ErrTradingDisabled))
+	if err := s.previewMintToken(pv); err != nil {
+		return nil, err
 	}
-	// Non-futures permissions are learned only from requested previews. Let
-	// their fresh WhatIf answer replace an old denial before applying it;
-	// an inconclusive answer keeps the denial and cannot mint a token.
-	// Modification previews supply the same permission evidence; an
-	// accepted reduce or close supplies none.
-	s.noteBoundBrokerPermissionPreview(ctx, status, draft, positionAuthority, previewAuthority, permissionBinding, whatIf, permissionAt)
-	if b := s.brokerPermissionBlocker(contract); b != nil && position.Effect != rpc.OrderPositionEffectReduce && position.Effect != rpc.OrderPositionEffectClose {
-		return nil, refusePreview(errBadRequest(b.Message), *b)
+	if err := s.previewRecord(pv); err != nil {
+		return nil, err
 	}
-	if bondRequest != nil && action == rpc.OrderActionBuy && whatIf.Status == rpc.OrderWhatIfStatusAccepted {
-		// The order unit is an assumption (A5); the broker's own margin figure
-		// must agree with the order's value before a token is minted.
-		if message, ok := bondWhatIfUnitCheck(whatIf, bondTerms, notional, notionalAuthority.BaseNotional, contract.Currency, positionAuthority.BaseCurrency); !ok {
-			return nil, refusePreview(errBadRequest(message), rpc.TradingBlocker{Code: previewBondUnitMismatchCode, Message: message,
-				Action: "Do not buy: the bond's order unit may not be what Canary assumes. Keep the preview output for the fix."})
-		}
-	}
-	if p.Add || s.stockAddRequired(draft, position) {
-		if scope != rpc.OrderTokenScopePlace && scope != rpc.OrderTokenScopeStage {
-			return nil, errBadRequest("An Add order needs a new exact review; modification is not supported")
-		}
-		evidence, addErr := s.validateStockAddDraft(ctx, draft, whatIf)
-		if addErr != nil {
-			return nil, refusePreviewCode("stock_add_held", addErr)
-		}
-		if evidence.input.CurrentQuantity != position.Before {
-			return nil, refusePreviewCode("stock_add_changed", fmt.Errorf("position changed while preparing Add"))
-		}
-		draft.Add = &evidence.review
-		if scope == rpc.OrderTokenScopeStage && len(draft.Add.Plan.Warnings) > 0 {
-			// A placed Add needs its warnings acknowledged by the person; a
-			// staged one has nobody to ask before it is written.
-			return nil, refusePreviewCode(orderStagingRefusedCode, fmt.Errorf("%w: this buy adds to a position and its review carries warnings; place it yourself in TWS", errStagingRefused))
-		}
-	}
-	if p.AttachedStop != nil {
-		if scope != rpc.OrderTokenScopePlace || draft.Add == nil {
-			return nil, errBadRequest("attached stop requires a new stock Add review")
-		}
-		if err := s.validateProtectedStockAdd(ctx, previewAuthority, draft); err != nil {
-			return nil, err
-		}
-		scope = rpc.OrderTokenScopeProtectedAdd
-	}
-	if previewAuthority != nil && !s.orderPreviewBrokerAuthorityCurrent(previewAuthority) {
-		return nil, refusePreviewCode(previewBrokerSessionChangedCode, fmt.Errorf("%w: broker session changed before preview token mint", ErrTradingDisabled))
-	}
-	if _, currentControlGeneration := s.effectiveTradingControlSnapshot(); currentControlGeneration != tradingControlGeneration {
-		return nil, refusePreviewCode(tradingControlsChangedBlockerCode, fmt.Errorf("%w: trading controls changed during preview; refresh and retry", ErrTradingDisabled))
-	}
-	token, tokenID, expiresAt, err := s.orders.orderTokens.mint(orderPreviewTokenPayload{
-		Scope:                    scope,
-		Mode:                     status.Mode,
-		Account:                  status.Account,
-		Endpoint:                 status.Endpoint,
-		ClientID:                 status.ClientID,
-		Draft:                    draft,
-		Quote:                    quote,
-		Position:                 position,
-		HandPlaced:               p.HandPlaced,
-		PortfolioGeneration:      positionAuthority.Generation,
-		PortfolioAccount:         positionAuthority.Health.Account,
-		PortfolioEvidenceAt:      positionAuthority.EvidenceAt,
-		BaseCurrency:             positionAuthority.BaseCurrency,
-		BaseCurrencyProvenance:   positionAuthority.BaseCurrencyProvenance,
-		TradingControlGeneration: tradingControlGeneration,
-		Notional:                 notional,
-		NotionalAuthority:        notionalAuthority,
-		WhatIf:                   whatIf,
-		WhatIfStatus:             whatIf.Status,
-		Replace:                  replaceTargetFromView(replaceView),
-	})
-	if err != nil {
-		return nil, refusePreviewCode(previewTokenUnavailableCode, fmt.Errorf("%w: %v", ErrTradingDisabled, err))
-	}
-	if err := s.orders.orderJournal.Append(orderJournalEvent{
-		At:               now,
-		Type:             orderJournalEventPreviewed,
-		AdaptivePriority: draft.AdaptivePriority,
-		Add:              rpc.CloneAddReview(draft.Add),
-		OrderRef:         draft.OrderRef,
-		PreviewTokenID:   tokenID,
-		ClientID:         status.ClientID,
-		Account:          status.Account,
-		Endpoint:         status.Endpoint,
-		Mode:             status.Mode,
-		Symbol:           draft.Contract.Symbol,
-		SecType:          draft.Contract.SecType,
-		ConID:            draft.Contract.ConID,
-		Exchange:         draft.Contract.Exchange,
-		PrimaryExch:      draft.Contract.PrimaryExch,
-		Currency:         draft.Contract.Currency,
-		LocalSymbol:      draft.Contract.LocalSymbol,
-		TradingClass:     draft.Contract.TradingClass,
-		Expiry:           draft.Contract.Expiry,
-		Strike:           draft.Contract.Strike,
-		Right:            draft.Contract.Right,
-		Multiplier:       draft.Contract.Multiplier,
-		Action:           draft.Action,
-		OrderType:        draft.OrderType,
-		TIF:              draft.TIF,
-		TriggerMethod:    draft.TriggerMethod,
-		OutsideRTH:       draft.OutsideRTH,
-		Quantity:         float64(draft.Quantity),
-		LimitPrice:       draft.LimitPrice,
-		Trail:            cloneTrailSpec(draft.Trail),
-		OpenClose:        draft.OpenClose,
-		Source:           draft.Source,
-		Message:          previewWhatIfJournalMessage(whatIf),
-		Quote:            fillQuoteAtEvent(quote, now),
-	}); err != nil {
-		return nil, refusePreviewCode("order_journal_unavailable", fmt.Errorf("%w: append preview journal: %v", ErrTradingDisabled, err))
-	}
-
-	warnings := append([]rpc.DataWarning{}, quote.Warnings...)
-	if draft.Add != nil {
-		for _, warning := range draft.Add.Plan.Warnings {
-			warnings = append(warnings, rpc.DataWarning{Code: "add_" + warning.Code, Severity: "warning", Message: warning.Message})
-		}
-	}
-	warnings = append(warnings, previewWhatIfWarnings(whatIf)...)
-	if p.OutsideRTH {
-		warnings = append(warnings, rpc.DataWarning{
-			Code:     "outside_rth_requested",
-			Severity: "info",
-			Message:  "outside_rth=true was explicitly requested. On a US stock the order works before the open and after the close today and ends at 20:00 New York; it is not sent while it would work in the night session.",
-		})
-	}
-	warnings = append(warnings, rulebookPreviewWarnings(s.rulesForPreview(ctx), draft, position)...)
-	warnings = append(warnings, brakeWarnings...)
-	if mandateWarning != nil {
-		warnings = append(warnings, *mandateWarning)
-	}
-	tokenMinted := token != "" && tokenID != ""
-	submitEligible := tokenMinted && whatIf.Status == rpc.OrderWhatIfStatusAccepted && !whatIf.RequiredForSubmit
-
-	maxNotional := limits.CapBase
-	return &rpc.OrderPreviewResult{
-		PreviewToken:          token,
-		PreviewTokenID:        tokenID,
-		PreviewTokenScope:     scope,
-		PreviewTokenExpiresAt: expiresAt,
-		TokenMinted:           tokenMinted,
-		SubmitEligible:        submitEligible,
-		Executable:            submitEligible,
-		Mode:                  status.Mode,
-		Account:               status.Account,
-		Endpoint:              status.Endpoint,
-		ClientID:              status.ClientID,
-		Draft:                 draft,
-		Quote:                 quote,
-		Position:              position,
-		Notional:              notional,
-		NotionalCurrency:      notionalAuthority.ContractCurrency,
-		NotionalBase:          notionalAuthority.BaseNotional,
-		BaseCurrency:          notionalAuthority.BaseCurrency,
-		FXRate:                notionalAuthority.BasePerContract,
-		FXEvidenceAt:          notionalAuthority.EvidenceAt,
-		FXDataType:            notionalAuthority.DataType,
-		FXSource:              notionalAuthority.Source,
-		MaxNotional:           maxNotional,
-		WhatIf:                whatIf,
-		Warnings:              warnings,
-		AsOf:                  now,
-	}, nil
+	return s.previewResult(ctx, pv), nil
 }
 
 //lint:ignore U1000 used by trading-tag order placement paths
