@@ -123,47 +123,36 @@ func number(args []string, i int) (float64, error) {
 	return strconv.ParseFloat(args[i], 64)
 }
 
+// ctlMinArgs is how many arguments a command needs at least; a command not
+// listed runs without any.
+var ctlMinArgs = map[string]int{
+	"quote": 2, "session": 2, "feed": 2, "spread": 2, "outside-order": 4, "transmit": 1, "churn": 1, "fault": 1,
+	"cancel-confirm": 1, "link": 1, "fill": 1, "cash": 2, "position": 2, "options": 1, "account": 1,
+}
+
 // control applies one command to the simulator.
 func control(sim *twssim.Server, args []string, now time.Time) (any, error) {
 	if len(args) == 0 {
 		return nil, errors.New(ctlUsage)
 	}
-	need := func(n int) error {
-		if len(args) < n {
-			return fmt.Errorf("%s needs %d arguments\n%s", args[0], n-1, ctlUsage)
-		}
-		return nil
+	if n := ctlMinArgs[args[0]]; len(args) <= n {
+		return nil, fmt.Errorf("%s needs %d arguments\n%s", args[0], n, ctlUsage)
 	}
 	switch args[0] {
 	case "quote":
-		if err := need(3); err != nil {
-			return nil, err
-		}
-		last, err1 := number(args, 2)
-		bid, err2 := number(args, 3)
-		ask, err3 := number(args, 4)
-		if err := errors.Join(err1, err2, err3); err != nil {
-			return nil, err
-		}
-		return nil, sim.Book().SetQuote(args[1], bid, ask, last)
+		return nil, controlQuote(sim, args)
 	case "session":
-		if err := need(3); err != nil {
-			return nil, err
-		}
 		return nil, sim.SimulateSession(args[1], now, args[2:]...)
-	case "feed", "spread":
-		if err := need(3); err != nil {
+	case "feed":
+		conID, err := listedConID(sim, args[1])
+		if err != nil {
 			return nil, err
 		}
-		conID, err := strconv.Atoi(args[1])
+		return nil, sim.SetFeed(conID, args[2])
+	case "spread":
+		conID, err := listedConID(sim, args[1])
 		if err != nil {
-			var ok bool
-			if conID, ok = sim.Book().StockConID(args[1]); !ok {
-				return nil, fmt.Errorf("%s is not a listed stock", args[1])
-			}
-		}
-		if args[0] == "feed" {
-			return nil, sim.SetFeed(conID, args[2])
+			return nil, err
 		}
 		pct, err := strconv.ParseFloat(args[2], 64)
 		if err != nil {
@@ -171,91 +160,39 @@ func control(sim *twssim.Server, args []string, now time.Time) (any, error) {
 		}
 		return nil, sim.SetSpread(conID, pct)
 	case "outside-order":
-		if err := need(5); err != nil {
-			return nil, err
-		}
-		conID, err := strconv.Atoi(args[1])
-		if err != nil {
-			return nil, err
-		}
-		qty, err1 := number(args, 3)
-		limit, err2 := number(args, 4)
-		if err := errors.Join(err1, err2); err != nil {
-			return nil, err
-		}
-		id, err := sim.AddOutsideOrder(conID, strings.ToUpper(args[2]), qty, limit)
-		return map[string]int{"order_id": id}, err
+		return controlOutsideOrder(sim, args)
 	case "transmit":
-		if err := need(2); err != nil {
-			return nil, err
-		}
 		id, err := strconv.Atoi(args[1])
 		if err != nil {
 			return nil, err
 		}
 		return map[string]int{"order_id": id}, sim.TransmitHeld(id)
 	case "churn":
-		if err := need(2); err != nil {
-			return nil, err
-		}
 		n, err := strconv.Atoi(args[1])
 		if err != nil || n < 1 {
 			return nil, fmt.Errorf("churn needs a positive count")
 		}
 		return map[string]int{"frames": sim.Churn(n)}, nil
 	case "fault":
-		if err := need(2); err != nil {
-			return nil, err
-		}
-		f := twssim.Fault{Kind: args[1]}
-		if len(args) > 2 {
-			f.Code, _ = strconv.Atoi(args[2])
-		}
-		f.Quantity, _ = number(args, 3)
-		if len(args) > 4 {
-			f.Message = strings.Join(args[4:], " ")
-		}
-		sim.ArmFault(f)
-		return f, nil
+		return controlFault(sim, args), nil
 	case "cancel-confirm":
-		if err := need(2); err != nil {
-			return nil, err
-		}
 		id, err := strconv.Atoi(args[1])
 		if err != nil {
 			return nil, err
 		}
 		return nil, sim.ConfirmCancel(id)
 	case "link":
-		if err := need(2); err != nil {
-			return nil, err
-		}
 		if args[1] == "break" {
 			sim.BreakLink()
 			return nil, nil
 		}
 		return nil, sim.RestoreLink(args[1])
 	case "fill":
-		if err := need(2); err != nil {
-			return nil, err
-		}
-		id, err := strconv.Atoi(args[1])
-		if err != nil {
-			return nil, err
-		}
-		qty, err1 := number(args, 2)
-		price, err2 := number(args, 3)
-		if err := errors.Join(err1, err2); err != nil {
-			return nil, err
-		}
-		return nil, sim.Fill(id, qty, price)
+		return nil, controlFill(sim, args)
 	case "endday":
 		sim.EndDay()
 		return nil, nil
 	case "cash":
-		if err := need(3); err != nil {
-			return nil, err
-		}
 		amount, err := strconv.ParseFloat(args[2], 64)
 		if err != nil {
 			return nil, err
@@ -282,63 +219,130 @@ func control(sim *twssim.Server, args []string, now time.Time) (any, error) {
 		sim.DropSessions()
 		return nil, nil
 	case "position":
-		if err := need(3); err != nil {
-			return nil, err
-		}
-		qty, err := strconv.ParseFloat(args[2], 64)
-		if err != nil {
-			return nil, err
-		}
-		avg, _ := number(args, 3)
-		conID, err := strconv.Atoi(args[1])
-		if err != nil {
-			var ok bool
-			if conID, ok = sim.Book().StockConID(args[1]); !ok {
-				return nil, fmt.Errorf("%s is not a listed stock", args[1])
-			}
-		}
-		if _, listed := sim.Book().Contract(conID); !listed {
-			return nil, fmt.Errorf("contract %d is not listed", conID)
-		}
-		if qty == 0 {
-			sim.Book().ClosePosition(conID)
-		} else {
-			sim.Book().SetPosition(conID, qty, avg)
-		}
-		sim.PushAccount()
-		return nil, nil
+		return nil, controlPosition(sim, args)
 	case "options":
-		if err := need(2); err != nil {
-			return nil, err
-		}
-		conID, ok := sim.Book().StockConID(args[1])
-		if !ok {
-			return nil, fmt.Errorf("%s is not a listed stock", args[1])
-		}
-		in, _ := sim.Book().Contract(conID)
-		var strikes []float64
-		for _, a := range args[2:] {
-			k, err := strconv.ParseFloat(a, 64)
-			if err != nil {
-				return nil, err
-			}
-			strikes = append(strikes, k)
-		}
-		if len(strikes) == 0 {
-			strikes = twssim.DefaultStrikes(in.Price)
-		}
-		return nil, sim.Book().ListOptions(conID, twssim.OptionExpiries(now), strikes)
+		return nil, controlOptions(sim, args, now)
 	case "clock":
 		return simulatedClock(args[1:])
 	case "account":
-		if err := need(2); err != nil {
-			return nil, err
-		}
 		sim.Book().SetAccount(strings.ToUpper(args[1]))
 		sim.DropSessions()
 		return nil, nil
 	}
 	return nil, fmt.Errorf("unknown command %q\n%s", args[0], ctlUsage)
+}
+
+// listedConID reads a contract argument: a contract ID as it is, or the
+// symbol of a listed stock.
+func listedConID(sim *twssim.Server, arg string) (int, error) {
+	if conID, err := strconv.Atoi(arg); err == nil {
+		return conID, nil
+	}
+	conID, ok := sim.Book().StockConID(arg)
+	if !ok {
+		return 0, fmt.Errorf("%s is not a listed stock", arg)
+	}
+	return conID, nil
+}
+
+// controlQuote applies quote SYMBOL LAST [BID ASK].
+func controlQuote(sim *twssim.Server, args []string) error {
+	last, err1 := number(args, 2)
+	bid, err2 := number(args, 3)
+	ask, err3 := number(args, 4)
+	if err := errors.Join(err1, err2, err3); err != nil {
+		return err
+	}
+	return sim.Book().SetQuote(args[1], bid, ask, last)
+}
+
+// controlOutsideOrder applies outside-order CONID BUY|SELL QTY LIMIT.
+func controlOutsideOrder(sim *twssim.Server, args []string) (any, error) {
+	conID, err := strconv.Atoi(args[1])
+	if err != nil {
+		return nil, err
+	}
+	qty, err1 := number(args, 3)
+	limit, err2 := number(args, 4)
+	if err := errors.Join(err1, err2); err != nil {
+		return nil, err
+	}
+	id, err := sim.AddOutsideOrder(conID, strings.ToUpper(args[2]), qty, limit)
+	return map[string]int{"order_id": id}, err
+}
+
+// controlFault applies fault KIND [CODE] [QTY] [MSG] and returns the fault as
+// it was read; a code or quantity that is no number counts as none.
+func controlFault(sim *twssim.Server, args []string) twssim.Fault {
+	f := twssim.Fault{Kind: args[1]}
+	if len(args) > 2 {
+		f.Code, _ = strconv.Atoi(args[2])
+	}
+	f.Quantity, _ = number(args, 3)
+	if len(args) > 4 {
+		f.Message = strings.Join(args[4:], " ")
+	}
+	sim.ArmFault(f)
+	return f
+}
+
+// controlFill applies fill ORDERID [QTY] [PRICE].
+func controlFill(sim *twssim.Server, args []string) error {
+	id, err := strconv.Atoi(args[1])
+	if err != nil {
+		return err
+	}
+	qty, err1 := number(args, 2)
+	price, err2 := number(args, 3)
+	if err := errors.Join(err1, err2); err != nil {
+		return err
+	}
+	return sim.Fill(id, qty, price)
+}
+
+// controlPosition applies position SYM|CONID QTY [AVGCOST] and streams the
+// account.
+func controlPosition(sim *twssim.Server, args []string) error {
+	qty, err := strconv.ParseFloat(args[2], 64)
+	if err != nil {
+		return err
+	}
+	avg, _ := number(args, 3)
+	conID, err := listedConID(sim, args[1])
+	if err != nil {
+		return err
+	}
+	if _, listed := sim.Book().Contract(conID); !listed {
+		return fmt.Errorf("contract %d is not listed", conID)
+	}
+	if qty == 0 {
+		sim.Book().ClosePosition(conID)
+	} else {
+		sim.Book().SetPosition(conID, qty, avg)
+	}
+	sim.PushAccount()
+	return nil
+}
+
+// controlOptions applies options SYM [STRIKE...].
+func controlOptions(sim *twssim.Server, args []string, now time.Time) error {
+	conID, ok := sim.Book().StockConID(args[1])
+	if !ok {
+		return fmt.Errorf("%s is not a listed stock", args[1])
+	}
+	in, _ := sim.Book().Contract(conID)
+	var strikes []float64
+	for _, a := range args[2:] {
+		k, err := strconv.ParseFloat(a, 64)
+		if err != nil {
+			return err
+		}
+		strikes = append(strikes, k)
+	}
+	if len(strikes) == 0 {
+		strikes = twssim.DefaultStrikes(in.Price)
+	}
+	return sim.Book().ListOptions(conID, twssim.OptionExpiries(now), strikes)
 }
 
 // clockReading is what `ctl clock` answers.
