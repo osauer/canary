@@ -15,6 +15,7 @@ import (
 	"net"
 	"net/http"
 	"net/url"
+	"path"
 	"strings"
 	"sync"
 	"time"
@@ -519,7 +520,11 @@ func (w *Worker) serveRequest(ctx context.Context, reqFrame frame, send frameSen
 		localReq.Host = u.Host
 	}
 
-	res, err := w.httpClient.Do(localReq)
+	originClient := *w.httpClient
+	originClient.CheckRedirect = func(*http.Request, []*http.Request) error {
+		return http.ErrUseLastResponse
+	}
+	res, err := originClient.Do(localReq)
 	if err != nil {
 		return send(ctx, frame{Type: "response_error", ID: reqFrame.ID, Status: http.StatusBadGateway, Error: err.Error()})
 	}
@@ -646,17 +651,26 @@ func (w *Worker) routeTTLDuration() time.Duration {
 }
 
 func forwardableAppPath(raw string) bool {
+	if strings.Contains(raw, `\`) {
+		return false
+	}
 	u, err := url.ParseRequestURI(raw)
-	if err != nil {
+	if err != nil || strings.Contains(u.Path, `\`) {
 		return false
 	}
 	p := u.Path
+	if p == "" || p[0] != '/' || path.Clean(p) != p {
+		return false
+	}
 	// Local-control surfaces must not be reachable through the relay:
 	// forwarded requests arrive from loopback and would pass the local gate.
 	// The diagnostic push fans out to every subscription, so it stays a
 	// local operator act (`canary app push-test`); the phone's own receipt
 	// route /api/push/ack stays forwardable.
-	if p == "/api/pairing/sessions" || p == "/api/devices" || strings.HasPrefix(p, "/api/devices/") || p == "/api/app-status" || p == "/api/push/diagnostic" {
+	if p == "/api/pairing/sessions" || strings.HasPrefix(p, "/api/pairing/") ||
+		p == "/api/devices" || strings.HasPrefix(p, "/api/devices/") ||
+		p == "/api/app-status" || strings.HasPrefix(p, "/api/app-status/") ||
+		p == "/api/push/diagnostic" || strings.HasPrefix(p, "/api/push/diagnostic/") {
 		return false
 	}
 	if p == "/" || p == "/pair.html" || strings.HasPrefix(p, "/api/") {

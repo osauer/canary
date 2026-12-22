@@ -29,4 +29,17 @@ func TestWatchlistClientReadsCanonicalEmptyWithoutModelMutation(t *testing.T) {
 			}
 		}
 	}
+
+	s.Handle("watchlist.list", func(context.Context, json.RawMessage) (json.RawMessage, error) {
+		return nil, canarytest.Fail("daemon_unavailable", "down")
+	})
+	if got, err := c.Watchlist(t.Context()); err == nil || got != nil {
+		t.Fatalf("Watchlist error returned (%+v, %v), want (nil, err)", got, err)
+	}
+	s.Handle("watchlist.replace", func(context.Context, json.RawMessage) (json.RawMessage, error) {
+		return nil, canarytest.Fail(canary.CodeWatchlistConflict, "stale")
+	})
+	if got, err := c.ReplaceWatchlist(t.Context(), canary.WatchlistReplaceRequest{ExpectedRevision: 1, RequestID: "req-1"}); err == nil || got != nil {
+		t.Fatalf("ReplaceWatchlist error returned (%+v, %v), want (nil, err)", got, err)
+	}
 }

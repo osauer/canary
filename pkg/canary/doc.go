@@ -10,12 +10,13 @@
 // prints.
 //
 // Outside the catalogue, the client carries the methods Desk's console
-// calls: cash policy and cash-sweep preferences, the watchlist (read only),
-// entry setups and their markouts, proposal vetoes, the Desk mandate and its
-// overrides, and Desk execution. Capability to call a method is not
-// authority. A write takes effect only with what the daemon asks of it: the
-// owner's confirmation on a paired device, or for Desk execution the
-// standing mandate the owner confirmed on a device. The daemon keeps every
+// calls: cash policy and cash-sweep preferences, the watchlist and holding
+// locks, surface revision streaming (SubscribeRevisions), market/add/spreads
+// and lending reads, entry setups and their markouts, proposal vetoes, the
+// Desk mandate and its overrides, and Desk execution. Capability to call a
+// method is not authority. A write takes effect only with what the daemon asks
+// of it: the owner's confirmation on a paired device, or for Desk execution
+// the standing mandate the owner confirmed on a device. The daemon keeps every
 // account, mode, policy and broker gate and checks them again on each call;
 // this package restates none of them.
 //

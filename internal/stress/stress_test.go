@@ -559,3 +559,19 @@ func TestQuietTapeRowSaysVIXWasNotRead(t *testing.T) {
 		t.Fatalf("both read: %+v", row)
 	}
 }
+
+func TestStressOptionDTECountsCalendarDaysAcrossDSTSpringForward(t *testing.T) {
+	t.Parallel()
+	ny, err := time.LoadLocation("America/New_York")
+	if err != nil {
+		t.Fatalf("LoadLocation: %v", err)
+	}
+	// Saturday 2026-03-07 -> Monday 2026-03-09 crosses US spring-forward DST
+	// (47 wall-clock hours across 2 calendar days).
+	now := time.Date(2026, time.March, 7, 15, 30, 0, 0, ny)
+	for _, expiry := range []string{"20260309", "2026-03-09"} {
+		if dte, ok := stressOptionDTE(expiry, now); !ok || dte != 2 {
+			t.Errorf("stressOptionDTE(%q, %s) = (%d, %v), want (2, true)", expiry, now, dte, ok)
+		}
+	}
+}

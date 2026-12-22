@@ -16,7 +16,7 @@ const PushDiagnosticPath = "/api/push/diagnostic"
 // to every active subscription, journaled and acknowledged like an alert but
 // never counted as one.
 func (h *handler) handleLocalPushDiagnostic(w nethttp.ResponseWriter, r *nethttp.Request) {
-	if !isLocalMac(r.RemoteAddr) {
+	if !isDirectLocalMacRequest(r) {
 		writeError(w, nethttp.StatusForbidden, "diagnostic push is local-Mac only")
 		return
 	}

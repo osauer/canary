@@ -79,17 +79,67 @@ func TestConnectOnceUsesConfiguredHTTPClientForWebSocketUpgrade(t *testing.T) {
 func TestForwardableAppPathKeepsLocalControlOffTheRelay(t *testing.T) {
 	t.Parallel()
 	for path, want := range map[string]bool{
-		"/api/push/ack":          true,
-		"/api/push/test":         true,
-		"/api/alerts":            true,
-		"/api/push/diagnostic":   false,
-		"/api/push/diagnostic?x": false,
-		"/api/app-status":        false,
-		"/api/devices/prune":     false,
-		"/api/pairing/sessions":  false,
+		"/api/push/ack":              true,
+		"/api/push/test":             true,
+		"/api/alerts":                true,
+		"/api/push/diagnostic":       false,
+		"/api/push/diagnostic?x":     false,
+		"/api/push/diagnostic/":      false,
+		"/api/app-status":            false,
+		"/api/app-status/":           false,
+		"/api/devices":               false,
+		"/api/devices/prune":         false,
+		"/api/pairing/sessions":      false,
+		"/api/pairing/sessions/":     false,
+		"/api//pairing/sessions":     false,
+		"/api/./pairing/sessions":    false,
+		"/api/x/../pairing/sessions": false,
+		"/api//devices":              false,
+		"/api//app-status":           false,
+		"/api//push/diagnostic":      false,
+		`/api\pairing\sessions`:      false,
 	} {
 		if got := forwardableAppPath(path); got != want {
 			t.Errorf("forwardableAppPath(%q) = %v, want %v", path, got, want)
 		}
+	}
+}
+
+func TestServeRequestDoesNotFollowOriginRedirects(t *testing.T) {
+	t.Parallel()
+	pairingReached := false
+	origin := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/api/pairing/sessions":
+			pairingReached = true
+			w.WriteHeader(http.StatusOK)
+		default:
+			http.Redirect(w, r, "/api/pairing/sessions", http.StatusTemporaryRedirect)
+		}
+	}))
+	defer origin.Close()
+
+	w, err := NewWorker(WorkerOptions{OriginURL: origin.URL, BaseURL: "https://relay.example"})
+	if err != nil {
+		t.Fatalf("NewWorker: %v", err)
+	}
+	var frames []frame
+	err = w.serveRequest(t.Context(), frame{
+		Type:   "request",
+		ID:     "req-1",
+		Method: http.MethodPost,
+		Path:   "/api/bootstrap",
+	}, func(_ context.Context, f frame) error {
+		frames = append(frames, f)
+		return nil
+	})
+	if err != nil {
+		t.Fatalf("serveRequest: %v", err)
+	}
+	if pairingReached {
+		t.Fatal("relay worker followed a loopback redirect onto /api/pairing/sessions")
+	}
+	if len(frames) == 0 || frames[0].Type != "response_start" || frames[0].Status != http.StatusTemporaryRedirect {
+		t.Fatalf("frames = %+v, want unfollowed 307 response_start", frames)
 	}
 }

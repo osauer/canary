@@ -87,6 +87,12 @@ func TestReadFrameRefusesEveryMalformedHeader(t *testing.T) {
 			}
 		})
 	}
+	// A truncated body is both an ErrFrame and io.ErrUnexpectedEOF, as
+	// ReadFrame's contract documents.
+	truncatedBody := mutate(func(r []byte) { binary.LittleEndian.PutUint32(r[12:], 5) })
+	if _, err := ReadFrame(bytes.NewReader(truncatedBody)); !errors.Is(err, ErrFrame) || !errors.Is(err, io.ErrUnexpectedEOF) {
+		t.Fatalf("truncated body error = %v, want both ErrFrame and io.ErrUnexpectedEOF", err)
+	}
 	// A length shorter than the body reads the declared bytes and refuses
 	// on the SHA-1: the remainder is the next frame's problem, not silently
 	// swallowed.

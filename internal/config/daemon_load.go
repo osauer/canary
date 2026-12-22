@@ -21,17 +21,19 @@ import (
 // an unrelated section never blocks exits, trims or reads.
 
 // identityPins are the keys that decide which broker account Canary acts on:
-// the gateway endpoint, account, client and transport pins, and the
-// paper/live pin.
+// the broker selector, the gateway or OpenD endpoint, account, client and
+// transport pins, and the paper/live pin.
 var identityPins = map[string][]string{
 	"gateway": {"host", "port", "account", "client_id", "tls"},
 	"trading": {"mode"},
+	"broker":  {"kind"},
+	"opend":   {"host", "port", "account", "client_id"},
 }
 
 // pinNames are the leaf names of the identity pins. One outside its table is
 // a pin Canary would not read, so it stops the daemon rather than letting
 // discovery pick an account on its own.
-var pinNames = []string{"host", "port", "account", "client_id", "tls", "mode"}
+var pinNames = []string{"host", "port", "account", "client_id", "tls", "mode", "kind"}
 
 // Issue is one part of config.toml the daemon could not read. The daemon
 // starts on Canary's default for that part and reports the issue.
@@ -112,6 +114,7 @@ func decodeForDaemon(path string, md toml.MetaData, root map[string]toml.Primiti
 		"auto_trade": reflect.ValueOf(&cfg.AutoTrade).Elem(), "opportunities": reflect.ValueOf(&cfg.Opportunities).Elem(),
 		"flex": reflect.ValueOf(&cfg.Flex).Elem(), "spx": reflect.ValueOf(&cfg.SPX).Elem(),
 		"cash_ledger": reflect.ValueOf(&cfg.CashLedger).Elem(),
+		"broker":      reflect.ValueOf(&cfg.Broker).Elem(), "opend": reflect.ValueOf(&cfg.OpenD).Elem(),
 	}
 	fail := func(format string, args ...any) (*Config, []Issue, error) {
 		return nil, nil, &IdentityError{Path: path, Detail: fmt.Sprintf(format, args...)}
@@ -286,9 +289,9 @@ func splitTOMLTables(doc string) []tomlChunk {
 	return chunks
 }
 
-// identityHint matches a line that opens [gateway] or [trading] or assigns
-// a pin name.
-var identityHint = regexp.MustCompile(`(?m)^\s*(\[\[?\s*"?(gateway|trading)"?\s*[\].]|"?(host|port|account|client_id|tls|mode)"?\s*=)`)
+// identityHint matches a line that opens an identity table ([gateway],
+// [trading], [broker] or [opend]) or assigns a pin name.
+var identityHint = regexp.MustCompile(`(?m)^\s*(\[\[?\s*"?(gateway|trading|broker|opend)"?\s*[\].]|"?(host|port|account|client_id|tls|mode|kind)"?\s*=)`)
 
 // salvageForDaemon reads a document that does not parse as a whole, one
 // table at a time. It succeeds only when the root and every [gateway] and

@@ -4,12 +4,13 @@
 package risk
 
 import (
-	"github.com/BurntSushi/toml"
-
+	"math"
 	"strconv"
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/BurntSushi/toml"
 )
 
 func etDate(y int, m time.Month, d int) time.Time {
@@ -883,5 +884,21 @@ func TestEarningsRulesNameAKeptPrintWhileUnknown(t *testing.T) {
 		if strings.Contains(notes, "not published by the provider") {
 			t.Fatalf("%s still reads a kept print as not published: %q", id, notes)
 		}
+	}
+}
+
+func TestRulebookFailsClosedOnNonFiniteTapeAndFXInputs(t *testing.T) {
+	pol := limitsAllModes(RuleModeTrack)
+
+	in := healthyInputs()
+	in.NonBaseNLVBase = new(math.NaN())
+	if row := rowByID(t, EvaluateRulebook(in, pol), RuleFXExposure); row.Status != RuleStatusUnknown || row.Reason != "fx_unavailable" {
+		t.Fatalf("NaN NonBaseNLVBase: fx_exposure = %s/%s (observed=%v), want unknown/fx_unavailable", row.Status, row.Reason, row.Observed)
+	}
+
+	in = healthyInputs()
+	in.SPYDayChangePct = new(math.Inf(1))
+	if row := rowByID(t, EvaluateRulebook(in, pol), RuleRedOnGreen); row.Status != RuleStatusUnknown || row.Reason != "no_spy_tape" {
+		t.Fatalf("Inf SPYDayChangePct: red_on_green = %s/%s, want unknown/no_spy_tape", row.Status, row.Reason)
 	}
 }

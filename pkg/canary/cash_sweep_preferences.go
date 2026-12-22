@@ -23,25 +23,19 @@ const CodeSettingsConflict = "settings_conflict"
 // CashSweepPreferences reads runtime ordering preferences independently of
 // proposal/risk readiness. This method is outside the MCP catalogue.
 func (c *Client) CashSweepPreferences(ctx context.Context) (*CashSweepPreferences, error) {
-	conn, err := c.connect(ctx)
-	if err != nil {
+	var out CashSweepPreferences
+	if err := rpc.Call(ctx, rpc.CallerFunc(c.callPrivate), api.CashSweepPreferencesGet, rpc.NoParams{}, &out); err != nil {
 		return nil, err
 	}
-	defer conn.Close()
-	var out CashSweepPreferences
-	err = rpc.Call(ctx, conn, api.CashSweepPreferencesGet, rpc.NoParams{}, &out)
-	return &out, daemonError(err)
+	return &out, nil
 }
 
 // SetCashSweepPriority is restricted to an ordering preference. It claims no
 // human-terminal origin, and cannot change a protection policy or broker gate.
 func (c *Client) SetCashSweepPriority(ctx context.Context, in SetCashSweepPriorityRequest) (*CashSweepPreferences, error) {
-	conn, err := c.connect(ctx)
-	if err != nil {
+	var out CashSweepPreferences
+	if err := rpc.Call(ctx, rpc.CallerFunc(c.callPrivate), api.CashSweepPrioritySet, in, &out); err != nil {
 		return nil, err
 	}
-	defer conn.Close()
-	var out CashSweepPreferences
-	err = rpc.Call(ctx, conn, api.CashSweepPrioritySet, in, &out)
-	return &out, daemonError(err)
+	return &out, nil
 }

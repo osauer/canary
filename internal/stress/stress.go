@@ -763,8 +763,10 @@ func stressOptionDTE(expiry string, now time.Time) (int, bool) {
 		return 0, false
 	}
 	y, m, d := now.In(loc).Date()
-	start := time.Date(y, m, d, 0, 0, 0, 0, loc)
-	return int(t.Sub(start).Hours() / 24), true
+	start := time.Date(y, m, d, 0, 0, 0, 0, time.UTC)
+	ey, em, ed := t.Date()
+	end := time.Date(ey, em, ed, 0, 0, 0, 0, time.UTC)
+	return int(end.Sub(start) / (24 * time.Hour)), true
 }
 
 func heldStressMaterialReasons(s rpc.HeldStress) []string {

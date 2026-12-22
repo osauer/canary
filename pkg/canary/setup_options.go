@@ -5,7 +5,6 @@ package canary
 
 import (
 	"context"
-	"time"
 
 	"github.com/osauer/canary/v4/internal/rpc"
 	"github.com/osauer/canary/v4/internal/rpc/api"
@@ -30,15 +29,9 @@ type SetupOptionQuote = canaryrpc.SetupOptionQuote
 
 // DiscoverSetupOptions lists or resolves standard calls without preparing an order.
 func (c *Client) DiscoverSetupOptions(ctx context.Context, in SetupOptionsParams) (*SetupOptionsResult, error) {
-	budget, _ := rpc.LookupMethodTiming(rpc.MethodSetupsOptions)
-	ctx, cancel := context.WithTimeout(ctx, budget.ClientTimeout(5*time.Second))
-	defer cancel()
-	conn, err := c.connect(ctx)
-	if err != nil {
+	var out SetupOptionsResult
+	if err := rpc.Call(ctx, rpc.CallerFunc(c.callTimed), api.SetupsOptions, in, &out); err != nil {
 		return nil, err
 	}
-	defer conn.Close()
-	var out SetupOptionsResult
-	err = rpc.Call(ctx, conn, api.SetupsOptions, in, &out)
-	return &out, daemonError(err)
+	return &out, nil
 }

@@ -42,6 +42,7 @@ type connection struct {
 
 	serial   atomic.Uint32
 	writeMu  sync.Mutex
+	origin   time.Time
 	received atomic.Int64
 
 	mu      sync.Mutex
@@ -62,6 +63,7 @@ func newConnection(nc net.Conn, pacer *Pacer, onPush func(Frame)) *connection {
 		nc:      nc,
 		pacer:   pacer,
 		onPush:  onPush,
+		origin:  time.Now(),
 		pending: make(map[uint32]*pendingCall),
 		done:    make(chan struct{}),
 	}
@@ -69,14 +71,14 @@ func newConnection(nc net.Conn, pacer *Pacer, onPush func(Frame)) *connection {
 	return c
 }
 
-// touch records that a frame arrived. It reads the monotonic wall clock, not
-// the connector's injected one: the heartbeat is real elapsed time, whatever
-// clock the wire's timestamps come from.
-func (c *connection) touch() { c.received.Store(time.Now().UnixNano()) }
+// touch records that a frame arrived. It reads Go's monotonic clock relative
+// to c.origin, not the connector's injected clock: the heartbeat is real
+// elapsed time, whatever clock the wire's timestamps come from.
+func (c *connection) touch() { c.received.Store(int64(time.Since(c.origin))) }
 
 // sinceReceived is how long ago the last frame arrived.
 func (c *connection) sinceReceived() time.Duration {
-	return time.Duration(time.Now().UnixNano() - c.received.Load())
+	return time.Since(c.origin) - time.Duration(c.received.Load())
 }
 
 // serve reads frames until the socket fails. A malformed frame ends the

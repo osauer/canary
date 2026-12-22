@@ -802,6 +802,13 @@ func nameExposureInterval(n NameInput) (low, high float64, ok bool) {
 	return low, high, true
 }
 
+// optionLinePremium is rule 2: the premium at risk in any single long option
+// line (or covered spread pair) as a share of NLV, with a separate tier for
+// rule-12-classified hedge puts. Fail-closed: an unhealthy account or positions
+// source, missing NLV, a substituted non-base FX value, or any long option leg
+// whose premium at risk cannot be computed forces the row to unknown unless an
+// act-level breach is already proven; an unclassifiable index put (missing
+// delta or underlying) gets no hedge-tier relief.
 func (c *ruleContext) optionLinePremium() RuleRow {
 	row := RuleRow{ID: RuleOptionLinePremium, Number: 2, Title: "Premium at risk in one option position", Unit: "% NLV"}
 	if g := c.portfolioGate(row.ID, row.Number, row.Title); g != nil {
@@ -1021,6 +1028,13 @@ func (c *ruleContext) premiumBudget() RuleRow {
 	})
 }
 
+// extrinsicBudget is rule 4: paid speculative option time value across the book
+// as a share of NLV against regime-dependent bands. Fail-closed: an unhealthy
+// account or positions source, missing NLV, a substituted base currency value,
+// or missing extrinsic value on any material long option leg reads unknown,
+// never pass; an unclassifiable index put (missing delta) receives no hedge
+// exclusion and counts toward the budget, and a stale or unseen regime stage
+// takes the worse of the carried and calm bands.
 func (c *ruleContext) extrinsicBudget() RuleRow {
 	row := RuleRow{ID: RuleExtrinsicBudget, Number: 4, Title: "Option time value at risk", Unit: "% NLV"}
 	if g := c.portfolioGate(row.ID, row.Number, row.Title); g != nil {
@@ -1095,6 +1109,12 @@ func (c *ruleContext) extrinsicBudget() RuleRow {
 	})
 }
 
+// expiryRunway is rule 5: long options at or within watch/act DTE without an
+// ITM or active-hedge exemption. Fail-closed: an unhealthy account or
+// positions source or missing NLV reads unknown; unavailable option delta
+// withholds the ITM exemption and flags the leg conservatively, and breaching
+// rule 12's upper hedge band under any evaluated regime set suppresses the
+// hedge exemption.
 func (c *ruleContext) expiryRunway() RuleRow {
 	row := RuleRow{ID: RuleExpiryRunway, Number: 5, Title: "Options nearing expiry", Unit: "DTE"}
 	if g := c.portfolioGate(row.ID, row.Number, row.Title); g != nil {
@@ -1294,39 +1314,66 @@ func earningsExemptionReason(terminal, broker, secType int) string {
 	}
 }
 
+// earningsApplicability tracks non-issuer exemptions and unresolved
+// non-issuer/terminal classifications in the canonical precedence order shared
+// by rules 6, 7, 8, and 20.
+type earningsApplicability struct {
+	exempt                    []RuleOffender
+	terminal, broker, secType int
+}
+
+func (a *earningsApplicability) checkExemptOrUnresolved(c *ruleContext, n NameInput) (handled bool, unknown *RuleOffender) {
+	if _, terminal := c.terminalEarningsFor(n.Symbol); terminal {
+		a.exempt = append(a.exempt, terminalEarningsExemption(n.Symbol))
+		a.terminal++
+		return true, nil
+	}
+	if _, nonissuer := c.brokerNonIssuerEarningsFor(n); nonissuer {
+		a.exempt = append(a.exempt, brokerNonIssuerEarningsExemption(n.Symbol))
+		a.broker++
+		return true, nil
+	}
+	if _, nonissuer := c.nonIssuerSecurityEarningsFor(n.Symbol); nonissuer {
+		a.exempt = append(a.exempt, nonIssuerSecurityEarningsExemption(n.Symbol))
+		a.secType++
+		return true, nil
+	}
+	if _, unresolved := c.unresolvedTerminalEarningsFor(n.Symbol); unresolved {
+		o := unresolvedTerminalEarningsOffender(n.Symbol)
+		return true, &o
+	}
+	if _, unresolved := c.unresolvedBrokerEarningsFor(n); unresolved {
+		o := unresolvedBrokerEarningsOffender(n.Symbol)
+		return true, &o
+	}
+	return false, nil
+}
+
+func (a *earningsApplicability) reason() string {
+	return earningsExemptionReason(a.terminal, a.broker, a.secType)
+}
+
+// catalystCoverage is rule 6: out-of-the-money long options expiring before
+// the issuer's next earnings announcement. Fail-closed: an unhealthy account
+// or positions source, missing NLV, an unknown/stale/conflicting/withdrawn
+// earnings date on an ordinary issuer, unresolved terminal or broker non-issuer
+// evidence, or a missing underlying price (OTM-ness unassessable) reads
+// unknown when no measured breach is present, never pass.
 func (c *ruleContext) catalystCoverage() RuleRow {
 	row := RuleRow{ID: RuleCatalystCoverage, Number: 6, Title: "Earnings timing"}
 	if g := c.portfolioGate(row.ID, row.Number, row.Title); g != nil {
 		return *g
 	}
-	var offenders, unknowns, exempt []RuleOffender
+	var offenders, unknowns []RuleOffender
+	var app earningsApplicability
 	earningsDrove := false
 	assessed := 0
-	terminalExempt, brokerExempt, secTypeExempt := 0, 0, 0
 	for _, n := range c.in.Names {
-		if _, terminal := c.terminalEarningsFor(n.Symbol); terminal {
-			exempt = append(exempt, terminalEarningsExemption(n.Symbol))
-			terminalExempt++
-			continue
-		}
-		if _, nonissuer := c.brokerNonIssuerEarningsFor(n); nonissuer {
-			exempt = append(exempt, brokerNonIssuerEarningsExemption(n.Symbol))
-			brokerExempt++
-			continue
-		}
-		if _, nonissuer := c.nonIssuerSecurityEarningsFor(n.Symbol); nonissuer {
-			exempt = append(exempt, nonIssuerSecurityEarningsExemption(n.Symbol))
-			secTypeExempt++
-			continue
-		}
-		if _, unresolved := c.unresolvedTerminalEarningsFor(n.Symbol); unresolved {
-			earningsDrove = true
-			unknowns = append(unknowns, unresolvedTerminalEarningsOffender(n.Symbol))
-			continue
-		}
-		if _, unresolved := c.unresolvedBrokerEarningsFor(n); unresolved {
-			earningsDrove = true
-			unknowns = append(unknowns, unresolvedBrokerEarningsOffender(n.Symbol))
+		if handled, unknown := app.checkExemptOrUnresolved(c, n); handled {
+			if unknown != nil {
+				earningsDrove = true
+				unknowns = append(unknowns, *unknown)
+			}
 			continue
 		}
 		if e, ok := c.earningsFor(n.Symbol); !ok {
@@ -1390,7 +1437,7 @@ func (c *ruleContext) catalystCoverage() RuleRow {
 	}
 	sortOffenders(offenders)
 	row.Offenders = offenders
-	row.Exempt = exempt
+	row.Exempt = app.exempt
 	for _, o := range offenders {
 		row.ImpactBase += o.ImpactBase
 	}
@@ -1407,10 +1454,10 @@ func (c *ruleContext) catalystCoverage() RuleRow {
 		}
 		row.Offenders = unknowns
 		row.Evidence = fmt.Sprintf("Canary needs an earnings date or underlying price for %d position(s).", len(unknowns))
-	case assessed == 0 && len(exempt) > 0:
+	case assessed == 0 && len(app.exempt) > 0:
 		row.Status = RuleStatusNotEvaluated
-		row.Reason = earningsExemptionReason(terminalExempt, brokerExempt, secTypeExempt)
-		row.Evidence = fmt.Sprintf("Issuer earnings do not apply to %d contract(s).", len(exempt))
+		row.Reason = app.reason()
+		row.Evidence = fmt.Sprintf("Issuer earnings do not apply to %d contract(s).", len(app.exempt))
 	default:
 		row.Status = RuleStatusPass
 		row.Evidence = "No out-of-the-money long option expires before the next earnings announcement."
@@ -1418,36 +1465,26 @@ func (c *ruleContext) catalystCoverage() RuleRow {
 	return row
 }
 
+// overwriteEarnings is rule 7: short options open across an issuer's next
+// earnings gap, rising to act on short calls or when short-put assignment
+// notional breaches the line or issuer NLV cap. Fail-closed: missing portfolio
+// gates, unresolved or missing ordinary-issuer earnings, or unknown print
+// time-of-day on boundary expiries never pass (ambiguous timing flags
+// conservatively; missing FX on a spanning short put stays at watch with
+// assignment notional disclosed as unassessable).
 func (c *ruleContext) overwriteEarnings() RuleRow {
 	row := RuleRow{ID: RuleOverwriteEarnings, Number: 7, Title: "Short options held through earnings"}
 	if g := c.portfolioGate(row.ID, row.Number, row.Title); g != nil {
 		return *g
 	}
-	var actOffenders, watchOffenders, unknowns, exempt []RuleOffender
+	var actOffenders, watchOffenders, unknowns []RuleOffender
+	var app earningsApplicability
 	assessed := 0
-	terminalExempt, brokerExempt, secTypeExempt := 0, 0, 0
 	for _, n := range c.in.Names {
-		if _, terminal := c.terminalEarningsFor(n.Symbol); terminal {
-			exempt = append(exempt, terminalEarningsExemption(n.Symbol))
-			terminalExempt++
-			continue
-		}
-		if _, nonissuer := c.brokerNonIssuerEarningsFor(n); nonissuer {
-			exempt = append(exempt, brokerNonIssuerEarningsExemption(n.Symbol))
-			brokerExempt++
-			continue
-		}
-		if _, nonissuer := c.nonIssuerSecurityEarningsFor(n.Symbol); nonissuer {
-			exempt = append(exempt, nonIssuerSecurityEarningsExemption(n.Symbol))
-			secTypeExempt++
-			continue
-		}
-		if _, unresolved := c.unresolvedTerminalEarningsFor(n.Symbol); unresolved {
-			unknowns = append(unknowns, unresolvedTerminalEarningsOffender(n.Symbol))
-			continue
-		}
-		if _, unresolved := c.unresolvedBrokerEarningsFor(n); unresolved {
-			unknowns = append(unknowns, unresolvedBrokerEarningsOffender(n.Symbol))
+		if handled, unknown := app.checkExemptOrUnresolved(c, n); handled {
+			if unknown != nil {
+				unknowns = append(unknowns, *unknown)
+			}
 			continue
 		}
 		if e, ok := c.earningsFor(n.Symbol); !ok {
@@ -1541,7 +1578,7 @@ func (c *ruleContext) overwriteEarnings() RuleRow {
 	sortOffenders(watchOffenders)
 	offenders := append(actOffenders, watchOffenders...)
 	row.Offenders = offenders
-	row.Exempt = exempt
+	row.Exempt = app.exempt
 	for _, o := range offenders {
 		row.ImpactBase += o.ImpactBase
 	}
@@ -1559,10 +1596,10 @@ func (c *ruleContext) overwriteEarnings() RuleRow {
 		row.Reason = "earnings_unknown"
 		row.Offenders = unknowns
 		row.Evidence = fmt.Sprintf("Canary needs a current earnings date for %d position(s).", len(unknowns))
-	case assessed == 0 && len(exempt) > 0:
+	case assessed == 0 && len(app.exempt) > 0:
 		row.Status = RuleStatusNotEvaluated
-		row.Reason = earningsExemptionReason(terminalExempt, brokerExempt, secTypeExempt)
-		row.Evidence = fmt.Sprintf("Issuer earnings do not apply to %d contract(s).", len(exempt))
+		row.Reason = app.reason()
+		row.Evidence = fmt.Sprintf("Issuer earnings do not apply to %d contract(s).", len(app.exempt))
 	default:
 		row.Status = RuleStatusPass
 		row.Evidence = "No short option remains open through a known earnings announcement."
@@ -1570,6 +1607,11 @@ func (c *ruleContext) overwriteEarnings() RuleRow {
 	return row
 }
 
+// earningsSizeFreeze is rule 8: holdings within earnings_freeze_sessions of
+// earnings while the issuer breaches rule 1. Fail-closed: missing portfolio
+// gates, unresolved or missing ordinary-issuer earnings, or an unmeasured
+// rule-1 issuer loss when earnings are inside or not provably outside the
+// freeze window reads unknown, never pass.
 func (c *ruleContext) earningsSizeFreeze() RuleRow {
 	row := RuleRow{ID: RuleEarningsSizeFreeze, Number: 8, Title: "Position size near earnings", Unit: "sessions"}
 	if g := c.portfolioGate(row.ID, row.Number, row.Title); g != nil {
@@ -1577,31 +1619,14 @@ func (c *ruleContext) earningsSizeFreeze() RuleRow {
 	}
 	freeze := c.pol.EarningsFreezeSessions
 	row.Threshold = new(float64(freeze))
-	var offenders, unknowns, exempt []RuleOffender
+	var offenders, unknowns []RuleOffender
+	var app earningsApplicability
 	assessed := 0
-	terminalExempt, brokerExempt, secTypeExempt := 0, 0, 0
 	for _, n := range c.in.Names {
-		if _, terminal := c.terminalEarningsFor(n.Symbol); terminal {
-			exempt = append(exempt, terminalEarningsExemption(n.Symbol))
-			terminalExempt++
-			continue
-		}
-		if _, nonissuer := c.brokerNonIssuerEarningsFor(n); nonissuer {
-			exempt = append(exempt, brokerNonIssuerEarningsExemption(n.Symbol))
-			brokerExempt++
-			continue
-		}
-		if _, nonissuer := c.nonIssuerSecurityEarningsFor(n.Symbol); nonissuer {
-			exempt = append(exempt, nonIssuerSecurityEarningsExemption(n.Symbol))
-			secTypeExempt++
-			continue
-		}
-		if _, unresolved := c.unresolvedTerminalEarningsFor(n.Symbol); unresolved {
-			unknowns = append(unknowns, unresolvedTerminalEarningsOffender(n.Symbol))
-			continue
-		}
-		if _, unresolved := c.unresolvedBrokerEarningsFor(n); unresolved {
-			unknowns = append(unknowns, unresolvedBrokerEarningsOffender(n.Symbol))
+		if handled, unknown := app.checkExemptOrUnresolved(c, n); handled {
+			if unknown != nil {
+				unknowns = append(unknowns, *unknown)
+			}
 			continue
 		}
 		if e, ok := c.earningsFor(n.Symbol); !ok {
@@ -1647,7 +1672,7 @@ func (c *ruleContext) earningsSizeFreeze() RuleRow {
 	}
 	sortOffenders(offenders)
 	row.Offenders = offenders
-	row.Exempt = exempt
+	row.Exempt = app.exempt
 	for _, o := range offenders {
 		row.ImpactBase += o.ImpactBase
 	}
@@ -1663,10 +1688,10 @@ func (c *ruleContext) earningsSizeFreeze() RuleRow {
 		// Each offender note names what failed — the earnings date, the delta,
 		// or the exposure measurement — so the sentence stays neutral.
 		row.Evidence = fmt.Sprintf("Canary needs a current earnings date or complete exposure for %d position(s).", len(unknowns))
-	case assessed == 0 && len(exempt) > 0:
+	case assessed == 0 && len(app.exempt) > 0:
 		row.Status = RuleStatusNotEvaluated
-		row.Reason = earningsExemptionReason(terminalExempt, brokerExempt, secTypeExempt)
-		row.Evidence = fmt.Sprintf("Issuer earnings do not apply to %d contract(s).", len(exempt))
+		row.Reason = app.reason()
+		row.Evidence = fmt.Sprintf("Issuer earnings do not apply to %d contract(s).", len(app.exempt))
 	default:
 		row.Status = RuleStatusPass
 		row.Evidence = fmt.Sprintf("No position on an issuer at or above rule 1's watch level is within %d trading sessions of earnings.", freeze)
@@ -1687,9 +1712,9 @@ func (c *ruleContext) earningsPremiumFreeze() RuleRow {
 	}
 	freeze := c.pol.EarningsFreezeSessions
 	row.Threshold = new(float64(freeze))
-	var offenders, unknowns, exempt []RuleOffender
+	var offenders, unknowns []RuleOffender
+	var app earningsApplicability
 	assessed, withPremium := 0, 0
-	terminalExempt, brokerExempt, secTypeExempt := 0, 0, 0
 	for _, n := range c.in.Names {
 		premium, legs, measured := 0.0, 0, true
 		figures := PremiumAtRiskLegs(n.Legs)
@@ -1711,27 +1736,10 @@ func (c *ruleContext) earningsPremiumFreeze() RuleRow {
 			continue
 		}
 		withPremium++
-		if _, terminal := c.terminalEarningsFor(n.Symbol); terminal {
-			exempt = append(exempt, terminalEarningsExemption(n.Symbol))
-			terminalExempt++
-			continue
-		}
-		if _, nonissuer := c.brokerNonIssuerEarningsFor(n); nonissuer {
-			exempt = append(exempt, brokerNonIssuerEarningsExemption(n.Symbol))
-			brokerExempt++
-			continue
-		}
-		if _, nonissuer := c.nonIssuerSecurityEarningsFor(n.Symbol); nonissuer {
-			exempt = append(exempt, nonIssuerSecurityEarningsExemption(n.Symbol))
-			secTypeExempt++
-			continue
-		}
-		if _, unresolved := c.unresolvedTerminalEarningsFor(n.Symbol); unresolved {
-			unknowns = append(unknowns, unresolvedTerminalEarningsOffender(n.Symbol))
-			continue
-		}
-		if _, unresolved := c.unresolvedBrokerEarningsFor(n); unresolved {
-			unknowns = append(unknowns, unresolvedBrokerEarningsOffender(n.Symbol))
+		if handled, unknown := app.checkExemptOrUnresolved(c, n); handled {
+			if unknown != nil {
+				unknowns = append(unknowns, *unknown)
+			}
 			continue
 		}
 		e, ok := c.earningsFor(n.Symbol)
@@ -1757,7 +1765,7 @@ func (c *ruleContext) earningsPremiumFreeze() RuleRow {
 				countNoun(legs, "long option position"), size, e.Date.Format("Jan 2"), estNote(e), *e.SessionsUntil)})
 	}
 	sortOffenders(offenders)
-	row.Exempt = exempt
+	row.Exempt = app.exempt
 	for _, o := range offenders {
 		row.ImpactBase += o.ImpactBase
 	}
@@ -1776,10 +1784,10 @@ func (c *ruleContext) earningsPremiumFreeze() RuleRow {
 		row.Status = RuleStatusNotEvaluated
 		row.Reason = RuleReasonNoLongOptions
 		row.Evidence = "No long option position is open, so no premium is at risk into earnings."
-	case assessed == 0 && len(exempt) > 0:
+	case assessed == 0 && len(app.exempt) > 0:
 		row.Status = RuleStatusNotEvaluated
-		row.Reason = earningsExemptionReason(terminalExempt, brokerExempt, secTypeExempt)
-		row.Evidence = fmt.Sprintf("Issuer earnings do not apply to %d contract(s).", len(exempt))
+		row.Reason = app.reason()
+		row.Evidence = fmt.Sprintf("Issuer earnings do not apply to %d contract(s).", len(app.exempt))
 	default:
 		row.Status = RuleStatusPass
 		row.Evidence = fmt.Sprintf("No held name carries premium at risk within %d trading sessions of earnings.", freeze)
@@ -1787,6 +1795,12 @@ func (c *ruleContext) earningsPremiumFreeze() RuleRow {
 	return row
 }
 
+// redOnGreen is rule 9: stock-holding names down past red_on_green_name_drop_pct
+// while SPY is up at least red_on_green_spy_up_pct during the US regular
+// session. Off-session evaluates as not_evaluated. Fail-closed on portfolio
+// gates and market tape: missing or non-finite SPY day change reads unknown;
+// per-name missing or non-finite stock day change is not screened (fail-open
+// per name, with option-only names disclosed in Notes).
 func (c *ruleContext) redOnGreen() RuleRow {
 	row := RuleRow{ID: RuleRedOnGreen, Number: 9, Title: "Holding falls while the market rises", Unit: "% day"}
 	if !c.in.SessionOpen {
@@ -1798,7 +1812,7 @@ func (c *ruleContext) redOnGreen() RuleRow {
 	if g := c.portfolioGate(row.ID, row.Number, row.Title); g != nil {
 		return *g
 	}
-	if c.in.SPYDayChangePct == nil {
+	if c.in.SPYDayChangePct == nil || math.IsNaN(*c.in.SPYDayChangePct) || math.IsInf(*c.in.SPYDayChangePct, 0) {
 		row.Status = RuleStatusUnknown
 		row.Reason = "no_spy_tape"
 		row.Evidence = "SPY day change unavailable — market tape not assessable."
@@ -1814,7 +1828,7 @@ func (c *ruleContext) redOnGreen() RuleRow {
 	var offenders []RuleOffender
 	skipped := 0
 	for _, n := range c.in.Names {
-		if n.StockDayChangePct == nil {
+		if n.StockDayChangePct == nil || math.IsNaN(*n.StockDayChangePct) || math.IsInf(*n.StockDayChangePct, 0) {
 			if !n.HasStockLeg {
 				skipped++
 			}
@@ -1844,6 +1858,12 @@ func (c *ruleContext) redOnGreen() RuleRow {
 	return row
 }
 
+// winnerTrim is rule 10: stock-holding names up at least winner_trim_day_up_pct
+// with exposure at least winner_trim_min_expo_pct of NLV during the US regular
+// session. Off-session evaluates as not_evaluated. Fail-closed on portfolio
+// gates and on exposure measurement once a name's day gain triggers (incomplete
+// base exposure reads unknown rather than under the size floor); missing or
+// non-finite per-name stock day change is skipped (fail-open per name).
 func (c *ruleContext) winnerTrim() RuleRow {
 	row := RuleRow{ID: RuleWinnerTrim, Number: 10, Title: "Large winner today", Unit: "% day"}
 	if !c.in.SessionOpen {
@@ -1858,7 +1878,7 @@ func (c *ruleContext) winnerTrim() RuleRow {
 	row.Threshold = new(c.pol.WinnerTrimDayUpPct)
 	var offenders, unmeasured []RuleOffender
 	for _, n := range c.in.Names {
-		if n.StockDayChangePct == nil {
+		if n.StockDayChangePct == nil || math.IsNaN(*n.StockDayChangePct) || math.IsInf(*n.StockDayChangePct, 0) {
 			continue
 		}
 		if *n.StockDayChangePct < c.pol.WinnerTrimDayUpPct {
@@ -1907,6 +1927,11 @@ func (c *ruleContext) winnerTrim() RuleRow {
 	return row
 }
 
+// greenDayAction is rule 11: an informational nudge when portfolio daily P&L
+// is positive while at least one other rule is at act severity. Fail-open /
+// idle by design when daily P&L is unavailable, non-finite, or the account
+// source is unhealthy: returns not_evaluated (pnl_unavailable), never blocking
+// or masking the underlying act-severity rules themselves.
 func (c *ruleContext) greenDayAction(rows []RuleRow) RuleRow {
 	row := RuleRow{ID: RuleGreenDayAction, Number: 11, Title: "Positive day with urgent risks open"}
 	if !c.in.Account.Healthy || c.in.DailyPnLBase == nil ||
@@ -1952,6 +1977,11 @@ func RulebookHedgeLeg(l LegInput) bool {
 	return indexPutRoleEligible(l) && l.IndexPutRole == IndexPutRoleProtection
 }
 
+// hedgeIntegrity is rule 12: protection-classified index-put short delta as a
+// share of gross long delta against regime-dependent bands. Fail-closed:
+// missing portfolio gates, missing option delta on any material leg, or
+// incomplete base exposure on any held name poisons the ratio and reads
+// unknown, never pass; a stale or unseen regime stage takes the worse verdict.
 func (c *ruleContext) hedgeIntegrity() RuleRow {
 	row := RuleRow{ID: RuleHedgeIntegrity, Number: 12, Title: "Index protection size", Unit: "% gross long"}
 	if g := c.portfolioGate(row.ID, row.Number, row.Title); g != nil {
@@ -2079,6 +2109,11 @@ func (c *ruleContext) hedgeIntegrity() RuleRow {
 	})
 }
 
+// exitDiscipline is rule 13: unrealized loss on non-hedge long options as a
+// share of cost basis. Fail-closed: missing portfolio gates, a substituted
+// non-base FX value, or missing/non-positive cost basis on any material long
+// option leg reads unknown unless a measured watch/act breach already governs;
+// an unclassifiable index put gets no hedge exemption.
 func (c *ruleContext) exitDiscipline() RuleRow {
 	row := RuleRow{ID: RuleExitDiscipline, Number: 13, Title: "Long option loss limit", Unit: "% premium lost"}
 	if g := c.portfolioGate(row.ID, row.Number, row.Title); g != nil {
@@ -2156,6 +2191,9 @@ func (c *ruleContext) exitDiscipline() RuleRow {
 	return row
 }
 
+// fxExposure is rule 14: non-base-currency NLV as a share of NLV (watch-only).
+// Fail-closed: an unhealthy account source, missing NLV, or missing/non-finite
+// NonBaseNLVBase reads unknown, never pass.
 func (c *ruleContext) fxExposure() RuleRow {
 	row := RuleRow{ID: RuleFXExposure, Number: 14, Title: "Foreign-currency exposure", Unit: "% NLV"}
 	if !c.in.Account.Healthy || !c.hasNLV {
@@ -2164,7 +2202,7 @@ func (c *ruleContext) fxExposure() RuleRow {
 		row.Evidence = "Canary does not have a current account value."
 		return row
 	}
-	if c.in.NonBaseNLVBase == nil {
+	if c.in.NonBaseNLVBase == nil || math.IsNaN(*c.in.NonBaseNLVBase) || math.IsInf(*c.in.NonBaseNLVBase, 0) {
 		row.Status = RuleStatusUnknown
 		row.Reason = "fx_unavailable"
 		row.Evidence = "Canary could not calculate foreign-currency exposure from the current positions."

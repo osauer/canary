@@ -479,7 +479,7 @@ func CleanupOnSignal(paths ...string) (cancel func()) {
 		select {
 		case <-ch:
 			for _, p := range paths {
-				_ = os.Remove(p)
+				_ = os.RemoveAll(p)
 			}
 			// Exit non-zero so callers wrapping `canary update` see
 			// the interruption. 130 == 128 + SIGINT by convention.
@@ -492,7 +492,7 @@ func CleanupOnSignal(paths ...string) (cancel func()) {
 		signal.Stop(ch)
 		close(done)
 		for _, p := range paths {
-			_ = os.Remove(p)
+			_ = os.RemoveAll(p)
 		}
 	}
 }

@@ -5,7 +5,6 @@ package canary
 
 import (
 	"context"
-	"time"
 
 	"github.com/osauer/canary/v4/internal/rpc"
 	"github.com/osauer/canary/v4/internal/rpc/api"
@@ -24,15 +23,9 @@ type SetupMarkoutTarget = canaryrpc.SetupMarkoutTarget
 // SetupMarkouts reads daemon-captured entry markouts. They are an entry
 // diagnostic, not realized profit; the read schedules or captures nothing.
 func (c *Client) SetupMarkouts(ctx context.Context, in SetupMarkoutsParams) (*SetupMarkoutsResult, error) {
-	budget, _ := rpc.LookupMethodTiming(rpc.MethodSetupsMarkouts)
-	ctx, cancel := context.WithTimeout(ctx, budget.ClientTimeout(5*time.Second))
-	defer cancel()
-	conn, err := c.connect(ctx)
-	if err != nil {
+	var out SetupMarkoutsResult
+	if err := rpc.Call(ctx, rpc.CallerFunc(c.callTimed), api.SetupsMarkouts, in, &out); err != nil {
 		return nil, err
 	}
-	defer conn.Close()
-	var out SetupMarkoutsResult
-	err = rpc.Call(ctx, conn, api.SetupsMarkouts, in, &out)
-	return &out, daemonError(err)
+	return &out, nil
 }

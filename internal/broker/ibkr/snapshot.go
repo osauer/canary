@@ -50,6 +50,9 @@ func BriefQuote(ctx context.Context, c *ibkrlib.Connector, symbol string, fields
 			ObservedAt: d.LastPriceTickAt,
 			TradeAt:    d.LastTradeTime,
 		}
+		if done == nil {
+			return !seen.ObservedAt.IsZero() || seen.Bid > 0 || seen.Ask > 0 || seen.Last > 0 || seen.Mark > 0 || seen.Close > 0
+		}
 		return done(seen)
 	}
 	deadline := time.Now().Add(timeout)
@@ -81,20 +84,7 @@ func (a *Adapter) DailyBars(ctx context.Context, in broker.Instrument, days int)
 		return nil, ibkrlib.ErrIBKRUnavailable
 	}
 	rows, err := a.conn.FetchHistoricalDailyBars(ctx, in.Symbol, days, 0)
-	return HistoricalBars(rows), err
-}
-
-// HistoricalBars maps the connector's daily bars onto neutral bars, field
-// for field; [ToHistoricalBars] is its inverse.
-func HistoricalBars(rows []ibkrlib.HistoricalBar) []broker.Bar {
-	if rows == nil {
-		return nil
-	}
-	out := make([]broker.Bar, len(rows))
-	for i, r := range rows {
-		out[i] = broker.Bar{Time: r.Time, Date: r.Date, Open: r.Open, High: r.High, Low: r.Low, Close: r.Close, Volume: r.Volume, Average: r.Average, BarCount: r.BarCount}
-	}
-	return out
+	return Bars(rows), err
 }
 
 // ToHistoricalBars maps neutral bars back onto the connector's daily bars,

@@ -5,7 +5,6 @@ package canary
 
 import (
 	"context"
-	"time"
 
 	"github.com/osauer/canary/v4/internal/rpc"
 	"github.com/osauer/canary/v4/internal/rpc/api"
@@ -36,17 +35,11 @@ type SetupFeatures = canaryrpc.SetupFeatures
 // EvaluateSetup reads daemon-owned entry evidence. It does not save a playbook,
 // create a delivery episode, change policy or transmit a broker order.
 func (c *Client) EvaluateSetup(ctx context.Context, in SetupEvaluateParams) (*SetupResult, error) {
-	budget, _ := rpc.LookupMethodTiming(rpc.MethodSetupsEvaluate)
-	ctx, cancel := context.WithTimeout(ctx, budget.ClientTimeout(5*time.Second))
-	defer cancel()
-	conn, err := c.connect(ctx)
-	if err != nil {
+	var out SetupResult
+	if err := rpc.Call(ctx, rpc.CallerFunc(c.callTimed), api.SetupsEvaluate, in, &out); err != nil {
 		return nil, err
 	}
-	defer conn.Close()
-	var out SetupResult
-	err = rpc.Call(ctx, conn, api.SetupsEvaluate, in, &out)
-	return &out, daemonError(err)
+	return &out, nil
 }
 
 // SetupCoverageParams selects one retained session (default: the newest) and
@@ -64,15 +57,9 @@ type SetupCoverageContract = canaryrpc.SetupCoverageContract
 // five-minute bars and how many historical requests they issued. It needs no
 // gateway and changes nothing.
 func (c *Client) SetupCoverage(ctx context.Context, in SetupCoverageParams) (*SetupCoverageResult, error) {
-	budget, _ := rpc.LookupMethodTiming(rpc.MethodSetupsCoverage)
-	ctx, cancel := context.WithTimeout(ctx, budget.ClientTimeout(5*time.Second))
-	defer cancel()
-	conn, err := c.connect(ctx)
-	if err != nil {
+	var out SetupCoverageResult
+	if err := rpc.Call(ctx, rpc.CallerFunc(c.callTimed), api.SetupsCoverage, in, &out); err != nil {
 		return nil, err
 	}
-	defer conn.Close()
-	var out SetupCoverageResult
-	err = rpc.Call(ctx, conn, api.SetupsCoverage, in, &out)
-	return &out, daemonError(err)
+	return &out, nil
 }

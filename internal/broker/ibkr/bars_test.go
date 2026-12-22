@@ -9,7 +9,9 @@ import (
 	"testing"
 	"time"
 
+	"github.com/osauer/canary/v4/internal/broker"
 	ibkrlib "github.com/osauer/canary/v4/pkg/ibkr"
+	"github.com/osauer/canary/v4/pkg/ibkr/twssim"
 )
 
 type delayedChartFake struct {
@@ -73,5 +75,26 @@ func TestHistoryRefusedForPermissionReadsDelayed(t *testing.T) {
 	f = &delayedChartFake{delayedErr: other}
 	if _, err := fetchChartBarsDelayed(t.Context(), f, contract, 30, "1 day", time.Second, refused, nil); !errors.Is(err, other) || f.released != 1 {
 		t.Fatalf("another failure of the delayed read: %v, want it named", err)
+	}
+}
+
+func TestBriefQuoteAllowsNilDoneCallback(t *testing.T) {
+	sim := twssim.Start(t, twssim.Options{})
+	base := ibkrlib.DefaultConfig()
+	base.Host = "127.0.0.1"
+	base.Port = sim.Port()
+	base.ClientID = 41
+	base.UseTLS = false
+	base.EnableTLSFallback = false
+	conn := ibkrlib.NewConnector(&ibkrlib.ConnectorConfig{BaseConfig: base})
+	if err := conn.Start(t.Context()); err != nil {
+		t.Fatalf("Start connector: %v", err)
+	}
+	t.Cleanup(func() { _ = conn.Stop() })
+
+	a := New(conn, 1, nil)
+	got, err := a.BriefQuote(t.Context(), broker.Instrument{Symbol: "SYNB"}, nil, 2*time.Second, nil)
+	if err != nil || (got.Bid <= 0 && got.Ask <= 0 && got.Last <= 0) {
+		t.Fatalf("BriefQuote with nil done = %+v, %v; want populated quote without panic", got, err)
 	}
 }

@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/BurntSushi/toml"
+
 	"github.com/osauer/canary/v4/internal/discover"
 )
 
@@ -610,7 +611,7 @@ func Load(path string) (*Config, error) {
 				return nil, fmt.Errorf("config %s: key %s was removed: %s", path, keys[i], msg)
 			}
 		}
-		return nil, fmt.Errorf("config %s: unknown key(s): %s (supported sections: [gateway], [daemon], [trading], [rulebook], [auto_trade], [opportunities], [flex], [spx], [cash_ledger])", path, strings.Join(keys, ", "))
+		return nil, fmt.Errorf("config %s: unknown key(s): %s (supported sections: [gateway], [daemon], [trading], [rulebook], [auto_trade], [opportunities], [flex], [spx], [cash_ledger], [broker], [opend])", path, strings.Join(keys, ", "))
 	}
 	return cfg, nil
 }

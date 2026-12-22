@@ -179,8 +179,11 @@ func (a *Adapter) Health() broker.SessionHealth {
 // cache, which its server keeps current, so this read does not spend the pacing
 // window; every result is a request, never a fallback.
 func (a *Adapter) Summary(ctx context.Context, timeout time.Duration) (*broker.AccountSummary, broker.Provenance, error) {
-	ctx, cancel := context.WithTimeout(ctx, timeout)
-	defer cancel()
+	if timeout > 0 {
+		var cancel context.CancelFunc
+		ctx, cancel = context.WithTimeout(ctx, timeout)
+		defer cancel()
+	}
 	funds, err := a.conn.Funds(ctx, false)
 	if err != nil {
 		return nil, "", err

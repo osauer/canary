@@ -216,8 +216,10 @@ func gatewayKind(port int) string {
 
 func holdingsOf(p rpc.PositionsResult) redact.Holdings {
 	var names []string
-	for _, v := range append(append([]rpc.PositionView{}, p.Stocks...), p.Options...) {
-		names = append(names, v.Symbol, v.LocalSymbol)
+	for _, list := range [][]rpc.PositionView{p.Stocks, p.Options, p.NotServed} {
+		for _, v := range list {
+			names = append(names, v.Symbol, v.LocalSymbol)
+		}
 	}
 	for _, g := range p.ByUnderlying {
 		names = append(names, g.Underlying)

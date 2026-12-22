@@ -440,4 +440,8 @@ func TestAnOldOpenDPriceReadsFrozen(t *testing.T) {
 	if err != nil || brief.FeedType != 2 {
 		t.Fatalf("an old brief quote: %+v %v", brief, err)
 	}
+	summary, _, err := later.Summary(ctx, 0)
+	if err != nil || summary == nil {
+		t.Fatalf("Summary with zero timeout (caller ctx governs): %+v %v", summary, err)
+	}
 }

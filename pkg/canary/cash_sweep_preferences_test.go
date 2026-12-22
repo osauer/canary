@@ -42,9 +42,15 @@ func TestCashSweepPreferenceClientIsNarrowAndPreservesReceipts(t *testing.T) {
 	s.Handle("settings.cash_sweep.set_priority", func(context.Context, json.RawMessage) (json.RawMessage, error) {
 		return nil, canarytest.Fail(canary.CodeSettingsConflict, "refresh")
 	})
-	_, err = c.SetCashSweepPriority(t.Context(), canary.SetCashSweepPriorityRequest{CurrencyPriority: &old, ExpectedRevision: 1, RequestID: "stale"})
-	if failure, ok := errors.AsType[*canary.Error](err); !ok || failure.Code != canary.CodeSettingsConflict {
-		t.Fatal("typed conflict lost", err)
+	got, err = c.SetCashSweepPriority(t.Context(), canary.SetCashSweepPriorityRequest{CurrencyPriority: &old, ExpectedRevision: 1, RequestID: "stale"})
+	if failure, ok := errors.AsType[*canary.Error](err); !ok || failure.Code != canary.CodeSettingsConflict || got != nil {
+		t.Fatalf("typed conflict or nil result lost: got=%+v err=%v", got, err)
+	}
+	s.Handle("settings.cash_sweep.get", func(context.Context, json.RawMessage) (json.RawMessage, error) {
+		return nil, canarytest.Fail("daemon_unavailable", "down")
+	})
+	if got, err := c.CashSweepPreferences(t.Context()); err == nil || got != nil {
+		t.Fatalf("CashSweepPreferences error returned (%+v, %v), want (nil, err)", got, err)
 	}
 	for _, tool := range canary.Tools() {
 		for _, method := range tool.Methods {

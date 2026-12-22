@@ -192,7 +192,7 @@ func (h *handler) serveIcon(w nethttp.ResponseWriter, r *nethttp.Request) {
 }
 
 func (h *handler) handleStartPairing(w nethttp.ResponseWriter, r *nethttp.Request) {
-	if !isLocalMac(r.RemoteAddr) {
+	if !isDirectLocalMacRequest(r) {
 		writeError(w, nethttp.StatusForbidden, "pairing sessions can only be created from the local Mac")
 		return
 	}
@@ -240,7 +240,7 @@ type deviceSummary struct {
 // them (forwardableAppPath), because relay-forwarded requests reach this
 // process from 127.0.0.1 and would otherwise pass the local gate.
 func (h *handler) handleDevicesList(w nethttp.ResponseWriter, r *nethttp.Request) {
-	if !isLocalMac(r.RemoteAddr) {
+	if !isDirectLocalMacRequest(r) {
 		writeError(w, nethttp.StatusForbidden, "device management is local-Mac only")
 		return
 	}
@@ -260,7 +260,7 @@ func (h *handler) handleDevicesList(w nethttp.ResponseWriter, r *nethttp.Request
 }
 
 func (h *handler) handleDevicesPrune(w nethttp.ResponseWriter, r *nethttp.Request) {
-	if !isLocalMac(r.RemoteAddr) {
+	if !isDirectLocalMacRequest(r) {
 		writeError(w, nethttp.StatusForbidden, "device management is local-Mac only")
 		return
 	}
@@ -1013,6 +1013,22 @@ func requestIsHTTPS(r *nethttp.Request) bool {
 }
 
 type interfaceAddrsFunc func() ([]net.Addr, error)
+
+func isDirectLocalMacRequest(r *nethttp.Request) bool {
+	if r == nil || hasForwardedOriginHeader(r.Header) {
+		return false
+	}
+	return isLocalMac(r.RemoteAddr)
+}
+
+func hasForwardedOriginHeader(h nethttp.Header) bool {
+	for _, k := range []string{"X-Forwarded-Proto", "X-Forwarded-Host", "X-Forwarded-For", "Forwarded"} {
+		if len(h.Values(k)) > 0 {
+			return true
+		}
+	}
+	return false
+}
 
 func isLocalMac(remote string) bool {
 	return isLocalMacWithAddrs(remote, net.InterfaceAddrs)

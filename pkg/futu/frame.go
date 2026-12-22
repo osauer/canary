@@ -111,7 +111,7 @@ func ReadFrame(r io.Reader) (Frame, error) {
 		if err == io.EOF {
 			err = io.ErrUnexpectedEOF
 		}
-		return Frame{}, fmt.Errorf("%w: protocol %d declares %d body bytes: %v", ErrFrame, f.ProtoID, length, err)
+		return Frame{}, fmt.Errorf("%w: protocol %d declares %d body bytes: %w", ErrFrame, f.ProtoID, length, err)
 	}
 	if sum := sha1.Sum(f.Body); sum != [20]byte(header[16:36]) {
 		return Frame{}, fmt.Errorf("%w: protocol %d body SHA-1 does not match its header", ErrFrame, f.ProtoID)

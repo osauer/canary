@@ -194,3 +194,37 @@ func TestDaemonPreservesExplicitZeroIdleTimeout(t *testing.T) {
 		t.Fatalf("invalid duration did not default: %+v %v", got, err)
 	}
 }
+
+func TestDaemonLoadTreatsBrokerAndOpenDAsIdentitySections(t *testing.T) {
+	cfg, issues, err := LoadForDaemon(writeDaemonConfig(t, `[broker]
+kind = "opend"
+[opend]
+host = "127.0.0.1"
+port = 11111
+account = "12345"
+client_id = "canary-desk"
+[flex]
+unknown_key = true
+`))
+	if err != nil {
+		t.Fatalf("valid opend config with unrelated unknown key failed: %v", err)
+	}
+	if cfg.Broker.Kind != "opend" || cfg.OpenD.PortOrDefault() != 11111 || cfg.OpenD.Account != "12345" || cfg.OpenD.ClientID != "canary-desk" {
+		t.Fatalf("opend identity lost on fallback: broker=%+v opend=%+v", cfg.Broker, cfg.OpenD)
+	}
+	if len(issues) != 1 || issues[0].Key != "flex.unknown_key" {
+		t.Fatalf("issues = %+v, want flex.unknown_key", issues)
+	}
+
+	for _, bad := range []string{
+		"[broker]\nunknown_pin = \"opend\"\n[flex]\nunknown_key = true\n",
+		"[broker]\nkind = 17\n[flex]\nunknown_key = true\n",
+		"[opend]\nunknown_pin = 1\n[flex]\nunknown_key = true\n",
+		"[opend]\nport = \"bad\"\n[flex]\nunknown_key = true\n",
+		"[flex]\nkind = \"opend\"\n",
+	} {
+		if _, _, err := LoadForDaemon(writeDaemonConfig(t, bad)); err == nil {
+			t.Fatalf("LoadForDaemon accepted broken broker/opend identity:\n%s", bad)
+		}
+	}
+}

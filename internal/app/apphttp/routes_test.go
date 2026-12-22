@@ -15,11 +15,9 @@ import (
 	"errors"
 	"fmt"
 	"math/big"
-
 	"net/http"
 	"net/http/httptest"
 	"strings"
-
 	"testing"
 	"time"
 
@@ -157,6 +155,42 @@ func TestJSONRequestBodyLimitReturnsPayloadTooLarge(t *testing.T) {
 	}
 	if !strings.Contains(res.Body.String(), "1 MiB") {
 		t.Fatalf("body=%q, want documented request limit", res.Body.String())
+	}
+}
+
+func TestLocalMacControlRoutesRejectRelayForwardedHeaders(t *testing.T) {
+	t.Parallel()
+	handler := newTestHandler(t).Handler()
+	routes := []struct {
+		method string
+		path   string
+		body   string
+	}{
+		{http.MethodPost, "/api/pairing/sessions", `{}`},
+		{http.MethodGet, "/api/devices", ``},
+		{http.MethodPost, "/api/devices/prune", `{"keep_days":7}`},
+		{http.MethodGet, "/api/app-status", ``},
+		{http.MethodPost, "/api/push/diagnostic", `{}`},
+	}
+	headers := []struct {
+		key   string
+		value string
+	}{
+		{"X-Forwarded-Proto", "https"},
+		{"X-Forwarded-Host", "remote.example"},
+		{"X-Forwarded-For", "203.0.113.9"},
+	}
+	for _, route := range routes {
+		for _, hdr := range headers {
+			req := httptest.NewRequest(route.method, route.path, strings.NewReader(route.body))
+			req.RemoteAddr = "127.0.0.1:12345"
+			req.Header.Set(hdr.key, hdr.value)
+			res := httptest.NewRecorder()
+			handler.ServeHTTP(res, req)
+			if res.Code != http.StatusForbidden {
+				t.Errorf("%s %s with %s: status=%d, want 403; body=%s", route.method, route.path, hdr.key, res.Code, res.Body.String())
+			}
+		}
 	}
 }
 

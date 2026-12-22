@@ -26,25 +26,19 @@ const CodeWatchlistConflict = "watchlist_conflict"
 // Watchlist reads durable owner preferences independently of broker connectivity.
 // Model tools remain read-only and never call ReplaceWatchlist.
 func (c *Client) Watchlist(ctx context.Context) (*Watchlist, error) {
-	conn, err := c.connect(ctx)
-	if err != nil {
+	var out Watchlist
+	if err := rpc.Call(ctx, rpc.CallerFunc(c.callPrivate), api.WatchlistList, rpc.NoParams{}, &out); err != nil {
 		return nil, err
 	}
-	defer conn.Close()
-	var out Watchlist
-	err = rpc.Call(ctx, conn, api.WatchlistList, rpc.NoParams{}, &out)
-	return &out, daemonError(err)
+	return &out, nil
 }
 
 // ReplaceWatchlist updates the owner's watchlist under an expected-revision
 // fence and idempotent request ID. It touches no broker order path.
 func (c *Client) ReplaceWatchlist(ctx context.Context, in WatchlistReplaceRequest) (*Watchlist, error) {
-	conn, err := c.connect(ctx)
-	if err != nil {
+	var out Watchlist
+	if err := rpc.Call(ctx, rpc.CallerFunc(c.callPrivate), api.WatchlistReplace, in, &out); err != nil {
 		return nil, err
 	}
-	defer conn.Close()
-	var out Watchlist
-	err = rpc.Call(ctx, conn, api.WatchlistReplace, in, &out)
-	return &out, daemonError(err)
+	return &out, nil
 }

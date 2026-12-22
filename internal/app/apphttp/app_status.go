@@ -47,7 +47,7 @@ type AppStatusDTO struct {
 }
 
 func (h *handler) handleAppStatus(w nethttp.ResponseWriter, r *nethttp.Request) {
-	if !isLocalMac(r.RemoteAddr) {
+	if !isDirectLocalMacRequest(r) {
 		writeError(w, nethttp.StatusForbidden, "app status is local-Mac only")
 		return
 	}

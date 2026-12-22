@@ -24,11 +24,14 @@
 // position-changing frame. Building with the "trading" tag enables those raw
 // methods.
 //
-// The narrower paper-order methods are present in both build modes. They
-// validate a caller-supplied [PaperOrderGate] for a concrete paper account and
-// matching connection coordinates before writing. That validation is not a
-// substitute for application-level authorization, preview, policy, freeze,
-// journaling, or reconciliation controls. The Canary daemon invokes broker-write
+// The narrower paper-order methods and [Connector.StageOrderForSessionGuarded]
+// are present in both build modes. The paper-order methods validate a
+// caller-supplied [PaperOrderGate] for a concrete paper account and matching
+// connection coordinates before writing; [Connector.StageOrderForSessionGuarded]
+// writes an untransmitted order (`Transmit=false`) to TWS on a session-bound
+// connection for a person to transmit there. Neither is a substitute for
+// application-level authorization, preview, policy, freeze, journaling, or
+// reconciliation controls. The Canary daemon invokes transmitting broker-write
 // paths only in trading-capable builds and owns those additional controls;
 // direct library users must provide an equivalent authority boundary.
 //

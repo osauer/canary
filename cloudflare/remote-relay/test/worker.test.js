@@ -377,3 +377,12 @@ test("navigation to an offline route serves the auto-retry page with cookie refr
   assert.doesNotMatch(body, /ibkr app --remote/);
   assert.match(res.headers.get("Set-Cookie") || "", new RegExp(`ibkr_remote_route=${VALID_ROUTE}`));
 });
+
+test("malformed percent-encoding in route cookie fails closed without throwing URIError", async () => {
+  const { env } = fakeEnv();
+  assert.equal(__test.readCookie("ibkr_remote_route=%E0%A4%A", "ibkr_remote_route"), "");
+  const res = await worker.fetch(new Request("https://relay.example/api/bootstrap", {
+    headers: { Cookie: "ibkr_remote_route=%E0%A4%A" },
+  }), env);
+  assert.equal(res.status, 400);
+});

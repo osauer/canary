@@ -7,7 +7,8 @@ const ROUTE_COOKIE = "ibkr_remote_route";
 const CONNECTOR_TOKEN_KEY = "connector_token";
 const EXPIRES_AT_KEY = "expires_at";
 const ROUTE_TTL_MS = 7 * 24 * 60 * 60 * 1000;
-// The route cookie only names the route; it grants nothing without the Mac
+// The route cookie only names the route; it grants nothing without the Mac's
+// local device authentication, so it uses the browser's 400-day maximum age.
 const ROUTE_COOKIE_MAX_AGE_S = 400 * 24 * 60 * 60;
 const ROUTE_ID_RE = /^r_[A-Za-z0-9_-]{16,128}$/;
 
@@ -29,7 +30,8 @@ export default {
 
     const routeID = url.searchParams.get("remote") || readCookie(request.headers.get("Cookie") || "", ROUTE_COOKIE);
     if (!routeID) {
-      // A navigation without a route cookie is an installed PWA whose
+      // A navigation without a route cookie is an installed PWA whose cookie
+      // was cleared; recover from localStorage instead of stranding the user on
       // a JSON dead end that reads as "you must re-pair".
       if (wantsHTML(request)) return recoveryPage();
       return json({ error: "remote route required" }, 400);
@@ -38,10 +40,12 @@ export default {
     let response = await routeStub(env, routeID).fetch(request);
     // While the Mac connector is down or the route aged out, a navigation
     // must keep polling instead of stranding the user on raw JSON: the Mac
+    // reconnects with the same route_id once it comes back online.
     if (wantsHTML(request) && (response.status === 503 || response.status === 410)) {
       response = retryPage(response.status);
     }
     // Re-set the route cookie on every addressed request, cookie- or
+    // query-routed: an installed Home Screen PWA addresses later visits to the
     // relay by cookie only, so each visit must renew the cookie's clock.
     const routed = new Response(response.body, {
       status: response.status,
@@ -112,12 +116,13 @@ export class RelaySession {
     if (url.pathname === "/internal/register" && request.method === "POST") {
       const body = await request.json();
       const existing = await this.state.storage.get(CONNECTOR_TOKEN_KEY);
-      if (body.resume && existing && existing !== body.token) {
+      if (body.resume && existing && !tokensEqual(existing, body.token)) {
         return json({ error: "unauthorized route resume" }, 401);
       }
-      // A token-matched resume always revives the route, even past its
-      // storage adopts the presented token so a relay redeploy or DO
-      // migration cannot permanently orphan the paired fleet.
+      // A token-matched resume always revives the route, even past its expiry;
+      // when Durable Object storage is empty, resuming adopts the presented
+      // token so a relay redeploy or DO migration cannot permanently orphan
+      // the paired fleet.
       await this.state.storage.put(CONNECTOR_TOKEN_KEY, body.token);
       await this.state.storage.put(EXPIRES_AT_KEY, body.expires_at);
       return json({ ok: true });
@@ -131,12 +136,14 @@ export class RelaySession {
   async connect(request) {
     const expected = await this.state.storage.get(CONNECTOR_TOKEN_KEY);
     const token = connectorToken(request);
-    if (!expected || token !== expected) {
+    if (!expected || !tokensEqual(token, expected)) {
       return json({ error: "unauthorized" }, 401);
     }
     // Slide the route TTL on every authenticated connector (re)connection —
-    // even one past its expiry: route identity must survive any Mac
-    // only gates phone-side forwards while the Mac is away. The Go
+    // even one past its expiry: route identity must survive any Mac outage, so
+    // expiry only gates phone-side forwards while the Mac is away. The Go
+    // connector also cycles its WebSocket at half the TTL to keep long-lived
+    // idle sessions fresh.
     await this.slideExpiry();
     if (request.headers.get("Upgrade") !== "websocket") {
       return json({ error: "websocket upgrade required" }, 426);
@@ -387,10 +394,32 @@ function routeCookie(routeID) {
   return `${ROUTE_COOKIE}=${encodeURIComponent(routeID)}; Path=/; Max-Age=${ROUTE_COOKIE_MAX_AGE_S}; Secure; HttpOnly; SameSite=Lax`;
 }
 
+function tokensEqual(a, b) {
+  if (typeof a !== "string" || typeof b !== "string") return false;
+  const enc = new TextEncoder();
+  const left = enc.encode(a);
+  const right = enc.encode(b);
+  let diff = left.length ^ right.length;
+  const n = Math.max(left.length, right.length);
+  for (let i = 0; i < n; i++) {
+    diff |= (left[i] ?? 0) ^ (right[i] ?? 0);
+  }
+  return diff === 0;
+}
+
 function readCookie(raw, name) {
   for (const part of raw.split(";")) {
-    const [key, value] = part.trim().split("=");
-    if (key === name) return decodeURIComponent(value || "");
+    const trimmed = part.trim();
+    const eq = trimmed.indexOf("=");
+    const key = eq === -1 ? trimmed : trimmed.slice(0, eq);
+    const value = eq === -1 ? "" : trimmed.slice(eq + 1);
+    if (key === name) {
+      try {
+        return decodeURIComponent(value);
+      } catch {
+        return "";
+      }
+    }
   }
   return "";
 }

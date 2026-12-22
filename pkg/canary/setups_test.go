@@ -101,3 +101,28 @@ func TestSetupCoverageClientForwardsFiltersWithoutModelTool(t *testing.T) {
 		}
 	}
 }
+
+func TestSetupClientsReturnNilResultOnDaemonError(t *testing.T) {
+	s := canarytest.Serve(t)
+	fail := func(context.Context, json.RawMessage) (json.RawMessage, error) {
+		return nil, canarytest.Fail("daemon_unavailable", "down")
+	}
+	s.Handle("setups.evaluate", fail)
+	s.Handle("setups.options", fail)
+	s.Handle("setups.coverage", fail)
+	s.Handle("setups.markouts", fail)
+	c := canary.New(canary.Options{SocketPath: s.SocketPath()})
+
+	if got, err := c.EvaluateSetup(t.Context(), canary.SetupEvaluateParams{}); err == nil || got != nil {
+		t.Fatalf("EvaluateSetup error returned (%+v, %v), want (nil, err)", got, err)
+	}
+	if got, err := c.DiscoverSetupOptions(t.Context(), canary.SetupOptionsParams{}); err == nil || got != nil {
+		t.Fatalf("DiscoverSetupOptions error returned (%+v, %v), want (nil, err)", got, err)
+	}
+	if got, err := c.SetupCoverage(t.Context(), canary.SetupCoverageParams{}); err == nil || got != nil {
+		t.Fatalf("SetupCoverage error returned (%+v, %v), want (nil, err)", got, err)
+	}
+	if got, err := c.SetupMarkouts(t.Context(), canary.SetupMarkoutsParams{}); err == nil || got != nil {
+		t.Fatalf("SetupMarkouts error returned (%+v, %v), want (nil, err)", got, err)
+	}
+}

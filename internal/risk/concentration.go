@@ -738,6 +738,13 @@ func (c *ruleContext) issuerSummary(x IssuerExposure) string {
 	return strings.Join(parts, "; ")
 }
 
+// singleNameExposure is rule 1: the worst-case loss on one issuer as a share of
+// NLV, netted across stocks, options and reviewed corporate structures.
+// Fail-closed: an unhealthy account or positions source, missing NLV, or any
+// issuer whose worst-case loss cannot be measured (missing mark, FX rate,
+// contract multiplier or unresolved short-option exposure) yields unknown when
+// no measured issuer breaches; a measured watch or act breach still stands
+// while unmeasured issuers remain disclosed on the row.
 func (c *ruleContext) singleNameExposure() RuleRow {
 	row := RuleRow{ID: RuleSingleNameExposure, Number: 1, Title: "Worst-case loss on one issuer", Unit: "% NLV"}
 	if g := c.portfolioGate(row.ID, row.Number, row.Title); g != nil {

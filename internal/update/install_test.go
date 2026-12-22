@@ -20,11 +20,9 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"os"
-
 	"path/filepath"
 	"runtime"
 	"strings"
-
 	"syscall"
 	"testing"
 	"time"
@@ -405,6 +403,9 @@ func TestRunInstallUsesEd25519WithoutRequestingPGP(t *testing.T) {
 	}
 	if requestedPGP {
 		t.Fatal("RunInstall requested the OpenPGP fallback despite a compact signature")
+	}
+	if _, err := os.Stat(plan.ExtractDir); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("ExtractDir %s survived RunInstall cleanup: err=%v", plan.ExtractDir, err)
 	}
 }
 
