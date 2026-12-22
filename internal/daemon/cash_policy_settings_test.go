@@ -1364,3 +1364,52 @@ func TestProtectionMigrationWritesTheConfirmationWindow(t *testing.T) {
 		})
 	}
 }
+
+// A switched-on feature that still lacks numbers says it waits and for which;
+// a sweep already on names its rows' next state. A setting the daemon's own
+// sending already covers adds no sentence of its own.
+func TestCashPolicyConsequencesNameWhatAFeatureWaitsFor(t *testing.T) {
+	edit := func(section, leaf string, from, to any) []cashPolicyEdit {
+		for _, sp := range cashPolicySpecs {
+			if sp.section == section && sp.leaf == leaf && !sp.perCurrency {
+				return []cashPolicyEdit{{key: sp.key(""), spec: sp, from: from, to: to}}
+			}
+		}
+		t.Fatalf("no key %s.%s", section, leaf)
+		return nil
+	}
+	policy := func(mode string, enabled bool) protectionPolicy {
+		p := cashSweepTestPolicy(mode, 1e6)
+		p.Cash.Sweep.Enabled, p.Cash.Sweep.KeepCash = enabled, new(5000.0)
+		p.Cash.Leveling = &protectionCurrencyLevelingPolicy{Enabled: true}
+		return p
+	}
+	sweepWaits := policy(rpc.CashSweepModeActive, true)
+	sweepWaits.Cash.Sweep.KeepCash = nil
+	for _, tc := range []struct {
+		name  string
+		after protectionPolicy
+		edits []cashPolicyEdit
+		want  string
+	}{
+		{name: "leveling without numbers", after: policy(rpc.CashSweepModeShadow, true), edits: edit(rpc.CashPolicySectionLeveling, "enabled", false, true), want: "Currency leveling is switched on and waits until the file has its "},
+		{name: "sweep without a float", after: sweepWaits, edits: edit(rpc.CashPolicySectionSweep, "enabled", false, true), want: "The cash sweep is switched on and waits until the file has its "},
+		{name: "sweep on and active", after: policy(rpc.CashSweepModeActive, true), edits: edit(rpc.CashPolicySectionSweep, "enabled", false, true), want: "The cash sweep starts proposing bill orders for you to approve."},
+		{name: "sweep on in observe only", after: policy(rpc.CashSweepModeShadow, true), edits: edit(rpc.CashPolicySectionSweep, "enabled", false, true), want: "The cash sweep starts in Observe only: it lists the bills it would buy and sends no order."},
+		{name: "active while the sweep is off", after: policy(rpc.CashSweepModeActive, false), edits: edit(rpc.CashPolicySectionSweep, "mode", "shadow", "active"), want: "Once the sweep is on, its rows become proposals you can approve."},
+		{name: "active without a float", after: sweepWaits, edits: edit(rpc.CashPolicySectionSweep, "mode", "shadow", "active"), want: "Once the file has the sweep's "},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			got := cashPolicyConsequences(cashPolicyState{p: policy(rpc.CashSweepModeShadow, false)}, cashPolicyState{p: tc.after}, tc.edits, cashPolicyBook{base: "EUR"})
+			if len(got) != 1 || !strings.HasPrefix(got[0], tc.want) {
+				t.Fatalf("consequences %q, want one starting %q", got, tc.want)
+			}
+		})
+	}
+	sends := policy(rpc.CashSweepModeActive, true)
+	sends.Cash.PreAuthorised = []string{rpc.PreAuthorisedBucketCashSweep}
+	got := cashPolicyConsequences(cashPolicyState{p: policy(rpc.CashSweepModeActive, false)}, cashPolicyState{p: sends}, edit(rpc.CashPolicySectionSweep, "enabled", false, true), cashPolicyBook{base: "EUR"})
+	if len(got) != 1 || !strings.HasPrefix(got[0], "The daemon will send sweep orders itself, ") {
+		t.Fatalf("consequences %q, want only that the daemon sends", got)
+	}
+}
