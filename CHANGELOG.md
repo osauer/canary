@@ -9,12 +9,24 @@ All notable changes to this project are documented here. The project adheres to 
 - You can now see how much room is left before a limit, in JSON output. A rule that reports one measured value shows `remaining_room`, the distance to its next limit (negative once past the last one), and `consumed_pct` where the limit is a maximum. Some rules show it only once a limit is reached. The brief and the risk policy report show the distance to the drawdown warning and block levels, in percentage points and for the block level also in money. Missing or partial readings get no figure. No limit changed.
 - The decision scorecard now shows what an option result would look like by luck alone, next to how far the stock moved compared with what the option price implied. The average option result also says how many separate groups of trades its range rests on; with fewer than two, no range is printed.
 - Go programs that use `pkg/canary` can be told when something changed with `SubscribeRevisions` instead of polling, and can read market, planning, lending and short-interest data without starting a CLI process. The client can now also change the watchlist and the holding locks. No new call sends an order, but changing holding locks can change which automatic orders are allowed.
+- A program that follows Canary's live price stream now also gets the stocks on your saved watchlist. Edits to the list show up without reconnecting. Your holdings come first when IBKR's limit on live prices is reached.
 
 ### Fixed
 
 - About one queued order in 64 could not be cancelled or looked up by its ID, because the ID began with a dash and the command line read it as an option; the order stayed queued and could still be sent. New IDs never begin with a dash. This affects every release since v3.14.0. For an order queued before this version, put `--` before the ID or cancel all queued orders. Nothing you relied on changed.
 - Earnings dates from IBKR were marked out of date or in conflict with an old Nasdaq date while Nasdaq refused requests. Accounts entitled to IBKR's calendar now keep using its dates, and the refusal is still shown (#149). If IBKR then reports no date for a company, that answer is accepted, so an earnings rule can be assessed where it was unknown. Other accounts still depend on Nasdaq.
 - The currency-history download kept retrying an expired Flex token until IBKR refused all Flex requests, even with a new token. It now stops until you restart Canary or start the download yourself. After IBKR's code 1025 (too many failed attempts), automatic Flex requests wait six hours, and the setup and status texts tell you to wait.
+- If you froze trading while an order preview was running, the preview could still come back marked ready to submit. It is now refused, and you can ask for it again. Sending already checked the freeze once more, so such an order was not sent. Nothing you relied on changed.
+- After a restart, charts could keep showing the previous session because the lending screen used up IBKR's limit on history requests. A waiting chart now goes first.
+- With moomoo OpenD, a stock could stay on slower snapshot prices after a lost connection. It now returns to live prices with the new connection.
+- A change of the mandate's status could be missing from the audit journal when another capital entry was written at the same moment. The status itself was always right.
+- When another part of the config file had an error, the daemon started without your `[broker]` and `[opend]` settings. They are now kept, and a misspelled key in either section stops the start instead of being ignored.
+- Portfolio stress counted an option's days to expiry one short across the spring clock change.
+
+### Security
+
+- With remote access (`canary app --remote`) switched on, anyone who had your relay address could send a request with an altered path and reach controls meant only for the Mac itself, and so pair a phone of their own. The app now refuses every such request, and the relay connection no longer follows redirects. If you use remote access, update, then look through your paired phones with `canary app devices`. Paired phones keep working, and pairing by scanning the code is unchanged.
+- A feedback report now also hides the names of holdings Canary cannot show.
 
 ### Changed
 
