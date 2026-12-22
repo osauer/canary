@@ -463,6 +463,9 @@ func parseInboundComboLegProto(body []byte) (ComboLeg, error) {
 	return leg, err
 }
 
+// parseInboundOrderProto reads a broker order message into summary, field by
+// field in wire order. It also records whether our replacement encoder could
+// send the order back unchanged.
 func parseInboundOrderProto(body []byte, summary *inboundOrderProtoSummary) error {
 	summary.modifyTermsKnown = true
 	return forEachProtoField(body, func(fieldNumber, wireType int, value []byte) error {
@@ -472,133 +475,27 @@ func parseInboundOrderProto(body []byte, summary *inboundOrderProtoSummary) erro
 			summary.modifyUnsupported = fmt.Sprintf("unsupported broker order field %d", fieldNumber)
 		}
 		switch fieldNumber {
+		case 5, 6, 8, 11, 12, 27, 28, 68:
+			summary.setOrderText(fieldNumber, string(value))
+		case 1, 2, 3, 4, 19, 30, 31, 65, 66:
+			v, err := protoVarintValue(fieldNumber, wireType, value)
+			if err != nil {
+				return err
+			}
+			summary.setOrderInteger(fieldNumber, v)
+		case 9, 10, 22, 23, 99:
+			v, err := protoFixed64Value(fieldNumber, wireType, value)
+			if err != nil {
+				return err
+			}
+			summary.setOrderPrice(fieldNumber, math.Float64frombits(v))
 		case 61:
 			if wireType != protoWireBytes {
 				return fmt.Errorf("invalid algoStrategy wire type")
 			}
 			summary.algoStrategy = string(value)
 		case 62:
-			if wireType != protoWireBytes {
-				return fmt.Errorf("invalid algoParams wire type")
-			}
-			var key, param string
-			if err := forEachProtoField(value, func(f, w int, v []byte) error {
-				if w != protoWireBytes {
-					return fmt.Errorf("invalid algo parameter wire type")
-				}
-				if f == 1 {
-					key = string(v)
-				}
-				if f == 2 {
-					param = string(v)
-				}
-				return nil
-			}); err != nil {
-				return err
-			}
-			if key == "adaptivePriority" && summary.adaptivePriority == "" {
-				summary.adaptivePriority = param
-			} else {
-				summary.modifyUnsupported = "unsupported or duplicate algorithm parameter"
-			}
-
-		case 1:
-			v, err := protoVarintValue(fieldNumber, wireType, value)
-			if err != nil {
-				return err
-			}
-			summary.clientID = int(v)
-		case 2:
-			v, err := protoVarintValue(fieldNumber, wireType, value)
-			if err != nil {
-				return err
-			}
-			if summary.orderID == 0 {
-				summary.orderID = int(v)
-			}
-		case 3:
-			v, err := protoVarintValue(fieldNumber, wireType, value)
-			if err != nil {
-				return err
-			}
-			summary.permID = int(v)
-		case 4:
-			v, err := protoVarintValue(fieldNumber, wireType, value)
-			if err != nil {
-				return err
-			}
-			summary.parentID = int(v)
-			summary.parentIDKnown = true
-		case 5:
-			summary.action = string(value)
-		case 6:
-			summary.quantity = string(value)
-		case 8:
-			summary.orderType = string(value)
-		case 9:
-			v, err := protoFixed64Value(fieldNumber, wireType, value)
-			if err != nil {
-				return err
-			}
-			summary.lmtPrice = math.Float64frombits(v)
-		case 10:
-			v, err := protoFixed64Value(fieldNumber, wireType, value)
-			if err != nil {
-				return err
-			}
-			summary.auxPrice = math.Float64frombits(v)
-		case 11:
-			summary.tif = string(value)
-		case 12:
-			summary.account = string(value)
-		case 19:
-			v, err := protoVarintValue(fieldNumber, wireType, value)
-			if err != nil {
-				return err
-			}
-			summary.outsideRth = v != 0
-		case 22:
-			v, err := protoFixed64Value(fieldNumber, wireType, value)
-			if err != nil {
-				return err
-			}
-			summary.trailingPercent = math.Float64frombits(v)
-		case 23:
-			v, err := protoFixed64Value(fieldNumber, wireType, value)
-			if err != nil {
-				return err
-			}
-			summary.trailStopPrice = math.Float64frombits(v)
-		case 27:
-			summary.ocaGroup = string(value)
-		case 28:
-			summary.orderRef = string(value)
-		case 30:
-			v, err := protoVarintValue(fieldNumber, wireType, value)
-			if err != nil {
-				return err
-			}
-			summary.ocaType = int(v)
-		case 31:
-			v, err := protoVarintValue(fieldNumber, wireType, value)
-			if err != nil {
-				return err
-			}
-			summary.triggerMethod = int(v)
-		case 65:
-			v, err := protoVarintValue(fieldNumber, wireType, value)
-			if err != nil {
-				return err
-			}
-			summary.whatIf = v != 0
-		case 66:
-			v, err := protoVarintValue(fieldNumber, wireType, value)
-			if err != nil {
-				return err
-			}
-			summary.transmit = v != 0
-		case 68:
-			summary.openClose = string(value)
+			return summary.addAlgoParam(wireType, value)
 		case 138: // IBKR Order.deactivate; absence is not false on older callbacks.
 			v, err := protoVarintValue(fieldNumber, wireType, value)
 			if err != nil || v > 1 {
@@ -606,16 +503,104 @@ func parseInboundOrderProto(body []byte, summary *inboundOrderProtoSummary) erro
 			}
 			active := v == 1
 			summary.deactivated = &active
-
-		case 99:
-			v, err := protoFixed64Value(fieldNumber, wireType, value)
-			if err != nil {
-				return err
-			}
-			summary.lmtPriceOffset = math.Float64frombits(v)
 		}
 		return nil
 	})
+}
+
+// setOrderText stores a text field of the broker's Order message.
+func (summary *inboundOrderProtoSummary) setOrderText(fieldNumber int, value string) {
+	switch fieldNumber {
+	case 5:
+		summary.action = value
+	case 6:
+		summary.quantity = value
+	case 8:
+		summary.orderType = value
+	case 11:
+		summary.tif = value
+	case 12:
+		summary.account = value
+	case 27:
+		summary.ocaGroup = value
+	case 28:
+		summary.orderRef = value
+	case 68:
+		summary.openClose = value
+	}
+}
+
+// setOrderInteger stores an integer or flag of the broker's Order message. An
+// order ID already read from the enclosing message is kept.
+func (summary *inboundOrderProtoSummary) setOrderInteger(fieldNumber int, v uint64) {
+	switch fieldNumber {
+	case 1:
+		summary.clientID = int(v)
+	case 2:
+		if summary.orderID == 0 {
+			summary.orderID = int(v)
+		}
+	case 3:
+		summary.permID = int(v)
+	case 4:
+		summary.parentID = int(v)
+		summary.parentIDKnown = true
+	case 19:
+		summary.outsideRth = v != 0
+	case 30:
+		summary.ocaType = int(v)
+	case 31:
+		summary.triggerMethod = int(v)
+	case 65:
+		summary.whatIf = v != 0
+	case 66:
+		summary.transmit = v != 0
+	}
+}
+
+// setOrderPrice stores a price or percentage of the broker's Order message.
+func (summary *inboundOrderProtoSummary) setOrderPrice(fieldNumber int, v float64) {
+	switch fieldNumber {
+	case 9:
+		summary.lmtPrice = v
+	case 10:
+		summary.auxPrice = v
+	case 22:
+		summary.trailingPercent = v
+	case 23:
+		summary.trailStopPrice = v
+	case 99:
+		summary.lmtPriceOffset = v
+	}
+}
+
+// addAlgoParam reads one algorithm parameter. Only a single adaptive priority
+// can be sent back; any other marks the order as one we cannot modify.
+func (summary *inboundOrderProtoSummary) addAlgoParam(wireType int, value []byte) error {
+	if wireType != protoWireBytes {
+		return fmt.Errorf("invalid algoParams wire type")
+	}
+	var key, param string
+	if err := forEachProtoField(value, func(f, w int, v []byte) error {
+		if w != protoWireBytes {
+			return fmt.Errorf("invalid algo parameter wire type")
+		}
+		if f == 1 {
+			key = string(v)
+		}
+		if f == 2 {
+			param = string(v)
+		}
+		return nil
+	}); err != nil {
+		return err
+	}
+	if key == "adaptivePriority" && summary.adaptivePriority == "" {
+		summary.adaptivePriority = param
+	} else {
+		summary.modifyUnsupported = "unsupported or duplicate algorithm parameter"
+	}
+	return nil
 }
 
 // These fields are identity/receipt fields or are preserved by the DAY LMT

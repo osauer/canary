@@ -257,13 +257,34 @@ func formatDuration(d time.Duration) string {
 // finalize turns one log's analysis into its report section.
 func (f *finalizer) finalize(log string, a *analysis, h history) logReport {
 	result := a.report
-	today := f.now.UTC().Format("2006-01-02")
+	signals := f.familySignals(log, a, h, &result)
 
+	incidents := f.connectivityIncidents(log, a.clusters, &result)
+	incidents = append(incidents, f.restartIncidents(log, a.restarts, &result)...)
+	incidents = append(incidents, f.failureRunIncidents(log, a.runs, h, &result)...)
+	slices.SortStableFunc(incidents, func(a, b incident) int { return a.Start.Compare(b.Start) })
+	result.Incidents = keepIncidents(incidents, &result.IncidentsOmitted)
+
+	result.Resolved = clip(f.resolvedItems(log), maxListed, &result.ListsOmitted)
+	result.Standing = clip(result.Standing, maxListed, &result.ListsOmitted)
+	result.Declared = clip(result.Declared, maxListed, &result.ListsOmitted)
+
+	result.Signals = signals
+	finalizeSignals(&result, f.maxSignals)
+	return result
+}
+
+// familySignals reports each standalone message family once: under Declared
+// when the owner declared it, under Standing when it recurs at its usual rate,
+// as a returned signal otherwise. Panics and crash output are never declared
+// away, and an error never stands. It raises attention for every ERROR line
+// outside a declared family.
+func (f *finalizer) familySignals(log string, a *analysis, h history, result *logReport) []signal {
+	today := f.now.UTC().Format("2006-01-02")
 	// Families whose standalone signal the owner declared also cover their
 	// ERROR lines; every other ERROR needs the owner.
 	declaredFamilies := map[string]bool{}
 
-	// Standalone family signals.
 	var signals []signal
 	for _, family := range a.items.order {
 		agg := a.items.byFamily[family]
@@ -314,10 +335,15 @@ func (f *finalizer) finalize(log string, a *analysis, h history) logReport {
 			f.attend(log, "error", log+":"+e.family, e.severity+" "+e.message)
 		}
 	}
+	return signals
+}
 
-	// Connectivity incidents.
+// connectivityIncidents reports the connection losses. One is declared only
+// when every subject it touched is; one still open is carried to the next run
+// either way.
+func (f *finalizer) connectivityIncidents(log string, clusters []*cluster, result *logReport) []incident {
 	var incidents []incident
-	for _, c := range a.clusters {
+	for _, c := range clusters {
 		inc := c.report()
 		if inc.Open {
 			// Carry an open incident even when declared, so the next run
@@ -365,9 +391,14 @@ func (f *finalizer) finalize(log string, a *analysis, h history) logReport {
 		}
 		incidents = append(incidents, inc)
 	}
+	return incidents
+}
 
-	// Daemon restarts.
-	for _, r := range a.restarts {
+// restartIncidents reports the daemon restarts, and a stop with no start after
+// it as an open incident.
+func (f *finalizer) restartIncidents(log string, restarts []*restartEvent, result *logReport) []incident {
+	var incidents []incident
+	for _, r := range restarts {
 		inc := incident{Kind: "daemon_restart", Start: r.start, End: r.ts, Build: r.build, BuildChanged: r.buildChanged, Status: "new"}
 		if r.stopOnly {
 			inc.Kind, inc.Open = "daemon_stop", true
@@ -384,9 +415,17 @@ func (f *finalizer) finalize(log string, a *analysis, h history) logReport {
 		}
 		incidents = append(incidents, inc)
 	}
+	return incidents
+}
 
-	// Failure runs.
-	for _, run := range a.runs {
+// failureRunIncidents reports the runs of failures in one subsystem. A run
+// whose families all recur at their usual rate is standing; another raises
+// attention when it is new or grew, and is long, holds an unseen family, or
+// grew.
+func (f *finalizer) failureRunIncidents(log string, runs []*failureRun, h history, result *logReport) []incident {
+	today := f.now.UTC().Format("2006-01-02")
+	var incidents []incident
+	for _, run := range runs {
 		inc := incident{Kind: "failure_run", Subject: run.subsystem, Start: run.start, End: run.end, Duration: formatDuration(run.end.Sub(run.start))}
 		inc.Dependents, inc.DependentLines = run.deps.dependents()
 		var families []string
@@ -437,36 +476,43 @@ func (f *finalizer) finalize(log string, a *analysis, h history) logReport {
 		}
 		incidents = append(incidents, inc)
 	}
-	slices.SortStableFunc(incidents, func(a, b incident) int { return a.Start.Compare(b.Start) })
-	if len(incidents) > maxIncidents {
-		// Keep every incident that needs the owner, then the latest others.
-		keep := make([]bool, len(incidents))
-		left := maxIncidents
-		for i := range incidents {
-			if incidents[i].Attention != "" && left > 0 {
-				keep[i], left = true, left-1
-			}
-		}
-		for i := len(incidents) - 1; i >= 0 && left > 0; i-- {
-			if !keep[i] {
-				keep[i], left = true, left-1
-			}
-		}
-		var kept []incident
-		for i, inc := range incidents {
-			if keep[i] {
-				kept = append(kept, inc)
-			} else {
-				result.IncidentsOmitted++
-			}
-		}
-		incidents = kept
-	}
-	result.Incidents = incidents
+	return incidents
+}
 
-	// Items carried from the previous run and absent now resolved; report
-	// each once. An open incident is never resolved here: the run that
-	// closes it reports it, closed.
+// keepIncidents bounds the list, in order, to every incident that needs the
+// owner and then the latest others, and counts the rest as omitted.
+func keepIncidents(incidents []incident, omitted *int) []incident {
+	if len(incidents) <= maxIncidents {
+		return incidents
+	}
+	keep := make([]bool, len(incidents))
+	left := maxIncidents
+	for i := range incidents {
+		if incidents[i].Attention != "" && left > 0 {
+			keep[i], left = true, left-1
+		}
+	}
+	for i := len(incidents) - 1; i >= 0 && left > 0; i-- {
+		if !keep[i] {
+			keep[i], left = true, left-1
+		}
+	}
+	var kept []incident
+	for i, inc := range incidents {
+		if keep[i] {
+			kept = append(kept, inc)
+		} else {
+			*omitted++
+		}
+	}
+	return kept
+}
+
+// resolvedItems lists, by name, the items carried from the previous run and
+// absent now, so each is reported resolved once. An open incident is never
+// resolved here: the run that closes it reports it, closed.
+func (f *finalizer) resolvedItems(log string) []resolvedItem {
+	var resolved []resolvedItem
 	for key, item := range f.prior.Items {
 		if !strings.HasPrefix(key, log+":") || key == log+":"+connectivityKey {
 			continue
@@ -474,16 +520,10 @@ func (f *finalizer) finalize(log string, a *analysis, h history) logReport {
 		if _, still := f.next.Items[key]; still {
 			continue
 		}
-		result.Resolved = append(result.Resolved, resolvedItem{Item: strings.Replace(strings.TrimPrefix(key, log+":"), "family:", "", 1), FirstSeen: item.FirstSeen, LastSeen: item.LastSeen, Days: item.Days})
+		resolved = append(resolved, resolvedItem{Item: strings.Replace(strings.TrimPrefix(key, log+":"), "family:", "", 1), FirstSeen: item.FirstSeen, LastSeen: item.LastSeen, Days: item.Days})
 	}
-	slices.SortFunc(result.Resolved, func(a, b resolvedItem) int { return strings.Compare(a.Item, b.Item) })
-	result.Resolved = clip(result.Resolved, maxListed, &result.ListsOmitted)
-	result.Standing = clip(result.Standing, maxListed, &result.ListsOmitted)
-	result.Declared = clip(result.Declared, maxListed, &result.ListsOmitted)
-
-	result.Signals = signals
-	finalizeSignals(&result, f.maxSignals)
-	return result
+	slices.SortFunc(resolved, func(a, b resolvedItem) int { return strings.Compare(a.Item, b.Item) })
+	return resolved
 }
 
 func clip[T any](items []T, n int, omitted *int) []T {

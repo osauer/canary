@@ -304,6 +304,9 @@ func (c *Connection) processMessage(msgBytes []byte) {
 	c.processMessageAtEpoch(msgBytes, c.BrokerSessionEpoch())
 }
 
+// processMessageAtEpoch decodes one inbound frame read under the socket
+// generation epoch and runs its handlers under the leases its kind needs. A
+// frame of a retired generation reaches only the epoch-aware order handlers.
 func (c *Connection) processMessageAtEpoch(msgBytes []byte, epoch uint64) {
 	fields := c.decodeMessage(msgBytes)
 	if len(fields) == 0 {
@@ -407,6 +410,16 @@ func (c *Connection) processMessageAtEpoch(msgBytes []byte, epoch uint64) {
 		}
 	}
 
+	c.observeCurrentInboundMessage(msgID, fields, epoch)
+	c.handleCurrentInboundMessage(msgID, fields, epoch)
+}
+
+// observeCurrentInboundMessage tells everything that watches the stream about
+// a current-session frame before the frame's own handlers run: the order-ID
+// allocator, the own-order and open-order observers, the diagnostics tap and
+// the order-status observer, in that order. The caller holds the frame's
+// leases.
+func (c *Connection) observeCurrentInboundMessage(msgID int, fields []string, epoch uint64) {
 	// Only log unusual messages for debugging
 	if msgID != 0 && !suppressedMessageLogIDs[msgID] && msgID != msgCurrentTime {
 		ibkrLogger.Debugf("Received message ID %d with %d fields", msgID, len(fields))
@@ -438,8 +451,12 @@ func (c *Connection) processMessageAtEpoch(msgBytes []byte, epoch uint64) {
 	if msgID == msgOrderStatus {
 		c.dispatchOrderStatusObserver(fields, epoch, statusDisposition)
 	}
+}
 
-	// Handle common messages
+// handleCurrentInboundMessage routes a current-session frame to its built-in
+// handler, or to the handlers registered for its ID. The caller holds the
+// frame's leases, apart from the kinds that take their own.
+func (c *Connection) handleCurrentInboundMessage(msgID int, fields []string, epoch uint64) {
 	switch msgID {
 	case msgNextValidID:
 		if id, ok := parseNextValidOrderID(fields); ok {
@@ -455,18 +472,7 @@ func (c *Connection) processMessageAtEpoch(msgBytes []byte, epoch uint64) {
 			}
 		}
 	case msgManagedAccts:
-		c.accountsEpoch.Store(epoch)
-		if acct := managedAccountsField(fields); acct != "" {
-			c.accountMu.Lock()
-			c.account = acct
-			c.managedAccounts = parseManagedAccounts(acct)
-			c.accountMu.Unlock()
-			// The canonical primary client logs this account-wide notice; auxiliary
-			// clients receive the same payload and would duplicate it.
-			if c.config.ClientID == 1 {
-				ibkrLogger.Infof("Managed Accounts: %s", acct)
-			}
-		}
+		c.recordManagedAccounts(fields, epoch)
 	case msgErrMsg:
 		if c.errorMessageAfterInitialEpochCheck != nil {
 			c.errorMessageAfterInitialEpochCheck()
@@ -490,7 +496,6 @@ func (c *Connection) processMessageAtEpoch(msgBytes []byte, epoch uint64) {
 		// Retired request IDs carry private holdings too; consume their late
 		// callbacks without falling through to generic unhandled-frame logs.
 		c.dispatchHandlers(msgID, fields, epoch)
-		return
 	case msgAccountSummary:
 		c.handleAccountSummaryUnderBrokerScopeLease(fields)
 	case msgAccountSummaryEnd:
@@ -511,22 +516,7 @@ func (c *Connection) processMessageAtEpoch(msgBytes []byte, epoch uint64) {
 	case msgAcctValue:
 		c.handleAccountValue(fields)
 	case msgAcctUpdateTime:
-		// fields: [msgID, version, HH:MM]. fields[1] is the protocol
-		// version (always "1") — logging it instead of the timestamp
-		// misdirected the debugging in issue #12.
-		if len(fields) > 2 {
-			// Wire-cadence event, streamed continuously while account
-			// updates are subscribed; at Info it was 75% of all daemon
-			// log volume (observed live).
-			portfolioLogger.Debugf("Account update time: %s", fields[2])
-		}
-		c.portfolioProjectionMu.Lock()
-		c.portfolioHealthMu.Lock()
-		if c.portfolioHealth.ScopeConflictAt.IsZero() && c.portfolioHealth.InvalidPayloadAt.IsZero() {
-			c.portfolioHealth.LastUpdateAt = time.Now().UTC()
-		}
-		c.portfolioHealthMu.Unlock()
-		c.portfolioProjectionMu.Unlock()
+		c.recordAccountUpdateTime(fields)
 	case msgAcctDownloadEnd:
 		portfolioLogger.Infof("Account download complete")
 		account := ""
@@ -556,26 +546,60 @@ func (c *Connection) processMessageAtEpoch(msgBytes []byte, epoch uint64) {
 		// Format: [msgID, version, reqID, tickType, value]
 		// Route to a registered handler if present so upstream components can
 		// capture items like option implied volatility (tick 106).
-		if c.dispatchHandlers(msgTickGeneric, fields, epoch) {
-			return
-		}
+		c.dispatchHandlers(msgTickGeneric, fields, epoch)
 	case msgSecurityDefinitionOptionalParameter, msgSecurityDefinitionOptionalParameterEnd:
 		// reqSecDefOptParams (78) responses arrive once per exchange (75) before
 		// a single end marker (76). Connector.FetchOptionExpiries registers
 		// per-message handlers via RegisterHandler; route both IDs there.
 		c.dispatchHandlers(msgID, fields, epoch)
-		return
 	default:
-		// Check for registered handler
-		if c.dispatchHandlers(msgID, fields, epoch) {
-		} else if isBenignUnhandledMessage(msgID) {
-			// Contract details may arrive even when the connector did not register a handler.
-			// Avoid logging warnings for these routine responses.
-			return
-		} else {
+		// Contract details may arrive even when the connector did not register a handler.
+		// Avoid logging warnings for these routine responses.
+		if !c.dispatchHandlers(msgID, fields, epoch) && !isBenignUnhandledMessage(msgID) {
 			ibkrLogger.Warnf("[WARNING] Unhandled message ID %d: %v", msgID, fields)
 		}
 	}
+}
+
+// recordManagedAccounts takes the login's account list, and marks it as
+// received in this session even when the frame names no account.
+func (c *Connection) recordManagedAccounts(fields []string, epoch uint64) {
+	c.accountsEpoch.Store(epoch)
+	acct := managedAccountsField(fields)
+	if acct == "" {
+		return
+	}
+	c.accountMu.Lock()
+	c.account = acct
+	c.managedAccounts = parseManagedAccounts(acct)
+	c.accountMu.Unlock()
+	// The canonical primary client logs this account-wide notice; auxiliary
+	// clients receive the same payload and would duplicate it.
+	if c.config.ClientID == 1 {
+		ibkrLogger.Infof("Managed Accounts: %s", acct)
+	}
+}
+
+// recordAccountUpdateTime refreshes the time of the last account update,
+// unless the account stream is held for a scope conflict or an invalid
+// payload.
+func (c *Connection) recordAccountUpdateTime(fields []string) {
+	// fields: [msgID, version, HH:MM]. fields[1] is the protocol
+	// version (always "1") — logging it instead of the timestamp
+	// misdirected the debugging in issue #12.
+	if len(fields) > 2 {
+		// Wire-cadence event, streamed continuously while account
+		// updates are subscribed; at Info it was 75% of all daemon
+		// log volume (observed live).
+		portfolioLogger.Debugf("Account update time: %s", fields[2])
+	}
+	c.portfolioProjectionMu.Lock()
+	c.portfolioHealthMu.Lock()
+	if c.portfolioHealth.ScopeConflictAt.IsZero() && c.portfolioHealth.InvalidPayloadAt.IsZero() {
+		c.portfolioHealth.LastUpdateAt = time.Now().UTC()
+	}
+	c.portfolioHealthMu.Unlock()
+	c.portfolioProjectionMu.Unlock()
 }
 
 func (c *Connection) dispatchStaleInboundMessage(msgID int, fields []string, epoch uint64) {
@@ -822,13 +846,17 @@ func (c *Connection) sendBoundFrames(ctx context.Context, msg []byte, reqType Re
 			return brokerSendError(fmt.Errorf("cannot send an empty broker message"), SendDispositionDefinitelyUnsent, protectedSend)
 		}
 	}
-	outboundState := c.outboundSessionState.Load()
+	send := &boundSend{
+		msg: msg, additional: additional, dataType: dataType, guard: guard,
+		epoch: epoch, requireEpoch: requireEpoch, protected: protectedSend,
+		outboundState: c.outboundSessionState.Load(),
+	}
 	// Check connection status before queueing - reject if disconnecting
 	c.statusMu.RLock()
 	status := c.status
 	c.statusMu.RUnlock()
 	if status != StatusConnected {
-		return brokerSendError(fmt.Errorf("cannot send message: connection status is %v", status), SendDispositionDefinitelyUnsent, protectedSend)
+		return send.unsent(fmt.Errorf("cannot send message: connection status is %v", status))
 	}
 
 	sendCtx := ctx
@@ -843,146 +871,7 @@ func (c *Connection) sendBoundFrames(ctx context.Context, msg []byte, reqType Re
 	}
 	err := c.rateLimiter.SubmitWithRetriesContextFunc(sendCtx, reqType, func(dispatchCtx context.Context) error {
 		dispatchEntered.Store(true)
-		if err := dispatchCtx.Err(); err != nil {
-			return brokerSendError(err, SendDispositionDefinitelyUnsent, protectedSend)
-		}
-		if err := c.waitForHandshakeReadyContext(dispatchCtx); err != nil {
-			return brokerSendError(err, SendDispositionDefinitelyUnsent, protectedSend)
-		}
-		if err := dispatchCtx.Err(); err != nil {
-			return brokerSendError(err, SendDispositionDefinitelyUnsent, protectedSend)
-		}
-		var dead *writeFailure
-		defer func() { c.endSessionAfterFailedWrite(outboundState, dead) }()
-		err := c.withSessionTransport(outboundState, func() error {
-			if protectedSend && c.publicationBarrier != nil {
-				// Daemon connector publication takes the exclusive side before it
-				// changes the published Connector identity. Acquire this lease only
-				// after pacing and transport admission: a queued sender must never
-				// keep unpublication waiting while reconnect has the transport
-				// paused. Publication and evidence always use this lock order.
-				c.publicationBarrier.RLock()
-				defer c.publicationBarrier.RUnlock()
-			}
-			if protectedSend && c.evidenceBarrier != nil {
-				// Structural portfolio/session writers take the read side. Holding
-				// the exclusive side through the final guard and flush makes the
-				// validated projection generation the first-byte authority.
-				c.evidenceBarrier.Lock()
-				defer c.evidenceBarrier.Unlock()
-			}
-			// Recheck cancellation while holding transportMu. If the limiter or
-			// caller returned while this dispatch was queued, no later socket
-			// write can escape after cancel closes sendCtx.
-			if err := dispatchCtx.Err(); err != nil {
-				return brokerSendError(err, SendDispositionDefinitelyUnsent, protectedSend)
-			}
-			if requireEpoch {
-				// Epoch and namespace readiness are one allocator state. Reading
-				// them under the same lock closes the reconnect window where an
-				// old epoch check could be followed by new-epoch readiness.
-				c.reqIDMu.Lock()
-				currentEpoch := c.brokerSessionEpoch.Load()
-				ready := c.haveNextValidID
-				c.reqIDMu.Unlock()
-				if currentEpoch != epoch {
-					return brokerSendError(fmt.Errorf("broker socket generation changed before request send"), SendDispositionDefinitelyUnsent, true)
-				}
-				if !ready {
-					return brokerSendError(fmt.Errorf("broker id namespace not ready for request send"), SendDispositionDefinitelyUnsent, true)
-				}
-			}
-			if c.writer == nil {
-				return brokerSendError(fmt.Errorf("ibkr: send before writer initialised (connection state inconsistent)"), SendDispositionDefinitelyUnsent, protectedSend)
-			}
-			if protectedSend && (outboundState&1 != 0 || c.outboundSessionState.Load() != outboundState) {
-				return brokerSendError(fmt.Errorf("broker outbound session changed before request send"), SendDispositionDefinitelyUnsent, true)
-			}
-			frames := append([][]byte{msg}, additional...)
-			defaultMode := c.marketDataDefaultMode
-			currentEpoch := c.BrokerSessionEpoch()
-			if defaultMode == 0 || c.marketDataModeEpoch != currentEpoch {
-				defaultMode = 1
-			}
-			repairMode := c.marketDataModeDirty && c.marketDataModeEpoch == currentEpoch && determineMessageID(c.serverVersion, msg) == reqMktData
-			if dataType != 0 || repairMode {
-				requestedMode := dataType
-				if requestedMode == 0 {
-					requestedMode = defaultMode
-				}
-				frames = [][]byte{c.encodeMsg(reqMarketDataType, 1, requestedMode), msg, c.encodeMsg(reqMarketDataType, 1, defaultMode)}
-			}
-
-			if guard != nil {
-				if err := guard(); err != nil {
-					return brokerSendError(fmt.Errorf("broker wire guard: %w", err), SendDispositionDefinitelyUnsent, protectedSend)
-				}
-			}
-			// The outbound generation and invalidation flag are protected by
-			// transportMu, which is still held here. This is the last lifecycle
-			// read before the first byte and therefore the write linearization
-			// point relative to Disconnect/connection loss.
-			if err := dispatchCtx.Err(); err != nil {
-				return brokerSendError(err, SendDispositionDefinitelyUnsent, protectedSend)
-			}
-			if protectedSend && (outboundState&1 != 0 || c.outboundSessionState.Load() != outboundState) {
-				return brokerSendError(fmt.Errorf("broker outbound session changed before request send"), SendDispositionDefinitelyUnsent, true)
-			}
-			bufferedBefore := c.writer.Buffered()
-			accepted := 0
-			if dataType != 0 || repairMode {
-				c.marketDataDefaultMode, c.marketDataModeEpoch, c.marketDataModeDirty = defaultMode, currentEpoch, true
-			}
-			c.setSocketWriteDeadline(time.Now().Add(socketWriteTimeout))
-			defer c.setSocketWriteDeadline(time.Time{})
-			for _, frame := range frames {
-				fields := c.decodeOutboundMessage(frame)
-				msgID := determineMessageID(c.serverVersion, frame)
-				c.logSuspiciousOutbound(msgID, fields)
-				c.logOutgoingMessageHex(frame)
-				lengthBytes := make([]byte, 4)
-				binary.BigEndian.PutUint32(lengthBytes, uint32(len(frame)))
-				n, err := c.writer.Write(lengthBytes)
-				accepted += n
-				if err != nil {
-					dead = c.failedWrite(err)
-					return brokerSendError(err, bufferedWriteDisposition(c.writer, bufferedBefore, accepted), protectedSend)
-				}
-				n, err = c.writer.Write(frame)
-				accepted += n
-				if err != nil {
-					dead = c.failedWrite(err)
-					return brokerSendError(err, bufferedWriteDisposition(c.writer, bufferedBefore, accepted), protectedSend)
-				}
-				if c.wireTap != nil {
-					c.wireTap.RecordOutbound(msgID, frame, fields)
-				}
-				c.logPacketOutbound(frame)
-			}
-			if err := c.writer.Flush(); err != nil {
-				dead = c.failedWrite(err)
-				return brokerSendError(err, bufferedWriteDisposition(c.writer, bufferedBefore, accepted), protectedSend)
-			}
-			if dataType != 0 || repairMode {
-				c.marketDataModeDirty = false
-			}
-			// Only explicit mode setters change the default, and only after a
-			// successful send. Temporary request overrides leave it untouched.
-			if dataType == 0 && determineMessageID(c.serverVersion, msg) == reqMarketDataType {
-				fields := c.decodeOutboundMessage(msg)
-				if len(fields) >= 3 {
-					if mode, err := strconv.Atoi(fields[2]); err == nil && mode >= 1 && mode <= 4 {
-						c.marketDataDefaultMode, c.marketDataModeEpoch, c.marketDataModeDirty = mode, c.BrokerSessionEpoch(), false
-					}
-				}
-			}
-
-			return nil
-		})
-		if errors.Is(err, errOutboundSessionEnded) {
-			return brokerSendError(err, SendDispositionDefinitelyUnsent, protectedSend)
-		}
-		return err
+		return c.dispatchBoundSend(dispatchCtx, send)
 	}, maxRetries)
 	// SubmitWithRetriesContext has its own completion deadline. Cancel its
 	// child before returning so a queued dispatch cannot later reach the wire.
@@ -1001,6 +890,209 @@ func (c *Connection) sendBoundFrames(ctx context.Context, msg []byte, reqType Re
 		return brokerSendError(err, SendDispositionDefinitelyUnsent, true)
 	}
 	return brokerSendError(err, SendDispositionUnknown, true)
+}
+
+// boundSend is one frame group on its way to the wire, bound to the session it
+// was submitted in.
+type boundSend struct {
+	msg        []byte
+	additional [][]byte
+	dataType   int // the market data mode to request msg under; 0 for the default
+	guard      func() error
+
+	epoch         uint64
+	requireEpoch  bool
+	protected     bool   // an order or an epoch-bound read: never written twice
+	outboundState uint64 // the outbound session at submission
+}
+
+// unsent wraps an error returned before any byte was written.
+func (b *boundSend) unsent(err error) error {
+	return brokerSendError(err, SendDispositionDefinitelyUnsent, b.protected)
+}
+
+// dispatchBoundSend is one paced attempt: it waits for the handshake, takes the
+// transport and writes. A failed write is reported once the transport is
+// released.
+func (c *Connection) dispatchBoundSend(dispatchCtx context.Context, send *boundSend) error {
+	if err := dispatchCtx.Err(); err != nil {
+		return send.unsent(err)
+	}
+	if err := c.waitForHandshakeReadyContext(dispatchCtx); err != nil {
+		return send.unsent(err)
+	}
+	if err := dispatchCtx.Err(); err != nil {
+		return send.unsent(err)
+	}
+	var dead *writeFailure
+	defer func() { c.endSessionAfterFailedWrite(send.outboundState, dead) }()
+	err := c.withSessionTransport(send.outboundState, func() (err error) {
+		dead, err = c.writeBoundSendLocked(dispatchCtx, send)
+		return err
+	})
+	if errors.Is(err, errOutboundSessionEnded) {
+		return send.unsent(err)
+	}
+	return err
+}
+
+// writeBoundSendLocked holds publication and evidence still, proves the
+// session is the one the send was bound to, runs the guard and writes the
+// frames. Every refusal before the first byte is definitely unsent. The caller
+// holds transportMu. dead is the socket the write failed on, if it did.
+func (c *Connection) writeBoundSendLocked(dispatchCtx context.Context, send *boundSend) (dead *writeFailure, err error) {
+	if send.protected && c.publicationBarrier != nil {
+		// Daemon connector publication takes the exclusive side before it
+		// changes the published Connector identity. Acquire this lease only
+		// after pacing and transport admission: a queued sender must never
+		// keep unpublication waiting while reconnect has the transport
+		// paused. Publication and evidence always use this lock order.
+		c.publicationBarrier.RLock()
+		defer c.publicationBarrier.RUnlock()
+	}
+	if send.protected && c.evidenceBarrier != nil {
+		// Structural portfolio/session writers take the read side. Holding
+		// the exclusive side through the final guard and flush makes the
+		// validated projection generation the first-byte authority.
+		c.evidenceBarrier.Lock()
+		defer c.evidenceBarrier.Unlock()
+	}
+	// Recheck cancellation while holding transportMu. If the limiter or
+	// caller returned while this dispatch was queued, no later socket
+	// write can escape after cancel closes sendCtx.
+	if err := dispatchCtx.Err(); err != nil {
+		return nil, send.unsent(err)
+	}
+	if send.requireEpoch {
+		if err := c.checkBoundSendEpoch(send.epoch); err != nil {
+			return nil, err
+		}
+	}
+	if c.writer == nil {
+		return nil, send.unsent(fmt.Errorf("ibkr: send before writer initialised (connection state inconsistent)"))
+	}
+	if send.protected && (send.outboundState&1 != 0 || c.outboundSessionState.Load() != send.outboundState) {
+		return nil, brokerSendError(fmt.Errorf("broker outbound session changed before request send"), SendDispositionDefinitelyUnsent, true)
+	}
+	frames := append([][]byte{send.msg}, send.additional...)
+	defaultMode := c.marketDataDefaultMode
+	currentEpoch := c.BrokerSessionEpoch()
+	if defaultMode == 0 || c.marketDataModeEpoch != currentEpoch {
+		defaultMode = 1
+	}
+	repairMode := c.marketDataModeDirty && c.marketDataModeEpoch == currentEpoch && determineMessageID(c.serverVersion, send.msg) == reqMktData
+	switchMode := send.dataType != 0 || repairMode
+	if switchMode {
+		requestedMode := send.dataType
+		if requestedMode == 0 {
+			requestedMode = defaultMode
+		}
+		frames = [][]byte{c.encodeMsg(reqMarketDataType, 1, requestedMode), send.msg, c.encodeMsg(reqMarketDataType, 1, defaultMode)}
+	}
+
+	if send.guard != nil {
+		if err := send.guard(); err != nil {
+			return nil, send.unsent(fmt.Errorf("broker wire guard: %w", err))
+		}
+	}
+	// The outbound generation and invalidation flag are protected by
+	// transportMu, which is still held here. This is the last lifecycle
+	// read before the first byte and therefore the write linearization
+	// point relative to Disconnect/connection loss.
+	if err := dispatchCtx.Err(); err != nil {
+		return nil, send.unsent(err)
+	}
+	if send.protected && (send.outboundState&1 != 0 || c.outboundSessionState.Load() != send.outboundState) {
+		return nil, brokerSendError(fmt.Errorf("broker outbound session changed before request send"), SendDispositionDefinitelyUnsent, true)
+	}
+	if switchMode {
+		c.marketDataDefaultMode, c.marketDataModeEpoch, c.marketDataModeDirty = defaultMode, currentEpoch, true
+	}
+	c.setSocketWriteDeadline(time.Now().Add(socketWriteTimeout))
+	defer c.setSocketWriteDeadline(time.Time{})
+	if dead, err := c.writeFramesLocked(frames, send.protected); err != nil {
+		return dead, err
+	}
+	if switchMode {
+		c.marketDataModeDirty = false
+	}
+	if send.dataType == 0 {
+		c.noteDefaultMarketDataModeLocked(send.msg)
+	}
+	return nil, nil
+}
+
+// checkBoundSendEpoch refuses a send whose socket generation has been
+// replaced, or whose generation has no order-ID namespace yet.
+func (c *Connection) checkBoundSendEpoch(epoch uint64) error {
+	// Epoch and namespace readiness are one allocator state. Reading
+	// them under the same lock closes the reconnect window where an
+	// old epoch check could be followed by new-epoch readiness.
+	c.reqIDMu.Lock()
+	currentEpoch := c.brokerSessionEpoch.Load()
+	ready := c.haveNextValidID
+	c.reqIDMu.Unlock()
+	if currentEpoch != epoch {
+		return brokerSendError(fmt.Errorf("broker socket generation changed before request send"), SendDispositionDefinitelyUnsent, true)
+	}
+	if !ready {
+		return brokerSendError(fmt.Errorf("broker id namespace not ready for request send"), SendDispositionDefinitelyUnsent, true)
+	}
+	return nil
+}
+
+// writeFramesLocked writes the length-prefixed frames and flushes them once.
+// On a failure the error says whether any byte may have reached the socket,
+// and dead is the socket that failed. The caller holds transportMu.
+func (c *Connection) writeFramesLocked(frames [][]byte, protected bool) (dead *writeFailure, err error) {
+	bufferedBefore := c.writer.Buffered()
+	accepted := 0
+	failed := func(err error) (*writeFailure, error) {
+		return c.failedWrite(err), brokerSendError(err, bufferedWriteDisposition(c.writer, bufferedBefore, accepted), protected)
+	}
+	for _, frame := range frames {
+		fields := c.decodeOutboundMessage(frame)
+		msgID := determineMessageID(c.serverVersion, frame)
+		c.logSuspiciousOutbound(msgID, fields)
+		c.logOutgoingMessageHex(frame)
+		lengthBytes := make([]byte, 4)
+		binary.BigEndian.PutUint32(lengthBytes, uint32(len(frame)))
+		n, err := c.writer.Write(lengthBytes)
+		accepted += n
+		if err != nil {
+			return failed(err)
+		}
+		n, err = c.writer.Write(frame)
+		accepted += n
+		if err != nil {
+			return failed(err)
+		}
+		if c.wireTap != nil {
+			c.wireTap.RecordOutbound(msgID, frame, fields)
+		}
+		c.logPacketOutbound(frame)
+	}
+	if err := c.writer.Flush(); err != nil {
+		return failed(err)
+	}
+	return nil, nil
+}
+
+// noteDefaultMarketDataModeLocked records the session's new default when msg
+// sets the market data mode. Only explicit mode setters change the default,
+// and only after a successful send; temporary request overrides leave it
+// untouched. The caller holds transportMu.
+func (c *Connection) noteDefaultMarketDataModeLocked(msg []byte) {
+	if determineMessageID(c.serverVersion, msg) != reqMarketDataType {
+		return
+	}
+	fields := c.decodeOutboundMessage(msg)
+	if len(fields) < 3 {
+		return
+	}
+	if mode, err := strconv.Atoi(fields[2]); err == nil && mode >= 1 && mode <= 4 {
+		c.marketDataDefaultMode, c.marketDataModeEpoch, c.marketDataModeDirty = mode, c.BrokerSessionEpoch(), false
+	}
 }
 
 // bufferedWriteDisposition distinguishes a writer refusal that accepted no

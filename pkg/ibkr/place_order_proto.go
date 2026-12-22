@@ -263,6 +263,10 @@ func validatePlaceOrderOCA(order *IBKROrder) error {
 	return nil
 }
 
+// validatePlaceOrderProtoSupported refuses any order the protobuf place frame
+// cannot carry exactly: a shape outside the supported ones, or a value in a
+// field the encoder does not send. The checks run in a fixed order, which
+// decides the reason given when several apply.
 func validatePlaceOrderProtoSupported(order *IBKROrder) error {
 	if order == nil {
 		return fmt.Errorf("order is nil")
@@ -285,65 +289,12 @@ func validatePlaceOrderProtoSupported(order *IBKROrder) error {
 	}
 
 	secType := strings.ToUpper(order.SecType)
-	if secType != "STK" && secType != "ETF" && secType != "OPT" && secType != "BAG" && secType != "CASH" && secType != "FUT" && !IsBillOrBond(secType) {
-		return unsupportedPlaceOrderProtoValue("secType", order.SecType, "STK/ETF/OPT/BAG/BILL/BOND/CASH/FUT only")
-	}
 	orderType := strings.ToUpper(strings.TrimSpace(order.OrderType))
-	if orderType != "LMT" && orderType != "TRAIL" && orderType != "TRAIL LIMIT" && orderType != "STP" {
-		return unsupportedPlaceOrderProtoValue("orderType", order.OrderType, "LMT/TRAIL/TRAIL LIMIT only")
+	if err := validatePlaceOrderKind(order, secType, orderType); err != nil {
+		return err
 	}
-	if orderType == "STP" && (secType != "STK" || order.ParentID <= 0 || order.Action != "SELL" || order.TIF != "GTC" || order.TriggerMethod != 2 || order.OutsideRth || (!order.Transmit && !order.WhatIf)) {
-		return fmt.Errorf("fixed stop is supported only as an attached regular-session stock child")
-	}
-	if order.ParentID != 0 && orderType != "STP" {
-		return unsupportedPlaceOrderProtoField("parentID")
-	}
-	if IsBillOrBond(secType) {
-		// LMT DAY on a contract id, quantity and price on the line's grid.
-		if orderType != "LMT" {
-			return unsupportedPlaceOrderProtoValue("orderType", order.OrderType, "LMT only for "+secType)
-		}
-		if tif := strings.ToUpper(strings.TrimSpace(order.TIF)); tif != "DAY" {
-			return unsupportedPlaceOrderProtoValue("tif", order.TIF, "DAY only for "+secType)
-		}
-		if err := validateBondOrder(order); err != nil {
-			return fmt.Errorf("protobuf placeOrder %s: %w", secType, err)
-		}
-	}
-	if secType == "FUT" {
-		// A future (the index hedge and its permission check): LMT DAY in
-		// regular hours on its exact contract, expiry and multiplier.
-		if orderType != "LMT" {
-			return unsupportedPlaceOrderProtoValue("orderType", order.OrderType, "LMT only for FUT")
-		}
-		if tif := strings.ToUpper(strings.TrimSpace(order.TIF)); tif != "DAY" {
-			return unsupportedPlaceOrderProtoValue("tif", order.TIF, "DAY only for FUT")
-		}
-		if order.OutsideRth {
-			return unsupportedPlaceOrderProtoField("outsideRth")
-		}
-		if order.ConID <= 0 || strings.TrimSpace(order.Expiry) == "" || strings.TrimSpace(order.Multiplier) == "" || strings.TrimSpace(order.Exchange) == "" {
-			return fmt.Errorf("protobuf placeOrder FUT requires conID, expiry, multiplier and exchange")
-		}
-		if order.Right != "" || order.Strike != 0 || len(order.ComboLegs) != 0 {
-			return fmt.Errorf("protobuf placeOrder FUT takes no right, strike or combo legs")
-		}
-	}
-	if secType == "CASH" {
-		// A currency conversion: LMT DAY on IDEALPRO in the regular order
-		// shape, nothing else.
-		if orderType != "LMT" {
-			return unsupportedPlaceOrderProtoValue("orderType", order.OrderType, "LMT only for CASH")
-		}
-		if tif := strings.ToUpper(strings.TrimSpace(order.TIF)); tif != "DAY" {
-			return unsupportedPlaceOrderProtoValue("tif", order.TIF, "DAY only for CASH")
-		}
-		if !strings.EqualFold(strings.TrimSpace(order.Exchange), "IDEALPRO") {
-			return unsupportedPlaceOrderProtoValue("exchange", order.Exchange, "IDEALPRO only for CASH")
-		}
-		if order.OutsideRth {
-			return unsupportedPlaceOrderProtoField("outsideRth")
-		}
+	if err := validatePlaceOrderLimitDayInstrument(order, secType, orderType); err != nil {
+		return err
 	}
 	if err := validatePlaceOrderTriggerMethod(orderType, order.TriggerMethod); err != nil {
 		return err
@@ -356,28 +307,91 @@ func validatePlaceOrderProtoSupported(order *IBKROrder) error {
 	if err := validateProtoOrderTypePrices(orderType, order); err != nil {
 		return err
 	}
-	if secType == "BAG" {
-		if err := validateComboLegs(order.ComboLegs); err != nil {
-			return err
+	if err := validatePlaceOrderContractTerms(order, secType); err != nil {
+		return err
+	}
+
+	if _, _, err := placeOrderProtoMultiplier(order.Multiplier); err != nil {
+		return err
+	}
+	if err := validatePlaceOrderOCA(order); err != nil {
+		return err
+	}
+	return validatePlaceOrderUnsentFields(order)
+}
+
+// validatePlaceOrderKind admits the instruments and order types the frame
+// supports. A fixed stop is only the releasing sell child of a stock entry,
+// and only a fixed stop has a parent.
+func validatePlaceOrderKind(order *IBKROrder, secType, orderType string) error {
+	if secType != "STK" && secType != "ETF" && secType != "OPT" && secType != "BAG" && secType != "CASH" && secType != "FUT" && !IsBillOrBond(secType) {
+		return unsupportedPlaceOrderProtoValue("secType", order.SecType, "STK/ETF/OPT/BAG/BILL/BOND/CASH/FUT only")
+	}
+	if orderType != "LMT" && orderType != "TRAIL" && orderType != "TRAIL LIMIT" && orderType != "STP" {
+		return unsupportedPlaceOrderProtoValue("orderType", order.OrderType, "LMT/TRAIL/TRAIL LIMIT only")
+	}
+	if orderType == "STP" && (secType != "STK" || order.ParentID <= 0 || order.Action != "SELL" || order.TIF != "GTC" || order.TriggerMethod != 2 || order.OutsideRth || (!order.Transmit && !order.WhatIf)) {
+		return fmt.Errorf("fixed stop is supported only as an attached regular-session stock child")
+	}
+	if order.ParentID != 0 && orderType != "STP" {
+		return unsupportedPlaceOrderProtoField("parentID")
+	}
+	return nil
+}
+
+// validatePlaceOrderLimitDayInstrument holds bills, bonds, futures and
+// currency conversions to a limit order for the day, each with its own terms.
+// Other instruments pass.
+func validatePlaceOrderLimitDayInstrument(order *IBKROrder, secType, orderType string) error {
+	if !IsBillOrBond(secType) && secType != "FUT" && secType != "CASH" {
+		return nil
+	}
+	if orderType != "LMT" {
+		return unsupportedPlaceOrderProtoValue("orderType", order.OrderType, "LMT only for "+secType)
+	}
+	if tif := strings.ToUpper(strings.TrimSpace(order.TIF)); tif != "DAY" {
+		return unsupportedPlaceOrderProtoValue("tif", order.TIF, "DAY only for "+secType)
+	}
+	switch secType {
+	case "FUT":
+		// A future (the index hedge and its permission check): in regular
+		// hours on its exact contract, expiry and multiplier.
+		if order.OutsideRth {
+			return unsupportedPlaceOrderProtoField("outsideRth")
 		}
-		for _, field := range []struct {
-			name  string
-			value string
-		}{
-			{"expiry", order.Expiry},
-			{"right", order.Right},
-			{"multiplier", order.Multiplier},
-		} {
-			if field.value != "" {
-				return unsupportedPlaceOrderProtoField(field.name)
-			}
+		if order.ConID <= 0 || strings.TrimSpace(order.Expiry) == "" || strings.TrimSpace(order.Multiplier) == "" || strings.TrimSpace(order.Exchange) == "" {
+			return fmt.Errorf("protobuf placeOrder FUT requires conID, expiry, multiplier and exchange")
 		}
-		if order.Strike != 0 {
-			return unsupportedPlaceOrderProtoField("strike")
+		if order.Right != "" || order.Strike != 0 || len(order.ComboLegs) != 0 {
+			return fmt.Errorf("protobuf placeOrder FUT takes no right, strike or combo legs")
 		}
-	} else if secType == "FUT" {
-		// Validated above.
-	} else if secType == "OPT" {
+	case "CASH":
+		// A currency conversion: on IDEALPRO in the regular order shape,
+		// nothing else.
+		if !strings.EqualFold(strings.TrimSpace(order.Exchange), "IDEALPRO") {
+			return unsupportedPlaceOrderProtoValue("exchange", order.Exchange, "IDEALPRO only for CASH")
+		}
+		if order.OutsideRth {
+			return unsupportedPlaceOrderProtoField("outsideRth")
+		}
+	default:
+		// A bill or bond: on a contract id, quantity and price on the
+		// line's grid.
+		if err := validateBondOrder(order); err != nil {
+			return fmt.Errorf("protobuf placeOrder %s: %w", secType, err)
+		}
+	}
+	return nil
+}
+
+// validatePlaceOrderContractTerms requires the terms that identify an option
+// and refuses option terms on anything else. A combo has its legs instead. A
+// future's terms are checked with its instrument.
+func validatePlaceOrderContractTerms(order *IBKROrder, secType string) error {
+	switch secType {
+	case "FUT":
+		return nil
+	case "OPT":
 		if strings.TrimSpace(order.Expiry) == "" {
 			return fmt.Errorf("protobuf placeOrder OPT requires expiry")
 		}
@@ -391,33 +405,37 @@ func validatePlaceOrderProtoSupported(order *IBKROrder) error {
 		if strings.TrimSpace(order.Multiplier) == "" {
 			return fmt.Errorf("protobuf placeOrder OPT requires multiplier")
 		}
-	} else {
+		return nil
+	case "BAG":
+		if err := validateComboLegs(order.ComboLegs); err != nil {
+			return err
+		}
+	default:
 		if len(order.ComboLegs) != 0 {
 			return unsupportedPlaceOrderProtoField("comboLegs")
 		}
-		for _, field := range []struct {
-			name  string
-			value string
-		}{
-			{"expiry", order.Expiry},
-			{"right", order.Right},
-			{"multiplier", order.Multiplier},
-		} {
-			if field.value != "" {
-				return unsupportedPlaceOrderProtoField(field.name)
-			}
-		}
-		if order.Strike != 0 {
-			return unsupportedPlaceOrderProtoField("strike")
+	}
+	for _, field := range []struct {
+		name  string
+		value string
+	}{
+		{"expiry", order.Expiry},
+		{"right", order.Right},
+		{"multiplier", order.Multiplier},
+	} {
+		if field.value != "" {
+			return unsupportedPlaceOrderProtoField(field.name)
 		}
 	}
+	if order.Strike != 0 {
+		return unsupportedPlaceOrderProtoField("strike")
+	}
+	return nil
+}
 
-	if _, _, err := placeOrderProtoMultiplier(order.Multiplier); err != nil {
-		return err
-	}
-	if err := validatePlaceOrderOCA(order); err != nil {
-		return err
-	}
+// validatePlaceOrderUnsentFields refuses a value in any field the encoder does
+// not send, so nothing the caller asked for is dropped silently.
+func validatePlaceOrderUnsentFields(order *IBKROrder) error {
 	for _, field := range []struct {
 		name  string
 		value string
