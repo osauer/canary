@@ -287,13 +287,7 @@ func shortInterestFeeUsable(bulk marketEventBorrowFeeEntry, health rpc.SourceHea
 // shortInterestMarketPasses applies the market filters; a filter whose figure
 // is unavailable drops the row.
 func shortInterestMarketPasses(m *rpc.LendingMarketRow, p rpc.ShortInterestScreenParams) bool {
-	if p.MinPrice > 0 && (m == nil || m.Price == nil || *m.Price < p.MinPrice) {
-		return false
-	}
-	if p.MinAvgDollarVolume20D > 0 && (m == nil || m.AvgDollarVolume20D == nil || *m.AvgDollarVolume20D < p.MinAvgDollarVolume20D) {
-		return false
-	}
-	return true
+	return rpc.LendingScreenMatchesMarket(m, rpc.LendingScreenParams{MinPrice: p.MinPrice, MinAvgDollarVolume20D: p.MinAvgDollarVolume20D})
 }
 
 func shortInterestRegularFile(path string) bool {

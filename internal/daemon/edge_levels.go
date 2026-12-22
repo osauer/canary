@@ -157,25 +157,12 @@ func (s *Server) handleEdgeLevels(ctx context.Context, req *rpc.Request) (*rpc.E
 		result.State, result.Reason = state, reason
 		return result
 	}
-	if !s.flexQueryConfigured() && !s.simulatorLocalStatementsLoaded(ctx) {
-		return stateOnly(rpc.EdgeStateActionRequired, "flex_configuration_required"), nil
-	}
-	if s.coreStore == nil {
-		return nil, fmt.Errorf("edge authority is unavailable")
-	}
-	scope := s.currentBrokerStateScope()
-	if !brokerScopeConcrete(scope) {
-		return stateOnly(rpc.EdgeStateUnavailable, "account_scope_unavailable"), nil
-	}
-	loadCtx, cancel := context.WithTimeout(ctx, edgeStatementLoadTimeout)
-	projected, err := s.loadEdgeProjectionEvidence(loadCtx, scope, edgeScopeFingerprint(scope))
-	cancel()
+	statements, scope, none, err := s.edgeReplayStatements(ctx)
 	if err != nil {
 		return nil, err
 	}
-	statements := projected.Statements
-	if len(statements) == 0 {
-		return stateOnly(rpc.EdgeStateBackfilling, "statement_account_pending"), nil
+	if none != nil {
+		return stateOnly(none.state, none.reason), nil
 	}
 	now := s.edgeNow()
 	sessions := levelSessions(params, now)

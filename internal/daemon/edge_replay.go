@@ -25,6 +25,36 @@ import (
 // month of sessions before the first day.
 const replayHistoryLeadDays = 45
 
+// edgeStatementsMissing says why there are no statements to replay, as the state
+// and reason a reader is shown.
+type edgeStatementsMissing struct{ state, reason string }
+
+// edgeReplayStatements loads the account's retained Flex statements for a
+// replay, with the account they belong to. Missing setup, an unselected account
+// and statements that have not arrived are answers, not errors.
+func (s *Server) edgeReplayStatements(ctx context.Context) (statements []flexstmt.Statement, scope stateio.BrokerScope, none *edgeStatementsMissing, err error) {
+	if !s.flexQueryConfigured() && !s.simulatorLocalStatementsLoaded(ctx) {
+		return nil, scope, &edgeStatementsMissing{rpc.EdgeStateActionRequired, "flex_configuration_required"}, nil
+	}
+	if s.coreStore == nil {
+		return nil, scope, nil, fmt.Errorf("edge authority is unavailable")
+	}
+	scope = s.currentBrokerStateScope()
+	if !brokerScopeConcrete(scope) {
+		return nil, scope, &edgeStatementsMissing{rpc.EdgeStateUnavailable, "account_scope_unavailable"}, nil
+	}
+	loadCtx, cancel := context.WithTimeout(ctx, edgeStatementLoadTimeout)
+	defer cancel()
+	projected, err := s.loadEdgeProjectionEvidence(loadCtx, scope, edgeScopeFingerprint(scope))
+	if err != nil {
+		return nil, scope, nil, err
+	}
+	if len(projected.Statements) == 0 {
+		return nil, scope, &edgeStatementsMissing{rpc.EdgeStateBackfilling, "statement_account_pending"}, nil
+	}
+	return projected.Statements, scope, nil, nil
+}
+
 // handleEdgeReplay replays long-option exit rules over the owner's own option
 // trades (long-option-exits LO-V1). It reads only what Canary retains: the
 // Flex statement projection Edge reads, the retained daily history of each
@@ -46,25 +76,12 @@ func (s *Server) handleEdgeReplay(ctx context.Context, req *rpc.Request) (*rpc.E
 			Runs: []rpc.EdgeReplayRun{}, Scope: rpc.EdgeReplayScope{Underlyings: []string{}, ExcludedOther: map[string]int{}},
 			Reconciliation: rpc.EdgeReplayReconciliation{ReconciliationNotes: []string{}, NotCompared: []rpc.EdgeReplayReconContract{}, ResidualContracts: []rpc.EdgeReplayReconContract{}}}
 	}
-	if !s.flexQueryConfigured() && !s.simulatorLocalStatementsLoaded(ctx) {
-		return stateOnly(rpc.EdgeStateActionRequired, "flex_configuration_required"), nil
-	}
-	if s.coreStore == nil {
-		return nil, fmt.Errorf("edge authority is unavailable")
-	}
-	scope := s.currentBrokerStateScope()
-	if !brokerScopeConcrete(scope) {
-		return stateOnly(rpc.EdgeStateUnavailable, "account_scope_unavailable"), nil
-	}
-	loadCtx, cancel := context.WithTimeout(ctx, edgeStatementLoadTimeout)
-	projected, err := s.loadEdgeProjectionEvidence(loadCtx, scope, edgeScopeFingerprint(scope))
-	cancel()
+	statements, scope, none, err := s.edgeReplayStatements(ctx)
 	if err != nil {
 		return nil, err
 	}
-	statements := projected.Statements
-	if len(statements) == 0 {
-		return stateOnly(rpc.EdgeStateBackfilling, "statement_account_pending"), nil
+	if none != nil {
+		return stateOnly(none.state, none.reason), nil
 	}
 	var from, to time.Time
 	if params.From != "" {
