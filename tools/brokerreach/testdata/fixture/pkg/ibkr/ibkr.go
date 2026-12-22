@@ -6,12 +6,12 @@ package ibkr
 type Connection struct{ sent int }
 
 // Send is a route's send with no guard.
-func (c *Connection) Send() error { return c.sendBoundFrames(nil) }
+func (c *Connection) Send() error { return c.writeBoundSendLocked(nil) }
 
 // SendGuarded is the order-write send with its wire guard.
-func (c *Connection) SendGuarded(guard func() error) error { return c.sendBoundFrames(guard) }
+func (c *Connection) SendGuarded(guard func() error) error { return c.writeBoundSendLocked(guard) }
 
-func (c *Connection) sendBoundFrames(guard func() error) error {
+func (c *Connection) writeBoundSendLocked(guard func() error) error {
 	write := func() error {
 		if guard != nil {
 			if err := guard(); err != nil {

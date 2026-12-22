@@ -331,7 +331,7 @@ const modulePath = "github.com/osauer/canary/v4"
 // path's callback, which writeCapabilities already leave out, so the walk does
 // not follow that one call.
 const (
-	wireGuardSend  = "(*Connection).sendBoundFrames"
+	wireGuardSend  = "(*Connection).writeBoundSendLocked"
 	wireGuardParam = "guard"
 )
 

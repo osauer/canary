@@ -847,7 +847,7 @@ func (c *Connection) sendBoundFrames(ctx context.Context, msg []byte, reqType Re
 		}
 	}
 	send := &boundSend{
-		msg: msg, additional: additional, dataType: dataType, guard: guard,
+		msg: msg, additional: additional, dataType: dataType,
 		epoch: epoch, requireEpoch: requireEpoch, protected: protectedSend,
 		outboundState: c.outboundSessionState.Load(),
 	}
@@ -871,7 +871,7 @@ func (c *Connection) sendBoundFrames(ctx context.Context, msg []byte, reqType Re
 	}
 	err := c.rateLimiter.SubmitWithRetriesContextFunc(sendCtx, reqType, func(dispatchCtx context.Context) error {
 		dispatchEntered.Store(true)
-		return c.dispatchBoundSend(dispatchCtx, send)
+		return c.dispatchBoundSend(dispatchCtx, send, guard)
 	}, maxRetries)
 	// SubmitWithRetriesContext has its own completion deadline. Cancel its
 	// child before returning so a queued dispatch cannot later reach the wire.
@@ -898,7 +898,6 @@ type boundSend struct {
 	msg        []byte
 	additional [][]byte
 	dataType   int // the market data mode to request msg under; 0 for the default
-	guard      func() error
 
 	epoch         uint64
 	requireEpoch  bool
@@ -914,7 +913,7 @@ func (b *boundSend) unsent(err error) error {
 // dispatchBoundSend is one paced attempt: it waits for the handshake, takes the
 // transport and writes. A failed write is reported once the transport is
 // released.
-func (c *Connection) dispatchBoundSend(dispatchCtx context.Context, send *boundSend) error {
+func (c *Connection) dispatchBoundSend(dispatchCtx context.Context, send *boundSend, guard func() error) error {
 	if err := dispatchCtx.Err(); err != nil {
 		return send.unsent(err)
 	}
@@ -927,7 +926,7 @@ func (c *Connection) dispatchBoundSend(dispatchCtx context.Context, send *boundS
 	var dead *writeFailure
 	defer func() { c.endSessionAfterFailedWrite(send.outboundState, dead) }()
 	err := c.withSessionTransport(send.outboundState, func() (err error) {
-		dead, err = c.writeBoundSendLocked(dispatchCtx, send)
+		dead, err = c.writeBoundSendLocked(dispatchCtx, send, guard)
 		return err
 	})
 	if errors.Is(err, errOutboundSessionEnded) {
@@ -940,7 +939,7 @@ func (c *Connection) dispatchBoundSend(dispatchCtx context.Context, send *boundS
 // session is the one the send was bound to, runs the guard and writes the
 // frames. Every refusal before the first byte is definitely unsent. The caller
 // holds transportMu. dead is the socket the write failed on, if it did.
-func (c *Connection) writeBoundSendLocked(dispatchCtx context.Context, send *boundSend) (dead *writeFailure, err error) {
+func (c *Connection) writeBoundSendLocked(dispatchCtx context.Context, send *boundSend, guard func() error) (dead *writeFailure, err error) {
 	if send.protected && c.publicationBarrier != nil {
 		// Daemon connector publication takes the exclusive side before it
 		// changes the published Connector identity. Acquire this lease only
@@ -990,8 +989,8 @@ func (c *Connection) writeBoundSendLocked(dispatchCtx context.Context, send *bou
 		frames = [][]byte{c.encodeMsg(reqMarketDataType, 1, requestedMode), send.msg, c.encodeMsg(reqMarketDataType, 1, defaultMode)}
 	}
 
-	if send.guard != nil {
-		if err := send.guard(); err != nil {
+	if guard != nil {
+		if err := guard(); err != nil {
 			return nil, send.unsent(fmt.Errorf("broker wire guard: %w", err))
 		}
 	}
