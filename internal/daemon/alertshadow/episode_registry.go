@@ -359,35 +359,7 @@ func (r *EpisodeRegistry) RecordInputDisposition(ctx context.Context, authorityS
 	defer r.mu.Unlock()
 	for range alertEpisodeRegistryCASAttempts {
 		next := cloneAlertEpisodeRegistryDocument(r.document)
-		scopeIndex := -1
-		for i := range next.Scopes {
-			if next.Scopes[i].AuthorityScope == authorityScope {
-				scopeIndex = i
-				break
-			}
-		}
-		if scopeIndex < 0 {
-			next.Scopes = append(next.Scopes, alertEpisodeRegistryScopeDocument{
-				AuthorityScope: authorityScope, AsOf: at.UTC(),
-				Coverage: rpc.AlertCoverage{
-					State: rpc.AlertCoverageUnavailable, Freshness: rpc.AlertCoverageUnknown, AsOf: at.UTC(),
-					ExpectedSources: ExpectedSourceSlice(), CoveredSources: []rpc.AlertSource{},
-				},
-				SourceStates: []alertEpisodeRegistrySourceState{},
-				Metrics: alertShadowDurableMetrics{
-					AsOf: at.UTC(), Sources: newAlertShadowDurableSourceMeasurements(),
-				},
-				Episodes: []alertEpisodeRegistryRecord{},
-			})
-			scopeIndex = len(next.Scopes) - 1
-		}
-		if next.UpdatedAt.IsZero() || at.After(next.UpdatedAt) {
-			next.UpdatedAt = at.UTC()
-		}
-		metrics := &next.Scopes[scopeIndex].Metrics
-		if metrics.AsOf.IsZero() || at.After(metrics.AsOf) {
-			metrics.AsOf = at.UTC()
-		}
+		metrics := next.measurementsOf(authorityScope, at)
 		if disposition == alertShadowDispositionEquivocation {
 			metrics.Equivocations++
 		}
@@ -442,6 +414,37 @@ func (r *EpisodeRegistry) RecordInputDisposition(ctx context.Context, authorityS
 	return errors.New("persist alert registry input disposition: repeated revision conflict")
 }
 
+// measurementsOf returns the commissioning counters of authorityScope and moves
+// the document's and the counters' clocks up to at. A scope that is not there
+// yet is added with unknown coverage and no episodes. The pointer is valid
+// until the scopes are sorted or appended to.
+func (d *alertEpisodeRegistryDocument) measurementsOf(authorityScope string, at time.Time) *alertShadowDurableMetrics {
+	i := slices.IndexFunc(d.Scopes, func(s alertEpisodeRegistryScopeDocument) bool { return s.AuthorityScope == authorityScope })
+	if i < 0 {
+		d.Scopes = append(d.Scopes, alertEpisodeRegistryScopeDocument{
+			AuthorityScope: authorityScope, AsOf: at.UTC(),
+			Coverage: rpc.AlertCoverage{
+				State: rpc.AlertCoverageUnavailable, Freshness: rpc.AlertCoverageUnknown, AsOf: at.UTC(),
+				ExpectedSources: ExpectedSourceSlice(), CoveredSources: []rpc.AlertSource{},
+			},
+			SourceStates: []alertEpisodeRegistrySourceState{},
+			Metrics: alertShadowDurableMetrics{
+				AsOf: at.UTC(), Sources: newAlertShadowDurableSourceMeasurements(),
+			},
+			Episodes: []alertEpisodeRegistryRecord{},
+		})
+		i = len(d.Scopes) - 1
+	}
+	if d.UpdatedAt.IsZero() || at.After(d.UpdatedAt) {
+		d.UpdatedAt = at.UTC()
+	}
+	metrics := &d.Scopes[i].Metrics
+	if metrics.AsOf.IsZero() || at.After(metrics.AsOf) {
+		metrics.AsOf = at.UTC()
+	}
+	return metrics
+}
+
 // RecordApplyFailure durably accounts for a lifecycle evaluation that could
 // not be committed. It intentionally advances neither producer cursors nor
 // candidate/source authority. A later successful retry remains the only path
@@ -462,36 +465,7 @@ func (r *EpisodeRegistry) RecordApplyFailure(ctx context.Context, authorityScope
 	defer r.mu.Unlock()
 	for range alertEpisodeRegistryCASAttempts {
 		next := cloneAlertEpisodeRegistryDocument(r.document)
-		scopeIndex := -1
-		for i := range next.Scopes {
-			if next.Scopes[i].AuthorityScope == authorityScope {
-				scopeIndex = i
-				break
-			}
-		}
-		if scopeIndex < 0 {
-			next.Scopes = append(next.Scopes, alertEpisodeRegistryScopeDocument{
-				AuthorityScope: authorityScope,
-				AsOf:           at.UTC(),
-				Coverage: rpc.AlertCoverage{
-					State: rpc.AlertCoverageUnavailable, Freshness: rpc.AlertCoverageUnknown, AsOf: at.UTC(),
-					ExpectedSources: ExpectedSourceSlice(), CoveredSources: []rpc.AlertSource{},
-				},
-				SourceStates: []alertEpisodeRegistrySourceState{},
-				Metrics: alertShadowDurableMetrics{
-					AsOf: at.UTC(), Sources: newAlertShadowDurableSourceMeasurements(),
-				},
-				Episodes: []alertEpisodeRegistryRecord{},
-			})
-			scopeIndex = len(next.Scopes) - 1
-		}
-		if next.UpdatedAt.IsZero() || at.After(next.UpdatedAt) {
-			next.UpdatedAt = at.UTC()
-		}
-		metrics := &next.Scopes[scopeIndex].Metrics
-		if metrics.AsOf.IsZero() || at.After(metrics.AsOf) {
-			metrics.AsOf = at.UTC()
-		}
+		metrics := next.measurementsOf(authorityScope, at)
 		metrics.RegistryApplyFailures++
 		metrics.LastErrorCode = alertShadowReasonRegistryApplyFailed
 		sort.Slice(next.Scopes, func(i, j int) bool { return next.Scopes[i].AuthorityScope < next.Scopes[j].AuthorityScope })

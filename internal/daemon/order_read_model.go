@@ -1734,36 +1734,10 @@ func mapOrderJournalLifecycleStatus(ev orderJournalEvent) string {
 	if ev.Status != "" {
 		return mapBrokerOrderLifecycleWithDeactivation(ev.Status, ev.Filled, ev.Remaining, ev.Deactivated)
 	}
-	switch ev.Type {
-	case orderJournalEventPreviewed, orderJournalEventTokenConfirmed:
-		return rpc.OrderLifecyclePreviewed
-	case orderJournalEventSendAttempted:
-		return rpc.OrderLifecyclePendingSubmit
-	case orderJournalEventSendCompleted:
-		switch ev.ActionKind {
-		case corestore.ActionCancel, corestore.ActionSmokeCleanup:
-			return rpc.OrderLifecyclePendingCancel
-		case corestore.ActionModify:
-			return rpc.OrderLifecycleSubmitted
-		default:
-			return rpc.OrderLifecyclePendingSubmit
-		}
-	case orderJournalEventBrokerAcknowledged:
-		return rpc.OrderLifecycleSubmitted
-	case orderJournalEventModifyRequested:
-		return rpc.OrderLifecycleSubmitted
-	case orderJournalEventCancelRequested:
-		return rpc.OrderLifecyclePendingCancel
-	case orderJournalEventReconciledUnknown:
-		return rpc.OrderLifecycleUnknownReconcileRequired
-	case orderJournalEventReconciledAbsent:
+	if ev.Type == orderJournalEventReconciledAbsent {
 		return rpc.OrderLifecycleClosedReconciled
-	default:
-		if ev.SendState == orderSendStateUncertainSend {
-			return rpc.OrderLifecycleUnknownReconcileRequired
-		}
-		return rpc.OrderLifecyclePreviewed
 	}
+	return lifecycleOfJournalStep(ev.Type, ev.ActionKind, ev.SendState)
 }
 
 func mapOrderViewLifecycleStatus(view rpc.OrderView, last orderJournalEvent, attemptUncertain bool) string {
@@ -1810,13 +1784,23 @@ func mapOrderViewLifecycleStatus(view rpc.OrderView, last orderJournalEvent, att
 	if view.Status != "" {
 		return mapBrokerOrderLifecycleWithDeactivation(view.Status, view.Filled, view.Remaining, view.Deactivated)
 	}
-	switch view.LastEvent {
+	if view.LastEvent == orderJournalEventBrokerError {
+		return rpc.OrderLifecycleUnknownReconcileRequired
+	}
+	return lifecycleOfJournalStep(view.LastEvent, last.ActionKind, view.SendState)
+}
+
+// lifecycleOfJournalStep is the lifecycle a journal event implies when the
+// broker has reported no status: what Canary asked for, never more. An event
+// it does not know is a preview unless a send is unaccounted for.
+func lifecycleOfJournalStep(event string, actionKind corestore.ActionKind, sendState string) string {
+	switch event {
 	case orderJournalEventPreviewed, orderJournalEventTokenConfirmed:
 		return rpc.OrderLifecyclePreviewed
 	case orderJournalEventSendAttempted:
 		return rpc.OrderLifecyclePendingSubmit
 	case orderJournalEventSendCompleted:
-		switch last.ActionKind {
+		switch actionKind {
 		case corestore.ActionCancel, corestore.ActionSmokeCleanup:
 			return rpc.OrderLifecyclePendingCancel
 		case corestore.ActionModify:
@@ -1824,18 +1808,14 @@ func mapOrderViewLifecycleStatus(view rpc.OrderView, last orderJournalEvent, att
 		default:
 			return rpc.OrderLifecyclePendingSubmit
 		}
-	case orderJournalEventBrokerAcknowledged:
-		return rpc.OrderLifecycleSubmitted
-	case orderJournalEventModifyRequested:
+	case orderJournalEventBrokerAcknowledged, orderJournalEventModifyRequested:
 		return rpc.OrderLifecycleSubmitted
 	case orderJournalEventCancelRequested:
 		return rpc.OrderLifecyclePendingCancel
-	case orderJournalEventBrokerError:
-		return rpc.OrderLifecycleUnknownReconcileRequired
 	case orderJournalEventReconciledUnknown:
 		return rpc.OrderLifecycleUnknownReconcileRequired
 	default:
-		if view.SendState == orderSendStateUncertainSend {
+		if sendState == orderSendStateUncertainSend {
 			return rpc.OrderLifecycleUnknownReconcileRequired
 		}
 		return rpc.OrderLifecyclePreviewed

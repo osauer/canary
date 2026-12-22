@@ -1310,21 +1310,14 @@ func (s *Server) assembleEarnings(ctx context.Context, names []risk.NameInput, p
 		// Broad-market option underlyings have no issuer earnings event. Option-
 		// only groups do not carry an underlying stock identity, so recognize the
 		// closed built-in index/fund vocabulary before polling issuer providers.
-		if secType, nonIssuer := rulebookIndexUnderlyingSecurityType(sym); nonIssuer {
-			bySymbol[sym] = risk.EarningsInput{NonIssuerSecurity: true, Source: "security_type",
-				Reason: risk.EarningsReasonNonIssuerSecurity}
-			info.Source = "security_type"
-			info.Status = rpc.EarningsStatusNotApplicable
-			info.Reason = risk.EarningsReasonNonIssuerSecurity
-			info.SecurityType = secType
-			infos = append(infos, info)
-			continue
+		secType, nonIssuer := rulebookIndexUnderlyingSecurityType(sym)
+		if !nonIssuer {
+			secType, nonIssuer = earnings.NonIssuerSecurityType(n.UnderlyingSecType)
 		}
-
 		// A security type with no issuer cannot have an issuer earnings date, so
 		// no provider is asked and no absence is held against the source. An
 		// operator override still wins: it is handled above.
-		if secType, nonIssuer := earnings.NonIssuerSecurityType(n.UnderlyingSecType); nonIssuer {
+		if nonIssuer {
 			bySymbol[sym] = risk.EarningsInput{NonIssuerSecurity: true, Source: "security_type",
 				Reason: risk.EarningsReasonNonIssuerSecurity}
 			info.Source = "security_type"
