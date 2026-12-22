@@ -27,33 +27,13 @@ func (s *Server) handleAddMarket(ctx context.Context, req *rpc.Request) (*rpc.Ad
 	if err := decodeFor(api.AddMarket, req.Params, &p); err != nil {
 		return nil, err
 	}
+	if err := validateAddMarketUnderlying(p); err != nil {
+		return nil, err
+	}
 	u := p.Underlying
-	currencyValid := len(u.Currency) == 3 && strings.IndexFunc(u.Currency, func(r rune) bool { return r < 'A' || r > 'Z' }) < 0
-	if u.Symbol == "" || len(u.Symbol) > 32 || u.SecType != "STK" || !currencyValid || u.Exchange == "" || (u.Exchange != "SMART" && u.Currency == "USD") || u.ConID < 0 || u.Expiry != "" || u.Strike != 0 || u.Right != "" {
-		return nil, errBadRequest("Add requires an exact stock underlying and trading currency, on SMART for a US dollar stock")
-	}
-	if p.Right != "" && p.Right != "C" && p.Right != "P" {
-		return nil, errBadRequest("Choose right C or P")
-	}
 	side := s.addSide(p.Right)
-	if u.Currency != "USD" && (p.Discover || p.Selected != nil || len(p.Refresh) > 0) {
-		return nil, errBadRequest("The " + side.noun() + " picker supports standard USD " + side.noun() + "s")
-	}
-	if l := p.Ladder; l != nil {
-		at, err := time.Parse("20060102", l.Expiry)
-		if p.Discover || p.Selected != nil || len(p.Refresh) > 0 || err != nil || at.Before(time.Now().Add(7*24*time.Hour)) || !positiveFinite(l.Around) {
-			return nil, errBadRequest("Ask for one expiry's strikes alone, with an expiry at least a week out and a strike to centre on")
-		}
-	}
-	if len(p.Refresh) > len(side.horizons) || p.Discover && len(p.Refresh) > 0 {
-		return nil, errBadRequest(fmt.Sprintf("Choose discovery or at most %d exact %s refreshes", len(side.horizons), side.noun()))
-	}
-	seen := map[int]bool{}
-	for _, item := range p.Refresh {
-		if !slices.Contains(side.horizonDays(), item.Horizon) || seen[item.Horizon] || !validAddCallSelection(side, item.Contract, u.Symbol) {
-			return nil, errBadRequest("Invalid " + side.noun() + " horizon or identity")
-		}
-		seen[item.Horizon] = true
+	if err := validateAddMarketPicks(p, side); err != nil {
+		return nil, err
 	}
 	c := s.gatewayConnector()
 	if c == nil {
@@ -67,17 +47,11 @@ func (s *Server) handleAddMarket(ctx context.Context, req *rpc.Request) (*rpc.Ad
 	if authority == nil {
 		return nil, s.gatewayUnavailableError()
 	}
-	// One log line per discovery says where its time went.
-	started, mark := time.Now(), time.Now()
-	phase := map[string]time.Duration{}
-	lap := func(name string) { phase[name], mark = time.Since(mark), time.Now() }
-	exact, err := s.addResolveContract(ctx, c, binding, ibkr.Contract{ConID: u.ConID, Symbol: u.Symbol, SecType: "STK", Currency: u.Currency, Exchange: u.Exchange}, 8*time.Second)
-	lap("underlying")
+	timing := newAddMarketTiming()
+	exact, err := s.addMarketUnderlying(ctx, c, binding, u)
+	timing.lap("underlying")
 	if err != nil {
 		return nil, err
-	}
-	if exact.Contract.Symbol != u.Symbol || exact.Contract.SecType != "STK" || exact.Contract.Currency != u.Currency || u.ConID > 0 && exact.Contract.ConID != u.ConID {
-		return nil, errBadRequest("underlying identity changed")
 	}
 	now := s.orderNow()
 	session := addOptionsCalendar(now)
@@ -101,7 +75,7 @@ func (s *Server) handleAddMarket(ctx context.Context, req *rpc.Request) (*rpc.Ad
 	underlying := rpc.AddUnderlying{ContractParams: setupOptionContract(exact.Contract), MinSize: lotMin, SizeIncrement: lotIncrement}
 	out := &rpc.AddMarketResult{Version: 1, Underlying: underlying, OptionsSession: session.current, OptionsLastSession: session.last, OptionMode: session.mode, OptionCap: s.addOptionCap()}
 	out.PriceIncrements = addPriceRules(ctx, c, binding, exact)
-	lap("rules")
+	timing.lap("rules")
 	var expiries []rpc.SetupOptionExpiry
 	var listing map[string][]ibkr.ExpiryClassedStrikes
 	if (p.Discover || p.Ladder != nil) && session.mode != "unavailable" {
@@ -111,127 +85,43 @@ func (s *Server) handleAddMarket(ctx context.Context, req *rpc.Request) (*rpc.Ad
 		}
 		expiries, _ = setupOptionExpiries(listing, time.Now())
 	}
-	lap("listing")
+	timing.lap("listing")
 	// Read after metadata so callbacks received during those broker round trips
 	// reach strike ranking instead of retaining an earlier empty snapshot.
 	raw, _ := json.Marshal(rpc.QuoteSnapshotParams{Contract: out.Underlying.ContractParams, TimeoutMs: 3000})
 	out.Quote, err = s.handleQuoteSnapshot(ctx, &rpc.Request{Params: raw})
-	lap("spot")
+	timing.lap("spot")
 	if err != nil {
 		return nil, err
 	}
+	m := addMarketRead{side: side, c: c, binding: binding, under: exact.Contract, listing: listing, class: class, mode: session.mode}
 	if p.Selected != nil {
-		requested := *p.Selected
-		if !validAddCallSelection(side, requested, u.Symbol) {
-			return nil, errBadRequest("choose an exact standard " + side.noun())
+		row, err := s.addSelectedRow(ctx, m, *p.Selected)
+		if err != nil {
+			return nil, err
 		}
-		row := s.addCallMarket(ctx, side, c, binding, exact.Contract, requested.Expiry, requested.Strike, class)
-		if row.Contract != nil && !sameAddCall(*row.Contract, requested) {
-			return nil, errBadRequest("selected " + side.noun() + " identity changed")
-		}
-		out.Selected = &row
+		out.Selected = row
 	}
 	if p.Ladder != nil && session.mode != "unavailable" {
-		out.Ladder = s.addLadder(ctx, side, c, binding, exact.Contract, listing, *p.Ladder, class)
+		out.Ladder = s.addLadder(ctx, m.side, m.c, m.binding, m.under, listing, *p.Ladder, class)
 	}
-	rows := make([]rpc.AddCallCandidate, 0, len(side.horizons))
+	var rows []rpc.AddCallCandidate
 	if len(p.Refresh) > 0 {
-		rows = make([]rpc.AddCallCandidate, len(p.Refresh))
-		addParallel(len(p.Refresh), addHorizonSlots, func(i int) {
-			item := p.Refresh[i]
-			row := s.addCallMarket(ctx, side, c, binding, exact.Contract, item.Contract.Expiry, item.Contract.Strike, class)
-			if row.Contract != nil && !sameAddCall(*row.Contract, item.Contract) {
-				row = rpc.AddCallCandidate{Unavailable: side.Noun() + " identity changed"}
-			}
-			row.Horizon = item.Horizon
-			_, row.DTE = addHorizonExpiry([]rpc.SetupOptionExpiry{{Date: item.Contract.Expiry}}, item.Horizon, 8, 400, time.Now())
-			row.DeltaBand = side.bandFor(&item.Contract).rpc()
-			rows[i] = row
-		})
+		rows = s.addRefreshRows(ctx, m, p.Refresh)
 	}
 	if p.Discover {
-		spot, _ := quoteCurrentPrice(out.Quote)
-		// The stock's implied volatility aims capped horizons straight at
-		// their target delta; the live option delta still decides.
-		stockIV := 0.0
-		if q := out.Quote; q != nil && q.IV != nil && positiveFinite(*q.IV) {
-			stockIV = *q.IV
-		}
-		rows = make([]rpc.AddCallCandidate, len(side.horizons))
-		timing := make([]string, len(side.horizons))
-		addParallel(len(side.horizons), addHorizonSlots, func(i int) {
-			h := side.horizons[i]
-			target := h.Days
-			date, dte := addHorizonExpiry(expiries, target, h.DTE[0], h.DTE[1], time.Now())
-			row := rpc.AddCallCandidate{Horizon: target, DTE: dte, Unavailable: "No eligible " + side.noun()}
-			if session.mode == "unavailable" {
-				row.Unavailable = "Options calendar unavailable"
-			}
-			if date != "" && spot != nil && *spot > 0 {
-				started := time.Now()
-				near := func(ref float64) ([]ibkr.ResolvedOrderContract, error) {
-					if calls := s.addNearestExpiryCalls(ctx, side, c, binding, exact.Contract, listing, date, ref); len(calls) >= 3 {
-						return calls, nil
-					}
-					// Too few listed strikes resolved for this expiry: take the
-					// broker's complete inventory, slower but exhaustive.
-					return c.FetchSetupExpiryOptions(ctx, binding, exact.Contract, date, side.right, 30*time.Second)
-				}
-				quote := func(round context.Context, call ibkr.ResolvedOrderContract) rpc.AddCallCandidate {
-					return s.addResolvedCallForSession(round, side, c, binding, exact.Contract, call, class.of(call))
-				}
-				var spent string
-				var err error
-				row, spent, err = selectAddCallAimed(ctx, side, *spot, stockIV, dte, quote, near)
-				timing[i] = fmt.Sprintf("%d:%s", target, spent)
-				// A failed inventory still answers for its horizon.
-				row.Horizon, row.DTE = target, dte
-				if err != nil {
-					s.warnAddInventoryFailure(u.Symbol, date, target, time.Since(started), err)
-					row.Unavailable = side.Noun() + " contracts unavailable"
-				}
-			}
-			if dte > 0 {
-				row.DeltaBand = side.bandForDTE(dte).rpc()
-			}
-			rows[i] = row
-		})
-		lap("horizons")
-		// The default log keeps warnings only; a discovery past its budget
-		// is one: rows in 3 s while the options session is open, 1.5 s on
-		// planning prices while it is closed (the owner's aim).
-		budget := 3 * time.Second
-		if session.mode != "live" {
-			budget = 1500 * time.Millisecond
-		}
-		if time.Since(started) > budget {
-			s.warnf("add.slow symbol=%s underlying_ms=%d rules_ms=%d listing_ms=%d spot_ms=%d horizons_ms=%d %s total_ms=%d", u.Symbol, phase["underlying"].Milliseconds(), phase["rules"].Milliseconds(), phase["listing"].Milliseconds(), phase["spot"].Milliseconds(), phase["horizons"].Milliseconds(), strings.Join(timing, " "), time.Since(started).Milliseconds())
-		}
-	}
-	if len(rows) > 0 {
-		if side.right == "P" {
-			out.Puts = rows
-		} else {
-			out.Calls = rows
-		}
+		var spent []string
+		rows, spent = s.addDiscoveryRows(ctx, m, expiries, out.Quote)
+		timing.lap("horizons")
+		s.warnAddMarketSlow(u.Symbol, session.mode, timing, spent)
 	}
 	if side.right == "P" {
-		// Discovery can take several broker round trips. Read remaining cover
-		// after them so earlier capacity is not returned as current.
-		if s.rulebookPolicy().IsHedgeSymbol(out.Underlying.Symbol) {
-			spot, _ := quoteCurrentPrice(out.Quote)
-			n := s.readAddIndexProtection(ctx, rpc.ContractParams{Symbol: out.Underlying.Symbol, SecType: "OPT", Currency: out.Underlying.Currency, Right: "P", Multiplier: 100})
-			rows := make([]*rpc.AddCallCandidate, 0, len(out.Puts)+1)
-			for i := range out.Puts {
-				rows = append(rows, &out.Puts[i])
-			}
-			if out.Selected != nil {
-				rows = append(rows, out.Selected)
-			}
-			out.PutCover = addIndexPutCover(n, rows, spot, out.OptionCap)
-		} else {
-			out.PutCover = s.readAddPutCover(ctx, out.Underlying.ContractParams)
+		if len(rows) > 0 {
+			out.Puts = rows
 		}
+		s.addPutCoverRead(ctx, out)
+	} else if len(rows) > 0 {
+		out.Calls = rows
 	}
 	if !c.HistoricalSessionCurrent(binding) || !s.orderPreviewBrokerAuthorityCurrent(authority) {
 		return nil, fmt.Errorf("broker session changed during Add discovery")
@@ -240,6 +130,210 @@ func (s *Server) handleAddMarket(ctx context.Context, req *rpc.Request) (*rpc.Ad
 	out.OptionsSession, out.OptionsLastSession, out.OptionMode = settled.current, settled.last, settled.mode
 	out.AsOf = time.Now()
 	return out, nil
+}
+
+// validateAddMarketUnderlying requires an exact stock with its trading
+// currency, on SMART when it trades in dollars, and a right of C, P or none.
+func validateAddMarketUnderlying(p rpc.AddMarketParams) error {
+	u := p.Underlying
+	currencyValid := len(u.Currency) == 3 && strings.IndexFunc(u.Currency, func(r rune) bool { return r < 'A' || r > 'Z' }) < 0
+	if u.Symbol == "" || len(u.Symbol) > 32 || u.SecType != "STK" || !currencyValid || u.Exchange == "" || (u.Exchange != "SMART" && u.Currency == "USD") || u.ConID < 0 || u.Expiry != "" || u.Strike != 0 || u.Right != "" {
+		return errBadRequest("Add requires an exact stock underlying and trading currency, on SMART for a US dollar stock")
+	}
+	if p.Right != "" && p.Right != "C" && p.Right != "P" {
+		return errBadRequest("Choose right C or P")
+	}
+	return nil
+}
+
+// validateAddMarketPicks checks what the request asks of the option picker:
+// dollar options only, one kind of read at a time, and contracts that are
+// exact picks of the side's own horizons.
+func validateAddMarketPicks(p rpc.AddMarketParams, side addSide) error {
+	u := p.Underlying
+	if u.Currency != "USD" && (p.Discover || p.Selected != nil || len(p.Refresh) > 0) {
+		return errBadRequest("The " + side.noun() + " picker supports standard USD " + side.noun() + "s")
+	}
+	if l := p.Ladder; l != nil {
+		at, err := time.Parse("20060102", l.Expiry)
+		if p.Discover || p.Selected != nil || len(p.Refresh) > 0 || err != nil || at.Before(time.Now().Add(7*24*time.Hour)) || !positiveFinite(l.Around) {
+			return errBadRequest("Ask for one expiry's strikes alone, with an expiry at least a week out and a strike to centre on")
+		}
+	}
+	if len(p.Refresh) > len(side.horizons) || p.Discover && len(p.Refresh) > 0 {
+		return errBadRequest(fmt.Sprintf("Choose discovery or at most %d exact %s refreshes", len(side.horizons), side.noun()))
+	}
+	seen := map[int]bool{}
+	for _, item := range p.Refresh {
+		if !slices.Contains(side.horizonDays(), item.Horizon) || seen[item.Horizon] || !validAddCallSelection(side, item.Contract, u.Symbol) {
+			return errBadRequest("Invalid " + side.noun() + " horizon or identity")
+		}
+		seen[item.Horizon] = true
+	}
+	return nil
+}
+
+// addMarketUnderlying resolves the stock at the broker, and refuses one that
+// is not the stock asked for.
+func (s *Server) addMarketUnderlying(ctx context.Context, c *ibkr.Connector, binding ibkr.ConnectorSessionBinding, u rpc.ContractParams) (ibkr.ResolvedOrderContract, error) {
+	exact, err := s.addResolveContract(ctx, c, binding, ibkr.Contract{ConID: u.ConID, Symbol: u.Symbol, SecType: "STK", Currency: u.Currency, Exchange: u.Exchange}, 8*time.Second)
+	if err != nil {
+		return ibkr.ResolvedOrderContract{}, err
+	}
+	if exact.Contract.Symbol != u.Symbol || exact.Contract.SecType != "STK" || exact.Contract.Currency != u.Currency || u.ConID > 0 && exact.Contract.ConID != u.ConID {
+		return ibkr.ResolvedOrderContract{}, errBadRequest("underlying identity changed")
+	}
+	return exact, nil
+}
+
+// addMarketTiming says where a read's time went, for the one log line a slow
+// discovery writes.
+type addMarketTiming struct {
+	started time.Time
+	mark    time.Time
+	phase   map[string]time.Duration
+}
+
+func newAddMarketTiming() *addMarketTiming {
+	return &addMarketTiming{started: time.Now(), mark: time.Now(), phase: map[string]time.Duration{}}
+}
+
+func (t *addMarketTiming) lap(name string) { t.phase[name], t.mark = time.Since(t.mark), time.Now() }
+
+// warnAddMarketSlow logs a discovery past its budget. The default log keeps
+// warnings only, and this is one: rows in 3 s while the options session is
+// open, 1.5 s on planning prices while it is closed.
+func (s *Server) warnAddMarketSlow(symbol, mode string, t *addMarketTiming, spent []string) {
+	budget := 3 * time.Second
+	if mode != "live" {
+		budget = 1500 * time.Millisecond
+	}
+	if time.Since(t.started) > budget {
+		s.warnf("add.slow symbol=%s underlying_ms=%d rules_ms=%d listing_ms=%d spot_ms=%d horizons_ms=%d %s total_ms=%d", symbol, t.phase["underlying"].Milliseconds(), t.phase["rules"].Milliseconds(), t.phase["listing"].Milliseconds(), t.phase["spot"].Milliseconds(), t.phase["horizons"].Milliseconds(), strings.Join(spent, " "), time.Since(t.started).Milliseconds())
+	}
+}
+
+// addMarketRead is what every option row of one request is read from: the
+// bound broker session, the exact underlying, its listed strikes and the
+// options session the rows are priced in.
+type addMarketRead struct {
+	side    addSide
+	c       *ibkr.Connector
+	binding ibkr.ConnectorSessionBinding
+	under   ibkr.Contract
+	listing map[string][]ibkr.ExpiryClassedStrikes
+	class   *addClassSession
+	mode    string
+}
+
+// addSelectedRow reads the one contract the request selected, and refuses it
+// when the broker resolves another.
+func (s *Server) addSelectedRow(ctx context.Context, m addMarketRead, requested rpc.ContractParams) (*rpc.AddCallCandidate, error) {
+	if !validAddCallSelection(m.side, requested, m.under.Symbol) {
+		return nil, errBadRequest("choose an exact standard " + m.side.noun())
+	}
+	row := s.addCallMarket(ctx, m.side, m.c, m.binding, m.under, requested.Expiry, requested.Strike, m.class)
+	if row.Contract != nil && !sameAddCall(*row.Contract, requested) {
+		return nil, errBadRequest("selected " + m.side.noun() + " identity changed")
+	}
+	return &row, nil
+}
+
+// addRefreshRows reads the exact contracts a caller already shows, in its
+// order. A contract the broker no longer resolves to the same option answers
+// as unavailable.
+func (s *Server) addRefreshRows(ctx context.Context, m addMarketRead, refresh []rpc.AddCallSelection) []rpc.AddCallCandidate {
+	rows := make([]rpc.AddCallCandidate, len(refresh))
+	addParallel(len(refresh), addHorizonSlots, func(i int) {
+		item := refresh[i]
+		row := s.addCallMarket(ctx, m.side, m.c, m.binding, m.under, item.Contract.Expiry, item.Contract.Strike, m.class)
+		if row.Contract != nil && !sameAddCall(*row.Contract, item.Contract) {
+			row = rpc.AddCallCandidate{Unavailable: m.side.Noun() + " identity changed"}
+		}
+		row.Horizon = item.Horizon
+		_, row.DTE = addHorizonExpiry([]rpc.SetupOptionExpiry{{Date: item.Contract.Expiry}}, item.Horizon, 8, 400, time.Now())
+		row.DeltaBand = m.side.bandFor(&item.Contract).rpc()
+		rows[i] = row
+	})
+	return rows
+}
+
+// addDiscoveryRows finds one contract per horizon of the side, nearest its
+// target delta, reading the horizons in parallel. spent is each horizon's own
+// account of its time.
+func (s *Server) addDiscoveryRows(ctx context.Context, m addMarketRead, expiries []rpc.SetupOptionExpiry, underlying *rpc.Quote) (rows []rpc.AddCallCandidate, spent []string) {
+	spot, _ := quoteCurrentPrice(underlying)
+	// The stock's implied volatility aims capped horizons straight at their
+	// target delta; the live option delta still decides.
+	stockIV := 0.0
+	if q := underlying; q != nil && q.IV != nil && positiveFinite(*q.IV) {
+		stockIV = *q.IV
+	}
+	rows = make([]rpc.AddCallCandidate, len(m.side.horizons))
+	spent = make([]string, len(m.side.horizons))
+	addParallel(len(m.side.horizons), addHorizonSlots, func(i int) {
+		rows[i], spent[i] = s.addHorizonRow(ctx, m, m.side.horizons[i], expiries, spot, stockIV)
+	})
+	return rows, spent
+}
+
+// addHorizonRow finds one horizon's contract. A horizon without an eligible
+// expiry, or whose inventory could not be read, answers with why.
+func (s *Server) addHorizonRow(ctx context.Context, m addMarketRead, h addHorizonPolicy, expiries []rpc.SetupOptionExpiry, spot *float64, stockIV float64) (row rpc.AddCallCandidate, timing string) {
+	target := h.Days
+	date, dte := addHorizonExpiry(expiries, target, h.DTE[0], h.DTE[1], time.Now())
+	row = rpc.AddCallCandidate{Horizon: target, DTE: dte, Unavailable: "No eligible " + m.side.noun()}
+	if m.mode == "unavailable" {
+		row.Unavailable = "Options calendar unavailable"
+	}
+	if date != "" && spot != nil && *spot > 0 {
+		started := time.Now()
+		near := func(ref float64) ([]ibkr.ResolvedOrderContract, error) {
+			if calls := s.addNearestExpiryCalls(ctx, m.side, m.c, m.binding, m.under, m.listing, date, ref); len(calls) >= 3 {
+				return calls, nil
+			}
+			// Too few listed strikes resolved for this expiry: take the
+			// broker's complete inventory, slower but exhaustive.
+			return m.c.FetchSetupExpiryOptions(ctx, m.binding, m.under, date, m.side.right, 30*time.Second)
+		}
+		quote := func(round context.Context, call ibkr.ResolvedOrderContract) rpc.AddCallCandidate {
+			return s.addResolvedCallForSession(round, m.side, m.c, m.binding, m.under, call, m.class.of(call))
+		}
+		var spent string
+		var err error
+		row, spent, err = selectAddCallAimed(ctx, m.side, *spot, stockIV, dte, quote, near)
+		timing = fmt.Sprintf("%d:%s", target, spent)
+		// A failed inventory still answers for its horizon.
+		row.Horizon, row.DTE = target, dte
+		if err != nil {
+			s.warnAddInventoryFailure(m.under.Symbol, date, target, time.Since(started), err)
+			row.Unavailable = m.side.Noun() + " contracts unavailable"
+		}
+	}
+	if dte > 0 {
+		row.DeltaBand = m.side.bandForDTE(dte).rpc()
+	}
+	return row, timing
+}
+
+// addPutCoverRead reads how much cover the account still lacks. Discovery
+// can take several broker round trips, so it is read after them: earlier
+// capacity is not returned as current.
+func (s *Server) addPutCoverRead(ctx context.Context, out *rpc.AddMarketResult) {
+	if s.rulebookPolicy().IsHedgeSymbol(out.Underlying.Symbol) {
+		spot, _ := quoteCurrentPrice(out.Quote)
+		n := s.readAddIndexProtection(ctx, rpc.ContractParams{Symbol: out.Underlying.Symbol, SecType: "OPT", Currency: out.Underlying.Currency, Right: "P", Multiplier: 100})
+		rows := make([]*rpc.AddCallCandidate, 0, len(out.Puts)+1)
+		for i := range out.Puts {
+			rows = append(rows, &out.Puts[i])
+		}
+		if out.Selected != nil {
+			rows = append(rows, out.Selected)
+		}
+		out.PutCover = addIndexPutCover(n, rows, spot, out.OptionCap)
+	} else {
+		out.PutCover = s.readAddPutCover(ctx, out.Underlying.ContractParams)
+	}
 }
 
 func (s *Server) warnAddInventoryFailure(symbol, expiry string, horizon int, elapsed time.Duration, err error) {
