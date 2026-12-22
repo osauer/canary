@@ -70,134 +70,195 @@ type CashSweepCalibrationStudy struct {
 func StudyCashSweepFiniteHorizons(in CashSweepCalibrationInput) []CashSweepCalibrationStudy {
 	var out []CashSweepCalibrationStudy
 	for _, horizon := range []int{1, 2, 5} {
-		s := CashSweepCalibrationStudy{Sessions: horizon, Source: in.Source, State: "unavailable", PolicyFingerprint: in.PolicyFingerprint, AsOf: in.AsOf, ProtectedFloor: in.ProtectedFloor,
-			Gaps: []string{"stressed_broker_margin_unavailable", "scenario_acceptance_uncommissioned", "assignment_exit_cash_timing_unreconciled"}}
-		var missing []string
-		if in.AsOf.IsZero() || in.Source != "frozen_synthetic" && in.Source != "live_partial" {
-			missing = append(missing, "calibration_source_unavailable")
-		}
-		if in.Source == "live_partial" && !in.CommonReadSessionVerified {
-			missing = append(missing, "common_read_session_provenance_unavailable")
-		}
-		if in.Source == "live_partial" && !sweepLiveEvidenceValid(in.ValuationReceiptAt, in.ValuationValidUntil, in.AsOf) {
-			missing = append(missing, "valuation_source_validity_unavailable")
-		}
-		if len(in.SessionEnds) < horizon {
-			missing = append(missing, "exchange_session_horizon_unavailable")
-		} else {
-			s.HorizonEnd = in.SessionEnds[horizon-1]
-			prior := in.AsOf
-			for _, end := range in.SessionEnds[:horizon] {
-				if !end.After(prior) {
-					missing = append(missing, "exchange_session_horizon_invalid")
-				}
-				prior = end
-			}
-		}
-		if in.BaseNAV == nil || !sweepNonnegative(*in.BaseNAV) || in.ProtectedFloor == nil || !sweepNonnegative(*in.ProtectedFloor) {
-			missing = append(missing, "protected_nav_source_unavailable")
-		}
-		if !sweepNonnegative(in.ClusterDropPct) || in.ClusterDropPct > 100 || !sweepNonnegative(in.TakeoverGapPct) || !sweepNonnegative(in.ExitParticipationPct) || in.ExitParticipationPct == 0 || in.ExitParticipationPct > 100 {
-			missing = append(missing, "approved_risk_assumptions_unavailable")
-		}
-		cashLoss, cashGaps := sweepCalibrationCashLoss(in)
-		missing = append(missing, cashGaps...)
-		worstLoss, friction := 0., 0.
-		exitComplete := true
-		seen := map[int]bool{}
-		for _, p := range in.Lines {
-			if p.ConID <= 0 || seen[p.ConID] {
-				missing = append(missing, "duplicate_or_missing_valuation_identity")
-			}
-			seen[p.ConID] = true
-		}
-		for _, direction := range []float64{-1, 1} {
-			loss, scenarioFriction := cashLoss, 0.
-			for _, p := range in.Lines {
-				if p.Quantity == 0 {
-					continue
-				}
-				if p.ConID <= 0 || p.Currency == "" || !sweepFinite(p.Quantity) || !sweepNonnegative(p.CurrentMark) || p.Multiplier <= 0 || !sweepFinite(p.Multiplier) || p.PriceOriginalAt.IsZero() || p.PriceOriginalAt.After(in.AsOf) {
-					missing = append(missing, "valuation_identity_or_original_clock_unavailable")
-					continue
-				}
-				if in.Source == "live_partial" && !sweepLiveEvidenceValid(p.PriceOriginalAt, p.PriceValidUntil, in.AsOf) {
-					missing = append(missing, "price_source_validity_unavailable")
-					continue
-				}
-				fx := in.EURRates[p.Currency]
-				if !sweepNonnegative(fx) || fx == 0 || p.Currency == "EUR" && fx != 1 {
-					missing = append(missing, "native_eur_valuation_unavailable")
-					continue
-				}
-				fxStress := fx
-				if p.Currency != "EUR" {
-					if in.FXAdversePct == nil || !sweepNonnegative(*in.FXAdversePct) || *in.FXAdversePct >= 100 {
-						missing = append(missing, "fx_shock_unreviewed")
-						continue
-					}
-					if p.Quantity > 0 {
-						fxStress *= 1 - *in.FXAdversePct/100
-					} else {
-						fxStress *= 1 + *in.FXAdversePct/100
-					}
-				}
-				move := -in.ClusterDropPct / 100
-				if direction > 0 {
-					move = in.TakeoverGapPct / 100
-				}
-				mark := 0.
-				switch p.SecType {
-				case "STK":
-					mark = p.CurrentMark * (1 + move)
-				case "OPT":
-					if !p.ExactVanillaDeliverable || p.IV == nil || p.RiskFreeRate == nil || p.DividendYield == nil || in.VolShockPoints == nil || in.RateShockBPS == nil || s.HorizonEnd.IsZero() || p.Expiry.IsZero() {
-						missing = append(missing, "option_deliverable_vol_rate_dividend_or_expiry_unavailable")
-						continue
-					}
-					var ok bool
-					mark, ok = sweepOptionCRR(p.Right, p.ExerciseStyle, p.Spot*(1+move), p.Strike, max(0, p.Expiry.Sub(s.HorizonEnd).Hours()/(24*365)), *p.IV+*in.VolShockPoints, *p.RiskFreeRate+*in.RateShockBPS/10000, *p.DividendYield)
-					if !ok {
-						missing = append(missing, "option_repricing_unavailable")
-						continue
-					}
-				default:
-					missing = append(missing, "finite_instrument_repricing_unavailable")
-					continue
-				}
-				loss += p.Quantity * p.Multiplier * (p.CurrentMark*fx - mark*fxStress)
-				if p.ADV20InPositionUnits == nil || !sweepNonnegative(*p.ADV20InPositionUnits) || *p.ADV20InPositionUnits == 0 || p.ExitSpreadUpper == nil || !sweepNonnegative(*p.ExitSpreadUpper) || *p.ExitSpreadUpper >= 1 || p.ExitFeeUpper == nil || !sweepNonnegative(*p.ExitFeeUpper) || p.ExitOriginalAt.IsZero() || p.ExitOriginalAt.After(in.AsOf) {
-					missing = append(missing, "exit_volume_window_spread_fee_or_original_clock_unavailable")
-					continue
-				}
-				if in.Source == "live_partial" && !sweepLiveEvidenceValid(p.ExitOriginalAt, p.ExitValidUntil, in.AsOf) {
-					missing = append(missing, "exit_source_validity_unavailable")
-					continue
-				}
-				if math.Abs(p.Quantity) > *p.ADV20InPositionUnits*in.ExitParticipationPct/100*float64(horizon) {
-					exitComplete = false
-				}
-				scenarioFriction += (math.Abs(p.Quantity)*p.Multiplier*mark**p.ExitSpreadUpper + *p.ExitFeeUpper) * fxStress
-			}
-			worstLoss = max(worstLoss, loss+scenarioFriction)
-			friction = max(friction, scenarioFriction)
-		}
-		if !sweepNonnegative(worstLoss) || !sweepNonnegative(friction) {
-			missing = append(missing, "calibration_arithmetic_invalid")
-		}
-		if len(missing) == 0 {
-			s.State = "study_complete"
-			s.WorstLossEUR = new(worstLoss)
-			s.NAVAfterEUR = new(*in.BaseNAV - worstLoss)
-			s.ExitComplete = new(exitComplete)
-			s.ExitFrictionEUR = new(friction)
-		}
-		s.Gaps = append(s.Gaps, missing...)
-		slices.Sort(s.Gaps)
-		s.Gaps = slices.Compact(s.Gaps)
-		out = append(out, s)
+		out = append(out, studyCashSweepHorizon(in, horizon))
 	}
 	return out
+}
+
+// studyCashSweepHorizon runs the downside and the takeover-gap scenario over
+// one horizon and keeps the worse loss. Figures are stated only when no
+// evidence is missing; otherwise the study names every gap.
+func studyCashSweepHorizon(in CashSweepCalibrationInput, horizon int) CashSweepCalibrationStudy {
+	s := CashSweepCalibrationStudy{Sessions: horizon, Source: in.Source, State: "unavailable", PolicyFingerprint: in.PolicyFingerprint, AsOf: in.AsOf, ProtectedFloor: in.ProtectedFloor,
+		Gaps: []string{"stressed_broker_margin_unavailable", "scenario_acceptance_uncommissioned", "assignment_exit_cash_timing_unreconciled"}}
+	missing := cashSweepStudySourceGaps(in)
+	horizonEnd, sessionGaps := cashSweepHorizonEnd(in, horizon)
+	s.HorizonEnd = horizonEnd
+	missing = append(missing, sessionGaps...)
+	cashLoss, cashGaps := sweepCalibrationCashLoss(in)
+	missing = append(missing, cashGaps...)
+	worstLoss, friction := 0., 0.
+	exitComplete := true
+	for _, move := range []float64{-in.ClusterDropPct / 100, in.TakeoverGapPct / 100} {
+		scenario := cashSweepScenario{sessions: horizon, horizonEnd: horizonEnd, move: move, loss: cashLoss, exitComplete: true}
+		for _, p := range in.Lines {
+			if p.Quantity != 0 {
+				scenario.addLine(in, p)
+			}
+		}
+		missing = append(missing, scenario.gaps...)
+		exitComplete = exitComplete && scenario.exitComplete
+		worstLoss = max(worstLoss, scenario.loss+scenario.friction)
+		friction = max(friction, scenario.friction)
+	}
+	if !sweepNonnegative(worstLoss) || !sweepNonnegative(friction) {
+		missing = append(missing, "calibration_arithmetic_invalid")
+	}
+	if len(missing) == 0 {
+		s.State = "study_complete"
+		s.WorstLossEUR = new(worstLoss)
+		s.NAVAfterEUR = new(*in.BaseNAV - worstLoss)
+		s.ExitComplete = new(exitComplete)
+		s.ExitFrictionEUR = new(friction)
+	}
+	s.Gaps = append(s.Gaps, missing...)
+	slices.Sort(s.Gaps)
+	s.Gaps = slices.Compact(s.Gaps)
+	return s
+}
+
+// cashSweepStudySourceGaps names what the study lacks whatever the horizon:
+// its source and live provenance, the protected NAV, the approved
+// assumptions, and a unique identity for every line.
+func cashSweepStudySourceGaps(in CashSweepCalibrationInput) []string {
+	var missing []string
+	if in.AsOf.IsZero() || in.Source != "frozen_synthetic" && in.Source != "live_partial" {
+		missing = append(missing, "calibration_source_unavailable")
+	}
+	if in.Source == "live_partial" && !in.CommonReadSessionVerified {
+		missing = append(missing, "common_read_session_provenance_unavailable")
+	}
+	if in.Source == "live_partial" && !sweepLiveEvidenceValid(in.ValuationReceiptAt, in.ValuationValidUntil, in.AsOf) {
+		missing = append(missing, "valuation_source_validity_unavailable")
+	}
+	if in.BaseNAV == nil || !sweepNonnegative(*in.BaseNAV) || in.ProtectedFloor == nil || !sweepNonnegative(*in.ProtectedFloor) {
+		missing = append(missing, "protected_nav_source_unavailable")
+	}
+	if !sweepNonnegative(in.ClusterDropPct) || in.ClusterDropPct > 100 || !sweepNonnegative(in.TakeoverGapPct) || !sweepNonnegative(in.ExitParticipationPct) || in.ExitParticipationPct == 0 || in.ExitParticipationPct > 100 {
+		missing = append(missing, "approved_risk_assumptions_unavailable")
+	}
+	seen := map[int]bool{}
+	for _, p := range in.Lines {
+		if p.ConID <= 0 || seen[p.ConID] {
+			missing = append(missing, "duplicate_or_missing_valuation_identity")
+		}
+		seen[p.ConID] = true
+	}
+	return missing
+}
+
+// cashSweepHorizonEnd is the end of the horizon's last exchange session, or
+// zero when too few sessions are supplied. Sessions must ascend from the
+// study's own time.
+func cashSweepHorizonEnd(in CashSweepCalibrationInput, horizon int) (time.Time, []string) {
+	if len(in.SessionEnds) < horizon {
+		return time.Time{}, []string{"exchange_session_horizon_unavailable"}
+	}
+	var missing []string
+	prior := in.AsOf
+	for _, end := range in.SessionEnds[:horizon] {
+		if !end.After(prior) {
+			missing = append(missing, "exchange_session_horizon_invalid")
+		}
+		prior = end
+	}
+	return in.SessionEnds[horizon-1], missing
+}
+
+// cashSweepScenario moves the whole book by one fraction of its price at one
+// horizon and adds up, in EUR, what that loses and what the exit costs.
+type cashSweepScenario struct {
+	sessions       int
+	horizonEnd     time.Time
+	move           float64
+	loss, friction float64
+	exitComplete   bool
+	gaps           []string
+}
+
+// addLine adds one holding's loss and exit cost, or names what is missing. A
+// line that can be repriced but not exited still adds its loss.
+func (s *cashSweepScenario) addLine(in CashSweepCalibrationInput, p CashSweepCalibrationLine) {
+	fx, fxStress, gap := cashSweepLineRates(in, p)
+	if gap != "" {
+		s.gaps = append(s.gaps, gap)
+		return
+	}
+	mark, gap := cashSweepStressedMark(in, p, s.move, s.horizonEnd)
+	if gap != "" {
+		s.gaps = append(s.gaps, gap)
+		return
+	}
+	s.loss += p.Quantity * p.Multiplier * (p.CurrentMark*fx - mark*fxStress)
+	if gap := cashSweepExitGap(in, p); gap != "" {
+		s.gaps = append(s.gaps, gap)
+		return
+	}
+	if math.Abs(p.Quantity) > *p.ADV20InPositionUnits*in.ExitParticipationPct/100*float64(s.sessions) {
+		s.exitComplete = false
+	}
+	s.friction += (math.Abs(p.Quantity)*p.Multiplier*mark**p.ExitSpreadUpper + *p.ExitFeeUpper) * fxStress
+}
+
+// cashSweepLineRates returns a line's EUR rate today and after the adverse
+// currency move, which lowers it for a long holding and raises it for a short
+// one. The gap names an unusable valuation, rate or shock.
+func cashSweepLineRates(in CashSweepCalibrationInput, p CashSweepCalibrationLine) (fx, fxStress float64, gap string) {
+	if p.ConID <= 0 || p.Currency == "" || !sweepFinite(p.Quantity) || !sweepNonnegative(p.CurrentMark) || p.Multiplier <= 0 || !sweepFinite(p.Multiplier) || p.PriceOriginalAt.IsZero() || p.PriceOriginalAt.After(in.AsOf) {
+		return 0, 0, "valuation_identity_or_original_clock_unavailable"
+	}
+	if in.Source == "live_partial" && !sweepLiveEvidenceValid(p.PriceOriginalAt, p.PriceValidUntil, in.AsOf) {
+		return 0, 0, "price_source_validity_unavailable"
+	}
+	fx = in.EURRates[p.Currency]
+	if !sweepNonnegative(fx) || fx == 0 || p.Currency == "EUR" && fx != 1 {
+		return 0, 0, "native_eur_valuation_unavailable"
+	}
+	fxStress = fx
+	if p.Currency != "EUR" {
+		if in.FXAdversePct == nil || !sweepNonnegative(*in.FXAdversePct) || *in.FXAdversePct >= 100 {
+			return 0, 0, "fx_shock_unreviewed"
+		}
+		if p.Quantity > 0 {
+			fxStress *= 1 - *in.FXAdversePct/100
+		} else {
+			fxStress *= 1 + *in.FXAdversePct/100
+		}
+	}
+	return fx, fxStress, ""
+}
+
+// cashSweepStressedMark reprices a stock by the move, and a vanilla option on
+// the moved underlying at the horizon's end with the volatility and rate
+// shocks. Any other instrument has no finite model here.
+func cashSweepStressedMark(in CashSweepCalibrationInput, p CashSweepCalibrationLine, move float64, horizonEnd time.Time) (float64, string) {
+	switch p.SecType {
+	case "STK":
+		return p.CurrentMark * (1 + move), ""
+	case "OPT":
+		if !p.ExactVanillaDeliverable || p.IV == nil || p.RiskFreeRate == nil || p.DividendYield == nil || in.VolShockPoints == nil || in.RateShockBPS == nil || horizonEnd.IsZero() || p.Expiry.IsZero() {
+			return 0, "option_deliverable_vol_rate_dividend_or_expiry_unavailable"
+		}
+		mark, ok := sweepOptionCRR(p.Right, p.ExerciseStyle, p.Spot*(1+move), p.Strike, max(0, p.Expiry.Sub(horizonEnd).Hours()/(24*365)), *p.IV+*in.VolShockPoints, *p.RiskFreeRate+*in.RateShockBPS/10000, *p.DividendYield)
+		if !ok {
+			return 0, "option_repricing_unavailable"
+		}
+		return mark, ""
+	default:
+		return 0, "finite_instrument_repricing_unavailable"
+	}
+}
+
+// cashSweepExitGap names what a line lacks to price its exit: a measured
+// volume, spread and fee, dated and, for a live read, still valid.
+func cashSweepExitGap(in CashSweepCalibrationInput, p CashSweepCalibrationLine) string {
+	if p.ADV20InPositionUnits == nil || !sweepNonnegative(*p.ADV20InPositionUnits) || *p.ADV20InPositionUnits == 0 || p.ExitSpreadUpper == nil || !sweepNonnegative(*p.ExitSpreadUpper) || *p.ExitSpreadUpper >= 1 || p.ExitFeeUpper == nil || !sweepNonnegative(*p.ExitFeeUpper) || p.ExitOriginalAt.IsZero() || p.ExitOriginalAt.After(in.AsOf) {
+		return "exit_volume_window_spread_fee_or_original_clock_unavailable"
+	}
+	if in.Source == "live_partial" && !sweepLiveEvidenceValid(p.ExitOriginalAt, p.ExitValidUntil, in.AsOf) {
+		return "exit_source_validity_unavailable"
+	}
+	return ""
 }
 
 // Cash FX belongs in total NAV stress even when no securities are held.

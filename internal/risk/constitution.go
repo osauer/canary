@@ -354,6 +354,39 @@ func (c Constitution) Validate() error {
 	if c.PolicyVersion <= 0 {
 		return fmt.Errorf("risk policy policy_version must be positive")
 	}
+	if err := c.validateCapital(); err != nil {
+		return err
+	}
+	if err := c.validateDrawdown(); err != nil {
+		return err
+	}
+	if v := c.Override.MaxDurationHours; v != nil && *v <= 0 {
+		return fmt.Errorf("override.max_duration_hours must be positive")
+	}
+	if err := c.validateRecon(); err != nil {
+		return err
+	}
+	if err := c.validateCadence(); err != nil {
+		return err
+	}
+	if err := c.validateInventory(); err != nil {
+		return err
+	}
+	if err := c.PositionAdd.validate(); err != nil {
+		return err
+	}
+	if err := c.PortfolioPlan.validate(); err != nil {
+		return err
+	}
+	if err := c.Mandate.validate(c.Semantics()); err != nil {
+		return err
+	}
+	return c.OrderLimits.validate()
+}
+
+// validateCapital checks the [capital] keys that are written; an absent one
+// stays unapproved.
+func (c Constitution) validateCapital() error {
 	if cur := strings.TrimSpace(c.Capital.BaseCurrency); cur != "" && len(cur) != 3 {
 		return fmt.Errorf("capital.base_currency %q must be a 3-letter currency code", c.Capital.BaseCurrency)
 	}
@@ -369,6 +402,12 @@ func (c Constitution) Validate() error {
 	if v := c.Capital.MaxUnreconciledDays; v != nil && *v <= 0 {
 		return fmt.Errorf("capital.max_unreconciled_days must be positive")
 	}
+	return nil
+}
+
+// validateDrawdown checks that the warning line lies below the block line,
+// that the brake is the hard one, and how it is released.
+func (c Constitution) validateDrawdown() error {
 	warn, block := c.Drawdown.WarnConsumedPct, c.Drawdown.BlockConsumedPct
 	if warn != nil && (math.IsNaN(*warn) || math.IsInf(*warn, 0) || *warn <= 0 || *warn > 100) {
 		return fmt.Errorf("drawdown.warn_consumed_pct must be in (0, 100]")
@@ -386,12 +425,12 @@ func (c Constitution) Validate() error {
 	default:
 		return fmt.Errorf("drawdown.block_enforcement %q is invalid; the only class is hard", c.Drawdown.BlockEnforcement)
 	}
-	if err := c.validateDrawdownRelease(); err != nil {
-		return err
-	}
-	if v := c.Override.MaxDurationHours; v != nil && *v <= 0 {
-		return fmt.Errorf("override.max_duration_hours must be positive")
-	}
+	return c.validateDrawdownRelease()
+}
+
+// validateRecon checks the statement-reconciliation tolerances. The equity
+// divergence limit is refused where the policy's semantics never use it.
+func (c Constitution) validateRecon() error {
 	if v := c.Recon.AmountTolerancePct; v != nil && (math.IsNaN(*v) || math.IsInf(*v, 0) || *v < 0 || *v > 100) {
 		return fmt.Errorf("recon.amount_tolerance_pct must be in [0, 100]")
 	}
@@ -412,6 +451,12 @@ func (c Constitution) Validate() error {
 			return fmt.Errorf("recon.max_equity_divergence_pct must be positive and finite")
 		}
 	}
+	return nil
+}
+
+// validateCadence checks the reading cadence and its reminders, which a
+// policy may carry only where its semantics act on them.
+func (c Constitution) validateCadence() error {
 	for _, a := range []struct {
 		key   string
 		class string
@@ -428,32 +473,38 @@ func (c Constitution) Validate() error {
 		if c.Cadence.Nudges != nil || c.Cadence.Monthly != nil {
 			return fmt.Errorf("cadence reminders require schema 2 or legacy policy_version >= 4")
 		}
-	} else {
-		if cadence := c.Cadence.Nudges; cadence != nil {
-			if cadence.Timezone != nil {
-				if _, err := loadConstitutionLocation(*cadence.Timezone); err != nil {
-					return fmt.Errorf("cadence.nudges.timezone %q is invalid: %w", *cadence.Timezone, err)
-				}
-			}
-			if days := cadence.ReconcileWarningDays; days != nil && *days <= 0 {
-				return fmt.Errorf("cadence.nudges.reconcile_warning_days must be positive")
+		return nil
+	}
+	if cadence := c.Cadence.Nudges; cadence != nil {
+		if cadence.Timezone != nil {
+			if _, err := loadConstitutionLocation(*cadence.Timezone); err != nil {
+				return fmt.Errorf("cadence.nudges.timezone %q is invalid: %w", *cadence.Timezone, err)
 			}
 		}
-		if cadence := c.Cadence.Monthly; cadence != nil {
-			if cadence.Class != nil && *cadence.Class != EnforcementAdvisory {
-				return fmt.Errorf("cadence.monthly.class %q is invalid; only advisory is accepted", *cadence.Class)
-			}
-			if day := cadence.DayOfMonth; day != nil && (*day < 1 || *day > 20) {
-				return fmt.Errorf("cadence.monthly.day_of_month is the Nth working day of the month and must be in [1, 20]")
-			}
-			if local := cadence.NudgeAtLocal; local != nil {
-				parsed, err := time.Parse("15:04", *local)
-				if err != nil || parsed.Format("15:04") != *local {
-					return fmt.Errorf("cadence.monthly.nudge_at_local %q must use HH:MM", *local)
-				}
+		if days := cadence.ReconcileWarningDays; days != nil && *days <= 0 {
+			return fmt.Errorf("cadence.nudges.reconcile_warning_days must be positive")
+		}
+	}
+	if cadence := c.Cadence.Monthly; cadence != nil {
+		if cadence.Class != nil && *cadence.Class != EnforcementAdvisory {
+			return fmt.Errorf("cadence.monthly.class %q is invalid; only advisory is accepted", *cadence.Class)
+		}
+		if day := cadence.DayOfMonth; day != nil && (*day < 1 || *day > 20) {
+			return fmt.Errorf("cadence.monthly.day_of_month is the Nth working day of the month and must be in [1, 20]")
+		}
+		if local := cadence.NudgeAtLocal; local != nil {
+			parsed, err := time.Parse("15:04", *local)
+			if err != nil || parsed.Format("15:04") != *local {
+				return fmt.Errorf("cadence.monthly.nudge_at_local %q must use HH:MM", *local)
 			}
 		}
 	}
+	return nil
+}
+
+// validateInventory checks that each sibling-policy pin names both id and
+// version, and that sign-off is required only where the semantics know it.
+func (c Constitution) validateInventory() error {
 	for _, p := range []struct {
 		key string
 		pin *ConstitutionPolicyPin
@@ -469,16 +520,7 @@ func (c Constitution) Validate() error {
 	if c.Inventory.RequireSignoff != nil && !c.Semantics().ProcessReminders {
 		return fmt.Errorf("inventory.require_signoff requires schema 2 or legacy policy_version >= 4")
 	}
-	if err := c.PositionAdd.validate(); err != nil {
-		return err
-	}
-	if err := c.PortfolioPlan.validate(); err != nil {
-		return err
-	}
-	if err := c.Mandate.validate(c.Semantics()); err != nil {
-		return err
-	}
-	return c.OrderLimits.validate()
+	return nil
 }
 
 // loadConstitutionLocation rejects process-local and non-canonical raw input.
