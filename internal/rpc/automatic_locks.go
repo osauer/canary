@@ -8,26 +8,15 @@ import (
 	"fmt"
 	"slices"
 	"strings"
+
+	"github.com/osauer/canary/v4/pkg/canaryrpc"
 )
 
-// AutomaticLock excludes new automatic orders only. It is separate from the
-// keep list, which also excludes the owner's bulk reductions.
-type AutomaticLock struct {
-	Scope       string `json:"scope"`
-	Symbol      string `json:"symbol"`
-	ConID       int    `json:"con_id,omitempty"`
-	AccountID   string `json:"account_id"`
-	AccountMode string `json:"account_mode"`
-}
+// AutomaticLock is [canaryrpc.AutomaticLock].
+type AutomaticLock = canaryrpc.AutomaticLock
 
-// AutomaticLocksUpdate changes one exclusion, or imports an older Desk list.
-type AutomaticLocksUpdate struct {
-	Action string         `json:"action"`
-	Lock   *AutomaticLock `json:"lock,omitempty"`
-	// Initialize imports an older Desk preference once; it never overwrites
-	// an accepted daemon list, including an explicitly emptied list.
-	Locks []AutomaticLock `json:"locks,omitempty"`
-}
+// AutomaticLocksUpdate is [canaryrpc.AutomaticLocksUpdate].
+type AutomaticLocksUpdate = canaryrpc.AutomaticLocksUpdate
 
 // NormalizeAutomaticLocks validates and orders account-scoped exclusions.
 func NormalizeAutomaticLocks(locks []AutomaticLock) ([]AutomaticLock, error) {

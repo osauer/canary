@@ -28,12 +28,8 @@ type WatchlistContract = canaryrpc.WatchlistContract
 // Watchlist is [canaryrpc.Watchlist].
 type Watchlist = canaryrpc.Watchlist
 
-// WatchlistReplaceRequest replaces the ordered list under an immutable revision fence.
-type WatchlistReplaceRequest struct {
-	Symbols          []WatchlistContract `json:"symbols"`
-	ExpectedRevision int64               `json:"expected_revision"`
-	RequestID        string              `json:"request_id"`
-}
+// WatchlistReplaceRequest is [canaryrpc.WatchlistReplaceRequest].
+type WatchlistReplaceRequest = canaryrpc.WatchlistReplaceRequest
 
 // WatchlistAddRequest appends one underlying without rebinding an existing symbol.
 type WatchlistAddRequest struct {

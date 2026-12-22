@@ -76,6 +76,7 @@ func TestExportedConstantsMatchTheWireContract(t *testing.T) {
 		{"CodeRequestReused", canary.CodeRequestReused, rpc.CodeRequestReused},
 		{"CodeSettingsConflict", canary.CodeSettingsConflict, rpc.CodeSettingsConflict},
 		{"CodeWatchlistConflict", canary.CodeWatchlistConflict, rpc.CodeWatchlistConflict},
+		{"CodeHoldingLocksConflict", canary.CodeHoldingLocksConflict, rpc.CodeHoldingLocksConflict},
 		{"DeskOverrideTermsKind", canary.DeskOverrideTermsKind, rpc.DeskOverrideTermsKind},
 		{"DeskOverrideReviewKind", canary.DeskOverrideReviewKind, rpc.DeskOverrideReviewKind},
 		{"OverrideGrantedFromConsole", canary.OverrideGrantedFromConsole, rpc.OverrideGrantedFromConsole},

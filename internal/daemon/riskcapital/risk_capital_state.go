@@ -1772,6 +1772,30 @@ func (st *riskCapitalStore) reportLocked(c *risk.Constitution, obs *risk.Capital
 	}
 	if c != nil {
 		rep.BaseCurrency = c.Capital.BaseCurrency
+		if v.Tier != risk.CapitalTierUnapproved && len(c.UnapprovedKeys()) == 0 {
+			if c.Drawdown.WarnConsumedPct != nil {
+				w := *c.Drawdown.WarnConsumedPct
+				rep.WarnPct = &w
+			}
+			if c.Drawdown.BlockConsumedPct != nil {
+				b := *c.Drawdown.BlockConsumedPct
+				rep.BlockPct = &b
+			}
+			if v.ConsumedPct != nil && !math.IsNaN(*v.ConsumedPct) && !math.IsInf(*v.ConsumedPct, 0) {
+				if rep.WarnPct != nil {
+					remWarn := math.Round((*rep.WarnPct-*v.ConsumedPct)*100) / 100
+					rep.RemainingToWarnPct = &remWarn
+				}
+				if rep.BlockPct != nil {
+					remBlock := math.Round((*rep.BlockPct-*v.ConsumedPct)*100) / 100
+					rep.RemainingToBlockPct = &remBlock
+					if c.Capital.DeclaredRiskCapital != nil {
+						remBase := math.Round((*c.Capital.DeclaredRiskCapital*(*rep.BlockPct-*v.ConsumedPct)/100)*100) / 100
+						rep.RemainingToBlockBase = &remBase
+					}
+				}
+			}
+		}
 	}
 	if obs != nil {
 		rep.EquityBase = &obs.EquityBase

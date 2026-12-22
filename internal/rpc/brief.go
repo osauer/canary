@@ -260,6 +260,13 @@ type BriefCapitalRow struct {
 	// min(declared_risk_capital, equity − protected_floor). Nil also when
 	// no usable equity observation exists.
 	EffectiveRiskCapitalBase *float64 `json:"effective_risk_capital_base,omitempty"`
+	// RemainingToWarnPct, RemainingToBlockPct and RemainingToBlockBase give
+	// pre-cliff drawdown headroom (> 0 before breach, 0 at threshold, < 0 past
+	// threshold). All nil unless the constitution is approved and ConsumedPct
+	// is measured.
+	RemainingToWarnPct   *float64 `json:"remaining_to_warn_pct,omitempty"`
+	RemainingToBlockPct  *float64 `json:"remaining_to_block_pct,omitempty"`
+	RemainingToBlockBase *float64 `json:"remaining_to_block_base,omitempty"`
 }
 
 // BriefLatchRow reports drawdown-latch state and its original trigger.
@@ -1836,6 +1843,11 @@ type CapitalStateReport struct {
 	FlowSource               string    `json:"flow_source,omitempty"` // declared | statement
 	DrawdownBase             *float64  `json:"drawdown_base,omitempty"`
 	ConsumedPct              *float64  `json:"consumed_pct,omitempty"`
+	WarnPct                  *float64  `json:"warn_pct,omitempty"`
+	BlockPct                 *float64  `json:"block_pct,omitempty"`
+	RemainingToWarnPct       *float64  `json:"remaining_to_warn_pct,omitempty"`
+	RemainingToBlockPct      *float64  `json:"remaining_to_block_pct,omitempty"`
+	RemainingToBlockBase     *float64  `json:"remaining_to_block_base,omitempty"`
 	BlockLatched             bool      `json:"block_latched"`
 	LatchedAt                time.Time `json:"latched_at,omitzero"`
 	// LatchProvisional marks a latch broker statements have not yet decided:

@@ -1286,6 +1286,20 @@ func briefCapitalRowFigures(row *rpc.BriefCapitalRow, policy *rpc.RiskPolicyResu
 	row.ProtectedFloorBase = cloneFloat64Ptr(constitution.Capital.ProtectedFloor)
 	row.DeclaredRiskCapitalBase = cloneFloat64Ptr(constitution.Capital.DeclaredRiskCapital)
 	row.EffectiveRiskCapitalBase = cloneFloat64Ptr(policy.Capital.EffectiveRiskCapitalBase)
+	if row.ConsumedPct != nil && !math.IsNaN(*row.ConsumedPct) && !math.IsInf(*row.ConsumedPct, 0) {
+		if row.WarnPct != nil {
+			remWarn := math.Round((*row.WarnPct-*row.ConsumedPct)*100) / 100
+			row.RemainingToWarnPct = &remWarn
+		}
+		if row.BlockPct != nil {
+			remBlock := math.Round((*row.BlockPct-*row.ConsumedPct)*100) / 100
+			row.RemainingToBlockPct = &remBlock
+			if row.DeclaredRiskCapitalBase != nil {
+				remBase := math.Round((*row.DeclaredRiskCapitalBase*(*row.BlockPct-*row.ConsumedPct)/100)*100) / 100
+				row.RemainingToBlockBase = &remBase
+			}
+		}
+	}
 }
 
 // briefPremiumPctOfRiskCapital measures the premium-at-risk amount against the

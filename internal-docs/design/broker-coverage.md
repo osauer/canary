@@ -84,7 +84,7 @@ Tests run without a live broker; the wire smoke reads a live IBKR gateway (`scri
 
 | Capability | IBKR proof | OpenD proof | Methods |
 | --- | --- | --- | --- |
-| status and data health | live smoke `status` | `TestOpenDHealthCarriesItsOwnRows`; `TestOpenDStatusReportsTheSession`; one real moomoo US login (Desk's moomoo page, 2026-11-07) | `data.check`, `data.health`, `status.health` |
+| status and data health | live smoke `status` | `TestOpenDHealthCarriesItsOwnRows`; `TestOpenDStatusReportsTheSession`; one real moomoo US login (Desk's moomoo page, 2026-11-07) | `data.check`, `data.health`, `revisions.subscribe`, `status.health` |
 | account |   | `TestAsiaUsersReadTheirBookInLocalCurrency`; account list on one real moomoo US login (Desk's moomoo page, 2026-11-07) | `account.summary` |
 | daily P&L |   |   | `account.intraday` |
 | positions |   | `TestOpenDRowsCarryAnIdentityAndTheJoin`; `TestOpenDHoldingThatIsNotAStockIsListedApart`; `TestAsiaUserOptionIsListedApart` | `portfolio.plan`, `positions.list`, `positions.risk` |

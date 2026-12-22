@@ -10,23 +10,15 @@ import (
 	"slices"
 	"strings"
 	"time"
+
+	"github.com/osauer/canary/v4/pkg/canaryrpc"
 )
 
 // MethodLendingScreen reads the daemon's existing US bulk borrow-fee source.
 const MethodLendingScreen = "lending.screen"
 
-// LendingScreenParams bounds discovery outside an optional explicit symbol set.
-// MinRate is an annualized borrower percentage, not a lending yield or risk rule.
-type LendingScreenParams struct {
-	MinRate               float64  `json:"min_rate"`
-	Limit                 int      `json:"limit"`
-	Exclude               []string `json:"exclude,omitempty"`
-	MinPrice              float64  `json:"min_price,omitempty"`
-	MinAvgDollarVolume20D float64  `json:"min_avg_dollar_volume_20d,omitempty"`
-	MinHighDates          int      `json:"min_high_dates,omitempty"`
-	SortBy                string   `json:"sort_by,omitempty"`
-	SortDir               string   `json:"sort_dir,omitempty"`
-}
+// LendingScreenParams is [canaryrpc.LendingScreenParams].
+type LendingScreenParams = canaryrpc.LendingScreenParams
 
 // LendingFeeSample is the latest observed fee on one provider source date.
 type LendingFeeSample struct {

@@ -189,7 +189,7 @@ func rpcMethodConstants(t *testing.T) map[string]string {
 // callers' signature.
 func dispatchMethodValues(t *testing.T, _ map[string]string) map[string]bool {
 	t.Helper()
-	out := map[string]bool{rpc.MethodDisplaySubscribe: true, rpc.MethodQuoteSubscribe: true}
+	out := map[string]bool{rpc.MethodDisplaySubscribe: true, rpc.MethodRevisionsSubscribe: true, rpc.MethodQuoteSubscribe: true}
 	for name := range (&Server{}).routeTable() {
 		out[name] = true
 	}

@@ -8,6 +8,8 @@ import (
 	"slices"
 	"strings"
 	"time"
+
+	"github.com/osauer/canary/v4/pkg/canaryrpc"
 )
 
 // Holding locks are the owner's keep list: a locked name is never selected
@@ -31,20 +33,8 @@ const (
 	HoldingLockRoleCore  = "core"
 )
 
-// HoldingLock is one locked name. Symbol is the underlying (a stock's own
-// symbol, an option's underlying) and keys the lock. ConID is optional: the
-// contract the lock was placed from, kept so a lock saved in the older
-// one-contract form still covers that exact contract even where its symbol
-// differs from the book's. Contracts and Held are served, never stored: the
-// held contracts the lock resolves to in the current book, and whether there
-// is any; Held is nil when the book could not be read.
-type HoldingLock struct {
-	Symbol    string `json:"symbol"`
-	Role      string `json:"role"`
-	ConID     int    `json:"con_id,omitempty"`
-	Contracts []int  `json:"contracts,omitempty"`
-	Held      *bool  `json:"held,omitempty"`
-}
+// HoldingLock is [canaryrpc.HoldingLock].
+type HoldingLock = canaryrpc.HoldingLock
 
 // HoldingLocks is the accepted keep list and an optional mutation receipt.
 type HoldingLocks struct {
@@ -59,11 +49,8 @@ type HoldingLocks struct {
 	Replay                    bool            `json:"replay,omitempty"`
 }
 
-// HoldingLocksListRequest selects the automatic exclusions without reading
-// the broker book to resolve the keep list.
-type HoldingLocksListRequest struct {
-	AutomaticOnly bool `json:"automatic_only,omitempty"`
-}
+// HoldingLocksListRequest is [canaryrpc.HoldingLocksListRequest].
+type HoldingLocksListRequest = canaryrpc.HoldingLocksListRequest
 
 // Match returns the lock covering a contract: the one naming its underlying,
 // else the one placed from that exact contract.
@@ -140,13 +127,8 @@ func (r ResolvedHoldingLocks) Role(conID int) string {
 	return r.byConID[conID].Role
 }
 
-// HoldingLocksReplaceRequest replaces the keep list under a revision fence.
-type HoldingLocksReplaceRequest struct {
-	Automatic        *AutomaticLocksUpdate `json:"automatic,omitempty"`
-	Locks            []HoldingLock         `json:"locks"`
-	ExpectedRevision int64                 `json:"expected_revision"`
-	RequestID        string                `json:"request_id"`
-}
+// HoldingLocksReplaceRequest is [canaryrpc.HoldingLocksReplaceRequest].
+type HoldingLocksReplaceRequest = canaryrpc.HoldingLocksReplaceRequest
 
 // NormalizeHoldingLocks orders the list by name, folds the entries of one
 // name into one lock (an older list held one entry per contract, so the

@@ -3,17 +3,18 @@
 
 package rpc
 
-import "time"
+import (
+	"time"
+
+	"github.com/osauer/canary/v4/pkg/canaryrpc"
+)
 
 // MethodAddSearch finds stock listings for the owner's Add composer: the
 // broker's symbol search, read-only.
 const MethodAddSearch = "add.search"
 
-// AddSearchParams carries the text the owner typed: 1-32 characters of
-// letters, digits, dot, space or hyphen.
-type AddSearchParams struct {
-	Pattern string `json:"pattern"`
-}
+// AddSearchParams is [canaryrpc.AddSearchParams].
+type AddSearchParams = canaryrpc.AddSearchParams
 
 // AddSearchListing is one stock listing the search found. Exchange is where
 // Add must ask about it (SMART, or the listing's own exchange where orders

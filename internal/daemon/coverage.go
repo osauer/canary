@@ -313,11 +313,12 @@ var capabilities = []Capability{
 		OpenD: Coverage{Status: Unverified}},
 }
 
-// streamCapabilities names the capability of the two streams the connection
+// streamCapabilities names the capability of the streams the connection
 // serves; every other method's is on its route.
 var streamCapabilities = map[string]string{
-	rpc.MethodDisplaySubscribe: "market display",
-	rpc.MethodQuoteSubscribe:   "quotes",
+	rpc.MethodDisplaySubscribe:   "market display",
+	rpc.MethodRevisionsSubscribe: "status and data health",
+	rpc.MethodQuoteSubscribe:     "quotes",
 }
 
 // capabilityOf returns the capability a method belongs to.

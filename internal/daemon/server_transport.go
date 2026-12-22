@@ -110,6 +110,10 @@ func (s *Server) serveConn(ctx context.Context, conn net.Conn) {
 			s.handleDisplaySubscribe(connCtx, &req, conn, r)
 			return
 		}
+		if req.Method == rpc.MethodRevisionsSubscribe {
+			s.handleRevisionsSubscribe(connCtx, &req, conn, r)
+			return
+		}
 		reqCtx, stop := connCtx, func() {}
 		if cancelOnPeerCloseMethods[req.Method] {
 			reqCtx, stop = cancelOnPeerClose(connCtx, conn, r)
@@ -208,7 +212,7 @@ func (s *Server) dispatch(ctx context.Context, req *rpc.Request, enc *json.Encod
 		return false
 	}
 	switch req.Method {
-	case rpc.MethodDisplaySubscribe:
+	case rpc.MethodDisplaySubscribe, rpc.MethodRevisionsSubscribe:
 		// serveConn handles this method with the owned socket and write deadlines.
 		writeError(enc, req.ID, rpc.CodeInternal, "display stream requires its socket owner")
 		return true
@@ -262,6 +266,7 @@ func (s *Server) unary(req *rpc.Request, enc *json.Encoder, fn func() (any, erro
 		return
 	}
 	_ = enc.Encode(rpc.Response{ID: req.ID, Ok: true, Result: buf})
+	s.noteMethodRevision(req.Method)
 }
 
 func writeError(enc *json.Encoder, id, code, message string) {

@@ -3,38 +3,23 @@
 
 package rpc
 
-import "time"
+import (
+	"time"
+
+	"github.com/osauer/canary/v4/pkg/canaryrpc"
+)
 
 // MethodAddMarket is bounded, read-only discovery for the owner's Add composer.
 const MethodAddMarket = "add.market"
 
-// AddMarketParams identifies an underlying and optionally an exact selected call.
-type AddMarketParams struct {
-	Underlying ContractParams `json:"underlying"`
-	// Right picks the side: C, the default, for calls; P for protective
-	// puts. Selected and Refresh carry the same right.
-	Right    string             `json:"right,omitempty"`
-	Selected *ContractParams    `json:"selected,omitempty"`
-	Refresh  []AddCallSelection `json:"refresh,omitempty"`
-	Discover bool               `json:"discover,omitempty"`
-	// Ladder asks for the listed strikes nearest Around in one expiry, each
-	// with its live quote, so the owner can pick another strike than the
-	// suggestion. It is read alone, never beside discovery or refreshes.
-	Ladder *AddLadderRequest `json:"ladder,omitempty"`
-}
+// AddMarketParams is [canaryrpc.AddMarketParams].
+type AddMarketParams = canaryrpc.AddMarketParams
 
-// AddLadderRequest names the expiry whose strikes Add lists and the strike
-// they centre on (the row's own pick).
-type AddLadderRequest struct {
-	Expiry string  `json:"expiry"`
-	Around float64 `json:"around"`
-}
+// AddLadderRequest is [canaryrpc.AddLadderRequest].
+type AddLadderRequest = canaryrpc.AddLadderRequest
 
-// AddCallSelection refreshes one previously resolved horizon without re-ranking.
-type AddCallSelection struct {
-	Horizon  int            `json:"horizon_days"`
-	Contract ContractParams `json:"contract"`
-}
+// AddCallSelection is [canaryrpc.AddCallSelection].
+type AddCallSelection = canaryrpc.AddCallSelection
 
 // AddCallCandidate is a horizon and its eligible exact call, or its absence.
 type AddCallCandidate struct {

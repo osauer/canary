@@ -120,6 +120,7 @@ type Server struct {
 	earningsState earningsRuntime
 	storage       storageRuntime
 	display       displayRuntime
+	revisions     revisionRuntime
 	sim           simulatorRuntime
 }
 
@@ -527,6 +528,7 @@ func (s *Server) closeListener() {
 // and break the running daemon.
 func (s *Server) Stop() {
 	s.stopDisplay()
+	s.stopRevisions()
 	// Notify any live streaming subscribers BEFORE we tear the listener
 	// down: emits a daemon_shutdown error frame, lets the consumer render
 	// a clean message, and unsubscribes the IBKR market-data lines so the

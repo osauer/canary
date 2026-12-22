@@ -21,16 +21,8 @@ const (
 	MethodAddPreview = "add.preview"
 )
 
-// AddParams requires an explicit maximum or exact additional quantity.
-// Current size is daemon-owned.
-type AddParams struct {
-	StopPrice        float64        `json:"stop_price,omitempty"`
-	AdaptivePriority string         `json:"adaptive_priority,omitempty"`
-	Max              bool           `json:"max,omitempty"`
-	Contract         ContractParams `json:"contract"`
-	LimitPrice       float64        `json:"limit_price"`
-	Quantity         int            `json:"quantity,omitempty"`
-}
+// AddParams is [canaryrpc.AddParams].
+type AddParams = canaryrpc.AddParams
 
 // NormalizeAddParams rejects unsupported entry types and invented position sizes.
 func NormalizeAddParams(p AddParams) (AddParams, error) {

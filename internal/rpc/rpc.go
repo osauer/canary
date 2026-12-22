@@ -20,6 +20,7 @@ const (
 	MethodQuoteSnapshot           = "quote.snapshot"
 	MethodQuoteSubscribe          = "quote.subscribe"
 	MethodDisplaySubscribe        = "display.subscribe"
+	MethodRevisionsSubscribe      = "revisions.subscribe"
 	MethodChainFetch              = "chain.fetch"
 	MethodChainExpiries           = "chain.expiries"
 	MethodTechnical               = "technical.snapshot"

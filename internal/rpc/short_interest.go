@@ -11,23 +11,15 @@ import (
 	"slices"
 	"strings"
 	"time"
+
+	"github.com/osauer/canary/v4/pkg/canaryrpc"
 )
 
 // MethodShortInterestScreen reads the cached FINRA equity short-interest screen.
 const MethodShortInterestScreen = "short_interest.screen"
 
-// ShortInterestScreenParams filters the FINRA publication before limiting rows.
-type ShortInterestScreenParams struct {
-	Limit                 int      `json:"limit"`
-	SortBy                string   `json:"sort_by"`
-	SortDir               string   `json:"sort_dir"`
-	Exclude               []string `json:"exclude"`
-	MinPrice              float64  `json:"min_price"`
-	MinAvgDollarVolume20D float64  `json:"min_avg_dollar_volume_20d"`
-	MinAverageVolume      int64    `json:"min_average_volume"`
-	MinDaysToCover        float64  `json:"min_days_to_cover"`
-	ListedOnly            bool     `json:"listed_only"`
-}
+// ShortInterestScreenParams is [canaryrpc.ShortInterestScreenParams].
+type ShortInterestScreenParams = canaryrpc.ShortInterestScreenParams
 
 // ShortInterestCoverage describes query-relevant market context across source candidates.
 type ShortInterestCoverage struct {

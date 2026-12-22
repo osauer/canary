@@ -58,6 +58,7 @@ var methodTimings = []MethodTiming{
 	{Method: MethodQuoteSnapshot, Lifetime: MethodLifetimeUnary, DaemonTimeout: 10 * time.Second},
 	{Method: MethodQuoteSubscribe, Lifetime: MethodLifetimeStreaming},
 	{Method: MethodDisplaySubscribe, Lifetime: MethodLifetimeStreaming},
+	{Method: MethodRevisionsSubscribe, Lifetime: MethodLifetimeStreaming},
 	{Method: MethodChainFetch, Lifetime: MethodLifetimeUnary, DaemonTimeout: 50 * time.Second},
 	{Method: MethodChainExpiries, Lifetime: MethodLifetimeUnary, DaemonTimeout: 50 * time.Second},
 	{Method: MethodChainsRecorded, Lifetime: MethodLifetimeUnary, DaemonTimeout: 10 * time.Second},

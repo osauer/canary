@@ -15,7 +15,7 @@ import (
 )
 
 // senders are the call methods a client sends a request through.
-var senders = map[string]bool{"Call": true, "call": true, "callPrivate": true, "callCashPolicy": true}
+var senders = map[string]bool{"Call": true, "call": true, "callPrivate": true, "callCashPolicy": true, "callTimed": true}
 
 // Every client request names its api declaration through rpc.Call, so the
 // compiler checks the request and result types. A call that names a method

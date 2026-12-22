@@ -82,6 +82,19 @@ func TestBriefCapitalRowCarriesConstitutionFiguresOnlyWhenApproved(t *testing.T)
 	if absent.Capital.DeclaredRiskCapitalBase != nil || absent.Capital.Status != rpc.BriefStatusUnavailable {
 		t.Fatalf("absent constitution row = %+v", absent.Capital)
 	}
+
+	// Pre-cliff headroom: when ConsumedPct is measured on an approved constitution,
+	// remaining_to_warn_pct, remaining_to_block_pct and remaining_to_block_base are reported.
+	consumed := 8.5
+	measured := report
+	measured.ConsumedPct = &consumed
+	withHeadroom := composeBriefRisk(&rpc.RiskPolicyResult{Status: rpc.RiskPolicyStatusActive, Capital: measured}, approvedTestConstitution(), now)
+	capRow := withHeadroom.Capital
+	if capRow.RemainingToWarnPct == nil || *capRow.RemainingToWarnPct != 1.5 ||
+		capRow.RemainingToBlockPct == nil || *capRow.RemainingToBlockPct != 11.5 ||
+		capRow.RemainingToBlockBase == nil || *capRow.RemainingToBlockBase != 5750 {
+		t.Fatalf("unexpected pre-cliff capital headroom: warn=%v block=%v base=%v", capRow.RemainingToWarnPct, capRow.RemainingToBlockPct, capRow.RemainingToBlockBase)
+	}
 }
 
 func TestBriefPremiumAtRiskPctOfRiskCapital(t *testing.T) {

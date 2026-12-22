@@ -213,6 +213,15 @@ type RuleRow struct {
 	// or act (amendment 17, narrowed by amendment 20). Advisory; it never
 	// changes submit eligibility.
 	SellOnly bool `json:"sell_only,omitempty"`
+	// RemainingRoom is the distance in Unit remaining before the active or next
+	// threshold (> 0 before breach, 0 at threshold, < 0 past threshold). Nil
+	// when the row is off, unknown, not evaluated, a two-sided range, or a
+	// partial lower-bound observation (fail-closed: a lower bound never claims
+	// remaining headroom).
+	RemainingRoom *float64 `json:"remaining_room,omitempty"`
+	// ConsumedPct is the percentage (0..100+) of the active upper cap consumed.
+	// Present only on upper-bound budget/concentration rules with exact inputs.
+	ConsumedPct *float64 `json:"consumed_pct,omitempty"`
 }
 
 // RuleSellOnly is the result-level hold fact (amendment 17): active while rule
@@ -532,7 +541,11 @@ func EvaluateRulebook(in RuleInputs, pol RulebookPolicy) Evaluation {
 			rows[i].Evidence = "Turned off in the Rulebook policy."
 			rows[i].Notes = nil
 			rows[i].RegimeSet = ""
+			rows[i].RemainingRoom = nil
+			rows[i].ConsumedPct = nil
+			continue
 		}
+		rows[i].RemainingRoom, rows[i].ConsumedPct = ruleHeadroom(rows[i])
 	}
 	sellOnly := SellOnlyFromRows(rows)
 	for i := range rows {
@@ -553,6 +566,41 @@ func reportedThreshold(r RuleRow) *float64 {
 		return new(*r.WatchThreshold)
 	default:
 		return r.Threshold
+	}
+}
+
+// ruleHeadroom computes fail-closed pre-cliff headroom for an evaluated rule.
+// Partial lower-bound readings, unknown/unassessed rows, and two-sided range
+// Rule 12 return (nil, nil) so missing data never fabricates remaining room.
+func ruleHeadroom(r RuleRow) (remaining *float64, consumedPct *float64) {
+	if r.Mode == RuleModeOff || r.Status == RuleStatusUnknown || r.Status == RuleStatusNotEvaluated ||
+		r.Observed == nil || r.Threshold == nil || r.ObservedIsLowerBound || r.ID == RuleHedgeIntegrity {
+		return nil, nil
+	}
+	obs := *r.Observed
+	if math.IsNaN(obs) || math.IsInf(obs, 0) {
+		return nil, nil
+	}
+	switch r.ID {
+	case RuleExpiryRunway, RuleEarningsSizeFreeze, RuleMarginHeadroom, RuleEarningsPremiumFreeze, RuleRedOnGreen:
+		target := *r.Threshold
+		if r.Status == RuleStatusWatch && r.ActThreshold != nil {
+			target = *r.ActThreshold
+		}
+		rem := round1(obs - target)
+		return &rem, nil
+	default:
+		target := *r.Threshold
+		if r.Status == RuleStatusWatch && r.ActThreshold != nil {
+			target = *r.ActThreshold
+		}
+		rem := round1(target - obs)
+		var consumed *float64
+		if target > 0 && obs >= 0 {
+			c := round1((obs / target) * 100)
+			consumed = &c
+		}
+		return &rem, consumed
 	}
 }
 

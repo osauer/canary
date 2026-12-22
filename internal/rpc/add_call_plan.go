@@ -3,18 +3,17 @@
 
 package rpc
 
-import "time"
+import (
+	"time"
+
+	"github.com/osauer/canary/v4/pkg/canaryrpc"
+)
 
 // MethodAddCallPlan sizes a long call, or a protective or index put, against an owner budget, without submission.
 const MethodAddCallPlan = "add.call-plan"
 
-// AddCallPlanParams contains exact intended terms and the owner's debit ceiling.
-type AddCallPlanParams struct {
-	RoundSize  bool           `json:"round_size,omitempty"`
-	Contract   ContractParams `json:"contract"`
-	LimitPrice float64        `json:"limit_price"`
-	Budget     float64        `json:"budget"`
-}
+// AddCallPlanParams is [canaryrpc.AddCallPlanParams].
+type AddCallPlanParams = canaryrpc.AddCallPlanParams
 
 // AddCallPlanResult carries a checked lot, not a maximum-capacity claim or token.
 type AddCallPlanResult struct {

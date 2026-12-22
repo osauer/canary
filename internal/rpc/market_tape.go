@@ -6,17 +6,15 @@ package rpc
 import (
 	"errors"
 	"time"
+
+	"github.com/osauer/canary/v4/pkg/canaryrpc"
 )
 
 // MethodMarketTape reads an aligned, retrospective broad-market tape.
 const MethodMarketTape = "market.tape"
 
-// MarketTapeParams bounds the completed US equity sessions shown.
-type MarketTapeParams struct {
-	Sessions int    `json:"sessions,omitempty"`
-	History  bool   `json:"history,omitempty"`
-	Before   string `json:"before,omitempty"`
-}
+// MarketTapeParams is [canaryrpc.MarketTapeParams].
+type MarketTapeParams = canaryrpc.MarketTapeParams
 
 // NormalizeMarketTapeParams applies the default and rejects unbounded reads.
 func NormalizeMarketTapeParams(p MarketTapeParams) (MarketTapeParams, error) {

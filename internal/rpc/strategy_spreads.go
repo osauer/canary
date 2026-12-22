@@ -3,7 +3,11 @@
 
 package rpc
 
-import "time"
+import (
+	"time"
+
+	"github.com/osauer/canary/v4/pkg/canaryrpc"
+)
 
 // MethodStrategySpreads is bounded, read-only pricing evidence for opening a
 // debit vertical: for one exact bought option, the sold strikes of the same
@@ -12,12 +16,8 @@ import "time"
 // judges the order.
 const MethodStrategySpreads = "strategy.spreads"
 
-// StrategySpreadsParams names the underlying stock, as [MethodAddMarket]
-// takes it, and the exact option to buy, as [MethodAddMarket] returned it.
-type StrategySpreadsParams struct {
-	Underlying ContractParams `json:"underlying"`
-	Long       ContractParams `json:"long"`
-}
+// StrategySpreadsParams is [canaryrpc.StrategySpreadsParams].
+type StrategySpreadsParams = canaryrpc.StrategySpreadsParams
 
 // StrategySpreadRule is the rule the default sold strike follows and where
 // its numbers come from: the opportunity policy's [add].spread, or Canary's
@@ -94,15 +94,8 @@ type StrategySpreadsResult struct {
 // is an exact broker preview of the combination; nothing is placed.
 const MethodStrategySpreadPlan = "strategy.spread_plan"
 
-// StrategySpreadPlanParams are the two exact contracts (as strategy.spreads
-// returns them), the net debit per spread and the budget in USD, fees
-// included.
-type StrategySpreadPlanParams struct {
-	Long       ContractParams `json:"long"`
-	Short      ContractParams `json:"short"`
-	LimitPrice float64        `json:"limit_price"`
-	Budget     float64        `json:"budget"`
-}
+// StrategySpreadPlanParams is [canaryrpc.StrategySpreadPlanParams].
+type StrategySpreadPlanParams = canaryrpc.StrategySpreadPlanParams
 
 // What held a spread plan's size.
 const (

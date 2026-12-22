@@ -157,6 +157,7 @@ var (
 	StrategySpreads                      = rpc.Define[rpc.StrategySpreadsParams, rpc.StrategySpreadsResult](rpc.MethodStrategySpreads)
 	StrategySpreadPlan                   = rpc.Define[rpc.StrategySpreadPlanParams, rpc.StrategySpreadPlanResult](rpc.MethodStrategySpreadPlan)
 	DisplaySubscribe                     = rpc.Define[rpc.NoParams, json.RawMessage](rpc.MethodDisplaySubscribe)
+	RevisionsSubscribe                   = rpc.Define[rpc.NoParams, rpc.SurfaceRevisionFrame](rpc.MethodRevisionsSubscribe)
 	QuoteSubscribe                       = rpc.Define[rpc.QuoteSubscribeParams, json.RawMessage](rpc.MethodQuoteSubscribe)
 	OrderPlace                           = rpc.Define[rpc.OrderPlaceParams, rpc.OrderPlaceResult](rpc.MethodOrderPlace)
 	OrderStage                           = rpc.Define[rpc.OrderStageParams, rpc.OrderStageResult](rpc.MethodOrderStage)
@@ -172,6 +173,25 @@ var (
 // DataHealthRaw keeps the daemon's data health page as sent, so an MCP host
 // sees optional fields this build does not know yet.
 var DataHealthRaw = rpc.Define[rpc.DataHealthParams, json.RawMessage](rpc.MethodDataHealth)
+
+// Raw-result declarations for the Go client's typed planning and preference
+// wrappers: request fields remain strictly type-checked by rpc.CheckParams
+// while optional daemon fields newer than a caller's pin pass through intact.
+var (
+	MarketReadRaw          = rpc.Define[rpc.NoParams, json.RawMessage](rpc.MethodMarketRead)
+	MarketTapeRaw          = rpc.Define[rpc.MarketTapeParams, json.RawMessage](rpc.MethodMarketTape)
+	AddMarketRaw           = rpc.Define[rpc.AddMarketParams, json.RawMessage](rpc.MethodAddMarket)
+	AddSearchRaw           = rpc.Define[rpc.AddSearchParams, json.RawMessage](rpc.MethodAddSearch)
+	AddCallPlanRaw         = rpc.Define[rpc.AddCallPlanParams, json.RawMessage](rpc.MethodAddCallPlan)
+	AddPlanRaw             = rpc.Define[rpc.AddParams, json.RawMessage](rpc.MethodAddPlan)
+	StrategySpreadsRaw     = rpc.Define[rpc.StrategySpreadsParams, json.RawMessage](rpc.MethodStrategySpreads)
+	StrategySpreadPlanRaw  = rpc.Define[rpc.StrategySpreadPlanParams, json.RawMessage](rpc.MethodStrategySpreadPlan)
+	LendingMarketRaw       = rpc.Define[rpc.LendingMarketParams, json.RawMessage](rpc.MethodLendingMarket)
+	LendingScreenRaw       = rpc.Define[rpc.LendingScreenParams, json.RawMessage](rpc.MethodLendingScreen)
+	ShortInterestScreenRaw = rpc.Define[rpc.ShortInterestScreenParams, json.RawMessage](rpc.MethodShortInterestScreen)
+	HoldingLocksListRaw    = rpc.Define[rpc.HoldingLocksListRequest, json.RawMessage](rpc.MethodHoldingLocksList)
+	HoldingLocksReplaceRaw = rpc.Define[rpc.HoldingLocksReplaceRequest, json.RawMessage](rpc.MethodHoldingLocksReplace)
+)
 
 // Account summary's settlement diagnostics: the same method and request,
 // answering other result shapes when the request selects one.

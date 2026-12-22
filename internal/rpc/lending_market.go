@@ -8,15 +8,15 @@ import (
 	"math"
 	"slices"
 	"time"
+
+	"github.com/osauer/canary/v4/pkg/canaryrpc"
 )
 
 // MethodLendingMarket reads bounded, asynchronously refreshed stock context.
 const MethodLendingMarket = "lending.market"
 
-// LendingMarketParams selects explicit symbols from the US borrowing feed.
-type LendingMarketParams struct {
-	Symbols []string `json:"symbols"`
-}
+// LendingMarketParams is [canaryrpc.LendingMarketParams].
+type LendingMarketParams = canaryrpc.LendingMarketParams
 
 // LendingMarketRow preserves independent price, volume and history clocks.
 type LendingMarketRow struct {

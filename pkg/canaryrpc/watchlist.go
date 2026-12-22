@@ -28,3 +28,10 @@ type WatchlistContract struct {
 	// written back drops it here.
 	Instrument InstrumentID `json:"instrument,omitzero"`
 }
+
+// WatchlistReplaceRequest replaces the ordered list under an immutable revision fence.
+type WatchlistReplaceRequest struct {
+	Symbols          []WatchlistContract `json:"symbols"`
+	ExpectedRevision int64               `json:"expected_revision"`
+	RequestID        string              `json:"request_id"`
+}

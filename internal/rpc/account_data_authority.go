@@ -8,6 +8,8 @@ import (
 	"slices"
 	"strings"
 	"time"
+
+	"github.com/osauer/canary/v4/pkg/canaryrpc"
 )
 
 // AccountDataAuthority is the shared truth envelope for account-scoped reads.
@@ -50,16 +52,8 @@ type BrokerReadSession struct {
 	SocketEpoch         uint64    `json:"socket_epoch"`
 }
 
-// AccountDataScope names one concrete broker account and its paper/live mode.
-// An aggregate managedAccounts inventory and the literal "All" are not valid
-// account IDs and must never be published here as a selected account.
-type AccountDataScope struct {
-	// Broker is the broker kind of the account below, absent for IBKR so a record
-	// written before the second broker keeps its bytes.
-	Broker      string `json:"broker,omitempty"`
-	AccountID   string `json:"account_id"`
-	AccountMode string `json:"account_mode"`
-}
+// AccountDataScope is [canaryrpc.AccountDataScope].
+type AccountDataScope = canaryrpc.AccountDataScope
 
 // AccountDataSource is the closed producer vocabulary for account-scoped
 // account and positions results.
