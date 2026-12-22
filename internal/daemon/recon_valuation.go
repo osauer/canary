@@ -127,6 +127,11 @@ func reconFinite(v float64) bool {
 	return !math.IsNaN(v) && !math.IsInf(v, 0) && math.Abs(v) != math.MaxFloat64
 }
 
+// compareReconValuation compares the statement's closing equity with the
+// runtime sample of the same day, after restating the runtime book at the
+// statement's closing marks and rates. Comparability names the first input that
+// is missing or differs; the comparison then has no figure, only the evidence
+// gathered so far.
 func compareReconValuation(row flexstmt.EquityRow, st flexstmt.Statement, sample rpc.ReconRuntimeValuation) *rpc.ReconEquityCheck {
 	check := &rpc.ReconEquityCheck{StatementDate: row.ReportDate, StatementTotalBase: row.TotalBase, RuntimeEquityBase: new(sample.EquityBase), RuntimeAsOf: sample.AsOf, Comparability: "runtime_basis_missing"}
 	day := row.ReportDate.UTC().Format("2006-01-02")
@@ -150,49 +155,88 @@ func compareReconValuation(row flexstmt.EquityRow, st flexstmt.Statement, sample
 		return check
 	}
 	evidence.StatementRates = maps.Clone(f.Rates)
+	statementPositions, reason := reconStatementPositions(evidence, st, row.ReportDate)
+	if reason != "" {
+		check.Comparability = reason
+		return check
+	}
+	if reason := reconMarketAdjustment(evidence, statementPositions, sample, f.Rates); reason != "" {
+		check.Comparability = reason
+		return check
+	}
+	if !reconCurrencyAdjustment(evidence, sample, f) {
+		check.Comparability = "runtime_currency_basis_missing"
+		return check
+	}
+	compared := sample.EquityBase + evidence.FXAdjustmentBase + evidence.MarketAdjustmentBase
+	if !reconFinite(compared) {
+		check.Comparability = "runtime_currency_basis_missing"
+		return check
+	}
+	check.ComparedRuntimeBase = &compared
+	check.DivergencePct = new((compared - row.TotalBase) / math.Abs(row.TotalBase) * 100)
+	check.Comparability = "comparable"
+	return check
+}
+
+// reconStatementPositions reads the statement's closing positions by contract
+// id and lists them on the evidence. A line it cannot value returns the reason,
+// with the lines before it already listed.
+func reconStatementPositions(evidence *rpc.ReconValuationEvidence, st flexstmt.Statement, reportDate time.Time) (map[int64]rpc.ReconPositionValuation, string) {
 	statementPositions := map[int64]rpc.ReconPositionValuation{}
 	for _, p := range st.Positions {
-		if p.LevelOfDetail != "SUMMARY" || p.Quantity == nil || p.MarkPrice == nil || p.Multiplier == nil || p.ConID <= 0 || !p.ReportDate.Equal(row.ReportDate) {
-			return check
+		if p.LevelOfDetail != "SUMMARY" || p.Quantity == nil || p.MarkPrice == nil || p.Multiplier == nil || p.ConID <= 0 || !p.ReportDate.Equal(reportDate) {
+			return nil, "statement_basis_missing"
 		}
 		if *p.Quantity == 0 {
 			continue
 		}
 		if p.AssetClass != "STK" && p.AssetClass != "OPT" {
-			check.Comparability = "position_valuation_unsupported"
-			return check
+			return nil, "position_valuation_unsupported"
 		}
 		if _, duplicate := statementPositions[p.ConID]; duplicate {
-			return check
+			return nil, "statement_basis_missing"
 		}
 		if !reconFinite(*p.Quantity) || !reconFinite(*p.MarkPrice) || !reconFinite(*p.Multiplier) || *p.Multiplier <= 0 {
-			return check
+			return nil, "statement_basis_missing"
 		}
 		position := rpc.ReconPositionValuation{ConID: p.ConID, Currency: p.Currency, AssetClass: p.AssetClass, Quantity: *p.Quantity, Multiplier: *p.Multiplier, Mark: *p.MarkPrice, MarketValue: *p.Quantity * *p.Multiplier * *p.MarkPrice, ObservedAt: p.ReportDate}
 		statementPositions[p.ConID] = position
 		evidence.StatementPositions = append(evidence.StatementPositions, position)
 	}
-	check.Comparability = "position_inventory_changed"
+	return statementPositions, ""
+}
+
+// reconMarketAdjustment adds what the runtime book is worth more or less at
+// the statement's closing marks, in base currency. The two books must hold the
+// same contracts in the same quantities, each with a statement rate.
+func reconMarketAdjustment(evidence *rpc.ReconValuationEvidence, statementPositions map[int64]rpc.ReconPositionValuation, sample rpc.ReconRuntimeValuation, rates map[string]float64) string {
 	if len(statementPositions) != len(sample.Positions) {
-		return check
+		return "position_inventory_changed"
 	}
 	seen := map[int64]bool{}
 	for _, p := range sample.Positions {
 		close, ok := statementPositions[p.ConID]
 		if !ok || seen[p.ConID] || p.Quantity != close.Quantity || p.Currency != close.Currency || p.AssetClass != close.AssetClass || p.Multiplier != close.Multiplier {
-			return check
+			return "position_inventory_changed"
 		}
 		seen[p.ConID] = true
-		rate, ok := f.Rates[p.Currency]
+		rate, ok := rates[p.Currency]
 		if !ok || rate <= 0 || !reconFinite(rate) || !reconFinite(p.MarketValue) {
-			check.Comparability = "statement_currency_basis_missing"
-			return check
+			return "statement_currency_basis_missing"
 		}
 		evidence.MarketAdjustmentBase += (close.MarketValue - p.MarketValue) * rate
 	}
-	check.Comparability = "runtime_currency_basis_missing"
+	return ""
+}
+
+// reconCurrencyAdjustment restates the runtime balances at the statement's
+// closing rates and records the runtime equity its currencies do not explain.
+// It reports false, with no currency adjustment, unless every currency in
+// either book has an observed runtime slice and both rates.
+func reconCurrencyAdjustment(evidence *rpc.ReconValuationEvidence, sample rpc.ReconRuntimeValuation, f *flexstmt.FXSnapshot) bool {
 	if len(sample.Currencies) == 0 {
-		return check
+		return false
 	}
 	// Every currency in either closing book needs an observed runtime slice.
 	// A missing slice is not an assumed zero balance. A closing balance that
@@ -200,7 +244,7 @@ func compareReconValuation(row flexstmt.EquityRow, st flexstmt.Statement, sample
 	// the live stream never publishes, not a balance.
 	for c, value := range f.Book {
 		if _, ok := sample.Currencies[c]; !ok && math.Round(value*100) != 0 {
-			return check
+			return false
 		}
 	}
 	nativeTotal, fxAdjustment := 0.0, 0.0
@@ -209,10 +253,10 @@ func compareReconValuation(row flexstmt.EquityRow, st flexstmt.Statement, sample
 		native := sample.Currencies[c]
 		rate, ok := f.Rates[c]
 		if !ok || rate <= 0 || native.FXRate <= 0 || !reconFinite(rate) || !reconFinite(native.FXRate) || !reconFinite(native.Equity) {
-			return check
+			return false
 		}
 		if c == sample.BaseCurrency && (rate != 1 || native.FXRate != 1) {
-			return check
+			return false
 		}
 		foreignUnitRate = foreignUnitRate || (c != sample.BaseCurrency && native.FXRate == 1)
 		nativeTotal += native.Equity * native.FXRate
@@ -222,15 +266,8 @@ func compareReconValuation(row flexstmt.EquityRow, st flexstmt.Statement, sample
 	// Legacy retained samples can lack the capture guard's Reason. Preserve
 	// their raw residual, without using unproved FX to normalize it away.
 	if foreignUnitRate {
-		return check
+		return false
 	}
 	evidence.FXAdjustmentBase = fxAdjustment
-	compared := sample.EquityBase + evidence.FXAdjustmentBase + evidence.MarketAdjustmentBase
-	if !reconFinite(compared) {
-		return check
-	}
-	check.ComparedRuntimeBase = &compared
-	check.DivergencePct = new((compared - row.TotalBase) / math.Abs(row.TotalBase) * 100)
-	check.Comparability = "comparable"
-	return check
+	return true
 }

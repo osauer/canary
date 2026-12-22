@@ -102,18 +102,8 @@ func (s *Server) buildAccountSummaryWithAuthority(ctx context.Context, observe b
 	if !strings.EqualFold(strings.TrimSpace(raw.AccountID), strings.TrimSpace(scope.Account)) {
 		return nil, accountSummaryAuthority{}, errors.New("account summary account scope conflict")
 	}
-	authority := accountSummaryAuthority{
-		Provenance: provenance, AsOf: observedAt.UTC(),
-		NetLiquidationAvailable: raw.NetLiquidation != nil,
-		TotalCashAvailable:      raw.TotalCashValue != nil,
-		AvailableFundsAvailable: raw.AvailableFunds != nil,
-		BaseCurrencyAvailable:   raw.BaseCurrencyProvenance.Proven() && strings.TrimSpace(raw.BaseCurrency) != "",
-		// Rule 19 (amendments 18 and 19).
-		ExcessLiquidityAvailable:          raw.ExcessLiquidity != nil,
-		LookAheadExcessLiquidityAvailable: raw.LookAheadExcess != nil,
-		InitialMarginAvailable:            raw.InitMarginReq != nil,
-		MaintenanceMarginAvailable:        raw.MaintenanceMargin != nil,
-	}
+	read := accountSummaryRead{conn: c, binding: healthBinding, scope: scope, raw: raw, provenance: provenance}
+	authority := accountSummaryAuthorityOf(raw, provenance, observedAt)
 	baseCurrency := ""
 	if authority.BaseCurrencyAvailable {
 		baseCurrency = normCcy(raw.BaseCurrency)
@@ -126,6 +116,61 @@ func (s *Server) buildAccountSummaryWithAuthority(ctx context.Context, observe b
 		BaseCurrency:          baseCurrency,
 		AsOf:                  accountResultAuthorityAsOf(authority, time.Now().UTC()),
 	}
+	copyReportedAccountAmounts(res, raw)
+	if res.BaseCurrency != "" {
+		ledger := s.repairCurrencyLedgerFXRatesCached(ctx, c, raw.CurrencyLedger, res.BaseCurrency)
+		res.CurrencyExposure = buildCurrencyExposure(ledger, res.BaseCurrency)
+		annotateLedgerCash(res, ledger, raw.Raw)
+		annotateSettledCashSchedules(res, c.CaptureSettledCashSchedulesForSession(healthBinding, scope.Account))
+	}
+	s.annotateCashInterest(res)
+	s.annotateWebCash(ctx, res, c, healthBinding, scope, authority)
+	snap, observed := s.fillAccountDailyPnL(ctx, c, res, scope.Account)
+	pnlSessionKey := s.observeAccountDailyPnL(res, scope, snap, observed)
+	res.Authority = accountResultDataAuthority(scope, raw, provenance, res)
+	if currentPortfolioAuthority(res.Authority) && provenance == broker.ProvenanceRequest {
+		// The wire value carries the client's own socket epoch, so the read's
+		// session goes back through the adapter that captured it.
+		origin, _ := a.Concrete(snapshot.source.binding)
+		res.Authority.BrokerReadSession = s.cashSweepReadSession(c, origin)
+	}
+	// Successful account reads feed the cash-flow-adjusted capital state.
+	if observe && s.policies.riskCapital != nil && res.NetLiquidation > 0 {
+		s.observeAccountCapital(ctx, read, res, pnlSessionKey)
+	}
+	return res, authority, nil
+}
+
+// accountSummaryRead is one account read with the connector session and the
+// broker scope it was taken in.
+type accountSummaryRead struct {
+	conn       *ibkrlib.Connector
+	binding    ibkrlib.ConnectorSessionBinding
+	scope      stateio.BrokerScope
+	raw        *broker.AccountSummary
+	provenance broker.Provenance
+}
+
+// accountSummaryAuthorityOf records which figures the broker sent, so a
+// missing one is never read as zero.
+func accountSummaryAuthorityOf(raw *broker.AccountSummary, provenance broker.Provenance, observedAt time.Time) accountSummaryAuthority {
+	return accountSummaryAuthority{
+		Provenance: provenance, AsOf: observedAt.UTC(),
+		NetLiquidationAvailable: raw.NetLiquidation != nil,
+		TotalCashAvailable:      raw.TotalCashValue != nil,
+		AvailableFundsAvailable: raw.AvailableFunds != nil,
+		BaseCurrencyAvailable:   raw.BaseCurrencyProvenance.Proven() && strings.TrimSpace(raw.BaseCurrency) != "",
+		// Rule 19 (amendments 18 and 19).
+		ExcessLiquidityAvailable:          raw.ExcessLiquidity != nil,
+		LookAheadExcessLiquidityAvailable: raw.LookAheadExcess != nil,
+		InitialMarginAvailable:            raw.InitMarginReq != nil,
+		MaintenanceMarginAvailable:        raw.MaintenanceMargin != nil,
+	}
+}
+
+// copyReportedAccountAmounts copies the amounts the broker sent; an amount it
+// did not send leaves the display field at zero, and the authority says so.
+func copyReportedAccountAmounts(res *rpc.AccountResult, raw *broker.AccountSummary) {
 	if raw.NetLiquidation != nil {
 		res.NetLiquidation = *raw.NetLiquidation
 	}
@@ -171,14 +216,11 @@ func (s *Server) buildAccountSummaryWithAuthority(ctx context.Context, observe b
 	if raw.LookAheadExcess != nil {
 		res.LookAheadExcess = *raw.LookAheadExcess
 	}
-	if res.BaseCurrency != "" {
-		ledger := s.repairCurrencyLedgerFXRatesCached(ctx, c, raw.CurrencyLedger, res.BaseCurrency)
-		res.CurrencyExposure = buildCurrencyExposure(ledger, res.BaseCurrency)
-		annotateLedgerCash(res, ledger, raw.Raw)
-		annotateSettledCashSchedules(res, c.CaptureSettledCashSchedulesForSession(healthBinding, scope.Account))
-	}
-	s.annotateCashInterest(res)
-	s.annotateWebCash(ctx, res, c, healthBinding, scope, authority)
+}
+
+// fillAccountDailyPnL copies the account's reqPnL frame to the result. It
+// returns the frame and whether one was seen at all.
+func (s *Server) fillAccountDailyPnL(ctx context.Context, c *ibkrlib.Connector, res *rpc.AccountResult, account string) (ibkrlib.AccountDailyPnL, bool) {
 	// Read the latest reqPnL frame; absence starts the idempotent subscription.
 	// connect setup skips the subscribe in auto-detect mode (ep.Account is
 	// empty until the gateway emits managedAccounts after handshake), so
@@ -186,7 +228,7 @@ func (s *Server) buildAccountSummaryWithAuthority(ctx context.Context, observe b
 	// is idempotent, so later reads reuse the same account subscription.
 	snap, ok := c.AccountDailyPnL()
 	if !ok {
-		if account := scope.Account; stateio.BrokerScopeAccountConcrete(account) {
+		if stateio.BrokerScopeAccountConcrete(account) {
 			if err := c.SubscribeAccountPnL(account); err != nil {
 				s.logger.Debugf("SubscribeAccountPnL(%s) failed: %v", account, err)
 			}
@@ -206,7 +248,6 @@ func (s *Server) buildAccountSummaryWithAuthority(ctx context.Context, observe b
 			if c.MaybeResubscribeStaleDailyPnL(marketOpen) {
 				if fresh, freshOK := waitForAccountDailyPnL(ctx, c, time.Now().Add(750*time.Millisecond)); freshOK {
 					snap = fresh
-					ok = true
 					res.DailyPnL = fresh.DailyPnL
 					res.PnLUnrealizedTotal = fresh.UnrealizedTotalPnL
 					res.PnLRealizedTotal = fresh.RealizedTotalPnL
@@ -214,6 +255,13 @@ func (s *Server) buildAccountSummaryWithAuthority(ctx context.Context, observe b
 			}
 		}
 	}
+	return snap, ok || !snap.AsOf.IsZero()
+}
+
+// observeAccountDailyPnL records the frame against the current US equity
+// session, attaches the observation to the result and returns the session's
+// key.
+func (s *Server) observeAccountDailyPnL(res *rpc.AccountResult, scope stateio.BrokerScope, snap ibkrlib.AccountDailyPnL, observed bool) string {
 	pnlNow := s.nowUTC()
 	pnlDue := true
 	pnlSessionKey := stateio.NYSessionKey(pnlNow)
@@ -222,68 +270,74 @@ func (s *Server) buildAccountSummaryWithAuthority(ctx context.Context, observe b
 		pnlSessionKey = session.Date
 	}
 	pnlSource := dailyPnLScopeSource(scope)
-	pnlObservation, pnlObservationErr := s.accounts.dailyPnLObservations.observe(context.Background(), pnlSource, pnlSessionKey, pnlNow, pnlDue, snap, ok || !snap.AsOf.IsZero())
+	pnlObservation, pnlObservationErr := s.accounts.dailyPnLObservations.observe(context.Background(), pnlSource, pnlSessionKey, pnlNow, pnlDue, snap, observed)
 	if pnlObservationErr != nil {
 		s.logger.Warnf("Daily P&L observation authority degraded: %v", pnlObservationErr)
 	}
 	res.DailyPnLObservation = &pnlObservation
-	res.Authority = accountResultDataAuthority(scope, raw, provenance, res)
-	if currentPortfolioAuthority(res.Authority) && provenance == broker.ProvenanceRequest {
-		// The wire value carries the client's own socket epoch, so the read's
-		// session goes back through the adapter that captured it.
-		origin, _ := a.Concrete(snapshot.source.binding)
-		res.Authority.BrokerReadSession = s.cashSweepReadSession(c, origin)
+	return pnlSessionKey
+}
+
+// observeAccountCapital feeds one successful account read to the
+// cash-flow-adjusted capital state. Only a read in the policy's base currency,
+// from the session and scope still current, is observed.
+func (s *Server) observeAccountCapital(ctx context.Context, read accountSummaryRead, res *rpc.AccountResult, pnlSessionKey string) {
+	c, scope := read.conn, read.scope
+	var pol *risk.Constitution
+	recoveryAllowed := false
+	if s.policies.riskPolicies != nil {
+		current := s.policies.riskPolicies.snapshot()
+		pol = current.policy
+		recoveryAllowed = current.status == rpc.RiskPolicyStatusActive
 	}
-	// Successful account reads feed the cash-flow-adjusted capital state.
-	if observe && s.policies.riskCapital != nil && res.NetLiquidation > 0 {
-		var pol *risk.Constitution
-		recoveryAllowed := false
-		if s.policies.riskPolicies != nil {
-			current := s.policies.riskPolicies.snapshot()
-			pol = current.policy
-			recoveryAllowed = current.status == rpc.RiskPolicyStatusActive
+	if pol == nil || pol.Capital.BaseCurrency == "" || res.BaseCurrency == "" ||
+		!strings.EqualFold(pol.Capital.BaseCurrency, res.BaseCurrency) || !c.SessionCurrent(read.binding) || !sameBrokerScope(scope, s.currentBrokerStateScope()) {
+		return
+	}
+	pnl, valuation := s.accountCapitalReading(ctx, read, res, pnlSessionKey)
+	// 23/5 mixed-mark policy:
+	// advance ratcheting peaks only while the US options session is open;
+	// the drawdown brake latch itself remains live 24/7.
+	if firstDailyObservation := s.policies.riskCapital.ObserveWithValuationAndSession(res.NetLiquidation, pnl, res.AsOf, pol, scope, recoveryAllowed, valuation, optionSessionOpen(res.AsOf)); firstDailyObservation {
+		// Re-evaluate when today's first runtime account observation arrives.
+		s.evaluateRiskPolicyV3Reconciliation()
+	}
+	// Account observation is the authority that can open the latch. A
+	// bounded post-latch Flex check belongs here, not on a read-only
+	// policy or Brief request. The fetch state suppresses repeats.
+	if open, _, latchedAt := s.policies.riskCapital.NudgeLatchForScope(scope); open {
+		s.maybeFetchFlexForLatch(context.Background(), latchedAt)
+	}
+}
+
+// accountCapitalReading is what the capital state is told beside the net
+// liquidation value: the day's P&L, the cash when the broker sent it, and the
+// book's quantities and valuation when the portfolio cache can vouch for them.
+func (s *Server) accountCapitalReading(ctx context.Context, read accountSummaryRead, res *rpc.AccountResult, pnlSessionKey string) (riskcapital.MandatePnLReading, *rpc.ReconRuntimeValuation) {
+	scope := read.scope
+	pnl := riskcapital.MandatePnLReading{DailyBase: cloneFloat64Ptr(res.DailyPnL), Session: pnlSessionKey}
+	if f := res.Authority.Fields; f != nil && f.TotalCash {
+		cash := res.TotalCash
+		pnl.CashBase = &cash
+	}
+	// The book's quantities from the portfolio cache, only while it
+	// is current and in scope; a stale or foreign cache leaves the
+	// key empty and the flow check without the mark shortcut. The
+	// cache is judged at the clock of this read, not at the
+	// snapshot's parse time: a frame that lands during the read's
+	// own waits is evidence, not the future.
+	var valuation *rpc.ReconRuntimeValuation
+	if positions, health, err := s.readOrderIntegrityCachedPositions(ctx); err == nil && cachedPositionsMatchBrokerScope(positions, scope) && classifyPortfolioStreamHealth(scope, health, s.nowUTC()) == alertshadow.OrderIntegrityHealthCurrent {
+		pnl.PositionsKey = riskcapital.MandatePositionsKey(positions)
+		pnl.Quantities = riskcapital.MandateQuantities(positions)
+		if s.accounts.fillQuotes != nil {
+			pnl.Fills = func(from, to time.Time) ([]rpc.FillQuoteRecord, bool) { return s.mandateFillsBetween(scope, from, to) }
 		}
-		if pol != nil && pol.Capital.BaseCurrency != "" && res.BaseCurrency != "" &&
-			strings.EqualFold(pol.Capital.BaseCurrency, res.BaseCurrency) && c.SessionCurrent(healthBinding) && sameBrokerScope(scope, s.currentBrokerStateScope()) {
-			capitalScope := scope
-			pnl := riskcapital.MandatePnLReading{DailyBase: cloneFloat64Ptr(res.DailyPnL), Session: pnlSessionKey}
-			if f := res.Authority.Fields; f != nil && f.TotalCash {
-				cash := res.TotalCash
-				pnl.CashBase = &cash
-			}
-			// The book's quantities from the portfolio cache, only while it
-			// is current and in scope; a stale or foreign cache leaves the
-			// key empty and the flow check without the mark shortcut. The
-			// cache is judged at the clock of this read, not at the
-			// snapshot's parse time: a frame that lands during the read's
-			// own waits is evidence, not the future.
-			var valuation *rpc.ReconRuntimeValuation
-			if positions, health, err := s.readOrderIntegrityCachedPositions(ctx); err == nil && cachedPositionsMatchBrokerScope(positions, scope) && classifyPortfolioStreamHealth(scope, health, s.nowUTC()) == alertshadow.OrderIntegrityHealthCurrent {
-				pnl.PositionsKey = riskcapital.MandatePositionsKey(positions)
-				pnl.Quantities = riskcapital.MandateQuantities(positions)
-				if s.accounts.fillQuotes != nil {
-					pnl.Fills = func(from, to time.Time) ([]rpc.FillQuoteRecord, bool) { return s.mandateFillsBetween(scope, from, to) }
-				}
-				if currentPortfolioAuthority(res.Authority) && provenance == broker.ProvenanceRequest {
-					valuation = captureReconValuation(raw, positions, res.AsOf, s.marketCaches.reconFX.quotes(ctx, raw, s.nowUTC(), s.fetchReconFXQuote))
-				}
-			}
-			// 23/5 mixed-mark policy:
-			// advance ratcheting peaks only while the US options session is open;
-			// the drawdown brake latch itself remains live 24/7.
-			if firstDailyObservation := s.policies.riskCapital.ObserveWithValuationAndSession(res.NetLiquidation, pnl, res.AsOf, pol, capitalScope, recoveryAllowed, valuation, optionSessionOpen(res.AsOf)); firstDailyObservation {
-				// Re-evaluate when today's first runtime account observation arrives.
-				s.evaluateRiskPolicyV3Reconciliation()
-			}
-			// Account observation is the authority that can open the latch. A
-			// bounded post-latch Flex check belongs here, not on a read-only
-			// policy or Brief request. The fetch state suppresses repeats.
-			if open, _, latchedAt := s.policies.riskCapital.NudgeLatchForScope(capitalScope); open {
-				s.maybeFetchFlexForLatch(context.Background(), latchedAt)
-			}
+		if currentPortfolioAuthority(res.Authority) && read.provenance == broker.ProvenanceRequest {
+			valuation = captureReconValuation(read.raw, positions, res.AsOf, s.marketCaches.reconFX.quotes(ctx, read.raw, s.nowUTC(), s.fetchReconFXQuote))
 		}
 	}
-	return res, authority, nil
+	return pnl, valuation
 }
 
 // The account read can finish HTTP, journal and P&L work after its original
