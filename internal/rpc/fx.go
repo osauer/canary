@@ -48,8 +48,36 @@ func ValidateFXResult(r FXResult) error {
 			return errors.New("invalid FX cutoff")
 		}
 	}
+	if err := validateFXDays(r.Days); err != nil {
+		return err
+	}
+	keys := map[string]bool{}
+	if len(r.Periods) != 0 && len(r.Periods) != 4 {
+		return errors.New("invalid FX period selection")
+	}
+	for _, p := range r.Periods {
+		if keys[p.Key] || (p.Key != "day" && p.Key != "week" && p.Key != "month" && p.Key != "ytd") {
+			return errors.New("invalid FX period key")
+		}
+		keys[p.Key] = true
+		if err := validateFXPeriod(p, r.Through); err != nil {
+			return err
+		}
+		if err := validateFXPeriodEvidence(p, r.Days); err != nil {
+			return err
+		}
+	}
+	if len(r.Periods) == 0 && r.State != "unavailable" {
+		return errors.New("FX state without periods")
+	}
+	return nil
+}
+
+// validateFXDays checks that the days ascend and that each carries either a
+// reconciled contribution or the reason it has none.
+func validateFXDays(days []FXDay) error {
 	prev := ""
-	for _, d := range r.Days {
+	for _, d := range days {
 		if _, err := time.Parse("2006-01-02", d.Day); err != nil || d.Day <= prev {
 			return errors.New("invalid FX reporting days")
 		}
@@ -68,74 +96,74 @@ func ValidateFXResult(r FXResult) error {
 			}
 		}
 	}
-	keys := map[string]bool{}
-	if len(r.Periods) != 0 && len(r.Periods) != 4 {
-		return errors.New("invalid FX period selection")
+	return nil
+}
+
+// validateFXPeriod checks one period on its own: its dates end at the
+// result's cutoff, its missing days match its counts, and it carries a total
+// exactly when its state certifies one.
+func validateFXPeriod(p FXPeriod, through string) error {
+	if _, err := time.Parse("2006-01-02", p.From); err != nil || p.From > p.Through || p.Through != through {
+		return errors.New("invalid FX period boundaries")
 	}
-	for _, p := range r.Periods {
-		if keys[p.Key] || (p.Key != "day" && p.Key != "week" && p.Key != "month" && p.Key != "ytd") {
-			return errors.New("invalid FX period key")
+	if p.MissingDays == nil || p.ObservedDays < 0 || p.ExpectedDays < 0 || p.ObservedDays > p.ExpectedDays || len(p.MissingDays) != p.ExpectedDays-p.ObservedDays {
+		return errors.New("invalid FX period coverage")
+	}
+	switch p.State {
+	case "available", "no_exposure":
+		if p.Contribution == nil || len(p.MissingDays) != 0 || p.ExpectedDays == 0 || p.ObservedDays != p.ExpectedDays {
+			return errors.New("uncertified FX total")
 		}
-		keys[p.Key] = true
-		if _, err := time.Parse("2006-01-02", p.From); err != nil || p.From > p.Through || p.Through != r.Through {
-			return errors.New("invalid FX period boundaries")
+	case "unavailable", "partial":
+		if p.Contribution != nil {
+			return errors.New("incomplete FX total")
 		}
-		if p.MissingDays == nil || p.ObservedDays < 0 || p.ExpectedDays < 0 || p.ObservedDays > p.ExpectedDays || len(p.MissingDays) != p.ExpectedDays-p.ObservedDays {
-			return errors.New("invalid FX period coverage")
+	default:
+		return errors.New("invalid FX period state")
+	}
+	if p.Contribution != nil && (math.IsNaN(*p.Contribution) || math.IsInf(*p.Contribution, 0)) {
+		return errors.New("invalid FX total")
+	}
+	return nil
+}
+
+// validateFXPeriodEvidence checks a valid period against the days it covers:
+// its counts, gaps and total, and that no_exposure means no foreign day.
+func validateFXPeriodEvidence(p FXPeriod, days []FXDay) error {
+	expected, observed, total := 0, 0, 0.
+	missing := []string{}
+	for _, d := range days {
+		if d.Day < p.From || d.Day > p.Through {
+			continue
 		}
-		switch p.State {
-		case "available", "no_exposure":
-			if p.Contribution == nil || len(p.MissingDays) != 0 || p.ExpectedDays == 0 || p.ObservedDays != p.ExpectedDays {
-				return errors.New("uncertified FX total")
-			}
-		case "unavailable", "partial":
-			if p.Contribution != nil {
-				return errors.New("incomplete FX total")
-			}
-		default:
-			return errors.New("invalid FX period state")
-		}
-		if p.Contribution != nil && (math.IsNaN(*p.Contribution) || math.IsInf(*p.Contribution, 0)) {
-			return errors.New("invalid FX total")
-		}
-		expected, observed, total := 0, 0, 0.
-		missing := []string{}
-		for _, d := range r.Days {
-			if d.Day < p.From || d.Day > p.Through {
-				continue
-			}
-			expected++
-			if d.Contribution == nil {
-				missing = append(missing, d.Day)
-			} else {
-				observed++
-				total += *d.Contribution
-			}
-		}
-		if expected != p.ExpectedDays || observed != p.ObservedDays {
-			return errors.New("FX coverage differs from daily evidence")
-		}
-		for i, day := range missing {
-			if p.MissingDays[i] != day {
-				return errors.New("FX gaps differ from daily evidence")
-			}
-		}
-		if p.Contribution != nil && math.Abs(*p.Contribution-total) > .000001 {
-			return errors.New("FX total differs from daily evidence")
-		}
-		if p.State == "no_exposure" {
-			if *p.Contribution != 0 {
-				return errors.New("nonzero FX without exposure")
-			}
-			for _, d := range r.Days {
-				if d.Day >= p.From && d.Day <= p.Through && (d.Foreign || d.Contribution == nil || *d.Contribution != 0) {
-					return errors.New("foreign FX without exposure")
-				}
-			}
+		expected++
+		if d.Contribution == nil {
+			missing = append(missing, d.Day)
+		} else {
+			observed++
+			total += *d.Contribution
 		}
 	}
-	if len(r.Periods) == 0 && r.State != "unavailable" {
-		return errors.New("FX state without periods")
+	if expected != p.ExpectedDays || observed != p.ObservedDays {
+		return errors.New("FX coverage differs from daily evidence")
+	}
+	for i, day := range missing {
+		if p.MissingDays[i] != day {
+			return errors.New("FX gaps differ from daily evidence")
+		}
+	}
+	if p.Contribution != nil && math.Abs(*p.Contribution-total) > .000001 {
+		return errors.New("FX total differs from daily evidence")
+	}
+	if p.State == "no_exposure" {
+		if *p.Contribution != 0 {
+			return errors.New("nonzero FX without exposure")
+		}
+		for _, d := range days {
+			if d.Day >= p.From && d.Day <= p.Through && (d.Foreign || d.Contribution == nil || *d.Contribution != 0) {
+				return errors.New("foreign FX without exposure")
+			}
+		}
 	}
 	return nil
 }
