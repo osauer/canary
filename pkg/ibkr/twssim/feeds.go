@@ -55,9 +55,9 @@ func (s *Server) SetTouch(conID int, bid, ask float64) error {
 	return nil
 }
 
-// SetMidFill makes a contract's limit orders at or through the midpoint
-// fill at their limit, as a market with buyers inside the spread does; off
-// (the default) they rest until they reach the touch.
+// SetMidFill makes a contract's limit orders at or through the midpoint,
+// to the tick, fill at their limit, as a market with buyers inside the spread
+// does; off (the default) they rest until they reach the touch.
 func (s *Server) SetMidFill(conID int, on bool) {
 	s.feeds.mu.Lock()
 	defer s.feeds.mu.Unlock()

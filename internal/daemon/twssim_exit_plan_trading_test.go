@@ -1221,16 +1221,18 @@ func planSendSteps(t *testing.T, d *simDesk, id string) []string {
 }
 
 // X19b. A wide option whose market has buyers inside the spread fills at the
-// mid on the first attempt.
+// mid on the first attempt. Its midpoint, 1.755, lies between two ticks: the
+// sale asks the tick above, and the touch is fixed so that it does so on
+// every run, whatever the hour has done to the option's time value.
 func TestSimulatedTWSExitPlanWideOptionFillsAtTheMid(t *testing.T) {
 	d, opt, trail := planFiredDeskMid(t, true)
-	if err := d.sim.SetSpread(opt.ConID, 20); err != nil {
+	if err := d.sim.SetTouch(opt.ConID, 1.58, 1.93); err != nil {
 		t.Fatal(err)
 	}
 	rec := d.planDrive("the sale to fill", trail, 90*time.Second, func(r queuedAuthRecord) bool { return r.final() })
 	sells := d.planSells(opt.ConID)
 	if rec.State != rpc.QueuedAuthFilled || len(sells) != 1 || d.cancels() != 0 || d.planBrokerSold(opt.ConID) != 20 {
-		t.Fatalf("%s: %d sells, %d cancels", rec.State, len(sells), d.cancels())
+		t.Fatalf("%s: %d sells %+v, %d cancels", rec.State, len(sells), sells, d.cancels())
 	}
 	if w := d.planWatchView(trail); w.SaleStep != "mid" || w.SaleAttempts != 1 {
 		t.Fatalf("watch %+v", w)

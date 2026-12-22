@@ -412,13 +412,14 @@ func (s *Server) fillIfMarketable(id int) {
 	}
 	if s.midFills(in.ConID) && q.bid > 0 && q.ask > q.bid {
 		// A contract set to fill inside the spread fills a limit at or
-		// through the midpoint at its limit.
-		mid := (q.bid + q.ask) / 2
+		// through the midpoint at its limit. A midpoint between two ticks
+		// cannot be quoted: the tick on the order's own side of it counts.
+		mid, near := (q.bid+q.ask)/2, max(in.MinTick, 2e-9)-1e-9
 		switch {
-		case o.Action == "SELL" && o.LimitPrice <= mid+1e-9:
+		case o.Action == "SELL" && o.LimitPrice < mid+near:
 			s.fill(id, 0, o.LimitPrice)
 			return
-		case o.Action == "BUY" && o.LimitPrice+1e-9 >= mid:
+		case o.Action == "BUY" && o.LimitPrice > mid-near:
 			s.fill(id, 0, o.LimitPrice)
 			return
 		}
