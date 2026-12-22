@@ -47,7 +47,7 @@ collected.
 
 ```bash
 make check                                       # the binding gate, before every commit
-make test                                        # for anything touching Go or runtime behaviour
+make test                                        # adds integration, stored-state and browser legs
 IBKR_TEST_PORT=4002 make test-integration-live   # live Gateway evidence
 make help                                        # every target
 ```

@@ -141,7 +141,7 @@ A real account at a firm with no known base currency has its funds refused
 - `make restart-daemon` is never run for OpenD work, because it restarts the
   operator's IBKR daemon.
 - `make smoke` proves nothing about OpenD. An OpenD change is proven by
-  `make test` and by `scripts/opend-witness.sh` against `make opend-sim`.
+  `make check` and by `scripts/opend-witness.sh` against `make opend-sim`.
 - A source that only IBKR has reads `not_applicable` ("IBKR only"), never
   `stale`. A figure that rests on it is absent with its reason, not zero. The
   source's id prefix goes in `dataHealthIBKROnly`
