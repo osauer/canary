@@ -375,6 +375,38 @@ func ValidateBatch(s Spec, batch Batch, now time.Time) error {
 	if err != nil || !SafeURL(s.URL) || s.ID == "" || now.IsZero() || s.Refresh <= 0 || s.Freshness <= s.Refresh {
 		return errors.New("invalid public source specification")
 	}
+	if err := validateBatchEnvelope(s, batch); err != nil {
+		return err
+	}
+	seen := map[string]bool{}
+	for _, e := range batch.Events {
+		if err := validateBatchEvent(s, batch, e, now); err != nil {
+			return err
+		}
+		if err := validateEventPrecision(e, loc); err != nil {
+			return err
+		}
+		if e.ID != eventID(s, e) || seen[e.ID] {
+			return errors.New("calendar record identity invalid")
+		}
+		seen[e.ID] = true
+	}
+	for _, p := range batch.Publications {
+		if p.SourceID != s.ID || !sourceLink(s, p.SourceURL) || p.Title == "" || !validBatchText(p.Title) || p.RetrievedAt.IsZero() || p.RetrievedAt.After(now.Add(time.Minute)) || p.PublishedAt.After(p.RetrievedAt.Add(time.Minute)) {
+			return errors.New("publication provenance invalid")
+		}
+		if p.ID != publicationID(s, p) || seen[p.ID] {
+			return errors.New("publication record identity invalid")
+		}
+		seen[p.ID] = true
+	}
+	return nil
+}
+
+// validateBatchEnvelope checks what surrounds the records: the cache
+// validators, the bounded count and kind of records for this source, the
+// skipped items it can report, and the months a New York Fed batch covers.
+func validateBatchEnvelope(s Spec, batch Batch) error {
 	if s.Kind == "nyfed" && (batch.ETag != "" || batch.LastModified != "") || batch.ETag != "" && !validETag(batch.ETag) || batch.LastModified != "" && !validLastModified(batch.LastModified) {
 		return errors.New("public source cache validator invalid")
 	}
@@ -396,56 +428,59 @@ func ValidateBatch(s Spec, batch Batch, now time.Time) error {
 	} else if batch.WindowStart != "" || batch.WindowEnd != "" {
 		return errors.New("unexpected calendar coverage interval")
 	}
-	seen := map[string]bool{}
-	validText := func(v string) bool { return utf8.ValidString(v) && v == tidy(v) && len([]rune(v)) <= 500 }
-	for _, e := range batch.Events {
-		if e.SourceID != s.ID || !calendarSourceURL(s, e.SourceURL) || e.Timezone != s.Timezone || e.Title == "" || !validText(e.Title) || !validText(e.Category) || !validText(e.TimeLabel) || e.RetrievedAt.IsZero() || e.RetrievedAt.After(now.Add(time.Minute)) {
-			return errors.New("calendar provenance invalid")
-		}
-		if _, err := time.Parse(time.DateOnly, e.Date); err != nil {
-			return errors.New("calendar date invalid")
-		}
-		if s.Kind == "nyfed" && (e.Date < batch.WindowStart || e.Date > batch.WindowEnd) {
-			return errors.New("calendar event outside published coverage")
-		}
-		if s.Kind == "nyfed" {
-			u, _ := url.Parse(e.SourceURL)
-			d, _ := time.Parse(time.DateOnly, e.Date)
-			if nyfedMonthPath.MatchString(u.Path) && u.Path != "/research/calendars/i-"+strings.ToLower(d.Format("Jan06"))+".html" {
-				return errors.New("calendar event source month disagrees")
-			}
-		}
-		switch e.TimePrecision {
-		case "instant":
-			if e.ScheduledAt.IsZero() || e.Date != e.ScheduledAt.In(loc).Format(time.DateOnly) {
-				return errors.New("calendar instant and source date disagree")
-			}
-		case "date":
-			if !e.ScheduledAt.IsZero() || e.TimeLabel != "" {
-				return errors.New("calendar date precision invalid")
-			}
-		case "source_label":
-			if !e.ScheduledAt.IsZero() || e.TimeLabel == "" {
-				return errors.New("calendar source time invalid")
-			}
-		default:
-			return errors.New("calendar time precision invalid")
-		}
-		if e.ID != eventID(s, e) || seen[e.ID] {
-			return errors.New("calendar record identity invalid")
-		}
-		seen[e.ID] = true
+	return nil
+}
+
+// validateBatchEvent checks one calendar event's source, text and date. A New
+// York Fed event lies inside the published months, on the page of its month.
+func validateBatchEvent(s Spec, batch Batch, e rpc.MacroEvent, now time.Time) error {
+	if e.SourceID != s.ID || !calendarSourceURL(s, e.SourceURL) || e.Timezone != s.Timezone || e.Title == "" || !validBatchText(e.Title) || !validBatchText(e.Category) || !validBatchText(e.TimeLabel) || e.RetrievedAt.IsZero() || e.RetrievedAt.After(now.Add(time.Minute)) {
+		return errors.New("calendar provenance invalid")
 	}
-	for _, p := range batch.Publications {
-		if p.SourceID != s.ID || !sourceLink(s, p.SourceURL) || p.Title == "" || !validText(p.Title) || p.RetrievedAt.IsZero() || p.RetrievedAt.After(now.Add(time.Minute)) || p.PublishedAt.After(p.RetrievedAt.Add(time.Minute)) {
-			return errors.New("publication provenance invalid")
-		}
-		if p.ID != publicationID(s, p) || seen[p.ID] {
-			return errors.New("publication record identity invalid")
-		}
-		seen[p.ID] = true
+	d, err := time.Parse(time.DateOnly, e.Date)
+	if err != nil {
+		return errors.New("calendar date invalid")
+	}
+	if s.Kind != "nyfed" {
+		return nil
+	}
+	if e.Date < batch.WindowStart || e.Date > batch.WindowEnd {
+		return errors.New("calendar event outside published coverage")
+	}
+	u, _ := url.Parse(e.SourceURL)
+	if nyfedMonthPath.MatchString(u.Path) && u.Path != "/research/calendars/i-"+strings.ToLower(d.Format("Jan06"))+".html" {
+		return errors.New("calendar event source month disagrees")
 	}
 	return nil
+}
+
+// validateEventPrecision checks that an event carries a clock only as
+// precise as its source gave: an instant on its own date, a bare date, or the
+// source's own words for the time.
+func validateEventPrecision(e rpc.MacroEvent, loc *time.Location) error {
+	switch e.TimePrecision {
+	case "instant":
+		if e.ScheduledAt.IsZero() || e.Date != e.ScheduledAt.In(loc).Format(time.DateOnly) {
+			return errors.New("calendar instant and source date disagree")
+		}
+	case "date":
+		if !e.ScheduledAt.IsZero() || e.TimeLabel != "" {
+			return errors.New("calendar date precision invalid")
+		}
+	case "source_label":
+		if !e.ScheduledAt.IsZero() || e.TimeLabel == "" {
+			return errors.New("calendar source time invalid")
+		}
+	default:
+		return errors.New("calendar time precision invalid")
+	}
+	return nil
+}
+
+// validBatchText accepts clean text as the parser leaves it, at most 500
+// characters long.
+func validBatchText(v string) bool {
+	return utf8.ValidString(v) && v == tidy(v) && len([]rune(v)) <= 500
 }
 
 // Parse preserves source dates and rejects malformed feeds instead of clearing

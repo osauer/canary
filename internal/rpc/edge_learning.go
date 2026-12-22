@@ -120,7 +120,22 @@ type EdgeOptionCycle struct {
 	GradeReason           string    `json:"grade_reason,omitempty"`
 }
 
+// validateEdgeLearning checks what the review draws from the trades: the
+// protection evidence, the decision patterns, the pattern named for review
+// and the closed option positions.
 func validateEdgeLearning(result EdgeResult) error {
+	if err := validateEdgeProtection(result); err != nil {
+		return err
+	}
+	if err := validateEdgePatterns(result); err != nil {
+		return err
+	}
+	return validateEdgeOptionCycles(result.Options.Cycles)
+}
+
+// validateEdgeProtection checks that current protection evidence is dated and
+// that a change's protection context agrees with its own counts.
+func validateEdgeProtection(result EdgeResult) error {
 	switch result.ProtectionState {
 	case "", "current", "unavailable", "changed":
 	default:
@@ -130,11 +145,15 @@ func validateEdgeLearning(result EdgeResult) error {
 		return fmt.Errorf("missing Edge protection evidence date")
 	}
 	if result.Change != nil {
-		if err := validateEdgeProtectionContext(result.Change.ProtectionContext); err != nil {
-			return err
-		}
+		return validateEdgeProtectionContext(result.Change.ProtectionContext)
 	}
+	return nil
+}
 
+// validateEdgePatterns checks that each action and direction appears once,
+// that the patterns together cover exactly the eligible changes, and that the
+// pattern named for review is one of them.
+func validateEdgePatterns(result EdgeResult) error {
 	if len(result.Patterns) > 8 {
 		return fmt.Errorf("too many Edge decision patterns")
 	}
@@ -147,80 +166,8 @@ func validateEdgeLearning(result EdgeResult) error {
 		}
 		seen[key] = true
 		eligible += p.EligibleChanges
-		if (p.NotionalKnownCount > 0) != (p.KnownNotionalBase != nil) || !edgeLearningAmount(p.KnownNotionalBase) {
-			return fmt.Errorf("invalid Edge notional evidence")
-		}
-		horizons := map[int]bool{}
-		for _, h := range p.Horizons {
-			if !validEdgeHorizon(h.Sessions) || horizons[h.Sessions] || h.SampleCount < 0 || h.SampleCount > p.EligibleChanges {
-				return fmt.Errorf("invalid Edge pattern horizon")
-			}
-			horizons[h.Sessions] = true
-			if err := validateEdgeMarketContextRollups(h.MarketContext); err != nil {
-				return err
-			}
-			if h.PositiveCount < 0 || h.NegativeCount < 0 || h.FlatCount < 0 || h.PositiveCount+h.NegativeCount+h.FlatCount != h.SampleCount || h.LinkedProtectionCount < 0 || h.PartialProtectionCount < 0 || h.LinkedProtectionCount+h.PartialProtectionCount > h.SampleCount {
-				return fmt.Errorf("invalid Edge pattern counts")
-			}
-			if (h.SampleCount > 0) != (h.TotalBase != nil) || (h.TotalBase == nil) != (h.MedianBase == nil) {
-				return fmt.Errorf("invalid Edge pattern amount presence")
-			}
-			for _, v := range []*float64{h.TotalBase, h.MedianBase, h.MedianImpactPct, h.ScoredNotionalBase, h.WithoutLargestBase} {
-				if !edgeLearningAmount(v) {
-					return fmt.Errorf("invalid Edge pattern amount")
-				}
-			}
-			for _, v := range []*float64{h.NotionalCoveragePct, h.LargestDateSharePct, h.LargestContractSharePct} {
-				if v != nil && (!finite(*v) || *v < 0 || *v > 100.000000001) {
-					return fmt.Errorf("invalid Edge pattern percentage")
-				}
-			}
-			if h.NotionalCoveragePct != nil && p.NotionalKnownCount != p.EligibleChanges {
-				return fmt.Errorf("incomplete notional reported as coverage")
-			}
-			if h.DistinctDates < 0 || h.DistinctDates > h.SampleCount || h.DistinctContracts < 0 || h.DistinctContracts > h.SampleCount {
-				return fmt.Errorf("invalid Edge pattern concentration")
-			}
-			excluded := 0
-			for _, count := range h.Exclusions {
-				if count < 0 {
-					return fmt.Errorf("invalid Edge exclusion count")
-				}
-				excluded += count
-			}
-			if excluded+h.SampleCount != p.EligibleChanges {
-				return Defect(fmt.Errorf("inconsistent Edge pattern coverage"))
-			}
-			months := map[string]bool{}
-			count := 0
-			for _, m := range h.Months {
-				if _, err := time.Parse("2006-01", m.Month); err != nil || months[m.Month] || m.SampleCount < 1 || !finite(m.TotalBase) || !finite(m.MedianBase) {
-					return fmt.Errorf("invalid Edge month")
-				}
-				months[m.Month] = true
-				count += m.SampleCount
-			}
-			if count != h.SampleCount {
-				return Defect(fmt.Errorf("inconsistent Edge month counts"))
-			}
-		}
-		if len(horizons) != 3 || len(p.Comparisons) != 2 {
-			return fmt.Errorf("incomplete Edge comparison set")
-		}
-		comparisons := map[int]bool{}
-		for _, c := range p.Comparisons {
-			if c.EarlierSessions != 1 || (c.LaterSessions != 5 && c.LaterSessions != 20) || comparisons[c.LaterSessions] || c.SampleCount < 0 || c.SampleCount > p.EligibleChanges {
-				return fmt.Errorf("invalid Edge matched comparison")
-			}
-			comparisons[c.LaterSessions] = true
-			for _, v := range []*float64{c.EarlierTotalBase, c.LaterTotalBase, c.DifferenceBase, c.MedianDifferenceBase} {
-				if (c.SampleCount > 0) != (v != nil) || !edgeLearningAmount(v) {
-					return fmt.Errorf("invalid Edge matched amount")
-				}
-			}
-			if c.SampleCount > 0 && math.Abs(*c.LaterTotalBase-*c.EarlierTotalBase-*c.DifferenceBase) > 1e-7*math.Max(1, math.Abs(*c.DifferenceBase)) {
-				return Defect(fmt.Errorf("inconsistent Edge paired difference"))
-			}
+		if err := validateEdgePattern(p); err != nil {
+			return err
 		}
 	}
 	if len(result.Patterns) > 0 && eligible != result.Coverage.EligibleChanges {
@@ -229,7 +176,122 @@ func validateEdgeLearning(result EdgeResult) error {
 	if result.ReviewAction != "" && (!seen[result.ReviewAction+"/"+result.ReviewDirection] || result.ReviewNote == "") {
 		return fmt.Errorf("unknown Edge review pattern")
 	}
-	c := result.Options.Cycles
+	return nil
+}
+
+// validateEdgePattern checks one pattern's notional and that it carries all
+// three horizons and both matched comparisons.
+func validateEdgePattern(p EdgeDecisionPattern) error {
+	if (p.NotionalKnownCount > 0) != (p.KnownNotionalBase != nil) || !edgeLearningAmount(p.KnownNotionalBase) {
+		return fmt.Errorf("invalid Edge notional evidence")
+	}
+	horizons := map[int]bool{}
+	for _, h := range p.Horizons {
+		if !validEdgeHorizon(h.Sessions) || horizons[h.Sessions] || h.SampleCount < 0 || h.SampleCount > p.EligibleChanges {
+			return fmt.Errorf("invalid Edge pattern horizon")
+		}
+		horizons[h.Sessions] = true
+		if err := validateEdgePatternOutcome(p, h); err != nil {
+			return err
+		}
+		if err := validateEdgePatternSample(p, h); err != nil {
+			return err
+		}
+	}
+	if len(horizons) != 3 || len(p.Comparisons) != 2 {
+		return fmt.Errorf("incomplete Edge comparison set")
+	}
+	comparisons := map[int]bool{}
+	for _, c := range p.Comparisons {
+		if c.EarlierSessions != 1 || (c.LaterSessions != 5 && c.LaterSessions != 20) || comparisons[c.LaterSessions] || c.SampleCount < 0 || c.SampleCount > p.EligibleChanges {
+			return fmt.Errorf("invalid Edge matched comparison")
+		}
+		comparisons[c.LaterSessions] = true
+		if err := validateEdgeComparisonAmounts(c); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// validateEdgePatternOutcome checks a horizon's market context, outcome
+// counts and amounts, and that notional coverage is stated only when every
+// change's notional is known.
+func validateEdgePatternOutcome(p EdgeDecisionPattern, h EdgePatternHorizon) error {
+	if err := validateEdgeMarketContextRollups(h.MarketContext); err != nil {
+		return err
+	}
+	if h.PositiveCount < 0 || h.NegativeCount < 0 || h.FlatCount < 0 || h.PositiveCount+h.NegativeCount+h.FlatCount != h.SampleCount || h.LinkedProtectionCount < 0 || h.PartialProtectionCount < 0 || h.LinkedProtectionCount+h.PartialProtectionCount > h.SampleCount {
+		return fmt.Errorf("invalid Edge pattern counts")
+	}
+	if (h.SampleCount > 0) != (h.TotalBase != nil) || (h.TotalBase == nil) != (h.MedianBase == nil) {
+		return fmt.Errorf("invalid Edge pattern amount presence")
+	}
+	for _, v := range []*float64{h.TotalBase, h.MedianBase, h.MedianImpactPct, h.ScoredNotionalBase, h.WithoutLargestBase} {
+		if !edgeLearningAmount(v) {
+			return fmt.Errorf("invalid Edge pattern amount")
+		}
+	}
+	for _, v := range []*float64{h.NotionalCoveragePct, h.LargestDateSharePct, h.LargestContractSharePct} {
+		if v != nil && (!finite(*v) || *v < 0 || *v > 100.000000001) {
+			return fmt.Errorf("invalid Edge pattern percentage")
+		}
+	}
+	if h.NotionalCoveragePct != nil && p.NotionalKnownCount != p.EligibleChanges {
+		return fmt.Errorf("incomplete notional reported as coverage")
+	}
+	return nil
+}
+
+// validateEdgePatternSample checks where a horizon's sample comes from: its
+// dates and contracts, the changes excluded from it and its months account
+// for every change exactly once.
+func validateEdgePatternSample(p EdgeDecisionPattern, h EdgePatternHorizon) error {
+	if h.DistinctDates < 0 || h.DistinctDates > h.SampleCount || h.DistinctContracts < 0 || h.DistinctContracts > h.SampleCount {
+		return fmt.Errorf("invalid Edge pattern concentration")
+	}
+	excluded := 0
+	for _, count := range h.Exclusions {
+		if count < 0 {
+			return fmt.Errorf("invalid Edge exclusion count")
+		}
+		excluded += count
+	}
+	if excluded+h.SampleCount != p.EligibleChanges {
+		return Defect(fmt.Errorf("inconsistent Edge pattern coverage"))
+	}
+	months := map[string]bool{}
+	count := 0
+	for _, m := range h.Months {
+		if _, err := time.Parse("2006-01", m.Month); err != nil || months[m.Month] || m.SampleCount < 1 || !finite(m.TotalBase) || !finite(m.MedianBase) {
+			return fmt.Errorf("invalid Edge month")
+		}
+		months[m.Month] = true
+		count += m.SampleCount
+	}
+	if count != h.SampleCount {
+		return Defect(fmt.Errorf("inconsistent Edge month counts"))
+	}
+	return nil
+}
+
+// validateEdgeComparisonAmounts checks that a matched comparison carries its
+// amounts exactly when it has a sample, and that they add up.
+func validateEdgeComparisonAmounts(c EdgeHorizonComparison) error {
+	for _, v := range []*float64{c.EarlierTotalBase, c.LaterTotalBase, c.DifferenceBase, c.MedianDifferenceBase} {
+		if (c.SampleCount > 0) != (v != nil) || !edgeLearningAmount(v) {
+			return fmt.Errorf("invalid Edge matched amount")
+		}
+	}
+	if c.SampleCount > 0 && math.Abs(*c.LaterTotalBase-*c.EarlierTotalBase-*c.DifferenceBase) > 1e-7*math.Max(1, math.Abs(*c.DifferenceBase)) {
+		return Defect(fmt.Errorf("inconsistent Edge paired difference"))
+	}
+	return nil
+}
+
+// validateEdgeOptionCycles checks the closed option positions: the page, the
+// grade counts and each row, listed once.
+func validateEdgeOptionCycles(c EdgeOptionCycles) error {
 	if c.CompletedCount < 0 || c.CompletePNLCount < 0 || c.CompletePNLCount > c.CompletedCount || c.OpenContractCount < 0 || c.ExcludedContracts < 0 || !validEdgeOptionPage(c.CompletedCount, c.Offset, len(c.Cycles), c.NextOffset) || c.Truncated != (len(c.Cycles) < c.CompletedCount) || !edgeLearningAmount(c.KnownPNLBase) {
 		return fmt.Errorf("invalid Edge option cycles")
 	}
@@ -238,23 +300,40 @@ func validateEdgeLearning(result EdgeResult) error {
 	}
 	ids := map[string]bool{}
 	for _, row := range c.Cycles {
-		graded := row.Grade == "made_money" || row.Grade == "lost_money" || row.Grade == "flat"
-		if !validEdgeOptionGrade(row.Grade) || graded != (row.GradeReason == "") || graded && (row.PNLStatus != "complete" || row.RealizedPNLBase == nil) ||
-			row.Grade == "made_money" && *row.RealizedPNLBase <= 0 || row.Grade == "lost_money" && *row.RealizedPNLBase >= 0 {
+		if !validEdgeCycleGrade(row) {
 			return fmt.Errorf("invalid Edge option cycle grade")
 		}
 		if !strings.HasPrefix(row.ID, "option-cycle_") || ids[row.ID] || row.Symbol == "" || !validEdgeDirection(row.Direction) || row.OpenedAt.IsZero() || row.ClosedAt.Before(row.OpenedAt) || !validEdgeCycleCloser(row.ClosedBy) || row.ExecutionCount < 2 || row.LinkedProtectionCount < 0 || row.LinkedProtectionCount > row.ExecutionCount || !edgeLearningAmount(row.RealizedPNLBase) {
 			return fmt.Errorf("invalid Edge option cycle")
 		}
 		ids[row.ID] = true
-		if row.PNLStatus != "complete" && row.PNLStatus != "partial" && row.PNLStatus != "unavailable" {
-			return fmt.Errorf("invalid Edge cycle P/L state")
-		}
-		if (row.PNLStatus != "unavailable") != (row.RealizedPNLBase != nil) {
-			return fmt.Errorf("invalid Edge cycle P/L presence")
+		if err := validateEdgeCyclePNL(row); err != nil {
+			return err
 		}
 	}
 	return nil
+}
+
+// validateEdgeCyclePNL checks that the realized result is absent exactly when
+// the broker's figure is unavailable.
+func validateEdgeCyclePNL(row EdgeOptionCycle) error {
+	if row.PNLStatus != "complete" && row.PNLStatus != "partial" && row.PNLStatus != "unavailable" {
+		return fmt.Errorf("invalid Edge cycle P/L state")
+	}
+	if (row.PNLStatus != "unavailable") != (row.RealizedPNLBase != nil) {
+		return fmt.Errorf("invalid Edge cycle P/L presence")
+	}
+	return nil
+}
+
+// validEdgeCycleGrade accepts a money grade only on a complete result whose
+// sign it states, and an ungraded position only with its reason.
+func validEdgeCycleGrade(row EdgeOptionCycle) bool {
+	graded := row.Grade == "made_money" || row.Grade == "lost_money" || row.Grade == "flat"
+	if !validEdgeOptionGrade(row.Grade) || graded != (row.GradeReason == "") || graded && (row.PNLStatus != "complete" || row.RealizedPNLBase == nil) {
+		return false
+	}
+	return !(row.Grade == "made_money" && *row.RealizedPNLBase <= 0 || row.Grade == "lost_money" && *row.RealizedPNLBase >= 0)
 }
 
 func edgeLearningAmount(value *float64) bool { return value == nil || finite(*value) }

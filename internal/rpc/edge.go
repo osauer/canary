@@ -830,6 +830,57 @@ type EdgeSectionRequirement struct {
 // ValidateEdgeResult rejects malformed or accidentally execution-capable wire
 // results before adapters render them.
 func ValidateEdgeResult(result EdgeResult) error {
+	if err := validateEdgeEnvelope(result); err != nil {
+		return err
+	}
+	if err := validateEdgeAccount(result.Account); err != nil {
+		return err
+	}
+	if err := validateEdgeActionRollups(result.ActionRollups); err != nil {
+		return err
+	}
+	if err := validateEdgeSelectedMarketContext(result); err != nil {
+		return err
+	}
+	if err := validateEdgeFindings(result); err != nil {
+		return err
+	}
+	if err := validateEdgeLearning(result); err != nil {
+		return err
+	}
+	if err := validateEdgeForwardTests(result); err != nil {
+		return err
+	}
+	if err := validateEdgeJudgement(result); err != nil {
+		return err
+	}
+	if err := validateEdgeOptionReview(result.Options); err != nil {
+		return err
+	}
+	if err := validateEdgeCoverage(result.Coverage); err != nil {
+		return err
+	}
+	if err := validateEdgeSetup(result); err != nil {
+		return err
+	}
+	if err := validateEdgeChange(result.Change); err != nil {
+		return err
+	}
+	if result.Change != nil && result.Option != nil {
+		return fmt.Errorf("edge result cannot carry change and option detail together")
+	}
+	if result.Option != nil {
+		if err := validateEdgeOptionDetail(*result.Option); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// validateEdgeEnvelope checks the result's schema, state, review window and
+// horizon, that it is marked not_execution, and that a published result (one
+// with a fingerprint) carries its dated method and disclaimers.
+func validateEdgeEnvelope(result EdgeResult) error {
 	if result.SchemaVersion != "canary-edge-v3" {
 		return fmt.Errorf("invalid Edge schema version %q", result.SchemaVersion)
 	}
@@ -841,7 +892,7 @@ func ValidateEdgeResult(result EdgeResult) error {
 	if result.Window != "90d" && result.Window != "365d" {
 		return fmt.Errorf("invalid Edge window %q", result.Window)
 	}
-	if result.HorizonSessions != 1 && result.HorizonSessions != 5 && result.HorizonSessions != 20 {
+	if !validEdgeHorizon(result.HorizonSessions) {
 		return fmt.Errorf("invalid Edge horizon %d", result.HorizonSessions)
 	}
 	if err := validateEdgeHorizonSelection(result); err != nil {
@@ -862,55 +913,86 @@ func ValidateEdgeResult(result EdgeResult) error {
 	if result.Fingerprint != "" && (result.AsOf.IsZero() || result.Method.Metric != "Decision price impact" || strings.TrimSpace(result.Method.HeadlineSelection) == "" || strings.TrimSpace(result.Method.FindingRanking) == "" || strings.TrimSpace(result.Method.MaterialityGate) == "" || strings.TrimSpace(result.Method.AutomaticHorizon) == "" || strings.TrimSpace(result.Method.MarketContext) == "" || !result.Method.NoCausalClaim || !result.Method.NoPredictiveClaim || !result.Method.NotInvestmentAdvice) {
 		return fmt.Errorf("published Edge result has an invalid method contract")
 	}
-	if result.Account != nil {
-		if financing := result.Account.Financing; financing != nil {
-			if err := ValidateFinancingSummary(*financing); err != nil {
-				return err
-			}
-			if !financing.From.Equal(result.Account.ActualFrom) || !financing.To.Equal(result.Account.ActualTo) || financing.BaseCurrency != result.Account.BaseCurrency {
-				return fmt.Errorf("financing attribution does not match Edge account period")
-			}
+	return nil
+}
+
+// validateEdgeAccount checks the account's money and period, and that a
+// financing summary covers exactly that period in the same currency.
+func validateEdgeAccount(account *EdgeAccountResult) error {
+	if account == nil {
+		return nil
+	}
+	if financing := account.Financing; financing != nil {
+		if err := ValidateFinancingSummary(*financing); err != nil {
+			return err
 		}
-		amounts := [...]float64{result.Account.StartingEquityBase, result.Account.EndingEquityBase, result.Account.ExternalFlowsBase, result.Account.ProfitLossBase}
-		for _, amount := range amounts {
-			if !finite(amount) {
-				return fmt.Errorf("invalid Edge account amount")
-			}
-		}
-		if result.Account.RequestedFrom.IsZero() || result.Account.ActualFrom.IsZero() || result.Account.ActualTo.IsZero() || result.Account.ActualFrom.After(result.Account.ActualTo) || strings.TrimSpace(result.Account.Definition) == "" {
-			return fmt.Errorf("invalid Edge account period")
+		if !financing.From.Equal(account.ActualFrom) || !financing.To.Equal(account.ActualTo) || financing.BaseCurrency != account.BaseCurrency {
+			return fmt.Errorf("financing attribution does not match Edge account period")
 		}
 	}
+	amounts := [...]float64{account.StartingEquityBase, account.EndingEquityBase, account.ExternalFlowsBase, account.ProfitLossBase}
+	for _, amount := range amounts {
+		if !finite(amount) {
+			return fmt.Errorf("invalid Edge account amount")
+		}
+	}
+	if account.RequestedFrom.IsZero() || account.ActualFrom.IsZero() || account.ActualTo.IsZero() || account.ActualFrom.After(account.ActualTo) || strings.TrimSpace(account.Definition) == "" {
+		return fmt.Errorf("invalid Edge account period")
+	}
+	return nil
+}
+
+// validateEdgeActionRollups checks that each action appears once, with each
+// horizon at most once.
+func validateEdgeActionRollups(rollups []EdgeActionRollup) error {
 	actions := map[string]bool{}
-	for _, rollup := range result.ActionRollups {
+	for _, rollup := range rollups {
 		if !validEdgeAction(rollup.Action) || actions[rollup.Action] {
 			return fmt.Errorf("invalid Edge action rollup")
 		}
 		actions[rollup.Action] = true
 		horizons := map[int]bool{}
 		for _, horizon := range rollup.Horizons {
-			if !validEdgeHorizon(horizon.Sessions) || horizons[horizon.Sessions] || horizon.SampleCount < 0 {
+			if horizons[horizon.Sessions] {
 				return fmt.Errorf("invalid Edge horizon rollup")
 			}
 			horizons[horizon.Sessions] = true
-			if (horizon.TotalBase == nil) != (horizon.MedianBase == nil) || horizon.SampleCount == 0 && horizon.TotalBase != nil || horizon.SampleCount > 0 && horizon.TotalBase == nil {
-				return fmt.Errorf("invalid Edge rollup amount presence")
-			}
-			for _, amount := range []*float64{horizon.TotalBase, horizon.MedianBase} {
-				if amount != nil && !finite(*amount) {
-					return fmt.Errorf("invalid Edge rollup amount")
-				}
-			}
-			if err := validateEdgeMarketContextRollups(horizon.MarketContext); err != nil {
+			if err := validateEdgeHorizonRollup(horizon); err != nil {
 				return err
-			}
-			for _, context := range horizon.MarketContext {
-				if context.SampleCount > horizon.SampleCount {
-					return fmt.Errorf("invalid Edge market context sample")
-				}
 			}
 		}
 	}
+	return nil
+}
+
+// validateEdgeHorizonRollup checks that amounts are present exactly when
+// changes were scored, and that no market context claims a larger sample.
+func validateEdgeHorizonRollup(horizon EdgeHorizonRollup) error {
+	if !validEdgeHorizon(horizon.Sessions) || horizon.SampleCount < 0 {
+		return fmt.Errorf("invalid Edge horizon rollup")
+	}
+	if (horizon.TotalBase == nil) != (horizon.MedianBase == nil) || horizon.SampleCount == 0 && horizon.TotalBase != nil || horizon.SampleCount > 0 && horizon.TotalBase == nil {
+		return fmt.Errorf("invalid Edge rollup amount presence")
+	}
+	for _, amount := range []*float64{horizon.TotalBase, horizon.MedianBase} {
+		if amount != nil && !finite(*amount) {
+			return fmt.Errorf("invalid Edge rollup amount")
+		}
+	}
+	if err := validateEdgeMarketContextRollups(horizon.MarketContext); err != nil {
+		return err
+	}
+	for _, context := range horizon.MarketContext {
+		if context.SampleCount > horizon.SampleCount {
+			return fmt.Errorf("invalid Edge market context sample")
+		}
+	}
+	return nil
+}
+
+// validateEdgeSelectedMarketContext checks the context of the selected
+// horizon: each of the four series is either served or named as missing.
+func validateEdgeSelectedMarketContext(result EdgeResult) error {
 	if err := validateEdgeMarketContextRollups(result.MarketContext); err != nil {
 		return err
 	}
@@ -931,6 +1013,12 @@ func ValidateEdgeResult(result EdgeResult) error {
 	if len(presentContext)+len(missingContext) > 0 && len(presentContext)+len(missingContext) != 4 {
 		return fmt.Errorf("incomplete Edge market context disclosure")
 	}
+	return nil
+}
+
+// validateEdgeFindings checks each finding's identity and money, and that it
+// was scored at the selected horizon.
+func validateEdgeFindings(result EdgeResult) error {
 	for _, finding := range result.Findings {
 		if !strings.HasPrefix(finding.ChangeID, "change_") || !validEdgeAction(finding.Action) || !validEdgeDirection(finding.Direction) || finding.HorizonSessions != result.HorizonSessions || finding.ExecutedAt.IsZero() || !finite(finding.DecisionNotionalBase) || finding.DecisionNotionalBase <= 0 || !finite(finding.DecisionImpactBase) || !finite(finding.DecisionImpactPct) {
 			return fmt.Errorf("invalid Edge finding")
@@ -939,9 +1027,13 @@ func ValidateEdgeResult(result EdgeResult) error {
 			return err
 		}
 	}
-	if err := validateEdgeLearning(result); err != nil {
-		return err
-	}
+	return nil
+}
+
+// validateEdgeForwardTests checks the registered forward tests, that none is
+// served while the register is unavailable, and that a change names only
+// registered ones.
+func validateEdgeForwardTests(result EdgeResult) error {
 	if !slices.Contains([]string{"", "account_scope_unavailable", "registry_unreadable"}, result.ForwardTestsUnavailable) || result.ForwardTestsUnavailable != "" && len(result.ForwardTests) > 0 {
 		return fmt.Errorf("invalid Edge forward-test availability")
 	}
@@ -961,107 +1053,131 @@ func ValidateEdgeResult(result EdgeResult) error {
 				return fmt.Errorf("unregistered forward test named on an Edge change")
 			}
 		}
-		if !ValidEdgeSessionStamp(result.Change.PriorSession) || !ValidEdgeSessionStamp(result.Change.DecisionSession) {
-			return fmt.Errorf("invalid Edge session stamp")
-		}
+	}
+	return nil
+}
+
+// validateEdgeJudgement checks how decisions were judged: the change's
+// session stamps, the verdict counts and list, and the change's own verdict
+// and position.
+func validateEdgeJudgement(result EdgeResult) error {
+	change := result.Change
+	if change != nil && (!ValidEdgeSessionStamp(change.PriorSession) || !ValidEdgeSessionStamp(change.DecisionSession)) {
+		return fmt.Errorf("invalid Edge session stamp")
 	}
 	if err := validateEdgeVerdicts(result.Verdicts); err != nil {
 		return err
 	}
-	if result.Change != nil && result.Change.Verdict.Label != "" && !validEdgeVerdict(result.Change.Verdict) {
+	if change != nil && change.Verdict.Label != "" && !validEdgeVerdict(change.Verdict) {
 		return fmt.Errorf("invalid Edge change verdict")
 	}
-	if result.Change != nil && !validEdgeChangePosition(result.Change.Position) {
+	if change != nil && !validEdgeChangePosition(change.Position) {
 		return fmt.Errorf("invalid Edge change position")
 	}
-	if err := validateEdgeOptionReview(result.Options); err != nil {
-		return err
-	}
-	if result.Coverage.TradeChanges < 0 || result.Coverage.EligibleChanges < 0 || result.Coverage.EligibleChanges > result.Coverage.TradeChanges {
+	return nil
+}
+
+// validateEdgeCoverage checks that no part of the coverage counts more than
+// the trade changes found.
+func validateEdgeCoverage(coverage EdgeCoverage) error {
+	if coverage.TradeChanges < 0 || coverage.EligibleChanges < 0 || coverage.EligibleChanges > coverage.TradeChanges {
 		return fmt.Errorf("invalid Edge coverage counts")
 	}
-	for horizon, count := range result.Coverage.ScoredByHorizon {
-		if !validEdgeHorizon(horizon) || count < 0 || count > result.Coverage.TradeChanges {
+	for horizon, count := range coverage.ScoredByHorizon {
+		if !validEdgeHorizon(horizon) || count < 0 || count > coverage.TradeChanges {
 			return fmt.Errorf("invalid Edge scored coverage")
 		}
 	}
-	for reason, count := range result.Coverage.ReasonCounts {
+	for reason, count := range coverage.ReasonCounts {
 		if strings.TrimSpace(reason) == "" || count < 0 {
 			return fmt.Errorf("invalid Edge reason coverage")
 		}
 	}
-	if result.Setup != nil {
-		setupAllowed := result.State == EdgeStateActionRequired || result.State == EdgeStateInsufficient && result.Reason == "trade_history_unproved"
-		unprovedTradesClaimedMissing := result.State == EdgeStateInsufficient && len(result.Setup.MissingRequirements) > 0
-		if !setupAllowed || unprovedTradesClaimedMissing || len(result.Setup.ManifestVersion) == 0 || len(result.Setup.ManifestVersion) > 128 || len(result.Setup.Steps) != 3 || len(result.Setup.Sections) == 0 || len(result.Setup.Sections) > 32 || len(result.Setup.MissingRequirements) > 256 {
-			return fmt.Errorf("invalid Edge setup contract")
+	return nil
+}
+
+// validateEdgeSetup checks that setup help appears only in the two states
+// that need it, stays within its bounds, and names a missing requirement
+// only when its own manifest lists it.
+func validateEdgeSetup(result EdgeResult) error {
+	setup := result.Setup
+	if setup == nil {
+		return nil
+	}
+	setupAllowed := result.State == EdgeStateActionRequired || result.State == EdgeStateInsufficient && result.Reason == "trade_history_unproved"
+	unprovedTradesClaimedMissing := result.State == EdgeStateInsufficient && len(setup.MissingRequirements) > 0
+	if !setupAllowed || unprovedTradesClaimedMissing || len(setup.ManifestVersion) == 0 || len(setup.ManifestVersion) > 128 || len(setup.Steps) != 3 || len(setup.Sections) == 0 || len(setup.Sections) > 32 || len(setup.MissingRequirements) > 256 {
+		return fmt.Errorf("invalid Edge setup contract")
+	}
+	allowed := make(map[string]bool)
+	sectionKeys := make(map[string]bool)
+	for _, section := range setup.Sections {
+		if !safeEdgeManifestToken(section.Key) || sectionKeys[section.Key] || strings.TrimSpace(section.Label) == "" || len(section.Fields) == 0 || len(section.Fields) > 128 {
+			return fmt.Errorf("invalid Edge setup section")
 		}
-		allowed := make(map[string]bool)
-		sectionKeys := make(map[string]bool)
-		for _, section := range result.Setup.Sections {
-			if !safeEdgeManifestToken(section.Key) || sectionKeys[section.Key] || strings.TrimSpace(section.Label) == "" || len(section.Fields) == 0 || len(section.Fields) > 128 {
-				return fmt.Errorf("invalid Edge setup section")
+		sectionKeys[section.Key] = true
+		allowed[section.Key] = true
+		fields := make(map[string]bool)
+		for _, field := range section.Fields {
+			if !safeEdgeManifestToken(field) || fields[field] {
+				return fmt.Errorf("invalid Edge setup field")
 			}
-			sectionKeys[section.Key] = true
-			allowed[section.Key] = true
-			fields := make(map[string]bool)
-			for _, field := range section.Fields {
-				if !safeEdgeManifestToken(field) || fields[field] {
-					return fmt.Errorf("invalid Edge setup field")
-				}
-				fields[field] = true
-				allowed[section.Key+"."+field] = true
-			}
-		}
-		seen := make(map[string]bool)
-		for _, requirement := range result.Setup.MissingRequirements {
-			if !allowed[requirement] || seen[requirement] {
-				return fmt.Errorf("invalid Edge missing query requirement")
-			}
-			seen[requirement] = true
+			fields[field] = true
+			allowed[section.Key+"."+field] = true
 		}
 	}
-	if result.Change != nil {
-		if !strings.HasPrefix(result.Change.ID, "change_") || !validEdgeAction(result.Change.Action) || !validEdgeDirection(result.Change.Direction) || result.Change.ExecutedAt.IsZero() || !finite(result.Change.DeltaQuantity) || !finite(result.Change.PositionBefore) || !finite(result.Change.PositionAfter) {
-			return fmt.Errorf("invalid Edge change detail")
+	seen := make(map[string]bool)
+	for _, requirement := range setup.MissingRequirements {
+		if !allowed[requirement] || seen[requirement] {
+			return fmt.Errorf("invalid Edge missing query requirement")
 		}
-		for _, amount := range []*float64{result.Change.ExecutionVWAP, result.Change.Multiplier, result.Change.DirectCostsBase} {
-			if amount != nil && !finite(*amount) {
-				return fmt.Errorf("invalid Edge change amount")
-			}
-		}
-		for _, score := range result.Change.Scores {
-			if !validEdgeHorizon(score.Sessions) || score.DecisionImpactBase != nil && score.Reason != "" {
-				return fmt.Errorf("invalid Edge change score")
-			}
-			if score.DecisionImpactBase == nil && len(score.MarketContext) > 0 {
-				return fmt.Errorf("unscored Edge change carries market context")
-			}
-			if score.DecisionImpactBase != nil && (score.DecisionNotionalBase == nil || score.DecisionImpactPct == nil || *score.DecisionNotionalBase <= 0) {
-				return fmt.Errorf("invalid Edge score ranking inputs")
-			}
-			if !slices.Contains([]string{"", "daily_bar", "statement_mark", "closing_quote"}, score.CloseSource) || score.CloseSource != "" && score.HorizonClose == nil {
-				return fmt.Errorf("invalid Edge score close source")
-			}
-			for _, amount := range []*float64{score.HorizonClose, score.HorizonFX, score.DecisionNotionalBase, score.DecisionImpactBase, score.DecisionImpactPct} {
-				if amount != nil && !finite(*amount) {
-					return fmt.Errorf("invalid Edge score amount")
-				}
-			}
-			if err := validateEdgeMarketContext(score.MarketContext); err != nil {
-				return err
-			}
+		seen[requirement] = true
+	}
+	return nil
+}
+
+// validateEdgeChange checks one expanded change and its score per horizon.
+func validateEdgeChange(change *EdgeChangeDetail) error {
+	if change == nil {
+		return nil
+	}
+	if !strings.HasPrefix(change.ID, "change_") || !validEdgeAction(change.Action) || !validEdgeDirection(change.Direction) || change.ExecutedAt.IsZero() || !finite(change.DeltaQuantity) || !finite(change.PositionBefore) || !finite(change.PositionAfter) {
+		return fmt.Errorf("invalid Edge change detail")
+	}
+	for _, amount := range []*float64{change.ExecutionVWAP, change.Multiplier, change.DirectCostsBase} {
+		if amount != nil && !finite(*amount) {
+			return fmt.Errorf("invalid Edge change amount")
 		}
 	}
-	if result.Change != nil && result.Option != nil {
-		return fmt.Errorf("edge result cannot carry change and option detail together")
-	}
-	if result.Option != nil {
-		if err := validateEdgeOptionDetail(*result.Option); err != nil {
+	for _, score := range change.Scores {
+		if err := validateEdgeChangeScore(score); err != nil {
 			return err
 		}
 	}
 	return nil
+}
+
+// validateEdgeChangeScore checks that a scored horizon carries the inputs of
+// its score and an unscored one carries no market context.
+func validateEdgeChangeScore(score EdgeHorizonScore) error {
+	if !validEdgeHorizon(score.Sessions) || score.DecisionImpactBase != nil && score.Reason != "" {
+		return fmt.Errorf("invalid Edge change score")
+	}
+	if score.DecisionImpactBase == nil && len(score.MarketContext) > 0 {
+		return fmt.Errorf("unscored Edge change carries market context")
+	}
+	if score.DecisionImpactBase != nil && (score.DecisionNotionalBase == nil || score.DecisionImpactPct == nil || *score.DecisionNotionalBase <= 0) {
+		return fmt.Errorf("invalid Edge score ranking inputs")
+	}
+	if !slices.Contains([]string{"", "daily_bar", "statement_mark", "closing_quote"}, score.CloseSource) || score.CloseSource != "" && score.HorizonClose == nil {
+		return fmt.Errorf("invalid Edge score close source")
+	}
+	for _, amount := range []*float64{score.HorizonClose, score.HorizonFX, score.DecisionNotionalBase, score.DecisionImpactBase, score.DecisionImpactPct} {
+		if amount != nil && !finite(*amount) {
+			return fmt.Errorf("invalid Edge score amount")
+		}
+	}
+	return validateEdgeMarketContext(score.MarketContext)
 }
 
 func validateEdgeOptionReview(review EdgeOptionReview) error {

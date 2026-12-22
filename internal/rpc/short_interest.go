@@ -110,33 +110,11 @@ func NormalizeShortInterestScreenParams(p ShortInterestScreenParams) (ShortInter
 // ValidateShortInterestScreenResult verifies source identity, scope, order and evidence clocks.
 func ValidateShortInterestScreenResult(r ShortInterestScreenResult, p ShortInterestScreenParams) error {
 	bad := func() error { return errors.New("invalid short-interest evidence or scope") }
-	if r.Kind != "short_interest_screen" || !reflect.DeepEqual(r.Params, p) || r.Source != "FINRA equity short interest" || r.Total < 0 || r.SkippedRows < 0 || r.Matching < 0 || r.Matching > r.Total || len(r.Rows) != min(p.Limit, r.Matching) || r.Truncated != (r.Matching > len(r.Rows)) {
+	if !shortInterestScopeValid(r, p) || !shortInterestCoverageValid(r) {
 		return bad()
 	}
-	if r.SourceURL != "https://www.finra.org/finra-data/browse-catalog/equity-short-interest/files" && !regexp.MustCompile(`^https://cdn\.finra\.org/equity/otcmarket/biweekly/shrt[0-9]{8}\.csv$`).MatchString(r.SourceURL) {
+	if (r.Status == "available" || r.Status == "stale") && !shortInterestPublicationValid(r) {
 		return bad()
-	}
-	if (r.Status == "pending" || r.Status == "unavailable") && (r.Total != 0 || r.Matching != 0 || len(r.Rows) != 0) {
-		return bad()
-	}
-	if r.Status != "available" && r.Status != "stale" && r.Status != "pending" && r.Status != "unavailable" {
-		return bad()
-	}
-	c := r.Coverage
-	if c.Candidates < 0 || c.Candidates > r.Total || c.Covered < 0 || c.Pending < 0 || c.Unavailable < 0 || c.Covered+c.Pending+c.Unavailable != c.Candidates || c.Complete != (c.Candidates == c.Covered) {
-		return bad()
-	}
-	if r.Status == "available" || r.Status == "stale" {
-		if r.FetchedAt.IsZero() || r.CheckedAt.IsZero() || r.FetchedAt.After(r.CheckedAt) {
-			return bad()
-		}
-		d, e := time.Parse(time.DateOnly, r.SettlementDate)
-		if e != nil || d.After(r.FetchedAt) || r.SourceURL != "https://cdn.finra.org/equity/otcmarket/biweekly/shrt"+d.Format("20060102")+".csv" {
-			return bad()
-		}
-		if r.Status == "available" && (r.CheckedAt.Sub(r.FetchedAt) > 48*time.Hour || r.CheckedAt.Sub(d) > 35*24*time.Hour) {
-			return bad()
-		}
 	}
 	sorted := slices.Clone(r.Rows)
 	SortShortInterestRows(sorted, p)
@@ -145,46 +123,97 @@ func ValidateShortInterestScreenResult(r ShortInterestScreenResult, p ShortInter
 	}
 	seen := map[string]bool{}
 	for _, row := range r.Rows {
-		if _, err := NormalizeLendingRateSymbols([]string{row.Symbol}); err != nil {
-			return bad()
-		}
-		if row.Symbol == "" || seen[row.Symbol] || slices.Contains(p.Exclude, row.Symbol) || row.SettlementDate != r.SettlementDate || row.ShortInterestShares < 0 || row.PreviousShortInterestShares < 0 || row.AverageDailyVolume < p.MinAverageVolume || row.ShortInterestPctFloat != nil || (row.Split && row.ChangePct != nil) || (p.ListedOnly && row.Market == "OTC") {
+		if seen[row.Symbol] || !shortInterestRowValid(row, r, p) || !shortInterestMarketValid(row, r.CheckedAt, p) {
 			return bad()
 		}
 		seen[row.Symbol] = true
-		for _, v := range []*float64{row.DaysToCover, row.ChangePct, row.FeeRate} {
-			if v != nil && (math.IsNaN(*v) || math.IsInf(*v, 0)) {
-				return bad()
-			}
-		}
-		if row.FeeRate != nil && (*row.FeeRate < 0 || row.FeeAsOf.IsZero() || row.FeeAsOf.After(r.CheckedAt) || r.CheckedAt.Sub(row.FeeAsOf) > 96*time.Hour) {
-			return bad()
-		}
-		if row.DaysToCover != nil && (*row.DaysToCover < 1 || row.AverageDailyVolume == 0) {
-			return bad()
-		}
-		if p.MinDaysToCover > 0 && (row.DaysToCover == nil || *row.DaysToCover < p.MinDaysToCover) {
-			return bad()
-		}
-		if m := row.MarketContext; m != nil {
-			if m.Symbol != row.Symbol {
-				return bad()
-			}
-			if (m.Price != nil || m.AvgDollarVolume20D != nil || m.DayChangePct != nil || m.Volume != nil || m.YTDChangePct != nil) && (!m.ValidUntil.After(r.CheckedAt) || m.CheckedAt.After(r.CheckedAt)) {
-				return bad()
-			}
-			if err := ValidateLendingMarketResult(LendingMarketResult{Kind: "lending_market", Symbols: []string{row.Symbol}, Rows: []LendingMarketRow{*m}}, []string{row.Symbol}); err != nil {
-				return bad()
-			}
-		}
-		if p.MinPrice > 0 && (row.MarketContext == nil || row.MarketContext.Price == nil || *row.MarketContext.Price < p.MinPrice) {
-			return bad()
-		}
-		if p.MinAvgDollarVolume20D > 0 && (row.MarketContext == nil || row.MarketContext.AvgDollarVolume20D == nil || *row.MarketContext.AvgDollarVolume20D < p.MinAvgDollarVolume20D) {
-			return bad()
-		}
 	}
 	return nil
+}
+
+// shortInterestScopeValid ties the result to the query, the FINRA source and
+// one known status; a pending or unavailable screen has no rows.
+func shortInterestScopeValid(r ShortInterestScreenResult, p ShortInterestScreenParams) bool {
+	if r.Kind != "short_interest_screen" || !reflect.DeepEqual(r.Params, p) || r.Source != "FINRA equity short interest" || r.Total < 0 || r.SkippedRows < 0 || r.Matching < 0 || r.Matching > r.Total || len(r.Rows) != min(p.Limit, r.Matching) || r.Truncated != (r.Matching > len(r.Rows)) {
+		return false
+	}
+	if r.SourceURL != "https://www.finra.org/finra-data/browse-catalog/equity-short-interest/files" && !regexp.MustCompile(`^https://cdn\.finra\.org/equity/otcmarket/biweekly/shrt[0-9]{8}\.csv$`).MatchString(r.SourceURL) {
+		return false
+	}
+	switch r.Status {
+	case "available", "stale":
+		return true
+	case "pending", "unavailable":
+		return r.Total == 0 && r.Matching == 0 && len(r.Rows) == 0
+	default:
+		return false
+	}
+}
+
+// shortInterestCoverageValid checks that every candidate is counted once and
+// that complete means all of them are covered.
+func shortInterestCoverageValid(r ShortInterestScreenResult) bool {
+	c := r.Coverage
+	return c.Candidates >= 0 && c.Candidates <= r.Total && c.Covered >= 0 && c.Pending >= 0 && c.Unavailable >= 0 && c.Covered+c.Pending+c.Unavailable == c.Candidates && c.Complete == (c.Candidates == c.Covered)
+}
+
+// shortInterestPublicationValid checks the file's clocks: the source file is
+// the one of the settlement date, and an available screen was fetched within
+// two days and settled within 35.
+func shortInterestPublicationValid(r ShortInterestScreenResult) bool {
+	if r.FetchedAt.IsZero() || r.CheckedAt.IsZero() || r.FetchedAt.After(r.CheckedAt) {
+		return false
+	}
+	d, e := time.Parse(time.DateOnly, r.SettlementDate)
+	if e != nil || d.After(r.FetchedAt) || r.SourceURL != "https://cdn.finra.org/equity/otcmarket/biweekly/shrt"+d.Format("20060102")+".csv" {
+		return false
+	}
+	return r.Status != "available" || r.CheckedAt.Sub(r.FetchedAt) <= 48*time.Hour && r.CheckedAt.Sub(d) <= 35*24*time.Hour
+}
+
+// shortInterestRowValid checks one row's identity, counts and borrow fee, and
+// that it passes the query's volume and days-to-cover minimums.
+func shortInterestRowValid(row ShortInterestRow, r ShortInterestScreenResult, p ShortInterestScreenParams) bool {
+	if _, err := NormalizeLendingRateSymbols([]string{row.Symbol}); err != nil {
+		return false
+	}
+	if row.Symbol == "" || slices.Contains(p.Exclude, row.Symbol) || row.SettlementDate != r.SettlementDate || row.ShortInterestShares < 0 || row.PreviousShortInterestShares < 0 || row.AverageDailyVolume < p.MinAverageVolume || row.ShortInterestPctFloat != nil || (row.Split && row.ChangePct != nil) || (p.ListedOnly && row.Market == "OTC") {
+		return false
+	}
+	for _, v := range []*float64{row.DaysToCover, row.ChangePct, row.FeeRate} {
+		if v != nil && (math.IsNaN(*v) || math.IsInf(*v, 0)) {
+			return false
+		}
+	}
+	if row.FeeRate != nil && (*row.FeeRate < 0 || row.FeeAsOf.IsZero() || row.FeeAsOf.After(r.CheckedAt) || r.CheckedAt.Sub(row.FeeAsOf) > 96*time.Hour) {
+		return false
+	}
+	if row.DaysToCover != nil && (*row.DaysToCover < 1 || row.AverageDailyVolume == 0) {
+		return false
+	}
+	if p.MinDaysToCover > 0 && (row.DaysToCover == nil || *row.DaysToCover < p.MinDaysToCover) {
+		return false
+	}
+	return true
+}
+
+// shortInterestMarketValid checks a row's market context: it is the row's
+// own, still valid when the screen was checked, and passes the query's price
+// and turnover minimums. Missing context passes only without those minimums.
+func shortInterestMarketValid(row ShortInterestRow, checkedAt time.Time, p ShortInterestScreenParams) bool {
+	m := row.MarketContext
+	if m != nil {
+		if m.Symbol != row.Symbol {
+			return false
+		}
+		if (m.Price != nil || m.AvgDollarVolume20D != nil || m.DayChangePct != nil || m.Volume != nil || m.YTDChangePct != nil) && (!m.ValidUntil.After(checkedAt) || m.CheckedAt.After(checkedAt)) {
+			return false
+		}
+		if err := ValidateLendingMarketResult(LendingMarketResult{Kind: "lending_market", Symbols: []string{row.Symbol}, Rows: []LendingMarketRow{*m}}, []string{row.Symbol}); err != nil {
+			return false
+		}
+	}
+	return LendingScreenMatchesMarket(m, LendingScreenParams{MinPrice: p.MinPrice, MinAvgDollarVolume20D: p.MinAvgDollarVolume20D})
 }
 
 // SortShortInterestRows ranks in place, with missing values last and symbol tie breaks.

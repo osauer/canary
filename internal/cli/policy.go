@@ -6,6 +6,7 @@ package cli
 import (
 	"context"
 	"fmt"
+	"slices"
 	"strings"
 	"time"
 
@@ -260,7 +261,56 @@ func runPolicyShow(ctx context.Context, env *Env, args []string) int {
 	if *jsonOut {
 		return printJSON(env, res)
 	}
+	renderPolicyShow(env, res, *explain)
+	return 0
+}
 
+// renderPolicyShow prints the constitution as a reader needs it: what is
+// loaded, where the capital stands, the order cap, what waits on a decision,
+// the policy files, exceptions and version pins. explain adds every key in
+// force with its meaning.
+func renderPolicyShow(env *Env, res rpc.RiskPolicyResult, explain bool) {
+	renderPolicyIdentity(env, res)
+	renderPolicyCapital(env, res.Capital, res.Limits)
+	if l := res.OrderLimits; l != nil {
+		if l.Complete {
+			fmt.Fprintf(env.Stdout, "\nOrder cap in force: %s\n", l.Summary)
+		} else {
+			fmt.Fprintf(env.Stdout, "\nOrder limits: %s\n", l.Summary)
+		}
+	}
+	if len(res.Unapproved) > 0 {
+		fmt.Fprintf(env.Stdout, "\nWaiting on your decisions — these keys are absent from the policy file, so the controls that need them stay off:\n")
+		for _, k := range res.Unapproved {
+			fmt.Fprintf(env.Stdout, "  • %s\n", k)
+		}
+	}
+	renderPolicyFiles(env, res.Files, explain)
+
+	if explain {
+		renderPolicyEffective(env, res.Effective, activePolicyOverrides(res.Overrides))
+	}
+
+	if len(res.Overrides) > 0 {
+		fmt.Fprintln(env.Stdout, "\nTemporary exceptions you granted:")
+		for _, o := range res.Overrides {
+			state := "expired"
+			if o.Active {
+				state = "active until " + o.ExpiresAt.Local().Format("2006-01-02 15:04")
+			}
+			fmt.Fprintf(env.Stdout, "  %s  %s (%s) — %s\n", o.ID, o.Control, state, o.Reason)
+		}
+	}
+	renderPolicyPins(env, res.Inventory, res.SignoffRequired)
+	if !explain {
+		fmt.Fprintln(env.Stdout)
+		fmt.Fprintln(env.Stdout, env.dim("Everything in force, with meanings: canary policy show --explain"))
+	}
+}
+
+// renderPolicyIdentity prints which constitution is loaded, from where, and
+// every input that is not ok.
+func renderPolicyIdentity(env *Env, res rpc.RiskPolicyResult) {
 	fmt.Fprintf(env.Stdout, "Risk constitution — %s  status %s\n", res.AsOf.Local().Format("2006-01-02 15:04 MST"), res.Status)
 	if res.PolicyID != "" {
 		fp := ""
@@ -279,9 +329,13 @@ func runPolicyShow(ctx context.Context, env *Env, args []string) int {
 			fmt.Fprintf(env.Stdout, "  input %-11s %s %s\n", h.Source, h.Status, strings.Join(h.Notes, "; "))
 		}
 	}
+}
 
-	c := res.Capital
-	fmt.Fprintf(env.Stdout, "\nCapital: %s\n", capitalHeadline(c, res.Limits))
+// renderPolicyCapital prints the capital tier with the figures behind it,
+// each only when known, the brake when engaged, and when the ledger was last
+// verified against broker statements.
+func renderPolicyCapital(env *Env, c rpc.CapitalStateReport, limits []risk.ConstitutionLimit) {
+	fmt.Fprintf(env.Stdout, "\nCapital: %s\n", capitalHeadline(c, limits))
 	cur := c.BaseCurrency
 	if cur == "" {
 		cur = "base"
@@ -299,10 +353,10 @@ func runPolicyShow(ctx context.Context, env *Env, args []string) int {
 		fmt.Fprintln(env.Stdout, capitalFlowComparison(c, cur))
 	}
 	if c.ConsumedPct != nil {
-		fmt.Fprintf(env.Stdout, "  loss from the mark  %14.2f %s  = %.1f%% of your declared risk capital%s\n", deref(c.DrawdownBase), cur, *c.ConsumedPct, drawdownLadderHint(res.Limits))
+		fmt.Fprintf(env.Stdout, "  loss from the mark  %14.2f %s  = %.1f%% of your declared risk capital%s\n", deref(c.DrawdownBase), cur, *c.ConsumedPct, drawdownLadderHint(limits))
 	}
 	if c.BlockLatched {
-		automatic := limitValue(res.Limits, "drawdown.release") == risk.DrawdownReleaseAutomatic
+		automatic := limitValue(limits, "drawdown.release") == risk.DrawdownReleaseAutomatic
 		switch {
 		case c.LatchProvisional && automatic:
 			fmt.Fprintf(env.Stdout, "  RISK BRAKE ENGAGED (provisional) since %s — waiting for the broker statement that covers the latch day: a confirmed withdrawal releases it automatically; verified current recovery below the block threshold also releases it without resetting the peak\n", c.LatchedAt.Local().Format("2006-01-02 15:04"))
@@ -323,75 +377,40 @@ func runPolicyShow(ctx context.Context, env *Env, args []string) int {
 	for _, r := range c.Reasons {
 		fmt.Fprintf(env.Stdout, "  (%s)\n", r)
 	}
+}
 
-	if l := res.OrderLimits; l != nil {
-		if l.Complete {
-			fmt.Fprintf(env.Stdout, "\nOrder cap in force: %s\n", l.Summary)
-		} else {
-			fmt.Fprintf(env.Stdout, "\nOrder limits: %s\n", l.Summary)
+// renderPolicyPins compares the sibling policies with the versions pinned in
+// the constitution. Without required sign-off the pins are bookkeeping, not
+// operator material: the section renders only when a live identity is
+// unreadable (a real data gap). The typed JSON keeps the rows in every mode.
+func renderPolicyPins(env *Env, inventory []rpc.PolicyPinStatus, signoffRequired bool) {
+	unavailable := slices.ContainsFunc(inventory, func(p rpc.PolicyPinStatus) bool { return p.Status == "unavailable" })
+	if len(inventory) == 0 || !signoffRequired && !unavailable {
+		return
+	}
+	if signoffRequired {
+		fmt.Fprintln(env.Stdout, "\nOther policies on this system, compared with the versions you approved this constitution against:")
+	} else {
+		fmt.Fprintln(env.Stdout, "\nOther policies on this system (informational — sign-off is not required):")
+	}
+	for _, p := range inventory {
+		switch {
+		case p.Status == "match" && signoffRequired:
+			fmt.Fprintf(env.Stdout, "  %-10s unchanged since approval (%s)\n", p.Policy, policyIdentity(p.LiveID, p.LiveVersion))
+		case p.Status == "match":
+			fmt.Fprintf(env.Stdout, "  %-10s unchanged since pinning (%s)\n", p.Policy, policyIdentity(p.LiveID, p.LiveVersion))
+		case p.Status == "drift" && signoffRequired:
+			fmt.Fprintf(env.Stdout, "  %-10s CHANGED since approval: was %s, now %s — review it, then update [inventory] in the policy file\n", p.Policy, policyIdentity(p.PinnedID, p.PinnedVersion), policyIdentity(p.LiveID, p.LiveVersion))
+		case p.Status == "drift":
+			fmt.Fprintf(env.Stdout, "  %-10s changed since pinning: was %s, now %s\n", p.Policy, policyIdentity(p.PinnedID, p.PinnedVersion), policyIdentity(p.LiveID, p.LiveVersion))
+		case p.Status == "unpinned" && signoffRequired:
+			fmt.Fprintf(env.Stdout, "  %-10s not recorded at approval time (currently %s) — add it under [inventory] to be told when it changes\n", p.Policy, policyIdentity(p.LiveID, p.LiveVersion))
+		case p.Status == "unpinned":
+			fmt.Fprintf(env.Stdout, "  %-10s not pinned (currently %s)\n", p.Policy, policyIdentity(p.LiveID, p.LiveVersion))
+		default:
+			fmt.Fprintf(env.Stdout, "  %-10s %s\n", p.Policy, p.Status)
 		}
 	}
-	if len(res.Unapproved) > 0 {
-		fmt.Fprintf(env.Stdout, "\nWaiting on your decisions — these keys are absent from the policy file, so the controls that need them stay off:\n")
-		for _, k := range res.Unapproved {
-			fmt.Fprintf(env.Stdout, "  • %s\n", k)
-		}
-	}
-	renderPolicyFiles(env, res.Files, *explain)
-
-	if *explain {
-		renderPolicyEffective(env, res.Effective, activePolicyOverrides(res.Overrides))
-	}
-
-	if len(res.Overrides) > 0 {
-		fmt.Fprintln(env.Stdout, "\nTemporary exceptions you granted:")
-		for _, o := range res.Overrides {
-			state := "expired"
-			if o.Active {
-				state = "active until " + o.ExpiresAt.Local().Format("2006-01-02 15:04")
-			}
-			fmt.Fprintf(env.Stdout, "  %s  %s (%s) — %s\n", o.ID, o.Control, state, o.Reason)
-		}
-	}
-	// Without required sign-off the pins are bookkeeping, not operator
-	// material: the section renders only when a live identity is unreadable
-	// (a real data gap). The typed JSON keeps the rows in every mode.
-	showPins := res.SignoffRequired
-	for _, p := range res.Inventory {
-		if p.Status == "unavailable" {
-			showPins = true
-		}
-	}
-	if len(res.Inventory) > 0 && showPins {
-		if res.SignoffRequired {
-			fmt.Fprintln(env.Stdout, "\nOther policies on this system, compared with the versions you approved this constitution against:")
-		} else {
-			fmt.Fprintln(env.Stdout, "\nOther policies on this system (informational — sign-off is not required):")
-		}
-		for _, p := range res.Inventory {
-			switch {
-			case p.Status == "match" && res.SignoffRequired:
-				fmt.Fprintf(env.Stdout, "  %-10s unchanged since approval (%s)\n", p.Policy, policyIdentity(p.LiveID, p.LiveVersion))
-			case p.Status == "match":
-				fmt.Fprintf(env.Stdout, "  %-10s unchanged since pinning (%s)\n", p.Policy, policyIdentity(p.LiveID, p.LiveVersion))
-			case p.Status == "drift" && res.SignoffRequired:
-				fmt.Fprintf(env.Stdout, "  %-10s CHANGED since approval: was %s, now %s — review it, then update [inventory] in the policy file\n", p.Policy, policyIdentity(p.PinnedID, p.PinnedVersion), policyIdentity(p.LiveID, p.LiveVersion))
-			case p.Status == "drift":
-				fmt.Fprintf(env.Stdout, "  %-10s changed since pinning: was %s, now %s\n", p.Policy, policyIdentity(p.PinnedID, p.PinnedVersion), policyIdentity(p.LiveID, p.LiveVersion))
-			case p.Status == "unpinned" && res.SignoffRequired:
-				fmt.Fprintf(env.Stdout, "  %-10s not recorded at approval time (currently %s) — add it under [inventory] to be told when it changes\n", p.Policy, policyIdentity(p.LiveID, p.LiveVersion))
-			case p.Status == "unpinned":
-				fmt.Fprintf(env.Stdout, "  %-10s not pinned (currently %s)\n", p.Policy, policyIdentity(p.LiveID, p.LiveVersion))
-			default:
-				fmt.Fprintf(env.Stdout, "  %-10s %s\n", p.Policy, p.Status)
-			}
-		}
-	}
-	if !*explain {
-		fmt.Fprintln(env.Stdout)
-		fmt.Fprintln(env.Stdout, env.dim("Everything in force, with meanings: canary policy show --explain"))
-	}
-	return 0
 }
 
 // activePolicyOverrides indexes the temporary exceptions still in force by

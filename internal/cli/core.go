@@ -61,10 +61,9 @@ func coreShares(n int) string {
 // renderCore renders a strategy target: the core's, headed "Core", or any
 // register entry's, headed by its id (strategy-evaluator.md §6).
 func renderCore(env *Env, res rpc.CoreTargetResult) {
-	isCore := res.Strategy == "" || res.Strategy == "core"
-	heading, name := "Core", "the core"
-	if !isCore {
-		heading, name = res.Strategy, "the "+res.Strategy+" strategy"
+	heading := "Core"
+	if !isCoreTarget(res) {
+		heading = res.Strategy
 	}
 	if !res.Active {
 		riskDisplayLine(env, env.bold(heading)+"  ", "INACTIVE", env.dim)
@@ -72,40 +71,100 @@ func renderCore(env *Env, res rpc.CoreTargetResult) {
 		riskReadLine(env, "Next", "write [mandate.core] into risk-policy.toml with a higher policy_version; canary policy default constitution shows the keys")
 		return
 	}
-	ccy := core.Currency
-	sym := core.Symbol
-	if !isCore {
+	ccy, sym := coreInstrumentNames(res)
+	headline, tone := coreHeadline(res, sym)
+	riskDisplayLine(env, env.bold(heading)+"  ", headline, func(s string) string { return riskTone(env, tone, env.bold(s)) })
+	renderCoreRule(env, res)
+	if a := res.Action; a != nil {
+		action := a.Why
+		if a.Quantity > 0 && a.Kind != core.ActionHold {
+			action = briefJoin(strings.ReplaceAll(a.Kind, "_", " ")+" "+coreShares(a.Quantity), a.Why)
+		}
+		riskReadLine(env, "Action", action)
+	}
+	renderCoreRow(env, res.Row, sym)
+	renderCoreLastDecision(env, res.LastDecision)
+	if len(res.Reasons) > 0 {
+		fmt.Fprintln(env.Stdout, "\n"+env.bold("Why it holds"))
+		for _, r := range res.Reasons {
+			riskDisplayLine(env, "  ", r, nil)
+		}
+	}
+	renderCoreDecision(env, res.Decision, sym)
+	renderCoreSizing(env, res, ccy)
+	renderCoreMandate(env, res)
+	renderCoreKill(env, res)
+	if res.NextDecision != "" {
+		riskReadLine(env, "Next decision", res.NextDecision+" after the "+coreVenue(res.Instrument)+" close")
+	}
+	if d := res.Decision; d != nil && len(d.MonthEnds) > 0 {
+		fmt.Fprintln(env.Stdout, "\n"+env.bold("Month-ends"))
+		parts := make([]string, len(d.MonthEnds))
+		for i, m := range d.MonthEnds {
+			parts[i] = m + " " + corePrice(d.MonthEndCloses[i])
+		}
+		riskDisplayLine(env, "  ", strings.Join(parts, " · "), nil)
+	}
+	renderCoreShadow(env, res.Shadow)
+	fmt.Fprintln(env.Stdout, "\n"+env.bold("Evidence"))
+	renderCoreEvidence(env, res, sym)
+	if m := res.Mandate; m != nil && !m.EvaluatedAt.IsZero() {
+		riskReadLine(env, "  Mandate verdict", formatTimeShort(m.EvaluatedAt.Local()))
+	}
+	riskReadLine(env, "", coreStanding(res))
+}
+
+// isCoreTarget reports whether the target is the core's own rather than
+// another register entry's.
+func isCoreTarget(res rpc.CoreTargetResult) bool {
+	return res.Strategy == "" || res.Strategy == "core"
+}
+
+// coreInstrumentNames is the currency and symbol the target's lines use: the
+// instrument's own, else the core's compiled ones, else for another strategy
+// its id and no currency.
+func coreInstrumentNames(res rpc.CoreTargetResult) (ccy, sym string) {
+	ccy, sym = core.Currency, core.Symbol
+	if !isCoreTarget(res) {
 		ccy, sym = "", res.Strategy
 	}
 	if res.Instrument != nil {
 		ccy, sym = nonEmpty(res.Instrument.Currency, ccy), nonEmpty(res.Instrument.Symbol, nonEmpty(res.Instrument.ISIN, sym))
 	}
-	a := res.Action
-	headline, tone := "HOLD", "yellow"
-	switch {
-	case res.Row != nil:
-		state := "PENDING"
+	return ccy, sym
+}
+
+// coreHeadline is the one-line answer and its tone: the served row and its
+// state, else what the ready decision would do, else HOLD.
+func coreHeadline(res rpc.CoreTargetResult, sym string) (headline, tone string) {
+	if res.Row != nil {
+		state, tone := "PENDING", "green"
 		if res.Row.State == rpc.TradeProposalStateBlocked {
 			state, tone = "BLOCKED", "red"
-		} else {
-			tone = "green"
 		}
-		headline = fmt.Sprintf("ROW %s: %s %s %s", state, strings.ToUpper(res.Row.Action), groupThousands(fmt.Sprint(res.Row.Quantity)), sym)
-	case res.Status == rpc.CoreStatusReady && a != nil:
-		switch a.Kind {
-		case core.ActionBuy:
-			headline, tone = fmt.Sprintf("WOULD BUY %s %s", groupThousands(fmt.Sprint(a.Quantity)), sym), "green"
-		case core.ActionSell:
-			headline, tone = fmt.Sprintf("WOULD SELL %s %s", groupThousands(fmt.Sprint(a.Quantity)), sym), "yellow"
-		case core.ActionSellAll:
-			headline, tone = fmt.Sprintf("WOULD SELL ALL %s %s", groupThousands(fmt.Sprint(a.Quantity)), sym), "yellow"
-		case core.ActionWait:
-			headline, tone = "WAITS", "yellow"
-		default:
-			headline, tone = "NO TRADE", "green"
-		}
+		return fmt.Sprintf("ROW %s: %s %s %s", state, strings.ToUpper(res.Row.Action), groupThousands(fmt.Sprint(res.Row.Quantity)), sym), tone
 	}
-	riskDisplayLine(env, env.bold(heading)+"  ", headline, func(s string) string { return riskTone(env, tone, env.bold(s)) })
+	a := res.Action
+	if res.Status != rpc.CoreStatusReady || a == nil {
+		return "HOLD", "yellow"
+	}
+	switch a.Kind {
+	case core.ActionBuy:
+		return fmt.Sprintf("WOULD BUY %s %s", groupThousands(fmt.Sprint(a.Quantity)), sym), "green"
+	case core.ActionSell:
+		return fmt.Sprintf("WOULD SELL %s %s", groupThousands(fmt.Sprint(a.Quantity)), sym), "yellow"
+	case core.ActionSellAll:
+		return fmt.Sprintf("WOULD SELL ALL %s %s", groupThousands(fmt.Sprint(a.Quantity)), sym), "yellow"
+	case core.ActionWait:
+		return "WAITS", "yellow"
+	default:
+		return "NO TRADE", "green"
+	}
+}
+
+// renderCoreRule names what decides and on what: the rule with its cited
+// spec, the stage with what it reserves, and the contract.
+func renderCoreRule(env *Env, res rpc.CoreTargetResult) {
 	spec := res.SpecHash
 	if len(spec) > 12 {
 		spec = spec[:12]
@@ -114,7 +173,7 @@ func renderCore(env *Env, res rpc.CoreTargetResult) {
 	if in := res.Instrument; in != nil {
 		fund = strings.TrimSpace(in.ISIN + " " + in.Currency)
 	}
-	if isCore {
+	if isCoreTarget(res) {
 		riskReadLine(env, "Rule", res.Rule, "spec "+res.SpecID+" "+spec, fund)
 	} else {
 		riskReadLine(env, "Rule", res.Rule, "signal "+nonEmpty(res.Signal, "unwritten"), "spec cited "+nonEmpty(spec, "(none)"), fund, "sleeve "+res.Sleeve)
@@ -133,43 +192,43 @@ func renderCore(env *Env, res rpc.CoreTargetResult) {
 	if in := res.Instrument; in != nil {
 		riskReadLine(env, "Contract", coreContractLine(*in)...)
 	}
-	if a != nil {
-		action := a.Why
-		if a.Quantity > 0 && a.Kind != core.ActionHold {
-			action = briefJoin(strings.ReplaceAll(a.Kind, "_", " ")+" "+coreShares(a.Quantity), a.Why)
-		}
-		riskReadLine(env, "Action", action)
+}
+
+// renderCoreDecision prints the month's measurement, its trend and
+// volatility, or the reason there is none.
+func renderCoreDecision(env *Env, d *rpc.CoreDecision, sym string) {
+	if d == nil {
+		return
 	}
-	renderCoreRow(env, res.Row, sym)
-	renderCoreLastDecision(env, res.LastDecision)
-	if len(res.Reasons) > 0 {
-		fmt.Fprintln(env.Stdout, "\n"+env.bold("Why it holds"))
-		for _, r := range res.Reasons {
-			riskDisplayLine(env, "  ", r, nil)
+	if d.Status != core.StatusOK {
+		if d.Reason != "" {
+			riskReadLine(env, "Decision", d.Decision, d.Reason)
 		}
+		return
 	}
-	if d := res.Decision; d != nil && d.Status == core.StatusOK {
-		trend := fmt.Sprintf("close %s above its 10-month average %s: trend on", corePrice(d.Close), corePrice(d.SMA10))
-		if !d.TrendOn {
-			trend = fmt.Sprintf("close %s not above its 10-month average %s: trend off", corePrice(d.Close), corePrice(d.SMA10))
-		}
-		frozen := ""
-		if !d.FrozenAt.IsZero() {
-			frozen = "frozen " + formatTimeShort(d.FrozenAt.Local())
-		}
-		if d.Drift {
-			frozen = env.red("drift since " + formatTimeShort(d.FrozenAt.Local()))
-		}
-		measured := ""
-		if d.SignalFrom != "" {
-			measured = "measured on " + d.SignalFrom + "; sized on " + sym + "'s close " + corePrice(d.TradedClose)
-		}
-		riskReadLine(env, "Decision", d.Decision, trend, frozen, measured)
-		binding := map[string]string{core.BindingFloor: "the 15% floor", core.BindingEWMA: "the EWMA", core.Binding252: "the 252-day"}[d.Binding]
-		riskReadLine(env, "Volatility", corePct(d.Sigma)+" from "+binding, "EWMA "+corePct(d.SigmaEWMA), "252-day "+corePct(d.Sigma252))
-	} else if d != nil && d.Reason != "" {
-		riskReadLine(env, "Decision", d.Decision, d.Reason)
+	trend := fmt.Sprintf("close %s above its 10-month average %s: trend on", corePrice(d.Close), corePrice(d.SMA10))
+	if !d.TrendOn {
+		trend = fmt.Sprintf("close %s not above its 10-month average %s: trend off", corePrice(d.Close), corePrice(d.SMA10))
 	}
+	frozen := ""
+	if !d.FrozenAt.IsZero() {
+		frozen = "frozen " + formatTimeShort(d.FrozenAt.Local())
+	}
+	if d.Drift {
+		frozen = env.red("drift since " + formatTimeShort(d.FrozenAt.Local()))
+	}
+	measured := ""
+	if d.SignalFrom != "" {
+		measured = "measured on " + d.SignalFrom + "; sized on " + sym + "'s close " + corePrice(d.TradedClose)
+	}
+	riskReadLine(env, "Decision", d.Decision, trend, frozen, measured)
+	binding := map[string]string{core.BindingFloor: "the 15% floor", core.BindingEWMA: "the EWMA", core.Binding252: "the 252-day"}[d.Binding]
+	riskReadLine(env, "Volatility", corePct(d.Sigma)+" from "+binding, "EWMA "+corePct(d.SigmaEWMA), "252-day "+corePct(d.Sigma252))
+}
+
+// renderCoreSizing prints the target and how it is derived, the holding, and
+// for a decision that trades the band and minimum order it had to clear.
+func renderCoreSizing(env *Env, res rpc.CoreTargetResult, ccy string) {
 	if s := res.Sizing; s != nil {
 		on := s.CurrentOn
 		sigma := ""
@@ -190,7 +249,7 @@ func renderCore(env *Env, res rpc.CoreTargetResult) {
 		}
 		riskReadLine(env, "Holding", coreShares(h.Shares)+" ("+mandateAmount(h.ValueBase, ccy)+")", price)
 	}
-	if a != nil && a.Kind != core.ActionHold && res.Policy != nil && res.Policy.BandPct != nil && res.Policy.MinOrderBase != nil {
+	if a := res.Action; a != nil && a.Kind != core.ActionHold && res.Policy != nil && res.Policy.BandPct != nil && res.Policy.MinOrderBase != nil {
 		band := fmt.Sprintf("%s%% of the target (%.0f %s)", fmtPctNum(*res.Policy.BandPct), a.BandShares, pluralWord(int(math.Round(a.BandShares)), "share", "shares"))
 		order := ""
 		if a.OrderValue > 0 {
@@ -198,102 +257,114 @@ func renderCore(env *Env, res rpc.CoreTargetResult) {
 		}
 		riskReadLine(env, "Band", band, "minimum order "+mandateAmount(*res.Policy.MinOrderBase, ccy), order)
 	}
-	if m := res.Mandate; m != nil {
-		line := []string{m.Status}
-		if m.BudgetAnnualSD > 0 {
-			line = append(line, fmt.Sprintf("risk %s a year of the budget %s", mandateAmount(m.RiskAnnualSD, nonEmpty(m.BaseCurrency, "currency unavailable")), mandateAmount(m.BudgetAnnualSD, nonEmpty(m.BaseCurrency, "currency unavailable"))))
-		}
-		if res.Sizing != nil && res.Sizing.Holdable != nil {
-			line = append(line, fmt.Sprintf("headroom admits a holding of %s (95%% of the budget and of the gap cap)", coreShares(*res.Sizing.Holdable)))
-		}
-		riskReadLine(env, "Mandate", line...)
+}
+
+// renderCoreMandate prints the mandate's verdict on the target and the
+// holding its headroom admits.
+func renderCoreMandate(env *Env, res rpc.CoreTargetResult) {
+	m := res.Mandate
+	if m == nil {
+		return
 	}
-	if k := res.Kill; k != nil && (k.MaxDrawdownK != nil || k.Measured) {
-		line := []string{}
-		if k.Measured {
-			on := "the shadow record"
-			if k.Source == rpc.KillSourceOwnFills {
-				on = "its own fills"
-				if isCore {
-					on = "its holding"
-				}
+	line := []string{m.Status}
+	if m.BudgetAnnualSD > 0 {
+		line = append(line, fmt.Sprintf("risk %s a year of the budget %s", mandateAmount(m.RiskAnnualSD, nonEmpty(m.BaseCurrency, "currency unavailable")), mandateAmount(m.BudgetAnnualSD, nonEmpty(m.BaseCurrency, "currency unavailable"))))
+	}
+	if res.Sizing != nil && res.Sizing.Holdable != nil {
+		line = append(line, fmt.Sprintf("headroom admits a holding of %s (95%% of the budget and of the gap cap)", coreShares(*res.Sizing.Holdable)))
+	}
+	riskReadLine(env, "Mandate", line...)
+}
+
+// renderCoreKill prints the kill rule once it is written or measured: the
+// drawdown and the record it was measured on, and the bound.
+func renderCoreKill(env *Env, res rpc.CoreTargetResult) {
+	k := res.Kill
+	if k == nil || k.MaxDrawdownK == nil && !k.Measured {
+		return
+	}
+	line := []string{}
+	if k.Measured {
+		on := "the shadow record"
+		if k.Source == rpc.KillSourceOwnFills {
+			on = "its own fills"
+			if isCoreTarget(res) {
+				on = "its holding"
 			}
-			line = append(line, fmt.Sprintf("drawdown %.2f K on %s at %d %s", k.DrawdownK, on, k.Decisions, pluralWord(k.Decisions, "decision", "decisions")))
 		}
-		// K is the sleeve fully invested at its stage (its allocation over
-		// the 15% floor, times the scale), so the bound reads the same at
-		// every stage.
-		stage := ""
-		if k.ScalePct > 0 {
-			stage = fmt.Sprintf(" of the sleeve at scale %g%%", k.ScalePct)
-		}
-		switch {
-		case k.MaxDrawdownK != nil && k.Breached:
-			line = append(line, env.red(fmt.Sprintf("past the bound %g K%s: buys stop; suspend it with stage = \"suspended\"", *k.MaxDrawdownK, stage)))
-		case k.MaxDrawdownK != nil:
-			line = append(line, fmt.Sprintf("bound %g K%s", *k.MaxDrawdownK, stage))
-		default:
-			line = append(line, "no bound written: cannot fire")
-		}
-		if k.Note != "" && k.MaxDrawdownK != nil {
-			line = append(line, k.Note)
-		}
-		riskReadLine(env, "Kill rule", line...)
+		line = append(line, fmt.Sprintf("drawdown %.2f K on %s at %d %s", k.DrawdownK, on, k.Decisions, pluralWord(k.Decisions, "decision", "decisions")))
 	}
-	if res.NextDecision != "" {
-		riskReadLine(env, "Next decision", res.NextDecision+" after the "+coreVenue(res.Instrument)+" close")
-	}
-	if d := res.Decision; d != nil && len(d.MonthEnds) > 0 {
-		fmt.Fprintln(env.Stdout, "\n"+env.bold("Month-ends"))
-		parts := make([]string, len(d.MonthEnds))
-		for i, m := range d.MonthEnds {
-			parts[i] = m + " " + corePrice(d.MonthEndCloses[i])
-		}
-		riskDisplayLine(env, "  ", strings.Join(parts, " · "), nil)
-	}
-	renderCoreShadow(env, res.Shadow)
-	fmt.Fprintln(env.Stdout, "\n"+env.bold("Evidence"))
-	if e := res.Evidence; e != nil {
-		calendar := coreVenue(res.Instrument) + " calendar"
-		switch {
-		case e.Missing:
-			riskWarnReadLine(env, "  "+e.SeriesKey, "no history yet", calendar)
-		case e.Stale:
-			riskWarnReadLine(env, "  "+e.SeriesKey, fmt.Sprintf("stale: %d closes to %s", e.Closes, e.LastClose), "read "+formatTimeShort(e.FetchedAt.Local()), calendar)
-		default:
-			riskReadLine(env, "  "+e.SeriesKey, fmt.Sprintf("%d closes to %s", e.Closes, e.LastClose), "read "+formatTimeShort(e.FetchedAt.Local()), calendar)
-		}
-		if e.ReadError != "" {
-			riskWarnReadLine(env, "  Last read", "failed "+formatTimeShort(e.ReadErrorAt.Local()), e.ReadError)
-		}
-		if sg := e.Signal; sg != nil {
-			line := fmt.Sprintf("%s %s in %s", nonEmpty(sg.Symbol, sg.ISIN), sg.ISIN, nonEmpty(sg.MeasuredIn, sg.Currency))
-			use := fmt.Sprintf("decides while %s's own closes cover %d of the window's %d sessions", sym, sg.OwnSessions, core.WindowCloses)
-			if !sg.InUse {
-				use = fmt.Sprintf("not read: %s's own closes fill the window", sym)
-			}
-			parts := []string{line, use}
-			if sg.Closes > 0 {
-				parts = append(parts, fmt.Sprintf("%d closes to %s", sg.Closes, sg.LastClose))
-			}
-			if sg.FXKey != "" {
-				parts = append(parts, "converted at "+sg.Currency+"."+sg.MeasuredIn)
-			}
-			riskReadLine(env, "  Signal", parts...)
-		}
-	}
-	if m := res.Mandate; m != nil && !m.EvaluatedAt.IsZero() {
-		riskReadLine(env, "  Mandate verdict", formatTimeShort(m.EvaluatedAt.Local()))
+	// K is the sleeve fully invested at its stage (its allocation over
+	// the 15% floor, times the scale), so the bound reads the same at
+	// every stage.
+	stage := ""
+	if k.ScalePct > 0 {
+		stage = fmt.Sprintf(" of the sleeve at scale %g%%", k.ScalePct)
 	}
 	switch {
-	case isCore && !res.ReadOnly:
-		riskReadLine(env, "", "Live: the core serves its month's row among the proposals, sent on your confirmation on your device or by Desk's controller under the standing mandate you confirmed there; a row served while the core holds goes to you alone, and the core is never pre-authorised. It is a beta allocation with a drawdown filter that you chose, not an edge claim.")
-	case isCore:
-		riskReadLine(env, "", "Read-only: the core proposes nothing and places no order while it is not live. It is a beta allocation with a drawdown filter that you chose, not an edge claim.")
-	case !res.ReadOnly:
-		riskReadLine(env, "", "Live: "+name+" serves its month's row among the proposals, sent on your confirmation on your device or by Desk's controller under the standing mandate you confirmed there; it is never pre-authorised. It is a rule you chose, not an edge claim.")
+	case k.MaxDrawdownK != nil && k.Breached:
+		line = append(line, env.red(fmt.Sprintf("past the bound %g K%s: buys stop; suspend it with stage = \"suspended\"", *k.MaxDrawdownK, stage)))
+	case k.MaxDrawdownK != nil:
+		line = append(line, fmt.Sprintf("bound %g K%s", *k.MaxDrawdownK, stage))
 	default:
-		riskReadLine(env, "", "Read-only: "+name+" proposes nothing and places no order while it is not live.")
+		line = append(line, "no bound written: cannot fire")
+	}
+	if k.Note != "" && k.MaxDrawdownK != nil {
+		line = append(line, k.Note)
+	}
+	riskReadLine(env, "Kill rule", line...)
+}
+
+// renderCoreEvidence prints how current the price history is, its last failed
+// read, and the other listing that decides while the traded line's own
+// history is short.
+func renderCoreEvidence(env *Env, res rpc.CoreTargetResult, sym string) {
+	e := res.Evidence
+	if e == nil {
+		return
+	}
+	calendar := coreVenue(res.Instrument) + " calendar"
+	switch {
+	case e.Missing:
+		riskWarnReadLine(env, "  "+e.SeriesKey, "no history yet", calendar)
+	case e.Stale:
+		riskWarnReadLine(env, "  "+e.SeriesKey, fmt.Sprintf("stale: %d closes to %s", e.Closes, e.LastClose), "read "+formatTimeShort(e.FetchedAt.Local()), calendar)
+	default:
+		riskReadLine(env, "  "+e.SeriesKey, fmt.Sprintf("%d closes to %s", e.Closes, e.LastClose), "read "+formatTimeShort(e.FetchedAt.Local()), calendar)
+	}
+	if e.ReadError != "" {
+		riskWarnReadLine(env, "  Last read", "failed "+formatTimeShort(e.ReadErrorAt.Local()), e.ReadError)
+	}
+	if sg := e.Signal; sg != nil {
+		line := fmt.Sprintf("%s %s in %s", nonEmpty(sg.Symbol, sg.ISIN), sg.ISIN, nonEmpty(sg.MeasuredIn, sg.Currency))
+		use := fmt.Sprintf("decides while %s's own closes cover %d of the window's %d sessions", sym, sg.OwnSessions, core.WindowCloses)
+		if !sg.InUse {
+			use = fmt.Sprintf("not read: %s's own closes fill the window", sym)
+		}
+		parts := []string{line, use}
+		if sg.Closes > 0 {
+			parts = append(parts, fmt.Sprintf("%d closes to %s", sg.Closes, sg.LastClose))
+		}
+		if sg.FXKey != "" {
+			parts = append(parts, "converted at "+sg.Currency+"."+sg.MeasuredIn)
+		}
+		riskReadLine(env, "  Signal", parts...)
+	}
+}
+
+// coreStanding says what the target may do while live or read-only, and that
+// it is a rule the owner chose rather than an edge claim.
+func coreStanding(res rpc.CoreTargetResult) string {
+	name := "the " + res.Strategy + " strategy"
+	switch {
+	case isCoreTarget(res) && !res.ReadOnly:
+		return "Live: the core serves its month's row among the proposals, sent on your confirmation on your device or by Desk's controller under the standing mandate you confirmed there; a row served while the core holds goes to you alone, and the core is never pre-authorised. It is a beta allocation with a drawdown filter that you chose, not an edge claim."
+	case isCoreTarget(res):
+		return "Read-only: the core proposes nothing and places no order while it is not live. It is a beta allocation with a drawdown filter that you chose, not an edge claim."
+	case !res.ReadOnly:
+		return "Live: " + name + " serves its month's row among the proposals, sent on your confirmation on your device or by Desk's controller under the standing mandate you confirmed there; it is never pre-authorised. It is a rule you chose, not an edge claim."
+	default:
+		return "Read-only: " + name + " proposes nothing and places no order while it is not live."
 	}
 }
 

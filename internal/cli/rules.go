@@ -82,6 +82,46 @@ func renderRulesText(env *Env, out io.Writer, res *rpc.RulesResult, all bool) {
 		return
 	}
 	width := outputColumns(out)
+	writeRulesPreamble(env, out, res, width)
+	shownRows, turnedOff, noClusters := rulesOnScreen(res, all)
+	stageAsOf := time.Time{}
+	for _, h := range res.InputHealth {
+		if h.Source == "regime_stage" {
+			stageAsOf = h.AsOf
+		}
+	}
+	for _, r := range shownRows {
+		writeRuleRow(env, out, r, res.BaseCurrency, stageAsOf, width)
+	}
+	var idle []string
+	if len(turnedOff) > 0 {
+		idle = append(idle, rulesPhrase(turnedOff)+" "+pluralWord(len(turnedOff), "is", "are")+" turned off in the Rulebook policy")
+	}
+	if len(noClusters) > 0 {
+		idle = append(idle, rulesPhrase(noClusters)+" "+pluralWord(len(noClusters), "has", "have")+" no clusters declared to test")
+	}
+	if len(idle) > 0 {
+		writeDimRuleLines(env, out, "--        ", ruleGutter, strings.Join(idle, "; ")+" (--all lists them)", width)
+	}
+	if len(shownRows) == 0 && len(idle) == 0 {
+		if notEvaluated := res.BreachCounts[risk.RuleStatusNotEvaluated]; notEvaluated > 0 {
+			fmt.Fprintf(out, "%d rules were not evaluated; rerun with --all to see the full checklist.\n", notEvaluated)
+		} else {
+			fmt.Fprintf(out, "All %d rules pass. Rerun with --all to see the full checklist.\n", len(res.Rules))
+		}
+	}
+	writeRuleCounts(env, out, res.BreachCounts)
+	writeRulesEarnings(out, res, shownRows, width)
+}
+
+// Status and number sit in a ten-cell gutter; the headline, evidence,
+// offenders and notes all hang from the column after it.
+const ruleGutter = "          "
+
+// writeRulesPreamble prints the header, what the rules hold, a policy that
+// did not load cleanly, and every input that is not ok or carries an
+// earnings note.
+func writeRulesPreamble(env *Env, out io.Writer, res *rpc.RulesResult, width int) {
 	writeRuleLines(out, "", "  ", rulesHeader(env, res), width)
 	if line := sellOnlyLine(*res); line != "" {
 		writeRuleLines(out, "  ", "             ", strings.TrimSpace(line), width)
@@ -97,7 +137,12 @@ func renderRulesText(env *Env, out io.Writer, res *rpc.RulesResult, all bool) {
 		}
 	}
 	fmt.Fprintln(out)
+}
 
+// rulesOnScreen picks the rows to print in rank order, everything when all is
+// set. Otherwise passes are left out, and rules idle because of the policy's
+// own configuration are not findings: only their numbers are returned.
+func rulesOnScreen(res *rpc.RulesResult, all bool) (shown []risk.RuleRow, turnedOff, noClusters []string) {
 	order := res.Ranked
 	if len(order) != len(res.Rules) {
 		order = order[:0]
@@ -105,16 +150,12 @@ func renderRulesText(env *Env, out io.Writer, res *rpc.RulesResult, all bool) {
 			order = append(order, i)
 		}
 	}
-	var shownRows []risk.RuleRow
-	var turnedOff, noClusters []string
 	for _, ix := range order {
 		r := res.Rules[ix]
 		switch {
 		case all:
 		case r.Status == risk.RuleStatusPass:
 			continue
-		// Rules idle because of the policy's own configuration are not
-		// findings; they fold into one quiet line.
 		case r.Status == risk.RuleStatusNotEvaluated && r.Reason == risk.RuleReasonRuleOff:
 			turnedOff = append(turnedOff, strconv.Itoa(r.Number))
 			continue
@@ -122,138 +163,124 @@ func renderRulesText(env *Env, out io.Writer, res *rpc.RulesResult, all bool) {
 			noClusters = append(noClusters, strconv.Itoa(r.Number))
 			continue
 		}
-		shownRows = append(shownRows, r)
+		shown = append(shown, r)
 	}
-	stageAsOf := time.Time{}
-	for _, h := range res.InputHealth {
-		if h.Source == "regime_stage" {
-			stageAsOf = h.AsOf
+	return shown, turnedOff, noClusters
+}
+
+// writeRuleRow prints one rule: its status and title, the evidence and
+// levels, at most five offenders and five exemptions, and its notes.
+func writeRuleRow(env *Env, out io.Writer, r risk.RuleRow, baseCurrency string, stageAsOf time.Time, width int) {
+	const gutter = ruleGutter
+	// The rule id trails the headline, dim: the number and title are what
+	// a reader scans, and the id stays at hand for --rule and the policy.
+	prefix := fmt.Sprintf("%s %2d  ", ruleStatusLabel(env, r.Status), r.Number)
+	writeRuleLinesTrail(out, prefix, gutter, r.Title, env.dim(r.ID), width)
+	writeRuleLines(out, gutter, gutter, r.Evidence, width)
+	if levels := ruleLevels(r); levels != "" {
+		writeDimRuleLines(env, out, gutter, gutter, levels, width)
+	}
+	for i, o := range r.Offenders {
+		if i >= 5 {
+			fmt.Fprintf(out, "%s… %d more\n", gutter, len(r.Offenders)-i)
+			break
+		}
+		writeRuleLines(out, gutter+"• ", gutter+"  ", offenderLine(r, o), width)
+		for _, detail := range issuerDetailLines(o.Issuer, baseCurrency) {
+			writeRuleLines(out, gutter+"    ", gutter+"      ", detail, width)
 		}
 	}
-	// Status and number sit in a ten-cell gutter; the headline, evidence,
-	// offenders and notes all hang from the column after it.
-	const gutter = "          "
-	for _, r := range shownRows {
-		// The rule id trails the headline, dim: the number and title are what
-		// a reader scans, and the id stays at hand for --rule and the policy.
-		prefix := fmt.Sprintf("%s %2d  ", ruleStatusLabel(env, r.Status), r.Number)
-		writeRuleLinesTrail(out, prefix, gutter, r.Title, env.dim(r.ID), width)
-		writeRuleLines(out, gutter, gutter, r.Evidence, width)
-		if levels := ruleLevels(r); levels != "" {
-			writeDimRuleLines(env, out, gutter, gutter, levels, width)
+	for i, o := range r.Exempt {
+		if i >= 5 {
+			fmt.Fprintf(out, "%s… %d more exemptions\n", gutter, len(r.Exempt)-i)
+			break
 		}
-		for i, o := range r.Offenders {
-			if i >= 5 {
-				fmt.Fprintf(out, "%s… %d more\n", gutter, len(r.Offenders)-i)
-				break
-			}
-			writeRuleLines(out, gutter+"• ", gutter+"  ", offenderLine(r, o), width)
-			for _, detail := range issuerDetailLines(o.Issuer, res.BaseCurrency) {
-				writeRuleLines(out, gutter+"    ", gutter+"      ", detail, width)
-			}
+		line := o.Symbol
+		if o.Leg != "" {
+			line = o.Leg
 		}
-		for i, o := range r.Exempt {
-			if i >= 5 {
-				fmt.Fprintf(out, "%s… %d more exemptions\n", gutter, len(r.Exempt)-i)
-				break
-			}
-			line := o.Symbol
-			if o.Leg != "" {
-				line = o.Leg
-			}
-			if o.Note != "" {
-				line += " — " + o.Note
-			}
-			writeRuleLines(out, gutter+"exempt: ", gutter+"  ", line, width)
+		if o.Note != "" {
+			line += " — " + o.Note
 		}
-		for _, note := range r.Notes {
-			// The regime note is restated from the row's own set and the
-			// stage's observation time, in local time.
-			if r.RegimeSet != "" && strings.HasPrefix(note, "thresholds: ") {
-				line := "Thresholds: " + risk.RegimeSetWords(r.RegimeSet) + " set"
-				if !stageAsOf.IsZero() {
-					line += " · stage as of " + stageAsOf.Local().Format("2 Jan 15:04 MST")
-				}
-				writeDimRuleLines(env, out, gutter, gutter, line, width)
-				continue
+		writeRuleLines(out, gutter+"exempt: ", gutter+"  ", line, width)
+	}
+	for _, note := range r.Notes {
+		// The regime note is restated from the row's own set and the
+		// stage's observation time, in local time.
+		if r.RegimeSet != "" && strings.HasPrefix(note, "thresholds: ") {
+			line := "Thresholds: " + risk.RegimeSetWords(r.RegimeSet) + " set"
+			if !stageAsOf.IsZero() {
+				line += " · stage as of " + stageAsOf.Local().Format("2 Jan 15:04 MST")
 			}
-			writeRuleLines(out, gutter, gutter+" ", "("+note+")", width)
+			writeDimRuleLines(env, out, gutter, gutter, line, width)
+			continue
 		}
+		writeRuleLines(out, gutter, gutter+" ", "("+note+")", width)
 	}
-	var idle []string
-	if len(turnedOff) > 0 {
-		idle = append(idle, rulesPhrase(turnedOff)+" "+pluralWord(len(turnedOff), "is", "are")+" turned off in the Rulebook policy")
-	}
-	if len(noClusters) > 0 {
-		idle = append(idle, rulesPhrase(noClusters)+" "+pluralWord(len(noClusters), "has", "have")+" no clusters declared to test")
-	}
-	if len(idle) > 0 {
-		writeDimRuleLines(env, out, "--        ", gutter, strings.Join(idle, "; ")+" (--all lists them)", width)
-	}
-	if len(shownRows) == 0 && len(idle) == 0 {
-		if notEvaluated := res.BreachCounts[risk.RuleStatusNotEvaluated]; notEvaluated > 0 {
-			fmt.Fprintf(out, "%d rules were not evaluated; rerun with --all to see the full checklist.\n", notEvaluated)
-		} else {
-			fmt.Fprintf(out, "All %d rules pass. Rerun with --all to see the full checklist.\n", len(res.Rules))
-		}
-	}
-	passes := res.BreachCounts[risk.RuleStatusPass]
-	act := fmt.Sprintf("%d act", res.BreachCounts[risk.RuleStatusAct])
-	if res.BreachCounts[risk.RuleStatusAct] > 0 {
+}
+
+// writeRuleCounts prints the summary line: how many rules are in each status,
+// with act and watch in colour when there are any.
+func writeRuleCounts(env *Env, out io.Writer, counts map[string]int) {
+	passes := counts[risk.RuleStatusPass]
+	act := fmt.Sprintf("%d act", counts[risk.RuleStatusAct])
+	if counts[risk.RuleStatusAct] > 0 {
 		act = env.red(act)
 	}
-	watch := fmt.Sprintf("%d watch", res.BreachCounts[risk.RuleStatusWatch])
-	if res.BreachCounts[risk.RuleStatusWatch] > 0 {
+	watch := fmt.Sprintf("%d watch", counts[risk.RuleStatusWatch])
+	if counts[risk.RuleStatusWatch] > 0 {
 		watch = env.yellow(watch)
 	}
 	fmt.Fprintf(out, "\n%s, %s, %d unknown, %d info, %d pass", act, watch,
-		res.BreachCounts[risk.RuleStatusUnknown], res.BreachCounts[risk.RuleStatusInfo], passes)
-	if n := res.BreachCounts[risk.RuleStatusNotEvaluated]; n > 0 {
+		counts[risk.RuleStatusUnknown], counts[risk.RuleStatusInfo], passes)
+	if n := counts[risk.RuleStatusNotEvaluated]; n > 0 {
 		fmt.Fprintf(out, ", %d not evaluated", n)
 	}
 	fmt.Fprintln(out)
-	if len(res.Earnings) > 0 {
-		var unresolved, terminal, nonissuer, byType, byTypeSymbols []string
-		for _, e := range res.Earnings {
-			if e.Status == rpc.EarningsStatusNotApplicable {
-				// A security-type classification is weaker authority than a
-				// broker identity proof; the line must not claim the proof.
-				if e.Source == "security_type" {
-					byTypeSymbols = append(byTypeSymbols, e.Symbol)
-					byType = append(byType, fmt.Sprintf("%s (%s)", e.Symbol, strings.ToLower(nonEmpty(e.SecurityType, "no issuer"))))
-					continue
-				}
-				nonissuer = append(nonissuer, fmt.Sprintf("%s (broker-proven nonissuer)", e.Symbol))
-				continue
+}
+
+// writeRulesEarnings explains the symbols without an earnings date: those
+// with none to expect, by the authority that says so, and those still
+// unresolved, which never count as a pass.
+func writeRulesEarnings(out io.Writer, res *rpc.RulesResult, shownRows []risk.RuleRow, width int) {
+	if len(res.Earnings) == 0 {
+		return
+	}
+	var unresolved, terminal, nonissuer, byType, byTypeSymbols []string
+	for _, e := range res.Earnings {
+		switch {
+		// A security-type classification is weaker authority than a
+		// broker identity proof; the line must not claim the proof.
+		case e.Status == rpc.EarningsStatusNotApplicable && e.Source == "security_type":
+			byTypeSymbols = append(byTypeSymbols, e.Symbol)
+			byType = append(byType, fmt.Sprintf("%s (%s)", e.Symbol, strings.ToLower(nonEmpty(e.SecurityType, "no issuer"))))
+		case e.Status == rpc.EarningsStatusNotApplicable:
+			nonissuer = append(nonissuer, fmt.Sprintf("%s (broker-proven nonissuer)", e.Symbol))
+		case e.Status == rpc.EarningsStatusTerminalNonReporting:
+			review := ""
+			if e.Terminal != nil && !e.Terminal.RevalidateAfter.IsZero() {
+				review = "; review by " + e.Terminal.RevalidateAfter.Format("2006-01-02")
 			}
-			if e.Status == rpc.EarningsStatusTerminalNonReporting {
-				review := ""
-				if e.Terminal != nil && !e.Terminal.RevalidateAfter.IsZero() {
-					review = "; review by " + e.Terminal.RevalidateAfter.Format("2006-01-02")
-				}
-				terminal = append(terminal, fmt.Sprintf("%s (terminal/non-reporting%s)", e.Symbol, review))
-				continue
-			}
-			if e.Source == "unknown" || e.Status != "" && e.Status != rpc.EarningsStatusDate {
-				unresolved = append(unresolved, fmt.Sprintf("%s (%s)", e.Symbol, earningsOutcomeLabel(e)))
-			}
+			terminal = append(terminal, fmt.Sprintf("%s (terminal/non-reporting%s)", e.Symbol, review))
+		case e.Source == "unknown" || e.Status != "" && e.Status != rpc.EarningsStatusDate:
+			unresolved = append(unresolved, fmt.Sprintf("%s (%s)", e.Symbol, earningsOutcomeLabel(e)))
 		}
-		if len(terminal) > 0 {
-			writeRuleLines(out, "", "  ", fmt.Sprintf("Earnings not applicable: %s — exact-contract evidence and provenance are available in --json.", strings.Join(terminal, ", ")), width)
-		}
-		if len(nonissuer) > 0 {
-			writeRuleLines(out, "", "  ", fmt.Sprintf("Issuer earnings not applicable: %s — exact broker identity is available in --json without exposing the contract identifier.", strings.Join(nonissuer, ", ")), width)
-		}
-		if len(byType) > 0 && !exemptionsShown(shownRows, byTypeSymbols) {
-			writeRuleLines(out, "", "  ", "Issuer earnings not applicable by security type: "+strings.Join(byType, ", ")+".", width)
-		}
-		if len(unresolved) > 0 {
-			writeRuleLines(out, "", "  ", fmt.Sprintf("Earnings unresolved: %s — rules 6-8 and 20 stay unknown, never pass.",
-				strings.Join(unresolved, ", ")), width)
-		}
-		if wshEntitlementNotice(res) {
-			writeRuleLines(out, "", "  ", "Earnings source notice: the optional Wall Street Horizon earnings feed is unavailable because this account lacks the WSH research subscription. Nasdaq remains active; names without a usable date stay unknown, never pass.", width)
-		}
+	}
+	if len(terminal) > 0 {
+		writeRuleLines(out, "", "  ", fmt.Sprintf("Earnings not applicable: %s — exact-contract evidence and provenance are available in --json.", strings.Join(terminal, ", ")), width)
+	}
+	if len(nonissuer) > 0 {
+		writeRuleLines(out, "", "  ", fmt.Sprintf("Issuer earnings not applicable: %s — exact broker identity is available in --json without exposing the contract identifier.", strings.Join(nonissuer, ", ")), width)
+	}
+	if len(byType) > 0 && !exemptionsShown(shownRows, byTypeSymbols) {
+		writeRuleLines(out, "", "  ", "Issuer earnings not applicable by security type: "+strings.Join(byType, ", ")+".", width)
+	}
+	if len(unresolved) > 0 {
+		writeRuleLines(out, "", "  ", fmt.Sprintf("Earnings unresolved: %s — rules 6-8 and 20 stay unknown, never pass.",
+			strings.Join(unresolved, ", ")), width)
+	}
+	if wshEntitlementNotice(res) {
+		writeRuleLines(out, "", "  ", "Earnings source notice: the optional Wall Street Horizon earnings feed is unavailable because this account lacks the WSH research subscription. Nasdaq remains active; names without a usable date stay unknown, never pass.", width)
 	}
 }
 

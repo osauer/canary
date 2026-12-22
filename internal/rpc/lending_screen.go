@@ -104,7 +104,7 @@ func NormalizeLendingScreenParams(p LendingScreenParams) (LendingScreenParams, e
 // ValidateLendingScreenResult fences source, scope, bounds and rate ordering in adapters.
 func ValidateLendingScreenResult(r LendingScreenResult, p LendingScreenParams) error {
 	bad := func() error { return errors.New("invalid lending screen evidence or scope") }
-	if r.Kind != "lending_screen" || r.Universe != "us_short_stock" || r.Params.MinRate != p.MinRate || r.Params.Limit != p.Limit || !slices.Equal(r.Params.Exclude, p.Exclude) || r.Params.MinPrice != p.MinPrice || r.Params.MinAvgDollarVolume20D != p.MinAvgDollarVolume20D || r.Params.MinHighDates != p.MinHighDates || r.Params.SortBy != p.SortBy || r.Params.SortDir != p.SortDir || r.Total < 0 || r.Usable < 0 || r.Usable > r.Total || r.Matching < 0 || r.Matching > r.Usable || r.SkippedRows < 0 || len(r.Rows) > p.Limit || len(r.Rows) > r.Matching || r.Truncated != (r.Matching > len(r.Rows)) {
+	if !lendingScreenScopeValid(r, p) {
 		return bad()
 	}
 	if r.Status != "observed" {
@@ -122,40 +122,62 @@ func ValidateLendingScreenResult(r LendingScreenResult, p LendingScreenParams) e
 	}
 	seen := map[string]bool{}
 	for i, row := range r.Rows {
-		if _, err := NormalizeLendingRateSymbols([]string{row.Symbol}); err != nil {
-			return bad()
-		}
-		if seen[row.Symbol] || slices.Contains(p.Exclude, row.Symbol) || row.Currency != "USD" || row.Status != BorrowFeeCoverageObserved || row.Source != BorrowFeeSourceBulkShortStock || row.DataType != BorrowFeeDataTypeBulkFeeRate || row.CoverageScope != BorrowFeeCoverageGlobal || row.ScaleStatus != BorrowFeeScalePercentAnnualized || !row.PolicyEligible || !row.AsOf.Equal(r.AsOf) || !row.ObservedAt.Equal(r.ObservedAt) || row.FeeRate == nil || math.IsNaN(*row.FeeRate) || math.IsInf(*row.FeeRate, 0) || *row.FeeRate < p.MinRate {
-			return bad()
-		}
-		if row.HighDates < 0 || row.HighDates > 7 || row.HighDates < p.MinHighDates {
-			return bad()
-		}
-		if len(row.History) > 7 {
-			return bad()
-		}
-		for j, sample := range row.History {
-			if sample.AsOf.IsZero() || sample.AsOf.After(r.AsOf) || math.IsNaN(sample.FeeRate) || math.IsInf(sample.FeeRate, 0) || sample.FeeRate < 0 || (j > 0 && row.History[j-1].AsOf.UTC().Format(time.DateOnly) >= sample.AsOf.UTC().Format(time.DateOnly)) {
-				return bad()
-			}
-		}
-		if row.Market != nil {
-			if row.Market.Symbol != row.Symbol || ValidateLendingMarketResult(LendingMarketResult{Kind: "lending_market", Symbols: []string{row.Symbol}, Rows: []LendingMarketRow{*row.Market}}, []string{row.Symbol}) != nil {
-				return bad()
-			}
-		}
-		if !LendingScreenMatchesMarket(row.Market, p) {
+		if seen[row.Symbol] || !lendingScreenFeeValid(row, r, p) || !lendingScreenHistoryValid(row, r.AsOf, p) || !lendingScreenMarketValid(row, p) {
 			return bad()
 		}
 		seen[row.Symbol] = true
-		if i > 0 {
-			prev := r.Rows[i-1]
-			if CompareLendingScreenRows(prev, row, p) >= 0 {
-				return bad()
-			}
+		if i > 0 && CompareLendingScreenRows(r.Rows[i-1], row, p) >= 0 {
+			return bad()
 		}
 	}
 	return nil
+}
+
+// lendingScreenScopeValid ties the result to every parameter of the query and
+// checks that its counts nest: rows within matching, usable and total.
+func lendingScreenScopeValid(r LendingScreenResult, p LendingScreenParams) bool {
+	if r.Kind != "lending_screen" || r.Universe != "us_short_stock" || r.Params.MinRate != p.MinRate || r.Params.Limit != p.Limit || !slices.Equal(r.Params.Exclude, p.Exclude) || r.Params.MinPrice != p.MinPrice || r.Params.MinAvgDollarVolume20D != p.MinAvgDollarVolume20D || r.Params.MinHighDates != p.MinHighDates || r.Params.SortBy != p.SortBy || r.Params.SortDir != p.SortDir {
+		return false
+	}
+	return r.Total >= 0 && r.Usable >= 0 && r.Usable <= r.Total && r.Matching >= 0 && r.Matching <= r.Usable && r.SkippedRows >= 0 && len(r.Rows) <= p.Limit && len(r.Rows) <= r.Matching && r.Truncated == (r.Matching > len(r.Rows))
+}
+
+// lendingScreenFeeValid checks one row's identity and that its fee is the
+// observed bulk rate of this read, at or above the query's minimum.
+func lendingScreenFeeValid(row LendingScreenRow, r LendingScreenResult, p LendingScreenParams) bool {
+	if _, err := NormalizeLendingRateSymbols([]string{row.Symbol}); err != nil {
+		return false
+	}
+	return !slices.Contains(p.Exclude, row.Symbol) && row.Currency == "USD" && row.Status == BorrowFeeCoverageObserved && row.Source == BorrowFeeSourceBulkShortStock && row.DataType == BorrowFeeDataTypeBulkFeeRate && row.CoverageScope == BorrowFeeCoverageGlobal && row.ScaleStatus == BorrowFeeScalePercentAnnualized && row.PolicyEligible && row.AsOf.Equal(r.AsOf) && row.ObservedAt.Equal(r.ObservedAt) &&
+		row.FeeRate != nil && !math.IsNaN(*row.FeeRate) && !math.IsInf(*row.FeeRate, 0) && *row.FeeRate >= p.MinRate
+}
+
+// lendingScreenHistoryValid checks the count of high dates and that the
+// history holds at most seven fees on ascending dates up to this read.
+func lendingScreenHistoryValid(row LendingScreenRow, asOf time.Time, p LendingScreenParams) bool {
+	if row.HighDates < 0 || row.HighDates > 7 || row.HighDates < p.MinHighDates {
+		return false
+	}
+	if len(row.History) > 7 {
+		return false
+	}
+	for j, sample := range row.History {
+		if sample.AsOf.IsZero() || sample.AsOf.After(asOf) || math.IsNaN(sample.FeeRate) || math.IsInf(sample.FeeRate, 0) || sample.FeeRate < 0 || (j > 0 && row.History[j-1].AsOf.UTC().Format(time.DateOnly) >= sample.AsOf.UTC().Format(time.DateOnly)) {
+			return false
+		}
+	}
+	return true
+}
+
+// lendingScreenMarketValid checks that market context is the row's own and
+// passes the query's price and turnover minimums.
+func lendingScreenMarketValid(row LendingScreenRow, p LendingScreenParams) bool {
+	if row.Market != nil {
+		if row.Market.Symbol != row.Symbol || ValidateLendingMarketResult(LendingMarketResult{Kind: "lending_market", Symbols: []string{row.Symbol}, Rows: []LendingMarketRow{*row.Market}}, []string{row.Symbol}) != nil {
+			return false
+		}
+	}
+	return LendingScreenMatchesMarket(row.Market, p)
 }
 
 // LendingScreenMatchesMarket applies only enabled filters; absent is never zero.
