@@ -123,70 +123,31 @@ func coreSchemaUpgradeMaintenanceFromResult(result corestore.UpgradeResult) (*co
 	return bound, nil
 }
 
+// validateCoreSchemaUpgradeMaintenance accepts only summaries of the shipped
+// repairs, checked in the order they shipped, over a compacted candidate. The
+// source backup retires exactly when a repair removed rows.
 func validateCoreSchemaUpgradeMaintenance(maintenance coreSchemaUpgradeMaintenance) error {
 	if maintenance.Discard == nil && maintenance.EventDiscard == nil && maintenance.OperationalPrune == nil && maintenance.StatementVersionDedup == nil {
 		return fmt.Errorf("schema upgrade maintenance has no authorized typed discard")
 	}
 	if maintenance.Discard != nil {
-		discard := *maintenance.Discard
-		if discard.MigrationVersion != contractCachePruneMigrationVersion ||
-			discard.MigrationName != contractCachePruneMigrationName ||
-			discard.Selector != contractCachePruneSelector {
-			return fmt.Errorf("schema upgrade maintenance is not the authorized contract-cache discard")
-		}
-		if discard.RemovedRows < 0 || discard.PayloadBytes < 0 || !validSHA256Hex(discard.OrderedDigestSHA256) {
-			return fmt.Errorf("schema upgrade maintenance observation discard summary is invalid")
-		}
-		if discard.RemovedRows == 0 && discard.PayloadBytes != 0 {
-			return fmt.Errorf("zero-row observation discard reports payload bytes")
+		if err := validateContractCacheDiscard(*maintenance.Discard); err != nil {
+			return err
 		}
 	}
 	if maintenance.EventDiscard != nil {
-		discard := *maintenance.EventDiscard
-		if discard.MigrationVersion != alertEpisodePruneMigrationVersion ||
-			discard.MigrationName != alertEpisodePruneMigrationName ||
-			discard.Selector != alertEpisodePruneSelector {
-			return fmt.Errorf("schema upgrade maintenance is not the authorized alert-event discard")
-		}
-		if discard.RemovedRows < 0 || discard.PayloadBytes < 0 || !validSHA256Hex(discard.OrderedDigestSHA256) {
-			return fmt.Errorf("schema upgrade maintenance event discard summary is invalid")
-		}
-		if discard.RemovedRows == 0 && discard.PayloadBytes != 0 {
-			return fmt.Errorf("zero-row event discard reports payload bytes")
+		if err := validateAlertEventDiscard(*maintenance.EventDiscard); err != nil {
+			return err
 		}
 	}
 	if maintenance.OperationalPrune != nil {
-		prune := *maintenance.OperationalPrune
-		if prune.MigrationVersion != betaOperationalPruneMigrationVersion ||
-			prune.MigrationName != betaOperationalPruneMigrationName ||
-			prune.Selector != betaOperationalPruneReceiptSelector {
-			return fmt.Errorf("schema upgrade maintenance is not the authorized operational prune")
-		}
-		if prune.RemovedObservationRows < 0 || prune.RemovedObservationPayloadBytes < 0 ||
-			prune.RemovedEventRows < 0 || prune.RemovedEventPayloadBytes < 0 ||
-			prune.RemovedRegimeDecisionRows < 0 || prune.RemovedRegimeIndicatorRows < 0 ||
-			prune.RemovedRuleTransitionRows < 0 || prune.RemovedStressTransitionRows < 0 ||
-			!validSHA256Hex(prune.ObservationDigestSHA256) || !validSHA256Hex(prune.EventDigestSHA256) {
-			return fmt.Errorf("schema upgrade operational prune summary is invalid")
-		}
-		if prune.RemovedObservationRows == 0 && prune.RemovedObservationPayloadBytes != 0 ||
-			prune.RemovedEventRows == 0 && prune.RemovedEventPayloadBytes != 0 {
-			return fmt.Errorf("zero-row operational prune reports payload bytes")
+		if err := validateOperationalPrune(*maintenance.OperationalPrune); err != nil {
+			return err
 		}
 	}
 	if maintenance.StatementVersionDedup != nil {
-		dedup := *maintenance.StatementVersionDedup
-		if dedup.MigrationVersion != statementVersionDedupMigrationVersion ||
-			dedup.MigrationName != statementVersionDedupMigrationName ||
-			dedup.Selector != statementVersionDedupReceiptSelector {
-			return fmt.Errorf("schema upgrade maintenance is not the authorized statement-version dedup")
-		}
-		if dedup.RemovedEquityDayRows < 0 || dedup.RemovedRecordRows < 0 || dedup.RemovedMetadataRows < 0 ||
-			dedup.RemovedPayloadBytes < 0 || !validSHA256Hex(dedup.OrderedDigestSHA256) {
-			return fmt.Errorf("schema upgrade statement-version dedup summary is invalid")
-		}
-		if !statementVersionDedupSummaryRemovedRows(dedup) && dedup.RemovedPayloadBytes != 0 {
-			return fmt.Errorf("zero-row statement-version dedup reports payload bytes")
+		if err := validateStatementVersionDedup(*maintenance.StatementVersionDedup); err != nil {
+			return err
 		}
 	}
 	if !maintenance.Compacted {
@@ -200,6 +161,75 @@ func validateCoreSchemaUpgradeMaintenance(maintenance coreSchemaUpgradeMaintenan
 	}
 	if !maintenance.RetireSourceBackup {
 		return fmt.Errorf("non-empty maintenance discard did not authorize source-backup retirement")
+	}
+	return nil
+}
+
+// Each of the following checks that a summary names its one shipped repair
+// and that its counts, bytes and digests can belong together.
+
+func validateContractCacheDiscard(discard corestore.ObservationDiscardSummary) error {
+	if discard.MigrationVersion != contractCachePruneMigrationVersion ||
+		discard.MigrationName != contractCachePruneMigrationName ||
+		discard.Selector != contractCachePruneSelector {
+		return fmt.Errorf("schema upgrade maintenance is not the authorized contract-cache discard")
+	}
+	if discard.RemovedRows < 0 || discard.PayloadBytes < 0 || !validSHA256Hex(discard.OrderedDigestSHA256) {
+		return fmt.Errorf("schema upgrade maintenance observation discard summary is invalid")
+	}
+	if discard.RemovedRows == 0 && discard.PayloadBytes != 0 {
+		return fmt.Errorf("zero-row observation discard reports payload bytes")
+	}
+	return nil
+}
+
+func validateAlertEventDiscard(discard corestore.EventDiscardSummary) error {
+	if discard.MigrationVersion != alertEpisodePruneMigrationVersion ||
+		discard.MigrationName != alertEpisodePruneMigrationName ||
+		discard.Selector != alertEpisodePruneSelector {
+		return fmt.Errorf("schema upgrade maintenance is not the authorized alert-event discard")
+	}
+	if discard.RemovedRows < 0 || discard.PayloadBytes < 0 || !validSHA256Hex(discard.OrderedDigestSHA256) {
+		return fmt.Errorf("schema upgrade maintenance event discard summary is invalid")
+	}
+	if discard.RemovedRows == 0 && discard.PayloadBytes != 0 {
+		return fmt.Errorf("zero-row event discard reports payload bytes")
+	}
+	return nil
+}
+
+func validateOperationalPrune(prune corestore.OperationalPruneSummary) error {
+	if prune.MigrationVersion != betaOperationalPruneMigrationVersion ||
+		prune.MigrationName != betaOperationalPruneMigrationName ||
+		prune.Selector != betaOperationalPruneReceiptSelector {
+		return fmt.Errorf("schema upgrade maintenance is not the authorized operational prune")
+	}
+	if prune.RemovedObservationRows < 0 || prune.RemovedObservationPayloadBytes < 0 ||
+		prune.RemovedEventRows < 0 || prune.RemovedEventPayloadBytes < 0 ||
+		prune.RemovedRegimeDecisionRows < 0 || prune.RemovedRegimeIndicatorRows < 0 ||
+		prune.RemovedRuleTransitionRows < 0 || prune.RemovedStressTransitionRows < 0 ||
+		!validSHA256Hex(prune.ObservationDigestSHA256) || !validSHA256Hex(prune.EventDigestSHA256) {
+		return fmt.Errorf("schema upgrade operational prune summary is invalid")
+	}
+	if prune.RemovedObservationRows == 0 && prune.RemovedObservationPayloadBytes != 0 ||
+		prune.RemovedEventRows == 0 && prune.RemovedEventPayloadBytes != 0 {
+		return fmt.Errorf("zero-row operational prune reports payload bytes")
+	}
+	return nil
+}
+
+func validateStatementVersionDedup(dedup corestore.StatementVersionDedupSummary) error {
+	if dedup.MigrationVersion != statementVersionDedupMigrationVersion ||
+		dedup.MigrationName != statementVersionDedupMigrationName ||
+		dedup.Selector != statementVersionDedupReceiptSelector {
+		return fmt.Errorf("schema upgrade maintenance is not the authorized statement-version dedup")
+	}
+	if dedup.RemovedEquityDayRows < 0 || dedup.RemovedRecordRows < 0 || dedup.RemovedMetadataRows < 0 ||
+		dedup.RemovedPayloadBytes < 0 || !validSHA256Hex(dedup.OrderedDigestSHA256) {
+		return fmt.Errorf("schema upgrade statement-version dedup summary is invalid")
+	}
+	if !statementVersionDedupSummaryRemovedRows(dedup) && dedup.RemovedPayloadBytes != 0 {
+		return fmt.Errorf("zero-row statement-version dedup reports payload bytes")
 	}
 	return nil
 }

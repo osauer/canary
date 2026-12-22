@@ -137,6 +137,10 @@ func EnsureCurrent(ctx context.Context, databasePath string, minimum *corestore.
 	return ensureCoreStoreSchemaCurrentWithOps(ctx, databasePath, minimum, now, productionCoreSchemaUpgradeOps())
 }
 
+// ensureCoreStoreSchemaCurrentWithOps upgrades the authority at databasePath,
+// or resumes the upgrade its manifest records. Each step ends at a durable
+// boundary, so a crash after any of them resumes from the manifest: intent,
+// candidate, watermark, quiesced source, rename, directory sync, verification.
 func ensureCoreStoreSchemaCurrentWithOps(
 	ctx context.Context,
 	databasePath string,
@@ -158,63 +162,19 @@ func ensureCoreStoreSchemaCurrentWithOps(
 		return nil, fmt.Errorf("schema upgrade requires the existing anti-rollback watermark")
 	}
 
+	run := &coreSchemaUpgradeRun{path: path, minimum: minimum, ops: ops}
 	manifest, exists, err := loadCoreSchemaUpgradeManifest(path)
 	if err != nil {
 		return nil, err
 	}
+	run.manifest = manifest
 	if !exists {
-		inspection, err := ops.inspect(ctx, corestore.InspectOptions{Path: path, MinimumHead: minimum})
-		if err != nil {
-			return nil, fmt.Errorf("inspect daemon schema before upgrade: %w", err)
-		}
-		if inspection.Status == corestore.InspectionCurrent {
-			head := inspection.Head
-			return &head, nil
-		}
-		if inspection.Status != corestore.InspectionUpgradeRequired || inspection.SchemaVersion >= inspection.TargetVersion {
-			return nil, fmt.Errorf("daemon schema inspection returned invalid upgrade state")
-		}
-		expectedTransition, err := corestore.ExpectedUpgradeHeadTransition(inspection.SchemaVersion, inspection.TargetVersion)
-		if err != nil {
-			return nil, fmt.Errorf("resolve daemon schema upgrade head transition: %w", err)
-		}
-		if inspection.HeadTransition != expectedTransition {
-			return nil, rpc.Defect(fmt.Errorf("daemon schema inspection returned inconsistent authority-head transition"))
-		}
-		if err := ensureCoreSchemaUpgradeSpace(path, "candidate preparation", ops.availableBytes); err != nil {
-			return nil, err
-		}
-		// Close the ordinary commit-observer crash window before binding the
-		// upgrade intent. From this point the manifest requires exact equality.
-		if inspection.Head != *minimum {
-			if err := stateio.WriteAuthorityWatermark(path+".head", inspection.Head); err != nil {
-				return nil, fmt.Errorf("synchronize pre-upgrade authority watermark: %w", err)
-			}
-			minimum = authorityHeadPointer(inspection.Head)
-		}
-		id, err := newCoreSchemaUpgradeID()
-		if err != nil {
-			return nil, err
-		}
-		manifest = coreSchemaUpgradeManifest{
-			Version:        coreSchemaUpgradeManifestVersion,
-			UpgradeID:      id,
-			Status:         coreSchemaUpgradePreparing,
-			CreatedAt:      now.UTC(),
-			SourceVersion:  inspection.SchemaVersion,
-			TargetVersion:  inspection.TargetVersion,
-			SourceHead:     inspection.Head,
-			HeadTransition: expectedTransition,
-		}
-		if err := writeCoreSchemaUpgradeManifest(path, manifest); err != nil {
-			return nil, err
-		}
-		if err := ops.reached(coreSchemaPhaseIntent); err != nil {
-			return nil, err
+		if current, err := run.recordIntent(ctx, now); err != nil || current != nil {
+			return current, err
 		}
 	}
 
-	artifacts, err := coreSchemaUpgradeArtifactPaths(path, manifest)
+	run.artifacts, err = coreSchemaUpgradeArtifactPaths(path, run.manifest)
 	if err != nil {
 		return nil, err
 	}
@@ -222,207 +182,295 @@ func ensureCoreStoreSchemaCurrentWithOps(
 	if err != nil {
 		return nil, fmt.Errorf("inspect live authority while resuming schema upgrade: %w", err)
 	}
-	currentTargetVersion := live.TargetVersion
+	continueToCurrent := live.TargetVersion > run.manifest.TargetVersion
 
-	if manifest.CandidateHead != nil && live.SchemaVersion == manifest.TargetVersion && live.Head == *manifest.CandidateHead {
-		published, err := inspectCoreSchemaUpgradeAtManifestTarget(ctx, path, manifest, ops)
+	if run.manifest.CandidateHead != nil && live.SchemaVersion == run.manifest.TargetVersion && live.Head == *run.manifest.CandidateHead {
+		published, err := inspectCoreSchemaUpgradeAtManifestTarget(ctx, path, run.manifest, ops)
 		if err != nil {
 			return nil, err
 		}
 		return finalizePublishedCoreSchemaUpgrade(
-			ctx, path, minimum, manifest, artifacts, published,
-			currentTargetVersion > manifest.TargetVersion, now, ops,
+			ctx, path, run.minimum, run.manifest, run.artifacts, published, continueToCurrent, now, ops,
 		)
 	}
-	if live.SchemaVersion != manifest.SourceVersion || live.Head != manifest.SourceHead {
+	if live.SchemaVersion != run.manifest.SourceVersion || live.Head != run.manifest.SourceHead {
 		return nil, fmt.Errorf("schema upgrade live authority does not match recorded source or candidate")
 	}
-	if live.TargetVersion < manifest.TargetVersion || live.Status != corestore.InspectionUpgradeRequired {
+	if live.TargetVersion < run.manifest.TargetVersion || live.Status != corestore.InspectionUpgradeRequired {
 		return nil, fmt.Errorf("schema upgrade source is not upgradeable to its recorded target")
 	}
 
-	if manifest.Status == coreSchemaUpgradePreparing {
-		if *minimum != manifest.SourceHead {
-			return nil, fmt.Errorf("preparing schema upgrade watermark does not match source head")
-		}
-		// The full two-footprint preflight is intentionally only before durable
-		// intent. A resume may already own validated candidate/backup bytes that
-		// consume that allowance; PrepareUpgrade removes all unbound artifacts,
-		// rebuilds from the exact source, and reports any genuinely new ENOSPC
-		// without demanding the space twice.
-		result, err := ops.prepare(ctx, corestore.UpgradeOptions{
-			SourcePath:            path,
-			BackupPath:            artifacts.backup,
-			CandidatePath:         artifacts.candidate,
-			TargetVersion:         manifest.TargetVersion,
-			MinimumHead:           authorityHeadPointer(manifest.SourceHead),
-			ReplaceCandidate:      true,
-			ResetUnboundArtifacts: true,
-		})
-		if err != nil {
-			return nil, fmt.Errorf(
-				"prepare daemon schema upgrade: %w",
-				coreSchemaUpgradeNoSpaceError(path, "candidate preparation", ops.availableBytes, err),
-			)
-		}
-		if err := validatePreparedCoreSchemaUpgrade(manifest, artifacts, result); err != nil {
-			return nil, err
-		}
-		maintenance, err := coreSchemaUpgradeMaintenanceFromResult(result)
-		if err != nil {
-			return nil, err
-		}
-		backupDigest, backupBytes, err := hashPrivateUpgradeArtifact(artifacts.backup)
-		if err != nil {
-			return nil, fmt.Errorf("fingerprint schema upgrade backup: %w", err)
-		}
-		candidateDigest, candidateBytes, err := hashPrivateUpgradeArtifact(artifacts.candidate)
-		if err != nil {
-			return nil, fmt.Errorf("fingerprint schema upgrade candidate: %w", err)
-		}
-		candidateHead := result.Candidate.Head
-		manifest.Status = coreSchemaUpgradeReady
-		manifest.CandidateHead = &candidateHead
-		if manifest.Version >= coreSchemaUpgradeManifestVersion {
-			manifest.HeadTransition = result.HeadTransition
-		}
-		manifest.BackupSHA256 = backupDigest
-		manifest.BackupBytes = backupBytes
-		manifest.CandidateSHA256 = candidateDigest
-		manifest.CandidateBytes = candidateBytes
-		manifest.Maintenance = maintenance
-		if err := writeCoreSchemaUpgradeManifest(path, manifest); err != nil {
-			return nil, err
-		}
-		if err := ops.reached(coreSchemaPhaseCandidate); err != nil {
+	if run.manifest.Status == coreSchemaUpgradePreparing {
+		if err := run.prepareCandidate(ctx); err != nil {
 			return nil, err
 		}
 	}
-	if manifest.Status != coreSchemaUpgradeReady || manifest.CandidateHead == nil {
+	if run.manifest.Status != coreSchemaUpgradeReady || run.manifest.CandidateHead == nil {
 		return nil, fmt.Errorf("schema upgrade manifest is not publishable")
 	}
-
-	if err := verifyCoreSchemaUpgradeArtifacts(ctx, manifest, artifacts, ops); err != nil {
-		// Before the watermark is armed, a missing unpublished candidate can
-		// be rebuilt from the immutable verified backup. Changed artifacts are
-		// never accepted or overwritten here.
-		if coreSchemaUpgradeHeadTransition(manifest) == corestore.UpgradeHeadTransitionPreserve {
-			return nil, err
-		}
-		candidateMissing, missingErr := upgradeArtifactMissing(artifacts.candidate)
-		if missingErr != nil {
-			return nil, missingErr
-		}
-		if *minimum != manifest.SourceHead || !candidateMissing {
-			return nil, err
-		}
-		result, prepareErr := ops.prepare(ctx, corestore.UpgradeOptions{
-			SourcePath:       path,
-			BackupPath:       artifacts.backup,
-			CandidatePath:    artifacts.candidate,
-			TargetVersion:    manifest.TargetVersion,
-			MinimumHead:      authorityHeadPointer(manifest.SourceHead),
-			ReplaceCandidate: true,
-		})
-		if prepareErr != nil {
-			return nil, fmt.Errorf(
-				"rebuild unpublished schema upgrade candidate: %w",
-				coreSchemaUpgradeNoSpaceError(path, "candidate rebuild", ops.availableBytes, prepareErr),
-			)
-		}
-		if err := validatePreparedCoreSchemaUpgrade(manifest, artifacts, result); err != nil {
-			return nil, err
-		}
-		maintenance, maintenanceErr := coreSchemaUpgradeMaintenanceFromResult(result)
-		if maintenanceErr != nil {
-			return nil, maintenanceErr
-		}
-		if !equalCoreSchemaUpgradeMaintenance(manifest.Maintenance, maintenance) || result.HeadTransition != coreSchemaUpgradeHeadTransition(manifest) {
-			return nil, fmt.Errorf("rebuilt schema upgrade changed immutable maintenance metadata")
-		}
-		candidateDigest, candidateBytes, hashErr := hashPrivateUpgradeArtifact(artifacts.candidate)
-		if hashErr != nil {
-			return nil, hashErr
-		}
-		manifest.CandidateSHA256 = candidateDigest
-		manifest.CandidateBytes = candidateBytes
-		if err := writeCoreSchemaUpgradeManifest(path, manifest); err != nil {
-			return nil, err
-		}
-		if err := verifyCoreSchemaUpgradeArtifacts(ctx, manifest, artifacts, ops); err != nil {
+	if err := verifyCoreSchemaUpgradeArtifacts(ctx, run.manifest, run.artifacts, ops); err != nil {
+		if err := run.rebuildLostCandidate(ctx, err); err != nil {
 			return nil, err
 		}
 	}
+	if err := run.armWatermark(); err != nil {
+		return nil, err
+	}
+	published, err := run.publishCandidate(ctx)
+	if err != nil {
+		return nil, err
+	}
+	return finalizePublishedCoreSchemaUpgrade(
+		ctx, path, run.minimum, run.manifest, run.artifacts, published, continueToCurrent, now, ops,
+	)
+}
 
-	candidateHead := *manifest.CandidateHead
-	if coreSchemaUpgradeHeadTransition(manifest) == corestore.UpgradeHeadTransitionPreserve {
-		if candidateHead != manifest.SourceHead || *minimum != manifest.SourceHead {
-			return nil, fmt.Errorf("head-preserving schema upgrade changed authority or watermark identity")
+// coreSchemaUpgradeRun is one upgrade between its durable boundaries.
+type coreSchemaUpgradeRun struct {
+	path string
+	// minimum is the anti-rollback watermark as it is on disk.
+	minimum *corestore.AuthorityHead
+	// manifest is the durable upgrade record as last written or loaded, and
+	// artifacts the paths derived from it.
+	manifest  coreSchemaUpgradeManifest
+	artifacts coreSchemaUpgradeArtifacts
+	ops       coreSchemaUpgradeOps
+}
+
+// recordIntent makes the intent to upgrade durable: from here the manifest
+// binds the source and target. A schema that is already current returns its
+// head and writes nothing.
+func (r *coreSchemaUpgradeRun) recordIntent(ctx context.Context, now time.Time) (current *corestore.AuthorityHead, err error) {
+	inspection, err := r.ops.inspect(ctx, corestore.InspectOptions{Path: r.path, MinimumHead: r.minimum})
+	if err != nil {
+		return nil, fmt.Errorf("inspect daemon schema before upgrade: %w", err)
+	}
+	if inspection.Status == corestore.InspectionCurrent {
+		head := inspection.Head
+		return &head, nil
+	}
+	if inspection.Status != corestore.InspectionUpgradeRequired || inspection.SchemaVersion >= inspection.TargetVersion {
+		return nil, fmt.Errorf("daemon schema inspection returned invalid upgrade state")
+	}
+	expectedTransition, err := corestore.ExpectedUpgradeHeadTransition(inspection.SchemaVersion, inspection.TargetVersion)
+	if err != nil {
+		return nil, fmt.Errorf("resolve daemon schema upgrade head transition: %w", err)
+	}
+	if inspection.HeadTransition != expectedTransition {
+		return nil, rpc.Defect(fmt.Errorf("daemon schema inspection returned inconsistent authority-head transition"))
+	}
+	if err := ensureCoreSchemaUpgradeSpace(r.path, "candidate preparation", r.ops.availableBytes); err != nil {
+		return nil, err
+	}
+	// Close the ordinary commit-observer crash window before binding the
+	// upgrade intent. From this point the manifest requires exact equality.
+	if inspection.Head != *r.minimum {
+		if err := stateio.WriteAuthorityWatermark(r.path+".head", inspection.Head); err != nil {
+			return nil, fmt.Errorf("synchronize pre-upgrade authority watermark: %w", err)
+		}
+		r.minimum = authorityHeadPointer(inspection.Head)
+	}
+	id, err := newCoreSchemaUpgradeID()
+	if err != nil {
+		return nil, err
+	}
+	r.manifest = coreSchemaUpgradeManifest{
+		Version:        coreSchemaUpgradeManifestVersion,
+		UpgradeID:      id,
+		Status:         coreSchemaUpgradePreparing,
+		CreatedAt:      now.UTC(),
+		SourceVersion:  inspection.SchemaVersion,
+		TargetVersion:  inspection.TargetVersion,
+		SourceHead:     inspection.Head,
+		HeadTransition: expectedTransition,
+	}
+	if err := writeCoreSchemaUpgradeManifest(r.path, r.manifest); err != nil {
+		return nil, err
+	}
+	return nil, r.ops.reached(coreSchemaPhaseIntent)
+}
+
+// prepareCandidate builds the source backup and the upgraded candidate from
+// the exact recorded source and binds their fingerprints into the manifest,
+// which is then ready to publish.
+func (r *coreSchemaUpgradeRun) prepareCandidate(ctx context.Context) error {
+	if *r.minimum != r.manifest.SourceHead {
+		return fmt.Errorf("preparing schema upgrade watermark does not match source head")
+	}
+	// The full two-footprint preflight is intentionally only before durable
+	// intent. A resume may already own validated candidate/backup bytes that
+	// consume that allowance; PrepareUpgrade removes all unbound artifacts,
+	// rebuilds from the exact source, and reports any genuinely new ENOSPC
+	// without demanding the space twice.
+	result, err := r.ops.prepare(ctx, corestore.UpgradeOptions{
+		SourcePath:            r.path,
+		BackupPath:            r.artifacts.backup,
+		CandidatePath:         r.artifacts.candidate,
+		TargetVersion:         r.manifest.TargetVersion,
+		MinimumHead:           authorityHeadPointer(r.manifest.SourceHead),
+		ReplaceCandidate:      true,
+		ResetUnboundArtifacts: true,
+	})
+	if err != nil {
+		return fmt.Errorf(
+			"prepare daemon schema upgrade: %w",
+			coreSchemaUpgradeNoSpaceError(r.path, "candidate preparation", r.ops.availableBytes, err),
+		)
+	}
+	if err := validatePreparedCoreSchemaUpgrade(r.manifest, r.artifacts, result); err != nil {
+		return err
+	}
+	maintenance, err := coreSchemaUpgradeMaintenanceFromResult(result)
+	if err != nil {
+		return err
+	}
+	backupDigest, backupBytes, err := hashPrivateUpgradeArtifact(r.artifacts.backup)
+	if err != nil {
+		return fmt.Errorf("fingerprint schema upgrade backup: %w", err)
+	}
+	candidateDigest, candidateBytes, err := hashPrivateUpgradeArtifact(r.artifacts.candidate)
+	if err != nil {
+		return fmt.Errorf("fingerprint schema upgrade candidate: %w", err)
+	}
+	candidateHead := result.Candidate.Head
+	r.manifest.Status = coreSchemaUpgradeReady
+	r.manifest.CandidateHead = &candidateHead
+	if r.manifest.Version >= coreSchemaUpgradeManifestVersion {
+		r.manifest.HeadTransition = result.HeadTransition
+	}
+	r.manifest.BackupSHA256 = backupDigest
+	r.manifest.BackupBytes = backupBytes
+	r.manifest.CandidateSHA256 = candidateDigest
+	r.manifest.CandidateBytes = candidateBytes
+	r.manifest.Maintenance = maintenance
+	if err := writeCoreSchemaUpgradeManifest(r.path, r.manifest); err != nil {
+		return err
+	}
+	return r.ops.reached(coreSchemaPhaseCandidate)
+}
+
+// rebuildLostCandidate answers artifacts that failed verification with
+// verifyErr. Before the watermark is armed, a missing unpublished candidate
+// can be rebuilt from the immutable verified backup. Changed artifacts are
+// never accepted or overwritten here: they return verifyErr.
+func (r *coreSchemaUpgradeRun) rebuildLostCandidate(ctx context.Context, verifyErr error) error {
+	if coreSchemaUpgradeHeadTransition(r.manifest) == corestore.UpgradeHeadTransitionPreserve {
+		return verifyErr
+	}
+	candidateMissing, err := upgradeArtifactMissing(r.artifacts.candidate)
+	if err != nil {
+		return err
+	}
+	if *r.minimum != r.manifest.SourceHead || !candidateMissing {
+		return verifyErr
+	}
+	result, err := r.ops.prepare(ctx, corestore.UpgradeOptions{
+		SourcePath:       r.path,
+		BackupPath:       r.artifacts.backup,
+		CandidatePath:    r.artifacts.candidate,
+		TargetVersion:    r.manifest.TargetVersion,
+		MinimumHead:      authorityHeadPointer(r.manifest.SourceHead),
+		ReplaceCandidate: true,
+	})
+	if err != nil {
+		return fmt.Errorf(
+			"rebuild unpublished schema upgrade candidate: %w",
+			coreSchemaUpgradeNoSpaceError(r.path, "candidate rebuild", r.ops.availableBytes, err),
+		)
+	}
+	if err := validatePreparedCoreSchemaUpgrade(r.manifest, r.artifacts, result); err != nil {
+		return err
+	}
+	maintenance, err := coreSchemaUpgradeMaintenanceFromResult(result)
+	if err != nil {
+		return err
+	}
+	if !equalCoreSchemaUpgradeMaintenance(r.manifest.Maintenance, maintenance) || result.HeadTransition != coreSchemaUpgradeHeadTransition(r.manifest) {
+		return fmt.Errorf("rebuilt schema upgrade changed immutable maintenance metadata")
+	}
+	candidateDigest, candidateBytes, err := hashPrivateUpgradeArtifact(r.artifacts.candidate)
+	if err != nil {
+		return err
+	}
+	r.manifest.CandidateSHA256 = candidateDigest
+	r.manifest.CandidateBytes = candidateBytes
+	if err := writeCoreSchemaUpgradeManifest(r.path, r.manifest); err != nil {
+		return err
+	}
+	return verifyCoreSchemaUpgradeArtifacts(ctx, r.manifest, r.artifacts, r.ops)
+}
+
+// armWatermark moves the anti-rollback watermark to the candidate's head
+// before the candidate is published, so the source can no longer pass for
+// current.
+func (r *coreSchemaUpgradeRun) armWatermark() error {
+	candidateHead := *r.manifest.CandidateHead
+	if coreSchemaUpgradeHeadTransition(r.manifest) == corestore.UpgradeHeadTransitionPreserve {
+		if candidateHead != r.manifest.SourceHead || *r.minimum != r.manifest.SourceHead {
+			return fmt.Errorf("head-preserving schema upgrade changed authority or watermark identity")
 		}
 		// No watermark bytes are written for maintenance-only publication.
 		// This phase is still the durable publication-authorization boundary
 		// used by crash tests and recovery sequencing.
-		if err := ops.reached(coreSchemaPhaseWatermark); err != nil {
-			return nil, err
-		}
-	} else {
-		switch *minimum {
-		case manifest.SourceHead:
-			if err := stateio.WriteAuthorityWatermark(path+".head", candidateHead); err != nil {
-				return nil, fmt.Errorf("arm upgraded authority watermark: %w", err)
-			}
-			minimum = authorityHeadPointer(candidateHead)
-			if err := ops.reached(coreSchemaPhaseWatermark); err != nil {
-				return nil, err
-			}
-		case candidateHead:
-			// Crash recovery after the watermark was armed.
-		default:
-			return nil, fmt.Errorf("schema upgrade watermark matches neither source nor candidate head")
-		}
+		return r.ops.reached(coreSchemaPhaseWatermark)
 	}
+	switch *r.minimum {
+	case r.manifest.SourceHead:
+		if err := stateio.WriteAuthorityWatermark(r.path+".head", candidateHead); err != nil {
+			return fmt.Errorf("arm upgraded authority watermark: %w", err)
+		}
+		r.minimum = authorityHeadPointer(candidateHead)
+		return r.ops.reached(coreSchemaPhaseWatermark)
+	case candidateHead:
+		// Crash recovery after the watermark was armed.
+		return nil
+	default:
+		return fmt.Errorf("schema upgrade watermark matches neither source nor candidate head")
+	}
+}
 
-	if err := verifyCoreSchemaUpgradeArtifacts(ctx, manifest, artifacts, ops); err != nil {
-		return nil, fmt.Errorf("reverify armed schema upgrade artifacts: %w", err)
+// publishCandidate quiesces the source and renames the candidate over it,
+// verifying both artifacts again before each of the two, then syncs the
+// directory and returns the published authority's inspection.
+func (r *coreSchemaUpgradeRun) publishCandidate(ctx context.Context) (corestore.Inspection, error) {
+	if err := verifyCoreSchemaUpgradeArtifacts(ctx, r.manifest, r.artifacts, r.ops); err != nil {
+		return corestore.Inspection{}, fmt.Errorf("reverify armed schema upgrade artifacts: %w", err)
 	}
-	quiesced, err := ops.quiesce(ctx, corestore.QuiesceOptions{
-		Path: path, ExpectedSchemaVersion: manifest.SourceVersion, ExpectedHead: manifest.SourceHead,
+	quiesced, err := r.ops.quiesce(ctx, corestore.QuiesceOptions{
+		Path: r.path, ExpectedSchemaVersion: r.manifest.SourceVersion, ExpectedHead: r.manifest.SourceHead,
 	})
 	if err != nil {
-		return nil, fmt.Errorf("quiesce source authority for schema publication: %w", err)
+		return corestore.Inspection{}, fmt.Errorf("quiesce source authority for schema publication: %w", err)
 	}
-	if quiesced.SchemaVersion != manifest.SourceVersion || quiesced.Head != manifest.SourceHead {
-		return nil, fmt.Errorf("quiesced schema upgrade source identity changed")
+	if quiesced.SchemaVersion != r.manifest.SourceVersion || quiesced.Head != r.manifest.SourceHead {
+		return corestore.Inspection{}, fmt.Errorf("quiesced schema upgrade source identity changed")
 	}
-	if err := ops.reached(coreSchemaPhaseQuiesced); err != nil {
-		return nil, err
+	if err := r.ops.reached(coreSchemaPhaseQuiesced); err != nil {
+		return corestore.Inspection{}, err
 	}
-	if err := verifyCoreSchemaUpgradeArtifacts(ctx, manifest, artifacts, ops); err != nil {
-		return nil, fmt.Errorf("reverify schema candidate after source checkpoint: %w", err)
+	if err := verifyCoreSchemaUpgradeArtifacts(ctx, r.manifest, r.artifacts, r.ops); err != nil {
+		return corestore.Inspection{}, fmt.Errorf("reverify schema candidate after source checkpoint: %w", err)
 	}
-	if err := os.Rename(artifacts.candidate, path); err != nil {
-		return nil, fmt.Errorf("publish upgraded daemon authority: %w", err)
+	if err := os.Rename(r.artifacts.candidate, r.path); err != nil {
+		return corestore.Inspection{}, fmt.Errorf("publish upgraded daemon authority: %w", err)
 	}
-	if err := ops.reached(coreSchemaPhaseRenamed); err != nil {
-		return nil, err
+	if err := r.ops.reached(coreSchemaPhaseRenamed); err != nil {
+		return corestore.Inspection{}, err
 	}
-	if err := stateio.SyncPrivateDirectory(filepath.Dir(path)); err != nil {
-		return nil, fmt.Errorf("sync upgraded authority publication: %w", err)
+	if err := stateio.SyncPrivateDirectory(filepath.Dir(r.path)); err != nil {
+		return corestore.Inspection{}, fmt.Errorf("sync upgraded authority publication: %w", err)
 	}
-	if err := ops.reached(coreSchemaPhaseSynced); err != nil {
-		return nil, err
+	if err := r.ops.reached(coreSchemaPhaseSynced); err != nil {
+		return corestore.Inspection{}, err
 	}
-	published, err := inspectCoreSchemaUpgradeAtManifestTarget(ctx, path, manifest, ops)
+	published, err := inspectCoreSchemaUpgradeAtManifestTarget(ctx, r.path, r.manifest, r.ops)
 	if err != nil {
-		return nil, fmt.Errorf("verify published schema upgrade: %w", err)
+		return corestore.Inspection{}, fmt.Errorf("verify published schema upgrade: %w", err)
 	}
-	if published.Status != corestore.InspectionCurrent || published.SchemaVersion != manifest.TargetVersion || published.Head != candidateHead {
-		return nil, fmt.Errorf("published schema upgrade identity is invalid")
+	if published.Status != corestore.InspectionCurrent || published.SchemaVersion != r.manifest.TargetVersion || published.Head != *r.manifest.CandidateHead {
+		return corestore.Inspection{}, fmt.Errorf("published schema upgrade identity is invalid")
 	}
-	return finalizePublishedCoreSchemaUpgrade(
-		ctx, path, minimum, manifest, artifacts, published,
-		currentTargetVersion > manifest.TargetVersion, now, ops,
-	)
+	return published, nil
 }
 
 func finalizePublishedCoreSchemaUpgrade(

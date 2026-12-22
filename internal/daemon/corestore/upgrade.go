@@ -1215,6 +1215,9 @@ func checkpointUpgradeWorkingSnapshot(ctx context.Context, db *sql.DB, path stri
 	return nil
 }
 
+// migratePendingAtomicallyDetailed runs every pending migration of plan, its
+// ledger row, the version stamp and the authority-head step in one
+// transaction. Any failure rolls all of it back.
 func migratePendingAtomicallyDetailed(ctx context.Context, db *sql.DB, plan []migration, now time.Time) (pendingMigrationExecution, error) {
 	if err := validateMigrationPlan(plan); err != nil {
 		return pendingMigrationExecution{}, err
@@ -1250,155 +1253,14 @@ func migratePendingAtomicallyDetailed(ctx context.Context, db *sql.DB, plan []mi
 	}
 	maintenance := UpgradeMaintenanceResult{}
 	stamp := formatTime(now)
-	for next := version + 1; next <= len(plan); next++ {
-		m := plan[next-1]
-		var observationSummary *ObservationDiscardSummary
-		var eventSummary *EventDiscardSummary
-		var operationalSummary *OperationalPruneSummary
-		var statementSummary *StatementVersionDedupSummary
-		if m.maintenance != nil && m.maintenance.ObservationDiscard != nil {
-			computed, err := summarizeObservationDiscard(ctx, tx, m)
-			if err != nil {
-				return fail(fmt.Errorf("summarize migration %d observation discard: %w", next, err))
-			}
-			observationSummary = &computed
-		}
-		if m.maintenance != nil && m.maintenance.EventDiscard != nil {
-			computed, err := summarizeEventDiscard(ctx, tx, m)
-			if err != nil {
-				return fail(fmt.Errorf("summarize migration %d event discard: %w", next, err))
-			}
-			eventSummary = &computed
-		}
-		if m.maintenance != nil && m.maintenance.OperationalPrune != nil {
-			computed, err := summarizeOperationalPrune(ctx, tx, m)
-			if err != nil {
-				return fail(fmt.Errorf("summarize migration %d operational prune: %w", next, err))
-			}
-			operationalSummary = &computed
-		}
-		if m.maintenance != nil && m.maintenance.StatementDedup != nil {
-			computed, err := summarizeStatementVersionDedup(ctx, tx, m)
-			if err != nil {
-				return fail(fmt.Errorf("summarize migration %d statement dedup: %w", next, err))
-			}
-			statementSummary = &computed
-		}
-		for _, stmt := range m.statements {
-			result, err := tx.ExecContext(ctx, stmt)
-			if err != nil {
-				return fail(fmt.Errorf("apply migration %d: %w", next, err))
-			}
-			if observationSummary != nil && stmt == observationDiscardDeleteStatement(observationSummary.Selector) {
-				affected, err := result.RowsAffected()
-				if err != nil {
-					return fail(fmt.Errorf("count migration %d discarded rows: %w", next, err))
-				}
-				if affected != observationSummary.RemovedRows {
-					return fail(fmt.Errorf("migration %d discarded %d observation rows after summarizing %d", next, affected, observationSummary.RemovedRows))
-				}
-			}
-			if eventSummary != nil && stmt == eventDiscardDeleteStatement(eventSummary.Selector) {
-				affected, err := result.RowsAffected()
-				if err != nil {
-					return fail(fmt.Errorf("count migration %d discarded event rows: %w", next, err))
-				}
-				if affected != eventSummary.RemovedRows {
-					return fail(fmt.Errorf("migration %d discarded %d event rows after summarizing %d", next, affected, eventSummary.RemovedRows))
-				}
-			}
-			if operationalSummary != nil {
-				operationalStatements := betaOperationalPruneStatements()
-				var expected int64 = -1
-				switch stmt {
-				case operationalStatements[6]:
-					expected = operationalSummary.RemovedObservationRows
-				case operationalStatements[7]:
-					expected = operationalSummary.RemovedRegimeIndicatorRows
-				case operationalStatements[8]:
-					expected = operationalSummary.RemovedRegimeDecisionRows
-				case operationalStatements[9]:
-					expected = operationalSummary.RemovedRuleTransitionRows
-				case operationalStatements[10]:
-					expected = operationalSummary.RemovedStressTransitionRows
-				case operationalStatements[11]:
-					expected = operationalSummary.RemovedEventRows
-				}
-				if expected >= 0 {
-					affected, err := result.RowsAffected()
-					if err != nil {
-						return fail(fmt.Errorf("count migration %d operational prune rows: %w", next, err))
-					}
-					if affected != expected {
-						return fail(fmt.Errorf("migration %d operational prune removed %d rows after summarizing %d", next, affected, expected))
-					}
-				}
-			}
-			if statementSummary != nil && strings.HasPrefix(stmt, "DELETE ") {
-				expected := statementVersionDedupExpectedRows(*statementSummary, stmt)
-				affected, err := result.RowsAffected()
-				if err != nil {
-					return fail(fmt.Errorf("count migration %d statement dedup rows: %w", next, err))
-				}
-				if expected < 0 || affected != expected {
-					return fail(fmt.Errorf("migration %d statement dedup removed %d rows after summarizing %d", next, affected, expected))
-				}
-			}
-		}
-		if observationSummary != nil {
-			if err := verifyObservationDiscardAbsent(ctx, tx, observationSummary.Selector); err != nil {
-				return fail(fmt.Errorf("verify migration %d observation discard: %w", next, err))
-			}
-			maintenance.Discards = append(maintenance.Discards, *observationSummary)
-			if effect.retireSourceBackup && observationSummary.RemovedRows > 0 {
-				maintenance.SourceBackupRetirementRequired = true
-			}
-		}
-		if eventSummary != nil {
-			if err := verifyEventDiscardAbsent(ctx, tx, eventSummary.Selector); err != nil {
-				return fail(fmt.Errorf("verify migration %d event discard: %w", next, err))
-			}
-			maintenance.EventDiscards = append(maintenance.EventDiscards, *eventSummary)
-			if effect.retireSourceBackup && eventSummary.RemovedRows > 0 {
-				maintenance.SourceBackupRetirementRequired = true
-			}
-		}
-		if operationalSummary != nil {
-			if err := verifyOperationalPruneAbsent(ctx, tx, operationalSummary.Selector); err != nil {
-				return fail(fmt.Errorf("verify migration %d operational prune: %w", next, err))
-			}
-			maintenance.OperationalPrunes = append(maintenance.OperationalPrunes, *operationalSummary)
-			if effect.retireSourceBackup && operationalPruneRemovedRows(*operationalSummary) {
-				maintenance.SourceBackupRetirementRequired = true
-			}
-		}
-		if statementSummary != nil {
-			if err := verifyStatementVersionDedupAbsent(ctx, tx, statementSummary.Selector); err != nil {
-				return fail(fmt.Errorf("verify migration %d statement dedup: %w", next, err))
-			}
-			maintenance.StatementVersionDedups = append(maintenance.StatementVersionDedups, *statementSummary)
-			if effect.retireSourceBackup && statementVersionDedupRemovedRows(*statementSummary) {
-				maintenance.SourceBackupRetirementRequired = true
-			}
-		}
-		if _, err := tx.ExecContext(ctx, `INSERT INTO schema_migrations(version,name,checksum,applied_at) VALUES (?,?,?,?)`, m.version, m.name, migrationChecksum(m), stamp); err != nil {
-			return fail(fmt.Errorf("record migration %d: %w", next, err))
+	for _, m := range plan[version:] {
+		if err := applyPendingMigrationTx(ctx, tx, m, effect, stamp, &maintenance); err != nil {
+			return fail(err)
 		}
 	}
-	if _, err := tx.ExecContext(ctx, fmt.Sprintf(`PRAGMA application_id = %d`, applicationID)); err != nil {
-		return fail(fmt.Errorf("stamp application identity: %w", err))
-	}
-	if _, err := tx.ExecContext(ctx, fmt.Sprintf(`PRAGMA user_version = %d`, len(plan))); err != nil {
-		return fail(fmt.Errorf("stamp schema version: %w", err))
-	}
-	if effect.headTransition == UpgradeHeadTransitionAdvanceOnce {
-		if _, err := tx.ExecContext(ctx, `UPDATE store_meta SET head_generation=head_generation+1, updated_at=? WHERE singleton=1`, stamp); err != nil {
-			return fail(fmt.Errorf("advance upgrade authority head: %w", err))
-		}
-	}
-	after, err := readAuthorityHead(ctx, tx)
+	after, err := stampUpgradedAuthorityTx(ctx, tx, len(plan), effect.headTransition, stamp)
 	if err != nil {
-		return fail(fmt.Errorf("read upgraded authority head: %w", err))
+		return fail(err)
 	}
 	if err := tx.Commit(); err != nil {
 		return pendingMigrationExecution{}, fmt.Errorf("commit atomic schema upgrade: %w", err)
@@ -1409,6 +1271,211 @@ func migratePendingAtomicallyDetailed(ctx context.Context, db *sql.DB, plan []mi
 		headTransition: effect.headTransition,
 		maintenance:    maintenance,
 	}, nil
+}
+
+// applyPendingMigrationTx runs one migration's statements and records it in
+// the ledger. A repair is summarized before it deletes, each delete must
+// remove exactly the summarized rows, and none may remain afterwards; only
+// then is the summary added to maintenance.
+func applyPendingMigrationTx(ctx context.Context, tx *sql.Tx, m migration, effect upgradePlanEffect, stamp string, maintenance *UpgradeMaintenanceResult) error {
+	repair, err := summarizeMigrationRepair(ctx, tx, m)
+	if err != nil {
+		return err
+	}
+	for _, stmt := range m.statements {
+		result, err := tx.ExecContext(ctx, stmt)
+		if err != nil {
+			return fmt.Errorf("apply migration %d: %w", m.version, err)
+		}
+		if err := repair.verifyRemovedRows(m.version, stmt, result); err != nil {
+			return err
+		}
+	}
+	if err := repair.complete(ctx, tx, m.version, effect.retireSourceBackup, maintenance); err != nil {
+		return err
+	}
+	if _, err := tx.ExecContext(ctx, `INSERT INTO schema_migrations(version,name,checksum,applied_at) VALUES (?,?,?,?)`, m.version, m.name, migrationChecksum(m), stamp); err != nil {
+		return fmt.Errorf("record migration %d: %w", m.version, err)
+	}
+	return nil
+}
+
+// stampUpgradedAuthorityTx stamps the application identity and the schema
+// version, advances the authority head when the plan requires it, and returns
+// the head the upgrade commits.
+func stampUpgradedAuthorityTx(ctx context.Context, tx *sql.Tx, version int, transition UpgradeHeadTransition, stamp string) (AuthorityHead, error) {
+	if _, err := tx.ExecContext(ctx, fmt.Sprintf(`PRAGMA application_id = %d`, applicationID)); err != nil {
+		return AuthorityHead{}, fmt.Errorf("stamp application identity: %w", err)
+	}
+	if _, err := tx.ExecContext(ctx, fmt.Sprintf(`PRAGMA user_version = %d`, version)); err != nil {
+		return AuthorityHead{}, fmt.Errorf("stamp schema version: %w", err)
+	}
+	if transition == UpgradeHeadTransitionAdvanceOnce {
+		if _, err := tx.ExecContext(ctx, `UPDATE store_meta SET head_generation=head_generation+1, updated_at=? WHERE singleton=1`, stamp); err != nil {
+			return AuthorityHead{}, fmt.Errorf("advance upgrade authority head: %w", err)
+		}
+	}
+	after, err := readAuthorityHead(ctx, tx)
+	if err != nil {
+		return AuthorityHead{}, fmt.Errorf("read upgraded authority head: %w", err)
+	}
+	return after, nil
+}
+
+// migrationRepair is what one migration's frozen data repairs will remove,
+// counted before its first statement runs. A repair the migration does not
+// carry is nil.
+type migrationRepair struct {
+	observation *ObservationDiscardSummary
+	event       *EventDiscardSummary
+	operational *OperationalPruneSummary
+	statement   *StatementVersionDedupSummary
+}
+
+func summarizeMigrationRepair(ctx context.Context, tx *sql.Tx, m migration) (migrationRepair, error) {
+	var repair migrationRepair
+	if m.maintenance == nil {
+		return repair, nil
+	}
+	if m.maintenance.ObservationDiscard != nil {
+		computed, err := summarizeObservationDiscard(ctx, tx, m)
+		if err != nil {
+			return migrationRepair{}, fmt.Errorf("summarize migration %d observation discard: %w", m.version, err)
+		}
+		repair.observation = &computed
+	}
+	if m.maintenance.EventDiscard != nil {
+		computed, err := summarizeEventDiscard(ctx, tx, m)
+		if err != nil {
+			return migrationRepair{}, fmt.Errorf("summarize migration %d event discard: %w", m.version, err)
+		}
+		repair.event = &computed
+	}
+	if m.maintenance.OperationalPrune != nil {
+		computed, err := summarizeOperationalPrune(ctx, tx, m)
+		if err != nil {
+			return migrationRepair{}, fmt.Errorf("summarize migration %d operational prune: %w", m.version, err)
+		}
+		repair.operational = &computed
+	}
+	if m.maintenance.StatementDedup != nil {
+		computed, err := summarizeStatementVersionDedup(ctx, tx, m)
+		if err != nil {
+			return migrationRepair{}, fmt.Errorf("summarize migration %d statement dedup: %w", m.version, err)
+		}
+		repair.statement = &computed
+	}
+	return repair, nil
+}
+
+// verifyRemovedRows refuses a repair's delete that removed another number of
+// rows than its summary counted. Other statements pass.
+func (r migrationRepair) verifyRemovedRows(version int, stmt string, result sql.Result) error {
+	if r.observation != nil && stmt == observationDiscardDeleteStatement(r.observation.Selector) {
+		affected, err := result.RowsAffected()
+		if err != nil {
+			return fmt.Errorf("count migration %d discarded rows: %w", version, err)
+		}
+		if affected != r.observation.RemovedRows {
+			return fmt.Errorf("migration %d discarded %d observation rows after summarizing %d", version, affected, r.observation.RemovedRows)
+		}
+	}
+	if r.event != nil && stmt == eventDiscardDeleteStatement(r.event.Selector) {
+		affected, err := result.RowsAffected()
+		if err != nil {
+			return fmt.Errorf("count migration %d discarded event rows: %w", version, err)
+		}
+		if affected != r.event.RemovedRows {
+			return fmt.Errorf("migration %d discarded %d event rows after summarizing %d", version, affected, r.event.RemovedRows)
+		}
+	}
+	if r.operational != nil {
+		if expected := operationalPruneExpectedRows(*r.operational, stmt); expected >= 0 {
+			affected, err := result.RowsAffected()
+			if err != nil {
+				return fmt.Errorf("count migration %d operational prune rows: %w", version, err)
+			}
+			if affected != expected {
+				return fmt.Errorf("migration %d operational prune removed %d rows after summarizing %d", version, affected, expected)
+			}
+		}
+	}
+	if r.statement != nil && strings.HasPrefix(stmt, "DELETE ") {
+		expected := statementVersionDedupExpectedRows(*r.statement, stmt)
+		affected, err := result.RowsAffected()
+		if err != nil {
+			return fmt.Errorf("count migration %d statement dedup rows: %w", version, err)
+		}
+		if expected < 0 || affected != expected {
+			return fmt.Errorf("migration %d statement dedup removed %d rows after summarizing %d", version, affected, expected)
+		}
+	}
+	return nil
+}
+
+// complete proves that no row a repair names is left, then adds its summary
+// to maintenance. A repair that removed rows requires the source backup's
+// retirement when the plan retires it.
+func (r migrationRepair) complete(ctx context.Context, tx *sql.Tx, version int, retireSourceBackup bool, maintenance *UpgradeMaintenanceResult) error {
+	if r.observation != nil {
+		if err := verifyObservationDiscardAbsent(ctx, tx, r.observation.Selector); err != nil {
+			return fmt.Errorf("verify migration %d observation discard: %w", version, err)
+		}
+		maintenance.Discards = append(maintenance.Discards, *r.observation)
+		if retireSourceBackup && r.observation.RemovedRows > 0 {
+			maintenance.SourceBackupRetirementRequired = true
+		}
+	}
+	if r.event != nil {
+		if err := verifyEventDiscardAbsent(ctx, tx, r.event.Selector); err != nil {
+			return fmt.Errorf("verify migration %d event discard: %w", version, err)
+		}
+		maintenance.EventDiscards = append(maintenance.EventDiscards, *r.event)
+		if retireSourceBackup && r.event.RemovedRows > 0 {
+			maintenance.SourceBackupRetirementRequired = true
+		}
+	}
+	if r.operational != nil {
+		if err := verifyOperationalPruneAbsent(ctx, tx, r.operational.Selector); err != nil {
+			return fmt.Errorf("verify migration %d operational prune: %w", version, err)
+		}
+		maintenance.OperationalPrunes = append(maintenance.OperationalPrunes, *r.operational)
+		if retireSourceBackup && operationalPruneRemovedRows(*r.operational) {
+			maintenance.SourceBackupRetirementRequired = true
+		}
+	}
+	if r.statement != nil {
+		if err := verifyStatementVersionDedupAbsent(ctx, tx, r.statement.Selector); err != nil {
+			return fmt.Errorf("verify migration %d statement dedup: %w", version, err)
+		}
+		maintenance.StatementVersionDedups = append(maintenance.StatementVersionDedups, *r.statement)
+		if retireSourceBackup && statementVersionDedupRemovedRows(*r.statement) {
+			maintenance.SourceBackupRetirementRequired = true
+		}
+	}
+	return nil
+}
+
+// operationalPruneExpectedRows returns how many rows a statement of the
+// operational prune must remove, or -1 when it removes none.
+func operationalPruneExpectedRows(summary OperationalPruneSummary, stmt string) int64 {
+	statements := betaOperationalPruneStatements()
+	switch stmt {
+	case statements[6]:
+		return summary.RemovedObservationRows
+	case statements[7]:
+		return summary.RemovedRegimeIndicatorRows
+	case statements[8]:
+		return summary.RemovedRegimeDecisionRows
+	case statements[9]:
+		return summary.RemovedRuleTransitionRows
+	case statements[10]:
+		return summary.RemovedStressTransitionRows
+	case statements[11]:
+		return summary.RemovedEventRows
+	default:
+		return -1
+	}
 }
 
 type contextQueryer interface {
