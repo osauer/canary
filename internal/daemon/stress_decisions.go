@@ -6,7 +6,6 @@ package daemon
 import (
 	"context"
 	"encoding/json"
-	"os"
 	"sync"
 	"time"
 
@@ -215,19 +214,7 @@ func (j *stressDecisionJournal) append(now time.Time, account, accountMode strin
 		return nil
 	}
 	j.lastFingerprint, j.lastWrite = fp, now
-	b = append(b, '\n')
-	if err := stateio.EnsurePrivateStateDir(j.path); err != nil {
-		return err
-	}
-	f, err := os.OpenFile(j.path, os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0o600)
-	if err != nil {
-		return err
-	}
-	if _, err := f.Write(b); err != nil {
-		_ = f.Close()
-		return err
-	}
-	return f.Close()
+	return stateio.AppendPrivateLine(j.path, b)
 }
 
 // startStressEvaluationLoop starts the daemon-owned Stress evaluator. The

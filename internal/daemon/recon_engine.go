@@ -136,16 +136,8 @@ func (s *Server) buildReconReportWithSnapshotContext(ctx context.Context) (*rpc.
 			s.warnf("reconciliation: retained Flex statement rejected: %s", problem)
 		}
 		res.Status = rpc.ReconStatusDegraded
-		health = append(health, rpc.SourceHealth{Source: "statements", Status: "degraded", Notes: []string{
-			rpc.ReconReportReasonResponseInvalid,
-			fmt.Sprintf("invalid_retained_statements=%d", len(problems)),
-			fmt.Sprintf("%s=%d", reconSkippedSiblingStatementsCount, skipped),
-		}})
-	} else {
-		health = append(health, rpc.SourceHealth{Source: "statements", Status: "ok", Notes: []string{
-			fmt.Sprintf("%s=%d", reconSkippedSiblingStatementsCount, skipped),
-		}})
 	}
+	health = append(health, retainedStatementsHealth(len(problems), skipped))
 
 	merged := mergeRetainedStatements(statements)
 	res.StatementAsOf = merged.statementAsOf
@@ -725,4 +717,19 @@ func reconReportID(exceptions, baseline, confirmed []rpc.ReconException, stateme
 		}
 	}
 	return "recon-" + hex.EncodeToString(h.Sum(nil))[:16]
+}
+
+// retainedStatementsHealth is the statement source row of a reconciliation:
+// degraded when rejected retained statements were left out, with the number
+// skipped because they belong to another account.
+func retainedStatementsHealth(rejected, skipped int) rpc.SourceHealth {
+	skippedNote := fmt.Sprintf("%s=%d", reconSkippedSiblingStatementsCount, skipped)
+	if rejected == 0 {
+		return rpc.SourceHealth{Source: "statements", Status: "ok", Notes: []string{skippedNote}}
+	}
+	return rpc.SourceHealth{Source: "statements", Status: "degraded", Notes: []string{
+		rpc.ReconReportReasonResponseInvalid,
+		fmt.Sprintf("invalid_retained_statements=%d", rejected),
+		skippedNote,
+	}}
 }

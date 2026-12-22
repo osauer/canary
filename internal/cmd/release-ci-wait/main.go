@@ -707,58 +707,12 @@ func resolveRun(
 		return workflowRun{}, "exact workflow run has not appeared", nil
 	}
 
-	byID := make(map[int64]map[int]workflowRun)
 	for _, run := range runs {
 		if err := validateRunRecord(cfg, workflow, run); err != nil {
 			return workflowRun{}, "", err
 		}
-		attempts := byID[run.ID]
-		if attempts == nil {
-			attempts = make(map[int]workflowRun)
-			byID[run.ID] = attempts
-		}
-		if _, exists := attempts[run.RunAttempt]; exists {
-			return workflowRun{}, "", fmt.Errorf(
-				"duplicate workflow run record for ID %d attempt %d",
-				run.ID,
-				run.RunAttempt,
-			)
-		}
-		attempts[run.RunAttempt] = run
 	}
-	if len(byID) != 1 {
-		ids := make([]int64, 0, len(byID))
-		for id := range byID {
-			ids = append(ids, id)
-		}
-		slices.Sort(ids)
-		return workflowRun{}, "", fmt.Errorf(
-			"ambiguous exact workflow runs: distinct run IDs %v",
-			ids,
-		)
-	}
-
-	var selected workflowRun
-	for _, attempts := range byID {
-		for attempt, run := range attempts {
-			if attempt > selected.RunAttempt {
-				selected = run
-			}
-		}
-	}
-	state, err := classifyState("workflow run", selected.Status, selected.Conclusion)
-	if err != nil {
-		return workflowRun{}, "", err
-	}
-	if state == statePending {
-		return workflowRun{}, fmt.Sprintf(
-			"run %d attempt %d is %s",
-			selected.ID,
-			selected.RunAttempt,
-			selected.Status,
-		), nil
-	}
-	return selected, "", nil
+	return selectExactRun(runs)
 }
 
 func validateRunRecord(cfg config, workflow workflowRecord, run workflowRun) error {

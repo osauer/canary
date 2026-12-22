@@ -116,17 +116,7 @@ func (s *Server) reconcileRegimeSnapshotProjections(ctx context.Context, cache *
 	if err := streaks.ReconcileRegimeProjection(ctx, snapshot, plan.streakPlan()); err != nil {
 		return err
 	}
-	if err := s.reconcileRulesRegimeStageProjection(ctx, snapshot, plan); err != nil {
-		return err
-	}
-	decisionEvent, err := s.reconcileRegimeDecisionProjection(ctx, snapshot, plan)
-	if err != nil {
-		return err
-	}
-	if err := s.recordRegimeProjectionReceiptWithDecision(ctx, publication, decisionEvent); err != nil {
-		return err
-	}
-	return s.publishRulesRegimeStageProjection(ctx, publication)
+	return s.settleRegimeProjections(ctx, snapshot, plan, publication)
 }
 
 // commitRegimeSnapshotProjections is the normal after-publish barrier. The
@@ -148,6 +138,13 @@ func (s *Server) commitRegimeSnapshotProjections(ctx context.Context, snapshot *
 	} else if err := streaks.ReconcileRegimeProjection(ctx, snapshot, plan.streakPlan()); err != nil {
 		return err
 	}
+	return s.settleRegimeProjections(ctx, snapshot, plan, publication)
+}
+
+// settleRegimeProjections makes the rule stage durable, then the decision and
+// the receipt, and only then lets rules read the stage. A failure stops before
+// the next step, so the receipt never claims a projection that is missing.
+func (s *Server) settleRegimeProjections(ctx context.Context, snapshot *rpc.RegimeSnapshotResult, plan regimeProjectionPlan, publication regimecore.SnapshotPublication) error {
 	if err := s.reconcileRulesRegimeStageProjection(ctx, snapshot, plan); err != nil {
 		return err
 	}

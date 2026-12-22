@@ -1601,7 +1601,7 @@ func acceptedRuleTransitionIdentityAuthorities(res *rpc.RulesResult) []ruleTrans
 	receipts := make(map[string]candidate)
 	conflictedReceipts := make(map[string]bool)
 	for _, info := range res.Earnings {
-		if !validRulebookBrokerEarningsAuthority(info, res.AsOf.UTC()) {
+		if !earnings.ValidBrokerEarningsAuthority(info, res.AsOf.UTC()) {
 			continue
 		}
 		identity := info.Identity
@@ -1644,49 +1644,6 @@ func acceptedRuleTransitionIdentityAuthorities(res *rpc.RulesResult) []ruleTrans
 	return out
 }
 
-// validRulebookBrokerEarningsAuthority recognizes only the exact public
-// projection emitted by earnings.Cache. In particular, a retained proof remains
-// usable only for the cache's five-minute exact-contract retry contract.
-func validRulebookBrokerEarningsAuthority(info rpc.EarningsInfo, asOf time.Time) bool {
-	identity := info.Identity
-	if strings.TrimSpace(info.Symbol) == "" || strings.TrimSpace(info.Symbol) != info.Symbol || info.Stale ||
-		info.Source != "broker_identity" || info.Status != rpc.EarningsStatusNotApplicable || identity == nil ||
-		!identity.NotApplicable || identity.ProofOutcome != rpc.EarningsStatusNotApplicable ||
-		identity.AuthorityRevision <= 0 || !alertshadow.ValidRegistryFingerprint(identity.AuthorityFingerprint) ||
-		!earnings.ValidOpaqueIdentityObservationID(identity.ObservationID) ||
-		!alertshadow.ValidRegistryFingerprint(identity.AuthorityBinding) ||
-		identity.AuthorityBinding != rpc.BuildEarningsIdentityAuthorityBinding(info.Symbol, *identity) || asOf.IsZero() {
-		return false
-	}
-	attemptedAt := identity.AttemptedAt.UTC()
-	proofObservedAt := identity.ProofObservedAt.UTC()
-	if attemptedAt.IsZero() || proofObservedAt.IsZero() || attemptedAt.After(asOf) || proofObservedAt.After(asOf) || identity.NextAttempt == nil {
-		return false
-	}
-	nextAttempt := identity.NextAttempt.UTC()
-	switch identity.Outcome {
-	case earnings.IdentityNotApplicable:
-		return identity.LastFailure == nil && !proofObservedAt.Before(attemptedAt) &&
-			nextAttempt.Equal(proofObservedAt.Add(earnings.FreshWindow))
-	case earnings.IdentityUnknown:
-		failure := identity.LastFailure
-		if failure == nil || !failure.Retryable || failure.Stage != rpc.SourceFailureStageWSHContractResolve ||
-			!earnings.ValidSourceFailure(*failure) {
-			return false
-		}
-		switch failure.Code {
-		case rpc.SourceFailureContractUnavailable, rpc.SourceFailureTimeout, rpc.SourceFailureGatewayUnavailable:
-		default:
-			return false
-		}
-		failedAt := failure.FailedAt.UTC()
-		return !failedAt.IsZero() && !failedAt.After(asOf) && !failedAt.Before(attemptedAt) &&
-			!proofObservedAt.After(attemptedAt) && nextAttempt.Equal(failedAt.Add(earnings.ContractResolutionRetry))
-	default:
-		return false
-	}
-}
-
 func acceptedRuleTransitionTerminalAuthorities(res *rpc.RulesResult) []ruleTransitionTerminalAuthority {
 	// A non-nil empty slice deliberately serializes as [] on every transition:
 	// omission must not be mistaken for a writer-version or ingest failure.
@@ -1697,7 +1654,7 @@ func acceptedRuleTransitionTerminalAuthorities(res *rpc.RulesResult) []ruleTrans
 	byConID := make(map[int]ruleTransitionTerminalAuthority)
 	conflicted := make(map[int]bool)
 	for _, info := range res.Earnings {
-		if !validRulebookTerminalEarningsAuthority(info, res.AsOf.UTC()) {
+		if !earnings.ValidTerminalEarningsAuthority(info, res.AsOf.UTC()) {
 			continue
 		}
 		terminal := info.Terminal
@@ -1731,35 +1688,6 @@ func acceptedRuleTransitionTerminalAuthorities(res *rpc.RulesResult) []ruleTrans
 		return out[i].AuthorityFingerprint < out[j].AuthorityFingerprint
 	})
 	return out
-}
-
-// validRulebookTerminalEarningsAuthority recognizes only a current terminal
-// projection whose safe digest binds the exact public symbol to the contract,
-// authority revision, fingerprint, timestamps, and closed classification.
-func validRulebookTerminalEarningsAuthority(info rpc.EarningsInfo, asOf time.Time) bool {
-	terminal := info.Terminal
-	if strings.TrimSpace(info.Symbol) == "" || strings.TrimSpace(info.Symbol) != info.Symbol || info.Stale || asOf.IsZero() ||
-		info.Source != "verified_terminal" || info.Status != rpc.EarningsStatusTerminalNonReporting || terminal == nil ||
-		terminal.ContractConID <= 0 || terminal.AuthorityRevision <= 0 ||
-		!alertshadow.ValidRegistryFingerprint(terminal.AuthorityFingerprint) ||
-		!alertshadow.ValidRegistryFingerprint(terminal.AuthorityBinding) ||
-		terminal.AuthorityBinding != rpc.BuildEarningsTerminalAuthorityBinding(info.Symbol, *terminal) {
-		return false
-	}
-	if terminal.Classification != earnings.TerminalClassEquityCancelled && terminal.Classification != earnings.TerminalClassIssuerDissolved {
-		return false
-	}
-	effective, err := time.Parse(time.DateOnly, terminal.EffectiveDate)
-	if err != nil {
-		return false
-	}
-	verifiedAt := terminal.VerifiedAt.UTC()
-	reviewedAt := terminal.AuthorityReviewedAt.UTC()
-	revalidateAfter := terminal.RevalidateAfter.UTC()
-	return !verifiedAt.IsZero() && !reviewedAt.IsZero() && !revalidateAfter.IsZero() &&
-		!effective.After(verifiedAt) && !verifiedAt.After(reviewedAt) && !reviewedAt.After(asOf) &&
-		revalidateAfter.After(asOf) && revalidateAfter.After(verifiedAt) &&
-		revalidateAfter.Sub(verifiedAt) <= 366*24*time.Hour
 }
 
 func (s *Server) journalRuleTransitionsForBinding(res *rpc.RulesResult, binding rulebookCacheBinding) {

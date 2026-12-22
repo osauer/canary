@@ -7,7 +7,6 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
-	"os"
 	"sync"
 	"time"
 
@@ -208,19 +207,7 @@ func (j *regimeDecisionJournal) appendPublicationContext(ctx context.Context, no
 		return nil
 	}
 	j.lastFingerprint, j.lastWrite = fp, now
-	b = append(b, '\n')
-	if err := stateio.EnsurePrivateStateDir(j.path); err != nil {
-		return err
-	}
-	f, err := os.OpenFile(j.path, os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0o600)
-	if err != nil {
-		return err
-	}
-	if _, err := f.Write(b); err != nil {
-		_ = f.Close()
-		return err
-	}
-	return f.Close()
+	return stateio.AppendPrivateLine(j.path, b)
 }
 
 func buildRegimeDecisionLine(now time.Time, res *rpc.RegimeSnapshotResult, publication regimecore.SnapshotPublication) regimeDecisionLine {

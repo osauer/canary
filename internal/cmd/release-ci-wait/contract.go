@@ -434,6 +434,9 @@ func resolveHistoricalRun(
 	return workflow, selected, pending, nil
 }
 
+// selectExactRun returns the latest attempt of the single run in runs. The
+// string names what is still pending. More than one run, or one attempt listed
+// twice, is an error: the evidence would be ambiguous.
 func selectExactRun(runs []workflowRun) (workflowRun, string, error) {
 	byID := make(map[int64]map[int]workflowRun)
 	for _, run := range runs {

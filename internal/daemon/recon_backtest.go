@@ -83,16 +83,8 @@ func (s *Server) buildReconBacktest() *rpc.ReconBacktestResult {
 			s.warnf("reconciliation backtest: retained Flex statement rejected: %s", problem)
 		}
 		res.Status = rpc.ReconStatusDegraded
-		health = append(health, rpc.SourceHealth{Source: "statements", Status: "degraded", Notes: []string{
-			rpc.ReconReportReasonResponseInvalid,
-			fmt.Sprintf("invalid_retained_statements=%d", len(problems)),
-			fmt.Sprintf("%s=%d", reconSkippedSiblingStatementsCount, skipped),
-		}})
-	} else {
-		health = append(health, rpc.SourceHealth{Source: "statements", Status: "ok", Notes: []string{
-			fmt.Sprintf("%s=%d", reconSkippedSiblingStatementsCount, skipped),
-		}})
 	}
+	health = append(health, retainedStatementsHealth(len(problems), skipped))
 
 	merged := mergeRetainedStatements(statements)
 	res.StatementAsOf = merged.statementAsOf

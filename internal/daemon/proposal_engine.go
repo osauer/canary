@@ -642,57 +642,18 @@ func (e *proposalEngine) refreshFor(ctx context.Context, show bool, preparing st
 	acct, err := e.server.handleAccountSummary(ctx)
 	if err != nil {
 		blockers := []rpc.TradingBlocker{{Code: "account_unavailable", Message: err.Error()}}
-		if snap, ok := e.preserveSnapshotOnRefreshFailure(scope, autoStatus, policyStatus, blockers, show); ok {
-			return snap, nil
-		}
-		snap := emptyProposalSnapshot(now)
-		snap.AutoTrade = autoStatus
-		snap.PolicyStatus = policyStatus
-		snap.AccountID = scope.Account
-		snap.AccountMode = scope.Mode
-		snap.Broker = scope.BrokerField()
-		snap.Blockers = blockers
-		if installErr := e.installSnapshot(snap, show); installErr != nil {
-			return e.Snapshot(false), installErr
-		}
-		return snap, err
+		return e.failRefresh(scope, now, autoStatus, policyStatus, blockers, show, err)
 	}
 	var portfolioHealth ibkrlib.PortfolioStreamHealth
 	pos, err := e.server.handlePositionsListCaptured(ctx, &rpc.Request{}, &portfolioHealth)
 	if err != nil {
 		blockers := []rpc.TradingBlocker{{Code: "positions_unavailable", Message: err.Error()}}
-		if snap, ok := e.preserveSnapshotOnRefreshFailure(scope, autoStatus, policyStatus, blockers, show); ok {
-			return snap, nil
-		}
-		snap := emptyProposalSnapshot(now)
-		snap.AutoTrade = autoStatus
-		snap.PolicyStatus = policyStatus
-		snap.AccountID = scope.Account
-		snap.AccountMode = scope.Mode
-		snap.Broker = scope.BrokerField()
-		snap.Blockers = blockers
-		if installErr := e.installSnapshot(snap, show); installErr != nil {
-			return e.Snapshot(false), installErr
-		}
-		return snap, err
+		return e.failRefresh(scope, now, autoStatus, policyStatus, blockers, show, err)
 	}
 	pos = e.server.analysisPositions(pos, now)
 	if proposalPositionsUnprimed(pos, acct, portfolioHealth) {
 		blockers := []rpc.TradingBlocker{{Code: "positions_pending", Message: "portfolio stream not yet primed; an empty position list needs a completed account-scoped receipt and no contradicting account summary"}}
-		if snap, ok := e.preserveSnapshotOnRefreshFailure(scope, autoStatus, policyStatus, blockers, show); ok {
-			return snap, nil
-		}
-		snap := emptyProposalSnapshot(now)
-		snap.AutoTrade = autoStatus
-		snap.PolicyStatus = policyStatus
-		snap.AccountID = scope.Account
-		snap.AccountMode = scope.Mode
-		snap.Broker = scope.BrokerField()
-		snap.Blockers = blockers
-		if err := e.installSnapshot(snap, show); err != nil {
-			return e.Snapshot(false), err
-		}
-		return snap, nil
+		return e.failRefresh(scope, now, autoStatus, policyStatus, blockers, show, nil)
 	}
 	accountFP := rpc.BuildAccountFingerprint(acct)
 	planningPolicy := e.server.portfolioPlanningPolicyFingerprint(now)
@@ -984,4 +945,24 @@ func overnightUSStock(row rpc.PositionView, now time.Time) bool {
 	}
 	phase, _, known := marketcal.New().USEquityPhaseAt(now)
 	return known && phase == marketcal.PhaseOvernight
+}
+
+// failRefresh ends a refresh that could not read what it needs. The snapshot
+// still being served stays when it may; otherwise an empty one that carries
+// blockers replaces it, and cause is returned with it.
+func (e *proposalEngine) failRefresh(scope stateio.BrokerScope, now time.Time, autoStatus rpc.AutoTradeStatus, policyStatus rpc.ProtectionPolicyStatus, blockers []rpc.TradingBlocker, show bool, cause error) (rpc.TradeProposalSnapshot, error) {
+	if snap, ok := e.preserveSnapshotOnRefreshFailure(scope, autoStatus, policyStatus, blockers, show); ok {
+		return snap, nil
+	}
+	snap := emptyProposalSnapshot(now)
+	snap.AutoTrade = autoStatus
+	snap.PolicyStatus = policyStatus
+	snap.AccountID = scope.Account
+	snap.AccountMode = scope.Mode
+	snap.Broker = scope.BrokerField()
+	snap.Blockers = blockers
+	if err := e.installSnapshot(snap, show); err != nil {
+		return e.Snapshot(false), err
+	}
+	return snap, cause
 }

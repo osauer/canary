@@ -14,6 +14,7 @@ import (
 	"io"
 	"net/http"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strings"
 	"sync"
@@ -216,18 +217,18 @@ type earningsProviderStateLegacy struct {
 // The v2 and v3 state shapes are pinned for strict in-place migration. Keeping
 // separate provider types prevents an older document from smuggling the v4
 // parser-contract field.
-type earningsSymbolStateV2 struct {
+type SymbolStateV2 struct {
 	Resolution Resolution                             `json:"resolution"`
 	Providers  map[string]earningsProviderStateLegacy `json:"providers"`
 	UpdatedAt  time.Time                              `json:"updated_at"`
 }
 
 type earningsPersistEnvelopeV2 struct {
-	Version int                              `json:"version"`
-	Symbols map[string]earningsSymbolStateV2 `json:"symbols"`
+	Version int                      `json:"version"`
+	Symbols map[string]SymbolStateV2 `json:"symbols"`
 }
 
-type earningsSymbolStateV3 struct {
+type SymbolStateV3 struct {
 	Resolution Resolution                             `json:"resolution"`
 	Providers  map[string]earningsProviderStateLegacy `json:"providers"`
 	Identity   *earningsIdentityState                 `json:"identity,omitempty"`
@@ -235,8 +236,8 @@ type earningsSymbolStateV3 struct {
 }
 
 type earningsPersistEnvelopeV3 struct {
-	Version int                              `json:"version"`
-	Symbols map[string]earningsSymbolStateV3 `json:"symbols"`
+	Version int                      `json:"version"`
+	Symbols map[string]SymbolStateV3 `json:"symbols"`
 }
 
 // ResolutionView is the cache's typed rulebook integration surface.
@@ -1465,6 +1466,27 @@ func CalendarDate(now time.Time) string {
 	return now.Format(time.DateOnly)
 }
 
+// agreedEntry folds entries for one report into one, and reports false when
+// they name different dates or incompatible sessions. The result keeps the
+// first known session, is estimated when any entry is, and is as old as the
+// oldest. entries must not be empty.
+func agreedEntry(entries []Entry) (Entry, bool) {
+	chosen := entries[0]
+	for _, entry := range entries {
+		if entry.Date != chosen.Date || incompatibleEarningsSessions(entry.TimeOfDay, chosen.TimeOfDay) {
+			return Entry{}, false
+		}
+		if chosen.TimeOfDay == "" {
+			chosen.TimeOfDay = entry.TimeOfDay
+		}
+		chosen.Estimated = chosen.Estimated || entry.Estimated
+		if entry.ObservedAt.Before(chosen.ObservedAt) {
+			chosen.ObservedAt = entry.ObservedAt
+		}
+	}
+	return chosen, true
+}
+
 func resolveEarningsProviders(providers map[string]ProviderState, now time.Time) Resolution {
 	type candidate struct {
 		entry    Entry
@@ -1514,6 +1536,12 @@ func resolveEarningsProviders(providers map[string]ProviderState, now time.Time)
 		return Resolution{Status: status, Reason: status}
 	}
 
+	return resolutionWithoutDate(statuses)
+}
+
+// resolutionWithoutDate names why no provider yields a usable date, from the
+// count of each provider outcome. The outcome that most needs attention wins.
+func resolutionWithoutDate(statuses map[string]int) Resolution {
 	if statuses[rpc.EarningsStatusFormatChange] > 0 {
 		return Resolution{Status: rpc.EarningsStatusFormatChange, Reason: rpc.EarningsStatusFormatChange}
 	}
@@ -1607,21 +1635,11 @@ func resolveLiveEarningsProviders(providers map[string]ProviderState, now time.T
 		}
 	}
 	if len(live) > 0 {
-		chosen := live[0]
-		stale := false
-		for _, entry := range live {
-			if entry.Date != chosen.Date || incompatibleEarningsSessions(entry.TimeOfDay, chosen.TimeOfDay) {
-				return Resolution{Status: rpc.EarningsStatusConflictingSources, Reason: ReasonConflicting}
-			}
-			if chosen.TimeOfDay == "" {
-				chosen.TimeOfDay = entry.TimeOfDay
-			}
-			chosen.Estimated = chosen.Estimated || entry.Estimated
-			if entry.ObservedAt.Before(chosen.ObservedAt) {
-				chosen.ObservedAt = entry.ObservedAt
-			}
-			stale = stale || now.Sub(entry.ObservedAt) > FreshWindow
+		chosen, ok := agreedEntry(live)
+		if !ok {
+			return Resolution{Status: rpc.EarningsStatusConflictingSources, Reason: ReasonConflicting}
 		}
+		stale := slices.ContainsFunc(live, func(entry Entry) bool { return now.Sub(entry.ObservedAt) > FreshWindow })
 		for _, entry := range retained {
 			if !now.Before(entry.ObservedAt) && now.Sub(entry.ObservedAt) <= FreshWindow {
 				if entry.Date != chosen.Date || incompatibleEarningsSessions(entry.TimeOfDay, chosen.TimeOfDay) {
@@ -1639,37 +1657,13 @@ func resolveLiveEarningsProviders(providers map[string]ProviderState, now time.T
 		return Resolution{Status: status, Reason: status}
 	}
 	if len(retained) > 0 {
-		chosen := retained[0]
-		for _, entry := range retained {
-			if entry.Date != chosen.Date || incompatibleEarningsSessions(entry.TimeOfDay, chosen.TimeOfDay) {
-				return Resolution{Status: rpc.EarningsStatusConflictingSources, Reason: ReasonConflicting}
-			}
-			if chosen.TimeOfDay == "" {
-				chosen.TimeOfDay = entry.TimeOfDay
-			}
-			chosen.Estimated = chosen.Estimated || entry.Estimated
-			if entry.ObservedAt.Before(chosen.ObservedAt) {
-				chosen.ObservedAt = entry.ObservedAt
-			}
+		chosen, ok := agreedEntry(retained)
+		if !ok {
+			return Resolution{Status: rpc.EarningsStatusConflictingSources, Reason: ReasonConflicting}
 		}
 		return Resolution{Status: rpc.EarningsStatusDate, Reason: earningsReasonRetainedLastGood, Entry: &chosen, Stale: true}
 	}
-	if statuses[rpc.EarningsStatusFormatChange] > 0 {
-		return Resolution{Status: rpc.EarningsStatusFormatChange, Reason: rpc.EarningsStatusFormatChange}
-	}
-	if statuses[rpc.EarningsStatusTransportFailure] > 0 {
-		return Resolution{Status: rpc.EarningsStatusTransportFailure, Reason: rpc.EarningsStatusTransportFailure}
-	}
-	if statuses[rpc.EarningsStatusUnsupportedSecurity] > 0 {
-		return Resolution{Status: rpc.EarningsStatusUnsupportedSecurity, Reason: rpc.EarningsStatusUnsupportedSecurity}
-	}
-	if statuses[rpc.EarningsStatusNoDatePublished] > 0 {
-		return Resolution{Status: rpc.EarningsStatusNoDatePublished, Reason: rpc.EarningsStatusNoDatePublished}
-	}
-	if statuses[rpc.EarningsStatusDate] > 0 {
-		return Resolution{Status: rpc.EarningsStatusNoDatePublished, Reason: earningsReasonDateElapsed}
-	}
-	return Resolution{Status: rpc.EarningsStatusTransportFailure, Reason: rpc.EarningsStatusTransportFailure}
+	return resolutionWithoutDate(statuses)
 }
 
 func earningsLiveDefinitiveWithoutContradiction(providers map[string]ProviderState, names []string, now time.Time) (string, bool) {
@@ -1916,48 +1910,24 @@ func (s *earningsStore) useCoreStore(store *corestore.Store, now time.Time) (map
 				return nil, fmt.Errorf("decode earnings authority v1: %w", err)
 			}
 			loaded = migrateEarningsV1(legacy, now)
-			raw, err := json.Marshal(earningsPersistEnvelope{Version: earningsPersistVersion, Symbols: loaded})
-			if err != nil {
-				return nil, fmt.Errorf("encode migrated earnings authority: %w", err)
-			}
-			doc, err = store.CompareAndSwapStateDocument(context.Background(), corestore.StateDocumentCAS{
-				ScopeKey: AuthorityScope, Kind: earningsStateKind,
-				ExpectedRevision: doc.Revision, JSON: raw,
-			})
-			if err != nil {
-				return nil, fmt.Errorf("persist migrated earnings authority: %w", err)
+			if doc, err = persistMigratedEarnings(store, doc.Revision, loaded); err != nil {
+				return nil, err
 			}
 		case earningsPreviousPersistVersion:
 			loaded, err = decodeEarningsEnvelopeV2(doc.JSON, now)
 			if err != nil {
 				return nil, fmt.Errorf("decode earnings authority v2: %w", err)
 			}
-			raw, err := json.Marshal(earningsPersistEnvelope{Version: earningsPersistVersion, Symbols: loaded})
-			if err != nil {
-				return nil, fmt.Errorf("encode migrated earnings authority: %w", err)
-			}
-			doc, err = store.CompareAndSwapStateDocument(context.Background(), corestore.StateDocumentCAS{
-				ScopeKey: AuthorityScope, Kind: earningsStateKind,
-				ExpectedRevision: doc.Revision, JSON: raw,
-			})
-			if err != nil {
-				return nil, fmt.Errorf("persist migrated earnings authority: %w", err)
+			if doc, err = persistMigratedEarnings(store, doc.Revision, loaded); err != nil {
+				return nil, err
 			}
 		case earningsIdentityPersistVersion:
 			loaded, err = decodeEarningsEnvelopeV3(doc.JSON, now)
 			if err != nil {
 				return nil, fmt.Errorf("decode earnings authority v3: %w", err)
 			}
-			raw, err := json.Marshal(earningsPersistEnvelope{Version: earningsPersistVersion, Symbols: loaded})
-			if err != nil {
-				return nil, fmt.Errorf("encode migrated earnings authority: %w", err)
-			}
-			doc, err = store.CompareAndSwapStateDocument(context.Background(), corestore.StateDocumentCAS{
-				ScopeKey: AuthorityScope, Kind: earningsStateKind,
-				ExpectedRevision: doc.Revision, JSON: raw,
-			})
-			if err != nil {
-				return nil, fmt.Errorf("persist migrated earnings authority: %w", err)
+			if doc, err = persistMigratedEarnings(store, doc.Revision, loaded); err != nil {
+				return nil, err
 			}
 		case earningsPersistVersion:
 			loaded, err = decodeEarningsEnvelopeV4(doc.JSON, now)
@@ -1974,6 +1944,23 @@ func (s *earningsStore) useCoreStore(store *corestore.Store, now time.Time) (map
 	s.authority = store
 	s.revision = doc.Revision
 	return loaded, nil
+}
+
+// persistMigratedEarnings writes symbols read from an older envelope back in
+// the current one, over exactly the revision they were read from.
+func persistMigratedEarnings(store *corestore.Store, revision int64, symbols map[string]SymbolState) (corestore.StateDocument, error) {
+	raw, err := json.Marshal(earningsPersistEnvelope{Version: earningsPersistVersion, Symbols: symbols})
+	if err != nil {
+		return corestore.StateDocument{}, fmt.Errorf("encode migrated earnings authority: %w", err)
+	}
+	doc, err := store.CompareAndSwapStateDocument(context.Background(), corestore.StateDocumentCAS{
+		ScopeKey: AuthorityScope, Kind: earningsStateKind,
+		ExpectedRevision: revision, JSON: raw,
+	})
+	if err != nil {
+		return corestore.StateDocument{}, fmt.Errorf("persist migrated earnings authority: %w", err)
+	}
+	return doc, nil
 }
 
 // loadEvents reads the kept events by symbol from the authority; a cache

@@ -27,7 +27,8 @@ func NonIssuerSecurityType(secType string) (string, bool) {
 }
 
 // ValidBrokerEarningsAuthority validates a broker contract-details non-issuer
-// earnings proof emitted by Cache.
+// earnings proof. It accepts only the exact projection Cache emits: a retained
+// proof stays usable for the five-minute exact-contract retry and no longer.
 func ValidBrokerEarningsAuthority(info rpc.EarningsInfo, asOf time.Time) bool {
 	identity := info.Identity
 	if strings.TrimSpace(info.Symbol) == "" || strings.TrimSpace(info.Symbol) != info.Symbol || info.Stale ||
@@ -69,7 +70,8 @@ func ValidBrokerEarningsAuthority(info rpc.EarningsInfo, asOf time.Time) bool {
 }
 
 // ValidTerminalEarningsAuthority validates a current terminal non-reporting
-// earnings projection whose safe digest binds the symbol to the contract and authority.
+// earnings projection whose safe digest binds the symbol to the contract,
+// authority revision, fingerprint, timestamps and closed classification.
 func ValidTerminalEarningsAuthority(info rpc.EarningsInfo, asOf time.Time) bool {
 	terminal := info.Terminal
 	if strings.TrimSpace(info.Symbol) == "" || strings.TrimSpace(info.Symbol) != info.Symbol || info.Stale || asOf.IsZero() ||

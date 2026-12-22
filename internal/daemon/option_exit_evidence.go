@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"github.com/osauer/canary/v4/internal/daemon/alertshadow"
+	"github.com/osauer/canary/v4/internal/daemon/earnings"
 	"github.com/osauer/canary/v4/internal/daemon/stateio"
 	"github.com/osauer/canary/v4/internal/marketcal"
 	"github.com/osauer/canary/v4/internal/risk"
@@ -228,7 +229,7 @@ func (s *Server) optionExitTerminalEvidence(rows []*ibkr.RawPosition, now time.T
 		}
 		match, found := s.earningsState.earningsTerminal.TerminalEarningsFor(risk.NameInput{Symbol: p.Contract.Symbol, StockConID: p.Contract.ConID, StockSecType: p.Contract.SecType}, now)
 		info := rpc.EarningsInfo{Symbol: p.Contract.Symbol, Source: "verified_terminal", Status: match.Status, Reason: match.Reason, Terminal: &match.Info}
-		if found && validRulebookTerminalEarningsAuthority(info, now) {
+		if found && earnings.ValidTerminalEarningsAuthority(info, now) {
 			out[p.Contract.ConID] = match.Info
 		}
 	}
