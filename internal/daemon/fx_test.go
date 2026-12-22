@@ -633,3 +633,60 @@ func TestFXWorkerParksOnAnExpiredToken(t *testing.T) {
 		t.Fatal("the owner's backfill did not wake a parked worker")
 	}
 }
+
+// A day whose evidence disagrees loses its figure, never its place in the
+// period: two statements of one generation that differ conflict, and a
+// snapshot that opens on another day than the NAV series does not attribute.
+func TestFXWithholdsADayWhoseEvidenceDisagrees(t *testing.T) {
+	now := time.Date(2026, 1, 9, 23, 0, 0, 0, time.UTC)
+	statement := func(day, previous string, rate float64) flexstmt.Statement {
+		at, err := time.Parse(time.DateOnly, day)
+		if err != nil {
+			t.Fatal(err)
+		}
+		snapshot := fxTestSnapshot(day, previous, 0, 1000, rate)
+		return flexstmt.Statement{FromDate: at, ToDate: at, WhenGenerated: at.Add(30 * time.Hour), FX: snapshot, Equity: []flexstmt.EquityRow{{ReportDate: at, TotalBase: snapshot.NAV}}}
+	}
+	for _, tc := range []struct {
+		name string
+		edit func([]flexstmt.Statement) []flexstmt.Statement
+		want string
+	}{
+		{name: "agreeing evidence", edit: func(rows []flexstmt.Statement) []flexstmt.Statement { return rows }},
+		{name: "two snapshots of one generation", want: "conflicting_daily_statements", edit: func(rows []flexstmt.Statement) []flexstmt.Statement {
+			other := rows[2]
+			snapshot := *other.FX
+			snapshot.Book = map[string]float64{"EUR": 1, "USD": 1000}
+			other.FX = &snapshot
+			return append(rows, other)
+		}},
+		{name: "two totals of one generation", want: "conflicting_nav_evidence", edit: func(rows []flexstmt.Statement) []flexstmt.Statement {
+			other := rows[2]
+			other.Equity = []flexstmt.EquityRow{{ReportDate: other.FromDate, TotalBase: other.FX.NAV + 1}}
+			return append(rows, other)
+		}},
+		{name: "opening day missing from the series", want: "nav_boundary_mismatch", edit: func(rows []flexstmt.Statement) []flexstmt.Statement {
+			extra := flexstmt.Statement{WhenGenerated: rows[0].WhenGenerated, Equity: []flexstmt.EquityRow{{ReportDate: rows[2].FromDate.Add(-12 * time.Hour), TotalBase: 900}}}
+			rows[2].FX.PreviousDay = rows[0].FX.Day
+			return append(rows, extra)
+		}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			rows := tc.edit([]flexstmt.Statement{statement("2026-01-06", "2026-01-05", .9), statement("2026-01-07", "2026-01-06", .9), statement("2026-01-08", "2026-01-07", .8)})
+			result := buildFX(rows, now)
+			last := result.Days[len(result.Days)-1]
+			if last.Day != "2026-01-08" || last.Reason != tc.want || (last.Contribution == nil) != (tc.want != "") || (last.ReconciliationResidual == nil) != (tc.want != "") {
+				t.Fatalf("day %+v, want reason %q", last, tc.want)
+			}
+			if tc.want == "" {
+				if math.Abs(*last.Contribution+100) > 1e-9 {
+					t.Fatalf("contribution %g, want -100", *last.Contribution)
+				}
+				return
+			}
+			if day := result.Periods[0]; day.Key != "day" || day.ExpectedDays != 1 || day.ObservedDays != 0 || day.Contribution != nil || !slices.Equal(day.MissingDays, []string{"2026-01-08"}) {
+				t.Fatalf("day period %+v", day)
+			}
+		})
+	}
+}

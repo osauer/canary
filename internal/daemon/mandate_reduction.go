@@ -281,26 +281,101 @@ func (e *proposalEngine) mandateReductionProposals(policy protectionPolicy, stat
 	if !in.Active || pos == nil {
 		return nil, nil
 	}
-	st := &rpc.TradeProposalMandateStatus{BaseCurrency: protectionCoverageBaseCurrency(pos), Episode: in.Episode}
-	standing := mandateStandingRows(in.Previous)
-	hold := func(state, why string) ([]rpc.TradeProposal, *rpc.TradeProposalMandateStatus) {
-		st.State, st.Reason = state, why
-		return e.mandateHeldRows(policy, status, standing, acct, pos, sources, marketEvents, now, st, why)
-	}
+	r := &mandateReductionPass{engine: e, policy: policy, status: status, in: in, acct: acct, pos: pos, sources: sources, marketEvents: marketEvents, now: now,
+		st: &rpc.TradeProposalMandateStatus{BaseCurrency: protectionCoverageBaseCurrency(pos), Episode: in.Episode}, standing: mandateStandingRows(in.Previous)}
+	st := r.st
 	if in.LocksUnknown != "" {
-		return hold(rpc.MandateReductionUnknown, in.LocksUnknown)
+		return r.hold(rpc.MandateReductionUnknown, in.LocksUnknown)
 	}
 	res := in.Result
 	if res == nil || res.Verdict == nil || in.Input == nil {
-		return hold(rpc.MandateReductionNoVerdict, "no mandate verdict has been measured for the policy in force yet")
+		return r.hold(rpc.MandateReductionNoVerdict, "no mandate verdict has been measured for the policy in force yet")
 	}
-	v := res.Verdict
-	ccy := nonEmptyString(v.BaseCurrency, st.BaseCurrency)
-	st.VerdictStatus, st.VerdictAt, st.VerdictFingerprint, st.ConsecutiveOver = v.Status, v.AsOf, mandateVerdictFingerprint(res), in.OverStreak
+	r.readVerdict(res)
+	v := r.v
+	if why := r.untrusted(); why != "" {
+		return r.hold(rpc.MandateReductionUnknown, why)
+	}
+	if v.Status == mandate.StatusWithin && !r.stopOver {
+		r.release()
+		return nil, st
+	}
+	// A verdict sizes only the book it measured: after a fill or a hand trade
+	// it would cut what is already gone.
+	if drift := mandateBookDrift(*in.Input, pos, now); drift != "" {
+		return r.hold(rpc.MandateReductionBookChanged, fmt.Sprintf("the positions changed since the verdict of %s (%s); the batch waits for a verdict on the book as it is", mandateClock(v.AsOf), drift))
+	}
+	if in.Episode == "" && in.OverStreak < mandateReductionOverReadings {
+		st.State = rpc.MandateReductionWatching
+		st.Reason = fmt.Sprintf("%s; a confirming scheduled verdict at least %s later starts the batch", mandateBreachSentence(v, st.LossRoomBase, r.ccy), mandateStreakSpacing)
+		return nil, st
+	}
+	if st.Episode == "" {
+		st.Episode = "mandate-" + v.AsOf.UTC().Format("20060102T150405Z") + "-" + st.VerdictFingerprint
+	}
+	r.size()
+	if len(r.batch.cuts) == 0 && len(r.closes) == 0 {
+		r.nothingReducible()
+		return nil, st
+	}
+	st.ProjectedLossBase, st.ProjectedRiskAnnualBase = new(r.batch.lossAfter), new(r.batch.riskAfter)
+	out, partialOrders := r.cutRows()
+	out = append(out, r.hedgeCloseRows()...)
+	st.Rows = len(out)
+	r.reducing(len(out), partialOrders)
+	return out, st
+}
+
+// mandateReductionPass is one pass of the batch: what the generator handed it,
+// the status it fills in, the verdict it acts on and the batch it sized.
+type mandateReductionPass struct {
+	engine       *proposalEngine
+	policy       protectionPolicy
+	status       rpc.ProtectionPolicyStatus
+	in           mandateReductionInput
+	acct         *rpc.AccountResult
+	pos          *rpc.PositionsResult
+	sources      rpc.TradeProposalSourceFingerprints
+	marketEvents *rpc.MarketEventsResult
+	now          time.Time
+
+	st       *rpc.TradeProposalMandateStatus
+	standing []rpc.TradeProposal
+
+	// v is the verdict acted on, ccy its currency, and stopOver the owner
+	// sleeve's drawdown stop engaged with risk to cut.
+	v        *mandate.Verdict
+	ccy      string
+	stopOver bool
+
+	// batch and closes are the sized cuts and the hedge contracts bought
+	// back; covered the positions only a hand can reduce; futureLoss and
+	// excessLoss the parts of the measure no call sale takes off: the short
+	// index hedge's loss in a rise, and index puts past the hedge band.
+	batch      mandateBatch
+	closes     []mandateHedgeClose
+	covered    []string
+	futureLoss float64
+	excessLoss float64
+}
+
+// hold keeps the standing rows under the state and reason given.
+func (r *mandateReductionPass) hold(state, why string) ([]rpc.TradeProposal, *rpc.TradeProposalMandateStatus) {
+	r.st.State, r.st.Reason = state, why
+	return r.engine.mandateHeldRows(r.policy, r.status, r.standing, r.acct, r.pos, r.sources, r.marketEvents, r.now, r.st, why)
+}
+
+// readVerdict takes the measured verdict and copies its figures to the
+// status; a figure the verdict lacks stays unset.
+func (r *mandateReductionPass) readVerdict(res *rpc.MandateRiskResult) {
+	v, st := res.Verdict, r.st
+	r.v = v
+	r.ccy = nonEmptyString(v.BaseCurrency, st.BaseCurrency)
+	st.VerdictStatus, st.VerdictAt, st.VerdictFingerprint, st.ConsecutiveOver = v.Status, v.AsOf, mandateVerdictFingerprint(res), r.in.OverStreak
 	// The owner sleeve's drawdown stop acts through this same batch: engaged
 	// with risk to cut, it is a breach reading whatever the book reads
 	// (mandate_sleeve_stop.go).
-	stopOver := riskcapital.MandateStopOver(*v)
+	r.stopOver = riskcapital.MandateStopOver(*v)
 	if v.Capital.Known {
 		st.BudgetAnnualSD = v.Capital.BudgetAnnualSD
 	}
@@ -310,71 +385,72 @@ func (e *proposalEngine) mandateReductionProposals(policy protectionPolicy, stat
 	if v.Loss != nil {
 		st.LossBase, st.LossRoomBase, st.LossTargetBase = v.Loss.TotalBase, v.Loss.RoomBase, mandateReductionTargetFactor*v.Loss.RoomBase
 	}
-	age := now.Sub(in.EvaluatedAt)
+}
+
+// untrusted is why the verdict cannot be acted on, empty when it can: it
+// could not be measured, or it is too old.
+func (r *mandateReductionPass) untrusted() string {
+	age := r.now.Sub(r.in.EvaluatedAt)
 	switch {
-	case v.Status == mandate.StatusUnknown:
+	case r.v.Status == mandate.StatusUnknown:
 		why := "the mandate verdict cannot be measured"
-		if len(v.Reasons) > 0 {
-			why += ": " + v.Reasons[0]
+		if len(r.v.Reasons) > 0 {
+			why += ": " + r.v.Reasons[0]
 		}
-		return hold(rpc.MandateReductionUnknown, why)
-	case in.EvaluatedAt.IsZero() || age > mandateVerdictMaxAge:
-		return hold(rpc.MandateReductionUnknown, fmt.Sprintf("the verdict is %s old; the batch trusts one up to %s", formatQuoteAge(age), mandateVerdictMaxAge))
-	case v.Status == mandate.StatusWithin && !stopOver:
-		// The brake releases when the loss measure is back in its room: the episode
-		// ends and every standing row leaves the set, so a waiting automatic
-		// record is superseded. Nothing is cancelled at the broker. An owner
-		// sleeve stop still engaged keeps the episode open: the sleeve is at
-		// its stop target, reduce-only until its drawdown is back under the
-		// stop, and a rise in its risk is sized again inside the episode.
-		st.State, st.Withdrawn = rpc.MandateReductionWithin, len(standing)
-		st.Reason = fmt.Sprintf("the loss measure %s is within the mandate's loss room %s", riskcapital.FormatMoney(st.LossBase, ccy), riskcapital.FormatMoney(st.LossRoomBase, ccy))
-		if stop := v.OwnerStop; stop != nil && stop.Engaged {
-			st.Reason += fmt.Sprintf("; %s, and the sleeve's risk %s a year is at or under its stop target %s: the sleeve stays reduce-only %s",
-				riskcapital.MandateOwnerStopSentence(stop, ccy), riskcapital.FormatMoney(stop.UseBase, ccy), riskcapital.FormatMoney(stop.TargetUseBase, ccy), riskcapital.MandateOwnerStopReleaseClause(stop))
-		} else {
-			st.Episode = ""
-		}
-		if st.Withdrawn > 0 {
-			st.Reason += fmt.Sprintf("; %d standing %s withdrawn, orders already at the broker are untouched", st.Withdrawn, briefview.PluralNoun(st.Withdrawn, "row"))
-		}
-		return nil, st
+		return why
+	case r.in.EvaluatedAt.IsZero() || age > mandateVerdictMaxAge:
+		return fmt.Sprintf("the verdict is %s old; the batch trusts one up to %s", formatQuoteAge(age), mandateVerdictMaxAge)
 	}
-	// A verdict sizes only the book it measured: after a fill or a hand trade
-	// it would cut what is already gone.
-	if drift := mandateBookDrift(*in.Input, pos, now); drift != "" {
-		return hold(rpc.MandateReductionBookChanged, fmt.Sprintf("the positions changed since the verdict of %s (%s); the batch waits for a verdict on the book as it is", mandateClock(v.AsOf), drift))
+	return ""
+}
+
+// release ends the reduction once the loss measure is back in its room: every
+// standing row leaves the set, so a waiting automatic record is superseded.
+// Nothing is cancelled at the broker. An owner sleeve stop still engaged keeps
+// the episode open: the sleeve is at its stop target, reduce-only until its
+// drawdown is back under the stop, and a rise in its risk is sized again
+// inside the episode.
+func (r *mandateReductionPass) release() {
+	st, ccy := r.st, r.ccy
+	st.State, st.Withdrawn = rpc.MandateReductionWithin, len(r.standing)
+	st.Reason = fmt.Sprintf("the loss measure %s is within the mandate's loss room %s", riskcapital.FormatMoney(st.LossBase, ccy), riskcapital.FormatMoney(st.LossRoomBase, ccy))
+	if stop := r.v.OwnerStop; stop != nil && stop.Engaged {
+		st.Reason += fmt.Sprintf("; %s, and the sleeve's risk %s a year is at or under its stop target %s: the sleeve stays reduce-only %s",
+			riskcapital.MandateOwnerStopSentence(stop, ccy), riskcapital.FormatMoney(stop.UseBase, ccy), riskcapital.FormatMoney(stop.TargetUseBase, ccy), riskcapital.MandateOwnerStopReleaseClause(stop))
+	} else {
+		st.Episode = ""
 	}
-	if in.Episode == "" && in.OverStreak < mandateReductionOverReadings {
-		st.State = rpc.MandateReductionWatching
-		st.Reason = fmt.Sprintf("%s; a confirming scheduled verdict at least %s later starts the batch", mandateBreachSentence(v, st.LossRoomBase, ccy), mandateStreakSpacing)
-		return nil, st
+	if st.Withdrawn > 0 {
+		st.Reason += fmt.Sprintf("; %d standing %s withdrawn, orders already at the broker are untouched", st.Withdrawn, briefview.PluralNoun(st.Withdrawn, "row"))
 	}
-	if st.Episode == "" {
-		st.Episode = "mandate-" + v.AsOf.UTC().Format("20060102T150405Z") + "-" + st.VerdictFingerprint
-	}
-	candidates, leftOut, covered := e.mandateCandidates(policy, in, pos, now)
+}
+
+// size sizes the batch and the hedge buy-back on the verdict's book and
+// records what they come to on the status.
+func (r *mandateReductionPass) size() {
+	st, v := r.st, r.v
+	candidates, leftOut, covered := r.engine.mandateCandidates(r.policy, r.in, r.pos, r.now)
+	r.covered = covered
 	// A hedge never makes the reduction sell: the calls are sized as if it were
 	// not held, so a book inside its room without it sells nothing. Its rise
 	// loss stays in the measure, but no
 	// call sale takes that off, and selling a call to offset it would only leave
 	// the hedge further past neutral. It stays out of the gap steps for the same
 	// reason: selling a call raises a neutral book's volatility.
-	sizing := mandateBookWithoutShortHedges(*in.Input)
+	sizing := mandateBookWithoutShortHedges(*r.in.Input)
 	alone := mandate.Evaluate(sizing)
 	hedgeLoss := max(0, mandateLoss(*v)-mandateLoss(alone))
 	// The sizing book also leaves out the protection the book has outgrown
 	// (Leg.ProtectionExcess): that part is the trim's to sell, not a short
 	// hedge to buy back, and the reason names each for what it is.
-	excessLoss := 0.0
 	if v.Loss != nil {
-		excessLoss = min(hedgeLoss, v.Loss.ProtectionExcessBase)
+		r.excessLoss = min(hedgeLoss, v.Loss.ProtectionExcessBase)
 	}
-	futureLoss := hedgeLoss - excessLoss
-	if hedgeLoss > 0 && !stopOver && alone.Status == mandate.StatusWithin {
+	r.futureLoss = hedgeLoss - r.excessLoss
+	if hedgeLoss > 0 && !r.stopOver && alone.Status == mandate.StatusWithin {
 		candidates = nil
 	}
-	batch := mandateSizeBatch(sizing, candidates, standing, now)
+	batch := mandateSizeBatch(sizing, candidates, r.standing, r.now)
 	if hedgeLoss > 0 {
 		batch.lossBefore, batch.lossAfter = batch.lossBefore+hedgeLoss, batch.lossAfter+hedgeLoss
 		batch.reached = batch.reached && batch.lossAfter <= batch.target+mandateReductionEpsilon
@@ -383,29 +459,38 @@ func (e *proposalEngine) mandateReductionProposals(policy protectionPolicy, stat
 	st.LeftOut = batch.leftOut
 	st.LossRoomBase, st.LossTargetBase, st.LossBase, st.RiskAnnualBase = batch.budget, batch.target, batch.lossBefore, batch.riskBefore
 	st.TargetReached = batch.reached
-	closes, hedgesLeft := e.mandateHedgeCloses(in, pos)
+	closes, hedgesLeft := r.engine.mandateHedgeCloses(r.in, r.pos)
 	st.LeftOut = append(st.LeftOut, hedgesLeft...)
-	if len(batch.cuts) == 0 && len(closes) == 0 {
-		st.State = rpc.MandateReductionNothingReducible
-		st.Reason = fmt.Sprintf("%s, but no held leg can be reduced", mandateBreachSentence(v, batch.budget, ccy))
-		if futureLoss > 0 {
-			st.Reason += fmt.Sprintf("; %s of the measure is the index hedge's loss in a rise, which goes when it is bought back", riskcapital.FormatMoney(futureLoss, ccy))
-		}
-		if excessLoss > 0 {
-			st.Reason += fmt.Sprintf("; %s of the measure is index puts past the hedge band, which the hedge trim offers to sell for your confirmation", riskcapital.FormatMoney(excessLoss, ccy))
-		}
-		if len(batch.leftOut) > 0 {
-			st.Reason += ": " + strings.Join(batch.leftOut, "; ")
-		}
-		if len(covered) > 0 {
-			st.Reason += "; a covered position needs your hand: " + strings.Join(covered, "; ")
-		}
-		return nil, st
+	r.batch, r.closes = batch, closes
+}
+
+// nothingReducible states a breach no held leg can take off, and what is
+// left for a hand.
+func (r *mandateReductionPass) nothingReducible() {
+	st, batch, ccy := r.st, r.batch, r.ccy
+	st.State = rpc.MandateReductionNothingReducible
+	st.Reason = fmt.Sprintf("%s, but no held leg can be reduced", mandateBreachSentence(r.v, batch.budget, ccy))
+	if r.futureLoss > 0 {
+		st.Reason += fmt.Sprintf("; %s of the measure is the index hedge's loss in a rise, which goes when it is bought back", riskcapital.FormatMoney(r.futureLoss, ccy))
 	}
-	st.ProjectedLossBase, st.ProjectedRiskAnnualBase = new(batch.lossAfter), new(batch.riskAfter)
+	if r.excessLoss > 0 {
+		st.Reason += fmt.Sprintf("; %s of the measure is index puts past the hedge band, which the hedge trim offers to sell for your confirmation", riskcapital.FormatMoney(r.excessLoss, ccy))
+	}
+	if len(batch.leftOut) > 0 {
+		st.Reason += ": " + strings.Join(batch.leftOut, "; ")
+	}
+	if len(r.covered) > 0 {
+		st.Reason += "; a covered position needs your hand: " + strings.Join(r.covered, "; ")
+	}
+}
+
+// cutRows lists every cut on the plan and returns the orders this cycle
+// offers, with how many of them are part of their cut.
+func (r *mandateReductionPass) cutRows() ([]rpc.TradeProposal, int) {
+	st, in := r.st, r.in
 	var out []rpc.TradeProposal
 	partialOrders := 0
-	for _, c := range batch.cuts {
+	for _, c := range r.batch.cuts {
 		qty, waits := mandateCycleQuantity(c, in, st.BaseCurrency)
 		st.Plan = append(st.Plan, rpc.TradeProposalMandatePlanOrder{Rank: c.rank, Contract: budgetDisplayContract(c.row), Action: mandateAction(c.row),
 			Units: c.units, Quantity: qty, Waits: waits, Phase: c.phase, LossBase: c.loss, LossCutBase: c.lossCut, ContributionPct: c.contribution, RiskCutAnnualBase: c.riskCut, Sleeve: c.sleeve})
@@ -415,7 +500,7 @@ func (e *proposalEngine) mandateReductionProposals(policy protectionPolicy, stat
 		// 23/5 mixed-mark policy:
 		// outside the US options session, option rows are unmarked and cannot
 		// serve as a fresh quote for automated reduction sizing.
-		optionClosed := optionOnUSOptionsCalendar(c.row) && !optionSessionOpen(now)
+		optionClosed := optionOnUSOptionsCalendar(c.row) && !optionSessionOpen(r.now)
 		staleOption := (c.row.Stale || optionClosed) && strings.EqualFold(positionWireSecType(c.row.SecType), "OPT")
 		if !staleOption {
 			// A row blocked here is not sent, so the later rows are judged
@@ -425,7 +510,7 @@ func (e *proposalEngine) mandateReductionProposals(policy protectionPolicy, stat
 		if qty < c.units {
 			partialOrders++
 		}
-		p := e.mandateReductionRow(policy, status, sources, now, in, st, batch, c, qty, waits, ccy)
+		p := r.engine.mandateReductionRow(r.policy, r.status, r.sources, r.now, in, st, r.batch, c, qty, waits, r.ccy)
 		if staleOption {
 			msg := "the position mark is stale, so the order cannot be priced from it"
 			if !c.row.Stale && optionClosed {
@@ -433,46 +518,59 @@ func (e *proposalEngine) mandateReductionProposals(policy protectionPolicy, stat
 			}
 			budgetBlock(&p, rpc.TradingBlocker{Code: "fresh_option_quote_required", Message: msg, Action: "Refresh during the options session (09:30-16:15 ET) so the mark is current before acting."})
 		}
-		enrichProposalPositionContext(&p, c.row, acct)
-		applyMarketEventFlagsToProposal(&p, marketEvents)
+		enrichProposalPositionContext(&p, c.row, r.acct)
+		applyMarketEventFlagsToProposal(&p, r.marketEvents)
 		out = append(out, p)
 	}
-	for _, c := range closes {
-		p := e.mandateHedgeCloseRow(policy, status, sources, now, in, st, batch, c, ccy)
+	return out, partialOrders
+}
+
+// hedgeCloseRows returns the orders that buy back the index hedge the book no
+// longer needs, each listed on the plan.
+func (r *mandateReductionPass) hedgeCloseRows() []rpc.TradeProposal {
+	st := r.st
+	var out []rpc.TradeProposal
+	for _, c := range r.closes {
+		p := r.engine.mandateHedgeCloseRow(r.policy, r.status, r.sources, r.now, r.in, st, r.batch, c, r.ccy)
 		st.Plan = append(st.Plan, rpc.TradeProposalMandatePlanOrder{Contract: budgetDisplayContract(c.row), Action: p.Action, Units: c.qty, Quantity: c.qty, Phase: rpc.MandatePhaseHedge,
 			LossBase: c.lossCut, LossCutBase: c.lossCut})
-		enrichProposalPositionContext(&p, c.row, acct)
-		applyMarketEventFlagsToProposal(&p, marketEvents)
+		enrichProposalPositionContext(&p, c.row, r.acct)
+		applyMarketEventFlagsToProposal(&p, r.marketEvents)
 		out = append(out, p)
 	}
-	st.Rows = len(out)
+	return out
+}
+
+// reducing states the plan: what it takes the loss measure to, what it leaves
+// and why, and how much of it this cycle offers.
+func (r *mandateReductionPass) reducing(orders, partialOrders int) {
+	st, v, batch, ccy := r.st, r.v, r.batch, r.ccy
 	st.State = rpc.MandateReductionReducing
 	st.Reason = fmt.Sprintf("%s; the full plan of %d %s is sized to take the loss measure to %s if all planned units fill", mandateBreachSentence(v, batch.budget, ccy), len(batch.cuts), briefview.PluralNoun(len(batch.cuts), "cut"), riskcapital.FormatMoney(batch.lossAfter, ccy))
-	if len(closes) > 0 {
-		st.Reason += fmt.Sprintf("; the index hedge is more than the book needs, so %d of its contracts are bought back", mandateHedgeCloseUnits(closes))
+	if len(r.closes) > 0 {
+		st.Reason += fmt.Sprintf("; the index hedge is more than the book needs, so %d of its contracts are bought back", mandateHedgeCloseUnits(r.closes))
 	}
-	if futureLoss > 0 {
-		st.Reason += fmt.Sprintf("; %s of the measure is the index hedge's loss in a rise, which no call sale takes off", riskcapital.FormatMoney(futureLoss, ccy))
+	if r.futureLoss > 0 {
+		st.Reason += fmt.Sprintf("; %s of the measure is the index hedge's loss in a rise, which no call sale takes off", riskcapital.FormatMoney(r.futureLoss, ccy))
 	}
-	if excessLoss > 0 {
-		st.Reason += fmt.Sprintf("; %s of the measure is index puts past the hedge band, which the hedge trim offers to sell for your confirmation", riskcapital.FormatMoney(excessLoss, ccy))
+	if r.excessLoss > 0 {
+		st.Reason += fmt.Sprintf("; %s of the measure is index puts past the hedge band, which the hedge trim offers to sell for your confirmation", riskcapital.FormatMoney(r.excessLoss, ccy))
 	}
 	switch {
 	case len(batch.cuts) == 0:
-	case batch.reached && v.Status == mandate.StatusWithin && stopOver:
+	case batch.reached && v.Status == mandate.StatusWithin && r.stopOver:
 		st.Reason += fmt.Sprintf(", the sleeve's risk to its stop target %s", riskcapital.FormatMoney(v.OwnerStop.TargetUseBase, ccy))
 	case batch.reached:
 		st.Reason += fmt.Sprintf(", inside the %s target", riskcapital.FormatMoney(batch.target, ccy))
 	default:
 		st.Reason += fmt.Sprintf("; even the full plan does not reach the %s target, with no further eligible cut on this verdict", riskcapital.FormatMoney(batch.target, ccy))
-		if len(covered) > 0 {
-			st.Reason += "; a covered position needs your hand: " + strings.Join(covered, "; ")
+		if len(r.covered) > 0 {
+			st.Reason += "; a covered position needs your hand: " + strings.Join(r.covered, "; ")
 		}
 	}
 	if partialOrders > 0 {
-		st.Reason += fmt.Sprintf("; this cycle offers %d %s, including %d partial %s; after fills, a fresh verdict measures the remaining cuts", len(out), briefview.PluralNoun(len(out), "order"), partialOrders, briefview.PluralNoun(partialOrders, "installment"))
+		st.Reason += fmt.Sprintf("; this cycle offers %d %s, including %d partial %s; after fills, a fresh verdict measures the remaining cuts", orders, briefview.PluralNoun(orders, "order"), partialOrders, briefview.PluralNoun(partialOrders, "installment"))
 	}
-	return out, st
 }
 
 // mandateBookWithoutShortHedges is the book the cuts are sized on: its held

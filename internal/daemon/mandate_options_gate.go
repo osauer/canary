@@ -17,6 +17,7 @@ import (
 	"github.com/osauer/canary/v4/internal/mandate"
 	"github.com/osauer/canary/v4/internal/risk"
 	"github.com/osauer/canary/v4/internal/rpc"
+	ibkrlib "github.com/osauer/canary/v4/pkg/ibkr"
 )
 
 // Options at the additions gate:
@@ -240,6 +241,24 @@ func (s *Server) prepareMandatePremium(ctx context.Context, draft rpc.OrderDraft
 	// journal, before updatePortfolio reflects it. Compare the complete option
 	// book and this put's shares with a request-correlated positions receipt;
 	// checking only contracts with observed fill callbacks misses that race.
+	modeled, err := mandatePremiumModeledHoldings(input, draft, putCover)
+	if err != nil {
+		return nil, err
+	}
+	receipt, err := s.orderFillPositionsReceipt(ctx, before, 0)
+	if err != nil {
+		return nil, err
+	}
+	if err := mandatePremiumReceiptAgrees(receipt, modeled, before.scope.Account, draft, putCover); err != nil {
+		return nil, err
+	}
+	return &before, nil
+}
+
+// mandatePremiumModeledHoldings is what the kept book says is held, by
+// contract id: every option and, for a protective put, the shares it covers.
+// A line without a usable identity or quantity refuses.
+func mandatePremiumModeledHoldings(input *mandate.Input, draft rpc.OrderDraft, putCover bool) (map[int]reduceHeldPosition, error) {
 	modeled := map[int]reduceHeldPosition{}
 	for _, leg := range input.Legs {
 		if leg.Kind != mandate.KindOption && !(putCover && leg.Kind == mandate.KindStock && normSym(leg.Underlying) == normSym(draft.Contract.Symbol)) {
@@ -262,59 +281,69 @@ func (s *Server) prepareMandatePremium(ctx context.Context, draft rpc.OrderDraft
 		row.quantity += leg.Quantity
 		modeled[id] = row
 	}
-	receipt, err := s.orderFillPositionsReceipt(ctx, before, 0)
-	if err != nil {
-		return nil, err
-	}
+	return modeled, nil
+}
+
+// mandatePremiumReceiptAgrees compares the broker's positions receipt with the
+// modeled holdings in both directions: a holding on either side that the other
+// lacks, or holds in another quantity or identity, refuses.
+func mandatePremiumReceiptAgrees(receipt []*ibkrlib.RawPosition, modeled map[int]reduceHeldPosition, account string, draft rpc.OrderDraft, putCover bool) error {
 	received := map[int]float64{}
 	for _, row := range receipt {
 		if row == nil {
 			continue
 		}
 		if strings.TrimSpace(row.Account) == "" && row.Position != 0 {
-			return nil, fmt.Errorf("premium positions receipt has unknown account scope")
+			return fmt.Errorf("premium positions receipt has unknown account scope")
 		}
-		if !strings.EqualFold(row.Account, before.scope.Account) {
+		if !strings.EqualFold(row.Account, account) {
 			continue
 		}
 		c := row.Contract
-		sec := strings.ToUpper(strings.TrimSpace(c.SecType))
-		if sec == rpc.SecTypeOption {
-			sec = "OPT"
-		} else if sec == rpc.SecTypeStock {
-			sec = "STK"
-		}
-		switch sec {
-		case "OPT", "STK", "ETF", "FUT", rpc.SecTypeFuture, "FOP", "CASH", "BOND", "BILL", "IND", "CFD":
-		default:
-			if row.Position != 0 {
-				return nil, fmt.Errorf("premium positions receipt has unknown security identity")
-			}
+		sec, recognized := mandatePremiumReceiptSecType(c.SecType)
+		if !recognized && row.Position != 0 {
+			return fmt.Errorf("premium positions receipt has unknown security identity")
 		}
 		prior, known := modeled[c.ConID]
 		if !known && sec != "OPT" && !(putCover && normSym(c.Symbol) == normSym(draft.Contract.Symbol) && (sec == "STK" || sec == "ETF")) {
 			continue
 		}
 		if c.ConID <= 0 || math.IsNaN(row.Position) || math.IsInf(row.Position, 0) {
-			return nil, fmt.Errorf("premium positions receipt has unknown identity or quantity")
+			return fmt.Errorf("premium positions receipt has unknown identity or quantity")
 		}
 		if _, duplicate := received[c.ConID]; duplicate {
-			return nil, fmt.Errorf("premium positions receipt has duplicate contracts")
+			return fmt.Errorf("premium positions receipt has duplicate contracts")
 		}
 		if known && (!riskSecTypeConsistent(prior.contract.SecType, sec) || normSym(prior.contract.Symbol) != normSym(c.Symbol) || normCcy(prior.contract.Currency) != normCcy(c.Currency)) {
-			return nil, fmt.Errorf("premium positions receipt has conflicting contract identity")
+			return fmt.Errorf("premium positions receipt has conflicting contract identity")
 		}
 		received[c.ConID] = row.Position
 		if math.Abs(prior.quantity-row.Position) > 1e-9 {
-			return nil, fmt.Errorf("premium or protection holdings have not caught up with broker fills; wait for positions to agree")
+			return fmt.Errorf("premium or protection holdings have not caught up with broker fills; wait for positions to agree")
 		}
 	}
 	for id, row := range modeled {
 		if math.Abs(received[id]-row.quantity) > 1e-9 {
-			return nil, fmt.Errorf("premium or protection holdings have not caught up with broker fills; wait for positions to agree")
+			return fmt.Errorf("premium or protection holdings have not caught up with broker fills; wait for positions to agree")
 		}
 	}
-	return &before, nil
+	return nil
+}
+
+// mandatePremiumReceiptSecType is a receipt row's security type in the wire
+// spelling, and whether it is one the premium comparison recognizes.
+func mandatePremiumReceiptSecType(secType string) (string, bool) {
+	sec := strings.ToUpper(strings.TrimSpace(secType))
+	if sec == rpc.SecTypeOption {
+		sec = "OPT"
+	} else if sec == rpc.SecTypeStock {
+		sec = "STK"
+	}
+	switch sec {
+	case "OPT", "STK", "ETF", "FUT", rpc.SecTypeFuture, "FOP", "CASH", "BOND", "BILL", "IND", "CFD":
+		return sec, true
+	}
+	return sec, false
 }
 
 // mandatePendingPremium joins all-client working orders to local durable
@@ -328,93 +357,14 @@ func (s *Server) mandatePendingPremium(draft rpc.OrderDraft, input *mandate.Inpu
 		return nil, err
 	}
 	fills := mandatePremiumFillClock(events)
-	out := map[string]float64{}
-	add := func(view rpc.OrderView, remaining float64, legs map[int]rpc.StrategyOrderLeg, filledAt time.Time) error {
-		if strings.EqualFold(view.SecType, "BAG") {
-			if view.OrderRef != "" && view.OrderRef == draft.OrderRef {
-				return nil
-			}
-			if len(legs) == 0 {
-				return fmt.Errorf("a working combination has unknown option premium commitments")
-			}
-			// A leg bought back toward flat closes a sold option and commits
-			// no premium. A leg bought to open does: a covered add commits
-			// its net premium at the limit, and any other combination's net
-			// limit cannot bound what its bought legs cost.
-			group := rpc.StrategyOrderDraft{Operation: rpc.StrategyOperationAdd}
-			opens := false
-			for _, leg := range legs {
-				group.Legs = append(group.Legs, leg)
-				if strings.EqualFold(leg.Contract.SecType, "OPT") && strings.EqualFold(leg.Action, rpc.OrderActionBuy) && !shrinksPosition(leg.Before, leg.After) {
-					opens = true
-				}
-			}
-			if !opens {
-				return nil
-			}
-			slices.SortFunc(group.Legs, func(a, b rpc.StrategyOrderLeg) int { return cmp.Compare(a.Contract.ConID, b.Contract.ConID) })
-			if !strings.EqualFold(view.Action, rpc.OrderActionBuy) || !strategyAddCovered(&group) {
-				return fmt.Errorf("a working combination's net limit cannot bound its bought option premiums")
-			}
-			if view.Filled > 0 && (filledAt.IsZero() || filledAt.After(exposure.AsOf)) {
-				return fmt.Errorf("a strategy purchase filled after the premium reading")
-			}
-			if !(view.LimitPrice > 0) {
-				return nil
-			}
-			fx := 1.0
-			if normCcy(view.Currency) != normCcy(base) {
-				fx = input.FXNow[normCcy(view.Currency)]
-			}
-			amount := remaining * view.LimitPrice * float64(contractMultiplier(group.Legs[0].Contract)) * fx
-			if strings.ToUpper(strings.TrimSpace(view.OrderType)) != "LMT" || !positiveFinite(remaining) || !positiveFinite(fx) || !positiveFinite(amount) || normSym(view.Symbol) == "" || !positiveFinite(out[normSym(view.Symbol)]+amount) {
-				return fmt.Errorf("a working strategy purchase has no bounded premium")
-			}
-			out[normSym(view.Symbol)] += amount
-			return nil
-		}
-		if !strings.EqualFold(view.SecType, "OPT") || !strings.EqualFold(view.Action, rpc.OrderActionBuy) {
-			return nil
-		}
-		// A fill after the exposure reading may not yet be in held premium. Do
-		// not guess whether it is included or count those units twice.
-		if view.Filled > 0 && (filledAt.IsZero() || filledAt.After(exposure.AsOf)) {
-			return fmt.Errorf("an option purchase filled after the premium reading")
-		}
-		if view.OrderRef != "" && view.OrderRef == draft.OrderRef {
-			return nil
-		}
-		orderType := strings.ToUpper(strings.TrimSpace(view.OrderType))
-		if (orderType != "LMT" && orderType != "STP LMT") || !positiveFinite(remaining) || !positiveFinite(view.LimitPrice) || view.Multiplier <= 0 || normSym(view.Symbol) == "" || normCcy(view.Currency) == "" {
-			return fmt.Errorf("a working option purchase has no bounded premium")
-		}
-		fx := 1.0
-		if normCcy(view.Currency) != normCcy(base) {
-			fx = input.FXNow[normCcy(view.Currency)]
-		}
-		amount := remaining * float64(view.Multiplier) * view.LimitPrice * fx
-		if !positiveFinite(fx) || !positiveFinite(amount) || !positiveFinite(out[normSym(view.Symbol)]+amount) {
-			return fmt.Errorf("a working option purchase has no finite premium in %s", base)
-		}
-		out[normSym(view.Symbol)] += amount
-		return nil
-	}
+	tally := mandatePremiumTally{draftRef: draft.OrderRef, input: input, exposure: exposure, base: base, bySymbol: map[string]float64{}}
 	seen := map[int]bool{}
 	for _, row := range brokerWorkingOrders(snapshot, journal.views, scope) {
-		view := untrackedOrderView(row.Order, scope, snapshot.AsOf)
-		filledAt := snapshot.AsOf
-		if row.Journal != nil {
-			fill := fills[orderViewKey(*row.Journal)]
-			if fill.quantity >= view.Filled {
-				filledAt = fill.at
-			}
-			view.OrderRef = row.Journal.OrderRef
-			view.UpdatedAt = row.Journal.UpdatedAt
-			if strings.EqualFold(view.SecType, "OPT") && strings.EqualFold(view.Action, rpc.OrderActionBuy) && view.OrderRef != draft.OrderRef && (view.Quantity != row.Journal.Quantity || view.LimitPrice != row.Journal.LimitPrice || view.OrderType != row.Journal.OrderType) {
-				return nil, fmt.Errorf("a modified option purchase has not been reconciled with broker terms")
-			}
+		view, filledAt, err := mandateWorkingPurchaseView(row, fills, draft.OrderRef, scope, snapshot.AsOf)
+		if err != nil {
+			return nil, err
 		}
-		if err := add(view, brokerOrderRemaining(row.Order), journal.legsOf(row.Journal), filledAt); err != nil {
+		if err := tally.add(view, brokerOrderRemaining(row.Order), journal.legsOf(row.Journal), filledAt); err != nil {
 			return nil, err
 		}
 		for i := range journal.views {
@@ -430,7 +380,7 @@ func (s *Server) mandatePendingPremium(draft rpc.OrderDraft, input *mandate.Inpu
 		// Even a terminal fill must wait for the positions measurement to catch
 		// up; otherwise a fast fill releases its reservation before becoming held.
 		filledAt := fills[orderViewKey(view)].at
-		if strings.EqualFold(view.SecType, "OPT") && strings.EqualFold(view.Action, rpc.OrderActionBuy) && view.Filled > 0 && (filledAt.IsZero() || filledAt.After(exposure.AsOf)) {
+		if strings.EqualFold(view.SecType, "OPT") && strings.EqualFold(view.Action, rpc.OrderActionBuy) && tally.filledAfterReading(view, filledAt) {
 			return nil, fmt.Errorf("an option purchase filled after the premium reading")
 		}
 		if !view.Open {
@@ -440,14 +390,138 @@ func (s *Server) mandatePendingPremium(draft rpc.OrderDraft, input *mandate.Inpu
 		if remaining <= 0 {
 			remaining = view.Quantity - view.Filled
 		}
-		if err := add(view, remaining, journal.legsOf(&view), filledAt); err != nil {
+		if err := tally.add(view, remaining, journal.legsOf(&view), filledAt); err != nil {
 			return nil, err
 		}
 	}
-	if err := s.addStagedOptionPremium(out, draft, input, scope, base, stagedOrderListedRefs(snapshot.Orders, journal.views)); err != nil {
+	if err := s.addStagedOptionPremium(tally.bySymbol, draft, input, scope, base, stagedOrderListedRefs(snapshot.Orders, journal.views)); err != nil {
 		return nil, err
 	}
-	return out, nil
+	return tally.bySymbol, nil
+}
+
+// mandateWorkingPurchaseView is a broker working order under its journal
+// identity, with the instant its fills are known from. An option buy whose
+// broker terms differ from the journal's is refused, except the order being
+// replaced.
+func mandateWorkingPurchaseView(row brokerWorkingOrder, fills map[string]mandatePremiumFill, draftRef string, scope stateio.BrokerScope, asOf time.Time) (rpc.OrderView, time.Time, error) {
+	view := untrackedOrderView(row.Order, scope, asOf)
+	filledAt := asOf
+	if row.Journal != nil {
+		fill := fills[orderViewKey(*row.Journal)]
+		if fill.quantity >= view.Filled {
+			filledAt = fill.at
+		}
+		view.OrderRef = row.Journal.OrderRef
+		view.UpdatedAt = row.Journal.UpdatedAt
+		if strings.EqualFold(view.SecType, "OPT") && strings.EqualFold(view.Action, rpc.OrderActionBuy) && view.OrderRef != draftRef && (view.Quantity != row.Journal.Quantity || view.LimitPrice != row.Journal.LimitPrice || view.OrderType != row.Journal.OrderType) {
+			return rpc.OrderView{}, time.Time{}, fmt.Errorf("a modified option purchase has not been reconciled with broker terms")
+		}
+	}
+	return view, filledAt, nil
+}
+
+// mandatePremiumTally adds up the premium working purchases commit, by
+// underlying in base currency, beside the exposure reading they are judged
+// with. Every purchase it cannot bound refuses the whole tally.
+type mandatePremiumTally struct {
+	draftRef string
+	input    *mandate.Input
+	exposure *rpc.MandateExposureView
+	base     string
+	bySymbol map[string]float64
+}
+
+// filledAfterReading reports a fill the exposure reading may not hold yet.
+func (t mandatePremiumTally) filledAfterReading(view rpc.OrderView, filledAt time.Time) bool {
+	return view.Filled > 0 && (filledAt.IsZero() || filledAt.After(t.exposure.AsOf))
+}
+
+// baseRate is the view's exchange rate to base currency, zero when unknown.
+func (t mandatePremiumTally) baseRate(view rpc.OrderView) float64 {
+	if normCcy(view.Currency) != normCcy(t.base) {
+		return t.input.FXNow[normCcy(view.Currency)]
+	}
+	return 1.0
+}
+
+// add counts one working order's unfilled premium: a combination by its net
+// limit, an option buy by its own, anything else nothing.
+func (t mandatePremiumTally) add(view rpc.OrderView, remaining float64, legs map[int]rpc.StrategyOrderLeg, filledAt time.Time) error {
+	if strings.EqualFold(view.SecType, "BAG") {
+		return t.addCombination(view, remaining, legs, filledAt)
+	}
+	return t.addOption(view, remaining, filledAt)
+}
+
+// addCombination counts a working combination that buys options to open: only
+// a covered strategy add has a net limit that bounds its bought legs.
+func (t mandatePremiumTally) addCombination(view rpc.OrderView, remaining float64, legs map[int]rpc.StrategyOrderLeg, filledAt time.Time) error {
+	if view.OrderRef != "" && view.OrderRef == t.draftRef {
+		return nil
+	}
+	if len(legs) == 0 {
+		return fmt.Errorf("a working combination has unknown option premium commitments")
+	}
+	// A leg bought back toward flat closes a sold option and commits
+	// no premium. A leg bought to open does: a covered add commits
+	// its net premium at the limit, and any other combination's net
+	// limit cannot bound what its bought legs cost.
+	group := rpc.StrategyOrderDraft{Operation: rpc.StrategyOperationAdd}
+	opens := false
+	for _, leg := range legs {
+		group.Legs = append(group.Legs, leg)
+		if strings.EqualFold(leg.Contract.SecType, "OPT") && strings.EqualFold(leg.Action, rpc.OrderActionBuy) && !shrinksPosition(leg.Before, leg.After) {
+			opens = true
+		}
+	}
+	if !opens {
+		return nil
+	}
+	slices.SortFunc(group.Legs, func(a, b rpc.StrategyOrderLeg) int { return cmp.Compare(a.Contract.ConID, b.Contract.ConID) })
+	if !strings.EqualFold(view.Action, rpc.OrderActionBuy) || !strategyAddCovered(&group) {
+		return fmt.Errorf("a working combination's net limit cannot bound its bought option premiums")
+	}
+	if t.filledAfterReading(view, filledAt) {
+		return fmt.Errorf("a strategy purchase filled after the premium reading")
+	}
+	if !(view.LimitPrice > 0) {
+		return nil
+	}
+	fx := t.baseRate(view)
+	amount := remaining * view.LimitPrice * float64(contractMultiplier(group.Legs[0].Contract)) * fx
+	if strings.ToUpper(strings.TrimSpace(view.OrderType)) != "LMT" || !positiveFinite(remaining) || !positiveFinite(fx) || !positiveFinite(amount) || normSym(view.Symbol) == "" || !positiveFinite(t.bySymbol[normSym(view.Symbol)]+amount) {
+		return fmt.Errorf("a working strategy purchase has no bounded premium")
+	}
+	t.bySymbol[normSym(view.Symbol)] += amount
+	return nil
+}
+
+// addOption counts a working option buy: remaining contracts x multiplier x
+// limit at the gate's rate.
+func (t mandatePremiumTally) addOption(view rpc.OrderView, remaining float64, filledAt time.Time) error {
+	if !strings.EqualFold(view.SecType, "OPT") || !strings.EqualFold(view.Action, rpc.OrderActionBuy) {
+		return nil
+	}
+	// A fill after the exposure reading may not yet be in held premium. Do
+	// not guess whether it is included or count those units twice.
+	if t.filledAfterReading(view, filledAt) {
+		return fmt.Errorf("an option purchase filled after the premium reading")
+	}
+	if view.OrderRef != "" && view.OrderRef == t.draftRef {
+		return nil
+	}
+	orderType := strings.ToUpper(strings.TrimSpace(view.OrderType))
+	if (orderType != "LMT" && orderType != "STP LMT") || !positiveFinite(remaining) || !positiveFinite(view.LimitPrice) || view.Multiplier <= 0 || normSym(view.Symbol) == "" || normCcy(view.Currency) == "" {
+		return fmt.Errorf("a working option purchase has no bounded premium")
+	}
+	fx := t.baseRate(view)
+	amount := remaining * float64(view.Multiplier) * view.LimitPrice * fx
+	if !positiveFinite(fx) || !positiveFinite(amount) || !positiveFinite(t.bySymbol[normSym(view.Symbol)]+amount) {
+		return fmt.Errorf("a working option purchase has no finite premium in %s", t.base)
+	}
+	t.bySymbol[normSym(view.Symbol)] += amount
+	return nil
 }
 
 // addStagedOptionPremium adds the premium of every staged option buy that

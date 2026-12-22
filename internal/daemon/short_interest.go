@@ -136,6 +136,27 @@ func validShortInterestPublication(p shortInterestPublication, now time.Time) bo
 	return true
 }
 
+// demand records one reader's demand and returns the publication held, whether
+// the last attempt failed, and whether the reader should wait for the refresh
+// due now.
+func (c *shortInterestCache) demand(now time.Time) (pub shortInterestPublication, failed, refreshing bool) {
+	c.mu.Lock()
+	// A failure from an earlier demand says nothing about the attempt this
+	// reader is about to trigger; within one demand it stands until retried.
+	lapsed := !now.Before(c.until)
+	attemptDue := !now.Before(c.retry) && (!c.failed || lapsed)
+	c.until = now.Add(15 * time.Minute)
+	pub, failed = c.publication, c.failed
+	c.mu.Unlock()
+	// A publication too old to be available waits for the refresh due for
+	// this reader rather than being shown as if that refresh had failed. A
+	// younger one is served while the due refresh runs in the background.
+	return pub, failed, attemptDue && now.Sub(pub.FetchedAt) > shortInterestStaleAfter
+}
+
+// handleShortInterestScreen screens the latest FINRA publication and joins the
+// market context and borrow fee of the names it keeps. It never waits for the
+// source: a publication it does not hold yet is reported as pending.
 func (s *Server) handleShortInterestScreen(ctx context.Context, req *rpc.Request) (*rpc.ShortInterestScreenResult, error) {
 	var p rpc.ShortInterestScreenParams
 	if err := decodeFor(api.ShortInterestScreen, req.Params, &p); err != nil {
@@ -146,19 +167,7 @@ func (s *Server) handleShortInterestScreen(ctx context.Context, req *rpc.Request
 		return nil, err
 	}
 	now := s.now().UTC()
-	c := &s.marketCaches.shortInterest
-	c.mu.Lock()
-	// A failure from an earlier demand says nothing about the attempt this
-	// reader is about to trigger; within one demand it stands until retried.
-	lapsed := !now.Before(c.until)
-	attemptDue := !now.Before(c.retry) && (!c.failed || lapsed)
-	c.until = now.Add(15 * time.Minute)
-	pub, failed := c.publication, c.failed
-	c.mu.Unlock()
-	// A publication too old to be available waits for the refresh due for
-	// this reader rather than being shown as if that refresh had failed. A
-	// younger one is served while the due refresh runs in the background.
-	refreshing := attemptDue && now.Sub(pub.FetchedAt) > shortInterestStaleAfter
+	pub, failed, refreshing := s.marketCaches.shortInterest.demand(now)
 	out := &rpc.ShortInterestScreenResult{Kind: "short_interest_screen", Status: "pending", Source: "FINRA equity short interest", SourceURL: shortInterestIndexURL, Params: p, Rows: []rpc.ShortInterestRow{}, Coverage: rpc.ShortInterestCoverage{Complete: true}, Detail: "Loading the latest FINRA publication."}
 	if len(pub.Rows) == 0 || refreshing {
 		if failed && !refreshing {
@@ -167,33 +176,8 @@ func (s *Server) handleShortInterestScreen(ctx context.Context, req *rpc.Request
 		}
 		return out, nil
 	}
-	out.Status = "available"
-	out.SourceURL = pub.URL
-	out.SettlementDate = pub.SettlementDate
-	out.FetchedAt = pub.FetchedAt
-	out.CheckedAt = now
-	out.Total = len(pub.Rows)
-	out.SkippedRows = pub.Skipped
-	settlement, _ := time.Parse(time.DateOnly, pub.SettlementDate)
-	// Past the stale bound a publication is shown only after a failed
-	// attempt, so stale means a failed refresh or an old FINRA report; the
-	// age term only keeps the RPC contract's bound for available results.
-	if failed || pub.FetchedAt.After(now) || now.Sub(pub.FetchedAt) > shortInterestStaleAfter || now.Sub(settlement) > 35*24*time.Hour {
-		out.Status = "stale"
-	}
-	out.Detail = "FINRA twice-monthly US equities, including funds and OTC. Settlement positions, not daily short-sale volume. Float data unavailable. Days to cover is floored at 1 by FINRA; average shares covers the reporting cycle. Market filters and rankings use only covered identities; coverage may be incomplete."
-	if failed {
-		out.Detail += " Latest source refresh failed; retained publication shown."
-	}
-	candidates := []rpc.ShortInterestRow{}
-	for _, row := range pub.Rows {
-		if slices.Contains(p.Exclude, row.Symbol) || (p.ListedOnly && row.Market == "OTC") || row.AverageDailyVolume < p.MinAverageVolume || (p.MinDaysToCover > 0 && (row.DaysToCover == nil || *row.DaysToCover < p.MinDaysToCover)) {
-			continue
-		}
-		candidates = append(candidates, row)
-	}
-	// Prioritize the source ranking before shared bounded enrichment admission.
-	rpc.SortShortInterestRows(candidates, p)
+	describeShortInterestPublication(out, pub, failed, now)
+	candidates := shortInterestCandidates(pub.Rows, p)
 	if s.marketCaches.marketEvents == nil {
 		s.installMarketEventCache()
 	}
@@ -208,26 +192,15 @@ func (s *Server) handleShortInterestScreen(ctx context.Context, req *rpc.Request
 		if i < len(contextRows) {
 			m := contextRows[i]
 			row.MarketContext = &m
-			if m.Status == "pending" {
-				out.Coverage.Pending++
-			} else if rpc.LendingScreenMarketCovered(&m, rpc.LendingScreenParams{SortBy: p.SortBy, MinPrice: p.MinPrice, MinAvgDollarVolume20D: p.MinAvgDollarVolume20D}) {
-				out.Coverage.Covered++
-			} else {
-				out.Coverage.Unavailable++
-			}
-		} else {
-			out.Coverage.Unavailable++
 		}
+		countShortInterestCoverage(&out.Coverage, row.MarketContext, p)
 		// Keep borrowing fees on their independent producer clock.
 		rec, hasFee := bulk.Symbols[row.Symbol]
-		if hasFee && borrowFeeFTPPolicyUsable(health) && !bulk.AsOf.IsZero() && !bulk.AsOf.After(bulk.FetchedAt) && !bulk.FetchedAt.After(now) && now.Sub(bulk.AsOf) <= 96*time.Hour && rec.Symbol == row.Symbol && rec.Currency == "USD" && !rec.FeeRateUnpublished && rec.FeeRate >= 0 && !math.IsNaN(rec.FeeRate) && !math.IsInf(rec.FeeRate, 0) {
+		if hasFee && shortInterestFeeUsable(bulk, health, rec, row.Symbol, now) {
 			row.FeeRate = new(rec.FeeRate)
 			row.FeeAsOf = bulk.AsOf
 		}
-		if p.MinPrice > 0 && (row.MarketContext == nil || row.MarketContext.Price == nil || *row.MarketContext.Price < p.MinPrice) {
-			continue
-		}
-		if p.MinAvgDollarVolume20D > 0 && (row.MarketContext == nil || row.MarketContext.AvgDollarVolume20D == nil || *row.MarketContext.AvgDollarVolume20D < p.MinAvgDollarVolume20D) {
+		if !shortInterestMarketPasses(row.MarketContext, p) {
 			continue
 		}
 		out.Rows = append(out.Rows, row)
@@ -250,6 +223,77 @@ func (s *Server) handleShortInterestScreen(ctx context.Context, req *rpc.Request
 		s.lendingMarketRowsForFamily(bulk, health, focus, now, "short_interest", focus)
 	}
 	return out, nil
+}
+
+// describeShortInterestPublication copies the publication's facts to the
+// result and grades it available or stale.
+func describeShortInterestPublication(out *rpc.ShortInterestScreenResult, pub shortInterestPublication, failed bool, now time.Time) {
+	out.Status = "available"
+	out.SourceURL = pub.URL
+	out.SettlementDate = pub.SettlementDate
+	out.FetchedAt = pub.FetchedAt
+	out.CheckedAt = now
+	out.Total = len(pub.Rows)
+	out.SkippedRows = pub.Skipped
+	settlement, _ := time.Parse(time.DateOnly, pub.SettlementDate)
+	// Past the stale bound a publication is shown only after a failed
+	// attempt, so stale means a failed refresh or an old FINRA report; the
+	// age term only keeps the RPC contract's bound for available results.
+	if failed || pub.FetchedAt.After(now) || now.Sub(pub.FetchedAt) > shortInterestStaleAfter || now.Sub(settlement) > 35*24*time.Hour {
+		out.Status = "stale"
+	}
+	out.Detail = "FINRA twice-monthly US equities, including funds and OTC. Settlement positions, not daily short-sale volume. Float data unavailable. Days to cover is floored at 1 by FINRA; average shares covers the reporting cycle. Market filters and rankings use only covered identities; coverage may be incomplete."
+	if failed {
+		out.Detail += " Latest source refresh failed; retained publication shown."
+	}
+}
+
+// shortInterestCandidates are the publication's rows that pass the filters it
+// can answer itself, in the source ranking, so that the shared bounded
+// enrichment admits the best-ranked names first.
+func shortInterestCandidates(rows []rpc.ShortInterestRow, p rpc.ShortInterestScreenParams) []rpc.ShortInterestRow {
+	candidates := []rpc.ShortInterestRow{}
+	for _, row := range rows {
+		if slices.Contains(p.Exclude, row.Symbol) || (p.ListedOnly && row.Market == "OTC") || row.AverageDailyVolume < p.MinAverageVolume || (p.MinDaysToCover > 0 && (row.DaysToCover == nil || *row.DaysToCover < p.MinDaysToCover)) {
+			continue
+		}
+		candidates = append(candidates, row)
+	}
+	rpc.SortShortInterestRows(candidates, p)
+	return candidates
+}
+
+// countShortInterestCoverage counts one candidate as pending, covered or
+// unavailable for the market filters and rankings.
+func countShortInterestCoverage(coverage *rpc.ShortInterestCoverage, m *rpc.LendingMarketRow, p rpc.ShortInterestScreenParams) {
+	switch {
+	case m == nil:
+		coverage.Unavailable++
+	case m.Status == "pending":
+		coverage.Pending++
+	case rpc.LendingScreenMarketCovered(m, rpc.LendingScreenParams{SortBy: p.SortBy, MinPrice: p.MinPrice, MinAvgDollarVolume20D: p.MinAvgDollarVolume20D}):
+		coverage.Covered++
+	default:
+		coverage.Unavailable++
+	}
+}
+
+// shortInterestFeeUsable reports a published USD borrow fee for the symbol
+// from a source that is current by its own clock.
+func shortInterestFeeUsable(bulk marketEventBorrowFeeEntry, health rpc.SourceHealth, rec marketEventBorrowFeeRecord, symbol string, now time.Time) bool {
+	return borrowFeeFTPPolicyUsable(health) && !bulk.AsOf.IsZero() && !bulk.AsOf.After(bulk.FetchedAt) && !bulk.FetchedAt.After(now) && now.Sub(bulk.AsOf) <= 96*time.Hour && rec.Symbol == symbol && rec.Currency == "USD" && !rec.FeeRateUnpublished && rec.FeeRate >= 0 && !math.IsNaN(rec.FeeRate) && !math.IsInf(rec.FeeRate, 0)
+}
+
+// shortInterestMarketPasses applies the market filters; a filter whose figure
+// is unavailable drops the row.
+func shortInterestMarketPasses(m *rpc.LendingMarketRow, p rpc.ShortInterestScreenParams) bool {
+	if p.MinPrice > 0 && (m == nil || m.Price == nil || *m.Price < p.MinPrice) {
+		return false
+	}
+	if p.MinAvgDollarVolume20D > 0 && (m == nil || m.AvgDollarVolume20D == nil || *m.AvgDollarVolume20D < p.MinAvgDollarVolume20D) {
+		return false
+	}
+	return true
 }
 
 func shortInterestRegularFile(path string) bool {

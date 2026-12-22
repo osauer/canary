@@ -1248,3 +1248,51 @@ func TestCashSweepHoldsWhileABillSaleSettles(t *testing.T) {
 		t.Fatalf("unsettled cash from no bill sale held the sweep: %+v", st)
 	}
 }
+
+// Each candidate passed over says why, in the order they were tried, and what
+// the evidence ends on decides the state: a bill that only the order size
+// rules out leaves the cash as it is, anything else leaves the instrument
+// unresolved.
+func TestCashSweepExplainsEveryBillPassedOver(t *testing.T) {
+	now := cashSweepTestNow()
+	policy := cashSweepTestPolicy(rpc.CashSweepModeShadow, 1e9)
+	resolve := func(edit func(*fakeBillSource, *cashSweepCurrencyPlan)) cashSweepCurrencyPlan {
+		t.Helper()
+		plan := cashSweepPlanFor(policy, cashSweepTestInput(map[string]float64{"USD": 60000}), now)
+		src := usBillSource(now)
+		src.quoteErr = map[int]error{}
+		for i := range plan.currencies {
+			if plan.currencies[i].status.Currency == "USD" {
+				cp := &plan.currencies[i]
+				edit(src, cp)
+				cashSweepResolveCurrency(t.Context(), src, policy.Cash.Sweep.currency("USD"), cp, plan.feeRates, now)
+				return *cp
+			}
+		}
+		t.Fatal("no USD plan")
+		return cashSweepCurrencyPlan{}
+	}
+	unquoted := resolve(func(src *fakeBillSource, _ *cashSweepCurrencyPlan) {
+		for conID := range src.quotes {
+			src.quoteErr[conID] = errBondLookupPending
+		}
+	})
+	if unquoted.status.State != rpc.CashSweepStateInstrumentUnresolved || unquoted.side != "" || unquoted.bill != nil || len(unquoted.status.Evidence) == 0 {
+		t.Fatalf("no quote: %+v", unquoted.status)
+	}
+	for _, line := range unquoted.status.Evidence {
+		if !strings.Contains(line, ": quote ") {
+			t.Fatalf("evidence %q does not name the quote", line)
+		}
+	}
+	tooSmall := resolve(func(_ *fakeBillSource, cp *cashSweepCurrencyPlan) { cp.orderAmount = 500 })
+	if tooSmall.status.State != rpc.CashSweepStateHold || tooSmall.side != "" || !strings.Contains(tooSmall.status.Reason, "buys less than") || !strings.HasSuffix(tooSmall.status.Reason, ", so nothing is swept") {
+		t.Fatalf("order below one bill: %+v", tooSmall.status)
+	}
+	bought := resolve(func(src *fakeBillSource, _ *cashSweepCurrencyPlan) {
+		src.quoteErr[7101] = errBondLookupPending
+	})
+	if bought.status.State != rpc.CashSweepStateInvest || bought.bill == nil || bought.units <= 0 || bought.status.Evidence != nil {
+		t.Fatalf("a later rung that confirms is bought, without evidence: %+v", bought.status)
+	}
+}

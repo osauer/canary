@@ -197,21 +197,17 @@ func (s *Server) simulatorLocalStatementsLoaded(ctx context.Context) bool {
 	return err == nil && len(projected.Statements) > 0
 }
 
+// rebuildEdgePublication reads the accepted statements, refreshes the price
+// history they need and publishes the two Edge windows. Every step that cannot
+// go on publishes its state and reason instead, so a reader never sees figures
+// that are not reconciled to the statements in force.
 func (s *Server) rebuildEdgePublication(ctx context.Context) error {
 	if s == nil || s.coreStore == nil {
 		return fmt.Errorf("edge SQLite authority is unavailable")
 	}
 	configured := s.flexQueryConfigured()
 	scope := s.currentBrokerStateScope()
-	var simulatorProjected *edgeProjectionEvidence
-	if !configured && s.sim.simulator && brokerScopeConcrete(scope) {
-		loadCtx, cancel := context.WithTimeout(ctx, edgeStatementLoadTimeout)
-		projected, err := s.loadEdgeProjectionEvidence(loadCtx, scope, edgeScopeFingerprint(scope))
-		cancel()
-		if err == nil && len(projected.Statements) > 0 {
-			simulatorProjected = &projected
-		}
-	}
+	simulatorProjected := s.edgeSimulatorEvidence(ctx, configured, scope)
 	if !configured && simulatorProjected == nil {
 		return s.saveEdgePublication(ctx, edgePublication{Version: edgePublicationVersion, State: rpc.EdgeStateActionRequired, Reason: "flex_configuration_required", UpdatedAt: s.edgeNow()})
 	}
@@ -239,15 +235,7 @@ func (s *Server) rebuildEdgePublication(ctx context.Context) error {
 			return err
 		}
 		if acquisition.Pending {
-			publication := edgePublication{Version: edgePublicationVersion, ScopeFingerprint: scopeFingerprint}
-			if previous, ok, readErr := s.loadEdgePublication(ctx); readErr == nil && ok && previous.ScopeFingerprint == scopeFingerprint {
-				publication = previous
-			}
-			publication.State = acquisition.State
-			publication.Reason = acquisition.Reason
-			publication.LastFullRevalidation = acquisition.LastFullRevalidation
-			publication.UpdatedAt = s.edgeNow()
-			return s.saveEdgePublication(ctx, publication)
+			return s.saveEdgePendingAcquisition(ctx, scopeFingerprint, acquisition)
 		}
 		lastFullRevalidation = acquisition.LastFullRevalidation
 		loadCtx, cancel := context.WithTimeout(ctx, edgeStatementLoadTimeout)
@@ -266,16 +254,8 @@ func (s *Server) rebuildEdgePublication(ctx context.Context) error {
 		return s.saveEdgePublication(ctx, edgePublication{Version: edgePublicationVersion, ScopeFingerprint: scopeFingerprint, State: rpc.EdgeStateActionRequired, Reason: "flex_query_incomplete", MissingRequirements: append([]string(nil), missing...), EvidenceFingerprint: evidenceFingerprint, LastFullRevalidation: lastFullRevalidation, UpdatedAt: s.edgeNow()})
 	}
 
-	// Mark the prior result degraded before any HMDS work starts. A caller can
-	// keep reading the last complete snapshot, but cannot mistake it for one
-	// reconciled to the new statement fingerprint.
-	if previous, ok, readErr := s.loadEdgePublication(ctx); readErr == nil && ok && previous.ScopeFingerprint == scopeFingerprint && previous.EvidenceFingerprint != evidenceFingerprint && len(previous.Windows) > 0 {
-		previous.State = rpc.EdgeStateDegraded
-		previous.Reason = "evidence_changed"
-		previous.UpdatedAt = s.edgeNow()
-		if err := s.saveEdgePublication(ctx, previous); err != nil {
-			return err
-		}
+	if err := s.degradeChangedEdgePublication(ctx, scopeFingerprint, evidenceFingerprint); err != nil {
+		return err
 	}
 
 	cache, err := s.loadEdgeBarCache(ctx)
@@ -286,11 +266,97 @@ func (s *Server) rebuildEdgePublication(ctx context.Context) error {
 	contracts := edgeContracts(statements, s.edgeNow().AddDate(0, 0, -edgeFullLookbackDays), s.edgeNow())
 	now := s.edgeNow()
 	full := cache.LastFullRevalidation.IsZero() || now.Sub(cache.LastFullRevalidation) >= edgeFullRevalidateAfter
+	fetchFailures, err := s.refreshEdgeContractBars(ctx, cache, contracts, now, full)
+	if err != nil {
+		return err
+	}
+	if err := s.refreshEdgeMarketContext(ctx, cache, now, full); err != nil {
+		return err
+	}
+	if full && fetchFailures == 0 {
+		cache.LastFullRevalidation = now
+		if err := s.saveEdgeBarCache(ctx, cache); err != nil {
+			return err
+		}
+	}
+
+	localEvents, localProposals, localFingerprint := s.edgeProtectionEvidence(ctx, scope)
+	protectionRecords := matchEdgeProtectionRecords(scope, statements, localEvents, localProposals)
+	windows, err := analyzeEdgeWindows(statements, cache, protectionRecords)
+	if err != nil {
+		return err
+	}
+	state, reason := edgePublicationStatus(windows, fetchFailures)
+	if !sameBrokerScope(scope, s.currentBrokerStateScope()) {
+		return nil
+	}
+	lastFull := oldestEdgeRevalidation(lastFullRevalidation, cache.LastFullRevalidation)
+	return s.saveEdgePublication(ctx, edgePublication{Version: edgePublicationVersion, ScopeFingerprint: scopeFingerprint, State: state, Reason: reason, EvidenceFingerprint: evidenceFingerprint, Windows: windows, LocalContextFingerprint: localFingerprint, LocalContextAsOf: now, LastFullRevalidation: lastFull, UpdatedAt: s.edgeNow()})
+}
+
+// edgeSimulatorEvidence is the statement evidence the simulator generated
+// locally, nil when a Flex query is configured or there is none.
+func (s *Server) edgeSimulatorEvidence(ctx context.Context, configured bool, scope stateio.BrokerScope) *edgeProjectionEvidence {
+	if configured || !s.sim.simulator || !brokerScopeConcrete(scope) {
+		return nil
+	}
+	loadCtx, cancel := context.WithTimeout(ctx, edgeStatementLoadTimeout)
+	projected, err := s.loadEdgeProjectionEvidence(loadCtx, scope, edgeScopeFingerprint(scope))
+	cancel()
+	if err != nil || len(projected.Statements) == 0 {
+		return nil
+	}
+	return &projected
+}
+
+// saveEdgePendingAcquisition publishes that the statements are still being
+// acquired, over the last publication of the same scope when there is one.
+func (s *Server) saveEdgePendingAcquisition(ctx context.Context, scopeFingerprint string, acquisition edgeFlexAcquisitionProgress) error {
+	publication := edgePublication{Version: edgePublicationVersion, ScopeFingerprint: scopeFingerprint}
+	if previous, ok, readErr := s.loadEdgePublication(ctx); readErr == nil && ok && previous.ScopeFingerprint == scopeFingerprint {
+		publication = previous
+	}
+	publication.State = acquisition.State
+	publication.Reason = acquisition.Reason
+	publication.LastFullRevalidation = acquisition.LastFullRevalidation
+	publication.UpdatedAt = s.edgeNow()
+	return s.saveEdgePublication(ctx, publication)
+}
+
+// degradeChangedEdgePublication marks the prior result degraded before any
+// HMDS work starts. A caller can keep reading the last complete snapshot, but
+// cannot mistake it for one reconciled to the new statement fingerprint.
+func (s *Server) degradeChangedEdgePublication(ctx context.Context, scopeFingerprint, evidenceFingerprint string) error {
+	if previous, ok, readErr := s.loadEdgePublication(ctx); readErr == nil && ok && previous.ScopeFingerprint == scopeFingerprint && previous.EvidenceFingerprint != evidenceFingerprint && len(previous.Windows) > 0 {
+		previous.State = rpc.EdgeStateDegraded
+		previous.Reason = "evidence_changed"
+		previous.UpdatedAt = s.edgeNow()
+		if err := s.saveEdgePublication(ctx, previous); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// edgeOptionReads counts one rebuild's option history requests. unreachable
+// stops the asking without a stamp; firstErr is the first failure's.
+type edgeOptionReads struct {
+	asked, failed, skipped int
+	unreachable            bool
+	firstErr               error
+}
+
+// looksBroken reports that the first asks all failed and none answered.
+func (r edgeOptionReads) looksBroken() bool {
+	return edgeOptionReadLooksBroken(r.failed, r.asked-r.failed)
+}
+
+// refreshEdgeContractBars reads the daily bars every due contract still needs
+// into the cache, saving after each contract. It returns how many stock and
+// ETF reads failed; an option that cannot be read degrades nothing.
+func (s *Server) refreshEdgeContractBars(ctx context.Context, cache edgeBarCache, contracts []edgeContractSpec, now time.Time, full bool) (int, error) {
 	fetchFailures := 0
-	fetchedAll := true
-	optionsAsked, optionsFailed, optionsSkipped := 0, 0, 0
-	optionsUnreachable := false
-	var optionErr error
+	var options edgeOptionReads
 	for _, spec := range contracts {
 		key := strconv.FormatInt(spec.ConID, 10)
 		series := cache.Contracts[key]
@@ -302,25 +368,24 @@ func (s *Server) rebuildEdgePublication(ctx context.Context) error {
 			continue
 		}
 		if spec.Option {
-			if optionsUnreachable {
+			if options.unreachable {
 				// No gateway: nothing can be asked, and nothing is
 				// stamped. The reconnect's rebuild asks.
 				continue
 			}
-			if edgeOptionReadLooksBroken(optionsFailed, optionsAsked-optionsFailed) {
+			if options.looksBroken() {
 				// The read itself is failing: do not send the rest of
 				// the list after it. They are not stamped, so the next
 				// rebuild starts with them.
-				optionsSkipped++
+				options.skipped++
 				continue
 			}
-			optionsAsked++
+			options.asked++
 		}
 		bars, fetchErr := s.fetchEdgeBars(ctx, spec, lookback)
 		if fetchErr != nil {
 			if !spec.Option {
 				fetchFailures++
-				fetchedAll = false
 				continue
 			}
 			// An option that cannot be read keeps what it has and is
@@ -330,19 +395,19 @@ func (s *Server) rebuildEdgePublication(ctx context.Context) error {
 				// Nothing was asked, so nothing failed: a daemon start
 				// rebuilds before its gateway is up, and counting that
 				// warned "0 answered" at every restart. The reconnect's rebuild asks at once.
-				optionsAsked--
-				optionsUnreachable = true
+				options.asked--
+				options.unreachable = true
 				continue
 			}
-			optionsFailed++
-			if optionErr == nil {
-				optionErr = fetchErr
+			options.failed++
+			if options.firstErr == nil {
+				options.firstErr = fetchErr
 			}
 			series.ConID, series.Symbol, series.Currency, series.Option, series.FailedAt = spec.ConID, spec.Symbol, spec.Currency, true, now
 			series.FailReason, series.FailedRead = edgeFailReason(fetchErr), edgeOptionReadVersion
 			cache.Contracts[key] = series
 			if err := s.saveEdgeBarCache(ctx, cache); err != nil {
-				return err
+				return fetchFailures, err
 			}
 			continue
 		}
@@ -360,40 +425,52 @@ func (s *Server) rebuildEdgePublication(ctx context.Context) error {
 		}
 		cache.Contracts[key] = series
 		if err := s.saveEdgeBarCache(ctx, cache); err != nil {
-			return err
+			return fetchFailures, err
 		}
 	}
-	if optionsAsked > 0 {
-		// The daemon logs at warn by default, so an INFO line is seen by
-		// nobody: the first two versions of this summary were INFO and never
-		// reached the log. A read that looks broken (the first asks all
-		// failed, none answered) warns, once per distinct reason; every
-		// failure's reason is also kept on its series. A rebuild in which
-		// contracts answered is routine and stays at info.
-		line := fmt.Sprintf("Canary Edge: asked IBKR for the closes of %d live option contracts, %d answered", optionsAsked, optionsAsked-optionsFailed)
-		if optionsFailed > 0 {
-			line += fmt.Sprintf("; first failure: %s", edgeFailReason(optionErr))
-		}
-		if optionsSkipped > 0 {
-			line += fmt.Sprintf("; %d more were not asked because the first %d all failed", optionsSkipped, edgeOptionBrokenAfter)
-		}
-		reason := ""
-		if edgeOptionReadLooksBroken(optionsFailed, optionsAsked-optionsFailed) {
-			reason = edgeFailReason(optionErr)
-		}
-		if previous := s.edge.edgeOptionReadWarned.Swap(&reason); reason != "" && (previous == nil || *previous != reason) {
-			s.warnf("%s", line)
-		} else {
-			s.infof("%s", line)
-		}
+	s.reportEdgeOptionReads(options)
+	return fetchFailures, nil
+}
+
+// reportEdgeOptionReads logs one summary line for the rebuild's option
+// requests.
+//
+// The daemon logs at warn by default, so an INFO line is seen by nobody. A
+// read that looks broken (the first asks all failed, none answered) warns,
+// once per distinct reason; every failure's reason is also kept on its series.
+// A rebuild in which contracts answered is routine and stays at info.
+func (s *Server) reportEdgeOptionReads(options edgeOptionReads) {
+	if options.asked == 0 {
+		return
 	}
-	// Benchmarks are explanatory context for every decision, and the three
-	// ETF proxies are also the US session calendar an option's horizons are
-	// counted on. A failed refresh keeps the last usable series and never
-	// degrades the publication: stock and ETF scores do not need it, a
-	// missing context series stays explicit by omission from the typed
-	// context arrays, and an option horizon past the last benchmark close
-	// has no figure until a later refresh brings the days.
+	line := fmt.Sprintf("Canary Edge: asked IBKR for the closes of %d live option contracts, %d answered", options.asked, options.asked-options.failed)
+	if options.failed > 0 {
+		line += fmt.Sprintf("; first failure: %s", edgeFailReason(options.firstErr))
+	}
+	if options.skipped > 0 {
+		line += fmt.Sprintf("; %d more were not asked because the first %d all failed", options.skipped, edgeOptionBrokenAfter)
+	}
+	reason := ""
+	if options.looksBroken() {
+		reason = edgeFailReason(options.firstErr)
+	}
+	if previous := s.edge.edgeOptionReadWarned.Swap(&reason); reason != "" && (previous == nil || *previous != reason) {
+		s.warnf("%s", line)
+	} else {
+		s.infof("%s", line)
+	}
+}
+
+// refreshEdgeMarketContext reads the benchmark series into the cache.
+//
+// Benchmarks are explanatory context for every decision, and the three
+// ETF proxies are also the US session calendar an option's horizons are
+// counted on. A failed refresh keeps the last usable series and never
+// degrades the publication: stock and ETF scores do not need it, a
+// missing context series stays explicit by omission from the typed
+// context arrays, and an option horizon past the last benchmark close
+// has no figure until a later refresh brings the days.
+func (s *Server) refreshEdgeMarketContext(ctx context.Context, cache edgeBarCache, now time.Time, full bool) error {
 	for _, benchmark := range edgecore.MarketBenchmarks() {
 		series := cache.MarketContext[benchmark.Symbol]
 		lookback, fetch := edgeBarRefreshPlan(now, full, series)
@@ -417,13 +494,12 @@ func (s *Server) rebuildEdgePublication(ctx context.Context) error {
 			return err
 		}
 	}
-	if full && fetchedAll {
-		cache.LastFullRevalidation = now
-		if err := s.saveEdgeBarCache(ctx, cache); err != nil {
-			return err
-		}
-	}
+	return nil
+}
 
+// analyzeEdgeWindows runs the Edge analysis over both published windows on the
+// cached bars.
+func analyzeEdgeWindows(statements []flexstmt.Statement, cache edgeBarCache, protectionRecords map[string]edgecore.ProtectionRecord) (map[string]edgecore.Result, error) {
 	bars := make(map[int64][]edgecore.DailyBar, len(cache.Contracts))
 	for _, series := range cache.Contracts {
 		bars[series.ConID] = append([]edgecore.DailyBar(nil), series.Bars...)
@@ -432,8 +508,6 @@ func (s *Server) rebuildEdgePublication(ctx context.Context) error {
 	for symbol, series := range cache.MarketContext {
 		contextBars[symbol] = append([]edgecore.DailyBar(nil), series.Bars...)
 	}
-	localEvents, localProposals, localFingerprint := s.edgeProtectionEvidence(ctx, scope)
-	protectionRecords := matchEdgeProtectionRecords(scope, statements, localEvents, localProposals)
 	baseCurrency := inferEdgeBaseCurrency(statements)
 	windows := make(map[string]edgecore.Result, 2)
 	for _, window := range []struct {
@@ -442,16 +516,11 @@ func (s *Server) rebuildEdgePublication(ctx context.Context) error {
 	}{{"90d", 90}, {"365d", 365}} {
 		result, analyzeErr := edgecore.Analyze(edgecore.Input{WindowDays: window.days, BaseCurrency: baseCurrency, Statements: statements, Bars: bars, ContextBars: contextBars, ProtectionRecords: protectionRecords})
 		if analyzeErr != nil {
-			return analyzeErr
+			return nil, analyzeErr
 		}
 		windows[window.key] = result
 	}
-	state, reason := edgePublicationStatus(windows, fetchFailures)
-	if !sameBrokerScope(scope, s.currentBrokerStateScope()) {
-		return nil
-	}
-	lastFull := oldestEdgeRevalidation(lastFullRevalidation, cache.LastFullRevalidation)
-	return s.saveEdgePublication(ctx, edgePublication{Version: edgePublicationVersion, ScopeFingerprint: scopeFingerprint, State: state, Reason: reason, EvidenceFingerprint: evidenceFingerprint, Windows: windows, LocalContextFingerprint: localFingerprint, LocalContextAsOf: now, LastFullRevalidation: lastFull, UpdatedAt: s.edgeNow()})
+	return windows, nil
 }
 
 // edgeBarRefreshPlan keeps full-history authority at contract granularity.

@@ -51,47 +51,8 @@ func (c *marketEventCache) readBorrowInventory(ctx context.Context, symbols, unq
 		return unknown("shortable-share session is no longer current")
 	}
 	now := c.now().UTC()
-	c.mu.Lock()
-	if c.shortableBinding != binding {
-		c.shortableBinding = binding
-		c.shortableAbsent, c.shortableReceipts = nil, nil
-	}
-	for symbol, at := range c.shortableAbsent {
-		if at.After(now) || now.Sub(at) >= marketEventsShortableAbsentRetry {
-			delete(c.shortableAbsent, symbol)
-		}
-	}
-	for symbol, rec := range c.shortableReceipts {
-		if rec.AsOf.After(now) || now.Sub(rec.AsOf) >= marketEventsInventoryMaxAge {
-			delete(c.shortableReceipts, symbol)
-		}
-	}
-	c.mu.Unlock()
-	probes := make([]*ibkr.MarketData, len(symbols))
-	jobs := make([]int, 0, min(len(symbols), marketEventsInventoryCacheLimit))
-	skipped := 0
-	for i, sym := range symbols {
-		// A newly arrived tick outranks a previous negative probe, including
-		// one received by another active subscription during its backoff.
-		if md := peek(sym); marketEventInventoryReceiptCurrent(md, now) {
-			probes[i] = md
-			continue
-		}
-		c.mu.Lock()
-		rec, ok := c.shortableReceipts[sym]
-		c.mu.Unlock()
-		if ok {
-			probes[i] = inventoryRecordData(rec)
-			continue
-		}
-		if c.shortableAbsentRecently(sym, now) {
-			skipped++
-			continue
-		}
-		if len(jobs) < marketEventsInventoryCacheLimit {
-			jobs = append(jobs, i)
-		}
-	}
+	c.retireBorrowReceipts(binding, now)
+	probes, jobs, skipped := c.recallBorrowReceipts(symbols, now, peek)
 	runBounded(jobs, marketEventsBorrowPollWorkers, func(i int) {
 		if ctx.Err() != nil || !current() {
 			return
@@ -117,43 +78,15 @@ func (c *marketEventCache) readBorrowInventory(ctx context.Context, symbols, unq
 		return unknown("shortable-share session changed or observation canceled")
 	}
 	now = c.now().UTC()
-	observations := make(map[string]marketEventBorrowInventoryRecord)
-	var flags []rpc.MarketEventFlag
-	oldest := time.Time{}
-	newest := time.Time{}
-	for i, md := range probes {
-		if !marketEventInventoryReceiptCurrent(md, now) {
-			continue
-		}
-		sym := symbols[i]
-		observations[sym] = marketEventBorrowInventoryRecord{Symbol: sym, ShortableShares: md.ShortableShares, AsOf: md.ShortableTickAt, DataType: md.DataType, Delayed: md.IsDelayed}
-		if oldest.IsZero() || md.ShortableTickAt.Before(oldest) {
-			oldest = md.ShortableTickAt
-		}
-		if newest.IsZero() || md.ShortableTickAt.After(newest) {
-			newest = md.ShortableTickAt
-		}
-		if flag, ok := marketEventBorrowInventoryFlag(sym, *md, now); ok {
-			flags = append(flags, flag)
-		}
-	}
+	reading := collectBorrowInventory(symbols, probes, now)
+	observations := reading.records
 	// Persist only when new ticks actually arrived or records changed, and key
 	// the persisted envelope by newest tick receipt time rather than wall-clock
 	// now so unchanged polls hit saveMarketDocument's SHA-256 skip instead of
 	// committing every 5s/30s.
-	changed := len(jobs) > 0
-	if !changed && len(observations) > 0 {
-		c.mu.Lock()
-		for sym, rec := range observations {
-			if prev, ok := c.shortableReceipts[sym]; !ok || prev != rec {
-				changed = true
-				break
-			}
-		}
-		c.mu.Unlock()
-	}
+	changed := len(jobs) > 0 || (len(observations) > 0 && c.borrowReceiptsDiffer(observations))
 	if changed && len(observations) > 0 {
-		persistAt := newest
+		persistAt := reading.newest
 		if persistAt.IsZero() {
 			persistAt = now
 		}
@@ -164,27 +97,9 @@ func (c *marketEventCache) readBorrowInventory(ctx context.Context, symbols, unq
 	if ctx.Err() != nil || !current() {
 		return unknown("shortable-share session changed before publication")
 	}
-	c.mu.Lock()
-	if c.shortableBinding == binding {
-		if c.shortableReceipts == nil {
-			c.shortableReceipts = make(map[string]marketEventBorrowInventoryRecord)
-		}
-		for sym, rec := range observations {
-			delete(c.shortableAbsent, sym)
-			if _, exists := c.shortableReceipts[sym]; exists || len(c.shortableReceipts) < marketEventsInventoryCacheLimit {
-				c.shortableReceipts[sym] = rec
-			}
-		}
-	}
-	c.mu.Unlock()
-	res.Flags = append(res.Flags, flags...)
-	status, confidence := rpc.SourceStatusUnknown, "low"
-	if len(observations) > 0 {
-		status, confidence = rpc.SourceStatusPartial, "medium-low"
-	}
-	if len(symbols) > 0 && len(observations) == len(symbols) {
-		status, confidence = rpc.SourceStatusOK, "medium"
-	}
+	c.keepBorrowReceipts(observations, binding)
+	res.Flags = append(res.Flags, reading.flags...)
+	status, confidence := borrowInventoryStatus(len(observations), len(symbols))
 	notes := []string{fmt.Sprintf("current shortable-share receipts cover %d/%d expected symbols", len(observations), len(symbols))}
 	if notExpected > 0 {
 		notes = append(notes, fmt.Sprintf("%d held symbols expect no market data and are not expected to report shortable shares", notExpected))
@@ -192,8 +107,141 @@ func (c *marketEventCache) readBorrowInventory(ctx context.Context, symbols, unq
 	if skipped > 0 {
 		notes = append(notes, fmt.Sprintf("%d missing-tick probes are in bounded backoff", skipped))
 	}
-	health := marketEventSourceHealth("borrow_inventory", status, oldest, now, marketEventsInventoryMaxAge, confidence, notes)
+	health := marketEventSourceHealth("borrow_inventory", status, reading.oldest, now, marketEventsInventoryMaxAge, confidence, notes)
+	c.scheduleBorrowRetry(&health, symbols, observations, now)
+	return health
+}
+
+// retireBorrowReceipts drops every receipt and absence of an earlier session,
+// and those past their age.
+func (c *marketEventCache) retireBorrowReceipts(binding ibkr.ConnectorSessionBinding, now time.Time) {
 	c.mu.Lock()
+	defer c.mu.Unlock()
+	if c.shortableBinding != binding {
+		c.shortableBinding = binding
+		c.shortableAbsent, c.shortableReceipts = nil, nil
+	}
+	for symbol, at := range c.shortableAbsent {
+		if at.After(now) || now.Sub(at) >= marketEventsShortableAbsentRetry {
+			delete(c.shortableAbsent, symbol)
+		}
+	}
+	for symbol, rec := range c.shortableReceipts {
+		if rec.AsOf.After(now) || now.Sub(rec.AsOf) >= marketEventsInventoryMaxAge {
+			delete(c.shortableReceipts, symbol)
+		}
+	}
+}
+
+// recallBorrowReceipts returns the current receipt of each symbol that has
+// one, the indexes still to probe up to the cache limit, and how many symbols
+// are in absence backoff.
+func (c *marketEventCache) recallBorrowReceipts(symbols []string, now time.Time, peek func(string) *ibkr.MarketData) (probes []*ibkr.MarketData, jobs []int, skipped int) {
+	probes = make([]*ibkr.MarketData, len(symbols))
+	jobs = make([]int, 0, min(len(symbols), marketEventsInventoryCacheLimit))
+	for i, sym := range symbols {
+		// A newly arrived tick outranks a previous negative probe, including
+		// one received by another active subscription during its backoff.
+		if md := peek(sym); marketEventInventoryReceiptCurrent(md, now) {
+			probes[i] = md
+			continue
+		}
+		c.mu.Lock()
+		rec, ok := c.shortableReceipts[sym]
+		c.mu.Unlock()
+		if ok {
+			probes[i] = inventoryRecordData(rec)
+			continue
+		}
+		if c.shortableAbsentRecently(sym, now) {
+			skipped++
+			continue
+		}
+		if len(jobs) < marketEventsInventoryCacheLimit {
+			jobs = append(jobs, i)
+		}
+	}
+	return probes, jobs, skipped
+}
+
+// borrowInventoryReading is the current receipts of one read by symbol, the
+// flags they raise and the oldest and newest tick among them.
+type borrowInventoryReading struct {
+	records        map[string]marketEventBorrowInventoryRecord
+	flags          []rpc.MarketEventFlag
+	oldest, newest time.Time
+}
+
+// collectBorrowInventory keeps the receipts that are still current.
+func collectBorrowInventory(symbols []string, probes []*ibkr.MarketData, now time.Time) borrowInventoryReading {
+	r := borrowInventoryReading{records: make(map[string]marketEventBorrowInventoryRecord)}
+	for i, md := range probes {
+		if !marketEventInventoryReceiptCurrent(md, now) {
+			continue
+		}
+		sym := symbols[i]
+		r.records[sym] = marketEventBorrowInventoryRecord{Symbol: sym, ShortableShares: md.ShortableShares, AsOf: md.ShortableTickAt, DataType: md.DataType, Delayed: md.IsDelayed}
+		if r.oldest.IsZero() || md.ShortableTickAt.Before(r.oldest) {
+			r.oldest = md.ShortableTickAt
+		}
+		if r.newest.IsZero() || md.ShortableTickAt.After(r.newest) {
+			r.newest = md.ShortableTickAt
+		}
+		if flag, ok := marketEventBorrowInventoryFlag(sym, *md, now); ok {
+			r.flags = append(r.flags, flag)
+		}
+	}
+	return r
+}
+
+// borrowReceiptsDiffer reports a record the retained receipts lack or hold
+// with other values.
+func (c *marketEventCache) borrowReceiptsDiffer(observations map[string]marketEventBorrowInventoryRecord) bool {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	for sym, rec := range observations {
+		if prev, ok := c.shortableReceipts[sym]; !ok || prev != rec {
+			return true
+		}
+	}
+	return false
+}
+
+// keepBorrowReceipts retains the records for this session, within the cache
+// limit, and clears the absence of every symbol that reported.
+func (c *marketEventCache) keepBorrowReceipts(observations map[string]marketEventBorrowInventoryRecord, binding ibkr.ConnectorSessionBinding) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if c.shortableBinding != binding {
+		return
+	}
+	if c.shortableReceipts == nil {
+		c.shortableReceipts = make(map[string]marketEventBorrowInventoryRecord)
+	}
+	for sym, rec := range observations {
+		delete(c.shortableAbsent, sym)
+		if _, exists := c.shortableReceipts[sym]; exists || len(c.shortableReceipts) < marketEventsInventoryCacheLimit {
+			c.shortableReceipts[sym] = rec
+		}
+	}
+}
+
+// borrowInventoryStatus grades how many of the expected symbols reported.
+func borrowInventoryStatus(observed, expected int) (status, confidence string) {
+	switch {
+	case expected > 0 && observed == expected:
+		return rpc.SourceStatusOK, "medium"
+	case observed > 0:
+		return rpc.SourceStatusPartial, "medium-low"
+	}
+	return rpc.SourceStatusUnknown, "low"
+}
+
+// scheduleBorrowRetry sets the health row's next attempt to the first absence
+// backoff that ends.
+func (c *marketEventCache) scheduleBorrowRetry(health *rpc.SourceHealth, symbols []string, observations map[string]marketEventBorrowInventoryRecord, now time.Time) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
 	for _, sym := range symbols {
 		if _, observed := observations[sym]; observed {
 			continue
@@ -205,8 +253,6 @@ func (c *marketEventCache) readBorrowInventory(ctx context.Context, symbols, unq
 			}
 		}
 	}
-	c.mu.Unlock()
-	return health
 }
 
 func inventoryRecordData(rec marketEventBorrowInventoryRecord) *ibkr.MarketData {

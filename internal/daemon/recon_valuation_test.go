@@ -355,3 +355,56 @@ func TestReconSubCentClosingDustNeedsNoRuntimeSlice(t *testing.T) {
 		t.Fatalf("a one-cent balance without a runtime slice passed: %+v", got)
 	}
 }
+
+// The first input that cannot be compared names the check, whatever else is
+// wrong after it, and the evidence gathered before it is kept: a refused
+// comparison has no divergence figure but shows how far it got.
+func TestReconValuationNamesTheFirstInputItCannotCompare(t *testing.T) {
+	for _, tc := range []struct {
+		name, want string
+		edit       func(*flexstmt.Statement, *rpc.ReconRuntimeValuation)
+		positions  int
+		market     bool
+	}{
+		{name: "contract listed twice", want: "statement_basis_missing", positions: 1, edit: func(st *flexstmt.Statement, v *rpc.ReconRuntimeValuation) {
+			st.Positions = append(st.Positions, st.Positions[0])
+			v.Currencies = nil
+		}},
+		{name: "unsupported line after a valued one", want: "position_valuation_unsupported", positions: 1, edit: func(st *flexstmt.Statement, _ *rpc.ReconRuntimeValuation) {
+			bond := st.Positions[0]
+			bond.ConID, bond.AssetClass = 102, "BOND"
+			st.Positions = append(st.Positions, bond)
+		}},
+		{name: "zero multiplier", want: "statement_basis_missing", edit: func(st *flexstmt.Statement, _ *rpc.ReconRuntimeValuation) {
+			st.Positions[0].Multiplier = new(0.0)
+		}},
+		{name: "quantity changed", want: "position_inventory_changed", positions: 1, edit: func(_ *flexstmt.Statement, v *rpc.ReconRuntimeValuation) {
+			v.Positions[0].Quantity = 99
+			v.Currencies = nil
+		}},
+		{name: "no runtime currencies", want: "runtime_currency_basis_missing", positions: 1, market: true, edit: func(_ *flexstmt.Statement, v *rpc.ReconRuntimeValuation) {
+			v.Currencies = nil
+		}},
+		{name: "base currency rate is not one", want: "runtime_currency_basis_missing", positions: 1, market: true, edit: func(_ *flexstmt.Statement, v *rpc.ReconRuntimeValuation) {
+			v.Currencies["EUR"] = rpc.ReconNativeValuation{Equity: 50000, FXRate: 1.01}
+		}},
+		{name: "flat line is no holding", want: "comparable", positions: 1, market: true, edit: func(st *flexstmt.Statement, _ *rpc.ReconRuntimeValuation) {
+			flat := st.Positions[0]
+			flat.ConID, flat.Quantity = 102, new(0.0)
+			st.Positions = append(st.Positions, flat)
+		}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			row, st, sample := reconValuationFixture()
+			st.Positions[0].MarkPrice = new(101.0)
+			tc.edit(&st, &sample)
+			got := compareReconValuation(row, st, sample)
+			if got.Comparability != tc.want || (got.DivergencePct != nil) != (tc.want == "comparable") || got.RawDivergencePct == nil {
+				t.Fatalf("check %+v, want %s", got, tc.want)
+			}
+			if len(got.Evidence.StatementPositions) != tc.positions || (got.Evidence.MarketAdjustmentBase == 100) != tc.market {
+				t.Fatalf("evidence kept %d positions and %g of market adjustment", len(got.Evidence.StatementPositions), got.Evidence.MarketAdjustmentBase)
+			}
+		})
+	}
+}

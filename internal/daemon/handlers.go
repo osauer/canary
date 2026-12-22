@@ -12,6 +12,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/osauer/canary/v4/internal/broker"
 	brokerIBKR "github.com/osauer/canary/v4/internal/broker/ibkr"
 	"github.com/osauer/canary/v4/internal/daemon/alertshadow"
 	"github.com/osauer/canary/v4/internal/daemon/stateio"
@@ -31,6 +32,9 @@ func (s *Server) handlePositionsListCaptured(ctx context.Context, req *rpc.Reque
 	return s.handlePositionsListCapturedForScope(ctx, req, portfolioHealth, s.currentBrokerStateScope())
 }
 
+// handlePositionsListCapturedForScope reads, enriches and values the book for
+// one broker scope. The caller's portfolioHealth receives the stream health the
+// rows were read under.
 func (s *Server) handlePositionsListCapturedForScope(ctx context.Context, req *rpc.Request, portfolioHealth *ibkrlib.PortfolioStreamHealth, expectedScope stateio.BrokerScope) (healthResult *rpc.PositionsResult, healthErr error) {
 	var p rpc.PositionsListParams
 	if err := decodeFor(api.PositionsList, req.Params, &p); err != nil {
@@ -69,15 +73,12 @@ func (s *Server) handlePositionsListCapturedForScope(ctx context.Context, req *r
 		}
 		return newPositionsResult(expectedScope, health, time.Now().UTC()), nil
 	}
-	if brokerScopeConcrete(expectedScope) {
-		scoped := positionsMatchBrokerScope(positions, expectedScope)
-		if !scoped {
-			health.ScopeConflictAt = time.Now().UTC()
-			if portfolioHealth != nil {
-				*portfolioHealth = health
-			}
-			return newPositionsResult(expectedScope, health, time.Now().UTC()), nil
+	if !positionsMatchBrokerScope(positions, expectedScope) {
+		health.ScopeConflictAt = time.Now().UTC()
+		if portfolioHealth != nil {
+			*portfolioHealth = health
 		}
+		return newPositionsResult(expectedScope, health, time.Now().UTC()), nil
 	}
 	if portfolioHealth != nil {
 		*portfolioHealth = health
@@ -86,7 +87,75 @@ func (s *Server) handlePositionsListCapturedForScope(ctx context.Context, req *r
 	wantSym := normSym(p.Symbol)
 	wantType := strings.ToLower(strings.TrimSpace(p.Type))
 
-	// Keep ConIDs beside the display DTO so daily-P&L lookup stays exact.
+	conIDByPositionKey := appendPositionViews(res, positions, wantSym, wantType)
+
+	// Reviewed terminal evidence settles a cancelled stock before any probe.
+	reviewedTerminal := s.markReviewedTerminalStocks(res.Stocks, time.Now())
+	// Only an unfiltered, completed stock read is the whole held set; a
+	// filtered or partial read would wrongly lift other names.
+	if wantSym == "" && wantType != "opt" && !health.InitialCompletedAt.IsZero() {
+		s.publishReviewedTerminalHoldings(c, reviewedTerminal)
+	}
+	// Pre-warm held-stock quotes before deriving daily change.
+	s.prewarmStockQuoteSummaries(ctx, c, res.Stocks)
+	flagZeroValueStockPositions(res.Stocks)
+	s.fillDailyChange(res.Stocks)
+	// Options reuse their underlying's cached previous close as context;
+	// a name held only through options reads its own.
+	s.prewarmOptionUnderlyingCloses(ctx, c, res.Stocks, res.Options)
+	s.fillOptionUnderlyingPrevClose(res.Options)
+	// Briefly subscribe to each option leg to harvest model Greeks.
+	s.prewarmOptionGreeks(ctx, c, res.Options)
+	s.fillOptionGreeks(c, res.Options)
+	// Before the open and after the close, value each option at its stock's
+	// price then; needs the volatility the Greeks read filled.
+	s.fillOptionValueAtStock(res.Stocks, res.Options, time.Now())
+	// Compute option day change after previous-close enrichment.
+	fillOptionDayChangeMoney(res.Options)
+
+	baseCcy, netLiquidationBase, ledger := s.positionsBaseValuation(ctx, c, a, res, expectedScope.Account)
+	fillFXRates(res.Stocks, ledger, baseCcy)
+	fillFXRates(res.Options, ledger, baseCcy)
+
+	// Daily P&L: kick off reqPnLSingle subscriptions (idempotent — the
+	// connector cache shorts repeated calls) and fill view.DailyPnL from
+	// whatever the connector has cached so far. First call after daemon
+	// startup pre-warms; subsequent calls within a few seconds read fresh
+	// values. Nil pointer means "no frame yet" / "no entitlement" /
+	// "DBL_MAX sentinel" — never zero-substituted.
+	s.fillDailyPnL(c, res.Stocks, conIDByPositionKey, expectedScope.Account, baseCcy)
+	s.fillDailyPnL(c, res.Options, conIDByPositionKey, expectedScope.Account, baseCcy)
+	fillBaseValues(res.Stocks, baseCcy)
+	fillBaseValues(res.Options, baseCcy)
+	flagClosedOptionSession(res.Options, res.AsOf)
+	flagOptionMarkOutsideBidAsk(res.Options)
+
+	res.ByUnderlying = groupByUnderlying(res.Stocks, res.Options, baseCcy, netLiquidationBase)
+	res.Strategies, res.StrategyIssues = positionstrategy.InferStrategies(res.Stocks, res.Options)
+	res.Strategies, res.StrategyIssues = s.reconcileJournaledStrategyGroups(res.Stocks, res.Options, res.Strategies, res.StrategyIssues)
+	res.Portfolio = buildPortfolioAggregatesWithBase(res.Stocks, res.Options, baseCcy)
+	addPortfolioBaseContext(res.Portfolio, res.ByUnderlying, baseCcy, netLiquidationBase)
+	addFXSensitivity(res.Portfolio, ledger, baseCcy)
+	s.attachProtectionCoverage(ctx, res, wantSym, wantType, health)
+	// BOND rows stay in Stocks for every valuation; the bonds section
+	// classifies them (bond_directory.go).
+	res.Bonds = s.classifyBondPositions(ctx, res.Stocks, time.Now())
+	res.BondRisk = s.measureBondPositions(ctx, res.Bonds, res.Stocks, netLiquidationBase, baseCcy, time.Now())
+	completedAt := time.Now().UTC()
+	res.Authority = positionsResultDataAuthority(expectedScope, health, completedAt)
+	res.Authority.PortfolioComplete = wantSym == "" && wantType == "" && currentPortfolioAuthority(res.Authority)
+	authorityScope := expectedScope
+	if !s.bindPositionsSession(ctx, c, session, sessionOK, res, expectedScope) {
+		authorityScope = stateio.BrokerScope{}
+	}
+	res.AsOf = positionsResultAuthorityAsOf(authorityScope, health, completedAt)
+	return res, nil
+}
+
+// appendPositionViews adds the positions the filter keeps to the result, each
+// leg type sorted, and returns the contract ids by position key: they stay
+// beside the display rows so the daily-P&L lookup is exact.
+func appendPositionViews(res *rpc.PositionsResult, positions []broker.Position, wantSym, wantType string) map[string]int {
 	conIDByPositionKey := map[string]int{}
 
 	for _, pos := range positions {
@@ -150,40 +219,21 @@ func (s *Server) handlePositionsListCapturedForScope(ctx context.Context, req *r
 		}
 		return cmp.Compare(a.Strike, b.Strike)
 	})
+	return conIDByPositionKey
+}
 
-	// Reviewed terminal evidence settles a cancelled stock before any probe.
-	reviewedTerminal := s.markReviewedTerminalStocks(res.Stocks, time.Now())
-	// Only an unfiltered, completed stock read is the whole held set; a
-	// filtered or partial read would wrongly lift other names.
-	if wantSym == "" && wantType != "opt" && !health.InitialCompletedAt.IsZero() {
-		s.publishReviewedTerminalHoldings(c, reviewedTerminal)
-	}
-	// Pre-warm held-stock quotes before deriving daily change.
-	s.prewarmStockQuoteSummaries(ctx, c, res.Stocks)
-	flagZeroValueStockPositions(res.Stocks)
-	s.fillDailyChange(res.Stocks)
-	// Options reuse their underlying's cached previous close as context;
-	// a name held only through options reads its own.
-	s.prewarmOptionUnderlyingCloses(ctx, c, res.Stocks, res.Options)
-	s.fillOptionUnderlyingPrevClose(res.Options)
-	// Briefly subscribe to each option leg to harvest model Greeks.
-	s.prewarmOptionGreeks(ctx, c, res.Options)
-	s.fillOptionGreeks(c, res.Options)
-	// Before the open and after the close, value each option at its stock's
-	// price then; needs the volatility the Greeks read filled.
-	s.fillOptionValueAtStock(res.Stocks, res.Options, time.Now())
-	// Compute option day change after previous-close enrichment.
-	fillOptionDayChangeMoney(res.Options)
-
-	// FX/base-currency decoration: prefer the per-currency snapshot
-	// maintained by the daemon's reqAccountUpdates subscription. If that
-	// startup cache lacks account-base, NLV, or a held non-base currency,
-	// Use one bounded account refresh before filling incomplete FX rates.
+// positionsBaseValuation returns the account's base currency, its net
+// liquidation value and the exchange rates the rows are valued with; each
+// stays empty when neither the cache nor one bounded refresh has it. It
+// prefers the per-currency snapshot the daemon's reqAccountUpdates
+// subscription maintains, and refreshes the account once when that cache lacks
+// the base currency, the net liquidation value or a held currency's rate.
+func (s *Server) positionsBaseValuation(ctx context.Context, c *ibkrlib.Connector, a *brokerIBKR.Adapter, res *rpc.PositionsResult, account string) (string, *float64, map[string]broker.CurrencyLedger) {
 	baseCcy := ""
 	var netLiquidationBase *float64
 	ledger := brokerIBKR.Ledger(c.CurrencyLedgerSnapshot())
 	if cachedAccount := c.CachedAccountSummary(); cachedAccount != nil &&
-		strings.EqualFold(strings.TrimSpace(cachedAccount.AccountID), strings.TrimSpace(expectedScope.Account)) {
+		strings.EqualFold(strings.TrimSpace(cachedAccount.AccountID), strings.TrimSpace(account)) {
 		if cachedAccount.BaseCurrencyProvenance.Proven() {
 			baseCcy = normCcy(cachedAccount.BaseCurrency)
 		}
@@ -214,63 +264,45 @@ func (s *Server) handlePositionsListCapturedForScope(ctx context.Context, req *r
 			s.logger.Debugf("positions FX ledger refresh failed for %v: %v", missing, err)
 		}
 	}
-	fillFXRates(res.Stocks, ledger, baseCcy)
-	fillFXRates(res.Options, ledger, baseCcy)
+	return baseCcy, netLiquidationBase, ledger
+}
 
-	// Daily P&L: kick off reqPnLSingle subscriptions (idempotent — the
-	// connector cache shorts repeated calls) and fill view.DailyPnL from
-	// whatever the connector has cached so far. First call after daemon
-	// startup pre-warms; subsequent calls within a few seconds read fresh
-	// values. Nil pointer means "no frame yet" / "no entitlement" /
-	// "DBL_MAX sentinel" — never zero-substituted.
-	s.fillDailyPnL(c, res.Stocks, conIDByPositionKey, expectedScope.Account, baseCcy)
-	s.fillDailyPnL(c, res.Options, conIDByPositionKey, expectedScope.Account, baseCcy)
-	fillBaseValues(res.Stocks, baseCcy)
-	fillBaseValues(res.Options, baseCcy)
-	flagClosedOptionSession(res.Options, res.AsOf)
-	flagOptionMarkOutsideBidAsk(res.Options)
-
-	res.ByUnderlying = groupByUnderlying(res.Stocks, res.Options, baseCcy, netLiquidationBase)
-	res.Strategies, res.StrategyIssues = positionstrategy.InferStrategies(res.Stocks, res.Options)
-	res.Strategies, res.StrategyIssues = s.reconcileJournaledStrategyGroups(res.Stocks, res.Options, res.Strategies, res.StrategyIssues)
-	res.Portfolio = buildPortfolioAggregatesWithBase(res.Stocks, res.Options, baseCcy)
-	addPortfolioBaseContext(res.Portfolio, res.ByUnderlying, baseCcy, netLiquidationBase)
-	addFXSensitivity(res.Portfolio, ledger, baseCcy)
-	s.attachProtectionCoverage(ctx, res, wantSym, wantType, health)
-	// BOND rows stay in Stocks for every valuation; the bonds section
-	// classifies them (bond_directory.go).
-	res.Bonds = s.classifyBondPositions(ctx, res.Stocks, time.Now())
-	res.BondRisk = s.measureBondPositions(ctx, res.Bonds, res.Stocks, netLiquidationBase, baseCcy, time.Now())
-	completedAt := time.Now().UTC()
-	res.Authority = positionsResultDataAuthority(expectedScope, health, completedAt)
-	res.Authority.PortfolioComplete = wantSym == "" && wantType == "" && currentPortfolioAuthority(res.Authority)
-	authorityScope := expectedScope
-	if !sessionOK || !c.SessionCurrent(session) || !sameBrokerScope(expectedScope, s.currentBrokerStateScope()) {
-		authorityScope = stateio.BrokerScope{}
-		res.Authority.Availability = rpc.AccountDataUnavailable
-		res.Authority.Freshness = rpc.AccountDataFreshnessUnknown
-		res.Authority.Reason = rpc.AccountDataReasonSessionChanged
-	} else if currentPortfolioAuthority(res.Authority) {
-		res.Authority.BrokerReadSession = s.cashSweepReadSession(c, session)
-		s.attachLendingAnnotations(ctx, res, expectedScope)
-		if !c.SessionCurrent(session) || !sameBrokerScope(expectedScope, s.currentBrokerStateScope()) {
-			authorityScope = stateio.BrokerScope{}
-			res.Authority.Availability = rpc.AccountDataUnavailable
-			res.Authority.Freshness = rpc.AccountDataFreshnessUnknown
-			res.Authority.Reason = rpc.AccountDataReasonSessionChanged
-			res.Authority.BrokerReadSession = rpc.BrokerReadSession{}
-			for i := range res.Stocks {
-				res.Stocks[i].Lending = nil
-			}
-			for i := range res.ByUnderlying {
-				if res.ByUnderlying[i].Stock != nil {
-					res.ByUnderlying[i].Stock.Lending = nil
-				}
+// bindPositionsSession binds a current read to its broker session and adds the
+// lending annotations. It reports false, with the authority withdrawn, when
+// the session or the broker scope changed since the rows were read, before or
+// during the annotation.
+func (s *Server) bindPositionsSession(ctx context.Context, c *ibkrlib.Connector, session ibkrlib.ConnectorSessionBinding, sessionOK bool, res *rpc.PositionsResult, scope stateio.BrokerScope) bool {
+	if !sessionOK || !c.SessionCurrent(session) || !sameBrokerScope(scope, s.currentBrokerStateScope()) {
+		withdrawPositionsAuthority(res)
+		return false
+	}
+	if !currentPortfolioAuthority(res.Authority) {
+		return true
+	}
+	res.Authority.BrokerReadSession = s.cashSweepReadSession(c, session)
+	s.attachLendingAnnotations(ctx, res, scope)
+	if !c.SessionCurrent(session) || !sameBrokerScope(scope, s.currentBrokerStateScope()) {
+		withdrawPositionsAuthority(res)
+		res.Authority.BrokerReadSession = rpc.BrokerReadSession{}
+		for i := range res.Stocks {
+			res.Stocks[i].Lending = nil
+		}
+		for i := range res.ByUnderlying {
+			if res.ByUnderlying[i].Stock != nil {
+				res.ByUnderlying[i].Stock.Lending = nil
 			}
 		}
+		return false
 	}
-	res.AsOf = positionsResultAuthorityAsOf(authorityScope, health, completedAt)
-	return res, nil
+	return true
+}
+
+// withdrawPositionsAuthority marks the read as belonging to a session that is
+// no longer current.
+func withdrawPositionsAuthority(res *rpc.PositionsResult) {
+	res.Authority.Availability = rpc.AccountDataUnavailable
+	res.Authority.Freshness = rpc.AccountDataFreshnessUnknown
+	res.Authority.Reason = rpc.AccountDataReasonSessionChanged
 }
 
 // markPortfolioHold stamps an unavailable positions read with the start of a

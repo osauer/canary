@@ -90,11 +90,89 @@ func (s *Server) handleFX(ctx context.Context) (*rpc.FXResult, error) {
 	return &result, rpc.ValidateFXResult(result)
 }
 
+// buildFX attributes currency gains day by day for the current year and sums
+// them over the day, week, month and year to date. Expected dates come from
+// the broker's NAV series, including its opening boundary: no weekends,
+// holidays, missing closes or prices are invented.
 func buildFX(rows []flexstmt.Statement, now time.Time) rpc.FXResult {
 	r := rpc.FXResult{SchemaVersion: rpc.FXSchemaVersion, AsOf: now.UTC(), State: "unavailable", Method: fxMethod, Days: []rpc.FXDay{}, Periods: []rpc.FXPeriod{}}
 	start := fmt.Sprintf("%04d-01-01", now.Year())
-	// Expected dates come from the broker's NAV series, including its opening
-	// boundary. No weekends, holidays, missing closes or prices are invented.
+	evidence := collectFXEvidence(rows)
+	nav, snapshots := evidence.nav, evidence.snapshots
+	dates := make([]string, 0, len(nav))
+	for d := range nav {
+		dates = append(dates, d)
+	}
+	sort.Strings(dates)
+	latest := latestCompletedFlexDate(now).Format(performanceDayFormat)
+	expectedSnapshots := map[string]bool{}
+	for index, d := range dates {
+		if d < start || d > latest {
+			continue
+		}
+		r.Through = d
+		expectedSnapshots[d] = true
+		f := snapshots[d]
+		if f != nil {
+			expectedSnapshots[f.PreviousDay] = true
+			if r.BaseCurrency == "" {
+				r.BaseCurrency = f.BaseCurrency
+			}
+		} else if index > 0 {
+			expectedSnapshots[dates[index-1]] = true
+		}
+		r.Days = append(r.Days, evidence.day(dates, index))
+	}
+	for d := range expectedSnapshots {
+		if f := snapshots[d]; f != nil && f.Reason == "" {
+			r.Backfill.SnapshotDays++
+		}
+	}
+	r.Backfill.ExpectedSnapshots = len(expectedSnapshots)
+	if r.Through == "" {
+		r.Reason = "year_to_date_nav_missing"
+		return r
+	}
+	through, _ := time.Parse(performanceDayFormat, r.Through)
+	monday := through.AddDate(0, 0, -(int(through.Weekday())+6)%7).Format(performanceDayFormat)
+	for _, p := range []struct{ key, from string }{{"day", r.Through}, {"week", monday}, {"month", r.Through[:7] + "-01"}, {"ytd", start}} {
+		r.Periods = append(r.Periods, fxPeriodOver(r.Days, p.key, p.from, r.Through))
+	}
+	mixed := false
+	for _, f := range snapshots {
+		if f.Day >= start && f.Day <= r.Through && f.BaseCurrency != "" && f.BaseCurrency != r.BaseCurrency {
+			mixed = true
+		}
+	}
+	if mixed {
+		withholdMixedBaseFX(&r)
+	}
+	r.State = r.Periods[len(r.Periods)-1].State
+	// No short retained window may claim a YTD total. The seed statement must
+	// cover Jan 1 through the latest completed day, including its opening NAV.
+	_, _, seeded := fxNextSeed(rows, time.Date(now.Year(), 1, 1, 0, 0, 0, 0, time.UTC), latest)
+	if !seeded {
+		p := &r.Periods[len(r.Periods)-1]
+		p.State = "partial"
+		p.Contribution = nil
+		r.State = "partial"
+		r.Reason = "year_to_date_calendar_backfill_required"
+	}
+	return r
+}
+
+// fxEvidence is what the retained statements say about each day: its NAV from
+// the newest statement that reports it, the days two equally new statements
+// disagree on, and its closing currency snapshot.
+type fxEvidence struct {
+	nav         map[string]float64
+	navConflict map[string]bool
+	snapshots   map[string]*flexstmt.FXSnapshot
+}
+
+// collectFXEvidence reads the statements newest first, so a restatement
+// replaces what it corrects; two of one generation that differ conflict.
+func collectFXEvidence(rows []flexstmt.Statement) fxEvidence {
 	nav := map[string]float64{}
 	generation := map[string]time.Time{}
 	navConflict := map[string]bool{}
@@ -131,141 +209,101 @@ func buildFX(rows []flexstmt.Statement, now time.Time) rpc.FXResult {
 		canonical[f.Day] = encoded
 		snapshotGeneration[f.Day] = st.WhenGenerated
 	}
-	dates := make([]string, 0, len(nav))
-	for d := range nav {
-		dates = append(dates, d)
+	return fxEvidence{nav: nav, navConflict: navConflict, snapshots: snapshots}
+}
+
+// day attributes the day at dates[index]. The figure is withheld, with the
+// last failed check as its reason, unless the day's snapshot and its opening
+// one agree with the NAV series.
+func (e fxEvidence) day(dates []string, index int) rpc.FXDay {
+	d := dates[index]
+	f := e.snapshots[d]
+	day := rpc.FXDay{Day: d, Reason: "daily_snapshot_missing"}
+	if f == nil {
+		if index > 0 {
+			day.PreviousDay = dates[index-1]
+		}
+		return day
 	}
-	sort.Strings(dates)
-	latest := latestCompletedFlexDate(now).Format(performanceDayFormat)
-	expectedSnapshots := map[string]bool{}
-	for index, d := range dates {
-		if d < start || d > latest {
+	if f.Reason != "" {
+		day.PreviousDay = f.PreviousDay
+		day.Foreign = f.Foreign
+		day.Reason = f.Reason
+		return day
+	}
+	day = attributeFX(f, e.snapshots[f.PreviousDay])
+	if e.navConflict[d] || e.navConflict[f.PreviousDay] {
+		withholdFXDay(&day, "conflicting_nav_evidence")
+	}
+	if index == 0 || f.PreviousDay != dates[index-1] {
+		withholdFXDay(&day, "nav_boundary_mismatch")
+	}
+	if opening := e.snapshots[f.PreviousDay]; opening != nil && math.Abs(e.nav[f.PreviousDay]-opening.NAV) > .02 {
+		withholdFXDay(&day, "restated_opening_nav_requires_daily_snapshot")
+	}
+	if math.Abs(e.nav[d]-f.NAV) > .02 {
+		withholdFXDay(&day, "restated_nav_requires_daily_snapshot")
+	}
+	return day
+}
+
+// withholdFXDay removes a day's figure and says why.
+func withholdFXDay(day *rpc.FXDay, reason string) {
+	day.Contribution = nil
+	day.ReconciliationResidual = nil
+	day.Reason = reason
+}
+
+// fxPeriodOver sums the days from the period's start. A total needs every
+// expected day; one missing day leaves the period partial without a figure.
+func fxPeriodOver(days []rpc.FXDay, key, from, through string) rpc.FXPeriod {
+	out := rpc.FXPeriod{Key: key, From: from, Through: through, State: "unavailable", MissingDays: []string{}}
+	total := 0.
+	foreign := false
+	for _, d := range days {
+		if d.Day < from {
 			continue
 		}
-		r.Through = d
-		expectedSnapshots[d] = true
-		f := snapshots[d]
-		day := rpc.FXDay{Day: d, Reason: "daily_snapshot_missing"}
-		if f != nil {
-			day.PreviousDay = f.PreviousDay
-			day.Foreign = f.Foreign
-			day.Reason = f.Reason
-			expectedSnapshots[f.PreviousDay] = true
-			if r.BaseCurrency == "" {
-				r.BaseCurrency = f.BaseCurrency
-			}
-			if f.Reason == "" {
-				day = attributeFX(f, snapshots[f.PreviousDay])
-				if navConflict[d] || navConflict[f.PreviousDay] {
-					day.Contribution = nil
-					day.ReconciliationResidual = nil
-					day.Reason = "conflicting_nav_evidence"
-				}
-				if index == 0 || f.PreviousDay != dates[index-1] {
-					day.Contribution = nil
-					day.ReconciliationResidual = nil
-					day.Reason = "nav_boundary_mismatch"
-				}
-				if opening := snapshots[f.PreviousDay]; opening != nil && math.Abs(nav[f.PreviousDay]-opening.NAV) > .02 {
-					day.Contribution = nil
-					day.ReconciliationResidual = nil
-					day.Reason = "restated_opening_nav_requires_daily_snapshot"
-				}
-				if math.Abs(nav[d]-f.NAV) > .02 {
-					day.Contribution = nil
-					day.ReconciliationResidual = nil
-					day.Reason = "restated_nav_requires_daily_snapshot"
-				}
-			}
+		out.ExpectedDays++
+		if d.Contribution == nil {
+			out.MissingDays = append(out.MissingDays, d.Day)
 		} else {
-			for i, x := range dates {
-				if x == d && i > 0 {
-					day.PreviousDay = dates[i-1]
-					expectedSnapshots[dates[i-1]] = true
-					break
-				}
-			}
-		}
-		r.Days = append(r.Days, day)
-	}
-	for d := range expectedSnapshots {
-		if f := snapshots[d]; f != nil && f.Reason == "" {
-			r.Backfill.SnapshotDays++
+			out.ObservedDays++
+			total += *d.Contribution
+			foreign = foreign || d.Foreign
 		}
 	}
-	r.Backfill.ExpectedSnapshots = len(expectedSnapshots)
-	if r.Through == "" {
-		r.Reason = "year_to_date_nav_missing"
-		return r
+	if out.ExpectedDays > 0 && out.ObservedDays == out.ExpectedDays {
+		out.State = "available"
+		if !foreign {
+			out.State = "no_exposure"
+		}
+		out.Contribution = &total
+	} else if out.ObservedDays > 0 {
+		out.State = "partial"
 	}
-	through, _ := time.Parse(performanceDayFormat, r.Through)
-	monday := through.AddDate(0, 0, -(int(through.Weekday())+6)%7).Format(performanceDayFormat)
-	for _, p := range []struct{ key, from string }{{"day", r.Through}, {"week", monday}, {"month", r.Through[:7] + "-01"}, {"ytd", start}} {
-		out := rpc.FXPeriod{Key: p.key, From: p.from, Through: r.Through, State: "unavailable", MissingDays: []string{}}
-		total := 0.
-		foreign := false
+	return out
+}
+
+// withholdMixedBaseFX removes every figure when the account's base currency
+// changed within the year: amounts in two currencies do not add up.
+func withholdMixedBaseFX(r *rpc.FXResult) {
+	for i := range r.Days {
+		withholdFXDay(&r.Days[i], "base_currency_changed_within_year")
+	}
+	for i := range r.Periods {
+		r.Periods[i].State = "unavailable"
+		r.Periods[i].Contribution = nil
+		r.Periods[i].ObservedDays = 0
+		r.Periods[i].MissingDays = []string{}
 		for _, d := range r.Days {
-			if d.Day < p.from {
-				continue
-			}
-			out.ExpectedDays++
-			if d.Contribution == nil {
-				out.MissingDays = append(out.MissingDays, d.Day)
-			} else {
-				out.ObservedDays++
-				total += *d.Contribution
-				foreign = foreign || d.Foreign
+			if d.Day >= r.Periods[i].From {
+				r.Periods[i].MissingDays = append(r.Periods[i].MissingDays, d.Day)
 			}
 		}
-		if out.ExpectedDays > 0 && out.ObservedDays == out.ExpectedDays {
-			out.State = "available"
-			if !foreign {
-				out.State = "no_exposure"
-			}
-			out.Contribution = &total
-		} else if out.ObservedDays > 0 {
-			out.State = "partial"
-		}
-		r.Periods = append(r.Periods, out)
 	}
-	mixed := false
-	for _, f := range snapshots {
-		if f.Day >= start && f.Day <= r.Through && f.BaseCurrency != "" && f.BaseCurrency != r.BaseCurrency {
-			mixed = true
-		}
-	}
-	if mixed {
-		for i := range r.Days {
-			r.Days[i].Contribution = nil
-			r.Days[i].ReconciliationResidual = nil
-			r.Days[i].Reason = "base_currency_changed_within_year"
-		}
-		for i := range r.Periods {
-			r.Periods[i].State = "unavailable"
-			r.Periods[i].Contribution = nil
-			r.Periods[i].ObservedDays = 0
-			r.Periods[i].MissingDays = []string{}
-			for _, d := range r.Days {
-				if d.Day >= r.Periods[i].From {
-					r.Periods[i].MissingDays = append(r.Periods[i].MissingDays, d.Day)
-				}
-			}
-		}
-		r.BaseCurrency = ""
-		r.Reason = "base_currency_changed_within_year"
-	}
-	r.State = r.Periods[len(r.Periods)-1].State
-	// No short retained window may claim a YTD total. The seed statement must
-	// cover Jan 1 through the latest completed day, including its opening NAV.
-	_, _, seeded := fxNextSeed(rows, time.Date(now.Year(), 1, 1, 0, 0, 0, 0, time.UTC), latest)
-	if !seeded {
-		p := &r.Periods[len(r.Periods)-1]
-		p.State = "partial"
-		p.Contribution = nil
-		r.State = "partial"
-		r.Reason = "year_to_date_calendar_backfill_required"
-	}
-	return r
+	r.BaseCurrency = ""
+	r.Reason = "base_currency_changed_within_year"
 }
 
 func attributeFX(end, start *flexstmt.FXSnapshot) rpc.FXDay {
