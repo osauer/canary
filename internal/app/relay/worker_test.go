@@ -89,7 +89,12 @@ func TestForwardableAppPathKeepsLocalControlOffTheRelay(t *testing.T) {
 		"/api/app-status/":           false,
 		"/api/devices":               false,
 		"/api/devices/prune":         false,
+		"/api/pairing/complete":      true, // the phone sends it after scanning the code
 		"/api/pairing/sessions":      false,
+		"/api/pairing/complete/x":    false,
+		"/api/pairing/other":         false,
+		"/api/devices#x":             false,
+		"/api/pairing/sessions#x":    false,
 		"/api/pairing/sessions/":     false,
 		"/api//pairing/sessions":     false,
 		"/api/./pairing/sessions":    false,

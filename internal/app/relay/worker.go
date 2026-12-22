@@ -651,7 +651,9 @@ func (w *Worker) routeTTLDuration() time.Duration {
 }
 
 func forwardableAppPath(raw string) bool {
-	if strings.Contains(raw, `\`) {
+	// A fragment is dropped when the request is sent on, so the path checked
+	// here would not be the path the app sees.
+	if strings.ContainsAny(raw, `\#`) {
 		return false
 	}
 	u, err := url.ParseRequestURI(raw)
@@ -666,8 +668,9 @@ func forwardableAppPath(raw string) bool {
 	// forwarded requests arrive from loopback and would pass the local gate.
 	// The diagnostic push fans out to every subscription, so it stays a
 	// local operator act (`canary app push-test`); the phone's own receipt
-	// route /api/push/ack stays forwardable.
-	if p == "/api/pairing/sessions" || strings.HasPrefix(p, "/api/pairing/") ||
+	// route /api/push/ack stays forwardable. Creating a pairing session is
+	// local; completing one is the phone's own call and proves the code.
+	if (strings.HasPrefix(p, "/api/pairing/") && p != "/api/pairing/complete") ||
 		p == "/api/devices" || strings.HasPrefix(p, "/api/devices/") ||
 		p == "/api/app-status" || strings.HasPrefix(p, "/api/app-status/") ||
 		p == "/api/push/diagnostic" || strings.HasPrefix(p, "/api/push/diagnostic/") {
