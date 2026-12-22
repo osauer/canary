@@ -195,7 +195,10 @@ type Connector struct {
 
 	// quotesMu guards the streaming lines, their cache and the quota readings.
 	// It nests inside no other lock.
-	quotesMu      sync.Mutex
+	quotesMu sync.Mutex
+	// lineConn is the connection the lines and quotes belong to. Work still in
+	// flight for an earlier one must not touch them.
+	lineConn      *connection
 	lines         map[string]time.Time
 	quotes        map[string]Quote
 	load          Load
@@ -309,6 +312,13 @@ func (c *Connector) runSession(ctx context.Context) error {
 		return err
 	}
 
+	// The tables change hands before the session is published, so a line taken on
+	// it is never cleared.
+	c.quotesMu.Lock()
+	c.lineConn = conn
+	clear(c.lines)
+	clear(c.quotes)
+	c.quotesMu.Unlock()
 	c.mu.Lock()
 	c.conn = conn
 	c.epoch++
@@ -318,10 +328,6 @@ func (c *Connector) runSession(ctx context.Context) error {
 	c.scope = scope{}
 	c.accountPushed = false
 	c.mu.Unlock()
-	c.quotesMu.Lock()
-	clear(c.lines)
-	clear(c.quotes)
-	c.quotesMu.Unlock()
 	defer c.endSession(conn)
 
 	c.startRefresh(ctx, conn)

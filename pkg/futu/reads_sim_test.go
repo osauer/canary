@@ -4,11 +4,14 @@
 package futu_test
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"fmt"
 	"net"
+	"slices"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -95,25 +98,102 @@ func TestStreamingLineFillsTheCacheAndHonoursTheHold(t *testing.T) {
 	}
 }
 
+// nextSession waits for a ready session after the one named. Waiting for the old
+// one to be not ready instead would also accept a session still becoming ready.
+func nextSession(t *testing.T, c *futu.Connector, after futu.SessionBinding) {
+	t.Helper()
+	waitFor(t, "the next session", func() bool {
+		next, ok := c.CaptureSession()
+		return ok && next != after
+	})
+}
+
+func subscriptionsUsed(srv *futusim.Server) int {
+	used, _ := srv.Book().SubscriptionUsage()
+	return used
+}
+
 // A new session holds no lines: a line belongs to the session that took it.
 func TestANewSessionHoldsNoLines(t *testing.T) {
-	srv := futusim.Start(t, futusim.Options{KeepAliveSeconds: 1})
+	srv := futusim.Start(t, futusim.Options{})
 	c := clocked(t, srv, simAccount)
 	first, err := c.Subscribe(bg, "HK.00700")
 	if err != nil {
 		t.Fatal(err)
 	}
-	srv.SetSilent(true)
-	waitFor(t, "the lost session", func() bool { return !c.Current(first) && len(c.Lines()) >= 0 && !c.IsReady() })
-	srv.SetSilent(false)
-	waitReady(t, c)
-	waitFor(t, "the empty line table", func() bool { return len(c.Lines()) == 0 })
+	srv.KickOut()
+	nextSession(t, c, first)
+	if lines := c.Lines(); len(lines) != 0 {
+		t.Fatalf("the new session holds %v", lines)
+	}
+	waitFor(t, "the release on close", func() bool { return subscriptionsUsed(srv) == 0 })
 	second, err := c.Subscribe(bg, "HK.00700")
 	if err != nil || second == first {
 		t.Fatalf("second session %+v %v", second, err)
 	}
-	// Closing a connection released its lines: only the new one holds this one.
-	waitFor(t, "the release on close", func() bool { used, _ := srv.Book().SubscriptionUsage(); return used == 1 })
+	if used, lines := subscriptionsUsed(srv), c.Lines(); used != 1 || len(lines) != 1 {
+		t.Fatalf("the second session's line: quota used %d, lines %v", used, lines)
+	}
+}
+
+// A subscribe OpenD answered on a session lost before the client recorded the
+// line leaves nothing in the next session's table: the daemon would take the
+// name for streaming and never subscribe it again.
+func TestASubscribeFinishingAfterItsSessionLeavesNoLine(t *testing.T) {
+	recorder := &futusim.Recorder{}
+	// No keep-alive falls inside the test, so once the session has settled only
+	// the subscribe reads the clock.
+	srv := futusim.Start(t, futusim.Options{KeepAliveSeconds: 60, Record: recorder})
+	answered, resume := make(chan struct{}), make(chan struct{})
+	var once sync.Once
+	c := futu.NewConnector(futu.Config{
+		Addr:          srv.Addr(),
+		Account:       simAccount,
+		ClientVersion: 333,
+		RedialDelay:   20 * time.Millisecond,
+		Now: func() time.Time {
+			// The line is taken at OpenD: this is the client about to record it.
+			if subscriptionsUsed(srv) == 1 {
+				once.Do(func() {
+					close(answered)
+					<-resume
+				})
+			}
+			return srv.Book().Clock.Now()
+		},
+	})
+	c.Start(bg)
+	t.Cleanup(c.Stop)
+	release := sync.OnceFunc(func() { close(resume) })
+	t.Cleanup(release)
+	waitFor(t, "the settled session", func() bool {
+		// The push registration is the last request a new session makes.
+		return c.IsReady() && slices.ContainsFunc(recorder.Steps(), func(step futusim.Step) bool {
+			frame, err := futu.ReadFrame(bytes.NewReader(step.Raw))
+			return err == nil && step.Direction == futusim.DirectionOut && frame.ProtoID == futu.ProtoTrdSubAccPush
+		})
+	})
+	first, _ := c.CaptureSession()
+
+	done := make(chan error, 1)
+	go func() {
+		_, err := c.Subscribe(bg, "HK.00700")
+		done <- err
+	}()
+	select {
+	case <-answered:
+	case err := <-done:
+		t.Fatalf("the subscribe finished before it was held: %v", err)
+	}
+	srv.KickOut()
+	nextSession(t, c, first)
+	release()
+	if err := <-done; err != nil {
+		t.Fatal(err)
+	}
+	if lines := c.Lines(); len(lines) != 0 {
+		t.Fatalf("the new session holds the lost session's %v", lines)
+	}
 }
 
 // Quota exhaustion, spent by another client on the same OpenD, refuses the next

@@ -174,6 +174,9 @@ func (c *Connector) Subscribe(ctx context.Context, codes ...string) (SessionBind
 	now := c.now()
 	c.quotesMu.Lock()
 	defer c.quotesMu.Unlock()
+	if c.lineConn != conn {
+		return binding, nil
+	}
 	for _, code := range codes {
 		if _, held := c.lines[code]; !held {
 			c.lines[code] = now
@@ -240,6 +243,9 @@ func (c *Connector) Unsubscribe(ctx context.Context, codes ...string) error {
 	}
 	c.quotesMu.Lock()
 	defer c.quotesMu.Unlock()
+	if c.lineConn != conn {
+		return nil
+	}
 	for _, code := range release {
 		delete(c.lines, code)
 		delete(c.quotes, code)
@@ -451,6 +457,9 @@ func (c *Connector) handleBasicQuotePush(conn *connection, frame Frame) {
 	}
 	c.quotesMu.Lock()
 	defer c.quotesMu.Unlock()
+	if c.lineConn != conn {
+		return
+	}
 	for _, row := range resp.GetS2C().GetBasicQotList() {
 		quote := quoteFromBasic(row)
 		if _, held := c.lines[quote.Code]; held {

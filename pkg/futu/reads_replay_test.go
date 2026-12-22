@@ -34,7 +34,7 @@ func TestReplaySubscribeBasicAndPush(t *testing.T) {
 	conn.onPush = func(f Frame) { c.handlePush(conn, f) }
 	go conn.serve()
 	c.mu.Lock()
-	c.conn = conn
+	c.conn, c.lineConn = conn, conn
 	c.epoch = 1
 	c.mu.Unlock()
 	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
