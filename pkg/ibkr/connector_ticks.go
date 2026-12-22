@@ -85,122 +85,134 @@ func (c *Connector) handleTickPrice(fields []string) {
 	optSym, isOptionReq := c.optReqIDs[reqID]
 	c.optMu.RUnlock()
 	if isOptionReq {
-		c.subMu.Lock()
-		if sub, ok := c.subscriptions[optSym]; ok {
-			observedAt := time.Now()
-			sub.LastTime = observedAt
-			sub.LastTickAt = observedAt
-			if price > 0 {
-				sub.LastPriceTickAt = observedAt
-				stampDisplayPrice(sub, tickType, observedAt)
-				sub.Observed = true
-				switch tickType {
-				case 1, 66:
-					sub.Bid = price
-				case 2, 67:
-					sub.Ask = price
-				case 4, 68:
-					sub.LastPrice = price
-				case 9, 75:
-					sub.PrevClose = price
-				case 37:
-					sub.MarkPrice = price
-				}
-			}
-		}
-		c.subMu.Unlock()
-
-		if price > 0 {
-			c.optMu.Lock()
-			switch tickType {
-			case 1, 66:
-				c.optQuoteBid[optSym] = price
-			case 2, 67:
-				c.optQuoteAsk[optSym] = price
-			case 9, 75:
-				// Per-contract previous close (the option's own prior settle,
-				// NOT the underlying's). Used for option-level daily P&L
-				// attribution; without this, callers fall back to the
-				// underlying's prev close which is meaningless for an option.
-				c.optPrevClose[optSym] = price
-			}
-			c.optMu.Unlock()
-		}
+		c.recordOptionTickPrice(optSym, tickType, price)
 		return
 	}
 
 	// Log all market data for debugging with comprehensive tick type mapping
-	tickTypeName := "unknown"
-	isImportantTick := false
-	switch tickType {
-	case 1:
-		tickTypeName = "bid"
-		isImportantTick = true
-	case 2:
-		tickTypeName = "ask"
-		isImportantTick = true
-	case 4:
-		tickTypeName = "last"
-		isImportantTick = true
-	case 6:
-		tickTypeName = "high"
-	case 7:
-		tickTypeName = "low"
-	case 9:
-		tickTypeName = "close"
-	case 14:
-		tickTypeName = "open"
-	case 15:
-		tickTypeName = "low_13_weeks"
-	case 16:
-		tickTypeName = "high_13_weeks"
-	case 17:
-		tickTypeName = "low_26_weeks"
-	case 18:
-		tickTypeName = "high_26_weeks"
-	case 19:
-		tickTypeName = "low_52_weeks"
-	case 20:
-		tickTypeName = "high_52_weeks"
-	case 37:
-		tickTypeName = "mark_price"
-		isImportantTick = true
-	case 66:
-		tickTypeName = "delayed_bid"
-		isImportantTick = true
-	case 67:
-		tickTypeName = "delayed_ask"
-		isImportantTick = true
-	case 68:
-		tickTypeName = "delayed_last"
-		isImportantTick = true
-	case 72:
-		tickTypeName = "delayed_high"
-	case 73:
-		tickTypeName = "delayed_low"
-	case 75:
-		tickTypeName = "delayed_close"
-	case 76:
-		tickTypeName = "delayed_open"
-	case 221:
-		tickTypeName = "mark_price_slow"
-	case 225:
-		tickTypeName = "auction_data"
+	tickTypeName, isImportantTick := tickPriceName(tickType)
+	if tickType == 225 {
 		marketDataLogger.Infof("%s AUCTION DATA received (tick 225): %.2f", symbol, price)
-	case 232:
-		tickTypeName = "last_yield"
-	case 233:
-		tickTypeName = "rt_volume"
-	default:
-		tickTypeName = fmt.Sprintf("tick_%d", tickType)
 	}
 
 	// Log important ticks only if price > 0
 	if (isImportantTick || tickType == 225) && price > 0 {
 		marketDataLogger.Debugf("%s %s: %.2f", symbol, tickTypeName, price)
 	}
+	c.recordTickPrice(reqID, symbol, tickType, price)
+}
 
-	// Update subscription data based on tick type
+// recordOptionTickPrice stores an option contract's price tick in its
+// subscription and in the per-contract quote caches. A price that is not
+// positive only refreshes the subscription's tick time.
+func (c *Connector) recordOptionTickPrice(optSym string, tickType int, price float64) {
+	c.subMu.Lock()
+	if sub, ok := c.subscriptions[optSym]; ok {
+		observedAt := time.Now()
+		sub.LastTime = observedAt
+		sub.LastTickAt = observedAt
+		if price > 0 {
+			sub.LastPriceTickAt = observedAt
+			stampDisplayPrice(sub, tickType, observedAt)
+			sub.Observed = true
+			switch tickType {
+			case 1, 66:
+				sub.Bid = price
+			case 2, 67:
+				sub.Ask = price
+			case 4, 68:
+				sub.LastPrice = price
+			case 9, 75:
+				sub.PrevClose = price
+			case 37:
+				sub.MarkPrice = price
+			}
+		}
+	}
+	c.subMu.Unlock()
+
+	if price > 0 {
+		c.optMu.Lock()
+		switch tickType {
+		case 1, 66:
+			c.optQuoteBid[optSym] = price
+		case 2, 67:
+			c.optQuoteAsk[optSym] = price
+		case 9, 75:
+			// Per-contract previous close (the option's own prior settle,
+			// NOT the underlying's). Used for option-level daily P&L
+			// attribution; without this, callers fall back to the
+			// underlying's prev close which is meaningless for an option.
+			c.optPrevClose[optSym] = price
+		}
+		c.optMu.Unlock()
+	}
+}
+
+// tickPriceName names a price tick type for the log, and reports whether it
+// is one of the bid, ask, last and mark ticks that are logged.
+func tickPriceName(tickType int) (name string, important bool) {
+	switch tickType {
+	case 1:
+		return "bid", true
+	case 2:
+		return "ask", true
+	case 4:
+		return "last", true
+	case 6:
+		return "high", false
+	case 7:
+		return "low", false
+	case 9:
+		return "close", false
+	case 14:
+		return "open", false
+	case 15:
+		return "low_13_weeks", false
+	case 16:
+		return "high_13_weeks", false
+	case 17:
+		return "low_26_weeks", false
+	case 18:
+		return "high_26_weeks", false
+	case 19:
+		return "low_52_weeks", false
+	case 20:
+		return "high_52_weeks", false
+	case 37:
+		return "mark_price", true
+	case 66:
+		return "delayed_bid", true
+	case 67:
+		return "delayed_ask", true
+	case 68:
+		return "delayed_last", true
+	case 72:
+		return "delayed_high", false
+	case 73:
+		return "delayed_low", false
+	case 75:
+		return "delayed_close", false
+	case 76:
+		return "delayed_open", false
+	case 221:
+		return "mark_price_slow", false
+	case 225:
+		return "auction_data", false
+	case 232:
+		return "last_yield", false
+	case 233:
+		return "rt_volume", false
+	default:
+		return fmt.Sprintf("tick_%d", tickType), false
+	}
+}
+
+// recordTickPrice stores a price tick in the subscription it was requested
+// for. A tick for a request the subscription has since replaced is dropped; a
+// bond's yield is kept apart from its prices; a price that is not positive and
+// finite only refreshes the tick time.
+func (c *Connector) recordTickPrice(reqID int, symbol string, tickType int, price float64) {
 	c.subMu.Lock()
 	defer c.subMu.Unlock()
 
@@ -226,9 +238,23 @@ func (c *Connector) handleTickPrice(fields []string) {
 		return
 	}
 
+	quotePrice := c.noteQuoteTickLocked(sub, symbol, tickType)
+	setTickPrice(sub, tickType, price)
+	observedAt := time.Now()
+	sub.LastTime = observedAt
+	sub.LastTickAt = observedAt
+	if quotePrice {
+		sub.LastPriceTickAt = observedAt
+	}
+	stampDisplayPrice(sub, tickType, observedAt)
+}
+
+// noteQuoteTickLocked updates what is known of the subscription's data
+// (observed, delayed, live again) from a valid price tick, and reports whether
+// the tick is a quote price. The caller holds subMu.
+func (c *Connector) noteQuoteTickLocked(sub *Subscription, symbol string, tickType int) (quotePrice bool) {
 	// Statistics such as a 52-week high cannot establish a usable quote or
 	// finish a live probe. Retain the previous priced observation until then.
-	quotePrice := false
 	switch tickType {
 	case 1, 2, 4, 9, 37, 66, 67, 68, 75:
 		quotePrice = true
@@ -250,18 +276,23 @@ func (c *Connector) handleTickPrice(fields []string) {
 			sub.liveRetryTimer.Stop()
 		}
 	}
+	return quotePrice
+}
 
-	// Tick types: 1=bid, 2=ask, 4=last, 6=high, 7=low, 9=close, 14=open.
-	// Delayed subscriptions use 66/67/68/72/73/75/76 for the same fields.
-	// Close (9) is yesterday's regular-session close — the anchor for
-	// change-vs-prev-close. IBKR sends it automatically once per reqMktData,
-	// regardless of generic-tick flags.
-	//
-	// Tick types 15-20 (week-range highs/lows) only arrive when the
-	// streaming subscribe asked for generic tick 165 (Misc Stats). They are
-	// load-bearing for the scan-row 52w column; without them the column
-	// would be silently blank for symbols that didn't have an explicit
-	// historical-bars fetch.
+// setTickPrice writes the price to the subscription field its tick type names.
+//
+// Tick types: 1=bid, 2=ask, 4=last, 6=high, 7=low, 9=close, 14=open.
+// Delayed subscriptions use 66/67/68/72/73/75/76 for the same fields.
+// Close (9) is yesterday's regular-session close — the anchor for
+// change-vs-prev-close. IBKR sends it automatically once per reqMktData,
+// regardless of generic-tick flags.
+//
+// Tick types 15-20 (week-range highs/lows) only arrive when the
+// streaming subscribe asked for generic tick 165 (Misc Stats). They are
+// load-bearing for the scan-row 52w column; without them the column
+// would be silently blank for symbols that didn't have an explicit
+// historical-bars fetch.
+func setTickPrice(sub *Subscription, tickType int, price float64) {
 	switch tickType {
 	case 1, 66:
 		sub.Bid = price
@@ -294,13 +325,6 @@ func (c *Connector) handleTickPrice(fields []string) {
 		// often the only price tick the gateway sends.
 		sub.MarkPrice = price
 	}
-	observedAt := time.Now()
-	sub.LastTime = observedAt
-	sub.LastTickAt = observedAt
-	if quotePrice {
-		sub.LastPriceTickAt = observedAt
-	}
-	stampDisplayPrice(sub, tickType, observedAt)
 }
 
 // handleTickGeneric processes generic tick updates. The wire tick ids

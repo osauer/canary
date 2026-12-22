@@ -601,27 +601,6 @@ func concreteAccountSummaryLedgerCurrency(currency string) bool {
 func (c *Connection) handlePortfolioValue(fields []string) {
 	unlockEvidence := c.lockEvidenceChange()
 	defer unlockEvidence()
-	// Expected fields for msgPortfolioValue (7):
-	// 0: msgID
-	// 1: version
-	// 2: contract.conId
-	// 3: contract.symbol
-	// 4: contract.secType
-	// 5: contract.expiry
-	// 6: contract.strike
-	// 7: contract.right
-	// 8: contract.multiplier
-	// 9: contract.primaryExchange
-	// 10: contract.currency
-	// 11: contract.localSymbol
-	// 12: contract.tradingClass
-	// 13: position
-	// 14: marketPrice
-	// 15: marketValue
-	// 16: averageCost
-	// 17: unrealizedPNL
-	// 18: realizedPNL
-	// 19: accountName
 
 	if len(fields) < 20 {
 		ibkrLogger.Warnf("[WARNING] Invalid portfolio value message: expected at least 20 fields, got %d", len(fields))
@@ -641,6 +620,75 @@ func (c *Connection) handlePortfolioValue(fields []string) {
 	// A malformed row invalidates the whole staged generation. Treating a bad
 	// position as zero would silently delete a held row and could establish a
 	// false all-clear at accountDownloadEnd.
+	row, ok := parsePortfolioValueRow(fields)
+	if !ok {
+		c.invalidatePortfolioGeneration(time.Now().UTC())
+		portfolioLogger.Warnf("Portfolio generation contained a malformed required field; generation discarded")
+		return
+	}
+
+	key := cachedPositionKey(row.Account, row.Contract)
+	if row.Position == 0 {
+		c.removePortfolioRowLocked(key)
+		portfolioLogger.Debugf("Position closed: %s", key)
+		return
+	}
+	next := row
+	next.ValuationAt = time.Now().UTC()
+	c.storePortfolioRowLocked(key, &next)
+	if row.Contract.SecType == "OPT" {
+		c.seedOptionContract(row.Contract)
+	}
+
+	portfolioLogger.Debugf("Updated: %s %.2f @ %.2f, PnL: %.2f",
+		key, row.Position, row.MarketPrice, row.UnrealizedPNL)
+}
+
+// parsePortfolioValueRow reads a portfolio row of at least 20 fields, or
+// reports false when any required field is missing or malformed. ValuationAt
+// is left for the caller.
+//
+// Expected fields for msgPortfolioValue (7):
+//
+//	0: msgID
+//	1: version
+//	2: contract.conId
+//	3: contract.symbol
+//	4: contract.secType
+//	5: contract.expiry
+//	6: contract.strike
+//	7: contract.right
+//	8: contract.multiplier
+//	9: contract.primaryExchange
+//	10: contract.currency
+//	11: contract.localSymbol
+//	12: contract.tradingClass
+//	13: position
+//	14: marketPrice
+//	15: marketValue
+//	16: averageCost
+//	17: unrealizedPNL
+//	18: realizedPNL
+//	19: accountName
+func parsePortfolioValueRow(fields []string) (RawPosition, bool) {
+	contract, ok := parsePortfolioContract(fields)
+	if !ok {
+		return RawPosition{}, false
+	}
+	row := RawPosition{Account: fields[19], Contract: contract}
+	for i, amount := range []*float64{&row.Position, &row.MarketPrice, &row.MarketValue, &row.AverageCost, &row.UnrealizedPNL, &row.RealizedPNL} {
+		v, err := strconv.ParseFloat(strings.TrimSpace(fields[13+i]), 64)
+		if err != nil || !finiteFloat(v) {
+			return RawPosition{}, false
+		}
+		*amount = v
+	}
+	return row, true
+}
+
+// parsePortfolioContract reads the contract of a portfolio row, and reports
+// false when a term its instrument needs is missing or malformed.
+func parsePortfolioContract(fields []string) (Contract, bool) {
 	conID, conIDErr := strconv.Atoi(strings.TrimSpace(fields[2]))
 	secType := strings.ToUpper(strings.TrimSpace(fields[4]))
 	strikeRaw := strings.TrimSpace(fields[6])
@@ -669,25 +717,13 @@ func (c *Connection) handlePortfolioValue(fields []string) {
 	if !requiresMultiplier && multiplierErr == nil && multiplier == 0 {
 		multiplier = 1
 	}
-	position, positionErr := strconv.ParseFloat(strings.TrimSpace(fields[13]), 64)
-	marketPrice, marketPriceErr := strconv.ParseFloat(strings.TrimSpace(fields[14]), 64)
-	marketValue, marketValueErr := strconv.ParseFloat(strings.TrimSpace(fields[15]), 64)
-	averageCost, averageCostErr := strconv.ParseFloat(strings.TrimSpace(fields[16]), 64)
-	unrealizedPNL, unrealizedPNLErr := strconv.ParseFloat(strings.TrimSpace(fields[17]), 64)
-	realizedPNL, realizedPNLErr := strconv.ParseFloat(strings.TrimSpace(fields[18]), 64)
 	if conIDErr != nil || conID <= 0 || strings.TrimSpace(fields[3]) == "" || secType == "" ||
 		strikeErr != nil || !finiteFloat(strike) || (derivativeIdentity && strikeRaw == "") ||
 		(requiresDerivativeTerms && (strings.TrimSpace(fields[5]) == "" || (right != "C" && right != "P"))) ||
-		multiplierErr != nil || multiplier <= 0 || (requiresMultiplier && multiplierRaw == "") ||
-		positionErr != nil || !finiteFloat(position) || marketPriceErr != nil || !finiteFloat(marketPrice) ||
-		marketValueErr != nil || !finiteFloat(marketValue) || averageCostErr != nil || !finiteFloat(averageCost) ||
-		unrealizedPNLErr != nil || !finiteFloat(unrealizedPNL) || realizedPNLErr != nil || !finiteFloat(realizedPNL) {
-		c.invalidatePortfolioGeneration(time.Now().UTC())
-		portfolioLogger.Warnf("Portfolio generation contained a malformed required field; generation discarded")
-		return
+		multiplierErr != nil || multiplier <= 0 || (requiresMultiplier && multiplierRaw == "") {
+		return Contract{}, false
 	}
-
-	contract := Contract{
+	return Contract{
 		ConID:        conID,
 		Symbol:       fields[3],
 		SecType:      fields[4],
@@ -699,98 +735,86 @@ func (c *Connection) handlePortfolioValue(fields []string) {
 		Currency:     fields[10],
 		LocalSymbol:  fields[11],
 		TradingClass: fields[12],
-	}
+	}, true
+}
 
-	key := cachedPositionKey(fields[19], contract)
-	target := c.positions
+// removePortfolioRowLocked drops a closed position from the generation being
+// downloaded, or from the published one. The caller holds
+// portfolioProjectionMu.
+func (c *Connection) removePortfolioRowLocked(key string) {
 	if c.portfolioStagingActive {
-		target = c.portfolioStaging
-	}
-	if position == 0 {
-		if c.portfolioStagingActive {
-			delete(target, key)
-		} else {
-			c.positionsMu.Lock()
-			_, changed := target[key]
-			delete(target, key)
-			if changed {
-				c.advancePortfolioProjectionGeneration()
-			}
-			c.positionsMu.Unlock()
-		}
-		portfolioLogger.Debugf("Position closed: %s", key)
+		delete(c.portfolioStaging, key)
 		return
 	}
-
-	next := &RawPosition{
-		Account:       fields[19],
-		ValuationAt:   time.Now().UTC(),
-		Contract:      contract,
-		Position:      position,
-		MarketPrice:   marketPrice,
-		MarketValue:   marketValue,
-		AverageCost:   averageCost,
-		UnrealizedPNL: unrealizedPNL,
-		RealizedPNL:   realizedPNL,
+	c.positionsMu.Lock()
+	_, changed := c.positions[key]
+	delete(c.positions, key)
+	if changed {
+		c.advancePortfolioProjectionGeneration()
 	}
+	c.positionsMu.Unlock()
+}
+
+// storePortfolioRowLocked puts a row into the generation being downloaded, or
+// into the published one, whose generation number advances only when the
+// position's structure changed. Contract terms already known for the same
+// contract are kept. The caller holds portfolioProjectionMu.
+func (c *Connection) storePortfolioRowLocked(key string, next *RawPosition) {
 	if c.portfolioStagingActive {
-		if existing := target[key]; existing != nil && existing.Contract.ConID == contract.ConID {
+		if existing := c.portfolioStaging[key]; existing != nil && existing.Contract.ConID == next.Contract.ConID {
 			next.Contract = mergeCachedPositionContract(existing.Contract, next.Contract)
 		}
-		target[key] = next
+		c.portfolioStaging[key] = next
 		c.retryShortPortfolioDownloadLocked(next.ValuationAt)
-	} else {
-		c.positionsMu.Lock()
-		existing := target[key]
-		if existing != nil && existing.Contract.ConID == contract.ConID {
-			next.Contract = mergeCachedPositionContract(existing.Contract, next.Contract)
-		}
-		structuralChange := !samePortfolioStructure(existing, next)
-		target[key] = next
-		if structuralChange {
-			c.advancePortfolioProjectionGeneration()
-		}
-		c.positionsMu.Unlock()
+		return
 	}
-
-	// Seed the option contract cache from portfolio data so SubscribeOption
-	// can skip the reqContractData round-trip for held options. msgPortfolioValue
-	// carries the full contract spec including ConID; resolveOptionContract
-	// will hit this cache on the next call. Without this seed, every held
-	// option leg pays a 5 s × N-exchange-attempts penalty on cold cache,
-	// blowing the positions deadline before the Greeks tick can be captured.
-	//
-	// Note: msgPortfolioValue field 9 is *primaryExchange* (not Exchange).
-	// We retain that distinction in the cached position and feed it into the
-	// option contract cache; an actual exchange route may be merged from the
-	// exact Position stream when it names the same ConID. We never fabricate
-	// SMART from a primary listing venue.
-	//
-	// SubscribeOption initialises Exchange="SMART" for option contracts,
-	// and applyContractDetailLite only overwrites Exchange if the cache
-	// has a non-empty value, so leaving Exchange="" preserves the SMART
-	// default the gateway expects for option market-data subscriptions.
-	if contract.SecType == "OPT" && conID != 0 {
-		cacheKey := optionContractKey(contract.Symbol, contract.TradingClass, contract.Expiry, contract.Strike, contract.Right)
-		detail := ContractDetailsLite{
-			Symbol:       contract.Symbol,
-			SecType:      contract.SecType,
-			Expiry:       contract.Expiry,
-			Strike:       contract.Strike,
-			Right:        contract.Right,
-			Exchange:     "",
-			PrimaryExch:  contract.PrimaryExch,
-			ConID:        conID,
-			LocalSymbol:  contract.LocalSymbol,
-			TradingClass: contract.TradingClass,
-		}
-		c.optionContractMu.Lock()
-		c.optionContractCache[cacheKey] = detail
-		c.optionContractMu.Unlock()
+	c.positionsMu.Lock()
+	existing := c.positions[key]
+	if existing != nil && existing.Contract.ConID == next.Contract.ConID {
+		next.Contract = mergeCachedPositionContract(existing.Contract, next.Contract)
 	}
+	structuralChange := !samePortfolioStructure(existing, next)
+	c.positions[key] = next
+	if structuralChange {
+		c.advancePortfolioProjectionGeneration()
+	}
+	c.positionsMu.Unlock()
+}
 
-	portfolioLogger.Debugf("Updated: %s %.2f @ %.2f, PnL: %.2f",
-		key, position, marketPrice, unrealizedPNL)
+// seedOptionContract fills the option contract cache from portfolio data so
+// SubscribeOption can skip the reqContractData round-trip for held options.
+// msgPortfolioValue carries the full contract spec including ConID;
+// resolveOptionContract will hit this cache on the next call. Without this
+// seed, every held option leg pays a 5 s × N-exchange-attempts penalty on cold
+// cache, blowing the positions deadline before the Greeks tick can be captured.
+//
+// Note: msgPortfolioValue field 9 is *primaryExchange* (not Exchange).
+// We retain that distinction in the cached position and feed it into the
+// option contract cache; an actual exchange route may be merged from the
+// exact Position stream when it names the same ConID. We never fabricate
+// SMART from a primary listing venue.
+//
+// SubscribeOption initialises Exchange="SMART" for option contracts,
+// and applyContractDetailLite only overwrites Exchange if the cache
+// has a non-empty value, so leaving Exchange="" preserves the SMART
+// default the gateway expects for option market-data subscriptions.
+func (c *Connection) seedOptionContract(contract Contract) {
+	cacheKey := optionContractKey(contract.Symbol, contract.TradingClass, contract.Expiry, contract.Strike, contract.Right)
+	detail := ContractDetailsLite{
+		Symbol:       contract.Symbol,
+		SecType:      contract.SecType,
+		Expiry:       contract.Expiry,
+		Strike:       contract.Strike,
+		Right:        contract.Right,
+		Exchange:     "",
+		PrimaryExch:  contract.PrimaryExch,
+		ConID:        contract.ConID,
+		LocalSymbol:  contract.LocalSymbol,
+		TradingClass: contract.TradingClass,
+	}
+	c.optionContractMu.Lock()
+	c.optionContractCache[cacheKey] = detail
+	c.optionContractMu.Unlock()
 }
 
 // portfolioMultiplierIsContractual reports whether a portfolio frame's

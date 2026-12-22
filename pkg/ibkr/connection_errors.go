@@ -243,7 +243,11 @@ func getErrorDescription(code int) string {
 	}
 }
 
-// handleErrorMessage processes error messages from IBKR
+// handleErrorMessage logs a broker error or notice and applies what its code
+// means for the connection: pacing, a lost link, a client ID in use, a
+// released market data slot, delayed data. postLease, when not nil, is work
+// that sends or ends the session, and runs once the frame's leases are
+// released.
 func (c *Connection) handleErrorMessage(fields []string, epoch uint64) (postLease func()) {
 	if len(fields) < 3 {
 		ibkrLogger.Warnf("[WARNING] Invalid error message: %v", fields)
@@ -268,17 +272,7 @@ func (c *Connection) handleErrorMessage(fields []string, epoch uint64) (postLeas
 
 	// Check the error code to determine if it's informational or an actual error
 	code, _ := strconv.Atoi(errorCode)
-	isHMDSPacing := code == 162 && strings.Contains(strings.ToLower(errorMsg), "pacing")
-	if (code == 100 || isHMDSPacing) && epoch == c.BrokerSessionEpoch() && c.rateLimiter != nil {
-		// 100 is the socket-wide message rate and may stop all traffic; a
-		// historical pacing violation pauses historical requests only, never
-		// an order, a preview or an account read.
-		if isHMDSPacing {
-			c.rateLimiter.recordHistoricalPacingError()
-		} else {
-			c.rateLimiter.recordRateLimitError()
-		}
-	}
+	c.recordPacingError(code, errorMsg, epoch)
 
 	// Log important errors for debugging
 	if code >= 300 && code < 400 {
@@ -287,7 +281,87 @@ func (c *Connection) handleErrorMessage(fields []string, epoch uint64) (postLeas
 		// Market data subscription errors
 		ibkrLogger.Debugf("[cid=%d] Market data subscription error for reqID %s: code=%s, msg=%s", c.config.ClientID, reqID, errorCode, errorMsg)
 	}
+	errorMsg = readableErrorMessage(code, errorCode, errorMsg)
 
+	// IBKR informational codes (not actual errors)
+	// These codes indicate successful connections to various data farms
+	switch code {
+	case 2104, 2106, 2107, 2158, 2119, 2169:
+		// These are normal connection confirmations, suppress them
+		// They just confirm the data farms are connected
+		return
+	}
+
+	switch {
+	case code >= 2100 && code < 2200:
+		// Warning level codes
+		ibkrLogger.Warnf("[cid=%d] %s", c.config.ClientID, errorMsg)
+	case code == 502 || code == 503 || code == 504:
+		// Connection errors - these are critical
+		ibkrLogger.Errorf("[cid=%d] Critical Error: %s (Code %d)", c.config.ClientID, errorMsg, code)
+		// Ending the session pauses the transport, and a sender inside the
+		// transport waits for the publication read side this frame holds. It
+		// runs once the frame's leases are released, like every send.
+		postLease = func() { c.handleDisconnection(fmt.Errorf("connection error %d: %s", code, errorMsg)) }
+	case code == 326:
+		// Client ID already in use — surface as the sentinel so the
+		// connect retry loop branches on errors.Is rather than substring-
+		// matching this exact format string.
+		ibkrLogger.Infof("[cid=%d] System notice: %s", c.config.ClientID, errorMsg)
+		c.statusMu.Lock()
+		c.lastError = clientIDInUseError(c.config.ClientID, errorMsg)
+		c.statusMu.Unlock()
+	case code == 200 || code == 320 || code == 321 || code == 322 || code == 354:
+		// Market data errors; 200 and 354 end the request.
+		ibkrLogger.Warnf("[cid=%d] Market Data Error (ReqID %s): %s", c.config.ClientID, reqID, errorMsg)
+		if code == 200 || code == 354 {
+			if rid, err := strconv.Atoi(reqID); err == nil {
+				c.releaseMarketDataSlotAtEpoch(rid, epoch)
+			}
+		}
+	case code == 10197:
+		// Competing live session blocks real-time data; switch to delayed
+		ibkrLogger.Warnf("[cid=%d] Market Data Error (ReqID %s): %s", c.config.ClientID, reqID, errorMsg)
+		if c.markCompetingLiveSession(reqID) {
+			// Never enter outbound pacing/transport while holding inboundEpochMu.R:
+			// reconnect pauses transport before taking inboundEpochMu.W. The exact
+			// epoch-bound send below runs only after the inbound lease is released.
+			postLease = func() {
+				if err := c.setMarketDataTypeAtEpoch(3, epoch); err != nil {
+					ibkrLogger.Errorf("[cid=%d] Failed to request delayed market data after 10197: %v", c.config.ClientID, err)
+				} else {
+					ibkrLogger.Warnf("[cid=%d] Forced delayed market data after 10197 (%s)", c.config.ClientID, errorMsg)
+				}
+			}
+		}
+	case code <= 0:
+		c.handleUncodedNotice(errorMsg)
+	default:
+		// Other errors
+		ibkrLogger.Warnf("[cid=%d] Error (ReqID %s): %s (Code %d)", c.config.ClientID, reqID, errorMsg, code)
+	}
+	return postLease
+}
+
+// recordPacingError slows this session's requests after a pacing violation.
+func (c *Connection) recordPacingError(code int, errorMsg string, epoch uint64) {
+	isHMDSPacing := code == 162 && strings.Contains(strings.ToLower(errorMsg), "pacing")
+	if (code != 100 && !isHMDSPacing) || epoch != c.BrokerSessionEpoch() || c.rateLimiter == nil {
+		return
+	}
+	// 100 is the socket-wide message rate and may stop all traffic; a
+	// historical pacing violation pauses historical requests only, never
+	// an order, a preview or an account read.
+	if isHMDSPacing {
+		c.rateLimiter.recordHistoricalPacingError()
+	} else {
+		c.rateLimiter.recordRateLimitError()
+	}
+}
+
+// readableErrorMessage returns the text to log for an error whose message is
+// only a number, and the message as it is otherwise.
+func readableErrorMessage(code int, errorCode, errorMsg string) string {
 	// Sometimes IBKR sends the error code in the message field
 	// Check if errorMsg is just a number (another error code)
 	if msgCode, err := strconv.Atoi(errorMsg); err == nil {
@@ -305,95 +379,40 @@ func (c *Connection) handleErrorMessage(fields []string, epoch uint64) (postLeas
 		// Only replace if errorMsg is just the code repeated
 		errorMsg = description
 	}
+	return errorMsg
+}
 
-	// IBKR informational codes (not actual errors)
-	// These codes indicate successful connections to various data farms
-	switch code {
-	case 2104, 2106, 2107, 2158, 2119, 2169:
-		// These are normal connection confirmations, suppress them
-		// They just confirm the data farms are connected
+// handleUncodedNotice logs a system message that came without an error code,
+// apart from the repeated data-farm confirmations, and recognizes a client ID
+// in use.
+func (c *Connection) handleUncodedNotice(errorMsg string) {
+	switch errorMsg {
+	case "", "0":
+		return
+	case "Market data farm connected",
+		"Historical data farm connected",
+		"Historical data farm connected (inactive)",
+		"Security definition data farm connected":
+		// Suppress these repetitive connection confirmations
 		return
 	}
-
-	// Warning level codes
-	if code >= 2100 && code < 2200 {
-		ibkrLogger.Warnf("[cid=%d] %s", c.config.ClientID, errorMsg)
-	} else if code == 502 || code == 503 || code == 504 {
-		// Connection errors - these are critical
-		ibkrLogger.Errorf("[cid=%d] Critical Error: %s (Code %d)", c.config.ClientID, errorMsg, code)
-		// Ending the session pauses the transport, and a sender inside the
-		// transport waits for the publication read side this frame holds. It
-		// runs once the frame's leases are released, like every send.
-		postLease = func() { c.handleDisconnection(fmt.Errorf("connection error %d: %s", code, errorMsg)) }
-	} else if code == 326 {
-		// Client ID already in use — surface as the sentinel so the
-		// connect retry loop branches on errors.Is rather than substring-
-		// matching this exact format string.
-		ibkrLogger.Infof("[cid=%d] System notice: %s", c.config.ClientID, errorMsg)
-		c.statusMu.Lock()
-		c.lastError = clientIDInUseError(c.config.ClientID, errorMsg)
-		c.statusMu.Unlock()
-	} else if code == 200 {
-		ibkrLogger.Warnf("[cid=%d] Market Data Error (ReqID %s): %s", c.config.ClientID, reqID, errorMsg)
-		if rid, err := strconv.Atoi(reqID); err == nil {
-			c.releaseMarketDataSlotAtEpoch(rid, epoch)
-		}
-	} else if code == 320 || code == 321 || code == 322 || code == 354 {
-		// Market data errors
-		ibkrLogger.Warnf("[cid=%d] Market Data Error (ReqID %s): %s", c.config.ClientID, reqID, errorMsg)
-		if code == 354 {
-			if rid, err := strconv.Atoi(reqID); err == nil {
-				c.releaseMarketDataSlotAtEpoch(rid, epoch)
-			}
-		}
-	} else if code == 10197 {
-		// Competing live session blocks real-time data; switch to delayed
-		ibkrLogger.Warnf("[cid=%d] Market Data Error (ReqID %s): %s", c.config.ClientID, reqID, errorMsg)
-		if c.markCompetingLiveSession(reqID) {
-			// Never enter outbound pacing/transport while holding inboundEpochMu.R:
-			// reconnect pauses transport before taking inboundEpochMu.W. The exact
-			// epoch-bound send below runs only after the inbound lease is released.
-			postLease = func() {
-				if err := c.setMarketDataTypeAtEpoch(3, epoch); err != nil {
-					ibkrLogger.Errorf("[cid=%d] Failed to request delayed market data after 10197: %v", c.config.ClientID, err)
-				} else {
-					ibkrLogger.Warnf("[cid=%d] Forced delayed market data after 10197 (%s)", c.config.ClientID, errorMsg)
-				}
-			}
-		}
-	} else if code < 0 || code == 0 {
-		// Codes -1 or 0 often contain system messages
-		if errorMsg != "" && errorMsg != "0" {
-			// Check if this is one of the informational messages we want to suppress
-			if errorMsg == "Market data farm connected" ||
-				errorMsg == "Historical data farm connected" ||
-				errorMsg == "Historical data farm connected (inactive)" ||
-				errorMsg == "Security definition data farm connected" {
-				// Suppress these repetitive connection confirmations
-				return
-			}
-			// Only log if it's not just the code number
-			if _, err := strconv.Atoi(errorMsg); err != nil {
-				ibkrLogger.Infof("[cid=%d] System: %s", c.config.ClientID, errorMsg)
-				// Some gateway builds emit the client-ID-in-use notice
-				// without a numeric code — recognise the substring once
-				// here and convert to the sentinel so downstream branches
-				// stay free of string matching.
-				errLower := strings.ToLower(errorMsg)
-				if strings.Contains(errLower, "unable to connect as client id") ||
-					strings.Contains(errLower, "client id is already in use") ||
-					strings.Contains(errLower, "client id already in use") {
-					c.statusMu.Lock()
-					c.lastError = fmt.Errorf("%w: %s", errClientIDInUse, errorMsg)
-					c.statusMu.Unlock()
-				}
-			}
-		}
-	} else {
-		// Other errors
-		ibkrLogger.Warnf("[cid=%d] Error (ReqID %s): %s (Code %d)", c.config.ClientID, reqID, errorMsg, code)
+	// Only log if it's not just the code number
+	if _, err := strconv.Atoi(errorMsg); err == nil {
+		return
 	}
-	return postLease
+	ibkrLogger.Infof("[cid=%d] System: %s", c.config.ClientID, errorMsg)
+	// Some gateway builds emit the client-ID-in-use notice
+	// without a numeric code — recognise the substring once
+	// here and convert to the sentinel so downstream branches
+	// stay free of string matching.
+	errLower := strings.ToLower(errorMsg)
+	if strings.Contains(errLower, "unable to connect as client id") ||
+		strings.Contains(errLower, "client id is already in use") ||
+		strings.Contains(errLower, "client id already in use") {
+		c.statusMu.Lock()
+		c.lastError = fmt.Errorf("%w: %s", errClientIDInUse, errorMsg)
+		c.statusMu.Unlock()
+	}
 }
 
 // HasCompetingLiveSession returns true if IBKR reported code 10197 for this connection.
