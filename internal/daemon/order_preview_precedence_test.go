@@ -361,7 +361,7 @@ func TestStagingReviewRefusalPrecedence(t *testing.T) {
 		p := plainStockBuy()
 		p.Stage = true
 		_, err := srv.previewOrder(t.Context(), p)
-		if code := previewFailureBlockers(err)[0].Code; err == nil || code != previewWhatIfFailedCode {
+		if code := previewFailureCode(err); err == nil || code != previewWhatIfFailedCode {
 			t.Fatalf("refusal = %s: %v, want %s", code, err, previewWhatIfFailedCode)
 		}
 		if want := []string{"position", "quote", "whatif"}; !slices.Equal(*calls, want) {
@@ -382,7 +382,7 @@ func TestStagingReviewRefusalPrecedence(t *testing.T) {
 		p := plainStockBuy()
 		p.Stage = true
 		_, err := srv.previewOrder(t.Context(), p)
-		if code := previewFailureBlockers(err)[0].Code; err == nil || code != orderStagingRefusedCode || !errors.Is(err, errStagingRefused) {
+		if code := previewFailureCode(err); err == nil || code != orderStagingRefusedCode || !errors.Is(err, errStagingRefused) {
 			t.Fatalf("refusal = %s: %v, want %s", code, err, orderStagingRefusedCode)
 		}
 		if want := []string{"position", "quote", "whatif"}; !slices.Equal(*calls, want) {
@@ -427,12 +427,12 @@ func TestOrderPreviewJudgesTheCapThenTheBrakeThenAsksTheBroker(t *testing.T) {
 	overCap := brakeStockBuy()
 	overCap.Quantity = 1000000
 	_, err := srv.previewOrder(t.Context(), overCap)
-	if code := previewFailureBlockers(err)[0].Code; err == nil || code != previewRiskLimitCode {
+	if code := previewFailureCode(err); err == nil || code != previewRiskLimitCode {
 		t.Fatalf("over the cap under a latched brake = %s: %v, want %s", code, err, previewRiskLimitCode)
 	}
 	*calls = nil
 	_, err = srv.previewOrder(t.Context(), brakeStockBuy())
-	if code := previewFailureBlockers(err)[0].Code; err == nil || code != drawdownBrakeCode {
+	if code := previewFailureCode(err); err == nil || code != drawdownBrakeCode {
 		t.Fatalf("within the cap under a latched brake = %s: %v, want %s", code, err, drawdownBrakeCode)
 	}
 	if want := []string{"position", "quote"}; !slices.Equal(*calls, want) {
@@ -452,7 +452,7 @@ func TestOrderPreviewRefusesWhenTradingControlsChangeDuringIt(t *testing.T) {
 		return rpc.OrderWhatIfResult{Status: rpc.OrderWhatIfStatusAccepted, Available: true}, nil
 	}
 	_, err := srv.previewOrder(t.Context(), plainStockBuy())
-	if code := previewFailureBlockers(err)[0].Code; err == nil || code != tradingControlsChangedBlockerCode || !errors.Is(err, ErrTradingDisabled) {
+	if code := previewFailureCode(err); err == nil || code != tradingControlsChangedBlockerCode || !errors.Is(err, ErrTradingDisabled) {
 		t.Fatalf("refusal = %s: %v, want %s", code, err, tradingControlsChangedBlockerCode)
 	}
 	if events := previewedJournalEvents(t, srv); len(events) != 0 {
@@ -613,4 +613,12 @@ func previewedJournalEvents(t *testing.T, srv *Server) []orderJournalEvent {
 		}
 	}
 	return out
+}
+
+// previewFailureCode is the first refusal code, empty for a granted preview.
+func previewFailureCode(err error) string {
+	if b := previewFailureBlockers(err); len(b) > 0 {
+		return b[0].Code
+	}
+	return ""
 }
