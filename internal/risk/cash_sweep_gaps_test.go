@@ -175,3 +175,50 @@ func TestCashSweepCalibrationNamesEachGap(t *testing.T) {
 		}
 	}
 }
+
+// Two short calls on one stock with unknown settled shares are both uncovered
+// for want of evidence, and both say so.
+func TestCashSweepSecondCallAlsoNamesUnknownCover(t *testing.T) {
+	in := sweepObservationFixture()
+	in.Positions = in.Positions[:1]
+	in.Positions[0].Right, in.Positions[0].Deliverable.Right = "C", "C"
+	second, deliverable := in.Positions[0], *in.Positions[0].Deliverable
+	second.ConID++
+	deliverable.ConID++
+	second.Deliverable = &deliverable
+	in.Positions = append(in.Positions, second)
+	out := ObserveCashSweepOperationalFunding(in)
+	if len(out.Obligations) != 2 {
+		t.Fatalf("%+v", out)
+	}
+	for _, o := range out.Obligations {
+		if !slices.Contains(o.Gaps, "settled_covered_shares_unavailable") {
+			t.Errorf("call %d: gaps %v do not name the unknown cover", o.ConID, o.Gaps)
+		}
+	}
+}
+
+// The same evidence names the same gap on every run.
+func TestCashSweepCalibrationCashGapIsStable(t *testing.T) {
+	in := CashSweepCalibrationInput{
+		AsOf: time.Date(2026, 3, 2, 15, 0, 0, 0, time.UTC), CashReceiptAt: time.Date(2026, 3, 2, 14, 0, 0, 0, time.UTC),
+		NativeCash: map[string]float64{"EUR": 1, "USD": 5, "GBP": math.NaN(), "JPY": 7, "CHF": 9},
+		EURRates:   map[string]float64{"EUR": 1, "USD": .9, "GBP": 1.1, "JPY": .006, "CHF": 1},
+	}
+	_, first := sweepCalibrationCashLoss(in)
+	for range 50 {
+		if _, gaps := sweepCalibrationCashLoss(in); !slices.Equal(gaps, first) {
+			t.Fatalf("gap changed between runs: %v, then %v", first, gaps)
+		}
+	}
+}
+
+func TestStockAddPolicyNamesTheSameBrokenKeyEveryTime(t *testing.T) {
+	p := &StockAddPolicy{MaxStockPctNLV: new(-1.), MaxUnderlyingStockPctNLV: new(-1.)}
+	first := p.validate().Error()
+	for range 50 {
+		if got := p.validate().Error(); got != first {
+			t.Fatalf("error changed between runs: %q, then %q", first, got)
+		}
+	}
+}

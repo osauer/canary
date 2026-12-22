@@ -32,9 +32,12 @@ func (p *StockAddPolicy) validate() error {
 	if p.AdmissionContract != "" && p.AdmissionContract != StockAddAdmissionV1 {
 		return fmt.Errorf("position_add.admission_contract must be %q", StockAddAdmissionV1)
 	}
-	for key, v := range map[string]*float64{"max_stock_pct_nlv": p.MaxStockPctNLV, "max_underlying_stock_pct_nlv": p.MaxUnderlyingStockPctNLV} {
-		if v != nil && (!finiteStockAdd(*v) || *v <= 0 || *v > 100) {
-			return fmt.Errorf("position_add.%s must be finite and in (0,100]", key)
+	for _, limit := range []struct {
+		key string
+		pct *float64
+	}{{"max_stock_pct_nlv", p.MaxStockPctNLV}, {"max_underlying_stock_pct_nlv", p.MaxUnderlyingStockPctNLV}} {
+		if v := limit.pct; v != nil && (!finiteStockAdd(*v) || *v <= 0 || *v > 100) {
+			return fmt.Errorf("position_add.%s must be finite and in (0,100]", limit.key)
 		}
 	}
 	return nil

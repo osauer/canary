@@ -4,6 +4,7 @@
 package risk
 
 import (
+	"maps"
 	"math"
 	"slices"
 	"time"
@@ -282,8 +283,9 @@ func sweepCalibrationCashLoss(in CashSweepCalibrationInput) (float64, []string) 
 		}
 	}
 	loss := 0.
-	for ccy, cash := range in.NativeCash {
-		fx := in.EURRates[ccy]
+	// In a fixed order, so that the same evidence names the same gap.
+	for _, ccy := range slices.Sorted(maps.Keys(in.NativeCash)) {
+		cash, fx := in.NativeCash[ccy], in.EURRates[ccy]
 		if ccy == "" || !sweepFinite(cash) || !sweepFinite(fx) || fx <= 0 || ccy == "EUR" && fx != 1 {
 			return 0, []string{"native_cash_eur_valuation_unavailable"}
 		}

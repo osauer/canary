@@ -290,11 +290,12 @@ func observeCashSweepCallDelivery(o *CashSweepFundingObligation, in CashSweepOpe
 	if in.CoverageCreditMode == CashSweepCoverageUncredited {
 		o.CoverageTreatment = CashSweepCoverageUncredited
 	} else {
-		if _, known := cover.settled[underlying]; !known {
+		if settled, known := cover.settled[underlying]; known {
+			covered = min(settled, shares)
+			cover.settled[underlying] -= covered
+		} else {
 			o.Gaps = append(o.Gaps, "settled_covered_shares_unavailable")
 		}
-		covered = min(cover.settled[underlying], shares)
-		cover.settled[underlying] -= covered
 		o.CoveredShares = new(covered)
 	}
 	switch {

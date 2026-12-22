@@ -511,6 +511,7 @@ func newGroupedTrade(key string, rows []flexstmt.Trade, baseCurrency string, fxR
 	g := groupedTrade{key: key, account: first.AccountID, conid: first.ConID, symbol: first.Symbol, assetClass: first.AssetClass, currency: first.Currency, side: strings.ToUpper(first.Side), executedAt: first.ExecutedAt, queryComplete: true,
 		underlyingConID: first.UnderlyingConID, underlyingSymbol: first.UnderlyingSymbol, closePrice: cloneFloat(first.ClosePrice)}
 	totals := groupedTradeTotals{notionalKnown: true, haveCost: true}
+	multiplierDisputed := false
 	for _, row := range rows {
 		g.addReferences(row)
 		executionFX := baseConversionFX(row.Currency, baseCurrency, row.ExecutedAt, row.FXRateToBase, fxRates)
@@ -535,11 +536,11 @@ func newGroupedTrade(key string, rows []flexstmt.Trade, baseCurrency string, fxR
 		if !groupedTradeRowComplete(row, first) {
 			g.queryComplete = false
 		}
-		if row.Multiplier != nil {
+		if row.Multiplier != nil && !multiplierDisputed {
 			if g.multiplier == nil {
 				g.multiplier = cloneFloat(row.Multiplier)
 			} else if !almostEqual(*g.multiplier, *row.Multiplier) {
-				g.multiplier = nil
+				g.multiplier, multiplierDisputed = nil, true
 			}
 		}
 		if fxMissing := totals.addCosts(row, baseCurrency, fxRates); fxMissing {

@@ -134,3 +134,19 @@ func TestGroupTradesMoneyIsAbsentWhenOneFillLacksIt(t *testing.T) {
 		t.Errorf("an undated fill was grouped: %v", g.recordIDs)
 	}
 }
+
+// Fills of one order that disagree on the multiplier have none, however many
+// follow the disagreement.
+func TestGroupedTradeKeepsNoDisputedMultiplier(t *testing.T) {
+	fill := func(id string, multiplier float64) flexstmt.Trade {
+		return flexstmt.Trade{RecordID: id, OrderID: "o1", ConID: 1, AssetClass: "OPT", Side: "BUY", LevelOfDetail: "EXECUTION",
+			ExecutedAt: dayTime("2026-03-10", 15), Quantity: new(1.0), Price: new(2.0), Multiplier: &multiplier}
+	}
+	groups := groupTrades([]flexstmt.Trade{fill("a", 100), fill("b", 10), fill("c", 100)}, "USD", nil)
+	if len(groups) != 1 {
+		t.Fatalf("groups = %d, want 1", len(groups))
+	}
+	if m := groups[0].multiplier; m != nil {
+		t.Errorf("multiplier = %v, want none", *m)
+	}
+}
