@@ -283,12 +283,19 @@ func (s *orderTokenSigner) verify(token string) (orderPreviewTokenPayload, error
 	return payload, nil
 }
 
+// randomTokenID returns 16 random bytes as base64url. It never starts with a
+// dash: IDs travel as bare command-line arguments, where a leading dash reads
+// as a flag and the record it names could not be cancelled.
 func randomTokenID() (string, error) {
-	var b [16]byte
-	if _, err := rand.Read(b[:]); err != nil {
-		return "", fmt.Errorf("generate order preview token id: %w", err)
+	for {
+		var b [16]byte
+		if _, err := rand.Read(b[:]); err != nil {
+			return "", fmt.Errorf("generate order preview token id: %w", err)
+		}
+		if id := base64.RawURLEncoding.EncodeToString(b[:]); id[0] != '-' {
+			return id, nil
+		}
 	}
-	return base64.RawURLEncoding.EncodeToString(b[:]), nil
 }
 
 func (s *Server) handleOrderPreview(ctx context.Context, req *rpc.Request) (*rpc.OrderPreviewResult, error) {

@@ -95,6 +95,14 @@ func TestQueueCLIRoutesPrepareCancelListAndStatus(t *testing.T) {
 			q, ok := p.(rpc.TradeProposalQueueCancelParams)
 			return ok && q.All && q.QueueID == ""
 		}},
+		{[]string{"queue", "cancel", "--json", "--reason", "not today", "--", "-q1"}, rpc.MethodTradeProposalsQueueCancel, func(p any) bool {
+			q, ok := p.(rpc.TradeProposalQueueCancelParams)
+			return ok && q.QueueID == "-q1" && !q.All && q.Reason == "not today"
+		}},
+		{[]string{"queue", "status", "--json", "--", "-q1"}, rpc.MethodTradeProposalsQueueStatus, func(p any) bool {
+			q, ok := p.(rpc.TradeProposalQueueStatusParams)
+			return ok && q.QueueID == "-q1"
+		}},
 		{[]string{"queue", "list", "--live", "--json"}, rpc.MethodTradeProposalsQueueList, func(p any) bool {
 			q, ok := p.(rpc.TradeProposalQueueListParams)
 			return ok && q.LiveOnly
