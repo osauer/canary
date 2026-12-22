@@ -278,25 +278,53 @@ func exitPlanTermsProblem(t rpc.QueuedAuthTerms) string {
 	if o == nil || o.Plan == nil {
 		return "an exit plan's record without its plan"
 	}
-	plan := o.Plan
+	if problem := exitPlanLinkProblem(t); problem != "" {
+		return problem
+	}
+	if problem := exitPlanOrderProblem(t); problem != "" {
+		return problem
+	}
+	switch o.Plan.Role {
+	case rpc.QueuedPlanRoleFirstSale:
+		return exitPlanFirstSaleProblem(t)
+	case rpc.QueuedPlanRoleTrail:
+		return exitPlanTrailProblem(t)
+	default:
+		return "invalid exit plan role"
+	}
+}
+
+// exitPlanLinkProblem checks what makes the record one of a plan's: its id,
+// one form of wait, and a validity that belongs to its terms version. Only a
+// carry-over plan (version 4) has a validity, which ends no later than the
+// option's last trading day.
+func exitPlanLinkProblem(t rpc.QueuedAuthTerms) string {
+	plan := t.OwnerOrder.Plan
 	waitForm := plan.StartInMinutes == nil && plan.WaitMinutes >= 1 && plan.WaitMinutes <= queuedPlanMaxWaitMinutes
 	startForm := plan.StartInMinutes != nil && plan.WaitMinutes == 0 && *plan.StartInMinutes >= 0 && *plan.StartInMinutes <= queuedPlanMaxWaitMinutes
 	if plan.PlanID == "" || len(plan.PlanID) > queuedPlanIDMaxBytes || strings.TrimSpace(plan.PlanID) != plan.PlanID || !waitForm && !startForm {
 		return "invalid exit plan link"
 	}
-	carry := t.Version == queuedPlanSessionsTermsVersion
-	window := queuedTrailWindowMax
-	if carry {
-		norm, _, carries, _ := exitPlanValidity(plan.Validity)
-		last := optionLastTradingDate(t.Contract)
-		if !carries || norm != plan.Validity || plan.ResumeWaitMinutes < 1 || plan.ResumeWaitMinutes > queuedPlanMaxWaitMinutes ||
-			!isCalendarDate(plan.ValidUntil) || !isCalendarDate(t.SessionDate) || plan.ValidUntil < t.SessionDate || last == "" || plan.ValidUntil > last {
+	if t.Version != queuedPlanSessionsTermsVersion {
+		if plan.Validity != "" || plan.ValidUntil != "" || plan.ResumeWaitMinutes != 0 {
 			return "invalid exit plan validity"
 		}
-		window = queuedPlanValidityMax
-	} else if plan.Validity != "" || plan.ValidUntil != "" || plan.ResumeWaitMinutes != 0 {
+		return ""
+	}
+	norm, _, carries, _ := exitPlanValidity(plan.Validity)
+	last := optionLastTradingDate(t.Contract)
+	if !carries || norm != plan.Validity || plan.ResumeWaitMinutes < 1 || plan.ResumeWaitMinutes > queuedPlanMaxWaitMinutes ||
+		!isCalendarDate(plan.ValidUntil) || !isCalendarDate(t.SessionDate) || plan.ValidUntil < t.SessionDate || last == "" || plan.ValidUntil > last {
 		return "invalid exit plan validity"
 	}
+	return ""
+}
+
+// exitPlanOrderProblem checks what both records of a plan share: a day-long
+// limit sale of a whole-contract held call, inside the owner's spread limit,
+// with none of the terms a single owner order may carry.
+func exitPlanOrderProblem(t rpc.QueuedAuthTerms) string {
+	o := t.OwnerOrder
 	if t.Contract.ConID <= 0 || t.Contract.SecType != "OPT" || t.Contract.Right != "C" || t.AccountID == "" || !slices.Contains([]string{"paper", "live"}, t.AccountMode) ||
 		t.Action != rpc.OrderActionSell || t.Currency == "" || t.Currency != t.Contract.Currency || t.ArmDeadline.IsZero() || t.TIF != rpc.OrderTIFDay ||
 		t.MaxQuantity <= 0 || t.MaxQuantity > 1000000 || !positiveFinite(t.PositionQuantity) || math.Trunc(t.PositionQuantity) != t.PositionQuantity ||
@@ -308,36 +336,46 @@ func exitPlanTermsProblem(t rpc.QueuedAuthTerms) string {
 		!t.NotAfter.After(t.NotBefore) || t.NotBefore.IsZero() {
 		return "invalid exit plan order terms"
 	}
-	switch plan.Role {
-	case rpc.QueuedPlanRoleFirstSale:
-		// A first sale has a positive minimum or none (worst_price omitted).
-		if o.StockTrail != nil || t.Style != "midpoint_bounded" || t.WorstPrice != 0 && !positiveFinite(t.WorstPrice) || t.PositionEffect != "reduce" ||
-			float64(t.MaxQuantity) >= t.PositionQuantity || t.NotAfter.Sub(t.NotBefore) > queuedSendWindow {
-			return "invalid exit plan first sale"
-		}
-	case rpc.QueuedPlanRoleTrail:
-		st := o.StockTrail
-		if st == nil || t.Style != rpc.QueuedAuthStyleStockTrail || t.WorstPrice != 0 || t.PositionEffect != "close" ||
-			float64(t.MaxQuantity) != t.PositionQuantity || t.NotAfter.Sub(t.NotBefore) > window {
-			return "invalid exit plan trail"
-		}
-		if st.Underlying.ConID <= 0 || st.Underlying.SecType != "STK" || strings.TrimSpace(st.Underlying.Symbol) == "" ||
-			st.Underlying.Currency == "" || !strings.EqualFold(st.Underlying.Symbol, t.Contract.Symbol) || !positiveFinite(st.InitialStopPrice) ||
-			math.IsNaN(st.ReferencePrice) || math.IsInf(st.ReferencePrice, 0) || st.ReferencePrice < 0 {
-			return "invalid exit plan stock line"
-		}
-		// A cut and its terms version go together, and a cut never trails.
-		switch cut := st.Cut; {
-		case (cut != nil) != (t.Version == queuedPlanCutTermsVersion):
-			return "invalid exit plan cut"
-		case cut == nil && (!positiveFinite(st.TrailPercent) || st.TrailPercent > queuedPlanMaxTrailPercent):
-			return "invalid exit plan stock line"
-		case cut != nil && (st.TrailPercent != 0 || !positiveFinite(cut.Level) || cut.Level <= st.InitialStopPrice ||
-			cut.Closes != queuedCutCloses || cut.PeriodMinutes != queuedCutPeriodMinutes):
-			return "invalid exit plan cut"
-		}
-	default:
-		return "invalid exit plan role"
+	return ""
+}
+
+// exitPlanFirstSaleProblem checks the first sale: part of the line, inside
+// one send window. It has a positive minimum or none (worst_price omitted).
+func exitPlanFirstSaleProblem(t rpc.QueuedAuthTerms) string {
+	if t.OwnerOrder.StockTrail != nil || t.Style != "midpoint_bounded" || t.WorstPrice != 0 && !positiveFinite(t.WorstPrice) || t.PositionEffect != "reduce" ||
+		float64(t.MaxQuantity) >= t.PositionQuantity || t.NotAfter.Sub(t.NotBefore) > queuedSendWindow {
+		return "invalid exit plan first sale"
+	}
+	return ""
+}
+
+// exitPlanTrailProblem checks the trail: the whole line with no minimum, and
+// an exit line on the option's own underlying stock that either follows the
+// stock or is a fixed cut level above its stop.
+func exitPlanTrailProblem(t rpc.QueuedAuthTerms) string {
+	window := queuedTrailWindowMax
+	if t.Version == queuedPlanSessionsTermsVersion {
+		window = queuedPlanValidityMax
+	}
+	st := t.OwnerOrder.StockTrail
+	if st == nil || t.Style != rpc.QueuedAuthStyleStockTrail || t.WorstPrice != 0 || t.PositionEffect != "close" ||
+		float64(t.MaxQuantity) != t.PositionQuantity || t.NotAfter.Sub(t.NotBefore) > window {
+		return "invalid exit plan trail"
+	}
+	if st.Underlying.ConID <= 0 || st.Underlying.SecType != "STK" || strings.TrimSpace(st.Underlying.Symbol) == "" ||
+		st.Underlying.Currency == "" || !strings.EqualFold(st.Underlying.Symbol, t.Contract.Symbol) || !positiveFinite(st.InitialStopPrice) ||
+		math.IsNaN(st.ReferencePrice) || math.IsInf(st.ReferencePrice, 0) || st.ReferencePrice < 0 {
+		return "invalid exit plan stock line"
+	}
+	// A cut and its terms version go together, and a cut never trails.
+	switch cut := st.Cut; {
+	case (cut != nil) != (t.Version == queuedPlanCutTermsVersion):
+		return "invalid exit plan cut"
+	case cut == nil && (!positiveFinite(st.TrailPercent) || st.TrailPercent > queuedPlanMaxTrailPercent):
+		return "invalid exit plan stock line"
+	case cut != nil && (st.TrailPercent != 0 || !positiveFinite(cut.Level) || cut.Level <= st.InitialStopPrice ||
+		cut.Closes != queuedCutCloses || cut.PeriodMinutes != queuedCutPeriodMinutes):
+		return "invalid exit plan cut"
 	}
 	return ""
 }
@@ -463,275 +501,42 @@ func planRoleOrder(a, b queuedAuthRecord) int {
 // broker's contract and position and returns them with their private
 // references. It sends nothing.
 func (e *proposalEngine) prepareExitPlan(ctx context.Context, p rpc.TradeProposalQueuePrepareParams) (out rpc.TradeProposalQueuePrepareResult, err error) {
-	now, s := e.clock(), e.server
-	out.AsOf = now
-	block := func(code, message string) (rpc.TradeProposalQueuePrepareResult, error) {
-		out.Blockers = preparedBlocker(code, message)
+	r := &exitPlanPrepareRun{p: p, plan: p.ExitPlan, now: e.clock()}
+	out.AsOf = r.now
+	if out.Blockers = exitPlanRequestBlockers(p); len(out.Blockers) > 0 {
 		return out, nil
 	}
-	plan := p.ExitPlan
-	if p.Order != nil || p.Key != "" || p.Revision != "" || p.FullPosition || p.Quantity != 0 || p.WorstPrice != 0 {
-		return block("queue_request_invalid", "An exit plan cannot be combined with an order, a proposal or a full-position mandate.")
+	if out.Blockers = r.exitPlanValidityTerms(); len(out.Blockers) > 0 {
+		return out, nil
 	}
-	switch {
-	case plan.Trail == nil:
-		return block("queue_request_invalid", "An exit plan needs its trail on the stock.")
-	case plan.Trail.CutPrice == 0 && (!positiveFinite(plan.Trail.TrailPercent) || plan.Trail.TrailPercent > queuedPlanMaxTrailPercent):
-		return block("queue_request_invalid", fmt.Sprintf("The trail percent must be above 0 and at most %d.", queuedPlanMaxTrailPercent))
-	case !positiveFinite(plan.Trail.InitialStopPrice):
-		return block("queue_stop_missing", "The starting stop must be a positive stock price.")
-	case plan.Trail.CutPrice != 0 && (!positiveFinite(plan.Trail.CutPrice) || plan.Trail.TrailPercent != 0 || plan.Trail.CutPrice <= plan.Trail.InitialStopPrice):
-		return block("queue_request_invalid", "A cut level is a stock price above its stop level, and it takes no trail percent: neither level follows the stock.")
-	case plan.FirstSale != nil && (plan.FirstSale.Quantity < 1 || plan.FirstSale.MinPrice != 0 && !positiveFinite(plan.FirstSale.MinPrice)):
-		return block("queue_request_invalid", "The first sale needs a quantity of at least 1, and a minimum price that is positive or left out.")
-	case plan.StartInMinutes != nil && (plan.WaitMinutes != 0 || *plan.StartInMinutes < 0 || *plan.StartInMinutes > queuedPlanMaxWaitMinutes):
-		return block("queue_wait_invalid", fmt.Sprintf("A plan signed in the session starts now or within %d minutes, given as start_in_minutes alone.", queuedPlanMaxWaitMinutes))
-	case plan.StartInMinutes == nil && (plan.WaitMinutes > queuedPlanMaxWaitMinutes || plan.WaitMinutes < 1):
-		return block("queue_wait_invalid", fmt.Sprintf("The wait after the open must be between the market's opening offset and %d minutes.", queuedPlanMaxWaitMinutes))
-	case plan.Contract.ConID <= 0 || !strings.EqualFold(strings.TrimSpace(plan.Contract.SecType), "OPT"):
-		return block("queue_contract_inexact", "An exit plan needs the exact contract id of a held option.")
+	if out.Blockers = e.exitPlanAuthority(r); len(out.Blockers) > 0 {
+		return out, nil
 	}
-	validity, sessions, carry, ok := exitPlanValidity(plan.Validity)
-	if !ok {
-		return block("queue_request_invalid", "The validity is day, a number of sessions such as 3d, or gtc (until cancelled).")
+	if out.Blockers = e.server.exitPlanContract(ctx, r); len(out.Blockers) > 0 {
+		return out, nil
 	}
-	// A cut level is the low of one session's first hour; it means nothing
-	// on the next day.
-	cut := plan.Trail.CutPrice != 0
-	if cut && carry {
-		return block("queue_request_invalid", "A plan with a cut level lasts its session; it cannot carry over.")
+	if out.Blockers = e.server.exitPlanStart(r); len(out.Blockers) > 0 {
+		return out, nil
 	}
-	if !e.queued.attached() || s == nil || s.policies.protectionPolicies == nil {
-		return block("queue_unavailable", "Queued authorisations are unavailable.")
+	if out.Blockers = e.server.exitPlanWindow(ctx, r); len(out.Blockers) > 0 {
+		return out, nil
 	}
-	scope := e.currentScope()
-	if !brokerScopeConcrete(scope) || p.AccountID != scope.Account || p.AccountMode != scope.Mode {
-		return block("queued_scope_mismatch", "Confirm the connected account and mode before queueing.")
+	if out.Blockers = e.server.exitPlanHeldLine(ctx, r); len(out.Blockers) > 0 {
+		return out, nil
 	}
-	if s.tradingFrozen() {
-		return block(rpc.ReadinessTradingFrozen, tradingFrozenBlockerMessage)
-	}
-	authority, err := s.captureOrderPreviewBrokerAuthority()
-	if err != nil {
-		return block(rpc.ReadinessBrokerUnavailable, "Broker identity could not be verified.")
-	}
-	contract, err := s.resolvePreviewOrderContract(ctx, authority, plan.Contract, previewMinTickTimeout)
-	if err != nil {
-		return block(previewContractUnresolvedCode, err.Error())
-	}
-	if contract.SecType != "OPT" || contract.ConID <= 0 {
-		return block("queue_contract_inexact", "An exit plan covers one held single-leg option.")
-	}
-	// The trail sells when the stock falls to its line, which protects a
-	// call; a put gains as the stock falls, so the same line would sell it
-	// at its best, not protect it.
-	if !strings.EqualFold(contract.Right, "C") {
-		return block("queue_right_unsupported", "An exit plan's trail protects a long call; a put is not covered.")
-	}
-	if _, index := rpc.IndexUnderlyingContract(contract.Symbol); index {
-		return block("queue_underlying_unsupported", "An exit plan trails a stock; this option's underlying is an index.")
-	}
-	market, known := quoteSessionMarketForContract(contract)
-	session, ok := s.previewSession(market, now)
-	if !known || !ok || session.State == marketcal.StateUnknown {
-		return block("queue_session_unknown", "The current exchange session cannot be verified.")
-	}
-	offset, _ := s.readinessOpeningOffset(market, "owner_order", now)
-	if plan.StartInMinutes == nil && time.Duration(plan.WaitMinutes)*time.Minute < offset {
-		return block("queue_wait_invalid", fmt.Sprintf("The wait after the open must be at least the market's opening offset of %d minutes.", int(offset/time.Minute)))
-	}
-	if plan.StartInMinutes != nil && !session.IsOpen {
-		return block("queue_wait_invalid", "start_in_minutes applies while the session is open; before the open the plan waits wait_minutes after it.")
-	}
-	var opens time.Time
-	switch {
-	case session.IsOpen && !session.Open.IsZero():
-		opens = session.Open
-	case session.NextOpen != nil:
-		opens = *session.NextOpen
-	default:
-		return block("queue_session_unknown", "The trading calendar dates no next regular open for this market.")
-	}
-	start := opens.Add(time.Duration(plan.WaitMinutes) * time.Minute).UTC()
-	switch {
-	case plan.StartInMinutes != nil:
-		// Signed during the session: it starts now or in a few minutes.
-		start = now.Add(time.Duration(*plan.StartInMinutes) * time.Minute).UTC()
-	case session.IsOpen && !now.Before(start):
-		if plan.FirstSale != nil {
-			return block("queue_not_offered", "The market is open past the plan's wait; give start_in_minutes to start the plan now or in a few minutes.")
-		}
-		start = now.UTC()
-	}
-	// At a stress open (the latched regime stage reads confirmed stress when
-	// the plan is signed) the first sale, a discretionary sale, waits the
-	// longer of the plan's wait and the stress open's offset. The trail is a
-	// protective exit: it starts at the plan's own wait, never later.
-	// Once the session has been open longer than the stress offset, the
-	// rule has nothing left to wait for.
-	firstStart := start
-	if stressStart := opens.Add(readinessStressOptionsOpeningOffset).UTC(); market == marketcal.MarketUSOptions && s.regimeStressOpen(now) && stressStart.After(firstStart) && now.Before(stressStart) {
-		firstStart = stressStart
-	}
-	day, ok := s.previewSession(market, start)
-	if !ok || !day.IsOpen || day.Close.IsZero() {
-		return block("queue_session_unknown", "The trading calendar does not show the regular session open at the plan's start.")
-	}
-	underlying, err := s.resolvePreviewOrderContract(ctx, authority, mandateOptionUnderlyingContract(strings.ToUpper(strings.TrimSpace(contract.Symbol)), contract.Currency), previewMinTickTimeout)
-	if err != nil || underlying.ConID <= 0 || underlying.SecType != "STK" {
-		return block("queue_underlying_unresolved", "The option's underlying stock could not be resolved at the broker.")
-	}
-	stockMarket, known := quoteSessionMarketForContract(underlying)
-	stockDay, ok := s.previewSession(stockMarket, start)
-	if !known || !ok || !stockDay.IsOpen || stockDay.Close.IsZero() {
-		return block("queue_session_unknown", "The stock's regular session cannot be verified for the plan's day.")
-	}
-	trailEnd := earlier(day.Close, stockDay.Close).UTC()
-	if !trailEnd.After(start) || !trailEnd.After(now) {
-		return block("queue_session_unknown", "The plan's window would be empty.")
-	}
-	// A carry-over plan runs to the close of its last valid session, never
-	// past the option's last trading day; on each later session the trail
-	// waits the plan's wait after the open, at least the market's opening
-	// offset, before it watches or sells.
-	version, validUntil, resumeWait := queuedPlanTermsVersion, "", 0
-	if carry {
-		lastTrading := optionLastTradingDate(contract)
-		if lastTrading == "" {
-			return block("queue_contract_inexact", "The option's last trading day is not known, so a plan cannot carry over sessions.")
-		}
-		version, resumeWait = queuedPlanSessionsTermsVersion, max(plan.WaitMinutes, int(offset/time.Minute))
-		validUntil, trailEnd = s.exitPlanLastSession(market, stockMarket, day, stockDay, sessions, lastTrading)
-	}
-	if cut {
-		version = queuedPlanCutTermsVersion
-	}
-	// The plan covers the option's line: what is held outside any strategy
-	// that sells against it (strategy_line.go), never a spread's bought leg.
-	position, err := s.captureOptionLinePosition(ctx, contract, rpc.OrderActionSell, 1)
-	if err != nil {
-		return block(previewPositionUnavailableCode, err.Error())
-	}
-	held := position.Impact.Before
-	if held < 1 {
-		if pos, perr := s.capturePreviewOrderPositionAuthority(ctx, s.currentTradingStatus(), contract, rpc.OrderActionSell, 1); perr == nil && pos.Impact.Before >= 1 {
-			return block("queue_strategy_leg", "Every contract of this option held is a leg of a strategy; it leaves with its strategy, as one combination (canary strategies close or reduce), not on an exit plan.")
-		}
-	}
-	if held < 1 || math.Trunc(held) != held || held > 1000000 {
-		return block("queue_position_invalid", "An exit plan covers a held long option line of whole contracts.")
-	}
-	if plan.FirstSale != nil && float64(plan.FirstSale.Quantity) >= held {
-		return block("queue_quantity", "The first sale must be below the held quantity; the trail covers the rest.")
-	}
-	if plan.FirstSale != nil && !day.Close.After(firstStart) {
-		return block("queue_session_unknown", "The first sale would start at or after the close.")
-	}
-	var startIn *int
-	if plan.StartInMinutes != nil {
-		startIn = new(*plan.StartInMinutes)
-	}
-	reference, referenceAt := e.exitPlanReferencePrice(ctx, underlying, now)
-	policy, status := s.policies.protectionPolicies.Active()
-	planID, err := randomTokenID()
-	if err != nil {
+	signed, blockers, err := e.exitPlanTerms(ctx, r)
+	if err != nil || len(blockers) > 0 {
+		out.Blockers = blockers
 		return out, err
 	}
-	base := rpc.TradeProposal{Contract: contract, Action: rpc.OrderActionSell, Bucket: "owner_order", OrderType: rpc.OrderTypeLMT, TIF: rpc.OrderTIFDay}
-	terms := func(role string, qty int, effect string) rpc.QueuedAuthTerms {
-		prop := base
-		prop.Key, prop.Quantity, prop.PositionEffect, prop.PositionQuantity = fmt.Sprintf("owner:%d:SELL:%s", contract.ConID, role), qty, effect, held
-		return rpc.QueuedAuthTerms{
-			Version: version, Broker: scope.BrokerField(), AccountID: scope.Account, AccountMode: scope.Mode, Key: prop.Key, Bucket: prop.Bucket,
-			RevisionAtQueue: "owner", Contract: contract, Action: rpc.OrderActionSell, PositionEffect: effect, PositionQuantity: held, MaxQuantity: qty,
-			ReferenceMarkAt: now.UTC(), MaxSpreadPctOfMid: queuedSpreadLimit(policy, prop), Currency: contract.Currency, Market: string(market),
-			SessionDate: day.Date, NotBefore: start, TIF: rpc.OrderTIFDay, ArmDeadline: now.Add(queuedArmWindow).UTC(),
-			RowTermsDigest: queuedRowTermsDigest(prop), PolicyFingerprint: status.EffectiveFingerprint,
-			OwnerOrder: &rpc.QueuedOwnerOrder{OrderType: rpc.OrderTypeLMT, Plan: &rpc.QueuedPlan{PlanID: planID, Role: role, WaitMinutes: plan.WaitMinutes, StartInMinutes: startIn,
-				Validity: validity, ValidUntil: validUntil, ResumeWaitMinutes: resumeWait}},
-		}
-	}
-	var all []rpc.QueuedAuthTerms
-	if fs := plan.FirstSale; fs != nil {
-		t := terms(rpc.QueuedPlanRoleFirstSale, fs.Quantity, "reduce")
-		t.Style, t.WorstPrice, t.ReferenceMark, t.NotBefore, t.NotAfter = "midpoint_bounded", fs.MinPrice, fs.MinPrice, firstStart, firstStart.Add(queuedSendWindow)
-		if t.NotAfter.After(day.Close) {
-			t.NotAfter = day.Close.UTC()
-		}
-		all = append(all, t)
-	}
-	trail := terms(rpc.QueuedPlanRoleTrail, int(held), "close")
-	trail.Style, trail.NotAfter = rpc.QueuedAuthStyleStockTrail, trailEnd
-	trail.OwnerOrder.StockTrail = &rpc.QueuedStockTrail{Underlying: underlying, TrailPercent: plan.Trail.TrailPercent, InitialStopPrice: plan.Trail.InitialStopPrice,
-		ReferencePrice: reference, ReferenceAt: referenceAt, WholeLine: true}
-	if cut {
-		trail.OwnerOrder.StockTrail.Cut = &rpc.QueuedStockCut{Level: plan.Trail.CutPrice, Closes: queuedCutCloses, PeriodMinutes: queuedCutPeriodMinutes}
-	}
-	all = append(all, trail)
-	for _, t := range all {
-		if problem := ownerQueueProblem(t); problem != "" {
-			return block("queue_terms_invalid", problem)
-		}
-	}
-	if blockers := e.automaticIntentBlockersFor("", sameContractSide(base), scope); len(blockers) > 0 {
+	if blockers := e.automaticIntentBlockersFor("", sameContractSide(signed.row), r.scope); len(blockers) > 0 {
 		out.Blockers = blockers
 		return out, nil
 	}
-	recs := make([]*queuedAuthRecord, 0, len(all))
-	refs := make([]string, 0, len(all))
-	digests := make([]string, 0, len(all))
-	for _, t := range all {
-		id, reference, err := mintQueuedReference()
-		if err != nil {
-			return out, err
-		}
-		t.QueueID = id
-		digest, err := queuedTermsDigest(t)
-		if err != nil {
-			return out, err
-		}
-		recs = append(recs, &queuedAuthRecord{Version: queuedDocumentVersion, ReferenceHash: sha256.Sum256([]byte(reference)), Terms: t, TermsDigest: digest,
-			ContractSide: sameContractSide(base), CreatedAt: now.UTC()})
-		refs, digests = append(refs, reference), append(digests, digest)
-	}
-	side := recs[0].ContractSide
-	var refused []rpc.TradingBlocker
-	err = e.queued.update(ctx, now, func(records map[string]*queuedAuthRecord) []queuedAuthEvent {
-		var events []queuedAuthEvent
-		for _, other := range records {
-			if other.ContractSide != side || !sameBrokerScope(other.scope(), scope) {
-				continue
-			}
-			switch {
-			case other.liveIntent():
-				refused = queuedIntentExistsBlocker(other.Terms.Key)
-				return nil
-			case other.State == rpc.QueuedAuthSent:
-				refused = queuedOrderWorkingBlocker(other.Terms.Key)
-				return nil
-			case other.State == rpc.QueuedAuthPrepared:
-				// A newer sheet for the contract replaces an unarmed one, a
-				// plan's records included; none of them carried authority.
-				events = append(events, other.resolve(queuedEventCancelled, rpc.QueuedAuthCancelled, queuedReasonSuperseded, "replaced before confirmation", now))
-			}
-		}
-		for _, rec := range recs {
-			records[rec.Terms.QueueID] = rec
-			events = append(events, rec.transition(queuedEventPrepared, rpc.QueuedAuthPrepared, now))
-		}
-		return events
-	})
-	if err != nil {
-		out.Blockers = preparedBlocker("queue_not_persisted", "The exit plan could not be stored; nothing was queued.")
+	prepared, blockers, err := e.exitPlanStore(ctx, r, signed)
+	if err != nil || len(blockers) > 0 {
+		out.Blockers = blockers
 		return out, err
-	}
-	if len(refused) > 0 {
-		out.Blockers = refused
-		return out, nil
-	}
-	prepared := &rpc.QueuedPlanPrepared{PlanID: planID, PlanDigest: exitPlanDigest(digests), QueuedRefs: refs}
-	for _, rec := range recs {
-		prepared.Queues = append(prepared.Queues, e.queuedView(*rec))
 	}
 	out.Accepted, out.Plan = true, prepared
 	return out, nil
