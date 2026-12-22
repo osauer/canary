@@ -120,15 +120,11 @@ backtest. It is read-only: nothing is frozen, recorded or sent. The JSON stays
 outside Git.
 
 Run it monthly, after the month's first session and before the row is sent.
-The lab's `replay-compare` exits 1 on a disagreement. That is the lab's tool,
-and nothing here checks it.
+The JSON is in the shape of the lab's own table, so the two can be compared
+row by row. The comparison is the lab's; nothing here checks it.
 
 ```sh
 canary strategy core --replay 2021-10-01 $(date +%Y-%m-%d) --json > ~/core-replay.json
-cd ~/dev/lab && uv run lab replay-table s0_core_sleeve --write --refresh
-uv run lab replay-compare s0_core_sleeve ~/core-replay.json   # the spec's line
-uv run lab replay-table s0_core_sleeve --symbol IUSE.L --out /tmp/iuse.json && \
-  uv run lab replay-compare s0_core_sleeve ~/core-replay.json --lab /tmp/iuse.json   # the traded line
 ```
 
 - Open for the owner: the lab spec names the Xetra line, the daemon trades the
