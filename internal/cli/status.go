@@ -76,7 +76,6 @@ func runStatus(ctx context.Context, env *Env, args []string) int {
 // without a live socket.
 func renderStatusText(env *Env, res *rpc.HealthResult, alerts *rpc.AlertCandidateSnapshot) {
 	out := env.Stdout
-	cliVersion := env.Version
 
 	fmt.Fprintln(out)
 	fmt.Fprintf(out, "Canary  %s\n", env.statusBadge(apiStatusConcern(res.Verdict.State, res.Verdict.State)))
@@ -89,9 +88,19 @@ func renderStatusText(env *Env, res *rpc.HealthResult, alerts *rpc.AlertCandidat
 	}
 	// Three groups in the order a reader checks them: is the broker there,
 	// can I trade, is Canary itself well.
-	group := func(name string) { fmt.Fprintf(out, "\n%s\n", env.bold(name)) }
+	renderStatusBroker(env, out, res)
+	renderStatusTrading(env, out, res)
+	renderStatusCanary(env, out, res, alerts)
+	renderStatusNextSteps(env, out, res)
+}
 
-	group("Broker")
+// statusGroup starts one titled group of status rows.
+func statusGroup(env *Env, out io.Writer, name string) { fmt.Fprintf(out, "\n%s\n", env.bold(name)) }
+
+// renderStatusBroker prints the session, its market data and the gateway:
+// the connection, the diagnosis when asked for, and what interrupted it.
+func renderStatusBroker(env *Env, out io.Writer, res *rpc.HealthResult) {
+	statusGroup(env, out, "Broker")
 	statusHealthRow(env, out, "Session", formatSessionValue(env, *res))
 	statusHealthRow(env, out, "Market data", formatMarketDataValue(env, *res))
 	if len(res.DataFarms) > 0 {
@@ -100,58 +109,8 @@ func renderStatusText(env *Env, res *rpc.HealthResult, alerts *rpc.AlertCandidat
 	if len(res.MarketDataAccess) > 0 {
 		statusHealthRow(env, out, "Market access", formatMarketDataAccessStatus(env, res.MarketDataAccess))
 	}
-	if res.OpenD != nil {
-		renderOpenDRows(env, out, res)
-	}
-	switch {
-	case res.OpenD != nil:
-	case res.Connected:
-		// A plain connection is already said by the Session row; the row
-		// appears when the backend link is down or a diagnosis was asked for.
-		if api := res.GatewayAPI; res.GatewayPhase == rpc.GatewayPhaseBackendLinkDown || res.ServerVersion == 0 || api != nil && api.ConfigState != "not_requested" {
-			statusHealthRow(env, out, "TWS", formatTWSValue(*res))
-		}
-	case isHandshakeInFlight(*res):
-		statusHealthRow(env, out, "TWS", env.dim("handshake in progress"))
-	case res.GatewayPhase == rpc.GatewayPhasePortRejecting:
-		statusHealthRow(env, out, "TWS", env.red(formatPortRejectionValue(*res)))
-	default:
-		statusHealthRow(env, out, "TWS", env.red("not connected"))
-	}
-	if attempt := statusLastAttempt(*res); attempt != "" {
-		// The daemon's verdict on its last connect attempt: the cause it
-		// found and the next step for the app it found, printed as written.
-		statusHealthRow(env, out, "Last attempt", attempt)
-	}
-	// The protocol and API settings are a diagnosis, shown when asked for
-	// with --details.
-	if api := res.GatewayAPI; api != nil && api.ConfigState != "not_requested" {
-		statusHealthRow(env, out, "API protocol", fmt.Sprintf("%d negotiated · %d client ceiling", res.ServerVersion, api.TradingProtocolMax))
-		value := api.ConfigState
-		if api.Reason != "" {
-			value += " · " + api.Reason
-		}
-		if api.DiagnosticProtocol > 0 {
-			value += fmt.Sprintf(" · probe protocol %d", api.DiagnosticProtocol)
-		}
-		statusHealthRow(env, out, "API settings", value)
-		if settings := api.Settings; settings != nil {
-			statusHealthRow(env, out, "API read-only", formatDiagnosticBool(settings.ReadOnly))
-			statusHealthRow(env, out, "Recover orders", formatDiagnosticBool(settings.RetainOrdersOnReconnect))
-			statusHealthRow(env, out, "Volume in lots", formatDiagnosticBool(settings.VolumeInLots))
-			statusHealthRow(env, out, "Order download", formatDiagnosticBool(settings.DownloadOpenOrders))
-			statusHealthRow(env, out, "Rate rejection", formatDiagnosticBool(settings.RejectAboveRate))
-			statusHealthRow(env, out, "Master client", formatDiagnosticInt(settings.MasterClientID, "not set"))
-			statusHealthRow(env, out, "Localhost only", formatDiagnosticBool(settings.LocalhostOnly)+" · loopback trusted "+formatDiagnosticBool(settings.LoopbackTrusted))
-			statusHealthRow(env, out, "API log", formatAPILogValue(*settings))
-		}
-		if p := api.Precautions; p != nil {
-			statusHealthRow(env, out, "Precautions", formatPrecautionsValue(*p))
-		}
-		if l := api.LockAndExit; l != nil {
-			statusHealthRow(env, out, "Lock and exit", formatLockAndExitValue(*l))
-		}
-	}
+	renderStatusConnection(env, out, res)
+	renderStatusGatewayAPI(env, out, res)
 	if setup := res.GatewaySetup; setup != nil {
 		for i, line := range formatGatewaySetupLines(env, *setup) {
 			label := ""
@@ -179,9 +138,73 @@ func renderStatusText(env *Env, res *rpc.HealthResult, alerts *rpc.AlertCandidat
 			statusHealthRow(env, out, "Answers", env.yellow(formatStalledAnswerPath(lane)))
 		}
 	}
+}
 
+// renderStatusConnection prints how the broker app is reached: OpenD's own
+// rows, or the TWS connection and the last failed attempt.
+func renderStatusConnection(env *Env, out io.Writer, res *rpc.HealthResult) {
+	switch {
+	case res.OpenD != nil:
+		renderOpenDRows(env, out, res)
+	case res.Connected:
+		// A plain connection is already said by the Session row; the row
+		// appears when the backend link is down or a diagnosis was asked for.
+		if api := res.GatewayAPI; res.GatewayPhase == rpc.GatewayPhaseBackendLinkDown || res.ServerVersion == 0 || api != nil && api.ConfigState != "not_requested" {
+			statusHealthRow(env, out, "TWS", formatTWSValue(*res))
+		}
+	case isHandshakeInFlight(*res):
+		statusHealthRow(env, out, "TWS", env.dim("handshake in progress"))
+	case res.GatewayPhase == rpc.GatewayPhasePortRejecting:
+		statusHealthRow(env, out, "TWS", env.red(formatPortRejectionValue(*res)))
+	default:
+		statusHealthRow(env, out, "TWS", env.red("not connected"))
+	}
+	if attempt := statusLastAttempt(*res); attempt != "" {
+		// The daemon's verdict on its last connect attempt: the cause it
+		// found and the next step for the app it found, printed as written.
+		statusHealthRow(env, out, "Last attempt", attempt)
+	}
+}
+
+// renderStatusGatewayAPI prints the protocol and API settings, a diagnosis
+// shown only when asked for with --details.
+func renderStatusGatewayAPI(env *Env, out io.Writer, res *rpc.HealthResult) {
+	api := res.GatewayAPI
+	if api == nil || api.ConfigState == "not_requested" {
+		return
+	}
+	statusHealthRow(env, out, "API protocol", fmt.Sprintf("%d negotiated · %d client ceiling", res.ServerVersion, api.TradingProtocolMax))
+	value := api.ConfigState
+	if api.Reason != "" {
+		value += " · " + api.Reason
+	}
+	if api.DiagnosticProtocol > 0 {
+		value += fmt.Sprintf(" · probe protocol %d", api.DiagnosticProtocol)
+	}
+	statusHealthRow(env, out, "API settings", value)
+	if settings := api.Settings; settings != nil {
+		statusHealthRow(env, out, "API read-only", formatDiagnosticBool(settings.ReadOnly))
+		statusHealthRow(env, out, "Recover orders", formatDiagnosticBool(settings.RetainOrdersOnReconnect))
+		statusHealthRow(env, out, "Volume in lots", formatDiagnosticBool(settings.VolumeInLots))
+		statusHealthRow(env, out, "Order download", formatDiagnosticBool(settings.DownloadOpenOrders))
+		statusHealthRow(env, out, "Rate rejection", formatDiagnosticBool(settings.RejectAboveRate))
+		statusHealthRow(env, out, "Master client", formatDiagnosticInt(settings.MasterClientID, "not set"))
+		statusHealthRow(env, out, "Localhost only", formatDiagnosticBool(settings.LocalhostOnly)+" · loopback trusted "+formatDiagnosticBool(settings.LoopbackTrusted))
+		statusHealthRow(env, out, "API log", formatAPILogValue(*settings))
+	}
+	if p := api.Precautions; p != nil {
+		statusHealthRow(env, out, "Precautions", formatPrecautionsValue(*p))
+	}
+	if l := api.LockAndExit; l != nil {
+		statusHealthRow(env, out, "Lock and exit", formatLockAndExitValue(*l))
+	}
+}
+
+// renderStatusTrading prints what the account may trade, whose fills Canary
+// sees and each strategy's health; the group is absent when none is known.
+func renderStatusTrading(env *Env, out io.Writer, res *rpc.HealthResult) {
 	if len(res.Trading.BrokerPermissions) > 0 || res.Executions != nil || len(res.Strategies) > 0 {
-		group("Trading")
+		statusGroup(env, out, "Trading")
 	}
 	if len(res.Trading.BrokerPermissions) > 0 {
 		statusHealthRow(env, out, "Broker access", formatBrokerAccessValue(env, res.Trading.BrokerPermissions))
@@ -196,11 +219,15 @@ func renderStatusText(env *Env, res *rpc.HealthResult, alerts *rpc.AlertCandidat
 		}
 		statusHealthRow(env, out, label, formatStrategyHealthValue(env, st))
 	}
+}
 
-	group("Canary")
+// renderStatusCanary prints the daemon's own health: its version and tasks,
+// the data behind its answers, and how alerts reach the reader.
+func renderStatusCanary(env *Env, out io.Writer, res *rpc.HealthResult, alerts *rpc.AlertCandidateSnapshot) {
+	statusGroup(env, out, "Canary")
 	statusHealthRow(env, out, "Version", formatDaemonValue(*res))
-	if daemonVersionDrift(res.DaemonVersion, cliVersion) {
-		statusHealthRow(env, out, "Local client", fmt.Sprintf("CLI %s differs from daemon %s", cliVersion, res.DaemonVersion))
+	if daemonVersionDrift(res.DaemonVersion, env.Version) {
+		statusHealthRow(env, out, "Local client", fmt.Sprintf("CLI %s differs from daemon %s", env.Version, res.DaemonVersion))
 	}
 	if len(res.BackgroundTasks) > 0 {
 		statusHealthRow(env, out, "Background", formatBackgroundTasks(res.BackgroundTasks))
@@ -231,7 +258,12 @@ func renderStatusText(env *Env, res *rpc.HealthResult, alerts *rpc.AlertCandidat
 	if res.PushDelivery != nil {
 		statusHealthRow(env, out, "Phone push", formatPushDeliveryValue(env, *res.PushDelivery, time.Now()))
 	}
+}
 
+// renderStatusNextSteps closes the screen: while the gateway is not
+// connected, what to check and where the log is; always, how to read the
+// amber rows.
+func renderStatusNextSteps(env *Env, out io.Writer, res *rpc.HealthResult) {
 	if isHandshakeInFlight(*res) {
 		fmt.Fprintln(out)
 		if statusLastAttempt(*res) != "" {

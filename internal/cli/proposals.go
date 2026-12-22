@@ -220,136 +220,185 @@ func runProposalsSubmit(ctx context.Context, env *Env, args []string) int {
 // terms beforehand.
 func runProposalsReduce(ctx context.Context, env *Env, args []string) int {
 	fs := flagSet(env, "proposals reduce")
-	jsonOut := fs.Bool("json", false, "emit machine-readable JSON")
-	percent := fs.Int("percent", 0, "percentage to reduce: 25, 50, 75, or 100 (in --portfolio mode: share of net portfolio delta to remove, not a flat per-position cut)")
-	conID := fs.Int("con-id", 0, "contract ID of the holding (preferred; required for option legs)")
-	includeHedges := fs.Bool("include-hedges", false, "allow trimming a protective short (hedge) such as long index puts")
-	portfolio := fs.Bool("portfolio", false, "trim net portfolio delta-adjusted risk (risk-off sweep) instead of one holding")
-	submit := fs.Bool("submit", false, "place the order; without this flag the command only previews")
-	adaptive := fs.String("adaptive-priority", "", "IBKR Adaptive priority on the limit: Normal (the default where the contract supports it), Patient, Urgent, or none for a plain limit")
-	requestRef := fs.String("request-ref", "", "name this submission; a retry with the same reference replays its result and never sends twice")
-	var tokens []string
-	fs.Func("preview-token", "with --submit, place exactly the reviewed terms of this token from a reduce preview (repeat once per leg with --portfolio)", func(v string) error {
-		if v = strings.TrimSpace(v); v != "" {
-			tokens = append(tokens, v)
-		}
-		return nil
-	})
-	mode := fs.String("mode", "", "with --portfolio: net (trim the net delta of the book with locked core holdings counted, the default), longs (the same share of every long), all (every unlocked line, shorts bought back), or hedge (sell Micro S&P futures until a 10% fall leaves the book about even; a preview mints the leg's token, submitted with --submit --preview-token)")
-	var sectors []string
-	fs.Func("sector", "with --mode longs|all: only lines in this GICS sector (repeatable)", func(v string) error {
-		if v = strings.TrimSpace(v); v != "" {
-			sectors = append(sectors, v)
-		}
-		return nil
-	})
-	minBeta := fs.Float64("min-beta", 0, "with --mode longs|all: only lines whose beta to the index is at least this")
-	plan := fs.Bool("plan", false, "with --portfolio: size the legs and score them without broker previews (index fall and rise, loss measure against the loss room, half-spread trading cost); nothing can be submitted from a plan")
-	var proposalKeys []string
-	fs.Func("proposal", "with --portfolio --plan: price this proposal (its key) instead of a sweep (repeatable); the plan is the book with every named proposal filled", func(v string) error {
-		if v = strings.TrimSpace(v); v != "" {
-			proposalKeys = append(proposalKeys, v)
-		}
-		return nil
-	})
-	timeout := fs.Duration("timeout", 5*time.Second, "quote/WhatIf timeout")
+	f := registerProposalsReduceFlags(fs.FlagSet)
 	if err := fs.Parse(args); err != nil {
 		return parseExit(err)
 	}
-	set := map[string]bool{}
-	fs.Visit(func(f *flag.Flag) { set[f.Name] = true })
-	if *adaptive != "" && !slices.Contains([]string{"normal", "patient", "urgent", "none"}, strings.ToLower(*adaptive)) {
-		return fail(env, "proposals reduce: --adaptive-priority must be Normal, Patient, Urgent or none")
+	f.args = fs.Args()
+	f.set = map[string]bool{}
+	fs.Visit(func(used *flag.Flag) { f.set[used.Name] = true })
+	if refusal := f.refusal(); refusal != "" {
+		return fail(env, "proposals reduce: %s", refusal)
 	}
-	if !*submit && (len(tokens) > 0 || set["request-ref"]) {
-		return fail(env, "proposals reduce: --preview-token and --request-ref go with --submit; a preview mints the token")
+	if f.portfolio {
+		return runProposalsReducePortfolio(ctx, env, f)
 	}
-	if len(tokens) > 0 {
-		if fs.NArg() > 0 || set["percent"] || set["con-id"] || set["include-hedges"] || set["adaptive-priority"] {
-			return fail(env, "proposals reduce: the token carries the holding, size and algorithm; drop SYMBOL, --percent, --con-id, --include-hedges and --adaptive-priority")
+	return runProposalsReduceHolding(ctx, env, f)
+}
+
+// proposalsReduceFlags is one `canary proposals reduce` command line: the
+// flags' values, the positional arguments, and which flags were written.
+type proposalsReduceFlags struct {
+	json, includeHedges, portfolio, submit, plan bool
+	percent, conID                               int
+	adaptive, requestRef, mode                   string
+	tokens, sectors, proposalKeys                []string
+	minBeta                                      float64
+	timeout                                      time.Duration
+	args                                         []string
+	set                                          map[string]bool
+}
+
+func registerProposalsReduceFlags(fs *flag.FlagSet) *proposalsReduceFlags {
+	f := &proposalsReduceFlags{}
+	repeated := func(values *[]string) func(string) error {
+		return func(v string) error {
+			if v = strings.TrimSpace(v); v != "" {
+				*values = append(*values, v)
+			}
+			return nil
 		}
-		if !*portfolio && len(tokens) > 1 {
-			return fail(env, "proposals reduce: one holding takes one --preview-token; --portfolio takes one per leg")
-		}
-	} else if len(proposalKeys) > 0 {
-		if !*portfolio || !*plan || *submit || set["percent"] || set["mode"] || set["sector"] || set["min-beta"] || fs.NArg() > 0 || *conID > 0 {
-			return fail(env, "proposals reduce: --proposal goes with --portfolio --plan alone; the proposals carry their own size")
-		}
-	} else if strings.EqualFold(strings.TrimSpace(*mode), rpc.ReduceModeHedge) {
-		if !*portfolio || *submit || set["percent"] || set["sector"] || set["min-beta"] || set["adaptive-priority"] || fs.NArg() > 0 || *conID > 0 {
-			return fail(env, "proposals reduce: --mode hedge goes with --portfolio alone (and --plan to price it only); the hedge is sized to neutral, and its preview's token is placed with --portfolio --submit --preview-token TOKEN")
-		}
-	} else if *percent <= 0 || *percent > 100 {
-		return fail(env, "proposals reduce: --percent must be between 1 and 100 (the app offers 25/50/75/100)")
 	}
-	if !*portfolio && (set["mode"] || set["sector"] || set["min-beta"] || set["plan"]) {
-		return fail(env, "proposals reduce: --mode, --sector, --min-beta and --plan go with --portfolio")
+	fs.BoolVar(&f.json, "json", false, "emit machine-readable JSON")
+	fs.IntVar(&f.percent, "percent", 0, "percentage to reduce: 25, 50, 75, or 100 (in --portfolio mode: share of net portfolio delta to remove, not a flat per-position cut)")
+	fs.IntVar(&f.conID, "con-id", 0, "contract ID of the holding (preferred; required for option legs)")
+	fs.BoolVar(&f.includeHedges, "include-hedges", false, "allow trimming a protective short (hedge) such as long index puts")
+	fs.BoolVar(&f.portfolio, "portfolio", false, "trim net portfolio delta-adjusted risk (risk-off sweep) instead of one holding")
+	fs.BoolVar(&f.submit, "submit", false, "place the order; without this flag the command only previews")
+	fs.StringVar(&f.adaptive, "adaptive-priority", "", "IBKR Adaptive priority on the limit: Normal (the default where the contract supports it), Patient, Urgent, or none for a plain limit")
+	fs.StringVar(&f.requestRef, "request-ref", "", "name this submission; a retry with the same reference replays its result and never sends twice")
+	fs.Func("preview-token", "with --submit, place exactly the reviewed terms of this token from a reduce preview (repeat once per leg with --portfolio)", repeated(&f.tokens))
+	fs.StringVar(&f.mode, "mode", "", "with --portfolio: net (trim the net delta of the book with locked core holdings counted, the default), longs (the same share of every long), all (every unlocked line, shorts bought back), or hedge (sell Micro S&P futures until a 10% fall leaves the book about even; a preview mints the leg's token, submitted with --submit --preview-token)")
+	fs.Func("sector", "with --mode longs|all: only lines in this GICS sector (repeatable)", repeated(&f.sectors))
+	fs.Float64Var(&f.minBeta, "min-beta", 0, "with --mode longs|all: only lines whose beta to the index is at least this")
+	fs.BoolVar(&f.plan, "plan", false, "with --portfolio: size the legs and score them without broker previews (index fall and rise, loss measure against the loss room, half-spread trading cost); nothing can be submitted from a plan")
+	fs.Func("proposal", "with --portfolio --plan: price this proposal (its key) instead of a sweep (repeatable); the plan is the book with every named proposal filled", repeated(&f.proposalKeys))
+	fs.DurationVar(&f.timeout, "timeout", 5*time.Second, "quote/WhatIf timeout")
+	return f
+}
+
+// written reports whether any of the named flags is on the command line, even
+// with its default value.
+func (f *proposalsReduceFlags) written(names ...string) bool {
+	return slices.ContainsFunc(names, func(name string) bool { return f.set[name] })
+}
+
+// refusal says why the flags cannot be combined, or "" when the command line
+// states one request.
+func (f *proposalsReduceFlags) refusal() string {
+	if f.adaptive != "" && !slices.Contains([]string{"normal", "patient", "urgent", "none"}, strings.ToLower(f.adaptive)) {
+		return "--adaptive-priority must be Normal, Patient, Urgent or none"
 	}
-	if *portfolio {
-		if set["include-hedges"] {
-			return fail(env, "proposals reduce --portfolio never selects a locked holding (canary locks) and, in net mode, nothing opposite the net direction; --include-hedges has no effect here, drop it")
-		}
-		if fs.NArg() > 0 || *conID > 0 {
-			return fail(env, "proposals reduce --portfolio sweeps the whole book; do not pass SYMBOL or --con-id")
-		}
-		if *plan && *submit {
-			return fail(env, "proposals reduce: --plan only sizes the sweep; drop --submit")
-		}
-		pparams := rpc.TradeProposalReducePortfolioParams{Percent: *percent, AdaptivePriority: *adaptive, TimeoutMs: int(timeout.Milliseconds()),
-			Mode: strings.ToLower(strings.TrimSpace(*mode)), Sectors: sectors, MinBeta: *minBeta, PlanOnly: *plan, ProposalKeys: proposalKeys}
-		method := api.TradeProposalsReducePortfolioPreview
-		if *submit {
-			method = api.TradeProposalsReducePortfolioSubmit
-			pparams.Origin = env.Origin
-			pparams.PreviewTokens = tokens
-			pparams.RequestRef = strings.TrimSpace(*requestRef)
-		}
-		var pres rpc.TradeProposalReducePortfolioResult
-		if err := rpc.Call(ctx, env.Conn, method, pparams, &pres); err != nil {
-			return fail(env, "proposals reduce: %v", err)
-		}
-		if *jsonOut {
-			return printJSON(env, pres)
-		}
-		renderProposalReducePortfolioText(env, &pres, *submit)
-		return 0
+	if !f.submit && (len(f.tokens) > 0 || f.written("request-ref")) {
+		return "--preview-token and --request-ref go with --submit; a preview mints the token"
 	}
+	if refusal := f.sizeRefusal(); refusal != "" {
+		return refusal
+	}
+	if !f.portfolio && f.written("mode", "sector", "min-beta", "plan") {
+		return "--mode, --sector, --min-beta and --plan go with --portfolio"
+	}
+	return ""
+}
+
+// sizeRefusal checks that exactly one thing states the size: a reviewed
+// token, the named proposals and the index hedge each carry their own, and
+// everything else needs --percent.
+func (f *proposalsReduceFlags) sizeRefusal() string {
+	switch {
+	case len(f.tokens) > 0:
+		if len(f.args) > 0 || f.written("percent", "con-id", "include-hedges", "adaptive-priority") {
+			return "the token carries the holding, size and algorithm; drop SYMBOL, --percent, --con-id, --include-hedges and --adaptive-priority"
+		}
+		if !f.portfolio && len(f.tokens) > 1 {
+			return "one holding takes one --preview-token; --portfolio takes one per leg"
+		}
+	case len(f.proposalKeys) > 0:
+		if !f.portfolio || !f.plan || f.submit || f.written("percent", "mode", "sector", "min-beta") || len(f.args) > 0 || f.conID > 0 {
+			return "--proposal goes with --portfolio --plan alone; the proposals carry their own size"
+		}
+	case strings.EqualFold(strings.TrimSpace(f.mode), rpc.ReduceModeHedge):
+		if !f.portfolio || f.submit || f.written("percent", "sector", "min-beta", "adaptive-priority") || len(f.args) > 0 || f.conID > 0 {
+			return "--mode hedge goes with --portfolio alone (and --plan to price it only); the hedge is sized to neutral, and its preview's token is placed with --portfolio --submit --preview-token TOKEN"
+		}
+	case f.percent <= 0 || f.percent > 100:
+		return "--percent must be between 1 and 100 (the app offers 25/50/75/100)"
+	}
+	return ""
+}
+
+// runProposalsReducePortfolio previews, plans or submits a reduction of the
+// whole book. A submit alone carries the origin, the reviewed tokens and the
+// request reference.
+func runProposalsReducePortfolio(ctx context.Context, env *Env, f *proposalsReduceFlags) int {
+	if f.written("include-hedges") {
+		return fail(env, "proposals reduce --portfolio never selects a locked holding (canary locks) and, in net mode, nothing opposite the net direction; --include-hedges has no effect here, drop it")
+	}
+	if len(f.args) > 0 || f.conID > 0 {
+		return fail(env, "proposals reduce --portfolio sweeps the whole book; do not pass SYMBOL or --con-id")
+	}
+	if f.plan && f.submit {
+		return fail(env, "proposals reduce: --plan only sizes the sweep; drop --submit")
+	}
+	params := rpc.TradeProposalReducePortfolioParams{Percent: f.percent, AdaptivePriority: f.adaptive, TimeoutMs: int(f.timeout.Milliseconds()),
+		Mode: strings.ToLower(strings.TrimSpace(f.mode)), Sectors: f.sectors, MinBeta: f.minBeta, PlanOnly: f.plan, ProposalKeys: f.proposalKeys}
+	method := api.TradeProposalsReducePortfolioPreview
+	if f.submit {
+		method = api.TradeProposalsReducePortfolioSubmit
+		params.Origin = env.Origin
+		params.PreviewTokens = f.tokens
+		params.RequestRef = strings.TrimSpace(f.requestRef)
+	}
+	var res rpc.TradeProposalReducePortfolioResult
+	if err := rpc.Call(ctx, env.Conn, method, params, &res); err != nil {
+		return fail(env, "proposals reduce: %v", err)
+	}
+	if f.json {
+		return printJSON(env, res)
+	}
+	renderProposalReducePortfolioText(env, &res, f.submit)
+	return 0
+}
+
+// runProposalsReduceHolding previews or submits a reduction of one holding,
+// named by symbol, contract id or the reviewed token.
+func runProposalsReduceHolding(ctx context.Context, env *Env, f *proposalsReduceFlags) int {
 	symbol := ""
-	switch fs.NArg() {
+	switch len(f.args) {
 	case 0:
 	case 1:
-		symbol = strings.TrimSpace(fs.Arg(0))
+		symbol = strings.TrimSpace(f.args[0])
 	default:
 		return fail(env, "proposals reduce: usage is `canary proposals reduce [SYMBOL] --percent N [--con-id ID] [--include-hedges] [--adaptive-priority P] [--submit [--preview-token TOKEN] [--request-ref REF]]`")
 	}
-	if *conID <= 0 && symbol == "" && len(tokens) == 0 {
+	if f.conID <= 0 && symbol == "" && len(f.tokens) == 0 {
 		return fail(env, "proposals reduce: provide a SYMBOL or --con-id (or --portfolio for the whole book)")
 	}
 	params := rpc.TradeProposalReduceParams{
-		ConID:            *conID,
+		ConID:            f.conID,
 		Symbol:           symbol,
-		Percent:          *percent,
-		IncludeHedges:    *includeHedges,
-		AdaptivePriority: *adaptive,
-		TimeoutMs:        int(timeout.Milliseconds()),
+		Percent:          f.percent,
+		IncludeHedges:    f.includeHedges,
+		AdaptivePriority: f.adaptive,
+		TimeoutMs:        int(f.timeout.Milliseconds()),
 	}
 	method := api.TradeProposalsReducePreview
-	if *submit {
+	if f.submit {
 		method = api.TradeProposalsReduceSubmit
 		params.Origin = env.Origin
-		params.RequestRef = strings.TrimSpace(*requestRef)
-		if len(tokens) == 1 {
-			params.PreviewToken = tokens[0]
+		params.RequestRef = strings.TrimSpace(f.requestRef)
+		if len(f.tokens) == 1 {
+			params.PreviewToken = f.tokens[0]
 		}
 	}
 	var res rpc.TradeProposalReduceResult
 	if err := rpc.Call(ctx, env.Conn, method, params, &res); err != nil {
 		return fail(env, "proposals reduce: %v", err)
 	}
-	if *jsonOut {
+	if f.json {
 		return printJSON(env, res)
 	}
-	renderProposalReduceText(env, &res, *submit)
+	renderProposalReduceText(env, &res, f.submit)
 	return 0
 }
 
@@ -550,6 +599,49 @@ func renderProposalReducePortfolioText(env *Env, res *rpc.TradeProposalReducePor
 		title = "Portfolio Reduce Submit"
 	}
 	fmt.Fprintf(out, "%s  accepted=%v\n", title, res.Accepted)
+	renderReducePortfolioSize(env, out, res)
+	renderReducePortfolioScores(env, out, res)
+	if len(res.Kept) > 0 {
+		kept := make([]string, 0, len(res.Kept))
+		for _, k := range res.Kept {
+			kept = append(kept, k.Symbol+" ("+strings.ReplaceAll(k.Reason, "_", " ")+")")
+		}
+		statusRow(env, out, "Kept", strings.Join(kept, ", "))
+	}
+	verb := "eligible"
+	if submitted {
+		verb = "placed"
+	}
+	if res.PlanOnly {
+		statusRow(env, out, "Legs", fmt.Sprintf("%d planned · %d blocked of %d", res.LegCount-res.BlockedCount, res.BlockedCount, res.LegCount))
+	} else {
+		statusRow(env, out, "Legs", fmt.Sprintf("%d %s · %d blocked of %d", res.EligibleCount, verb, res.BlockedCount, res.LegCount))
+	}
+	renderReducePortfolioDelta(env, out, res)
+	if res.TotalNotional != 0 || res.FXIncomplete {
+		total := formatProposalMoney(res.TotalNotional, res.BaseCurrency)
+		if res.FXIncomplete {
+			total += " [fx incomplete]"
+		}
+		statusRow(env, out, "Total notional", total)
+	}
+	if res.RequestRef != "" {
+		statusRow(env, out, "Request ref", res.RequestRef)
+	}
+	if res.Replayed {
+		statusRow(env, out, "Replayed", "true (idempotent retry; nothing placed)")
+	}
+	renderReducePortfolioUntouched(env, out, res.UntouchedPositions)
+	printTradingBlockers(out, "  ", res.Blockers)
+	for _, leg := range res.Legs {
+		renderReducePortfolioLeg(env, out, leg, reduceLegState(leg, res.PlanOnly, submitted))
+	}
+	fmt.Fprintln(out)
+}
+
+// renderReducePortfolioSize says what sized the sweep: the named proposals, a
+// share of the longs, of every line or of net delta, or the index hedge.
+func renderReducePortfolioSize(env *Env, out io.Writer, res *rpc.TradeProposalReducePortfolioResult) {
 	switch res.Mode {
 	case rpc.ReduceModeProposals:
 		statusRow(env, out, "Proposals", fmt.Sprintf("%d named, each at its own size", res.LegCount))
@@ -568,6 +660,12 @@ func renderProposalReducePortfolioText(env *Env, res *rpc.TradeProposalReducePor
 	default:
 		statusRow(env, out, "Percent", fmt.Sprintf("%d%% of net delta", res.Percent))
 	}
+}
+
+// renderReducePortfolioScores prints what the plan changes and costs: the
+// book's result on an index fall and rise, the loss measure against its
+// room, and the trading cost, each named unknown rather than shown as zero.
+func renderReducePortfolioScores(env *Env, out io.Writer, res *rpc.TradeProposalReducePortfolioResult) {
 	if label, value := formatIndexLoss(&res.IndexLoss, res.BaseCurrency); value != "" {
 		statusRow(env, out, label, value)
 	}
@@ -589,22 +687,11 @@ func renderProposalReducePortfolioText(env *Env, res *rpc.TradeProposalReducePor
 	case res.TradeCostUnknown != "":
 		statusRow(env, out, "Trading cost", "unknown: "+res.TradeCostUnknown)
 	}
-	if len(res.Kept) > 0 {
-		kept := make([]string, 0, len(res.Kept))
-		for _, k := range res.Kept {
-			kept = append(kept, k.Symbol+" ("+strings.ReplaceAll(k.Reason, "_", " ")+")")
-		}
-		statusRow(env, out, "Kept", strings.Join(kept, ", "))
-	}
-	verb := "eligible"
-	if submitted {
-		verb = "placed"
-	}
-	if res.PlanOnly {
-		statusRow(env, out, "Legs", fmt.Sprintf("%d planned · %d blocked of %d", res.LegCount-res.BlockedCount, res.BlockedCount, res.LegCount))
-	} else {
-		statusRow(env, out, "Legs", fmt.Sprintf("%d %s · %d blocked of %d", res.EligibleCount, verb, res.BlockedCount, res.LegCount))
-	}
+}
+
+// renderReducePortfolioDelta prints the net delta before and after, how much
+// of the target the legs reach, and whether positions are missing from it.
+func renderReducePortfolioDelta(env *Env, out io.Writer, res *rpc.TradeProposalReducePortfolioResult) {
 	if res.TargetDollarDelta != 0 || res.NetDollarDeltaAfter != nil {
 		statusRow(env, out, "Delta scope", "the book without locked hedges; locked holdings are never traded")
 	}
@@ -627,69 +714,68 @@ func renderProposalReducePortfolioText(env *Env, res *rpc.TradeProposalReducePor
 	if res.NetDeltaIncomplete {
 		statusRow(env, out, "Note", "net delta is a partial-book estimate; some positions had no computable delta")
 	}
-	if res.TotalNotional != 0 || res.FXIncomplete {
-		total := formatProposalMoney(res.TotalNotional, res.BaseCurrency)
-		if res.FXIncomplete {
-			total += " [fx incomplete]"
-		}
-		statusRow(env, out, "Total notional", total)
+}
+
+// renderReducePortfolioUntouched lists the positions the sweep leaves alone
+// and why. A nil list means they were not reported and prints nothing.
+func renderReducePortfolioUntouched(env *Env, out io.Writer, positions []rpc.TradeProposalReduceUntouchedPosition) {
+	if positions == nil {
+		return
 	}
-	if res.RequestRef != "" {
-		statusRow(env, out, "Request ref", res.RequestRef)
+	untouched := fmt.Sprintf("%d %s", len(positions), plural(len(positions), "position", "positions"))
+	if len(positions) == 0 {
+		untouched = "none"
 	}
-	if res.Replayed {
-		statusRow(env, out, "Replayed", "true (idempotent retry; nothing placed)")
+	statusRow(env, out, "Untouched", untouched)
+	for _, position := range positions {
+		identity := queuedContractLabel(position.Contract)
+		if position.Contract.ConID > 0 {
+			identity += fmt.Sprintf(" (conid %d)", position.Contract.ConID)
+		}
+		statusRow(env, out, "  Position", fmt.Sprintf("%g %s", position.PositionQuantity, identity))
+		statusRow(env, out, "  Reason", strings.TrimSpace(position.Code+": "+position.Reason))
 	}
-	if res.UntouchedPositions != nil {
-		untouched := fmt.Sprintf("%d %s", len(res.UntouchedPositions), plural(len(res.UntouchedPositions), "position", "positions"))
-		if len(res.UntouchedPositions) == 0 {
-			untouched = "none"
-		}
-		statusRow(env, out, "Untouched", untouched)
-		for _, position := range res.UntouchedPositions {
-			identity := queuedContractLabel(position.Contract)
-			if position.Contract.ConID > 0 {
-				identity += fmt.Sprintf(" (conid %d)", position.Contract.ConID)
-			}
-			statusRow(env, out, "  Position", fmt.Sprintf("%g %s", position.PositionQuantity, identity))
-			statusRow(env, out, "  Reason", strings.TrimSpace(position.Code+": "+position.Reason))
-		}
+}
+
+// reduceLegState names what happened to a leg: planned, eligible, placed or
+// blocked. After a submit a leg that was not placed is blocked.
+func reduceLegState(leg rpc.TradeProposalReduceLeg, planOnly, submitted bool) string {
+	switch {
+	case planOnly && len(leg.Blockers) == 0:
+		return "planned"
+	case submitted && leg.Placed:
+		return "placed"
+	case submitted || !leg.SubmitEligible:
+		return "blocked"
 	}
-	printTradingBlockers(out, "  ", res.Blockers)
-	for _, leg := range res.Legs {
-		state := "eligible"
-		switch {
-		case res.PlanOnly && len(leg.Blockers) == 0:
-			state = "planned"
-		case submitted && leg.Placed:
-			state = "placed"
-		case submitted || !leg.SubmitEligible:
-			state = "blocked"
-		}
-		head := strings.TrimSpace(fmt.Sprintf("%s %d %s", leg.Action, leg.ReduceQuantity, leg.Symbol))
-		if leg.Action == "" {
-			head = leg.Symbol
-		}
-		fmt.Fprintf(out, "  %s  [%s]\n", head, state)
-		if leg.Contract != nil {
-			statusRow(env, out, "  contract", strings.TrimSpace(queuedContractLabel(*leg.Contract)+" · expires "+leg.Contract.Expiry+fmt.Sprintf(" · ×%d", leg.Contract.Multiplier)))
-		}
-		if leg.Notional != 0 {
-			statusRow(env, out, "  notional", formatProposalMoney(leg.Notional, leg.NotionalCurrency))
-		}
-		if leg.PreviewToken != "" {
-			literalStatusRow(env, out, "  token", leg.PreviewToken)
-		}
-		renderReduceTerms(env, out, "  ", leg.Terms)
-		if leg.OrderRef != "" {
-			statusRow(env, out, "  order ref", leg.OrderRef)
-		}
-		if leg.Place != nil && leg.Place.OCAGroup != "" {
-			statusRow(env, out, "  OCA group", fmt.Sprintf("%s (type %d)", leg.Place.OCAGroup, leg.Place.OCAType))
-		}
-		printTradingBlockers(out, "      ", leg.Blockers)
+	return "eligible"
+}
+
+// renderReducePortfolioLeg prints one leg with its state, contract, reviewed
+// terms, token and, once placed, its order reference.
+func renderReducePortfolioLeg(env *Env, out io.Writer, leg rpc.TradeProposalReduceLeg, state string) {
+	head := strings.TrimSpace(fmt.Sprintf("%s %d %s", leg.Action, leg.ReduceQuantity, leg.Symbol))
+	if leg.Action == "" {
+		head = leg.Symbol
 	}
-	fmt.Fprintln(out)
+	fmt.Fprintf(out, "  %s  [%s]\n", head, state)
+	if leg.Contract != nil {
+		statusRow(env, out, "  contract", strings.TrimSpace(queuedContractLabel(*leg.Contract)+" · expires "+leg.Contract.Expiry+fmt.Sprintf(" · ×%d", leg.Contract.Multiplier)))
+	}
+	if leg.Notional != 0 {
+		statusRow(env, out, "  notional", formatProposalMoney(leg.Notional, leg.NotionalCurrency))
+	}
+	if leg.PreviewToken != "" {
+		literalStatusRow(env, out, "  token", leg.PreviewToken)
+	}
+	renderReduceTerms(env, out, "  ", leg.Terms)
+	if leg.OrderRef != "" {
+		statusRow(env, out, "  order ref", leg.OrderRef)
+	}
+	if leg.Place != nil && leg.Place.OCAGroup != "" {
+		statusRow(env, out, "  OCA group", fmt.Sprintf("%s (type %d)", leg.Place.OCAGroup, leg.Place.OCAType))
+	}
+	printTradingBlockers(out, "      ", leg.Blockers)
 }
 
 func runProposalsIgnore(ctx context.Context, env *Env, args []string) int {
