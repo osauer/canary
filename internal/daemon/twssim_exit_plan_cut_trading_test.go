@@ -218,7 +218,11 @@ func TestSimulatedTWSCutPlanTwoClosesSell(t *testing.T) {
 
 // C5. A straight fall to the stop level sells at once, before two closes.
 func TestSimulatedTWSCutPlanStraightFallSellsAtTheStopLevel(t *testing.T) {
-	d, opt, _, trail := planCutDesk(t)
+	d, opt, c, trail := planCutDesk(t)
+	// The fall sits two minutes inside a period, as the dip in C2 does: on the
+	// bare wall clock a period could end during the fall, under the cut level,
+	// and count as its first close.
+	c.to(c.periodEndAfter(2 * time.Minute).Add(-2 * time.Minute))
 	d.planStock(46.50)
 	rec := d.planWaitRecord("the stop level to sell", trail, 60*time.Second, func(r queuedAuthRecord) bool { return trailSold(r) })
 	if n := len(d.planSells(opt.ConID)); n != 1 || rec.Watch.TriggerKind != queuedTriggerStop || rec.Watch.TriggerPrice != 46.50 || rec.Watch.CutCloses != 0 {
@@ -231,9 +235,9 @@ func TestSimulatedTWSCutPlanStraightFallSellsAtTheStopLevel(t *testing.T) {
 // counts nothing for that period.
 func TestSimulatedTWSCutPlanAnUnreadPeriodEndIsNoClose(t *testing.T) {
 	d, opt, c, trail := planCutDesk(t)
-	d.sim.Book().SetPrice(planSYNA, 48.60)
 	end := c.periodEndAfter(2 * time.Minute)
 	c.to(end.Add(-2 * time.Minute))
+	d.sim.Book().SetPrice(planSYNA, 48.60)
 	c.read(trail, 48.60, end.Add(-2*time.Minute))
 	if err := d.sim.SetFeed(planSYNA, twssim.FeedNone); err != nil {
 		t.Fatal(err)
