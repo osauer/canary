@@ -54,27 +54,6 @@ func resolvedCore(resolved []register.Resolved) (register.Resolved, bool) {
 	return register.Resolved{}, false
 }
 
-// mandateAllocationPlan is the allocation plan of the policy in force, from
-// the resolved register (internal-docs/design/strategy-register.md, section
-// 2): one machine sleeve per entry, its allocation the entry's and its stage
-// the part it reserves, which is its scale while it is live and nothing in
-// shadow, suspended or on hold. A live entry that holds keeps its reservation
-// while its sleeve holds positions, so a new build or a key the owner is
-// fixing never reshuffles the allocations. The core's sleeve and the overlay
-// are always listed, as before the register; the core's contract is placed
-// with the core. Every other leg is the owner's: no order path in this build
-// places units in a machine sleeve by its fills, so placement is total and
-// never unknown.
-func mandateAllocationPlan(c *risk.Constitution, resolved []register.Resolved, coreContracts []int, legs []mandate.Leg) *mandate.AllocationPlan {
-	placed := map[string]string{}
-	if c != nil && c.Mandate != nil && c.Mandate.Core != nil {
-		for _, id := range coreContracts {
-			placed[mandateConLegID(id)] = mandate.SleeveCore
-		}
-	}
-	return mandateAllocationPlanPlaced(c, resolved, placed, legs)
-}
-
 // mandateAllocationPlanPlaced is mandateAllocationPlan on the register's
 // placement of the book (strategy_placement.go): each placed leg in its
 // sleeve, the core's lines in the core's and each entry's own units in its
@@ -186,16 +165,6 @@ func (s *Server) mandateCoreContracts(ctx context.Context, c *risk.Constitution)
 		out = append(out, *p)
 	}
 	return out
-}
-
-// mandateOrderSleeve places an order by its contract id, which the order
-// path resolves before every gate: the core's contract is the core's
-// whoever sends it, everything else the owner's.
-func mandateOrderSleeve(coreContracts []int, draft rpc.OrderDraft) string {
-	if draft.Contract.ConID > 0 && slices.Contains(coreContracts, draft.Contract.ConID) {
-		return mandate.SleeveCore
-	}
-	return mandate.SleeveOwner
 }
 
 // mandateOverBudgetHolds says why a book over budget holds an order of

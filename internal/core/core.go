@@ -249,10 +249,6 @@ func MeasureWith(trend Trend, label string, calendar, dates []string, closes []f
 	return sig, w
 }
 
-// Digest names the core's rule, its spec and the window's dates and closes:
-// DigestFor under the core's label.
-func Digest(w Window) string { return DigestFor(CoreLabel, w) }
-
 // DigestFor names a strategy (its label: the rule, the spec it cites and,
 // for an entry, its filter and instrument) and the window's dates and
 // closes, so a frozen month whose inputs later read differently holds.
@@ -356,17 +352,6 @@ func SizeTarget(sig Signal, s Sizing) Size {
 type Series struct {
 	Dates  []string
 	Closes []float64
-}
-
-// Guard returns the data guards' reasons to hold an ok signal: a volatility
-// outside SigmaMin..SigmaMax, or a daily move beyond JumpPct that SPY's move
-// over the two US sessions spanning it does not show at half the size and
-// the same sign. IBCF closes at 17:30 CET, before the US close, so its day
-// runs from the previous session's 17:30 to its own: the US close before
-// the previous session to the first US close on or after its own day
-// spans it (review S5). GuardWith names the corroborating series.
-func Guard(sig Signal, w Window, index Series) []string {
-	return GuardWith(sig, w, index, "SPY")
 }
 
 // GuardWith is Guard with the corroborating series named: the instrument's

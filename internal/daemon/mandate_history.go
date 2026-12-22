@@ -391,12 +391,6 @@ func (s *Server) saveMandateSeries(ctx context.Context, series *mandateHistorySe
 	return nil
 }
 
-// mandateLastSessions returns the dates of the last completed US equity
-// session and the one before it.
-func mandateLastSessions(now time.Time) (last, previous string, ok bool) {
-	return mandateLastSessionsIn(now, marketcal.MarketUSEquity)
-}
-
 // mandateLastSessionsIn returns the dates of the last completed session of
 // a market and the one before it.
 func mandateLastSessionsIn(now time.Time, market marketcal.Market) (last, previous string, ok bool) {

@@ -169,34 +169,3 @@ type BondBenchmark struct {
 	Source       string    `json:"source,omitempty"`
 	Note         string    `json:"note,omitempty"`
 }
-
-// CloneBondFacts deep-copies bond facts; nil stays nil.
-func CloneBondFacts(in *BondFacts) *BondFacts {
-	if in == nil {
-		return nil
-	}
-	out := *in
-	for _, p := range []**float64{&out.Bid, &out.Ask, &out.Last, &out.Mark, &out.Close, &out.Price, &out.YieldPct, &out.PriorCloseYieldPct,
-		&out.YieldChangeBp, &out.ValueChangeUp25Bp, &out.ValueChangeDown25Bp, &out.DV01, &out.FaceValue} {
-		*p = cloneCashSweepFloat(*p)
-	}
-	if in.PaysAtMaturity != nil {
-		out.PaysAtMaturity = new(*in.PaysAtMaturity)
-	}
-	if in.Purchase != nil {
-		p := *in.Purchase
-		p.YieldPct = cloneCashSweepFloat(p.YieldPct)
-		out.Purchase = &p
-	}
-	if in.PnL != nil {
-		p := *in.PnL
-		p.Carry, p.Rates, p.Spread = cloneCashSweepFloat(p.Carry), cloneCashSweepFloat(p.Rates), cloneCashSweepFloat(p.Spread)
-		if in.PnL.Benchmark != nil {
-			b := *in.PnL.Benchmark
-			b.YieldPct, b.SpreadBpNow, b.SpreadBpThen = cloneCashSweepFloat(b.YieldPct), cloneCashSweepFloat(b.SpreadBpNow), cloneCashSweepFloat(b.SpreadBpThen)
-			p.Benchmark = &b
-		}
-		out.PnL = &p
-	}
-	return &out
-}

@@ -242,17 +242,6 @@ func EvaluatePolicyDrift(mismatches []NudgePinMismatch, occurredAt time.Time) *N
 	return newNudgeCandidate(NudgeKindPolicyDrift, NudgeStateOpen, occurredAt, time.Time{}, time.Time{}, rows)
 }
 
-// EvaluateConfirmedFlow returns a candidate keyed by a normalized, non-empty
-// statement-row identity. The identity is hashed and is not copied into the
-// returned candidate.
-func EvaluateConfirmedFlow(statementRowIdentity string, occurredAt time.Time) *NudgeCandidate {
-	identity := strings.TrimSpace(statementRowIdentity)
-	if identity == "" {
-		return nil
-	}
-	return newNudgeCandidate(NudgeKindConfirmedFlow, NudgeStateObserved, occurredAt, time.Time{}, time.Time{}, identity)
-}
-
 // MonthlyPulseInput supplies the current instant, approved cadence, policy
 // identity, and evidence readiness.
 type MonthlyPulseInput struct {

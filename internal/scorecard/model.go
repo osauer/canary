@@ -8,7 +8,6 @@ import (
 	"encoding/hex"
 	"fmt"
 	"math"
-	"sort"
 	"strconv"
 	"strings"
 	"time"
@@ -198,16 +197,6 @@ var sectorFunds = map[string]string{
 // sector is unknown.
 func SectorFund(sector string) string {
 	return sectorFunds[strings.TrimSpace(sector)]
-}
-
-// SectorFundSymbols lists every sector fund, sorted.
-func SectorFundSymbols() []string {
-	out := make([]string, 0, len(sectorFunds))
-	for _, symbol := range sectorFunds {
-		out = append(out, symbol)
-	}
-	sort.Strings(out)
-	return out
 }
 
 // FillCost is the half-spread one decision paid, from the quote the daemon

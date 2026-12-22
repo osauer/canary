@@ -291,13 +291,6 @@ func addInventoryFailureReason(err error) string {
 	return "read_failed"
 }
 
-// Quote only the nearest actual contracts for this expiry. The broker's
-// separate SecDef expiry/strike sets must never consume these three slots.
-func selectAddCall(ctx context.Context, side addSide, calls []ibkr.ResolvedOrderContract, spot float64, quote addQuote) rpc.AddCallCandidate {
-	row, _ := selectAddCallNear(ctx, side, calls, spot, quote)
-	return row
-}
-
 // addQuote reads one candidate's quote within ctx, which a round ends early
 // (selectAddCallNear).
 type addQuote func(context.Context, ibkr.ResolvedOrderContract) rpc.AddCallCandidate

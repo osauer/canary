@@ -12,8 +12,6 @@ import (
 	"strings"
 	"testing"
 	"time"
-
-	"github.com/osauer/canary/v4/internal/risk"
 )
 
 func TestCompactPositionsRiskOptionHealthAndHedge(t *testing.T) {
@@ -99,73 +97,6 @@ func TestCompactPositionsRiskOptionHealthAndHedge(t *testing.T) {
 	}
 	if out.SPYHedgeOffsetPct == nil || math.Abs(*out.SPYHedgeOffsetPct-25.0) > 0.01 {
 		t.Fatalf("SPY hedge offset = %v, want 25%%", out.SPYHedgeOffsetPct)
-	}
-}
-
-func TestCompactStressAlertPayloadAtLeastHalfSmallerThanFull(t *testing.T) {
-	t.Parallel()
-
-	now := time.Date(2026, 6, 3, 8, 45, 0, 0, time.UTC)
-	full := StressResult{
-		AsOf:               now,
-		Fingerprint:        Fingerprint{Version: StressFingerprintVersion, Key: "sha256:canary"},
-		SourceFingerprints: StressSourceFingerprints{Account: &Fingerprint{Version: AccountFingerprintVersion, Key: "sha256:account"}, Positions: &Fingerprint{Version: PositionsFingerprintVersion, Key: "sha256:positions"}, Regime: &Fingerprint{Version: RegimeFingerprintVersion, Key: "sha256:regime"}},
-		SourceHealth: []SourceHealth{
-			{Source: "account", Status: "ok", Fingerprint: &Fingerprint{Version: AccountFingerprintVersion, Key: "sha256:account"}, FingerprintStability: FingerprintStabilitySemanticBuckets},
-			{Source: "positions", Status: "ok", Fingerprint: &Fingerprint{Version: PositionsFingerprintVersion, Key: "sha256:positions"}, FingerprintStability: FingerprintStabilitySemanticBuckets},
-			{Source: "regime", Status: "partial", Fingerprint: &Fingerprint{Version: RegimeFingerprintVersion, Key: "sha256:regime"}, FingerprintStability: FingerprintStabilitySemanticBuckets, Notes: []string{"degraded clusters: gamma"}},
-		},
-		Policy:             "canary-default",
-		Action:             "watch",
-		MarketConfirmation: "partial",
-		PortfolioFit:       "high",
-		InputHealth:        "degraded",
-		Direction:          risk.DirectionDefensive,
-		Severity:           risk.SeverityWatch,
-		PlannerModeHint:    risk.PlannerModeStage,
-		PlannerReadiness:   risk.PlannerReadinessPrestage,
-		Summary:            "Freeze new risk and stage reductions.",
-		Portfolio:          StressPortfolioSummary{BaseCurrency: "USD", NetLiquidation: 100_000},
-		Market:             StressMarketSummary{RegimeVerdict: "Elevated stress watch", RankedClusters: 5, YellowClusters: 3},
-		NotExecution:       "Read-only stress snapshot; no orders are placed by Canary.",
-	}
-	for i := range 12 {
-		full.Signals = append(full.Signals, risk.Signal{
-			ID:        risk.SignalID("signal_" + string(rune('a'+i))),
-			Direction: risk.DirectionDefensive,
-			Severity:  risk.SeverityWatch,
-			Evidence:  "diagnostic signal evidence with threshold, observed value, blocked_by, target, and confidence notes",
-		})
-		severity := risk.SeverityObserve
-		if i == 0 {
-			severity = risk.SeverityWatch
-		}
-		full.Rows = append(full.Rows, StressRow{
-			Title:    "Diagnostic evidence row",
-			Severity: severity,
-			Guidance: "Full payload row used for detailed investigation after the one-call monitor path.",
-			Evidence: "row evidence includes context that alert view intentionally omits unless severity is actionable",
-		})
-		full.MarketIndicators = append(full.MarketIndicators, StressMarketIndicator{
-			Name:    "Indicator",
-			Status:  "amber",
-			AsOf:    "live",
-			Reading: "detailed market reading",
-			Comment: "full diagnostic comment for regime detail",
-		})
-	}
-
-	positions := PositionsResult{AsOf: now, Portfolio: &PositionsPortfolio{GreeksCoverage: 0, GreeksTotal: 0}}
-	fullBytes, err := json.Marshal(full)
-	if err != nil {
-		t.Fatalf("marshal full: %v", err)
-	}
-	alertBytes, err := json.Marshal(CompactStressAlert(&full, &positions))
-	if err != nil {
-		t.Fatalf("marshal alert: %v", err)
-	}
-	if len(alertBytes)*2 > len(fullBytes) {
-		t.Fatalf("alert canary payload = %d bytes, full = %d bytes; want alert at least 50%% smaller", len(alertBytes), len(fullBytes))
 	}
 }
 

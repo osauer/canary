@@ -21,8 +21,6 @@ import (
 const (
 	// ViewFull requests the complete result shape.
 	ViewFull = "full"
-	// ViewAlert requests the compact Stress alert projection.
-	ViewAlert = "alert"
 	// ViewDetail requests expanded detail from a supporting surface.
 	ViewDetail = "detail"
 	// ViewMonitor requests the compact regime-monitor projection.
@@ -34,43 +32,6 @@ const (
 	largeStaleOptionLossThresholdPct = -0.5
 	defaultRiskExposureLimit         = 5
 )
-
-// StressAlertResult is a bounded, alert-safe projection of Stress state. Empty
-// flags are not reassuring unless the carried source health is conclusive.
-type StressAlertResult struct {
-	AsOf               time.Time                `json:"as_of"`
-	Fingerprint        Fingerprint              `json:"fingerprint"`
-	SourceFingerprints StressSourceFingerprints `json:"source_fingerprints,omitzero"`
-	SourceHealth       []CompactSourceHealth    `json:"source_health,omitempty"`
-	Action             string                   `json:"action,omitempty"`
-	MarketConfirmation string                   `json:"market_confirmation,omitempty"`
-	PortfolioFit       string                   `json:"portfolio_fit,omitempty"`
-	// PortfolioAlertRelevant carries the producer-stamped relevance verdict
-	// through the alert view; see StressResult.PortfolioAlertRelevant.
-	PortfolioAlertRelevant *bool                      `json:"portfolio_alert_relevant,omitempty"`
-	InputHealth            string                     `json:"input_health,omitempty"`
-	Direction              risk.SignalDirection       `json:"direction,omitempty"`
-	Severity               risk.SignalSeverity        `json:"severity"`
-	PlannerModeHint        risk.PlannerMode           `json:"planner_mode_hint,omitempty"`
-	PlannerReadiness       risk.PlannerReadiness      `json:"planner_readiness,omitempty"`
-	Summary                string                     `json:"summary"`
-	PrimaryDrivers         []risk.SignalID            `json:"primary_drivers,omitempty"`
-	Portfolio              StressPortfolioSummary     `json:"portfolio"`
-	Market                 StressMarketSummary        `json:"market"`
-	OptionHealth           OptionHealthSummary        `json:"option_health"`
-	ProtectionCoverage     *ProtectionCoverageSummary `json:"protection_coverage,omitempty"`
-	SPYHedgeOffsetPct      *float64                   `json:"spy_hedge_offset_pct,omitempty"`
-	Flags                  []StressAlertFlag          `json:"flags,omitempty"`
-	Warnings               []string                   `json:"warnings,omitempty"`
-	NotExecution           string                     `json:"not_execution"`
-}
-
-// StressAlertFlag is one compact advisory finding.
-type StressAlertFlag struct {
-	Title     string               `json:"title"`
-	Direction risk.SignalDirection `json:"direction,omitempty"`
-	Severity  risk.SignalSeverity  `json:"severity"`
-}
 
 // RegimeMonitorResult is the compact regime lifecycle and indicator projection.
 type RegimeMonitorResult struct {
@@ -200,53 +161,6 @@ type OptionRiskLegSummary struct {
 	Warnings     []string  `json:"warnings,omitempty"`
 	Reasons      []string  `json:"reasons"`
 	AsOf         time.Time `json:"as_of,omitzero"`
-}
-
-// CompactStressAlert builds an alert-safe projection without changing the
-// authority or freshness of its source snapshots.
-func CompactStressAlert(c *StressResult, positions *PositionsResult) StressAlertResult {
-	if c == nil {
-		return StressAlertResult{}
-	}
-	out := StressAlertResult{
-		AsOf:                   c.AsOf,
-		Fingerprint:            c.Fingerprint,
-		SourceFingerprints:     c.SourceFingerprints,
-		SourceHealth:           compactSourceHealth(c.SourceHealth),
-		Action:                 c.Action,
-		MarketConfirmation:     c.MarketConfirmation,
-		PortfolioFit:           c.PortfolioFit,
-		PortfolioAlertRelevant: c.PortfolioAlertRelevant,
-		InputHealth:            c.InputHealth,
-		Direction:              c.Direction,
-		Severity:               c.Severity,
-		PlannerModeHint:        c.PlannerModeHint,
-		PlannerReadiness:       c.PlannerReadiness,
-		Summary:                c.Summary,
-		PrimaryDrivers:         c.PrimaryDrivers,
-		Portfolio:              c.Portfolio,
-		Market:                 c.Market,
-		Warnings:               c.Warnings,
-		NotExecution:           c.NotExecution,
-	}
-	for _, row := range c.Rows {
-		if row.Severity != "" && row.Severity != risk.SeverityObserve {
-			out.Flags = append(out.Flags, StressAlertFlag{
-				Title:     row.Title,
-				Direction: row.Direction,
-				Severity:  row.Severity,
-			})
-		}
-	}
-	if positions != nil {
-		health, legs := optionHealthAndFlaggedLegs(*positions, defaultRiskExposureLimit)
-		out.OptionHealth = health
-		out.OptionHealth.FlaggedLegsReturned = len(legs)
-		out.ProtectionCoverage = positions.ProtectionCoverage
-		out.Portfolio.ProtectionCoverage = nil
-		out.SPYHedgeOffsetPct = spyHedgeOffsetPct(*positions)
-	}
-	return out
 }
 
 // CompactRegimeMonitor builds the bounded monitor projection from a regime

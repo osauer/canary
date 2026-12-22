@@ -246,12 +246,6 @@ func sameContractBest(proposals []rpc.TradeProposal, rows []int) int {
 	return slices.MinFunc(rows, func(a, b int) int { return compareSameContract(proposals[a], proposals[b]) })
 }
 
-// mergeSameContractProposals merges the rows in place. channel says which
-// rows Canary places itself; nil treats every row as waiting for approval.
-func mergeSameContractProposals(proposals []rpc.TradeProposal, channel func(rpc.TradeProposal) sameContractChannel) {
-	mergeSameContractProposalsLatched(proposals, channel, false)
-}
-
 // sameContractStopFirst reports a stop that must stay live beside primary
 // while the drawdown brake is latched: the latch places a pre-authorised
 // stop at once, and a mandate reduction waits its full veto window, so

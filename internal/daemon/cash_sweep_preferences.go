@@ -84,12 +84,6 @@ func (s *Server) cashPreferencesLocked() rpc.CashSweepPreferences {
 		EffectivePriority: value, Source: source, Writable: s.policies.platformSettings.core != nil && s.policies.platformSettings.core.Health().Ready, AsOf: s.orderNow()}
 }
 
-func (s *Server) handleCashSweepPreferences() (*rpc.CashSweepPreferences, error) {
-	ctx, cancel := context.WithTimeout(context.Background(), unaryDeadline(rpc.MethodCashSweepPreferencesGet))
-	defer cancel()
-	return s.handleCashSweepPreferencesContext(ctx)
-}
-
 func (s *Server) handleCashSweepPreferencesContext(ctx context.Context) (*rpc.CashSweepPreferences, error) {
 	if s.policies.platformSettings == nil {
 		return nil, errBadRequest("runtime settings unavailable")

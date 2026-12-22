@@ -10,7 +10,6 @@ import (
 	"strings"
 	"time"
 
-	"github.com/osauer/canary/v4/internal/config"
 	"github.com/osauer/canary/v4/internal/dial"
 	"github.com/osauer/canary/v4/internal/rpc"
 	"github.com/osauer/canary/v4/internal/rpc/api"
@@ -369,20 +368,6 @@ type statusConcern struct {
 	Level statusConcernLevel
 }
 
-func statusVerdict(res rpc.HealthResult, cliVersion string) statusConcern {
-	concern := nextConcern(res, cliVersion)
-	switch {
-	case isHandshakeInFlight(res):
-		return statusConcern{Text: "STARTING", Level: statusConcernNotice}
-	case !res.Connected:
-		return statusConcern{Text: "OFFLINE", Level: statusConcernBad}
-	case (concern.Level == statusConcernWarn || concern.Level == statusConcernBad) && !isDataQualityConcern(concern):
-		return statusConcern{Text: "ATTENTION", Level: statusConcernWarn}
-	default:
-		return statusConcern{Text: "READY", Level: statusConcernNone}
-	}
-}
-
 func (e *Env) statusBadge(c statusConcern) string {
 	text := e.bold(c.Text)
 	switch c.Level {
@@ -408,91 +393,6 @@ func (e *Env) concernText(c statusConcern) string {
 	default:
 		return e.green(c.Text)
 	}
-}
-
-func nextConcern(res rpc.HealthResult, cliVersion string) statusConcern {
-	switch {
-	case res.GatewayPhase == rpc.GatewayPhaseBackendLinkDown:
-		return statusConcern{Text: "Gateway backend link is down (TWS API remains reachable)", Level: statusConcernBad}
-	case !res.Connected && res.LastError != "":
-		return statusConcern{Text: "Gateway offline: " + res.LastError, Level: statusConcernBad}
-	case isHandshakeInFlight(res):
-		return statusConcern{Text: "Gateway handshake still in progress", Level: statusConcernNotice}
-	case daemonVersionDrift(res.DaemonVersion, cliVersion):
-		return statusConcern{
-			Text:  fmt.Sprintf("CLI version %s differs from daemon %s; run `canary restart` to pick up the new binary", cliVersion, res.DaemonVersion),
-			Level: statusConcernWarn,
-		}
-	case len(res.DataFarms) > 0:
-		return statusConcern{Text: "Data farm issue: " + formatDataFarmsValue(res.DataFarms), Level: statusConcernWarn}
-	// Ranked below the farms it can be an artifact of: while a market-data
-	// farm is down, "the gateway refused this name" is a symptom of the
-	// outage, not of the account's subscriptions.
-	case len(res.MarketDataAccess) > 0:
-		return statusConcern{Text: "Market data access: " + formatMarketDataAccessValue(res.MarketDataAccess), Level: statusConcernWarn}
-	case firstSubsystemConcernText(res.Subsystems) != "":
-		return statusConcern{Text: "Subsystem issue: " + firstSubsystemConcernText(res.Subsystems), Level: statusConcernWarn}
-	case res.Connected && !rpc.IsLiveDataType(res.DataType):
-		return statusConcern{Text: "Market data is " + dataTypeLabel(res.DataType), Level: statusConcernWarn}
-	case res.Connected && res.GatewayTLS != res.NegotiatedTLS:
-		return statusConcern{
-			Text:  fmt.Sprintf("TLS fallback: configured %v, negotiated %v", res.GatewayTLS, res.NegotiatedTLS),
-			Level: statusConcernWarn,
-		}
-	case membersRefreshNeedsAttention(res.Members):
-		return statusConcern{Text: "SPX members refresh " + res.Members.RefreshState, Level: statusConcernWarn}
-	case res.Trading.Mode != config.TradingModeDisabled && res.Trading.Blocked:
-		return statusConcern{Text: "Trading blocked: " + firstTradingBlockerMessage(res.Trading), Level: statusConcernWarn}
-	case len(res.BackgroundTasks) > 0:
-		return statusConcern{Text: "Background work: " + formatBackgroundTasks(res.BackgroundTasks), Level: statusConcernNotice}
-	default:
-		return statusConcern{Text: "None", Level: statusConcernNone}
-	}
-}
-
-func firstSubsystemIssue(subs []rpc.SubsystemHealth) (rpc.SubsystemHealth, bool) {
-	for _, sub := range subs {
-		switch strings.ToLower(strings.TrimSpace(sub.Status)) {
-		case "degraded", "unavailable", "error":
-			return sub, true
-		}
-	}
-	return rpc.SubsystemHealth{}, false
-}
-
-func firstSubsystemConcernText(subs []rpc.SubsystemHealth) string {
-	sub, ok := firstSubsystemIssue(subs)
-	if !ok {
-		return ""
-	}
-	return formatSubsystemConcern(sub)
-}
-
-func formatSubsystemConcern(sub rpc.SubsystemHealth) string {
-	name := strings.TrimSpace(sub.Name)
-	if name == "" {
-		name = "unknown"
-	}
-	status := strings.TrimSpace(sub.Status)
-	if status == "" {
-		status = "unhealthy"
-	}
-	out := name + " " + status
-	if msg := strings.TrimSpace(sub.Message); msg != "" {
-		out += ": " + msg
-	}
-	return out
-}
-
-func firstTradingBlockerMessage(st rpc.TradingStatus) string {
-	if len(st.Blockers) == 0 {
-		return "local gate blocked"
-	}
-	return st.Blockers[0].Message
-}
-
-func isDataQualityConcern(c statusConcern) bool {
-	return c.Level == statusConcernWarn && strings.HasPrefix(c.Text, "Data quality:")
 }
 
 func daemonVersionDrift(daemonVersion, cliVersion string) bool {
@@ -599,10 +499,6 @@ func formatDataFarmsValue(farms []rpc.DataFarmHealth) string {
 	return strings.Join(parts, ", ")
 }
 
-// marketDataAccessNamed bounds how many refused route keys the one-line
-// status row names before collapsing the rest into a count.
-const marketDataAccessNamed = 3
-
 // A received delayed fallback is a delivery mode, not a new access failure.
 // Keep the observation visible without assigning a second health verdict.
 // Missing fallback evidence stays amber, even for an ordinarily delayed index.
@@ -616,23 +512,6 @@ func formatMarketDataAccessStatus(env *Env, items []rpc.MarketDataAccessHealth) 
 			text = env.yellow("CHECK · " + text)
 		}
 		parts = append(parts, text)
-	}
-	return strings.Join(parts, "; ")
-}
-
-// formatMarketDataAccessValue renders the route keys the gateway is currently
-// refusing market data for. It reports the observation and the window, never a
-// verdict about the account's entitlements: a name absent from this list was
-// not necessarily requested, and features holding cached results keep serving
-// while their key is listed.
-func formatMarketDataAccessValue(items []rpc.MarketDataAccessHealth) string {
-	parts := make([]string, 0, len(items))
-	for _, item := range items {
-		if len(parts) == marketDataAccessNamed && len(items) > marketDataAccessNamed {
-			parts = append(parts, fmt.Sprintf("+%d more", len(items)-marketDataAccessNamed))
-			break
-		}
-		parts = append(parts, formatMarketDataAccessItem(item))
 	}
 	return strings.Join(parts, "; ")
 }

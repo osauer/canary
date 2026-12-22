@@ -49,9 +49,6 @@ func TestRenderStatusNamesAPortThatDropsConnections(t *testing.T) {
 	if isHandshakeInFlight(*res) {
 		t.Fatal("a rejecting port is a verdict, not a handshake in flight")
 	}
-	if verdict := statusVerdict(*res, ""); verdict.Text != "OFFLINE" {
-		t.Fatalf("verdict %q", verdict.Text)
-	}
 
 	// Without the typed evidence the row still states the fact.
 	res.PortRejection = nil

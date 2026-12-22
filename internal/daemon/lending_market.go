@@ -70,12 +70,6 @@ func (s *Server) handleLendingMarket(ctx context.Context, req *rpc.Request) (*rp
 	return &rpc.LendingMarketResult{Kind: "lending_market", Symbols: symbols, Rows: rows}, nil
 }
 
-// lendingMarketRows admits at most a small pending batch per source family.
-// Every candidate still receives a row, so capacity cannot silently erase the
-// wider universe. Later reads replenish admission as the joined worker advances.
-func (s *Server) lendingMarketRows(bulk marketEventBorrowFeeEntry, health rpc.SourceHealth, symbols []string, now time.Time) []rpc.LendingMarketRow {
-	return s.lendingMarketRowsForFamily(bulk, health, symbols, now, "lending")
-}
 func (s *Server) lendingMarketRowsForFamily(bulk marketEventBorrowFeeEntry, health rpc.SourceHealth, symbols []string, now time.Time, family string, displayed ...[]string) []rpc.LendingMarketRow {
 	usable := borrowFeeFTPPolicyUsable(health) && !bulk.AsOf.IsZero() && !bulk.FetchedAt.IsZero() && !bulk.FetchedAt.After(now) && !bulk.AsOf.After(bulk.FetchedAt) && now.Sub(bulk.AsOf) <= 96*time.Hour
 	out := make([]rpc.LendingMarketRow, 0, len(symbols))

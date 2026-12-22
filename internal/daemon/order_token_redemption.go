@@ -9,29 +9,8 @@ import (
 	"time"
 
 	"github.com/osauer/canary/v4/internal/config"
-	"github.com/osauer/canary/v4/internal/daemon/corestore"
 	"github.com/osauer/canary/v4/internal/rpc"
 )
-
-func (s *Server) confirmPreviewTokenForPlace(token string) (orderPreviewTokenPayload, error) {
-	return s.confirmPreviewTokenForPlaceWithOrderID(token, 0, "preview token confirmed for broker place flow")
-}
-
-func (s *Server) confirmPreviewTokenForPlaceWithOrderID(token string, reservedOrderID int, message string) (orderPreviewTokenPayload, error) {
-	payload, err := s.verifyPreviewTokenForPlace(token)
-	if err != nil {
-		return orderPreviewTokenPayload{}, err
-	}
-
-	now := time.Now().UTC()
-	if s.now != nil {
-		now = s.now().UTC()
-	}
-	if err := s.orders.orderJournal.StagePreTransmit(payload.TokenID, payload.AuthorityEpoch, payload.SignerGeneration, reservedOrderID, corestore.ActionPlace, corestore.OriginDaemon, []orderJournalEvent{previewTokenConfirmedEvent(payload, reservedOrderID, now, message)}); err != nil {
-		return orderPreviewTokenPayload{}, fmt.Errorf("%w: %w", ErrTradingDisabled, err)
-	}
-	return payload, nil
-}
 
 func (s *Server) verifyPreviewTokenForPlace(token string) (orderPreviewTokenPayload, error) {
 	payload, err := s.verifyPreviewTokenForCurrentGate(token)

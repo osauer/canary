@@ -147,11 +147,6 @@ func (s *Server) LaunchURL() string {
 	return s.origin + "/?s=" + s.nonce
 }
 
-// Addr returns the bound loopback host:port.
-func (s *Server) Addr() string {
-	return s.addr
-}
-
 // Wait blocks until setup completes, the idle timer fires, or ctx cancels.
 // It returns only after an activation in flight has finished.
 func (s *Server) Wait(ctx context.Context) bool {

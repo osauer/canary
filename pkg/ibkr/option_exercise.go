@@ -139,10 +139,6 @@ func (c *Connection) exerciseOptionsForEpochGuarded(ctx context.Context, req Opt
 	return c.sendExerciseOptionsFrameGuarded(ctx, req, epoch, guard)
 }
 
-func (c *Connection) sendExerciseOptionsFrame(req OptionExerciseRequest, epoch uint64) error {
-	return c.sendExerciseOptionsFrameGuarded(context.Background(), req, epoch, nil)
-}
-
 func (c *Connection) sendExerciseOptionsFrameGuarded(ctx context.Context, req OptionExerciseRequest, epoch uint64, guard func() error) error {
 	msg, err := c.encodeExerciseOptionsMessage(req)
 	if err != nil {

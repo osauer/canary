@@ -12,7 +12,6 @@ import (
 	"io"
 	"maps"
 	"math"
-	"os"
 	"slices"
 	"sort"
 	"strings"
@@ -446,14 +445,6 @@ func defaultPlatformSettingsPath() (string, error) {
 	return stateio.DefaultTradingStatePath("platform-settings.json")
 }
 
-func newPlatformSettingsStore(path string) (*platformSettingsStore, error) {
-	s := &platformSettingsStore{path: path}
-	if err := s.load(); err != nil {
-		return nil, err
-	}
-	return s, nil
-}
-
 // bindCore switches the live store to SQLite authority. The legacy path is
 // deliberately ignored after binding; cutover imports happen before this
 // method and runtime never falls back to the old file.
@@ -484,23 +475,6 @@ func (s *platformSettingsStore) bindCore(ctx context.Context, core *corestore.St
 	return nil
 }
 
-func (s *platformSettingsStore) load() error {
-	raw, err := os.ReadFile(s.path)
-	if err != nil {
-		if errors.Is(err, os.ErrNotExist) {
-			s.data.Version = platformSettingsDocVersion
-			return nil
-		}
-		return fmt.Errorf("read platform settings: %w", err)
-	}
-	data, err := decodePlatformSettings(raw)
-	if err != nil {
-		return fmt.Errorf("decode platform settings: %w", err)
-	}
-	s.data = data
-	return nil
-}
-
 func (s *platformSettingsStore) snapshot() platformSettingsData {
 	if s == nil {
 		return platformSettingsData{Version: platformSettingsDocVersion}
@@ -508,21 +482,6 @@ func (s *platformSettingsStore) snapshot() platformSettingsData {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
 	return s.data
-}
-
-// tradingControlGeneration returns the durable generation of the runtime
-// controls that can change whether a broker write is permitted: freeze and
-// the TWS order control (its switch and its paper proof); the four limit
-// overrides it once also covered are retired. It is a store property rather
-// than an RPC revision so wire guards can compare one monotonic value without
-// depending on publication timing at another surface.
-func (s *platformSettingsStore) tradingControlGeneration() uint64 {
-	if s == nil {
-		return 0
-	}
-	s.mu.RLock()
-	defer s.mu.RUnlock()
-	return s.data.TradingControlGeneration
 }
 
 // tradingControlSnapshot returns base with the exact control generation

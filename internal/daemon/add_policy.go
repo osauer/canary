@@ -184,8 +184,6 @@ func (s *Server) addSide(right string) addSide {
 	return addSide{right: "C", horizons: p.Calls}
 }
 
-func defaultAddSide(right string) addSide { return (*Server)(nil).addSide(right) }
-
 func (a addSide) noun() string {
 	if a.right == "P" {
 		return "put"

@@ -77,13 +77,6 @@ func (w *gatewayAppWatch) clearAbsentLocked() {
 	}
 }
 
-// polling reports whether the process-list poller is running.
-func (w *gatewayAppWatch) polling() bool {
-	w.mu.Lock()
-	defer w.mu.Unlock()
-	return w.stop != nil
-}
-
 // lookup runs one bounded process-list query and caches it. Caller must not
 // hold w.mu.
 func (w *gatewayAppWatch) lookup(ctx context.Context, now time.Time) (discover.IBKRApp, bool) {

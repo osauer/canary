@@ -79,26 +79,14 @@ var tagRE = regexp.MustCompile(`<[^>]*>`)
 // sector column is located by name rather than by a fixed position.
 var headerCellRE = regexp.MustCompile(`(?s)<th[^>]*>(.*?)</th>`)
 
-// ParseHTML extracts the S&P-500 ticker list from a Wikipedia
-// "List of S&P 500 companies" page body. The result is uppercase,
-// deduplicated, and sorted ascending — the form members_data.go's
-// generator and the daemon's runtime refresher both expect.
-//
-// Returns an error when the constituents table can't be located or
-// when no candidate rows survive (Wikipedia page restructure). The
-// MinMembers / MaxMembers sanity bound is NOT enforced here — that's
-// the caller's job because the two callers (release script,
-// runtime refresher) handle a bounds-fail differently (script
-// log.Fatals; daemon warns and falls back).
-func ParseHTML(html []byte) ([]string, error) {
-	members, _, err := ParseHTMLWithSectors(html)
-	return members, err
-}
-
 // ParseHTMLWithSectors extracts the ticker list and, when the table carries a
 // "GICS Sector" column, each ticker's GICS sector. A page without that column
 // still yields the members with an empty sector map, so the membership path
 // never depends on the classification path.
+//
+// It fails when the constituents table can't be located or no candidate row
+// survives. The MinMembers / MaxMembers sanity bound is the caller's job: the
+// release-time generator stops on a miss, the daemon warns and falls back.
 func ParseHTMLWithSectors(html []byte) ([]string, map[string]string, error) {
 	tbl := constituentsTableRE.FindSubmatch(html)
 	if tbl == nil {
@@ -164,23 +152,11 @@ func ParseHTMLWithSectors(html []byte) ([]string, map[string]string, error) {
 	return slices.Clip(out), sectors, nil
 }
 
-// FetchAndParse pulls the constituent list from url (typically
-// WikipediaURL) and parses it. Returns the symbols plus the wall-clock
-// time the fetch completed (UTC) — the latter is what callers stamp
-// into their on-disk envelope as the as_of key.
-//
-// Network errors, non-200 responses, and parse failures all surface as
-// errors; sanity-bound enforcement (MinMembers ≤ N ≤ MaxMembers) is the
-// CALLER's job because release-time and runtime want different
-// behaviour on bounds-fail. Request identity follows the shared anonymous
-// public-data policy used by both runtime and release-time collection.
-func FetchAndParse(ctx context.Context, url string) ([]string, time.Time, error) {
-	symbols, _, asOf, err := FetchAndParseWithSectors(ctx, url)
-	return symbols, asOf, err
-}
-
-// FetchAndParseWithSectors is FetchAndParse plus the GICS sector map the same
-// page carries. One round-trip serves both membership and classification.
+// FetchAndParseWithSectors downloads url and returns its members, their GICS
+// sectors and the UTC time the fetch completed, which callers stamp as as_of.
+// One round-trip serves both membership and classification. Network errors,
+// non-200 responses and parse failures surface as errors; bounds are the
+// caller's job, as for ParseHTMLWithSectors.
 func FetchAndParseWithSectors(ctx context.Context, url string) ([]string, map[string]string, time.Time, error) {
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, url, nil)
 	if err != nil {

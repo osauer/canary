@@ -82,17 +82,6 @@ func (c *retainedFlexCache) lock(ctx context.Context) error {
 	}
 }
 
-// parse shares the same pure parser with readers that have already hashed the
-// files and checked them against the accepted SQLite inventory. Those callers
-// still recheck inventory, query and account authority before serving evidence.
-func (c *retainedFlexCache) parse(ctx context.Context, files []statementProjectionFile) ([]flexstmt.Statement, error) {
-	if err := c.lock(ctx); err != nil {
-		return nil, err
-	}
-	defer func() { <-c.gate }()
-	return c.parseLocked(ctx, files)
-}
-
 func (c *retainedFlexCache) parseLocked(ctx context.Context, files []statementProjectionFile) ([]flexstmt.Statement, error) {
 	names := make([]string, len(files))
 	for i, file := range files {

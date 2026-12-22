@@ -73,15 +73,6 @@ func (c *Connection) raiseOrderIDFloor(floor int) {
 	c.reqIDMu.Unlock()
 }
 
-func (c *Connection) observeNextValidOrderID(id int) {
-	if id <= 0 || id > maxProtoInt32 {
-		return
-	}
-	c.reqIDMu.Lock()
-	c.observeNextValidOrderIDLocked(id)
-	c.reqIDMu.Unlock()
-}
-
 func (c *Connection) observeNextValidOrderIDAtEpoch(id int, epoch uint64) {
 	if id <= 0 || id > maxProtoInt32 {
 		return

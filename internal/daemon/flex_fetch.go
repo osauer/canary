@@ -664,37 +664,12 @@ func dateOnlyUTC(value time.Time) time.Time {
 	return time.Date(value.Year(), value.Month(), value.Day(), 0, 0, 0, 0, time.UTC)
 }
 
-// retainFlexStatement accepts every complete, typed broker report, even when
-// its coverage date or generation timestamp has not advanced. IBKR activity
-// reports are business-day reports, and the configured query may change while
-// IBKR keeps the same generation timestamp. Exact bytes reuse retained
-// evidence; changed bytes at the same generation are retained as the latest
-// query result. Strictly older broker generations remain rejected.
-func retainFlexStatement(raw []byte) (flexFetchOutcome, error) {
-	return retainFlexStatementSelected(context.Background(), raw, flexEvidenceSelection{IncludeAll: true})
-}
-
 func (s *Server) retainFlexStatementForQuery(ctx context.Context, raw []byte, queryFingerprint string, historical bool) (flexFetchOutcome, error) {
 	selection := s.flexEvidenceSelection()
 	if !validFlexQueryFingerprint(queryFingerprint) || selection.ActiveQueryFingerprint != queryFingerprint {
 		return flexFetchOutcome{}, &flexFetchFailure{reason: rpc.ReconReportReasonAuthorityUnavailable, retryable: true, detail: "Flex query generation changed during retention"}
 	}
 	return retainFlexStatementAgainst(ctx, raw, selection, historical, s.loadCachedRetainedFlexStatements)
-}
-
-func retainFlexStatementSelected(ctx context.Context, raw []byte, selection flexEvidenceSelection) (flexFetchOutcome, error) {
-	return retainFlexStatementWithGenerationPolicy(ctx, raw, selection, false)
-}
-
-// Historical reports may be broker-cached before a newly generated
-// annual report. Their generation must advance their own account/date-range scope,
-// not the generation of an unrelated date range. Ordinary fetches retain the
-// global freshness guard. Historical FX acquisition and Edge's statement
-// chunks use this: IBKR can re-serve a range's earlier generation.
-func retainFlexStatementWithGenerationPolicy(ctx context.Context, raw []byte, selection flexEvidenceSelection, historical bool) (flexFetchOutcome, error) {
-	return retainFlexStatementAgainst(ctx, raw, selection, historical, func(ctx context.Context) ([]flexstmt.Statement, []string, error) {
-		return loadRetainedFlexStatementsContextSelected(ctx, nil, selection)
-	})
 }
 
 // retainFlexStatementAgainst judges raw against the statements already
@@ -1138,23 +1113,6 @@ func flexReasonMessage(reason string) string {
 	default:
 		return ""
 	}
-}
-
-// loadRetainedFlexStatements parses every retained raw statement, newest
-// file first. A file that no longer parses is reported, never skipped
-// silently.
-func loadRetainedFlexStatements() ([]flexstmt.Statement, []string, error) {
-	return loadRetainedFlexStatementsContextSelected(context.Background(), nil, flexEvidenceSelection{IncludeAll: true})
-}
-
-func loadRetainedFlexStatementsContextSelected(ctx context.Context, checkpoint func(string) error, selection flexEvidenceSelection) ([]flexstmt.Statement, []string, error) {
-	return loadRetainedFlexStatementsWith(ctx, checkpoint, selection, nil, func(ctx context.Context, path string) ([]flexstmt.Statement, error) {
-		data, err := os.ReadFile(path)
-		if err != nil {
-			return nil, err
-		}
-		return flexstmt.ParseContext(ctx, data)
-	})
 }
 
 func loadRetainedFlexStatementsWith(ctx context.Context, checkpoint func(string) error, selection flexEvidenceSelection, prepare func([]string), read func(context.Context, string) ([]flexstmt.Statement, error)) ([]flexstmt.Statement, []string, error) {

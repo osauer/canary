@@ -226,12 +226,6 @@ func splitRulebookKey(key string) (table, leaf string) {
 	return "", key
 }
 
-// DefaultRulebookPolicyTOML renders Canary's Rulebook defaults as the
-// complete, commented file Canary materializes.
-func DefaultRulebookPolicyTOML() ([]byte, error) {
-	return RulebookPolicyTemplate(rulebookEditRelease), nil
-}
-
 func rulebookPolicyTOMLMap(p risk.RulebookPolicy) (map[string]any, error) {
 	var buf bytes.Buffer
 	if err := toml.NewEncoder(&buf).Encode(p); err != nil {

@@ -146,17 +146,6 @@ func edgeOptionNextOffset(options rpc.EdgeOptionReview) *int {
 // edgeMoneyWidth right-aligns money cells; "-€ 13,716.62" is 12 cells.
 const edgeMoneyWidth = 13
 
-// renderEdgeText projects the typed Edge result in the desk layout shared
-// with brief and stress: a title line, the headline, then labelled
-// sections separated by blank lines. Money goes through the house
-// formatter everywhere, including the headline, which is composed here from
-// the typed pattern the daemon selected. The daemon's own prose headline is
-// shown only when no pattern is selected, because that text explains a gate
-// and carries no amounts.
-func renderEdgeText(env *Env, result rpc.EdgeResult) {
-	renderEdgeView(env, result, false, rpc.MaxEdgeOptionResults)
-}
-
 // renderEdgeView is renderEdgeText plus, when the reader paged the option
 // lists, the page's rows of each list and the command for the next page.
 // The default view keeps its overview and says how to read further rows.

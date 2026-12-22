@@ -803,16 +803,6 @@ func edgePublicationStatus(windows map[string]edgecore.Result, fetchFailures int
 	return rpc.EdgeStateCurrent, ""
 }
 
-func edgeStatementsForScope(statements []flexstmt.Statement, scope stateio.BrokerScope) []flexstmt.Statement {
-	out := make([]flexstmt.Statement, 0, len(statements))
-	for _, statement := range statements {
-		if strings.EqualFold(strings.TrimSpace(statement.AccountID), strings.TrimSpace(scope.Account)) {
-			out = append(out, statement)
-		}
-	}
-	return out
-}
-
 func edgeScopeFingerprint(scope stateio.BrokerScope) string {
 	h := sha256.New()
 	h.Write([]byte("canary.edge.scope.v1"))
@@ -1597,16 +1587,6 @@ func orderEdgeOptionOpenPositions(in []edgecore.OptionOpenPosition) []edgecore.O
 		}
 	}
 	return out
-}
-
-func selectEdgeOptionEpisodes(in []edgecore.OptionEpisode, limit int) []edgecore.OptionEpisode {
-	ranked := rankEdgeOptionEpisodes(in, limit)
-	return ranked[:min(len(ranked), max(limit, 0))]
-}
-
-func selectEdgeOptionOpenPositions(in []edgecore.OptionOpenPosition, limit int) []edgecore.OptionOpenPosition {
-	ranked := rankEdgeOptionOpenPositions(in, limit)
-	return ranked[:min(len(ranked), max(limit, 0))]
 }
 
 func rankEdgeOptionEpisodes(in []edgecore.OptionEpisode, seat int) []edgecore.OptionEpisode {

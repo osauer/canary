@@ -19,24 +19,6 @@ import (
 	ibkrlib "github.com/osauer/canary/v4/pkg/ibkr"
 )
 
-func (e *proposalEngine) generate(ctx context.Context, policy protectionPolicy, status rpc.ProtectionPolicyStatus, acct *rpc.AccountResult, pos *rpc.PositionsResult, sources rpc.TradeProposalSourceFingerprints, marketEvents *rpc.MarketEventsResult, scope stateio.BrokerScope, now time.Time) ([]rpc.TradeProposal, []thetaSuppression) {
-	proposals, suppressions, _, _, _, _ := e.generateBook(ctx, policy, status, acct, pos, sources, marketEvents, scope, now)
-	e.mergeSameContract(proposals)
-	return proposals, suppressions
-}
-
-// generateBook is generate with the book's standing protection records: the
-// held long options the engine skips as hedges are returned beside the
-// proposals, so a consumer can show a hedge as what it is instead of nothing.
-// The fourth value is the premium budget governor's status, nil while its
-// bucket is not enabled; the fifth the mandate's forced-reduction status,
-// nil while the constitution carries no [mandate]; the sixth the core
-// sleeve's row status, nil while it carries no [mandate.core].
-func (e *proposalEngine) generateBook(ctx context.Context, policy protectionPolicy, status rpc.ProtectionPolicyStatus, acct *rpc.AccountResult, pos *rpc.PositionsResult, sources rpc.TradeProposalSourceFingerprints, marketEvents *rpc.MarketEventsResult, scope stateio.BrokerScope, now time.Time) ([]rpc.TradeProposal, []thetaSuppression, []rpc.OptionHedge, *rpc.TradeProposalBudgetStatus, *rpc.TradeProposalMandateStatus, *rpc.TradeProposalCoreStatus) {
-	out, suppressions, hedges, budget, mandateStatus, coreStatus, _ := e.generateBookWithStrategies(ctx, policy, status, acct, pos, sources, marketEvents, scope, now)
-	return out, suppressions, hedges, budget, mandateStatus, coreStatus
-}
-
 // generateBookWithStrategies is generateBook with a seventh value: every
 // other register entry's row status, by id (core_rebalance.go).
 func (e *proposalEngine) generateBookWithStrategies(ctx context.Context, policy protectionPolicy, status rpc.ProtectionPolicyStatus, acct *rpc.AccountResult, pos *rpc.PositionsResult, sources rpc.TradeProposalSourceFingerprints, marketEvents *rpc.MarketEventsResult, scope stateio.BrokerScope, now time.Time) ([]rpc.TradeProposal, []thetaSuppression, []rpc.OptionHedge, *rpc.TradeProposalBudgetStatus, *rpc.TradeProposalMandateStatus, *rpc.TradeProposalCoreStatus, []rpc.TradeProposalCoreStatus) {
@@ -1298,16 +1280,6 @@ type optionExitRowContext struct {
 	expiryCloseDTE int
 	underlying     float64
 	highWater      risk.OptionExitHighWater
-}
-
-// evaluateOptionExit evaluates a row whose quote was requested, under the
-// standard Rulebook expiry act level, with no underlying price or carried
-// high water.
-func evaluateOptionExit(cfg protectionTrailOptionPolicy, row rpc.PositionView, now time.Time, directionalIntent, standalone, roleAllowed bool, lossExitPct float64) risk.OptionExitDecision {
-	return evaluateOptionExitRow(cfg, row, now, optionExitRowContext{
-		directionalIntent: directionalIntent, standalone: standalone, roleAllowed: roleAllowed,
-		lossExitPct: lossExitPct, expiryCloseDTE: risk.DefaultRulebookPolicy().RunwayActDTE,
-	})
 }
 
 func evaluateOptionExitRow(cfg protectionTrailOptionPolicy, row rpc.PositionView, now time.Time, rc optionExitRowContext) risk.OptionExitDecision {

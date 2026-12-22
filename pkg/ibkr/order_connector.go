@@ -783,24 +783,6 @@ func (c *Connector) notifyOrderErrorLifecycleUnderBarrier(origin ConnectorSessio
 	c.dispatchOrderLifecycleUnderBarrier(origin, ev, c.SessionReceiptCurrent(origin))
 }
 
-func (c *Connector) dispatchOrderLifecycle(ev OrderLifecycleEvent) {
-	c.mu.RLock()
-	conn := c.conn
-	c.mu.RUnlock()
-	epoch := uint64(0)
-	if conn != nil {
-		epoch = conn.BrokerSessionEpoch()
-	}
-	c.dispatchOrderLifecycleFrom(ConnectorSessionBinding{connector: c, connection: conn, epoch: epoch}, ev)
-}
-
-func (c *Connector) dispatchOrderLifecycleFrom(origin ConnectorSessionBinding, ev OrderLifecycleEvent) {
-	c.publicationBarrier.RLock()
-	defer c.publicationBarrier.RUnlock()
-	defer c.rlockEvidenceForOrderFrame(ev.Type)()
-	c.dispatchOrderLifecycleUnderBarrier(origin, ev, c.SessionReceiptCurrent(origin))
-}
-
 func (c *Connector) dispatchOrderLifecycleUnderBarrier(origin ConnectorSessionBinding, ev OrderLifecycleEvent, current bool) {
 	c.dispatchOrderLifecycleReceiptUnderBarrier(origin, ev, current, false)
 }

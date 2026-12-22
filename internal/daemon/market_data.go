@@ -194,12 +194,6 @@ func (s *Server) fetchMarketHistoryDays(ctx context.Context, p rpc.MarketHistory
 	})
 }
 
-// fetchMarketHistory composes acquisition and selection around the broker reader;
-// the reader owns exact contract resolution and session continuity.
-func fetchMarketHistory(ctx context.Context, p rpc.MarketHistoryParams, tailDays int, now time.Time, fetch func(context.Context, broker.Instrument, int, string, time.Duration) (broker.BarSeries, error)) (*rpc.MarketHistoryResult, error) {
-	return readMarketHistoryBars(ctx, p, tailDays, now, fetch, false)
-}
-
 // fetchRetainedMarketHistory is fetchMarketHistory for the retained record:
 // a 1D read also keeps the earlier days the broker sent while finding its
 // session. The record holds twenty venue dates, and an intraday baseline

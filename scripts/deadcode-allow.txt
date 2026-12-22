@@ -1,0 +1,31 @@
+# Functions outside test files that no shipped command reaches, and why each
+# stays. Read by scripts/check-deadcode.sh.
+
+# encoding/json calls it by reflection
+internal/risk/alert_candidate.go AlertCoverage.UnmarshalJSON
+
+# pkg/canarytest and pkg/canary serve these to client programs
+internal/daemon/cash_policy_file.go CashPolicyFile.Call
+internal/daemon/cash_policy_file.go CashPolicyFile.Close
+internal/daemon/cash_policy_file.go OpenCashPolicyFile
+internal/mcp/catalogue.go Lookup
+internal/mcp/catalogue.go ToolCallTimeout
+
+# tests in another package call these, so a _test.go file cannot hold them
+internal/cli/cli.go Commands
+internal/core/core.go Measure
+internal/daemon/alertshadow/testseams.go BrokerScopeForTest
+internal/daemon/alertshadow/testseams.go RulebookModeTestResult
+internal/daemon/briefview/narrative.go NewTopic
+internal/daemon/corestore/store.go SetTestFastSync
+internal/daemon/earnings/testseams.go NewTerminalStoreForTest
+internal/daemon/regimecore/testseams.go NewPublicSourceStatusError
+internal/daemon/regimecore/testseams.go NewSnapshotCacheForTest
+internal/daemon/regimecore/testseams.go SetTreasuryBillRatesXMLURLForTest
+internal/daemon/regimecore/testseams.go SetTreasuryHTTPClientForTest
+internal/marketcal/simulated.go ClearSimulatedSessions
+internal/risk/rulebook.go WatchOnlyRule
+internal/rpc/method.go DeclaredMethods
+internal/rpc/method.go RequestType
+internal/rpc/method_timing.go MethodTimings
+internal/strategy/groups.go InferPositionStrategies

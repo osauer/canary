@@ -1177,12 +1177,6 @@ func cashSweepNLV(acct *rpc.AccountResult) *float64 {
 	return new(acct.NetLiquidation)
 }
 
-// cashSweepLedger reads cash per currency from a current one-shot account
-// ledger: the non-base rows and the base row. Anything less is unavailable.
-func cashSweepLedger(acct *rpc.AccountResult) (string, map[string]cashSweepLedgerRow, string) {
-	return cashSweepLedgerAt(acct, time.Now().UTC())
-}
-
 func cashSweepLedgerAt(acct *rpc.AccountResult, now time.Time) (string, map[string]cashSweepLedgerRow, string) {
 	if acct == nil || !currentPortfolioAuthority(acct.Authority) || acct.AccountID != acct.Authority.Scope.AccountID {
 		return "", nil, "the account summary is not current for the connected account; cash is unavailable, not zero"

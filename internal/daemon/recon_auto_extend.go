@@ -197,11 +197,6 @@ func autoExtendHoldFor(policyStatus string, pol *risk.Constitution, rep *rpc.Rec
 	return autoExtendHold{}, false
 }
 
-func autoExtendEligible(policyStatus string, pol *risk.Constitution, rep *rpc.ReconResult, now time.Time) bool {
-	_, held := autoExtendHoldFor(policyStatus, pol, rep, now)
-	return !held
-}
-
 func statementsHealthOK(health []rpc.SourceHealth) bool {
 	for _, row := range health {
 		if row.Source == "statements" {

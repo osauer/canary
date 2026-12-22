@@ -117,9 +117,6 @@ func NewHoldings(raw []string) Holdings {
 // vocabulary says.
 func (h Holdings) Holds(root string) bool { return h.tickers[root] }
 
-// Count is the number of distinct roots on the list.
-func (h Holdings) Count() int { return len(h.tickers) }
-
 // Mask replaces every current holding named in message with "[holding]".
 func (h Holdings) Mask(message string) string {
 	if h.pattern == nil {

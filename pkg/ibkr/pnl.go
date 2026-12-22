@@ -573,20 +573,6 @@ func (c *Connector) MaybeResubscribeStaleDailyPnL(marketOpen bool) bool {
 	return c.rebuildPnLForSession(origin, reqID)
 }
 
-// forceResubscribeDailyPnL tears down and re-issues the account and per-position
-// daily-P&L subscriptions, preserving the same account/conId set. Unlike the
-// idempotent SubscribeAccountPnL / SubscribePositionDailyPnL, it revives a
-// stream the gateway has stopped feeding: the cache identity is cleared first so
-// the idempotency guards re-arm, then the old wire subscriptions are cancelled
-// and fresh ones requested. Inbound frames from the cancelled reqIDs are ignored
-// by handlePnL (reqID mismatch), so no stale frame races the rebuild.
-func (c *Connector) forceResubscribeDailyPnL() {
-	origin, ok := c.CaptureSession()
-	if ok {
-		c.forceResubscribeDailyPnLForSession(origin)
-	}
-}
-
 func (c *Connector) forceResubscribeDailyPnLForSession(origin ConnectorSessionBinding) {
 	c.rebuildPnLForSession(origin, 0)
 }

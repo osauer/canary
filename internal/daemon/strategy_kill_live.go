@@ -167,10 +167,6 @@ func (b liveMarkBinding) holds(m liveMark) bool {
 	return m.Strategy == b.strategy && strings.EqualFold(strings.TrimSpace(m.Account), b.account) && m.Mode == b.mode && m.ConID == b.conID
 }
 
-// legacyLiveMarkScope is where v3.25.4 and earlier kept a strategy's
-// marks, for every account alike. Nothing reads it as a measure.
-func legacyLiveMarkScope(id string) string { return "strategy/" + id }
-
 func liveMarkKey(id, session string) string { return "strategy:" + id + ":" + session + ":mark" }
 
 // liveMarks reads the binding's marks in the order they were written.

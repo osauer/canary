@@ -378,33 +378,6 @@ func (c *Connection) rlockPublication() func() {
 	return c.publicationBarrier.RUnlock
 }
 
-func (c *Connection) lockBrokerScopeChange() func() {
-	if c == nil {
-		return func() {}
-	}
-	if c.publicationBarrier != nil {
-		c.publicationBarrier.Lock()
-	}
-	if c.evidenceBarrier != nil {
-		c.evidenceBarrier.RLock()
-	}
-	return func() {
-		if c.evidenceBarrier != nil {
-			c.evidenceBarrier.RUnlock()
-		}
-		if c.publicationBarrier != nil {
-			c.publicationBarrier.Unlock()
-		}
-	}
-}
-
-// handleAccountSummary processes account summary updates from IBKR
-func (c *Connection) handleAccountSummary(fields []string) {
-	unlockEvidence := c.lockBrokerScopeChange()
-	defer unlockEvidence()
-	c.handleAccountSummaryUnderBrokerScopeLease(fields)
-}
-
 // handleAccountSummaryUnderBrokerScopeLease applies one summary row while the
 // caller owns publication W and evidence R. The inbound dispatcher additionally
 // owns the exact-generation read lease in publication-before-inbound order.
@@ -1364,15 +1337,6 @@ func (c *Connection) WaitForAccountSummaryEnd(timeout time.Duration) error {
 	case <-time.After(timeout):
 		return fmt.Errorf("timeout waiting for account summary end")
 	}
-}
-
-// awaitAccountSummarySnapshot blocks until the gateway emits
-// accountSummaryEnd for reqID (or timeout elapses) and returns only the
-// rows that arrived for that request. The isolation matters: the shared
-// accountSummary map is also fed by the streaming reqAccountUpdates
-// subscription, so unrelated updates cannot overwrite this request snapshot.
-func (c *Connection) awaitAccountSummarySnapshot(reqID int, timeout time.Duration) (map[string]string, AccountSettlementObservation, error) {
-	return c.awaitAccountSummarySnapshotContext(context.Background(), reqID, timeout)
 }
 
 func (c *Connection) awaitAccountSummarySnapshotContext(ctx context.Context, reqID int, timeout time.Duration) (map[string]string, AccountSettlementObservation, error) {

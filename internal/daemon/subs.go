@@ -573,14 +573,6 @@ func (m *subManager) heldKeys() []string {
 	return out
 }
 
-// activeCount reports the number of distinct symbols currently held by
-// the manager. Used by tests; safe to call concurrently.
-func (m *subManager) activeCount() int {
-	m.subsMu.Lock()
-	defer m.subsMu.Unlock()
-	return len(m.subs)
-}
-
 // buildFrame projects a cached quote into the wire frame shape, using nil
 // pointers for fields the broker hasn't delivered yet. Note: the original
 // code lifted on `!= 0` for all fields, but bid/ask/last only carry positive

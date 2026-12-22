@@ -167,15 +167,6 @@ func (c *policyCheckContext) capWhere(cp policyCheckCap) string {
 	return ""
 }
 
-// PolicyCheckRuleIDs lists the catalogue's rule ids in order.
-func PolicyCheckRuleIDs() []string {
-	out := make([]string, 0, len(policyCheckCatalogue))
-	for _, r := range policyCheckCatalogue {
-		out = append(out, r.id)
-	}
-	return out
-}
-
 func checkFileRefused(c *policyCheckContext) []policyCheckHit {
 	var out []policyCheckHit
 	for _, src := range c.sources() {

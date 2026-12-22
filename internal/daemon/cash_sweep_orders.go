@@ -50,32 +50,6 @@ func cashSweepBondSession(line *ibkrlib.BondContractDetails, instrument string, 
 	return nil
 }
 
-// cashSweepAssumedSession is the instrument's assumed session (A5) for the
-// days from now: one window a weekday, holidays not modelled.
-func cashSweepAssumedSession(instrument string, now time.Time) *rpc.BondSession {
-	conv, ok := cashSweepInstrumentConventions[instrument]
-	if !ok || conv.TimeZone == "" {
-		return nil
-	}
-	loc, err := time.LoadLocation(conv.TimeZone)
-	if err != nil {
-		return nil
-	}
-	s := &rpc.BondSession{Source: rpc.BondSessionSourceAssumed, Label: conv.SessionLabel + " (assumed hours)", TimeZone: conv.TimeZone}
-	local := now.In(loc)
-	today := time.Date(local.Year(), local.Month(), local.Day(), 0, 0, 0, 0, loc)
-	for i := range cashSweepAssumedSessionDays {
-		day := today.AddDate(0, 0, i)
-		if day.Weekday() == time.Saturday || day.Weekday() == time.Sunday {
-			continue
-		}
-		open := time.Date(day.Year(), day.Month(), day.Day(), conv.Open/100, conv.Open%100, 0, 0, loc)
-		closeAt := time.Date(day.Year(), day.Month(), day.Day(), conv.Close/100, conv.Close%100, 0, 0, loc)
-		s.Windows = append(s.Windows, rpc.BondSessionWindow{Open: open.UTC(), Close: closeAt.UTC()})
-	}
-	return s
-}
-
 // bondSessionAt reads a bond session at an instant the way readiness reads
 // an exchange calendar: open inside a window, closed before the next one
 // (with its open), unknown past the last window the session names.
@@ -333,11 +307,6 @@ func cashSweepNotionalBlockers(notional, rate, capBase float64) []rpc.TradingBlo
 			Action:  "Refresh proposals; the next cycle sizes the order at the current price."}}
 	}
 	return nil
-}
-
-// admits reports whether a preview is inside the exception.
-func (x closeReduceOnlyException) admits(preview *rpc.OrderPreviewResult) bool {
-	return preview != nil && len(x.previewBlockers(preview)) == 0
 }
 
 // cashSweepBondAdmitted reports whether a BOND preview belongs to a

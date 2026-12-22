@@ -254,14 +254,6 @@ func (s *Server) prepareReduce(ctx context.Context, p rpc.TradeProposalReducePar
 	return prep, blockers, nil
 }
 
-// reduceTargetRow resolves the holding a single reduction names. A long
-// option held against a sold one is reduced with it, as whole units of the
-// strategy, never alone (proposal_strategy_legs.go); contracts of it held
-// outside the strategy are a line of their own, which reduces alone.
-func reduceTargetRow(pos *rpc.PositionsResult, conID int, symbol string) (rpc.PositionView, []rpc.TradingBlocker) {
-	return reduceTargetRowWithCover(pos, pos, conID, symbol)
-}
-
 func reduceTargetRowWithCover(pos, coverPos *rpc.PositionsResult, conID int, symbol string) (rpc.PositionView, []rpc.TradingBlocker) {
 	row, blockers := findReducePosition(pos, conID, symbol)
 	if len(blockers) > 0 {

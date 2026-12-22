@@ -280,16 +280,6 @@ func (s *Server) startRegimeRefreshLoop(ctx context.Context) {
 	})
 }
 
-// regimeRefreshLoop is the loop the daemon runs for its whole life: the
-// scheduler below on this daemon's cache and wake channel. Each tick first
-// writes the Edge session record the held snapshot owes, so a session gets
-// its record from the daemon's own work and not from whoever reads Regime
-// that evening.
-func (s *Server) regimeRefreshLoop(ctx context.Context, pollEvery time.Duration, ready func() bool, refresh regimecore.SnapshotRefreshFunc) {
-	runRegimeRefreshLoop(ctx, s.regime.regimeSnapshots, pollEvery, regimeSnapshotRefreshAhead, s.regimeRefreshWakeChannel(), ready, refresh,
-		func() { s.recordHeldEdgeSessionStamp(ctx) })
-}
-
 // regimeRefreshGatewayReady is a non-triggering readiness read. The scheduler
 // must not race cold-start discovery or create a reconnect loop of its own;
 // normal connection ownership will make the next poll eligible.

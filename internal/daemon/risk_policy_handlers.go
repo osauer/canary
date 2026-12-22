@@ -603,12 +603,6 @@ func (s *Server) riskPolicyBrakeFor(draft rpc.OrderDraft, position rpc.OrderPosi
 	return nil, nil
 }
 
-// riskPolicyBrakeError is the brake as the admission and wire-guard checks
-// report it: a trading-disabled error carrying the blocker's words.
-func (s *Server) riskPolicyBrakeError(draft rpc.OrderDraft, position rpc.OrderPositionImpact) error {
-	return s.riskPolicyBrakeErrorFor(draft, position, false)
-}
-
 func (s *Server) riskPolicyBrakeErrorFor(draft rpc.OrderDraft, position rpc.OrderPositionImpact, stage bool) error {
 	blocker, _ := s.riskPolicyBrakeFor(draft, position, stage)
 	if blocker == nil {

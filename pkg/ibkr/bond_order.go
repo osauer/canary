@@ -9,6 +9,7 @@ import (
 	"strconv"
 	"strings"
 	"time"
+
 	// IBKR names zones by their legacy aliases ("US/Eastern"). A host whose
 	// zone database omits them (Ubuntu's tzdata without tzdata-legacy) made
 	// every hours list unparseable for a program that imports this package

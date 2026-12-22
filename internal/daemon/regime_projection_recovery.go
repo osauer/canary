@@ -235,10 +235,6 @@ func (s *Server) loadRegimeProjectionReceipt(ctx context.Context) (regimeProject
 	return receipt, true, nil
 }
 
-func (s *Server) recordRegimeProjectionReceipt(ctx context.Context, publication regimecore.SnapshotPublication) error {
-	return s.recordRegimeProjectionReceiptWithDecision(ctx, publication, regimeDecisionEventRecorded)
-}
-
 func (s *Server) recordRegimeProjectionReceiptWithDecision(ctx context.Context, publication regimecore.SnapshotPublication, decisionEvent string) error {
 	if s == nil || s.coreStore == nil {
 		return errors.New("regime projection SQLite authority is unavailable")

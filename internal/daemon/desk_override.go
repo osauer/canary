@@ -38,10 +38,6 @@ const (
 var deskOverrideDomain = deskSigningDomain{what: "mandate override", review: rpc.DeskOverrideReviewKind,
 	digest: deskOverrideDigestPrefix, companion: deskOverrideCompanionPrefix, passkey: deskOverridePasskeyPrefix}
 
-func deskOverrideDigest(actionID, terms, review string) string {
-	return deskSignedDigest(deskOverrideDigestPrefix, actionID, terms, review)
-}
-
 // verifyDeskOverrideDevice checks the owner's fresh device signature over
 // Desk's review of exact override terms.
 func verifyDeskOverrideDevice(keys []risk.DeskDeviceKey, c rpc.CashPolicyConfirmation, terms string) (string, error) {

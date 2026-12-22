@@ -1514,25 +1514,6 @@ func parseSystemNotificationPayload(payload []byte) (*systemNotification, error)
 	return &note, nil
 }
 
-// snapshotHandlers returns a copy of the legacy (non-epoch) handlers for a
-// message ID. The copy is built under the read lock so callers can run it
-// without racing handler removal from callbacks running under other locks.
-func (c *Connection) snapshotHandlers(msgID int) []func([]string) {
-	c.handlersMu.RLock()
-	defer c.handlersMu.RUnlock()
-	entries := c.msgHandlers[msgID]
-	if len(entries) == 0 {
-		return nil
-	}
-	fns := make([]func([]string), 0, len(entries))
-	for _, entry := range entries {
-		if entry.fn != nil {
-			fns = append(fns, entry.fn)
-		}
-	}
-	return fns
-}
-
 // dispatchHandlers invokes a stable copy of both legacy and epoch-aware
 // handlers. Epoch-aware handlers receive the socket generation that read the
 // frame, including when an early message is buffered and replayed later.

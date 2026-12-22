@@ -54,12 +54,6 @@ type accountSummarySchedule struct {
 	admitWait time.Duration
 }
 
-// Ordinary subscriptions retain their lease until their cancellation is sent.
-// End marks a snapshot cutoff, but does not end an IBKR subscription.
-func (s *accountSummarySchedule) enterOrdinary(ctx context.Context, reqID int, epoch uint64) error {
-	return s.enterOrdinaryWithin(ctx, reqID, epoch, 0)
-}
-
 // enterOrdinaryWithin is enterOrdinary with the wait for a free subscription
 // held to budget as well (zero: no budget beyond the schedule's own), so a
 // caller's timeout bounds the wait and the answer together.

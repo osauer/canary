@@ -82,11 +82,6 @@ type mandateVerdictKept struct {
 	overStreak  int
 }
 
-func (c *mandateVerdictCache) current() (*rpc.MandateRiskResult, *mandate.Input, time.Time, string) {
-	k := c.kept()
-	return k.result, k.input, k.evaluatedAt, k.fingerprint
-}
-
 func (c *mandateVerdictCache) kept() mandateVerdictKept {
 	c.mu.Lock()
 	defer c.mu.Unlock()

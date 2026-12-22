@@ -21,10 +21,6 @@ const (
 	deskAuthorityPasskeyPrefix   = "desk-passkey-authority-v1"
 )
 
-func deskAuthorityDigest(actionID, terms, review string) string {
-	return deskSignedDigest(deskAuthorityDigestPrefix, actionID, terms, review)
-}
-
 // deskSignedDigest is Desk's digest of signed terms: the prefix, the action
 // id, the terms' digest, the terms and the review, joined by line feeds,
 // hashed, in hex.

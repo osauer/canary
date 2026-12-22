@@ -61,14 +61,6 @@ func (s *Server) handleLendingScreen(ctx context.Context, req *rpc.Request) (*rp
 	return &result, nil
 }
 
-func projectLendingScreen(bulk marketEventBorrowFeeEntry, health rpc.SourceHealth, p rpc.LendingScreenParams, now time.Time) rpc.LendingScreenResult {
-	out := lendingScreenCandidates(bulk, health, p, now)
-	if out.Status == "observed" {
-		finishLendingScreen(&out, p)
-	}
-	return out
-}
-
 func lendingScreenCandidates(bulk marketEventBorrowFeeEntry, health rpc.SourceHealth, p rpc.LendingScreenParams, now time.Time) rpc.LendingScreenResult {
 	out := rpc.LendingScreenResult{Kind: "lending_screen", Universe: "us_short_stock", Status: "unavailable", AsOf: bulk.AsOf, ObservedAt: bulk.FetchedAt, Params: p, SkippedRows: bulk.SkippedRows, Rows: []rpc.LendingScreenRow{}, SourceHealth: health}
 	for _, rec := range bulk.Symbols {
