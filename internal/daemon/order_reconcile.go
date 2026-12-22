@@ -11,6 +11,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/osauer/canary/v4/internal/daemon/stateio"
 	"github.com/osauer/canary/v4/internal/rpc"
 	ibkrlib "github.com/osauer/canary/v4/pkg/ibkr"
 )
@@ -67,16 +68,7 @@ func (s *Server) reconcileOrderJournalWithBroker(ctx context.Context) {
 		return
 	}
 	now := s.orderNow()
-	var candidates []rpc.OrderView
-	for _, v := range views {
-		if !v.Open || !orderViewMatchesBrokerScope(v, scope) || v.PermID == 0 && !orderReconcileUnacknowledgedCandidate(v, now) {
-			continue
-		}
-		if v.UpdatedAt.IsZero() || now.Sub(v.UpdatedAt) < orderReconcileGrace {
-			continue
-		}
-		candidates = append(candidates, v)
-	}
+	candidates := orderReconcileCandidates(views, scope, now)
 	persistenceUncertain := s.orders.orderLifecyclePersistenceUncertain.Load()
 	if len(candidates) == 0 && !persistenceUncertain {
 		return
@@ -110,60 +102,17 @@ func (s *Server) reconcileOrderJournalWithBroker(ctx context.Context) {
 		return
 	}
 	now = s.orderNow()
-	var events []orderJournalEvent
-	for _, v := range currentViews {
-		if !v.Open || !orderViewMatchesBrokerScope(v, scope) || v.PermID == 0 && !orderReconcileUnacknowledgedCandidate(v, now) {
-			continue
-		}
-		if !persistenceUncertain && (v.UpdatedAt.IsZero() || now.Sub(v.UpdatedAt) < orderReconcileGrace) {
-			continue
-		}
-		if openOrderSnapshotContains(snap, v) {
-			continue
-		}
-		ev := orderJournalEventFromView(v, orderJournalEventReconciledAbsent, s.orderNow())
-		// orderJournalEventFromView copies neither PermID nor a clean Status:
-		// carry the PermID as the row's stable identity key, and carry no
-		// broker Status so the sticky earlier Status stays visibly last-known
-		// while the reconciled-absent lifecycle branch closes the row.
-		ev.PermID = v.PermID
-		ev.Status = ""
-		ev.SendState = orderSendStateTerminal
-		ev.Message = "broker open-order snapshot did not include this order; closed by reconciliation. Final broker state unknown (cancelled or filled outside daemon view) — confirm against broker statements."
-		if v.PermID == 0 {
-			ev.Message = "the broker never acknowledged this order and its complete open-order snapshot does not include it; closed by reconciliation. Final broker state unknown (most likely never accepted; a fill outside daemon view is not excluded) — confirm against broker statements."
-		}
-		events = append(events, ev)
-	}
+	events := s.orderReconcileAbsentEvents(currentViews, snap, scope, now, persistenceUncertain)
 	receiptSession := snap.Session
 	if s.testSeams.orderSnapshotFn != nil && receiptSession == (ibkrlib.ConnectorSessionBinding{}) {
 		receiptSession = initialSession
 	}
 	commit := func() error {
-		if len(events) > 0 {
-			if err := s.orders.orderJournal.AppendAllAtHead(events, head); err != nil {
-				return err
-			}
-		} else {
-			currentHead, err := s.orders.orderJournal.AuthorityHead()
-			if err != nil {
-				return err
-			}
-			if currentHead.LastEventSeq != head {
-				return fmt.Errorf("order journal head changed from %d to %d", head, currentHead.LastEventSeq)
-			}
+		if err := s.appendOrderReconcileAtHead(events, head); err != nil {
+			return err
 		}
-		if persistenceUncertain && s.orders.orderLifecyclePersistenceFailures.Load() == failureStart {
-			if s.testSeams.orderReconcileBeforeLatchClear != nil {
-				s.testSeams.orderReconcileBeforeLatchClear()
-			}
-			s.orders.orderLifecyclePersistenceUncertain.Store(false)
-			// A callback failure publishes generation first, then the latch. If
-			// it raced the clear above, the generation recheck restores the latch;
-			// if it starts afterward, its own Store(true) wins.
-			if s.orders.orderLifecyclePersistenceFailures.Load() != failureStart {
-				s.orders.orderLifecyclePersistenceUncertain.Store(true)
-			}
+		if persistenceUncertain {
+			s.clearOrderPersistenceUncertainty(failureStart)
 		}
 		return nil
 	}
@@ -171,21 +120,9 @@ func (s *Server) reconcileOrderJournalWithBroker(ctx context.Context) {
 		s.testSeams.orderReconcileBeforeCommit()
 	}
 	if connector != nil {
-		var brokerBinding ibkrlib.BrokerEvidenceBinding
-		if s.testSeams.orderSnapshotFn != nil && s.testSeams.stableBrokerEvidenceForTest != nil {
-			// Deterministic tests can model a complete receipt from the current
-			// publication without constructing pkg/ibkr's opaque socket token.
-			// Production never installs either seam and must capture the exact
-			// live Connector frontier below.
-			brokerBinding = ibkrlib.BrokerEvidenceBinding{
-				Session: receiptSession, OrderLifecycleGeneration: snap.Generation,
-			}
-		} else {
-			var ok bool
-			brokerBinding, ok = connector.CaptureBrokerEvidence()
-			if !ok || brokerBinding.Session != receiptSession || brokerBinding.OrderLifecycleGeneration != snap.Generation {
-				return
-			}
+		brokerBinding, ok := s.orderReconcileBrokerBinding(connector, receiptSession, snap)
+		if !ok {
+			return
 		}
 		committed, commitErr := s.withStableBrokerEvidence(daemonBrokerEvidenceBinding{
 			scope: scope, connector: connector, connectorEpoch: connectorEpoch, broker: brokerBinding,
@@ -209,6 +146,107 @@ func (s *Server) reconcileOrderJournalWithBroker(ctx context.Context) {
 		}
 	}
 	s.infof("order reconcile: closed %d journal row(s) absent from a complete broker open-order snapshot (%d snapshot orders, %d candidates)", len(events), len(snap.Orders), len(candidates))
+}
+
+// orderReconcileCandidates are the open rows in scope old enough to be
+// closed, the reason to ask the broker at all.
+func orderReconcileCandidates(views []rpc.OrderView, scope stateio.BrokerScope, now time.Time) []rpc.OrderView {
+	var candidates []rpc.OrderView
+	for _, v := range views {
+		if !v.Open || !orderViewMatchesBrokerScope(v, scope) || v.PermID == 0 && !orderReconcileUnacknowledgedCandidate(v, now) {
+			continue
+		}
+		if v.UpdatedAt.IsZero() || now.Sub(v.UpdatedAt) < orderReconcileGrace {
+			continue
+		}
+		candidates = append(candidates, v)
+	}
+	return candidates
+}
+
+// orderReconcileAbsentEvents closes the open rows in scope the complete
+// snapshot does not contain. A row inside the grace window is left alone,
+// unless a lifecycle callback failed to persist and the row has a PermID.
+func (s *Server) orderReconcileAbsentEvents(views []rpc.OrderView, snap ibkrlib.OpenOrderSnapshot, scope stateio.BrokerScope, now time.Time, persistenceUncertain bool) []orderJournalEvent {
+	var events []orderJournalEvent
+	for _, v := range views {
+		if !v.Open || !orderViewMatchesBrokerScope(v, scope) || v.PermID == 0 && !orderReconcileUnacknowledgedCandidate(v, now) {
+			continue
+		}
+		if !persistenceUncertain && (v.UpdatedAt.IsZero() || now.Sub(v.UpdatedAt) < orderReconcileGrace) {
+			continue
+		}
+		if openOrderSnapshotContains(snap, v) {
+			continue
+		}
+		ev := orderJournalEventFromView(v, orderJournalEventReconciledAbsent, s.orderNow())
+		// orderJournalEventFromView copies neither PermID nor a clean Status:
+		// carry the PermID as the row's stable identity key, and carry no
+		// broker Status so the sticky earlier Status stays visibly last-known
+		// while the reconciled-absent lifecycle branch closes the row.
+		ev.PermID = v.PermID
+		ev.Status = ""
+		ev.SendState = orderSendStateTerminal
+		ev.Message = "broker open-order snapshot did not include this order; closed by reconciliation. Final broker state unknown (cancelled or filled outside daemon view) — confirm against broker statements."
+		if v.PermID == 0 {
+			ev.Message = "the broker never acknowledged this order and its complete open-order snapshot does not include it; closed by reconciliation. Final broker state unknown (most likely never accepted; a fill outside daemon view is not excluded) — confirm against broker statements."
+		}
+		events = append(events, ev)
+	}
+	return events
+}
+
+// appendOrderReconcileAtHead appends the closing events only while the
+// journal still ends where the rows were read. With nothing to close it
+// checks the same, because a clean sweep may clear the persistence latch.
+func (s *Server) appendOrderReconcileAtHead(events []orderJournalEvent, head int64) error {
+	if len(events) > 0 {
+		return s.orders.orderJournal.AppendAllAtHead(events, head)
+	}
+	currentHead, err := s.orders.orderJournal.AuthorityHead()
+	if err != nil {
+		return err
+	}
+	if currentHead.LastEventSeq != head {
+		return fmt.Errorf("order journal head changed from %d to %d", head, currentHead.LastEventSeq)
+	}
+	return nil
+}
+
+// clearOrderPersistenceUncertainty drops the latch a failed lifecycle write
+// set, unless another write has failed since failureStart was read.
+func (s *Server) clearOrderPersistenceUncertainty(failureStart uint64) {
+	if s.orders.orderLifecyclePersistenceFailures.Load() != failureStart {
+		return
+	}
+	if s.testSeams.orderReconcileBeforeLatchClear != nil {
+		s.testSeams.orderReconcileBeforeLatchClear()
+	}
+	s.orders.orderLifecyclePersistenceUncertain.Store(false)
+	// A callback failure publishes generation first, then the latch. If
+	// it raced the clear above, the generation recheck restores the latch;
+	// if it starts afterward, its own Store(true) wins.
+	if s.orders.orderLifecyclePersistenceFailures.Load() != failureStart {
+		s.orders.orderLifecyclePersistenceUncertain.Store(true)
+	}
+}
+
+// orderReconcileBrokerBinding is the broker evidence the sweep commits
+// against: the live connector's, and only while its session and order
+// lifecycle are still the snapshot's.
+func (s *Server) orderReconcileBrokerBinding(connector *ibkrlib.Connector, receiptSession ibkrlib.ConnectorSessionBinding, snap ibkrlib.OpenOrderSnapshot) (ibkrlib.BrokerEvidenceBinding, bool) {
+	if s.testSeams.orderSnapshotFn != nil && s.testSeams.stableBrokerEvidenceForTest != nil {
+		// Deterministic tests can model a complete receipt from the current
+		// publication without constructing pkg/ibkr's opaque socket token.
+		// Production never installs either seam and must capture the exact
+		// live Connector frontier below.
+		return ibkrlib.BrokerEvidenceBinding{Session: receiptSession, OrderLifecycleGeneration: snap.Generation}, true
+	}
+	binding, ok := connector.CaptureBrokerEvidence()
+	if !ok || binding.Session != receiptSession || binding.OrderLifecycleGeneration != snap.Generation {
+		return ibkrlib.BrokerEvidenceBinding{}, false
+	}
+	return binding, true
 }
 
 // orderReconcileUnacknowledgedCandidate reports whether a row without a
