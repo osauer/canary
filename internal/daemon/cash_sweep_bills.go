@@ -188,10 +188,13 @@ func cashSweepResolveRedemption(ctx context.Context, src cashSweepBillSource, cp
 	cp.units = units
 }
 
+// cashSweepResolveCurrency chooses the bill one currency buys: it lists the
+// candidates, confirms the nearest rungs by contract details and a quote, and
+// takes the one that earns most over the cash. Every way that ends without a
+// bill leaves the currency without a side and says why.
 func cashSweepResolveCurrency(ctx context.Context, src cashSweepBillSource, cfg protectionCashSweepCurrency, cp *cashSweepCurrencyPlan, feeRates map[string]float64, now time.Time) {
 	st := &cp.status
 	ccy := st.Currency
-	today := cashSweepDay(now)
 	fail := func(state, reason string, evidence []string) {
 		cp.side, cp.bill = "", nil
 		st.State, st.Reason, st.Evidence, st.Bill = state, reason, evidence, nil
@@ -203,150 +206,26 @@ func cashSweepResolveCurrency(ctx context.Context, src cashSweepBillSource, cfg 
 	window := fmt.Sprintf("%d–%d days", cfg.MinMaturityDays, cfg.MaxMaturityDays)
 	var candidates []cashSweepBillCandidate
 	var evidence []string
+	var state, reason string
 	if ccy == "USD" {
-		bills, fetchedAt, reason := src.usBills(now)
-		if reason != "" {
-			fail(rpc.CashSweepStateUniverseUnavailable, reason+"; USD bills are chosen from that list", nil)
-			return
-		}
-		if fetchedAt.IsZero() || fetchedAt.After(now) || now.Sub(fetchedAt) > treasuryBillUniverseMaxAge {
-			fail(rpc.CashSweepStateUniverseUnavailable, "TreasuryDirect's bill list has no current, dated receipt; USD bills are chosen only from that list", nil)
-			return
-		}
-		for _, bill := range bills {
-			issue, okIssue := treasuryDirectDate(bill.IssueDate)
-			maturity, okMaturity := treasuryDirectDate(bill.MaturityDate)
-			if !okIssue || !okMaturity || issue.After(today) || !ibkrlib.ValidCUSIP(bill.CUSIP) || !usTreasuryBillCUSIP(bill.CUSIP) {
-				continue
-			}
-			if days := cashSweepDaysLeft(today, maturity); days >= cfg.MinMaturityDays && days <= cfg.MaxMaturityDays {
-				candidates = append(candidates, cashSweepBillCandidate{idType: ibkrlib.BondIdentifierCUSIP, id: bill.CUSIP,
-					instrument: cashSweepInstrumentUSTBill, source: rpc.CashSweepBillSourceTreasuryDirect, maturity: maturity, days: days, publicFetchedAt: fetchedAt})
-			}
-		}
-		if len(candidates) == 0 {
-			fail(rpc.CashSweepStateInstrumentUnresolved, fmt.Sprintf("none of the %d bills in TreasuryDirect's list (read %s) is issued and matures within %s",
-				len(bills), fetchedAt.UTC().Format(time.RFC3339), window), nil)
-			return
-		}
+		candidates, state, reason = cashSweepTreasuryCandidates(src, cfg, window, now)
 	} else {
-		if len(cfg.ISINs) == 0 {
-			fail(rpc.CashSweepStateUniverseUnavailable, fmt.Sprintf("no isins are listed in [cash.sweep.currency.%s]; list the %s bills the sweep may buy", ccy, ccy), nil)
-			return
-		}
-		plannable := cashSweepPlannable(cfg)
-		for _, isin := range cfg.ISINs {
-			instrument := cashSweepISINCountryInstrument[isin[:min(2, len(isin))]]
-			if !slices.Contains(plannable, instrument) {
-				evidence = append(evidence, fmt.Sprintf("%s: not an instrument declared for %s", isin, ccy))
-				continue
-			}
-			lines, err := src.lines(ctx, ibkrlib.BondIdentifierISIN, isin, ccy, cashSweepInstrumentSecTypes(instrument))
-			if err != nil {
-				evidence = append(evidence, fmt.Sprintf("%s: contract details %s", isin, bondLookupReason(err)))
-				continue
-			}
-			line, _, err := bondLineFor(lines, ccy, 0)
-			if err != nil {
-				evidence = append(evidence, fmt.Sprintf("%s: %v", isin, err))
-				continue
-			}
-			if instrument == cashSweepInstrumentDEBubill {
-				if issuerSrc, ok := src.(germanBillSource); ok {
-					candidate, err := cashSweepGermanCandidate(ctx, issuerSrc, lines, line, isin, now)
-					if err != nil {
-						evidence = append(evidence, fmt.Sprintf("%s: %v", isin, err))
-						continue
-					}
-					if candidate.days >= cfg.MinMaturityDays && candidate.days <= cfg.MaxMaturityDays {
-						candidates = append(candidates, candidate)
-					}
-					continue
-				}
-			}
-			maturity, ok := line.MaturityDate()
-			if !ok {
-				evidence = append(evidence, fmt.Sprintf("%s: the contract carries no maturity", isin))
-				continue
-			}
-			days := cashSweepDaysLeft(today, maturity)
-			if days < cfg.MinMaturityDays || days > cfg.MaxMaturityDays {
-				evidence = append(evidence, fmt.Sprintf("%s: matures %s (%d days), outside %s", isin, maturity.Format(time.DateOnly), days, window))
-				continue
-			}
-			candidates = append(candidates, cashSweepBillCandidate{idType: ibkrlib.BondIdentifierISIN, id: isin, instrument: instrument,
-				source: rpc.CashSweepBillSourcePolicyISINs, maturity: maturity, days: days, line: &line})
-		}
-		if len(candidates) == 0 {
-			fail(rpc.CashSweepStateInstrumentUnresolved, fmt.Sprintf("none of the %d listed %s isins resolves to a bill maturing within %s", len(cfg.ISINs), ccy, window), evidence)
-			return
-		}
+		candidates, evidence, state, reason = cashSweepListedCandidates(ctx, src, cfg, ccy, window, now)
+	}
+	if state != "" {
+		fail(state, reason, evidence)
+		return
 	}
 	slices.SortFunc(candidates, func(a, b cashSweepBillCandidate) int {
 		return cmp.Or(cmp.Compare(cashSweepAbs(a.days-cp.targetDays), cashSweepAbs(b.days-cp.targetDays)), cmp.Compare(a.days, b.days), strings.Compare(a.id, b.id))
 	})
 	var picks []cashSweepPick
 	for _, cand := range candidates[:min(len(candidates), cashSweepMaxBillAttempts)] {
-		line := cand.line
-		if line == nil {
-			lines, err := src.lines(ctx, cand.idType, cand.id, ccy, cashSweepInstrumentSecTypes(cand.instrument))
-			if err != nil {
-				evidence = append(evidence, fmt.Sprintf("%s: contract details %s", cand.id, bondLookupReason(err)))
-				continue
-			}
-			resolved, _, err := bondLineFor(lines, ccy, 0)
-			if err != nil {
-				evidence = append(evidence, fmt.Sprintf("%s: %v", cand.id, err))
-				continue
-			}
-			maturitySource, err := cashSweepUSBillMaturity(cand, resolved, now)
-			if err == nil {
-				// Deduplication must not hide contradictory observations of the
-				// same broker contract. Check every sibling before selecting it.
-				for _, sibling := range lines {
-					if sibling.ConID != resolved.ConID {
-						continue
-					}
-					var source string
-					source, err = cashSweepUSBillMaturity(cand, sibling, now)
-					if err != nil {
-						break
-					}
-					if source == rpc.CashSweepMaturitySourceBrokerTreasuryDirect {
-						maturitySource = source
-					}
-				}
-			}
-			if err != nil {
-				evidence = append(evidence, fmt.Sprintf("%s: %v", cand.id, err))
-				continue
-			}
-			cand.maturitySource = maturitySource
-			line = &resolved
-		}
-		rules, err := ibkrlib.BondOrderRulesFrom(*line)
-		if err != nil {
-			evidence = append(evidence, fmt.Sprintf("%s: %v, so no order can be sized", cand.id, err))
+		pick, why := cashSweepConfirmBill(ctx, src, cand, cp, feeRates, now)
+		if why != "" {
+			evidence = append(evidence, why)
 			continue
 		}
-		q, err := src.quote(ctx, *line)
-		if err != nil {
-			evidence = append(evidence, fmt.Sprintf("%s: quote %s", cand.id, bondLookupReason(err)))
-			continue
-		}
-		if !q.HasPrice() {
-			evidence = append(evidence, fmt.Sprintf("%s: the quote carried no price (%s)", cand.id, q.StaleReason))
-			continue
-		}
-		bill := cashSweepBillFrom(cand, *line, q, now)
-		conv := cashSweepInstrumentConventions[bill.Instrument]
-		units, reason := cashSweepInvestUnits(cp.orderAmount, conv, rules, *bill.Price, ccy)
-		if units == 0 {
-			evidence = append(evidence, fmt.Sprintf("%s: %s", cand.id, reason))
-			continue
-		}
-		pick := cashSweepPick{bill: bill, rules: rules, units: units}
-		pick.gain, pick.feeKnown, pick.gainKnown = cashSweepPlanGain(cp, bill, units, conv, feeRates)
 		picks = append(picks, pick)
 	}
 	if len(picks) == 0 {
@@ -363,20 +242,13 @@ func cashSweepResolveCurrency(ctx context.Context, src cashSweepBillSource, cfg 
 	// (picks are in rung order). None above zero: the currency holds and no
 	// row is listed. With
 	// no cash rate the estimate is unavailable and the rung order stands.
-	best := picks[0]
-	if best.gainKnown {
-		for _, p := range picks[1:] {
-			if p.gainKnown && p.gain > best.gain+cashSweepMoneyEpsilon {
-				best = p
-			}
-		}
-		if best.gain <= 0 {
-			cp.side = ""
-			st.State = rpc.CashSweepStateHold
-			st.Reason += fmt.Sprintf("; no listed bill maturing within %s earns more than the cash: the best, %s maturing %s, earns about %.2f %s against it after %s, so the cash stays cash",
-				window, cashSweepBillName(best.bill), best.bill.Maturity, best.gain, cp.sizing.BaseCurrency, cashSweepFeeWords(best.feeKnown))
-			return
-		}
+	best := cashSweepBestPick(picks)
+	if best.gainKnown && best.gain <= 0 {
+		cp.side = ""
+		st.State = rpc.CashSweepStateHold
+		st.Reason += fmt.Sprintf("; no listed bill maturing within %s earns more than the cash: the best, %s maturing %s, earns about %.2f %s against it after %s, so the cash stays cash",
+			window, cashSweepBillName(best.bill), best.bill.Maturity, best.gain, cp.sizing.BaseCurrency, cashSweepFeeWords(best.feeKnown))
+		return
 	}
 	bill, conv := best.bill, cashSweepInstrumentConventions[best.bill.Instrument]
 	st.Evidence = nil
@@ -387,6 +259,180 @@ func cashSweepResolveCurrency(ctx context.Context, src cashSweepBillSource, cfg 
 	}
 	cp.bill, cp.rules, cp.units, cp.session = &bill, &best.rules, best.units, rpc.CloneBondSession(bill.Session)
 	st.Reason += fmt.Sprintf("; the order is %d × %s (%s of face)", best.units, conv.QuantityUnit, formatBudgetMoney(float64(best.units)*conv.FacePerUnit, ccy))
+}
+
+// cashSweepTreasuryCandidates are the issued bills on TreasuryDirect's list
+// that mature within the window. Without a current list, or a bill on it, it
+// returns the state and the reason instead.
+func cashSweepTreasuryCandidates(src cashSweepBillSource, cfg protectionCashSweepCurrency, window string, now time.Time) (candidates []cashSweepBillCandidate, state, why string) {
+	today := cashSweepDay(now)
+	bills, fetchedAt, reason := src.usBills(now)
+	if reason != "" {
+		return nil, rpc.CashSweepStateUniverseUnavailable, reason + "; USD bills are chosen from that list"
+	}
+	if fetchedAt.IsZero() || fetchedAt.After(now) || now.Sub(fetchedAt) > treasuryBillUniverseMaxAge {
+		return nil, rpc.CashSweepStateUniverseUnavailable, "TreasuryDirect's bill list has no current, dated receipt; USD bills are chosen only from that list"
+	}
+	for _, bill := range bills {
+		issue, okIssue := treasuryDirectDate(bill.IssueDate)
+		maturity, okMaturity := treasuryDirectDate(bill.MaturityDate)
+		if !okIssue || !okMaturity || issue.After(today) || !ibkrlib.ValidCUSIP(bill.CUSIP) || !usTreasuryBillCUSIP(bill.CUSIP) {
+			continue
+		}
+		if days := cashSweepDaysLeft(today, maturity); days >= cfg.MinMaturityDays && days <= cfg.MaxMaturityDays {
+			candidates = append(candidates, cashSweepBillCandidate{idType: ibkrlib.BondIdentifierCUSIP, id: bill.CUSIP,
+				instrument: cashSweepInstrumentUSTBill, source: rpc.CashSweepBillSourceTreasuryDirect, maturity: maturity, days: days, publicFetchedAt: fetchedAt})
+		}
+	}
+	if len(candidates) == 0 {
+		return nil, rpc.CashSweepStateInstrumentUnresolved, fmt.Sprintf("none of the %d bills in TreasuryDirect's list (read %s) is issued and matures within %s",
+			len(bills), fetchedAt.UTC().Format(time.RFC3339), window)
+	}
+	return candidates, "", ""
+}
+
+// cashSweepListedCandidates are the bills the policy file lists for a currency
+// that the broker resolves to an instrument declared for it, maturing within
+// the window. Each listed bill passed over is explained in the evidence; with
+// none left it returns the state and the reason.
+func cashSweepListedCandidates(ctx context.Context, src cashSweepBillSource, cfg protectionCashSweepCurrency, ccy, window string, now time.Time) (candidates []cashSweepBillCandidate, evidence []string, state, why string) {
+	today := cashSweepDay(now)
+	if len(cfg.ISINs) == 0 {
+		return nil, nil, rpc.CashSweepStateUniverseUnavailable, fmt.Sprintf("no isins are listed in [cash.sweep.currency.%s]; list the %s bills the sweep may buy", ccy, ccy)
+	}
+	plannable := cashSweepPlannable(cfg)
+	for _, isin := range cfg.ISINs {
+		instrument := cashSweepISINCountryInstrument[isin[:min(2, len(isin))]]
+		if !slices.Contains(plannable, instrument) {
+			evidence = append(evidence, fmt.Sprintf("%s: not an instrument declared for %s", isin, ccy))
+			continue
+		}
+		lines, err := src.lines(ctx, ibkrlib.BondIdentifierISIN, isin, ccy, cashSweepInstrumentSecTypes(instrument))
+		if err != nil {
+			evidence = append(evidence, fmt.Sprintf("%s: contract details %s", isin, bondLookupReason(err)))
+			continue
+		}
+		line, _, err := bondLineFor(lines, ccy, 0)
+		if err != nil {
+			evidence = append(evidence, fmt.Sprintf("%s: %v", isin, err))
+			continue
+		}
+		if instrument == cashSweepInstrumentDEBubill {
+			if issuerSrc, ok := src.(germanBillSource); ok {
+				candidate, err := cashSweepGermanCandidate(ctx, issuerSrc, lines, line, isin, now)
+				if err != nil {
+					evidence = append(evidence, fmt.Sprintf("%s: %v", isin, err))
+					continue
+				}
+				if candidate.days >= cfg.MinMaturityDays && candidate.days <= cfg.MaxMaturityDays {
+					candidates = append(candidates, candidate)
+				}
+				continue
+			}
+		}
+		maturity, ok := line.MaturityDate()
+		if !ok {
+			evidence = append(evidence, fmt.Sprintf("%s: the contract carries no maturity", isin))
+			continue
+		}
+		days := cashSweepDaysLeft(today, maturity)
+		if days < cfg.MinMaturityDays || days > cfg.MaxMaturityDays {
+			evidence = append(evidence, fmt.Sprintf("%s: matures %s (%d days), outside %s", isin, maturity.Format(time.DateOnly), days, window))
+			continue
+		}
+		candidates = append(candidates, cashSweepBillCandidate{idType: ibkrlib.BondIdentifierISIN, id: isin, instrument: instrument,
+			source: rpc.CashSweepBillSourcePolicyISINs, maturity: maturity, days: days, line: &line})
+	}
+	if len(candidates) == 0 {
+		return nil, evidence, rpc.CashSweepStateInstrumentUnresolved, fmt.Sprintf("none of the %d listed %s isins resolves to a bill maturing within %s", len(cfg.ISINs), ccy, window)
+	}
+	return candidates, evidence, "", ""
+}
+
+// cashSweepConfirmBill confirms a candidate by its contract details and a
+// quote and sizes the order. A candidate that fails any of them returns why
+// instead of a pick.
+func cashSweepConfirmBill(ctx context.Context, src cashSweepBillSource, cand cashSweepBillCandidate, cp *cashSweepCurrencyPlan, feeRates map[string]float64, now time.Time) (pick cashSweepPick, why string) {
+	ccy := cp.status.Currency
+	line := cand.line
+	if line == nil {
+		resolved, maturitySource, why := cashSweepResolveUSBill(ctx, src, cand, ccy, now)
+		if why != "" {
+			return cashSweepPick{}, why
+		}
+		cand.maturitySource = maturitySource
+		line = &resolved
+	}
+	rules, err := ibkrlib.BondOrderRulesFrom(*line)
+	if err != nil {
+		return cashSweepPick{}, fmt.Sprintf("%s: %v, so no order can be sized", cand.id, err)
+	}
+	q, err := src.quote(ctx, *line)
+	if err != nil {
+		return cashSweepPick{}, fmt.Sprintf("%s: quote %s", cand.id, bondLookupReason(err))
+	}
+	if !q.HasPrice() {
+		return cashSweepPick{}, fmt.Sprintf("%s: the quote carried no price (%s)", cand.id, q.StaleReason)
+	}
+	bill := cashSweepBillFrom(cand, *line, q, now)
+	conv := cashSweepInstrumentConventions[bill.Instrument]
+	units, reason := cashSweepInvestUnits(cp.orderAmount, conv, rules, *bill.Price, ccy)
+	if units == 0 {
+		return cashSweepPick{}, fmt.Sprintf("%s: %s", cand.id, reason)
+	}
+	pick = cashSweepPick{bill: bill, rules: rules, units: units}
+	pick.gain, pick.feeKnown, pick.gainKnown = cashSweepPlanGain(cp, bill, units, conv, feeRates)
+	return pick, ""
+}
+
+// cashSweepResolveUSBill reads the broker's line for a listed bill and checks
+// its maturity against TreasuryDirect's, returning where the maturity was
+// confirmed.
+func cashSweepResolveUSBill(ctx context.Context, src cashSweepBillSource, cand cashSweepBillCandidate, ccy string, now time.Time) (line ibkrlib.BondContractDetails, maturitySource, why string) {
+	lines, err := src.lines(ctx, cand.idType, cand.id, ccy, cashSweepInstrumentSecTypes(cand.instrument))
+	if err != nil {
+		return ibkrlib.BondContractDetails{}, "", fmt.Sprintf("%s: contract details %s", cand.id, bondLookupReason(err))
+	}
+	resolved, _, err := bondLineFor(lines, ccy, 0)
+	if err != nil {
+		return ibkrlib.BondContractDetails{}, "", fmt.Sprintf("%s: %v", cand.id, err)
+	}
+	maturitySource, err = cashSweepUSBillMaturity(cand, resolved, now)
+	if err == nil {
+		// Deduplication must not hide contradictory observations of the
+		// same broker contract. Check every sibling before selecting it.
+		for _, sibling := range lines {
+			if sibling.ConID != resolved.ConID {
+				continue
+			}
+			var source string
+			source, err = cashSweepUSBillMaturity(cand, sibling, now)
+			if err != nil {
+				break
+			}
+			if source == rpc.CashSweepMaturitySourceBrokerTreasuryDirect {
+				maturitySource = source
+			}
+		}
+	}
+	if err != nil {
+		return ibkrlib.BondContractDetails{}, "", fmt.Sprintf("%s: %v", cand.id, err)
+	}
+	return resolved, maturitySource, ""
+}
+
+// cashSweepBestPick is the pick that earns most over the cash it replaces; the
+// rung order decides ties, and everything when the first gain is unknown.
+func cashSweepBestPick(picks []cashSweepPick) cashSweepPick {
+	best := picks[0]
+	if best.gainKnown {
+		for _, p := range picks[1:] {
+			if p.gainKnown && p.gain > best.gain+cashSweepMoneyEpsilon {
+				best = p
+			}
+		}
+	}
+	return best
 }
 
 // cashSweepPick is one confirmed, quoted and sized bill a currency may buy.

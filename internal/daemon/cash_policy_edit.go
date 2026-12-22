@@ -687,39 +687,22 @@ func cashPolicyConsequences(beforeState, afterState cashPolicyState, edits []cas
 	quantity := map[string]string{"cash.sweep.reserve_floor_base": "reserve", "cash.sweep.reserve_pct_nlv": "reserve",
 		"order_limits.max_order_floor_base": "order cap", "order_limits.max_order_pct_nlv": "order cap"}
 	saidQuantity := map[string]bool{}
-	money := func(v any) string { f, _ := cashPolicyNumber(v); return cashPolicyMoney(f, b.base) }
-	num := func(v any) string { f, _ := cashPolicyNumber(v); return riskcapital.FormatNumber(f) }
 	startsSending := !cashPolicyDaemonSends(before) && cashPolicyDaemonSends(after)
 	daemonSends := cashPolicyDaemonSends(before) && cashPolicyDaemonSends(after)
 	if startsSending {
 		out = append(out, cashPolicyDaemonSendsSentence(after, b))
 	}
 	switchedOn := map[string]bool{}
-	written := map[string][]string{}
 	for _, e := range edits {
 		if !e.spec.perCurrency && e.spec.leaf == "enabled" && cashPolicyTurnsOn(e.from, e.to) {
 			switchedOn[e.spec.section] = true
 		}
 	}
-	for _, e := range edits {
-		from, to := e.from, e.to
-		if e.spec.section == rpc.CashPolicySectionSweep && e.spec.perCurrency {
-			from, to = cashPolicyKeepCash(before, e.ccy), cashPolicyKeepCash(after, e.ccy)
-		}
-		if from == nil && to != nil {
-			key := e.spec.leaf
-			if e.spec.perCurrency {
-				key = e.ccy + " settlement float"
-			}
-			written[e.spec.section] = append(written[e.spec.section], key)
-		}
-	}
+	written := cashPolicyNewNumbers(before, after, edits)
+	change := cashPolicyChange{before: before, after: after, limitsBefore: beforeState.c, limitsAfter: afterState.c, startsSending: startsSending, book: b}
 	said := map[string]bool{}
 	for _, e := range edits {
-		from, to := e.from, e.to
-		if e.spec.section == rpc.CashPolicySectionSweep && e.spec.perCurrency {
-			from, to = cashPolicyKeepCash(before, e.ccy), cashPolicyKeepCash(after, e.ccy)
-		}
+		from, to := cashPolicyEditEnds(before, after, e)
 		section := e.spec.section
 		if from == nil && to != nil && !said[section] {
 			said[section] = true
@@ -737,75 +720,7 @@ func cashPolicyConsequences(beforeState, afterState cashPolicyState, edits []cas
 			}
 			saidQuantity[q] = true
 		}
-		var text string
-		switch e.key {
-		case "cash.leveling.enabled":
-			text = "Currency leveling starts proposing conversions that repay borrowed currencies. Each repayment waits for your approval."
-			if t := after.Cash.Leveling.TriggerBase; t != nil {
-				text = "Currency leveling starts proposing conversions for loans beyond " + cashPolicyMoney(*t, b.base) + ". Each repayment waits for your approval."
-			}
-			if missing := cashPolicyMissing(after, section); len(missing) > 0 {
-				text = "Currency leveling is switched on and waits until the file has its " + cashPolicyNounList(missing) + "."
-			}
-		case "cash.leveling.trigger_base":
-			text = "Leveling repays loans from " + money(to) + " instead of " + money(from) + "."
-		case "cash.leveling.cushion_base":
-			text = "A repaid currency may end up to " + money(to) + " above zero instead of " + money(from) + "."
-		case "cash.leveling.max_slippage_bp":
-			text = "A conversion's limit may sit " + num(to) + " bp from the mid instead of " + num(from) + " bp."
-		case "cash.leveling.payback_days":
-			text = "A conversion may take " + num(to) + " days to pay back instead of " + num(from) + "."
-		case "cash.sweep.enabled":
-			text = "The cash sweep starts in Observe only: it lists the bills it would buy and sends no order."
-			switch missing := cashPolicyMissing(after, section); {
-			case startsSending:
-				continue
-			case len(missing) > 0:
-				text = "The cash sweep is switched on and waits until the file has its " + cashPolicyNounList(missing) + "."
-			case after.Cash.Sweep.effectiveMode() == rpc.CashSweepModeActive:
-				text = "The cash sweep starts proposing bill orders for you to approve."
-			}
-		case "cash.sweep.mode":
-			text = "Sweep rows become proposals you can approve."
-			switch missing := cashPolicyMissing(after, section); {
-			case startsSending:
-				continue
-			case !after.Cash.Sweep.enabled():
-				text = "Once the sweep is on, its rows become proposals you can approve."
-			case after.preAuthorised(rpc.PreAuthorisedBucketCashSweep) && len(after.Cash.Sweep.missingNumbers()) > 0:
-				text = "Once the file has the sweep's " + cashPolicyNounList(after.Cash.Sweep.missingNumbers()) + ", the daemon will send sweep orders itself, " +
-					cashPolicyDuration(after.Authority.vetoWindow()) + " after announcing them."
-			case len(missing) > 0:
-				text = "Once the file has the sweep's " + cashPolicyNounList(missing) + ", its rows become proposals you can approve."
-			}
-		case "cash.sweep.reserve_floor_base", "cash.sweep.reserve_pct_nlv":
-			text = cashPolicyReserveSentence(before.Cash.Sweep, after.Cash.Sweep, e.key, from, to, b)
-		case "cash.sweep.min_order_notional":
-			text = "The smallest bill buy falls from " + money(from) + " to " + money(to) + "."
-		case "cash.sweep.max_order_notional", "cash.sweep.max_order_pct_nlv":
-			text = cashPolicyLargestOrderSentence(before.Cash.Sweep, after.Cash.Sweep, e.key, from, to, b)
-		case "cash.sweep.no_buy_while_borrowed":
-			text = "Bill buys may go ahead while a currency is borrowed."
-		case "cash.sweep.bills_exempt_from_trading_max_notional":
-			text = cashPolicyExemptSentence(before.Cash.Sweep, after.Cash.Sweep, b)
-		case "cash.sweep.keep_cash":
-			text = "The settlement float falls from " + num(from) + " to " + num(to) + " in each currency's own unit."
-		case "order_limits.max_order_floor_base", "order_limits.max_order_pct_nlv":
-			text = cashPolicyOrderCapSentence(beforeState.c, afterState.c, e.key, from, to, b)
-		case "order_limits.max_option_contracts":
-			f, _ := cashPolicyNumber(from)
-			t, _ := cashPolicyNumber(to)
-			text = "An opening option order may hold up to " + cashPolicyPresetContracts(int(t)) + " instead of " + cashPolicyPresetContracts(int(f)) + "; a delta-reducing exit is not held to it."
-		default:
-			switch {
-			case e.spec.leaf == "deliberate_carry":
-				text = "Leveling may repay " + e.ccy + " and spend from it."
-			case e.spec.leaf == "keep_cash":
-				f, _ := cashPolicyNumber(from)
-				t, _ := cashPolicyNumber(to)
-				text = e.ccy + " keeps " + cashPolicyMoney(t, e.ccy) + " as settlement float instead of " + cashPolicyMoney(f, e.ccy) + "."
-			}
-		}
+		text := change.sentence(e, from, to)
 		if text == "" {
 			continue
 		}
@@ -815,6 +730,161 @@ func cashPolicyConsequences(beforeState, afterState cashPolicyState, edits []cas
 		out = append(out, text)
 	}
 	return out
+}
+
+// cashPolicyEditEnds are the values an edit moves between. A currency's
+// settlement float moves between the floats in force, the common one included.
+func cashPolicyEditEnds(before, after protectionPolicy, e cashPolicyEdit) (from, to any) {
+	if e.spec.section == rpc.CashPolicySectionSweep && e.spec.perCurrency {
+		return cashPolicyKeepCash(before, e.ccy), cashPolicyKeepCash(after, e.ccy)
+	}
+	return e.from, e.to
+}
+
+// cashPolicyNewNumbers names, by section, the numbers the edits write where
+// the file had none.
+func cashPolicyNewNumbers(before, after protectionPolicy, edits []cashPolicyEdit) map[string][]string {
+	written := map[string][]string{}
+	for _, e := range edits {
+		from, to := cashPolicyEditEnds(before, after, e)
+		if from == nil && to != nil {
+			key := e.spec.leaf
+			if e.spec.perCurrency {
+				key = e.ccy + " settlement float"
+			}
+			written[e.spec.section] = append(written[e.spec.section], key)
+		}
+	}
+	return written
+}
+
+// cashPolicyChange is one draft as the consequence sentences read it: the
+// policies and order limits before and after it, whether it makes the daemon
+// send the sweep's orders itself, and today's book.
+type cashPolicyChange struct {
+	before, after             protectionPolicy
+	limitsBefore, limitsAfter *risk.Constitution
+	startsSending             bool
+	book                      cashPolicyBook
+}
+
+// money states a value of the draft in the base currency.
+func (c cashPolicyChange) money(v any) string {
+	f, _ := cashPolicyNumber(v)
+	return cashPolicyMoney(f, c.book.base)
+}
+
+// cashPolicyPlainNumber states a value of the draft without a unit.
+func cashPolicyPlainNumber(v any) string {
+	f, _ := cashPolicyNumber(v)
+	return riskcapital.FormatNumber(f)
+}
+
+// sentence states what one loosening edit lets reach the broker, empty when it
+// has nothing to add.
+func (c cashPolicyChange) sentence(e cashPolicyEdit, from, to any) string {
+	switch e.spec.section {
+	case rpc.CashPolicySectionLeveling:
+		return c.levelingSentence(e, from, to)
+	case rpc.CashPolicySectionSweep:
+		return c.sweepSentence(e, from, to)
+	case rpc.CashPolicySectionOrderLimits:
+		return c.orderLimitSentence(e, from, to)
+	}
+	return ""
+}
+
+// levelingSentence states a change to currency leveling.
+func (c cashPolicyChange) levelingSentence(e cashPolicyEdit, from, to any) string {
+	switch e.key {
+	case "cash.leveling.enabled":
+		text := "Currency leveling starts proposing conversions that repay borrowed currencies. Each repayment waits for your approval."
+		if t := c.after.Cash.Leveling.TriggerBase; t != nil {
+			text = "Currency leveling starts proposing conversions for loans beyond " + cashPolicyMoney(*t, c.book.base) + ". Each repayment waits for your approval."
+		}
+		if missing := cashPolicyMissing(c.after, e.spec.section); len(missing) > 0 {
+			text = "Currency leveling is switched on and waits until the file has its " + cashPolicyNounList(missing) + "."
+		}
+		return text
+	case "cash.leveling.trigger_base":
+		return "Leveling repays loans from " + c.money(to) + " instead of " + c.money(from) + "."
+	case "cash.leveling.cushion_base":
+		return "A repaid currency may end up to " + c.money(to) + " above zero instead of " + c.money(from) + "."
+	case "cash.leveling.max_slippage_bp":
+		return "A conversion's limit may sit " + cashPolicyPlainNumber(to) + " bp from the mid instead of " + cashPolicyPlainNumber(from) + " bp."
+	case "cash.leveling.payback_days":
+		return "A conversion may take " + cashPolicyPlainNumber(to) + " days to pay back instead of " + cashPolicyPlainNumber(from) + "."
+	default:
+		if e.spec.leaf == "deliberate_carry" {
+			return "Leveling may repay " + e.ccy + " and spend from it."
+		}
+	}
+	return ""
+}
+
+// sweepSentence states a change to the cash sweep. A switch that makes the
+// daemon send its orders adds nothing: that sentence already leads.
+func (c cashPolicyChange) sweepSentence(e cashPolicyEdit, from, to any) string {
+	before, after, b := c.before, c.after, c.book
+	switch e.key {
+	case "cash.sweep.enabled":
+		text := "The cash sweep starts in Observe only: it lists the bills it would buy and sends no order."
+		switch missing := cashPolicyMissing(after, e.spec.section); {
+		case c.startsSending:
+			return ""
+		case len(missing) > 0:
+			text = "The cash sweep is switched on and waits until the file has its " + cashPolicyNounList(missing) + "."
+		case after.Cash.Sweep.effectiveMode() == rpc.CashSweepModeActive:
+			text = "The cash sweep starts proposing bill orders for you to approve."
+		}
+		return text
+	case "cash.sweep.mode":
+		text := "Sweep rows become proposals you can approve."
+		switch missing := cashPolicyMissing(after, e.spec.section); {
+		case c.startsSending:
+			return ""
+		case !after.Cash.Sweep.enabled():
+			text = "Once the sweep is on, its rows become proposals you can approve."
+		case after.preAuthorised(rpc.PreAuthorisedBucketCashSweep) && len(after.Cash.Sweep.missingNumbers()) > 0:
+			text = "Once the file has the sweep's " + cashPolicyNounList(after.Cash.Sweep.missingNumbers()) + ", the daemon will send sweep orders itself, " +
+				cashPolicyDuration(after.Authority.vetoWindow()) + " after announcing them."
+		case len(missing) > 0:
+			text = "Once the file has the sweep's " + cashPolicyNounList(missing) + ", its rows become proposals you can approve."
+		}
+		return text
+	case "cash.sweep.reserve_floor_base", "cash.sweep.reserve_pct_nlv":
+		return cashPolicyReserveSentence(before.Cash.Sweep, after.Cash.Sweep, e.key, from, to, b)
+	case "cash.sweep.min_order_notional":
+		return "The smallest bill buy falls from " + c.money(from) + " to " + c.money(to) + "."
+	case "cash.sweep.max_order_notional", "cash.sweep.max_order_pct_nlv":
+		return cashPolicyLargestOrderSentence(before.Cash.Sweep, after.Cash.Sweep, e.key, from, to, b)
+	case "cash.sweep.no_buy_while_borrowed":
+		return "Bill buys may go ahead while a currency is borrowed."
+	case "cash.sweep.bills_exempt_from_trading_max_notional":
+		return cashPolicyExemptSentence(before.Cash.Sweep, after.Cash.Sweep, b)
+	case "cash.sweep.keep_cash":
+		return "The settlement float falls from " + cashPolicyPlainNumber(from) + " to " + cashPolicyPlainNumber(to) + " in each currency's own unit."
+	default:
+		if e.spec.leaf == "keep_cash" {
+			f, _ := cashPolicyNumber(from)
+			t, _ := cashPolicyNumber(to)
+			return e.ccy + " keeps " + cashPolicyMoney(t, e.ccy) + " as settlement float instead of " + cashPolicyMoney(f, e.ccy) + "."
+		}
+	}
+	return ""
+}
+
+// orderLimitSentence states a change to the order limits.
+func (c cashPolicyChange) orderLimitSentence(e cashPolicyEdit, from, to any) string {
+	switch e.key {
+	case "order_limits.max_order_floor_base", "order_limits.max_order_pct_nlv":
+		return cashPolicyOrderCapSentence(c.limitsBefore, c.limitsAfter, e.key, from, to, c.book)
+	case "order_limits.max_option_contracts":
+		f, _ := cashPolicyNumber(from)
+		t, _ := cashPolicyNumber(to)
+		return "An opening option order may hold up to " + cashPolicyPresetContracts(int(t)) + " instead of " + cashPolicyPresetContracts(int(f)) + "; a delta-reducing exit is not held to it."
+	}
+	return ""
 }
 
 // cashPolicyWrittenSentence says what writing numbers the file had none of

@@ -106,6 +106,10 @@ func portfolioPlanProposalFingerprint(snap rpc.TradeProposalSnapshot) string {
 	return fmt.Sprintf("%x", sha256.Sum256(raw))
 }
 
+// handlePortfolioPlan compares the book with the policy's target bands and
+// names at most one next action to review. It holds, with the reason, whenever
+// the policy, the book, the watchlist or the reduction review is not current,
+// or changed while the plan was calculated.
 func (s *Server) handlePortfolioPlan(ctx context.Context, req *rpc.Request) (*rpc.PortfolioPlanResult, error) {
 	if err := rpc.ValidatePortfolioPlanParams(req.Params); err != nil {
 		return nil, errBadRequest(err.Error())
@@ -138,7 +142,7 @@ func (s *Server) handlePortfolioPlan(ctx context.Context, req *rpc.Request) (*rp
 	}
 	var health ibkrlib.PortfolioStreamHealth
 	pos, err := s.handlePositionsListCapturedForScope(ctx, &rpc.Request{}, &health, scope)
-	if err != nil || acct == nil || pos == nil || !currentPortfolioAuthority(acct.Authority) || !currentPortfolioAuthority(pos.Authority) || !pos.Authority.PortfolioComplete || acct.Authority.Scope != pos.Authority.Scope || acct.Authority.BrokerReadSession != pos.Authority.BrokerReadSession || proposalPositionsUnprimed(pos, acct, health) {
+	if err != nil || !portfolioPlanBookComplete(acct, pos, health) {
 		portfolioPlanHold(out, "portfolio_book_unavailable", "A complete current account and portfolio from the same broker session are required.")
 		return out, nil
 	}
@@ -177,23 +181,61 @@ func (s *Server) handlePortfolioPlan(ctx context.Context, req *rpc.Request) (*rp
 		portfolioPlanHold(out, "portfolio_reductions_unavailable", "The reduction review must match this complete portfolio and broker session before a next action can be selected.")
 		return out, nil
 	}
+	inputs := portfolioPlanInputs{
+		mandate: mandate, broker: broker, accountFingerprint: accountFingerprint, ordersGeneration: ordersGeneration, projectionGeneration: health.ProjectionGeneration,
+		acct: acct, pos: pos, watchRevision: watch.Revision, rulebookFingerprint: rulebook.FingerprintKey(), rulebookStatus: status, protectionStatus: protectionStatus,
+		snap: snap, proposalFingerprint: proposalFingerprint, planningPolicy: planningPolicy,
+	}
 	selectPortfolioAction(ctx, out, snap, s.planStockAdd)
-	// Fence every source again after bounded broker WhatIf reads. This result is
-	// observation only; preview and submission still re-read all their own gates.
+	if code, reason := s.portfolioPlanChanged(ctx, out, inputs); code != "" {
+		portfolioPlanHold(out, code, reason)
+	}
+	return out, nil
+}
+
+// portfolioPlanBookComplete reports a complete, current account and portfolio
+// read in the same broker session and scope.
+func portfolioPlanBookComplete(acct *rpc.AccountResult, pos *rpc.PositionsResult, health ibkrlib.PortfolioStreamHealth) bool {
+	return acct != nil && pos != nil && currentPortfolioAuthority(acct.Authority) && currentPortfolioAuthority(pos.Authority) && pos.Authority.PortfolioComplete && acct.Authority.Scope == pos.Authority.Scope && acct.Authority.BrokerReadSession == pos.Authority.BrokerReadSession && !proposalPositionsUnprimed(pos, acct, health)
+}
+
+// portfolioPlanInputs is every source a plan was calculated from, as it was
+// read, so that the fence can tell whether any of them moved meanwhile.
+type portfolioPlanInputs struct {
+	mandate              *risk.PortfolioPlanPolicy
+	broker               *orderPreviewBrokerAuthority
+	accountFingerprint   string
+	ordersGeneration     uint64
+	projectionGeneration uint64
+	acct                 *rpc.AccountResult
+	pos                  *rpc.PositionsResult
+	watchRevision        int64
+	rulebookFingerprint  string
+	rulebookStatus       rpc.RulebookPolicyStatus
+	protectionStatus     rpc.ProtectionPolicyStatus
+	snap                 rpc.TradeProposalSnapshot
+	proposalFingerprint  string
+	planningPolicy       string
+}
+
+// portfolioPlanChanged fences every source again after the bounded broker
+// WhatIf reads and returns the hold's code and reason when one changed or
+// expired, the proposals before the rest. The plan is observation only;
+// preview and submission still re-read all their own gates.
+func (s *Server) portfolioPlanChanged(ctx context.Context, out *rpc.PortfolioPlanResult, in portfolioPlanInputs) (code, reason string) {
 	watchAfter, watchErr := s.handleWatchlistList(ctx)
 	after := s.policies.riskPolicies.snapshot()
 	rulebookAfter, rulebookStatusAfter := s.activeRulebookPolicy()
 	_, protectionStatusAfter := s.policies.protectionPolicies.Active()
 	stageAfter, carriedAfter := s.rulebookRegimeStage(rulebookAfter, s.orderNow())
 	snapAfter := s.engines.tradeProposals.snapshotForRead(false, false)
-	if proposalFingerprint == "" || portfolioPlanProposalFingerprint(snapAfter) != proposalFingerprint || s.portfolioPlanningPolicyFingerprint(s.orderNow()) != planningPolicy || !portfolioProposalEvidenceCurrent(snapAfter, acct, pos, s.orderNow(), s.cfg.AutoTrade.WithDefaults().ProposalCadenceDuration(), planningPolicy) {
-		portfolioPlanHold(out, "portfolio_proposals_changed", "The reduction or existing-instruction evidence changed or expired during planning; calculate again.")
-		return out, nil
+	if in.proposalFingerprint == "" || portfolioPlanProposalFingerprint(snapAfter) != in.proposalFingerprint || s.portfolioPlanningPolicyFingerprint(s.orderNow()) != in.planningPolicy || !portfolioProposalEvidenceCurrent(snapAfter, in.acct, in.pos, s.orderNow(), s.cfg.AutoTrade.WithDefaults().ProposalCadenceDuration(), in.planningPolicy) {
+		return "portfolio_proposals_changed", "The reduction or existing-instruction evidence changed or expired during planning; calculate again."
 	}
-	if ctx.Err() != nil || watchErr != nil || watchAfter.Revision != watch.Revision || after.policy == nil || after.status != rpc.RiskPolicyStatusActive || after.review == rpc.PolicyReviewUnreviewed || after.policy.FingerprintKey() != out.PolicyFingerprint || !s.orderNow().Before(mandate.ValidUntil) || !s.orderPreviewBrokerAuthorityCurrent(broker) || broker.connector.PortfolioProjectionGeneration() != health.ProjectionGeneration || accountFingerprint == "" || stockAddAccountFingerprint(broker) != accountFingerprint || s.currentProtectionOrderSnapshotBinding().generation != ordersGeneration || snapAfter.Revision != snap.Revision || snapAfter.PlanningEvidence != snap.PlanningEvidence || stageAfter.Bucket != out.Regime || !stageAfter.AsOf.Equal(out.RegimeAsOf) || carriedAfter || rulebookAfter.FingerprintKey() != rulebook.FingerprintKey() || rulebookStatusAfter.Status != status.Status || rulebookStatusAfter.Review != status.Review || protectionStatusAfter.Fingerprint != protectionStatus.Fingerprint || protectionStatusAfter.Status != protectionStatus.Status || protectionStatusAfter.Review != protectionStatus.Review {
-		portfolioPlanHold(out, "portfolio_evidence_changed", "Portfolio, orders, policy, watchlist or regime changed during planning; calculate again.")
+	if ctx.Err() != nil || watchErr != nil || watchAfter.Revision != in.watchRevision || after.policy == nil || after.status != rpc.RiskPolicyStatusActive || after.review == rpc.PolicyReviewUnreviewed || after.policy.FingerprintKey() != out.PolicyFingerprint || !s.orderNow().Before(in.mandate.ValidUntil) || !s.orderPreviewBrokerAuthorityCurrent(in.broker) || in.broker.connector.PortfolioProjectionGeneration() != in.projectionGeneration || in.accountFingerprint == "" || stockAddAccountFingerprint(in.broker) != in.accountFingerprint || s.currentProtectionOrderSnapshotBinding().generation != in.ordersGeneration || snapAfter.Revision != in.snap.Revision || snapAfter.PlanningEvidence != in.snap.PlanningEvidence || stageAfter.Bucket != out.Regime || !stageAfter.AsOf.Equal(out.RegimeAsOf) || carriedAfter || rulebookAfter.FingerprintKey() != in.rulebookFingerprint || rulebookStatusAfter.Status != in.rulebookStatus.Status || rulebookStatusAfter.Review != in.rulebookStatus.Review || protectionStatusAfter.Fingerprint != in.protectionStatus.Fingerprint || protectionStatusAfter.Status != in.protectionStatus.Status || protectionStatusAfter.Review != in.protectionStatus.Review {
+		return "portfolio_evidence_changed", "Portfolio, orders, policy, watchlist or regime changed during planning; calculate again."
 	}
-	return out, nil
+	return "", ""
 }
 
 func portfolioProposalEvidenceCurrent(snap rpc.TradeProposalSnapshot, acct *rpc.AccountResult, pos *rpc.PositionsResult, now time.Time, cadence time.Duration, policy string) bool {
@@ -259,26 +301,15 @@ func selectPortfolioAction(ctx context.Context, out *rpc.PortfolioPlanResult, sn
 		}
 		out.Reductions = append(out.Reductions, p)
 	}
-	for _, p := range snap.Proposals {
-		if (p.Automatic != nil && (p.Automatic.PreAuthorised || slices.Contains([]string{rpc.TradeProposalAutomaticPending, rpc.TradeProposalAutomaticDeferred, rpc.TradeProposalAutomaticSubmitting, rpc.TradeProposalAutomaticSubmitted}, p.Automatic.State))) || p.Queued != nil {
-			portfolioPlanHold(out, "portfolio_existing_instruction", "An existing automatic or queued instruction must resolve before a new portfolio action.")
-			return
-		}
+	if slices.ContainsFunc(snap.Proposals, portfolioInstructionPending) {
+		portfolioPlanHold(out, "portfolio_existing_instruction", "An existing automatic or queued instruction must resolve before a new portfolio action.")
+		return
 	}
 	for _, p := range out.Reductions {
 		if p.CoveredBy != "" {
 			continue
 		}
-		if !proposalUnblocked(snap, p) || p.Quantity <= 0 || p.Key == "" || p.Revision == "" {
-			portfolioPlanHold(out, "portfolio_reduction_review", "A reduction or protection review needs resolution before adding exposure.")
-			return
-		}
-		kind := "reduction"
-		if p.Trail != nil || slices.Contains([]string{"STP", "STP LMT", "TRAIL", "TRAIL LIMIT"}, p.OrderType) {
-			kind = "protection"
-		}
-		out.State, out.Reason = "review", "Review the existing exact proposal first, then calculate again after its outcome. No sale proceeds are credited."
-		out.Next = &rpc.PortfolioPlanAction{Kind: kind, ProposalKey: p.Key, ProposalRevision: p.Revision}
+		reviewPortfolioReduction(out, snap, p)
 		return
 	}
 	for _, r := range out.Targets {
@@ -291,30 +322,8 @@ func selectPortfolioAction(ctx context.Context, out *rpc.PortfolioPlanResult, sn
 		if r.Decision != "add" {
 			continue
 		}
-		p := rpc.AddParams{Contract: rpc.ContractParams{ConID: r.ConID, Symbol: r.Symbol, Currency: r.Currency, SecType: "STK", Exchange: "SMART"}, LimitPrice: *r.LimitPrice, Max: true}
-		add, err := size(ctx, p)
-		if err != nil || add == nil {
-			portfolioPlanHold(out, "portfolio_add_unavailable", "The selected target's current addition could not be checked.")
-			return
-		}
-		if len(add.Blockers) > 0 || !add.MaximumKnown || add.Quantity <= 0 {
-			portfolioPlanHold(out, "portfolio_add_held", addBlockerText(add.StockAddPlan))
-			return
-		}
-		if add.Protection == nil || add.Protection.PendingQuantity != 0 {
-			portfolioPlanHold(out, "portfolio_pending_add", "A purchase commitment for the selected stock must resolve before filling its target gap.")
-			return
-		}
-		if add.Quantity > r.DesiredQuantity {
-			p.Max, p.Quantity = false, r.DesiredQuantity
-			add, err = size(ctx, p) // Smaller quantities need their own fee/margin quote.
-		}
-		if err != nil || add == nil || len(add.Blockers) > 0 || add.Quantity <= 0 || add.Quantity > r.DesiredQuantity || add.Review == nil || add.Review.PolicyFingerprint != out.PolicyFingerprint || add.Review.RegimeStage != out.Regime || !add.Review.RegimeAsOf.Equal(out.RegimeAsOf) || add.Contract.ConID != r.ConID || add.Contract.Symbol != r.Symbol || add.Contract.Currency != r.Currency || add.Contract.SecType != "STK" || add.LimitPrice != *r.LimitPrice || r.QuantityBefore == nil || add.Before != *r.QuantityBefore || add.Protection == nil || add.Protection.PendingQuantity != 0 {
-			portfolioPlanHold(out, "portfolio_add_changed", "The exact target quantity, position, policy or regime could not be confirmed; calculate again.")
-			return
-		}
-		if add.BaseCurrency != out.BaseCurrency || r.TargetPctNLV == nil || !positiveFinite(add.UnderlyingPctAfter) || add.UnderlyingPctAfter > *r.TargetPctNLV || (!p.Max && add.Quantity != p.Quantity) {
-			portfolioPlanHold(out, "portfolio_target_changed", "The checked addition does not fit the target under its current currency and account valuation; calculate again.")
+		add := sizePortfolioAdd(ctx, out, r, size)
+		if add == nil {
 			return
 		}
 		out.State, out.Reason = "review", "One addition is checked for review. Calculate again after its outcome before sizing another candidate."
@@ -327,4 +336,65 @@ func selectPortfolioAction(ctx context.Context, out *rpc.PortfolioPlanResult, sn
 		return
 	}
 	out.State, out.Reason = "hold", "No configured target currently calls for an addition or reduction."
+}
+
+// portfolioInstructionPending reports a queued instruction or an automatic one
+// that is authorised or already under way.
+func portfolioInstructionPending(p rpc.TradeProposal) bool {
+	return (p.Automatic != nil && (p.Automatic.PreAuthorised || slices.Contains([]string{rpc.TradeProposalAutomaticPending, rpc.TradeProposalAutomaticDeferred, rpc.TradeProposalAutomaticSubmitting, rpc.TradeProposalAutomaticSubmitted}, p.Automatic.State))) || p.Queued != nil
+}
+
+// reviewPortfolioReduction names an existing reduction or protection as the
+// next action, or holds the plan while it cannot be reviewed as it stands.
+func reviewPortfolioReduction(out *rpc.PortfolioPlanResult, snap rpc.TradeProposalSnapshot, p rpc.TradeProposal) {
+	if !proposalUnblocked(snap, p) || p.Quantity <= 0 || p.Key == "" || p.Revision == "" {
+		portfolioPlanHold(out, "portfolio_reduction_review", "A reduction or protection review needs resolution before adding exposure.")
+		return
+	}
+	kind := "reduction"
+	if p.Trail != nil || slices.Contains([]string{"STP", "STP LMT", "TRAIL", "TRAIL LIMIT"}, p.OrderType) {
+		kind = "protection"
+	}
+	out.State, out.Reason = "review", "Review the existing exact proposal first, then calculate again after its outcome. No sale proceeds are credited."
+	out.Next = &rpc.PortfolioPlanAction{Kind: kind, ProposalKey: p.Key, ProposalRevision: p.Revision}
+}
+
+// sizePortfolioAdd sizes the addition one target calls for, at most to the
+// quantity the target desires, and confirms it against the target. It returns
+// nil, with the plan held, when it cannot.
+func sizePortfolioAdd(ctx context.Context, out *rpc.PortfolioPlanResult, r risk.PortfolioIntent, size func(context.Context, rpc.AddParams) (*rpc.AddPlanResult, error)) *rpc.AddPlanResult {
+	p := rpc.AddParams{Contract: rpc.ContractParams{ConID: r.ConID, Symbol: r.Symbol, Currency: r.Currency, SecType: "STK", Exchange: "SMART"}, LimitPrice: *r.LimitPrice, Max: true}
+	add, err := size(ctx, p)
+	if err != nil || add == nil {
+		portfolioPlanHold(out, "portfolio_add_unavailable", "The selected target's current addition could not be checked.")
+		return nil
+	}
+	if len(add.Blockers) > 0 || !add.MaximumKnown || add.Quantity <= 0 {
+		portfolioPlanHold(out, "portfolio_add_held", addBlockerText(add.StockAddPlan))
+		return nil
+	}
+	if add.Protection == nil || add.Protection.PendingQuantity != 0 {
+		portfolioPlanHold(out, "portfolio_pending_add", "A purchase commitment for the selected stock must resolve before filling its target gap.")
+		return nil
+	}
+	if add.Quantity > r.DesiredQuantity {
+		p.Max, p.Quantity = false, r.DesiredQuantity
+		add, err = size(ctx, p) // Smaller quantities need their own fee/margin quote.
+	}
+	if err != nil || add == nil || !portfolioAddMatchesTarget(add, r, out) {
+		portfolioPlanHold(out, "portfolio_add_changed", "The exact target quantity, position, policy or regime could not be confirmed; calculate again.")
+		return nil
+	}
+	if add.BaseCurrency != out.BaseCurrency || r.TargetPctNLV == nil || !positiveFinite(add.UnderlyingPctAfter) || add.UnderlyingPctAfter > *r.TargetPctNLV || (!p.Max && add.Quantity != p.Quantity) {
+		portfolioPlanHold(out, "portfolio_target_changed", "The checked addition does not fit the target under its current currency and account valuation; calculate again.")
+		return nil
+	}
+	return add
+}
+
+// portfolioAddMatchesTarget reports an unblocked addition of the target's own
+// contract, limit and starting quantity, reviewed under the plan's policy and
+// regime, with no purchase of it pending.
+func portfolioAddMatchesTarget(add *rpc.AddPlanResult, r risk.PortfolioIntent, out *rpc.PortfolioPlanResult) bool {
+	return len(add.Blockers) == 0 && add.Quantity > 0 && add.Quantity <= r.DesiredQuantity && add.Review != nil && add.Review.PolicyFingerprint == out.PolicyFingerprint && add.Review.RegimeStage == out.Regime && add.Review.RegimeAsOf.Equal(out.RegimeAsOf) && add.Contract.ConID == r.ConID && add.Contract.Symbol == r.Symbol && add.Contract.Currency == r.Currency && add.Contract.SecType == "STK" && add.LimitPrice == *r.LimitPrice && r.QuantityBefore != nil && add.Before == *r.QuantityBefore && add.Protection != nil && add.Protection.PendingQuantity == 0
 }
