@@ -99,6 +99,15 @@ func (e *proposalEngine) preview(ctx context.Context, p rpc.TradeProposalPreview
 		e.appendBlocked(prop, prop.Key, prop.Revision, blockers, nil)
 		return rpc.TradeProposalPreviewResult{Proposal: prop, Blockers: blockers, AsOf: e.clock()}, nil
 	}
+	if e.server != nil && e.server.orders.orderTokens != nil && preview.PreviewToken != "" {
+		if payload, verifyErr := e.server.orders.orderTokens.verify(preview.PreviewToken); verifyErr == nil {
+			if _, gen := e.server.effectiveTradingControlSnapshot(); gen != payload.TradingControlGeneration {
+				blockers := []rpc.TradingBlocker{{Code: tradingControlsChangedBlockerCode, Message: "trading controls changed during preview; refresh and retry"}}
+				e.appendBlocked(prop, prop.Key, prop.Revision, blockers, nil)
+				return rpc.TradeProposalPreviewResult{Proposal: prop, Blockers: blockers, AsOf: e.clock()}, nil
+			}
+		}
+	}
 	if retain != nil {
 		if err := retain(prop, preview); err != nil {
 			return rpc.TradeProposalPreviewResult{Proposal: prop, Preview: sanitizeProposalPreviewForProposal(preview, prop), Blockers: []rpc.TradingBlocker{{Code: "preparation_not_persisted", Message: "The exact preview could not be retained; nothing can be submitted from this preparation."}}, AsOf: e.clock()}, err

@@ -6,7 +6,7 @@ package rpc
 import "github.com/osauer/canary/v4/pkg/canaryrpc"
 
 // Desk authority is a broker-enforced delegation, not a CLI strategy engine.
-// Desk/Torok owns deterministic signals and operating preferences. Canary owns
+// Desk owns deterministic signals and operating preferences. Canary owns
 // signature verification, revocation, broker gates and at-most-once dispatch.
 const (
 	MethodDeskAuthorityPrepare = "desk.authority.prepare"

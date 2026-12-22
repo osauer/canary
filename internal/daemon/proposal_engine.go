@@ -511,57 +511,59 @@ func (e *proposalEngine) refreshServed(ctx context.Context, show bool, preparing
 // line closes the streak when a refresh finally lands, at warn when the
 // streak warned.
 func (e *proposalEngine) noteRefreshOutcome(snap rpc.TradeProposalSnapshot, err error) {
-	failed := err != nil || proposalRefreshTransient(snap)
-	now := e.clock()
-	e.mu.Lock()
+	noteEngineRefreshOutcome("trade proposals", &e.mu, e.server, &e.refreshFailStreak, &e.refreshFailSince, &e.refreshFailCodes, &e.refreshFailWarned, err != nil || proposalRefreshTransient(snap), snap.AsOf, e.clock(), snap.Blockers, err)
+}
+
+func noteEngineRefreshOutcome(label string, mu *sync.Mutex, server *Server, failStreak *int, failSince *time.Time, failCodes *[]string, failWarned *bool, failed bool, asOf, now time.Time, blockers []rpc.TradingBlocker, err error) {
+	mu.Lock()
 	if !failed {
-		streak, since, warned := e.refreshFailStreak, e.refreshFailSince, e.refreshFailWarned
-		e.refreshFailStreak, e.refreshFailSince, e.refreshFailCodes, e.refreshFailWarned = 0, time.Time{}, nil, false
-		e.mu.Unlock()
-		if streak >= proposalRefreshWarnStreak && e.server != nil {
-			logf := e.server.infof
+		streak, since, warned := *failStreak, *failSince, *failWarned
+		*failStreak, *failSince, *failCodes, *failWarned = 0, time.Time{}, nil, false
+		mu.Unlock()
+		if streak >= proposalRefreshWarnStreak && server != nil {
+			logf := server.infof
 			if warned {
-				logf = e.server.warnf
+				logf = server.warnf
 			}
-			logf("trade proposals: refresh recovered after %d blocked attempts over %s", streak, now.Sub(since).Round(time.Second))
+			logf("%s: refresh recovered after %d blocked attempts over %s", label, streak, now.Sub(since).Round(time.Second))
 		}
 		return
 	}
-	e.refreshFailStreak++
-	if e.refreshFailStreak == 1 {
-		e.refreshFailSince = now
+	*failStreak++
+	if *failStreak == 1 {
+		*failSince = now
 	}
-	e.refreshFailCodes = proposalBlockerCodes(snap, err)
-	streak, since, codes := e.refreshFailStreak, e.refreshFailSince, e.refreshFailCodes
-	e.mu.Unlock()
-	if streak < proposalRefreshWarnStreak || e.server == nil {
+	*failCodes = refreshBlockerCodes(blockers, err)
+	streak, since, codes := *failStreak, *failSince, *failCodes
+	mu.Unlock()
+	if streak < proposalRefreshWarnStreak || server == nil {
 		return
 	}
-	if len(codes) == 1 && codes[0] == "account_unavailable" && e.server.logGatewayDependency("account refresh blocked") {
+	if len(codes) == 1 && codes[0] == "account_unavailable" && server.logGatewayDependency("account refresh blocked") {
 		return
 	}
-	// e.mu was released for logGatewayDependency; another caller's refresh
+	// mu was released for logGatewayDependency; another caller's refresh
 	// may have closed this streak meanwhile and logged its recovery. Warn
 	// only for the streak that is still open, so the warning never follows
 	// its own recovery and never marks a later streak as warned.
-	e.mu.Lock()
-	if !e.refreshFailSince.Equal(since) || e.refreshFailStreak < streak {
-		e.mu.Unlock()
+	mu.Lock()
+	if !failSince.Equal(since) || *failStreak < streak {
+		mu.Unlock()
 		return
 	}
-	e.refreshFailWarned = true
-	e.mu.Unlock()
-	e.server.warnf("trade proposals: refresh blocked %d consecutive times over %s (codes: %s); serving snapshot as_of %s (%s old)",
-		streak, now.Sub(since).Round(time.Second), strings.Join(codes, ","),
-		snap.AsOf.Format(time.RFC3339), now.Sub(snap.AsOf).Round(time.Second))
+	*failWarned = true
+	mu.Unlock()
+	server.warnf("%s: refresh blocked %d consecutive times over %s (codes: %s); serving snapshot as_of %s (%s old)",
+		label, streak, now.Sub(since).Round(time.Second), strings.Join(codes, ","),
+		asOf.Format(time.RFC3339), now.Sub(asOf).Round(time.Second))
 }
 
-// proposalBlockerCodes flattens the installed snapshot's blocker codes for
-// the refresh-streak trail; the raw fetch error stands in when a failure
-// path produced no blockers.
-func proposalBlockerCodes(snap rpc.TradeProposalSnapshot, err error) []string {
+// refreshBlockerCodes flattens an installed snapshot's unique blocker codes for
+// the refresh-streak trail; the raw fetch error stands in when a failure path
+// produced no blockers.
+func refreshBlockerCodes(blockers []rpc.TradingBlocker, err error) []string {
 	var out []string
-	for _, b := range snap.Blockers {
+	for _, b := range blockers {
 		if b.Code != "" && !slices.Contains(out, b.Code) {
 			out = append(out, b.Code)
 		}

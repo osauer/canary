@@ -213,49 +213,7 @@ func (e *opportunityEngine) noteRefreshOutcome(snap rpc.OpportunitySnapshot, err
 	if e == nil {
 		return
 	}
-	failed := err != nil || opportunityRefreshTransient(snap)
-	now := e.clock()
-	e.mu.Lock()
-	if !failed {
-		streak, since, warned := e.refreshFailStreak, e.refreshFailSince, e.refreshFailWarned
-		e.refreshFailStreak, e.refreshFailSince, e.refreshFailCodes, e.refreshFailWarned = 0, time.Time{}, nil, false
-		e.mu.Unlock()
-		if streak >= proposalRefreshWarnStreak && e.server != nil {
-			logf := e.server.infof
-			if warned {
-				logf = e.server.warnf
-			}
-			logf("opportunities: refresh recovered after %d blocked attempts over %s", streak, now.Sub(since).Round(time.Second))
-		}
-		return
-	}
-	e.refreshFailStreak++
-	if e.refreshFailStreak == 1 {
-		e.refreshFailSince = now
-	}
-	e.refreshFailCodes = opportunityBlockerCodes(snap, err)
-	streak, since, codes := e.refreshFailStreak, e.refreshFailSince, e.refreshFailCodes
-	e.mu.Unlock()
-	if streak < proposalRefreshWarnStreak || e.server == nil {
-		return
-	}
-	if len(codes) == 1 && codes[0] == "account_unavailable" && e.server.logGatewayDependency("account refresh blocked") {
-		return
-	}
-	// e.mu was released for logGatewayDependency; another caller's refresh
-	// may have closed this streak meanwhile and logged its recovery. Warn
-	// only for the streak that is still open, so the warning never follows
-	// its own recovery and never marks a later streak as warned.
-	e.mu.Lock()
-	if !e.refreshFailSince.Equal(since) || e.refreshFailStreak < streak {
-		e.mu.Unlock()
-		return
-	}
-	e.refreshFailWarned = true
-	e.mu.Unlock()
-	e.server.warnf("opportunities: refresh blocked %d consecutive times over %s (codes: %s); serving snapshot as_of %s (%s old)",
-		streak, now.Sub(since).Round(time.Second), strings.Join(codes, ","),
-		snap.AsOf.Format(time.RFC3339), now.Sub(snap.AsOf).Round(time.Second))
+	noteEngineRefreshOutcome("opportunities", &e.mu, e.server, &e.refreshFailStreak, &e.refreshFailSince, &e.refreshFailCodes, &e.refreshFailWarned, err != nil || opportunityRefreshTransient(snap), snap.AsOf, e.clock(), snap.Blockers, err)
 }
 
 // opportunityRefreshTransient reports whether the installed snapshot is
@@ -275,22 +233,6 @@ func opportunityRefreshTransient(snap rpc.OpportunitySnapshot) bool {
 		}
 	}
 	return false
-}
-
-// opportunityBlockerCodes flattens the installed snapshot's blocker codes
-// for the refresh-streak trail; the raw fetch error stands in when a
-// failure path produced no blockers.
-func opportunityBlockerCodes(snap rpc.OpportunitySnapshot, err error) []string {
-	var out []string
-	for _, blocker := range snap.Blockers {
-		if blocker.Code != "" && !slices.Contains(out, blocker.Code) {
-			out = append(out, blocker.Code)
-		}
-	}
-	if len(out) == 0 && err != nil {
-		out = append(out, err.Error())
-	}
-	return out
 }
 
 func (e *opportunityEngine) refresh(ctx context.Context, show bool) (rpc.OpportunitySnapshot, error) {

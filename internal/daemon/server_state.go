@@ -498,9 +498,10 @@ type orderRuntime struct {
 	// orderLimitsNLV is the latest current account reading the order cap
 	// in force scales with ([order_limits], order_limits.go).
 	orderLimitsNLV orderLimitsNLVState
-	// orderTokens signs preview tokens. Tokens are local intent artifacts;
-	// they are not broker orders and cannot submit anything until a separate
-	// gated place handler exists.
+	// orderTokens signs single-use preview tokens bound to daemon.db's
+	// authority generation. A token records previewed intent and evidence;
+	// submit and stage gates still re-verify trading status, pins, limits,
+	// freeze state and route continuity before any broker frame is written.
 	orderTokens *orderTokenSigner
 	// decisions appends proposal preview, prepare and submit decisions to
 	// events.jsonl beside daemon.db; nil records nothing.
@@ -636,10 +637,10 @@ type policyRuntime struct {
 	rulebookPolicies    *rulebookPolicyManager
 	opportunityPolicies *opportunityPolicyManager
 	// riskPolicies loads the operator's risk constitution
-	// (risk-policy.toml); riskCapital owns the cash-flow-adjusted peak,
-	// drawdown latch, capital events, overrides, and cadence records.
-	// Advisory/shadow end to end in v1: neither may reach broker-write
-	// authorization.
+	// (risk-policy.toml), including [order_limits] and staged-order caps;
+	// riskCapital owns the cash-flow-adjusted peak, drawdown latch, capital
+	// events, overrides, and cadence records. Both gate order preview,
+	// admission, and the physical wire guard.
 	riskPolicies *riskPolicyManager
 	riskCapital  *riskcapital.Store
 	// nudges owns only opaque governance occurrence state. Eligibility remains

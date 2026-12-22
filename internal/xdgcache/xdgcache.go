@@ -7,6 +7,8 @@
 package xdgcache
 
 import (
+	"bytes"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"os"
@@ -52,6 +54,18 @@ func WriteAtomic(path string, data []byte) error {
 		return fmt.Errorf("rename %s: %w", path, err)
 	}
 	return nil
+}
+
+// WriteJSONAtomic encodes v as two-space indented JSON (with trailing newline)
+// and replaces path via WriteAtomic.
+func WriteJSONAtomic(path string, v any) error {
+	var buf bytes.Buffer
+	enc := json.NewEncoder(&buf)
+	enc.SetIndent("", "  ")
+	if err := enc.Encode(v); err != nil {
+		return fmt.Errorf("encode %s: %w", filepath.Base(path), err)
+	}
+	return WriteAtomic(path, buf.Bytes())
 }
 
 // Lock is a held flock. Released by calling Release; safe to call

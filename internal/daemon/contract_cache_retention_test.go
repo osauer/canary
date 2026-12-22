@@ -4,15 +4,21 @@
 package daemon
 
 import (
+	"bytes"
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
+	"os"
 	"path/filepath"
+	"sync"
 	"testing"
 	"time"
 
+	"github.com/osauer/canary/v4/internal/config"
 	"github.com/osauer/canary/v4/internal/daemon/corestore"
 	ibkrlib "github.com/osauer/canary/v4/pkg/ibkr"
+	"github.com/osauer/canary/v4/pkg/ibkr/twssim"
 )
 
 func TestContractCacheRetainsOnlyNonexpiredOptionsInDaemonAuthority(t *testing.T) {
@@ -92,5 +98,90 @@ func TestGammaPrewarmRejectionBlocksPerLegFallback(t *testing.T) {
 	}
 	if gammaPrewarmFailureBlocksFallback(errors.New("prewarm SYNTH 20991016 class=SYNTH: pacing violation")) {
 		t.Fatal("an untyped pacing failure blocked per-leg fallback")
+	}
+}
+
+func TestStartShutdownFlushesContractCacheBeforeStoppingConnectors(t *testing.T) {
+	sim := twssim.Start(t, twssim.Options{})
+	dir := privateTestDir(t)
+	t.Setenv("XDG_CONFIG_HOME", filepath.Join(dir, "config"))
+	tlsFalse := false
+	port := sim.Port()
+	cfg := &config.Resolved{
+		Gateway: config.Gateway{Host: "127.0.0.1", Port: &port, ClientID: new(37), Account: twssim.DefaultAccount, TLS: &tlsFalse},
+	}
+	cfg.Daemon.SetIdleTimeout(0)
+
+	sockDir, err := os.MkdirTemp("/tmp", "canary-cc-*")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = os.RemoveAll(sockDir) })
+	dbPath := filepath.Join(dir, "daemon.db")
+	srv := New(Options{
+		Config:              cfg,
+		SocketPath:          filepath.Join(sockDir, "ibkr.sock"),
+		Version:             "test",
+		Logger:              NewLogger(&bytes.Buffer{}, "error"),
+		StateDatabasePath:   dbPath,
+		DisableMacroSources: true,
+	})
+
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	done := make(chan error, 1)
+	go func() {
+		done <- srv.Start(ctx)
+	}()
+
+	var conn *ibkrlib.Connector
+	deadline := time.Now().Add(30 * time.Second)
+	for time.Now().Before(deadline) {
+		select {
+		case err := <-done:
+			t.Fatalf("Start exited early: %v", err)
+		default:
+		}
+		if conn = srv.gatewayConnector(); conn != nil {
+			break
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	if conn == nil {
+		cancel()
+		t.Fatal("primary connector never became ready")
+	}
+	conn.SeedContractDetails("SYNTHSHUT", ibkrlib.ContractDetailsLite{ConID: 884422, Symbol: "SYNTHSHUT", SecType: "STK", Exchange: "SMART", Currency: "USD"})
+
+	cancel()
+	select {
+	case err := <-done:
+		if err != nil {
+			t.Fatalf("Start: %v", err)
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("Start did not return after cancellation")
+	}
+	var wg sync.WaitGroup
+	wg.Add(2)
+	go func() { defer wg.Done(); srv.Stop() }()
+	go func() { defer wg.Done(); srv.Stop() }()
+	wg.Wait()
+
+	reopened, err := corestore.Open(t.Context(), corestore.Options{Path: dbPath})
+	if err != nil {
+		t.Fatalf("reopen daemon.db: %v", err)
+	}
+	defer reopened.Close()
+	store := ibkrlib.NewContractStore("")
+	if err := store.UseAuthority(coreContractCacheAuthority{store: reopened}); err != nil {
+		t.Fatalf("UseAuthority: %v", err)
+	}
+	loaded, _, err := store.Load()
+	if err != nil {
+		t.Fatalf("Load contract cache after shutdown: %v", err)
+	}
+	if loaded["SYNTHSHUT"].ConID != 884422 {
+		t.Fatalf("final shutdown lost resolved contract cache: got %+v", loaded)
 	}
 }

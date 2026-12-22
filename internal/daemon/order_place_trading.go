@@ -49,132 +49,38 @@ func (s *Server) handleOrderCancel(ctx context.Context, req *rpc.Request) (*rpc.
 	return s.cancelOrder(ctx, p)
 }
 
+// orderPlaceRun carries one order placement from token verification and risk
+// binding through ID reservation, protective OCA linking, pre-transmit journal
+// staging, and guarded wire send.
+type orderPlaceRun struct {
+	p          rpc.OrderPlaceParams
+	auth       brokerWriteAuthorization
+	binding    brokerWriteTransactionBinding
+	bindingErr error
+	status     rpc.TradingStatus
+	payload    orderPreviewTokenPayload
+
+	reservedOrderID int
+	attemptID       string
+	link            protectiveOCALink
+	draft           rpc.OrderDraft
+}
+
 func (s *Server) placeOrder(ctx context.Context, p rpc.OrderPlaceParams) (*rpc.OrderPlaceResult, error) {
-	auth, binding, bindingErr := s.authorizeBrokerWriteTransaction(p.Origin, false)
-	if !auth.Allowed {
-		return nil, tradingBlockersError(auth.Blockers)
-	}
-	if err := s.automaticStepGrantRefusesPlace(p.Origin); err != nil {
+	pl := &orderPlaceRun{p: p}
+	if err := s.placeVerifyAndAuthorize(ctx, pl); err != nil {
 		return nil, err
 	}
-	status := auth.Status
-	payload, err := s.verifyPreviewTokenForPlace(p.PreviewToken)
-	if err != nil {
+	if err := s.placeBindRiskAndSourceContracts(ctx, pl); err != nil {
 		return nil, err
 	}
-	if err := s.outsideHoursRefusal(payload.Draft.Contract, payload.Draft.OrderType, payload.Draft.OutsideRTH, s.orderNow()); err != nil {
+	if pl.payload.Scope == rpc.OrderTokenScopeProtectedAdd {
+		return s.placeProtectedStockAdd(ctx, p, pl.payload, pl.binding, pl.status)
+	}
+	if err := s.placeReserveLinkAndStage(ctx, pl); err != nil {
 		return nil, err
 	}
-	if err := s.uncoveredShortRefusal(ctx, status, payload.Draft, payload.Position, payload.HandPlaced, orderPreviewReplaceTarget{}); err != nil {
-		return nil, err
-	}
-	if payload.Draft.Add != nil && len(payload.Draft.Add.Plan.Warnings) > 0 && !p.AcceptAddWarnings {
-		return nil, fmt.Errorf("%w: acknowledge the reviewed Add warnings before submitting", ErrTradingDisabled)
-	}
-	if msg := s.trailRedemptionGuard(ctx, payload.Draft); msg != "" {
-		return nil, fmt.Errorf("%w: %s", ErrTradingDisabled, msg)
-	}
-	if bindingErr != nil {
-		return nil, bindingErr
-	}
-	if err := s.bindPreviewOrderRiskAuthority(ctx, &binding, status, payload, payload.Draft); err != nil {
-		return nil, err
-	}
-	if payload.Draft.Source == reduceOrderSource {
-		fillBinding, err := s.ensureReduceFillCoherence(ctx, []reduceHeldPosition{{payload.Draft.Contract, binding.riskPosition.Before}}, p.TimeoutMs)
-		if err != nil {
-			return nil, err
-		}
-		binding.reduceFillEvidence = &fillBinding
-		if err := s.validateReduceTokenForPlace(ctx, payload, binding.riskPosition.Before, p.TimeoutMs); err != nil {
-			return nil, err
-		}
-	}
-	if payload.Draft.Source == hedgeOrderSource {
-		// Admission already proved the complete book against one correlated
-		// positions receipt. Keep that stronger proof through the first byte.
-		if binding.indexHedge == nil {
-			return nil, fmt.Errorf("%w: whole-book hedge authority is unavailable", ErrTradingDisabled)
-		}
-		binding.reduceFillEvidence = &binding.indexHedge.orders
-
-		if err := s.validateHedgeTokenForPlace(ctx, payload, binding.riskPosition.Before, p.TimeoutMs); err != nil {
-			return nil, err
-		}
-	}
-	if payload.Scope == rpc.OrderTokenScopeProtectedAdd {
-		return s.placeProtectedStockAdd(ctx, p, payload, binding, status)
-	}
-	// A sale beside Canary's own stop on the contract is linked to it, or
-	// the stop is shrunk first (protective_oca.go); the membership is
-	// stamped on the order sent and journaled, never on the signed draft.
-	// The order ID and the attempt ID come first: either can fail, and a
-	// stop changed for a sale that then cannot be sent protects nothing.
-	reservedOrderID, err := s.reserveBoundBrokerOrderID(ctx, binding)
-	if err != nil {
-		return nil, err
-	}
-	attemptID, err := randomTokenID()
-	if err != nil {
-		return nil, fmt.Errorf("prepare broker place attempt: %w", err)
-	}
-	link, err := s.protectiveOCABeforePlace(ctx, status, binding.riskPosition.Before, payload.Draft)
-	if err != nil {
-		return nil, err
-	}
-	draft := payload.Draft
-	draft.OCAGroup, draft.OCAType = link.Group, link.Type
-	now := s.orderNow()
-	confirm := previewTokenConfirmedEvent(payload, reservedOrderID, now, fmt.Sprintf("preview token confirmed for %s broker transmit", auth.Route))
-	confirm.AddWarningsAccepted = p.AcceptAddWarnings && draft.Add != nil && len(draft.Add.Plan.Warnings) > 0
-	attempt := orderJournalEventForDraft(draft, orderJournalEventSendAttempted, status, payload.TokenID, reservedOrderID, now)
-	attachOrderFeeBound(&attempt, payload.WhatIf)
-	attempt.Quote = fillQuoteAtEvent(payload.Quote, now)
-	attempt.AttemptID = attemptID
-	attempt.ActionKind = corestore.ActionPlace
-	attempt.SendState = orderSendStateSendAttempted
-	attempt.Origin = normalizedWriteOrigin(p.Origin)
-	attempt.Message = fmt.Sprintf("%s broker placeOrder transmit attempted", auth.Route)
-	if err := s.requireBrokerWriteTransactionCurrent(binding); err != nil {
-		return nil, s.protectiveOCAStranded(status, link, draft, err)
-	}
-	if err := s.orders.orderJournal.StagePreTransmit(payload.TokenID, payload.AuthorityEpoch, payload.SignerGeneration, reservedOrderID, corestore.ActionPlace, coreOrderOrigin(p.Origin), []orderJournalEvent{confirm, attempt}); err != nil {
-		return nil, s.protectiveOCAStranded(status, link, draft, fmt.Errorf("%w: %w", ErrTradingDisabled, err))
-	}
-	s.rememberStrategyLineage(draft.StrategyGroup)
-
-	contract := previewIBKRStrategyContract(draft)
-	order := previewIBKROrder(draft)
-	order.OrderID = reservedOrderID
-	order.ClientID = status.ClientID
-	order.Account = status.Account
-	if err := s.submitBoundConfiguredOrder(ctx, binding, status, contract, order); err != nil {
-		if journalErr := s.appendOrderSendError(draft, status, payload.TokenID, reservedOrderID, attemptID, corestore.ActionPlace, err); journalErr != nil {
-			err = errors.Join(err, journalErr)
-		}
-		return nil, &orderTransmitError{err: s.protectiveOCAStranded(status, link, draft, fmt.Errorf("%s order transmit: %w", auth.Route, err))}
-	}
-	if err := s.appendOrderSendCompleted(draft, status, payload.TokenID, reservedOrderID, attemptID, corestore.ActionPlace); err != nil {
-		return nil, &orderTransmitError{err: fmt.Errorf("%s order transmit outcome: %w", auth.Route, ibkrlib.WithSendDisposition(err, ibkrlib.SendDispositionMayHaveWritten))}
-	}
-
-	return &rpc.OrderPlaceResult{
-		Accepted:        true,
-		Mode:            status.Mode,
-		Account:         status.Account,
-		Endpoint:        status.Endpoint,
-		ClientID:        status.ClientID,
-		OrderRef:        draft.OrderRef,
-		PreviewTokenID:  payload.TokenID,
-		ReservedOrderID: reservedOrderID,
-		Draft:           payload.Draft,
-		OCAGroup:        link.Group,
-		OCAType:         link.Type,
-		LifecycleStatus: rpc.OrderLifecyclePendingSubmit,
-		SendState:       orderSendStateSendAttempted,
-		Message:         fmt.Sprintf("%s broker placeOrder transmit attempted; waiting for broker lifecycle callback", auth.Route),
-		AsOf:            s.orderNow(),
-	}, nil
+	return s.placeTransmitAndRecord(ctx, pl)
 }
 
 // A reduce preview uses the normal place scope. Enforce its extra contract at
@@ -235,165 +141,47 @@ func (s *Server) modifyOrder(ctx context.Context, p rpc.OrderModifyParams) (*rpc
 	return s.modifyOrderStaged(ctx, p, nil)
 }
 
+// orderModifyRun carries one open-order modification from sequence-pinned
+// target loading and token/grant checks through risk binding, durable
+// pre-transmit journal staging, and guarded wire replacement.
+type orderModifyRun struct {
+	p           rpc.OrderModifyParams
+	beforeStage func() error
+	auth        brokerWriteAuthorization
+	binding     brokerWriteTransactionBinding
+	bindingErr  error
+	status      rpc.TradingStatus
+
+	view                  rpc.OrderView
+	expectedOrderEventSeq int64
+	payload               orderPreviewTokenPayload
+	now                   time.Time
+	attemptID             string
+	modifiedDraft         rpc.OrderDraft
+	contract              *ibkrlib.Contract
+	order                 *ibkrlib.RawOrder
+	journalStatus         rpc.TradingStatus
+}
+
 // modifyOrderStaged is modifyOrder with a caller's own durable intent:
 // beforeStage runs once every admission check has passed and before the
 // modify is journaled or anything reaches the broker, so a caller that must
 // act at most once records its attempt there. Its error refuses the modify.
 func (s *Server) modifyOrderStaged(ctx context.Context, p rpc.OrderModifyParams, beforeStage func() error) (*rpc.OrderModifyResult, error) {
-	auth, binding, bindingErr := s.authorizeBrokerWriteTransaction(p.Origin, false)
-	if !auth.Allowed {
-		return nil, fmt.Errorf("%w: %s", ErrTradingDisabled, firstTradingBlockerMessage(auth.Blockers))
-	}
-	status := auth.Status
-	view, err := s.openOrderViewForWrite(p.ID, status)
-	if err != nil {
+	md := &orderModifyRun{p: p, beforeStage: beforeStage}
+	if err := s.modifyAuthorizeAndLoadTarget(md); err != nil {
 		return nil, err
 	}
-	// Capture the sequence before the authoritative target read. A fill or
-	// any other order event after this point invalidates staging, including
-	// callbacks arriving while risk authority is being captured.
-	expectedOrderEventSeq, err := s.orders.orderJournal.LatestOrderEventSeq(orderJournalEventFromView(view, orderJournalEventModifyRequested, s.orderNow()))
-	if err != nil {
-		return nil, fmt.Errorf("%w: read modify order authority: %v", ErrTradingDisabled, err)
-	}
-	view, err = s.openOrderViewForWrite(p.ID, status)
-	if err != nil {
+	if err := s.modifyVerifyPreviewAndGrants(ctx, md); err != nil {
 		return nil, err
 	}
-	if view.ReservedOrderID <= 0 {
-		return nil, errBadRequest("order modify requires a broker order ID")
-	}
-	if view.ConID <= 0 {
-		return nil, errBadRequest("order modify requires an exact positive contract identity")
-	}
-	if !view.ModifyEligible {
-		return nil, errBadRequest("order is not modify-eligible")
-	}
-	if err := validateReportedOwnOrder(s.brokerOrderReportsFor(binding), view, true); err != nil {
+	if err := s.modifyBindRiskAndWireOrder(ctx, md); err != nil {
 		return nil, err
 	}
-	payload, err := s.verifyPreviewTokenForModify(p.PreviewToken, view)
-	if err != nil {
+	if err := s.modifyStagePreTransmit(md); err != nil {
 		return nil, err
 	}
-	if err := s.outsideHoursRefusal(modifyContractForView(view, payload.Draft.Contract), payload.Draft.OrderType, view.OutsideRTH, s.orderNow()); err != nil {
-		return nil, err
-	}
-	if err := s.uncoveredShortRefusal(ctx, status, payload.Draft, payload.Position, payload.HandPlaced, replaceTargetFromView(view)); err != nil {
-		return nil, err
-	}
-	if payload.Draft.Trail != nil && (view.Trail == nil || payload.Draft.Trail.InitialStopPrice != view.Trail.InitialStopPrice) {
-		if msg := s.trailRedemptionGuard(ctx, payload.Draft); msg != "" {
-			return nil, fmt.Errorf("%w: %s", ErrTradingDisabled, msg)
-		}
-	}
-	if err := s.validateModifyDraft(view, payload.Draft); err != nil {
-		return nil, err
-	}
-	if err := s.protectiveStopGuardGrantCovers(p.Origin, protectiveStopGuardShrink, view, payload.Draft.Quantity); err != nil {
-		return nil, err
-	}
-	if err := s.automaticStepGrantCovers(p.Origin, view, payload.Draft); err != nil {
-		return nil, err
-	}
-
-	now := s.orderNow()
-	attemptID, err := randomTokenID()
-	if err != nil {
-		return nil, fmt.Errorf("prepare broker modify attempt: %w", err)
-	}
-	modifiedDraft := payload.Draft
-	modifiedDraft.OrderRef = view.OrderRef
-	modifiedDraft.Contract = modifyContractForView(view, modifiedDraft.Contract)
-	modifiedDraft.OutsideRTH = view.OutsideRTH
-	// A modify never changes the order's one-cancels-all membership.
-	modifiedDraft.OCAGroup, modifiedDraft.OCAType = view.OCAGroup, view.OCAType
-	if bindingErr != nil {
-		return nil, bindingErr
-	}
-	if err := s.bindPreviewOrderRiskAuthority(ctx, &binding, status, payload, modifiedDraft); err != nil {
-		return nil, err
-	}
-	// A close-protective modify must remain exactly backed by the same current
-	// position authority that is carried to the first-byte guard.
-	if orderViewIsCloseProtective(view) {
-		if err := s.validateProtectiveModifyQuantity(view, modifiedDraft, binding.riskPosition.Before); err != nil {
-			return nil, err
-		}
-	}
-	contract := previewIBKRStrategyContract(modifiedDraft)
-	order, err := modifyPreviewWhatIfOrder(view, modifiedDraft, status)
-	if err != nil {
-		return nil, err
-	}
-	if modifiedDraft.EntryLink != nil {
-		order, err = attachedStockStopModifyOrder(view, modifiedDraft, status)
-		if err != nil {
-			return nil, err
-		}
-	}
-	// The modify's journal events are keyed to the order's own route, the
-	// socket it was placed through, so the order keeps one journal row
-	// whichever socket the daemon manages it through now.
-	journalStatus := orderJournalStatusFor(view, status)
-	confirm := previewTokenConfirmedEvent(payload, view.ReservedOrderID, now, fmt.Sprintf("preview token confirmed for %s broker modify", auth.Route))
-	confirm.OrderRef = view.OrderRef
-	confirm.Endpoint = view.Endpoint
-	modify := orderJournalEventForDraft(modifiedDraft, orderJournalEventModifyRequested, journalStatus, payload.TokenID, view.ReservedOrderID, now)
-	modify.Quantity = float64(order.TotalQty)
-	attachOrderFeeBound(&modify, payload.WhatIf)
-	modify.AttemptID = attemptID
-	modify.ActionKind = corestore.ActionModify
-	modify.SendState = orderSendStateSendAttempted
-	modify.Origin = normalizedWriteOrigin(p.Origin)
-	modify.Message = fmt.Sprintf("%s broker modify attempted", auth.Route)
-	if err := s.requireBrokerWriteTransactionCurrent(binding); err != nil {
-		return nil, err
-	}
-	if beforeStage != nil {
-		if err := beforeStage(); err != nil {
-			return nil, fmt.Errorf("%w: %w", ErrTradingDisabled, err)
-		}
-	}
-	stagedOrderEventSeq, err := s.orders.orderJournal.StageModifyPreTransmit(payload.TokenID, payload.AuthorityEpoch, payload.SignerGeneration, view.ReservedOrderID, coreOrderOrigin(p.Origin), expectedOrderEventSeq, []orderJournalEvent{confirm, modify})
-	if err != nil {
-		return nil, fmt.Errorf("%w: %w", ErrTradingDisabled, err)
-	}
-	binding.orderID = view.ReservedOrderID
-	binding.orderEventSeq = stagedOrderEventSeq
-	binding.orderEndpoint = view.Endpoint
-
-	wireDraft := modifiedDraft
-	wireDraft.Quantity = order.TotalQty
-	order.OrderID = view.ReservedOrderID
-	order.ClientID = status.ClientID
-	order.Account = status.Account
-	order.Changes = orderChangeIdentity(view)
-	if err := s.submitBoundConfiguredOrder(ctx, binding, status, contract, order); err != nil {
-		if journalErr := s.appendOrderSendError(wireDraft, journalStatus, payload.TokenID, view.ReservedOrderID, attemptID, corestore.ActionModify, err); journalErr != nil {
-			err = errors.Join(err, journalErr)
-		}
-		return nil, fmt.Errorf("%s order modify: %w", auth.Route, err)
-	}
-	if err := s.appendOrderSendCompleted(wireDraft, journalStatus, payload.TokenID, view.ReservedOrderID, attemptID, corestore.ActionModify); err != nil {
-		return nil, fmt.Errorf("%s order modify outcome: %w", auth.Route, ibkrlib.WithSendDisposition(err, ibkrlib.SendDispositionMayHaveWritten))
-	}
-
-	return &rpc.OrderModifyResult{
-		Accepted:        true,
-		Mode:            status.Mode,
-		Account:         status.Account,
-		Endpoint:        status.Endpoint,
-		ClientID:        status.ClientID,
-		OrderRef:        view.OrderRef,
-		PreviewTokenID:  payload.TokenID,
-		ReservedOrderID: view.ReservedOrderID,
-		Draft:           modifiedDraft,
-		LifecycleStatus: rpc.OrderLifecycleSubmitted,
-		SendState:       orderSendStateSendAttempted,
-		Message:         fmt.Sprintf("%s broker modify attempted; waiting for broker lifecycle callback", auth.Route),
-		AsOf:            s.orderNow(),
-	}, nil
+	return s.modifyTransmitAndRecord(ctx, md)
 }
 
 func (s *Server) cancelOrder(ctx context.Context, p rpc.OrderCancelParams) (*rpc.OrderCancelResult, error) {
@@ -526,35 +314,21 @@ func (s *Server) reserveBoundBrokerOrderID(ctx context.Context, binding brokerWr
 }
 
 func (s *Server) submitBoundConfiguredOrder(ctx context.Context, binding brokerWriteTransactionBinding, status rpc.TradingStatus, contract *ibkrlib.Contract, order *ibkrlib.RawOrder) error {
-	if ctx == nil {
-		return ibkrlib.WithSendDisposition(fmt.Errorf("broker order context is nil"), ibkrlib.SendDispositionDefinitelyUnsent)
-	}
-	if err := ctx.Err(); err != nil {
-		return ibkrlib.WithSendDisposition(err, ibkrlib.SendDispositionDefinitelyUnsent)
-	}
-	if s.testSeams.orderWriteBeforeBrokerSend != nil {
-		s.testSeams.orderWriteBeforeBrokerSend()
-	}
-	operationEntered := false
-	err := s.withBoundBrokerWriteTransaction(binding, func() error {
-		operationEntered = true
-		if err := ctx.Err(); err != nil {
-			return ibkrlib.WithSendDisposition(err, ibkrlib.SendDispositionDefinitelyUnsent)
-		}
+	return s.runBoundBrokerSend(ctx, "broker order context is nil", true, binding, func(unsent func(error) error) error {
 		auth := s.brokerWriteAuthorization(status)
 		if !auth.Allowed {
-			return ibkrlib.WithSendDisposition(tradingBlockersError(auth.Blockers), ibkrlib.SendDispositionDefinitelyUnsent)
+			return unsent(tradingBlockersError(auth.Blockers))
 		}
 		wireGuard, releaseWireGuard := s.brokerWireGuard(binding, status, false)
 		defer releaseWireGuard()
 		if s.testSeams.orderPlaceBroker != nil {
 			if err := wireGuard(); err != nil {
-				return ibkrlib.WithSendDisposition(err, ibkrlib.SendDispositionDefinitelyUnsent)
+				return unsent(err)
 			}
 			return s.testSeams.orderPlaceBroker(ctx, contract, order)
 		}
 		if binding.connector == nil {
-			return ibkrlib.WithSendDisposition(brokerWriteTransactionDriftError(), ibkrlib.SendDispositionDefinitelyUnsent)
+			return unsent(brokerWriteTransactionDriftError())
 		}
 		switch auth.Route {
 		case config.TradingModePaper:
@@ -562,34 +336,16 @@ func (s *Server) submitBoundConfiguredOrder(ctx context.Context, binding brokerW
 		case config.TradingModeLive:
 			return binding.connector.SubmitOrderForSessionGuarded(ctx, binding.session, contract, order, wireGuard)
 		default:
-			return ibkrlib.WithSendDisposition(fmt.Errorf("%w: trading mode %q is invalid", ErrTradingDisabled, auth.Route), ibkrlib.SendDispositionDefinitelyUnsent)
+			return unsent(fmt.Errorf("%w: trading mode %q is invalid", ErrTradingDisabled, auth.Route))
 		}
 	})
-	if err != nil && !operationEntered {
-		return ibkrlib.WithSendDisposition(err, ibkrlib.SendDispositionDefinitelyUnsent)
-	}
-	return err
 }
 
 func (s *Server) cancelBoundConfiguredOrder(ctx context.Context, binding brokerWriteTransactionBinding, status rpc.TradingStatus, orderID int, recheck func() error) error {
-	if ctx == nil {
-		return ibkrlib.WithSendDisposition(fmt.Errorf("broker cancel context is nil"), ibkrlib.SendDispositionDefinitelyUnsent)
-	}
-	if err := ctx.Err(); err != nil {
-		return ibkrlib.WithSendDisposition(err, ibkrlib.SendDispositionDefinitelyUnsent)
-	}
-	if s.testSeams.orderWriteBeforeBrokerSend != nil {
-		s.testSeams.orderWriteBeforeBrokerSend()
-	}
-	operationEntered := false
-	err := s.withBoundBrokerWriteTransaction(binding, func() error {
-		operationEntered = true
-		if err := ctx.Err(); err != nil {
-			return ibkrlib.WithSendDisposition(err, ibkrlib.SendDispositionDefinitelyUnsent)
-		}
+	return s.runBoundBrokerSend(ctx, "broker cancel context is nil", true, binding, func(unsent func(error) error) error {
 		auth := s.brokerWriteAuthorization(status).forCancel()
 		if !auth.Allowed {
-			return ibkrlib.WithSendDisposition(fmt.Errorf("%w: %s", ErrTradingDisabled, firstTradingBlockerMessage(auth.Blockers)), ibkrlib.SendDispositionDefinitelyUnsent)
+			return unsent(fmt.Errorf("%w: %s", ErrTradingDisabled, firstTradingBlockerMessage(auth.Blockers)))
 		}
 		brokerGuard, releaseWireGuard := s.brokerWireGuard(binding, status, true)
 		defer releaseWireGuard()
@@ -604,12 +360,12 @@ func (s *Server) cancelBoundConfiguredOrder(ctx context.Context, binding brokerW
 		}
 		if s.testSeams.orderCancelBroker != nil {
 			if err := wireGuard(); err != nil {
-				return ibkrlib.WithSendDisposition(err, ibkrlib.SendDispositionDefinitelyUnsent)
+				return unsent(err)
 			}
 			return s.testSeams.orderCancelBroker(ctx, orderID)
 		}
 		if binding.connector == nil {
-			return ibkrlib.WithSendDisposition(brokerWriteTransactionDriftError(), ibkrlib.SendDispositionDefinitelyUnsent)
+			return unsent(brokerWriteTransactionDriftError())
 		}
 		switch auth.Route {
 		case config.TradingModePaper:
@@ -617,13 +373,9 @@ func (s *Server) cancelBoundConfiguredOrder(ctx context.Context, binding brokerW
 		case config.TradingModeLive:
 			return binding.connector.CancelOrderForSessionGuarded(ctx, binding.session, orderID, wireGuard)
 		default:
-			return ibkrlib.WithSendDisposition(fmt.Errorf("%w: trading mode %q is invalid", ErrTradingDisabled, auth.Route), ibkrlib.SendDispositionDefinitelyUnsent)
+			return unsent(fmt.Errorf("%w: trading mode %q is invalid", ErrTradingDisabled, auth.Route))
 		}
 	})
-	if err != nil && !operationEntered {
-		return ibkrlib.WithSendDisposition(err, ibkrlib.SendDispositionDefinitelyUnsent)
-	}
-	return err
 }
 
 func (s *Server) verifyPreviewTokenForModify(token string, view rpc.OrderView) (orderPreviewTokenPayload, error) {
@@ -740,46 +492,15 @@ func paperGateFromStatus(status rpc.TradingStatus) ibkrlib.PaperOrderGate {
 }
 
 func orderJournalEventForDraft(draft rpc.OrderDraft, eventType string, status rpc.TradingStatus, tokenID string, orderID int, at time.Time) orderJournalEvent {
-	return orderJournalEvent{
-		AttachedStop: draft.AttachedStop, EntryLink: draft.EntryLink, FixedStopPrice: draft.FixedStopPrice,
-		AdaptivePriority: draft.AdaptivePriority,
-		At:               at,
-		Type:             eventType,
-		OrderRef:         draft.OrderRef,
-		PreviewTokenID:   tokenID,
-		ReservedOrderID:  orderID,
-		ClientID:         status.ClientID,
-		Account:          status.Account,
-		Endpoint:         status.Endpoint,
-		Mode:             status.Mode,
-		Symbol:           draft.Contract.Symbol,
-		SecType:          draft.Contract.SecType,
-		ConID:            draft.Contract.ConID,
-		Exchange:         draft.Contract.Exchange,
-		PrimaryExch:      draft.Contract.PrimaryExch,
-		Currency:         draft.Contract.Currency,
-		LocalSymbol:      draft.Contract.LocalSymbol,
-		TradingClass:     draft.Contract.TradingClass,
-		Expiry:           draft.Contract.Expiry,
-		Strike:           draft.Contract.Strike,
-		Right:            draft.Contract.Right,
-		Multiplier:       draft.Contract.Multiplier,
-		Action:           draft.Action,
-		OrderType:        draft.OrderType,
-		TIF:              draft.TIF,
-		TriggerMethod:    draft.TriggerMethod,
-		OutsideRTH:       draft.OutsideRTH,
-		Quantity:         float64(draft.Quantity),
-		LimitPrice:       draft.LimitPrice,
-		Trail:            cloneTrailSpec(draft.Trail),
-		OpenClose:        draft.OpenClose,
-		OCAGroup:         draft.OCAGroup,
-		OCAType:          draft.OCAType,
-		StrategyGroup:    draft.StrategyGroup,
-		Bond:             rpc.CloneOrderBondTerms(draft.Bond),
-		Add:              rpc.CloneAddReview(draft.Add),
-		Source:           draft.Source,
-	}
+	ev := orderJournalHeaderForDraft(draft, eventType, status, tokenID, at)
+	ev.ReservedOrderID = orderID
+	ev.AttachedStop = draft.AttachedStop
+	ev.EntryLink = draft.EntryLink
+	ev.FixedStopPrice = draft.FixedStopPrice
+	ev.OCAGroup = draft.OCAGroup
+	ev.OCAType = draft.OCAType
+	ev.Bond = rpc.CloneOrderBondTerms(draft.Bond)
+	return ev
 }
 
 func (s *Server) appendOrderSendError(draft rpc.OrderDraft, status rpc.TradingStatus, tokenID string, orderID int, attemptID string, action corestore.ActionKind, sendErr error) error {

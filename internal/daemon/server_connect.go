@@ -671,8 +671,12 @@ func (s *Server) postConnectSetup(a connectAttempter, ep discover.Endpoint) {
 	// over and over. The members-hash check prunes stale entries when
 	// SPX has reconstituted since the last save — added members fall
 	// through to fresh resolution via the normal path.
-	s.seedFromContractStore(s.connector)
-	s.registerOrderLifecycleJournal(s.connector)
+	var real *ibkrlib.Connector
+	if r, ok := a.(*ibkrlib.Connector); ok {
+		real = r
+	}
+	s.seedFromContractStore(real)
+	s.registerOrderLifecycleJournal(real)
 
 	// Order-journal broker reconcile: a settle-delayed one-shot on EVERY
 	// successful (re)connect — each reconnect is exactly when a terminal

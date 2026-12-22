@@ -47,6 +47,8 @@ func (s *Server) openSocket() error {
 		return fmt.Errorf("listen unix: %w", err)
 	}
 	if err := os.Chmod(s.socketPath, 0o600); err != nil {
+		_ = l.Close()
+		_ = os.Remove(s.socketPath)
 		return fmt.Errorf("chmod socket: %w", err)
 	}
 	s.listener = l

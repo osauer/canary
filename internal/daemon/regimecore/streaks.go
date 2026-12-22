@@ -18,6 +18,7 @@ import (
 	"github.com/osauer/canary/v4/internal/daemon/stateio"
 	"github.com/osauer/canary/v4/internal/marketcal"
 	"github.com/osauer/canary/v4/internal/rpc"
+	"github.com/osauer/canary/v4/internal/xdgcache"
 )
 
 // StreakEntry is one indicator's persisted band history. LastBand is
@@ -288,32 +289,8 @@ func (s *StreakStore) saveLockedContextPublication(ctx context.Context, publicat
 		s.loadErr = nil
 		return nil
 	}
-	if err := os.MkdirAll(s.dir, 0o755); err != nil {
-		return fmt.Errorf("mkdir %s: %w", s.dir, err)
-	}
-	target := filepath.Join(s.dir, streakStoreFileN)
-	tmp, err := os.CreateTemp(s.dir, streakStoreFileN+".tmp.*")
-	if err != nil {
-		return fmt.Errorf("create temp: %w", err)
-	}
-	tmpPath := tmp.Name()
-	defer func() {
-		if tmp != nil {
-			_ = tmp.Close()
-		}
-		_ = os.Remove(tmpPath)
-	}()
-	enc := json.NewEncoder(tmp)
-	enc.SetIndent("", "  ")
-	if err := enc.Encode(file); err != nil {
-		return fmt.Errorf("encode streaks: %w", err)
-	}
-	if err := tmp.Close(); err != nil {
-		return fmt.Errorf("close temp: %w", err)
-	}
-	tmp = nil
-	if err := os.Rename(tmpPath, target); err != nil {
-		return fmt.Errorf("rename streaks: %w", err)
+	if err := xdgcache.WriteJSONAtomic(filepath.Join(s.dir, streakStoreFileN), file); err != nil {
+		return err
 	}
 	s.asOf = now
 	s.publication = publication

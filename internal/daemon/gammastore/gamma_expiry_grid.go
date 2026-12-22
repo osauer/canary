@@ -14,6 +14,7 @@ import (
 
 	"github.com/osauer/canary/v4/internal/daemon/corestore"
 	"github.com/osauer/canary/v4/internal/daemon/stateio"
+	"github.com/osauer/canary/v4/internal/xdgcache"
 	ibkrlib "github.com/osauer/canary/v4/pkg/ibkr"
 )
 
@@ -231,35 +232,7 @@ func (g *ExpiryGridStore) writeAtomicLocked(sym string, env expiryGridPersistEnv
 	if g.dir == "" {
 		return nil
 	}
-	if err := os.MkdirAll(g.dir, 0o755); err != nil {
-		return fmt.Errorf("mkdir %s: %w", g.dir, err)
-	}
-	name := expiryGridFilename(sym)
-	target := filepath.Join(g.dir, name)
-	tmp, err := os.CreateTemp(g.dir, name+".tmp.*")
-	if err != nil {
-		return fmt.Errorf("create temp: %w", err)
-	}
-	tmpPath := tmp.Name()
-	defer func() {
-		if tmp != nil {
-			_ = tmp.Close()
-		}
-		_ = os.Remove(tmpPath)
-	}()
-	enc := json.NewEncoder(tmp)
-	enc.SetIndent("", "  ")
-	if err := enc.Encode(env); err != nil {
-		return fmt.Errorf("encode %s: %w", name, err)
-	}
-	if err := tmp.Close(); err != nil {
-		return fmt.Errorf("close temp: %w", err)
-	}
-	tmp = nil
-	if err := os.Rename(tmpPath, target); err != nil {
-		return fmt.Errorf("rename %s: %w", name, err)
-	}
-	return nil
+	return xdgcache.WriteJSONAtomic(filepath.Join(g.dir, expiryGridFilename(sym)), env)
 }
 
 func expiryGridFilename(sym string) string {

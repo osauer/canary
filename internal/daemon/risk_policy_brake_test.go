@@ -16,6 +16,10 @@ import (
 	"github.com/osauer/canary/v4/internal/rpc"
 )
 
+func (s *Server) riskPolicyBrake(draft rpc.OrderDraft, position rpc.OrderPositionImpact) (*rpc.TradingBlocker, []rpc.DataWarning) {
+	return s.riskPolicyBrakeFor(draft, position, false)
+}
+
 // brakeTestServer is a preview server whose risk policy is an approved
 // constitution with order limits, and whose capital store the test latches
 // or leaves within the limit (an engaged brake is a block).

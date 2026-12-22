@@ -13,7 +13,6 @@ import (
 	"fmt"
 	"io"
 	"net/http"
-	"os"
 	"path/filepath"
 	"sort"
 	"strings"
@@ -24,6 +23,7 @@ import (
 	"github.com/osauer/canary/v4/internal/daemon/stateio"
 	"github.com/osauer/canary/v4/internal/publichttp"
 	"github.com/osauer/canary/v4/internal/rpc"
+	"github.com/osauer/canary/v4/internal/xdgcache"
 )
 
 // Cache serves per-symbol next-earnings dates for the trading
@@ -2464,34 +2464,7 @@ func (s *earningsStore) save(entries map[string]Entry) error {
 		return errors.New("legacy earnings save unavailable after SQLite authority attachment")
 	}
 	env := earningsPersistEnvelopeV1{Version: earningsLegacyVersion, Entries: entries}
-	if err := os.MkdirAll(s.dir, 0o755); err != nil {
-		return fmt.Errorf("mkdir %s: %w", s.dir, err)
-	}
-	target := filepath.Join(s.dir, earningsStoreFilename)
-	tmp, err := os.CreateTemp(s.dir, earningsStoreFilename+".tmp.*")
-	if err != nil {
-		return fmt.Errorf("create temp: %w", err)
-	}
-	tmpPath := tmp.Name()
-	defer func() {
-		if tmp != nil {
-			_ = tmp.Close()
-		}
-		_ = os.Remove(tmpPath)
-	}()
-	enc := json.NewEncoder(tmp)
-	enc.SetIndent("", "  ")
-	if err := enc.Encode(env); err != nil {
-		return fmt.Errorf("encode %s: %w", earningsStoreFilename, err)
-	}
-	if err := tmp.Close(); err != nil {
-		return fmt.Errorf("close temp: %w", err)
-	}
-	tmp = nil
-	if err := os.Rename(tmpPath, target); err != nil {
-		return fmt.Errorf("rename %s: %w", earningsStoreFilename, err)
-	}
-	return nil
+	return xdgcache.WriteJSONAtomic(filepath.Join(s.dir, earningsStoreFilename), env)
 }
 
 func migrateEarningsV1(entries map[string]Entry, now time.Time) map[string]SymbolState {

@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/osauer/canary/v4/internal/config"
+	"github.com/osauer/canary/v4/internal/risk"
 	"github.com/osauer/canary/v4/internal/rpc"
 	"github.com/osauer/canary/v4/internal/rpc/api"
 	positionstrategy "github.com/osauer/canary/v4/internal/strategy"
@@ -48,105 +49,183 @@ func (s *Server) handleStrategyPreview(ctx context.Context, req *rpc.Request) (*
 	return s.previewStrategyOrder(ctx, p)
 }
 
+// strategyPreviewRun carries one multi-leg BAG strategy preview from request
+// validation and leg quote collection through risk/mandate evaluation, broker
+// WhatIf, token minting, and journal recording.
+type strategyPreviewRun struct {
+	p                        rpc.StrategyPreviewParams
+	status                   rpc.TradingStatus
+	tradingControlGeneration uint64
+
+	heldOptions map[int]float64
+	opening     bool
+	adding      bool
+	group       rpc.PositionStrategy
+	operation   string
+	units       int
+	tif         string
+
+	timeout          time.Duration
+	previewAuthority *orderPreviewBrokerAuthority
+	draftGroup       *rpc.StrategyOrderDraft
+	currency         string
+	quote            rpc.OrderQuoteSnapshot
+	limit            float64
+	grossNotional    float64
+
+	now               time.Time
+	draft             rpc.OrderDraft
+	positionAuthority orderPositionAuthority
+	position          rpc.OrderPositionImpact
+	notionalAuthority orderNotionalAuthority
+	limits            risk.OrderLimitsInForce
+	gateWarnings      []rpc.DataWarning
+	whatIf            rpc.OrderWhatIfResult
+
+	token     string
+	tokenID   string
+	expiresAt time.Time
+}
+
 func (s *Server) previewStrategyOrder(ctx context.Context, p rpc.StrategyPreviewParams) (*rpc.OrderPreviewResult, error) {
 	if s == nil {
 		return nil, ErrTradingDisabled
 	}
+	sp := &strategyPreviewRun{p: p}
+	if err := s.strategyPreviewTradingGate(sp); err != nil {
+		return nil, err
+	}
+	if err := s.strategyPreviewTargetGroup(ctx, sp); err != nil {
+		return nil, err
+	}
+	if err := s.strategyPreviewResolveAndQuoteLegs(ctx, sp); err != nil {
+		return nil, err
+	}
+	if err := s.strategyPreviewDraftAndPosition(ctx, sp); err != nil {
+		return nil, err
+	}
+	if err := s.strategyPreviewRiskGates(ctx, sp); err != nil {
+		return nil, err
+	}
+	if err := s.strategyPreviewWhatIfAndPostGates(ctx, sp); err != nil {
+		return nil, err
+	}
+	if err := s.strategyPreviewMintAndRecord(sp); err != nil {
+		return nil, err
+	}
+	return sp.strategyPreviewResult(), nil
+}
+
+// strategyPreviewTradingGate reads the trading gate and pins the starting
+// trading-control generation before any broker positions or quotes are read.
+func (s *Server) strategyPreviewTradingGate(sp *strategyPreviewRun) error {
 	s.mu.Lock()
 	ep := s.endpoint
 	s.mu.Unlock()
-	status := s.tradingStatus(ep)
-	if status.Mode == config.TradingModeDisabled {
-		return nil, fmt.Errorf("%w: set [trading].mode to paper or live before strategy preview", ErrTradingDisabled)
+	sp.status = s.tradingStatus(ep)
+	if sp.status.Mode == config.TradingModeDisabled {
+		return fmt.Errorf("%w: set [trading].mode to paper or live before strategy preview", ErrTradingDisabled)
 	}
-	if status.Blocked {
-		return nil, fmt.Errorf("%w: %s", ErrTradingDisabled, firstTradingBlockerMessage(status.Blockers))
+	if sp.status.Blocked {
+		return fmt.Errorf("%w: %s", ErrTradingDisabled, firstTradingBlockerMessage(sp.status.Blockers))
 	}
 	if s.orders.orderTokens == nil {
-		return nil, fmt.Errorf("%w: order preview token signer is unavailable", ErrTradingDisabled)
+		return fmt.Errorf("%w: order preview token signer is unavailable", ErrTradingDisabled)
 	}
+	sp.tradingControlGeneration = sp.status.TradingControlGeneration
+	return nil
+}
 
+// strategyPreviewTargetGroup reads the current option book, resolves the held
+// strategy group (or constructs an opening group), normalizes the operation and
+// whole-unit count, and enforces DAY time-in-force.
+func (s *Server) strategyPreviewTargetGroup(ctx context.Context, sp *strategyPreviewRun) error {
 	positions, err := s.handlePositionsList(ctx, &rpc.Request{})
 	if err != nil {
-		return nil, err
+		return err
 	}
-	heldOptions := make(map[int]float64, len(positions.Options))
+	sp.heldOptions = make(map[int]float64, len(positions.Options))
 	for _, row := range positions.Options {
 		if row.ConID > 0 {
-			heldOptions[row.ConID] = row.Quantity
+			sp.heldOptions[row.ConID] = row.Quantity
 		}
 	}
 	// An open names its two contracts; nothing is held yet, so there is no
 	// group to look up (strategy_open.go).
-	opening := strings.EqualFold(strings.TrimSpace(p.Operation), rpc.StrategyOperationOpen)
-	var group rpc.PositionStrategy
-	if opening {
-		group, err = strategyOpenGroup(positions, p)
+	sp.opening = strings.EqualFold(strings.TrimSpace(sp.p.Operation), rpc.StrategyOperationOpen)
+	if sp.opening {
+		sp.group, err = strategyOpenGroup(positions, sp.p)
 	} else {
-		group, err = currentStrategyForPreview(positions.Strategies, p.StrategyID, p.ExpectedRevision)
+		sp.group, err = currentStrategyForPreview(positions.Strategies, sp.p.StrategyID, sp.p.ExpectedRevision)
 	}
 	if err != nil {
-		return nil, err
+		return err
 	}
-	operation, units, err := normalizeStrategyOperation(p.Operation, p.Units, group.Units)
+	sp.operation, sp.units, err = normalizeStrategyOperation(sp.p.Operation, sp.p.Units, sp.group.Units)
 	if err != nil {
-		return nil, err
+		return err
 	}
-	tif := strings.ToUpper(strings.TrimSpace(p.TIF))
-	if tif == "" {
-		tif = rpc.OrderTIFDay
+	sp.tif = strings.ToUpper(strings.TrimSpace(sp.p.TIF))
+	if sp.tif == "" {
+		sp.tif = rpc.OrderTIFDay
 	}
-	if tif != rpc.OrderTIFDay {
-		return nil, errBadRequest("a strategy order supports DAY time-in-force only")
+	if sp.tif != rpc.OrderTIFDay {
+		return errBadRequest("a strategy order supports DAY time-in-force only")
 	}
+	return nil
+}
 
-	timeout := orderPreviewTimeout(p.TimeoutMs)
-	previewAuthority, err := s.captureOrderPreviewBrokerAuthority()
+// strategyPreviewResolveAndQuoteLegs pins the current broker session, resolves
+// every leg under the guaranteed US option combo route in one shared currency,
+// fetches leg quotes, prices the combo, and validates debit-vertical rules on
+// opens.
+func (s *Server) strategyPreviewResolveAndQuoteLegs(ctx context.Context, sp *strategyPreviewRun) error {
+	sp.timeout = orderPreviewTimeout(sp.p.TimeoutMs)
+	var err error
+	sp.previewAuthority, err = s.captureOrderPreviewBrokerAuthority()
 	if err != nil {
-		return nil, err
+		return err
 	}
-	if previewAuthority == nil {
-		return nil, fmt.Errorf("%w: strategy preview requires one current broker session", ErrTradingDisabled)
+	if sp.previewAuthority == nil {
+		return fmt.Errorf("%w: strategy preview requires one current broker session", ErrTradingDisabled)
 	}
-
-	draftGroup := &rpc.StrategyOrderDraft{
-		StrategyID: group.ID, StrategyRevision: group.Revision,
-		PositionFingerprint: group.PositionFingerprint,
-		Operation:           operation, Units: units, UnitsBefore: group.Units, UnitsAfter: group.Units - units,
+	sp.draftGroup = &rpc.StrategyOrderDraft{
+		StrategyID: sp.group.ID, StrategyRevision: sp.group.Revision,
+		PositionFingerprint: sp.group.PositionFingerprint,
+		Operation:           sp.operation, Units: sp.units, UnitsBefore: sp.group.Units, UnitsAfter: sp.group.Units - sp.units,
 		GuaranteedCombo: true,
-		Legs:            make([]rpc.StrategyOrderLeg, 0, len(group.Legs)),
+		Legs:            make([]rpc.StrategyOrderLeg, 0, len(sp.group.Legs)),
 	}
 	// An add opens every leg further in the held direction, an open opens
 	// every leg from flat; a close or reduction trades every leg back
 	// toward flat.
-	adding := operation == rpc.StrategyOperationAdd || opening
-	if adding {
-		draftGroup.UnitsAfter = group.Units + units
+	sp.adding = sp.operation == rpc.StrategyOperationAdd || sp.opening
+	if sp.adding {
+		sp.draftGroup.UnitsAfter = sp.group.Units + sp.units
 	}
-	currency := ""
-	quotes := make([]rpc.OrderQuoteSnapshot, 0, len(group.Legs))
-	for _, held := range group.Legs {
-		resolved, timeZone, err := s.resolveStrategyLeg(ctx, previewAuthority, held.Contract, min(timeout, previewMinTickTimeout))
+	quotes := make([]rpc.OrderQuoteSnapshot, 0, len(sp.group.Legs))
+	for _, held := range sp.group.Legs {
+		resolved, timeZone, err := s.resolveStrategyLeg(ctx, sp.previewAuthority, held.Contract, min(sp.timeout, previewMinTickTimeout))
 		if err != nil {
-			return nil, err
+			return err
 		}
 		if !guaranteedUSOptionComboLeg(resolved, timeZone) {
-			return nil, errBadRequest("this strategy has no broker-guaranteed combo route; Canary can describe it but will not submit it")
+			return errBadRequest("this strategy has no broker-guaranteed combo route; Canary can describe it but will not submit it")
 		}
-		if currency == "" {
-			currency = strings.ToUpper(strings.TrimSpace(resolved.Currency))
-		} else if !strings.EqualFold(currency, resolved.Currency) {
-			return nil, errBadRequest("strategy legs do not share one currency")
+		if sp.currency == "" {
+			sp.currency = strings.ToUpper(strings.TrimSpace(resolved.Currency))
+		} else if !strings.EqualFold(sp.currency, resolved.Currency) {
+			return errBadRequest("strategy legs do not share one currency")
 		}
 		action := rpc.OrderActionSell
-		if (held.Ratio < 0) != adding {
+		if (held.Ratio < 0) != sp.adding {
 			action = rpc.OrderActionBuy
 		}
-		quantity := absOrderRatio(held.Ratio) * units
+		quantity := absOrderRatio(held.Ratio) * sp.units
 		// The contract as the book holds it: a recorded strategy's leg may
 		// sit beside more of the same contract held on its own.
 		before := held.Quantity
-		if q, ok := heldOptions[held.Contract.ConID]; ok || opening {
+		if q, ok := sp.heldOptions[held.Contract.ConID]; ok || sp.opening {
 			before = q
 		}
 		after := before
@@ -155,135 +234,145 @@ func (s *Server) previewStrategyOrder(ctx context.Context, p rpc.StrategyPreview
 		} else {
 			after += float64(quantity)
 		}
-		draftGroup.Legs = append(draftGroup.Legs, rpc.StrategyOrderLeg{
+		sp.draftGroup.Legs = append(sp.draftGroup.Legs, rpc.StrategyOrderLeg{
 			Contract: resolved, Ratio: held.Ratio, Action: action, Quantity: quantity,
 			Before: before, After: after,
 		})
-
-		quote, err := s.fetchPreviewQuoteBound(ctx, resolved, timeout, previewAuthority)
+		quote, err := s.fetchPreviewQuoteBound(ctx, resolved, sp.timeout, sp.previewAuthority)
 		if err != nil {
-			return nil, err
+			return err
 		}
-		if opening && quote.Bid != nil && quote.Ask != nil && positiveFinite(*quote.Bid) && positiveFinite(*quote.Ask) {
-			draftGroup.Legs[len(draftGroup.Legs)-1].Mark = roundPrice((*quote.Bid + *quote.Ask) / 2)
+		if sp.opening && quote.Bid != nil && quote.Ask != nil && positiveFinite(*quote.Bid) && positiveFinite(*quote.Ask) {
+			sp.draftGroup.Legs[len(sp.draftGroup.Legs)-1].Mark = roundPrice((*quote.Bid + *quote.Ask) / 2)
 		}
 		quotes = append(quotes, quote)
 	}
-	quote, limit, grossNotional, err := strategyPriceQuote(group.Underlying, draftGroup.Legs, quotes, p.LimitPrice)
+	sp.quote, sp.limit, sp.grossNotional, err = strategyPriceQuote(sp.group.Underlying, sp.draftGroup.Legs, quotes, sp.p.LimitPrice)
 	if err != nil {
-		return nil, err
+		return err
 	}
-	if opening {
-		if err := validateStrategyOpenVertical(draftGroup, limit); err != nil {
-			return nil, refusePreview(errBadRequest(err.Error()), rpc.TradingBlocker{Code: strategyOpenBlockerCode, Message: err.Error(), Action: "Choose a debit vertical: buy the option nearer the money and sell one further out, same expiry, for less than the strike width."})
+	if sp.opening {
+		if err := validateStrategyOpenVertical(sp.draftGroup, sp.limit); err != nil {
+			return refusePreview(errBadRequest(err.Error()), rpc.TradingBlocker{Code: strategyOpenBlockerCode, Message: err.Error(), Action: "Choose a debit vertical: buy the option nearer the money and sell one further out, same expiry, for less than the strike width."})
 		}
 	}
-	if currency == "" {
-		return nil, errBadRequest("strategy has incomplete executable leg evidence")
+	if sp.currency == "" {
+		return errBadRequest("strategy has incomplete executable leg evidence")
 	}
+	return nil
+}
 
-	now := s.orderNow()
-	draft := rpc.OrderDraft{
+// strategyPreviewDraftAndPosition builds the BAG DAY limit draft and captures
+// bound strategy position authority on the pinned broker session.
+func (s *Server) strategyPreviewDraftAndPosition(ctx context.Context, sp *strategyPreviewRun) error {
+	sp.now = s.orderNow()
+	sp.draft = rpc.OrderDraft{
 		Action:   rpc.OrderActionSell,
-		Contract: rpc.ContractParams{Symbol: group.Underlying, SecType: "BAG", Exchange: "SMART", Currency: currency},
-		Quantity: units, OrderType: rpc.OrderTypeLMT, LimitPrice: limit, TIF: tif,
-		Strategy: "group-close", OrderRef: previewOrderRef(now), OpenClose: "C",
-		Source: strings.TrimSpace(p.Source), StrategyGroup: draftGroup,
+		Contract: rpc.ContractParams{Symbol: sp.group.Underlying, SecType: "BAG", Exchange: "SMART", Currency: sp.currency},
+		Quantity: sp.units, OrderType: rpc.OrderTypeLMT, LimitPrice: sp.limit, TIF: sp.tif,
+		Strategy: "group-close", OrderRef: previewOrderRef(sp.now), OpenClose: "C",
+		Source: strings.TrimSpace(sp.p.Source), StrategyGroup: sp.draftGroup,
 	}
-	if adding {
+	if sp.adding {
 		// Bought as one combination, the limit is the most paid per unit
 		// (negative: the least received). A covered add can lose that
 		// premium and no more, so the order cap reads it at the limit; any
 		// other add keeps the gross premium of its legs (strategy_add.go).
-		draft.Action, draft.Strategy, draft.OpenClose = rpc.OrderActionBuy, "group-add", "O"
-		if opening {
-			draft.Strategy = "group-open"
+		sp.draft.Action, sp.draft.Strategy, sp.draft.OpenClose = rpc.OrderActionBuy, "group-add", "O"
+		if sp.opening {
+			sp.draft.Strategy = "group-open"
 		}
-		grossNotional = strategyAddCapNotional(draft, grossNotional)
+		sp.grossNotional = strategyAddCapNotional(sp.draft, sp.grossNotional)
 	}
-	positionAuthority, err := s.captureBoundStrategyPositionAuthority(ctx, previewAuthority.connector, previewAuthority.session, status, *draftGroup)
+	var err error
+	sp.positionAuthority, err = s.captureBoundStrategyPositionAuthority(ctx, sp.previewAuthority.connector, sp.previewAuthority.session, sp.status, *sp.draftGroup)
 	if err != nil {
-		return nil, err
+		return err
 	}
-	position := positionAuthority.Impact
-	_, tradingControlGeneration := s.effectiveTradingControlSnapshot()
-	notionalAuthority, err := s.captureOrderNotionalAuthority(ctx, previewAuthority, grossNotional, currency, positionAuthority.BaseCurrency, timeout)
+	sp.position = sp.positionAuthority.Impact
+	return nil
+}
+
+// strategyPreviewRiskGates captures FX notional authority and evaluates the
+// shared order-limit, mandate-premium, drawdown-brake, and mandate-budget
+// gates before any broker WhatIf is sent.
+func (s *Server) strategyPreviewRiskGates(ctx context.Context, sp *strategyPreviewRun) error {
+	var err error
+	sp.notionalAuthority, err = s.captureOrderNotionalAuthority(ctx, sp.previewAuthority, sp.grossNotional, sp.currency, sp.positionAuthority.BaseCurrency, sp.timeout)
 	if err != nil {
-		return nil, err
+		return err
 	}
-	limits := s.orderLimitsInForceForPreview(ctx, positionAuthority.BaseCurrency)
-	exitInventory := s.captureProtectiveExitInventory(ctx, status, draft, position, orderPreviewReplaceTarget{})
-	deltaEvidence := s.captureDeltaReductionEvidence(ctx, status, draft, position, limits, notionalAuthority)
-	if err := validateOrderRiskAuthority(limits, draft, position, notionalAuthority, positionAuthority.BaseCurrency, exitInventory, deltaEvidence); err != nil {
-		return nil, refusePreview(errBadRequest(err.Error()), orderRiskLimitBlocker(limits, err))
+	sp.limits = s.orderLimitsInForceForPreview(ctx, sp.positionAuthority.BaseCurrency)
+	exitInventory := s.captureProtectiveExitInventory(ctx, sp.status, sp.draft, sp.position, orderPreviewReplaceTarget{})
+	brakeWarnings, mandateWarning, err := s.evaluatePreviewRiskAndMandateGates(ctx, sp.status, sp.draft, sp.draft, sp.position, sp.positionAuthority.BaseCurrency, sp.limits, sp.notionalAuthority, exitInventory, false)
+	if err != nil {
+		return err
 	}
-	// Read broker inventory and correlated fill quantities outside the wire
-	// lock, as the single-order preview does; only an add needs them.
-	if _, err := s.prepareMandatePremium(ctx, draft, position); err != nil {
-		return nil, refusePreview(errBadRequest("Mandate premium: "+err.Error()), rpc.TradingBlocker{Code: rpc.MandatePremiumBlockerCode, Message: "Mandate premium: " + err.Error(), Action: "Refresh orders and positions before adding option premium."})
-	}
-	brake, gateWarnings := s.riskPolicyBrake(draft, position)
-	if brake != nil {
-		return nil, refusePreview(errBadRequest(brake.Message), *brake)
-	}
-	mandateBlocker, mandateWarning := s.mandateBudgetJudgement(draft, position)
-	if mandateBlocker != nil {
-		return nil, refusePreview(errBadRequest(mandateBlocker.Message), *mandateBlocker)
-	}
+	sp.gateWarnings = brakeWarnings
 	if mandateWarning != nil {
-		gateWarnings = append(gateWarnings, *mandateWarning)
+		sp.gateWarnings = append(sp.gateWarnings, *mandateWarning)
 	}
-	whatIf, err := s.fetchPreviewWhatIfBound(ctx, status, draft, timeout, previewAuthority)
+	return nil
+}
+
+// strategyPreviewWhatIfAndPostGates runs the broker WhatIf on the pinned
+// session and enforces post-answer session continuity, option-class permissions
+// on adds, trading-control generation stability, and staged-order non-overlap.
+func (s *Server) strategyPreviewWhatIfAndPostGates(ctx context.Context, sp *strategyPreviewRun) error {
+	var err error
+	sp.whatIf, err = s.fetchPreviewWhatIfBound(ctx, sp.status, sp.draft, sp.timeout, sp.previewAuthority)
 	if err != nil {
-		return nil, err
+		return err
 	}
-	if !s.orderPreviewBrokerAuthorityCurrent(previewAuthority) {
-		return nil, brokerWriteTransactionDriftError()
+	if !s.orderPreviewBrokerAuthorityCurrent(sp.previewAuthority) {
+		return brokerWriteTransactionDriftError()
 	}
-	if adding {
+	if sp.adding {
 		// An add opens options, so a recorded denial of the option class
 		// refuses it as it refuses a single option bought to open.
-		if b := s.brokerPermissionBlocker(draftGroup.Legs[0].Contract); b != nil {
-			return nil, refusePreview(errBadRequest(b.Message), *b)
+		if b := s.brokerPermissionBlocker(sp.draftGroup.Legs[0].Contract); b != nil {
+			return refusePreview(errBadRequest(b.Message), *b)
 		}
 	}
-	if _, generation := s.effectiveTradingControlSnapshot(); generation != tradingControlGeneration {
-		return nil, fmt.Errorf("%w: trading controls changed during preview; refresh and retry", ErrTradingDisabled)
+	if _, generation := s.effectiveTradingControlSnapshot(); generation != sp.tradingControlGeneration {
+		return fmt.Errorf("%w: trading controls changed during preview; refresh and retry", ErrTradingDisabled)
 	}
 	// A strategy order is started by a command: refused while a staged order
 	// waits on a leg's underlying.
-	if err := s.handPlacedStagedRefusal(draft, rpc.OrderTokenScopeStrategy, 0); err != nil {
-		return nil, refusePreviewCode(stagedOrderWaitingCode, errBadRequest(err.Error()))
+	if err := s.handPlacedStagedRefusal(sp.draft, rpc.OrderTokenScopeStrategy, 0); err != nil {
+		return refusePreviewCode(stagedOrderWaitingCode, errBadRequest(err.Error()))
 	}
-	token, tokenID, expiresAt, err := s.orders.orderTokens.mint(orderPreviewTokenPayload{
-		Scope: rpc.OrderTokenScopeStrategy, Mode: status.Mode, Account: status.Account, Endpoint: status.Endpoint, ClientID: status.ClientID,
-		Draft: draft, Quote: quote, Position: position,
-		PortfolioGeneration: positionAuthority.Generation, PortfolioAccount: positionAuthority.Health.Account,
-		PortfolioEvidenceAt: positionAuthority.EvidenceAt, BaseCurrency: positionAuthority.BaseCurrency,
-		BaseCurrencyProvenance:   positionAuthority.BaseCurrencyProvenance,
-		TradingControlGeneration: tradingControlGeneration, Notional: grossNotional, NotionalAuthority: notionalAuthority,
-		WhatIf: whatIf, WhatIfStatus: whatIf.Status,
+	return nil
+}
+
+// strategyPreviewMintAndRecord signs the strategy preview token and appends
+// the previewed event to the order journal.
+func (s *Server) strategyPreviewMintAndRecord(sp *strategyPreviewRun) error {
+	var err error
+	sp.token, sp.tokenID, sp.expiresAt, err = s.orders.orderTokens.mint(orderPreviewTokenPayload{
+		Scope: rpc.OrderTokenScopeStrategy, Mode: sp.status.Mode, Account: sp.status.Account, Endpoint: sp.status.Endpoint, ClientID: sp.status.ClientID,
+		Draft: sp.draft, Quote: sp.quote, Position: sp.position,
+		PortfolioGeneration: sp.positionAuthority.Generation, PortfolioAccount: sp.positionAuthority.Health.Account,
+		PortfolioEvidenceAt: sp.positionAuthority.EvidenceAt, BaseCurrency: sp.positionAuthority.BaseCurrency,
+		BaseCurrencyProvenance:   sp.positionAuthority.BaseCurrencyProvenance,
+		TradingControlGeneration: sp.tradingControlGeneration, Notional: sp.grossNotional, NotionalAuthority: sp.notionalAuthority,
+		WhatIf: sp.whatIf, WhatIfStatus: sp.whatIf.Status,
 	})
 	if err != nil {
-		return nil, fmt.Errorf("%w: %v", ErrTradingDisabled, err)
+		return fmt.Errorf("%w: %v", ErrTradingDisabled, err)
 	}
-	event := strategyPreviewJournalEvent(draft, status, tokenID, now, whatIf)
+	event := strategyPreviewJournalEvent(sp.draft, sp.status, sp.tokenID, sp.now, sp.whatIf)
 	if err := s.orders.orderJournal.Append(event); err != nil {
-		return nil, fmt.Errorf("%w: append preview journal: %v", ErrTradingDisabled, err)
+		return fmt.Errorf("%w: append preview journal: %v", ErrTradingDisabled, err)
 	}
-	warnings := append(gateWarnings, previewWhatIfWarnings(whatIf)...)
-	tokenMinted := token != "" && tokenID != ""
-	submitEligible := tokenMinted && draftGroup.GuaranteedCombo && whatIf.Status == rpc.OrderWhatIfStatusAccepted && !whatIf.RequiredForSubmit
-	return &rpc.OrderPreviewResult{
-		PreviewToken: token, PreviewTokenID: tokenID, PreviewTokenScope: rpc.OrderTokenScopeStrategy,
-		PreviewTokenExpiresAt: expiresAt, TokenMinted: tokenMinted, SubmitEligible: submitEligible, Executable: submitEligible,
-		Mode: status.Mode, Account: status.Account, Endpoint: status.Endpoint, ClientID: status.ClientID,
-		Draft: draft, Quote: quote, Position: position, Notional: grossNotional,
-		NotionalCurrency: notionalAuthority.ContractCurrency, NotionalBase: notionalAuthority.BaseNotional,
-		BaseCurrency: notionalAuthority.BaseCurrency, FXRate: notionalAuthority.BasePerContract,
-		FXEvidenceAt: notionalAuthority.EvidenceAt, FXDataType: notionalAuthority.DataType, FXSource: notionalAuthority.Source,
-		MaxNotional: limits.CapBase, WhatIf: whatIf, Warnings: warnings, AsOf: now,
-	}, nil
+	return nil
+}
+
+func (sp *strategyPreviewRun) strategyPreviewResult() *rpc.OrderPreviewResult {
+	warnings := append(sp.gateWarnings, previewWhatIfWarnings(sp.whatIf)...)
+	tokenMinted := sp.token != "" && sp.tokenID != ""
+	submitEligible := tokenMinted && sp.draftGroup.GuaranteedCombo && sp.whatIf.Status == rpc.OrderWhatIfStatusAccepted && !sp.whatIf.RequiredForSubmit
+	return buildOrderPreviewResult(sp.token, sp.tokenID, rpc.OrderTokenScopeStrategy, sp.expiresAt, tokenMinted, submitEligible, sp.status, sp.draft, sp.quote, sp.position, sp.grossNotional, sp.notionalAuthority, sp.limits.CapBase, sp.whatIf, warnings, sp.now)
 }
 
 // strategyPriceQuote combines the exact leg observations used for the combo's
@@ -697,12 +786,7 @@ func sameKnownStrategyBefore(known rpc.StrategyOrderDraft, quantities map[int]fl
 }
 
 func strategyPreviewJournalEvent(draft rpc.OrderDraft, status rpc.TradingStatus, tokenID string, at time.Time, whatIf rpc.OrderWhatIfResult) orderJournalEvent {
-	return orderJournalEvent{
-		At: at, Type: orderJournalEventPreviewed, OrderRef: draft.OrderRef, PreviewTokenID: tokenID,
-		ClientID: status.ClientID, Account: status.Account, Endpoint: status.Endpoint, Mode: status.Mode,
-		Symbol: draft.Contract.Symbol, SecType: draft.Contract.SecType, Exchange: draft.Contract.Exchange,
-		Currency: draft.Contract.Currency, Action: draft.Action, OrderType: draft.OrderType, TIF: draft.TIF,
-		Quantity: float64(draft.Quantity), LimitPrice: draft.LimitPrice, OpenClose: draft.OpenClose,
-		Source: draft.Source, StrategyGroup: draft.StrategyGroup, Message: previewWhatIfJournalMessage(whatIf),
-	}
+	ev := orderJournalHeaderForDraft(draft, orderJournalEventPreviewed, status, tokenID, at)
+	ev.Message = previewWhatIfJournalMessage(whatIf)
+	return ev
 }

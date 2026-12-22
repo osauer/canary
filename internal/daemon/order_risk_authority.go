@@ -207,20 +207,40 @@ func confirmedPositionProjection(scope stateio.BrokerScope, projection ibkrlib.P
 	return nil
 }
 
-func (s *Server) capturePreviewOrderPositionAuthority(ctx context.Context, status rpc.TradingStatus, contract rpc.ContractParams, action string, qty int) (orderPositionAuthority, error) {
+func (s *Server) captureTestOrderPositionAuthority(ctx context.Context, status rpc.TradingStatus, contract rpc.ContractParams, action string, qty int) (orderPositionAuthority, bool, error) {
 	if s.testSeams.orderRiskAuthorityForTest != nil {
-		return s.testSeams.orderRiskAuthorityForTest(ctx, status, contract, action, qty)
+		auth, err := s.testSeams.orderRiskAuthorityForTest(ctx, status, contract, action, qty)
+		return auth, true, err
 	}
 	if s.testSeams.orderPreviewPositionImpact != nil {
 		impact, err := s.testSeams.orderPreviewPositionImpact(ctx, contract, action, qty)
 		if err != nil {
-			return orderPositionAuthority{}, err
+			return orderPositionAuthority{}, true, err
 		}
 		now := s.orderNow()
 		return orderPositionAuthority{
 			Impact: impact, Generation: 1, BaseCurrency: strings.ToUpper(strings.TrimSpace(contract.Currency)), BaseCurrencyProvenance: ibkrlib.AccountBaseCurrencyExplicitTag, TestOnly: true,
 			Health: ibkrlib.PortfolioStreamHealth{Account: status.Account, InitialCompletedAt: now, LastUpdateAt: now, ProjectionGeneration: 1}, EvidenceAt: now,
-		}, nil
+		}, true, nil
+	}
+	return orderPositionAuthority{}, false, nil
+}
+
+func sameOrderPositionSnapshot(current orderPositionAuthority, generation uint64, account string, impact rpc.OrderPositionImpact) bool {
+	return current.Generation == generation &&
+		strings.EqualFold(strings.TrimSpace(current.Health.Account), strings.TrimSpace(account)) &&
+		sameOrderPositionImpact(current.Impact, impact)
+}
+
+func sameOrderPositionAuthority(current orderPositionAuthority, generation uint64, account string, impact rpc.OrderPositionImpact, base string, provenance ibkrlib.AccountBaseCurrencyProvenance) bool {
+	return sameOrderPositionSnapshot(current, generation, account, impact) &&
+		strings.EqualFold(strings.TrimSpace(current.BaseCurrency), strings.TrimSpace(base)) &&
+		current.BaseCurrencyProvenance == provenance
+}
+
+func (s *Server) capturePreviewOrderPositionAuthority(ctx context.Context, status rpc.TradingStatus, contract rpc.ContractParams, action string, qty int) (orderPositionAuthority, error) {
+	if auth, ok, err := s.captureTestOrderPositionAuthority(ctx, status, contract, action, qty); ok {
+		return auth, err
 	}
 	c := s.gatewayConnector()
 	if c == nil {
@@ -234,19 +254,8 @@ func (s *Server) capturePreviewOrderPositionAuthority(ctx context.Context, statu
 }
 
 func (s *Server) captureBoundOrderPositionAuthority(ctx context.Context, connector *ibkrlib.Connector, session ibkrlib.ConnectorSessionBinding, status rpc.TradingStatus, contract rpc.ContractParams, action string, qty int) (orderPositionAuthority, error) {
-	if s.testSeams.orderRiskAuthorityForTest != nil {
-		return s.testSeams.orderRiskAuthorityForTest(ctx, status, contract, action, qty)
-	}
-	if s.testSeams.orderPreviewPositionImpact != nil {
-		impact, err := s.testSeams.orderPreviewPositionImpact(ctx, contract, action, qty)
-		if err != nil {
-			return orderPositionAuthority{}, err
-		}
-		now := s.orderNow()
-		return orderPositionAuthority{
-			Impact: impact, Generation: 1, BaseCurrency: strings.ToUpper(strings.TrimSpace(contract.Currency)), BaseCurrencyProvenance: ibkrlib.AccountBaseCurrencyExplicitTag, TestOnly: true,
-			Health: ibkrlib.PortfolioStreamHealth{Account: status.Account, InitialCompletedAt: now, LastUpdateAt: now, ProjectionGeneration: 1}, EvidenceAt: now,
-		}, nil
+	if auth, ok, err := s.captureTestOrderPositionAuthority(ctx, status, contract, action, qty); ok {
+		return auth, err
 	}
 	if connector == nil {
 		return orderPositionAuthority{}, brokerWriteTransactionDriftError()
@@ -799,201 +808,52 @@ func sameOrderPositionImpact(a, b rpc.OrderPositionImpact) bool {
 	return a.Before == b.Before && a.After == b.After && a.Effect == b.Effect
 }
 
+// riskAuthorityBindRun carries one admission revalidation from the signed
+// preview token to the bound transaction fields that brokerWireGuard checks
+// before the first wire byte.
+type riskAuthorityBindRun struct {
+	binding *brokerWriteTransactionBinding
+	status  rpc.TradingStatus
+	payload orderPreviewTokenPayload
+	draft   rpc.OrderDraft
+
+	current         orderPositionAuthority
+	currentNotional orderNotionalAuthority
+	exitInventory   protectiveExitInventory
+	limits          risk.OrderLimitsInForce
+	deltaEvidence   deltaReductionEvidence
+}
+
 // bindPreviewOrderRiskAuthority revalidates the signed preview against one
 // exact broker session and the current controls before any broker ID is
 // reserved or token is consumed. Drift always asks for a new preview/WhatIf;
 // it never silently rewrites OpenClose or adapts the signed quantity.
 func (s *Server) bindPreviewOrderRiskAuthority(ctx context.Context, binding *brokerWriteTransactionBinding, status rpc.TradingStatus, payload orderPreviewTokenPayload, draft rpc.OrderDraft) error {
-	if err := s.pendingExerciseOrderBlocker(ctx, status, draft); err != nil {
+	ra := &riskAuthorityBindRun{
+		binding: binding,
+		status:  status,
+		payload: payload,
+		draft:   draft,
+	}
+	if err := s.bindRiskPrechecks(ctx, ra); err != nil {
 		return err
 	}
-	if stagedRefusalApplies(payload.HandPlaced, payload.Scope, draft.Source) {
-		// An order staged on the underlying between this review and its
-		// send is caught here (handPlacedStagedRefusal).
-		if err := s.handPlacedStagedRefusal(draft, payload.Scope, payload.Replace.Quantity); err != nil {
-			return fmt.Errorf("%w: %v", ErrTradingDisabled, err)
-		}
-	}
-	if binding == nil {
-		return brokerWriteTransactionDriftError()
-	}
-	_, controlGeneration := s.effectiveTradingControlSnapshot()
-	if controlGeneration != binding.tradingControlGeneration || controlGeneration != payload.TradingControlGeneration {
-		return fmt.Errorf("%w: trading controls changed after preview; preview again", ErrTradingDisabled)
-	}
-	if draft.StrategyGroup != nil {
-		if err := s.ensureNoOtherOpenStrategyOrder(status, draft.StrategyGroup.StrategyID, draft.OrderRef); err != nil {
-			return err
-		}
-	}
-	var current orderPositionAuthority
-	var err error
-	if binding.testOnly && s.testSeams.orderRiskAuthorityForTest == nil && s.testSeams.orderPreviewPositionImpact == nil {
-		current = orderPositionAuthority{
-			Impact: payload.Position, Generation: payload.PortfolioGeneration,
-			Health:       ibkrlib.PortfolioStreamHealth{Account: payload.PortfolioAccount, ProjectionGeneration: payload.PortfolioGeneration},
-			EvidenceAt:   payload.PortfolioEvidenceAt,
-			BaseCurrency: payload.BaseCurrency, TestOnly: true,
-			BaseCurrencyProvenance: payload.BaseCurrencyProvenance,
-		}
-		if current.Generation == 0 {
-			current.Generation = 1
-			current.Health.ProjectionGeneration = 1
-		}
-		if current.Health.Account == "" {
-			current.Health.Account = status.Account
-		}
-		if current.BaseCurrency == "" {
-			current.BaseCurrency = strings.ToUpper(strings.TrimSpace(draft.Contract.Currency))
-			current.BaseCurrencyProvenance = ibkrlib.AccountBaseCurrencyExplicitTag
-		}
-	} else if draft.StrategyGroup != nil {
-		current, err = s.captureBoundStrategyPositionAuthority(ctx, binding.connector, binding.session, status, *draft.StrategyGroup)
-		if err != nil {
-			return err
-		}
-	} else {
-		current, err = s.captureBoundOrderPositionAuthority(ctx, binding.connector, binding.session, status, draft.Contract, draft.Action, draft.Quantity)
-		if err != nil {
-			return err
-		}
-	}
-	expectedGeneration := payload.PortfolioGeneration
-	expectedAccount := payload.PortfolioAccount
-	expectedBase := payload.BaseCurrency
-	expectedBaseProvenance := payload.BaseCurrencyProvenance
-	expectedImpact := payload.Position
-	// Focused test fixtures that mint payloads directly predate the v4
-	// authority fields. Production v4 tokens are minted only by previewOrder
-	// and always carry all three; this compatibility branch is reachable only
-	// through an explicit in-process position seam.
-	if current.TestOnly && expectedGeneration == 0 && expectedAccount == "" && expectedBase == "" {
-		expectedGeneration = current.Generation
-		expectedAccount = current.Health.Account
-		expectedBase = current.BaseCurrency
-		expectedBaseProvenance = current.BaseCurrencyProvenance
-		expectedImpact = current.Impact
-	}
-	if current.Generation != expectedGeneration ||
-		!strings.EqualFold(strings.TrimSpace(current.Health.Account), strings.TrimSpace(expectedAccount)) ||
-		!sameOrderPositionImpact(current.Impact, expectedImpact) ||
-		!strings.EqualFold(strings.TrimSpace(current.BaseCurrency), strings.TrimSpace(expectedBase)) ||
-		current.BaseCurrencyProvenance != expectedBaseProvenance {
-		return fmt.Errorf("%w: portfolio risk authority changed after preview; preview again", ErrTradingDisabled)
-	}
-	if payload.OptionExitEconomics != nil {
-		if binding.connector == nil {
-			return brokerWriteTransactionDriftError()
-		}
-		projection, ok := binding.connector.CapturePortfolioProjectionForSession(binding.session)
-		if !ok || projection.Generation != current.Generation {
-			return brokerWriteTransactionDriftError()
-		}
-		terminal := s.optionExitTerminalEvidence(projection.Positions, s.orderNow())
-		if optionExitEvidenceHash(terminal) != payload.OptionExitEconomics.TerminalFingerprint {
-			return fmt.Errorf("%w: terminal exposure authority changed", ErrTradingDisabled)
-		}
-		scope := optionExitBookScope{Scope: binding.scope,
-			Session:    fmt.Sprintf("%p/%d/%v", binding.connector, binding.connectorEpoch, binding.session),
-			Generation: current.Generation, BaseCurrency: current.BaseCurrency, Terminal: terminal}
-		if err := validateOptionExitTokenEvidence(payload.OptionExitEconomics, optionExitScopeHash(scope), current.Generation, s.orderNow()); err != nil {
-			return err
-		}
-		binding.optionExitExpiresAt = payload.OptionExitEconomics.AsOf.Add(optionExitEvidenceBudget)
-		binding.optionExitTerminalFingerprint = payload.OptionExitEconomics.TerminalFingerprint
-	}
-	signedNotional := payload.NotionalAuthority
-	if current.TestOnly && signedNotional.QuoteNotional == 0 {
-		signedNotional = orderNotionalAuthority{
-			QuoteNotional: payload.Notional, ContractCurrency: draft.Contract.Currency,
-			BaseNotional: payload.Notional, BaseCurrency: current.BaseCurrency, BasePerContract: 1,
-			EvidenceAt: s.orderNow(), Source: orderFXSourceIdentity,
-		}
-	}
-	// The exemptions read their evidence again at admission: a hand order
-	// entered after the preview withdraws the protective exit or the
-	// delta-reducing exit, and the underlying's delta is measured from the
-	// positions as they are now. A modify excludes its own target order.
-	// The delta is read against the larger of the signed and the current
-	// notional, so a cap that binds only after FX drift still finds its
-	// measurement.
-	exitInventory := s.captureProtectiveExitInventory(ctx, status, draft, current.Impact, payload.Replace)
-	limits := s.orderLimitsInForce(current.BaseCurrency)
-	var fxAuthority *orderPreviewBrokerAuthority
-	if !binding.testOnly {
-		fxAuthority = &orderPreviewBrokerAuthority{
-			connector: binding.connector, connectorEpoch: binding.connectorEpoch, session: binding.session,
-		}
-	}
-	currentNotional, err := s.captureOrderNotionalAuthority(ctx, fxAuthority, signedNotional.QuoteNotional, draft.Contract.Currency, current.BaseCurrency, orderFXQuoteBudget)
-	if err != nil {
+	if err := s.bindRiskPositionAuthority(ctx, ra); err != nil {
 		return err
 	}
-	bindNotional := signedNotional
-	if currentNotional.BaseNotional > signedNotional.BaseNotional {
-		bindNotional = currentNotional
-	}
-	deltaEvidence := s.captureDeltaReductionEvidence(ctx, status, draft, current.Impact, limits, bindNotional)
-	if err := validateOrderRiskAuthority(limits, draft, current.Impact, signedNotional, current.BaseCurrency, exitInventory, deltaEvidence); err != nil {
-		return fmt.Errorf("%w: signed preview risk authority is invalid: %v", ErrTradingDisabled, err)
-	}
-	if err := validateOrderRiskAuthority(limits, draft, current.Impact, currentNotional, current.BaseCurrency, exitInventory, deltaEvidence); err != nil {
-		return fmt.Errorf("%w: current trading controls reject the order: %v", ErrTradingDisabled, err)
-	}
-	premiumFillBinding, err := s.prepareMandatePremium(ctx, draft, current.Impact)
-	if err != nil {
-		return fmt.Errorf("%w: Mandate premium: %v", ErrTradingDisabled, err)
-	}
-	if premiumFillBinding != nil {
-		binding.reduceFillEvidence = premiumFillBinding
-	}
-	if err := s.riskPolicyBrakeErrorFor(draft, current.Impact, payload.Scope == rpc.OrderTokenScopeStage); err != nil {
+	if err := s.bindRiskOptionExitEvidence(ra); err != nil {
 		return err
 	}
-	if err := s.mandateBudgetGateError(draft, current.Impact); err != nil {
+	if err := s.bindRiskNotionalAndLimits(ctx, ra); err != nil {
 		return err
 	}
-	if s.stockAddRequired(draft, current.Impact) {
-		if draft.Add == nil {
-			return fmt.Errorf("%w: equity Add policy now applies; preview again", ErrTradingDisabled)
-		}
-		// A staging review attaches the Add review as a placing review does
-		// (order_preview.go), so the stage step admits it on the same evidence
-		// rather than refusing every staged stock buy on a policy with
-		// stock-entry admission (TestStagedStockBuyUnderStockEntryAdmission).
-		if payload.Scope != rpc.OrderTokenScopePlace && payload.Scope != rpc.OrderTokenScopeProtectedAdd && payload.Scope != rpc.OrderTokenScopeStage {
-			return fmt.Errorf("%w: Add modification needs a new review", ErrTradingDisabled)
-		}
-		addEvidence, addErr := s.validateStockAddDraft(ctx, draft, payload.WhatIf)
-		if addErr != nil {
-			return fmt.Errorf("%w: Add held: %v", ErrTradingDisabled, addErr)
-		}
-		if addEvidence.input.CurrentQuantity != current.Impact.Before || addEvidence.portfolioGeneration != current.Generation && !current.TestOnly {
-			return fmt.Errorf("%w: portfolio changed during Add admission", ErrTradingDisabled)
-		}
-		binding.stockAddReview = &addEvidence.review
-		binding.stockAddQueueAdmission = addEvidence.queueAdmission
-		binding.stockAddOrdersGeneration = addEvidence.ordersGeneration
-		binding.stockAddAccount = addEvidence.account
+	if err := s.bindRiskPolicyAndMandateGates(ctx, ra); err != nil {
+		return err
 	}
-	if draft.Source == hedgeOrderSource && isIndexFutureContract(draft.Contract) {
-		binding.riskBaseCurrency = current.BaseCurrency
-		hedge, err := s.prepareIndexHedgeAuthority(ctx, *binding, draft, current.Generation)
-		if err != nil {
-			return fmt.Errorf("%w: hedge admission: %v", ErrTradingDisabled, err)
-		}
-		binding.indexHedge = hedge
+	if err := s.bindRiskSpecialAuthorities(ctx, ra); err != nil {
+		return err
 	}
-	binding.riskBound = true
-	binding.riskDraft = draft
-	binding.riskPosition = current.Impact
-	binding.riskPortfolioGeneration = current.Generation
-	binding.riskPortfolioAccount = current.Health.Account
-	binding.riskBaseCurrency = current.BaseCurrency
-	binding.riskBaseCurrencyProvenance = current.BaseCurrencyProvenance
-	binding.riskNotional = currentNotional
-	binding.riskProtectiveExit = exitInventory
-	binding.riskDeltaReduction = deltaEvidence
+	s.bindRiskCommit(ra)
 	return nil
 }
 

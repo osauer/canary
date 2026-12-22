@@ -364,201 +364,309 @@ func (s *Server) requireBrokerWriteTransactionCurrent(binding brokerWriteTransac
 // the first frame byte. The captured status supplies immutable route/account
 // pins; mutable storage health and freeze state are sampled afresh here.
 //
-//lint:ignore U1000 Used by the trading-tagged physical write path.
-func (s *Server) brokerWireGuard(binding brokerWriteTransactionBinding, status rpc.TradingStatus, cancel bool) (func() error, func()) {
-	var leaseMu sync.Mutex
-	var released bool
-	var releaseLease func()
-	var releaseAuthority func()
-	release := func() {
-		leaseMu.Lock()
-		released = true
-		if releaseLease != nil {
-			releaseLease()
-			releaseLease = nil
-		}
-		if releaseAuthority != nil {
-			releaseAuthority()
-			releaseAuthority = nil
-		}
-		leaseMu.Unlock()
+// brokerWireGuardRun holds the lease state and pre-lease readings of one
+// brokerWireGuard invocation. Its guard stages enforce a strict lock order:
+// policy managers, order limits, and account marks are read in
+// readPreLeaseEvidence before acquireControlLease locks the platform settings
+// store.
+type brokerWireGuardRun struct {
+	s       *Server
+	binding brokerWriteTransactionBinding
+	status  rpc.TradingStatus
+	cancel  bool
+
+	leaseMu          sync.Mutex
+	released         bool
+	releaseLease     func()
+	releaseAuthority func()
+
+	limits risk.OrderLimitsInForce
+}
+
+func (wg *brokerWireGuardRun) release() {
+	wg.leaseMu.Lock()
+	wg.released = true
+	if wg.releaseLease != nil {
+		wg.releaseLease()
+		wg.releaseLease = nil
 	}
-	guard := func() error {
-		if blockers := s.automaticWireLockBlockers(context.Background(), binding, cancel); len(blockers) > 0 {
-			return tradingBlockersError(blockers)
-		}
-		if binding.deskAuthority != nil || binding.standingAuthority {
-			leaseMu.Lock()
-			if released {
-				leaseMu.Unlock()
-				return fmt.Errorf("%w: broker wire guard released before transmission", ErrTradingDisabled)
-			}
-			if releaseAuthority != nil {
-				leaseMu.Unlock()
-				return fmt.Errorf("%w: repeated automatic wire guard", ErrTradingDisabled)
-			}
-			leaseMu.Unlock()
-			lock := func() (func(), error) {
-				return s.lockDeskAuthorityForWire(context.Background(), binding.deskAuthority, status)
-			}
-			if binding.standingAuthority {
-				lock = func() (func(), error) { return s.lockStandingAuthorityForWire(context.Background(), status) }
-			}
-			unlockAuthority, err := lock()
-			if err != nil {
-				return err
-			}
-			leaseMu.Lock()
-			if released || releaseAuthority != nil {
-				leaseMu.Unlock()
-				unlockAuthority()
-				return fmt.Errorf("%w: broker wire guard released before transmission", ErrTradingDisabled)
-			}
-			releaseAuthority = unlockAuthority
-			leaseMu.Unlock()
-		}
-		if err := s.requireBrokerWriteTransactionCurrent(binding); err != nil {
-			return err
-		}
-		var auth brokerWriteAuthorization
-		switch {
-		case cancel:
-			auth = s.brokerCancelAuthorization(status)
-		case binding.stage:
-			auth = s.brokerStageAuthorization(status)
-		default:
-			auth = s.brokerWriteAuthorization(status)
-		}
-		for _, blocker := range s.brokerWriteOriginBlockers(status, binding.origin) {
-			auth.Blockers = appendTradingBlockerOnce(auth.Blockers, blocker)
-			auth.Allowed = false
-		}
-		if !auth.Allowed {
-			return tradingBlockersError(auth.Blockers)
-		}
-		if cancel {
-			return nil
-		}
-		// Futures are allowed only during the owner's US regular session,
-		// for both opening hedges and buybacks. Admission may precede the
-		// close while journal staging or transport pacing crosses it.
-		if binding.riskBound && strings.EqualFold(binding.riskDraft.Contract.SecType, "FUT") {
-			if err := s.indexFutureSessionRefusal(s.orderNow()); err != nil {
-				return fmt.Errorf("%w: %v", ErrTradingDisabled, err)
-			}
-		}
-		if binding.reduceFillEvidence != nil && !s.reduceFillBindingCurrent(*binding.reduceFillEvidence) {
-			return fmt.Errorf("%w: broker fills or session changed before reduction transmission; preview again", ErrTradingDisabled)
-		}
-		// The order limits are read before the control lease: they come from
-		// the risk constitution and the account reading, not the settings
-		// store the lease guards.
-		var limits risk.OrderLimitsInForce
-		if binding.riskBound {
-			limits = s.orderLimitsInForce(binding.riskBaseCurrency)
-		}
-		// Policy managers and account evidence are read before the control lease,
-		// following the same lock order as ordinary order-limit validation.
-		if binding.stockAddReview != nil {
-			if a := binding.stockAddQueueAdmission; a != nil && (!s.ownerQueueAdmissionCurrent(binding.scope, a) || binding.riskDraft.Contract.ConID != a.ConID || binding.riskDraft.Quantity != a.Quantity || binding.riskDraft.LimitPrice > a.Cap) {
-				return fmt.Errorf("%w: queued buy admission changed before transmission", ErrTradingDisabled)
-			}
-			broker := &orderPreviewBrokerAuthority{connector: binding.connector}
-			if s.stockAddQueuedInstruction(binding.scope, binding.stockAddQueueAdmission) || !s.stockAddPolicyCurrent(*binding.stockAddReview) || s.currentProtectionOrderSnapshotBinding().generation != binding.stockAddOrdersGeneration || !stockAddAccountMarkCurrent(broker, binding.stockAddAccount) {
-				return fmt.Errorf("%w: Add policy, cash or working orders changed after admission; preview again", ErrTradingDisabled)
-			}
-		}
-		_, currentControlGeneration, frozen, unlock := s.lockEffectiveTradingControlSnapshot()
-		leaseMu.Lock()
-		if released || releaseLease != nil {
-			leaseMu.Unlock()
-			unlock()
-			if released {
-				return fmt.Errorf("%w: broker wire guard released before transmission", ErrTradingDisabled)
-			}
-			return fmt.Errorf("%w: broker wire guard was invoked more than once", ErrTradingDisabled)
-		}
-		releaseLease = unlock
-		leaseMu.Unlock()
-		if frozen {
-			return fmt.Errorf("%w: %w", ErrTradingDisabled, errTradingFrozen)
-		}
-		if currentControlGeneration != binding.tradingControlGeneration {
-			return fmt.Errorf("%w: trading controls changed after admission; refresh and retry", ErrTradingDisabled)
-		}
-		if binding.riskBound {
-			if !binding.optionExitExpiresAt.IsZero() && !s.orderNow().Before(binding.optionExitExpiresAt) {
-				return fmt.Errorf("%w: option economic-role evidence expired before broker send", ErrTradingDisabled)
-			}
-			if binding.optionExitTerminalFingerprint != "" {
-				terminal, ok := s.optionExitBoundTerminalEvidence(&binding, s.orderNow())
-				if !ok || optionExitEvidenceHash(terminal) != binding.optionExitTerminalFingerprint {
-					return fmt.Errorf("%w: terminal exposure authority changed before broker send", ErrTradingDisabled)
-				}
-			}
-			current, err := s.captureWireOrderPositionAuthority(binding, status, binding.riskDraft)
-			if err != nil {
-				return err
-			}
-			if current.Generation != binding.riskPortfolioGeneration ||
-				!strings.EqualFold(strings.TrimSpace(current.Health.Account), strings.TrimSpace(binding.riskPortfolioAccount)) ||
-				!sameOrderPositionImpact(current.Impact, binding.riskPosition) ||
-				!strings.EqualFold(strings.TrimSpace(current.BaseCurrency), strings.TrimSpace(binding.riskBaseCurrency)) ||
-				current.BaseCurrencyProvenance != binding.riskBaseCurrencyProvenance {
-				return fmt.Errorf("%w: portfolio risk authority changed after admission; preview again", ErrTradingDisabled)
-			}
-			if err := validateOrderRiskAuthority(limits, binding.riskDraft, current.Impact, binding.riskNotional, current.BaseCurrency, binding.riskProtectiveExit, binding.riskDeltaReduction); err != nil {
-				return fmt.Errorf("%w: current trading controls reject the order: %v", ErrTradingDisabled, err)
-			}
-			if binding.indexHedge != nil {
-				if err := s.validateIndexHedgeAuthority(binding.indexHedge, binding.riskDraft, limits); err != nil {
-					return err
-				}
-			}
-			if err := s.riskPolicyBrakeErrorFor(binding.riskDraft, current.Impact, binding.stage); err != nil {
-				return err
-			}
-			if err := s.mandateBudgetGateError(binding.riskDraft, current.Impact); err != nil {
-				return err
-			}
-			// A class denial can arrive after the reviewed preview or admission.
-			// Keep the existing reduction/close exception at the last send check.
-			if !isRiskReducing(current.Impact.Effect) {
-				if blocker := s.brokerPermissionBlocker(binding.riskDraft.Contract); blocker != nil {
-					return refusePreview(tradingBlockersError([]rpc.TradingBlocker{*blocker}), *blocker)
-				}
-			}
-		}
-		if binding.exerciseBound {
-			current, err := s.captureWireOrderPositionAuthority(binding, status, binding.exerciseDraft)
-			if err != nil {
-				return err
-			}
-			if current.Generation != binding.riskPortfolioGeneration ||
-				!strings.EqualFold(strings.TrimSpace(current.Health.Account), strings.TrimSpace(binding.riskPortfolioAccount)) ||
-				!sameOrderPositionImpact(current.Impact, binding.riskPosition) {
-				return fmt.Errorf("%w: portfolio position authority changed after exercise admission; preview again", ErrTradingDisabled)
-			}
-		}
-		if binding.orderID > 0 && binding.orderEventSeq > 0 {
-			latest, err := s.orders.orderJournal.LatestOrderEventSeq(orderJournalEvent{
-				Endpoint: cmp.Or(binding.orderEndpoint, binding.endpoint), ClientID: binding.clientID,
-				Account: binding.scope.Account, Mode: binding.scope.Mode,
-				ReservedOrderID: binding.orderID,
-			})
-			if err != nil {
-				return fmt.Errorf("%w: read current order authority: %v", ErrTradingDisabled, err)
-			}
-			if latest != binding.orderEventSeq {
-				return fmt.Errorf("%w: order changed after modify staging; refresh and retry", ErrTradingDisabled)
-			}
-		}
-		if binding.deskAuthority != nil && !s.orderNow().Before(binding.deskAuthority.ValidUntil) {
-			return fmt.Errorf("%w: automatic signal expired before broker send", ErrTradingDisabled)
-		}
+	if wg.releaseAuthority != nil {
+		wg.releaseAuthority()
+		wg.releaseAuthority = nil
+	}
+	wg.leaseMu.Unlock()
+}
+
+func (wg *brokerWireGuardRun) guard() error {
+	if err := wg.checkAutomaticAuthority(); err != nil {
+		return err
+	}
+	if err := wg.checkSessionAndAuthorization(); err != nil {
+		return err
+	}
+	if wg.cancel {
 		return nil
 	}
-	return guard, release
+	if err := wg.readPreLeaseEvidence(); err != nil {
+		return err
+	}
+	if err := wg.acquireControlLease(); err != nil {
+		return err
+	}
+	if err := wg.checkBoundRisk(); err != nil {
+		return err
+	}
+	return wg.checkExerciseModifyAndDesk()
+}
+
+// checkAutomaticAuthority enforces automatic wire-lock blockers and acquires
+// the desk or standing authority lease at most once before transmission.
+func (wg *brokerWireGuardRun) checkAutomaticAuthority() error {
+	s := wg.s
+	if blockers := s.automaticWireLockBlockers(context.Background(), wg.binding, wg.cancel); len(blockers) > 0 {
+		return tradingBlockersError(blockers)
+	}
+	if wg.binding.deskAuthority == nil && !wg.binding.standingAuthority {
+		return nil
+	}
+	wg.leaseMu.Lock()
+	if wg.released {
+		wg.leaseMu.Unlock()
+		return fmt.Errorf("%w: broker wire guard released before transmission", ErrTradingDisabled)
+	}
+	if wg.releaseAuthority != nil {
+		wg.leaseMu.Unlock()
+		return fmt.Errorf("%w: repeated automatic wire guard", ErrTradingDisabled)
+	}
+	wg.leaseMu.Unlock()
+	lock := func() (func(), error) {
+		return s.lockDeskAuthorityForWire(context.Background(), wg.binding.deskAuthority, wg.status)
+	}
+	if wg.binding.standingAuthority {
+		lock = func() (func(), error) { return s.lockStandingAuthorityForWire(context.Background(), wg.status) }
+	}
+	unlockAuthority, err := lock()
+	if err != nil {
+		return err
+	}
+	wg.leaseMu.Lock()
+	if wg.released || wg.releaseAuthority != nil {
+		wg.leaseMu.Unlock()
+		unlockAuthority()
+		return fmt.Errorf("%w: broker wire guard released before transmission", ErrTradingDisabled)
+	}
+	wg.releaseAuthority = unlockAuthority
+	wg.leaseMu.Unlock()
+	return nil
+}
+
+// checkSessionAndAuthorization verifies the bound daemon connector publication
+// and re-reads the cancel, stage, or write authorization and origin gates.
+func (wg *brokerWireGuardRun) checkSessionAndAuthorization() error {
+	s := wg.s
+	if err := s.requireBrokerWriteTransactionCurrent(wg.binding); err != nil {
+		return err
+	}
+	var auth brokerWriteAuthorization
+	switch {
+	case wg.cancel:
+		auth = s.brokerCancelAuthorization(wg.status)
+	case wg.binding.stage:
+		auth = s.brokerStageAuthorization(wg.status)
+	default:
+		auth = s.brokerWriteAuthorization(wg.status)
+	}
+	for _, blocker := range s.brokerWriteOriginBlockers(wg.status, wg.binding.origin) {
+		auth.Blockers = appendTradingBlockerOnce(auth.Blockers, blocker)
+		auth.Allowed = false
+	}
+	if !auth.Allowed {
+		return tradingBlockersError(auth.Blockers)
+	}
+	return nil
+}
+
+// readPreLeaseEvidence checks futures regular-session hours, reduction fill
+// coherence, order limits, and stock-Add admission inputs before the platform
+// settings control lease is acquired.
+func (wg *brokerWireGuardRun) readPreLeaseEvidence() error {
+	s := wg.s
+	// Futures are allowed only during the owner's US regular session,
+	// for both opening hedges and buybacks. Admission may precede the
+	// close while journal staging or transport pacing crosses it.
+	if wg.binding.riskBound && strings.EqualFold(wg.binding.riskDraft.Contract.SecType, "FUT") {
+		if err := s.indexFutureSessionRefusal(s.orderNow()); err != nil {
+			return fmt.Errorf("%w: %v", ErrTradingDisabled, err)
+		}
+	}
+	if wg.binding.reduceFillEvidence != nil && !s.reduceFillBindingCurrent(*wg.binding.reduceFillEvidence) {
+		return fmt.Errorf("%w: broker fills or session changed before reduction transmission; preview again", ErrTradingDisabled)
+	}
+	// The order limits are read before the control lease: they come from
+	// the risk constitution and the account reading, not the settings
+	// store the lease guards.
+	if wg.binding.riskBound {
+		wg.limits = s.orderLimitsInForce(wg.binding.riskBaseCurrency)
+	}
+	// Policy managers and account evidence are read before the control lease,
+	// following the same lock order as ordinary order-limit validation.
+	if wg.binding.stockAddReview != nil {
+		if a := wg.binding.stockAddQueueAdmission; a != nil && (!s.ownerQueueAdmissionCurrent(wg.binding.scope, a) || wg.binding.riskDraft.Contract.ConID != a.ConID || wg.binding.riskDraft.Quantity != a.Quantity || wg.binding.riskDraft.LimitPrice > a.Cap) {
+			return fmt.Errorf("%w: queued buy admission changed before transmission", ErrTradingDisabled)
+		}
+		broker := &orderPreviewBrokerAuthority{connector: wg.binding.connector}
+		if s.stockAddQueuedInstruction(wg.binding.scope, wg.binding.stockAddQueueAdmission) || !s.stockAddPolicyCurrent(*wg.binding.stockAddReview) || s.currentProtectionOrderSnapshotBinding().generation != wg.binding.stockAddOrdersGeneration || !stockAddAccountMarkCurrent(broker, wg.binding.stockAddAccount) {
+			return fmt.Errorf("%w: Add policy, cash or working orders changed after admission; preview again", ErrTradingDisabled)
+		}
+	}
+	return nil
+}
+
+// acquireControlLease locks the effective trading-control snapshot through the
+// wire send and refuses a frozen gate or any control generation drift since
+// admission.
+func (wg *brokerWireGuardRun) acquireControlLease() error {
+	_, currentControlGeneration, frozen, unlock := wg.s.lockEffectiveTradingControlSnapshot()
+	wg.leaseMu.Lock()
+	if wg.released || wg.releaseLease != nil {
+		wg.leaseMu.Unlock()
+		unlock()
+		if wg.released {
+			return fmt.Errorf("%w: broker wire guard released before transmission", ErrTradingDisabled)
+		}
+		return fmt.Errorf("%w: broker wire guard was invoked more than once", ErrTradingDisabled)
+	}
+	wg.releaseLease = unlock
+	wg.leaseMu.Unlock()
+	if frozen {
+		return fmt.Errorf("%w: %w", ErrTradingDisabled, errTradingFrozen)
+	}
+	if currentControlGeneration != wg.binding.tradingControlGeneration {
+		return fmt.Errorf("%w: trading controls changed after admission; refresh and retry", ErrTradingDisabled)
+	}
+	return nil
+}
+
+// checkBoundRisk revalidates option-exit expiry/terminal exposure, portfolio
+// position authority, order limits, index-hedge authority, policy brake,
+// mandate budget, and class permissions while holding the control lease.
+func (wg *brokerWireGuardRun) checkBoundRisk() error {
+	if !wg.binding.riskBound {
+		return nil
+	}
+	s := wg.s
+	if !wg.binding.optionExitExpiresAt.IsZero() && !s.orderNow().Before(wg.binding.optionExitExpiresAt) {
+		return fmt.Errorf("%w: option economic-role evidence expired before broker send", ErrTradingDisabled)
+	}
+	if wg.binding.optionExitTerminalFingerprint != "" {
+		terminal, ok := s.optionExitBoundTerminalEvidence(&wg.binding, s.orderNow())
+		if !ok || optionExitEvidenceHash(terminal) != wg.binding.optionExitTerminalFingerprint {
+			return fmt.Errorf("%w: terminal exposure authority changed before broker send", ErrTradingDisabled)
+		}
+	}
+	current, err := s.captureWireOrderPositionAuthority(wg.binding, wg.status, wg.binding.riskDraft)
+	if err != nil {
+		return err
+	}
+	if !sameOrderPositionAuthority(current, wg.binding.riskPortfolioGeneration, wg.binding.riskPortfolioAccount, wg.binding.riskPosition, wg.binding.riskBaseCurrency, wg.binding.riskBaseCurrencyProvenance) {
+		return fmt.Errorf("%w: portfolio risk authority changed after admission; preview again", ErrTradingDisabled)
+	}
+	if err := validateOrderRiskAuthority(wg.limits, wg.binding.riskDraft, current.Impact, wg.binding.riskNotional, current.BaseCurrency, wg.binding.riskProtectiveExit, wg.binding.riskDeltaReduction); err != nil {
+		return fmt.Errorf("%w: current trading controls reject the order: %v", ErrTradingDisabled, err)
+	}
+	if wg.binding.indexHedge != nil {
+		if err := s.validateIndexHedgeAuthority(wg.binding.indexHedge, wg.binding.riskDraft, wg.limits); err != nil {
+			return err
+		}
+	}
+	if err := s.riskPolicyBrakeErrorFor(wg.binding.riskDraft, current.Impact, wg.binding.stage); err != nil {
+		return err
+	}
+	if err := s.mandateBudgetGateError(wg.binding.riskDraft, current.Impact); err != nil {
+		return err
+	}
+	// A class denial can arrive after the reviewed preview or admission.
+	// Keep the existing reduction/close exception at the last send check.
+	if !isRiskReducing(current.Impact.Effect) {
+		if blocker := s.brokerPermissionBlocker(wg.binding.riskDraft.Contract); blocker != nil {
+			return refusePreview(tradingBlockersError([]rpc.TradingBlocker{*blocker}), *blocker)
+		}
+	}
+	return nil
+}
+
+// checkExerciseModifyAndDesk verifies option-exercise position authority,
+// modify order-journal sequence continuity, and automatic desk-signal expiry
+// immediately before transmission.
+func (wg *brokerWireGuardRun) checkExerciseModifyAndDesk() error {
+	s := wg.s
+	if wg.binding.exerciseBound {
+		current, err := s.captureWireOrderPositionAuthority(wg.binding, wg.status, wg.binding.exerciseDraft)
+		if err != nil {
+			return err
+		}
+		if !sameOrderPositionSnapshot(current, wg.binding.riskPortfolioGeneration, wg.binding.riskPortfolioAccount, wg.binding.riskPosition) {
+			return fmt.Errorf("%w: portfolio position authority changed after exercise admission; preview again", ErrTradingDisabled)
+		}
+	}
+	if wg.binding.orderID > 0 && wg.binding.orderEventSeq > 0 {
+		latest, err := s.orders.orderJournal.LatestOrderEventSeq(orderJournalEvent{
+			Endpoint: cmp.Or(wg.binding.orderEndpoint, wg.binding.endpoint), ClientID: wg.binding.clientID,
+			Account: wg.binding.scope.Account, Mode: wg.binding.scope.Mode,
+			ReservedOrderID: wg.binding.orderID,
+		})
+		if err != nil {
+			return fmt.Errorf("%w: read current order authority: %v", ErrTradingDisabled, err)
+		}
+		if latest != wg.binding.orderEventSeq {
+			return fmt.Errorf("%w: order changed after modify staging; refresh and retry", ErrTradingDisabled)
+		}
+	}
+	if wg.binding.deskAuthority != nil && !s.orderNow().Before(wg.binding.deskAuthority.ValidUntil) {
+		return fmt.Errorf("%w: automatic signal expired before broker send", ErrTradingDisabled)
+	}
+	return nil
+}
+
+func (s *Server) brokerWireGuard(binding brokerWriteTransactionBinding, status rpc.TradingStatus, cancel bool) (func() error, func()) {
+	wg := &brokerWireGuardRun{
+		s:       s,
+		binding: binding,
+		status:  status,
+		cancel:  cancel,
+	}
+	return wg.guard, wg.release
+}
+
+// runBoundBrokerSend wraps a bound broker send (place, modify, cancel, stage,
+// or attached stock-entry stop) in the shared pre-send context checks,
+// optional pre-send test hook, bound session check, and definitely-unsent
+// error disposition for failures that occur before entering the session.
+func (s *Server) runBoundBrokerSend(ctx context.Context, nilCtxMsg string, runBeforeSendHook bool, binding brokerWriteTransactionBinding, fn func(unsent func(error) error) error) error {
+	unsent := func(err error) error {
+		return ibkrlib.WithSendDisposition(err, ibkrlib.SendDispositionDefinitelyUnsent)
+	}
+	if ctx == nil {
+		return unsent(fmt.Errorf("%s", nilCtxMsg))
+	}
+	if err := ctx.Err(); err != nil {
+		return unsent(err)
+	}
+	if runBeforeSendHook && s.testSeams.orderWriteBeforeBrokerSend != nil {
+		s.testSeams.orderWriteBeforeBrokerSend()
+	}
+	entered := false
+	err := s.withBoundBrokerWriteTransaction(binding, func() error {
+		entered = true
+		if err := ctx.Err(); err != nil {
+			return unsent(err)
+		}
+		return fn(unsent)
+	})
+	if err != nil && !entered {
+		return unsent(err)
+	}
+	return err
 }
 
 // withBoundBrokerWriteTransaction performs the daemon publication/scope check
@@ -566,8 +674,6 @@ func (s *Server) brokerWireGuard(binding brokerWriteTransactionBinding, status r
 // carries binding.session through allocator claim and the epoch-checked frame
 // write. No publication lock is held while pacing or transport can block; the
 // protected transport takes its short publication lease at the final write.
-//
-//lint:ignore U1000 Used by trading-tag broker writes.
 func (s *Server) withBoundBrokerWriteTransaction(binding brokerWriteTransactionBinding, operation func() error) error {
 	if operation == nil {
 		return brokerWriteTransactionDriftError()

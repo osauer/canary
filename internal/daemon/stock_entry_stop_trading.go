@@ -87,19 +87,7 @@ func (s *Server) placeProtectedStockAdd(ctx context.Context, p rpc.OrderPlacePar
 }
 
 func (s *Server) submitBoundStockEntryStop(ctx context.Context, binding brokerWriteTransactionBinding, status rpc.TradingStatus, c *ibkr.Contract, o *ibkr.RawOrder, childID int, childRef string, stop float64) error {
-	unsent := func(err error) error { return ibkr.WithSendDisposition(err, ibkr.SendDispositionDefinitelyUnsent) }
-	if ctx == nil {
-		return unsent(fmt.Errorf("missing order context"))
-	}
-	if err := ctx.Err(); err != nil {
-		return unsent(err)
-	}
-	if s.testSeams.orderWriteBeforeBrokerSend != nil {
-		s.testSeams.orderWriteBeforeBrokerSend()
-	}
-	entered := false
-	err := s.withBoundBrokerWriteTransaction(binding, func() error {
-		entered = true
+	return s.runBoundBrokerSend(ctx, "missing order context", true, binding, func(unsent func(error) error) error {
 		auth := s.brokerWriteAuthorization(status)
 		if !auth.Allowed {
 			return unsent(tradingBlockersError(auth.Blockers))
@@ -124,10 +112,6 @@ func (s *Server) submitBoundStockEntryStop(ctx context.Context, binding brokerWr
 			return unsent(fmt.Errorf("invalid trading route"))
 		}
 	})
-	if err != nil && !entered {
-		return unsent(err)
-	}
-	return err
 }
 
 // withdrawUnprotectedEntries cancels, through the ordinary gated cancel path,

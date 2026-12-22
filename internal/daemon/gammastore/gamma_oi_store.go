@@ -17,6 +17,7 @@ import (
 
 	"github.com/osauer/canary/v4/internal/daemon/corestore"
 	"github.com/osauer/canary/v4/internal/daemon/stateio"
+	"github.com/osauer/canary/v4/internal/xdgcache"
 )
 
 const (
@@ -233,7 +234,7 @@ func (s *OpenInterestStore) SaveMerged(updates map[string]OIRecord) error {
 			ContentType: "application/json", Payload: payload, MetadataJSON: metadata, DecisionEligible: true,
 		})
 	}
-	return WriteAtomicJSON(s.dir, OIStateFilename, env)
+	return xdgcache.WriteJSONAtomic(filepath.Join(s.dir, OIStateFilename), env)
 }
 
 // ValidCarriedOI reports whether rec may still stand in for a live reading:
@@ -256,36 +257,4 @@ func ValidCarriedOI(rec OIRecord, now time.Time) bool {
 	}
 	settlement := ClassSettlementInstant(rec.TradingClass, day.Year(), day.Month(), day.Day(), loc).Add(ClassSettlementBuffer)
 	return now.In(loc).Before(settlement)
-}
-
-// WriteAtomicJSON replaces dir/name with v, never leaving a partial file.
-func WriteAtomicJSON(dir, name string, v any) error {
-	if err := os.MkdirAll(dir, 0o755); err != nil {
-		return fmt.Errorf("mkdir %s: %w", dir, err)
-	}
-	target := filepath.Join(dir, name)
-	tmp, err := os.CreateTemp(dir, name+".tmp.*")
-	if err != nil {
-		return fmt.Errorf("create temp: %w", err)
-	}
-	tmpPath := tmp.Name()
-	defer func() {
-		if tmp != nil {
-			_ = tmp.Close()
-		}
-		_ = os.Remove(tmpPath)
-	}()
-	enc := json.NewEncoder(tmp)
-	enc.SetIndent("", "  ")
-	if err := enc.Encode(v); err != nil {
-		return fmt.Errorf("encode %s: %w", name, err)
-	}
-	if err := tmp.Close(); err != nil {
-		return fmt.Errorf("close temp: %w", err)
-	}
-	tmp = nil
-	if err := os.Rename(tmpPath, target); err != nil {
-		return fmt.Errorf("rename %s: %w", name, err)
-	}
-	return nil
 }

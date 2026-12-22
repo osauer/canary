@@ -17,6 +17,7 @@ import (
 	"github.com/osauer/canary/v4/internal/broker"
 	"github.com/osauer/canary/v4/internal/daemon/corestore"
 	"github.com/osauer/canary/v4/internal/daemon/stateio"
+	"github.com/osauer/canary/v4/internal/xdgcache"
 	ibkrlib "github.com/osauer/canary/v4/pkg/ibkr"
 )
 
@@ -421,36 +422,7 @@ func (s *fxRateStore) save(rates map[string]fxCachedRate) error {
 			ObservedAt: observedAt, ContentType: "application/json", Payload: payload, MetadataJSON: metadata, DecisionEligible: true,
 		})
 	}
-	if err := os.MkdirAll(s.dir, 0o755); err != nil {
-		return fmt.Errorf("mkdir %s: %w", s.dir, err)
-	}
-	target := filepath.Join(s.dir, fxRateStoreFilename)
-	tmp, err := os.CreateTemp(s.dir, fxRateStoreFilename+".tmp.*")
-	if err != nil {
-		return fmt.Errorf("create temp: %w", err)
-	}
-	tmpPath := tmp.Name()
-	// On any error past this point, remove the orphaned temp file so
-	// the cache dir doesn't accumulate junk.
-	defer func() {
-		if tmp != nil {
-			_ = tmp.Close()
-		}
-		_ = os.Remove(tmpPath)
-	}()
-	enc := json.NewEncoder(tmp)
-	enc.SetIndent("", "  ")
-	if err := enc.Encode(env); err != nil {
-		return fmt.Errorf("encode %s: %w", fxRateStoreFilename, err)
-	}
-	if err := tmp.Close(); err != nil {
-		return fmt.Errorf("close temp: %w", err)
-	}
-	tmp = nil // signal defer to skip the second Close
-	if err := os.Rename(tmpPath, target); err != nil {
-		return fmt.Errorf("rename %s: %w", fxRateStoreFilename, err)
-	}
-	return nil
+	return xdgcache.WriteJSONAtomic(filepath.Join(s.dir, fxRateStoreFilename), env)
 }
 
 func latestFXRateTime(rates map[string]fxCachedRate) time.Time {

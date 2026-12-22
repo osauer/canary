@@ -12,8 +12,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/osauer/canary/v4/internal/daemon/gammastore"
 	"github.com/osauer/canary/v4/internal/rpc"
+	"github.com/osauer/canary/v4/internal/xdgcache"
 )
 
 func TestShortInterestCachedSourceAndFullUniverse(t *testing.T) {
@@ -78,7 +78,7 @@ func TestShortInterestDurableCacheAndShutdown(t *testing.T) {
 	if !validShortInterestPublication(p, now) {
 		t.Fatal("valid cache rejected")
 	}
-	if err := gammastore.WriteAtomicJSON(dir, "short-interest.json", p); err != nil {
+	if err := xdgcache.WriteJSONAtomic(filepath.Join(dir, "short-interest.json"), p); err != nil {
 		t.Fatal(err)
 	}
 	ctx, cancel := context.WithCancel(t.Context())
@@ -116,7 +116,7 @@ func TestShortInterestFirstReadAfterQuietSpellWaitsForRefresh(t *testing.T) {
 	s := &Server{socketPath: filepath.Join(dir, "canary.sock"), now: func() time.Time { return now }}
 	s.marketCaches.marketEvents = offlineMarketEventCache(&now)
 	saved := shortInterestPublication{URL: "https://cdn.finra.org/equity/otcmarket/biweekly/shrt20261030.csv", SettlementDate: "2026-10-30", FetchedAt: now.Add(-30 * 24 * time.Hour), Rows: []rpc.ShortInterestRow{{Symbol: "AAA", Market: "NYSE", ShortInterestShares: 100, SettlementDate: "2026-10-30"}}}
-	if err := gammastore.WriteAtomicJSON(dir, "short-interest.json", saved); err != nil {
+	if err := xdgcache.WriteJSONAtomic(filepath.Join(dir, "short-interest.json"), saved); err != nil {
 		t.Fatal(err)
 	}
 	fresh := shortInterestPublication{URL: "https://cdn.finra.org/equity/otcmarket/biweekly/shrt20261113.csv", SettlementDate: "2026-11-13", Rows: []rpc.ShortInterestRow{{Symbol: "BBB", Market: "NYSE", ShortInterestShares: 200, SettlementDate: "2026-11-13"}}}
@@ -170,7 +170,7 @@ func TestShortInterestFirstReadAfterQuietSpellWaitsForRefresh(t *testing.T) {
 	now = time.Date(2026, 11, 29, 9, 0, 0, 0, time.UTC)
 	s = &Server{socketPath: filepath.Join(dir, "canary.sock"), now: func() time.Time { return now }}
 	s.marketCaches.marketEvents = offlineMarketEventCache(&now)
-	if err := gammastore.WriteAtomicJSON(dir, "short-interest.json", saved); err != nil {
+	if err := xdgcache.WriteJSONAtomic(filepath.Join(dir, "short-interest.json"), saved); err != nil {
 		t.Fatal(err)
 	}
 	fetchErr = errors.New("synthetic FINRA outage")

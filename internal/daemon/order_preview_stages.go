@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/osauer/canary/v4/internal/config"
+	"github.com/osauer/canary/v4/internal/risk"
 	"github.com/osauer/canary/v4/internal/rpc"
 	ibkrlib "github.com/osauer/canary/v4/pkg/ibkr"
 )
@@ -48,6 +49,9 @@ func (s *Server) previewTradingStatus(pv *orderPreviewRun) error {
 	if s.orders.orderTokens == nil {
 		return refusePreviewCode(previewTokenUnavailableCode, fmt.Errorf("%w: order preview token signer is unavailable", ErrTradingDisabled))
 	}
+	// Bound to the same snapshot pv.status was built from: previewMintToken
+	// refuses any preview the trading controls changed under.
+	pv.tradingControlGeneration = pv.status.TradingControlGeneration
 	return nil
 }
 
@@ -463,28 +467,35 @@ func (s *Server) previewRiskGates(ctx context.Context, pv *orderPreviewRun) erro
 	if err := s.uncoveredShortRefusal(ctx, pv.status, pv.draft, pv.position, pv.p.HandPlaced, replaceTarget); err != nil {
 		return err
 	}
-	deltaEvidence := s.captureDeltaReductionEvidence(ctx, pv.status, pv.draft, pv.position, pv.limits, pv.notionalAuthority)
-	if err := validateOrderRiskAuthority(pv.limits, pv.draft, pv.position, pv.notionalAuthority, pv.positionAuthority.BaseCurrency, exitInventory, deltaEvidence); err != nil {
-		return refusePreview(errBadRequest(err.Error()), orderRiskLimitBlocker(pv.limits, err))
-	}
 	mandateDraft := pv.draft
 	if pv.scope == rpc.OrderTokenScopeModify {
 		mandateDraft.OrderRef = pv.replaceView.OrderRef
 	}
+	pv.brakeWarnings, pv.mandateWarning, err = s.evaluatePreviewRiskAndMandateGates(ctx, pv.status, pv.draft, mandateDraft, pv.position, pv.positionAuthority.BaseCurrency, pv.limits, pv.notionalAuthority, exitInventory, pv.scope == rpc.OrderTokenScopeStage)
+	return err
+}
+
+// evaluatePreviewRiskAndMandateGates runs the common post-limit order risk,
+// mandate option-premium, drawdown-brake, and mandate-budget gates shared by
+// single-order and strategy-group previews.
+func (s *Server) evaluatePreviewRiskAndMandateGates(ctx context.Context, status rpc.TradingStatus, draft, mandateDraft rpc.OrderDraft, position rpc.OrderPositionImpact, baseCurrency string, limits risk.OrderLimitsInForce, notionalAuthority orderNotionalAuthority, exitInventory protectiveExitInventory, staging bool) ([]rpc.DataWarning, *rpc.DataWarning, error) {
+	deltaEvidence := s.captureDeltaReductionEvidence(ctx, status, draft, position, limits, notionalAuthority)
+	if err := validateOrderRiskAuthority(limits, draft, position, notionalAuthority, baseCurrency, exitInventory, deltaEvidence); err != nil {
+		return nil, nil, refusePreview(errBadRequest(err.Error()), orderRiskLimitBlocker(limits, err))
+	}
 	// Read broker inventory and correlated fill quantities outside the wire lock.
-	if _, err := s.prepareMandatePremium(ctx, mandateDraft, pv.position); err != nil {
-		return refusePreview(errBadRequest("Mandate premium: "+err.Error()), rpc.TradingBlocker{Code: rpc.MandatePremiumBlockerCode, Message: "Mandate premium: " + err.Error(), Action: "Refresh orders and positions before adding option premium."})
+	if _, err := s.prepareMandatePremium(ctx, mandateDraft, position); err != nil {
+		return nil, nil, refusePreview(errBadRequest("Mandate premium: "+err.Error()), rpc.TradingBlocker{Code: rpc.MandatePremiumBlockerCode, Message: "Mandate premium: " + err.Error(), Action: "Refresh orders and positions before adding option premium."})
 	}
-	brake, brakeWarnings := s.riskPolicyBrakeFor(mandateDraft, pv.position, pv.scope == rpc.OrderTokenScopeStage)
+	brake, brakeWarnings := s.riskPolicyBrakeFor(mandateDraft, position, staging)
 	if brake != nil {
-		return refusePreview(errBadRequest(brake.Message), *brake)
+		return nil, nil, refusePreview(errBadRequest(brake.Message), *brake)
 	}
-	mandateBlocker, mandateWarning := s.mandateBudgetJudgement(mandateDraft, pv.position)
+	mandateBlocker, mandateWarning := s.mandateBudgetJudgement(mandateDraft, position)
 	if mandateBlocker != nil {
-		return refusePreview(errBadRequest(mandateBlocker.Message), *mandateBlocker)
+		return nil, nil, refusePreview(errBadRequest(mandateBlocker.Message), *mandateBlocker)
 	}
-	pv.brakeWarnings, pv.mandateWarning = brakeWarnings, mandateWarning
-	return nil
+	return brakeWarnings, mandateWarning, nil
 }
 
 // previewWhatIf asks the broker what the order would do, once: for a
@@ -587,6 +598,14 @@ func (s *Server) previewStockAdd(ctx context.Context, pv *orderPreviewRun) error
 	return nil
 }
 
+// previewRulebookWarnings reads the canonical Rulebook warnings for the draft
+// before previewMintToken checks the trading-control generation, so a freeze
+// committed while the Rulebook evaluates still refuses the preview without
+// minting a token or recording a previewed event.
+func (s *Server) previewRulebookWarnings(ctx context.Context, pv *orderPreviewRun) {
+	pv.rulebookWarnings = rulebookPreviewWarnings(s.rulesForPreview(ctx), pv.draft, pv.position)
+}
+
 // previewMintToken signs the preview. Immediately before, it refuses when the
 // broker session is no longer the pinned one or the trading controls changed
 // since previewOrder read their generation. The token binds the scope, the account, mode,
@@ -632,45 +651,51 @@ func (s *Server) previewMintToken(pv *orderPreviewRun) error {
 // that cannot be recorded is refused, though its token is already minted: the
 // caller never receives it.
 func (s *Server) previewRecord(pv *orderPreviewRun) error {
-	if err := s.orders.orderJournal.Append(orderJournalEvent{
-		At:               pv.now,
-		Type:             orderJournalEventPreviewed,
-		AdaptivePriority: pv.draft.AdaptivePriority,
-		Add:              rpc.CloneAddReview(pv.draft.Add),
-		OrderRef:         pv.draft.OrderRef,
-		PreviewTokenID:   pv.tokenID,
-		ClientID:         pv.status.ClientID,
-		Account:          pv.status.Account,
-		Endpoint:         pv.status.Endpoint,
-		Mode:             pv.status.Mode,
-		Symbol:           pv.draft.Contract.Symbol,
-		SecType:          pv.draft.Contract.SecType,
-		ConID:            pv.draft.Contract.ConID,
-		Exchange:         pv.draft.Contract.Exchange,
-		PrimaryExch:      pv.draft.Contract.PrimaryExch,
-		Currency:         pv.draft.Contract.Currency,
-		LocalSymbol:      pv.draft.Contract.LocalSymbol,
-		TradingClass:     pv.draft.Contract.TradingClass,
-		Expiry:           pv.draft.Contract.Expiry,
-		Strike:           pv.draft.Contract.Strike,
-		Right:            pv.draft.Contract.Right,
-		Multiplier:       pv.draft.Contract.Multiplier,
-		Action:           pv.draft.Action,
-		OrderType:        pv.draft.OrderType,
-		TIF:              pv.draft.TIF,
-		TriggerMethod:    pv.draft.TriggerMethod,
-		OutsideRTH:       pv.draft.OutsideRTH,
-		Quantity:         float64(pv.draft.Quantity),
-		LimitPrice:       pv.draft.LimitPrice,
-		Trail:            cloneTrailSpec(pv.draft.Trail),
-		OpenClose:        pv.draft.OpenClose,
-		Source:           pv.draft.Source,
-		Message:          previewWhatIfJournalMessage(pv.whatIf),
-		Quote:            fillQuoteAtEvent(pv.quote, pv.now),
-	}); err != nil {
+	ev := orderJournalHeaderForDraft(pv.draft, orderJournalEventPreviewed, pv.status, pv.tokenID, pv.now)
+	ev.Message = previewWhatIfJournalMessage(pv.whatIf)
+	ev.Quote = fillQuoteAtEvent(pv.quote, pv.now)
+	if err := s.orders.orderJournal.Append(ev); err != nil {
 		return refusePreviewCode("order_journal_unavailable", fmt.Errorf("%w: append preview journal: %v", ErrTradingDisabled, err))
 	}
 	return nil
+}
+
+func orderJournalHeaderForDraft(draft rpc.OrderDraft, eventType string, status rpc.TradingStatus, tokenID string, at time.Time) orderJournalEvent {
+	return orderJournalEvent{
+		At:               at,
+		Type:             eventType,
+		AdaptivePriority: draft.AdaptivePriority,
+		Add:              rpc.CloneAddReview(draft.Add),
+		OrderRef:         draft.OrderRef,
+		PreviewTokenID:   tokenID,
+		ClientID:         status.ClientID,
+		Account:          status.Account,
+		Endpoint:         status.Endpoint,
+		Mode:             status.Mode,
+		Symbol:           draft.Contract.Symbol,
+		SecType:          draft.Contract.SecType,
+		ConID:            draft.Contract.ConID,
+		Exchange:         draft.Contract.Exchange,
+		PrimaryExch:      draft.Contract.PrimaryExch,
+		Currency:         draft.Contract.Currency,
+		LocalSymbol:      draft.Contract.LocalSymbol,
+		TradingClass:     draft.Contract.TradingClass,
+		Expiry:           draft.Contract.Expiry,
+		Strike:           draft.Contract.Strike,
+		Right:            draft.Contract.Right,
+		Multiplier:       draft.Contract.Multiplier,
+		Action:           draft.Action,
+		OrderType:        draft.OrderType,
+		TIF:              draft.TIF,
+		TriggerMethod:    draft.TriggerMethod,
+		OutsideRTH:       draft.OutsideRTH,
+		Quantity:         float64(draft.Quantity),
+		LimitPrice:       draft.LimitPrice,
+		Trail:            cloneTrailSpec(draft.Trail),
+		OpenClose:        draft.OpenClose,
+		StrategyGroup:    draft.StrategyGroup,
+		Source:           draft.Source,
+	}
 }
 
 // previewResult assembles what the caller sees. Warnings keep a fixed order:
@@ -678,7 +703,7 @@ func (s *Server) previewRecord(pv *orderPreviewRun) error {
 // outside-hours note, the rulebook's, the drawdown brake's, the mandate's. A
 // preview is submit-eligible only with a minted token and a WhatIf the
 // broker accepted.
-func (s *Server) previewResult(ctx context.Context, pv *orderPreviewRun) *rpc.OrderPreviewResult {
+func (s *Server) previewResult(pv *orderPreviewRun) *rpc.OrderPreviewResult {
 	warnings := append([]rpc.DataWarning{}, pv.quote.Warnings...)
 	if pv.draft.Add != nil {
 		for _, warning := range pv.draft.Add.Plan.Warnings {
@@ -693,41 +718,43 @@ func (s *Server) previewResult(ctx context.Context, pv *orderPreviewRun) *rpc.Or
 			Message:  "outside_rth=true was explicitly requested. On a US stock the order works before the open and after the close today and ends at 20:00 New York; it is not sent while it would work in the night session.",
 		})
 	}
-	warnings = append(warnings, rulebookPreviewWarnings(s.rulesForPreview(ctx), pv.draft, pv.position)...)
+	warnings = append(warnings, pv.rulebookWarnings...)
 	warnings = append(warnings, pv.brakeWarnings...)
 	if pv.mandateWarning != nil {
 		warnings = append(warnings, *pv.mandateWarning)
 	}
 	tokenMinted := pv.token != "" && pv.tokenID != ""
 	submitEligible := tokenMinted && pv.whatIf.Status == rpc.OrderWhatIfStatusAccepted && !pv.whatIf.RequiredForSubmit
+	return buildOrderPreviewResult(pv.token, pv.tokenID, pv.scope, pv.expiresAt, tokenMinted, submitEligible, pv.status, pv.draft, pv.quote, pv.position, pv.notional, pv.notionalAuthority, pv.limits.CapBase, pv.whatIf, warnings, pv.now)
+}
 
-	maxNotional := pv.limits.CapBase
+func buildOrderPreviewResult(token, tokenID, scope string, expiresAt time.Time, tokenMinted, submitEligible bool, status rpc.TradingStatus, draft rpc.OrderDraft, quote rpc.OrderQuoteSnapshot, position rpc.OrderPositionImpact, notional float64, notionalAuthority orderNotionalAuthority, maxNotional float64, whatIf rpc.OrderWhatIfResult, warnings []rpc.DataWarning, now time.Time) *rpc.OrderPreviewResult {
 	return &rpc.OrderPreviewResult{
-		PreviewToken:          pv.token,
-		PreviewTokenID:        pv.tokenID,
-		PreviewTokenScope:     pv.scope,
-		PreviewTokenExpiresAt: pv.expiresAt,
+		PreviewToken:          token,
+		PreviewTokenID:        tokenID,
+		PreviewTokenScope:     scope,
+		PreviewTokenExpiresAt: expiresAt,
 		TokenMinted:           tokenMinted,
 		SubmitEligible:        submitEligible,
 		Executable:            submitEligible,
-		Mode:                  pv.status.Mode,
-		Account:               pv.status.Account,
-		Endpoint:              pv.status.Endpoint,
-		ClientID:              pv.status.ClientID,
-		Draft:                 pv.draft,
-		Quote:                 pv.quote,
-		Position:              pv.position,
-		Notional:              pv.notional,
-		NotionalCurrency:      pv.notionalAuthority.ContractCurrency,
-		NotionalBase:          pv.notionalAuthority.BaseNotional,
-		BaseCurrency:          pv.notionalAuthority.BaseCurrency,
-		FXRate:                pv.notionalAuthority.BasePerContract,
-		FXEvidenceAt:          pv.notionalAuthority.EvidenceAt,
-		FXDataType:            pv.notionalAuthority.DataType,
-		FXSource:              pv.notionalAuthority.Source,
+		Mode:                  status.Mode,
+		Account:               status.Account,
+		Endpoint:              status.Endpoint,
+		ClientID:              status.ClientID,
+		Draft:                 draft,
+		Quote:                 quote,
+		Position:              position,
+		Notional:              notional,
+		NotionalCurrency:      notionalAuthority.ContractCurrency,
+		NotionalBase:          notionalAuthority.BaseNotional,
+		BaseCurrency:          notionalAuthority.BaseCurrency,
+		FXRate:                notionalAuthority.BasePerContract,
+		FXEvidenceAt:          notionalAuthority.EvidenceAt,
+		FXDataType:            notionalAuthority.DataType,
+		FXSource:              notionalAuthority.Source,
 		MaxNotional:           maxNotional,
-		WhatIf:                pv.whatIf,
+		WhatIf:                whatIf,
 		Warnings:              warnings,
-		AsOf:                  pv.now,
+		AsOf:                  now,
 	}
 }

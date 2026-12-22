@@ -698,6 +698,36 @@ func (e *proposalEngine) cancelQueued(ctx context.Context, rec queuedAuthRecord,
 // after the bounded preview passes every gate and before the broker call, so
 // a crash in between is resolved from the order journal and never produces a
 // second order.
+// queuedSendRun carries one autonomous queued-authorisation attempt from
+// signed-term verification and durable QueuedAuthSending staging through
+// post-send journal outcome resolution and final record persistence.
+type queuedSendRun struct {
+	id      string
+	current queuedAuthRecord
+	terms   rpc.QueuedAuthTerms
+	prop    rpc.TradeProposal
+	params  rpc.TradeProposalSubmitParams
+
+	// mismatch and problem end the record: the draft cannot sit inside the
+	// signed terms, or the record cannot be read as signed. outside means the
+	// window ended before staging; expiry ends the record.
+	staged      bool
+	stagedToken string
+	mismatch    string
+	problem     string
+	outside     bool
+	planStop    bool
+	planBusy    bool
+	stepSkip    bool
+	placeErr    error
+
+	res        rpc.TradeProposalSubmitResult
+	err        error
+	finish     time.Time
+	outcome    orderSendOutcome
+	journalRef string
+}
+
 func (e *proposalEngine) sendQueued(ctx context.Context, rec queuedAuthRecord, prop rpc.TradeProposal) (skipped bool) {
 	s := e.server
 	s.brokerWrites.brokerWriteMu.Lock()
@@ -723,179 +753,224 @@ func (e *proposalEngine) sendQueued(ctx context.Context, rec queuedAuthRecord, p
 		}
 		prop = fresh
 	}
-	params := rpc.TradeProposalSubmitParams{Key: prop.Key, Revision: prop.Revision, Quantity: min(terms.MaxQuantity, prop.Quantity), FastPath: true,
-		Origin: rpc.OrderOriginDaemonOwnerQueued, TimeoutMs: int(queuedSubmitTimeout.Milliseconds())}
-	staged, stagedToken := false, ""
-	// mismatch and problem end the record: the draft cannot sit inside the
-	// signed terms, or the record cannot be read as signed. outside means the
-	// window ended before staging; expiry ends the record.
-	mismatch, problem, outside := "", "", false
-	planStop, planBusy, stepSkip := false, false, false
-	var placeErr error
-	submit := func(opts proposalSubmitOptions) (rpc.TradeProposalSubmitResult, error) {
-		if queuedOwnerOrder(terms) {
-			return e.submitOwnerQueue(ctx, current, prop, opts)
-		}
-		return e.submit(ctx, params, opts)
+	qs := &queuedSendRun{
+		id:      id,
+		current: current,
+		terms:   terms,
+		prop:    prop,
+		params: rpc.TradeProposalSubmitParams{
+			Key: prop.Key, Revision: prop.Revision, Quantity: min(terms.MaxQuantity, prop.Quantity), FastPath: true,
+			Origin: rpc.OrderOriginDaemonOwnerQueued, TimeoutMs: int(queuedSubmitTimeout.Milliseconds()),
+		},
 	}
-	res, err := submit(proposalSubmitOptions{
-		queued:       &current,
-		resolved:     &prop,
+	submit := func(opts proposalSubmitOptions) (rpc.TradeProposalSubmitResult, error) {
+		if queuedOwnerOrder(qs.terms) {
+			return e.submitOwnerQueue(ctx, qs.current, qs.prop, opts)
+		}
+		return e.submit(ctx, qs.params, opts)
+	}
+	qs.res, qs.err = submit(proposalSubmitOptions{
+		queued:       &qs.current,
+		resolved:     &qs.prop,
 		bounded:      &rpc.OrderBoundedLimit{Concession: terms.Concession, WorstPrice: terms.WorstPrice, MaxSpreadPctOfMid: terms.MaxSpreadPctOfMid},
-		placeRefused: func(err error) { placeErr = err },
+		placeRefused: func(err error) { qs.placeErr = err },
 		beforePlace: func(preview *rpc.OrderPreviewResult) error {
-			// The row and the preview are both reduce-only (the submit
-			// path's safety gate); the draft must also sit inside the signed
-			// contract, side, quantity and price.
-			switch {
-			case preview.Draft.Contract.ConID != terms.Contract.ConID || !strings.EqualFold(preview.Draft.Action, terms.Action):
-				mismatch = "the preview does not describe the signed contract and side"
-			case preview.Draft.Quantity <= 0 || !ownerQueueProtection(terms) && !queuedPlanTrail(terms) && preview.Draft.Quantity > terms.MaxQuantity:
-				mismatch = "the preview quantity is outside the signed maximum"
-			case ownerQueueProtection(terms) && (float64(preview.Draft.Quantity) != preview.Position.Before || !trailSpecsEquivalent(preview.Draft.Trail, terms.OwnerOrder.Trail)):
-				mismatch = "the preview changed full-position coverage or the approved trail"
-			case queuedPlanTrail(terms):
-				// A trail sells what is held, never more, at a positive limit
-				// and with no minimum price.
-				if float64(preview.Draft.Quantity) > preview.Position.Before || preview.Draft.Quantity > trailLineCap(current)-current.Watch.SaleFilled || !positiveFinite(preview.Draft.LimitPrice) {
-					mismatch = "the preview would sell more than is held, or without a price"
-				}
-			case queuedOwnerOrder(terms) && !ownerQueueProtection(terms) && preview.Draft.Quantity != terms.MaxQuantity:
-				mismatch = "the preview changed the approved quantity"
-			case queuedPlanFirstSale(terms) && terms.WorstPrice == 0:
-				if !positiveFinite(preview.Draft.LimitPrice) {
-					mismatch = "the preview carries no price"
-				}
-			case !ownerQueueProtection(terms) && !queuedLimitInside(terms.Action, preview.Draft.LimitPrice, terms.WorstPrice):
-				mismatch = "the preview limit is beyond the signed worst price"
+			if err := qs.checkSignedTerms(preview); err != nil {
+				return err
 			}
-			if mismatch != "" {
-				return errors.New(mismatch)
-			}
-			if trailStepRepeats(current, preview) {
-				stepSkip = true
-				return errors.New("the price step would repeat the ended attempt's limit on the same quote")
-			}
-			at := e.clock()
-			stageErr := e.queued.update(ctx, at, func(records map[string]*queuedAuthRecord) []queuedAuthEvent {
-				r := records[id]
-				if r == nil || !r.waiting() {
-					return nil
-				}
-				// The stored terms are read again as signed, and the send stays
-				// inside the window, at the moment the intent is staged.
-				if problem = queuedRecordProblem(*r); problem != "" {
-					return nil
-				}
-				if at.Before(r.Terms.NotBefore) || !ownerQueueProtection(r.Terms) && !at.Before(r.Terms.NotAfter) {
-					outside = true
-					return nil
-				}
-				// The plan is read again at the moment the intent is staged,
-				// in the store update the trail latches in too: a first sale
-				// never stages once its trail fired, and a trail never stages
-				// beside a first sale that is live or working.
-				if planStop, planBusy = queuedPlanStageConflict(records, r); planStop || planBusy {
-					return nil
-				}
-				var events []queuedAuthEvent
-				if r.State == rpc.QueuedAuthHeld {
-					r.HeldAt, r.HoldCode, r.HoldReason = time.Time{}, "", ""
-					events = append(events, r.transition(queuedEventResumed, rpc.QueuedAuthArmed, at))
-				}
-				r.SendingAt, r.PreviewTokenID, r.OrderRef = at.UTC(), preview.PreviewTokenID, preview.Draft.OrderRef
-				if queuedPlanTrail(r.Terms) {
-					r.Watch.SaleAttempts++
-				}
-				r.QuantitySent, r.LimitPrice, r.SendQuote = preview.Draft.Quantity, preview.Draft.LimitPrice, queuedSendQuote(preview.Quote)
-				lateFrom := r.Terms.NotBefore
-				if !r.Watch.TriggeredAt.IsZero() {
-					lateFrom = r.Watch.TriggeredAt
-				}
-				r.Late = at.Sub(lateFrom) > queuedLateAfter
-				ev := r.transition(queuedEventSending, rpc.QueuedAuthSending, at)
-				ev.QtySent, ev.Limit, ev.Quote, ev.Late, ev.Origin = r.QuantitySent, r.LimitPrice, r.SendQuote, r.Late, rpc.OrderOriginDaemonOwnerQueued
-				if queuedPlanTrail(r.Terms) {
-					ev.SaleStep = trailSaleSteps[trailStep(r.Watch.SaleStep)].name
-				}
-				ev.DaemonStartedAt, ev.ExecutorTickAt = e.startedAt, at
-				return append(events, ev)
-			})
-			if stageErr != nil {
-				return fmt.Errorf("persist queued send intent: %w", stageErr)
-			}
-			// Only the attempt whose token the intent names may send.
-			if got, ok := e.queued.get(id); !ok || got.State != rpc.QueuedAuthSending || got.PreviewTokenID != preview.PreviewTokenID {
-				return errors.New("the queued authorisation was cancelled or taken before the broker call")
-			}
-			staged, stagedToken = true, preview.PreviewTokenID
-			return nil
+			return e.queuedSendStageIntent(ctx, qs, preview)
 		},
 	})
-	finish := e.clock()
-	if !staged {
-		switch {
-		case mismatch != "":
-			e.cancelQueued(ctx, current, queuedReasonSendRefused, mismatch+"; nothing was sent")
-			return
-		case problem != "":
-			e.cancelQueued(ctx, current, queuedReasonRecordUnreadable, problem)
-			return
-		case outside:
-			return
-		case planStop:
-			e.cancelQueued(ctx, current, queuedReasonPlanStopTriggered, "the plan's trail fired before this sale was sent; it was withdrawn unsent")
-			return
-		case planBusy:
-			e.holdQueued(ctx, current, queuedHoldFirstSaleCancelling, "the plan's first sale is live or working at the broker; the trail sells what is held once it has ended")
-			return
-		case stepSkip:
-			return e.skipTrailStep(ctx, current)
+	qs.finish = e.clock()
+	if !qs.staged {
+		return e.queuedSendHandleUnstaged(ctx, qs)
+	}
+	e.queuedSendResolveOutcome(qs)
+	return e.queuedSendCommitAndLog(ctx, qs)
+}
+
+// checkSignedTerms verifies that the previewed draft still sits inside the
+// owner-signed contract, side, quantity, trail/coverage, and worst-price bounds
+// and does not repeat an ended trail step on the same quote.
+func (qs *queuedSendRun) checkSignedTerms(preview *rpc.OrderPreviewResult) error {
+	terms := qs.terms
+	// The row and the preview are both reduce-only (the submit
+	// path's safety gate); the draft must also sit inside the signed
+	// contract, side, quantity and price.
+	switch {
+	case preview.Draft.Contract.ConID != terms.Contract.ConID || !strings.EqualFold(preview.Draft.Action, terms.Action):
+		qs.mismatch = "the preview does not describe the signed contract and side"
+	case preview.Draft.Quantity <= 0 || !ownerQueueProtection(terms) && !queuedPlanTrail(terms) && preview.Draft.Quantity > terms.MaxQuantity:
+		qs.mismatch = "the preview quantity is outside the signed maximum"
+	case ownerQueueProtection(terms) && (float64(preview.Draft.Quantity) != preview.Position.Before || !trailSpecsEquivalent(preview.Draft.Trail, terms.OwnerOrder.Trail)):
+		qs.mismatch = "the preview changed full-position coverage or the approved trail"
+	case queuedPlanTrail(terms):
+		// A trail sells what is held, never more, at a positive limit
+		// and with no minimum price.
+		if float64(preview.Draft.Quantity) > preview.Position.Before || preview.Draft.Quantity > trailLineCap(qs.current)-qs.current.Watch.SaleFilled || !positiveFinite(preview.Draft.LimitPrice) {
+			qs.mismatch = "the preview would sell more than is held, or without a price"
 		}
-		if err == nil && len(res.Blockers) == 0 {
-			return
+	case queuedOwnerOrder(terms) && !ownerQueueProtection(terms) && preview.Draft.Quantity != terms.MaxQuantity:
+		qs.mismatch = "the preview changed the approved quantity"
+	case queuedPlanFirstSale(terms) && terms.WorstPrice == 0:
+		if !positiveFinite(preview.Draft.LimitPrice) {
+			qs.mismatch = "the preview carries no price"
 		}
-		blockers := slices.Clone(res.Blockers)
-		if len(blockers) == 0 {
-			blockers = previewFailureBlockers(err)
+	case !ownerQueueProtection(terms) && !queuedLimitInside(terms.Action, preview.Draft.LimitPrice, terms.WorstPrice):
+		qs.mismatch = "the preview limit is beyond the signed worst price"
+	}
+	if qs.mismatch != "" {
+		return errors.New(qs.mismatch)
+	}
+	if trailStepRepeats(qs.current, preview) {
+		qs.stepSkip = true
+		return errors.New("the price step would repeat the ended attempt's limit on the same quote")
+	}
+	return nil
+}
+
+// queuedSendStageIntent re-reads the signed record inside e.queued.update,
+// verifies the time window and exit-plan conflict latch, transitions the record
+// to QueuedAuthSending, and confirms ownership of the preview token before any
+// broker send is attempted.
+func (e *proposalEngine) queuedSendStageIntent(ctx context.Context, qs *queuedSendRun, preview *rpc.OrderPreviewResult) error {
+	at := e.clock()
+	stageErr := e.queued.update(ctx, at, func(records map[string]*queuedAuthRecord) []queuedAuthEvent {
+		r := records[qs.id]
+		if r == nil || !r.waiting() {
+			return nil
 		}
-		// WhatIf that the broker never answered is not a refusal: only a
-		// rejected WhatIf cancels the record.
-		if res.Preview != nil && res.Preview.WhatIf.Status != rpc.OrderWhatIfStatusRejected {
-			for i := range blockers {
-				if blockers[i].Code == "preview_not_submit_eligible" {
-					blockers[i].Code = previewWhatIfFailedCode
-				}
+		// The stored terms are read again as signed, and the send stays
+		// inside the window, at the moment the intent is staged.
+		if qs.problem = queuedRecordProblem(*r); qs.problem != "" {
+			return nil
+		}
+		if at.Before(r.Terms.NotBefore) || !ownerQueueProtection(r.Terms) && !at.Before(r.Terms.NotAfter) {
+			qs.outside = true
+			return nil
+		}
+		// The plan is read again at the moment the intent is staged,
+		// in the store update the trail latches in too: a first sale
+		// never stages once its trail fired, and a trail never stages
+		// beside a first sale that is live or working.
+		if qs.planStop, qs.planBusy = queuedPlanStageConflict(records, r); qs.planStop || qs.planBusy {
+			return nil
+		}
+		var events []queuedAuthEvent
+		if r.State == rpc.QueuedAuthHeld {
+			r.HeldAt, r.HoldCode, r.HoldReason = time.Time{}, "", ""
+			events = append(events, r.transition(queuedEventResumed, rpc.QueuedAuthArmed, at))
+		}
+		r.SendingAt, r.PreviewTokenID, r.OrderRef = at.UTC(), preview.PreviewTokenID, preview.Draft.OrderRef
+		if queuedPlanTrail(r.Terms) {
+			r.Watch.SaleAttempts++
+		}
+		r.QuantitySent, r.LimitPrice, r.SendQuote = preview.Draft.Quantity, preview.Draft.LimitPrice, queuedSendQuote(preview.Quote)
+		lateFrom := r.Terms.NotBefore
+		if !r.Watch.TriggeredAt.IsZero() {
+			lateFrom = r.Watch.TriggeredAt
+		}
+		r.Late = at.Sub(lateFrom) > queuedLateAfter
+		ev := r.transition(queuedEventSending, rpc.QueuedAuthSending, at)
+		ev.QtySent, ev.Limit, ev.Quote, ev.Late, ev.Origin = r.QuantitySent, r.LimitPrice, r.SendQuote, r.Late, rpc.OrderOriginDaemonOwnerQueued
+		if queuedPlanTrail(r.Terms) {
+			ev.SaleStep = trailSaleSteps[trailStep(r.Watch.SaleStep)].name
+		}
+		ev.DaemonStartedAt, ev.ExecutorTickAt = e.startedAt, at
+		return append(events, ev)
+	})
+	if stageErr != nil {
+		return fmt.Errorf("persist queued send intent: %w", stageErr)
+	}
+	// Only the attempt whose token the intent names may send.
+	if got, ok := e.queued.get(qs.id); !ok || got.State != rpc.QueuedAuthSending || got.PreviewTokenID != preview.PreviewTokenID {
+		return errors.New("the queued authorisation was cancelled or taken before the broker call")
+	}
+	qs.staged, qs.stagedToken = true, preview.PreviewTokenID
+	return nil
+}
+
+// queuedSendHandleUnstaged settles a send attempt that stopped before staging
+// QueuedAuthSending, cancelling on terminal mismatches, holding on transient
+// plan/WhatIf blockers, or advancing a repeated trail step.
+func (e *proposalEngine) queuedSendHandleUnstaged(ctx context.Context, qs *queuedSendRun) bool {
+	switch {
+	case qs.mismatch != "":
+		e.cancelQueued(ctx, qs.current, queuedReasonSendRefused, qs.mismatch+"; nothing was sent")
+		return false
+	case qs.problem != "":
+		e.cancelQueued(ctx, qs.current, queuedReasonRecordUnreadable, qs.problem)
+		return false
+	case qs.outside:
+		return false
+	case qs.planStop:
+		e.cancelQueued(ctx, qs.current, queuedReasonPlanStopTriggered, "the plan's trail fired before this sale was sent; it was withdrawn unsent")
+		return false
+	case qs.planBusy:
+		e.holdQueued(ctx, qs.current, queuedHoldFirstSaleCancelling, "the plan's first sale is live or working at the broker; the trail sells what is held once it has ended")
+		return false
+	case qs.stepSkip:
+		return e.skipTrailStep(ctx, qs.current)
+	}
+	if qs.err == nil && len(qs.res.Blockers) == 0 {
+		return false
+	}
+	blockers := slices.Clone(qs.res.Blockers)
+	if len(blockers) == 0 {
+		blockers = previewFailureBlockers(qs.err)
+	}
+	// WhatIf that the broker never answered is not a refusal: only a
+	// rejected WhatIf cancels the record.
+	if qs.res.Preview != nil && qs.res.Preview.WhatIf.Status != rpc.OrderWhatIfStatusRejected {
+		for i := range blockers {
+			if blockers[i].Code == "preview_not_submit_eligible" {
+				blockers[i].Code = previewWhatIfFailedCode
 			}
 		}
-		e.settleQueuedRefusal(ctx, current, blockers)
+	}
+	e.settleQueuedRefusal(ctx, qs.current, blockers)
+	return false
+}
+
+// queuedSendResolveOutcome determines whether a staged QueuedAuthSending
+// attempt reached the broker, was refused before any wire write (such as by the
+// trading freeze), or ended with an unconfirmed journal disposition.
+func (e *proposalEngine) queuedSendResolveOutcome(qs *queuedSendRun) {
+	qs.outcome, qs.journalRef = orderSendReached, ""
+	if qs.err == nil && qs.res.Accepted {
 		return
 	}
-	outcome, journalRef := orderSendReached, ""
-	if err != nil || !res.Accepted {
-		// A staged send that did not return accepted may still have reached
-		// the broker; the order journal says what went out. The freeze's
-		// typed refusal proves by itself that nothing did.
-		outcome = orderSendUnclear
-		if automaticFrozenRefusal(res, err, placeErr) {
-			outcome = orderSendNone
-		} else if s.orders.orderJournal != nil {
-			if journal, loadErr := s.orders.orderJournal.LoadEvents(0); loadErr == nil {
-				outcome, journalRef = queuedJournalSendOutcome(journal, queuedAuthRecord{Terms: terms, PreviewTokenID: stagedToken})
-			}
+	// A staged send that did not return accepted may still have reached
+	// the broker; the order journal says what went out. The freeze's
+	// typed refusal proves by itself that nothing did.
+	qs.outcome = orderSendUnclear
+	if automaticFrozenRefusal(qs.res, qs.err, qs.placeErr) {
+		qs.outcome = orderSendNone
+		return
+	}
+	if e.server.orders.orderJournal != nil {
+		if journal, loadErr := e.server.orders.orderJournal.LoadEvents(0); loadErr == nil {
+			qs.outcome, qs.journalRef = queuedJournalSendOutcome(journal, queuedAuthRecord{Terms: qs.terms, PreviewTokenID: qs.stagedToken})
 		}
 	}
+}
+
+// queuedSendCommitAndLog records the final post-send record transition (Sent,
+// Cancelled, Held, or Failed) and emits the corresponding audit log and
+// decision telemetry.
+func (e *proposalEngine) queuedSendCommitAndLog(ctx context.Context, qs *queuedSendRun) bool {
+	s := e.server
 	var final queuedAuthRecord
-	outcomeErr := e.queued.update(ctx, finish, func(records map[string]*queuedAuthRecord) []queuedAuthEvent {
-		r := records[id]
+	outcomeErr := e.queued.update(ctx, qs.finish, func(records map[string]*queuedAuthRecord) []queuedAuthEvent {
+		r := records[qs.id]
 		if r == nil || r.State != rpc.QueuedAuthSending {
 			return nil
 		}
 		var ev queuedAuthEvent
-		switch outcome {
+		switch qs.outcome {
 		case orderSendReached:
-			r.SentAt, r.OrderRef = finish.UTC(), nonEmptyString(res.OrderRef, nonEmptyString(journalRef, r.OrderRef))
-			ev = r.transition(queuedEventSent, rpc.QueuedAuthSent, finish)
+			r.SentAt, r.OrderRef = qs.finish.UTC(), nonEmptyString(qs.res.OrderRef, nonEmptyString(qs.journalRef, r.OrderRef))
+			ev = r.transition(queuedEventSent, rpc.QueuedAuthSent, qs.finish)
 			ev.QtySent, ev.Limit, ev.Late, ev.Origin = r.QuantitySent, r.LimitPrice, r.Late, rpc.OrderOriginDaemonOwnerQueued
 		case orderSendNone, orderSendFailedUnsent:
 			// Nothing reached the broker: the freeze or a gate refused the
@@ -904,54 +979,54 @@ func (e *proposalEngine) sendQueued(ctx context.Context, rec queuedAuthRecord, p
 			// next attempt revalidates and previews afresh inside the window.
 			// An owner cancel that arrived meanwhile ends it instead.
 			if r.CancelRequested {
-				ev = r.resolve(queuedEventCancelled, rpc.QueuedAuthCancelled, queuedReasonOwnerCancelled, "cancelled by the owner while the order was being placed; the attempt never reached the broker, so nothing was sent", finish)
+				ev = r.resolve(queuedEventCancelled, rpc.QueuedAuthCancelled, queuedReasonOwnerCancelled, "cancelled by the owner while the order was being placed; the attempt never reached the broker, so nothing was sent", qs.finish)
 				break
 			}
-			code, reason := rpc.ReadinessBrokerUnavailable, "the send was refused before it reached the broker ("+automaticOutcomeReason(res, err)+"); it is retried inside the window"
-			if automaticFrozenRefusal(res, err, placeErr) {
+			code, reason := rpc.ReadinessBrokerUnavailable, "the send was refused before it reached the broker ("+automaticOutcomeReason(qs.res, qs.err)+"); it is retried inside the window"
+			if automaticFrozenRefusal(qs.res, qs.err, qs.placeErr) {
 				code, reason = rpc.ReadinessTradingFrozen, tradingFrozenBlockerMessage
 			}
 			r.SendingAt, r.PreviewTokenID, r.OrderRef, r.QuantitySent, r.LimitPrice, r.SendQuote, r.Late = time.Time{}, "", "", 0, 0, nil, false
-			r.HeldAt, r.HoldCode, r.HoldReason = finish.UTC(), code, boundedQueuedReason(reason)
-			ev = r.transition(queuedEventHeld, rpc.QueuedAuthHeld, finish)
+			r.HeldAt, r.HoldCode, r.HoldReason = qs.finish.UTC(), code, boundedQueuedReason(reason)
+			ev = r.transition(queuedEventHeld, rpc.QueuedAuthHeld, qs.finish)
 			ev.ReasonCode, ev.Reason = code, r.HoldReason
 		default:
 			if queuedFollowsHeldAttempt(r.Terms) {
 				r.HoldCode, r.HoldReason = queuedReasonSendUnclear, "Broker acceptance is unconfirmed; checking the existing attempt, never resending it."
-				ev = r.transition(queuedEventHeld, rpc.QueuedAuthHeld, finish)
+				ev = r.transition(queuedEventHeld, rpc.QueuedAuthHeld, qs.finish)
 				break
 			}
 			ev = r.resolve(queuedEventFailed, rpc.QueuedAuthFailed, queuedReasonSendUnclear,
-				"the send did not return a confirmed result: "+automaticOutcomeReason(res, err)+"; confirm against the order journal and broker statements; not resent", finish)
+				"the send did not return a confirmed result: "+automaticOutcomeReason(qs.res, qs.err)+"; confirm against the order journal and broker statements; not resent", qs.finish)
 		}
-		ev.ExecutorTickAt = finish
+		ev.ExecutorTickAt = qs.finish
 		final = *r
 		return []queuedAuthEvent{ev}
 	})
 	if outcomeErr != nil {
-		s.warnf("queued authorisation %s: record send outcome: %v", id, outcomeErr)
-		return
+		s.warnf("queued authorisation %s: record send outcome: %v", qs.id, outcomeErr)
+		return false
 	}
 	switch final.State {
 	case rpc.QueuedAuthSent:
-		s.infof("queued authorisation %s: sent %s %d %s at %g", id, strings.ToLower(terms.Action), final.QuantitySent, terms.Key, final.LimitPrice)
+		s.infof("queued authorisation %s: sent %s %d %s at %g", qs.id, strings.ToLower(qs.terms.Action), final.QuantitySent, qs.terms.Key, final.LimitPrice)
 		if final.CancelRequested {
 			// The owner asked to cancel while it was being placed, but it
 			// reached the broker: only a broker cancel stops it now.
 			note := "the owner's cancel arrived while the order was being placed, after it reached the broker; cancel it with `canary order cancel " + final.OrderRef + "`"
-			s.warnf("queued authorisation %s: %s", id, note)
+			s.warnf("queued authorisation %s: %s", qs.id, note)
 			e.recordQueuedOutcome(final, decisionSent, "cancel_too_late", note)
 			break
 		}
 		e.recordQueuedOutcome(final, decisionSent, "", "")
 	case rpc.QueuedAuthCancelled:
-		s.infof("queued authorisation %s cancelled while it was being placed; nothing was sent", id)
+		s.infof("queued authorisation %s cancelled while it was being placed; nothing was sent", qs.id)
 		e.recordQueuedOutcome(final, decisionCancelled, final.ReasonCode, final.Reason)
 	case rpc.QueuedAuthHeld:
-		s.infof("queued authorisation %s held after a refused send (%s): %s", id, final.HoldCode, final.HoldReason)
+		s.infof("queued authorisation %s held after a refused send (%s): %s", qs.id, final.HoldCode, final.HoldReason)
 		e.recordQueuedOutcome(final, decisionHeld, final.HoldCode, final.HoldReason)
 	default:
-		s.warnf("queued authorisation %s for %s failed (%s): %s", id, terms.Key, final.ReasonCode, final.Reason)
+		s.warnf("queued authorisation %s for %s failed (%s): %s", qs.id, qs.terms.Key, final.ReasonCode, final.Reason)
 		e.recordQueuedOutcome(final, decisionFailed, final.ReasonCode, final.Reason)
 	}
 	return false

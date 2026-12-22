@@ -358,6 +358,7 @@ type orderPreviewRun struct {
 	mandateWarning    *rpc.DataWarning
 	permissionAt      time.Time // read immediately before the WhatIf
 	whatIf            rpc.OrderWhatIfResult
+	rulebookWarnings  []rpc.DataWarning
 
 	// The signed token.
 	token, tokenID string
@@ -391,9 +392,6 @@ func (s *Server) previewOrder(ctx context.Context, p rpc.OrderPreviewParams) (*r
 	if err := s.previewTokenScope(pv); err != nil {
 		return nil, err
 	}
-	// Read before the request is worked on: previewMintToken refuses a
-	// preview the trading controls changed under.
-	_, pv.tradingControlGeneration = s.effectiveTradingControlSnapshot()
 	if err := s.previewRequest(pv); err != nil {
 		return nil, err
 	}
@@ -433,13 +431,14 @@ func (s *Server) previewOrder(ctx context.Context, p rpc.OrderPreviewParams) (*r
 	if err := s.previewStockAdd(ctx, pv); err != nil {
 		return nil, err
 	}
+	s.previewRulebookWarnings(ctx, pv)
 	if err := s.previewMintToken(pv); err != nil {
 		return nil, err
 	}
 	if err := s.previewRecord(pv); err != nil {
 		return nil, err
 	}
-	return s.previewResult(ctx, pv), nil
+	return s.previewResult(pv), nil
 }
 
 //lint:ignore U1000 used by trading-tag order placement paths

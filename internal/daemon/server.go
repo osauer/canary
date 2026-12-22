@@ -334,18 +334,21 @@ func (s *Server) Start(ctx context.Context) error {
 	s.serverCtx = serverCtx
 	s.serverCancel = serverCancel
 	s.mu.Unlock()
-	// Registered after closeCoreStore's defer, so daemon cancellation and any
-	// in-flight Regime publication always drain before SQLite is closed.
+	// Unwind in Stop()'s order on any Start() exit: drain serverCtx goroutines
+	// first, flush the final contract cache while the connectors are still
+	// published, tear both connectors down, and only then let closeCoreStore's
+	// earlier defer close SQLite.
+	defer s.stopConnector()
+	defer s.stopBreadthConnector()
+	defer s.saveContractCache()
 	defer s.stopServerContextAndWait()
 	s.startGatewaySchedule(serverCtx)
 	if err := s.attachRegimeSnapshotAuthority(ctx, serverCtx); err != nil {
-		s.lock.Release()
-		s.lock = nil
+		s.releaseLock()
 		return fmt.Errorf("attach regime snapshot authority: %w", err)
 	}
 	if err := s.attachAlertShadowAuthority(ctx); err != nil {
-		s.lock.Release()
-		s.lock = nil
+		s.releaseLock()
 		return fmt.Errorf("attach alert registry authority: %w", err)
 	}
 
@@ -379,12 +382,8 @@ func (s *Server) Start(ctx context.Context) error {
 	// loop below builds and publishes the connector itself — each
 	// candidate endpoint gets its own attempter, and s.connector is set
 	// to whichever one lands Connected first.
-	defer s.stopConnector()
-	defer s.stopBreadthConnector()
-
 	if err := s.openSocket(); err != nil {
-		s.lock.Release()
-		s.lock = nil
+		s.releaseLock()
 		return err
 	}
 	// closeListener is the load-bearing handoff for both clean and panic
@@ -566,9 +565,16 @@ func (s *Server) Stop() {
 	if err := s.closeCoreStore(); err != nil {
 		s.warnf("close daemon authority: %v", err)
 	}
-	if s.lock != nil {
-		s.lock.Release()
-		s.lock = nil
+	s.releaseLock()
+}
+
+func (s *Server) releaseLock() {
+	s.mu.Lock()
+	lock := s.lock
+	s.lock = nil
+	s.mu.Unlock()
+	if lock != nil {
+		lock.Release()
 	}
 }
 

@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"github.com/osauer/canary/v4/internal/daemon/corestore"
+	"github.com/osauer/canary/v4/internal/xdgcache"
 )
 
 // Store persists the engine's current snapshot, constituent windows, and
@@ -326,36 +327,7 @@ func (e *Engine) UseCoreStore(store *corestore.Store) error {
 // in a single atomic os.Rename. Pretty-printed (indent=2) so a human
 // debugging the cache can `cat` the file and read it.
 func (s *Store) writeAtomic(name string, v any) error {
-	if err := os.MkdirAll(s.dir, 0o755); err != nil {
-		return fmt.Errorf("mkdir %s: %w", s.dir, err)
-	}
-	target := filepath.Join(s.dir, name)
-	tmp, err := os.CreateTemp(s.dir, name+".tmp.*")
-	if err != nil {
-		return fmt.Errorf("create temp: %w", err)
-	}
-	tmpPath := tmp.Name()
-	// On any error past this point, remove the orphaned temp file so
-	// we don't litter the cache dir.
-	defer func() {
-		if tmp != nil {
-			_ = tmp.Close()
-		}
-		_ = os.Remove(tmpPath)
-	}()
-	enc := json.NewEncoder(tmp)
-	enc.SetIndent("", "  ")
-	if err := enc.Encode(v); err != nil {
-		return fmt.Errorf("encode %s: %w", name, err)
-	}
-	if err := tmp.Close(); err != nil {
-		return fmt.Errorf("close temp: %w", err)
-	}
-	tmp = nil // signal defer to skip the second Close
-	if err := os.Rename(tmpPath, target); err != nil {
-		return fmt.Errorf("rename %s: %w", name, err)
-	}
-	return nil
+	return xdgcache.WriteJSONAtomic(filepath.Join(s.dir, name), v)
 }
 
 // DefaultDir returns the on-disk cache root the daemon uses by

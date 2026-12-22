@@ -433,30 +433,9 @@ func (s *Server) reducePortfolioPreview(ctx context.Context, p rpc.TradeProposal
 	}
 	now := s.reduceClock()
 	res := &rpc.TradeProposalReducePortfolioResult{Percent: p.Percent, AsOf: now}
-	if p.Percent <= 0 || p.Percent > 100 {
-		res.Blockers = []rpc.TradingBlocker{{Code: "bad_request", Message: fmt.Sprintf("percent %d must be between 1 and 100", p.Percent), Action: "Choose 25, 50, 75, or 100."}}
-		return res, nil
-	}
-	adaptive, blockers := reduceAdaptivePriority(p.AdaptivePriority)
-	if len(blockers) > 0 {
-		res.Blockers = blockers
-		return res, nil
-	}
-	pos, err := s.reducePositions(ctx)
-	if err != nil {
-		return nil, err
-	}
-	cands, blockers := s.reducePortfolioSelect(ctx, p, pos, res)
-	if len(blockers) > 0 {
-		res.Blockers = blockers
-		return res, nil
-	}
-	if actionable := reduceSweepActionableCount(cands); actionable > maxBasketLegs {
-		res.Blockers = []rpc.TradingBlocker{{Code: "too_many_legs", Message: fmt.Sprintf("portfolio sweep would place %d orders, above the %d-leg cap", actionable, maxBasketLegs), Action: "Trim individual holdings instead."}}
-		return res, nil
-	}
-	if pos.Portfolio != nil {
-		res.BaseCurrency = pos.Portfolio.BaseCurrency
+	cands, pos, adaptive, ok, err := s.prepareReducePortfolioBasket(ctx, p, res)
+	if err != nil || !ok {
+		return res, err
 	}
 	for _, c := range cands {
 		if p.PlanOnly {
@@ -556,30 +535,12 @@ func (s *Server) reducePortfolioSubmit(ctx context.Context, p rpc.TradeProposalR
 		// The tokens carry the legs' terms; the percent is a preview input.
 		return s.reducePortfolioSubmitTokens(ctx, p, res)
 	}
-	if p.Percent <= 0 || p.Percent > 100 {
-		res.Blockers = []rpc.TradingBlocker{{Code: "bad_request", Message: fmt.Sprintf("percent %d must be between 1 and 100", p.Percent), Action: "Choose 25, 50, 75, or 100."}}
-		return res, nil
-	}
-	adaptive, blockers := reduceAdaptivePriority(p.AdaptivePriority)
-	if len(blockers) > 0 {
-		res.Blockers = blockers
-		return res, nil
-	}
-	pos, err := s.reducePositions(ctx)
+	cands, _, adaptive, ok, err := s.prepareReducePortfolioBasket(ctx, p, res)
 	if err != nil {
 		return nil, err
 	}
-	cands, blockers := s.reducePortfolioSelect(ctx, p, pos, res)
-	if len(blockers) > 0 {
-		res.Blockers = blockers
+	if !ok {
 		return res, nil
-	}
-	if actionable := reduceSweepActionableCount(cands); actionable > maxBasketLegs {
-		res.Blockers = []rpc.TradingBlocker{{Code: "too_many_legs", Message: fmt.Sprintf("portfolio sweep would place %d orders, above the %d-leg cap", actionable, maxBasketLegs), Action: "Trim individual holdings instead."}}
-		return res, nil
-	}
-	if pos.Portfolio != nil {
-		res.BaseCurrency = pos.Portfolio.BaseCurrency
 	}
 	for _, c := range cands {
 		res.Legs = append(res.Legs, s.reduceLegSubmit(ctx, c, p.TimeoutMs, p.Origin, adaptive))
@@ -588,6 +549,38 @@ func (s *Server) reducePortfolioSubmit(ctx context.Context, p rpc.TradeProposalR
 	res.RequestRef = strings.TrimSpace(p.RequestRef)
 	s.reduceRemember(p.RequestRef, reduceDedupeEntry{basket: res})
 	return res, nil
+}
+
+// prepareReducePortfolioBasket validates percent bounds and adaptive priority,
+// reads positions, selects candidate legs, enforces maxBasketLegs, and stamps
+// BaseCurrency on res. When err != nil, callers return (nil, err).
+func (s *Server) prepareReducePortfolioBasket(ctx context.Context, p rpc.TradeProposalReducePortfolioParams, res *rpc.TradeProposalReducePortfolioResult) ([]reduceSweepCandidate, *rpc.PositionsResult, string, bool, error) {
+	if p.Percent <= 0 || p.Percent > 100 {
+		res.Blockers = []rpc.TradingBlocker{{Code: "bad_request", Message: fmt.Sprintf("percent %d must be between 1 and 100", p.Percent), Action: "Choose 25, 50, 75, or 100."}}
+		return nil, nil, "", false, nil
+	}
+	adaptive, blockers := reduceAdaptivePriority(p.AdaptivePriority)
+	if len(blockers) > 0 {
+		res.Blockers = blockers
+		return nil, nil, "", false, nil
+	}
+	pos, err := s.reducePositions(ctx)
+	if err != nil {
+		return nil, nil, "", false, err
+	}
+	cands, blockers := s.reducePortfolioSelect(ctx, p, pos, res)
+	if len(blockers) > 0 {
+		res.Blockers = blockers
+		return nil, nil, "", false, nil
+	}
+	if actionable := reduceSweepActionableCount(cands); actionable > maxBasketLegs {
+		res.Blockers = []rpc.TradingBlocker{{Code: "too_many_legs", Message: fmt.Sprintf("portfolio sweep would place %d orders, above the %d-leg cap", actionable, maxBasketLegs), Action: "Trim individual holdings instead."}}
+		return nil, nil, "", false, nil
+	}
+	if pos.Portfolio != nil {
+		res.BaseCurrency = pos.Portfolio.BaseCurrency
+	}
+	return cands, pos, adaptive, true, nil
 }
 
 // reducePortfolioSubmitTokens places the legs of a reviewed basket at exactly

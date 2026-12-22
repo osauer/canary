@@ -511,33 +511,26 @@ func (s *Server) handleRiskPolicyCorrectPeak(_ context.Context, req *rpc.Request
 // refuses; the readiness classes read it as not executable.
 const drawdownBrakeCode = "drawdown_brake"
 
-// riskPolicyBrake is the drawdown brake at every enforcement point: the
-// order preview, admission and the final wire guard read it beside the order
-// limits: an engaged brake is a block.
-// A latched or breached block tier refuses every risk-adding order, and so
-// does stale capital evidence, because the brake cannot be shown released
-// (decision 7: hard fails closed). Reduce and close intents,
-// policy-classified hedge entries (long put on the rulebook hedge index
-// list) and bill purchases pass; cancels never reach it. A warn tier keeps its advisory preview
-// cause. Without a policy manager or capital store there is no brake
-// (synthetic servers); without an accepted policy the order limits already
-// refuse every order. Cheap by construction: in-memory policy plus persisted
-// equity, never an account fetch.
-func (s *Server) riskPolicyBrake(draft rpc.OrderDraft, position rpc.OrderPositionImpact) (*rpc.TradingBlocker, []rpc.DataWarning) {
-	return s.riskPolicyBrakeFor(draft, position, false)
-}
-
 // capitalNotDeclaredCode is the warning a staged risk-adding order carries
 // when the policy declares no risk capital.
 const capitalNotDeclaredCode = "capital_not_declared"
 
-// riskPolicyBrakeFor is the brake for a placed order (stage false) or for one
-// staged in TWS for a person's Transmit. They differ in one case only: a
-// policy that never declared risk capital warns a staged order instead of
-// refusing it, because a new install could otherwise stage no purchase at
-// all. With capital declared, a latch, a breach and stale or missing evidence
-// refuse a staged order as they refuse a placed one, and a latch refuses
-// whatever the policy declares.
+// riskPolicyBrakeFor is the drawdown brake at every enforcement point — order
+// preview, admission and the final wire guard — for a placed order (stage
+// false) or one staged in TWS for a person's Transmit. A latched or breached
+// block tier refuses every risk-adding order, and so does stale capital
+// evidence, because the brake cannot be shown released (decision 7: hard fails
+// closed). Reduce and close intents, policy-classified hedge entries (long put
+// on the rulebook hedge index list) and bill purchases pass; cancels never
+// reach it. A warn tier keeps its advisory preview cause. Without a policy
+// manager or capital store there is no brake (synthetic servers); without an
+// accepted policy the order limits already refuse every order. Cheap by
+// construction: in-memory policy plus persisted equity, never an account
+// fetch. Placed and staged orders differ in one case only: a policy that never
+// declared risk capital warns a staged order instead of refusing it, because a
+// new install could otherwise stage no purchase at all. With capital declared,
+// a latch, a breach and stale or missing evidence refuse a staged order as
+// they refuse a placed one, and a latch refuses whatever the policy declares.
 func (s *Server) riskPolicyBrakeFor(draft rpc.OrderDraft, position rpc.OrderPositionImpact, stage bool) (*rpc.TradingBlocker, []rpc.DataWarning) {
 	if s.policies.riskPolicies == nil || s.policies.riskCapital == nil {
 		return nil, nil

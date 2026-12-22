@@ -6,9 +6,11 @@
 package daemon
 
 import (
+	"context"
 	"encoding/json"
 	"math"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -705,4 +707,39 @@ func TestSimulatedTWSStrategyPartialComboFill(t *testing.T) {
 		t.Fatalf("after the rest: open %t, filled %g; want closed with 3 filled", done.Open, done.Filled)
 	}
 	d.waitFor("the strategy at 12 units", 15*time.Second, func() bool { return d.strategyUnits(st.ID) == 12 })
+}
+
+// Engaging trading.freeze while a strategy preview is fetching leg quotes
+// refuses the preview rather than minting a submit-eligible token under the
+// post-freeze control generation.
+func TestSimulatedTWSStrategyPreviewRefusesMidPreviewFreeze(t *testing.T) {
+	d, _ := optionDesk(t, nil, true)
+	st := d.heldVertical()
+	store, err := newPlatformSettingsStore(t.TempDir() + "/platform-settings.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	d.srv.policies.platformSettings = store
+
+	var freezeOnce sync.Once
+	d.srv.testSeams.orderPreviewQuote = func(ctx context.Context, c rpc.ContractParams, wait time.Duration) (rpc.OrderQuoteSnapshot, error) {
+		freezeOnce.Do(func() {
+			if updateErr := store.updateWithAudit(ctx, time.Now(), rpc.OrderOriginHumanTTY, []string{"trading.freeze"}, func(data *platformSettingsData) error {
+				data.Trading.Freeze = new(true)
+				return nil
+			}); updateErr != nil {
+				t.Errorf("set trading.freeze: %v", updateErr)
+			}
+		})
+		return d.srv.previewQuote(ctx, c, wait)
+	}
+
+	limit := 8.0
+	pv, rerr := d.strategyPreview(st, "add", 1, &limit)
+	if rerr == nil || !strings.Contains(rerr.Message, "trading controls changed during preview") {
+		t.Fatalf("strategy preview outcome pv=%+v err=%+v, want trading-controls-changed refusal", pv, rerr)
+	}
+	if events := previewedJournalEvents(t, d.srv); len(events) != 0 {
+		t.Fatalf("a strategy preview refused by a mid-preview freeze left %d journal events", len(events))
+	}
 }

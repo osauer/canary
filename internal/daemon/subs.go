@@ -11,11 +11,10 @@ import (
 	"sync"
 	"time"
 
-	ibkrlib "github.com/osauer/canary/v4/pkg/ibkr"
-
 	"github.com/osauer/canary/v4/internal/broker"
 	brokerIBKR "github.com/osauer/canary/v4/internal/broker/ibkr"
 	"github.com/osauer/canary/v4/internal/rpc"
+	ibkrlib "github.com/osauer/canary/v4/pkg/ibkr"
 )
 
 // defaultCoalesceInterval is the cadence at which the per-symbol tick loop
@@ -408,6 +407,9 @@ func (m *subManager) teardownContext(ctx context.Context, e *subEntry, sym strin
 // a new reference took the line back. A retry that is itself refused waits again.
 func (m *subManager) deferRelease(c marketQuotes, binding broker.SessionBinding, sym string, after time.Duration) {
 	time.AfterFunc(after, func() {
+		initLock := m.symInitLock(sym)
+		initLock.Lock()
+		defer initLock.Unlock()
 		m.subsMu.Lock()
 		_, active := m.subs[sym]
 		m.subsMu.Unlock()

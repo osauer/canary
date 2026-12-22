@@ -742,6 +742,9 @@ func (e *proposalEngine) checkOptionExitEconomics(ctx context.Context, prop rpc.
 	if expires := proof.AsOf.Add(optionExitEvidenceBudget); expires.Before(payload.ExpiresAt) {
 		payload.ExpiresAt = expires
 	}
+	if _, currentControlGeneration := e.server.effectiveTradingControlSnapshot(); currentControlGeneration != payload.TradingControlGeneration {
+		return []rpc.TradingBlocker{{Code: tradingControlsChangedBlockerCode, Message: "trading controls changed during preview; refresh and retry"}}
+	}
 	token, id, expires, err := e.server.orders.orderTokens.mint(payload)
 	if err != nil {
 		return blocked()

@@ -15,6 +15,7 @@ import (
 	"github.com/osauer/canary/v4/internal/daemon/corestore"
 	"github.com/osauer/canary/v4/internal/daemon/stateio"
 	"github.com/osauer/canary/v4/internal/rpc"
+	"github.com/osauer/canary/v4/internal/xdgcache"
 )
 
 // ZeroStore persists the gamma-zero compute result across daemon
@@ -257,46 +258,7 @@ func (s *ZeroStore) Save(scope, sessionKey string, r *rpc.GammaZeroComputed) err
 			DecisionEligible: true,
 		})
 	}
-	return s.writeAtomic(gammaZeroStoreFilename(scope), env)
-}
-
-// writeAtomic encodes v as JSON (pretty-printed, indent=2 — so a human
-// debugging the cache can `cat` and read it) and replaces dir/name in
-// a single atomic os.Rename. Mirrors the same helper in
-// internal/breadth/spx/store.go; the two stores are deliberately
-// distinct and the small code duplication is preferred over a generic
-// shared layer.
-func (s *ZeroStore) writeAtomic(name string, v any) error {
-	if err := os.MkdirAll(s.dir, 0o755); err != nil {
-		return fmt.Errorf("mkdir %s: %w", s.dir, err)
-	}
-	target := filepath.Join(s.dir, name)
-	tmp, err := os.CreateTemp(s.dir, name+".tmp.*")
-	if err != nil {
-		return fmt.Errorf("create temp: %w", err)
-	}
-	tmpPath := tmp.Name()
-	// On any error past this point, remove the orphaned temp file so
-	// the cache dir doesn't accumulate junk.
-	defer func() {
-		if tmp != nil {
-			_ = tmp.Close()
-		}
-		_ = os.Remove(tmpPath)
-	}()
-	enc := json.NewEncoder(tmp)
-	enc.SetIndent("", "  ")
-	if err := enc.Encode(v); err != nil {
-		return fmt.Errorf("encode %s: %w", name, err)
-	}
-	if err := tmp.Close(); err != nil {
-		return fmt.Errorf("close temp: %w", err)
-	}
-	tmp = nil // signal defer to skip the second Close
-	if err := os.Rename(tmpPath, target); err != nil {
-		return fmt.Errorf("rename %s: %w", name, err)
-	}
-	return nil
+	return xdgcache.WriteJSONAtomic(filepath.Join(s.dir, gammaZeroStoreFilename(scope)), env)
 }
 
 // ZeroStoreDefaultDir resolves the on-disk cache root the daemon

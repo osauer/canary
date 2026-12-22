@@ -13,8 +13,10 @@ import (
 	"time"
 
 	"github.com/osauer/canary/v4/internal/config"
+	"github.com/osauer/canary/v4/internal/daemon/stateio"
 	"github.com/osauer/canary/v4/internal/marketcal"
 	"github.com/osauer/canary/v4/internal/rpc"
+	ibkrlib "github.com/osauer/canary/v4/pkg/ibkr"
 )
 
 // The tests in this file pin the order in which an order preview works: which
@@ -469,6 +471,120 @@ func TestOrderPreviewRefusesWhenTradingControlsChangeDuringIt(t *testing.T) {
 	}
 	if payload.TradingControlGeneration != 1 {
 		t.Fatalf("signed control generation = %d, want 1", payload.TradingControlGeneration)
+	}
+}
+
+// Engaging trading.freeze during the rulebook warning read refuses the
+// preview rather than returning a submit-eligible token after the freeze took
+// effect.
+func TestOrderPreviewRefusesWhenFreezeEngagesDuringRulebookRead(t *testing.T) {
+	t.Parallel()
+	srv, _ := previewOrderOfWorkServer(t)
+	store, err := newPlatformSettingsStore(t.TempDir() + "/platform-settings.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	srv.policies.platformSettings = store
+
+	whatIfDone := make(chan struct{})
+	srv.testSeams.orderPreviewWhatIf = func(context.Context, rpc.OrderDraft) (rpc.OrderWhatIfResult, error) {
+		close(whatIfDone)
+		return rpc.OrderWhatIfResult{Status: rpc.OrderWhatIfStatusAccepted, Available: true}, nil
+	}
+
+	// Hold the rulebook single-flight lock so rulesForPreview blocks until the
+	// freeze is committed after previewMintToken and previewRecord have run.
+	srv.rules.rulesEvaluationMu.Lock()
+	type previewOutcome struct {
+		res *rpc.OrderPreviewResult
+		err error
+	}
+	done := make(chan previewOutcome, 1)
+	go func() {
+		res, previewErr := srv.previewOrder(t.Context(), plainStockBuy())
+		done <- previewOutcome{res: res, err: previewErr}
+	}()
+
+	<-whatIfDone
+	// Give previewOrder one lock-poll tick after WhatIf answers so it is parked
+	// inside rulesForPreview's lockRulesEvaluation loop when the freeze lands.
+	time.Sleep(20 * time.Millisecond)
+	if err := store.updateWithAudit(t.Context(), time.Now(), rpc.OrderOriginHumanTTY, []string{"trading.freeze"}, func(d *platformSettingsData) error {
+		d.Trading.Freeze = new(true)
+		return nil
+	}); err != nil {
+		srv.rules.rulesEvaluationMu.Unlock()
+		t.Fatalf("set trading.freeze: %v", err)
+	}
+	srv.rules.rulesEvaluationMu.Unlock()
+
+	got := <-done
+	if code := previewFailureCode(got.err); got.err == nil || code != tradingControlsChangedBlockerCode || !errors.Is(got.err, ErrTradingDisabled) {
+		t.Fatalf("preview outcome res=%+v err=%v (code=%s), want %s refusal", got.res, got.err, code, tradingControlsChangedBlockerCode)
+	}
+	if events := previewedJournalEvents(t, srv); len(events) != 0 {
+		t.Fatalf("a preview refused by a mid-preview freeze left %d journal events", len(events))
+	}
+}
+
+// Engaging trading.freeze after previewOrder mints a token but while proposal
+// post-preview checks run must block the proposal preview rather than returning
+// an accepted preparation.
+func TestProposalPreviewRefusesWhenFreezeEngagesAfterOrderPreview(t *testing.T) {
+	t.Parallel()
+	srv, _ := previewOrderOfWorkServer(t)
+	srv.testSeams.orderPreviewPositionImpact = fixedPreviewPosition(10, 0, rpc.OrderPositionEffectClose)
+	store, err := newPlatformSettingsStore(t.TempDir() + "/platform-settings.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	srv.policies.platformSettings = store
+
+	srv.testSeams.openOrderInventoryForTest = func(context.Context, bool) (ibkrlib.OpenOrderSnapshot, stateio.BrokerScope, error) {
+		if updateErr := store.updateWithAudit(t.Context(), time.Now(), rpc.OrderOriginHumanTTY, []string{"trading.freeze"}, func(d *platformSettingsData) error {
+			d.Trading.Freeze = new(true)
+			return nil
+		}); updateErr != nil {
+			t.Errorf("set trading.freeze: %v", updateErr)
+		}
+		return ibkrlib.OpenOrderSnapshot{Complete: true, AsOf: srv.orderNow()}, stateio.BrokerScope{Account: "DU1234567", Mode: rpc.AccountModePaper}, nil
+	}
+
+	prop := rpc.TradeProposal{
+		Key:         "prop-mid-freeze",
+		Revision:    "rev-1",
+		Bucket:      rpc.TradeProposalBucketBudgetReduction,
+		State:       rpc.TradeProposalStateGenerated,
+		Action:      rpc.OrderActionSell,
+		Symbol:      "SYNTHB",
+		Contract:    rpc.ContractParams{ConID: 7001, Symbol: "SYNTHB", SecType: "STK", Exchange: "SMART", Currency: "USD"},
+		Quantity:    10,
+		MaxQuantity: 10,
+		OrderType:   rpc.OrderTypeLMT,
+		LimitPrice:  new(100.0),
+		TIF:         rpc.OrderTIFDay,
+	}
+	engine := &proposalEngine{
+		server: srv,
+		now:    srv.now,
+		resolve: func(context.Context, string, string) (rpc.TradeProposal, []rpc.TradingBlocker, error) {
+			return prop, nil, nil
+		},
+	}
+
+	retained := false
+	out, err := engine.preview(t.Context(), rpc.TradeProposalPreviewParams{Key: prop.Key, Revision: prop.Revision}, nil, func(rpc.TradeProposal, *rpc.OrderPreviewResult) error {
+		retained = true
+		return nil
+	})
+	if err != nil {
+		t.Fatalf("proposal preview err: %v", err)
+	}
+	if out.Accepted || out.SubmitEligible || out.Preview != nil || retained {
+		t.Fatalf("proposal preview accepted=%v eligible=%v preview=%+v retained=%v after mid-preview freeze", out.Accepted, out.SubmitEligible, out.Preview, retained)
+	}
+	if !hasTradingBlocker(out.Blockers, tradingControlsChangedBlockerCode) {
+		t.Fatalf("blockers = %+v, want %s", out.Blockers, tradingControlsChangedBlockerCode)
 	}
 }
 

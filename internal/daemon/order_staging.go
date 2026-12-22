@@ -275,142 +275,198 @@ func (s *Server) handleOrderStage(ctx context.Context, req *rpc.Request) (*rpc.O
 	return s.stageOrder(ctx, p)
 }
 
+// orderStageRun carries one staged-order request from its gate checks through
+// pre-frame slot reservation, untransmitted TWS send, and record completion.
+type orderStageRun struct {
+	p          rpc.OrderStageParams
+	auth       brokerWriteAuthorization
+	binding    brokerWriteTransactionBinding
+	bindingErr error
+	status     rpc.TradingStatus
+	payload    orderPreviewTokenPayload
+	draft      rpc.OrderDraft
+
+	maxWaiting int
+	maxPerDay  int
+	now        time.Time
+	record     rpc.StagedOrder
+	tied       bool
+}
+
 // stageOrder writes the order a staging review signed to TWS, untransmitted.
 // The caller holds brokerWriteMu.
 func (s *Server) stageOrder(ctx context.Context, p rpc.OrderStageParams) (*rpc.OrderStageResult, error) {
+	st := &orderStageRun{p: p}
+	if err := s.stageCheckGates(st); err != nil {
+		return nil, err
+	}
+	if err := s.stageVerifyPreviewAndDraft(ctx, st); err != nil {
+		return nil, err
+	}
+	if err := s.stageReserveSlot(ctx, st); err != nil {
+		return nil, err
+	}
+	if err := s.stageTransmitUntransmitted(ctx, st); err != nil {
+		return nil, err
+	}
+	return s.stageFinalizeRecord(ctx, st), nil
+}
+
+// stageCheckGates verifies that staging is available and enabled, that the
+// connected endpoint and account satisfy the staging route rules and are not
+// read-only, and that the staging gate authorizes the write origin.
+func (s *Server) stageCheckGates(st *orderStageRun) error {
 	if s == nil || s.orders.orderStaging == nil {
-		return nil, fmt.Errorf("%w: order staging is unavailable", errStagingRefused)
+		return fmt.Errorf("%w: order staging is unavailable", errStagingRefused)
 	}
 	if s.orders.orderStaging.snapshot().Disabled {
-		return nil, errOrderStagingOff
+		return errOrderStagingOff
 	}
 	s.mu.Lock()
 	ep := s.endpoint
 	s.mu.Unlock()
 	if err := s.stagingGatewayRefusal(ep); err != nil {
-		return nil, err
+		return err
 	}
 	if err := s.stagingAccountRefusal(); err != nil {
-		return nil, err
+		return err
 	}
 	if err := s.stagingReadOnlyRefusal(); err != nil {
-		return nil, err
+		return err
 	}
-	auth, binding, bindingErr := s.authorizeBrokerStageTransaction(p.Origin)
-	if !auth.Allowed {
-		return nil, tradingBlockersError(auth.Blockers)
+	st.auth, st.binding, st.bindingErr = s.authorizeBrokerStageTransaction(st.p.Origin)
+	if !st.auth.Allowed {
+		return tradingBlockersError(st.auth.Blockers)
 	}
-	status := auth.Status
-	payload, err := s.verifyPreviewTokenForStage(p.PreviewToken)
+	st.status = st.auth.Status
+	return nil
+}
+
+// stageVerifyPreviewAndDraft verifies the signed staging token, stageable
+// draft rules, session hours, uncovered-short guard, unacknowledged Add
+// warnings refusal, and bound risk authority before any staging slot is taken.
+func (s *Server) stageVerifyPreviewAndDraft(ctx context.Context, st *orderStageRun) error {
+	var err error
+	st.payload, err = s.verifyPreviewTokenForStage(st.p.PreviewToken)
 	if err != nil {
-		return nil, err
+		return err
 	}
-	draft := payload.Draft
-	if err := validateStageOrderDraft(draft); err != nil {
-		return nil, err
+	st.draft = st.payload.Draft
+	if err := validateStageOrderDraft(st.draft); err != nil {
+		return err
 	}
-	if err := s.outsideHoursRefusal(draft.Contract, draft.OrderType, draft.OutsideRTH, s.orderNow()); err != nil {
-		return nil, err
+	if err := s.outsideHoursRefusal(st.draft.Contract, st.draft.OrderType, st.draft.OutsideRTH, s.orderNow()); err != nil {
+		return err
 	}
-	if err := s.uncoveredShortRefusal(ctx, status, draft, payload.Position, payload.HandPlaced, orderPreviewReplaceTarget{}); err != nil {
-		return nil, err
+	if err := s.uncoveredShortRefusal(ctx, st.status, st.draft, st.payload.Position, st.payload.HandPlaced, orderPreviewReplaceTarget{}); err != nil {
+		return err
 	}
-	if draft.Add != nil && len(draft.Add.Plan.Warnings) > 0 {
+	if st.draft.Add != nil && len(st.draft.Add.Plan.Warnings) > 0 {
 		// A placed Add needs its warnings acknowledged by the person; a
 		// staged one has nobody to ask before it is written.
-		return nil, fmt.Errorf("%w: this buy adds to a position and its review carries warnings; place it yourself in TWS", errStagingRefused)
+		return fmt.Errorf("%w: this buy adds to a position and its review carries warnings; place it yourself in TWS", errStagingRefused)
 	}
-	if bindingErr != nil {
-		return nil, bindingErr
+	if st.bindingErr != nil {
+		return st.bindingErr
 	}
-	if err := s.bindPreviewOrderRiskAuthority(ctx, &binding, status, payload, draft); err != nil {
-		return nil, err
-	}
-	maxWaiting, maxPerDay, err := s.stagedOrderCaps()
-	if err != nil {
-		return nil, fmt.Errorf("%w: %v", errStagingRefused, err)
-	}
+	return s.bindPreviewOrderRiskAuthority(ctx, &st.binding, st.status, st.payload, st.draft)
+}
 
-	now := s.orderNow()
-	record := stagedOrderRecord(draft)
-	if fee, ok := cashSweepFeeUpper(&rpc.OrderPreviewResult{WhatIf: payload.WhatIf}, draft.Contract.Currency); ok {
-		record.FeeUpper = new(fee)
+// stageReserveSlot reads the policy's waiting and 24-hour staging caps and
+// atomically reserves the order's slot (tying staging to its account on first
+// use when unconfigured) before any wire frame is written.
+func (s *Server) stageReserveSlot(ctx context.Context, st *orderStageRun) error {
+	var err error
+	st.maxWaiting, st.maxPerDay, err = s.stagedOrderCaps()
+	if err != nil {
+		return fmt.Errorf("%w: %v", errStagingRefused, err)
 	}
-	record.OrderRef, record.ClientID, record.Account, record.Mode, record.Endpoint = draft.OrderRef, status.ClientID, status.Account, status.Mode, status.Endpoint
-	record.Origin, record.StagedAt, record.State = normalizedWriteOrigin(p.Origin), now, rpc.StagedOrderWaiting
-	if strings.TrimSpace(record.OrderRef) == "" {
-		return nil, fmt.Errorf("%w: the reviewed order carries no reference", errStagingRefused)
+	st.now = s.orderNow()
+	st.record = stagedOrderRecord(st.draft)
+	if fee, ok := cashSweepFeeUpper(&rpc.OrderPreviewResult{WhatIf: st.payload.WhatIf}, st.draft.Contract.Currency); ok {
+		st.record.FeeUpper = new(fee)
+	}
+	st.record.OrderRef, st.record.ClientID, st.record.Account, st.record.Mode, st.record.Endpoint = st.draft.OrderRef, st.status.ClientID, st.status.Account, st.status.Mode, st.status.Endpoint
+	st.record.Origin, st.record.StagedAt, st.record.State = normalizedWriteOrigin(st.p.Origin), st.now, rpc.StagedOrderWaiting
+	if strings.TrimSpace(st.record.OrderRef) == "" {
+		return fmt.Errorf("%w: the reviewed order carries no reference", errStagingRefused)
 	}
 	// The record is written before the frame: the caps are judged and the
 	// slot taken in one stored step, a review can be staged once, and an
 	// order that may have reached TWS is never without a record.
 	tieHere := s.cfg == nil || s.cfg.Trading.WithDefaults().Mode == config.TradingModeDisabled && strings.TrimSpace(s.cfg.Gateway.Account) == ""
-	tied := false
-	if _, err := s.orders.orderStaging.update(ctx, func(d *orderStagingData) error {
-		tied = false
+	_, err = s.orders.orderStaging.update(ctx, func(d *orderStagingData) error {
+		st.tied = false
 		if tieHere && strings.TrimSpace(d.PinAccount) == "" {
 			// First use: the order that passed every check ties staging to
 			// its account, in the stored step that takes its slot. A request
 			// that stages nothing ties nothing.
-			if !stateio.BrokerScopeAccountConcrete(record.Account) {
+			if !stateio.BrokerScopeAccountConcrete(st.record.Account) {
 				return fmt.Errorf("%w: TWS names no single account to tie staging to", errStagingRefused)
 			}
-			d.PinAccount, d.PinnedAt, d.PinnedBy = record.Account, now, record.Origin
-			tied = true
+			d.PinAccount, d.PinnedAt, d.PinnedBy = st.record.Account, st.now, st.record.Origin
+			st.tied = true
 		}
 		if d.Disabled {
 			return errOrderStagingOff
 		}
 		for _, o := range d.Orders {
-			if o.OrderRef == record.OrderRef {
+			if o.OrderRef == st.record.OrderRef {
 				return fmt.Errorf("%w: this review was already staged; review the order again to stage another", errStagingRefused)
 			}
 		}
-		if waiting, ok := d.waitingFor(record.Symbol, record.Currency, record.Account, now); ok {
+		if waiting, ok := d.waitingFor(st.record.Symbol, st.record.Currency, st.record.Account, st.now); ok {
 			return errStagedSameUnderlying(waiting)
 		}
-		waiting, today := d.counts(record.Account, now)
-		if waiting >= maxWaiting {
+		waiting, today := d.counts(st.record.Account, st.now)
+		if waiting >= st.maxWaiting {
 			return fmt.Errorf("%w: %d staged orders already wait in TWS, the most risk-policy.toml allows (order_limits.max_staged_waiting); transmit or delete them in TWS first. A deleted one stops counting 24 hours after it was staged", errStagingRefused, waiting)
 		}
-		if today >= maxPerDay {
+		if today >= st.maxPerDay {
 			return fmt.Errorf("%w: %d orders were staged in the last 24 hours, the most risk-policy.toml allows (order_limits.max_staged_per_day)", errStagingRefused, today)
 		}
-		d.Orders = append(d.Orders, record)
+		d.Orders = append(d.Orders, st.record)
+		return nil
+	})
+	return err
+}
+
+// stageForgetReservation withdraws a reserved staging slot (and any first-use
+// account tie it wrote) only when the send is proven definitely unsent.
+func (s *Server) stageForgetReservation(st *orderStageRun) {
+	if _, err := s.orders.orderStaging.update(context.Background(), func(d *orderStagingData) error {
+		kept := d.Orders[:0]
+		for _, o := range d.Orders {
+			if o.OrderRef != st.record.OrderRef {
+				kept = append(kept, o)
+			}
+		}
+		d.Orders = kept
+		if st.tied && d.PinAccount == st.record.Account && d.PinnedAt.Equal(st.now) {
+			// The order that tied staging to its account was not sent:
+			// the tie it wrote goes with it.
+			d.PinAccount, d.PinnedAt, d.PinnedBy = "", time.Time{}, ""
+		}
 		return nil
 	}); err != nil {
-		return nil, err
+		s.warnf("staged order %s: remove unsent record: %v", st.record.OrderRef, err)
 	}
-	forget := func() {
-		if _, err := s.orders.orderStaging.update(context.Background(), func(d *orderStagingData) error {
-			kept := d.Orders[:0]
-			for _, o := range d.Orders {
-				if o.OrderRef != record.OrderRef {
-					kept = append(kept, o)
-				}
-			}
-			d.Orders = kept
-			if tied && d.PinAccount == record.Account && d.PinnedAt.Equal(now) {
-				// The order that tied staging to its account was not sent:
-				// the tie it wrote goes with it.
-				d.PinAccount, d.PinnedAt, d.PinnedBy = "", time.Time{}, ""
-			}
-			return nil
-		}); err != nil {
-			s.warnf("staged order %s: remove unsent record: %v", record.OrderRef, err)
-		}
-	}
+}
 
-	if err := s.requireBrokerWriteTransactionCurrent(binding); err != nil {
-		forget()
-		return nil, err
+// stageTransmitUntransmitted sends the order through the stage-only sender.
+// Reservations are rolled back only on SendDispositionDefinitelyUnsent; an
+// uncertain send retains the record and claimed order ID.
+func (s *Server) stageTransmitUntransmitted(ctx context.Context, st *orderStageRun) error {
+	if err := s.requireBrokerWriteTransactionCurrent(st.binding); err != nil {
+		s.stageForgetReservation(st)
+		return err
 	}
-	contract := previewIBKRStrategyContract(draft)
-	order := previewIBKROrderForStatus(draft, status)
-	if err := s.sendBoundStagedOrder(ctx, binding, status, contract, order); err != nil {
+	contract := previewIBKRStrategyContract(st.draft)
+	order := previewIBKROrderForStatus(st.draft, st.status)
+	if err := s.sendBoundStagedOrder(ctx, st.binding, st.status, contract, order); err != nil {
 		if ibkrlib.SendDispositionOf(err) == ibkrlib.SendDispositionDefinitelyUnsent {
-			forget()
-			return nil, fmt.Errorf("the order was not staged: %w", err)
+			s.stageForgetReservation(st)
+			return fmt.Errorf("the order was not staged: %w", err)
 		}
 		// The frame may have reached TWS. The record stays, with the order
 		// ID the sender claimed, so the order counts against the caps, a
@@ -418,39 +474,45 @@ func (s *Server) stageOrder(ctx context.Context, p rpc.OrderStageParams) (*rpc.O
 		if order.OrderID > 0 {
 			if _, uerr := s.orders.orderStaging.update(context.Background(), func(d *orderStagingData) error {
 				for i, o := range d.Orders {
-					if o.OrderRef == record.OrderRef {
+					if o.OrderRef == st.record.OrderRef {
 						d.Orders[i].OrderID = order.OrderID
 					}
 				}
 				return nil
 			}); uerr != nil {
-				s.warnf("staged order %s: record broker order ID %d: %v", record.OrderRef, order.OrderID, uerr)
+				s.warnf("staged order %s: record broker order ID %d: %v", st.record.OrderRef, order.OrderID, uerr)
 			}
 		}
-		return nil, &orderTransmitError{err: fmt.Errorf("the order may have reached TWS; look for an untransmitted %s %s line there before staging it again: %w", record.Action, record.ContractLabel(), err)}
+		return &orderTransmitError{err: fmt.Errorf("the order may have reached TWS; look for an untransmitted %s %s line there before staging it again: %w", st.record.Action, st.record.ContractLabel(), err)}
 	}
-	record.OrderID = order.OrderID
+	st.record.OrderID = order.OrderID
 	if order.ClientID != 0 {
-		record.ClientID = order.ClientID
+		st.record.ClientID = order.ClientID
 	}
+	return nil
+}
+
+// stageFinalizeRecord records the claimed broker order ID and client ID, reads
+// the updated waiting and 24-hour counts, and returns the user-facing receipt.
+func (s *Server) stageFinalizeRecord(ctx context.Context, st *orderStageRun) *rpc.OrderStageResult {
 	data, err := s.orders.orderStaging.update(ctx, func(d *orderStagingData) error {
 		for i, o := range d.Orders {
-			if o.OrderRef == record.OrderRef {
-				d.Orders[i].OrderID, d.Orders[i].ClientID = record.OrderID, record.ClientID
+			if o.OrderRef == st.record.OrderRef {
+				d.Orders[i].OrderID, d.Orders[i].ClientID = st.record.OrderID, st.record.ClientID
 			}
 		}
 		return nil
 	})
 	if err != nil {
-		s.warnf("staged order %s: record broker order ID %d: %v", record.OrderRef, record.OrderID, err)
+		s.warnf("staged order %s: record broker order ID %d: %v", st.record.OrderRef, st.record.OrderID, err)
 		data = s.orders.orderStaging.snapshot()
 	}
-	waiting, today := data.counts(record.Account, now)
-	s.infof("order staged untransmitted in TWS: %s %d %s limit %g, order %d, origin %s", record.Action, record.Quantity, record.ContractLabel(), record.LimitPrice, record.OrderID, record.Origin)
+	waiting, today := data.counts(st.record.Account, st.now)
+	s.infof("order staged untransmitted in TWS: %s %d %s limit %g, order %d, origin %s", st.record.Action, st.record.Quantity, st.record.ContractLabel(), st.record.LimitPrice, st.record.OrderID, st.record.Origin)
 	return &rpc.OrderStageResult{
-		Staged: true, Order: record, Waiting: waiting, Today: today, AsOf: now,
-		Where: fmt.Sprintf("The order waits in TWS as an untransmitted %s %s line on account %s. Nothing is sent to the market until you press Transmit on that line in TWS; delete the line there to drop it. Canary cannot see or withdraw it while it waits. Canary reviewed it at %s: it is a day order, and transmitted on a later day it works then, at this limit, without a new review.", record.Action, record.ContractLabel(), record.Account, now.UTC().Format("2006-01-02 15:04 UTC")),
-	}, nil
+		Staged: true, Order: st.record, Waiting: waiting, Today: today, AsOf: st.now,
+		Where: fmt.Sprintf("The order waits in TWS as an untransmitted %s %s line on account %s. Nothing is sent to the market until you press Transmit on that line in TWS; delete the line there to drop it. Canary cannot see or withdraw it while it waits. Canary reviewed it at %s: it is a day order, and transmitted on a later day it works then, at this limit, without a new review.", st.record.Action, st.record.ContractLabel(), st.record.Account, st.now.UTC().Format("2006-01-02 15:04 UTC")),
+	}
 }
 
 // stagedOrderCaps reads the staging caps from the risk policy in force.
@@ -466,18 +528,7 @@ func (s *Server) stagedOrderCaps() (waiting, perDay int, err error) {
 // submitBoundConfiguredOrder: the same publication check, authorization
 // re-read and wire guard, ending in the stage-only sender.
 func (s *Server) sendBoundStagedOrder(ctx context.Context, binding brokerWriteTransactionBinding, status rpc.TradingStatus, contract *ibkrlib.Contract, order *ibkrlib.RawOrder) error {
-	unsent := func(err error) error {
-		return ibkrlib.WithSendDisposition(err, ibkrlib.SendDispositionDefinitelyUnsent)
-	}
-	if err := ctx.Err(); err != nil {
-		return unsent(err)
-	}
-	entered := false
-	err := s.withBoundBrokerWriteTransaction(binding, func() error {
-		entered = true
-		if err := ctx.Err(); err != nil {
-			return unsent(err)
-		}
+	return s.runBoundBrokerSend(ctx, "broker stage context is nil", false, binding, func(unsent func(error) error) error {
 		auth := s.brokerStageAuthorization(status)
 		if !auth.Allowed {
 			return unsent(tradingBlockersError(auth.Blockers))
@@ -504,10 +555,6 @@ func (s *Server) sendBoundStagedOrder(ctx context.Context, binding brokerWriteTr
 			return s.recordStagedOrderID(order.OrderRef, order.OrderID)
 		})
 	})
-	if err != nil && !entered {
-		return unsent(err)
-	}
-	return err
 }
 
 func (s *Server) handleStagingStatus(ctx context.Context, _ *rpc.Request) (*rpc.StagingStatus, error) {
