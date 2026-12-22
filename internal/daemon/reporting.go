@@ -414,7 +414,7 @@ func reportingValidationFailureAction(reason, brokerCode string, now time.Time) 
 		return "IBKR's Flex Web Service is in its scheduled Saturday maintenance window (code 1025). Keep the active query and run canary setup reporting again after maintenance."
 	}
 	if brokerCode == "1025" {
-		return "IBKR returned an undocumented Flex response (code 1025); review Flex Web Service and Activity Flex Query configuration, or try again shortly."
+		return "IBKR has paused Flex requests after too many failed attempts (code 1025). Your token and Query ID may be fine: wait a few hours without retrying, then test once more. IBKR does not say how long the pause lasts, and further attempts can prolong it."
 	}
 	switch reason {
 	case rpc.ReconReportReasonServiceInactive:
@@ -495,7 +495,7 @@ func setReportingOverallStatus(result *rpc.ReportingStatusResult, evidenceLoadFa
 		return
 	case result.Broker.BrokerCode == "1025":
 		result.State, result.Reason = rpc.ReportingStateActionRequired, rpc.ReportingReasonBrokerResponseUndocumented
-		result.Action = "IBKR returned an undocumented Flex response; review Flex Web Service/query configuration or contact IBKR."
+		result.Action = "IBKR has paused Flex requests after too many failed attempts (code 1025). Canary asks again by itself; do not repeat the setup meanwhile."
 		return
 	case len(result.MissingRequirements) > 0:
 		result.State, result.Reason = rpc.ReportingStateActionRequired, rpc.ReportingReasonFlexQueryIncomplete

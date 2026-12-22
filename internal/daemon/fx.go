@@ -358,6 +358,7 @@ func (s *Server) startFXWorker(ctx context.Context) {
 		defer func() { s.flex.fxMu.Lock(); s.flex.fxRunning = false; s.flex.fxWorker = false; s.flex.fxMu.Unlock() }()
 		for ctx.Err() == nil {
 			delay := time.Duration(0)
+			parked := false
 			attemptedDay := ""
 			query := s.flexEvidenceSelection().ActiveQueryFingerprint
 			if query != activeQuery {
@@ -417,7 +418,10 @@ func (s *Server) startFXWorker(ctx context.Context) {
 				// projection failure or a context error: no broker values.
 				var changed bool
 				delay, changed = backoff.fail(s.flex.fxReason)
-				if changed {
+				parked, delay = fxFailureWait(err, delay)
+				if parked {
+					s.warnf("FX backfill: %s: %v; stopped until the reporting setup is fixed or the daemon restarts", s.flex.fxReason, err)
+				} else if changed {
 					s.warnf("FX backfill: %s: %v; retrying in %s, then less often while it lasts", s.flex.fxReason, err, delay)
 				} else {
 					s.debugf("FX backfill: %s: %v (failure %d; next in %s)", s.flex.fxReason, err, backoff.failures, delay)
@@ -430,11 +434,16 @@ func (s *Server) startFXWorker(ctx context.Context) {
 			}
 			s.flex.fxMu.Unlock()
 			timer := time.NewTimer(delay)
+			due := timer.C
+			if parked {
+				timer.Stop()
+				due = nil
+			}
 			select {
 			case <-ctx.Done():
 				timer.Stop()
 				return
-			case <-timer.C:
+			case <-due:
 			case <-wake:
 				timer.Stop()
 				attempted = map[string]bool{}
@@ -538,6 +547,29 @@ func (b *fxBackoff) succeed() (int, string) {
 	failures, reason := b.failures, b.reason
 	b.failures, b.reason = 0, ""
 	return failures, reason
+}
+
+// fxLockoutWait is the wait after IBKR answers 1025, too many failed
+// attempts: asking again soon can only add to the count, and the backfill is
+// never urgent.
+const fxLockoutWait = 6 * time.Hour
+
+// fxFailureWait adjusts the backfill's wait after one failure. A failure no
+// retry can cure (an expired or invalid token, a service switched off) parks
+// the worker until the owner's backfill or a daemon restart, which a new token
+// brings: every further request counts as a failed attempt at IBKR, which
+// then locks the account's Flex service, for a new token too.
+func fxFailureWait(err error, delay time.Duration) (parked bool, wait time.Duration) {
+	failure, ok := errors.AsType[*flexFetchFailure](err)
+	switch {
+	case !ok:
+		return false, delay
+	case !failure.retryable:
+		return true, 0
+	case failure.brokerCode == flexCodeTooManyFailures:
+		return false, max(delay, fxLockoutWait)
+	}
+	return false, delay
 }
 
 // fxProjectionFailure names a failed projection refresh without its text: a

@@ -919,12 +919,17 @@ func flexEnvelopeFailure(code string) error {
 		return failure(rpc.ReconReportReasonResponseInvalid, true, "IBKR could not validate the Flex request")
 	case "1021":
 		return failure(rpc.ReconReportReasonReportNotReady, true, "IBKR could not retrieve the Flex report yet")
-	case "1025":
-		return failure(rpc.ReconReportReasonResponseInvalid, true, "IBKR returned an undocumented Flex response")
+	case flexCodeTooManyFailures:
+		return failure(rpc.ReconReportReasonResponseInvalid, true, "IBKR refused the Flex request after too many failed attempts")
 	default:
 		return failure(rpc.ReconReportReasonResponseInvalid, true, "IBKR returned an unrecognized Flex status")
 	}
 }
+
+// flexCodeTooManyFailures is IBKR's "Too many failed attempts": a temporary
+// lockout that a new token does not lift. The service also answers it during
+// its Saturday maintenance (flexSaturdayMaintenance).
+const flexCodeTooManyFailures = "1025"
 
 func normalizeFlexBrokerCode(code string) string {
 	code = strings.TrimSpace(code)

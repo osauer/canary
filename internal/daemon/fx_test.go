@@ -586,3 +586,50 @@ func TestFXProjectionFailureKeepsStoreBlockVisible(t *testing.T) {
 		t.Fatal("successful refresh reported a failure")
 	}
 }
+
+// Each request with a dead token is a failed attempt at IBKR, which then
+// refuses every Flex request, a new token's included. The backfill once
+// repeated an expired token every half hour.
+func TestFXBackfillStopsWhereNoRetryCanHelp(t *testing.T) {
+	const delay = time.Minute
+	for _, tc := range []struct {
+		code   string
+		parked bool
+		wait   time.Duration
+	}{
+		{"1011", true, 0}, {"1012", true, 0}, {"1013", true, 0}, {"1015", true, 0},
+		{"1025", false, fxLockoutWait},
+		{"1009", false, delay}, {"1018", false, delay}, {"1021", false, delay},
+	} {
+		if parked, wait := fxFailureWait(flexEnvelopeFailure(tc.code), delay); parked != tc.parked || wait != tc.wait {
+			t.Errorf("code %s: parked %v, wait %s; want %v, %s", tc.code, parked, wait, tc.parked, tc.wait)
+		}
+	}
+	if parked, wait := fxFailureWait(errFXInventoryChanged, delay); parked || wait != delay {
+		t.Errorf("a local read failure: parked %v, wait %s", parked, wait)
+	}
+}
+
+// The worker itself asks once with an expired token, says so, and still
+// answers the owner's own backfill.
+func TestFXWorkerParksOnAnExpiredToken(t *testing.T) {
+	h := newFXWorkerHarness(t)
+	h.s.testSeams.flexRawDateRangeLockedFn = func(context.Context, time.Time, time.Time, int, string, string) ([]byte, error) {
+		h.fetched <- struct{}{}
+		return nil, flexEnvelopeFailure("1012")
+	}
+	h.firstTick(t)
+	deadline := time.Now().Add(10 * time.Second)
+	for !strings.Contains(h.log.String(), "stopped until the reporting setup is fixed") {
+		if time.Now().After(deadline) {
+			t.Fatalf("no parked line: %q", h.log.String())
+		}
+		time.Sleep(5 * time.Millisecond)
+	}
+	h.s.startFXWorker(t.Context())
+	select {
+	case <-h.fetched:
+	case <-time.After(10 * time.Second):
+		t.Fatal("the owner's backfill did not wake a parked worker")
+	}
+}
