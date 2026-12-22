@@ -23,6 +23,11 @@ import (
 
 const maxRevisionSubscribers = 8
 
+// revisionBookPause is the least time between two book comparisons a moving
+// display causes. The display changes with every broker message, and one
+// comparison copies the book and reads the order journal.
+const revisionBookPause = 250 * time.Millisecond
+
 type revisionRun struct {
 	cancel context.CancelFunc
 	done   chan struct{}
@@ -232,6 +237,13 @@ func (s *Server) handleRevisionsSubscribe(parent context.Context, req *rpc.Reque
 			return
 		case <-run.wake:
 		case <-displayChanged:
+			pause := time.NewTimer(revisionBookPause)
+			select {
+			case <-ctx.Done():
+				pause.Stop()
+				return
+			case <-pause.C:
+			}
 			if nextDigest := s.currentBookRevisionDigest(); nextDigest != prevBookDigest {
 				prevBookDigest = nextDigest
 				s.noteSurfaceRevision("account", "positions", "orders", "proposals", "rules", "brief")
@@ -289,6 +301,9 @@ func (s *Server) currentRevisionScope() rpc.AccountDataScope {
 // engine generation, ignoring quote bid/ask ticks so revisions.subscribe wakes
 // observers on real state changes rather than market-data ticks.
 func (s *Server) currentBookRevisionDigest() string {
+	if hook := s.testSeams.revisionBookCheckForTest; hook != nil {
+		hook()
+	}
 	h := sha256.New()
 	scope := s.currentRevisionScope()
 	_, _ = h.Write([]byte(scope.Broker + "|" + scope.AccountID + "|" + scope.AccountMode + "\n"))

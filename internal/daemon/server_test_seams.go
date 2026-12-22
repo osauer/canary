@@ -193,4 +193,7 @@ type serverTestSeams struct {
 	// typed source receipts without constructing a broker wire session.
 	stressEvaluationSourceReaderForTest stressEvaluationSourceReader
 	dataHealthObserveTest               func(context.Context, alertShadowDataHealthInput) error
+	// revisionBookCheckForTest observes each book comparison of the revision
+	// stream.
+	revisionBookCheckForTest func()
 }
