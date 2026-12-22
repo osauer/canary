@@ -73,6 +73,7 @@ func BuildComposite(r *rpc.RegimeSnapshotResult) rpc.RegimeComposite {
 	return c
 }
 
+// BuildSummary states in words what the ranked rows show.
 func BuildSummary(r *rpc.RegimeSnapshotResult) rpc.RegimeSummary {
 	if r == nil {
 		return rpc.RegimeSummary{
@@ -341,6 +342,8 @@ func ClusterScheduled(r rpc.RegimeSnapshotResult, cluster string) bool {
 	return ok
 }
 
+// BuildWarnings lists the rows a reader must not lean on. A row whose market
+// is closed on schedule is not a warning.
 func BuildWarnings(r *rpc.RegimeSnapshotResult) []rpc.RegimeWarning {
 	if r == nil {
 		return nil
@@ -571,6 +574,8 @@ func BandForVIX(r rpc.RegimeVIXTerm) string {
 	return classifyVIXTermBand(r.Ratio)
 }
 
+// BandForVolOfVol is the VVIX row's raw band, or empty when the row is
+// unusable.
 func BandForVolOfVol(r rpc.RegimeVolOfVol) string {
 	if r.Status != rpc.RegimeStatusOK && r.Status != rpc.RegimeStatusStale {
 		return ""
@@ -589,6 +594,8 @@ func BandForHYGSPY(r rpc.RegimeHYGSPYDivergence) string {
 	return rpc.HYGSPYCloseBand(r)
 }
 
+// BandForCreditSpreads is the credit row's raw band, or empty when the row is
+// unusable.
 func BandForCreditSpreads(r rpc.RegimeCreditSpreads) string {
 	if r.Status != rpc.RegimeStatusOK && r.Status != rpc.RegimeStatusStale {
 		return ""
@@ -596,6 +603,8 @@ func BandForCreditSpreads(r rpc.RegimeCreditSpreads) string {
 	return classifyCreditSpreadsBand(r)
 }
 
+// BandForFundingStress is the funding row's raw band, or empty when the row is
+// unusable.
 func BandForFundingStress(r rpc.RegimeFundingStress) string {
 	if r.Status != rpc.RegimeStatusOK && r.Status != rpc.RegimeStatusStale {
 		return ""

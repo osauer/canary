@@ -48,6 +48,7 @@ func (g *Gaps) List() []string {
 	return slices.Sorted(maps.Keys(g.refused))
 }
 
+// Refusal returns the broker's refusal for sym, or nil.
 func (g *Gaps) Refusal(sym string) error {
 	g.mu.Lock()
 	defer g.mu.Unlock()

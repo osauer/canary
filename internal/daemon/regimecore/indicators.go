@@ -49,6 +49,7 @@ type StreakIndicator interface {
 	ExitHoldsRed(res *rpc.RegimeSnapshotResult) bool
 }
 
+// StreakIndicators lists every indicator, in the order the rows are served.
 var StreakIndicators = []StreakIndicator{
 	vixTermStreaks{}, volOfVolStreaks{},
 	HYGSPYStreaks{}, creditSpreadsStreaks{}, fundingStressStreaks{}, usdJpyStreaks{},
@@ -382,6 +383,8 @@ func VIX3MTickQuality(observedAt, now time.Time, dataType string) *rpc.Quality {
 	return q
 }
 
+// VIXTermCadenceClass is the freshness of the VIX term row. Both legs must be
+// usable; otherwise it is overdue.
 func VIXTermCadenceClass(res *rpc.RegimeSnapshotResult, nowNY time.Time) string {
 	if res == nil || nowNY.IsZero() {
 		return rpc.RegimeFreshnessOverdue
@@ -460,6 +463,8 @@ func regimeTickQualityClass(quality *rpc.Quality, now time.Time) (string, bool) 
 	}
 }
 
+// GammaCadenceClass is the freshness of the gamma row. A result still
+// computing after the open counts as pending for GammaPublicationWindow.
 func GammaCadenceClass(res *rpc.RegimeSnapshotResult, now time.Time) string {
 	if res == nil || res.GammaZero.Envelope.Result == nil {
 		return rpc.RegimeFreshnessOverdue

@@ -65,6 +65,8 @@ func NewHistoryCache(dir string, logWarnf func(format string, args ...any)) *His
 	}
 }
 
+// UseCoreStore makes daemon.db the only authority; the cache directory is no
+// longer read.
 func (c *HistoryCache) UseCoreStore(store *corestore.Store) error {
 	if c == nil {
 		return fmt.Errorf("regime history cache: nil store")
@@ -79,6 +81,7 @@ func (c *HistoryCache) UseCoreStore(store *corestore.Store) error {
 	return nil
 }
 
+// HistoryCacheDefaultDir is the legacy cache directory.
 func HistoryCacheDefaultDir() (string, error) {
 	if v := os.Getenv("XDG_CACHE_HOME"); v != "" {
 		return filepath.Join(v, "ibkr", "regime-history"), nil
@@ -90,6 +93,8 @@ func HistoryCacheDefaultDir() (string, error) {
 	return filepath.Join(home, ".cache", "ibkr", "regime-history"), nil
 }
 
+// Fetch returns fresh cached bars or calls fetcher. A failed or thin answer
+// falls back to a recent cached copy.
 func (c *HistoryCache) Fetch(ctx context.Context, sym string, days int, fetcher func(context.Context, string, int) ([]ibkrlib.HistoricalBar, error)) ([]ibkrlib.HistoricalBar, error) {
 	if c == nil {
 		return fetcher(ctx, sym, days)
@@ -143,6 +148,9 @@ func newestHistoryBarLabel(bars []ibkrlib.HistoricalBar) string {
 	return "unknown"
 }
 
+// CachedUsable returns the cached bars when they are recent enough: fetched
+// recently if requireFreshFetch, otherwise with a last bar young enough to
+// fall back on.
 func (c *HistoryCache) CachedUsable(sym string, days int, now time.Time, requireFreshFetch bool) ([]ibkrlib.HistoricalBar, bool) {
 	entry, ok := c.Get(sym, days)
 	if !ok || len(entry.Bars) == 0 {
@@ -157,6 +165,7 @@ func (c *HistoryCache) CachedUsable(sym string, days int, now time.Time, require
 	return cloneHistoricalBars(entry.Bars), true
 }
 
+// Get returns a copy of the cached entry, whatever its age.
 func (c *HistoryCache) Get(sym string, days int) (regimeHistoryCacheEntry, bool) {
 	key := c.key(sym, days)
 	c.mu.Lock()
@@ -172,6 +181,7 @@ func (c *HistoryCache) Get(sym string, days int) (regimeHistoryCacheEntry, bool)
 	return cloneRegimeHistoryEntry(entry), true
 }
 
+// Put stores bars fetched at fetchedAt; an empty set is ignored.
 func (c *HistoryCache) Put(sym string, days int, bars []ibkrlib.HistoricalBar, fetchedAt time.Time) {
 	if len(bars) == 0 {
 		return
@@ -297,6 +307,8 @@ func regimeHistoryCacheKey(sym string, days int) string {
 	return fmt.Sprintf("%s-%dd", normSym(sym), days)
 }
 
+// HistoryMinBars is the fewest bars a request for days must return to count as
+// an answer.
 func HistoryMinBars(days int) int {
 	switch {
 	case days >= 365:
@@ -330,4 +342,12 @@ func cloneHistoricalBars(bars []ibkrlib.HistoricalBar) []ibkrlib.HistoricalBar {
 		return nil
 	}
 	return slices.Clone(bars)
+}
+
+// SetOpenD keeps this cache's bars under OpenD's own keys and source label,
+// apart from IBKR's.
+func (c *HistoryCache) SetOpenD(v bool) {
+	c.mu.Lock()
+	c.opend = v
+	c.mu.Unlock()
 }

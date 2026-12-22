@@ -52,6 +52,8 @@ type SnapshotPublication struct {
 	Fingerprint rpc.Fingerprint
 }
 
+// SnapshotAfterPublishFunc commits evidence that depends on a publication,
+// after daemon.db has accepted it.
 type SnapshotAfterPublishFunc func(context.Context, SnapshotPublication) error
 
 // SnapshotRefreshFunc acquires and fully composes one candidate regime
@@ -62,6 +64,8 @@ type SnapshotAfterPublishFunc func(context.Context, SnapshotPublication) error
 // daemon-side evidence that must not get ahead of daemon.db authority.
 type SnapshotRefreshFunc func(context.Context) (*rpc.RegimeSnapshotResult, bool, SnapshotAfterPublishFunc, error)
 
+// SnapshotCacheOptions are the settings a SnapshotCache cannot choose for
+// itself.
 type SnapshotCacheOptions struct {
 	// FreshFor is an operational cache window supplied by the daemon. It is
 	// intentionally not defaulted here: choosing it belongs with the existing
@@ -585,6 +589,8 @@ func (cache *SnapshotCache) resolveSnapshotCommit(
 		fmt.Errorf("resolve regime snapshot commit: persisted revision %d does not match expected %d", persisted.Revision, expectedRevision+1))
 }
 
+// ProjectionFailure reports whether evidence derived from a published snapshot
+// still has to be repaired, and for which revision.
 func (cache *SnapshotCache) ProjectionFailure() (bool, int64) {
 	if cache == nil {
 		return false, 0
@@ -594,6 +600,8 @@ func (cache *SnapshotCache) ProjectionFailure() (bool, int64) {
 	return cache.projectionPending, cache.projectionRevision
 }
 
+// MarkProjectionRepaired clears a pending repair and refuses a revision other
+// than the pending one. With nothing pending it does nothing.
 func (cache *SnapshotCache) MarkProjectionRepaired(revision int64) error {
 	if cache == nil {
 		return errors.New("regime snapshot cache is unavailable")
@@ -638,6 +646,8 @@ func (cache *SnapshotCache) viewStateLocked(now time.Time) (SnapshotCacheView, [
 	return view, bytes.Clone(cache.raw)
 }
 
+// MaterializeSnapshotCacheView decodes the stored document into view and
+// stamps what is derived at serve time.
 func MaterializeSnapshotCacheView(view SnapshotCacheView, raw []byte) (SnapshotCacheView, error) {
 	if len(raw) == 0 {
 		return view, nil
@@ -709,6 +719,7 @@ func (cache *SnapshotCache) recoverClockLocked(now time.Time) {
 	}
 }
 
+// ClearFailureBackoff lets the next refresh run at once.
 func (cache *SnapshotCache) ClearFailureBackoff() {
 	if cache == nil {
 		return
@@ -727,6 +738,8 @@ func (cache *SnapshotCache) refreshDueLocked(now time.Time) bool {
 	return !now.Before(cache.lastAttemptAt.Add(cache.failureRetryAfter))
 }
 
+// EncodeSnapshotDocument returns the document to store, without response-only
+// fields, and its fingerprint.
 func EncodeSnapshotDocument(snapshot *rpc.RegimeSnapshotResult) ([]byte, rpc.Fingerprint, error) {
 	if snapshot == nil {
 		return nil, rpc.Fingerprint{}, errors.New("regime snapshot is nil")
@@ -851,4 +864,9 @@ func validateRegimeSnapshotShape(snapshot *rpc.RegimeSnapshotResult) error {
 		}
 	}
 	return nil
+}
+
+// NewSnapshotCacheUnavailableError constructs a wrapped SnapshotCacheUnavailable error.
+func NewSnapshotCacheUnavailableError(cause error) error {
+	return &SnapshotCacheUnavailable{cause: cause}
 }

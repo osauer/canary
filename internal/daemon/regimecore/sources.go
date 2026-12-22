@@ -22,6 +22,7 @@ import (
 	"github.com/osauer/canary/v4/internal/publichttp"
 )
 
+// SeriesPoint is one dated observation of a public series.
 type SeriesPoint struct {
 	Date  time.Time
 	Value float64
@@ -48,6 +49,8 @@ func fetchFREDSeries(ctx context.Context, seriesID string) ([]SeriesPoint, error
 	return FetchCSVSeries(ctx, u, seriesID, "2006-01-02")
 }
 
+// FetchOfficialRegimeSeries fetches a series from its publisher: the Federal
+// Reserve, the Treasury or FRED.
 func FetchOfficialRegimeSeries(ctx context.Context, seriesID string) ([]SeriesPoint, error) {
 	switch seriesID {
 	case FREDSeriesCP3M:
@@ -59,6 +62,7 @@ func FetchOfficialRegimeSeries(ctx context.Context, seriesID string) ([]SeriesPo
 	}
 }
 
+// FetchCBOEVVIXSeries fetches Cboe's daily VVIX closes.
 func FetchCBOEVVIXSeries(ctx context.Context) ([]SeriesPoint, error) {
 	const u = "https://cdn.cboe.com/api/global/us_indices/daily_prices/VVIX_History.csv"
 	return FetchCSVSeries(ctx, u, "VVIX", "01/02/2006")
@@ -69,12 +73,14 @@ func FetchCBOEVVIXSeries(ctx context.Context) ([]SeriesPoint, error) {
 // observation: unlike a gateway quote the value carries a real session date.
 var cboeVIX3MHistoryURL = "https://cdn.cboe.com/api/global/us_indices/daily_prices/VIX3M_History.csv"
 
+// FetchCBOEVIX3MSeries fetches Cboe's daily VIX3M closes.
 func FetchCBOEVIX3MSeries(ctx context.Context) ([]SeriesPoint, error) {
 	return FetchCSVSeries(ctx, cboeVIX3MHistoryURL, "CLOSE", "01/02/2006")
 }
 
 var fedCommercialPaperRatesURL = "https://www.federalreserve.gov/datadownload/Output.aspx?rel=CP&series=593ce926936cbd64b3c79b960a792b85&lastobs=270&from=&to=&filetype=csv&label=include&layout=seriescolumn&type=package"
 
+// TreasuryBillRatesXMLURL is the Treasury feed for one YYYYMM month.
 var TreasuryBillRatesXMLURL = func(month string) string {
 	return "https://home.treasury.gov/resource-center/data-chart-center/interest-rates/pages/xml?data=daily_treasury_bill_rates&field_tdr_date_value_month=" + url.QueryEscape(month)
 }
@@ -155,6 +161,9 @@ func parseFedDDPSeriesCSV(r io.Reader, valueColumn string) ([]SeriesPoint, error
 	return out, nil
 }
 
+// FetchTreasury13WeekBill fetches the 13-week bill rate for the previous and
+// current month. Either month failing fails the read, except that the current
+// month may still be empty.
 func FetchTreasury13WeekBill(ctx context.Context) ([]SeriesPoint, error) {
 	// The previous AND current month merge into one series. The funding
 	// row's five-publication replay walks the sparse CP leg across month
@@ -217,6 +226,7 @@ func FetchTreasury13WeekBill(ctx context.Context) ([]SeriesPoint, error) {
 	return merged, nil
 }
 
+// TreasuryBillMonths returns the previous and current UTC month as YYYYMM.
 func TreasuryBillMonths(now time.Time) [2]string {
 	now = now.UTC()
 	// Subtract from day one: March 31 minus one month normalizes to March 3,
@@ -297,6 +307,7 @@ func parseTreasury13WeekBillXML(r io.Reader) ([]SeriesPoint, error) {
 // print yet. FetchTreasury13WeekBill tolerates it for the current month only.
 var errTreasuryMonthEmpty = errors.New("treasury XML contained no usable 13-week bill observations")
 
+// FetchCSVSeries reads one column of a published CSV as a dated series.
 func FetchCSVSeries(ctx context.Context, endpoint, valueColumn, dateLayout string) ([]SeriesPoint, error) {
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, endpoint, nil)
 	if err != nil {
@@ -369,6 +380,7 @@ func FetchCSVSeries(ctx context.Context, endpoint, valueColumn, dateLayout strin
 	return out, nil
 }
 
+// LatestSeriesPoint returns the last observation.
 func LatestSeriesPoint(points []SeriesPoint) (SeriesPoint, bool) {
 	if len(points) == 0 {
 		return SeriesPoint{}, false
@@ -376,6 +388,8 @@ func LatestSeriesPoint(points []SeriesPoint) (SeriesPoint, bool) {
 	return points[len(points)-1], true
 }
 
+// LaggedSeriesPoint returns the observation observationsBack before the last.
+// It counts publications, not days.
 func LaggedSeriesPoint(points []SeriesPoint, observationsBack int) (SeriesPoint, bool) {
 	if observationsBack < 0 || len(points) <= observationsBack {
 		return SeriesPoint{}, false
@@ -400,6 +414,7 @@ func LatestSeriesPointAtOrBefore(points []SeriesPoint, day time.Time, slackDays 
 	return SeriesPoint{}, false
 }
 
+// SeriesObservationAge is the time since date; zero when date is unset.
 func SeriesObservationAge(date time.Time, now time.Time) time.Duration {
 	if date.IsZero() {
 		return 0

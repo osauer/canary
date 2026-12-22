@@ -577,6 +577,8 @@ func classifyCreditSpreadsBand(r rpc.RegimeCreditSpreads) string {
 // rise is a data defect and holds amber, matching vvix_daily_v3.
 const fundingRise5Bps = 10.0
 
+// ClassifyFundingStressBand bands the commercial paper spread over bills by
+// level and by its rise over five publications. No spread, no band.
 func ClassifyFundingStressBand(spreadBps, rise5Bps *float64) string {
 	if spreadBps == nil {
 		return ""
@@ -771,4 +773,11 @@ func NYTradingSessionKey(nowNY time.Time) string {
 		}
 	}
 	return nowNY.Format("2006-01-02")
+}
+
+// SavePublicationContext persists the streaks as part of publication.
+func (s *StreakStore) SavePublicationContext(ctx context.Context, publication SnapshotPublication) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.saveLockedContextPublication(ctx, publication)
 }

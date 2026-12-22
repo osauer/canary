@@ -1,6 +1,9 @@
 // Copyright (c) 2026 Oliver Sauer
 // SPDX-License-Identifier: MIT
 
+// Package integration runs the built canary binary: daemon lifecycle, restart,
+// policy files and both broker kinds. The default run is hermetic; `make
+// test-integration-live` needs a reachable Gateway and fails without one.
 package integration
 
 import (

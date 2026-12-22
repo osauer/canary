@@ -68,6 +68,8 @@ type earningsTerminalImportDocument struct {
 	Contracts  []TerminalRecord `json:"contracts"`
 }
 
+// TerminalRecord is reviewed evidence that a contract's issuer no longer
+// reports earnings. It lapses at RevalidateAfter.
 type TerminalRecord struct {
 	Contract        TerminalContract    `json:"contract"`
 	Issuer          string              `json:"issuer"`
@@ -79,6 +81,7 @@ type TerminalRecord struct {
 	Evidence        []TerminalReference `json:"evidence"`
 }
 
+// TerminalContract is the exact contract a TerminalRecord speaks for.
 type TerminalContract struct {
 	ConID   int    `json:"con_id"`
 	Symbol  string `json:"symbol"`
@@ -141,6 +144,8 @@ type TerminalStore struct {
 	importCheckedAt time.Time
 }
 
+// NewTerminalStore returns an empty store. UseCoreStore loads it from
+// daemon.db, after importing importPath if one is set.
 func NewTerminalStore(importPath string) *TerminalStore {
 	return &TerminalStore{importPath: strings.TrimSpace(importPath), byConID: map[int]earningsTerminalStored{}}
 }
@@ -733,6 +738,7 @@ func earningsTerminalSECReferenceMatchesCIK(referenceURL, cik string) bool {
 	return normalize(pathCIK) == normalize(cik)
 }
 
+// TerminalMatch is the outcome of looking one contract up.
 type TerminalMatch struct {
 	Info   rpc.EarningsTerminalInfo
 	Status string
@@ -800,6 +806,7 @@ func projectEarningsTerminalReferences(in []TerminalReference) []rpc.EarningsEvi
 	return out
 }
 
+// TerminalRecordFingerprint identifies a record by its content.
 func TerminalRecordFingerprint(record TerminalRecord) string {
 	raw, _ := json.Marshal(record)
 	sum := sha256.Sum256(raw)

@@ -71,10 +71,12 @@ func orderViewKey(view rpc.OrderView) string {
 	return ""
 }
 
+// SetWarnLog installs the warning logger. Call it before the first evaluation.
 func (c *Composer) SetWarnLog(warnf func(format string, args ...any)) {
 	c.warnf = warnf
 }
 
+// Authority returns the opaque identity of the scope, safe to publish.
 func (s BrokerScope) Authority() string {
 	return s.authority
 }

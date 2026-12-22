@@ -32,6 +32,8 @@ const (
 	OICarryMaxAge = 96 * time.Hour
 )
 
+// OpenInterestStore keeps the last observed open interest per option leg, for
+// the hours when the broker serves none.
 type OpenInterestStore struct {
 	mu        sync.Mutex
 	dir       string // sealed legacy cache; never used after UseCoreStore
@@ -44,6 +46,7 @@ type gammaOIStateEnvelope struct {
 	Contracts map[string]OIRecord `json:"contracts"`
 }
 
+// OIRecord is one leg's open interest and when it was observed.
 type OIRecord struct {
 	Underlying    string    `json:"underlying"`
 	TradingClass  string    `json:"trading_class"`
@@ -58,10 +61,13 @@ type OIRecord struct {
 	GatewaySource string    `json:"gateway_source,omitempty"`
 }
 
+// NewOpenInterestStore returns a store over the legacy cache directory dir
+// until UseCoreStore attaches daemon.db.
 func NewOpenInterestStore(dir string) *OpenInterestStore {
 	return &OpenInterestStore{dir: dir}
 }
 
+// UseCoreStore makes daemon.db the only authority; dir is no longer read.
 func (s *OpenInterestStore) UseCoreStore(store *corestore.Store) error {
 	if s == nil {
 		return errors.New("gamma OI: nil store")
@@ -75,6 +81,7 @@ func (s *OpenInterestStore) UseCoreStore(store *corestore.Store) error {
 	return nil
 }
 
+// OIKey identifies one option leg across sessions.
 func OIKey(underlying, tradingClass, expiryYMD string, strike float64, right string) string {
 	return strings.ToUpper(strings.TrimSpace(underlying)) + "|" +
 		strings.ToUpper(strings.TrimSpace(tradingClass)) + "|" +
@@ -83,6 +90,7 @@ func OIKey(underlying, tradingClass, expiryYMD string, strike float64, right str
 		strings.ToUpper(strings.TrimSpace(right))
 }
 
+// OIRecordForLeg builds the record of one observation.
 func OIRecordForLeg(underlying, tradingClass, expiryYMD string, strike float64, right string, oi int64, observedAt time.Time) OIRecord {
 	underlying = strings.ToUpper(strings.TrimSpace(underlying))
 	tradingClass = strings.ToUpper(strings.TrimSpace(tradingClass))
@@ -102,6 +110,8 @@ func OIRecordForLeg(underlying, tradingClass, expiryYMD string, strike float64, 
 	}
 }
 
+// Load returns the stored records by OIKey. The caller applies ValidCarriedOI
+// before using one.
 func (s *OpenInterestStore) Load() (map[string]OIRecord, error) {
 	if s == nil {
 		return nil, nil
@@ -144,6 +154,8 @@ func (s *OpenInterestStore) loadLocked() (map[string]OIRecord, error) {
 	return env.Contracts, nil
 }
 
+// SaveMerged merges updates into the stored records, keeping the newer of two,
+// and deletes records ValidCarriedOI would refuse as of the newest update.
 func (s *OpenInterestStore) SaveMerged(updates map[string]OIRecord) error {
 	if s == nil || len(updates) == 0 {
 		return nil
@@ -224,6 +236,8 @@ func (s *OpenInterestStore) SaveMerged(updates map[string]OIRecord) error {
 	return WriteAtomicJSON(s.dir, OIStateFilename, env)
 }
 
+// ValidCarriedOI reports whether rec may still stand in for a live reading:
+// recent enough, not from the future, and its contract not settled.
 func ValidCarriedOI(rec OIRecord, now time.Time) bool {
 	if rec.ObservedAt.IsZero() || now.IsZero() || now.Before(rec.ObservedAt) {
 		return false
@@ -244,6 +258,7 @@ func ValidCarriedOI(rec OIRecord, now time.Time) bool {
 	return now.In(loc).Before(settlement)
 }
 
+// WriteAtomicJSON replaces dir/name with v, never leaving a partial file.
 func WriteAtomicJSON(dir, name string, v any) error {
 	if err := os.MkdirAll(dir, 0o755); err != nil {
 		return fmt.Errorf("mkdir %s: %w", dir, err)

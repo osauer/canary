@@ -53,6 +53,8 @@ const (
 
 const ReadBar = ReadBarMinutes * time.Minute
 
+// ReadThresholds returns every threshold a market read used, so the reading
+// can be checked.
 func ReadThresholds() rpc.MarketReadThresholds {
 	return rpc.MarketReadThresholds{
 		Heuristic: true, BarMinutes: ReadBarMinutes, HoldBars: ReadHoldBars,

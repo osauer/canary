@@ -53,6 +53,7 @@ func briefMonthlyPulseRollupState(status string) rpc.BriefRowState {
 	}
 }
 
+// UnavailableState marks a row unavailable and says why.
 func UnavailableState(detail string) rpc.BriefRowState {
 	if strings.TrimSpace(detail) == "" {
 		detail = "unavailable"
@@ -60,6 +61,7 @@ func UnavailableState(detail string) rpc.BriefRowState {
 	return rpc.BriefRowState{Status: rpc.BriefStatusUnavailable, Detail: detail}
 }
 
+// PluralNoun returns noun, with an s unless count is one.
 func PluralNoun(count int, noun string) string {
 	if count == 1 {
 		return noun

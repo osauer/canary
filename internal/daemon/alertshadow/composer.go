@@ -272,6 +272,7 @@ type ProtectionInput struct {
 	Automatic []AutomaticNotice
 }
 
+// GatewayPhase is the connection state a data-health evaluation was made in.
 type GatewayPhase string
 
 const (
@@ -292,6 +293,8 @@ type DataHealthInput struct {
 	OpportunitiesExpected bool
 }
 
+// SourceBatch is one source's complete evaluation: how far it can be trusted,
+// how long it stays fresh, and the conditions it observed.
 type SourceBatch struct {
 	Source                      rpc.AlertSource
 	Status                      string
@@ -378,6 +381,7 @@ type alertShadowSourceMetrics struct {
 	TimeToObserveMax     time.Duration `json:"time_to_observe_max"`
 }
 
+// NewComposer returns a composer that records episodes in registry.
 func NewComposer(registry *EpisodeRegistry) *Composer {
 	return &Composer{registry: registry, now: time.Now, scopes: make(map[string]*alertShadowScopeState)}
 }
@@ -397,6 +401,8 @@ func defaultAlertShadowSources(scope BrokerScope) map[rpc.AlertSource]SourceBatc
 	return out
 }
 
+// NewBrokerScope binds alert evidence to one account and trading mode. It
+// refuses a scope without a concrete account and a paper or live mode.
 func NewBrokerScope(scope stateio.BrokerScope) (BrokerScope, error) {
 	if !brokerScopeConcrete(scope) {
 		return BrokerScope{}, errors.New("alert producer broker scope is not concrete")
@@ -844,6 +850,8 @@ func (c *Composer) Snapshot(scope BrokerScope) (rpc.AlertCandidateSnapshot, bool
 	return snapshot, true, err
 }
 
+// Status reports, per expected source, what the last evaluation in scope
+// found.
 func (c *Composer) Status(scope BrokerScope) alertShadowStatusReport {
 	report := alertShadowStatusReport{ExpectedSources: ExpectedSourceSlice(), HumanPrecision: alertShadowHumanLabelUnlabelled,
 		HumanRecall: alertShadowHumanLabelUnlabelled, Sources: make([]alertShadowSourceStatus, 0, len(alertShadowExpectedSources))}
@@ -1272,6 +1280,8 @@ func alertShadowCoverage(asOf time.Time, sources map[rpc.AlertSource]SourceBatch
 	return coverage
 }
 
+// ExpectedSourceSlice returns a copy of the sources that must all report
+// before coverage is complete.
 func ExpectedSourceSlice() []rpc.AlertSource {
 	out := make([]rpc.AlertSource, len(alertShadowExpectedSources))
 	copy(out, alertShadowExpectedSources[:])
@@ -1360,6 +1370,10 @@ func alertShadowMapRegime(scope BrokerScope, result rpc.RegimeSnapshotResult, ob
 	return batch
 }
 
+// RegimeEvidence judges whether a regime snapshot may speak for the market.
+// valid is false when the snapshot is malformed: a fingerprint, timestamp or
+// source-health row does not check out. covered is false when it is genuine
+// but too weak or old to rely on.
 func RegimeEvidence(result rpc.RegimeSnapshotResult, observedAt time.Time) (valid, covered bool, health rpc.AlertEvidenceHealth, reason string, evidenceAsOf time.Time, lifecycle rpc.LifecycleState) {
 	if result.AsOf.IsZero() || result.AsOf.After(observedAt) || result.Fingerprint.Version != rpc.RegimeFingerprintVersion ||
 		!ValidRegistryFingerprint(result.Fingerprint.Key) || result.Fingerprint != rpc.BuildRegimeFingerprint(&result) ||
@@ -1588,6 +1602,9 @@ type alertShadowProtectionFact struct {
 	Orders     []alertShadowProtectionOrderFact `json:"orders"`
 }
 
+// MapProtection maps journaled API orders that no longer match the position
+// onto observations, and adds one for each pre-authorised submission waiting
+// to be sent.
 func MapProtection(input ProtectionInput, observedAt time.Time) SourceBatch {
 	policyFingerprint := stateio.OpaqueIdentity("alert-shadow-protection-policy", "api-order-orphan-reconcile-v2")
 	evidenceAsOf := input.EvidenceAsOf.UTC()
@@ -1943,6 +1960,8 @@ func sortAlertShadowProtectionOrderFacts(facts []alertShadowProtectionOrderFact)
 	})
 }
 
+// DataHealthFact is one degraded root, reduced to what identifies the
+// condition.
 type DataHealthFact struct {
 	Root         string    `json:"root"`
 	Status       string    `json:"status"`
@@ -2016,6 +2035,9 @@ func alertShadowMapDataHealth(input DataHealthInput, observedAt time.Time) Sourc
 	return batch
 }
 
+// DataHealthFacts reduces an evaluation to its degraded roots, a reason, and
+// whether it is valid and current. While the gateway is connecting it is valid
+// but not current.
 func DataHealthFacts(input DataHealthInput) ([]DataHealthFact, string, bool, bool) {
 	if input.AsOf.IsZero() {
 		return nil, alertShadowReasonSourceTimeInvalid, false, false
@@ -2217,6 +2239,7 @@ func alertShadowDataHealthSemanticFacts(facts []DataHealthFact) []alertShadowDat
 	return out
 }
 
+// DataHealthPresentationCode names the copy a degraded root is shown with.
 func DataHealthPresentationCode(root string) rpc.AlertPresentationCode {
 	switch root {
 	case "gateway":
@@ -2498,6 +2521,9 @@ func alertShadowStressSeverity(severity risk.SignalSeverity) (rpc.AlertSeverity,
 	}
 }
 
+// MapRulebook maps the rulebook's rows onto observations. A not-evaluated row
+// that RulebookSafeNotEvaluated rejects makes the whole source an error; an
+// unknown row only leaves its own rule uncovered.
 func MapRulebook(scope BrokerScope, result rpc.RulesResult, observedAt time.Time) SourceBatch {
 	batch := SourceBatch{
 		Source: rpc.AlertSourceRulebook, Status: alertShadowStatusUnavailable, Reason: alertShadowReasonSourceHealthUnavailable,
@@ -2768,6 +2794,8 @@ var RulebookHealthRelevance = map[string][]string{
 	risk.RuleEarningsPremiumFreeze: {"account", "positions", "earnings"},
 }
 
+// CanonicalRulebookRow returns the published number of rule id, and whether
+// the rule exists.
 func CanonicalRulebookRow(id string) (int, bool) {
 	for _, row := range alertShadowCanonicalRulebookRows {
 		if row.ID == id {
@@ -2824,6 +2852,9 @@ func alertRulebookPresentationCode(id string) rpc.AlertPresentationCode {
 	}
 }
 
+// RulebookSafeNotEvaluated reports whether a row that was not evaluated still
+// proves the rule has nothing to say, such as a premium rule in a book without
+// long options.
 func RulebookSafeNotEvaluated(row risk.RuleRow, result rpc.RulesResult) bool {
 	switch row.ID {
 	case risk.RuleCatalystCoverage, risk.RuleOverwriteEarnings, risk.RuleEarningsSizeFreeze:
@@ -3613,6 +3644,8 @@ func alertShadowProtectionInputFingerprint(input ProtectionInput) (string, error
 		input.OrderSnapshotComplete, rows, facts, valid, automatic})
 }
 
+// DataHealthInputFingerprint identifies the content of an evaluation, so an
+// unchanged one is recognised.
 func DataHealthInputFingerprint(input DataHealthInput) (string, error) {
 	type subsystem struct {
 		Name   string `json:"name"`

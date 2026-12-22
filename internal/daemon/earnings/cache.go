@@ -106,6 +106,7 @@ const (
 	IdentityUnknown       = "unknown"
 )
 
+// Entry is one provider's next earnings date.
 type Entry struct {
 	// Date is the next earnings date, YYYY-MM-DD (ET calendar date).
 	Date string `json:"date"`
@@ -128,6 +129,8 @@ type earningsPersistEnvelope struct {
 	Symbols map[string]SymbolState `json:"symbols"`
 }
 
+// ProviderAttempt is the outcome of one fetch, with its failure and when the
+// next one is due.
 type ProviderAttempt struct {
 	Status                string             `json:"status"`
 	Entry                 *Entry             `json:"entry,omitempty"`
@@ -138,6 +141,8 @@ type ProviderAttempt struct {
 	ParserContractVersion int                `json:"parser_contract_version,omitempty"`
 }
 
+// ProviderState keeps a provider's last attempt beside its last good entry, so
+// a failed fetch never erases a date.
 type ProviderState struct {
 	LastAttempt ProviderAttempt `json:"last_attempt"`
 	LastGood    *Entry          `json:"last_good,omitempty"`
@@ -185,6 +190,8 @@ type Resolution struct {
 	Stale  bool   `json:"stale,omitempty"`
 }
 
+// SymbolState is one symbol's provider states, broker identity check and their
+// resolution. Past published dates are kept separately, in Cache.events.
 type SymbolState struct {
 	Resolution Resolution               `json:"resolution"`
 	Providers  map[string]ProviderState `json:"providers"`
@@ -259,6 +266,8 @@ type Event struct {
 	WithdrawnAt *time.Time
 }
 
+// ProviderFetchResult is what a provider fetch returns before the cache
+// schedules the next one.
 type ProviderFetchResult struct {
 	Status  string
 	Entry   Entry
@@ -269,20 +278,28 @@ type ProviderFetchResult struct {
 // allowlisted data in Result; raw upstream text never enters persistence/RPC.
 type ProviderFetcher func(context.Context, string) (ProviderFetchResult, error)
 
+// IdentityFetchResult says whether the broker's contract details describe an
+// issuer. RetainProof keeps an earlier proof in force when this attempt
+// failed.
 type IdentityFetchResult struct {
 	Outcome     string
 	Failure     *rpc.SourceFailure
 	RetainProof bool
 }
 
+// IdentityFetcher asks the broker about one symbol and contract ID.
 type IdentityFetcher func(context.Context, string, int) (IdentityFetchResult, error)
 
+// RefreshTarget names one symbol to refresh and the contract that identifies
+// it.
 type RefreshTarget struct {
 	Symbol  string
 	ConID   int
 	SecType string
 }
 
+// Cache is the earnings authority. It is safe for concurrent use once
+// configured; call SetFetchURL before the first refresh.
 type Cache struct {
 	mu      sync.Mutex
 	symbols map[string]SymbolState
@@ -328,6 +345,7 @@ func NewCacheCold(dir string, logf, debugf func(string, ...any)) *Cache {
 	return c
 }
 
+// NewCacheMemory returns a cache that persists nothing.
 func NewCacheMemory(logf, debugf func(string, ...any)) *Cache {
 	if logf == nil {
 		logf = func(string, ...any) {}
@@ -358,6 +376,8 @@ const (
 	SecondaryNotEntitled SecondaryAccess = "not_entitled"
 )
 
+// SecondaryProbe asks whether the account may read the secondary feed. The
+// cache asks again when the last answer expires.
 type SecondaryProbe func(context.Context) SecondaryAccess
 
 // SetSecondaryEntitlementProbe installs the account check on the secondary
@@ -433,6 +453,7 @@ func (c *Cache) SetSecondaryProvider(provider string, fetch ProviderFetcher) err
 	return nil
 }
 
+// SetIdentityFetcher installs the broker contract lookup.
 func (c *Cache) SetIdentityFetcher(fetch IdentityFetcher) error {
 	if fetch == nil {
 		return errors.New("earnings identity fetch is nil")
@@ -647,6 +668,8 @@ func applyEarningsEventRecords(events []Event, records []corestore.EarningsEvent
 	return out
 }
 
+// KickRefreshTargets starts a background refresh of the targets that are due.
+// A symbol already being fetched is skipped.
 func (c *Cache) KickRefreshTargets(ctx context.Context, targets []RefreshTarget) {
 	now := c.clock()
 	var todo []RefreshTarget
@@ -768,6 +791,9 @@ type earningsCompletedProvider struct {
 	localErr error
 }
 
+// RefreshTarget asks the providers that are due for one symbol and waits for
+// the commit. If nothing is due it does nothing; a failed commit is logged and
+// the result dropped.
 func (c *Cache) RefreshTarget(ctx context.Context, target RefreshTarget) {
 	sym := strings.ToUpper(strings.TrimSpace(target.Symbol))
 	target.Symbol = sym
@@ -1119,6 +1145,7 @@ func (c *Cache) fetchNasdaqProvider(ctx context.Context, sym string) (ProviderFe
 	return TransportFailureResult(rpc.SourceFailureTransportFailed, rpc.SourceFailureStageNasdaqRequest, true, c.clock()), err
 }
 
+// TransportFailureResult is the result of a fetch that got no usable answer.
 func TransportFailureResult(code, stage string, retryable bool, at time.Time) ProviderFetchResult {
 	return ProviderFetchResult{
 		Status:  rpc.EarningsStatusTransportFailure,
@@ -1429,6 +1456,7 @@ func scanUniqueJSONValue(decoder *json.Decoder) error {
 	}
 }
 
+// CalendarDate is now's date in New York, where earnings dates are kept.
 func CalendarDate(now time.Time) string {
 	loc, err := time.LoadLocation("America/New_York")
 	if err == nil {
@@ -1806,6 +1834,8 @@ func opaqueEarningsIdentityObservationID(id int64, fingerprint string) string {
 	return "oid:sha256:" + hex.EncodeToString(sum[:])
 }
 
+// ValidOpaqueIdentityObservationID reports whether value is a well-formed
+// observation ID.
 func ValidOpaqueIdentityObservationID(value string) bool {
 	const prefix = "oid:sha256:"
 	if !strings.HasPrefix(value, prefix) || len(value) != len(prefix)+sha256.Size*2 {
@@ -1836,6 +1866,7 @@ func validEarningsIdentityOutcome(outcome string) bool {
 	}
 }
 
+// ValidSourceFailure reports whether failure is typed and dated.
 func ValidSourceFailure(failure rpc.SourceFailure) bool {
 	return rpc.ValidSourceFailure(&failure) && !failure.FailedAt.IsZero()
 }
@@ -2538,6 +2569,7 @@ func cloneEarningsEntry(entry *Entry) *Entry {
 	return &copyEntry
 }
 
+// CloneTimePointer copies the time; nil stays nil.
 func CloneTimePointer(value *time.Time) *time.Time {
 	if value == nil {
 		return nil

@@ -58,6 +58,7 @@ const (
 var errRiskCapitalScopeUnresolved = errors.New("risk capital state requires one concrete account and mode")
 var errLegacyRiskCapitalScopeUnresolved = errors.New("legacy risk capital safety state has no account binding; refusing to assign it to an account")
 
+// StateFileV1 is the persisted capital state of one account and mode.
 type StateFileV1 struct {
 	Broker    string    `json:"broker,omitempty"`
 	Version   int       `json:"version"`
@@ -108,6 +109,7 @@ type StateFileV1 struct {
 	OwnerSleeve *mandateOwnerSleeveStateV1 `json:"mandate_owner_sleeve,omitempty"`
 }
 
+// CapitalEventV1 is one declared deposit, withdrawal or reconciliation.
 type CapitalEventV1 struct {
 	Version     int       `json:"version"`
 	At          time.Time `json:"at"`
@@ -122,6 +124,7 @@ type CapitalEventV1 struct {
 	CoverageTo time.Time `json:"coverage_to,omitzero"`
 }
 
+// CapitalReconRef names the reconciliation report an event signed off.
 type CapitalReconRef struct {
 	ReportID   string
 	CoverageTo time.Time
@@ -148,6 +151,8 @@ type SQLiteDocument struct {
 	OverrideSeq int         `json:"override_seq,omitempty"`
 }
 
+// Store is the runtime authority for capital facts. Its methods lock for
+// themselves, except AppendRiskPolicyJournal, whose caller holds the lock.
 type Store struct {
 	mu                     sync.Mutex
 	now                    func() time.Time
@@ -187,6 +192,8 @@ type Store struct {
 	saveFailed bool
 }
 
+// BindCore attaches daemon.db and replays its capital events. The daemon must
+// not judge an order before it succeeds.
 func (st *Store) BindCore(ctx context.Context, core *corestore.Store) error {
 	if st == nil || core == nil {
 		return fmt.Errorf("risk capital SQLite authority is unavailable")
@@ -251,6 +258,8 @@ func riskCapitalDocumentScope(doc SQLiteDocument) stateio.BrokerScope {
 	return stateio.RecordScope(doc.State.Broker, strings.ToUpper(strings.TrimSpace(doc.State.AccountID)), mode)
 }
 
+// ScopeKey is the opaque storage key of an account and mode. It refuses a
+// scope without a concrete account and a paper or live mode.
 func ScopeKey(scope stateio.BrokerScope) (string, error) {
 	if !brokerScopeConcrete(scope) {
 		return "", errRiskCapitalScopeUnresolved
@@ -356,6 +365,8 @@ func legacyRiskCapitalEventInputs(ctx context.Context, core *corestore.Store, sc
 	return out, nil
 }
 
+// LoadCoreEventsForScope reads every event of one type in a scope, oldest
+// first.
 func LoadCoreEventsForScope(ctx context.Context, core *corestore.Store, scopeKey, eventType string) ([]corestore.EventRecord, error) {
 	var out []corestore.EventRecord
 	var after int64
@@ -818,6 +829,8 @@ func (st *Store) ObserveWithPnL(equityBase float64, pnl MandatePnLReading, asOf 
 	return st.ObserveWithValuation(equityBase, pnl, asOf, c, scope, recoveryAllowed, nil)
 }
 
+// ObserveWithValuation is ObserveWithValuationAndSession with the options
+// market open.
 func (st *Store) ObserveWithValuation(equityBase float64, pnl MandatePnLReading, asOf time.Time, c *risk.Constitution, scope stateio.BrokerScope, recoveryAllowed bool, valuation *rpc.ReconRuntimeValuation) bool {
 	return st.ObserveWithValuationAndSession(equityBase, pnl, asOf, c, scope, recoveryAllowed, valuation, true)
 }
@@ -1054,6 +1067,9 @@ func (st *Store) CorrectPeak(peakBase float64, peakAsOf time.Time, source, reaso
 	return st.CorrectPeakForScope(peakBase, peakAsOf, source, reason, c, stateio.BrokerScope{})
 }
 
+// CorrectPeakForScope lowers the equity peak to an evidenced value and
+// journals why; a higher peak only comes from an observation. It returns the
+// previous peak and leaves the brake's latch alone.
 func (st *Store) CorrectPeakForScope(peakBase float64, peakAsOf time.Time, source, reason string, c *risk.Constitution, scope stateio.BrokerScope) (float64, error) {
 	reason = strings.TrimSpace(reason)
 	if reason == "" {
@@ -1106,10 +1122,15 @@ func (st *Store) ApplyCapitalEvent(p rpc.CapitalEventParams, origin string, refs
 	return st.ApplyCapitalEventForPolicy(p, origin, nil, refs...)
 }
 
+// ApplyCapitalEventForPolicy is ApplyCapitalEventForPolicyScope without a
+// scope. It works only on a store without daemon.db; with one attached it is
+// refused.
 func (st *Store) ApplyCapitalEventForPolicy(p rpc.CapitalEventParams, origin string, c *risk.Constitution, refs ...*CapitalReconRef) (CapitalEventV1, error) {
 	return st.ApplyCapitalEventForPolicyScope(p, origin, c, stateio.BrokerScope{}, refs...)
 }
 
+// ApplyCapitalEventForPolicyScope validates, records and applies one declared
+// capital event.
 func (st *Store) ApplyCapitalEventForPolicyScope(p rpc.CapitalEventParams, origin string, c *risk.Constitution, scope stateio.BrokerScope, refs ...*CapitalReconRef) (CapitalEventV1, error) {
 	typ := strings.ToLower(strings.TrimSpace(p.Type))
 	switch typ {
@@ -1192,6 +1213,8 @@ func (st *Store) ApplyAutomaticReconcile(reportID string, coverageTo time.Time) 
 	return st.ApplyAutomaticReconcileForScope(reportID, coverageTo, stateio.BrokerScope{})
 }
 
+// ApplyAutomaticReconcileForScope is ApplyAutomaticReconcile for one account
+// and mode. The bool is false when the report was already recorded.
 func (st *Store) ApplyAutomaticReconcileForScope(reportID string, coverageTo time.Time, scope stateio.BrokerScope) (CapitalEventV1, bool, error) {
 	reportID = strings.TrimSpace(reportID)
 	if reportID == "" {
@@ -1231,6 +1254,8 @@ func (st *Store) ApplyAutomaticReconcileForScope(reportID string, coverageTo tim
 	return ev, true, nil
 }
 
+// StatementCapitalSnapshot is what broker statements say about the account's
+// capital.
 type StatementCapitalSnapshot struct {
 	Scope      stateio.BrokerScope
 	FlowsBase  float64
@@ -1419,10 +1444,14 @@ func (st *Store) resolveLegacyLatchLocked(snap StatementCapitalSnapshot, c *risk
 	st.state.LatchEquityBase = 0
 }
 
+// ActivateStatementAuthorityWithoutStatements is the ForScope form without a
+// scope. With daemon.db attached it does nothing, and the error is dropped.
 func (st *Store) ActivateStatementAuthorityWithoutStatements() {
 	_ = st.ActivateStatementAuthorityWithoutStatementsForScope(stateio.BrokerScope{})
 }
 
+// ActivateStatementAuthorityWithoutStatementsForScope makes statements the
+// authority for capital flows before the first one has arrived.
 func (st *Store) ActivateStatementAuthorityWithoutStatementsForScope(scope stateio.BrokerScope) error {
 	st.mu.Lock()
 	defer st.mu.Unlock()
@@ -1446,6 +1475,7 @@ func (st *Store) GrantOverride(p rpc.OverrideParams, c *risk.Constitution) (rpc.
 	return st.GrantOverrideForScope(p, c, stateio.BrokerScope{})
 }
 
+// GrantOverrideForScope is GrantOverride for one account and mode.
 func (st *Store) GrantOverrideForScope(p rpc.OverrideParams, c *risk.Constitution, scope stateio.BrokerScope) (rpc.OverrideRecord, error) {
 	rec, _, err := st.grantOverride(p, c, scope, ConsoleOverrideGrant{})
 	return rec, err
@@ -1592,6 +1622,7 @@ func (st *Store) ResetDrawdown(reason string, c *risk.Constitution) error {
 	return st.ResetDrawdownForScope(reason, c, stateio.BrokerScope{})
 }
 
+// ResetDrawdownForScope is ResetDrawdown for one account and mode.
 func (st *Store) ResetDrawdownForScope(reason string, c *risk.Constitution, scope stateio.BrokerScope) error {
 	reason = strings.TrimSpace(reason)
 	if reason == "" {
@@ -1674,6 +1705,8 @@ func (st *Store) unavailableScopeReportLocked(c *risk.Constitution, reason strin
 	return rep
 }
 
+// NudgeSnapshot is the capital state the governance reminders are evaluated
+// on.
 type NudgeSnapshot struct {
 	Report     rpc.CapitalStateReport
 	LatchOpen  bool
@@ -1688,6 +1721,7 @@ func (st *Store) NudgeSnapshot(c *risk.Constitution, obs *risk.CapitalObservatio
 	return st.NudgeSnapshotForScope(c, obs, stateio.BrokerScope{})
 }
 
+// NudgeSnapshotForScope returns the reminder inputs for one account and mode.
 func (st *Store) NudgeSnapshotForScope(c *risk.Constitution, obs *risk.CapitalObservation, scope stateio.BrokerScope) NudgeSnapshot {
 	if st == nil {
 		return NudgeSnapshot{}
@@ -1860,6 +1894,8 @@ func (st *Store) ActiveOverrides() []rpc.OverrideRecord {
 	return st.ActiveOverridesForScope(stateio.BrokerScope{})
 }
 
+// ActiveOverridesForScope marks overdue overrides inactive, journals that, and
+// returns every recorded override; check Active before relying on one.
 func (st *Store) ActiveOverridesForScope(scope stateio.BrokerScope) []rpc.OverrideRecord {
 	st.mu.Lock()
 	defer st.mu.Unlock()
@@ -1896,6 +1932,8 @@ func (st *Store) OverridesSnapshot() []rpc.OverrideRecord {
 	return st.OverridesSnapshotForScope(stateio.BrokerScope{})
 }
 
+// OverridesSnapshotForScope returns every recorded override without expiring
+// any.
 func (st *Store) OverridesSnapshotForScope(scope stateio.BrokerScope) []rpc.OverrideRecord {
 	st.mu.Lock()
 	defer st.mu.Unlock()
@@ -1916,6 +1954,8 @@ func (st *Store) UnreconciledClock(c *risk.Constitution, now time.Time) risk.Unr
 	return st.UnreconciledClockForScope(c, now, stateio.BrokerScope{})
 }
 
+// UnreconciledClockForScope reports how long capital has gone without a
+// reconciliation.
 func (st *Store) UnreconciledClockForScope(c *risk.Constitution, now time.Time, scope stateio.BrokerScope) risk.UnreconciledClock {
 	st.mu.Lock()
 	defer st.mu.Unlock()
@@ -1939,6 +1979,7 @@ func (st *Store) NudgeLatch() (open bool, episode string, occurredAt time.Time) 
 	return st.NudgeLatchForScope(stateio.BrokerScope{})
 }
 
+// NudgeLatchForScope is NudgeLatch for one account and mode.
 func (st *Store) NudgeLatchForScope(scope stateio.BrokerScope) (open bool, episode string, occurredAt time.Time) {
 	if st == nil {
 		return false, "", time.Time{}
@@ -1986,6 +2027,7 @@ func (st *Store) LastEquity() (float64, time.Time) {
 	return st.LastEquityForScope(stateio.BrokerScope{})
 }
 
+// LastEquityForScope is LastEquity for one account and mode.
 func (st *Store) LastEquityForScope(scope stateio.BrokerScope) (float64, time.Time) {
 	st.mu.Lock()
 	defer st.mu.Unlock()
@@ -2003,6 +2045,7 @@ func (st *Store) DailySample(day string) (float64, bool) {
 	return st.DailySampleForScope(day, stateio.BrokerScope{})
 }
 
+// DailySampleForScope is DailySample for one account and mode.
 func (st *Store) DailySampleForScope(day string, scope stateio.BrokerScope) (float64, bool) {
 	if st == nil {
 		return 0, false
@@ -2039,6 +2082,7 @@ func (st *Store) ReplayContext() CapitalReplayContext {
 	return ctx
 }
 
+// ReplayContextForScope is ReplayContext for one account and mode.
 func (st *Store) ReplayContextForScope(scope stateio.BrokerScope) (CapitalReplayContext, error) {
 	if st == nil {
 		return CapitalReplayContext{}, fmt.Errorf("risk capital store is unavailable")
@@ -2070,10 +2114,15 @@ func (st *Store) ReplayContextForScope(scope stateio.BrokerScope) (CapitalReplay
 	return ctx, nil
 }
 
+// CapitalFlowEventsContext is CapitalFlowEventsContextForScope without a
+// scope. It works only on a store without daemon.db; with one attached it is
+// refused.
 func (st *Store) CapitalFlowEventsContext(ctx context.Context, checkpoint func(string) error) ([]CapitalEventV1, error) {
 	return st.CapitalFlowEventsContextForScope(ctx, checkpoint, stateio.BrokerScope{})
 }
 
+// CapitalFlowEventsContextForScope returns the declared deposits and
+// withdrawals of one account and mode.
 func (st *Store) CapitalFlowEventsContextForScope(ctx context.Context, checkpoint func(string) error, scope stateio.BrokerScope) ([]CapitalEventV1, error) {
 	if checkpoint != nil {
 		if err := checkpoint("capital_events_start"); err != nil {
@@ -2110,10 +2159,14 @@ func (st *Store) CapitalFlowEventsContextForScope(ctx context.Context, checkpoin
 	return out, nil
 }
 
+// GovernanceEventPayloads passes no scope, so it always returns an error; use
+// GovernanceEventPayloadsForScope.
 func (st *Store) GovernanceEventPayloads(ctx context.Context) ([][]byte, error) {
 	return st.GovernanceEventPayloadsForScope(ctx, stateio.BrokerScope{})
 }
 
+// GovernanceEventPayloadsForScope returns copies of the raw governance journal
+// entries, oldest first.
 func (st *Store) GovernanceEventPayloadsForScope(ctx context.Context, scope stateio.BrokerScope) ([][]byte, error) {
 	if st == nil || st.core == nil {
 		return nil, fmt.Errorf("risk governance SQLite authority is unavailable")
@@ -2135,10 +2188,14 @@ func (st *Store) GovernanceEventPayloadsForScope(ctx context.Context, scope stat
 	return out, nil
 }
 
+// LastAutoExtend is LastAutoExtendForScope without a scope. With daemon.db
+// attached it returns zero values.
 func (st *Store) LastAutoExtend() (string, time.Time) {
 	return st.LastAutoExtendForScope(stateio.BrokerScope{})
 }
 
+// LastAutoExtendForScope returns the last report that reconciled
+// automatically, and when.
 func (st *Store) LastAutoExtendForScope(scope stateio.BrokerScope) (string, time.Time) {
 	if st == nil {
 		return "", time.Time{}
@@ -2154,6 +2211,7 @@ func (st *Store) LastAutoExtendForScope(scope stateio.BrokerScope) (string, time
 	return st.lastAutoExtendReportID, st.lastAutoExtendedAt
 }
 
+// EnsureLoaded reads the persisted state if nothing has yet.
 func (st *Store) EnsureLoaded() {
 	if st == nil {
 		return
@@ -2163,6 +2221,7 @@ func (st *Store) EnsureLoaded() {
 	st.loadLocked()
 }
 
+// ConstitutionFingerprint identifies the policy c, or is empty without one.
 func ConstitutionFingerprint(c *risk.Constitution) string {
 	if c == nil {
 		return ""
@@ -2213,10 +2272,14 @@ func AppendRiskPolicyJournal(entry map[string]any) {
 	_ = json.NewEncoder(f).Encode(entry)
 }
 
+// RecordGovernanceEvent is RecordGovernanceEventForScope without a scope. It
+// works only on a store without daemon.db; with one attached it is refused.
 func (st *Store) RecordGovernanceEvent(entry map[string]any) error {
 	return st.RecordGovernanceEventForScope(entry, stateio.BrokerScope{})
 }
 
+// RecordGovernanceEventForScope journals one governance act and persists it
+// before returning.
 func (st *Store) RecordGovernanceEventForScope(entry map[string]any, scope stateio.BrokerScope) error {
 	if st == nil {
 		return fmt.Errorf("risk capital persistence is unavailable")

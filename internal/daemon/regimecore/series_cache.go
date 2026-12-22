@@ -230,6 +230,8 @@ func isTransportError(err error) bool {
 	return ok || errors.Is(err, context.Canceled)
 }
 
+// UseCoreStore makes daemon.db the only authority; the cache directory is no
+// longer read.
 func (c *SeriesCache) UseCoreStore(store *corestore.Store) error {
 	if c == nil {
 		return fmt.Errorf("regime series cache: nil store")
@@ -244,6 +246,7 @@ func (c *SeriesCache) UseCoreStore(store *corestore.Store) error {
 	return nil
 }
 
+// SeriesCacheDefaultDir is the legacy cache directory.
 func SeriesCacheDefaultDir() (string, error) {
 	if v := os.Getenv("XDG_CACHE_HOME"); v != "" {
 		return filepath.Join(v, "ibkr", "regime-series"), nil
@@ -255,6 +258,9 @@ func SeriesCacheDefaultDir() (string, error) {
 	return filepath.Join(home, ".cache", "ibkr", "regime-series"), nil
 }
 
+// Fetch returns the cached series while it is fresh, otherwise calls fetcher.
+// After a failure, and until its retry is due, it serves a cached copy that is
+// not too old, or an error.
 func (c *SeriesCache) Fetch(ctx context.Context, seriesID string, fetcher func(context.Context, string) ([]SeriesPoint, error)) ([]SeriesPoint, error) {
 	if c == nil {
 		return fetcher(ctx, seriesID)

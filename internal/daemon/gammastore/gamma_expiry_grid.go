@@ -81,6 +81,8 @@ func expiryGridAuthorityScope(sym string) string {
 // still contains today's near expiries.
 const gammaExpiryGridMaxAge = 5 * 24 * time.Hour
 
+// NewExpiryGridStore returns a store over the legacy cache directory dir until
+// UseCoreStore attaches daemon.db.
 func NewExpiryGridStore(dir string) *ExpiryGridStore {
 	return &ExpiryGridStore{
 		dir:         dir,
@@ -89,6 +91,7 @@ func NewExpiryGridStore(dir string) *ExpiryGridStore {
 	}
 }
 
+// UseCoreStore makes daemon.db the only authority; dir is no longer read.
 func (g *ExpiryGridStore) UseCoreStore(store *corestore.Store) error {
 	if g == nil {
 		return fmt.Errorf("expiry grid: nil store")

@@ -33,8 +33,11 @@ type ArchiveDay struct {
 	QQQ         *rpc.MarketTapeArchivedClose `json:"qqq,omitempty"`
 }
 
+// DayScope is the storage scope of one session's archive.
 func DayScope(date string) string { return ArchiveScope + "/" + date }
 
+// ReadArchiveStatus returns the archive's progress; not_started when nothing
+// was collected.
 func ReadArchiveStatus(ctx context.Context, store *corestore.Store) (rpc.MarketTapeArchiveStatus, error) {
 	if store == nil {
 		return rpc.MarketTapeArchiveStatus{Status: "unavailable"}, errors.New("market tape archive unavailable")
@@ -53,6 +56,9 @@ func ReadArchiveStatus(ctx context.Context, store *corestore.Store) (rpc.MarketT
 	return status, nil
 }
 
+// UpdateArchiveStatus records when collection first started and, when stored,
+// the time of the latest success. Later attempts that stored nothing are not
+// recorded.
 func UpdateArchiveStatus(ctx context.Context, store *corestore.Store, now time.Time, stored bool) (rpc.MarketTapeArchiveStatus, error) {
 	if store == nil {
 		return rpc.MarketTapeArchiveStatus{}, errors.New("market tape archive unavailable")
@@ -134,6 +140,8 @@ func ArchiveCapture(row rpc.MarketTapeSession, sources []rpc.MarketTapeSource, n
 	return capture, hex.EncodeToString(digest[:]), nil
 }
 
+// LoadDay returns one session's archive. A document that names another date or
+// revision is an error.
 func LoadDay(ctx context.Context, store *corestore.Store, date string) (ArchiveDay, corestore.StateDocument, bool, error) {
 	doc, exists, err := store.GetStateDocument(ctx, DayScope(date), SessionKind)
 	var day ArchiveDay
@@ -146,6 +154,8 @@ func LoadDay(ctx context.Context, store *corestore.Store, date string) (ArchiveD
 	return day, doc, exists, err
 }
 
+// SaveDay stores a capture unless the archive already holds the same one, a
+// later one, or one with more measured legs.
 func SaveDay(ctx context.Context, store *corestore.Store, capture rpc.MarketTapeCapture, fingerprint string) error {
 	for range 4 {
 		day, doc, exists, err := LoadDay(ctx, store, capture.Session.Date)
@@ -193,6 +203,9 @@ func SaveDay(ctx context.Context, store *corestore.Store, capture rpc.MarketTape
 	return errors.New("market tape archive changed concurrently")
 }
 
+// Archive stores the measured sessions in result and returns the archive
+// status. It fails on a session that is not completed, or when none has a
+// measurement.
 func Archive(ctx context.Context, store *corestore.Store, result *rpc.MarketTapeResult) (*rpc.MarketTapeArchiveStatus, error) {
 	status, err := UpdateArchiveStatus(ctx, store, result.AsOf, false)
 	if err != nil {
@@ -244,6 +257,8 @@ func Archive(ctx context.Context, store *corestore.Store, result *rpc.MarketTape
 	return &status, err
 }
 
+// ArchiveCalendar lists the US equity sessions in the days from start on that
+// the embedded calendar covers.
 func ArchiveCalendar(start time.Time, days int) ([]marketcal.Session, error) {
 	// Noon UTC keeps an ISO date on the same New York calendar day.
 	at := time.Date(start.Year(), start.Month(), start.Day(), 12, 0, 0, 0, time.UTC)
@@ -266,6 +281,8 @@ func ArchiveCalendar(start time.Time, days int) ([]marketcal.Session, error) {
 	return sessions, nil
 }
 
+// ReadHistory returns one window of archived sessions, oldest first, ending at
+// the latest or just before p.Before. It fetches nothing.
 func ReadHistory(ctx context.Context, store *corestore.Store, p rpc.MarketTapeParams, now time.Time) (*rpc.MarketTapeResult, error) {
 	status, err := ReadArchiveStatus(ctx, store)
 	if err != nil {

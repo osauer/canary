@@ -22,6 +22,7 @@ func normSym(s string) string {
 	return strings.ToUpper(strings.TrimSpace(s))
 }
 
+// DisplayExpiry formats YYYYMMDD as YYYY-MM-DD and leaves anything else alone.
 func DisplayExpiry(expiryYMD string) string {
 	if len(expiryYMD) == 8 {
 		return expiryYMD[:4] + "-" + expiryYMD[4:6] + "-" + expiryYMD[6:8]
@@ -41,6 +42,8 @@ func IsThirdFridayDate(yyyyMMdd string) bool {
 	return d >= 15 && d <= 21
 }
 
+// IsSPXAMMonthlyLastTradeDate reports whether the YYYY-MM-DD date is the
+// Thursday before a third Friday, the last day AM-settled SPX monthlies trade.
 func IsSPXAMMonthlyLastTradeDate(yyyyMMdd string) bool {
 	t, err := time.Parse("2006-01-02", yyyyMMdd)
 	if err != nil || t.Weekday() != time.Thursday {

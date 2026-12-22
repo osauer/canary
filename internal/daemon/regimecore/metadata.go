@@ -367,6 +367,8 @@ func shortMetaReason(s, fallback string) string {
 	return s[:93] + "..."
 }
 
+// GatewayAsOf labels a broker-fed row from its status and market-data type.
+// The time is the first dated leg's, or now.
 func GatewayAsOf(now time.Time, status, dataType, source string, qs ...*rpc.Quality) *rpc.RegimeAsOfSummary {
 	source = ifEmpty(source, qualitySource(qs...))
 	switch status {

@@ -29,7 +29,7 @@ func TestRegimeFundingTreasuryLatencyBudget(t *testing.T) {
 	// This catches either the old HTTP timeout or the old enclosing budget.
 	day := time.Now().UTC().Truncate(24 * time.Hour)
 	requests := make(chan time.Duration, 2)
-	orig := *regimecore.TreasuryHTTPClient
+	orig := regimecore.SetTreasuryHTTPClientForTest(nil)
 	client := *orig
 	client.Transport = fundingRoundTripFunc(func(req *http.Request) (*http.Response, error) {
 		deadline, ok := req.Context().Deadline()

@@ -12,6 +12,8 @@ import (
 	ibkrlib "github.com/osauer/canary/v4/pkg/ibkr"
 )
 
+// HistoryCurrent reports whether the last bar is from the last completed
+// session or today's.
 func HistoryCurrent(bars []ibkrlib.HistoricalBar, now time.Time) bool {
 	if len(bars) == 0 {
 		return false

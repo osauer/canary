@@ -68,6 +68,7 @@ func FirmTickQuality(observedAt, now time.Time, dataType, source string) *rpc.Qu
 	}
 }
 
+// HistoryBarAsOf is the bar's own time, else its date, else fallback.
 func HistoryBarAsOf(bar ibkrlib.HistoricalBar, fallback time.Time) time.Time {
 	if !bar.Time.IsZero() {
 		return bar.Time
@@ -161,10 +162,14 @@ func GammaPublicationPending(env *rpc.GammaZeroSPXResult, now time.Time) bool {
 	return !now.Before(current.Open) && now.Before(current.Open.Add(GammaPublicationWindow))
 }
 
+// LastCompletedOptionsSession is LastCompletedMarketSession for US options.
 func LastCompletedOptionsSession(now time.Time) (string, marketcal.Session, bool) {
 	return LastCompletedMarketSession(now, marketcal.MarketUSOptions)
 }
 
+// LastCompletedMarketSession returns the date of market's last completed
+// session and the calendar entry for now's date, which may be a closed day. ok
+// is false outside calendar coverage.
 func LastCompletedMarketSession(now time.Time, market marketcal.Market) (string, marketcal.Session, bool) {
 	completed, current, ok := LastCompletedMarketSessionWindow(now, market)
 	return completed.Date, current, ok
@@ -202,6 +207,7 @@ func LastCompletedMarketSessionWindow(now time.Time, market marketcal.Market) (m
 	return marketcal.Session{}, current, false
 }
 
+// ValidateSnapshotPublication refuses an identity with any part missing.
 func ValidateSnapshotPublication(publication SnapshotPublication) error {
 	if publication.Revision <= 0 || publication.PublishedAt.IsZero() || publication.Fingerprint.Key == "" || publication.Fingerprint.Version == "" {
 		return errors.New("regime snapshot publication identity is incomplete")
@@ -209,6 +215,8 @@ func ValidateSnapshotPublication(publication SnapshotPublication) error {
 	return nil
 }
 
+// HasAnySnapshotPublicationIdentity reports whether any part of an identity is
+// set, which tells a partial one from none.
 func HasAnySnapshotPublicationIdentity(publication SnapshotPublication) bool {
 	return publication.Revision != 0 || !publication.PublishedAt.IsZero() ||
 		publication.Fingerprint.Version != "" || publication.Fingerprint.Key != ""

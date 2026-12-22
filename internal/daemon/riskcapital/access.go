@@ -31,6 +31,7 @@ func cloneFloat64Ptr(v *float64) *float64 {
 	return new(*v)
 }
 
+// CloneReconValuation copies v with its own currency and position rows.
 func CloneReconValuation(v rpc.ReconRuntimeValuation) rpc.ReconRuntimeValuation {
 	v.Currencies = maps.Clone(v.Currencies)
 	v.Positions = slices.Clone(v.Positions)
@@ -45,6 +46,7 @@ func ValueOrZero(v *float64) float64 {
 	return *v
 }
 
+// UTCDateBefore reports whether a falls on an earlier UTC date than b.
 func UTCDateBefore(a, b time.Time) bool {
 	a = a.UTC()
 	b = b.UTC()
@@ -53,6 +55,7 @@ func UTCDateBefore(a, b time.Time) bool {
 	return ad.Before(bd)
 }
 
+// UTCDateAfter reports whether a falls on a later UTC date than b.
 func UTCDateAfter(a, b time.Time) bool {
 	return UTCDateBefore(b, a)
 }
@@ -94,6 +97,8 @@ func FormatNumber(v float64) string {
 	return b.String()
 }
 
+// FormatMoney renders v in whole units with its currency; a value that is not
+// finite reads "unmeasurable".
 func FormatMoney(v float64, ccy string) string {
 	if math.IsNaN(v) || math.IsInf(v, 0) {
 		return "unmeasurable"
@@ -132,6 +137,7 @@ func NewStore(now func() time.Time, warnf func(format string, args ...any)) *Sto
 	return &Store{now: now, warnf: warnf}
 }
 
+// HasCore reports whether daemon.db is attached.
 func (st *Store) HasCore() bool {
 	if st == nil {
 		return false
@@ -141,12 +147,15 @@ func (st *Store) HasCore() bool {
 	return st.core != nil
 }
 
+// SetNow replaces the store's clock.
 func (st *Store) SetNow(now func() time.Time) {
 	st.mu.Lock()
 	st.now = now
 	st.mu.Unlock()
 }
 
+// SetObserveConfirmedFlows installs the callback that receives flows a broker
+// statement confirmed.
 func (st *Store) SetObserveConfirmedFlows(fn func(NudgeConfirmedFlowSnapshot)) {
 	st.mu.Lock()
 	st.observeConfirmedFlows = fn

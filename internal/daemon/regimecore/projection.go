@@ -32,6 +32,8 @@ type StreakProjectionPlan struct {
 	Previous     *SnapshotPublication
 }
 
+// ExactSnapshotPublication reports whether two identities name the same
+// publication.
 func ExactSnapshotPublication(left, right SnapshotPublication) bool {
 	return left.Revision == right.Revision && left.PublishedAt.Equal(right.PublishedAt) && left.Fingerprint == right.Fingerprint
 }
@@ -317,6 +319,8 @@ func cloneStreakEntries(in map[string]StreakEntry) map[string]StreakEntry {
 	return out
 }
 
+// DecisionRowView returns the status, metadata and streak of the row key
+// names; zero values for an unknown key.
 func DecisionRowView(res *rpc.RegimeSnapshotResult, key string) (string, rpc.RegimeIndicatorMeta, *rpc.StreakInfo) {
 	switch key {
 	case StreakKeyVIXTerm:

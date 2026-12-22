@@ -239,6 +239,8 @@ const (
 	alertDecisionReasonLegacyRetired         = "legacy_presentation_retired"
 )
 
+// NewEpisodeRegistry loads the persisted episodes from core. It fails rather
+// than start empty over unreadable state.
 func NewEpisodeRegistry(ctx context.Context, core *corestore.Store) (*EpisodeRegistry, error) {
 	return newAlertEpisodeRegistryWithInactiveLimit(ctx, core, alertEpisodeRegistryInactiveLimit)
 }
@@ -1080,6 +1082,7 @@ func projectAlertSourceCoverage(document alertEpisodeRegistryScopeDocument, cove
 	return rows
 }
 
+// UnavailableSourceCoverage marks every expected source as unread.
 func UnavailableSourceCoverage(expected []rpc.AlertSource) []rpc.AlertSourceCoverage {
 	rows := make([]rpc.AlertSourceCoverage, 0, len(expected))
 	for _, source := range expected {
@@ -1476,6 +1479,8 @@ func alertEpisodeObservationFingerprint(observation EpisodeObservation) (string,
 	return "sha256:" + hex.EncodeToString(digest[:]), nil
 }
 
+// ValidRegistryFingerprint reports whether value is a well-formed sha256
+// fingerprint.
 func ValidRegistryFingerprint(value string) bool {
 	return stateio.ValidSHA256Fingerprint(value)
 }
