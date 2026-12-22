@@ -99,10 +99,15 @@ func (s *gammaZeroStore) UseCoreStore(store *corestore.Store) error {
 }
 
 // Load returns the persisted result for scope or (nil, nil) on:
+//   - missing state (cold start for this scope),
+//   - version mismatch,
+//   - session-key mismatch with today's NY date,
+//   - method mismatch with the persisted Result.Method,
+//   - scope mismatch (envelope's Scope ≠ requested scope; defense against a
+//     wrong-key write or malformed legacy import).
 //
-//	wrong-key write or malformed legacy import).
-//
-// An error is returned only for actual I/O problems or JSON
+// An error is returned only for actual I/O problems or JSON corruption.
+// Callers treat (nil, nil) as cold and kick a fresh compute for that scope.
 func (s *gammaZeroStore) Load(scope string, nyNow time.Time) (*rpc.GammaZeroComputed, error) {
 	data, ok, err := s.loadEnvelope(scope)
 	if err != nil || !ok {

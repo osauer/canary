@@ -484,7 +484,16 @@ func decodeExactRegimeAuthorityJSONObject(data []byte, destination any) error {
 }
 
 // Input currency is the single model for how a regime input reports whether it
+// is current: one typed class per evidence unit, and one consumption policy
+// saying what each class may do.
+//
+// An evidence unit is a measurement a consumer actually reads: a row, or a
+// single leg where consumers differ (the VIX day-change leg is read by the tape
+// arms without the VIX3M leg the ratio needs). Cluster currency is a derived
 // roll-up, never the primitive: judging currency per cluster and consuming it as
+// fatal for the whole read lets one flaky leg discard five healthy clusters.
+//
+// Classes are ordered by severity; a roll-up takes the worst member.
 
 // Currency grades separate what a defect does to the read: a fatal-grade unit
 // is a data-quality defect, a degrade-grade unit degrades readiness and caps
@@ -757,6 +766,9 @@ func regimeNewYorkDate(t time.Time) string {
 }
 
 // This file is the single copy of regime confirmation policy: eligibility
+// gates, cluster combination with isolated-red downgrades, and headline
+// wording. The daemon composite, lifecycle builder, CLI renderer, Stress and
+// historical verification all consume these functions or their served outputs.
 
 // Indicator keys, shared with the daemon streak store and the eligibility
 // gates table. Stable strings — they key persisted state.
@@ -848,8 +860,12 @@ var regimeGates = map[string]RegimeGate{
 	// noise floor; a 1% break is eligible day one.
 	RegimeIndicatorHYGSPY: {MinSessions: 2, MinDepth: 0.25, FastDepth: 1.0},
 	// depth = HY OAS percent. The red band itself stays the gate: the band's
+	// second trigger (20-day widening ≥1.0pp) can go red near 4%, so a level
+	// floor would silently suppress it. 6.5 is the derived saturation — past
+	// the 2022 peak, well short of 2020's ~11%.
 	RegimeIndicatorCredit: {MinSessions: 1, FastDepth: 6.5},
 	// depth = CP−bill spread in bp. Red levels are already deep, streak 1.
+	// 105 is the derived saturation; March 2020 reached roughly twice it.
 	RegimeIndicatorFunding: {MinSessions: 1, FastDepth: 105},
 	// depth = weekly yen strengthening in percent (−WeeklyChange). Speed is
 	// the depth (≥2%/week), streak 1 by design — August-2024 carry unwinds
@@ -859,6 +875,13 @@ var regimeGates = map[string]RegimeGate{
 	// this indicator exists to catch.
 	RegimeIndicatorUSDJPY: {MinSessions: 1, FastDepth: 7.0},
 	// depth = percent below gamma-zero (−gap_pct); a wholly-short profile
+	// with no crossing reports 100. On a single-index red neither gate can
+	// fire: red already requires depth > 2.0, above MinDepth, and
+	// MinSessions is 1, so a fresh gamma red confirms same-day on the
+	// default branch. That is intended: a dealer gamma flip is a fast
+	// amplifier and holding it a session defeats the signal. MinDepth does
+	// decide on the combined row, whose gamma-weighted depth can land
+	// anywhere between the two indexes.
 	RegimeIndicatorGammaZero: {MinSessions: 1, MinDepth: 0.5, FastDepth: 4.5},
 	// depth = points below the 40% band floor (40 - pct_above_50dma).
 	RegimeIndicatorBreadth: {MinSessions: 2, MinDepth: 2.0, FastDepth: 10.0},

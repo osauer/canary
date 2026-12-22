@@ -9,10 +9,19 @@ import (
 )
 
 // Symbol classification helpers.
+//
 // IBKR requires correct contract hints (secType, exchange, primary) for
-// canonical wire identifier, matching IBKR's own LocalSymbol convention)
-// constructing a wire-side Contract must additionally call FxPair to lift
-// a valid IBKR symbol field on its own.
+// subscription stability, especially for indices and off-hours routing.
+// classifySymbol encodes the minimal, stable hints used across reqMktData and
+// reqContractData.
+//
+// FX pairs are accepted in two equivalent forms: dotted (USD.JPY, the
+// canonical wire identifier, matching IBKR's own LocalSymbol convention) and
+// slash (USD/JPY, the human-readable form). Both classify to CASH/IDEALPRO
+// with the quote currency in the Currency field. Callers constructing a
+// wire-side Contract must additionally call FxPair to lift the base currency
+// into Contract.Symbol: the dotted or slash string is not a valid IBKR symbol
+// field on its own.
 
 // fxMajors is the G10 set, with HKD and SGD, that we recognise as FX pairs.
 // Keeping the list explicit avoids misclassifying stock tickers that happen to

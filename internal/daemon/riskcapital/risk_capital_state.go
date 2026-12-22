@@ -23,12 +23,20 @@ import (
 )
 
 // Runtime capital state for the risk constitution (internal-docs/design/risk-policy.md):
+// the cash-flow-adjusted equity peak, the drawdown latch, declared capital
+// events, statement-authoritative facts, and one-shot overrides.
+//
 // Authority split: risk-policy.toml owns the numbers, internal/risk owns the
+// evaluation, this store owns observed and derived runtime facts. Aggregates
+// that can be re-derived from SQLite capital events (declared flows, reconcile
+// evidence) are replayed on every bind; statement facts come from retained
 // broker evidence. A versioned CAS document owns what those sources cannot
-// overrides. Legacy files below are importer/test
-// oracles only after cutover.
-// Nothing in this file may influence submit eligibility, blockers, freeze,
-// pins, or tokens: v1 is advisory/shadow end to end.
+// rebuild: peak, latch, applied statement corrections, daily equity samples,
+// overrides. The legacy files below are read only by the importer and tests.
+//
+// The drawdown brake reads this state, and its block tier refuses risk-adding
+// orders at preview, at admission and at the final send. A fact this store
+// cannot establish must therefore stay unknown, never read as clear.
 
 const (
 	riskCapitalStateFile     = "risk-capital-state.json"

@@ -177,9 +177,6 @@ func modelledAgeText(d time.Duration) string {
 	return fmt.Sprintf("%dh old", int(d.Hours()))
 }
 
-// glyph picks the row badge from the row's band and status. Ranked rows
-// glyph per failure mode so the reader can scan the column.
-
 func asOfLabel(meta *rpc.RegimeAsOfSummary, status string) string {
 	if meta != nil && meta.Label != "" {
 		return meta.Label
@@ -199,6 +196,8 @@ func asOfLabel(meta *rpc.RegimeAsOfSummary, status string) string {
 }
 
 // ----------------------------------------------------------------------------
+// Per-indicator row builders. Each one consumes a raw RPC row and emits the
+// (name, value, band, reason, status) tuple the renderer lays out.
 
 func rowVIXTerm(now time.Time, r rpc.RegimeVIXTerm) Row {
 	row := Row{Name: "VIX/VIX3M", Cluster: "equity_vol", Status: r.Status, AsOf: asOfLabel(r.AsOf, r.Status), Streak: streakMarker(r.Streak)}
@@ -837,8 +836,6 @@ func rowBreadth(now time.Time, r rpc.RegimeBreadth) Row {
 	return row
 }
 
-// ----------------------------------------------------------------------------
-
 func ifNonEmpty(s, fallback string) string {
 	if s == "" {
 		return fallback
@@ -1050,8 +1047,6 @@ func gammaRegimeWord(c *rpc.GammaZeroComputed) string {
 		return "unavailable"
 	}
 }
-
-// gammaHeaderForScope returns the renderer's section header — varies
 
 // VIXTerm builds the VIX term-structure presentation row.
 func VIXTerm(now time.Time, row rpc.RegimeVIXTerm) Row {

@@ -1300,8 +1300,10 @@ func approvedDestructiveStatements(m migration) (map[string]struct{}, error) {
 	return approved, nil
 }
 
-// validateSchemaObjects compares every application-owned table, index, and
-// trigger against a database built from the canonical migration plan. SQLite
+// validateSchemaObjectsWithPlan compares every application-owned table, index,
+// and trigger against a database built from the canonical migration plan. SQLite
+// owns sqlite_* objects (implicit autoindexes, sqlite_sequence), so they are
+// left out of the comparison.
 func validateSchemaObjectsWithPlan(ctx context.Context, db *sql.DB, expectedVersion int, plan []migration) error {
 	if err := validateMigrationPlan(plan); err != nil {
 		return err

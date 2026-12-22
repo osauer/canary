@@ -220,6 +220,9 @@ func (breadthStreaks) attachStreak(res *rpc.RegimeSnapshotResult, s *rpc.StreakI
 }
 
 // ---------------------------------------------------------------------------
+// Confirmation-policy methods: eligibility depth, cadence freshness, red-exit
+// hysteresis and display band. The gate values are the confirmation policy in
+// internal/rpc.
 
 func (v vixTermStreaks) displayBand(res *rpc.RegimeSnapshotResult) string {
 	band, _ := v.bandAndValue(res)

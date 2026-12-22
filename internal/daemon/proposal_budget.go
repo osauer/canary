@@ -594,10 +594,6 @@ func budgetTotalPass(lines []budgetLine, order []int, excess float64, unit func(
 	}
 }
 
-// budgetRulebookPlan measures the book against the Rulebook's own limits as
-// shares of NLV. A line whose premium at risk (the higher of price paid and
-// value) exceeds option_line_act_pct is cut to it. When the book's premium at
-// risk reaches rule 3's premium budget act level of the regime set in force
 // budgetRulebookMeasureLines measures long option exposure using Rule 2 /
 // Rule 3's exact risk.PremiumAtRiskLegs calculation (netting covering debit
 // spreads) and returns:
@@ -688,14 +684,17 @@ func budgetRulebookMeasureLines(policy protectionPolicy, rulebook risk.RulebookP
 	return lines, totalAtRisk
 }
 
-// budgetRulebookPlan plans reductions on the Rulebook's own limits:
+// budgetRulebookPlan plans reductions on the Rulebook's own limits, as
+// shares of NLV. A line whose premium at risk (the higher of price paid and
+// value) exceeds option_line_act_pct is cut to it. When the book's premium at
+// risk reaches rule 3's premium budget act level of the regime set in force
 // (at or above, like rule 3), lines are sold in rank order until the
 // total is back at that set's watch level, counting each contract at its
 // premium at risk (rule 1's trim convention: act triggers, watch is the
 // target). Protection puts count in Rule 3's total while remaining
 // non-sellable, and debit spreads are netted via risk.PremiumAtRiskLegs.
-// It needs the account's NLV, not
-// the risk constitution or available funds, and waits for no brake.
+// It needs the account's NLV, not the risk constitution or available funds,
+// and waits for no brake.
 func budgetRulebookPlan(policy protectionPolicy, input budgetGovernorInput, pos *rpc.PositionsResult, now time.Time) budgetPlan {
 	mode := policy.Buckets.BudgetReduction.effectiveMode()
 	rb := input.Rulebook
@@ -1086,7 +1085,6 @@ func budgetOrderLimit(row rpc.PositionView, maxOrderNotional float64) int {
 }
 
 // budgetPlanOrders lays out the whole fix: the ranked
-
 // lines' cuts in rank order, each split into orders of at most what
 // max_order_notional allows. A line's first order is this cycle's row; the
 // rest follow one cycle at a time, each re-measured from the position as it

@@ -370,13 +370,18 @@ func (m *subManager) releaseContext(ctx context.Context, sym string, tap *frameT
 	}
 }
 
-// teardown stops the tick loop and unsubscribes the IBKR line. The IBKR
 func entryCurrent(e *subEntry, c marketQuotes) bool {
 	return e.owner == c && c.Current(e.binding)
 }
+
+// teardown stops the tick loop and unsubscribes the IBKR line. The IBKR
+// call happens under the per-symbol init lock (held by the caller) so a
+// concurrent Subscribe for the same symbol waits for unsubscribe to
+// complete before issuing a fresh subscribe.
 func (m *subManager) teardown(e *subEntry, sym string) {
 	m.teardownContext(context.Background(), e, sym)
 }
+
 func (m *subManager) teardownContext(ctx context.Context, e *subEntry, sym string) {
 	e.stopOnce.Do(func() {
 		close(e.stop)

@@ -346,8 +346,10 @@ func (s *fxRateStore) useCoreStore(store *corestore.Store, now time.Time) (map[s
 	return loaded, nil
 }
 
-// load returns the persisted rates still within fxCacheTTL of now.
-// error surfaces only for I/O problems or JSON corruption. Entries
+// decodeFXRateEnvelope returns the persisted rates still within fxCacheTTL of
+// now. Entries past the TTL are dropped: get would refuse to serve them. A
+// version mismatch is a cold start (nil, nil) and an invalid row is skipped;
+// strict turns both, and a missing rates map, into errors.
 func decodeFXRateEnvelope(data []byte, now time.Time, strict bool) (map[string]fxCachedRate, error) {
 	var env fxRatePersistEnvelope
 	if err := json.Unmarshal(data, &env); err != nil {

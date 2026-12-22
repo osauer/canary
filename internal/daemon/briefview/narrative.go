@@ -13,17 +13,32 @@ import (
 )
 
 // The narrative Briefing.
+//
+// This file is the prose surface of the brief. It takes the rpc.BriefResult
+// the daemon has already composed and returns runs. It reads nothing else (no
+// journals, no snapshots, no clock), so the same payload always yields the
+// same prose, and no sentence can outrun the rows the surfaces render beside
+// it.
+//
+// Three rules bind every template below:
+//
 //  1. Only served facts. Figures are interpolated from the payload with the
+//     payload's own base currency; thresholds, causes, and consequences are
 //     never invented. Where the rows assert a cause ("engaged and remains so
+//     until a human reset"), the prose may repeat that assertion and nothing
+//     stronger.
 //  2. Only served statuses decide tone. A clause may carry the watch or act
 //     role only when its own row is attention-class (or, for stress, when the
+//     served severity is watch or act). Degraded and unavailable are data
 //     conditions: they are stated in plain words and never tinted.
 //  3. Silence is never clean. An unavailable or degraded input is named as
 //     unavailable or degraded; it is never dropped and never folded into a
+//     clean summary clause.
+//
+// Shape: quiet composes short. Each movement is built from blocks, and a
+// block that is entirely unflagged folds into a single summary clause on the
+// previous paragraph instead of opening one of its own.
 
-// briefProse accumulates runs into paragraphs. Callers push text spans in
-// reading order; sentence() marks that a separator is owed before the next
-// span, so templates never carry stray leading or trailing spaces.
 // ComposeNarrative produces the full structured narrative from a brief result.
 func ComposeNarrative(res *rpc.BriefResult) *rpc.BriefNarrative {
 	return composeBriefNarrative(res)

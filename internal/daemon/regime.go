@@ -670,6 +670,7 @@ func regimeInstrument(symbol string) broker.Instrument {
 }
 
 // ----------------------------------------------------------------------------
+// Per-indicator fetchers. Each one returns a fully-populated row even on
 // failure — the regime envelope never carries nil sub-objects.
 
 // boundedSnapshot bounds the wall time of deps.snapshot to ~budget+1s,
@@ -731,7 +732,25 @@ func boundedSnapshotCall(ctx context.Context, budget time.Duration, call func() 
 }
 
 // ----------------------------------------------------------------------------
-// authority the Stress read's session-aware severity demotion uses — so value
+// Closed-date day-change pinning.
+//
+// On official non-trading dates (weekends, holidays) the gateway keeps
+// serving SPY/VIX snapshots, but the two inputs behind the dashboard's
+// day-change fields, the last print and the tick-9 previous-close anchor,
+// can each reset independently while the market is closed (nightly gateway
+// restart, resubscribes, frozen-mode snapshot differences). The rendered
+// pair is then a mixture no market ever printed: one index can read +0.00%
+// because its anchor rolled forward while the other still shows the last
+// session's move. On closed dates the change fields therefore pin to the
+// official daily closes of the last two completed sessions, and the
+// *_change_basis contract fields say which sessions the number spans. When
+// those closes can't be resolved the fields stay nil. Trading dates
+// (including pre/post hours) are untouched: extended-hours prints are live
+// information and the tape row exists to catch them.
+//
+// The closed-date key is rpc.TapeSessionFor, the same official-calendar
+// authority the Stress read's session-aware severity demotion uses, so value
+// pinning and severity demotion always agree on what a closed date is.
 
 // regimeTapePinLookbackDays is the calendar-day window for the
 // closed-date pin's daily-bar fetch. Two completed sessions need ~4
@@ -1786,6 +1805,7 @@ func breadthEnvelopeStale(envelope *rpc.BreadthSPXResult, now time.Time) bool {
 }
 
 // ----------------------------------------------------------------------------
+// Helpers shared across the per-indicator fetchers.
 
 func officialDailyQuality(date time.Time, source string) *rpc.Quality {
 	return &rpc.Quality{

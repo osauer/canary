@@ -362,9 +362,6 @@ func severityRank(severity string) int {
 	}
 }
 
-// finalizeSignals ranks collected signals by severity then occurrence count
-// (stable on arrival order for ties), keeps the top max, and rolls everything
-
 // finalizeSignals ranks the standalone family signals — attention first,
 // then severity, then count (stable on arrival order for ties) — keeps the
 // top max, and rolls each family the cap cut into one suppressed row.

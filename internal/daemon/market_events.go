@@ -103,7 +103,12 @@ const (
 var marketEventsHTTPClient = &http.Client{
 	Timeout: 10 * time.Second,
 	// Nasdaq's symdir endpoints 302-redirect to an HTML error page when
+	// a dated file does not exist (e.g. today's Reg SHO threshold list
+	// before its evening publication). Following the redirect yields an
+	// HTTP 200 HTML body that parses as an EMPTY success, caching "no
 	// threshold symbols" for 12 h and never reaching the most recent
+	// real file. Refusing redirects turns the 302 into a status error,
+	// so the dated-file walk proceeds to the prior day.
 	CheckRedirect: marketEventsNoRedirect,
 }
 

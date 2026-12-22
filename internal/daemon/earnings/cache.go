@@ -27,6 +27,8 @@ import (
 
 // earningsCache serves per-symbol next-earnings dates for the trading
 // rulebook (rules 6-8). Fetches never run on the snapshot path. Provider
+// attempts, their last-good values, and the aggregate resolution are committed
+// atomically before readers can observe them. Ambiguity is always unknown,
 // never a guessed date.
 
 const (
@@ -508,7 +510,7 @@ func validNasdaqProviderSymbol(sym string) bool {
 	return previousWasAlphaNumeric
 }
 
-// get returns the aggregate usable date and whether its evidence is degraded
+// resolution returns sym's aggregate view with no broker identity bound.
 func (c *earningsCache) resolution(sym string) (earningsResolutionView, bool) {
 	return c.resolutionWithIdentity(sym, 0, "")
 }

@@ -13,13 +13,19 @@ import (
 	"github.com/osauer/canary/v4/internal/rpc"
 )
 
-// composite-building logic. Mirrors the CLI's tallyComposite +
-// verdict() exactly so wire consumers (MCP, dashboard generators)
+// Composite building: the tally every wire consumer reads instead of
+// recomputing the rollup from per-row status.
+//
+//   - Bands come from the classifiers used for streak persistence
+//     (streaks.go), so a band transition and a ranked row mean the same thing.
+//   - HYG/SPY can rank red when credit breaks below its 50dma while SPY
+//     remains near highs; the streak counter exposes whether that divergence
+//     is new or sustained.
+//   - Rows in computing, unavailable or error state stay unranked and do not
+//     contribute to the green/yellow/red tally.
 
-// verdictFloor is the minimum ranked-row count required to claim a
-// verdict above "insufficient signal." Mirrors cli.verdictFloor —
-// kept in sync by hand at v1; if a third reader appears, lift to a
-// shared package.
+// verdictFloor is the fewest ranked clusters that can carry a verdict above
+// "insufficient signal".
 const verdictFloor = 3
 
 // buildRegimeComposite returns the same {verdict, green, yellow, red,

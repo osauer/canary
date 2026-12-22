@@ -375,7 +375,12 @@ func briefMoney(row rpc.BriefMoneyCoverageRow) string {
 }
 
 // ---- narrative render -------------------------------------------------
+//
 // The daemon composes the brief's prose; this renderer only projects the typed
+// runs onto a terminal. It invents no sentence, re-derives no role, and states
+// no fact the payload did not serve. When the daemon serves no narrative (an
+// older daemon, or a payload whose movements did not compose), the row render
+// above stays the surface.
 
 const (
 	// briefProseMeasure caps the prose line length. Long measures read badly

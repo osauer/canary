@@ -25,6 +25,9 @@ import (
 )
 
 // Trading rulebook assembly (internal-docs/design/trading-rulebook.md). The pure
+// evaluator lives in internal/risk; this file maps daemon state into
+// risk.RuleInputs, and owns the cached evaluation preview causes read and the
+// rules-decisions journal. Verdicts are advisory: nothing here touches
 // submit eligibility or broker-write authorization.
 
 const (

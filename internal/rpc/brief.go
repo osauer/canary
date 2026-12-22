@@ -1108,6 +1108,8 @@ func canonicalizeRPCNudgeCandidate(candidate NudgeCandidate) (NudgeCandidate, er
 }
 
 // Post-trade reconciliation contract (internal-docs/design/post-trade-truth.md).
+// recon.snapshot is read-only and works from retained statement files;
+// recon.dismiss is a human-only governance write. Nothing here touches
 // broker writes, submit eligibility, or the order path.
 
 const (
@@ -1713,6 +1715,7 @@ type ReconDismissParams struct {
 
 // Risk-constitution contract (internal-docs/design/risk-policy.md). policy.snapshot
 // is read-only; the four write methods are governance acts, not broker
+// writes — they are human-origin-only (originIsHuman), journaled, and none
 // of them can touch submit eligibility, blockers, freeze, pins, tokens, or
 // any gated broker-write path.
 
